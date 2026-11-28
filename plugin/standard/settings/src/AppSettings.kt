@@ -4,13 +4,6 @@ package com.mindtravel.reduction.core.settings
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class AgentDirectory(val path: String, val writable: Boolean, val hasWriteFlag: Boolean = true, val projectId: String = "") {
-    fun toJson(): JSONObject = JSONObject().put("path", path).apply {
-        if (hasWriteFlag) put("writable", writable)
-        if (projectId.isNotEmpty()) put("projectId", projectId)
-    }
-}
-
 data class AppSettings(
     val apiKey: String = ReleaseSettings.defaults.apiKey,
     val voice: String = ReleaseSettings.defaults.voice,

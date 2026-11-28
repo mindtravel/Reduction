@@ -129,8 +129,8 @@ class PluginConfigurationReceipts(private val owner: File, private val storeId: 
                 JSONObject().put("verified",true).put("evidence",JSONObject(record.toString()).put("source","immutable_owner_receipt").put("receiptDigest",hash).put("historicalVersion",true))
             }.getOrElse { JSONObject().put("verified",false).put("reason",it.javaClass.simpleName) }
         }
-        internal fun digest(bytes: ByteArray)=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-        internal fun canonical(value: Any?): String = when(value) {
+        fun digest(bytes: ByteArray)=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        fun canonical(value: Any?): String = when(value) {
             null,JSONObject.NULL -> "null"
             is JSONObject -> value.keys().asSequence().toList().sorted().joinToString(",","{","}") { JSONObject.quote(it)+":"+canonical(value.get(it)) }
             is org.json.JSONArray -> (0 until value.length()).joinToString(",","[","]") { canonical(value.get(it)) }

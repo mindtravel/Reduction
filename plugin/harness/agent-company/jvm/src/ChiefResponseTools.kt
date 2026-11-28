@@ -2,7 +2,7 @@ package com.mindtravel.reduction.desktop
 
 import com.mindtravel.reduction.feature.chat.model.tools.ToolRegistry
 import com.mindtravel.reduction.model.chat.*
-import com.mindtravel.reduction.harness.loop.ModelResponseCollector
+import com.mindtravel.reduction.harness.loop.*
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -44,118 +44,142 @@ internal object ChiefResponseTools {
         ToolParam("notes", "后续仍需使用的证据或页码", required = false)
     ))
 
-    fun withCorrection(page: JSONObject, output: ToolSpec, canRead: Boolean, claimCorrection: () -> Boolean = { true },
-                       submit: (JSONObject, Boolean) -> String): String {
-        try {
-            return submit(page, canRead)
-        } catch (e: ChiefSubmissionException) {
-            if (!claimCorrection()) throw e
-            val allowRead = canRead && e !is MissingChiefSubmission
-            val instruction = if (allowRead) "确需补充资料时可先调用 read_material。" else "使用当前提供的资料。"
-            val correction = JSONObject(page.toString()).put("submissionError", e.message).put("requestedCorrection",
-                "${instruction}请调用 ${output.name} 填写主管本阶段的表单，并保留用户对工作节点的工具限制。证据不足之处应在表单中说明。")
-            if (!allowRead) correction.put("remainingReads", 0)
-            return submit(correction, allowRead)
-        }
-    }
-
-    class CardReads(val registry: ToolRegistry, val budget: ToolRoundBudget = ToolRoundBudget(), val checkAccess: () -> Unit = {}) : AutoCloseable {
-        val messages = mutableListOf<ChatMessage>()
-        val diagnosticSources = JSONArray()
+    class CardReads(
+        val registry: ToolRegistry,
+        val budget: ToolRoundBudget = ToolRoundBudget(),
+        val checkAccess: () -> Unit = {},
+        val observer: HarnessHooks = object : HarnessHooks {}
+    ) : AutoCloseable {
         val lifetime = ToolLifetime.Run()
         override fun close() = lifetime.close()
     }
 
     fun request(gateway: ChatGateway, base: ChatRequest, output: ToolSpec, canRead: Boolean,
-                cardReads: CardReads? = null, validateSubmission: (JSONObject) -> Unit = {}): String {
+                cardReads: CardReads? = null, materials: TicketContext.Reading? = null,
+                correctionLimit: Int = 0, retryPolicy: HarnessRetryPolicy? = null,
+                validateSubmission: (JSONObject) -> Unit = {}): String {
         val borrowed = cardReads?.lifetime ?: base.toolLifetime as? ToolLifetime.Run
-        if (borrowed != null) return requestBound(gateway, base.copy(toolLifetime = borrowed), output, canRead, cardReads, validateSubmission)
-        return ToolLifetime.Run().use { run -> requestBound(gateway, base.copy(toolLifetime = run), output, canRead, cardReads, validateSubmission) }
+        if (borrowed != null) return requestBound(gateway, base.copy(toolLifetime = borrowed), output, canRead,
+            cardReads, materials, correctionLimit, retryPolicy, validateSubmission)
+        return ToolLifetime.Run().use { run ->
+            requestBound(gateway, base.copy(toolLifetime = run), output, canRead, cardReads, materials,
+                correctionLimit, retryPolicy, validateSubmission)
+        }
     }
 
+    /** Chief owns business operations; ModelLoop owns every inference, receipt and correction. */
     private fun requestBound(gateway: ChatGateway, base: ChatRequest, output: ToolSpec, canRead: Boolean,
-                cardReads: CardReads?, validateSubmission: (JSONObject) -> Unit): String {
-        while (true) {
-            base.cancellation.ensureActive()
-            cardReads?.checkAccess?.invoke()
-            val queries = if (cardReads != null && cardReads.budget.remaining > 0) cardReads.registry.specs() else emptyList()
-            val tools = (if (canRead) listOf(output, read) else listOf(output)) + queries
-            val requestId = java.util.UUID.randomUUID().toString()
-            val sources = JSONArray(base.diagnosticSources.toString())
-            cardReads?.let { reads ->
-                for (i in 0 until reads.diagnosticSources.length()) {
-                    val source = JSONObject(reads.diagnosticSources.getJSONObject(i).toString())
-                    sources.put(source.put("messageIndex", base.messages.size + source.getInt("messageIndex")))
-                }
+                             cardReads: CardReads?, materials: TicketContext.Reading?, correctionLimit: Int,
+                             retryPolicy: HarnessRetryPolicy?, validateSubmission: (JSONObject) -> Unit): String {
+        var allowReads = canRead
+        val registry = cardReads?.registry
+        var batch = emptyList<ToolCall>()
+        var queryBatch = false
+        var readBatch = false
+        var submitted: HarnessToolResult? = null
+        fun receipt(status: String, message: String) = JSONObject().put("status", status).put("message", message).toString()
+        val port = object : HarnessTools {
+            override fun declarations() = listOf(output) +
+                (if (allowReads && materials?.canRead == true) listOf(read) else emptyList()) + registry?.specs().orEmpty()
+            override fun usesRoundBudget(name: String) = registry != null && name in registry
+            override fun prepare(calls: List<ToolCall>) {
+                batch = calls
+                queryBatch = calls.any { registry != null && it.name in registry }
+                readBatch = calls.any { it.name == read.name }
+                submitted = null
+                if (!queryBatch && readBatch) materials?.beginBatch()
             }
-            val batch = collect(gateway, base.copy(messages = base.messages + cardReads?.messages.orEmpty(),
-                diagnosticRequestId = requestId, diagnosticSources = sources), tools)
-            if (cardReads != null && batch.any { it.name in cardReads.registry }) {
-                if (cardReads.budget.remaining == 0) throw ChiefSubmissionException("本阶段卡片查询次数已用完，请根据已取得的结果提交")
-                if (!batch.all { call -> tools.any { it.name == call.name } }) throw ChiefSubmissionException("主管调用了当前阶段未开放的工具")
-                if (!cardReads.budget.trySpendRound()) throw ChiefSubmissionException("本阶段卡片查询次数已用完，请根据已取得的结果提交")
-                val replySources = mutableListOf<Pair<String, String>>()
-                val replies = batch.map { call ->
-                    val executionId = java.util.UUID.randomUUID().toString()
-                    val executed = call.name in cardReads.registry
-                    val result = if (executed) cardReads.registry.executeWithOutcome(call.name, call.arguments, call.id, executionId,
-                        parentDiagnostic = base.diagnostic, modelRequestId = requestId).text
-                        else "查询结果已返回，请根据这些结果重新提交本阶段表单或材料读取请求。"
-                    replySources += if (executed) "tool_result" to executionId else "chief_query_redirect" to (requestId + "/" + call.id)
-                    ChatMessage(Role.TOOL, result, toolCallId = call.id)
+            override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
+                if (registry != null && call.name in registry) {
+                    val result = registry.executeWithOutcome(call.name, call.arguments, call.id, executionId,
+                        parentDiagnostic = base.diagnostic, modelRequestId = requestId)
+                    return HarnessToolResult(result.text,
+                        result.status == com.mindtravel.reduction.core.tool.ToolExecution.Status.SUCCEEDED, result.errorCode)
                 }
-                cardReads.messages += ChatMessage(Role.ASSISTANT, toolCalls = batch)
-                cardReads.diagnosticSources.put(DiagnosticMaterials.source(cardReads.messages.lastIndex, cardReads.messages.last(),
-                    "model_response", requestId))
-                replies.forEachIndexed { index, reply ->
-                    cardReads.messages += reply
-                    val (kind, id) = replySources[index]
-                    cardReads.diagnosticSources.put(DiagnosticMaterials.source(cardReads.messages.lastIndex, reply, kind, id))
+                if (queryBatch || (readBatch && call.name == output.name))
+                    return HarnessToolResult(receipt("deferred",
+                        "本次调用尚未执行。请先核对本批次实际返回的查询或资料结果，再重新提交所需的读取或本阶段表单。"),
+                        false, "deferred")
+                if (call.name == read.name) {
+                    val args = JSONObject(call.arguments).apply {
+                        put("_read", getString("ref"))
+                        if (!has("offset")) put("offset", 0)
+                    }
+                    val result = checkNotNull(materials).read(args)
+                    return HarnessToolResult(result.toString(), result.getString("status") == "ok",
+                        result.optJSONObject("readError")?.optString("code"))
                 }
-                continue
+                check(call.name == output.name)
+                submitted?.let { return it }
+                val result = try {
+                    val value = submission(batch, output, validateSubmission)
+                    HarnessToolResult(receipt("accepted", "本阶段表单已通过校验"), true, completion = value)
+                } catch (e: ChiefSubmissionException) {
+                    HarnessToolResult(receipt("error", e.message.orEmpty()), false, "submission_rejected", correction = e)
+                }
+                submitted = result
+                return result
             }
-            return submission(batch, tools, output, validateSubmission)
         }
-    }
-
-    private fun collect(gateway: ChatGateway, base: ChatRequest, tools: List<ToolSpec>): List<ToolCall> {
-        val bound = base.copy(tools = tools, requireTool = true)
+        val observer = cardReads?.observer ?: object : HarnessHooks {}
+        val hooks = object : HarnessHooks by observer {
+            override fun beforeModelRequest() { cardReads?.checkAccess?.invoke(); observer.beforeModelRequest() }
+            override fun beforeToolExecution(): Boolean {
+                cardReads?.checkAccess?.invoke()
+                return observer.beforeToolExecution()
+            }
+            override fun source(index: Int, message: ChatMessage, kind: String, id: String, callId: String?): JSONObject =
+                observer.source(index, message, kind, id, callId) ?: DiagnosticMaterials.source(index, message, kind, id)
+                    .apply { callId?.let { put("modelCallId", it) } }
+        }
+        val maxCorrections = correctionLimit
+        val policy = object : HarnessPolicy {
+            override val correctionLimit = maxCorrections
+            override val continueAfterToolBudget = true
+            override val propagateFailures = true
+            override fun correction(failure: Exception): String? {
+                if (failure !is ChiefSubmissionException && (failure !is ModelFailure ||
+                        failure.kind !in setOf(ModelFailureKind.INVALID_OUTPUT, ModelFailureKind.MISSING_REQUIRED_TOOL))) return null
+                val missing = failure is ModelFailure && failure.kind == ModelFailureKind.MISSING_REQUIRED_TOOL
+                val instruction = if (allowReads && !missing && materials?.canRead == true)
+                    "确需补充资料时可先调用 read_material。" else "使用当前提供的资料。"
+                return JSONObject().put("submissionError", failure.message).put("requestedCorrection",
+                    instruction + "请调用 " + output.name + " 填写主管本阶段的表单，并保留用户对工作节点的工具限制。证据不足之处应在表单中说明。")
+                    .apply { if (missing) put("remainingReads", 0) }.toString()
+            }
+            override fun onCorrection(failure: Exception) {
+                if (failure is ModelFailure && failure.kind == ModelFailureKind.MISSING_REQUIRED_TOOL) allowReads = false
+            }
+        }
+        val bound = base.copy(tools = port.declarations(), requireTool = true)
         val lifetime = checkNotNull(bound.toolLifetime as? ToolLifetime.Run)
-        val input = ModelInput(bound.messages, tools, bound.temperature, ToolRequirement.REQUIRED,
-            bound.cancellation, bound.diagnostic, bound.diagnosticSources, bound.diagnosticRequestId)
-        val batch = try { ModelResponseCollector.collect(lifetime.session(gateway, bound), input).calls } catch(e: ModelFailure) {
+        return try {
+            ModelLoop(lifetime.session(gateway, bound), port, hooks, cardReads?.budget, policy = policy, retry = retryPolicy)
+                .run(bound.toModelInput()) ?: throw MissingChiefSubmission()
+        } catch (e: ModelFailure) {
             if (e.kind == ModelFailureKind.MISSING_REQUIRED_TOOL) throw MissingChiefSubmission()
-            if (e.kind != ModelFailureKind.INVALID_OUTPUT) throw e
-            throw ChiefSubmissionException(e.message ?: "主管提交的工具调用不完整")
+            if (e.kind == ModelFailureKind.INVALID_OUTPUT) throw ChiefSubmissionException(e.message ?: "主管提交的工具调用不完整", e)
+            throw e
         }
-        if (batch.isEmpty()) throw MissingChiefSubmission()
-        return batch
     }
 
-    private fun submission(batch: List<ToolCall>, tools: List<ToolSpec>, output: ToolSpec,
-                           validateSubmission: (JSONObject) -> Unit): String {
-        val decoded = batch.map { call ->
-            val spec = tools.singleOrNull { it.name == call.name } ?: throw ChiefSubmissionException("主管调用了当前阶段未开放的工具")
-            try { spec to decode(spec, call) }
-            catch (e: Exception) { throw ChiefSubmissionException("主管的 " + spec.name + " 参数无效：" + (e.message ?: "格式错误").take(120)) }
+    private fun submission(batch: List<ToolCall>, output: ToolSpec, validateSubmission: (JSONObject) -> Unit): String {
+        val submissions = batch.map { call ->
+            check(call.name == output.name)
+            try { decode(output, call) }
+            catch (e: Exception) { throw ChiefSubmissionException("主管的 " + output.name + " 参数无效：" + (e.message ?: "格式错误").take(120), e) }
         }
-        val submissions = decoded.filter { it.first == output }.map { it.second }
-        if (submissions.isNotEmpty()) {
-            if (submissions.drop(1).any { !sameSubmission(output, submissions.first(), it) })
-                throw ChiefSubmissionException("主管在同一轮提交了多份不同的结果，需要合并为一份")
-            val submission = submissions.first()
-            try { validateSubmission(submission) }
-            catch (e: com.mindtravel.reduction.core.tool.ToolProblem) {
-                if (e.code != "permission") throw e
-                throw ChiefSubmissionException(e.message ?: "计划中的交付动作超出工作区权限", e)
-            }
-            catch (e: IllegalArgumentException) { throw ChiefSubmissionException(e.message ?: "交付计划未覆盖原工单要求") }
-            return submission.toString()
+        if (submissions.drop(1).any { !sameSubmission(output, submissions.first(), it) })
+            throw ChiefSubmissionException("主管在同一轮提交了多份不同的结果，需要合并为一份")
+        val submission = submissions.first()
+        try { validateSubmission(submission) }
+        catch (e: com.mindtravel.reduction.core.tool.ToolProblem) {
+            if (e.code != "permission") throw e
+            throw ChiefSubmissionException(e.message ?: "计划中的交付动作超出工作区权限", e)
         }
-        val reads = decoded.map { it.second }.distinctBy { it.toString() }
-        return if (reads.size == 1) reads.single().toString() else JSONObject().put("_reads",org.json.JSONArray(reads)).toString()
+        catch (e: IllegalArgumentException) { throw ChiefSubmissionException(e.message ?: "交付计划未覆盖原工单要求", e) }
+        return submission.toString()
     }
-
     /** A Chief report may append requirements to an existing node; preserve the accepted work and its history. */
     fun withOmissions(nodes: JSONArray, omissions: JSONArray, authorize: (JSONObject) -> Unit): JSONArray {
         val revised = JSONArray(nodes.toString())

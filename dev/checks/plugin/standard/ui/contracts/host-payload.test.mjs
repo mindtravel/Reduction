@@ -1,9 +1,19 @@
-import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { test, beforeEach, afterEach } from 'node:test';
 import { decodeSettings, decodeHistory, decodePcInfo, decodeDesktopSignal } from '../../../../../../build/generated/webAssets/js/core/host-payload.js';
 import { bindNativeEvents, events } from '../../../../../../build/generated/webAssets/js/core/native-events.js';
-import { DEFAULT_SETTINGS, assistantConfigured, pairedApiRoute, setPairedApiAvailability } from '../../../../../../build/generated/webAssets/js/core/settings-defaults.js';
+import { DEFAULT_SETTINGS, assistantConfigured, pairedApiRoute } from '../../../../../../build/generated/webAssets/js/core/settings-defaults.js';
+
+import {modelResolutionCases, installModelResolutionFixture} from '../../settings/model-resolution-fixture.mjs';
+
+function setPairedApiAvailability(value) { window.modelResolutionFixture.paired = value; }
+beforeEach(() => {
+  globalThis.document = {documentElement:{classList:{contains:()=>false}}};
+  globalThis.window = {Android:{}};
+  installModelResolutionFixture(modelResolutionCases);
+});
+afterEach(() => { delete globalThis.window; delete globalThis.document; });
 
 test('desktop gaze signals carry the selected provider and its local execution epoch', () => {
   const stopped = {signal:'gazeSelection', id:'', epoch:''};
@@ -111,7 +121,7 @@ test('direct GPT API settings survive independent opt-ins to either Dot model', 
   assert.equal(assistantConfigured(settings), false);
 });
 
-test('paired phone model readiness uses the cached role, profile and model without native probes', () => {
+test('paired phone model readiness displays the host snapshot without network probes', () => {
   const settings = structuredClone(DEFAULT_SETTINGS);
   const assistant = settings.roleModels.assistant;
   assistant.plugin = 'dsh';

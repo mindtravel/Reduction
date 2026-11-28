@@ -14,14 +14,35 @@ data class HarnessToolResult(
     val succeeded: Boolean,
     val errorCode: String? = null,
     val pictures: List<ChatImage> = emptyList(),
-    val notificationProject: String? = null
+    val notificationProject: String? = null,
+    val completion: String? = null,
+    val correction: Exception? = null
 )
 
 /** The host authorizes and executes tools. The model session never receives this port. */
 interface HarnessTools {
     fun declarations(): List<ToolSpec>
+    /** Called only after the entire response passed protocol validation. No dispatch here. */
+    fun prepare(calls: List<ToolCall>) = Unit
+    fun usesRoundBudget(name: String): Boolean = true
     fun presentation(call: ToolCall): ToolPresentation = ToolPresentation(call.name)
     fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult
+}
+
+/** A role supplies semantic policy, never a second inference loop or message history. */
+interface HarnessPolicy {
+    val correctionLimit: Int get() = 0
+    val continueAfterToolBudget: Boolean get() = false
+    val propagateFailures: Boolean get() = false
+    fun correction(failure: Exception): String? = null
+    fun onCorrection(failure: Exception) = Unit
+}
+
+/** Retry only the current inference before any visible output, never an executed tool batch. */
+interface HarnessRetryPolicy {
+    val maximumAttempts: Int
+    fun delay(failure: Exception, failedAttempt: Int): Long?
+    fun exhausted(failure: Exception): Exception = failure
 }
 
 /** Host observations are injected; the loop knows no UI, settings, ledger or provider. */

@@ -124,9 +124,9 @@ class ModelHarnessCombinationTest {
     private fun session(provider: Provider, id: String): ModelSession = when (id) {
         "deepseek", "dsh" -> deepSeek(provider, identity = id)
         else -> {
-            val transport: ResponsesTransport = { bytes, signal, _ ->
+            val transport: ModelTransport = { bytes, signal, _ ->
                 val result = provider.post(JSONObject(bytes.toString(Charsets.UTF_8)), "/responses", signal)
-                result.second + "\nDOT_HTTP=" + result.first + "\n"
+                ModelTransportResponse(result.first, body = result.second)
             }
             val binding = ModelBinding(id, "fixture-responses", "fixture-config")
             if (id == "codex") CodexModelSession(binding, transport) else GptDotModelSession(binding, transport)

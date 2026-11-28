@@ -29,7 +29,7 @@ const evidence = path.resolve(values.output);
 await mkdir(evidence,{recursive:true});
 assert.equal((await readdir(evidence)).length,0,'Use a new or empty evidence directory');
 assert(process.platform === 'linux','Run this test in Linux or WSL');
-const work = await mkdtemp(path.join(tmpdir(),'reduction-update-e2e-'));
+const work = await mkdtemp(path.join(tmpdir(),'ru-'));
 const journal = {status:'running', scenarios:[], versions};
 const documented = await readDocumentedMachine(new URL('../../../../docs/platform/android/update.md',import.meta.url),{
   section:'更新状态机', labels:{
@@ -43,7 +43,7 @@ const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const asset = version => 'Reduction-v' + version.name + '.apk';
 const patchName = 'patch-' + versions[0].code + '-' + versions[1].code + '.bin';
 const adbPath = path.join(sdk,'platform-tools/adb');
-let emulator, adb, shell, server, emulatorClosed, adbPort;
+let emulator, adb, shell, server, emulatorClosed, adbPort, adbServer, adbServerClosed, adbServerPort;
 const save = () => writeFile(path.join(evidence,'report.json'),JSON.stringify(journal,null,2)+'\n');
 await save();
 
@@ -107,8 +107,21 @@ exec "$GRADLE" "$@" --console=plain --max-workers=2 -Pkotlin.incremental=false -
       const [code] = await once(child,'exit');
       assert.equal(code,0,'Debug APK build failed. See '+path.join(evidence,'build.log'));
       version.apk = path.join(work,asset(version));
-      await copyFile(path.join(work,'build/app/outputs/apk/debug/app-debug.apk'),version.apk);
+      const output = path.join(work,'build/platform-android/outputs/apk/debug');
+      const metadata = JSON.parse(await readFile(path.join(output,'output-metadata.json'),'utf8'));
+      assert.equal(metadata.applicationId,packageName,'Unexpected debug install identity');
+      assert.equal(metadata.elements?.length,1,'Expected one debug APK output');
+      const built = metadata.elements[0];
+      assert.equal(built.versionCode,version.code,'Debug build ignored the scenario version');
+      assert.equal(built.versionName,version.name,'Debug build ignored the scenario version name');
+      version.buildMetadata = {applicationId:metadata.applicationId,versionCode:built.versionCode,
+        versionName:built.versionName,outputFile:built.outputFile};
+      assert.equal(path.basename(built.outputFile),built.outputFile,'APK output must remain in its variant directory');
+      await copyFile(path.join(output,built.outputFile),version.apk);
       version.sha256 = sha(await readFile(version.apk));
+      await mkdir(path.join(evidence,'apks'),{recursive:true});
+      version.evidenceApk = path.join(evidence,'apks',asset(version));
+      await copyFile(version.apk,version.evidenceApk);
     }
   } finally { await log.close(); }
   await invoke('python3',['-B','dev/release/make_update.py','--from',versions[0].apk,'--from-code',String(versions[0].code),
@@ -132,13 +145,41 @@ async function startEmulator() {
     }
   }
   assert(adbPort,'No isolated emulator console port is available');
+  adbServerPort = await free(0);
+  const adbHome = path.join(work,'adb-home');
+  await mkdir(adbHome,{recursive:true});
+  const adbEnvironment = {...process.env,HOME:adbHome,ANDROID_ADB_SERVER_PORT:String(adbServerPort),
+    ADB_SERVER_SOCKET:'tcp:127.0.0.1:'+adbServerPort,ANDROID_USER_HOME:adbHome,ADB_VENDOR_KEYS:'',
+    ADB_LOCAL_TRANSPORT_MAX_PORT:'0',ADB_MDNS:'0',ADB_USB:'0',ADB_MDNS_AUTO_CONNECT:'',ADB_TRACE:''};
+  const adbLog = await open(path.join(evidence,'adb-server.log'),'w');
+  adbServer = spawn(adbPath,['-L','tcp:'+adbServerPort,'--one-device',avdName+'-no-usb','server','nodaemon'],
+    {env:adbEnvironment,stdio:['ignore',adbLog.fd,adbLog.fd]});
+  adbServerClosed = once(adbServer,'close');
+  await adbLog.close();
+  await until('owned ADB server listener',async()=> {
+    assert.equal(adbServer.exitCode,null,'Owned ADB server exited');
+    try { await free(adbServerPort); return false; } catch(error) {
+      if(error.code === 'EADDRINUSE') return true;
+      throw error;
+    }
+  });
+  journal.device = {avdName,serial:'emulator-'+adbPort,consolePort:adbPort,
+    adbServerPort,adbServerPid:adbServer.pid,sdk,adbPath};
+  journal.device.adbServerStatus = await invoke(adbPath,['-P',String(adbServerPort),'server-status'],{env:adbEnvironment});
+  assert(journal.device.adbServerStatus.includes(path.join(adbHome,'.android','adbkey')),
+    'Owned ADB server did not use its private keystore');
+  assert(!journal.device.adbServerStatus.includes('mdns_enabled: true'),'Owned ADB must not discover remote devices');
   const log = await open(path.join(evidence,'emulator.log'),'w');
   emulator = spawn(path.join(sdk,'emulator/emulator'),['-avd',avdName,'-port',String(adbPort),'-no-window','-no-audio',
-    '-no-boot-anim','-no-snapshot','-gpu','swangle','-no-metrics'],{env:{...process.env,ANDROID_AVD_HOME:work,ANDROID_HOME:sdk,
+    '-no-boot-anim','-no-snapshot','-gpu','swangle','-no-metrics'],{env:{...adbEnvironment,ANDROID_AVD_HOME:work,ANDROID_EMULATOR_HOME:path.join(work,'emulator-home'),ANDROID_HOME:sdk,
     ANDROID_SDK_ROOT:sdk},stdio:['ignore',log.fd,log.fd]});
   emulatorClosed = once(emulator,'close');
   await log.close();
-  const device = (...args) => invoke(adbPath,['-s','emulator-'+adbPort,...args]);
+  journal.device.emulatorPid = emulator.pid;
+  const device = (...args) => {
+    assert.equal(adbServer.exitCode,null,'Owned ADB server exited');
+    return invoke(adbPath,['-P',String(adbServerPort),'-s','emulator-'+adbPort,...args],{env:adbEnvironment});
+  };
   await until('owned emulator boot',async()=>{
     assert.equal(emulator.exitCode,null,'Emulator exited before boot');
     const name = (await device('emu','avd','name')).split(/\r?\n/)[0];
@@ -158,6 +199,20 @@ async function installed(expected) {
   assert(file,'Cannot resolve installed base.apk');
   const digest = (await shell('sha256sum',file.slice('package:'.length))).split(' ')[0];
   assert.equal(digest,expected.sha256,'Installed bytes differ from the manifest');
+  const packages = await shell('pm','list','packages','-U','--user','0',packageName);
+  const entry = packages.split(/\r?\n/).find(line=>line.startsWith('package:'+packageName+' uid:'));
+  assert(entry,'Cannot read the installed application UID');
+  const uid = Number(entry.split(' uid:')[1].trim());
+  assert(Number.isSafeInteger(uid) && uid > 0,'Invalid installed application UID');
+  const permissions = Object.fromEntries([...dump.matchAll(/^\s*([\w.]+): granted=(true|false)\b/gm)]
+    .map(([,name,granted])=>[name,granted==='true']).sort(([a],[b])=>a.localeCompare(b)));
+  assert(Object.keys(permissions).length,'Package permission readback is empty');
+  const observation = {scenario:mode,applicationId:packageName,user:0,uid,versionCode:expected.code,
+    versionName:expected.name,apkSha256:digest,permissions};
+  journal.installations ??= [];
+  journal.installations.push(observation);
+  observation.packageDump = path.join(evidence,mode+'-package-'+journal.installations.length+'.txt');
+  await writeFile(observation.packageDump,dump);
   return digest;
 }
 
@@ -238,8 +293,10 @@ async function runScenario(name,urlPort,filename) {
     await adb('uninstall',packageName).catch(()=>{});
     await adb('install','-g',previous.apk);
     result.oldSha256 = await installed(previous);
+    result.installationBefore = journal.installations.at(-1);
     await adb('reverse','tcp:'+urlPort,'tcp:'+urlPort);
     await shell('appops','set',packageName,'REQUEST_INSTALL_PACKAGES','allow');
+    result.installAppOpBefore = await shell('appops','get',packageName,'REQUEST_INSTALL_PACKAGES');
     const launch = async () => {
       // A saved skin may replace the enabled launcher alias.
       const launcher = (await shell('cmd','package','resolve-activity','--brief','-a','android.intent.action.MAIN',
@@ -274,6 +331,7 @@ async function runScenario(name,urlPort,filename) {
     assert.equal(await debugEvaluate('Android.setAppearance("skin","classic")'),true);
     const readAppearance = () => debugEvaluate('JSON.parse(Android.loadAppearance()).skin.value');
     assert.equal(await readAppearance(),'classic');
+    result.dataBefore = {cardId:created,cardContent:oldCard[1],skin:'classic'};
     await shell('am','force-stop',packageName);
     offered = true;
     const start = requests.length;
@@ -310,6 +368,11 @@ async function runScenario(name,urlPort,filename) {
         await until('same-length corrupt APK rejected',()=>debugEvaluate('window.Android?.updateState() === "error"'));
         assert.deepEqual(await readCard(),oldCard);
         assert.equal(await installed(previous),result.oldSha256);
+        result.installationAfter = journal.installations.at(-1);
+        assert.equal(result.installationAfter.uid,result.installationBefore.uid);
+        assert.deepEqual(result.installationAfter.permissions,result.installationBefore.permissions);
+        result.dataAfter = {cardId:oldCard[0],cardContent:(await readCard())[1],skin:await readAppearance()};
+        assert.deepEqual(result.dataAfter,result.dataBefore);
         await shell('uiautomator','dump','/sdcard/reduction-update-e2e.xml');
         const xml = await shell('cat','/sdcard/reduction-update-e2e.xml');
         assert(!/新版本已下载|package="com\.(?:android|google\.android)\.(?:packageinstaller|permissioncontroller)"/.test(xml),
@@ -363,6 +426,10 @@ async function runScenario(name,urlPort,filename) {
         return new RegExp('versionCode='+next.code+'\\b').test(info);
       },90000);
       result.newSha256 = await installed(next);
+      result.installationAfter = journal.installations.at(-1);
+      assert.equal(result.installationAfter.uid,result.installationBefore.uid,'Upgrade changed the application UID');
+      assert.deepEqual(result.installationAfter.permissions,result.installationBefore.permissions,'Upgrade changed permission grants');
+      result.installAppOpAfter = await shell('appops','get',packageName,'REQUEST_INSTALL_PACKAGES');
       await shell('am','force-stop',packageName);
       await launch();
       const retained = await until('original card available after cold start',readCard);
@@ -370,6 +437,8 @@ async function runScenario(name,urlPort,filename) {
       assert.equal(await readAppearance(),'classic');
       result.cardRetained = true;
       result.appearanceRetained = true;
+      result.dataAfter = {cardId:retained[0],cardContent:retained[1],skin:await readAppearance()};
+      assert.deepEqual(result.dataAfter,result.dataBefore);
     });
     const transport = requests.slice(start);
     if(name==='patch') {
@@ -467,6 +536,11 @@ try {
     if (emulator.exitCode===null && emulator.signalCode===null) emulator.kill('SIGTERM');
     const timer = setTimeout(()=>emulator.kill('SIGKILL'),10000);
     try { await emulatorClosed; } catch {} finally { clearTimeout(timer); }
+  }
+  if (adbServer) {
+    if (adbServer.exitCode===null && adbServer.signalCode===null) adbServer.kill('SIGTERM');
+    const timer = setTimeout(()=>adbServer.kill('SIGKILL'),10000);
+    try { await adbServerClosed; } catch {} finally { clearTimeout(timer); }
   }
   await rm(work,{recursive:true,force:true});
   await save();

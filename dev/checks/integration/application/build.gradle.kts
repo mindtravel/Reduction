@@ -73,3 +73,13 @@ val modelHarnessCombinationCheck by tasks.registering(Exec::class) {
     commandLine("node", "dev/checks/plugin/model/model-combinations.mjs", "--observed",
         layout.buildDirectory.file("reports/model-combinations/observed.json").get().asFile.absolutePath)
 }
+
+tasks.test {
+    val cardSession = rootProject.file("dev/checks/integration/application/card-editor-session-host.mjs")
+    val cardReceipts = rootProject.file("dev/checks/plugin/standard/cards/fixtures/card-write-receipts.json")
+    val cardReceiptCheck = rootProject.file("dev/checks/plugin/standard/cards/card-write-contract-cases.mjs")
+    systemProperty("reduction.cardWriteReceiptFixtures", cardReceipts.absolutePath)
+    systemProperty("reduction.cardWriteReceiptCheck", cardReceiptCheck.absolutePath)
+    inputs.files(cardSession, cardReceipts, cardReceiptCheck,
+        rootProject.file("docs/data/storage/card-management.md"))
+}

@@ -1,3 +1,4 @@
+import {modelResolutionCases, installModelResolutionFixture} from '../settings/model-resolution-fixture.mjs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { dirname, extname, resolve, sep } from 'node:path';
@@ -25,13 +26,13 @@ try {
   page.on('pageerror',error => errors.push(error.message));
   await page.setViewport({width:412,height:915,isMobile:true});
   const settings = previewSettings({autoSpeak:false});
-  settings.pairedApi = {roles:{}};
+  const pairedFacts = {roles:{}};
   for (const role of ['assistant','chief']) {
     const model = role + '-fixture';
     const draft = settings.roleModels[role];
     draft.plugin = 'dsh';
     draft.dsh = {baseUrl:'',key:'',model};
-    settings.pairedApi.roles[role] = {profile:'dsh',model};
+    pairedFacts.roles[role] = {profile:'dsh',model};
   }
   await page.evaluateOnNewDocument(cfg => {
     window.probes = 0;
@@ -47,6 +48,7 @@ try {
         voice:'stella',hasKey:false,pcHost:'fixture',pcPort:22,pcUser:'fixture',cacheMb:0})
     };
   },settings);
+  await page.evaluateOnNewDocument(installModelResolutionFixture, modelResolutionCases, pairedFacts);
   await page.goto('http://127.0.0.1:' + server.address().port,{waitUntil:'networkidle0'});
   await page.waitForSelector('#splash',{hidden:true});
   assert.equal(await page.$eval('#settingsSheet',el => el.classList.contains('hidden')),true);

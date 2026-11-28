@@ -404,27 +404,14 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         DeepSeekHttp(baseUrl = it, log = com.mindtravel.reduction.core.Logs::add)
     } ?: DeepSeekHttp(log = com.mindtravel.reduction.core.Logs::add))
     private val dotHttp by lazy { DotResponsesHttp() }
+    private val dotShell by lazy { DotResponsesShell() }
     private fun sendToDot(body: ByteArray, cancellation: com.mindtravel.reduction.core.CancelSignal,
                           timeoutSeconds: Long = 180, onDelta: ((String) -> Unit)? = null,
-                          diagnostic: com.mindtravel.reduction.diagnostics.DiagnosticContext? = null): String {
+                          diagnostic: com.mindtravel.reduction.diagnostics.DiagnosticContext? = null): com.mindtravel.reduction.model.chat.ModelTransportResponse {
         val endpoint = System.getenv("REDUCTION_DOT_RESPONSES_URL")?.takeIf { it.isNotBlank() }
             ?: "http://127.0.0.1:8788/v1/responses".takeIf { DesktopRuntime.windows }
-        return if (endpoint != null) {
-            dotHttp.post(endpoint, body, cancellation, java.time.Duration.ofSeconds(timeoutSeconds), onDelta, diagnostic)
-        } else {
-            val command = com.mindtravel.reduction.hardware.pc.PcModelCommands.DOT
-            val lines = DotResponseLines(onDelta, diagnostic)
-            var received = false
-            try {
-                LocalShell().run(command.replace("--max-time 180", "--max-time $timeoutSeconds"),
-                    body, cancellation, lines::accept)
-                received = true
-            } catch (error: Exception) {
-                diagnostic?.failure("model.transport.failure", error, JSONObject().put("boundary", "dot.local_shell"))
-                throw error
-            } finally { lines.close(received) }
-            lines.result()
-        }
+        return if (endpoint != null) dotHttp.post(endpoint, body, cancellation, java.time.Duration.ofSeconds(timeoutSeconds), onDelta, diagnostic)
+        else dotShell.post(body, cancellation, timeoutSeconds, onDelta, diagnostic)
     }
     private val codex by lazy { NativeCodexResponses() }
     private fun modelGateway(dotStreamTimeoutSeconds: Long = 180) = com.mindtravel.reduction.model.chat.DiagnosticChatGateway(
@@ -1116,9 +1103,11 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             val protocol = path == "/model/v1/responses"
             val result = try {
                 val signal = com.mindtravel.reduction.core.CancelSignal()
-                if (protocol) com.mindtravel.reduction.model.chat.HarnessProtocol.respond(
-                    JSONObject(body.toString(Charsets.UTF_8)), settings.load().roleModels, routingGateway, signal
-                ).toString() else codex.post(body, signal)
+                if (protocol) com.mindtravel.reduction.model.chat.ModelTransportResponse(200,
+                    mapOf("Content-Type" to listOf("application/json; charset=utf-8")),
+                    com.mindtravel.reduction.model.chat.HarnessProtocol.respond(
+                        JSONObject(body.toString(Charsets.UTF_8)), settings.load().roleModels, routingGateway, signal).toString())
+                else codex.post(body, signal)
             } catch (error: Exception) {
                 val status = when (error) {
                     is IllegalArgumentException, is org.json.JSONException -> 400
@@ -1130,10 +1119,10 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
                     .put("code", if (status == 400) "invalid_request" else "model_error")
                     .put("message", error.message?.take(180) ?: "模型请求失败")).toString())
             }
-            val bytes = result.toByteArray(Charsets.UTF_8)
-            exchange.responseHeaders.set("Content-Type", if (protocol) "application/json; charset=utf-8" else "text/event-stream; charset=utf-8")
+            val bytes = result.body.toByteArray(Charsets.UTF_8)
+            result.headers.forEach { (name, values) -> exchange.responseHeaders[name] = values }
             exchange.responseHeaders.set("Cache-Control", "no-store")
-            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.sendResponseHeaders(result.statusCode, bytes.size.toLong())
             exchange.responseBody.use { it.write(bytes) }
             return
         }
@@ -1414,6 +1403,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
 
     private fun bridge(method: String, args: JSONArray): Any? = when (method) {
         "loadSettings" -> settings.loadForUi()
+        "resolveModelProfile" -> com.mindtravel.reduction.core.settings.ModelProfileResolver.preview(args.getString(0), args.getString(1))
         "installedModelProviders" -> JSONArray(toolPlugins.packages.installed().filter { it.kind == "model" && it.enabled }.map { it.modelProvider() }).toString()
         "saveSettings" -> synchronized(settingsEditLock) {
             val current = settings.load()

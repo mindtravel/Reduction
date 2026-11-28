@@ -74,7 +74,9 @@ stateDiagram-v2
 
 MA01–MA04 inspect the binding, effective mode and actual outbound bytes. Unsupported combinations fail before HTTP. MA05 and MA09 require a terminal event: complete-looking JSON does not establish a complete stream. Unknown calls, duplicate IDs, invalid arguments and truncated output cannot cause tool effects. MA11 preserves actual result IDs and checks authorization before execution.
 
-The supervisor retains its existing single correction budget. The public model HTTP endpoint remains one inference; missing required calls are rejected and the caller owns correction. Assistant and Staff retain their round budgets. Capability, output-contract and network failures have distinct categories and do not cause unlimited retries.
+The shared `ModelLoop` advances supervisor queries, material pages and submission correction. Roles supply declarations, authorization, actual reads and business validation callbacks. MA11 appends an actual result under each valid call's original ID. Business rejection returns an error receipt; a submission or read postponed in a mixed batch returns an explicit deferred receipt. Invalid protocol output has no execution receipt. Material and correction context is appended without rewriting earlier user messages.
+
+The entire supervisor stage has one correction budget, including all pages. Exhausting query rounds still permits terminal submission. The public model HTTP endpoint remains one inference; missing required calls are rejected and the caller owns correction. Assistant and Staff retain their round budgets and single no-tool final reply. Capability, output-contract and network failures have distinct categories and do not cause unlimited retries.
 
 ## Sessions and continuation
 
@@ -104,10 +106,12 @@ Close is idempotent and further calls fail. Cleanup failure remains observable a
 
 1. A local HTTP/SSE fixture independently rejects invalid combinations. Cover default/enabled/disabled DeepSeek thinking against required/optional/no tools, inspecting actual bytes and unchanged mode preferences.
 2. Run the same generic Harness tool flow with DeepSeek, DSH and Responses-family adapters; read back execution counts, IDs, receipts and answers.
-3. Exercise the production supervisor entry through queries, card reads, structured submission and one correction. Pages and corrections share a session. Text cannot impersonate a plan; a second invalid result fails.
+3. Exercise the production supervisor entry through the same public driver for queries, card reads, structured submission and one correction. Compare its observed messages, call IDs and requirements with every model HTTP request. Material reads return the actual page under the original call ID. A business rejection of a valid call preserves that call and its real rejection receipt in the next request. Mixed query/read/submission batches execute only queries and explicitly defer the other calls. One correction budget spans the entire stage, including pagination; an exhausted query budget still permits terminal submission.
 4. Exercise Staff pagination with one round budget and retained receipts/continuation for the final no-tool response.
 5. Inject truncation, duplicate/unknown calls, invalid arguments, cancellation, model changes and cleanup failure. Observe HTTP calls, real effects and releases independently.
 6. Check actual Gradle dependencies, compilation ownership and references, with negative controls for illegal dependencies, mixed source directories and provider-field leakage. Include the gate in `verifyRelease`.
+
+The supervisor HTTP fixture covers all three DeepSeek thinking modes and Dot pagination, business correction and invalid-argument correction. Ordinary Responses messages explicitly use `type: message`; tool outputs must match actual pending calls, and appended user text cannot replace a tool receipt. After Dot rejects a candidate, one HTTP timeline proves that the old lease is released before a new lease is created, without replaying or fabricating a receipt for the invalid call. The checker parses actual responses and cross-checks them against emitted calls and driver observations. Negative controls remove or alter receipts, call IDs, material contents, deferred outcomes, correction budgets and release order.
 
 Use isolated data and synthetic markers. The original HTTP 400 identifies the missing MA03/MA04 decision; personal reimbursement data is not replayed. The temporary disabled-thinking configuration remains a user setting. The implementation must independently pass default and enabled-thinking cases.
 
@@ -123,4 +127,4 @@ Run :verifyPluginBoundaries. Gradle exports resolved production dependencies, co
 | BM04 | Neutral modules contain provider wire fields or use reflection or dynamic class loading to bypass dependencies. |
 | BM05 | Two modules emit the same production class. Missing independent outputs also fail closed. |
 
-The negative controls in dev/checks/plugin/core/module-boundaries.test.mjs inject these invalid graphs and bytecode references. The root gate runs both the real boundary check and its controls. Reports are written under build/reports/plugin-boundaries/.
+The negative controls in dev/checks/integration/module-boundaries.test.mjs inject these invalid graphs and bytecode references. The root gate runs both the real boundary check and its controls. Reports are written under build/reports/plugin-boundaries/.

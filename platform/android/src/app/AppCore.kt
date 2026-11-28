@@ -316,6 +316,7 @@ class AppCore private constructor(context: Context) {
         },
         settingsRepository = settingsRepository,
         pairedApi = { cfg, model -> workspaceControl.apiGateway(cfg.pcProfile(),model)?.let { ChatSession(com.mindtravel.reduction.model.chat.DiagnosticChatGateway(it)) } },
+        pairedModelAvailability = { workspaceControl.modelAvailability() },
         chatEngine = chatEngine,
         speech = speech,
         say = ackCue::say,

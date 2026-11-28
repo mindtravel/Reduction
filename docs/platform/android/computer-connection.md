@@ -1,8 +1,8 @@
 # 手机电脑连接状态
 
-手机打开后先检查当前选择的电脑。顶栏显示“检查中”，只有通过当前电脑的配对业务通路收到有效回执才显示“电脑可用”。SSH 登录成功、账户仍登录、个人库曾经同步完成均不能单独产生可用状态。电脑停止服务或网络中断后，当前检查失败会立即撤销可用状态；没有新回执时，旧回执到期也会撤销。
+手机打开后先检查当前选择的电脑。顶栏显示“检查中”，只有通过当前电脑的配对业务通路收到有效回执才显示“已验证”和验证时间。SSH 登录成功、账户仍登录、个人库曾经同步完成均不能单独产生可用状态。电脑停止服务或网络中断后，当前检查失败会立即撤销确认；没有新回执时，旧回执到期也会撤销。
 
-SSH 连接、个人库配对、Assistant 授权、同步进度分别由各自所有者报告。个人库同步进度仍以本机提交为准。电脑可用表示最近一次同路径检查有效，实际请求仍在电脑提交点复核授权并处理失败。
+SSH 连接、个人库配对、Assistant 授权、同步进度分别由各自所有者报告。个人库同步进度仍以本机提交为准。“已验证”表示最近一次同路径检查有效，实际请求仍在电脑提交点复核授权并处理失败。
 
 ## 连接就绪状态机
 
@@ -46,9 +46,11 @@ stateDiagram-v2
 
 ## 测试与证据
 
+配对与后台个人库交换共用一把串行锁。配对排队每 50ms 检查自己的取消信号和用户操作序号，取消排队不会停止正在进行的健康交换。PhoneSyncQueueCancellationTest 读取实际 SQLite 提交和传输计数，核对取消后没有额外 health/join，正常排队仍按顺序执行。
+
 配对和切换连接在开始时记录用户操作序号。停止或新的连接操作会使旧操作失效，并取消其网络请求。旧操作完成回调不能重新启用已停止的连接；失败的操作重新检查实际保留的目标，不恢复过期的可用回执。
 
-Gradle 为每个测试任务设置独立的回执位置，例如 device/android/build/reports/computer-connection/testReleaseUnitTest/observed.json。根 verifyRelease 包含 app 的 verifyConnectionContracts，在 release 单测后自动核验 PC 和 SSH 两组状态回执。
+Gradle 为每个测试任务设置独立的回执位置，例如 platform/android/build/reports/computer-connection/testReleaseUnitTest/observed.json。根 verifyRelease 包含 app 的 verifyConnectionContracts，在 release 单测后自动核验 PC 和 SSH 两组状态回执。
 
 PcControllerReadinessTest 从实际控制器读取状态，并捕获 EventSink 的界面事件。测试先复现 SSH 已连接但 relay 失败仍报告 connected 的 PC04 偏离，再覆盖过期、旧代次、停止、恢复、账户通路和并发检查。取消测试核对取消信号与实际等待结束。PhoneCodexRouteTest 使用真实密封交换和隔离个人库验证业务握手、撤权、错误回执以及同请求身份恢复。
 

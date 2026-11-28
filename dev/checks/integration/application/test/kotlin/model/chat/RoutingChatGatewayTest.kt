@@ -26,7 +26,7 @@ class RoutingChatGatewayTest {
     @Test fun codexAndItsDotExtensionUseIndependentTransportsAndToolLifetimes() {
         val plain = mutableListOf<JSONObject>()
         val extended = mutableListOf<JSONObject>()
-        val done = """data: {"type":"response.completed","response":{"output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}}""" + "\nDOT_HTTP=200\n"
+        val done = """data: {"type":"response.completed","response":{"output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}}""" + "\n" withStatus 200
         val gateway = RoutingChatGateway.builtIn(object : ChatGateway {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = error("unexpected fallback")
         }, sendToCodex = { bytes, _, _ -> plain += JSONObject(String(bytes, Charsets.UTF_8)); done },
@@ -59,7 +59,7 @@ class RoutingChatGatewayTest {
             }
         }) { payload, _, _ ->
             dotModels += JSONObject(payload.toString(Charsets.UTF_8)).getString("model")
-            """data: {"type":"response.completed","response":{"output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}}""" + "\nDOT_HTTP=200\n"
+            """data: {"type":"response.completed","response":{"output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}}""" + "\n" withStatus 200
         }
         gateway.stream(request.copy(modelPlugin = "dot-astra")) {}
         gateway.stream(request.copy(modelPlugin = "dot-sol", model = "gpt-6.2-sol-dot")) {}
@@ -90,7 +90,7 @@ class RoutingChatGatewayTest {
 
     @Test fun changingASelectionWithinOneRunFailsBeforeAnotherTransportCall() {
         var requests = 0
-        val done = """data: {"type":"response.completed","response":{"output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}}""" + "\nDOT_HTTP=200\n"
+        val done = """data: {"type":"response.completed","response":{"output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}}""" + "\n" withStatus 200
         val gateway = RoutingChatGateway.builtIn(object : ChatGateway {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = error("unexpected fallback")
         }, sendToCodex = { _, _, _ -> requests++; done }, sendToDot = { _, _, _ -> requests++; done })
@@ -106,3 +106,5 @@ class RoutingChatGatewayTest {
         }
     }
 }
+
+private infix fun String.withStatus(code: Int) = com.mindtravel.reduction.model.chat.ModelTransportResponse(code, body = this)

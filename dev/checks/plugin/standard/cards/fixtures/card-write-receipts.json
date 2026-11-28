@@ -1,0 +1,272 @@
+[
+  {
+    "id": "minimal-existing-success",
+    "raw": "{\"status\":\"created\",\"cardId\":\"original-card\"}",
+    "action": "create",
+    "expected": "success"
+  },
+  {
+    "id": "full-created",
+    "raw": "{\"status\":\"created\",\"cardId\":\"id\",\"path\":\"笔记/原文\",\"revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"attachmentIds\":[\"original-one\"]}",
+    "action": "create",
+    "expected": "success"
+  },
+  {
+    "id": "valid-saved",
+    "raw": "{\"status\":\"saved\",\"cardId\":\"id\",\"path\":\"归档\",\"revision\":\"r1\",\"trashId\":\"trash-one\"}",
+    "action": "save",
+    "expected": "success"
+  },
+  {
+    "id": "valid-saved-move-rejected",
+    "raw": "{\"status\":\"saved-move-rejected\",\"cardId\":\"id\",\"path\":\"归档\",\"revision\":\"r1\",\"trashId\":\"trash-one\"}",
+    "action": "save",
+    "expected": "success"
+  },
+  {
+    "id": "valid-moved",
+    "raw": "{\"status\":\"moved\",\"cardId\":\"id\",\"path\":\"归档\",\"revision\":\"r1\",\"trashId\":\"trash-one\"}",
+    "action": "move",
+    "expected": "success"
+  },
+  {
+    "id": "valid-deleted",
+    "raw": "{\"status\":\"deleted\",\"cardId\":\"id\",\"path\":\"归档\",\"revision\":\"r1\",\"trashId\":\"trash-one\"}",
+    "action": "delete",
+    "expected": "success"
+  },
+  {
+    "id": "valid-restored",
+    "raw": "{\"status\":\"restored\",\"cardId\":\"id\",\"path\":\"归档\",\"revision\":\"r1\",\"trashId\":\"trash-one\"}",
+    "action": "restore",
+    "expected": "success"
+  },
+  {
+    "id": "rejection-only",
+    "raw": "{\"status\":\"version_conflict\"}",
+    "action": "save",
+    "expected": "rejected"
+  },
+  {
+    "id": "scope-rejection",
+    "raw": "{\"status\":\"scope_changed\"}",
+    "action": "create",
+    "expected": "scope"
+  },
+  {
+    "id": "invalid-request-rejection",
+    "raw": "{\"status\":\"invalid\"}",
+    "action": null,
+    "expected": "rejected"
+  },
+  {
+    "id": "existing-extension-fields",
+    "raw": "{\"status\":\"created\",\"cardId\":\"id\",\"future\":{\"nested\":[1,true,null]}}",
+    "action": "create",
+    "expected": "success"
+  },
+  {
+    "id": "wrong-field-status-11",
+    "raw": "{\"status\":7,\"cardId\":\"id\"}",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "wrong-field-cardId-12",
+    "raw": "{\"status\":\"created\",\"cardId\":7}",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "wrong-field-path-13",
+    "raw": "{\"status\":\"created\",\"cardId\":\"id\",\"path\":false}",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "wrong-field-revision-14",
+    "raw": "{\"status\":\"created\",\"cardId\":\"id\",\"revision\":7}",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "wrong-field-trashId-15",
+    "raw": "{\"status\":\"created\",\"cardId\":\"id\",\"trashId\":{}}",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "wrong-field-attachmentIds-16",
+    "raw": "{\"status\":\"created\",\"cardId\":\"id\",\"attachmentIds\":{}}",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "wrong-field-attachmentIds-17",
+    "raw": "{\"status\":\"created\",\"cardId\":\"id\",\"attachmentIds\":[\"good\",7]}",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "explicit-null-cardId",
+    "raw": "{\"status\":\"created\",\"cardId\":null}",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "explicit-null-path",
+    "raw": "{\"status\":\"created\",\"cardId\":\"id\",\"path\":null}",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "explicit-null-revision",
+    "raw": "{\"status\":\"created\",\"cardId\":\"id\",\"revision\":null}",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "explicit-null-trashId",
+    "raw": "{\"status\":\"created\",\"cardId\":\"id\",\"trashId\":null}",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "explicit-null-attachmentIds",
+    "raw": "{\"status\":\"created\",\"cardId\":\"id\",\"attachmentIds\":null}",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "missing-status",
+    "raw": "{\"cardId\":\"id\"}",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "missing-success-id",
+    "raw": "{\"status\":\"created\"}",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "wrong-action",
+    "raw": "{\"status\":\"deleted\",\"cardId\":\"id\"}",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "unknown-context-action",
+    "raw": "{\"status\":\"created\",\"cardId\":\"id\"}",
+    "action": "archive",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "unknown-status",
+    "raw": "{\"status\":\"future-status\",\"cardId\":\"id\"}",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "prototype-status",
+    "raw": "{\"status\":\"constructor\",\"cardId\":\"id\"}",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "array-root",
+    "raw": "[]",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "null-root",
+    "raw": "null",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "scalar-root",
+    "raw": "42",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "truncated",
+    "raw": "{\"status\":\"created\"",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "trailing-garbage",
+    "raw": "{\"status\":\"created\",\"cardId\":\"id\"} trailing",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "non-json-single-quotes",
+    "raw": "{'status':'created','cardId':'id'}",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "non-json-unquoted-key",
+    "raw": "{status:\"created\",cardId:\"id\"}",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "non-json-upper-literal",
+    "raw": "{\"status\":\"created\",\"cardId\":\"id\",\"extra\":TRUE}",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "non-json-raw-newline",
+    "raw": "{\"status\":\"created\",\"cardId\":\"line\nbreak\"}",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "non-json-leading-bom",
+    "raw": "﻿{\"status\":\"created\",\"cardId\":\"id\"}",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "non-json-leading-zero",
+    "raw": "{\"status\":\"created\",\"cardId\":\"id\",\"extra\":01}",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "duplicate-last-value",
+    "raw": "{\"status\":\"created\",\"cardId\":7,\"cardId\":\"id\"}",
+    "action": "create",
+    "expected": "success"
+  },
+  {
+    "id": "duplicate-last-invalid",
+    "raw": "{\"status\":\"created\",\"cardId\":\"id\",\"cardId\":7}",
+    "action": "create",
+    "expected": "unconfirmed"
+  },
+  {
+    "id": "escaped-controls-valid",
+    "raw": "{\"status\":\"created\",\"cardId\":\"id\\n\\u0001\"}",
+    "action": "create",
+    "expected": "success"
+  },
+  {
+    "id": "large-exponent-extension",
+    "raw": "{\"status\":\"created\",\"cardId\":\"id\",\"extra\":1e9999999999}",
+    "action": "create",
+    "expected": "success"
+  },
+  {
+    "id": "small-exponent-extension",
+    "raw": "{\"status\":\"created\",\"cardId\":\"id\",\"extra\":1e-9999999999}",
+    "action": "create",
+    "expected": "success"
+  }
+]

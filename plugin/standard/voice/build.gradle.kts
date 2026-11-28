@@ -12,6 +12,7 @@ sourceSets.main { resources.setSrcDirs(listOf("resources/android/raw")) }
 base { archivesName.set("media") }
 
 dependencies {
+    api(project(":plugin:standard:settings"))
     api(project(":runtime:api"))
     api(project(":runtime:loading"))
     api(project(":plugin:model:adapters"))

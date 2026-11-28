@@ -3,6 +3,7 @@ import {readFile,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {readDocumentedMachine} from '../../support/model/documented-machine.mjs';
+import {verifyChiefObservations,verifyChiefNegativeControls} from './chief-observations.mjs';
 
 const document=new URL('../../../../docs/plugin/model/model-harness-boundary.md',import.meta.url);
 const model=await readDocumentedMachine(document,{section:'模型调用状态机',labels:{
@@ -115,34 +116,7 @@ export function verifyGeneric(data) {
 export const machines={model,session};
 
 export function verifyChief(data) {
-  assert.equal(data.schema,1);assert.equal(data.status,'passed');
-  const rows=data.scenarios;
-  const names=['default-thinking-query-pages','enabled-thinking-query-pages','disabled-thinking-query-pages',
-    'missing-call-corrected','missing-call-rejected','unknown-call-rejected','duplicate-call-rejected',
-    'invalid-json-rejected','truncated-call-rejected'];
-  assert.deepEqual(rows.map(row=>row.name).sort(),names.sort());
-  const models=[],sessions=[];
-  for(const row of rows) {
-    const accepted=row.name.endsWith('query-pages')||row.name==='missing-call-corrected';
-    const corrections=row.name.startsWith('missing-call-')?1:0;
-    at(model,accepted?'MA13':'MA08',()=>{
-      assert.equal(row.status,'passed');assert.equal(row.accepted,accepted);
-      assert.equal(row.toolsDispatched,accepted?2:0);assert.equal(row.successfulReads,accepted?2:0);
-      assert.equal(row.storeUnchanged,true);assert.equal(row.corrections,corrections);
-      assert.equal(row.requestCount,accepted?4:row.name==='missing-call-rejected'?2:1);
-      assert.equal(row.wire.length,row.requestCount);
-    });
-    at(session,'MS07',()=>{assert.equal(row.sessionsOpened,1);assert.equal(row.sessionsClosed,1);});
-    for(const request of row.wire) at(model,row.thinking==='disabled'?'MA03':'MA04',()=>{
-      assert.equal(request.model,'deepseek-flash');assert.equal(request.stream,true);
-      if(row.thinking==='default') assert(!Object.hasOwn(request,'thinking'));
-      else assert.equal(request.thinking.type,row.thinking);
-      assert.equal(request.tool_choice,row.thinking==='disabled'?'required':'auto');
-    });
-    model.machine.verifyTrace(row.modelTrace);session.machine.verifyTrace(row.sessionTrace);
-    models.push(row.modelTrace);sessions.push(row.sessionTrace);
-  }
-  return {models,sessions};
+  return verifyChiefObservations(data,machines);
 }
 if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.meta.url) {
   const at=process.argv.indexOf('--observed');assert(at>=0&&process.argv[at+1],'--observed <generic observations.json> required');
@@ -156,21 +130,20 @@ if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.m
   assert.throws(()=>verifyGeneric(leaked),error=>error.message.startsWith(session.location('MS05')));
   const duplicated=structuredClone(input);duplicated.observations.find(row=>row.case==='shared-loop').toolExecutions=2;
   assert.throws(()=>verifyGeneric(duplicated),error=>error.message.startsWith(model.location('MA11')));
+  const negativeControls=['illegal-thinking-required','truncated-state-leak','duplicate-tool-effect'];
   const chiefAt=process.argv.indexOf('--chief');
   if(chiefAt>=0) {
     const chief=JSON.parse(await readFile(process.argv[chiefAt+1],'utf8'));
     const actual=verifyChief(chief);
     traces.models.push(...actual.models);traces.sessions.push(...actual.sessions);
-    const corrupt=structuredClone(chief);corrupt.scenarios.find(row=>row.name==='missing-call-rejected').accepted=true;
-    assert.throws(()=>verifyChief(corrupt),error=>error.message.startsWith(model.location('MA08')));
-    const close=structuredClone(chief);close.scenarios[0].sessionsClosed=2;
-    assert.throws(()=>verifyChief(close),error=>error.message.startsWith(session.location('MS07')));
+    negativeControls.push(...verifyChiefNegativeControls(chief,verifyChief,machines));
     model.machine.verifyCoverage(traces.models);
     session.machine.verifyCoverage(traces.sessions);
   }
   const report={status:'passed',observations:input.observations.length,
     modelEdges:[...new Set(traces.models.flat().map(row=>row.event))].sort(),
-    sessionEdges:[...new Set(traces.sessions.flat().map(row=>row.event))].sort(),negativeControls:chiefAt>=0?5:3,
+    sessionEdges:[...new Set(traces.sessions.flat().map(row=>row.event))].sort(),negativeControls:negativeControls.length,
+    negativeControlCases:negativeControls,
     completeModelCoverage:chiefAt>=0,
     note:chiefAt>=0?'Generic and production Chief observations cover both documented machines.':'Generic Harness observations; Chief correction and terminal submission edges are verified separately.'};
   await writeFile(path.join(path.dirname(process.argv[at+1]),chiefAt>=0?'combined-verification.json':'verification.json'),JSON.stringify(report,null,2)+'\n');

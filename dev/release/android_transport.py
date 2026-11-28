@@ -1,5 +1,12 @@
 """Authenticated release-host transport and independent public HTTPS reads."""
 from concurrent.futures import ThreadPoolExecutor
+from public_migration import route_paths
+from public_projection import (PUBLIC_DOWNLOAD_PROTOCOL, PUBLIC_DOWNLOAD_DESCRIPTOR, published_root,
+                               published_directory, descriptor_bytes)
+
+class DownloadRouteUnavailable(ValueError):
+    """The approved public download route is not ready."""
+
 import hashlib
 import ipaddress
 import json
@@ -13,16 +20,10 @@ import tempfile
 import time
 from urllib.parse import urljoin, urlsplit
 import uuid
-
-
-def require(ok, message):
-    if not ok:
-        raise ValueError(message)
-
-
-def sha(path):
-    with path.open("rb") as f:
-        return hashlib.file_digest(f,"sha256").hexdigest()
+from release_protocol import (require, sha, parse_manifest, assets, ANDROID_ASSET_KEYS, ANDROID_UPDATE_KEYS,
+    parse_android_update_manifest, windows_release_name, check_windows_package, parse_windows_release,
+    sealed_windows_assets, channel_manifest_url, artifact_files, validated_publication,
+    validated_route_update, approved_release, verify_route_tools)
 
 
 def prefix_sha(path, size):
@@ -47,131 +48,6 @@ def verify_remote_file(name, digest):
             f'set -- $(sha256sum < {quoted}) && test "$1" = "{digest}")')
 
 
-def parse_manifest(raw):
-    m = json.loads(raw)
-    version,code = m["versionName"],m["versionCode"]
-    require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",version) and type(code) is int and code>0,
-            "Invalid Android version")
-    require(m["apk"]==f"Reduction-v{version}.apk" and re.fullmatch(r"[a-f0-9]{64}",m["sha256"]),
-            "Invalid APK name or SHA-256")
-    patch=m.get("patch")
-    if patch:
-        old=patch["fromVersionCode"]
-        require(type(old) is int and 0<old<code and patch["apk"]==f"patch-{old}-{code}.bin"
-                and re.fullmatch(r"[a-f0-9]{64}",patch["sha256"]),"Invalid Android patch")
-    return m
-
-
-def assets(manifest):
-    return [(m["apk"],m["sha256"]) for m in (manifest,manifest.get("patch")) if m]
-
-
-ANDROID_ASSET_KEYS = frozenset(("assetsVersion", "assetsZip", "assetsSha256", "assetsMinVersionCode"))
-ANDROID_UPDATE_KEYS = frozenset(("versionName", "versionCode", "apk", "sha256", "patch")) | ANDROID_ASSET_KEYS
-PUBLIC_DOWNLOAD_PROTOCOL = "reduction-public-downloads-v1"
-PUBLIC_DOWNLOAD_DESCRIPTOR = {"protocol": PUBLIC_DOWNLOAD_PROTOCOL, "methods": ["GET", "HEAD"], "range": True}
-
-
-def published_root(net):
-    base = net.directory[:-5] if net.channel == "beta" else net.directory
-    root = os.environ.get("REDUCTION_UPDATE_PUBLIC_DIR", base + ".published")
-    path, legacy = PurePosixPath(root), PurePosixPath(base)
-    private = PurePosixPath(base + ".staging")
-    require(path.is_absolute() and str(path) == root and path != legacy and
-            path not in legacy.parents and legacy not in path.parents and ".." not in path.parts and
-            path != private and path not in private.parents and private not in path.parents and
-            not any(char in root for char in "\r\n\0"), "Configure a separate absolute public projection")
-    return root
-
-
-def published_directory(net):
-    return str(PurePosixPath(published_root(net)) / PurePosixPath(urlsplit(net.manifest_url).path.lstrip("/")).parent)
-
-
-class DownloadRouteUnavailable(ValueError):
-    """The fixed public download contract has not been deployed or cannot be read."""
-
-
-def parse_android_update_manifest(raw):
-    m = parse_manifest(raw)
-    require(m.keys() <= ANDROID_UPDATE_KEYS and m["versionCode"] <= 2**31 - 1,
-            "Public Android manifest is incompatible with installed apps")
-    if "patch" in m:
-        patch = m["patch"]
-        require(isinstance(patch, dict) and patch.keys() == {"fromVersionCode", "apk", "sha256"},
-                "Invalid Android patch fields")
-    if ANDROID_ASSET_KEYS & m.keys():
-        require(ANDROID_ASSET_KEYS <= m.keys() and
-                isinstance(m["assetsVersion"], str) and
-                re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", m["assetsVersion"]) and
-                isinstance(m["assetsZip"], str) and m["assetsZip"].strip() and
-                isinstance(m["assetsSha256"], str) and re.fullmatch(r"[a-f0-9]{64}", m["assetsSha256"]) and
-                type(m["assetsMinVersionCode"]) is int and 0 < m["assetsMinVersionCode"] <= 2**31 - 1,
-                "Invalid Android asset bundle fields")
-    return m
-
-
-def windows_release_name(manifest):
-    return f"release-{manifest['versionName']}.json"
-
-
-def check_windows_package(manifest, windows):
-    require(isinstance(windows, dict) and windows.keys() == {"zip", "size", "sha256"} and
-            windows["zip"] == f"Reduction-Windows-x64-v{manifest['versionName']}.zip" and
-            type(windows["size"]) is int and windows["size"] > 0 and
-            re.fullmatch(r"[0-9a-f]{64}", str(windows["sha256"])), "Invalid Windows archive identity")
-    return windows
-
-
-def parse_windows_release(net, raw, manifest, manifest_raw):
-    release = json.loads(raw)
-    require(isinstance(release, dict) and release.keys() == {
-        "schema", "channel", "manifestUrl", "manifestSha256", "sourceVersion", "versionName", "versionCode", "windows"
-    } and release["schema"] == 1 and release["channel"] == net.channel and
-            release["manifestUrl"] == net.manifest_url and
-            release["manifestSha256"] == hashlib.sha256(manifest_raw).hexdigest() and
-            release["versionName"] == manifest["versionName"] and release["versionCode"] == manifest["versionCode"] and
-            re.fullmatch(r"[0-9a-f]{64}", str(release["sourceVersion"])), "Windows metadata belongs to another release")
-    check_windows_package(manifest, release["windows"])
-    return release
-
-
-def sealed_windows_assets(net, stage, raw, manifest, seal):
-    name = windows_release_name(manifest)
-    metadata = (stage / name).read_bytes()
-    digest = hashlib.sha256(metadata).hexdigest()
-    release = parse_windows_release(net, metadata, manifest, raw)
-    windows = release["windows"]
-    require(seal.get("windowsMetadata") == digest and seal.get("windows") == windows["sha256"] and
-            seal["source"] == release["sourceVersion"] and (stage / windows["zip"]).stat().st_size == windows["size"],
-            "Sealed Windows release changed")
-    return [(windows["zip"], windows["sha256"]), (name, digest)]
-
-
-def channel_manifest_url(channel):
-    require(channel in ("beta", "stable"), "Expected beta or stable channel")
-    base = os.environ.get("REDUCTION_UPDATE_MANIFEST", "")
-    url = urlsplit(base)
-    require(url.scheme == "https" and url.hostname and url.username is None and
-            not url.fragment and not url.query and url.path.endswith("/manifest.json"),
-            "Configure an HTTPS release manifest")
-    return base if channel == "stable" else urljoin(base, "beta/manifest.json")
-
-
-def stable_route_config(net):
-    helper = os.environ.get("REDUCTION_UPDATE_STABLE_ROUTE_HELPER", "")
-    before = os.environ.get("REDUCTION_UPDATE_STABLE_ROUTE_CONFIG_SHA256", "")
-    if net.channel != "stable" or not (helper or before):
-        return None
-    path = PurePosixPath(helper)
-    require(net.manifest_url == "https://ai.7-sunday.com/Reduction/manifest.json" and net.directory == "/var/www/Reduction"
-            and path.is_absolute() and str(path) == helper and not helper.startswith("//") and ".." not in path.parts and path.name == "publish-proxy.py"
-            and re.fullmatch(r"/[A-Za-z0-9_./-]+", helper) and not helper.startswith("/var/www/")
-            and re.fullmatch(r"[0-9a-f]{64}", before),
-            "Configure the stable route helper's private absolute path and the reviewed Caddyfile SHA-256")
-    return {"helper": helper, "configSha256": before}
-
-
 class Transport:
     upload_attempts = 4
     upload_timeout = 300
@@ -186,6 +62,9 @@ class Transport:
             return
         require(seal["downloadProtocol"] == PUBLIC_DOWNLOAD_PROTOCOL, "Unknown sealed download protocol")
         require(seal.get("publicRoot") == published_root(self), "Sealed public projection changed")
+        if "routeUpdate" in seal:
+            self.preview_public_routes(seal)
+            return
         descriptor = dict(PUBLIC_DOWNLOAD_DESCRIPTOR, rootSha256=hashlib.sha256(seal["publicRoot"].encode()).hexdigest())
         url = urljoin(self.manifest_url, "downloads-contract.json")
         client = self.asset_client(public=True)
@@ -198,7 +77,7 @@ class Transport:
             require(head.rsplit(b"\n", 1)[-1] == b"200", "Public download HEAD is unavailable")
         except (ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             raise DownloadRouteUnavailable(
-                f"Public download route is not ready: {url}. Deploy services/account/deploy/release_downloads.py before promotion.") from error
+                f"Public download route is not ready: {url}. Deploy the frozen dev/release/publish-routes.py bundle before promotion.") from error
 
     def __init__(self, channel="stable"):
         self.channel = channel
@@ -360,9 +239,9 @@ class Transport:
                 pass
             require(valid, f"Public SHA-256 mismatch: {name}")
 
-    def remote(self,command,capture=False):
+    def remote(self,command,capture=False,*,input_data=None):
         return subprocess.run([self.ssh,*self.options,self.host,command],check=True,
-                              stdout=subprocess.PIPE if capture else None, timeout=self.upload_timeout).stdout
+                              stdout=subprocess.PIPE if capture else None, input=input_data, timeout=self.upload_timeout).stdout
 
     def retry_upload(self, operation):
         for attempt in range(self.upload_attempts):
@@ -422,48 +301,126 @@ class Transport:
 
         self.retry_upload(transfer)
 
+    def preview_public_routes(self, seal):
+        """No approval or public write: prove the sealed route plan can be validated before prompting."""
+        route = validated_route_update(self, seal)
+        helper = PurePosixPath(route["helper"])
+        evidence = helper.parent / ("preview-" + seal["manifest"])
+        guards = [verify_remote_file(str(helper.parent / name), digest) for name, digest in route["tools"].items()]
+        command = ("set -eu; " + "; ".join(guards) + "; /usr/bin/python3 -I -B " +
+                   shlex.quote(str(helper)) + " --preview --evidence " + shlex.quote(str(evidence)))
+        try:
+            result = json.loads(self.remote(command, capture=True, input_data=json.dumps(seal).encode()))
+            require(result.get("status") in ("validated-only", "already-configured") and
+                    result.get("manifestSha256") == seal["manifest"] and result.get("transaction") is None and
+                    result.get("paths") == route_paths(seal),
+                    "Unapproved route preview differs from the sealed plan")
+        except (ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            raise DownloadRouteUnavailable("Frozen release route preview failed before confirmation") from error
+
+    def preflight_public_routes(self, stage, raw, manifest, seal, release_id):
+        if "publication" not in seal:
+            return
+        publication = validated_publication(self, stage, raw, manifest, seal)
+        if "routeUpdate" in seal:
+            route = validated_route_update(self, seal)
+            verify_route_tools(stage, seal)
+            approval = json.loads((stage / "approved.json").read_bytes())
+            approved_release(seal, approval, release_id)
+            helper = PurePosixPath(route["helper"])
+            evidence = helper.parent / f"route-{self.channel}-{seal['version']}-{release_id}"
+            guards = [verify_remote_file(str(helper.parent / name), digest) for name, digest in route["tools"].items()]
+            command = ("set -eu; " + "; ".join(guards) + "; /usr/bin/python3 -I -B " +
+                       shlex.quote(str(helper)) + (" --initialize" if "downloadProtocol" in seal else " --preflight") +
+                       " --transaction " + shlex.quote(release_id) +
+                       " --evidence " + shlex.quote(str(evidence)))
+            payload = json.dumps(dict(seal=seal, approval=approval), separators=(",", ":")).encode()
+            result = json.loads(self.retry_upload(lambda: self.remote(command, capture=True, input_data=payload)))
+            require(result.get("status") in ("validated-only", "already-configured", "applied") and
+                    result.get("transaction") == release_id and result.get("manifestSha256") == seal["manifest"] and
+                    result.get("paths") == route_paths(seal),
+                    "Public download route preflight differs from the approved release")
+            return
+        # OPTIONS advertises the exact read rule even when the future file does not exist.
+        # It is not a substitute for the later complete public GET and SHA-256 check.
+        for entry in publication["artifacts"]:
+            answer = subprocess.check_output([
+                *self.asset_client(public=True), "--no-fail", "--max-time", "45", "--max-filesize", "65536",
+                "--request", "OPTIONS", "--dump-header", "-", "--output", "NUL" if self.windows else os.devnull,
+                "--write-out", "\n%{http_code}", urljoin(self.manifest_url, entry["name"])])
+            headers, status = answer.rsplit(b"\n", 1)
+            allowed = re.findall(rb"(?im)^allow:\s*([^\r\n]+)", headers)
+            methods = sorted(item.strip() for value in allowed for item in value.split(b","))
+            require(status.strip() == b"405" and methods == [b"GET", b"HEAD"],
+                    f"Public download routes are not ready before upload: {entry['path']}")
+
+    def ensure_public_routes(self, stage, raw, manifest, seal, release_id, preflight, nonce, locked, check):
+        publication = validated_publication(self, stage, raw, manifest, seal)
+        if "routeUpdate" not in seal:
+            if "publication" not in seal:
+                return []  # Historical declarations never gain new route-write authority.
+            missing = []
+            for entry in publication["artifacts"]:
+                if entry["kind"] == "manifest":
+                    continue  # A first beta pointer does not exist until the later CAS.
+                # The existing full-GET checks below verify content once; probe HEAD availability here.
+                for method in ("HEAD",):
+                    status = subprocess.check_output([
+                        *self.asset_client(public=True), "--no-fail", "--max-time", "45", "--head",
+                        "--request", method, "--output", "NUL" if self.windows else os.devnull,
+                        "--write-out", "%{http_code}", urljoin(self.manifest_url, entry["name"])]).strip()
+                    if status in (b"404", b"405"):
+                        missing.append((entry["path"], method))
+                    else:
+                        require(status == b"200", f"Public artifact {method} HTTP {status!r}: {entry['name']}")
+            require(not missing, "Missing approved exact GET/HEAD routes: " + repr(missing))
+            return []
+        route = validated_route_update(self, seal)
+        approval_path = stage / "approved.json"
+        require(approval_path.is_file() and not approval_path.is_symlink(), "Missing desktop approval")
+        approval = json.loads(approval_path.read_bytes())
+        approved_release(seal, approval, release_id)
+        # Copies inside the existing private upload transaction are requests, never another approval ledger.
+        private_records = ["seal.json", "approved.json"]
+        for name in private_records:
+            require((stage / name).is_file() and not (stage / name).is_symlink(), "Missing route input")
+            self.stage_file(preflight, nonce, stage / name, sha(stage / name), immutable=False)
+        helper = PurePosixPath(route["helper"])
+        transaction = PurePosixPath(self.staging_directory) / nonce
+        evidence = helper.parent / f"route-{self.channel}-{seal['version']}-{release_id}"
+        guards = [verify_remote_file(str(helper.parent / name), digest) for name, digest in route["tools"].items()]
+        guards.extend(verify_remote_file(str(transaction / name), sha(stage / name)) for name in
+                      ["seal.json", "approved.json", "manifest.json"])
+        destination = published_directory(self) if "downloadProtocol" in seal else self.directory
+        guards.extend(verify_remote_file(str(PurePosixPath(destination)/entry["name"]), entry["sha256"]) for entry in
+                      publication["artifacts"] if entry["kind"] != "manifest")
+        arguments = ["--seal", str(transaction / "seal.json"), "--approval", str(transaction / "approved.json"),
+                     "--manifest", str(transaction / "manifest.json"), "--directory", destination,
+                     "--transaction", release_id, "--evidence", str(evidence)]
+        command = (locked + check + "; " + "; ".join(guards) + "; /usr/bin/python3 -I -B " +
+                   shlex.quote(str(helper)) + " " + " ".join(shlex.quote(value) for value in arguments))
+        self.retry_upload(lambda: self.remote(command))
+        return private_records
+
     def verify_metadata_before_switch(self, stage, name, digest, seal, release_id):
         size = (stage / name).stat().st_size
         with tempfile.TemporaryDirectory(dir=stage.parent) as probe:
-            dest = Path(probe) / name
             try:
-                self.download(name, digest, dest, expected_size=size)
+                self.download(name, digest, Path(probe) / name, expected_size=size)
                 return
             except subprocess.CalledProcessError as error:
-                if self.channel != "stable" or error.returncode != 22 or "downloadProtocol" in seal:
+                if error.returncode != 22:
                     raise
-            # GET may fail for reasons other than a missing route. Only a missing exact path can trigger a change.
-            status = subprocess.check_output([*self.asset_client(public=True), "--no-fail", "--max-time", "45", "--max-filesize", "65536",
-                                              "--output", "NUL" if self.windows else os.devnull, "--write-out", "%{http_code}",
-                                              urljoin(self.manifest_url, name)]).strip()
+            status = subprocess.check_output([
+                *self.asset_client(public=True), "--no-fail", "--max-time", "45", "--max-filesize", "65536",
+                "--output", "NUL" if self.windows else os.devnull, "--write-out", "%{http_code}",
+                urljoin(self.manifest_url, name)]).strip()
             if status in (b"404", b"405"):
-                route = seal.get("metadataRoute")
-                configured = stable_route_config(self) if isinstance(route, dict) else None
-                version = seal["version"]
-                require(configured and isinstance(route, dict) and
-                        re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) and name == f"release-{version}.json" and
-                        re.fullmatch(r"[0-9a-f]{32}", release_id) and seal.get("windowsMetadata") == digest and
-                        re.fullmatch(r"[0-9a-f]{64}", str(seal.get("baseline"))) and
-                        route == dict(configured, helperSha256=route.get("helperSha256")) and
-                        re.fullmatch(r"[0-9a-f]{64}", str(route.get("helperSha256"))),
-                        f"Public metadata unavailable: {name}. Check the approved exact GET/HEAD route with "
-                        f"publish-proxy.py --sidecar-version {version} before retrying this sealed release.")
-                receipt = stage / "approved.json"
-                approval = json.loads(receipt.read_bytes()) if receipt.is_file() and not receipt.is_symlink() else {}
-                require(approval.get("review") == seal and approval.get("transaction") == release_id and
-                        re.fullmatch(r"S-1-[0-9-]+", str(approval.get("sid", ""))),
-                        "The exact stable metadata route requires this candidate's desktop approval")
-                helper = configured["helper"]
-                evidence = PurePosixPath(helper).parent / f"route-{version}-{release_id}"
-                command = (f"set -eu; cd {shlex.quote(self.directory)}; exec 9<.; flock -w 45 9; "
-                           f"{verify_remote_file('manifest.json', seal['baseline'])}; {verify_remote_file(name, digest)}; "
-                           f"{verify_remote_file(helper, route['helperSha256'])}; "
-                           f"/usr/bin/python3 -I -B {shlex.quote(helper)} --sidecar-version {version} "
-                           f"--expected-sha256 {configured['configSha256']} --evidence {shlex.quote(str(evidence))}")
-                self.retry_upload(lambda: self.remote(command))
-            else:
-                require(status == b"200", f"Public metadata HTTP {status!r}: {name}")
-            self.download(name, digest, dest, expected_size=size)
+                if "metadataRoute" in seal:
+                    raise ValueError("Historical metadata route approval is read-only; use its original frozen publisher")
+                raise ValueError(f"Public metadata unavailable: {name}; prepare the exact release GET/HEAD routes")
+            require(status == b"200", f"Public metadata HTTP {status!r}: {name}")
+            self.download(name, digest, Path(probe) / name, expected_size=size)
 
     def upload(self,stage,baseline_hash,raw,manifest,session=None,*,seal):
         """Immutable version files first. Compare-and-swap the live manifest last."""
@@ -480,20 +437,19 @@ class Transport:
                 seal.get("android") == manifest["sha256"] and seal.get("version") == manifest["versionName"] and
                 seal.get("code") == manifest["versionCode"] and
                 re.fullmatch(r"[0-9a-f]{64}", str(seal.get("source"))), "Sealed manifest belongs to another release")
+        publication = validated_publication(self, stage, raw, manifest, seal)
         android_assets = dict(assets(manifest))
-        names = list(android_assets.items())
+        names = [(entry["name"], entry["sha256"]) for entry in publication["artifacts"] if entry["kind"] != "manifest"]
         if seal.get("platforms") == ["android"]:
             require(self.channel == "stable" and "windows" not in seal and "windowsMetadata" not in seal,
                     "Invalid Android-only release")
             prior, previous = self.manifest()
             require(hashlib.sha256(prior).hexdigest() == baseline_hash and self.windows_release(prior, previous) is None,
                     "Android-only promotion requires its original Android-only baseline")
-        else:
-            require("platforms" not in seal, "Invalid release platform selection")
-            names.extend(sealed_windows_assets(self, stage, raw, manifest, seal))
         require((stage/"manifest.json").read_bytes() == raw and
                 all(sha(stage/name) == digest for name,digest in names), "Sealed artifacts changed")
         self.verify_download_route(seal)
+        self.preflight_public_routes(stage, raw, manifest, seal, release_id)
         destination = published_directory(self) if "downloadProtocol" in seal else self.directory
         nonce=".release-"+release_id
         manifest_hash=hashlib.sha256(raw).hexdigest()
@@ -549,6 +505,9 @@ class Transport:
             cmds += [f'if test ! -e {quoted_target} && test ! -L {quoted_target}; then {verify_remote_file(staged,h)}; '
                      f'chmod 644 {shlex.quote(staged)}; mv -n -- {shlex.quote(staged)} {quoted_target}; fi', verify_remote_file(target,h)]
         self.retry_upload(lambda: self.remote(locked+check+"; "+immutable_checks+"; "+"; ".join(cmds)))
+        private_records = self.ensure_public_routes(stage, raw, manifest, seal, release_id, preflight, nonce, locked, check)
+        if "downloadProtocol" in seal:
+            self.verify_download_route({k:v for k,v in seal.items() if k != "routeUpdate"})
         for n,h in names:
             if n == windows_release_name(manifest):
                 # This small document is the Windows client's public pointer. Compare its actual GET before cutover.
@@ -562,7 +521,7 @@ class Transport:
         # A lost SSH exit acknowledgement after the rename can safely retry the
         # readback. A genuinely different live manifest must still win the CAS.
         verified_assets="; ".join(verify_remote_file(str(PurePosixPath(destination)/n),h) for n,h in names)
-        leftovers=" ".join(shlex.quote(f"{transaction_path}/{n}") for n,h in [*names,("manifest.json",manifest_hash)])
+        leftovers=" ".join(shlex.quote(f"{transaction_path}/{n}") for n in [*(name for name, _ in names), "manifest.json", *private_records])
         staged_manifest = f"{transaction_path}/manifest.json"
         self.retry_upload(lambda: self.remote(
             locked+immutable_checks+"; "+verified_assets+"; "

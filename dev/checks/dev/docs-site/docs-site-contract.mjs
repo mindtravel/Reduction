@@ -78,6 +78,7 @@ const languageTraces=[];
 const viewportEvidence=[];
 const diagnosticEvidence=[];
 const modelBoundaryEvidence=[];
+const addedStateEvidence=[];
 const protocolSource=await readFile(new URL('../../../../docs/plugin/harness/model-harness-protocol.md',import.meta.url),'utf8');
 const translationReviews=JSON.parse(await readFile(new URL('../../../docs-site/translations.json',import.meta.url),'utf8'));
 const protocolSourceSha256=createHash('sha256').update(protocolSource.replace(/\r\n/g,'\n')).digest('hex');
@@ -189,6 +190,76 @@ async function checkLanguages(page,url,width) {
   unchecked.push({event:'L06',state:'Reading'});
   languageContract.machine.verifyTrace(unchecked);languageTraces.push(unchecked);
   console.log('Verified language switching, sections and explicit translation status at '+width+'px');
+}
+
+
+async function checkAddedStateDocuments(page,base,width,errors) {
+  const targets=[
+    {prefix:'MR',route:'/plugin/standard/settings/model-resolution',heading:'状态机',diagrams:2,index:0,inspect:[0,1],edges:8},
+    {prefix:'CE',route:'/data/storage/card-management',heading:'网页卡片编辑会话',diagrams:6,index:5,inspect:[5],edges:15},
+    {prefix:'MT',route:'/plugin/model/model-harness-boundary',heading:'模型传输状态机',diagrams:4,index:3,inspect:[3],edges:6},
+  ];
+  const failures=[];
+  for(const target of targets) {
+    const evidence={prefix:target.prefix,heading:target.heading,width};
+    try {
+      await page.goto(new URL(target.route+'#'+encodeURIComponent(target.heading),base).href);
+      await page.waitForFunction(expected=>document.querySelectorAll('main article .docusaurus-mermaid-container > svg').length===expected,{},target.diagrams);
+      await page.evaluate(async()=>{await document.fonts.ready;await new Promise(requestAnimationFrame);});
+      Object.assign(evidence,await page.evaluate(target=>{
+        const diagrams=[...document.querySelectorAll('main article .docusaurus-mermaid-container > svg')];
+        const heading=document.getElementById(target.heading);
+        return {pageWidth:document.documentElement.scrollWidth,headingText:heading?.textContent,
+          headingTop:heading?.getBoundingClientRect().top,diagrams:diagrams.length,
+          errorDiagrams:diagrams.filter(svg=>svg.querySelector('.error-icon')).length,
+          emptyDiagrams:diagrams.filter(svg=>!svg.querySelector('g.node,g.statediagram-state')).length,
+          inspected:target.inspect.map(index=>{
+            const svg=diagrams[index],panel=svg.parentElement,box=svg.getBoundingClientRect(),view=svg.viewBox.baseVal;
+            const overflow=panel.scrollWidth-panel.clientWidth;
+            panel.scrollLeft=overflow;const reached=panel.scrollLeft;panel.scrollLeft=0;
+            const labels=[...svg.querySelectorAll('text,.nodeLabel,.edgeLabel')];
+            const boxes=[...svg.querySelectorAll('g.edgeLabel,g.node,g.statediagram-state')].map(element=>({element,
+              box:element.getBoundingClientRect(),label:element.textContent.trim().slice(0,140)}));
+            const overlaps=[];
+            for(let a=0;a<boxes.length;a++)for(let b=a+1;b<boxes.length;b++){
+              const left=boxes[a],right=boxes[b];
+              if(left.element.contains(right.element)||right.element.contains(left.element))continue;
+              if(Math.min(left.box.right,right.box.right)-Math.max(left.box.left,right.box.left)>2&&
+                 Math.min(left.box.bottom,right.box.bottom)-Math.max(left.box.top,right.box.top)>2)overlaps.push([left.label,right.label]);
+            }
+            return {index,labels:svg.textContent,overlaps,panelWidth:panel.clientWidth,overflow,reached,
+              smallestFont:Math.min(...labels.map(label=>parseFloat(getComputedStyle(label).fontSize)*
+                Math.min(box.width/view.width,box.height/view.height)))};
+          })};
+      },target));
+      await page.screenshot({path:path.join(build,'state-'+target.prefix+'-'+width+'.png'),fullPage:false});
+      const svg=await page.$$eval('main article .docusaurus-mermaid-container > svg',
+        (nodes,index)=>new XMLSerializer().serializeToString(nodes[index]),target.index);
+      await writeFile(path.join(build,'state-'+target.prefix+'-'+width+'.svg'),svg);
+      assert.equal(evidence.diagrams,target.diagrams);
+      assert.equal(evidence.errorDiagrams,0);assert.equal(evidence.emptyDiagrams,0);
+      assert.equal(evidence.headingText.replaceAll('\u200b',''),target.heading);
+      assert(evidence.headingTop>=0&&evidence.headingTop<=180,target.prefix+' anchor moved after rendering: '+evidence.headingTop);
+      assert(evidence.pageWidth<=width+1,target.prefix+' page must not overflow');
+      const state=evidence.inspected.find(item=>item.index===target.index);
+      for(let edge=1;edge<=target.edges;edge++) assert(state.labels.includes(target.prefix+String(edge).padStart(2,'0')),
+        'Rendered '+target.prefix+' diagram omitted '+target.prefix+String(edge).padStart(2,'0'));
+      for(const diagram of evidence.inspected) {
+        assert.deepEqual(diagram.overlaps,[],target.prefix+' labels must not overlap states or labels');
+        assert(diagram.smallestFont>=15.9,target.prefix+' labels must retain 16px glyphs: '+diagram.smallestFont);
+        assert(diagram.panelWidth<=width+1&&Math.abs(diagram.reached-diagram.overflow)<=1,
+          target.prefix+' diagram must scroll within its own panel');
+      }
+      assert.deepEqual(errors,[],target.prefix+' documentation must load without browser/resource errors');
+      evidence.status='passed';
+    } catch(error) {
+      evidence.status='failed';evidence.error=error.stack;failures.push(target.prefix+': '+error.message);
+      await page.screenshot({path:path.join(build,'state-'+target.prefix+'-failure-'+width+'.png'),fullPage:false});
+    }
+    addedStateEvidence.push(evidence);
+    await writeFile(path.join(build,'added-state-check.json'),JSON.stringify(addedStateEvidence,null,2)+'\n');
+  }
+  assert.deepEqual(failures,[],'New state diagrams must satisfy their full rendering and overlap contract');
 }
 
 const chrome = process.env.CHROME_PATH || process.env.REDUCTION_TEST_BROWSER ||
@@ -312,10 +383,12 @@ try {
       await page.screenshot({path:path.join(build,'diagnostics-'+width+'.png'),fullPage:false});
       diagnosticEvidence.push({width,...diagnostic});
       console.log('Verified diagnostic specification and three state diagrams at ' + width + 'px');
+      await checkAddedStateDocuments(page,preview.url,width,errors);
       for (const locale of ['zh','en']) {
         const route=(locale==='en'?'/en':'')+'/plugin/model/model-harness-boundary';
+        const expectedBoundaryDiagrams=locale==='zh'?4:3;
         await page.goto(new URL(route,preview.url).href);
-        await page.waitForFunction(()=>document.querySelectorAll('main article .docusaurus-mermaid-container > svg').length===3);
+        await page.waitForFunction(expected=>document.querySelectorAll('main article .docusaurus-mermaid-container > svg').length===expected,{},expectedBoundaryDiagrams);
         await page.evaluate(async()=>{await document.fonts.ready;await new Promise(requestAnimationFrame);});
         const boundary=await page.evaluate(()=>{
           const diagrams=[...document.querySelectorAll('main article .docusaurus-mermaid-container > svg')];
@@ -341,7 +414,9 @@ try {
           })};
         });
         assert(boundary.pageWidth<=width+1,'Model documentation must not overflow the page');
-        assert.equal(boundary.diagrams.length,3);
+        assert.equal(boundary.diagrams.length,expectedBoundaryDiagrams);
+        if(locale==='zh') for(let edge=1;edge<=6;edge++) assert(boundary.diagrams[3].labels.includes('MT'+String(edge).padStart(2,'0')),
+          'Rendered transport diagram omitted MT'+String(edge).padStart(2,'0'));
         for(let edge=1;edge<=13;edge++) assert(boundary.diagrams[1].labels.includes('MA'+String(edge).padStart(2,'0')),
           'Rendered model diagram omitted MA'+String(edge).padStart(2,'0'));
         for(let edge=1;edge<=9;edge++) assert(boundary.diagrams[2].labels.includes('MS'+String(edge).padStart(2,'0')),
@@ -374,7 +449,7 @@ try {
   const languageEdges=languageContract.machine.verifyCoverage(languageTraces);
   assert.throws(()=>languageContract.machine.verifyTrace([{event:'L03',state:'Translated'}]),/L03/);
   await writeFile(path.join(build,'documentation-check.json'),JSON.stringify({
-    checkedAt:new Date().toISOString(),languageEdges,languageTraces,viewportEvidence,diagnosticEvidence,modelBoundaryEvidence,protocolTranslation,
+    checkedAt:new Date().toISOString(),languageEdges,languageTraces,viewportEvidence,diagnosticEvidence,modelBoundaryEvidence,addedStateEvidence,protocolTranslation,
     negativeControl:'L03 cannot claim a missing translation is translated',
   },null,2)+'\n');
 } finally {

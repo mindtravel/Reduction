@@ -43,6 +43,19 @@ internal class ChiefNetworkRetry(
         }
     }
 
+    /** The shared Harness retries one inference while keeping earlier executed receipts intact. */
+    fun policy() = object : com.mindtravel.reduction.harness.loop.HarnessRetryPolicy {
+        override val maximumAttempts = delays.size + 1
+        override fun delay(failure: Exception, failedAttempt: Int): Long? {
+            cancellation.ensureActive()
+            checkActive()
+            if (!transient(failure) || failedAttempt > delays.size) return null
+            recordRetry(failedAttempt)
+            return delays[failedAttempt - 1]
+        }
+        override fun exhausted(failure: Exception): Exception = if (transient(failure)) Exhausted(failure) else failure
+    }
+
     private companion object {
         val delays = longArrayOf(15_000, 30_000, 60_000)
         fun transient(error: Exception): Boolean = when (error) {

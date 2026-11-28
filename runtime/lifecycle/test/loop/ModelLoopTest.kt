@@ -197,4 +197,135 @@ class ModelLoopTest {
         assertEquals("receipt", seen.final!!.messages.last().content)
         assertTrue(seen.final!!.tools.isEmpty())
     }
+
+    @Test fun structuredStageUsesOneHistoryAndCorrectionBudgetAcrossReadsAndQueryLimit() {
+        val submit = ToolSpec.fromDeclaration(JSONObject("""{"type":"function","name":"submit","parameters":{"type":"object","properties":{"value":{"type":"string"}},"required":["value"],"additionalProperties":false}}"""))
+        val read = ToolSpec.fromDeclaration(JSONObject("""{"type":"function","name":"read","parameters":{"type":"object","properties":{"value":{"type":"string"}},"required":["value"],"additionalProperties":false}}"""))
+        for (rejectAgain in listOf(false, true)) {
+            var requests = 0
+            var queryEffects = 0
+            var reads = 0
+            var prior = emptyList<ChatMessage>()
+            val budget = ToolRoundBudget(1)
+            val observed = mutableListOf<String?>()
+            val session = Session { request, emit ->
+                assertEquals(ToolRequirement.REQUIRED, request.requirement)
+                assertEquals(prior, request.messages.take(prior.size))
+                prior = request.messages
+                assertEquals(observed.last(), request.diagnosticRequestId)
+                when (++requests) {
+                    1 -> calls(emit, id = "query")
+                    2 -> {
+                        assertFalse(request.tools.any { it.name == "lookup" })
+                        assertEquals("query-receipt", request.messages.last().content)
+                        calls(emit, """{"value":"bad"}""", "rejected", "submit")
+                    }
+                    3 -> {
+                        assertEquals(0, budget.remaining)
+                        val refused = request.messages.single { it.toolCallId == "rejected" }
+                        assertEquals("business-reject-marker", refused.content)
+                        assertEquals(Role.USER, request.messages.last().role)
+                        calls(emit, """{"value":"page"}""", "page", "read")
+                    }
+                    4 -> {
+                        assertEquals("actual-page-marker", request.messages.last().content)
+                        assertEquals("page", request.messages.last().toolCallId)
+                        calls(emit, """{"value":"final"}""", "final", "submit")
+                    }
+                    else -> error("Correction budget was reset after material page")
+                }
+            }
+            val port = object : HarnessTools {
+                override fun declarations() = listOf(tool, submit, read)
+                override fun usesRoundBudget(name: String) = name == tool.name
+                override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult = when (call.name) {
+                    "lookup" -> { queryEffects++; HarnessToolResult("query-receipt", true) }
+                    "read" -> { reads++; HarnessToolResult("actual-page-marker", true) }
+                    else -> if (call.id == "rejected" || rejectAgain)
+                        HarnessToolResult("business-reject-marker", false, correction = IllegalArgumentException("business-reject-marker"))
+                    else HarnessToolResult("accepted", true, completion = "validated-form")
+                }
+            }
+            val policy = object : HarnessPolicy {
+                override val correctionLimit = 1
+                override val continueAfterToolBudget = true
+                override val propagateFailures = true
+                override fun correction(failure: Exception) = "Correct: " + failure.message
+            }
+            val loop = ModelLoop(session, port, object : HarnessHooks {
+                override fun request(round: Int, attempt: Int, input: ModelInput) { observed += input.diagnosticRequestId }
+            }, budget, policy = policy)
+            if (rejectAgain) assertEquals("business-reject-marker",
+                assertThrows(IllegalArgumentException::class.java) { loop.run(input(ToolRequirement.REQUIRED)) }.message)
+            else assertEquals("validated-form", loop.run(input(ToolRequirement.REQUIRED)))
+            assertEquals(4, requests); assertEquals(4, observed.size)
+            assertEquals(1, queryEffects); assertEquals(1, reads); assertEquals(0, budget.remaining)
+            assertEquals(0, session.closes)
+        }
+    }
+
+    @Test fun protocolCorrectionAppendsInstructionWithoutInventingExecutionReceipts() {
+        var requests = 0
+        var effects = 0
+        val session = Session { request, emit ->
+            if (++requests == 1) {
+                emit(ChatStreamEvent.ToolCallDelta(0, "duplicate", "lookup", """{"topic":"one"}"""))
+                emit(ChatStreamEvent.ToolCallDelta(1, "duplicate", "lookup", """{"topic":"two"}"""))
+                emit(ChatStreamEvent.Finished("tool_calls")); emit(ChatStreamEvent.Done)
+            } else {
+                assertEquals(2, requests)
+                assertTrue(request.messages.none { it.role == Role.TOOL || it.toolCalls.isNotEmpty() })
+                assertEquals(input().messages.single(), request.messages.first())
+                assertEquals("correct invalid protocol", request.messages.last().content)
+                calls(emit, id = "valid")
+            }
+        }
+        val loop = ModelLoop(session, object : HarnessTools {
+            override fun declarations() = listOf(tool)
+            override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
+                effects++
+                return HarnessToolResult("actual", true, completion = "done")
+            }
+        }, policy = object : HarnessPolicy {
+            override val correctionLimit = 1
+            override fun correction(failure: Exception) = "correct invalid protocol"
+        })
+        assertEquals("done", loop.run(input(ToolRequirement.REQUIRED)))
+        assertEquals(1, effects); assertEquals(2, requests)
+    }
+
+    @Test fun networkRetryAfterAReceiptRepeatsOnlyInferenceAndNeverTheTool() {
+        var requests = 0
+        var effects = 0
+        var failedHistory: List<ChatMessage>? = null
+        val session = Session { request, emit ->
+            when (++requests) {
+                1 -> calls(emit, id = "once")
+                2 -> {
+                    failedHistory = request.messages
+                    throw NetworkException("after receipt")
+                }
+                3 -> {
+                    assertEquals(failedHistory, request.messages)
+                    assertEquals("actual-once", request.messages.single { it.toolCallId == "once" }.content)
+                    emit(ChatStreamEvent.Content("done")); emit(ChatStreamEvent.Finished("stop")); emit(ChatStreamEvent.Done)
+                }
+                else -> error("extra inference")
+            }
+        }
+        val seen = Observations()
+        ModelLoop(session, object : HarnessTools {
+            override fun declarations() = listOf(tool)
+            override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
+                effects++
+                return HarnessToolResult("actual-once", true)
+            }
+        }, seen, pause = {}, retry = object : HarnessRetryPolicy {
+            override val maximumAttempts = 4
+            override fun delay(failure: Exception, failedAttempt: Int) = if (failedAttempt < maximumAttempts) 0L else null
+        }).run(input())
+        assertEquals("done", seen.completed)
+        assertEquals(1, effects); assertEquals(3, requests); assertEquals(1, seen.retries)
+    }
+
 }

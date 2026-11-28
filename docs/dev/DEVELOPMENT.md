@@ -9,7 +9,7 @@
 | 要改什么 | 代码入口 |
 |---|---|
 | Android、Windows 桌面、Apple 的界面接入、权限或安装 | [Android](../../platform/android) · [Windows 桌面](../../platform/windows) · `device/apple/` 为预留目录 |
-| 两端共用的对话和界面、个人库同步、卡片、媒体或存储 | [shared/](../../shared) |
+| 两端共用的对话和界面、个人库同步、卡片、媒体或存储 | [运行机制](../../runtime) · [数据](../../data) · [标准插件](../../plugin/standard) |
 | Agent 的能力 | [公共契约](../../plugin/skill)、[提示词](../../plugin/skill)、[工具](../../plugin/tool)、[技能](../../plugin/skill)、[任务执行](../../plugin/harness) |
 | 账号服务、设备授权或按账号转发的同步请求 | [services/account/](../../services/account) |
 | 构建 Android 安装包、启动 WSL 或 Linux 桌面后端 | [scripts/](../../scripts) |

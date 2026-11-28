@@ -16,6 +16,7 @@ const editorModules = new Set([
   'js/features/cards/card-lifecycle.js', 'js/features/cards/merge.js',
   'js/core/card-media.js', 'js/features/cards/multilingual-pdf/pdf-card-protocol.js',
   'js/features/cards/multilingual-pdf/pdf-layout-blocks.js', 'js/features/cards/card-write.js',
+  'js/features/cards/card-write-queue.js', 'js/features/cards/card-write-contract.js',
 ]);
 
 function browserPath() {

@@ -212,13 +212,16 @@ class CardRepository(
             store.transaction {
                 if (request.scope != editorCardScope(libraryId))
                     return@transaction editorWriteResult("scope_changed") to false
-                retryableCardWrite("editor:" + request.operationId, request.signature()) { applyEditorCardWrite(request) }
+                retryableCardWrite("editor:" + request.operationId, request.signature(),
+                    readReceipt = { raw -> requireNotNull(CardWriteContract.parse(raw, request.action)) { "Invalid card-write receipt" } }) {
+                    CardWriteContract.requireReceipt(applyEditorCardWrite(request), request.action)
+                }.also { CardWriteContract.requireReceipt(it.first, request.action) }
             }
         } catch (failure: CardLifecycleException) {
             if (failure.code != "operation_conflict") throw failure
             return editorWriteResult(failure.code).toString()
         }
-        if (first && result.optString("status") in setOf("created", "saved", "saved-move-rejected", "moved", "deleted", "restored"))
+        if (first && CardWriteContract.classify(result, request.action) == "success")
             notifyChanges(listOf(result.getString("cardId")))
         return result.toString()
     }
@@ -266,7 +269,7 @@ class CardRepository(
             put("revision", it.lifecycleRevision())
             put("attachmentIds", JSONArray(it.attachments.map { ref -> ref.id.value }))
         }
-    }
+    }.also { CardWriteContract.requireReceipt(it) }
 
     fun lifecycleRevision(reference: String): String = store.transaction {
         (findCard(reference) ?: throw CardLifecycleException("not_found","卡片不存在")).lifecycleRevision()

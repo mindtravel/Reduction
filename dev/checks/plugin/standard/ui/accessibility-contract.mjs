@@ -123,9 +123,26 @@ try {
     window.Native.onPcConnection('connected');
     window.Native.onUpdateState('ready', '1.0', 100);
   });
-  await accessible('pcPill', 'button', '已连接 电脑连接状态');
+  await accessible('pcPill', 'button', '检查中 电脑连接状态');
+  await page.evaluate(() => {
+    window.__pcCheck = {state:'connected', transport:'ssh', sshConnected:true,
+      generation:1, checkedAt:Date.now(), message:''};
+    window.__pcCheckExpiry = performance.now() + 15000;
+    window.Android.pcState = () => window.__pcCheck.state;
+    window.Android.pcConnectionStatus = () => JSON.stringify({...window.__pcCheck,
+      validForMs:Math.max(0, window.__pcCheckExpiry - performance.now())});
+    window.Native.onPcConnection('connected');
+  });
+  await accessible('pcPill', 'button', '已验证 电脑连接状态');
+  await page.evaluate(() => {
+    window.__pcCheckExpiry = performance.now() - 1;
+    window.Native.onPcConnection('connected');
+  });
+  await accessible('pcPill', 'button', '检查中 电脑连接状态');
   await accessible('updatePill', 'button', '可更新 软件更新');
   await page.evaluate(() => {
+    window.__pcCheck = {state:'disconnected', transport:'ssh', sshConnected:false,
+      generation:2, checkedAt:null, message:''};
     window.Native.onPcConnection('offline');
     window.Native.onUpdateState('idle', '', 0);
   });

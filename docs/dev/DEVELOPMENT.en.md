@@ -9,7 +9,7 @@ For people reading and changing the code: feature details, code structure, build
 | What you are changing | Where to start |
 |---|---|
 | Android, Windows desktop or Apple host integration, permissions and installation | [Android](../../platform/android) · [Windows desktop](../../platform/windows) · `device/apple/` is reserved |
-| Shared conversation UI, personal library sync, cards, media or storage | [shared/](../../shared) |
+| Shared conversation UI, personal library sync, cards, media or storage | [Runtime](../../runtime) · [data](../../data) · [standard plugins](../../plugin/standard) |
 | Agent capabilities | [Core contracts](../../plugin/skill), [prompts](../../plugin/skill), [tools](../../plugin/tool), [skills](../../plugin/skill) and [task execution](../../plugin/harness) |
 | Accounts, device authorization or authenticated sync forwarding | [services/account/](../../services/account) |
 | Build the Android APK or start the WSL/Linux desktop backend | [scripts/](../../scripts) |

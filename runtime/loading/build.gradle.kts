@@ -19,11 +19,11 @@ dependencies {
     compileOnly("androidx.annotation:annotation-jvm:1.8.1")
 }
 
-val bundleReleaseDefaults by tasks.registering(Sync::class) {
+val bundleModelCatalog by tasks.registering(Sync::class) {
     from(rootProject.layout.projectDirectory.dir("dev/release/config")) {
-        include("settings.json", "model-plugins.json")
+        include("model-plugins.json")
         into("release")
     }
     into(layout.buildDirectory.dir("generated/releaseResources"))
 }
-sourceSets.main { resources.srcDir(bundleReleaseDefaults) }
+sourceSets.main { resources.srcDir(bundleModelCatalog) }

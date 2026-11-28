@@ -7,7 +7,8 @@ import json
 import os
 from pathlib import Path
 from source_archive import unpack_source
-from source_layout import source_path
+from source_layout import source_layout
+from public_projection import PUBLIC_DOWNLOAD_PROTOCOL, add_descriptor, published_root
 import re
 import shutil
 import stat
@@ -17,9 +18,11 @@ import tempfile
 import uuid
 
 from android_publish import locked, read, save
-from android_transport import (ANDROID_UPDATE_KEYS, PUBLIC_DOWNLOAD_PROTOCOL, Transport, assets, check_windows_package,
+from android_transport import (ANDROID_UPDATE_KEYS, Transport, assets, check_windows_package,
                                parse_android_update_manifest, parse_manifest, require, sealed_windows_assets,
-                               sha, stable_route_config, windows_release_name, published_root)
+                               sha, windows_release_name)
+from release_protocol import (publication_manifest, validated_publication, sealed_route_update,
+                              store_route_tools, verify_route_tools)
 
 ROOT = Path(__file__).resolve().parents[2]
 STATE = Path.home() / ".local/state/reduction/channels"
@@ -40,6 +43,7 @@ def prompt_owner(review, folder):
     # No switch, environment variable or input stream substitutes for the desktop decision.
     request = folder / "review.json"
     save(request, review)
+    request_hash = fingerprint(request.read_bytes())
     native = lambda path: subprocess.check_output(["wslpath", "-w", str(path)], text=True).strip()
     powershell = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
     result = subprocess.run([powershell, "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File",
@@ -48,7 +52,8 @@ def prompt_owner(review, folder):
         raise ValueError("已取消发布。候选文件仍可复核。")
     require(result.returncode == 0, "无法取得桌面用户确认，请从发布机的已登录桌面发起")
     answer = json.loads(result.stdout)
-    require(answer.get("manifest") == review["manifest"] and answer.get("channel") == review["channel"]
+    require(fingerprint(request.read_bytes()) == request_hash and answer.get("reviewSha256") == request_hash and
+            answer.get("manifest") == review["manifest"] and answer.get("channel") == review["channel"]
             and answer.get("windowsMetadata") == review.get("windowsMetadata")
             and re.fullmatch(r"S-1-[0-9-]+", answer.get("sid", "")), "Approval identity mismatch")
     return answer["sid"]
@@ -105,12 +110,14 @@ def next_version_code(net, minimum):
     return code
 
 
-def prepare_candidate(net, version, candidate_id, android_only=False):
+def prepare_candidate(net, version, candidate_id, android_only=False, migration_request=None):
     require(VERSION.fullmatch(version), "Expected version X.Y.Z")
     require(not android_only or net.channel == "stable", "Android-only publication requires the stable phone channel")
     folder = STATE / net.channel / version
     existing = read(folder / "seal.json")
     if existing:
+        require(migration_request is None or existing.get("migration", {}).get("requestSha256") == sha(migration_request),
+                "Existing seal names another migration request")
         require((existing.get("platforms") == ["android"]) == android_only,
                 "This version is sealed for a different set of platforms")
         require(candidate_id is None or existing["candidate"] == candidate_id,
@@ -139,10 +146,14 @@ def prepare_candidate(net, version, candidate_id, android_only=False):
         src = temp / "source"
         src.mkdir()
         unpack_source(internal / "source.tar", src, candidate["sourceTarSha256"])
+        required = ["dev/release/android_publish.py"] + ([] if android_only else ["dev/release/run-windows-candidate.ps1"])
+        require(all((src / name).is_file() and not (src / name).is_symlink() for name in required),
+                "New publications require the current frozen release layout; historical tools are read-only")
         from internal_build import materialize_inputs
         materialize_inputs(src, ROOT)
+        route = sealed_route_update(net, src)
         output = temp / "output"
-        command = ["python3", "-B", str(source_path(src, "dev/release/android_publish.py", "tools/release/android_publish.py")), "prepare",
+        command = ["python3", "-B", str(src / "dev/release/android_publish.py"), "prepare",
                    "--channel", net.channel, "--version", version, "--code", str(code), "--output", str(output)]
         if old:
             base = temp / "baseline"
@@ -171,16 +182,12 @@ def prepare_candidate(net, version, candidate_id, android_only=False):
                     source=candidate["sourceVersion"], android=m["sha256"],
                     host=net.host, directory=net.directory, downloadProtocol=PUBLIC_DOWNLOAD_PROTOCOL,
                     publicRoot=published_root(net))
+        add_descriptor(output, seal)
         if android_only:
             seal["platforms"] = ["android"]
         else:
-            route = stable_route_config(net)
-            if route:
-                helper = src / "services/account/deploy/publish-proxy.py"
-                require(helper.is_file() and not helper.is_symlink(), "Stable metadata helper is absent from frozen source")
-                seal["metadataRoute"] = dict(route, helperSha256=sha(helper))
             from windows_candidate import build_windows
-            distribution = source_path(src, "device/windows/build/install/reduction", "desktop/build/install/reduction")
+            distribution = source_layout(src).distribution(src)
             package = build_windows(src, distribution, output, version, net.channel,
                                     source_version=candidate["sourceVersion"])
             require(package == output / f"Reduction-Windows-x64-v{version}.zip", "Unexpected Windows ZIP path")
@@ -190,6 +197,14 @@ def prepare_candidate(net, version, candidate_id, android_only=False):
                                 manifestUrl=net.manifest_url, manifestSha256=seal["manifest"],
                                 sourceVersion=seal["source"], windows=windows))
             seal.update(windows=windows["sha256"], windowsMetadata=sha(metadata))
+        seal["publication"] = publication_manifest(net, output, public_raw, m, seal, new_projection=True)
+        if route is not None:
+            store_route_tools(src, output, route)
+            seal["routeUpdate"] = route
+        if migration_request is not None:
+            require(route is not None, "Migration requires this seal's frozen route program and configuration baseline")
+            from public_migration import prepare_plan
+            seal["migration"] = prepare_plan(migration_request, seal)
         save(output / "seal.json", seal)
         output.rename(folder)
     return folder
@@ -202,12 +217,11 @@ def publish_sealed(net, folder, confirm=prompt_owner):
     android_only = seal.get("platforms") == ["android"]
     legacy = bool(m.keys() - ANDROID_UPDATE_KEYS)
     if seal.get("metadataRoute") is not None:
-        require(net.channel == "stable" and not android_only and not legacy, "Unexpected metadata route approval scope")
+        require(net.channel == "stable" and not android_only and not legacy and "routeUpdate" not in seal,
+                "Unexpected historical metadata route scope")
     require(net.channel in ("beta", "stable") and seal["channel"] == net.channel
             and seal["url"] == net.manifest_url
             and seal["host"] == net.host and seal["directory"] == net.directory, "Publication destination changed")
-    if "downloadProtocol" in seal:
-        require(seal.get("publicRoot") == published_root(net), "Sealed public projection changed")
     require(fingerprint(raw) == seal["manifest"] and DIGEST.fullmatch(seal["source"])
             and seal["version"] == m["versionName"] and seal["code"] == m["versionCode"]
             and seal["android"] == m["sha256"],
@@ -217,7 +231,11 @@ def publish_sealed(net, folder, confirm=prompt_owner):
                 and m.get("sourceVersion") == seal["source"], "Legacy release identity differs from its seal")
     else:
         parse_android_update_manifest(raw)
-    files = assets(m)
+    if "downloadProtocol" in seal:
+        require(seal.get("publicRoot") == published_root(net), "Sealed public projection changed")
+    verify_route_tools(folder, seal)
+    publication = validated_publication(net, folder, raw, m, seal)
+    files = [(entry["name"], entry["sha256"]) for entry in publication["artifacts"] if entry["kind"] != "manifest"]
     if android_only:
         require(net.channel == "stable" and (not legacy or m.get("releasePlatforms") == ["android"])
                 and "windows" not in m and "windows" not in seal and "windowsMetadata" not in seal,
@@ -226,13 +244,21 @@ def publish_sealed(net, folder, confirm=prompt_owner):
         win = check_windows_package(m, m["windows"])
         require("releasePlatforms" not in m and "platforms" not in seal and seal["windows"] == win["sha256"] and
                 (folder / win["zip"]).stat().st_size == win["size"], "Windows artifact identity mismatch")
-        files.append((win["zip"], win["sha256"]))
     else:
         require("platforms" not in seal, "Invalid release platform selection")
-        files.extend(sealed_windows_assets(net, folder, raw, m, seal))
     for name, digest in files:
         require(sha(folder / name) == digest, f"Candidate bytes changed: {name}")
     prior, previous = baseline(net)
+    historical_route_program = False
+    if "routeUpdate" in seal:
+        from release_protocol import ROUTE_TOOL_SOURCES
+        historical_route_program = set(seal["routeUpdate"].get("tools", {})) != set(ROUTE_TOOL_SOURCES)
+        if historical_route_program:
+            require(prior == raw, "Historical frozen route programs are read-only; use their original publisher")
+    if "publication" not in seal:
+        require(prior == raw, "Historical seals are read-only in this publisher; use their original frozen tool")
+    if seal.get("metadataRoute") is not None:
+        require(prior == raw, "Historical metadata route seals are read-only in this publisher")
     if android_only:
         require(previous is not None and net.windows_release(prior, previous) is None, "Cannot replace a shared Windows release")
     reverify = (folder / "verified.json").exists()
@@ -243,6 +269,8 @@ def publish_sealed(net, folder, confirm=prompt_owner):
     if prior != raw and "downloadProtocol" in seal:
         net.verify_download_route(seal)
     approval = read(folder / "approved.json")
+    if "publication" not in seal or historical_route_program:
+        require(approval is not None, "Historical seals require their original approval for readback")
     if legacy:
         require(prior == raw and approval is not None,
                 "This sealed manifest is incompatible with installed Android apps; prepare a compatible release")
@@ -295,6 +323,8 @@ def main():
         command.add_argument("channel", choices=("beta", "stable"))
         command.add_argument("version")
         command.add_argument("--candidate", help="internal candidate SHA-256; defaults to the latest successful build")
+        command.add_argument("--migrate-downloads", type=Path,
+                             help="explicit old configuration, fragment and trusted historical sealed directories")
         command.add_argument("--android-only", action="store_true", help="update the existing Android-only stable feed")
     args = parser.parse_args()
     os.umask(0o077)
@@ -321,7 +351,7 @@ def main():
     # Separate channels can prepare independently. The same channel serializes staging, consent and publication.
     with locked(STATE / (args.channel + ".lock")):
         net = Transport(args.channel)
-        folder = prepare_candidate(net, args.version, args.candidate, args.android_only)
+        folder = prepare_candidate(net, args.version, args.candidate, args.android_only, args.migrate_downloads)
         if args.command == "prepare":
             print(folder)
         else:

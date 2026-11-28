@@ -18,6 +18,7 @@ import java.net.ServerSocket
 import java.util.concurrent.CancellationException
 
 internal fun verifyDotResponsesReconnect() {
+    verifyTypedModelTransport()
     verifyDotDiagnosticPartialStream()
     verifyPhoneDotStreamResume()
     verifyPhoneCancellationDiagnosticBoundary()

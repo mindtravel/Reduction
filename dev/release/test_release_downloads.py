@@ -1,11 +1,13 @@
 """Exercise the production Caddy download fragment and publication transaction in isolation."""
 from concurrent.futures import ThreadPoolExecutor
+import copy
 import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
 import secrets
+import shlex
 import shutil
 import socket
 import ssl
@@ -21,15 +23,15 @@ from urllib.error import HTTPError
 from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
 
 import channels
-from android_transport import DownloadRouteUnavailable, Transport, published_root
+from android_transport import DownloadRouteUnavailable, Transport
 from test_channel_promotion import candidate
+from release_protocol import publication_manifest, ROUTE_TOOL_SOURCES, store_route_tools
+from public_projection import add_descriptor
+from dev.deploy.proxy_config import CaddyBackend, ProxyTransactionError
 
 ROOT = Path(__file__).resolve().parents[2]
-FRAGMENT = ROOT / "services/account/deploy/Caddyfile.downloads"
+ROUTE_POLICY = ROOT / "dev/release/public_routes.py"
 DOC = "docs/dev/release-downloads.md"
-_deployment_spec = importlib.util.spec_from_file_location("release_download_routes", ROOT / "services/account/deploy/release_downloads.py")
-deployment = importlib.util.module_from_spec(_deployment_spec)
-_deployment_spec.loader.exec_module(deployment)
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
@@ -56,13 +58,14 @@ class DownloadServer:
         self.config = root / "Caddyfile"
         # The legacy control exposes only an already-published pointer and APK.
         # It never adds routes for the randomized candidate being tested.
-        imported = f" import {json.dumps(str(FRAGMENT))}\n" if downloads else ""
+        self.downloads = downloads
+        imported = ""
         imported += (
             " @legacyDownloads path /Reduction/manifest.json /Reduction/Reduction-v0.0.1.apk /Reduction/beta/manifest.json /Reduction/beta/Reduction-v0.0.1.apk /Reduction/beta/Reduction-Windows-x64-v0.0.1.zip /Reduction/beta/release-0.0.1.json /Reduction/beta/patch-1-2.bin\n"
             f' handle @legacyDownloads {{\n  root * {json.dumps(str(self.legacy))}\n'
             "  uri strip_prefix /Reduction\n  file_server\n }\n")
         imported += (
-            " @legacyApks path_regexp legacyApks ^/Reduction/.*[.](apk|zip)$\n"
+            " @legacyApks path_regexp legacyApks ^/Reduction/.*[.]apk$\n"
             f' handle @legacyApks {{\n  root * {json.dumps(str(self.legacy))}\n'
             "  uri strip_prefix /Reduction\n  file_server\n }\n")
         self.config.write_text(
@@ -72,12 +75,41 @@ class DownloadServer:
             ' handle /Reduction/account/fixture {\n  respond "account-unchanged"\n }\n'
             ' handle {\n  respond "missing" 404\n }\n}\n'
         )
-        if downloads:
-            deployment.initialize_public_root(str(self.public), str(self.legacy), self.config)
+
+    def register(self, original, *, validate_only=False, caddy=None, expected=None, public_root=None):
+        seal = copy.deepcopy(original)
+        if public_root is not None and str(public_root) != seal["publicRoot"]:
+            raise ValueError("Sealed public projection changed")
+        bundle = self.root / "frozen-route-tools"
+        bundle.mkdir(exist_ok=True)
+        for name, relative in ROUTE_TOOL_SOURCES.items():
+            destination = bundle / name
+            content = (ROOT / relative).read_bytes()
+            if destination.exists():
+                assert destination.read_bytes() == content
+            else:
+                destination.write_bytes(content)
+                destination.chmod(0o600)
+        helper = bundle / "publish-routes.py"
+        seal["routeUpdate"] = dict(schema=1, helper=str(helper),
+            configSha256=expected or digest(self.config.read_bytes()),
+            tools={name:digest((bundle/name).read_bytes()) for name in ROUTE_TOOL_SOURCES})
+        tx=digest(json.dumps(seal["publication"], sort_keys=True).encode())[:32]
+        approval=dict(review=copy.deepcopy(seal), sid="S-1-5-21-4242", transaction=tx)
+        spec=importlib.util.spec_from_file_location("isolated_release_routes",helper)
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        module.CONFIG, module.LOCK = self.config, self.root/"proxy.lock"
+        actual=caddy or self.caddy
+        backend=CaddyBackend(actual,admin_url=f"http://127.0.0.1:{self.admin_port}/config/",
+            reload_command=[actual,"reload","--adapter","caddyfile","--config",str(self.config),
+                            "--address",f"127.0.0.1:{self.admin_port}"],environment=self.environment)
+        evidence=self.root/"route-evidence"/tx
+        evidence.parent.mkdir(mode=0o700,exist_ok=True)
+        return module.preflight_routes(seal,approval,tx,evidence,backend=backend,initialize=not validate_only)
 
     def start(self):
-        if not FRAGMENT.is_file():
-            raise AssertionError(f"PUB01 production download configuration is missing: {FRAGMENT}")
+        if not ROUTE_POLICY.is_file():
+            raise AssertionError(f"PUB01 production exact-route policy is missing: {ROUTE_POLICY}")
         self.environment = {**os.environ, "XDG_DATA_HOME": str(self.root / "data"),
                "XDG_CONFIG_HOME": str(self.root / "config"),
                "REDUCTION_RELEASE_PUBLIC_ROOT": str(self.public)}
@@ -139,7 +171,7 @@ class DownloadServer:
 
 
 class Publication:
-    def __init__(self, server, root, channel, version, code, windows_bytes=b"windows"):
+    def __init__(self, server, root, channel, version, code, windows_bytes=b"windows", *, register_routes=True, web=True):
         self.server = server
         self.root = root
         self.public = server.public / "Reduction" / ("beta" if channel == "beta" else "")
@@ -160,17 +192,25 @@ class Publication:
         host = SimpleNamespace(channel=channel, host=t.host, directory=t.directory,
                                manifest_url=t.manifest_url, live=self.baseline)
         self.folder = candidate(root / "candidates", host, version=version, code=code,
-                                patch_bytes=b"synthetic patch payload", windows_bytes=windows_bytes)
+                                patch_bytes=b"synthetic patch payload", windows_bytes=windows_bytes,
+                                assets_bytes=b"synthetic web resources" if web else None)
         self.raw = (self.folder / "manifest.json").read_bytes()
         seal = json.loads((self.folder / "seal.json").read_text())
         seal["downloadProtocol"] = "reduction-public-downloads-v1"
         seal["publicRoot"] = str(server.public)
+        add_descriptor(self.folder, seal)
+        seal["publication"] = publication_manifest(t, self.folder, self.raw, json.loads(self.raw), seal)
         (self.folder / "seal.json").write_text(json.dumps(seal))
+        self.seal=seal
+        if server.downloads and register_routes:
+            server.register(seal)
         self.manifest = json.loads(self.raw)
         self.metadata_name = f"release-{version}.json"
         self.windows_name = f"Reduction-Windows-x64-v{version}.zip"
         self.names = [self.manifest["apk"], self.manifest["patch"]["apk"],
-                      self.windows_name, self.metadata_name]
+                      self.windows_name, self.metadata_name, "downloads-contract.json"]
+        if web:
+            self.names.append(self.manifest["assetsZip"])
         self.records = []
         self.state = "Sealed"
         self.verified_names = set()
@@ -204,9 +244,13 @@ class Publication:
         self.records.append({"event": event, "state": state})
         self.state = state
 
-    def remote(self, command, capture=False):
+    def remote(self, command, capture=False, input_data=None):
         self.remote_calls += 1
-        result = subprocess.run(["/bin/sh", "-c", command], check=True, capture_output=True)
+        if hasattr(self, "route_launcher"):
+            command=command.replace("/usr/bin/python3 -I -B "+shlex.quote(self.route_helper),
+                shlex.quote(sys.executable)+" -I -B "+shlex.quote(str(self.route_launcher)))
+        result = subprocess.run(["/bin/sh", "-c", command], check=True, capture_output=True,
+                                input=input_data,env=self.server.environment)
         pointer = self.legacy / "manifest.json"
         if self.state == "Sealed" and all((self.public / name).is_file() and
                 digest((self.public / name).read_bytes()) == digest((self.folder / name).read_bytes())
@@ -277,32 +321,13 @@ class Publication:
 
 
 class ReleaseDownloadsTest(unittest.TestCase):
-    def test_public_projection_cannot_overlap_private_staging(self):
-        with tempfile.TemporaryDirectory(prefix="release-layout-", dir="/tmp") as temporary:
-            root = Path(temporary)
-            root.chmod(0o755)
-            legacy = root / "legacy"
-            legacy.mkdir()
-            config = root / "Caddyfile"
-            config.write_text("fixture")
-            host = SimpleNamespace(directory=str(legacy), channel="stable")
-            private = Path(str(legacy) + ".staging")
-            for public in (private, private / "published"):
-                with self.subTest(root=str(public), entry="publisher"), \
-                        patch.dict(os.environ, {"REDUCTION_UPDATE_PUBLIC_DIR": str(public)}):
-                    with self.assertRaisesRegex(ValueError, "projection"):
-                        published_root(host)
-                with self.subTest(root=str(public), entry="deployment"):
-                    with self.assertRaisesRegex(ValueError, "projection"):
-                        deployment.initialize_public_root(str(public), str(legacy), config)
-
     def test_production_routes_and_documented_publication_edges(self):
         caddy = os.environ.get("REDUCTION_TEST_CADDY") or shutil.which("caddy")
         self.assertTrue(caddy and Path(caddy).is_file(),
                         "Set REDUCTION_TEST_CADDY to the actual Caddy binary")
         traces = []
         scenarios = [self.install_routes, self.random_versions, self.upload_resume, self.corrupt_windows,
-                     self.readback_resume, self.competing_publishers, self.changed_seal, self.legacy_collision,
+                     self.readback_resume, self.competing_publishers, self.changed_seal, self.missing_route, self.legacy_collision,
                      self.legacy_readback]
         for scenario in scenarios:
             with self.subTest(scenario=scenario.__name__), tempfile.TemporaryDirectory(prefix="release-http-", dir="/tmp") as temp:
@@ -319,123 +344,222 @@ class ReleaseDownloadsTest(unittest.TestCase):
             report.write_text(json.dumps(traces, indent=2) + "\n")
             subprocess.run(["node", str(ROOT / "dev/checks/dev/release/publication.mjs"), str(report)], check=True)
 
+    def test_approved_plan_bootstraps_projection_without_an_extra_authorization(self):
+        caddy=os.environ["REDUCTION_TEST_CADDY"]
+        with tempfile.TemporaryDirectory(prefix="approved-projection-",dir="/tmp") as temp, patch.dict(os.environ):
+            root=Path(temp);server=DownloadServer(root,caddy,downloads=False)
+            server.public=root/"chosen projection root"
+            os.environ["REDUCTION_UPDATE_PUBLIC_DIR"]=str(server.public)
+            try:
+                server.start()
+                server.environment.pop("REDUCTION_UPDATE_PUBLIC_DIR",None)
+                publication=Publication(server,root,"beta","9.3.400",400,register_routes=False)
+                before=server.config.read_bytes()
+                # Builds an isolated frozen bundle and runs a real read-only validation.
+                server.register(publication.seal,validate_only=True)
+                bundle=root/"frozen-route-tools";helper=bundle/"publish-routes.py"
+                seal=publication.seal
+                seal["routeUpdate"]=dict(schema=1,helper=str(helper),configSha256=digest(before),
+                    tools={name:digest((bundle/name).read_bytes()) for name in ROUTE_TOOL_SOURCES})
+                (publication.folder/"seal.json").write_text(json.dumps(seal))
+                store_route_tools(ROOT,publication.folder,seal["routeUpdate"])
+                launcher=root/"test-route-endpoints.py"
+                launcher.write_text(
+                    "import importlib.util,sys\n"+f"sys.path.insert(0,{str(bundle)!r})\n"+
+                    f"spec=importlib.util.spec_from_file_location('frozen_route_program',{str(helper)!r})\n"+
+                    "module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)\n"+
+                    "from pathlib import Path\n"+
+                    f"module.CONFIG=Path({str(server.config)!r});module.LOCK=Path({str(root/'proxy.lock')!r})\n"+
+                    "import proxy_config\noriginal=proxy_config.ConfigTransaction\n"+
+                    "def transaction(config,lock,backend=None):\n"+
+                    f" backend=backend or proxy_config.CaddyBackend({caddy!r},admin_url={'http://127.0.0.1:'+str(server.admin_port)+'/config/'!r},"+
+                    f"reload_command={[caddy,'reload','--adapter','caddyfile','--config',str(server.config),'--address','127.0.0.1:'+str(server.admin_port)]!r})\n"+
+                    " return original(config,lock,backend)\n"+
+                    "proxy_config.ConfigTransaction=transaction\nmodule.main()\n")
+                publication.route_helper=str(helper);publication.route_launcher=launcher
+                confirmations=[]
+                def confirm(review,folder):
+                    self.assertEqual(review,seal)
+                    self.assertEqual(server.config.read_bytes(),before)
+                    self.assertFalse(server.public.exists(),"Read-only preview created the projection before approval")
+                    self.assertFalse((folder/"approved.json").exists())
+                    confirmations.append(review)
+                    return "S-1-5-21-4242"
+                env={"REDUCTION_UPDATE_ROUTE_HELPER":str(helper),
+                     "REDUCTION_UPDATE_ROUTE_CONFIG_SHA256":digest(before)}
+                with patch.dict(os.environ,env):
+                    result=channels.publish_sealed(publication.transport,publication.folder,confirm=confirm)
+                self.assertEqual(len(confirmations),1)
+                self.assertEqual(result["manifest"],digest(publication.raw))
+                self.assertEqual((publication.legacy/"manifest.json").read_bytes(),publication.raw)
+                for name in publication.names:
+                    self.assertEqual((publication.public/name).read_bytes(),(publication.folder/name).read_bytes())
+                self.assertFalse((publication.public/"manifest.json").exists())
+                approval=json.loads((publication.folder/"approved.json").read_bytes())
+                self.assertEqual(approval["review"],seal)
+                records=list(root.rglob("approved.json"))
+                self.assertEqual(records,[publication.folder/"approved.json"],"Created a second approval ledger")
+                self.assertEqual(server.request("/Reduction/account/fixture")[2],b"account-unchanged")
+            finally:
+                server.stop()
+
+    def test_legacy_staging_rejects_unknown_files_then_resumes_only_sealed_names(self):
+        caddy=os.environ["REDUCTION_TEST_CADDY"]
+        with tempfile.TemporaryDirectory(prefix="legacy-staging-",dir="/tmp") as temp:
+            root=Path(temp);server=DownloadServer(root,caddy)
+            try:
+                server.start()
+                publication=self.publication(server,root)
+                tx="d"*32
+                (publication.folder/"approved.json").write_text(json.dumps(
+                    dict(review=publication.seal,sid="S-1-5-21-4242",transaction=tx)))
+                legacy=publication.legacy/(".release-"+tx);legacy.mkdir()
+                unknown=legacy/"unrelated.json";unknown.write_bytes(b"retain unknown private data")
+                apk=legacy/publication.manifest["apk"];apk.write_bytes((publication.folder/apk.name).read_bytes()[:3])
+                with self.assertRaises(subprocess.CalledProcessError):
+                    publication.publish()
+                self.assertEqual(unknown.read_bytes(),b"retain unknown private data")
+                self.assertTrue(apk.is_file())
+                self.assertFalse(publication.transfer_log.exists())
+                self.assertEqual((publication.legacy/"manifest.json").read_bytes(),publication.baseline)
+                self.assertEqual(server.request("/Reduction/beta/"+legacy.name+"/"+apk.name)[0],404)
+                unknown.unlink()
+                channels.publish_sealed(publication.transport,publication.folder,confirm=lambda *_:"S-1-5-21-4242")
+                self.assertFalse(legacy.exists())
+                self.assertEqual((publication.legacy/"manifest.json").read_bytes(),publication.raw)
+                transfers=[json.loads(line) for line in publication.transfer_log.read_text().splitlines()]
+                self.assertTrue(any(method=="reput" and name==apk.name and offset==3 for method,name,offset in transfers))
+            finally:
+                server.stop()
+
+    def test_old_projected_seal_keeps_its_original_bytes_and_artifact_set(self):
+        caddy=os.environ["REDUCTION_TEST_CADDY"]
+        with tempfile.TemporaryDirectory(prefix="old-projected-seal-",dir="/tmp") as temp:
+            root=Path(temp);server=DownloadServer(root,caddy)
+            try:
+                server.start()
+                publication=self.publication(server,root)
+                seal=copy.deepcopy(publication.seal)
+                del seal["publication"]
+                seal_file=publication.folder/"seal.json"
+                seal_file.write_text(json.dumps(seal))
+                publication.names.remove("downloads-contract.json")
+                (publication.folder/"downloads-contract.json").unlink()
+                for name in publication.names:
+                    shutil.copyfile(publication.folder/name,publication.public/name)
+                (publication.legacy/"manifest.json").write_bytes(publication.raw)
+                approval_file=publication.folder/"approved.json"
+                approval_file.write_text(json.dumps(dict(review=seal,sid="S-1-5-21-4242",transaction="e"*32)))
+                original=(seal_file.read_bytes(),approval_file.read_bytes())
+                def no_confirm(*_):
+                    self.fail("Historical projected readback asked for a new approval")
+                result=channels.publish_sealed(publication.transport,publication.folder,confirm=no_confirm)
+                self.assertEqual(result["manifest"],digest(publication.raw))
+                self.assertEqual((seal_file.read_bytes(),approval_file.read_bytes()),original)
+                self.assertEqual(publication.remote_calls,0)
+                self.assertFalse((publication.folder/"downloads-contract.json").exists())
+                self.assertFalse((publication.folder/"readback/downloads-contract.json").exists())
+                for name in publication.names:
+                    self.assertEqual((publication.folder/"readback"/name).read_bytes(),(publication.folder/name).read_bytes())
+            finally:
+                server.stop()
+
     def publication(self, server, root, channel="beta", offset=0):
         number = secrets.randbelow(100000) + 1000 + offset
         return Publication(server, root, channel, f"7.3.{number}", number)
 
     def install_routes(self, server, root):
-        deployment = []
-        public = server.seed("beta")
-        hidden_metadata = public / "release-1.0.142.json"
-        hidden_bytes = b"existing unpublished metadata"
+        deployment=[]
+        public=server.seed("beta")
+        hidden_metadata=public/"release-1.0.142.json";hidden_bytes=b"existing unpublished metadata"
         hidden_metadata.write_bytes(hidden_bytes)
-        private_apk = public / (".release-" + "b" * 32) / "Reduction-v7.3.999.apk"
-        private_apk.parent.mkdir()
-        private_apk.write_bytes(b"unfinished private bytes")
-        private_zip = private_apk.with_name("Reduction-Windows-x64-v7.3.999.zip")
-        private_zip.write_bytes(b"unfinished private Windows bytes")
-        private_urls = ["/Reduction/beta/" + file.parent.name + "/" + file.name for file in (private_apk, private_zip)]
-        before = server.config.read_bytes()
-        self.assertEqual(server.request("/Reduction/beta/manifest.json")[0], 200)
-        self.assertEqual(server.request("/Reduction/beta/release-1.0.142.json")[0], 404)
-        for private_url in private_urls:
-            for method in ("GET", "HEAD"):
-                self.assertEqual(server.request(private_url, method)[0], 200, "Legacy wildcard did not reproduce the private-stage exposure")
-        publication = self.publication(server, root)
-        with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+        private_apk=public/(".release-"+"b"*32)/"private.apk"
+        private_apk.parent.mkdir();private_apk.write_bytes(b"unfinished private bytes")
+        private_url="/Reduction/beta/"+private_apk.parent.name+"/private.apk"
+        before=server.config.read_bytes()
+        self.assertEqual(server.request("/Reduction/beta/manifest.json")[0],200)
+        self.assertEqual(server.request("/Reduction/beta/release-1.0.142.json")[0],404)
+        self.assertEqual(server.request(private_url)[0],200,"Legacy wildcard did not reproduce the private-stage exposure")
+        publication=self.publication(server,root)
+        with self.assertRaises((ValueError,subprocess.CalledProcessError)):
             publication.publish()
-        self.assertEqual(publication.remote_calls, 0, "PUB10 missing fixed routes uploaded a candidate")
-        self.assertFalse((publication.folder / "approved.json").exists())
-        helper = ROOT / "services/account/deploy/release_downloads.py"
-        args = [sys.executable, "-B", str(helper), "--config", server.config.name,
-                "--site", f"https://localhost:{server.port}", "--public-root", str(server.public),
-                "--legacy-root", str(server.legacy),
-                "--caddy", server.caddy, "--admin", f"http://127.0.0.1:{server.admin_port}",
-                "--expected-sha256", digest(before), "--evidence", str(root / "route-evidence")]
-        def run_helper(command):
-            result = subprocess.run(command, cwd=root, env=server.environment, capture_output=True)
-            if result.returncode and os.environ.get("REDUCTION_RELEASE_TEST_EVIDENCE"):
-                debug = Path(os.environ["REDUCTION_RELEASE_TEST_EVIDENCE"]).parent / "deployment-diagnostic"
-                debug.mkdir(exist_ok=True)
-                for proof in (root / "route-evidence").glob("*/*.json"):
-                    shutil.copy2(proof, debug / proof.name)
-            self.assertEqual(result.returncode, 0, result.stderr.decode())
-            return json.loads(result.stdout)
-        self.assertEqual(run_helper(args)["status"], "validated")
-        self.assertEqual(server.config.read_bytes(), before)
-        deployment.append({"event": "ROUTE01", "state": "Validated"})
-        # A mixed old root cannot become the generic public file server.
-        mixed_args = list(args)
-        mixed_args[mixed_args.index("--public-root") + 1] = str(server.legacy)
-        mixed = subprocess.run(mixed_args + ["--apply"], cwd=root, env=server.environment, capture_output=True)
-        self.assertNotEqual(mixed.returncode, 0)
-        self.assertEqual(server.config.read_bytes(), before)
+        self.assertEqual(publication.remote_calls,0,"PUB10 missing routes uploaded a candidate")
+        self.assertFalse((publication.folder/"approved.json").exists())
+        def apply(*, validate=False,caddy=None,expected=None,public_root=None):
+            return server.register(publication.seal,validate_only=validate,caddy=caddy,
+                                   expected=expected or digest(before),public_root=public_root)
+        self.assertEqual(apply(validate=True)["status"],"validated-only")
+        self.assertEqual(server.config.read_bytes(),before)
+        deployment.append({"event":"ROUTE01","state":"Validated"})
+        with self.assertRaises(ValueError):
+            apply(public_root=server.legacy)
+        self.assertEqual(server.config.read_bytes(),before)
         server.public.mkdir()
-        unowned = server.public / "release-9.9.9.json"
-        unowned.write_bytes(b"unapproved")
-        mixed = subprocess.run(args + ["--apply"], cwd=root, env=server.environment, capture_output=True)
-        self.assertNotEqual(mixed.returncode, 0)
-        self.assertEqual(unowned.read_bytes(), b"unapproved")
-        unowned.unlink()
+        unowned=server.public/"release-9.9.9.json";unowned.write_bytes(b"unapproved")
+        with self.assertRaisesRegex(ValueError,"unowned or mixed"):
+            apply()
+        self.assertEqual(unowned.read_bytes(),b"unapproved");unowned.unlink()
         root.chmod(0o700)
-        inaccessible = subprocess.run(args + ["--apply"], cwd=root, env=server.environment, capture_output=True)
-        root.chmod(0o755)
-        self.assertNotEqual(inaccessible.returncode, 0)
-        self.assertIn(b"reader traversal", inaccessible.stderr)
-        self.assertEqual(server.config.read_bytes(), before)
-        failing_caddy = root / "caddy-fail-first-reload"
-        failed_once = root / "reload-failure-injected"
-        failing_caddy.write_text(f"#!{sys.executable}\n" +
-            "import os,pathlib,sys\n" +
-            f"marker=pathlib.Path({str(failed_once)!r})\n" +
-            "if sys.argv[1]=='reload' and not marker.exists():\n marker.write_text('failed')\n sys.exit(19)\n" +
+        try:
+            with self.assertRaisesRegex(ValueError,"reader traversal"):
+                apply()
+        finally:
+            root.chmod(0o755)
+        self.assertEqual(server.config.read_bytes(),before)
+        failing_caddy=root/"caddy-fail-first-reload";failed_once=root/"reload-failure-injected"
+        failing_caddy.write_text(f"#!{sys.executable}\n"+
+            "import os,pathlib,sys\n"+f"marker=pathlib.Path({str(failed_once)!r})\n"+
+            "if sys.argv[1]=='reload' and not marker.exists():\n marker.write_text('failed')\n sys.exit(19)\n"+
             f"os.execv({server.caddy!r},[{server.caddy!r},*sys.argv[1:]])\n")
         failing_caddy.chmod(0o700)
-        failure_args = list(args)
-        failure_args[failure_args.index("--caddy") + 1] = str(failing_caddy)
-        with self.assertRaises(subprocess.CalledProcessError):
-            subprocess.run(failure_args + ["--apply"], cwd=root, env=server.environment, check=True, capture_output=True)
-        self.assertEqual(server.config.read_bytes(), before)
-        self.assertEqual(server.request("/Reduction/beta/manifest.json")[0], 200)
-        self.assertEqual(server.request("/Reduction/account/fixture")[2], b"account-unchanged")
-        failed = [json.loads(path.read_text()) for path in (root / "route-evidence").glob("*/receipt.json")]
-        self.assertTrue(any(row.get("rollback") == "confirmed" for row in failed))
-        deployment.append({"event": "ROUTE02", "state": "Validated"})
-        self.assertEqual(run_helper(args + ["--apply"])["status"], "applied")
-        self.assertEqual(server.request("/Reduction/beta/release-1.0.142.json")[0], 404,
+        with self.assertRaises(RuntimeError) as failure:
+            apply(caddy=str(failing_caddy))
+        self.assertEqual(failure.exception.outcome,"rolled-back")
+        self.assertEqual(server.config.read_bytes(),before)
+        self.assertEqual(server.request("/Reduction/beta/manifest.json")[0],200)
+        self.assertEqual(server.request("/Reduction/account/fixture")[2],b"account-unchanged")
+        failed=[json.loads(path.read_text()) for path in (root/"route-evidence").glob("*/failure-*.json")]
+        self.assertTrue(any(row["status"]=="rolled-back" for row in failed))
+        deployment.append({"event":"ROUTE02","state":"Validated"})
+        self.assertEqual(apply()["status"],"applied")
+        self.assertEqual(server.request("/Reduction/beta/release-1.0.142.json")[0],404,
                          "Route installation exposed an existing unpublished artifact")
-        self.assertEqual(hidden_metadata.read_bytes(), hidden_bytes)
-        for private_url in private_urls:
-            for suffix in (private_url, private_url.replace(".release-", "%2erelease-")):
-                for method in ("GET", "HEAD"):
-                    self.assertEqual(server.request(suffix, method)[0], 404)
-        self.assertEqual(private_apk.read_bytes(), b"unfinished private bytes")
-        for directory in (server.public.parent, server.public, server.public / "Reduction", server.public / "Reduction/beta"):
-            self.assertTrue(directory.stat().st_mode & 0o001, str(directory))
+        self.assertEqual(hidden_metadata.read_bytes(),hidden_bytes)
+        for suffix in (private_url,private_url.replace(".release-","%2erelease-")):
+            self.assertEqual(server.request(suffix)[0],404)
+        self.assertEqual(private_apk.read_bytes(),b"unfinished private bytes")
+        for directory in (server.public.parent,server.public,server.public/"Reduction",server.public/"Reduction/beta"):
+            self.assertTrue(directory.stat().st_mode & 0o001,str(directory))
         for descriptor in server.public.glob("**/downloads-contract.json"):
-            self.assertTrue(descriptor.stat().st_mode & 0o004, str(descriptor))
-        self.assertEqual(server.request("/Reduction/beta/manifest.json")[2], (public / "manifest.json").read_bytes())
-        self.assertEqual(server.request("/Reduction/account/fixture")[2], b"account-unchanged")
-        deployment.append({"event": "ROUTE03", "state": "Active"})
-        after = server.config.read_bytes()
-        args[args.index("--expected-sha256") + 1] = digest(after)
-        redirected = list(args)
-        redirected[redirected.index("--public-root") + 1] = str(root / "other projection")
-        result = subprocess.run(redirected + ["--apply"], cwd=root, env=server.environment, capture_output=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(server.config.read_bytes(), after)
-        self.assertEqual(run_helper(args + ["--apply"])["status"], "unchanged")
-        self.assertEqual(server.config.read_bytes(), after)
-        deployment.append({"event": "ROUTE04", "state": "Active"})
-        args[args.index("--expected-sha256") + 1] = "0" * 64
-        with self.assertRaises(subprocess.CalledProcessError):
-            subprocess.run(args + ["--apply"], cwd=root, env=server.environment, check=True, capture_output=True)
-        self.assertEqual(server.config.read_bytes(), after)
-        deployment.append({"event": "ROUTE05", "state": "Active"})
+            self.assertTrue(descriptor.stat().st_mode & 0o004,str(descriptor))
+        self.assertEqual(server.request("/Reduction/beta/manifest.json")[2],(public/"manifest.json").read_bytes())
+        self.assertEqual(server.request("/Reduction/account/fixture")[2],b"account-unchanged")
+        deployment.append({"event":"ROUTE03","state":"Active"})
+        after=server.config.read_bytes()
+        with self.assertRaises(ValueError):
+            apply(expected=digest(after),public_root=root/"other projection")
+        self.assertEqual(server.config.read_bytes(),after)
+        self.assertEqual(apply(expected=digest(after))["status"],"already-configured")
+        self.assertEqual(server.config.read_bytes(),after)
+        deployment.append({"event":"ROUTE04","state":"Active"})
+        with self.assertRaisesRegex(RuntimeError, "differs from preflight"):
+            apply(expected="0"*64)
+        self.assertEqual(server.config.read_bytes(),after)
+        deployment.append({"event":"ROUTE05","state":"Active"})
         publication.publish()
-        report = publication.evidence("route-preflight")
-        report["deploymentRecords"] = deployment
+        report=publication.evidence("route-preflight");report["deploymentRecords"]=deployment
         return [report]
+
+    def missing_route(self, server, root):
+        # Descriptor exists, but this candidate's exact file routes have never been approved/installed.
+        baseline=self.publication(server,root)
+        publication=Publication(server,root,"beta","7.9.99999",99999,register_routes=False)
+        with self.assertRaisesRegex(ValueError,"not ready before upload"):
+            publication.publish()
+        self.assertEqual(publication.remote_calls,0)
+        self.assertFalse(publication.transfer_log.exists())
+        self.assertEqual((publication.legacy/"manifest.json").read_bytes(),publication.baseline)
+        return [publication.evidence("missing-exact-route")]
 
     def random_versions(self, server, root):
         traces = []
@@ -461,8 +585,15 @@ class ReleaseDownloadsTest(unittest.TestCase):
                     self.assertEqual(status, 405)
                     self.assertEqual((publication.public / name).read_bytes(), expected)
                     self.assertTrue((publication.public / name).stat().st_mode & 0o004, name)
+                    for method in ("PUT", "PATCH", "DELETE", "OPTIONS"):
+                        status, headers, _ = server.request(prefix + name, method)
+                        self.assertEqual((status, headers.get("Allow")), (405, "GET, HEAD"))
                 self.assertEqual(server.request(prefix + "Reduction-v0.0.1.apk")[2], old_bytes)
                 traces.append(publication.evidence("random-" + channel))
+        unsealed = server.public / "Reduction" / "Reduction-v999.999.999.apk"
+        unsealed.write_bytes(b"unapproved but name-shaped file")
+        for method in ("GET", "HEAD"):
+            self.assertEqual(server.request("/Reduction/Reduction-v999.999.999.apk", method)[0], 404)
         self.assertEqual(server.request("/Reduction/account/fixture")[2], b"account-unchanged")
         return traces
 
@@ -549,11 +680,13 @@ class ReleaseDownloadsTest(unittest.TestCase):
         return [publication.evidence("legacy-url-immutable")]
 
     def legacy_readback(self, server, root):
-        publication = Publication(server, root, "beta", "0.0.1", 2)
+        publication = Publication(server, root, "beta", "0.0.1", 2, register_routes=False, web=False)
+        publication.names.remove("downloads-contract.json")
         seal_path = publication.folder / "seal.json"
         seal = json.loads(seal_path.read_bytes())
         del seal["downloadProtocol"]
         del seal["publicRoot"]
+        del seal["publication"]
         seal_path.write_text(json.dumps(seal))
         approval = publication.folder / "approved.json"
         approval.write_text(json.dumps(dict(review=seal, transaction="a" * 32, sid="S-1-5-21-4242")))

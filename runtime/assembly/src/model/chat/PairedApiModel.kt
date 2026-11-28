@@ -1,8 +1,6 @@
 package com.mindtravel.reduction.model.chat
 
 import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.settings.CapabilityPackages
-import com.mindtravel.reduction.core.settings.ModelPlugins
 import com.mindtravel.reduction.core.settings.RoleModelProfile
 import com.mindtravel.reduction.core.settings.RoleModels
 import org.json.JSONArray
@@ -15,17 +13,6 @@ enum class PairedModelRole(val wire: String) {
 
 /** The phone forwards opaque continuation envelopes; the desktop owns credentials and provider rules. */
 data class PairedApiModel(val role: PairedModelRole, val plugin: String, val model: String) {
-    companion object {
-        fun missingLocal(role: PairedModelRole, roles: RoleModels): PairedApiModel? {
-            val profile = role.select(roles)
-            if (!profile.missingApi()) return null
-            val provider = ModelPlugins.profile(profile.plugin)?.provider
-            if (provider?.adapter != "completions" && !(provider == null && CapabilityPackages.idPattern.matches(profile.plugin))) return null
-            val model = profile.apis[profile.plugin]?.model?.takeIf(String::isNotBlank) ?: return null
-            return PairedApiModel(role, profile.plugin, model)
-        }
-    }
-
     fun gateway(exchange: (ByteArray, CancelSignal, com.mindtravel.reduction.diagnostics.DiagnosticContext?, (String) -> Unit) -> String): ChatGateway =
         object : ModelSessionGateway {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = streamBound(request, onEvent)

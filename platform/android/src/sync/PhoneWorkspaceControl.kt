@@ -21,6 +21,7 @@ import com.mindtravel.reduction.feature.pc.ui.ComputerAccess
 import com.mindtravel.reduction.personal.BlobHash
 import com.mindtravel.reduction.personal.PersonalWire
 import com.mindtravel.reduction.personal.SealedPersonalExchange
+import com.mindtravel.reduction.model.chat.ModelTransportResponse
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.CancellationException
@@ -111,11 +112,11 @@ internal class PhoneWorkspaceControl(
         }
     }
 
-    fun codexResponse(profile: PcProfile, body: ByteArray, cancellation: CancelSignal, diagnostic: DiagnosticContext? = null): String =
-        modelResponse(profile, body, cancellation, "codex", null, diagnostic = diagnostic)
+    fun codexResponse(profile: PcProfile, body: ByteArray, cancellation: CancelSignal, diagnostic: DiagnosticContext? = null): ModelTransportResponse =
+        ModelTransportResponse.fromJson(JSONObject(modelResponse(profile, body, cancellation, "codex", null, diagnostic = diagnostic)))
 
     fun dotResponse(profile: PcProfile, body: ByteArray, cancellation: CancelSignal, delta: ((String) -> Unit)? = null, diagnostic: DiagnosticContext? = null) =
-        modelResponse(profile, body, cancellation, "dot", delta, diagnostic = diagnostic)
+        ModelTransportResponse.fromJson(JSONObject(modelResponse(profile, body, cancellation, "dot", delta, diagnostic = diagnostic)))
 
     private fun modelResponse(profile: PcProfile, body: ByteArray, cancellation: CancelSignal, provider: String, delta: ((String) -> Unit)?, expectedPeer: String? = null, originalHostKey: String? = null,
                               diagnostic: DiagnosticContext? = null,
@@ -177,14 +178,19 @@ internal class PhoneWorkspaceControl(
                 .put("targetSpanId", trace.spanId).put("boundary", "phone.transport"))
         }
         try {
-            val start = invoke(operation("$provider-start").put("request", request), cancellation)
+            val start = invoke(operation("$provider-start").put("request", request).apply {
+                if (provider != "api") put("responseFormat", ModelTransportResponse.FORMAT)
+            }, cancellation)
+            if (provider != "api") require(start.getJSONObject("value").optString("responseFormat") == ModelTransportResponse.FORMAT) {
+                "模型传输格式不匹配，请更新配对两端"
+            }
             onStarted?.invoke(start.getJSONObject("value"))
             while (true) {
                 val frame = invoke(operation("$provider-read").put("offset", offset), cancellation).getJSONObject("value")
                 cancellation.ensureActive()
                 val fragment = frame.getString("delta")
                 if (fragment.isNotEmpty()) {
-                    trace?.event("phone.transport.delta", JSONObject().put("offset", offset).put("text", fragment)
+                    trace?.event("phone.transport.delta", JSONObject().put("offset", offset).put("characters", fragment.length)
                         .put("endOffset", offset + fragment.length))
                     delta?.invoke(fragment)
                     offset += fragment.length
@@ -197,7 +203,8 @@ internal class PhoneWorkspaceControl(
                 if (frame.has("result")) {
                     resultObserved = true
                     val result = frame.getString("result")
-                    trace?.event("phone.transport.response", JSONObject().put("result", DiagnosticModelData.packet(trace, result))
+                    trace?.event("phone.transport.response", JSONObject().put("result", if (provider == "api") DiagnosticModelData.packet(trace, result)
+                        else DiagnosticModelData.response(trace, ModelTransportResponse.fromJson(JSONObject(result)).body))
                         .put("receivedCharacters", offset).put("modelCompletionValidated", false), "returned")
                     return result
                 }

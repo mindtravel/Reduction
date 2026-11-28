@@ -87,7 +87,7 @@ def run_native(source, distribution, stage, version, channel):
                              "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"))
     require(ps.is_file(), "Windows candidate verification requires local Windows PowerShell through WSL")
     command = [str(ps), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
-               native(source_path(source, "dev/release/run-windows-candidate.ps1", "tools/release/run-windows-candidate.ps1")),
+               native(source / "dev/release/run-windows-candidate.ps1"),
                "-Source", native(source),
                "-Distribution", native(distribution), "-OutputDir", native(stage), "-Version", version, "-Channel", channel]
     for flag, variable in (("JavaRuntime", "JAVA_RUNTIME"), ("JavaHome", "JAVA_HOME"), ("CardPython", "CARD_PYTHON"), ("CardNode", "CARD_NODE"),

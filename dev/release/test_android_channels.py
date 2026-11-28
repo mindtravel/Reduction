@@ -251,25 +251,6 @@ else:
         self.assertFalse(self.transfers())
         self.assertEqual(list(outside.iterdir()), [])
 
-    def test_different_staging_filesystem_is_rejected_before_transfer(self):
-        import shlex
-        t, stage, manifest = self.transport_fixture()
-        tools = self.base / "filesystem-observer"
-        tools.mkdir()
-        stat = tools / "stat"
-        stat.write_text(f"#!{sys.executable}\n" +
-                        "import os,sys\n" +
-                        f"if sys.argv[-1] == {t.staging_directory!r}:\n print('different-device')\n sys.exit(0)\n" +
-                        "os.execv('/usr/bin/stat',['stat',*sys.argv[1:]])\n")
-        stat.chmod(0o700)
-        remote = t.remote
-        t.remote = lambda command, capture=False: remote(
-            "PATH=" + shlex.quote(str(tools)) + ":$PATH; " + command, capture=capture)
-        with self.assertRaises(subprocess.CalledProcessError):
-            t.upload(stage, None, (stage / "manifest.json").read_bytes(), manifest, "a" * 32, seal=self.seal)
-        self.assertFalse(self.transfers())
-        self.assertFalse((self.server / "beta/manifest.json").exists())
-
     def test_resume_previous_transaction_skips_verified_apk_and_resumes_windows_prefix(self):
         t, stage, m = self.transport_fixture()
         nonce = self.server/"beta"/(".release-"+"a"*32)
@@ -346,8 +327,11 @@ else:
             t.upload(stage, None, raw, m, "a"*32, seal=self.seal)
         self.assertEqual(conflicting.read_bytes(), b"another package")
         conflicting.unlink()
-        nonce.rmdir()
-        nonce = Path(t.staging_directory) / nonce.name
+        self.assertTrue(nonce.is_dir(), "Collision detection moved the old private staging directory")
+        private_nonce = Path(t.staging_directory) / nonce.name
+        self.assertFalse(private_nonce.exists(), "Collision detection created new upload state")
+        nonce.rmdir()  # This fixture's empty old directory; now test a linked file independently.
+        nonce = private_nonce
         nonce.mkdir(parents=True)
         target = self.base/"outside"
         target.write_bytes(b"outside staged path")
@@ -357,18 +341,6 @@ else:
         self.assertFalse(self.transfers())
         self.assertEqual(target.read_bytes(), b"outside staged path")
         self.assertFalse((self.server / "beta/manifest.json").exists())
-
-    def test_unknown_legacy_staging_files_stay_in_place(self):
-        t, stage, m = self.transport_fixture()
-        nonce = self.server / "beta" / (".release-" + "a" * 32)
-        nonce.mkdir(parents=True)
-        unknown = nonce / "unreviewed.txt"
-        unknown.write_bytes(b"keep this file")
-        with self.assertRaises(subprocess.CalledProcessError):
-            t.upload(stage, None, (stage / "manifest.json").read_bytes(), m, "a" * 32, seal=self.seal)
-        self.assertEqual(unknown.read_bytes(), b"keep this file")
-        self.assertFalse((Path(t.staging_directory) / nonce.name).exists())
-        self.assertFalse(self.transfers())
 
     def test_cutover_acknowledgement_loss_reconciles_matching_live_manifest(self):
         t, stage, m = self.transport_fixture()

@@ -40,7 +40,8 @@ function hostEnvironment(profile) {
 async function checkAssets(host) {
   const assets = {};
   for (const name of ['index.html','js/app.js','js/features/cards/cards.js','js/features/cards/card-lifecycle.js',
-    'js/features/chat/chat.js','js/features/chat/composer-drafts.js','js/features/settings/tool-plugins.js']) {
+    'js/features/chat/chat.js','js/features/chat/composer-drafts.js','js/features/settings/tool-plugins.js',
+    'js/core/settings-defaults.js','js/features/settings/settings.js','js/features/settings/settings-store.js']) {
     const res = await fetch(host.base + '/' + name, {signal:AbortSignal.timeout(5000)});
     assert.equal(res.status, 200, name);
     const bytes = Buffer.from(await res.arrayBuffer());

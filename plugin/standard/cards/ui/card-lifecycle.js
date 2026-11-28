@@ -1,7 +1,7 @@
 import { callBridge } from '../../core/bridge.js';
 import { currentCardWriteScope, forgetCardWrite, pendingCardWrite, pendingLifecycleWrites, readEditorSnapshot, runCardWrite } from './card-write.js';
 
-const completed = {move:'moved', delete:'deleted', restore:'restored'};
+import { cardWriteSucceeded } from './card-write-contract.js';
 const intentKey = (action, id) => 'lifecycle:' + action + ':' + id;
 
 function submit(key, input, action, notify, expectedScope, observed = () => {}) {
@@ -20,7 +20,7 @@ function submit(key, input, action, notify, expectedScope, observed = () => {}) 
     return false;
   }
   forgetCardWrite(key, result.request);
-  if (result.status === completed[action]) return true;
+  if (cardWriteSucceeded(action,result.status)) return true;
   notify(result.status === 'path_conflict' ? '目标位置已有另一张卡片' :
     result.status === 'storage_error' ? '无法在本机保存提交记录，请重试' : '操作失败，请核对卡片的当前状态');
   return false;

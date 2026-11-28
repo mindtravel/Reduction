@@ -9,15 +9,15 @@ import java.util.UUID
 /** Configuration commits and actual invocation results are different observations. */
 class PluginDiagnostics private constructor(val context: DiagnosticContext?, private val identity: String, private val generation: String,
     private val runtimeScope: String = "synchronous_tool_invocation") {
-    internal val operationId get()=generation
+    val operationId get()=generation
     var pendingRegistered=false
         internal set
     private var requests=JSONArray()
-    internal fun metadata(action: String, state: JSONObject): JSONObject = JSONObject().put("operationId",generation)
+    fun metadata(action: String, state: JSONObject): JSONObject = JSONObject().put("operationId",generation)
         .put("identity",identity).put("action",action).put("traceId",context?.traceId ?: "plugin-config-$generation")
         .put("spanId",context?.spanId ?: UUID.nameUUIDFromBytes((generation+".span").toByteArray()).toString())
         .put("requests",JSONArray(requests.toString())).putOpt("stateRef",context?.json(state,"plugin-configuration-proposed"))
-    internal fun savedEvent(action: String, state: JSONObject, receipt: JSONObject, reference: JSONObject): JSONObject? = context?.let { trace ->
+    fun savedEvent(action: String, state: JSONObject, receipt: JSONObject, reference: JSONObject): JSONObject? = context?.let { trace ->
         trace.prepare("plugin.configuration.saved",fields().put("action",action).put("state",state)
             .put("receipt",trace.json(receipt,"plugin-configuration-owner-receipt")).put("businessReceipt",reference)
             .put("configurationSha256",receipt.getString("configurationSha256")),"ok","$generation-saved",receipt.getString("readbackAtUtc"))

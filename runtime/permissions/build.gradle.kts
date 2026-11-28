@@ -11,7 +11,7 @@ sourceSets.main { resources.setSrcDirs(listOf("resources")) }
 
 dependencies {
     api(project(":runtime:api"))
-    api(project(":runtime:loading"))
+    api(project(":data"))
     api(project(":plugin:skill"))
 
     compileOnly("org.json:json:20240303")

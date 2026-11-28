@@ -268,7 +268,7 @@ class DiagnosticChatGatewayTest {
             }, sendToDot = { bytes, _, diagnostic ->
                 assertNotNull(diagnostic)
                 packet = JSONObject(bytes.toString(Charsets.UTF_8))
-                "data: " + JSONObject().put("type", "response.completed").put("response", response) + "\n\nDOT_HTTP=200\n"
+                "data: " + JSONObject().put("type", "response.completed").put("response", response) + "\n\n" withStatus 200
             })
             val request = ChatRequest(secret, "original-selection", listOf(
                 ChatMessage(Role.SYSTEM, "HOST_SCOPE_879"),
@@ -359,3 +359,5 @@ class DiagnosticChatGatewayTest {
         } finally { folder.deleteRecursively() }
     }
 }
+
+private infix fun String.withStatus(code: Int) = com.mindtravel.reduction.model.chat.ModelTransportResponse(code, body = this)

@@ -1,5 +1,5 @@
 import { createTextField } from '../../components/text-field.js';
-import { MODEL_PROFILES, pluginReady, pairedApiRoute } from '../../core/settings-defaults.js';
+import { MODEL_PROFILES, modelResolution, pairedApiRoute } from '../../core/settings-defaults.js';
 import { decodeAppInfo } from "../../core/host-payload.js";
 import { callBridge } from '../../core/bridge.js';
 import { clearHistory as clearStoredHistory } from '../chat/history-store.js';
@@ -79,8 +79,9 @@ function roleStatus(panel) {
   const config = draft[draft.plugin];
   const status = panel.querySelector('.plugin-status');
   const profile = MODEL_PROFILES[draft.plugin];
-  const route = pairedApiRoute(role, draft);
-  if (route) {
+  const resolution = modelResolution(role, draft);
+  const route = resolution.route;
+  if (route === 'desktop' || route === 'check') {
     const name = document.createElement('span');
     name.translate = false;
     name.textContent = config.model;
@@ -88,9 +89,10 @@ function roleStatus(panel) {
     status.replaceChildren(name, ' · ', route === 'desktop' ? '配对电脑' : '发送时核验配对电脑');
     return;
   }
-  const model = config && pluginReady(draft.plugin, config) ? config.model : '';
+  const model = config && resolution.localReady ? resolution.model : '';
   status.translate = !model;
-  status.textContent = !profile ? '此设备未安装所选模型' : profile.model ? profile.label : model || '待配置';
+  status.textContent = resolution.reason === 'host_unavailable' ? '暂时无法读取模型配置'
+    : !resolution.known ? '此设备未安装所选模型' : profile?.model ? profile.label : model || '待配置';
   if (profile?.provider === 'gpt-dot' && !document.documentElement.classList.contains('desktop-client')) {
     status.textContent += ' · 经已授权的配对电脑';
   }

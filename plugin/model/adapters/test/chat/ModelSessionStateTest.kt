@@ -114,12 +114,12 @@ class ModelSessionStateTest {
         val requests = mutableListOf<JSONObject>()
         val dot = GptDotModelSession(ModelBinding("gpt-dot", "fixture", "dot-config"), { bytes, _, _ ->
             val body = JSONObject(bytes.toString(Charsets.UTF_8)); requests += body
-            if (body.has("dots_release_tool_lease")) "\nDOT_HTTP=200"
+            if (body.has("dots_release_tool_lease")) ("" withStatus 200)
             else {
                 val response = JSONObject().put("metadata", body.getJSONObject("metadata"))
                     .put("output", JSONArray().put(JSONObject().put("type", "function_call").put("call_id", "dot-call")
                         .put("name", "lookup").put("arguments", "{\"n\":\"invalid\"}")))
-                "data: " + JSONObject().put("type", "response.completed").put("response", response) + "\n\nDOT_HTTP=200"
+                "data: " + JSONObject().put("type", "response.completed").put("response", response) + "\n\n" withStatus 200
             }
         })
         val failure = assertThrows(ModelFailure::class.java) { dot.stream(input) {} }
@@ -134,8 +134,8 @@ class ModelSessionStateTest {
         var releases = 0
         val dot = GptDotModelSession(ModelBinding("gpt-dot", "fixture", "dot-config"), { bytes, _, _ ->
             val body = JSONObject(bytes.toString(Charsets.UTF_8))
-            if (body.has("dots_release_tool_lease")) { releases++; "\nDOT_HTTP=503" }
-            else "data: {\"type\":\"response.incomplete\",\"response\":{\"incomplete_details\":{\"reason\":\"max_output_tokens\"}}}\n\nDOT_HTTP=200"
+            if (body.has("dots_release_tool_lease")) { releases++; ("" withStatus 503) }
+            else ("data: {\"type\":\"response.incomplete\",\"response\":{\"incomplete_details\":{\"reason\":\"max_output_tokens\"}}}\n" withStatus 200)
         })
         val failure = assertThrows(ModelFailure::class.java) { dot.use { it.stream(input) {} } }
         assertEquals(ModelFailureKind.INCOMPLETE, failure.kind)
@@ -240,11 +240,11 @@ class ModelSessionStateTest {
             val events = mutableListOf<ChatStreamEvent>()
             val model = GptDotModelSession(ModelBinding("gpt-dot", "fixture", "overflow-config"), { bytes, _, _ ->
                 val packet = JSONObject(bytes.toString(Charsets.UTF_8)); requests += packet
-                if (packet.has("dots_release_tool_lease")) "\nDOT_HTTP=200" else {
+                if (packet.has("dots_release_tool_lease")) ("" withStatus 200) else {
                     val output = JSONArray(calls.map { call -> JSONObject().put("type", "function_call")
                         .put("call_id", call.id).put("name", call.name).put("arguments", call.arguments) })
                     "data: " + JSONObject().put("type", "response.completed").put("response", JSONObject()
-                        .put("metadata", packet.getJSONObject("metadata")).put("output", output)) + "\n\nDOT_HTTP=200"
+                        .put("metadata", packet.getJSONObject("metadata")).put("output", output)) + "\n\n" withStatus 200
                 }
             })
             assertEquals(ModelFailureKind.INVALID_OUTPUT, assertThrows(ModelFailure::class.java) { model.stream(input, events::add) }.kind)
@@ -275,13 +275,13 @@ class ModelSessionStateTest {
         var releases = 0
         val dot = GptDotModelSession(ModelBinding("gpt-dot", "fixture", "dot-config"), { bytes, _, _ ->
             val body = JSONObject(bytes.toString(Charsets.UTF_8))
-            if (body.has("dots_release_tool_lease")) { releases++; "\nDOT_HTTP=503" }
+            if (body.has("dots_release_tool_lease")) { releases++; ("" withStatus 503) }
             else {
                 models++
                 val response = JSONObject().put("metadata", body.getJSONObject("metadata"))
                     .put("output", JSONArray().put(JSONObject().put("type", "function_call").put("call_id", "dot-call")
                         .put("name", "lookup").put("arguments", "{\"n\":1}")))
-                "data: " + JSONObject().put("type", "response.completed").put("response", response) + "\n\nDOT_HTTP=200"
+                "data: " + JSONObject().put("type", "response.completed").put("response", response) + "\n\n" withStatus 200
             }
         })
         dot.stream(input) {}
@@ -297,3 +297,5 @@ class ModelSessionStateTest {
     }
 }
 
+
+private infix fun String.withStatus(code: Int) = com.mindtravel.reduction.model.chat.ModelTransportResponse(code, body = this)

@@ -36,8 +36,6 @@ function refreshPcConnection() {
 }
 
 export function refreshLibraryState(connection) {
-  // Legacy connectivity is an interface capability, never a flag in a status receipt.
-  const legacyBridge = !!window.Android && typeof window.Android.pcConnectionStatus === 'undefined';
   let detail;
   try { detail = JSON.parse(callBridge('pcConnectionStatus')); } catch (_) {}
   const rawStatus = callBridge('pcLibraryStatus');
@@ -49,10 +47,10 @@ export function refreshLibraryState(connection) {
   const current = callBridge('pcState');
   const accountState = accountConnectionStatus.has(connection) || accountConnectionStatus.has(current);
   let transport = detail?.state ?? (accountState ? current ?? connection : current ?? connection);
-  if (!document.documentElement.classList.contains('desktop-client') && !legacyBridge && ['connected','account-connected'].includes(transport) &&
+  if (!document.documentElement.classList.contains('desktop-client') && ['connected','account-connected'].includes(transport) &&
       (!Number.isFinite(detail?.checkedAt) || !(detail.validForMs > 0))) transport = 'checking';
   const labels = {
-    connected: legacyBridge ? '电脑已连接' : '电脑服务已验证', checking: '正在检查电脑服务…', connecting: '正在连接电脑…',
+    connected: '电脑服务已验证', checking: '正在检查电脑服务…', connecting: '正在连接电脑…',
     'pairing-required': '请配对个人库', 'authorization-required': '请在电脑授权这台手机',
     unavailable: '电脑服务不可用', stopped: '电脑连接已停止', disconnected: '电脑未连接'
   };

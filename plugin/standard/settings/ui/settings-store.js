@@ -1,5 +1,5 @@
 import { callBridge } from '../../core/bridge.js';
-import { DEFAULT_SETTINGS, setPairedApiAvailability } from '../../core/settings-defaults.js';
+import { DEFAULT_SETTINGS } from '../../core/settings-defaults.js';
 import { decodeSettings } from '../../core/host-payload.js';
 
 export { DEFAULT_SETTINGS };
@@ -9,12 +9,9 @@ export function loadSettings() {
   const raw = callBridge('loadSettings');
   settingsNeedConfiguration = raw === '';
   if (raw === undefined || settingsNeedConfiguration) {
-    setPairedApiAvailability(undefined);
     return { ...DEFAULT_SETTINGS };
   }
   const data = JSON.parse(raw);
-  setPairedApiAvailability(data?.pairedApi);
-  if (data && typeof data === 'object') delete data.pairedApi;
   return decodeSettings(data);
 }
 export function saveSettings(settings, original) {

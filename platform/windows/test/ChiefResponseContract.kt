@@ -160,11 +160,12 @@ private fun verifyChiefResponsesWithinRun(base: ChatRequest) {
     verifyChiefStageSubmissions(base)
     val context = TicketContext(3)
     val input = JSONObject().put("source", context.text("file/0", "source text"))
+    var responseId = 0
     fun gateway(answer: (ChatRequest) -> Pair<String,String>) = object : ChatGateway {
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
             check(request.requireTool && request.toolLifetime is ToolLifetime.Run)
             val (name, args) = answer(request)
-            onEvent(ChatStreamEvent.ToolCallDelta(0, "call1", name, args.take(2)))
+            onEvent(ChatStreamEvent.ToolCallDelta(0, "call" + ++responseId, name, args.take(2)))
             onEvent(ChatStreamEvent.ToolCallDelta(0, null, null, args.drop(2)))
             onEvent(ChatStreamEvent.Finished("tool_calls"))
             onEvent(ChatStreamEvent.Done)
@@ -172,18 +173,20 @@ private fun verifyChiefResponsesWithinRun(base: ChatRequest) {
     }
     check(runCatching { ChiefDelivery.parse("malformed report") }.isFailure)
     var rounds = 0
-    val plan = context.complete(input, structuredRead = true) { page ->
-        check(!page.has("readProtocol"))
-        val api = gateway { request ->
-            check(request.tools.map { it.name } == listOf("submit_plan", "read_material"))
-            if (++rounds == 1) "read_material" to """{"ref":"file/0"}"""
-            else {
-                check(page.getJSONArray("pages").getJSONObject(0).getString("text") == "source text")
-                "submit_plan" to """{"nodes":[{"title":"A","task":"read","deliverables":[{"kind":"text","subject":"report"}]}]}"""
-            }
+    val pages = context.reading(input, structuredRead = true)
+    check(!pages.prompt().has("readProtocol"))
+    val planApi = gateway { request ->
+        check(request.tools.map { it.name } == listOf("submit_plan", "read_material"))
+        if (++rounds == 1) "read_material" to """{"ref":"file/0"}"""
+        else {
+            val material = request.messages.single { it.role == Role.TOOL }
+            check(JSONObject(material.content!!).getJSONObject("page").getString("text") == "source text")
+            check(material.toolCallId == "call1")
+            "submit_plan" to """{"nodes":[{"title":"A","task":"read","deliverables":[{"kind":"text","subject":"report"}]}]}"""
         }
-        ChiefResponseTools.request(api, base, ChiefResponseTools.plan, context.canRead)
     }
+    val plan = ChiefResponseTools.request(planApi, base.copy(messages = listOf(ChatMessage(Role.USER, pages.prompt().toString()))),
+        ChiefResponseTools.plan, pages.canRead, materials = pages)
     check(rounds == 2 && JSONObject(plan).getJSONArray("nodes").length() == 1)
     val api = gateway { request ->
         check(request.tools.map { it.name } == listOf("submit_report"))
@@ -191,23 +194,27 @@ private fun verifyChiefResponsesWithinRun(base: ChatRequest) {
     }
     val report = ChiefDelivery.parse(ChiefResponseTools.request(api, base, ChiefResponseTools.report, false))
     check(report.report == "已核对。" && report.summary == report.report)
+    val inputs = TicketContext(1)
+    val refs = JSONObject().put("x", inputs.text("f0", "abc")).put("y", inputs.text("f1", "def"))
+    val reading = inputs.reading(refs, true)
+    var reads = 0
     val multiple = object : ChatGateway {
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
-            for (i in 0..1) onEvent(ChatStreamEvent.ToolCallDelta(i,"read$i","read_material","""{"ref":"f$i"}"""))
+            if (reads++ == 0) {
+                for (i in 0..1) onEvent(ChatStreamEvent.ToolCallDelta(i, "read$i", "read_material", """{"ref":"f$i"}"""))
+            } else {
+                val replies = request.messages.filter { it.role == Role.TOOL }
+                check(replies.map { it.toolCallId } == listOf("read0", "read1"))
+                check(replies.map { JSONObject(it.content!!).getJSONObject("page").getString("text") } == listOf("abc", "def"))
+                onEvent(ChatStreamEvent.ToolCallDelta(0, "finished", "submit_report", """{"report":"complete"}"""))
+            }
             onEvent(ChatStreamEvent.Finished("tool_calls"))
             onEvent(ChatStreamEvent.Done)
         }
     }
-    val inputs = TicketContext(1)
-    val refs = JSONObject().put("x",inputs.text("f0","abc")).put("y",inputs.text("f1","def"))
-    var reads = 0
-    inputs.complete(refs,true) { message ->
-        if (reads++ == 0) ChiefResponseTools.request(multiple,base,ChiefResponseTools.report,true)
-        else {
-            check(message.getJSONArray("pages").objects().map { it.getString("text") } == listOf("abc","def"))
-            """{"report":"complete"}"""
-        }
-    }
+    ChiefResponseTools.request(multiple, base.copy(messages = listOf(ChatMessage(Role.USER, reading.prompt().toString()))),
+        ChiefResponseTools.report, reading.canRead, materials = reading)
+    check(reads == 2)
     // IDs and representation can differ when the model repeats the same logical submission.
     fun submitReports(vararg replies: String) = ChiefResponseTools.request(object : ChatGateway {
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
@@ -281,45 +288,50 @@ private fun verifyChiefCardQueries(base: ChatRequest) {
     val context = TicketContext(1)
     val input = JSONObject().put("source", context.text("file/0", "MATERIAL_EVIDENCE"))
     var round = 0
-    val result = context.complete(input, structuredRead = true) { page ->
-        ChiefResponseTools.withCorrection(page, ChiefResponseTools.plan, true) { form, canRead ->
-            val gateway = object : ChatGateway {
-                override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
-                    val observedForm = JSONObject(request.messages.first { it.role == Role.USER }.content!!)
-                    when (round++) {
-                        0 -> {
-                            check(request.tools.any { it.name == "search_cards" })
-                            observe("CQ01", "Querying")
-                            emit(onEvent, "card-query", "search_cards", """{"query":"需求"}""")
-                            emit(onEvent, "early-plan", "submit_plan", plan(cardId), 1)
-                        }
-                        1 -> {
-                            check(executions == 1 && containsReceipt(request))
-                            check(request.messages.any { it.role == Role.TOOL && it.toolCallId == "early-plan" })
-                            observe("CQ02", "Located")
-                            emit(onEvent, "material", "read_material", """{"ref":"file/0"}""")
-                        }
-                        2 -> {
-                            check(containsReceipt(request))
-                            check(observedForm.getJSONArray("pages").getJSONObject(0).getString("text") == "MATERIAL_EVIDENCE")
-                            observe("CQ03", "Located")
-                            emit(onEvent, "bad-plan", "submit_plan", plan(""))
-                        }
-                        3 -> {
-                            check(containsReceipt(request) && observedForm.has("submissionError"))
-                            observe("CQ03", "Located")
-                            emit(onEvent, "plan", "submit_plan", plan(cardId))
-                        }
-                        else -> error("Unexpected Chief query round")
-                    }
-                    onEvent(ChatStreamEvent.Finished("tool_calls"))
-                    onEvent(ChatStreamEvent.Done)
+    val pages = context.reading(input, structuredRead = true)
+    val original = pages.prompt().toString()
+    val gateway = object : ChatGateway {
+        override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
+            check(request.messages.first { it.role == Role.USER }.content == original)
+            when (round++) {
+                0 -> {
+                    check(request.tools.any { it.name == "search_cards" })
+                    observe("CQ01", "Querying")
+                    emit(onEvent, "card-query", "search_cards", """{"query":"需求"}""")
+                    emit(onEvent, "early-plan", "submit_plan", plan(cardId), 1)
                 }
+                1 -> {
+                    check(executions == 1 && containsReceipt(request))
+                    val deferred = request.messages.single { it.role == Role.TOOL && it.toolCallId == "early-plan" }
+                    check(JSONObject(deferred.content!!).getString("status") == "deferred")
+                    observe("CQ02", "Located")
+                    emit(onEvent, "material", "read_material", """{"ref":"file/0"}""")
+                }
+                2 -> {
+                    check(containsReceipt(request))
+                    val actual = request.messages.single { it.role == Role.TOOL && it.toolCallId == "material" }
+                    check(JSONObject(actual.content!!).getJSONObject("page").getString("text") == "MATERIAL_EVIDENCE")
+                    observe("CQ03", "Located")
+                    emit(onEvent, "bad-plan", "submit_plan", plan(""))
+                }
+                3 -> {
+                    check(containsReceipt(request))
+                    check(JSONObject(request.messages.last { it.role == Role.USER }.content!!).has("submissionError"))
+                    val refused = request.messages.single { it.role == Role.TOOL && it.toolCallId == "bad-plan" }
+                    check(JSONObject(refused.content!!).getString("status") == "error")
+                    observe("CQ03", "Located")
+                    emit(onEvent, "plan", "submit_plan", plan(cardId))
+                }
+                else -> error("Unexpected Chief query round")
             }
-            ChiefResponseTools.request(gateway, base.copy(messages = listOf(ChatMessage(Role.USER, form.toString()))),
-                ChiefResponseTools.plan, canRead, reads) { submission ->
-                check(submission.getJSONArray("nodes").getJSONObject(0).getJSONArray("deliverables").getJSONObject(0).getString("subject") == cardId)
-            }
+            onEvent(ChatStreamEvent.Finished("tool_calls"))
+            onEvent(ChatStreamEvent.Done)
+        }
+    }
+    val result = reads.use {
+        ChiefResponseTools.request(gateway, base.copy(messages = listOf(ChatMessage(Role.USER, original))),
+            ChiefResponseTools.plan, pages.canRead, reads, materials = pages, correctionLimit = 1) { submission ->
+            check(submission.getJSONArray("nodes").getJSONObject(0).getJSONArray("deliverables").getJSONObject(0).getString("subject") == cardId)
         }
     }
     check(JSONObject(result).getJSONArray("nodes").length() == 1 && round == 4 && executions == 1)
@@ -359,53 +371,76 @@ private fun verifyChiefStageSubmissions(base: ChatRequest) {
     val plan = """{"nodes":[{"title":"核对","task":"总结随单证据","deliverables":[{"kind":"text","subject":"摘要"}]}]}"""
     val report = """{"report":"已核对随单材料"}"""
     val read = "read_material" to """{"ref":"workspace/index"}"""
-    val plain = object : ChatGateway {
-        override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
-            onEvent(ChatStreamEvent.Content(plan))
-            onEvent(ChatStreamEvent.Finished("stop"))
-            onEvent(ChatStreamEvent.Done)
-        }
-    }
-    fun calls(vararg items: Pair<String,String>) = object : ChatGateway {
-        override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
-            items.forEachIndexed { index, (name,args) -> onEvent(ChatStreamEvent.ToolCallDelta(index,"id$index",name,args)) }
-            onEvent(ChatStreamEvent.Finished("tool_calls"))
-            onEvent(ChatStreamEvent.Done)
-        }
-    }
     val page = JSONObject("""{"goal":"员工仅使用随单证据","pages":[{"ref":"file/0","text":"已提供的证据"}],"remainingReads":3}""")
+    fun emitCalls(emit: (ChatStreamEvent) -> Unit, items: List<Pair<String, String>>, prefix: String = "") {
+        items.forEachIndexed { index, (name, args) -> emit(ChatStreamEvent.ToolCallDelta(index, prefix + "id$index", name, args)) }
+        emit(ChatStreamEvent.Finished("tool_calls")); emit(ChatStreamEvent.Done)
+    }
     for ((output, args) in listOf(ChiefResponseTools.plan to plan, ChiefResponseTools.report to report)) {
         val form = output.name to args
         var attempts = 0
-        fun corrected(accept: Boolean) = ChiefResponseTools.withCorrection(page, output, true) { next, canRead ->
-            val api = when (++attempts) {
-                1 -> { check(canRead && next === page); plain }
-                2 -> {
-                    check(!canRead && next.getInt("remainingReads") == 0 && output.name in next.getString("requestedCorrection"))
-                    check(next.getString("goal") == page.getString("goal") && next.getJSONArray("pages").similar(page.getJSONArray("pages")))
-                    if (accept) calls(form) else plain
+        fun corrected(accept: Boolean): String {
+            val context = TicketContext(1).apply { register("workspace/index") { error("No read requested") } }
+            val pages = context.reading(page, true)
+            val original = pages.prompt().toString()
+            val api = object : ChatGateway {
+                override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
+                    check(request.messages.first { it.role == Role.USER }.content == original)
+                    when (++attempts) {
+                        1 -> check(request.tools.any { it.name == "read_material" })
+                        2 -> {
+                            check(request.tools.none { it.name == "read_material" })
+                            val instruction = JSONObject(request.messages.last { it.role == Role.USER }.content!!)
+                            check(instruction.getInt("remainingReads") == 0 && output.name in instruction.getString("requestedCorrection"))
+                            check(request.messages.any { it.role == Role.ASSISTANT && it.content == plan })
+                        }
+                        else -> error("Repeated stage correction")
+                    }
+                    if (attempts == 2 && accept) emitCalls(onEvent, listOf(form))
+                    else {
+                        onEvent(ChatStreamEvent.Content(plan))
+                        onEvent(ChatStreamEvent.Finished("stop")); onEvent(ChatStreamEvent.Done)
+                    }
                 }
-                else -> error("Repeated stage correction")
             }
-            ChiefResponseTools.request(api, base, output, canRead)
+            return ChiefResponseTools.request(api, base.copy(messages = listOf(ChatMessage(Role.USER, original))),
+                output, pages.canRead, materials = pages, correctionLimit = 1)
         }
         check(JSONObject(corrected(true)).has(if (output == ChiefResponseTools.plan) "nodes" else "report"))
         check(attempts == 2 && page.getInt("remainingReads") == 3 && !page.has("submissionError"))
         attempts = 0
         check(runCatching { corrected(false) }.exceptionOrNull() is ChiefSubmissionException && attempts == 2)
         for (batch in listOf(listOf(read, form), listOf(form, read))) {
-            val context = TicketContext(1)
-            context.register("workspace/index") { error("Unexpected material read after stage submission") }
-            context.complete(page, structuredRead = true) {
-                ChiefResponseTools.request(calls(*batch.toTypedArray()), base, output, context.canRead)
+            var executions = 0
+            var requests = 0
+            val context = TicketContext(1).apply { register("workspace/index") { executions++; "actual material" } }
+            val pages = context.reading(page, true)
+            val api = object : ChatGateway {
+                override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
+                    if (requests++ == 0) emitCalls(onEvent, batch)
+                    else {
+                        check(requests == 2 && executions == 1)
+                        val receipts = request.messages.filter { it.role == Role.TOOL }
+                        val material = JSONObject(receipts[batch.indexOf(read)].content!!)
+                        val deferred = JSONObject(receipts[batch.indexOf(form)].content!!)
+                        check(material.getJSONObject("page").getString("text") == "actual material")
+                        check(deferred.getString("status") == "deferred" && !deferred.toString().contains("actual material"))
+                        emitCalls(onEvent, listOf(form), "accepted-")
+                    }
+                }
             }
+            ChiefResponseTools.request(api, base.copy(messages = listOf(ChatMessage(Role.USER, pages.prompt().toString()))),
+                output, pages.canRead, materials = pages)
+            check(requests == 2 && executions == 1)
         }
     }
     val output = ChiefResponseTools.report
     val different = output.name to """{"report":"另一份结论"}"""
-    for (batch in listOf(listOf(read, output.name to report, different), listOf(read, output.name to "{}"),
+    for (batch in listOf(listOf(output.name to report, different), listOf(read, output.name to "{}"),
         listOf(output.name to report, "unavailable" to "{}"))) {
-        check(runCatching { ChiefResponseTools.request(calls(*batch.toTypedArray()), base, output, true) }
-            .exceptionOrNull() is ChiefSubmissionException)
+        val api = object : ChatGateway {
+            override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = emitCalls(onEvent, batch)
+        }
+        check(runCatching { ChiefResponseTools.request(api, base, output, false) }.exceptionOrNull() is ChiefSubmissionException)
     }
 }

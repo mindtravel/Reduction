@@ -49,7 +49,9 @@ class SshPcClient internal constructor(
     override fun isConnectedTo(profile: PcProfile): Boolean = synchronized(lock) {
         session?.let { it.profile == profile && it.session.isConnected } == true
     }
-    override fun pairedHostKey(profile: PcProfile) = hostKeys.stored(profile)
+    // An unconfigured startup has no SSH trust identity to inspect.
+    override fun pairedHostKey(profile: PcProfile): String? =
+        if (profile.host.isBlank()) null else hostKeys.stored(profile)
     override fun publicKey(): String = publicKeySource()
 
     override fun executePinned(profile: PcProfile, hostKey: String, command: String, input: ByteArray,

@@ -225,3 +225,46 @@ Android 和桌面桥接、PaperHelper、工作区工具及整理写回都调用 
 | 导入和交付后改名、删除或重启 | 导入结果按回执 ID 打开。冻结交付依据原回执核对正文和原件。普通工具与公开投影仍遵守隐私范围。 |
 
 回归复用 [卡片仓库测试](../../../dev/checks/integration/application/test/kotlin/feature/chat/data/CardRepositoryTest.kt)、[生命周期测试](../../../data/test/personal/CardLifecycleTest.kt)、[同步测试](../../../data/test/personal/SyncExchangeTest.kt) 和 [真实桥接保存回归](../../../dev/checks/platform/windows/card-save-journal.cjs)。以实际界面回执及重启后的库状态一起判断。
+
+### 网页卡片编辑会话
+
+离线编辑、撤销和重新打开由卡片前端会话保存。页面只读写控件、展示结果和安排保存时机；会话通过存储适配器保存草稿，通过同一个写入队列持久化操作 ID 与完整请求。正式卡片、原件与幂等回执仍由宿主个人库事务决定。
+
+界面收到回执后，会话先保存等待期间新增的文字和新的基准，再确认原回执已被应用。重试始终发送原序列化请求；更换界面或重新打开不会生成替代操作。合并比较仍由卡片编辑器展示，用户核对后的基准通过会话入口替换，不隐式采用远端新修订。
+
+```mermaid
+%%{init: {"layout":"elk","state":{"useMaxWidth":false,"nodeSpacing":80,"rankSpacing":80}}}%%
+stateDiagram-v2
+    state "本机草稿" as Draft
+    state "请求已保存，等待结果" as Waiting
+    state "结果待核对" as Pending
+    state "已确认保存" as Saved
+    state "冲突，草稿保留" as Conflict
+    state "本机记录失败" as StorageBlocked
+    state "卡库变化，停止提交" as ScopeBlocked
+    [*] --> Draft
+    Draft --> Waiting: CE01 持久化完整请求后提交
+    Waiting --> Saved: CE02 应用成功回执且无后续编辑
+    Waiting --> Pending: CE03 未取得有效回执
+    Pending --> Waiting: CE04 显式重试原序列化请求
+    Waiting --> Conflict: CE05 明确拒绝且保留草稿
+    Draft --> StorageBlocked: CE06 本机记录失败停止提交
+    Draft --> ScopeBlocked: CE07 保存前卡库变化
+    Draft --> Pending: CE08 重开恢复原请求
+    Pending --> Pending: CE09 等待期间保存新草稿
+    Waiting --> Draft: CE10 应用回执并保留后续编辑
+    Draft --> Draft: CE11 重开恢复草稿<br/>CE12 撤销并保存本机草稿
+    Pending --> ScopeBlocked: CE13 卡库变化保留原请求
+    Waiting --> ScopeBlocked: CE14 宿主事务拒绝不同卡库
+    Pending --> StorageBlocked: CE15 原请求无法读取停止重试
+    Saved --> [*]
+    Conflict --> [*]
+    StorageBlocked --> [*]
+    ScopeBlocked --> [*]
+```
+
+CE01–CE15 的观察点为会话读回的草稿/原请求、宿主实际调用、原卡 ID 与正文/修订。浏览器会话与原生浮窗沿用图 06 的协议；网页使用 CE 边，原生浮窗使用 FO 边。回执状态只在 `card-write-contract.json` 定义，由构建工具生成 Kotlin 与 JavaScript 消费者，并在检查时验证生成内容一致。网页编辑会话不依赖 DOM，也不直接持有个人库或执行正式合并。
+
+回执定义同时约束字段类型与解析：`status` 必需；成功回执必须有字符串 `cardId`；`path`、`revision`、`trashId` 为可选字符串，`attachmentIds` 为可选字符串数组。原有只含状态和 CardId 的合法成功回执继续可读，不额外要求 UUID 格式或修订摘要字段。额外扩展字段沿用原协议允许保留。Kotlin 与 JS 均按同一状态/动作绑定、字段定义和 JSON 对象解析规则判断；未知状态、字段类型错误、成功动作不符和损坏 JSON 都不得确认或清除原请求。宿主在事务内生成与读取缓存回执时校验，页面在消费回执前再次校验。
+
+网页编辑会话与回执生成器的权威定义位于 `plugin/standard/cards/contracts/card-write-contract.json`。定义不作为网页资源重复打包；生成的 JS 保持 `js/features/cards/card-write-contract.js` URL，Kotlin 与 CardRepository 同属 cards 模块。组件 Node 回归由 `:plugin:standard:cards:checkCardEditorWeb` 运行；真实库与 Node 联测由 `:dev:checks:integration:application:test` 运行，复用集成测试的 `testLibrary`。

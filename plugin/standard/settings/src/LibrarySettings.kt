@@ -7,7 +7,7 @@ import org.json.JSONObject
 /** The personal library owns portable choices. Credentials, endpoints, grants and device bindings belong to the host. */
 class LibrarySettings(private val store: PersonalStore,
     private val diagnosticLog: () -> com.mindtravel.reduction.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.diagnostics.DiagnosticLog.current },
-    private val configurationBoundary: (String) -> Unit = {}) {
+    private val configurationBoundary: (String) -> Unit = {}) : CapabilityPackagePreferences {
     init { drainConfigurationDiagnostics() }
     private fun values(settings: AppSettings): Map<String, String> = buildMap {
         put("assistant.name", settings.assistantName)
@@ -117,10 +117,10 @@ class LibrarySettings(private val store: PersonalStore,
         setMeta(deviceRecord, encrypted)
     }
 
-    fun selection(group: String): String? = store.preferences().portable["provider.$group"]
+    override fun selection(group: String): String? = store.preferences().portable["provider.$group"]
 
     /** A catalog entry carries an installable declaration. Local approval and its execution epoch are never copied. */
-    fun rememberPackage(manifest: JSONObject) {
+    override fun rememberPackage(manifest: JSONObject) {
         CapabilityPackages.validate(manifest)
         val key = "package." + manifest.getString("id")
         store.transaction {
@@ -137,16 +137,16 @@ class LibrarySettings(private val store: PersonalStore,
         }
     }
 
-    fun sharedPackages(): List<JSONObject> = store.preferences().portable.filterKeys { it.startsWith("package.") }
+    override fun sharedPackages(): List<JSONObject> = store.preferences().portable.filterKeys { it.startsWith("package.") }
         .toSortedMap().values.map { JSONObject(it) }
 
-    fun forgetPackage(id: String) = store.transaction {
+    override fun forgetPackage(id: String) = store.transaction {
         require(CapabilityPackages.idPattern.matches(id))
         val prefs = preferences()
         if ("package.$id" in prefs.portable) setPreferences(prefs.copy(portable = prefs.portable - "package.$id"))
     }
 
-    fun select(group: String, id: String?) {
+    override fun select(group: String, id: String?) {
         val log=diagnosticLog()
         val action="select_provider"
         val observed=PluginDiagnostics.configuration(log,group,action,JSONObject().put("group",group).put("selectedId",id.orEmpty()))
@@ -203,7 +203,7 @@ class LibrarySettings(private val store: PersonalStore,
             };sent
         } catch(_:Exception) { 0 }
     }
-    fun configurationEvidence(request: JSONObject): JSONObject = runCatching { store.transaction {
+    override fun configurationEvidence(request: JSONObject): JSONObject = runCatching { store.transaction {
         val data=request.getJSONObject("data");val reference=data.getJSONObject("businessReceipt")
         check(request.getString("eventType")=="plugin.configuration.saved" && reference.getString("kind")=="plugin_configuration_library_receipt")
         val operation=reference.getString("operationId")

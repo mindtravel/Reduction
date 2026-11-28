@@ -42,19 +42,20 @@ internal fun verifyPhoneControlGrant(temp:File) {
             check(diagnostic != null && diagnostic.businessRefs.optString("source").startsWith("phone/"))
             val model=JSONObject(String(bytes,Charsets.UTF_8)).getString("model")
             codexCalls.add(model)
-            "sample $model"
+            "sample $model" withStatus 200
         },
         queryDot={ bytes, signal, diagnostic ->
             check(diagnostic != null && !diagnostic.businessRefs.getBoolean("originKnown"))
             onQuery(signal)
             val request=JSONObject(String(bytes,Charsets.UTF_8));calls+=request
             callContexts += diagnostic.traceId to diagnostic.spanId
-            "data: "+JSONObject().put("response",JSONObject().put("metadata",request.optJSONObject("metadata")))+"\nDOT_HTTP=200"
+            "data: "+JSONObject().put("response",JSONObject().put("metadata",request.optJSONObject("metadata")))+ "\n" withStatus 200
         },streamDot={ _, _, diagnostic, delta ->
             check(diagnostic != null)
-            val lines = DotResponseLines(delta,diagnostic)
+            val lines = com.mindtravel.reduction.model.chat.DiagnosticWireCapture(diagnostic,"fixture.phone.upstream")
             try {
-                lines.accept("data: {\"type\":\"response.output_text.delta\",\"delta\":\"PHONE_PARTIAL_TEXT_83\"}")
+                val visible = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"PHONE_PARTIAL_TEXT_83\"}"
+                lines.accept(visible); delta(visible + "\n\n")
                 lines.accept("data: {\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"phone-partial-call-83\",\"delta\":\"PHONE_PARTIAL_ARGUMENT_83\"}")
                 throw com.mindtravel.reduction.core.NetworkException("phone fixture upstream disconnected")
             } finally { lines.close(false) }
@@ -69,6 +70,7 @@ internal fun verifyPhoneControlGrant(temp:File) {
     val secret="a".repeat(64)
     var endpoint = open()
     fun request(op:String)=JSONObject().put("protocol",PhoneAssistantEndpoint.PROTOCOL).put("operation",op).put("credential",identity)
+        .apply { if(op in setOf("dot-start","codex-start","dot-response")) put("responseFormat",com.mindtravel.reduction.model.chat.ModelTransportResponse.FORMAT) }
     fun send(q:JSONObject, sender:String = identity)=endpoint.handle(sender,q,q.toString().toByteArray().size)
     val view=request("task").put("action","directory").put("args",JSONObject())
     val catalog=request("catalog").put("turn","capabilities")
@@ -110,9 +112,12 @@ internal fun verifyPhoneControlGrant(temp:File) {
     check(send(codexStart(JSONObject(nativeRequest.toString()).put("metadata",JSONObject()))).has("error"))
     val undeclared=JSONObject(nativeRequest.toString()).apply { getJSONArray("tools").getJSONObject(0).put("name","unauthorized") }
     check(send(codexStart(undeclared)).has("error") && codexCalls.isEmpty())
+    check(send(codexStart(nativeRequest).apply { remove("responseFormat") }).has("error") && codexCalls.isEmpty())
     repeat(2) { check(!send(codexStart(nativeRequest)).has("error")) }
     val read=request("codex-read").put("id",run).put("offset",0)
-    check(send(read).getJSONObject("value").getString("result")=="sample gpt-6.2-astra")
+    val codexResponse = com.mindtravel.reduction.model.chat.ModelTransportResponse.fromJson(
+        JSONObject(send(read).getJSONObject("value").getString("result")))
+    check(codexResponse.statusCode == 200 && codexResponse.body == "sample gpt-6.2-astra")
     check(codexCalls==listOf("gpt-6.2-astra"))
     check(!send(request("codex-close").put("id",run)).has("error"))
     check(send(read).has("error"))
@@ -146,7 +151,8 @@ internal fun verifyPhoneControlGrant(temp:File) {
             if (frame.has("error")) terminal = frame
         }
     }
-    check(observedText.toString()=="PHONE_PARTIAL_TEXT_83" && terminal?.getBoolean("retryable") == true)
+    check(com.mindtravel.reduction.model.chat.DiagnosticModelData.responseText(observedText.toString())=="PHONE_PARTIAL_TEXT_83" && terminal?.getBoolean("retryable") == true)
+    check(observedText.startsWith("data: ") && observedText.endsWith("\n\n"))
     check(!send(request("dot-close").put("id",partialId)).has("error"))
     val events = diagnostics.traceIds().flatMap { trace ->
         val rows = diagnostics.readTrace(trace)
@@ -227,3 +233,5 @@ internal fun verifyPhoneControlGrant(temp:File) {
     endpoint.manage("revoke")
     check(cancelled.await(5, TimeUnit.SECONDS) && outstanding.get(5, TimeUnit.SECONDS).has("error"))
 }
+
+private infix fun String.withStatus(code: Int) = com.mindtravel.reduction.model.chat.ModelTransportResponse(code, body = this)

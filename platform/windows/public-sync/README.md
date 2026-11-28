@@ -40,7 +40,7 @@ bash install-server.sh phone.pub desktop-tunnel.pub relay-token
 在 Linux 或 WSL 的仓库根目录运行隔离演练。
 
 ~~~sh
-python3 -I -B platform/windows/public-sync/update-phone-command.py rehearse --target "$PWD/device/windows/public-sync/phone-command.py"
+python3 -I -B platform/windows/public-sync/update-phone-command.py rehearse --target "$PWD/platform/windows/public-sync/phone-command.py"
 ~~~
 
 正式发布获准后，使用已核对主机指纹的管理 SSH 连接。下面的 `ADMIN` 由操作者设置为现有管理账号与主机。更新器通过标准输入执行。

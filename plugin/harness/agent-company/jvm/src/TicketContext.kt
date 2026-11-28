@@ -98,79 +98,113 @@ internal class TicketContext(private val previewSize:Int, private val sourcePage
         }
     }
 
-    fun complete(input:JSONObject, structuredRead:Boolean = false, ask:(JSONObject)->String):String {
-        if(!canRead) return ask(input)
-        val prompt=JSONObject(input.toString())
-        if (!structuredRead) prompt.put("readProtocol",com.mindtravel.reduction.harness.prompts.PromptPack.resource("workflow/read").body)
-        val pages=JSONArray()
-        val sizes=resources.mapValues { it.value.length }.toMutableMap()
-        for((id,source) in ranged)sizes[id]=source.size
-        val seen=mutableMapOf<String,Coverage>()
-        var remaining=sizes.values.sumOf { (it.toLong()+3999)/4000 }*2+4
-        var retained=0
-        while(true) {
-            val index=JSONArray(sizes.map { (id,size) ->
-                val next=seen[id]?.next ?: 0
-                JSONObject().put("ref",id).put("nextUnread",if(next<size)next else JSONObject.NULL)
-            })
-            prompt.put("pages",pages).put("readState",index).put("remainingReads",remaining)
-            val reply=ask(prompt)
-            val read=pageRequest(reply)
+    /** Material state only. The caller's Harness owns inference and call-ID receipts. */
+    fun reading(input: JSONObject, structuredRead: Boolean = false) = Reading(input, structuredRead)
+
+    inner class Reading internal constructor(input: JSONObject, structuredRead: Boolean) {
+        private val context = JSONObject(input.toString()).apply {
+            if (this@TicketContext.canRead && !structuredRead)
+                put("readProtocol", com.mindtravel.reduction.harness.prompts.PromptPack.resource("workflow/read").body)
+        }
+        private val pages = JSONArray()
+        private val sizes = resources.mapValues { it.value.length }.toMutableMap().apply {
+            for ((id, source) in ranged) put(id, source.size)
+        }
+        private val seen = mutableMapOf<String, Coverage>()
+        private var remaining = sizes.values.sumOf { (it.toLong() + 3999) / 4000 } * 2 + 4
+        private var retained = 0
+        val canRead: Boolean get() = this@TicketContext.canRead && remaining > 0
+
+        private fun index() = JSONArray(sizes.map { (id, size) ->
+            val next = seen[id]?.next ?: 0
+            JSONObject().put("ref", id).put("nextUnread", if (next < size) next else JSONObject.NULL)
+        })
+
+        fun prompt(): JSONObject = JSONObject(context.toString()).apply {
+            if (this@TicketContext.canRead)
+                put("pages", JSONArray(pages.toString())).put("readState", index()).put("remainingReads", remaining)
+        }
+
+        fun beginBatch() { context.remove("readError") }
+
+        /** Return the actual page or actual failure of exactly this requested read. */
+        fun read(part: JSONObject): JSONObject {
+            val id = part.getString("_read")
+            fun result(status: String) = JSONObject().put("status", status).put("readState", index())
+                .put("remainingReads", remaining).apply { if (context.has("notes")) put("notes", context.getString("notes")) }
+            fun failure(code: String, message: String, size: Int? = null): JSONObject {
+                val error = JSONObject().put("code", code).put("ref", id.take(300)).put("message", message.take(300))
+                    .apply { if (size != null) put("chars", size) }
+                context.put("readError", error)
+                return result("error").put("readError", error)
+            }
+            if (!canRead) return failure("read_limit", "本轮读取次数已用完")
+            remaining--
+            try {
+                val source = ranged[id]
+                val full = resources[id] ?: deferred[id]?.invoke()
+                val size = source?.size ?: full?.length
+                    ?: return failure("unknown_ref", "请从当前输入或工作区目录选择有效引用")
+                if (sizes.putIfAbsent(id, size) == null) remaining += 2 * ((size.toLong() + 3999) / 4000)
+                val requested = part.get("offset")
+                if (requested !is Int) return failure("invalid_offset", "字符起点超出整数范围")
+                if (requested !in 0..size) return failure("offset_out_of_range", "超出资料范围", size)
+                val page = if (requested == size) {
+                    JSONObject().put("ref", id).put("offset", size).put("text", "").put("nextOffset", JSONObject.NULL)
+                } else {
+                    val from = maxOf(0, requested - 1)
+                    val to = minOf(size.toLong(), requested.toLong() + 4001).toInt()
+                    val window = source?.read?.invoke(from, to) ?: requireNotNull(full).substring(from, to)
+                    check(window.length == to - from) { "资料快照读取不完整" }
+                    fun middle(i: Int) = i in 1 until size && window[i - from].isLowSurrogate() && window[i - from - 1].isHighSurrogate()
+                    val offset = if (middle(requested)) requested - 1 else requested
+                    var end = minOf(size.toLong(), offset.toLong() + 4000).toInt()
+                    if (middle(end)) end++
+                    seen.getOrPut(id, ::Coverage).include(offset, end)
+                    if (part.has("notes")) context.put("notes", part.getString("notes").take(3000))
+                    JSONObject().put("ref", id).put("offset", offset).put("text", window.substring(offset - from, end - from))
+                        .put("nextOffset", if (end < size) end else JSONObject.NULL)
+                }
+                for (i in pages.length() - 1 downTo 0) {
+                    val old = pages.getJSONObject(i)
+                    if (old.getString("ref") == id && old.getInt("offset") == page.getInt("offset")) {
+                        retained -= old.getString("text").length
+                        pages.remove(i)
+                    }
+                }
+                val length = page.getString("text").length
+                while (pages.length() > 0 && retained + length > 16000) {
+                    retained -= pages.getJSONObject(0).getString("text").length
+                    pages.remove(0)
+                }
+                retained += length
+                pages.put(page)
+                return result("ok").put("page", JSONObject(page.toString()))
+            } catch (e: java.util.concurrent.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return failure("read_failed", e.message ?: "资料读取失败")
+            }
+        }
+    }
+
+    /** Legacy textual paging for Staff; structured Chief calls use Reading as a tool port. */
+    fun complete(input: JSONObject, structuredRead: Boolean = false, ask: (JSONObject) -> String): String {
+        if (!canRead) return ask(input)
+        val reading = reading(input, structuredRead)
+        while (true) {
+            val reply = ask(reading.prompt())
+            val read = pageRequest(reply)
             val requests = when {
                 structuredRead && read?.has("_reads") == true -> read.getJSONArray("_reads").objects()
                 read?.has("_read") == true -> listOf(read)
                 else -> return reply
             }
-            check(remaining > 0) { "本轮读取次数已用完" }
-            prompt.remove("readError")
+            check(reading.canRead) { "本轮读取次数已用完" }
+            reading.beginBatch()
             for (part in requests) {
-                if (remaining == 0L) break
-                val id=part.getString("_read")
-                val source=ranged[id]
-                val full=resources[id] ?: deferred[id]?.invoke()
-                val size = source?.size ?: full?.length
-                if (size == null) {
-                    require(remaining-- > 0) { "本轮读取次数已用完，原工单可继续" }
-                    prompt.put("readError", JSONObject().put("code","unknown_ref").put("ref",id.take(300))
-                        .put("message","请从当前输入或工作区目录选择有效引用"))
-                    continue
-                }
-                if(sizes.putIfAbsent(id,size)==null)remaining+=2*((size.toLong()+3999)/4000)
-                require(remaining-- > 0) { "本轮读取次数已用完，原工单可继续" }
-                val requested=part.getInt("offset")
-                if (requested !in 0..size) {
-                    prompt.put("readError", JSONObject().put("code","offset_out_of_range").put("ref",id).put("chars",size))
-                    continue
-                }
-                if (requested == size) {
-                    if (pages.objects().none { it.getString("ref") == id && it.getInt("offset") == size })
-                        pages.put(JSONObject().put("ref",id).put("offset",size).put("text","").put("nextOffset",JSONObject.NULL))
-                    continue
-                }
-                val from=maxOf(0,requested-1)
-                val to=minOf(size.toLong(),requested.toLong()+4001).toInt()
-                val window=source?.read?.invoke(from,to) ?: requireNotNull(full).substring(from,to)
-                check(window.length==to-from) { "资料快照读取不完整" }
-                fun middle(i:Int)=i in 1 until size && window[i-from].isLowSurrogate() && window[i-from-1].isHighSurrogate()
-                val offset=if(middle(requested))requested-1 else requested
-                var end=minOf(size.toLong(),offset.toLong()+4000).toInt()
-                if(middle(end))end++
-                seen.getOrPut(id,::Coverage).include(offset,end)
-                if(part.has("notes"))prompt.put("notes",part.getString("notes").take(3000))
-                for(i in pages.length()-1 downTo 0) {
-                    val old=pages.getJSONObject(i)
-                    if(old.getString("ref")==id && old.getInt("offset")==offset) {
-                        retained-=old.getString("text").length
-                        pages.remove(i)
-                    }
-                }
-                while(pages.length()>0 && retained+end-offset>16000){
-                    retained-=pages.getJSONObject(0).getString("text").length
-                    pages.remove(0)
-                }
-                retained+=end-offset
-                pages.put(JSONObject().put("ref",id).put("offset",offset).put("text",window.substring(offset-from,end-from))
-                    .put("nextOffset",if(end<size) end else JSONObject.NULL))
+                if (!reading.canRead) break
+                reading.read(part)
             }
         }
     }

@@ -172,6 +172,14 @@
       "source": "plugin/standard/cards/ui/card-presentation.js"
     },
     {
+      "url": "js/features/cards/card-write-contract.js",
+      "source": "plugin/standard/cards/ui/card-write-contract.js"
+    },
+    {
+      "url": "js/features/cards/card-write-queue.js",
+      "source": "plugin/standard/cards/ui/card-write-queue.js"
+    },
+    {
       "url": "js/features/cards/card-write.js",
       "source": "plugin/standard/cards/ui/card-write.js"
     },
@@ -186,6 +194,10 @@
     {
       "url": "js/features/cards/document-reference.js",
       "source": "plugin/standard/cards/ui/document-reference.js"
+    },
+    {
+      "url": "js/features/cards/editor-session.js",
+      "source": "plugin/standard/cards/ui/editor-session.js"
     },
     {
       "url": "js/features/cards/folder-menu.js",
@@ -488,6 +500,14 @@
       "source": "plugin/standard/ui/resources/vendor/DOMPURIFY-LICENSE.txt"
     },
     {
+      "url": "vendor/MARKED-LICENSE.md",
+      "source": "plugin/standard/ui/resources/vendor/MARKED-LICENSE.md"
+    },
+    {
+      "url": "vendor/katex/KATEX-LICENSE.txt",
+      "source": "plugin/standard/ui/resources/vendor/katex/KATEX-LICENSE.txt"
+    },
+    {
       "url": "vendor/katex/fonts/KaTeX_AMS-Regular.ttf",
       "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_AMS-Regular.ttf"
     },
@@ -728,10 +748,6 @@
       "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Typewriter-Regular.woff2"
     },
     {
-      "url": "vendor/katex/KATEX-LICENSE.txt",
-      "source": "plugin/standard/ui/resources/vendor/katex/KATEX-LICENSE.txt"
-    },
-    {
       "url": "vendor/katex/katex.min.css",
       "source": "plugin/standard/ui/resources/vendor/katex/katex.min.css"
     },
@@ -740,12 +756,12 @@
       "source": "plugin/standard/ui/resources/vendor/katex/katex.min.js"
     },
     {
-      "url": "vendor/MARKED-LICENSE.md",
-      "source": "plugin/standard/ui/resources/vendor/MARKED-LICENSE.md"
-    },
-    {
       "url": "vendor/marked.umd.js",
       "source": "plugin/standard/ui/resources/vendor/marked.umd.js"
+    },
+    {
+      "url": "vendor/mediapipe-hands/LICENSE",
+      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/LICENSE"
     },
     {
       "url": "vendor/mediapipe-hands/hand_landmark_full.tflite",
@@ -756,12 +772,20 @@
       "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hand_landmark_lite.tflite"
     },
     {
-      "url": "vendor/mediapipe-hands/hands_solution_packed_assets_loader.js",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_packed_assets_loader.js"
+      "url": "vendor/mediapipe-hands/hands.binarypb",
+      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands.binarypb"
+    },
+    {
+      "url": "vendor/mediapipe-hands/hands.js",
+      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands.js"
     },
     {
       "url": "vendor/mediapipe-hands/hands_solution_packed_assets.data",
       "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_packed_assets.data"
+    },
+    {
+      "url": "vendor/mediapipe-hands/hands_solution_packed_assets_loader.js",
+      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_packed_assets_loader.js"
     },
     {
       "url": "vendor/mediapipe-hands/hands_solution_simd_wasm_bin.data",
@@ -784,18 +808,6 @@
       "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_wasm_bin.wasm"
     },
     {
-      "url": "vendor/mediapipe-hands/hands.binarypb",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands.binarypb"
-    },
-    {
-      "url": "vendor/mediapipe-hands/hands.js",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands.js"
-    },
-    {
-      "url": "vendor/mediapipe-hands/LICENSE",
-      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/LICENSE"
-    },
-    {
       "url": "vendor/mediapipe-hands/package.json",
       "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/package.json"
     },
@@ -806,6 +818,10 @@
     {
       "url": "vendor/pdf-lib/pdf-lib.esm.min.js",
       "source": "plugin/standard/ui/resources/vendor/pdf-lib/pdf-lib.esm.min.js"
+    },
+    {
+      "url": "vendor/pdfjs/LICENSE",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/LICENSE"
     },
     {
       "url": "vendor/pdfjs/cmaps/78-EUC-H.bcmap",
@@ -1032,6 +1048,14 @@
       "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/CNS2-V.bcmap"
     },
     {
+      "url": "vendor/pdfjs/cmaps/ETHK-B5-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/ETHK-B5-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/ETHK-B5-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/ETHK-B5-V.bcmap"
+    },
+    {
       "url": "vendor/pdfjs/cmaps/ETen-B5-H.bcmap",
       "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/ETen-B5-H.bcmap"
     },
@@ -1046,14 +1070,6 @@
     {
       "url": "vendor/pdfjs/cmaps/ETenms-B5-V.bcmap",
       "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/ETenms-B5-V.bcmap"
-    },
-    {
-      "url": "vendor/pdfjs/cmaps/ETHK-B5-H.bcmap",
-      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/ETHK-B5-H.bcmap"
-    },
-    {
-      "url": "vendor/pdfjs/cmaps/ETHK-B5-V.bcmap",
-      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/ETHK-B5-V.bcmap"
     },
     {
       "url": "vendor/pdfjs/cmaps/EUC-H.bcmap",
@@ -1120,14 +1136,6 @@
       "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GBKp-EUC-V.bcmap"
     },
     {
-      "url": "vendor/pdfjs/cmaps/GBpc-EUC-H.bcmap",
-      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GBpc-EUC-H.bcmap"
-    },
-    {
-      "url": "vendor/pdfjs/cmaps/GBpc-EUC-V.bcmap",
-      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GBpc-EUC-V.bcmap"
-    },
-    {
       "url": "vendor/pdfjs/cmaps/GBT-EUC-H.bcmap",
       "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GBT-EUC-H.bcmap"
     },
@@ -1152,16 +1160,16 @@
       "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GBTpc-EUC-V.bcmap"
     },
     {
+      "url": "vendor/pdfjs/cmaps/GBpc-EUC-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GBpc-EUC-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/GBpc-EUC-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GBpc-EUC-V.bcmap"
+    },
+    {
       "url": "vendor/pdfjs/cmaps/H.bcmap",
       "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/H.bcmap"
-    },
-    {
-      "url": "vendor/pdfjs/cmaps/Hankaku.bcmap",
-      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Hankaku.bcmap"
-    },
-    {
-      "url": "vendor/pdfjs/cmaps/Hiragana.bcmap",
-      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Hiragana.bcmap"
     },
     {
       "url": "vendor/pdfjs/cmaps/HKdla-B5-H.bcmap",
@@ -1212,8 +1220,12 @@
       "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/HKscs-B5-V.bcmap"
     },
     {
-      "url": "vendor/pdfjs/cmaps/Katakana.bcmap",
-      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Katakana.bcmap"
+      "url": "vendor/pdfjs/cmaps/Hankaku.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Hankaku.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Hiragana.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Hiragana.bcmap"
     },
     {
       "url": "vendor/pdfjs/cmaps/KSC-EUC-H.bcmap",
@@ -1262,6 +1274,10 @@
     {
       "url": "vendor/pdfjs/cmaps/KSCpc-EUC-V.bcmap",
       "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/KSCpc-EUC-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Katakana.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Katakana.bcmap"
     },
     {
       "url": "vendor/pdfjs/cmaps/LICENSE",
@@ -1484,10 +1500,6 @@
       "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/WP-Symbol.bcmap"
     },
     {
-      "url": "vendor/pdfjs/LICENSE",
-      "source": "plugin/standard/ui/resources/vendor/pdfjs/LICENSE"
-    },
-    {
       "url": "vendor/pdfjs/pdf.min.mjs",
       "source": "plugin/standard/ui/resources/vendor/pdfjs/pdf.min.mjs"
     },
@@ -1536,6 +1548,14 @@
       "source": "plugin/standard/ui/resources/vendor/pdfjs/standard_fonts/FoxitSymbol.pfb"
     },
     {
+      "url": "vendor/pdfjs/standard_fonts/LICENSE_FOXIT",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/standard_fonts/LICENSE_FOXIT"
+    },
+    {
+      "url": "vendor/pdfjs/standard_fonts/LICENSE_LIBERATION",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/standard_fonts/LICENSE_LIBERATION"
+    },
+    {
       "url": "vendor/pdfjs/standard_fonts/LiberationSans-Bold.ttf",
       "source": "plugin/standard/ui/resources/vendor/pdfjs/standard_fonts/LiberationSans-Bold.ttf"
     },
@@ -1550,14 +1570,6 @@
     {
       "url": "vendor/pdfjs/standard_fonts/LiberationSans-Regular.ttf",
       "source": "plugin/standard/ui/resources/vendor/pdfjs/standard_fonts/LiberationSans-Regular.ttf"
-    },
-    {
-      "url": "vendor/pdfjs/standard_fonts/LICENSE_FOXIT",
-      "source": "plugin/standard/ui/resources/vendor/pdfjs/standard_fonts/LICENSE_FOXIT"
-    },
-    {
-      "url": "vendor/pdfjs/standard_fonts/LICENSE_LIBERATION",
-      "source": "plugin/standard/ui/resources/vendor/pdfjs/standard_fonts/LICENSE_LIBERATION"
     },
     {
       "url": "vendor/purify.min.js",

@@ -1,3 +1,4 @@
+import {modelResolutionCases, installModelResolutionFixture} from '../settings/model-resolution-fixture.mjs';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DEFAULT_SETTINGS } from '../../../../../build/generated/webAssets/js/core/settings-defaults.js';
@@ -14,7 +15,7 @@ async function open(route = '', speechReady = false) {
   const assistant = settings.roleModels.assistant;
   assistant.plugin = 'dsh';
   assistant.dsh = {baseUrl:route === 'local' ? 'http://model.invalid/v1' : '', model:route ? fixtureModel : '', key:''};
-  if (route === 'desktop') settings.pairedApi = {roles:{assistant:{profile:'dsh',model:fixtureModel}}};
+  const pairedFacts = route === 'desktop' ? {roles:{assistant:{profile:'dsh',model:fixtureModel}}} : null;
   const page = await preview.newPage();
   await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
   await page.evaluateOnNewDocument(({settings,route,fixtureCard,speechReady}) => {
@@ -39,6 +40,7 @@ async function open(route = '', speechReady = false) {
       }
     };
   }, {settings,route,fixtureCard,speechReady});
+  await page.evaluateOnNewDocument(installModelResolutionFixture, modelResolutionCases, pairedFacts);
   await page.goto(preview.origin + '/?capture=1', {waitUntil:'load'});
   await page.waitForFunction(() => window.fixtureCalls.permissionChecks === 1 && !!window.Native);
   // The former first-launch setup appeared after a 350 ms timer.

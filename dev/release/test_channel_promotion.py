@@ -13,7 +13,8 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 import channels
 from android_publish import save
-from android_transport import Transport, parse_android_update_manifest, stable_route_config, windows_release_name
+from android_transport import Transport, parse_android_update_manifest, windows_release_name
+from release_protocol import publication_manifest, ROUTE_TOOL_SOURCES
 from channels import fingerprint, publish_sealed
 
 
@@ -58,7 +59,7 @@ class TestHost:
 
 
 def candidate(parent, host, *, android_only=False, legacy=False, patch_bytes=None, version="1.2.3", code=19,
-              windows_bytes=b"windows"):
+              windows_bytes=b"windows", assets_bytes=None):
     folder = parent / host.channel / version
     folder.mkdir(parents=True)
     apk, archive = f"Reduction-v{version}.apk", f"Reduction-Windows-x64-v{version}.zip"
@@ -73,6 +74,10 @@ def candidate(parent, host, *, android_only=False, legacy=False, patch_bytes=Non
     m = dict(versionCode=code, versionName=version, apk=apk, sha256=fingerprint(files[apk]))
     if patch_bytes is not None:
         m["patch"] = dict(fromVersionCode=code-1, apk=patch_name, sha256=fingerprint(patch_bytes))
+    if assets_bytes is not None:
+        web = "web-assets-" + version + ".zip"
+        save(folder / web, assets_bytes)
+        m.update(assetsVersion=version, assetsZip=web, assetsSha256=fingerprint(assets_bytes), assetsMinVersionCode=1)
     origin = dict(channel=host.channel, manifestUrl=host.manifest_url, sourceVersion="7" * 64)
     windows = None if android_only else dict(zip=archive, sha256=fingerprint(files[archive]), size=len(files[archive]))
     if legacy:
@@ -95,28 +100,13 @@ def candidate(parent, host, *, android_only=False, legacy=False, patch_bytes=Non
             save(metadata, dict(schema=1, versionName=m["versionName"], versionCode=m["versionCode"],
                                 manifestSha256=seal["manifest"], windows=windows, **origin))
             seal["windowsMetadata"] = fingerprint(metadata.read_bytes())
+    if not legacy:
+        seal["publication"] = publication_manifest(host, folder, (folder / "manifest.json").read_bytes(), m, seal)
     save(folder / "seal.json", seal)
     return folder
 
 
 class ChannelPromotion(unittest.TestCase):
-    def test_fixed_route_failure_does_not_invoke_legacy_route_deployment(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            stage = Path(temporary) / "candidate"
-            stage.mkdir()
-            name = "release-1.2.3.json"
-            (stage / name).write_bytes(b"metadata")
-            transport = Transport.__new__(Transport)
-            transport.channel = "stable"
-            with patch.object(transport, "download", side_effect=subprocess.CalledProcessError(22, ["curl"])) as download, \
-                    patch.object(transport, "remote") as remote, patch.object(transport, "asset_client") as client:
-                with self.assertRaises(subprocess.CalledProcessError):
-                    transport.verify_metadata_before_switch(stage, name, "f" * 64,
-                        {"downloadProtocol": "reduction-public-downloads-v1"}, "a" * 32)
-                download.assert_called_once()
-                remote.assert_not_called()
-                client.assert_not_called()
-
     def check_public_reads_before_cutover(self, *, corrupt=False, unavailable=False, android_failure=None, windows_corrupt=False):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -134,6 +124,16 @@ class ChannelPromotion(unittest.TestCase):
             android_paths = ("/Reduction-v1.2.3.apk", "/patch-18-19.bin")
 
             class Handler(SimpleHTTPRequestHandler):
+                def do_OPTIONS(self):
+                    declared = {"/manifest.json", *android_paths, "/Reduction-Windows-x64-v1.2.3.zip", "/release-1.2.3.json"}
+                    if self.path not in declared:
+                        self.send_error(404)
+                        return
+                    self.send_response(405)
+                    self.send_header("Allow", "GET, HEAD")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+
                 def do_HEAD(self):
                     if unavailable and self.path == "/release-1.2.3.json":
                         self.send_error(405)
@@ -214,7 +214,8 @@ class ChannelPromotion(unittest.TestCase):
                             rejected = error
                     if unavailable:
                         self.assertEqual(pointer.read_bytes(), baseline)
-                        self.assertIn("--sidecar-version 1.2.3", str(rejected))
+                        self.assertIn("exact GET/HEAD", str(rejected))
+                        self.assertIn("/release-1.2.3.json", str(rejected))
                         return
                     if windows_corrupt:
                         self.assertEqual(pointer.read_bytes(), baseline,
@@ -272,57 +273,51 @@ class ChannelPromotion(unittest.TestCase):
                 with self.subTest(path=path, fault=fault):
                     self.check_public_reads_before_cutover(android_failure=(path, fault))
 
-    def test_only_a_missing_approved_stable_route_invokes_the_pinned_helper(self):
+    def test_historical_metadata_route_is_read_only_even_with_its_original_approval(self):
         with tempfile.TemporaryDirectory() as temp:
             stage = Path(temp)
             source = b'{"fixture":true}'
             name = "release-1.2.3.json"
             (stage / name).write_bytes(source)
-            (stage / "manifest.json").write_bytes(b"old pointer")
             helper = stage / "publish-proxy.py"
-            helper.write_text("import pathlib, sys\npathlib.Path(__file__).with_suffix('.args').write_text(' '.join(sys.argv[1:]))\n")
-            args = helper.with_suffix(".args")
+            helper.write_text("raise AssertionError('historical helper must not execute')\n")
             t = Transport.__new__(Transport)
             t.channel, t.directory = "stable", "/var/www/Reduction"
             t.manifest_url = "https://ai.7-sunday.com/Reduction/manifest.json"
-            t.windows, t.curl, t.sftp, t.upload_attempts = False, ["fixture-curl"], "fixture-sftp", 1
+            t.windows, t.curl, t.upload_attempts = False, ["fixture-curl"], 1
             session = "9" * 32
+            seal = {"version": "1.2.3", "windowsMetadata": fingerprint(source), "baseline": "b" * 64,
+                    "metadataRoute": {"helper": str(helper), "configSha256": "c" * 64,
+                                      "helperSha256": fingerprint(helper.read_bytes())}}
             missing = subprocess.CalledProcessError(22, "fixture-curl")
-            env = {"REDUCTION_UPDATE_STABLE_ROUTE_HELPER": str(helper),
-                   "REDUCTION_UPDATE_STABLE_ROUTE_CONFIG_SHA256": "c" * 64}
-            def run_local(command):
-                command = command.replace("cd /var/www/Reduction;", "cd " + str(stage) + ";")
-                subprocess.run(["/bin/sh", "-c", command], capture_output=True, check=True)
-            t.remote = run_local
-            with patch.dict(os.environ, env):
-                seal = {"version": "1.2.3", "windowsMetadata": fingerprint(source), "baseline": fingerprint(b"old pointer"),
-                        "metadataRoute": dict(stable_route_config(t), helperSha256=fingerprint(helper.read_bytes()))}
-                def verify():
-                    t.verify_metadata_before_switch(stage, name, fingerprint(source), seal, session)
-                with patch.object(t, "download"), patch.object(t, "remote") as remote:
-                    verify()
+            with patch.object(t, "download"), patch.object(t, "remote") as remote:
+                t.verify_metadata_before_switch(stage, name, fingerprint(source), seal, session)
+                remote.assert_not_called()
+            for approved in (False, True):
+                if approved:
+                    save(stage / "approved.json", {"review": seal, "transaction": session, "sid": "S-1-5-21"})
+                original = helper.read_bytes()
+                for status in (b"404", b"405"):
+                    with self.subTest(approved=approved, status=status), patch.object(t, "download", side_effect=missing), \
+                            patch("android_transport.subprocess.check_output", return_value=status), \
+                            patch.object(t, "remote") as remote, self.assertRaisesRegex(ValueError, "Historical.*read-only"):
+                        t.verify_metadata_before_switch(stage, name, fingerprint(source), seal, session)
                     remote.assert_not_called()
-                with patch.object(t, "download", side_effect=missing), patch("android_transport.subprocess.check_output", return_value=b"404"):
-                    with self.assertRaisesRegex(ValueError, "desktop approval"):
-                        verify()
-                save(stage / "approved.json", {"review": seal, "transaction": session, "sid": "S-1-5-21"})
-                for status in (b"403", b"500"):
-                    with self.subTest(status=status), patch.object(t, "download", side_effect=missing), \
-                            patch("android_transport.subprocess.check_output", return_value=status), self.assertRaisesRegex(ValueError, "metadata HTTP"):
-                        verify()
-                self.assertFalse(args.exists())
-                with patch.object(t, "download", side_effect=[missing, None]) as get, \
-                        patch("android_transport.subprocess.check_output", return_value=b"404"):
-                    verify()
-                self.assertEqual(get.call_count, 2)
-                self.assertEqual(args.read_text().split(), ["--sidecar-version", "1.2.3", "--expected-sha256", "c" * 64,
-                                 "--evidence", str(stage / ("route-1.2.3-" + session))])
-                args.unlink()
-                helper.write_text(helper.read_text() + "# Changed after sealing\n")
-                with patch.object(t, "download", side_effect=missing), patch("android_transport.subprocess.check_output", return_value=b"405"), \
-                        self.assertRaises(subprocess.CalledProcessError):
-                    verify()
-                self.assertFalse(args.exists())
+                    self.assertEqual(helper.read_bytes(), original)
+            for status in (b"403", b"500"):
+                with self.subTest(status=status), patch.object(t, "download", side_effect=missing), \
+                        patch("android_transport.subprocess.check_output", return_value=status), \
+                        patch.object(t, "remote") as remote, self.assertRaisesRegex(ValueError, "metadata HTTP"):
+                    t.verify_metadata_before_switch(stage, name, fingerprint(source), seal, session)
+                remote.assert_not_called()
+            approval = (stage / "approved.json").read_bytes()
+            helper.write_text(helper.read_text() + "# drift after sealing\n")
+            with patch.object(t, "download", side_effect=missing), \
+                    patch("android_transport.subprocess.check_output", return_value=b"404"), \
+                    patch.object(t, "remote") as remote, self.assertRaisesRegex(ValueError, "Historical.*read-only"):
+                t.verify_metadata_before_switch(stage, name, fingerprint(source), seal, session)
+            remote.assert_not_called()
+            self.assertEqual((stage / "approved.json").read_bytes(), approval)
 
     def test_reverification_requires_public_bytes_and_keeps_the_last_good_receipt(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -449,15 +444,20 @@ class ChannelPromotion(unittest.TestCase):
                          sourceVersion=source, apkSha256=m["sha256"], manifestSha256=fingerprint(private.read_bytes()),
                          baselineManifestSha256=fingerprint(host.live)))
 
-                def prepare_windows(_, __, output, version, channel, source_version):
+                def prepare_windows(frozen, distribution, output, version, channel, source_version):
+                    self.assertEqual(distribution, frozen / "platform/windows/build/install/reduction")
                     result = output / f"Reduction-Windows-x64-v{version}.zip"
                     save(result, b"signed Windows ZIP")
                     return result
 
-                route_env = {"REDUCTION_UPDATE_STABLE_ROUTE_HELPER": "/private/fixture/publish-proxy.py",
-                             "REDUCTION_UPDATE_STABLE_ROUTE_CONFIG_SHA256": "6" * 64}
+                route_env = {"REDUCTION_UPDATE_ROUTE_HELPER": "/private/fixture/publish-routes.py",
+                             "REDUCTION_UPDATE_ROUTE_CONFIG_SHA256": "6" * 64}
                 def unpack_fixture(archive, src, expected):
-                    save(src / "services/account/deploy/publish-proxy.py", b"frozen helper")
+                    save(src / "platform/windows/build.gradle.kts", b"frozen standard layout")
+                    for name, relative in ROUTE_TOOL_SOURCES.items():
+                        save(src / relative, ("frozen " + name).encode())
+                    save(src / "dev/release/android_publish.py", b"frozen current recipe")
+                    save(src / "dev/release/run-windows-candidate.ps1", b"frozen current Windows recipe")
                 with patch.dict(os.environ, route_env), patch.object(channels, "STATE", root), \
                         patch.object(channels, "unpack_source", unpack_fixture), \
                         patch("internal_build.materialize_inputs"), patch.object(channels.subprocess, "run", prepare_android), \
@@ -473,14 +473,39 @@ class ChannelPromotion(unittest.TestCase):
                 self.assertEqual(seal["manifest"], fingerprint(raw))
                 metadata = folder / windows_release_name(wire)
                 self.assertEqual(metadata.is_file(), not android_only)
-                if channel == "stable" and not android_only:
-                    self.assertEqual(seal["metadataRoute"], {"helper": route_env["REDUCTION_UPDATE_STABLE_ROUTE_HELPER"],
-                                     "configSha256": "6" * 64, "helperSha256": fingerprint(b"frozen helper")})
-                else:
-                    self.assertNotIn("metadataRoute", seal)
+                self.assertNotIn("metadataRoute", seal)
+                self.assertEqual(seal["routeUpdate"], {"schema": 1,
+                    "helper": route_env["REDUCTION_UPDATE_ROUTE_HELPER"], "configSha256": "6" * 64,
+                    "tools": {name: fingerprint(("frozen " + name).encode()) for name in ROUTE_TOOL_SOURCES}})
+                self.assertEqual(seal["publication"], publication_manifest(host, folder, raw, wire, seal))
                 if not android_only:
                     self.assertEqual(seal["windowsMetadata"], fingerprint(metadata.read_bytes()))
                     self.assertEqual(json.loads(metadata.read_bytes())["manifestSha256"], seal["manifest"])
+
+
+    def test_new_preparation_does_not_execute_historical_tool_paths(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            host = TestHost("beta")
+            old = dict(versionName="1.2.2", versionCode=18, apk="Reduction-v1.2.2.apk", sha256=fingerprint(b"old"))
+            host.live = json.dumps(old).encode()
+            identity = "f" * 64
+            saved_source = root / "internal" / identity / "source.tar"
+            save(saved_source, b"historical archive bytes")
+            save(saved_source.parent / "candidate.json", dict(candidate=identity, sourceTarSha256=fingerprint(saved_source.read_bytes()),
+                                                             sourceVersion="7" * 64, versionCode=18))
+            def unpack(archive, target, expected):
+                self.assertEqual(archive.read_bytes(), b"historical archive bytes")
+                save(target / "tools/release/android_publish.py", b"historical tool must not execute")
+            with patch.object(channels, "STATE", root), patch.object(channels, "unpack_source", unpack), \
+                    patch("internal_build.materialize_inputs") as materialize, \
+                    patch.object(channels.subprocess, "run") as run, \
+                    self.assertRaisesRegex(ValueError, "current frozen release layout"):
+                channels.prepare_candidate(host, "1.2.3", identity)
+            materialize.assert_not_called()
+            run.assert_not_called()
+            self.assertEqual(saved_source.read_bytes(), b"historical archive bytes")
+            self.assertFalse((root / "beta/1.2.3").exists())
 
     def test_android_only_scope_is_reviewed_and_verified_independently(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -504,11 +529,11 @@ class ChannelPromotion(unittest.TestCase):
                     host.live = b'{"versionCode":18}'
                 folder = candidate(Path(temp), host, android_only=android_only, legacy=True)
                 deny = lambda *args: self.fail("An old sealed manifest must never request a new approval")
-                with self.assertRaisesRegex(ValueError, "incompatible with installed Android apps"):
+                with self.assertRaisesRegex(ValueError, "Historical seals.*read-only"):
                     publish_sealed(host, folder, deny)
                 raw = (folder / "manifest.json").read_bytes()
                 host.live = raw
-                with self.assertRaisesRegex(ValueError, "incompatible with installed Android apps"):
+                with self.assertRaisesRegex(ValueError, "Historical seals require their original approval"):
                     publish_sealed(host, folder, deny)
                 seal = json.loads((folder / "seal.json").read_bytes())
                 save(folder / "approved.json", dict(review=seal, sid="S-1-5-12345", transaction="3" * 32))

@@ -63,6 +63,24 @@ try{
   await check('native-unavailable-overrides-old-connected-event',{...fresh,state:'unavailable',validForMs:0},'connected','connected','unavailable');
   await check('native-stopped-overrides-old-event-and-raw-ssh',{...fresh,state:'stopped'},'connected','connected','stopped');
   await check('raw-ssh-without-verified-receipt',null,'connected','connected','checking');
+  await page.evaluate(()=>{
+    window.savedPcConnectionStatus=window.Android.pcConnectionStatus;
+    delete window.Android.pcConnectionStatus;
+  });
+  await check('missing-status-api-cannot-confirm-ssh',null,'connected','connected','checking');
+  await check('missing-status-api-cannot-confirm-account',null,'account-connected','account-connected','checking');
+  const missingApiBadge=await page.evaluate(()=>{
+    window.uiReadiness.setPcConnection('connected');
+    return {label:document.getElementById('pcPillText').textContent,
+      online:document.getElementById('pcPill').classList.contains('online')};
+  });
+  assert.equal(missingApiBadge.online,false,'A missing status API cannot verify the badge');
+  assert.equal(missingApiBadge.label,'检查中');
+  report.cases.push({id:'missing-status-api-cannot-confirm-badge',...missingApiBadge});
+  await page.evaluate(()=>{
+    window.Android.pcConnectionStatus=window.savedPcConnectionStatus;
+    delete window.savedPcConnectionStatus;
+  });
   await check('expired-native-receipt',{...fresh,validForMs:0},'connected','connected','checking');
   await check('missing-native-verification-time',{...fresh,checkedAt:null},'connected','connected','checking');
   await check('verified-native-receipt-overrides-stale-disconnected-event',fresh,'unavailable','disconnected','connected',true);

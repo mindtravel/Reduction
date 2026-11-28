@@ -13,7 +13,8 @@ import { existingPdfAttachments } from './multilingual-pdf/pdf-card-protocol.js'
 import { componentForFile, insertAttachment, releaseAttachment, restoreDraftAttachments, settleAttachments, trackedDraftAttachments } from './attachment-insertion.js';
 import { openMultilingualPdfDialog } from './multilingual-pdf/multilingual-pdf-dialog.js';
 import { planMerge } from './merge.js';
-import { currentCardWriteScope, forgetCardWrite, pendingCardWrite, readEditorSnapshot, runCardWrite } from './card-write.js';
+import { currentCardWriteScope, pendingCardWrite, readEditorSnapshot, cardWriteQueue } from './card-write.js';
+import { CardEditorSession, CARD_DRAFT_PREFIX, editorBase, normalizedCardName } from './editor-session.js';
 import { DockWorkspace } from '../../ui/dock-workspace.js';
 import { chooseCard, readCardDirectory } from './folder-menu.js';
 import { mountHtml } from '../../components/html/index.js';
@@ -40,7 +41,6 @@ let disposeSource;
 let queueOnly = false;
 const OPEN_CARD_KEY = 'reduction.openCard';
 const PAGE_KEY = 'reduction.lastPage';
-const CARD_DRAFT_PREFIX = 'reduction.card.draft.id:';
 
 export function restoreView() {
   const cardId = localStorage.getItem(OPEN_CARD_KEY);
@@ -739,31 +739,15 @@ function refreshOpenCard() {
     else show('closed');
   }
   if (mode === 'edit' && exists(state.cardName)) {
-    if (pendingCardWrite(draftKey())) {
-      showWriteRetry();
-      show(mode);
-      return;
-    }
-    const snapshot = readEditorSnapshot(state.cardName);
-    const latest = snapshot?.content ?? callBridge('readCard', state.cardName);
-    const path = snapshot?.path ?? cardPath();
-    const pending = hasUnsavedCardDraft();
-    const draftIncluded = pending && ui.els.cardNameInput.value === path &&
-      typeof latest === 'string' && includesDraftWithFigures(latest, sourcePane.value);
-    if (typeof latest === 'string' && (!pending || draftIncluded)) {
-      const bodyChanged = latest !== original.text;
-      if (draftIncluded) {
-        localStorage.removeItem(draftKey());
-        activeReview = null;
-        saveStatus('已保存');
-      }
-      ui.els.cardNameInput.value = path;
-      original = snapshot ? editorBase(snapshot) : {text:latest, path};
-      if (bodyChanged || draftIncluded) {
-        ui.els.cardText.value = latest;
-        resetUndo();
-        refreshDraftPreview();
-      }
+    const snapshot=readEditorSnapshot(state.cardName);
+    const latest=snapshot?.content??callBridge('readCard',state.cardName);
+    const path=snapshot?.path??cardPath();
+    const result=editor.refresh({snapshot,content:latest,path,fields:fields(),containsDraft:includesDraftWithFigures});
+    if(result.pending){showWriteRetry();show(mode);return;}
+    if(result.accepted){
+      if(result.draftIncluded){activeReview=null;saveStatus('已保存');}
+      ui.els.cardNameInput.value=path;
+      if(result.bodyChanged||result.draftIncluded){ui.els.cardText.value=latest;resetUndo();refreshDraftPreview();}
     }
   }
   if (mode !== 'closed') show(mode);
@@ -905,13 +889,12 @@ function browseAdjacentCard(event) {
 document.addEventListener('keydown', browseAdjacentCard);
 
 let saveTimer;
-let original = { text: '', path: '' };
-let rejectedWrite;
+const editor = new CardEditorSession({storage:()=>localStorage,writes:cardWriteQueue,snapshot:readEditorSnapshot,
+  decodeDraft:raw=>decodeDraft(JSON.parse(raw),'draft'),settle:settleAttachments});
 const editing = () => mode === 'edit' || mode === 'new';
 const draftKey = () => CARD_DRAFT_PREFIX + state.cardName;
 const saveStatus = (message) => { document.getElementById('cardSaveState').textContent = message; };
-const editorBase = snapshot => ({text:snapshot.content, path:snapshot.path, revision:snapshot.revision, scope:snapshot.scope});
-const normalizedName = value => value.trim().replace(/\s*\/\s*/g, '/');
+const normalizedName = normalizedCardName;
 
 function showWriteRetry(submitted = true) {
   saveStatus(submitted ? '保存结果待核对，草稿已保留。' : '个人库暂未就绪，草稿已保留。');
@@ -926,7 +909,7 @@ function showWriteRejection(status, name, text) {
   const snapshot = mode === 'edit' ? readEditorSnapshot(state.cardName) : null;
   if ((status === 'version_conflict' || status === 'scope_changed') && snapshot) {
     if (status === 'version_conflict' && name === snapshot.path &&
-        resolveConcurrentEdit(original.text, text, snapshot.content, snapshot)) return;
+        resolveConcurrentEdit(editor.base.text, text, snapshot.content, snapshot)) return;
     saveStatus(status === 'scope_changed' ? '个人库已变化，草稿已保留。' : '卡片位置或版本已变化，草稿已保留。');
     const useLocation = document.createElement('button');
     useLocation.type = 'button';
@@ -935,13 +918,13 @@ function showWriteRejection(status, name, text) {
       const latest = readEditorSnapshot(state.cardName);
       if (!latest) return;
       ui.els.cardNameInput.value = latest.path;
-      resolveConcurrentEdit(original.text, sourcePane.value, latest.content, latest);
+      resolveConcurrentEdit(editor.base.text, sourcePane.value, latest.content, latest);
     };
     document.getElementById('cardSaveState').append(useLocation);
     return;
   }
-  if (status === 'version_conflict' && !original.revision && mode === 'edit' && name === cardPath() &&
-      resolveConcurrentEdit(original.text, text, callBridge('readCard', state.cardName))) return;
+  if (status === 'version_conflict' && !editor.base.revision && mode === 'edit' && name === cardPath() &&
+      resolveConcurrentEdit(editor.base.text, text, callBridge('readCard', state.cardName))) return;
   const messages = {
     scope_changed: '个人库已变化，原提交需要核对，草稿已保留。',
     path_conflict: '目标位置已有卡片，草稿已保留。',
@@ -953,12 +936,7 @@ function showWriteRejection(status, name, text) {
   saveStatus(messages[status] || '写入失败，草稿已保留。');
 }
 
-function hasUnsavedCardDraft() {
-  if (!editing()) return false;
-  const { name, text } = fields();
-  if (text !== original.text || normalizedName(name) !== original.path) return true;
-  return Boolean(localStorage.getItem(draftKey()) || pendingCardWrite(draftKey()));
-}
+function hasUnsavedCardDraft() { return editing() && editor.hasUnsaved(fields()); }
 
 function canLeaveDocument(saveDraft) {
   if (document.querySelector('.source-editor[open]')) {
@@ -1027,39 +1005,27 @@ function beginEditing(position, snapshot) {
   flushSnapshot();
   clearTimeout(saveTimer);
   activeReview = null;
-  rejectedWrite = undefined;
-  original = snapshot ? editorBase(snapshot) : {text:ui.els.cardText.value, path:cardPath(), scope:currentCardWriteScope()};
+  const base = snapshot ? editorBase(snapshot) : {text:ui.els.cardText.value, path:cardPath(), scope:currentCardWriteScope()};
+  const restored = editor.open({id:state.cardName, base,
+    fields:{name:ui.els.cardNameInput.value,text:ui.els.cardText.value,stagedAttachments:trackedDraftAttachments(base.scope)},
+    containsDraft:includesDraftWithFigures});
   saveStatus('');
   renderedDraft = null;
-  const storedDocument = original.text;
-  const stored = localStorage.getItem(draftKey());
-  const pending = pendingCardWrite(draftKey());
-  if (!stored && !pending) { resetUndo(); refreshDraftPreview(position); return; }
-  const draft = stored ? decodeDraft(JSON.parse(stored), 'draft') :
-    {original, name:pending.path || original.path, text:pending.content};
-  restoreDraftAttachments(draft.text, draft.original.scope || pending?.scope, draft.stagedAttachments);
-  if (pending) restoreDraftAttachments(pending.content, pending.scope);
-  if (!pending && draft.name === cardPath() && includesDraftWithFigures(storedDocument, draft.text)) {
-    localStorage.removeItem(draftKey());
-    resetUndo();
-    refreshDraftPreview(position);
-    return;
-  }
-  original = snapshot && !draft.original.revision && draft.original.text === snapshot.content &&
-    draft.original.path === snapshot.path ? editorBase(snapshot) : draft.original;
-  rejectedWrite = draft.rejected;
-  ui.els.cardNameInput.value = draft.name;
-  ui.els.cardText.value = callBridge('importCard', draft.text);
-  if (state.cardName && document.documentElement.classList.contains('desktop-client')) {
-    notifyDesktopDraft(state.cardName, original.text, ui.els.cardText.value);
+  if (restored.draft) restoreDraftAttachments(restored.draft.text,
+    restored.draft.original.scope || restored.pending?.scope, restored.draft.stagedAttachments);
+  if (restored.pending) restoreDraftAttachments(restored.pending.content, restored.pending.scope);
+  if (restored.restored) {
+    ui.els.cardNameInput.value = editor.current.name;
+    ui.els.cardText.value = callBridge('importCard', editor.current.text);
+    if (state.cardName && document.documentElement.classList.contains('desktop-client'))
+      notifyDesktopDraft(state.cardName, editor.base.text, ui.els.cardText.value);
   }
   resetUndo();
   refreshDraftPreview(position);
-  if (pending) showWriteRetry();
-  else if (rejectedWrite) showWriteRejection(rejectedWrite, draft.name, ui.els.cardText.value);
-  else saveStatus('已恢复本机草稿');
-  if (!pending && !rejectedWrite && mode !== 'new' && original.text !== storedDocument)
-    saveTimer = setTimeout(autoSave, 700);
+  if (restored.pending) showWriteRetry();
+  else if (editor.rejected) showWriteRejection(editor.rejected, editor.current.name, ui.els.cardText.value);
+  else if (restored.restored) saveStatus('已恢复本机草稿');
+  if (restored.needsSave) saveTimer = setTimeout(autoSave, 700);
 }
 
 let activeReview = null;
@@ -1074,7 +1040,7 @@ function resolveConcurrentEdit(base, draft, current, snapshot) {
   }
   function saveComparison(value) {
     if (!stillCurrent()) return false;
-    original = snapshot ? editorBase(snapshot) : {text:current, path:cardPath()};
+    editor.rebase(snapshot ? editorBase(snapshot) : {text:current, path:cardPath()});
     sourcePane.value = value;
     recordInput(false);
     autoSave();
@@ -1177,127 +1143,61 @@ function autoSave(retry = false) {
   flushSnapshot();
   clearTimeout(saveTimer);
   if (!editing()) return;
-  const creating = mode === 'new';
-  const name = normalizedName(ui.els.cardNameInput.value);
-  const text = ui.els.cardText.value;
-  const key = draftKey();
-  const pending = pendingCardWrite(key);
-  if (pending && retry !== true) { showWriteRetry(); return; }
-  if (!pending) {
-    const saved = localStorage.getItem(key);
-    if (!name || !saved || rejectedWrite) return;
-    const staged = JSON.stringify({...fields(), original});
-    try {
-      if (staged !== saved) localStorage.setItem(key, staged);
-    } catch {
-      showWriteRejection('storage_error', name, text);
-      return;
-    }
-  }
-  const renamed = !creating && name !== original.path;
-  if (!pending && !creating && !original.revision) {
-    showWriteRejection('version_conflict', name, text);
-    return;
-  }
-  const input = creating ? {action:'create', path:name, content:text} :
-    {action:'save', cardId:state.cardName, revision:original.revision, content:text, ...(renamed ? {path:name} : {})};
-  const result = runCardWrite(key, input, original.scope);
-  const {status, request} = result;
+  const value = fields();
+  const result = editor.save(value, {retry});
+  const {status,request} = result;
+  if (status === 'unchanged') return;
   if (status === 'unavailable') { showWriteRetry(false); return; }
   if (status === 'pending') { showWriteRetry(); return; }
   if (status === 'scope_changed' && request) {
     saveStatus('个人库已变化，原提交需要核对，草稿已保留。');
     const stop = document.createElement('button');
-    stop.type = 'button';
-    stop.textContent = '保留草稿，停止重试';
+    stop.type = 'button';stop.textContent = '保留草稿，停止重试';
     stop.onclick = () => {
-      localStorage.setItem(key, JSON.stringify({...fields(), original, rejected:status}));
-      rejectedWrite = status;
-      forgetCardWrite(key, request);
-      showWriteRejection(status, name, text);
+      try { editor.stopRetry(fields()); }
+      catch { showWriteRejection('storage_error',value.name,value.text); return; }
+      showWriteRejection(status,value.name,value.text);
     };
     document.getElementById('cardSaveState').append(stop);
     return;
   }
-  if (!['created', 'saved', 'saved-move-rejected'].includes(status)) {
-    if (request && status !== 'storage_error') {
-      localStorage.setItem(key, JSON.stringify({...fields(), original, rejected:status}));
-      rejectedWrite = status;
-      forgetCardWrite(key, request);
-    }
-    showWriteRejection(status, name, text);
-    return;
+  if (result.missingCurrent) {
+    saveStatus('这次新建已完成，但当前找不到那张卡。草稿已保留。');return;
   }
-  const id = result.cardId;
-  const live = readEditorSnapshot(id);
-  if (!live && status === 'created') {
-    saveStatus('这次新建已完成，但当前找不到那张卡。草稿已保留。');
-    return;
+  if (!result.applied) { showWriteRejection(status,value.name,value.text);return; }
+  if (!result.retainDraft) {
+    ui.els.cardNameInput.value = result.fields.name;
+    ui.els.cardText.value = result.fields.text;
   }
-  const savedText = request.content;
-  const savedPath = result.path ?? (status === 'saved-move-rejected' ? original.path : name);
-  const laterEdit = text !== savedText || name !== (request.path ?? original.path);
-  const moveRejected = status === 'saved-move-rejected';
-  const retainDraft = laterEdit || moveRejected;
-  const committedBase = live && (!retainDraft || live.revision === result.revision) ? editorBase(live) :
-    {text:savedText, path:savedPath, revision:result.revision, scope:request.scope};
-  const rejected = moveRejected ? status : undefined;
-  if (retainDraft) {
-    try {
-      localStorage.setItem(CARD_DRAFT_PREFIX + id, JSON.stringify({...fields(), original:committedBase, rejected}));
-    } catch {
-      saveStatus('上次写入已有结果，本机草稿保存失败，请复制新改动。');
-      return;
-    }
-  } else {
-    ui.els.cardNameInput.value = committedBase.path;
-    ui.els.cardText.value = committedBase.text;
-    localStorage.removeItem(CARD_DRAFT_PREFIX + id);
+  if (result.reopen) {
+    state.cardName = result.cardId;load();renderList();show('edit');
   }
-  original = committedBase;
-  rejectedWrite = rejected;
-  settleAttachments([text, ...undoStack.map(item => item.text)], result.attachmentIds, request.scope);
-  if (id !== state.cardName) localStorage.removeItem(key);
-  forgetCardWrite(key, request);
-  if (creating || renamed || live && live.path !== savedPath) {
-    state.cardName = id;
-    load();
-    renderList();
-    show('edit');
-  }
-  if (retainDraft && document.documentElement.classList.contains('desktop-client')) {
-    notifyDesktopDraft(id, original.text, text);
-  }
-  if (status === 'saved-move-rejected') saveStatus('名称不可用，正文已保存');
-  else if (laterEdit) {
-    saveStatus('上次已保存，新修改保留在草稿中');
-    saveTimer = setTimeout(autoSave, 700);
-  } else {
-    resetUndo();
-    refreshDraftPreview();
-    saveStatus('已自动保存');
-  }
+  if (result.retainDraft && document.documentElement.classList.contains('desktop-client'))
+    notifyDesktopDraft(result.cardId,editor.base.text,value.text);
+  if (result.moveRejected) saveStatus('名称不可用，正文已保存');
+  else if (result.laterEdit) {
+    saveStatus('上次已保存，新修改保留在草稿中');saveTimer = setTimeout(autoSave,700);
+  } else { resetUndo();refreshDraftPreview();saveStatus('已自动保存'); }
 }
 
-let previousFields;
-const undoStack = [];
 function fields() {
-  return { name: ui.els.cardNameInput.value, text: ui.els.cardText.value, stagedAttachments:trackedDraftAttachments(original?.scope) };
+  return {name:ui.els.cardNameInput.value,text:ui.els.cardText.value,stagedAttachments:trackedDraftAttachments(editor.base?.scope)};
 }
 function resetUndo() {
-  previousFields = fields();
-  undoStack.length = 0;
-  settleAttachments([previousFields.text], [], original?.scope);
+  editor.resetUndo(fields());
+  settleAttachments([editor.current.text],[],editor.base?.scope);
 }
 export function undoEdit() {
-  const previous = undoStack.pop();
-  if (!previous || !editing()) return;
-  ui.els.cardNameInput.value = previous.name;
-  ui.els.cardText.value = previous.text;
-  recordInput(false);
-  settleAttachments([previous.text, ...undoStack.map(item => item.text)], [], original?.scope);
+  if (!editing()) return;
+  const previous=editor.takeUndo();
+  if (!previous) return;
+  ui.els.cardNameInput.value=previous.name;
+  ui.els.cardText.value=previous.text;
+  recordInput(false,true);
+  settleAttachments(editor.retainedTexts(previous.text),[],editor.base?.scope);
   autoSave();
 }
+
 // Report the first edit immediately. During key repeat the desktop needs only the latest snapshot.
 let snapshotWindow;
 /** @type {[string, string, string] | null} */
@@ -1321,30 +1221,18 @@ function notifyDesktopDraft(name, base, text) {
   }
 }
 
-function recordInput(remember = true) {
+function recordInput(remember = true, undo = false) {
   if (!editing()) return;
   clearTimeout(saveTimer);
-  rejectedWrite = undefined;
-  if (remember && previousFields) {
-    undoStack.push(previousFields);
-    if (undoStack.length > 100) undoStack.shift();
-  }
-  previousFields = fields();
-  if (document.documentElement.classList.contains('desktop-client') && mode === 'edit') {
-    notifyDesktopDraft(state.cardName, original.text, previousFields.text);
-  }
+  const value=fields(), result=editor.record(value,remember,{undo});
+  if (document.documentElement.classList.contains('desktop-client') && mode === 'edit')
+    notifyDesktopDraft(state.cardName,editor.base.text,value.text);
   cancelAnimationFrame(previewFrame);
-  if (renderedDraft !== sourcePane.value) previewFrame = requestAnimationFrame(() => refreshDraftPreview());
-  const draft = { original, ...previousFields };
-  try {
-    localStorage.setItem(draftKey(), JSON.stringify(draft));
-  } catch (_) {
-    saveStatus('本机草稿保存失败，请复制当前内容');
-    return;
-  }
-  if (pendingCardWrite(draftKey())) showWriteRetry();
+  if (renderedDraft !== sourcePane.value) previewFrame=requestAnimationFrame(()=>refreshDraftPreview());
+  if (result.status === 'storage_error') {saveStatus('本机草稿保存失败，请复制当前内容');return;}
+  if (result.pending) showWriteRetry();
   else saveStatus('已保存本机草稿');
-  saveTimer = setTimeout(autoSave, 700);
+  saveTimer=setTimeout(autoSave,700);
 }
 
 ui.els.cardNameInput.addEventListener('input', () => {

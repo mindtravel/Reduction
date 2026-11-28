@@ -36,7 +36,7 @@ Reduction 的发布分为内部迭代版、内测版和正式版。内部迭代�
 
 ## 发布事务的所有者
 
-切换清单前，从读者使用的公网 HTTPS 路径完整读取 Android APK、补丁、Windows ZIP 和元数据，核对封存文件的长度与 SHA-256。固定下载路由、私有暂存、并发切换与失败恢复使用 [PUB01–PUB10 发布状态机](../dev/release-downloads.md)。重新签发公网验收回执时，重新读取发布文件。内部定时器先由 systemd 检查可信分支，再从工作树调用当前发布入口；发布工具移动目录后，重新运行 `dev/release/install-internal-trigger.ps1` 更新用户服务。[手机更新流程](../platform/android/update.md) · [切换回归](../../dev/release/test_channel_promotion.py) · [定时器迁移回归](../../dev/release/test_install_internal_timer.py)
+切换清单前，从读者使用的公网 HTTPS 路径完整读取 Android APK 和补丁，核对封存文件的长度与 SHA-256。双端发布还读取 Windows 元数据并校验摘要。重新签发公网验收回执时，重新读取发布文件。内部定时器先由 systemd 检查可信分支，再从工作树调用当前发布入口；发布工具移动目录后，重新运行 `dev/release/install-internal-trigger.ps1` 更新用户服务。[手机更新流程](../platform/android/update.md) · [切换回归](../../dev/release/test_channel_promotion.py) · [定时器迁移回归](../../dev/release/test_install_internal_timer.py)
 
 Windows 内测包默认使用独立的安装目录和个人库。从 1.0.129 原位升级到同渠道的新版本时，先检查工作区账本。旧格式的 `workspace-chiefs/tickets.sqlite3` 需要单独离线转换，转换工具读原库、写新文件。含旧 Staff 副作用证据且无法自动判定的账本需要人工核验。安装器停机后给现有 schema 3 个人库建立检查点，再把旧设置的设备部分加密写入个人库。已经同步的个人偏好沿用库内版本。激活失败时，安装器恢复原库、原启动器和原快捷方式，并按升级前的运行状态启动旧程序。原始设置文件保留供旧版本读取。[账本转换工具](../../dev/maintenance/convert-chief-ledger.py) · [设置升级验收](../../dev/checks/platform/windows/windows-settings-upgrade.ps1)
 

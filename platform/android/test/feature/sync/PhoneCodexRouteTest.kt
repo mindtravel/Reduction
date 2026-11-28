@@ -9,6 +9,7 @@ import com.mindtravel.reduction.hardware.pc.PcProfile
 import com.mindtravel.reduction.personal.BlobHash
 import com.mindtravel.reduction.personal.PersonalStore
 import com.mindtravel.reduction.personal.SealedPersonalExchange
+import com.mindtravel.reduction.model.chat.ModelTransportResponse
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
@@ -45,7 +46,7 @@ class PhoneCodexRouteTest {
                 client.saveDirectPairing(reply,com.mindtravel.reduction.personal.LibraryId(health.getString("library")),phone){ true }
             }
         }
-        fun call() = controller.codexResponse(profile,"{\"model\":\"gpt-6.2-astra\"}".toByteArray(),CancelSignal())
+        fun call() = controller.codexResponse(profile,"{\"model\":\"gpt-6.2-astra\"}".toByteArray(),CancelSignal()).body
         override fun sendToPinnedHost(profile: PcProfile,hostKey: String,command: String,input: ByteArray,cancellation: CancelSignal?): String {
             beforeTransport?.invoke(command, cancellation)
             check(this.profile == profile && hostKey == "fixture-pinned")
@@ -87,10 +88,10 @@ class PhoneCodexRouteTest {
                         .put("assistant",JSONObject().put("profile","dsh").put("model","fixture")))
                     op == "task" -> response.put("value",requireNotNull(taskReply)(packet))
                     op == "codex-start" -> {
-                        check(packet.getJSONObject("request").getString("model")=="gpt-6.2-astra");response.put("value",JSONObject())
+                        check(packet.getJSONObject("request").getString("model")=="gpt-6.2-astra");response.put("value",JSONObject().put("responseFormat",ModelTransportResponse.FORMAT))
                     }
                     op == "codex-read" && failRead -> response.put("value",JSONObject().put("delta","").put("error",readError).put("retryable",false))
-                    op == "codex-read" -> response.put("value",JSONObject().put("delta","").put("result","sealed-response"))
+                    op == "codex-read" -> response.put("value",JSONObject().put("delta","").put("result",ModelTransportResponse(200, body="sealed-response").toJson().toString()))
                     op == "codex-close" -> response.put("value",JSONObject())
                     else -> error("Unexpected control operation $op")
                 }
@@ -250,7 +251,7 @@ class PhoneCodexRouteTest {
         val origin = log.context("phone-origin","conversation",JSONObject().put("conversationId","conversation-fixture")
             .put("originMessageId","phone-origin").put("requestId","local-model"))
         val request = JSONObject().put("model","gpt-6.2-astra")
-        assertEquals("sealed-response",f.controller.codexResponse(f.profile,request.toString().toByteArray(),CancelSignal(),origin))
+        assertEquals("sealed-response",f.controller.codexResponse(f.profile,request.toString().toByteArray(),CancelSignal(),origin).body)
         val start = f.sealedPackets.single { it.getString("operation")=="codex-start" }
         val rows = log.readTrace("phone-origin")
         val events = (0 until rows.length()).map(rows::getJSONObject)
@@ -260,7 +261,8 @@ class PhoneCodexRouteTest {
         val link = event.getJSONArray("links").getJSONObject(0)
         assertEquals(start.getString("id"),link.getString("transportRequestId"))
         assertEquals(com.mindtravel.reduction.model.chat.DiagnosticModelData.requestDigest(request),link.getString("requestDigest"))
-        assertEquals(setOf("protocol","operation","credential","id","request"),start.keys().asSequence().toSet())
+        assertEquals(setOf("protocol","operation","credential","id","request","responseFormat"),start.keys().asSequence().toSet())
+        assertEquals(com.mindtravel.reduction.model.chat.ModelTransportResponse.FORMAT,start.getString("responseFormat"))
         val ended = events.single { it.getString("eventType")=="phone.transport.closed" }
         val data = JSONObject(log.readEvidence(ended.getJSONObject("dataRef")).toString(Charsets.UTF_8))
         assertTrue(data.getBoolean("resultObserved"))

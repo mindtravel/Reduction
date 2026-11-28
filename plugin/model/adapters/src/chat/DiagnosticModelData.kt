@@ -7,6 +7,11 @@ import java.util.Base64
 
 /** Preserve visible protocol data; hidden reasoning is deliberately outside the diagnostic record. */
 object DiagnosticModelData {
+    /** Safe text projection for a host observer of raw provider fragments. Incomplete JSON is withheld. */
+    fun responseText(raw: String): String = responsesEvents(raw).filter {
+        it.optString("type") == "response.output_text.delta"
+    }.joinToString("") { it.optString("delta") }
+
     fun adapterIdentity(plugin: String?, fallback: Class<*>): JSONObject {
         val type = when (plugin) {
             "codex" -> CodexModelSession::class.java

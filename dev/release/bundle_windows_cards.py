@@ -163,6 +163,11 @@ def verified_build(jar, library=None, source_root=None):
         "plugin/prompt/workflow/": ("core-jvm.jar", "workflow/prompts/"),
         "plugin/skill/alphaxiv-research/": ("core-jvm.jar", "workflow/skills/alphaxiv-research/"),
     }
+    layout = recorded_layout(hashes)
+    release_owners = {
+        "dev/release/config/settings.json": "settings.jar",
+        "dev/release/config/model-plugins.json": "application.jar",
+    }
     resources = {}
     for path, expected in hashes.items():
         if path.startswith("config/"):
@@ -171,6 +176,11 @@ def verified_build(jar, library=None, source_root=None):
                 raise ValueError(f"Desktop JAR contains a configuration from another build: {path}")
         for prefix, (owner, resource_root) in resource_prefixes.items():
             if path.startswith(prefix):
+                if layout.standard and prefix == "dev/release/config/":
+                    # Older shared/application builds retain their recorded single owner.
+                    owner = release_owners.get(path)
+                    if owner is None:
+                        raise ValueError(f"Unowned release configuration input: {path}")
                 resource = resource_root + path.removeprefix(prefix)
                 if resource in resources:
                     raise ValueError(f"More than one configuration input maps to {resource}")

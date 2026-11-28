@@ -222,13 +222,15 @@ class PersonalTransaction internal constructor(private val sql: LedgerSql) {
         db.rows("SELECT receipt FROM card_operations WHERE operation_id=?", operationId).singleOrNull()
             ?.let { JSONObject(it.single()) }?.takeUnless { it.has("status") }?.let { CardLifecycleReceipt.read(it) }
 
-    private fun recordCardOperation(operationId: String, request: JSONArray, work: () -> JSONObject): Pair<JSONObject, Boolean> = mutation {
+    private fun recordCardOperation(operationId: String, request: JSONArray,
+                                    readReceipt: (String) -> JSONObject = { JSONObject(it) },
+                                    work: () -> JSONObject): Pair<JSONObject, Boolean> = mutation {
         require(operationId.isNotBlank() && operationId.length <= 256 && operationId.none(Char::isISOControl)) { "操作编号无效" }
         val signature = PersonalWire.digest(request)
         val previous = db.rows("SELECT signature,receipt FROM card_operations WHERE operation_id=?", operationId).singleOrNull()
         if (previous != null) {
             if (previous[0] != signature) throw CardLifecycleException("operation_conflict", "操作编号已用于不同请求")
-            return@mutation JSONObject(previous[1]) to false
+            return@mutation readReceipt(previous[1]) to false
         }
         val result = work()
         db.execute("INSERT INTO card_operations VALUES(?,?,?)",operationId,signature,result.toString())
@@ -239,8 +241,10 @@ class PersonalTransaction internal constructor(private val sql: LedgerSql) {
         CardLifecycleReceipt.read(recordCardOperation(operationId, request) { work().toJson() }.first)
 
     /** Stores the editor's result in the same transaction as its mutation, including known rejections. */
-    fun retryableCardWrite(operationId: String, request: JSONArray, work: () -> JSONObject): Pair<JSONObject, Boolean> =
-        recordCardOperation(operationId, request, work)
+    fun retryableCardWrite(operationId: String, request: JSONArray,
+                           readReceipt: (String) -> JSONObject = { JSONObject(it) },
+                           work: () -> JSONObject): Pair<JSONObject, Boolean> =
+        recordCardOperation(operationId, request, readReceipt, work)
 
     fun moveCard(id: CardId, toFolder: String, toTitle: String, expectedRevision: String, operationId: String): CardLifecycleReceipt =
         cardOperation(operationId, JSONArray(listOf("move",id.value,toFolder,toTitle,expectedRevision))) {

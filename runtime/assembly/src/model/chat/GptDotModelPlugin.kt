@@ -3,8 +3,8 @@ package com.mindtravel.reduction.model.chat
 import com.mindtravel.reduction.core.CancelSignal
 import com.mindtravel.reduction.diagnostics.DiagnosticContext
 
-internal class GptDotModelPlugin(send: ResponsesTransport,
-    private val streamResponse: ((ByteArray, CancelSignal, DiagnosticContext?, (String) -> Unit) -> String)? = null
+internal class GptDotModelPlugin(send: ModelTransport,
+    private val streamResponse: ModelStreamingTransport? = null
 ) : CodexModelPlugin(send) {
     override fun openModelSession(request: ChatRequest): ModelSession {
         val binding = modelBinding(request)

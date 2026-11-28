@@ -8,12 +8,10 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-typealias ResponsesTransport = (ByteArray, CancelSignal, DiagnosticContext?) -> String
-
 /** Responses wire logic shared by bound providers, with no role or application configuration. */
 open class CodexModelSession(
     binding: ModelBinding,
-    protected val send: ResponsesTransport,
+    protected val send: ModelTransport,
     private val options: ModelPluginOptions = ModelPluginOptions(),
     private val label: String = "Codex"
 ) : BoundModelSession(binding) {
@@ -33,10 +31,9 @@ open class CodexModelSession(
     }
     protected open fun received(input: ModelInput, response: JSONObject, output: JSONArray) = Unit
     protected open fun rejectedCandidate() = Unit
-    protected open fun sendRequest(body: ByteArray, signal: CancelSignal, diagnostic: DiagnosticContext?, delta: (String) -> Unit): String = send(body, signal, diagnostic)
+    protected open fun sendRequest(body: ByteArray, signal: CancelSignal, diagnostic: DiagnosticContext?, delta: (String) -> Unit): ModelTransportResponse = send(body, signal, diagnostic)
     protected open fun busy(code: String?, message: String?) = code == "rate_limit_exceeded"
     protected open fun transient(code: String, message: String) = code in setOf("server_error", "overloaded")
-    protected fun httpStatus(raw: String): Int? = raw.lineSequence().lastOrNull { it.startsWith("DOT_HTTP=") }?.substringAfter('=')?.trim()?.toIntOrNull()
 
     override fun negotiate(input: ModelInput): ModelPlan {
         validate(input)
@@ -76,39 +73,42 @@ open class CodexModelSession(
                 .put("serializedBytes", wire.size).put("representation", "json_with_binary_evidence_and_hidden_reasoning_excluded")
                 .put("body", DiagnosticModelData.visible(diagnostic, body)))
         }
-        val raw = try {
-            sendRequest(wire, input.cancellation, input.diagnostic) { text ->
-                input.cancellation.ensureActive()
-                streamed.append(text)
-                if (text.isNotEmpty()) emit(ChatStreamEvent.Content(text))
+        val decoder = ResponsesStreamDecoder(input.cancellation, input.diagnostic) { text ->
+            streamed.append(text)
+            if (text.isNotEmpty()) emit(ChatStreamEvent.Content(text))
+        }
+        var readComplete = false
+        val response = try {
+            sendRequest(wire, input.cancellation, input.diagnostic, decoder::accept).also {
+                decoder.finish(); readComplete = true
             }
         } catch (error: Throwable) {
             input.diagnostic?.failure("model.wire.failure", error, JSONObject().put("boundary", "responses.transport")
                 .put("partialText", streamed.toString()).put("rawResponseObserved", false))
             throw error
-        }
+        } finally { decoder.close(readComplete) }
         input.cancellation.ensureActive()
-        val status = httpStatus(raw)
+        val raw = response.body
+        val status = response.statusCode
         input.diagnostic?.let { diagnostic ->
             diagnostic.event("model.wire.response", JSONObject().put("boundary", "responses.transport.return")
                 .putOpt("httpStatus", status).put("serializedBytes", raw.toByteArray(Charsets.UTF_8).size)
                 .put("representation", "sse_public_fields").put("packets", DiagnosticModelData.response(diagnostic, raw)))
         }
-        val payload = raw.substringBeforeLast("\nDOT_HTTP=").trim()
-        if (status != null && status !in 200..299) {
+        val payload = raw.trim()
+        if (status !in 200..299) {
             val detail = runCatching { JSONObject(payload).optJSONObject("error") }.getOrNull()
             if (status == 429 || busy(detail?.optString("code"), detail?.optString("message"))) throw NetworkException(label + " 服务暂时繁忙，请稍后重试")
             if (status in setOf(0, 408, 500, 502, 503, 504)) throw NetworkException(label + " 连接失败（HTTP " + status + "）")
             throw com.mindtravel.reduction.core.HttpStatusException(status, label + " HTTP " + status + "：" + (detail?.optString("message")?.take(240) ?: "请求被拒绝"))
         }
-        val terminal = payload.lineSequence().filter { it.startsWith("data:") }.mapNotNull {
-            runCatching { JSONObject(it.substringAfter(':').trim()) }.getOrNull()
-        }.lastOrNull { it.optString("type") in setOf("response.completed", "response.failed", "response.incomplete", "error") }
-            ?: throw ModelFailure(ModelFailureKind.INCOMPLETE, label + " 响应流未完整结束")
-        val response = terminal.optJSONObject("response")
+        val terminal = responsesEvents(payload).lastOrNull {
+            it.optString("type") in setOf("response.completed", "response.failed", "response.incomplete", "error")
+        } ?: throw ModelFailure(ModelFailureKind.INCOMPLETE, label + " 响应流未完整结束")
+        val completed = terminal.optJSONObject("response")
         if (terminal.optString("type") != "response.completed") {
-            val failure = response?.optJSONObject("error") ?: terminal.optJSONObject("error") ?: terminal
-            val reason = response?.optJSONObject("incomplete_details")?.optString("reason")
+            val failure = completed?.optJSONObject("error") ?: terminal.optJSONObject("error") ?: terminal
+            val reason = completed?.optJSONObject("incomplete_details")?.optString("reason")
             val code = failure.optString("code")
             val message = failure.optString("message").take(240).ifBlank { reason ?: terminal.optString("type") }
             if (terminal.optString("type") == "response.incomplete")
@@ -119,7 +119,7 @@ open class CodexModelSession(
             if (transient(code, message)) throw NetworkException(label + "：" + message)
             throw ModelFailure(ModelFailureKind.PROVIDER_FAILURE, label + "：" + message)
         }
-        val delivered = try { completeCandidate(input, response, streamed) } catch (failure: Exception) {
+        val delivered = try { completeCandidate(input, completed, streamed) } catch (failure: Exception) {
             val error = if (failure is JSONException) ModelFailure(ModelFailureKind.INVALID_OUTPUT, label + " 响应结构无效", failure) else failure
             // A rejected completed candidate can still own a remote tool RPC. Retire it before
             // the caller's explicit correction; transport retries above retain their original state.

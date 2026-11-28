@@ -145,5 +145,124 @@ class WindowsBuildContract(unittest.TestCase):
                     windows.verified_build(jar, bundle / "lib")
 
 
+
+class WindowsResourceOwnershipContract(unittest.TestCase):
+    def classpath(self, root, layout):
+        library = root / "lib"
+        library.mkdir()
+        sources = {}
+        resources = {}
+        if layout == "legacy":
+            sources["desktop/build.gradle.kts"] = b"legacy layout"
+            sources["config/settings.json"] = b"legacy settings"
+            resources["settings.json"] = ("desktop.jar", "config/settings.json")
+        else:
+            standard = layout == "standard"
+            sources[("platform" if standard else "device") + "/windows/build.gradle.kts"] = b"layout"
+            sources["dev/release/config/settings.json"] = b"settings of this build"
+            sources["dev/release/config/model-plugins.json"] = b"catalog of this build"
+            resources["release/settings.json"] = (
+                "settings.jar" if standard else "application.jar", "dev/release/config/settings.json")
+            resources["release/model-plugins.json"] = ("application.jar", "dev/release/config/model-plugins.json")
+            workflow = "plugin/skill/resources/workflow/" if standard else "plugin/core/src/jvmMain/resources/workflow/"
+            sources[workflow + "tools.json"] = b"tools of this build"
+            resources["workflow/tools.json"] = ("core-jvm.jar", workflow + "tools.json")
+            skill = "plugin/skill/alphaxiv-research/SKILL.md"
+            sources[skill] = b"research skill of this build"
+            resources["workflow/skills/alphaxiv-research/SKILL.md"] = ("core-jvm.jar", skill)
+            prompt = ("plugin/standard/chat/resources/prompts/workflow/assistant.txt" if standard
+                      else "plugin/prompt/workflow/assistant.txt")
+            sources[prompt] = b"assistant prompt of this build"
+            resources["workflow/prompts/assistant.txt"] = ("core-jvm.jar", prompt)
+            if standard:
+                sources["plugin/skill/prompt-pack.json"] = json.dumps({
+                    "schemaVersion": 1, "workflowPrompts": [{"name": "assistant", "source": prompt}]
+                }).encode()
+        for name, data in sources.items():
+            file = root / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(data)
+        hashes = {name: windows.digest(data) for name, data in sources.items()}
+        manifest = "\n".join(f"{value}  {name}" for name, value in hashes.items()).encode()
+        jars = {"desktop.jar": {
+            "reduction-source-manifest.txt": manifest,
+            "reduction-source-version.txt": windows.digest(manifest).encode(),
+        }}
+        for resource, (owner, source) in resources.items():
+            jars.setdefault(owner, {})[resource] = sources[source]
+        for owner, entries in jars.items():
+            self.write_jar(library / owner, entries)
+        return library, jars, resources
+
+    @staticmethod
+    def write_jar(file, entries):
+        with ZipFile(file, "w") as jar:
+            for name, value in entries.items():
+                jar.writestr(name, value)
+
+    def verify(self, root, library):
+        with ZipFile(library / "desktop.jar") as jar:
+            return windows.verified_build(jar, library, root)
+
+    def test_configuration_owners_follow_only_the_recorded_layout(self):
+        for layout in ("standard", "grouped", "legacy"):
+            with self.subTest(layout=layout), TemporaryDirectory() as directory:
+                root = Path(directory)
+                library, _, _ = self.classpath(root, layout)
+                version, hashes = self.verify(root, library)
+                self.assertEqual(len(version), 64)
+                self.assertIn("config/settings.json" if layout == "legacy" else
+                              "dev/release/config/settings.json", hashes)
+
+    def test_standard_resources_reject_wrong_missing_duplicate_or_changed_providers(self):
+        for resource in ("release/settings.json", "release/model-plugins.json", "workflow/tools.json",
+                         "workflow/prompts/assistant.txt", "workflow/skills/alphaxiv-research/SKILL.md"):
+            for fault in ("wrong-owner", "missing", "duplicate", "changed"):
+                with self.subTest(resource=resource, fault=fault), TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    library, jars, resources = self.classpath(root, "standard")
+                    owner, _ = resources[resource]
+                    content = jars[owner][resource]
+                    if fault == "wrong-owner":
+                        # The previous application.jar owner must not be accepted for settings.
+                        wrong = "application.jar" if owner == "settings.jar" else "settings.jar"
+                        jars[owner].pop(resource)
+                        jars.setdefault(wrong, {})[resource] = content
+                    elif fault == "missing":
+                        jars[owner].pop(resource)
+                    elif fault == "duplicate":
+                        jars["other.jar"] = {resource: content}
+                    else:
+                        jars[owner][resource] = b"different build"
+                    for name, entries in jars.items():
+                        self.write_jar(library / name, entries)
+                    with self.assertRaisesRegex(ValueError, "configuration from another build" if fault == "changed"
+                                                else "expects a single provider"):
+                        self.verify(root, library)
+
+    def test_grouped_settings_does_not_accept_the_new_owner(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            library, jars, _ = self.classpath(root, "grouped")
+            content = jars["application.jar"].pop("release/settings.json")
+            self.write_jar(library / "application.jar", jars["application.jar"])
+            self.write_jar(library / "settings.jar", {"release/settings.json": content})
+            with self.assertRaisesRegex(ValueError, "expects a single provider in application.jar"):
+                self.verify(root, library)
+
+    def test_standard_configuration_requires_an_explicit_source_owner(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            library, jars, _ = self.classpath(root, "standard")
+            manifest = jars["desktop.jar"]["reduction-source-manifest.txt"]
+            manifest += b"\n" + windows.digest(b"unknown").encode() + b"  dev/release/config/other.json"
+            jars["desktop.jar"]["reduction-source-manifest.txt"] = manifest
+            jars["desktop.jar"]["reduction-source-version.txt"] = windows.digest(manifest).encode()
+            jars["application.jar"]["release/other.json"] = b"unknown"
+            for name, entries in jars.items():
+                self.write_jar(library / name, entries)
+            with self.assertRaisesRegex(ValueError, "Unowned release configuration input"):
+                self.verify(root, library)
+
 if __name__ == "__main__":
     unittest.main()

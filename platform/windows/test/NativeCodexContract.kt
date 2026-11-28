@@ -78,7 +78,7 @@ object NativeCodexContract {
             val input=JSONArray().put(JSONObject().put("role","user").put("content",JSONArray()
                 .put(JSONObject().put("type","input_text").put("text","synthetic-only-29"))))
             val request=JSONObject().put("model","gpt-6.2-sol").put("input",input)
-            fun invoke(signal: CancelSignal=CancelSignal()) = provider.post(request.toString().toByteArray(),signal)
+            fun invoke(signal: CancelSignal=CancelSignal()) = provider.post(request.toString().toByteArray(),signal).also { check(it.statusCode == 200) }.body
             fun verifyCleanup() {
                 val retained=home.walk().filter { it.name.startsWith("rollout-") && it.isFile }.count()
                 check(retained==0) { "Temporary sampling histories still exist: $retained" }
@@ -140,7 +140,7 @@ object NativeCodexContract {
                     .put("path",JSONObject().put("type","string")).put("text",JSONObject().put("type","string")))
                     .put("required",JSONArray().put("path").put("text")).put("additionalProperties",false))))
             .put("tool_choice","required")
-        fun invoke(body:JSONObject)=provider.post(body.toString().toByteArray(),CancelSignal())
+        fun invoke(body:JSONObject)=provider.post(body.toString().toByteArray(),CancelSignal()).also { check(it.statusCode == 200) }.body
         fun output(raw:String)=JSONObject(raw.trim().removePrefix("data: ")).getJSONObject("response").getJSONArray("output")
         for(granted in listOf(true,false)) {
             val body=request()

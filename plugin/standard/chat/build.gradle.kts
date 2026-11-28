@@ -10,6 +10,7 @@ kotlin {
 sourceSets.main { resources.setSrcDirs(listOf("resources")) }
 
 dependencies {
+    api(project(":plugin:standard:settings"))
     api(project(":runtime:assembly"))
     api(project(":runtime:api"))
     api(project(":runtime:lifecycle"))

@@ -19,7 +19,7 @@ class DotToolLifetimeTest {
     private fun request() = ChatRequest("", "fixture", listOf(ChatMessage(Role.USER,"question")),listOf(spec),
         turnId="same-turn", modelPlugin="dot-astra")
 
-    private class Transport(val reply: (JSONObject,CancelSignal) -> String) {
+    private class Transport(val reply: (JSONObject,CancelSignal) -> ModelTransportResponse) {
         val requests = mutableListOf<JSONObject>()
         val releases = mutableListOf<String>()
         val signals = mutableListOf<CancelSignal>()
@@ -34,7 +34,7 @@ class DotToolLifetimeTest {
                 signals += signal
                 signal.ensureActive()
                 if (releaseFailure) throw NetworkException("fixture release failure")
-                "{}\nDOT_HTTP=200\n"
+                ("{}" withStatus 200)
             } else {
                 requests += packet
                 reply(packet,signal)
@@ -62,16 +62,16 @@ class DotToolLifetimeTest {
     }))
 
     private fun token(request:JSONObject) = request.getJSONObject("metadata").getString("dots_tool_lease")
-    private fun completed(tool:Boolean, echo:String? = null):String {
+    private fun completed(tool:Boolean, echo:String? = null):ModelTransportResponse {
         val item = if (tool) JSONObject().put("type","function_call").put("name","lookup").put("arguments","{\"summary\":\"Look up fixture\"}").put("call_id","call1")
             else JSONObject().put("type","message").put("content",JSONArray().put(JSONObject().put("type","output_text").put("text","done")))
         val response = JSONObject().put("output",JSONArray().put(item))
         if (echo != null) response.put("metadata",JSONObject().put("dots_tool_lease",echo))
-        return "data: " + JSONObject().put("type","response.completed").put("response",response) + "\n\nDOT_HTTP=200\n"
+        return "data: " + JSONObject().put("type","response.completed").put("response",response) + "\n\n" withStatus 200
     }
-    private fun failed(code:String,message:String,type:String? = null):String {
+    private fun failed(code:String,message:String,type:String? = null):ModelTransportResponse {
         val error = JSONObject().put("code",code).put("message",message).apply { if (type != null) put("type",type) }
-        return "data: " + JSONObject().put("type","response.failed").put("response",JSONObject().put("error",error)) + "\n\nDOT_HTTP=200\n"
+        return "data: " + JSONObject().put("type","response.failed").put("response",JSONObject().put("error",error)) + "\n\n" withStatus 200
     }
 
     @Test fun directStructuredToolsEndWithOneResponseAndPlainTextHasNoMetadata() {
@@ -180,7 +180,7 @@ class DotToolLifetimeTest {
     @Test fun acknowledgedLeaseIsReleasedWhenAnIncompleteContinuationStopsWithoutReplay() {
         var round=0
         val http=Transport { packet,_ ->
-            if(round++==0)completed(true,token(packet)) else "data: [DONE]\n\nDOT_HTTP=200\n"
+            if(round++==0)completed(true,token(packet)) else ("data: [DONE]\n" withStatus 200)
         }
         val sink=Sink()
         assertEquals(ModelFailureKind.INCOMPLETE, assertThrows(ModelFailure::class.java) {
@@ -274,7 +274,7 @@ class DotToolLifetimeTest {
             var attempts = 0
             val partial = GptDotModelPlugin({ _, _, _ -> error("Unexpected buffered transport") }) { _, _, _, onText ->
                 attempts++
-                onText("visible")
+                onText("data: {\"type\":\"response.output_text.delta\",\"delta\":\"visible\"}\n\n")
                 failed("dot_upstream_error", message, "server_error")
             }
             val sink = Sink()
@@ -287,7 +287,7 @@ class DotToolLifetimeTest {
     @Test fun capacitySignalsRetryWithinBudgetAndOtherErrorsKeepTheirMeaning() {
         val legacy="Too many active Codex tool sessions"
         for (response in listOf(failed("rate_limit_exceeded","at capacity"),failed("server_error",legacy),
-                failed("",legacy),"""{"error":{"code":"rate_limit_exceeded"}}""" + "\nDOT_HTTP=429\n")) {
+                failed("",legacy),"""{"error":{"code":"rate_limit_exceeded"}}""" + "\n" withStatus 429)) {
             val http=Transport { _,_ -> response }
             val sink=Sink()
             val error=assertThrows(NetworkException::class.java) { ChatSession(http.gateway,pause={}).run(request(),registry(),sink) }
@@ -303,3 +303,5 @@ class DotToolLifetimeTest {
         assertTrue(error.message.orEmpty().endsWith(legacy+"."))
     }
 }
+
+private infix fun String.withStatus(code: Int) = com.mindtravel.reduction.model.chat.ModelTransportResponse(code, body = this)

@@ -17,7 +17,7 @@ internal class NativeCodexResponses(
     private val samplingProvider: String = "openai",
     private val launch: (File,CodexSampleSeed) -> Process = { work,seed -> codexSampleProcess(work,seed).start() }
 ) {
-    fun post(body: ByteArray, cancellation: CancelSignal, diagnostic: DiagnosticContext? = null): String {
+    fun post(body: ByteArray, cancellation: CancelSignal, diagnostic: DiagnosticContext? = null): com.mindtravel.reduction.model.chat.ModelTransportResponse {
         cancellation.ensureActive()
         val request = JSONObject(body.toString(Charsets.UTF_8))
         val model = request.getString("model")
@@ -123,7 +123,8 @@ internal class NativeCodexResponses(
                         val result = rpc.call("thread/sample",sample,180,cancellation)
                         cancellation.ensureActive()
                         val text = result.opt("text") as? String ?: throw ApiException("Codex 未交付可用的采样文本")
-                        completed(text,names,request.optString("tool_choice")=="required")
+                        com.mindtravel.reduction.model.chat.ModelTransportResponse(200,
+                            mapOf("Content-Type" to listOf("text/event-stream")), completed(text,names,request.optString("tool_choice")=="required"))
                     } finally {
                         val interrupted = Thread.interrupted()
                         try {

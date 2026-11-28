@@ -942,26 +942,17 @@ class ChiefOffice(private val dir: File, private val settings: () -> AppSettings
         }
         fun chiefReply(context: TicketContext, input: JSONObject, system: String, output: ToolSpec,
                        validate: ((JSONObject) -> Unit)? = null): String {
-            var corrected = false
             val cardReads = ChiefResponseTools.CardReads(ToolRegistry(cardReadTools(::checkActive)), checkAccess = ::checkActive)
-            return cardReads.use { context.complete(input, structuredRead = true) { page ->
+            return cardReads.use {
                 checkActive()
-                val canRead = context.canRead && page.optLong("remainingReads", 1) > 0
-                ChiefResponseTools.withCorrection(page, output, canRead, claimCorrection = {
-                    val allowed = validate == null || !corrected
-                    corrected = true
-                    allowed
-                }) { form, allowRead ->
-                    retry.run {
-                        val bound=bindChiefDiagnosticContext(diagnostic,"chief."+output.name,"chief_response",
-                            JSONObject().put("actor","chief"),JSONObject().put("role","chief").put("tool",output.name)
-                                .putOpt("model",chief.api?.model ?: ModelPlugins.profile(chief.profile)?.model).put("provider",chief.profile))
-                        ChiefResponseTools.request(gateway, chief.request(system, form).copy(cancellation = cancellation,
-                            diagnostic = bound),
-                            output, allowRead, cardReads) { validate?.invoke(it) }
-                    }
-                }
-            } }
+                val pages = context.reading(input, structuredRead = true)
+                val bound=bindChiefDiagnosticContext(diagnostic,"chief."+output.name,"chief_response",
+                    JSONObject().put("actor","chief"),JSONObject().put("role","chief").put("tool",output.name)
+                        .putOpt("model",chief.api?.model ?: ModelPlugins.profile(chief.profile)?.model).put("provider",chief.profile))
+                ChiefResponseTools.request(gateway, chief.request(system, pages.prompt()).copy(cancellation = cancellation,
+                    diagnostic = bound), output, pages.canRead, cardReads, materials = pages, correctionLimit = 1,
+                    retryPolicy = retry.policy()) { validate?.invoke(it) }
+            }
         }
         fun save(fn:(JSONObject)->Unit): JSONObject = store.update(id) { t ->
             check(t.getInt("epoch")==epoch && t.getString("status")=="running") { "执行编号已失效" }

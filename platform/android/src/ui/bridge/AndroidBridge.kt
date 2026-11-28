@@ -37,6 +37,9 @@ class AndroidBridge(
     fun loadSettings(): String = settings.loadSettings()
 
     @JavascriptInterface
+    fun resolveModelProfile(role: String, draft: String): String = settings.resolveModelProfile(role, draft)
+
+    @JavascriptInterface
     fun installedModelProviders(): String = modelProviders()
 
     @JavascriptInterface

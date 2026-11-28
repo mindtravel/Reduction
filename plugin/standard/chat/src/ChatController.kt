@@ -58,7 +58,8 @@ class ChatController(
     private val say: (Cue) -> Unit,
     private val emitter: EventSink,
     private val scope: CoroutineScope,
-    private val pairedApi: (AppSettings, PairedApiModel) -> ChatEngine? = { _, _ -> null }
+    private val pairedApi: (AppSettings, PairedApiModel) -> ChatEngine? = { _, _ -> null },
+    private val pairedModelAvailability: (AppSettings) -> org.json.JSONObject? = { null }
 ) {
     var observer: ReplyObserver? = null
 
@@ -88,9 +89,12 @@ class ChatController(
         return name.takeIf { it.isNotEmpty() }?.let { Mention(it,text.drop(it.length+1).trim()) }
     }
     private fun selectedEngine(settings: AppSettings, role: PairedModelRole): ChatEngine? {
-        if (!role.select(settings.roleModels).missingApi()) return chatEngine
-        val selection = PairedApiModel.missingLocal(role,settings.roleModels) ?: return null
-        return pairedApi(settings,selection)
+        val selected = role.select(settings.roleModels)
+        val facts = try { pairedModelAvailability(settings) } catch (_: Exception) { null }
+        val resolution = com.mindtravel.reduction.core.settings.ModelProfileResolver.resolve(selected, role.wire, facts)
+        if (resolution.localReady) return chatEngine
+        if (resolution.route !in setOf("desktop", "check")) return null
+        return pairedApi(settings, PairedApiModel(role, selected.plugin, resolution.model))
     }
 
     internal fun configurationError(settings: AppSettings, text: String, assistantOnly: Boolean = false): String? {

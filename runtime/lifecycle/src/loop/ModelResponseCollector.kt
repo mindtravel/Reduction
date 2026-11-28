@@ -7,6 +7,14 @@ data class ModelResponse(val content: String, val calls: List<ToolCall>, val fin
 /** MA05/MA09: a complete-looking call is not executable until the stream has ended. */
 object ModelResponseCollector {
     fun collect(session: ModelSession, input: ModelInput, onContent: (String) -> Unit = {}): ModelResponse {
+        val response = collectCompleted(session, input, onContent)
+        if (input.requirement == ToolRequirement.REQUIRED && response.calls.isEmpty())
+            throw ModelFailure(ModelFailureKind.MISSING_REQUIRED_TOOL, "模型返回中缺少必需工具调用")
+        return response
+    }
+
+    /** Preserve a complete ordinary reply for a caller's bounded semantic correction. */
+    internal fun collectCompleted(session: ModelSession, input: ModelInput, onContent: (String) -> Unit = {}): ModelResponse {
         input.cancellation.ensureActive()
         val declared = input.tools.associateBy { it.name }
         if (declared.size != input.tools.size) throw ModelFailure(ModelFailureKind.INVALID_INPUT, "工具名重复")
@@ -38,8 +46,6 @@ object ModelResponseCollector {
             throw ModelFailure(ModelFailureKind.INCOMPLETE, "模型响应未完整结束")
         val calls = accumulator.build()
         validateModelCalls(calls, input.tools, input.requirement, input.messages)
-        if (input.requirement == ToolRequirement.REQUIRED && calls.isEmpty())
-            throw ModelFailure(ModelFailureKind.MISSING_REQUIRED_TOOL, "模型返回中缺少必需工具调用")
         return ModelResponse(content.toString(), calls, reason)
     }
 

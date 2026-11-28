@@ -54,9 +54,9 @@ class CapabilityPackages(private val directory: File,
     private fun entry(item: JSONObject) = Entry(item.getJSONObject("manifest"),item.getBoolean("enabled"),item.getString("epoch"))
     private fun entries(state: JSONObject) = state.keys().asSequence().map { entry(state.getJSONObject(it)) }.toList()
     fun installed() = entries(state())
-    @Volatile var preferences: LibrarySettings? = null
+    @Volatile var preferences: CapabilityPackagePreferences? = null
         private set
-    fun bindLibrary(settings: LibrarySettings) {
+    fun bindLibrary(settings: CapabilityPackagePreferences) {
         preferences = settings
     }
     fun selected(group: String, fallback: String?): String? {

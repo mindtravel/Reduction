@@ -1,0 +1,722 @@
+[
+  {
+    "role": "assistant",
+    "plugin": "dot-sol",
+    "api": null,
+    "paired": null,
+    "expected": {
+      "route": "local",
+      "localReady": true,
+      "model": "gpt-6.2-sol-dot",
+      "known": true
+    },
+    "response": {
+      "reason": "",
+      "route": "local",
+      "plugin": "dot-sol",
+      "known": true,
+      "pairedCandidate": false,
+      "model": "gpt-6.2-sol-dot",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": true
+    }
+  },
+  {
+    "role": "assistant",
+    "plugin": "chatgpt",
+    "api": {
+      "baseUrl": "https://api.openai.com/v1",
+      "model": "gpt-6.2-sol-dot",
+      "key": "fixture-key"
+    },
+    "paired": null,
+    "expected": {
+      "route": "local",
+      "localReady": true,
+      "model": "gpt-6.2-sol-dot",
+      "known": true
+    },
+    "response": {
+      "reason": "",
+      "route": "local",
+      "plugin": "chatgpt",
+      "known": true,
+      "pairedCandidate": false,
+      "model": "gpt-6.2-sol-dot",
+      "canServePaired": true,
+      "version": 1,
+      "localReady": true
+    }
+  },
+  {
+    "role": "assistant",
+    "plugin": "chatgpt",
+    "api": {
+      "baseUrl": "https://api.openai.com/v1",
+      "model": "gpt-6.2-sol-dot",
+      "key": ""
+    },
+    "paired": null,
+    "expected": {
+      "route": "none",
+      "localReady": false,
+      "model": "gpt-6.2-sol-dot",
+      "known": true
+    },
+    "response": {
+      "reason": "missing_credential",
+      "route": "none",
+      "plugin": "chatgpt",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "gpt-6.2-sol-dot",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    }
+  },
+  {
+    "role": "assistant",
+    "plugin": "dsh",
+    "api": {
+      "baseUrl": "",
+      "key": "",
+      "model": "paired-fixture"
+    },
+    "paired": null,
+    "expected": {
+      "route": "none",
+      "localReady": false,
+      "model": "paired-fixture",
+      "known": true
+    },
+    "response": {
+      "reason": "missing_base",
+      "route": "none",
+      "plugin": "dsh",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "paired-fixture",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    }
+  },
+  {
+    "role": "assistant",
+    "plugin": "dsh",
+    "api": {
+      "baseUrl": "",
+      "key": "",
+      "model": "paired-fixture"
+    },
+    "paired": {},
+    "expected": {
+      "route": "check",
+      "localReady": false,
+      "model": "paired-fixture",
+      "known": true
+    },
+    "response": {
+      "reason": "missing_base",
+      "route": "check",
+      "plugin": "dsh",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "paired-fixture",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    }
+  },
+  {
+    "role": "assistant",
+    "plugin": "dsh",
+    "api": {
+      "baseUrl": "",
+      "key": "",
+      "model": "paired-fixture"
+    },
+    "paired": {
+      "roles": {
+        "assistant": {
+          "profile": "dsh",
+          "model": "paired-fixture"
+        }
+      }
+    },
+    "expected": {
+      "route": "desktop",
+      "localReady": false,
+      "model": "paired-fixture",
+      "known": true
+    },
+    "response": {
+      "reason": "missing_base",
+      "route": "desktop",
+      "plugin": "dsh",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "paired-fixture",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    }
+  },
+  {
+    "role": "chief",
+    "plugin": "dsh",
+    "api": {
+      "baseUrl": "",
+      "key": "",
+      "model": "paired-fixture"
+    },
+    "paired": {
+      "roles": {
+        "assistant": {
+          "profile": "dsh",
+          "model": "paired-fixture"
+        }
+      }
+    },
+    "expected": {
+      "route": "none",
+      "localReady": false,
+      "model": "paired-fixture",
+      "known": true
+    },
+    "response": {
+      "reason": "missing_base",
+      "route": "none",
+      "plugin": "dsh",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "paired-fixture",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    }
+  },
+  {
+    "role": "staff",
+    "plugin": "dsh",
+    "api": {
+      "baseUrl": "",
+      "key": "",
+      "model": "paired-fixture"
+    },
+    "paired": {
+      "roles": {
+        "assistant": {
+          "profile": "dsh",
+          "model": "paired-fixture"
+        }
+      }
+    },
+    "expected": {
+      "route": "none",
+      "localReady": false,
+      "model": "paired-fixture",
+      "known": true
+    },
+    "response": {
+      "reason": "missing_base",
+      "route": "none",
+      "plugin": "dsh",
+      "known": true,
+      "pairedCandidate": false,
+      "model": "paired-fixture",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    }
+  },
+  {
+    "role": "assistant",
+    "plugin": "dsh",
+    "api": {
+      "baseUrl": "",
+      "key": "",
+      "model": "paired-fixture"
+    },
+    "paired": {
+      "roles": {
+        "chief": {
+          "profile": "dsh",
+          "model": "paired-fixture"
+        }
+      }
+    },
+    "expected": {
+      "route": "none",
+      "localReady": false,
+      "model": "paired-fixture",
+      "known": true
+    },
+    "response": {
+      "reason": "missing_base",
+      "route": "none",
+      "plugin": "dsh",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "paired-fixture",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    }
+  },
+  {
+    "role": "chief",
+    "plugin": "dsh",
+    "api": {
+      "baseUrl": "",
+      "key": "",
+      "model": "paired-fixture"
+    },
+    "paired": {
+      "roles": {
+        "chief": {
+          "profile": "dsh",
+          "model": "paired-fixture"
+        }
+      }
+    },
+    "expected": {
+      "route": "desktop",
+      "localReady": false,
+      "model": "paired-fixture",
+      "known": true
+    },
+    "response": {
+      "reason": "missing_base",
+      "route": "desktop",
+      "plugin": "dsh",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "paired-fixture",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    }
+  },
+  {
+    "role": "assistant",
+    "plugin": "dsh",
+    "api": {
+      "baseUrl": "",
+      "key": "",
+      "model": "other"
+    },
+    "paired": {
+      "roles": {
+        "chief": {
+          "profile": "dsh",
+          "model": "paired-fixture"
+        }
+      }
+    },
+    "expected": {
+      "route": "none",
+      "localReady": false,
+      "model": "other",
+      "known": true
+    },
+    "response": {
+      "reason": "missing_base",
+      "route": "none",
+      "plugin": "dsh",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "other",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    }
+  },
+  {
+    "role": "assistant",
+    "plugin": "dsh",
+    "api": {
+      "baseUrl": "http://local.fixture/v1",
+      "key": "",
+      "model": "other"
+    },
+    "paired": {
+      "roles": {
+        "chief": {
+          "profile": "dsh",
+          "model": "paired-fixture"
+        }
+      }
+    },
+    "expected": {
+      "route": "local",
+      "localReady": true,
+      "model": "other",
+      "known": true
+    },
+    "response": {
+      "reason": "",
+      "route": "local",
+      "plugin": "dsh",
+      "known": true,
+      "pairedCandidate": false,
+      "model": "other",
+      "canServePaired": true,
+      "version": 1,
+      "localReady": true
+    }
+  },
+  {
+    "role": "assistant",
+    "plugin": "deepseek",
+    "api": {
+      "baseUrl": "https://api.deepseek.com",
+      "model": "deepseek-flash",
+      "key": "preview-key"
+    },
+    "paired": null,
+    "expected": {
+      "route": "local",
+      "localReady": true,
+      "model": "deepseek-flash",
+      "known": true
+    },
+    "response": {
+      "reason": "",
+      "route": "local",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": false,
+      "model": "deepseek-flash",
+      "canServePaired": true,
+      "version": 1,
+      "localReady": true
+    }
+  },
+  {
+    "role": "chief",
+    "plugin": "deepseek",
+    "api": {
+      "baseUrl": "https://api.deepseek.com",
+      "model": "deepseek-flash",
+      "key": ""
+    },
+    "paired": null,
+    "expected": {
+      "route": "none",
+      "localReady": false,
+      "model": "deepseek-flash",
+      "known": true
+    },
+    "response": {
+      "reason": "missing_credential",
+      "route": "none",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "deepseek-flash",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    }
+  },
+  {
+    "role": "staff",
+    "plugin": "deepseek",
+    "api": {
+      "baseUrl": "https://api.deepseek.com",
+      "model": "deepseek-flash",
+      "key": ""
+    },
+    "paired": null,
+    "expected": {
+      "route": "none",
+      "localReady": false,
+      "model": "deepseek-flash",
+      "known": true
+    },
+    "response": {
+      "reason": "missing_credential",
+      "route": "none",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": false,
+      "model": "deepseek-flash",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    }
+  },
+  {
+    "role": "assistant",
+    "plugin": "dsh",
+    "api": {
+      "baseUrl": "",
+      "key": "",
+      "model": "assistant-fixture"
+    },
+    "paired": {
+      "roles": {
+        "assistant": {
+          "profile": "dsh",
+          "model": "assistant-fixture"
+        },
+        "chief": {
+          "profile": "dsh",
+          "model": "chief-fixture"
+        }
+      }
+    },
+    "expected": {
+      "route": "desktop",
+      "localReady": false,
+      "model": "assistant-fixture",
+      "known": true
+    },
+    "response": {
+      "reason": "missing_base",
+      "route": "desktop",
+      "plugin": "dsh",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "assistant-fixture",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    }
+  },
+  {
+    "role": "chief",
+    "plugin": "dsh",
+    "api": {
+      "baseUrl": "",
+      "key": "",
+      "model": "chief-fixture"
+    },
+    "paired": {
+      "roles": {
+        "assistant": {
+          "profile": "dsh",
+          "model": "assistant-fixture"
+        },
+        "chief": {
+          "profile": "dsh",
+          "model": "chief-fixture"
+        }
+      }
+    },
+    "expected": {
+      "route": "desktop",
+      "localReady": false,
+      "model": "chief-fixture",
+      "known": true
+    },
+    "response": {
+      "reason": "missing_base",
+      "route": "desktop",
+      "plugin": "dsh",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "chief-fixture",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    }
+  },
+  {
+    "role": "staff",
+    "plugin": "deepseek",
+    "api": {
+      "baseUrl": "https://api.deepseek.com",
+      "model": "deepseek-flash",
+      "key": ""
+    },
+    "paired": {
+      "roles": {
+        "assistant": {
+          "profile": "dsh",
+          "model": "assistant-fixture"
+        },
+        "chief": {
+          "profile": "dsh",
+          "model": "chief-fixture"
+        }
+      }
+    },
+    "expected": {
+      "route": "none",
+      "localReady": false,
+      "model": "deepseek-flash",
+      "known": true
+    },
+    "response": {
+      "reason": "missing_credential",
+      "route": "none",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": false,
+      "model": "deepseek-flash",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    }
+  },
+  {
+    "role": "assistant",
+    "plugin": "dsh",
+    "api": {
+      "baseUrl": "",
+      "key": "",
+      "model": ""
+    },
+    "paired": null,
+    "expected": {
+      "route": "none",
+      "localReady": false,
+      "model": "",
+      "known": true
+    },
+    "response": {
+      "reason": "missing_base",
+      "route": "none",
+      "plugin": "dsh",
+      "known": true,
+      "pairedCandidate": false,
+      "model": "",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    }
+  },
+  {
+    "role": "assistant",
+    "plugin": "dsh",
+    "api": {
+      "baseUrl": "http://model.invalid/v1",
+      "key": "",
+      "model": "keyless-fixture-model"
+    },
+    "paired": null,
+    "expected": {
+      "route": "local",
+      "localReady": true,
+      "model": "keyless-fixture-model",
+      "known": true
+    },
+    "response": {
+      "reason": "",
+      "route": "local",
+      "plugin": "dsh",
+      "known": true,
+      "pairedCandidate": false,
+      "model": "keyless-fixture-model",
+      "canServePaired": true,
+      "version": 1,
+      "localReady": true
+    }
+  },
+  {
+    "role": "assistant",
+    "plugin": "dsh",
+    "api": {
+      "baseUrl": "",
+      "key": "",
+      "model": "keyless-fixture-model"
+    },
+    "paired": {
+      "roles": {
+        "assistant": {
+          "profile": "dsh",
+          "model": "keyless-fixture-model"
+        }
+      }
+    },
+    "expected": {
+      "route": "desktop",
+      "localReady": false,
+      "model": "keyless-fixture-model",
+      "known": true
+    },
+    "response": {
+      "reason": "missing_base",
+      "route": "desktop",
+      "plugin": "dsh",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "keyless-fixture-model",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    }
+  },
+  {
+    "role": "chief",
+    "plugin": "deepseek",
+    "api": {
+      "baseUrl": "https://api.deepseek.com",
+      "model": "deepseek-flash",
+      "key": ""
+    },
+    "paired": {
+      "roles": {
+        "assistant": {
+          "profile": "dsh",
+          "model": "keyless-fixture-model"
+        }
+      }
+    },
+    "expected": {
+      "route": "none",
+      "localReady": false,
+      "model": "deepseek-flash",
+      "known": true
+    },
+    "response": {
+      "reason": "missing_credential",
+      "route": "none",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": true,
+      "model": "deepseek-flash",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    }
+  },
+  {
+    "role": "staff",
+    "plugin": "deepseek",
+    "api": {
+      "baseUrl": "https://api.deepseek.com",
+      "model": "deepseek-flash",
+      "key": ""
+    },
+    "paired": {
+      "roles": {
+        "assistant": {
+          "profile": "dsh",
+          "model": "keyless-fixture-model"
+        }
+      }
+    },
+    "expected": {
+      "route": "none",
+      "localReady": false,
+      "model": "deepseek-flash",
+      "known": true
+    },
+    "response": {
+      "reason": "missing_credential",
+      "route": "none",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": false,
+      "model": "deepseek-flash",
+      "canServePaired": false,
+      "version": 1,
+      "localReady": false
+    }
+  }
+]

@@ -18,12 +18,11 @@ class SettingsBridge(
         false
     }
 
-    fun loadSettings(): String {
-        val raw = settings.loadForUi()
-        if (raw.isEmpty()) return raw
-        val paired = try { pairedModels() } catch (_: Exception) { null } ?: return raw
-        return org.json.JSONObject(raw).put("pairedApi",paired).toString()
-    }
+    fun loadSettings(): String = settings.loadForUi()
+
+    fun resolveModelProfile(role: String, draft: String): String =
+        com.mindtravel.reduction.core.settings.ModelProfileResolver.preview(
+            role, draft, try { pairedModels() } catch (_: Exception) { null })
 
     fun saveSettings(json: String): Boolean = runCatching {
         settings.saveEdit(json)

@@ -25,34 +25,23 @@ export function refreshModelProfiles(entries) {
 }
 refreshModelProfiles();
 
-export function pluginReady(id, config) {
-  const selection = MODEL_PROFILES[id];
-  if (!selection) return false;
-  if (selection.model) return true;
-  if (!config?.baseUrl || !config.model) return false;
-  try {
-    const {hostname} = new URL(config.baseUrl);
-    const needsKey = selection.credential === 'required' || hostname === 'api.openai.com';
-    return !needsKey || Boolean(config.key);
-  } catch { return false; }
+export function modelResolution(role, draft) {
+  const raw = callBridge('resolveModelProfile', role, JSON.stringify(draft));
+  if (raw === undefined) return {known:false, localReady:false, route:'none', reason:'host_unavailable', model:''};
+  const value = JSON.parse(raw);
+  if (value.version !== 1 || value.plugin !== draft.plugin || typeof value.localReady !== 'boolean' || typeof value.known !== 'boolean'
+      || typeof value.model !== 'string' || !['local','none','check','desktop'].includes(value.route) || value.localReady !== (value.route === 'local'))
+    throw new TypeError('模型配置解析回执无效');
+  return value;
 }
 
-let pairedApi;
-export function setPairedApiAvailability(value) { pairedApi = value; }
-
 export function pairedApiRoute(role, draft) {
-  if (!pairedApi || (role !== 'assistant' && role !== 'chief')) return '';
-  const config = draft[draft.plugin];
-  const profile = MODEL_PROFILES[draft.plugin];
-  if (!config?.model || profile?.model || (!profile && !draft.plugin.startsWith('ext-')) || pluginReady(draft.plugin, config)) return '';
-  if (!pairedApi.roles) return 'check';
-  const remote = pairedApi.roles[role];
-  return remote?.profile === draft.plugin && remote.model === config.model ? 'desktop' : '';
+  const route = modelResolution(role, draft).route;
+  return route === 'desktop' || route === 'check' ? route : '';
 }
 
 export function assistantConfigured(settings) {
-  const role = settings.roleModels.assistant;
-  return pluginReady(role.plugin, role[role.plugin]) || Boolean(pairedApiRoute('assistant', role));
+  return modelResolution('assistant', settings.roleModels.assistant).route !== 'none';
 }
 
 export { DEFAULT_SETTINGS } from './settings-template.js';

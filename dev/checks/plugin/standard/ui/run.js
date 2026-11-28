@@ -1,3 +1,5 @@
+import {installTaskPreviewFixture} from '../tasks/task-preview-fixture.mjs';
+import {modelResolutionCases, installModelResolutionFixture} from '../settings/model-resolution-fixture.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -162,6 +164,8 @@ await page.evaluateOnNewDocument(settings => {
   };
 }, previewSettings({}));
 await page.evaluateOnNewDocument(installPreviewCardWrites);
+await page.evaluateOnNewDocument(installTaskPreviewFixture);
+await page.evaluateOnNewDocument(installModelResolutionFixture, modelResolutionCases);
 
 await page.goto('http://127.0.0.1:8766/index.html', { waitUntil: 'networkidle0' });
 
@@ -220,7 +224,7 @@ await page.evaluate(() => {
 });
 await new Promise((resolve) => setTimeout(resolve, 80));
 // The cards page lists names only; a card opens over the whole screen.
-const cardsShown = await page.evaluate(async (activity, emptyActivity) => {
+const cardsShown = await page.evaluate(async activity => {
   const names = () => Array.from(document.querySelectorAll('#cardList .card-row')).map((row) => row.textContent);
   const hidden = (id) => document.getElementById(id).classList.contains('hidden');
   document.getElementById('micBtn').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
@@ -238,17 +242,39 @@ const cardsShown = await page.evaluate(async (activity, emptyActivity) => {
   const streamFirst = !hidden('streamPage') && hidden('cardsPage');
   document.getElementById('tabCards').click();
   checkDraft();
-  window.Native.onAgentActivity(activity);
+  // The current task tab owns runProgress and reads directory → tasks → record.
+  // Keep task 7 and its visible name/state, and verify a completed readback without dispatching work.
+  const taskFixture = window.previewTaskFixture;
+  taskFixture.activity = JSON.parse(activity);
+  const sample = taskFixture.activity.runs[0];
   const progress = document.getElementById('runProgress');
-  const first = progress.textContent;
-  const row = progress.querySelector('.run-item');
-  const rowText = row ? row.textContent : '';
-  if (!progress.getBoundingClientRect().height || row?.querySelector('summary[data-detail]')?.dataset.detail !== JSON.stringify({kind:'task', number:7}) || !rowText.includes('核对输入框') || !rowText.includes('进行中'))
-    throw new Error('卡片页没有显示运行任务');
-  await new Promise(resolve => setTimeout(resolve, 1150));
-  if (first === progress.textContent) throw new Error('任务时长未刷新');
-  window.Native.onAgentActivity(emptyActivity);
-  if (progress.getBoundingClientRect().height) throw new Error('任务结束后仍显示');
+  const waitFor = async condition => {
+    for (let i=0; i<100; i++) {
+      if (condition()) return;
+      await new Promise(resolve => setTimeout(resolve,50));
+    }
+    throw new Error('当前任务入口未返回预期回执');
+  };
+  document.getElementById('openChief').click();
+  await waitFor(() => progress.querySelector('[data-task-target="task/7"]'));
+  checkDraft();
+  const row = progress.querySelector('[data-task-target="task/7"]');
+  if (!progress.getBoundingClientRect().height || !row.textContent.includes(sample.title) ||
+      row.dataset.status !== sample.status || row.querySelector('[role="img"]')?.getAttribute('aria-label') !== sample.status)
+    throw new Error('任务页没有显示原任务名称和运行状态');
+  taskFixture.completed = true;
+  [...document.querySelectorAll('#runRows button')].find(button => button.textContent === '刷新').click();
+  await waitFor(() => progress.querySelector('[data-task-target="task/7"]')?.dataset.status === '完成');
+  progress.querySelector('[data-task-target="task/7"]').click();
+  await waitFor(() => progress.querySelector('.chief-content')?.textContent.includes('核对完成'));
+  const detail = taskFixture.reads.find(request => request.action === 'record');
+  if (JSON.stringify(detail?.args) !== JSON.stringify({kind:'task',number:7,project:'preview',scope:'scope-preview'}) ||
+      taskFixture.reads.some(request => !['questions','directory','tasks','record'].includes(request.action)))
+    throw new Error('任务详情没有按原任务和授权工作区只读核对');
+  checkDraft();
+  document.getElementById('tabCards').click();
+  if (progress.getBoundingClientRect().height) throw new Error('返回卡片后任务页仍显示');
+  checkDraft();
   const onCards = hidden('streamPage') && !hidden('cardsPage');
   const before = names().slice().sort();
   const listText = document.getElementById('cardList').textContent;
@@ -313,7 +339,7 @@ const cardsShown = await page.evaluate(async (activity, emptyActivity) => {
   float.click();
   opened.floats = floated && window.__floating === '' && float.textContent === '悬浮';
   return { streamFirst, onCards, before, namesOnly: !listText.includes('向量检索方向') && !listText.includes('倒排'), opened };
-}, previewTaskActivity(Date.now() - 3000), previewTaskActivity());
+}, previewTaskActivity(Date.now() - 3000));
 await shot('12-card-open.png');
 const cardsEdited = await page.evaluate(async () => {
   const names = () => Array.from(document.querySelectorAll('#cardList .card-row')).map((row) => row.textContent);

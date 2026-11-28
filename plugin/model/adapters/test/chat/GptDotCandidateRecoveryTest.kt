@@ -130,14 +130,16 @@ class GptDotCandidateRecoveryTest {
                     JSONObject().put("type", "message").put("role", "user").put("content", JSONArray().put(
                         JSONObject().put("type", "input_text").put("text", "SYNTHETIC_INITIAL")))))
             val first = fixture.post(packet.toString().toByteArray(), CancelSignal())
-            assertEquals(first, fixture.post(packet.toString().toByteArray(), CancelSignal()))
+            val replay = fixture.post(packet.toString().toByteArray(), CancelSignal())
+            assertEquals(first.statusCode, replay.statusCode)
+            assertEquals(first.body, replay.body)
             assertEquals(1, fixture.replayedCandidates)
             val changed = JSONObject(packet.toString()).apply {
                 getJSONArray("input").getJSONObject(0).getJSONArray("content").getJSONObject(0).put("text", "SYNTHETIC_NEW_PAGE")
             }
             val rejected = fixture.post(changed.toString().toByteArray(), CancelSignal())
-            assertTrue(rejected.contains("pending_tool_output_missing"))
-            assertTrue(rejected.contains("DOT_HTTP=409"))
+            assertTrue(rejected.body.contains("pending_tool_output_missing"))
+            assertEquals(409, rejected.statusCode)
             assertEquals(1, fixture.pendingCount)
             assertTrue(fixture.receipts.isEmpty())
             fixture.post(JSONObject().put("dots_release_tool_lease", lease).toString().toByteArray(), CancelSignal())
@@ -154,7 +156,7 @@ class GptDotCandidateRecoveryTest {
             ChatMessage(Role.TOOL, "SYNTHETIC_RECEIPT", toolCallId = call.id))
         CodexModelSession(ModelBinding("codex", "fixture", "fixture-config"), { bytes, _, _ ->
             packet = JSONObject(bytes.toString(Charsets.UTF_8))
-            completed(JSONObject().put("output", JSONArray().put(message("SYNTHETIC_DONE"))))
+            ModelTransportResponse(200, body = completed(JSONObject().put("output", JSONArray().put(message("SYNTHETIC_DONE")))))
         }).use { it.stream(input.copy(messages = history, requirement = ToolRequirement.AUTO)) {} }
         val rows = requireNotNull(packet).getJSONArray("input")
         assertEquals(listOf("message", "message", "message", "function_call", "function_call_output"),
@@ -216,13 +218,13 @@ class GptDotCandidateRecoveryTest {
 
         fun session() = GptDotModelSession(ModelBinding("gpt-dot", "fixture", "fixture-config"), { bytes, signal, _ -> post(bytes, signal) })
 
-        fun post(bytes: ByteArray, signal: CancelSignal): String {
+        fun post(bytes: ByteArray, signal: CancelSignal): ModelTransportResponse {
             val request = Request.Builder().url("http://127.0.0.1:" + server.address.port + "/v1/responses")
                 .post(bytes.toRequestBody("application/json".toMediaType())).build()
             val call = client.newCall(request)
             signal.ensureActive()
             return signal.onCancel(call::cancel).use {
-                call.execute().use { response -> response.body!!.string() + "\nDOT_HTTP=" + response.code }
+                call.execute().use { response -> ModelTransportResponse(response.code, response.headers.toMultimap(), response.body!!.string()) }
             }
         }
 
@@ -264,7 +266,7 @@ class GptDotCandidateRecoveryTest {
                 pending.remove(lease)
                 val addedUsers = userMessages(rows) - previous.userMessages
                 val text = (listOf(receipt.getString("output")) + addedUsers).joinToString("\n")
-                return 200 to completed(JSONObject().put("output", JSONArray().put(message(text))), false)
+                return 200 to completed(JSONObject().put("output", JSONArray().put(message(text))))
             }
             check(outputs.all { output ->
                 val id = output.getString("call_id")
@@ -286,7 +288,7 @@ class GptDotCandidateRecoveryTest {
                 Fault.FOREIGN_LEASE -> response.getJSONObject("metadata").put("dots_tool_lease", "f".repeat(32))
                 Fault.NONE -> Unit
             }
-            val reply = completed(envelope, false)
+            val reply = completed(envelope)
             pending[lease] = Pending(id, packet.toString(), reply, userMessages(rows))
             return 200 to reply
         }
@@ -307,7 +309,7 @@ class GptDotCandidateRecoveryTest {
     companion object {
         private fun message(text: String) = JSONObject().put("type", "message").put("content", JSONArray().put(
             JSONObject().put("type", "output_text").put("text", text)))
-        private fun completed(response: JSONObject?, status: Boolean = true): String = "data: " + JSONObject()
-            .put("type", "response.completed").apply { response?.let { put("response", it) } } + "\n\n" + if (status) "DOT_HTTP=200" else ""
+        private fun completed(response: JSONObject?): String = "data: " + JSONObject()
+            .put("type", "response.completed").apply { response?.let { put("response", it) } } + "\n\n"
     }
 }

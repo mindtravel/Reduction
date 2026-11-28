@@ -292,17 +292,16 @@ export function setStatus(text) {
 
 export function setPcConnection(state, detail) {
   const desktop = document.documentElement.classList.contains('desktop-client');
-  const legacyBridge = !!window.Android && typeof window.Android.pcConnectionStatus === 'undefined';
   const connected = (state === 'connected' || state === 'account-connected') &&
-    (desktop || legacyBridge || (Number.isFinite(detail?.checkedAt) && detail?.validForMs > 0));
+    (desktop || (Number.isFinite(detail?.checkedAt) && detail?.validForMs > 0));
   const connecting = ['connecting', 'checking', 'account-connecting'].includes(state) ||
     (!connected && ['connected', 'account-connected'].includes(state));
   const next = connected ? 'online' : connecting ? 'connecting' : 'offline';
   els.pcPill.classList.remove('offline', 'connecting', 'online');
   els.pcPill.classList.add(next);
   const labels = {'pairing-required':'待配对', 'authorization-required':'待授权', unavailable:'不可用', stopped:'已停止'};
-  els.pcPillText.textContent = connected ? (desktop || legacyBridge ? '已连接' : '已验证') : connecting ? '检查中' : labels[state] || '未连接';
-  els.pcPill.title = legacyBridge ? els.pcPillText.textContent : connected && !desktop ? '电脑服务最近验证于 ' + new Date(detail.checkedAt).toLocaleTimeString() :
+  els.pcPillText.textContent = connected ? (desktop ? '已连接' : '已验证') : connecting ? '检查中' : labels[state] || '未连接';
+  els.pcPill.title = connected && !desktop ? '电脑服务最近验证于 ' + new Date(detail.checkedAt).toLocaleTimeString() :
     detail?.message || els.pcPillText.textContent;
 }
 

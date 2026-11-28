@@ -695,7 +695,7 @@ class ConversationHistoryTest {
                 com.mindtravel.reduction.model.chat.HarnessProtocol.respond(inference,hostRoles,upstream,signal,emit).toString()
             },networkAttempts=1)
         }
-        val chat = open(temp.newFolder(), configured=base, pairedApi=::remote,
+        val chat = open(temp.newFolder(), configured=base, pairedApi=::remote, pairedAvailability={ JSONObject() },
             consult={ _, _, _ -> JSONObject().put("scope","fixture-scope") }) { _, _ -> error("unexpected local inference") }
         assertTrue(chat.submit("普通手机问题"))
         assertEquals("assistant",responses.poll(5,TimeUnit.SECONDS))
@@ -710,6 +710,40 @@ class ConversationHistoryTest {
         assertTrue(local.submit("用本机"))
         assertEquals("local-fixture",responses.poll(5,TimeUnit.SECONDS))
         assertFalse(open(temp.newFolder(),configured=base).submit("未配对"))
+    }
+
+    @Test fun pairedDispatchRechecksTheSameRoleFactsUsedByTheSettingsPreview() {
+        val profile = com.mindtravel.reduction.core.settings.RoleModelProfile("dsh",mapOf("dsh" to
+            com.mindtravel.reduction.core.settings.ModelApi(model="shared")))
+        val base = AppSettings(autoSpeak=false).let { it.copy(roleModels=it.roleModels.copy(assistant=profile)) }
+        var facts: JSONObject? = JSONObject().put("roles",JSONObject().put("assistant",
+            JSONObject().put("profile","dsh").put("model","shared")))
+        var gatewayCalls=0
+        val replies=LinkedBlockingQueue<String>()
+        val engine=object:ChatEngine {
+            override fun run(request:ChatRequest,tools:ToolRegistry,callbacks:ChatCallbacks) {
+                callbacks.onCompleted("已发送");replies.add("sent")
+            }
+        }
+        val chat=open(temp.newFolder(),configured=base,pairedAvailability={ facts },
+            pairedApi={ _,_ -> gatewayCalls++;engine })
+        fun preview()=JSONObject(com.mindtravel.reduction.core.settings.ModelProfileResolver.preview(
+            "assistant",profile.toJson().toString(),facts)).getString("route")
+        assertEquals("desktop",preview())
+        assertTrue(chat.submit("匹配的角色"))
+        assertEquals("sent",replies.poll(5,TimeUnit.SECONDS))
+        val before=gatewayCalls
+        facts=JSONObject().put("roles",JSONObject().put("assistant",JSONObject().put("profile","dsh").put("model","other")))
+        assertEquals("none",preview())
+        assertFalse(chat.submit("电脑已更换模型"))
+        facts=null
+        assertEquals("none",preview())
+        assertFalse(chat.submit("配对已撤销"))
+        assertEquals(before,gatewayCalls)
+        facts=JSONObject()
+        assertEquals("check",preview())
+        assertTrue(chat.submit("发送时核验目录"))
+        assertEquals("sent",replies.poll(5,TimeUnit.SECONDS))
     }
 
     private fun voiceFiles(markdown: String = "# 原始附件\n第一版", image: String = "iVBORw0KGgo="): String =
@@ -1051,6 +1085,7 @@ class ConversationHistoryTest {
         answerAuthorization: (String) -> (() -> Boolean) = { { true } },
         configured: AppSettings? = null,
         pairedApi: (AppSettings, com.mindtravel.reduction.model.chat.PairedApiModel) -> ChatEngine? = { _,_ -> null },
+        pairedAvailability: (AppSettings) -> JSONObject? = { null },
         consult: (AppSettings,String,String) -> JSONObject = { _,_,_ -> error("Unexpected consultation") },
         runEngine: (ChatRequest, ChatCallbacks) -> Unit = { _, _ -> error("Unexpected model request") }
     ): Conversation {
@@ -1085,7 +1120,7 @@ class ConversationHistoryTest {
             override val spec = ToolSpec("delegate_task", "", listOf(ToolParam("project", "", choices = listOf("demo"))))
             override fun execute(argumentsJson: String): String = error("Unexpected dispatch")
         } else null
-        val chat = ChatController(settings, engine, { _, _, _, _, _ -> AssistantTurnCapabilities(delegate) }, consult, pairedApi=pairedApi,
+        val chat = ChatController(settings, engine, { _, _, _, _, _ -> AssistantTurnCapabilities(delegate) }, consult, pairedApi=pairedApi, pairedModelAvailability=pairedAvailability,
             onChiefQuestion = { _, _, _, _, _, _ -> error("Unexpected question") },
             speech = speech, say = {}, emitter = emitter, scope = scope)
         return Conversation(settings, history, CardRepository(testLibrary(dir), File(dir, ".cards-render")),

@@ -10,7 +10,7 @@ import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 
 /** Short, authenticated polls carry model output over the existing sealed request/reply relay. */
-internal class PhoneDotStreams(private val slot: Semaphore) {
+internal class PhoneDotStreams(private val slot: Semaphore, private val maxCharacters: Int = 2_000_000) {
     private class Run(val owner: UUID, val fingerprint: String, val checkCurrent: () -> Unit, val diagnostic: DiagnosticContext?) {
         val monitor = Object()
         val signal = CancelSignal()
@@ -52,7 +52,7 @@ internal class PhoneDotStreams(private val slot: Semaphore) {
                 run.checkCurrent()
                 result = query(run.signal, { delta -> synchronized(run.monitor) {
                     run.signal.ensureActive()
-                    check(run.text.length + delta.length <= 2_000_000) { "手机模型回复过长" }
+                    check(run.text.length + delta.length <= maxCharacters) { "手机模型回复过长" }
                     run.text.append(delta)
                     run.monitor.notifyAll()
                 } }, context)

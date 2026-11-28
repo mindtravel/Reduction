@@ -38,7 +38,3 @@ interface PcGateway {
     fun close()
 }
 
-object PcModelCommands {
-    // Runs on the paired Windows computer, locally or through the phone's existing SSH link.
-    const val DOT = "/mnt/c/Windows/System32/curl.exe --no-buffer --noproxy '*' --silent --show-error --write-out '\\nDOT_HTTP=%{http_code}\\n' --max-time 180 -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:8788/v1/responses"
-}

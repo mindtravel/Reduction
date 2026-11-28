@@ -80,10 +80,12 @@ application {
     applicationDefaultJvmArgs = listOf("-Djava.net.preferIPv4Stack=true")
 }
 
+val modelTransportEvidence = layout.buildDirectory.dir("reports/model-transport")
 val runLedgerStorageContract by tasks.registering(JavaExec::class) {
     dependsOn(tasks.testClasses)
     classpath = sourceSets.test.get().runtimeClasspath
     environment("REDUCTION_ROOT", rootDir.absolutePath)
+    environment("REDUCTION_MODEL_TRANSPORT_EVIDENCE", modelTransportEvidence.get().asFile.absolutePath)
     mainClass.set("com.mindtravel.reduction.desktop.RunLedgerStorageContract")
 }
 val runNativeCodexContract by tasks.registering(JavaExec::class) {
@@ -169,3 +171,11 @@ val modelHarnessChiefCheck by tasks.registering(JavaExec::class) {
     outputs.upToDateWhen { false }
 }
 tasks.check { dependsOn(modelHarnessChiefCheck) }
+
+
+val modelTransportCheck by tasks.registering(Exec::class) {
+    dependsOn(runLedgerStorageContract)
+    environment("REDUCTION_MODEL_TRANSPORT_EVIDENCE", modelTransportEvidence.get().asFile.absolutePath)
+    commandLine("node", "--test", rootProject.file("dev/checks/plugin/model/model-transport.test.mjs").absolutePath)
+}
+tasks.check { dependsOn(modelTransportCheck) }

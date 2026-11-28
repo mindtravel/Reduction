@@ -47,9 +47,9 @@ class RoutingChatGateway(adapters: Map<String, ChatGateway>) : ModelSessionGatew
     companion object {
         fun builtIn(
             completions: ChatGateway,
-            sendToCodex: ((ByteArray, CancelSignal, DiagnosticContext?) -> String)? = null,
-            streamDot: ((ByteArray, CancelSignal, DiagnosticContext?, (String) -> Unit) -> String)? = null,
-            sendToDot: (ByteArray, CancelSignal, DiagnosticContext?) -> String
+            sendToCodex: ModelTransport? = null,
+            streamDot: ModelStreamingTransport? = null,
+            sendToDot: ModelTransport
         ) = RoutingChatGateway(buildMap {
             put("completions", ChatCompletionsModelPlugin(completions))
             put("gpt-dot", GptDotModelPlugin(sendToDot, streamDot))

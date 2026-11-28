@@ -21,11 +21,17 @@ async function newPhone() {
   await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
   await page.evaluateOnNewDocument(settings => {
     window.taskFixture = [];
+    window.phoneConnectionState = 'connected';
+    window.phoneConnectionFacts = {
+      connected:{state:'connected',transport:'ssh',sshConnected:true,checkedAt:1000,validForMs:60000},
+      disconnected:{state:'disconnected',transport:'ssh',sshConnected:false,checkedAt:0,validForMs:0}
+    };
     window.deliverTaskReply = (id,payload) => window.Native.onTaskRead(id,JSON.stringify(payload));
     window.Android = {
       loadSettings:() => JSON.stringify(settings),
       publicCardPrivacy:() => 'redact-private',
-      pcState:() => 'connected',
+      pcState:() => window.phoneConnectionState,
+      pcConnectionStatus:() => JSON.stringify(window.phoneConnectionFacts[window.phoneConnectionState]),
       mikaPhoneSettings:() => JSON.stringify({enabled:false,configured:false,baseUrl:'http://127.0.0.1:8765'}),
       taskRead(id,action,raw) {
         if(action==='questions')queueMicrotask(()=>window.deliverTaskReply(id,{value:[]}));
@@ -49,7 +55,10 @@ async function request(page, action) {
 }
 
 const reply=(page,req,payload)=>page.evaluate((id,value)=>window.deliverTaskReply(id,value),req.id,payload);
-const accessChanged=(page,state)=>page.evaluate(state=>window.Native.onPcConnection(state),state);
+const accessChanged=(page,state)=>page.evaluate(state=>{
+  window.phoneConnectionState=state;
+  window.Native.onPcConnection(state);
+},state);
 const authorizationChanged=page=>page.evaluate(()=>window.dispatchEvent(new Event('reduction-phone-workspace-access-changed')));
 async function notice(page, text) {
   await page.waitForFunction(text=>document.querySelector('#runRows .chief-notice').textContent.includes(text),{},text);

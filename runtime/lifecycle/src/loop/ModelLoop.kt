@@ -13,16 +13,20 @@ class ModelLoop(
     private val hooks: HarnessHooks = object : HarnessHooks {},
     private val budget: ToolRoundBudget? = null,
     private val networkAttempts: Int = 3,
-    private val pause: (Long) -> Unit = { Thread.sleep(it) }
+    private val pause: (Long) -> Unit = { Thread.sleep(it) },
+    private val policy: HarnessPolicy = object : HarnessPolicy {},
+    private val retry: HarnessRetryPolicy? = null
 ) {
-    init { require(networkAttempts > 0) }
+    init { require(networkAttempts > 0); require(policy.correctionLimit >= 0); require(retry == null || retry.maximumAttempts > 0) }
 
-    fun run(input: ModelInput) {
-        val action = { runRounds(input) }
+    fun run(input: ModelInput): String? {
+        var result: String? = null
+        val action = { result = runRounds(input) }
         if (budget == null) action() else budget.runSession(action)
+        return result
     }
 
-    private fun runRounds(input: ModelInput) {
+    private fun runRounds(input: ModelInput): String? {
         val cancellation = input.cancellation
         cancellation.ensureActive()
         val messages = input.messages.toMutableList()
@@ -32,8 +36,28 @@ class ModelLoop(
             hooks.source(messages.lastIndex, message, kind, id, callId)?.let(sources::put)
         }
         var round = 0
-        while (budget?.remaining != 0) {
+        var corrections = 0
+        fun correct(failure: Exception): Boolean {
+            val instruction = policy.correction(failure)
+            if (instruction != null && corrections < policy.correctionLimit) {
+                corrections++
+                policy.onCorrection(failure)
+                append(ChatMessage(Role.USER, instruction), "model_correction", UUID.randomUUID().toString())
+                hooks.event("correction", round, JSONObject().put("used", corrections).put("limit", policy.correctionLimit).put("message", failure.message))
+                return true
+            }
+            hooks.onFailed(failure.message.orEmpty())
+            if (policy.propagateFailures) throw failure
+            return false
+        }
+        rounds@ while (true) {
             cancellation.ensureActive()
+            if (budget?.remaining == 0 && !policy.continueAfterToolBudget) {
+                val message = "工具调用已达上限 ${budget.limit} 轮"
+                hooks.onToolLimit(message, if (!budget.offerFinalReply()) null else input.copy(messages = messages.toList(),
+                    tools = emptyList(), requirement = ToolRequirement.NONE, diagnosticSources = JSONArray(sources.toString())))
+                return null
+            }
             round++
             var attempt = 1
             var requestId = ""
@@ -43,35 +67,42 @@ class ModelLoop(
             while (true) {
                 cancellation.ensureActive()
                 requestId = UUID.randomUUID().toString()
-                val outgoing = input.copy(messages = messages.toList(), tools = if (input.requirement == ToolRequirement.NONE) emptyList() else tools.declarations(),
+                val declared = if (input.requirement == ToolRequirement.NONE) emptyList() else tools.declarations()
+                    .filter { budget?.remaining != 0 || !tools.usesRoundBudget(it.name) }
+                val outgoing = input.copy(messages = messages.toList(), tools = declared,
                     diagnosticSources = JSONArray(sources.toString()), diagnosticRequestId = requestId)
                 hooks.beforeModelRequest()
                 hooks.request(round, attempt, outgoing)
                 try {
-                    response = ModelResponseCollector.collect(session, outgoing) { chunk ->
+                    response = ModelResponseCollector.collectCompleted(session, outgoing) { chunk ->
                         val text = if (visible) chunk else hooks.firstContent(chunk)
                         if (text.isNotBlank()) { visible = true; presented.append(text); hooks.onToken(text) }
                     }
                     break
-                } catch (failure: NetworkException) {
+                } catch (failure: ModelFailure) {
+                    hooks.event("invalid_model_output", round, JSONObject().put("kind", failure.kind.name).put("message", failure.message))
+                    if (failure.kind in setOf(ModelFailureKind.INVALID_OUTPUT, ModelFailureKind.MISSING_REQUIRED_TOOL)) {
+                        if (correct(failure)) continue@rounds
+                        return null
+                    }
+                    throw failure
+                } catch (failure: Exception) {
                     cancellation.ensureActive()
-                    hooks.event("network_error", round, JSONObject().put("attempt", attempt).put("message", failure.message).put("partial", presented.toString()))
-                    if (visible || attempt >= networkAttempts) throw failure
+                    hooks.event(if (failure is NetworkException) "network_error" else "gateway_error", round,
+                        JSONObject().put("attempt", attempt).put("message", failure.message).put("partial", presented.toString()))
+                    if (visible) throw failure
+                    val delay = if (retry != null) { if (attempt < retry.maximumAttempts) retry.delay(failure, attempt) else null }
+                        else if (failure is NetworkException && attempt < networkAttempts) 1200L else null
+                    if (delay == null) throw (retry?.exhausted(failure) ?: failure)
+                    require(delay >= 0)
                     attempt++
-                    hooks.onRetrying(attempt, networkAttempts)
-                    var remaining = 1200L
+                    hooks.onRetrying(attempt, retry?.maximumAttempts ?: networkAttempts)
+                    var remaining = delay
                     while (remaining > 0) {
                         cancellation.ensureActive()
                         val slice = minOf(100L, remaining)
                         pause(slice); remaining -= slice
                     }
-                } catch (failure: ModelFailure) {
-                    hooks.event("invalid_model_output", round, JSONObject().put("kind", failure.kind.name).put("message", failure.message))
-                    if (failure.kind in setOf(ModelFailureKind.INVALID_OUTPUT, ModelFailureKind.MISSING_REQUIRED_TOOL)) { hooks.onFailed(failure.message.orEmpty()); return }
-                    throw failure
-                } catch (failure: Exception) {
-                    hooks.event("gateway_error", round, JSONObject().put("attempt", attempt).put("message", failure.message).put("partial", presented.toString()))
-                    throw failure
                 }
             }
             cancellation.ensureActive()
@@ -79,21 +110,33 @@ class ModelLoop(
                 .put("calls", JSONArray(response.calls.map(ToolCall::toJson))))
             if (round == 1 && (response.calls.isNotEmpty() || presented.isNotBlank())) hooks.onInitialInputAccepted()
             if (response.calls.isEmpty()) {
+                if (input.requirement == ToolRequirement.REQUIRED) {
+                    if (response.content.isNotEmpty()) append(ChatMessage(Role.ASSISTANT, response.content), "model_response", requestId)
+                    if (correct(ModelFailure(ModelFailureKind.MISSING_REQUIRED_TOOL, "模型返回中缺少必需工具调用"))) continue
+                    return null
+                }
                 if (presented.isBlank()) hooks.onFailed("模型没有返回内容") else hooks.onCompleted(presented.toString())
-                return
+                return presented.toString().takeIf(String::isNotBlank)
             }
-            append(ChatMessage(Role.ASSISTANT, presented.toString().takeIf(String::isNotBlank), response.calls), "model_response", requestId)
+            tools.prepare(response.calls)
+            append(ChatMessage(Role.ASSISTANT, response.content.takeIf(String::isNotEmpty), response.calls), "model_response", requestId)
             val shown = mutableListOf<ChatImage>()
             val notifications = linkedSetOf<String>()
-            for ((index, call) in response.calls.withIndex()) {
+            var spent = false
+            var completion: String? = null
+            var correction: Exception? = null
+            for (call in response.calls) {
                 cancellation.ensureActive()
-                if (!hooks.beforeToolExecution()) { hooks.onFailed("无法保存工具执行状态，已停止这次处理"); return }
+                if (!hooks.beforeToolExecution()) { hooks.onFailed("无法保存工具执行状态，已停止这次处理"); return null }
                 val presentation = tools.presentation(call)
                 hooks.onToolStarted(call, presentation)
                 cancellation.ensureActive()
                 val started = System.nanoTime()
                 val executionId = UUID.randomUUID().toString()
-                if (index == 0) check(budget?.trySpendRound() != false) { "The tool round budget is exhausted" }
+                if (!spent && tools.usesRoundBudget(call.name)) {
+                    check(budget?.trySpendRound() != false) { "The tool round budget is exhausted" }
+                    spent = true
+                }
                 val result = tools.execute(call, executionId, requestId)
                 cancellation.ensureActive()
                 hooks.event("tool_result", round, JSONObject().put("callId", call.id).put("name", call.name).put("result", result.text))
@@ -101,20 +144,25 @@ class ModelLoop(
                 append(ChatMessage(Role.TOOL, result.text, toolCallId = call.id), "tool_result", executionId, call.id)
                 shown += result.pictures
                 result.notificationProject?.let(notifications::add)
+                result.completion?.let { value ->
+                    check(completion == null || completion == value) { "A tool batch produced conflicting terminal results" }
+                    completion = value
+                }
+                result.correction?.let { if (correction == null) correction = it }
             }
             if (shown.isNotEmpty()) append(ChatMessage(Role.USER,
                 "［程序补充，不是用户说的话］上面工具结果提到的画面，按顺序是：" + shown.joinToString("、") { it.name },
                 images = shown.take(8)), "tool_picture_assembly", "$requestId/pictures")
+            correction?.let { failure ->
+                if (!correct(failure)) return null
+            }
+            if (correction != null) continue
+            completion?.let { hooks.onCompleted(it); return it }
             if (notifications.isNotEmpty()) {
                 hooks.event("awaiting_notification", round, JSONObject())
-                hooks.onAwaitingNotification(notifications.toList()); return
+                hooks.onAwaitingNotification(notifications.toList()); return null
             }
-            if (hooks.yieldAfterTools()) return
+            if (hooks.yieldAfterTools()) return null
         }
-        cancellation.ensureActive()
-        val exhausted = checkNotNull(budget)
-        val message = "工具调用已达上限 ${exhausted.limit} 轮"
-        hooks.onToolLimit(message, if (!exhausted.offerFinalReply()) null else input.copy(messages = messages,
-            tools = emptyList(), requirement = ToolRequirement.NONE, diagnosticSources = JSONArray(sources.toString())))
     }
 }

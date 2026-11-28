@@ -8,9 +8,9 @@ import org.json.JSONObject
 /** Dot-specific lease ownership stays inside this adapter, including tool-free completion. */
 class GptDotModelSession(
     binding: ModelBinding,
-    send: ResponsesTransport,
+    send: ModelTransport,
     options: ModelPluginOptions = ModelPluginOptions(),
-    private val streamResponse: ((ByteArray, CancelSignal, DiagnosticContext?, (String) -> Unit) -> String)? = null,
+    private val streamResponse: ModelStreamingTransport? = null,
     private val retainToolLease: Boolean = true
 ) : CodexModelSession(binding, send, options, "GPT-Dot") {
     private var lease = newLease()
@@ -24,7 +24,7 @@ class GptDotModelSession(
         return super.negotiate(input)
     }
 
-    override fun sendRequest(body: ByteArray, signal: CancelSignal, diagnostic: DiagnosticContext?, delta: (String) -> Unit): String =
+    override fun sendRequest(body: ByteArray, signal: CancelSignal, diagnostic: DiagnosticContext?, delta: (String) -> Unit): ModelTransportResponse =
         streamResponse?.invoke(body, signal, diagnostic, delta) ?: send(body, signal, diagnostic)
 
     override fun prepare(body: JSONObject, input: ModelInput) {
@@ -70,8 +70,8 @@ class GptDotModelSession(
         try {
             trace?.event("model.wire.request", JSONObject().put("boundary", "dot.lease.release").put("body", packet))
             val raw = send(packet.toString().toByteArray(Charsets.UTF_8), CancelSignal(), trace)
-            if ((httpStatus(raw) ?: 0) !in 200..299) throw ModelFailure(ModelFailureKind.CLEANUP_FAILED, "GPT-Dot 工具会话清理未获确认")
-            trace?.event("model.lease.released", JSONObject().put("leaseId", lease).putOpt("httpStatus", httpStatus(raw)), "ok")
+            if (raw.statusCode !in 200..299) throw ModelFailure(ModelFailureKind.CLEANUP_FAILED, "GPT-Dot 工具会话清理未获确认")
+            trace?.event("model.lease.released", JSONObject().put("leaseId", lease).put("httpStatus", raw.statusCode), "ok")
         } catch (error: Exception) {
             cleanupFailure = error
             trace?.failure("model.lease.release_failed", error, JSONObject().put("leaseId", lease))

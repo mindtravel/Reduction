@@ -33,7 +33,7 @@ try {
     '../../checks/plugin/standard/ui/contracts/host-payload.test.mjs', '../../checks/plugin/standard/ui/contracts/bridge.test.mjs',
     '../../checks/dev/build/skin-catalog.test.mjs', '../../checks/plugin/standard/ui/appearance-cache.test.mjs', '../../checks/dev/build/document-catalog.test.mjs',
     '../../checks/platform/windows/desktop-capture.test.mjs', '../../checks/plugin/standard/ui/capture-attachments.test.mjs', '../../checks/platform/windows/gaze-package.test.mjs',
-    '../../checks/plugin/standard/ui/card-write-retry.test.mjs', '../../checks/plugin/standard/ui/composer-diagnostics.test.mjs',
+    '../../checks/plugin/standard/cards/card-write-retry.test.mjs', '../../checks/plugin/standard/ui/composer-diagnostics.test.mjs',
     '../../checks/platform/windows/desktop-audio-observation.test.mjs'], { cwd, stdio: 'inherit' });
 } finally {
   rmSync(output, { recursive: true, force: true });

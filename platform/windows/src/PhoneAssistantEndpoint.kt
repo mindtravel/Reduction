@@ -15,6 +15,9 @@ import com.mindtravel.reduction.feature.chat.model.tools.DelegateTaskTool
 import com.mindtravel.reduction.feature.chat.model.tools.CardReadTools
 import org.json.JSONArray
 import org.json.JSONException
+import com.mindtravel.reduction.model.chat.ModelTransport
+import com.mindtravel.reduction.model.chat.ModelStreamingTransport
+import com.mindtravel.reduction.model.chat.ModelTransportResponse
 import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
@@ -30,9 +33,9 @@ internal class PhoneAssistantEndpoint(
     private val libraryIdentity: () -> String?,
     private val pendingNotifications: (String) -> JSONArray = { JSONArray() },
     private val acknowledgeNotification: (String, String) -> Boolean = { _, _ -> false },
-    private val queryCodex: ((ByteArray, CancelSignal, DiagnosticContext?) -> String)? = null,
-    private val queryDot: ((ByteArray, CancelSignal, DiagnosticContext?) -> String)? = null,
-    private val streamDot: ((ByteArray, CancelSignal, DiagnosticContext?, (String) -> Unit) -> String)? = null,
+    private val queryCodex: ModelTransport? = null,
+    private val queryDot: ModelTransport? = null,
+    private val streamDot: ModelStreamingTransport? = null,
     private val apiGateway: ChatGateway? = null,
     private val packages: com.mindtravel.reduction.core.settings.CapabilityPackages? = null,
     private val diagnosticLog: () -> DiagnosticLog? = { DiagnosticLog.current },
@@ -42,7 +45,7 @@ internal class PhoneAssistantEndpoint(
 ) {
     private val digestFile = File(config, "workspace-control.sha256")
     private val dotSlot = Semaphore(1)
-    private val phoneDotStreams = PhoneDotStreams(dotSlot)
+    private val phoneDotStreams = PhoneDotStreams(dotSlot, 8 * 1024 * 1024)
     private val apiStreams = PhoneDotStreams(dotSlot)
     private val modelClaims = PhoneModelRequestClaims(File(config, "phone-model-requests"))
     private val modelScopeKey = javax.crypto.spec.SecretKeySpec(ByteArray(32).also(java.security.SecureRandom()::nextBytes),"HmacSHA256")
@@ -159,14 +162,17 @@ internal class PhoneAssistantEndpoint(
             .put("body", DiagnosticModelData.packet(context, body)).put("serializedBytes", body.toByteArray(Charsets.UTF_8).size))
         val started = System.nanoTime()
         val partial = StringBuilder()
+        fun publicPartial() = if (provider in setOf("gpt-dot", "codex")) DiagnosticModelData.responseText(partial.toString()) else partial.toString()
         try {
             val result = query(context) { text -> partial.append(text); delta(text) }
+            val transport = runCatching { ModelTransportResponse.fromJson(JSONObject(result)) }.getOrNull()
             context?.event("phone.model.response", JSONObject().put("boundary", "phone.forward.transport.return")
-                .put("packets", DiagnosticModelData.response(context, result)).put("partialText", partial.toString())
+                .put("packets", DiagnosticModelData.response(context, transport?.body ?: result))
+                .putOpt("httpStatus", transport?.statusCode).put("partialText", publicPartial())
                 .put("elapsedNs", System.nanoTime() - started).put("modelCompletionValidated", false), "returned")
             return result
         } catch (error: Exception) {
-            context?.failure("phone.model.failure", error, JSONObject().put("partialText", partial.toString())
+            context?.failure("phone.model.failure", error, JSONObject().put("partialText", publicPartial())
                 .put("elapsedNs", System.nanoTime() - started))
             throw error
         }
@@ -214,7 +220,8 @@ internal class PhoneAssistantEndpoint(
                         JSONObject()
                     }
                     "codex-start" -> {
-                        require(payload.keySet() == common + "request") { "手机模型请求格式无效" }
+                        require(payload.keySet() == common + setOf("request", "responseFormat") &&
+                            payload.optString("responseFormat") == ModelTransportResponse.FORMAT) { "模型传输格式不匹配，请更新配对两端" }
                         val query = requireNotNull(queryCodex) { "电脑端暂未启用 Codex 转发" }
                         val request = payload.getJSONObject("request")
                         require(!request.has("metadata")) { "手机 Codex 模型请求含未知参数" }
@@ -226,14 +233,15 @@ internal class PhoneAssistantEndpoint(
                                 diagnostic = { forwardContext(phone, id, "codex", body) },
                                 claim = { modelClaims.claim(phone.generation, id, DiagnosticModelData.requestDigest(request)) }) { signal, _, trace ->
                                 forwardModel(phone, id, "codex", body, body, suppliedContext = trace) { context, _ ->
-                                    query(body.toByteArray(Charsets.UTF_8), signal, context)
+                                    query(body.toByteArray(Charsets.UTF_8), signal, context).toJson().toString()
                                 }
                             }
                         }
-                        JSONObject()
+                        JSONObject().put("responseFormat", ModelTransportResponse.FORMAT)
                     }
                     "dot-start" -> {
-                        require(payload.keySet() == common + "request") { "手机模型请求格式无效" }
+                        require(payload.keySet() == common + setOf("request", "responseFormat") &&
+                            payload.optString("responseFormat") == ModelTransportResponse.FORMAT) { "模型传输格式不匹配，请更新配对两端" }
                         val query = requireNotNull(streamDot) { "电脑端暂未启用 GPT-Dot 转发" }
                         val request = payload.getJSONObject("request")
                         val original = request.toString()
@@ -244,12 +252,23 @@ internal class PhoneAssistantEndpoint(
                                 checkCurrent = { withAuthorization(phone) {} },
                                 diagnostic = { forwardContext(phone, id, "gpt-dot", original) },
                                 claim = { modelClaims.claim(phone.generation, id, DiagnosticModelData.requestDigest(JSONObject(original))) }) { signal, delta, trace ->
-                                restoreLeaseEcho(forwardModel(phone, id, "gpt-dot", original, body, delta, trace) { context, received ->
-                                    query(body.toByteArray(Charsets.UTF_8), signal, context, received)
-                                }, lease)
+                                forwardModel(phone, id, "gpt-dot", original, body, delta, trace) { context, received ->
+                                    val fragments = StringBuilder()
+                                    val result = query(body.toByteArray(Charsets.UTF_8), signal, context) { part ->
+                                        fragments.append(part)
+                                        while (true) {
+                                            val end = fragments.indexOf("\n")
+                                            if (end < 0) break
+                                            received(restoreLeaseBody(fragments.substring(0, end), lease) + "\n")
+                                            fragments.delete(0, end + 1)
+                                        }
+                                    }
+                                    if (fragments.isNotEmpty()) received(restoreLeaseBody(fragments.toString(), lease))
+                                    result.withBody(restoreLeaseBody(result.body, lease)).toJson().toString()
+                                }
                             }
                         }
-                        JSONObject()
+                        JSONObject().put("responseFormat", ModelTransportResponse.FORMAT)
                     }
                     "dot-read", "codex-read" -> {
                         require(payload.keySet() == common + "offset")
@@ -264,7 +283,8 @@ internal class PhoneAssistantEndpoint(
                 return withAuthorization(phone) { response.put("value", value) }
             }
             if (operation == "dot-response") {
-                require(payload.keySet() == setOf("protocol", "operation", "credential", "request")) { "手机模型请求格式无效" }
+                require(payload.keySet() == setOf("protocol", "operation", "credential", "request", "responseFormat") &&
+                    payload.optString("responseFormat") == ModelTransportResponse.FORMAT) { "模型传输格式不匹配，请更新配对两端" }
                 val query = requireNotNull(queryDot) { "电脑端暂未启用 GPT-Dot 转发" }
                 val request = payload.getJSONObject("request")
                 val original = request.toString()
@@ -277,9 +297,9 @@ internal class PhoneAssistantEndpoint(
                     signal.ensureActive()
                     val body = request.toString()
                     val result = forwardModel(phone, null, "gpt-dot", original, body) { context, _ ->
-                        query(body.toByteArray(Charsets.UTF_8), signal, context)
+                        query(body.toByteArray(Charsets.UTF_8), signal, context).toJson().toString()
                     }
-                    return withAuthorization(phone) { response.put("value", restoreLeaseEcho(result,lease)) }
+                    return withAuthorization(phone) { response.put("value", ModelTransportResponse.fromJson(JSONObject(result)).let { it.withBody(restoreLeaseBody(it.body,lease)).toJson().toString() }) }
                 } finally {
                     synchronized(this) {
                         activeQuery = null
@@ -378,7 +398,7 @@ internal class PhoneAssistantEndpoint(
         val roles = settings().roleModels
         for (role in PairedModelRole.entries) {
             val selected = role.select(roles)
-            if (ModelPlugins.profile(selected.plugin)?.provider?.adapter == "completions" && !selected.missingApi())
+            if (com.mindtravel.reduction.core.settings.ModelProfileResolver.resolve(selected).canServePaired)
                 result.put(role.wire,JSONObject().put("profile",selected.plugin).put("model",selected.model()))
         }
         return result
@@ -395,7 +415,7 @@ internal class PhoneAssistantEndpoint(
         val selected = role.select(roles)
         val plugin = selected.plugin
         val provider = ModelPlugins.profile(plugin)?.provider
-        require(provider?.adapter == "completions" && !selected.missingApi() &&
+        require(com.mindtravel.reduction.core.settings.ModelProfileResolver.resolve(selected).canServePaired &&
             request.getString("profile") == plugin && request.getString("model") == selected.model()) { "手机与电脑所选角色的 API 模型不匹配" }
         val api = requireNotNull(selected.api())
         // The next model round must retain this grant generation and this exact desktop role configuration.
@@ -485,7 +505,7 @@ internal class PhoneAssistantEndpoint(
         return lease(metadata.getString("dots_tool_lease")).also { metadata.put("dots_tool_lease",it.upstream) }
     }
 
-    private fun restoreLeaseEcho(raw:String, lease:Lease?):String {
+    private fun restoreLeaseBody(raw:String, lease:Lease?):String {
         if (lease==null || !raw.contains(lease.upstream)) return raw
         return raw.split('\n').joinToString("\n") { line ->
             val prefix = if (line.startsWith("data: ")) "data: " else ""
