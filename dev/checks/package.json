@@ -1,0 +1,23 @@
+{
+  "name": "reduction-checks",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "preview": "node plugin/standard/ui/run.js",
+    "test:ui": "node integration/ui-pipeline.mjs",
+    "test:chat-composer": "node plugin/standard/ui/chat-composer-contract.mjs",
+    "test:chat-diagnostics": "node plugin/standard/ui/chat-diagnostics-contract.mjs",
+    "test:ui:interaction": "node --test integration/ui-interactions.test.mjs",
+    "test:ui:detection": "node --test integration/detection-checks.test.mjs",
+    "test:frontend": "node integration/frontend-journey.mjs",
+    "test:phone-connection": "node plugin/standard/ui/phone-connection-contract.mjs",
+    "test:desktop-phone-qr": "node integration/desktop-phone-qr-contract.mjs",
+    "test:layout": "node support/check-layout.mjs && node --test support/repository.test.mjs support/check-layout.test.mjs"
+  },
+  "devDependencies": {
+    "axe-core": "4.14.1",
+    "jsqr": "1.4.0",
+    "playwright": "1.65.1",
+    "puppeteer-core": "^23.0.0"
+  }
+}

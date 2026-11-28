@@ -1,0 +1,156 @@
+package com.mindtravel.reduction.desktop
+
+import com.mindtravel.reduction.core.settings.AgentDirectory
+import com.mindtravel.reduction.core.settings.AppSettings
+import com.mindtravel.reduction.core.settings.WorkspaceGrant
+import com.mindtravel.reduction.core.tool.ChatTool
+import com.mindtravel.reduction.core.tool.ToolProblem
+import com.mindtravel.reduction.core.tool.ToolExecution
+import com.mindtravel.reduction.feature.chat.model.tools.ToolRegistry
+import com.mindtravel.reduction.model.chat.JsonType
+import com.mindtravel.reduction.model.chat.ToolParam
+import com.mindtravel.reduction.model.chat.ToolSpec
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+internal fun verifyWorkspacePermissions(temp: File) {
+    verifyCardWriteRoleBoundary(temp)
+    val full = setOf("read", "deliver", "edit", "export")
+    val allowedTitle = "实验室/原单"
+    val named = WorkspaceGrant(card = full, cardNames = setOf(allowedTitle))
+    val deniedTools = setOf("web_search")
+    check(runCatching { WorkspaceGrant.parse(JSONObject().put("fixture", "personal")) }.isFailure)
+    check(runCatching { WorkspaceGrant.parse(JSONObject().put("fixture",
+        JSONObject().put("denyTools", JSONArray(listOf("read_workspace"))))) }.isFailure)
+
+    val project = File(temp, "workspace-permissions").apply { mkdirs() }
+    val privateDir = File(project, "host").apply { mkdirs() }
+    val other = File(project, "other-workspace").apply { mkdirs() }
+    val input = File(project, "input.md").apply { writeText("paper") }
+    val privateInput = File(privateDir, "approval").apply { writeText("private") }
+    val otherInput = File(other, "other.md").apply { writeText("another project") }
+    val mounts = CardSources(File(temp, "policy-card-mounts.json").apply {
+        writeText(JSONObject().put("实验室", project.canonicalPath).toString())
+    })
+    val dirs = listOf(AgentDirectory(project.path, false, projectId = "personal"), AgentDirectory(other.path, true, projectId = "other"))
+    var settings = AppSettings(opencodeEnabled = true, opencodeWriteEnabled = false, agentDirectories = dirs)
+    var live = named
+    var active = true
+    val policy = WorkspaceCardPolicy("personal", project, { settings }, mounts, listOf(privateDir)) { live }
+    val workspace = WorkspaceTools({ live }) { if (!active) throw ToolProblem("permission", "binding changed") }
+    var called = 0
+    val fields = listOf("list", "source", "deliver", "attach", "rename").map { ToolParam(it, it, false) }
+    val card = object : ChatTool {
+        override val spec = ToolSpec("card", "card", listOf(ToolParam("do", "operation", jsonType = JsonType.Object, fields = fields)))
+        override fun execute(argumentsJson: String): String = (++called).toString()
+    }
+    workspace.registerCard(card, policy)
+    val permissions = policy.cardPermissions()
+    check(permissions.getJSONArray("card").length() == 4)
+    check(permissions.getJSONArray("cardNames").toList() == listOf(allowedTitle))
+    check(permissions.getString("library") == "workspace")
+    check(workspace.tools.single().spec.description.contains(allowedTitle))
+    check(workspace.tools.single().spec.description.contains("cardNames"))
+    val search = ToolSpec("web_search", "web_search", emptyList())
+    workspace.register(search, "search", { true }) { (++called).toString() }
+    val stale = workspace.tools.associateBy { it.spec.name }
+    var searchEnabled = false
+    val workspaceWithDisabledSearch = WorkspaceTools({ live }) {}
+    workspaceWithDisabledSearch.register(search, "search", { searchEnabled }) { error("Unexpected call") }
+    check(runCatching {
+        workspaceWithDisabledSearch.register(search, "duplicate", { false }) { error("Unexpected duplicate call") }
+    }.exceptionOrNull() is IllegalArgumentException)
+    searchEnabled = true
+    check(workspaceWithDisabledSearch.tools.isEmpty())
+
+    fun args(key: String, value: Any, name: String = allowedTitle) =
+        JSONObject().put("card", name).put("do", JSONObject().put(key, value))
+    fun denied(block: () -> Unit) {
+        val before = called
+        val error = runCatching(block).exceptionOrNull()
+        check(error is ToolProblem && error.code == "permission" && called == before) { "call was not denied: $error" }
+    }
+    check(workspace.invoke("card",args("attach",input.name)) == "1")
+    workspace.authorize("card",args("source", true).put("deliverable","host-slot"))
+    denied { workspace.authorize("card",args("rename","实验室/未授权")) }
+    denied { workspace.invoke("card",args("source",true,"实验室/未授权")) }
+    denied { workspace.invoke("card",args("list",true)) }
+    denied { workspace.invoke("card",args("attach",privateInput.path)) }
+    denied { workspace.invoke("card",args("attach",otherInput.path)) }
+    val importArgs = args("importMarkdown","host/approval")
+    importArgs.getJSONObject("do").put("source","实验室")
+    denied { workspace.invoke("card",importArgs) }
+    live = named.copy(card=setOf("read"), denyTools=deniedTools)
+    check(policy.cardPermissions().getJSONArray("card").toList() == listOf("read"))
+    check(stale.getValue("card").spec.description.contains("\"card\":[\"read\"]"))
+    check(workspace.tools.map { it.spec.name } == listOf("card") && !workspace.origins().has("web_search"))
+    check(stale.getValue("card").spec.parameters.single().fields.map { it.name } == listOf("source"))
+    denied { stale.getValue("card").execute(args("attach",input.path).toString()) }
+    denied { stale.getValue("web_search").execute("{}") }
+    denied { workspace.authorize("web_search",JSONObject()) }
+    check(workspace.invoke("card",args("source",true)) == "2")
+
+    live = WorkspaceGrant(card=full)
+    check(policy.cardPermissions().getJSONArray("cardNames").toList() == listOf(allowedTitle))
+    denied { workspace.invoke("card",args("source",true,"新授权")) }
+    live = named.copy(cardNames = setOf("实验室/另一张卡"))
+    check(policy.cardPermissions().getJSONArray("cardNames").length() == 0)
+    denied { workspace.invoke("card",args("source",true)) }
+    settings = settings.copy(agentDirectories = listOf(AgentDirectory(other.path, true, projectId="personal")))
+    denied { policy.requireFile(input) }
+    active = false
+    denied { workspace.invoke("card",args("source",true)) }
+}
+
+private fun verifyCardWriteRoleBoundary(temp: File) {
+    val root = File(temp, "card-role-boundary").apply { mkdirs() }
+    val cards = testCards(File(root, "library"))
+    val title = "QA/Role boundary"
+    val id = cards.create(title, "original role boundary bytes").value
+    val settings = AppSettings(agentDirectories = listOf(AgentDirectory(root.path, true, projectId = "research")))
+    val grant = WorkspaceGrant(personal = true, card = setOf("read", "edit", "deliver", "export"), usePersonalCards = true)
+    val policy = WorkspaceCardPolicy("research", root, { settings }, CardSources(File(root, "mounts")), emptyList()) { grant }
+    val catalog = WorkspaceTools({ grant }) {}
+    val card = CardTool(cards, CardFiles(cards, File(root, "exports")), settings, libraryRoot = root)
+    val managed = card.managed(policy)
+    managed.register(catalog, card, { "role-boundary" }, { _, _ -> }, { _, _ -> })
+    val registry = ToolRegistry(catalog.tools)
+    val before = cards.resolve(id)
+    val beforeCards = cards.list().associate { it.id to cards.resolve(it.id) }
+    val beforeTrash = cards.trashListJson()
+    val source = registry.executeWithOutcome("card", JSONObject().put("card", id).toString())
+    check(source.status == ToolExecution.Status.SUCCEEDED && JSONObject(source.text).getString("source").contains("original role boundary bytes"))
+    check(!policy.enabled(CardEffect.EDIT) && !policy.bashCanMutateCards)
+    check("edit" !in policy.cardPermissions().getJSONArray("card").toList())
+    val fields = catalog.tools.single().spec.parameters.single { it.name == "do" }.fields.map { it.name }
+    check("action" !in fields)
+    check(fields.none { field -> CardAction.entries.any { it.field == field && it.effect == CardEffect.EDIT } })
+    for (action in CardAction.entries.filter { it.effect == CardEffect.EDIT }) {
+        val op = if (action.atomicReceipt) JSONObject().put("action", action.field) else JSONObject().put(action.field, "fixture")
+        val denied = runCatching { policy.check(JSONObject().put("card", title).put("do", op)) }.exceptionOrNull()
+        check(denied is ToolProblem && denied.code == "permission") { "Role boundary allowed " + action.field }
+    }
+    val bodyRevision = JSONObject(source.text).getString("revision")
+    val forged = JSONObject().put("card",id).put("project","personal")
+        .put("do",JSONObject().put("replace","forged role").put("revision",bodyRevision))
+    val malformed = runCatching { policy.check(forged) }.exceptionOrNull()
+    check(malformed is IllegalArgumentException && malformed.message?.startsWith("字段 project 属于 do。") == true) {
+        "Forged project must be rejected by CARD argument validation: $malformed"
+    }
+    check(cards.list().associate { it.id to cards.resolve(it.id) } == beforeCards && cards.trashListJson() == beforeTrash)
+    val edit = registry.executeWithOutcome("card", JSONObject().put("card", id)
+        .put("do", JSONObject().put("replace", "forbidden").put("revision", bodyRevision)).toString())
+    check(edit.errorCode == "permission" && cards.resolve(id) == before)
+    val cli = ReductionCardCli { args, parent -> registry.executeWithOutcome("card", args.toString(), parentDiagnostic=parent) }
+    for ((action, target) in listOf("edit" to id, "create" to "QA/Forbidden", "move" to id, "delete" to id, "restore" to "missing-trash")) {
+        val argv = JSONArray(listOf("card", action, target))
+        if (action == "move") argv.put("--to").put("QA/Forbidden")
+        val frame = JSONObject().put("argv", argv)
+        if (action in setOf("edit", "create")) frame.put("input", "forbidden")
+        val result = cli.execute(frame)
+        check(result.errorCode == "permission") { "CLI role boundary allowed $action: ${result.text}" }
+        check(cards.resolve(id) == before && cards.list().size == 1)
+    }
+    println("PASS non-personal legacy edit grants cannot mutate cards through managed tools or the Shell CLI")
+}

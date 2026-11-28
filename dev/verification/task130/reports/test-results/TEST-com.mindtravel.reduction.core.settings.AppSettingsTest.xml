@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.mindtravel.reduction.core.settings.AppSettingsTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-21T17:24:10" hostname="zongxiliu" time="0.007">
+  <properties/>
+  <testcase name="aProjectPathFromAnEarlierNameFollowsTheDirectory" classname="com.mindtravel.reduction.core.settings.AppSettingsTest" time="0.007"/>
+  <testcase name="anyOtherProjectPathIsKeptAsWritten" classname="com.mindtravel.reduction.core.settings.AppSettingsTest" time="0.0"/>
+  <testcase name="aMissingProjectFallsBackToTheDefault" classname="com.mindtravel.reduction.core.settings.AppSettingsTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

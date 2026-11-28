@@ -1,0 +1,253 @@
+import com.mindtravel.reduction.buildlogic.GenerateWebAssets
+import com.mindtravel.reduction.buildlogic.StageWebAssets
+import com.mindtravel.reduction.buildlogic.GenerateLauncherIcons
+import java.net.URI
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+val keystorePropsFile = rootProject.file(
+    providers.environmentVariable("REDUCTION_ANDROID_KEYSTORE_PROPERTIES").orElse("keystore.properties").get()
+)
+val keystoreProps = Properties().apply {
+    if (keystorePropsFile.exists()) {
+        keystorePropsFile.inputStream().use { load(it) }
+    }
+}
+
+val releaseVersion = Properties().apply { rootProject.file("version.properties").inputStream().use(::load) }
+val appVersionCode = (project.findProperty("appVersionCode") as String?)?.toInt() ?: releaseVersion.getProperty("versionCode").toInt()
+val appVersionName = (project.findProperty("appVersionName") as String?) ?: releaseVersion.getProperty("versionName")
+
+// Both packages consume the root-owned source identity and complete input manifest.
+val writeTraceVersion = rootProject.tasks.named("writeTraceVersion")
+tasks.matching { it.name.startsWith("process") && it.name.endsWith("JavaRes") }.configureEach {
+    dependsOn(writeTraceVersion)
+}
+
+// Explicitly passing an empty value builds without an update channel.
+val updateManifestUrl = providers.gradleProperty("updateManifestUrl").orNull
+    ?: "https://ai.7-sunday.com/Reduction/manifest.json"
+if (updateManifestUrl.isNotEmpty()) {
+    val uri = runCatching { URI(updateManifestUrl) }.getOrNull()
+    require(uri?.host != null && uri.scheme.equals("https", true) &&
+        uri.rawUserInfo == null && uri.rawFragment == null) {
+        "updateManifestUrl must be an HTTPS URL"
+    }
+}
+
+android {
+    sourceSets.getByName("main").java.setSrcDirs(listOf("src"))
+    sourceSets.getByName("main").manifest.srcFile("AndroidManifest.xml")
+    sourceSets.getByName("main").res.setSrcDirs(listOf("resources/android"))
+    sourceSets.getByName("test").java.setSrcDirs(listOf("test"))
+    sourceSets.getByName("test").resources.setSrcDirs(listOf("test/resources"))
+    sourceSets.getByName("androidTest").java.setSrcDirs(listOf("instrumentation"))
+    sourceSets.getByName("main").assets.setSrcDirs(listOf(
+        file("resources/assets"),
+        rootProject.file("plugin/harness/agent-company/resources"),
+        rootProject.file("plugin/tool/article/resources"),
+    ))
+    sourceSets.getByName("main").res.srcDir(rootProject.file("plugin/standard/voice/resources/android"))
+    sourceSets.getByName("main").resources.srcDir(writeTraceVersion)
+    namespace = "com.mindtravel.reduction"
+    compileSdk = 35
+
+    defaultConfig {
+        // The installed app's identity. Changing it would make Android treat this as a different app:
+        // no update in place, settings and cards left behind.
+        applicationId = "com.mindtravel.deepseekassistant"
+        testInstrumentationRunner = "com.mindtravel.reduction.CardRenderInstrumentation"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = appVersionCode
+        versionName = appVersionName
+        buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
+    }
+
+    signingConfigs {
+        if (keystorePropsFile.exists()) {
+            create("release") {
+                storeFile = keystorePropsFile.parentFile.resolve(keystoreProps["storeFile"] as String)
+                storePassword = keystoreProps["storePassword"] as String
+                keyAlias = keystoreProps["keyAlias"] as String
+                keyPassword = keystoreProps["keyPassword"] as String
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            if (keystorePropsFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+        create("beta") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".beta"
+            matchingFallbacks += "release"
+            val betaUrl = updateManifestUrl.takeIf { it.isNotEmpty() }?.let {
+                URI(it).resolve("beta/manifest.json").toASCIIString()
+            }.orEmpty()
+            buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$betaUrl\"")
+        }
+        debug {
+            applicationIdSuffix = ".debug"
+        }
+        create("internal") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".internal"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "debug"
+            buildConfigField("String", "UPDATE_MANIFEST_URL", "\"\"")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    androidResources {
+        noCompress += "onnx"
+    }
+
+    lint {
+        baseline = file("lint-baseline.xml")
+        error += "CheckResult"
+    }
+
+    packaging {
+        resources.excludes += setOf("META-INF/*.kotlin_module")
+        // The standard voice module provides these classpath entries for Windows. Android plays the R.raw copies.
+        resources.excludes += setOf(
+            "/ack_done.wav", "/ack_hum.wav", "/cue_failed.wav",
+            "/cue_no_network.wav", "/cue_not_heard.wav", "/cue_retrying.wav",
+        )
+        // The Kotlin API loads only libsherpa-onnx-jni.so (which needs libonnxruntime.so).
+        // The C and C++ API libraries in the AAR are never loaded.
+        jniLibs.excludes += setOf("**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so")
+    }
+}
+
+androidComponents.onVariants { variant ->
+    val internalSkins = variant.buildType in setOf("internal", "debug")
+    val skinGenerator = if (internalSkins) "buildSkins" else "buildReleaseSkins"
+    val assetProducers = listOf("assembleWebAssets", skinGenerator, "buildDocumentCatalog")
+        .map { rootProject.tasks.named<GenerateWebAssets>(it) }
+    val stagedAssets = tasks.register<StageWebAssets>("stage${variant.name.replaceFirstChar(Char::uppercaseChar)}WebAssets") {
+        assetDirectories.from(assetProducers.map { producer -> producer.flatMap { it.outputDirectory } })
+        dependsOn(assetProducers)
+        outputDirectory.set(layout.buildDirectory.dir("generated/stagedWeb/${variant.name}"))
+    }
+    // AGP may select this Android-owned task's output, but must never mutate a shared producer.
+    variant.sources.assets?.addGeneratedSourceDirectory(stagedAssets, StageWebAssets::getOutputDirectory)
+    val launcherIcons = tasks.register<GenerateLauncherIcons>("generate${variant.name.replaceFirstChar(Char::uppercaseChar)}LauncherIcons") {
+        val skinChannel = if (internalSkins) "internal" else "release"
+        val output = layout.buildDirectory.dir("generated/launcherIcons/${variant.name}")
+        resourcesDirectory.set(output.map { it.dir("res") })
+        manifestFile.set(output.map { it.file("AndroidManifest.xml") })
+        inputs.files(rootProject.files("dev/build/build-skins.mjs", "dev/build/build-android-launcher.mjs",
+            "platform/android/resources/android/drawable/ic_launcher_foreground.xml",
+            "platform/android/resources/android/drawable/pet_paper_logo.xml",
+            "platform/android/resources/android/values/pet_paper_geometry.xml")).withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.dir(rootProject.file("plugin/skin")).withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.property("skinChannel", skinChannel)
+        workingDir(rootDir)
+        commandLine("node", "dev/build/build-android-launcher.mjs")
+        argumentProviders.add(CommandLineArgumentProvider {
+            listOf(resourcesDirectory.get().asFile.absolutePath, manifestFile.get().asFile.absolutePath, skinChannel)
+        })
+    }
+    variant.sources.res?.addGeneratedSourceDirectory(launcherIcons, GenerateLauncherIcons::getResourcesDirectory)
+    variant.sources.manifests.addGeneratedManifestFile(launcherIcons, GenerateLauncherIcons::getManifestFile)
+}
+
+dependencies {
+    implementation(project(":runtime:api"))
+    implementation(project(":runtime:assembly"))
+    implementation(project(":runtime:lifecycle"))
+    implementation(project(":runtime:loading"))
+    implementation(project(":runtime:permissions"))
+    implementation(project(":runtime:privacy"))
+    implementation(project(":data"))
+    implementation(project(":logging"))
+    implementation(project(":plugin:standard:chat"))
+    implementation(project(":plugin:standard:cards"))
+    implementation(project(":plugin:standard:tasks"))
+    implementation(project(":plugin:standard:voice"))
+    implementation(project(":plugin:standard:settings"))
+    implementation(project(":plugin:model:adapters"))
+    implementation(project(":plugin:harness:agent-company"))
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("androidx.webkit:webkit:1.12.1")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.github.mwiede:jsch:2.28.8")
+    // Android loads the Java 8 JSch classes; Ed25519 host signatures use its BC verifier.
+    implementation("org.bouncycastle:bcprov-jdk15to18:1.87")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.apache.commons:commons-compress:1.27.1")
+    implementation(files("libs/sherpa-onnx-arm64.aar"))
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")
+    testImplementation("org.ow2.asm:asm-tree:9.6")
+    testImplementation("org.json:json:20240303")
+}
+
+tasks.withType<Test>().configureEach {
+    val sshEvidence = layout.buildDirectory.file("reports/ssh-transport/$name/observed.json")
+    val connectionEvidence = layout.buildDirectory.file("reports/computer-connection/$name/observed.json")
+    systemProperty("reduction.sshTransportEvidence", sshEvidence.get().asFile.absolutePath)
+    systemProperty("reduction.pcConnectionEvidence", connectionEvidence.get().asFile.absolutePath)
+    systemProperty("reduction.pcConnectionSourceRoot", rootProject.projectDir.absolutePath)
+    inputs.files(rootProject.file("docs/platform/android/ssh-transport.md"),
+        rootProject.file("dev/checks/platform/android/ssh-transport.mjs"),
+        rootProject.file("dev/checks/support/model/documented-machine.mjs"),
+        rootProject.file("dev/checks/support/model/model.mjs"))
+    inputs.files(rootProject.file("docs/platform/android/computer-connection.md"),
+        rootProject.file("dev/checks/platform/android/computer-connection-contract.mjs"))
+    outputs.file(sshEvidence)
+    outputs.file(connectionEvidence)
+    doFirst {
+        for (receipt in listOf(sshEvidence, connectionEvidence)) {
+            val file = receipt.get().asFile
+            check(!file.exists() || file.isFile && file.delete()) { "Cannot replace test receipt: $file" }
+        }
+    }
+}
+
+tasks.register("verifyConnectionContracts") {
+    group = "verification"
+    description = "Verify real SSH and computer-readiness observations against their documented state machines."
+    dependsOn("testReleaseUnitTest")
+    doLast {
+        for ((script, directory) in listOf(
+            "ssh-transport.mjs" to "ssh-transport",
+            "computer-connection-contract.mjs" to "computer-connection"
+        )) {
+            project.exec {
+                workingDir(rootProject.projectDir)
+                commandLine("node", rootProject.file("dev/checks/platform/android/$script"),
+                    "--trace", layout.buildDirectory.file("reports/$directory/testReleaseUnitTest/observed.json").get().asFile)
+            }
+        }
+    }
+}

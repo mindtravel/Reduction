@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "last": 700,
+  "runs": [
+    {
+      "number": 611,
+      "id": "fixture-611",
+      "phase": "archived",
+      "folderName": "project",
+      "folder": "/project",
+      "taskOf": 0,
+      "reviewOf": 0,
+      "reviewVerdict": "",
+      "outcome": "完成"
+    },
+    {
+      "number": 616,
+      "id": "fixture-616",
+      "phase": "archived",
+      "folderName": "project",
+      "folder": "/project",
+      "taskOf": 611,
+      "reviewOf": 0,
+      "reviewVerdict": "",
+      "outcome": "完成"
+    },
+    {
+      "number": 619,
+      "id": "fixture-619",
+      "phase": "archived",
+      "folderName": "project",
+      "folder": "/project",
+      "taskOf": 616,
+      "reviewOf": 0,
+      "reviewVerdict": "",
+      "outcome": "完成"
+    },
+    {
+      "number": 698,
+      "id": "fixture-698",
+      "phase": "archived",
+      "folderName": "project",
+      "folder": "/project",
+      "taskOf": 619,
+      "reviewOf": 0,
+      "reviewVerdict": "",
+      "outcome": "待验收"
+    },
+    {
+      "number": 699,
+      "id": "fixture-699",
+      "phase": "archived",
+      "folderName": "project",
+      "folder": "/project",
+      "taskOf": 0,
+      "reviewOf": 698,
+      "reviewVerdict": "FAIL",
+      "outcome": "失败"
+    },
+    {
+      "number": 700,
+      "id": "fixture-700",
+      "phase": "archived",
+      "folderName": "project",
+      "folder": "/project",
+      "taskOf": 698,
+      "reviewOf": 0,
+      "reviewVerdict": "",
+      "outcome": "完成"
+    }
+  ]
+}

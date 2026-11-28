@@ -1,0 +1,24 @@
+{
+  "zh": "白色主题",
+  "en": "White Theme",
+  "themeColor": "#FFFFFF",
+  "order": 0,
+  "controls": {
+    "surface": "#FFFFFF",
+    "ink": "#000000",
+    "border": "#858585",
+    "focus": "#111111",
+    "arrow": "#111111",
+    "hover": "#f4f4f4",
+    "muted": "#666666",
+    "disabledSurface": "#f7f7f7",
+    "disabledInk": "#666666",
+    "disabledBorder": "#adadad",
+    "highlight": "#111111",
+    "highlightInk": "#ffffff",
+    "radius": 2,
+    "borderWidth": 1,
+    "borderStyle": "solid",
+    "texture": "none"
+  }
+}

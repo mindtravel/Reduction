@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.mindtravel.reduction.core.JsonTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-21T17:24:10" hostname="zongxiliu" time="0.02">
+  <properties/>
+  <testcase name="number is not a string" classname="com.mindtravel.reduction.core.JsonTest" time="0.019"/>
+  <testcase name="missing key is null" classname="com.mindtravel.reduction.core.JsonTest" time="0.0"/>
+  <testcase name="json null is not a string" classname="com.mindtravel.reduction.core.JsonTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,77 @@
+package com.mindtravel.reduction.feature.article
+
+import com.mindtravel.reduction.card.CardArchive
+import com.mindtravel.reduction.card.CardComponentBridge
+import com.mindtravel.reduction.core.card.attachmentsForExport
+import com.mindtravel.reduction.personal.AttachmentId
+import com.mindtravel.reduction.personal.AttachmentRef
+import com.mindtravel.reduction.personal.BlobHash
+import org.json.JSONObject
+import org.jsoup.Jsoup
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipInputStream
+
+class DerivedAttachmentPrivacyTest {
+    private val hidden = "11111111111111111111111111111111"
+    private val visible = "22222222222222222222222222222222"
+    private val policy = PublicCardPrivacy.builtIn({ asset ->
+        requireNotNull(javaClass.classLoader.getResourceAsStream(asset)).bufferedReader().use { it.readText() }
+    })
+
+    private fun component(id: String, name: String, content: String): String {
+        val file = JSONObject().put("id", id).put("name", name).put("type", "text/plain").put("text", content)
+        return JSONObject(CardComponentBridge.prepare(JSONObject().put("attachment", file).toString())).getString("html")
+    }
+
+    @Test fun redactingAnExcerptExcludesItsOriginalAcrossTheEntirePublicPackage() {
+        val privateBytes = "Public line\nRestricted line".toByteArray()
+        val publicBytes = "Visible attachment".toByteArray()
+        val first = component(hidden, "memo.txt", privateBytes.decodeToString()).replace("Restricted line", "<card-private>Restricted line</card-private>")
+        val second = component(visible, "readme.txt", publicBytes.decodeToString())
+        val duplicate = component(hidden, "memo.txt", privateBytes.decodeToString())
+        val reused = """<p><a href="/card-media/file/$hidden">memo.txt</a></p><code>media:$hidden</code>"""
+        val source = "<!doctype html><html><body>$first$second$duplicate$reused</body></html>"
+        val projected = policy.project(source)
+        assertEquals(listOf("Public line", "Visible attachment"), Jsoup.parse(projected).select("figure p").map { it.text() })
+        assertTrue(projected.contains("readme.txt"))
+        for (denied in listOf("memo.txt", "Restricted line")) assertFalse(projected.contains(denied))
+        assertEquals("media:$hidden", Jsoup.parse(projected).selectFirst("code")!!.wholeText())
+        val files = listOf(AttachmentRef(AttachmentId(hidden), "memo.txt", "text/plain", BlobHash.of(privateBytes)),
+            AttachmentRef(AttachmentId(visible), "readme.txt", "text/plain", BlobHash.of(publicBytes)))
+        val allowed = files.attachmentsForExport(projected, projected != source)
+        assertEquals(listOf(visible), allowed.map { it.id.value })
+        val bytes = ByteArrayOutputStream()
+        CardArchive.writeCard(projected, allowed.map {
+            CardArchive.Attachment(it.id.value, it.filename, it.mediaType, it.content.value) { publicBytes.inputStream() }
+        }, bytes)
+        val archive = mutableMapOf<String, ByteArray>()
+        ZipInputStream(bytes.toByteArray().inputStream()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                archive[entry.name] = zip.readBytes()
+            }
+        }
+        assertEquals(setOf("card.html", "manifest.json", "attachments/$visible/readme.txt"), archive.keys)
+        assertArrayEquals(publicBytes, archive.getValue("attachments/$visible/readme.txt"))
+        val manifest = archive.getValue("manifest.json").decodeToString()
+        assertFalse(manifest.contains(hidden) || manifest.contains("memo.txt"))
+        assertTrue(manifest.contains(BlobHash.of(publicBytes).value))
+    }
+
+    @Test fun unmodifiedComponentsKeepTheirOriginalsWhenAnotherParagraphIsRedacted() {
+        val files = component(hidden, "main.cpp", "int value = 42;") + component(visible, "readme.txt", "unchanged")
+        val beginning = "<!doctype html><html><body>$files"
+        val end = "</body></html>"
+        assertEquals(beginning + end, policy.project(beginning + end))
+        assertEquals(beginning + "<p></p>" + end, policy.project(beginning + "<p><card-private>outside</card-private></p>" + end))
+        val source = beginning.replace("int value", "<card-private>int</card-private> value") + end
+        val public = policy.project(source)
+        val parsed = Jsoup.parse(public)
+        assertEquals(" value = 42;", parsed.selectFirst("pre")!!.wholeText())
+        assertEquals("", parsed.selectFirst("pre")!!.attr("data-card-source"))
+        assertFalse(public.contains("main.cpp") || public.contains(hidden))
+        assertTrue(public.contains(visible))
+    }
+}

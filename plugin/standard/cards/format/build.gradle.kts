@@ -1,0 +1,138 @@
+plugins {
+    kotlin("jvm")
+    `java-library`
+}
+
+description = "CARD"
+kotlin {
+    jvmToolchain(17)
+    sourceSets.named("main") { kotlin.setSrcDirs(listOf("src")) }
+    sourceSets.named("test") { kotlin.setSrcDirs(listOf("test/kotlin")) }
+}
+sourceSets.main { resources.setSrcDirs(listOf("resources")) }
+sourceSets.test { resources.setSrcDirs(listOf("test/resources")) }
+base { archivesName.set("card") }
+val webAssets = rootProject.layout.buildDirectory.dir("generated/webAssets")
+tasks.withType<Exec>().configureEach {
+    dependsOn(rootProject.tasks.named("assembleWebAssets"))
+    environment("REDUCTION_WEB_ASSETS", webAssets.get().asFile.absolutePath)
+}
+
+val privacyTraceFile = layout.buildDirectory.file("reports/privacy/trace.json")
+tasks.test {
+    systemProperty("reduction.cardPrivacyTrace", privacyTraceFile.get().asFile.absolutePath)
+    outputs.file(privacyTraceFile).withPropertyName("privacyTrace")
+}
+
+val verifyChartValues by tasks.registering(Exec::class) {
+    group = "verification"
+    val testScript = file("test/js/chart-values.test.mjs")
+    inputs.files(testScript, file("test/resources/com/mindtravel/reduction/card/chart-values.json"),
+        webAssets.map { it.file("plugins/card/chart-table.js") })
+    commandLine("node", "--test", testScript)
+}
+tasks.check { dependsOn(verifyChartValues) }
+
+val verifyRoutes by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Check the CARD route diagram against the production catalogs."
+    workingDir(rootProject.projectDir)
+    commandLine("node", "plugin/standard/cards/format/routes.mjs")
+}
+tasks.check { dependsOn(verifyRoutes) }
+
+val verifyPrivacyStates by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Check observed CARD privacy projections against the documented state machine."
+    dependsOn(tasks.test)
+    workingDir(rootProject.projectDir)
+    commandLine("node", "dev/checks/plugin/standard/cards/format/card-privacy.mjs", "--trace",
+        privacyTraceFile.get().asFile.absolutePath)
+}
+tasks.check { dependsOn(verifyPrivacyStates) }
+
+val verifyComponentCapabilities by tasks.registering(Exec::class) {
+    group = "verification"
+    inputs.files("resources/com/mindtravel/reduction/card/component-capabilities.json",
+        webAssets.map { it.file("plugins/card/component-capabilities.js") },
+        rootProject.file("dev/build/build-card-capabilities.mjs"))
+    workingDir(rootProject.projectDir)
+    commandLine("node", "dev/build/build-card-capabilities.mjs", "--check")
+}
+tasks.check { dependsOn(verifyComponentCapabilities) }
+
+val prepareCardBrowserDependencies by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Prepare locked browser-test dependencies before standalone CARD checks."
+    workingDir(rootProject.file("dev/checks"))
+    inputs.files(rootProject.file("dev/checks/package.json"), rootProject.file("dev/checks/package-lock.json"))
+    outputs.dir(rootProject.file("dev/checks/node_modules"))
+    commandLine(if (System.getProperty("os.name").startsWith("Windows")) "npm.cmd" else "npm",
+        "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline")
+}
+
+val attachmentFixtureFile = layout.buildDirectory.file("card-suite/attachments.json")
+val attachmentFixtures by tasks.registering(JavaExec::class) {
+    description = "Convert the format test corpus to CARD using the production JVM library."
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.mindtravel.reduction.card.CardAttachmentFixtures")
+    args(attachmentFixtureFile.get().asFile.absolutePath)
+    outputs.file(attachmentFixtureFile)
+    outputs.file(layout.buildDirectory.file("card-suite/export-routes-observed.json"))
+}
+
+val standaloneCheck by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Check CARD formats, editing and performance without launching either device host."
+    dependsOn(tasks.check, attachmentFixtures, prepareCardBrowserDependencies)
+    // Keep browser timing isolated from concurrently scheduled host and unit-test workers.
+    mustRunAfter(":platform:windows:cardLifecycleCheck", ":platform:windows:check", ":dev:checks:integration:application:test", ":platform:android:testReleaseUnitTest")
+    workingDir(rootProject.projectDir)
+    val tests = fileTree("test/js") {
+        include("*.test.mjs")
+        exclude("chart-values.test.mjs") // Already included in :check.
+        exclude("export-lifecycle.test.mjs") // Runs against the desktop exporter in :platform:windows:cardLifecycleCheck.
+    }
+    val reports = attachmentFixtureFile.get().asFile.parentFile
+    commandLine(listOf("node", "--test", "--test-concurrency=1",
+        "--test-reporter=spec", "--test-reporter-destination=stdout",
+        "--test-reporter=junit", "--test-reporter-destination=" + reports.resolve("browser.xml").absolutePath)
+        + rootProject.file("dev/checks/support/model/model.test.mjs").absolutePath
+        + tests.files.sortedBy { it.name }.map { it.absolutePath })
+    environment("CARD_ATTACHMENT_FIXTURES", attachmentFixtureFile.get().asFile.absolutePath)
+    environment("CARD_PERF_REPORT", reports.resolve("performance.json").absolutePath)
+}
+
+tasks.register("modelCheck") {
+    group = "verification"
+    description = "Verify the test model, all standalone CARD contracts, and the real export lifecycle."
+    dependsOn(standaloneCheck, ":platform:windows:cardLifecycleCheck", ":platform:windows:cardComponentOperationsCheck")
+}
+
+val rendererZip by tasks.registering(Zip::class) {
+    group = "build"
+    description = "Package the standalone CARD browser renderer and its sanitizer."
+    dependsOn(verifyRoutes, rootProject.tasks.named("assembleWebAssets"))
+    archiveFileName.set("card-renderer.zip")
+    destinationDirectory.set(layout.buildDirectory.dir("distributions"))
+    from(webAssets.map { it.dir("plugins/card") }) { exclude("privacy-cli.mjs") }
+    from(rootProject.file("LICENSE"))
+    from(webAssets.map { it.dir("vendor") }) { include("purify.min.js", "DOMPURIFY-LICENSE.txt") }
+    from("renderer.md") { rename { "README.md" } }
+    from("privacy.md")
+    from("routes.md")
+    from("resources") {
+        include("**/*-routes.json")
+        into("src/main/resources")
+    }
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+}
+tasks.assemble { dependsOn(rendererZip) }
+
+dependencies {
+    api(fileTree("libs") { include("*.jar") })
+    compileOnly("org.json:json:20240303")
+    testImplementation("org.json:json:20240303")
+    testImplementation("junit:junit:4.13.2")
+}

@@ -1,0 +1,163 @@
+  <div class="backdrop hidden" id="settingsBackdrop"></div>
+  <div class="sheet hidden" id="settingsSheet" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="sheet-header">
+      <div class="sheet-title" id="settingsTitle">设置</div>
+      <button type="button" class="primary-btn" id="saveSettings">保存</button>
+      <button class="icon-btn" id="closeSettings" aria-label="关闭">×</button>
+    </div>
+    <div class="sheet-body">
+      <fieldset class="settings-group">
+        <legend>外观</legend>
+        <div class="settings-fields">
+          <label class="field">
+            <span>界面语言</span>
+            <select id="languageSelect">
+              <option value="zh">中文</option>
+              <option value="en">English</option>
+            </select>
+          </label>
+          <label class="field"><span>助手名称</span><input id="assistantName" maxlength="40" placeholder="Reduction" /></label>
+        </div>
+      </fieldset>
+      <fieldset class="settings-group" id="accountSettings" hidden>
+        <legend>Reduction 账户</legend>
+        <p id="accountStatus" role="status"></p>
+        <p id="accountUsername" translate="no" hidden></p>
+        <div class="settings-fields">
+          <button type="button" class="secondary-btn" id="accountSignIn" hidden>在浏览器登录</button>
+          <button type="button" class="secondary-btn" id="accountCancel" hidden>取消登录等待</button>
+          <button type="button" class="secondary-btn" id="accountSignOut" hidden>退出登录</button>
+          <button type="button" class="secondary-btn" id="accountRetry" hidden>重新检查</button>
+          <button type="button" class="secondary-btn" id="accountComputerCodes" hidden>手机连接码</button>
+        </div>
+        <p class="app-info">个人库和电脑仍需单独配对。</p>
+      </fieldset>
+      <fieldset class="settings-group">
+        <legend>模型</legend>
+        <div class="settings-models">
+          <details class="plugin-config" data-model-role="assistant" open>
+            <summary><strong>助手 · 汇报和对话</strong><span class="plugin-status"></span></summary>
+            <div class="settings-fields">
+              <label class="field settings-wide"><span>服务</span><select id="assistantProfile"></select></label>
+              <div class="settings-fields settings-wide" data-model-api>
+                <label class="field settings-wide"><span>API 地址</span><input id="assistantBase" type="url" spellcheck="false" /></label>
+                <label class="field"><span>模型 ID</span><input id="assistantModel" spellcheck="false" /></label>
+                <label class="field"><span>API 密钥</span><input id="assistantKey" type="password" autocomplete="off" /></label>
+              </div>
+            </div>
+          </details>
+          <details class="plugin-config" data-model-role="chief" data-platform="desktop">
+            <summary><strong>主管 · 总管工作区</strong><span class="plugin-status"></span></summary>
+            <div class="settings-fields">
+              <label class="field settings-wide"><span>服务</span><select id="chiefProfile"></select></label>
+              <div class="settings-fields settings-wide" data-model-api>
+                <label class="field settings-wide"><span>API 地址</span><input id="chiefBase" type="url" spellcheck="false" /></label>
+                <label class="field"><span>模型 ID</span><input id="chiefModel" spellcheck="false" /></label>
+                <label class="field"><span>API 密钥</span><input id="chiefKey" type="password" autocomplete="off" /></label>
+              </div>
+            </div>
+          </details>
+          <details class="plugin-config" data-model-role="staff">
+            <summary><strong>员工 · 执行</strong><span class="plugin-status"></span></summary>
+            <div class="settings-fields">
+              <label class="field settings-wide"><span>服务</span><select id="staffPlugin"></select></label>
+              <div class="settings-fields settings-wide" data-model-api>
+                <label class="field settings-wide"><span>API 地址</span><input id="staffBase" type="url" spellcheck="false" /></label>
+                <label class="field"><span>模型 ID</span><input id="staffModel" spellcheck="false" /></label>
+                <label class="field"><span>API 密钥</span><input id="staffKey" type="password" autocomplete="off" /></label>
+              </div>
+            </div>
+          </details>
+          <small class="settings-help">API 兼容 Chat Completions。按服务商要求填写版本路径（如 /v1）。</small>
+        </div>
+      </fieldset>
+      <fieldset class="settings-group">
+        <legend>设备</legend>
+        <div class="settings-actions">
+          <button type="button" class="secondary-btn" data-platform="android" id="settingsPc">电脑连接</button>
+          <button type="button" class="secondary-btn" data-platform="desktop" id="desktopPhoneAssistant">手机委派授权</button>
+          <button type="button" id="settingsUpdate" class="secondary-btn hidden">检查更新</button>
+        </div>
+      </fieldset>
+      <details id="advancedSettings" class="settings-more">
+        <summary>高级设置</summary>
+<!-- reduction:include voice.settings -->        <fieldset class="settings-group" id="petGestureSettings" data-platform="android" hidden>
+          <legend>桌宠手势</legend>
+          <div class="settings-fields">
+            <label class="field">
+              <span>长按桌宠</span>
+              <select id="petLongPress"></select>
+            </label>
+            <small class="settings-help">更改立即生效。</small>
+          </div>
+        </fieldset>
+        <fieldset class="settings-group" data-platform="desktop">
+          <legend>工作区</legend>
+          <div class="settings-fields">
+            <input id="opencodeEnabledInput" type="checkbox" hidden />
+            <input id="opencodeWriteInput" type="checkbox" hidden />
+            <label id="opencodeSessionSettings" class="field" hidden>
+              <span>OpenCode 会话 ID（选填）</span>
+              <input id="opencodeSessionInput" placeholder="ses_..." autocomplete="off" />
+            </label>
+            <label class="field settings-wide">
+              <span>默认项目目录</span>
+              <input id="pcProjectInput" placeholder="填写已授权的目录" autocomplete="off" />
+            </label>
+            <details class="settings-directories settings-wide">
+              <summary>目录授权与绑定</summary>
+              <small data-platform="android" class="settings-help">填写工作区标识以显示目录。支持 Windows 盘符、/ 与 ~/，以子目录权限为准。</small>
+              <div id="agentDirectories"></div>
+              <button type="button" class="secondary-btn" id="addAgentDirectory">添加目录</button>
+            </details>
+          </div>
+        </fieldset>
+        <fieldset class="settings-group">
+          <legend>助手提示词</legend>
+          <div class="settings-fields">
+            <label class="field settings-wide"><span>提示词版本</span><select id="promptVersion"></select></label>
+            <label class="field settings-wide"><span>补充提示词</span><textarea id="promptText" rows="3" aria-describedby="promptVersionHelp"></textarea></label>
+            <small id="promptVersionHelp" class="settings-wide settings-help">保存修改会创建新版本。</small>
+          </div>
+        </fieldset>
+        <section id="researchSettings" class="catalog-card hidden" aria-labelledby="alphaXivTitle">
+          <details id="alphaXivSettings" class="plugin-config">
+            <summary>
+              <span class="catalog-heading">
+                <img class="catalog-icon catalog-brand" src="./plugins/icons/alphaxiv.png" width="46" height="46" alt="">
+                <strong id="alphaXivTitle">alphaXiv</strong>
+              </span>
+              <span class="catalog-description">研究插件</span>
+              <span class="catalog-action">配置<span class="catalog-chevron" aria-hidden="true"></span></span>
+              <span id="alphaXivStatus" class="plugin-status" role="status"></span>
+            </summary>
+            <div class="settings-fields">
+              <label class="field settings-wide"><span>API 密钥</span><input id="alphaXivKey" type="password" autocomplete="off" spellcheck="false" /></label>
+              <div class="settings-wide settings-actions">
+                <button type="button" id="saveAlphaXivKey" class="secondary-btn">保存密钥</button>
+                <button type="button" id="clearAlphaXivKey" class="text-btn" hidden>移除密钥</button>
+              </div>
+            </div>
+          </details>
+        </section>
+        <fieldset class="settings-group">
+          <legend>数据与诊断</legend>
+          <div class="settings-actions">
+            <button type="button" class="secondary-btn" id="clearAudioCache">清除音频缓存</button>
+            <button type="button" data-platform="android" class="secondary-btn" id="shareDiagnostics">分享诊断</button>
+            <button type="button" class="secondary-btn" id="clearHistory">清空聊天记录</button>
+          </div>
+          <div class="app-info" id="appInfo"></div>
+        </fieldset>
+      </details>
+      <section class="catalog-card" id="skinPlugin" aria-labelledby="skinPluginTitle">
+        <h3 id="skinPluginTitle">界面皮肤</h3>
+        <label class="field">
+          <span>主题</span>
+          <select id="skinSelect" aria-describedby="skinStatus"></select>
+          <small id="skinStatus" hidden></small>
+        </label>
+      </section>
+    </div>
+  </div>
+

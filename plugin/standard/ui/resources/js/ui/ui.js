@@ -1,0 +1,753 @@
+import { callBridge } from '../core/bridge.js';
+import { formatChatLinks } from './chat-links.js';
+import { layoutTextTables } from '../../plugins/card/text-tables.js';
+import { appendCardLinkText } from '../features/cards/card-link-text.js';
+import { createMessageMenu } from './message-menu.js';
+import { state } from '../core/state.js';
+import { observeRenderedMessage, refreshRenderedDiagnostics } from '../features/chat/diagnostics.js';
+
+const byId = (id) => document.getElementById(id);
+
+export const els = {
+  status: byId('status'),
+  messages: byId('messages'),
+  emptyState: byId('emptyState'),
+  micBtn: byId('micBtn'),
+  voiceMode: byId('voiceMode'),
+  textMode: byId('textMode'),
+  voiceBtn: byId('voiceBtn'),
+  textInput: byId('textInput'),
+  sendBtn: byId('sendBtn'),
+  composerHint: byId('composerHint'),
+  recordingBar: byId('recordingBar'),
+  recordingTime: byId('recordingTime'),
+  recordingHint: byId('recordingHint'),
+  cancelRecording: byId('cancelRecording'),
+  finishRecording: byId('finishRecording'),
+  settingsBtn: byId('settingsBtn'),
+  settingsBackdrop: byId('settingsBackdrop'),
+  settingsSheet: byId('settingsSheet'),
+  closeSettings: byId('closeSettings'),
+  apiKeyInput: byId('apiKeyInput'),
+  voiceSelect: byId('voiceSelect'),
+  autoSpeakInput: byId('autoSpeakInput'),
+  wakeWordInput: byId('wakeWordInput'),
+  bargeInInput: byId('bargeInInput'),
+  headsetMicInput: byId('headsetMicInput'),
+  opencodeEnabledInput: byId('opencodeEnabledInput'),
+  opencodeWriteInput: byId('opencodeWriteInput'),
+  opencodeSessionInput: byId('opencodeSessionInput'),
+  pcProjectInput: byId('pcProjectInput'),
+  saveSettings: byId('saveSettings'),
+  testTts: byId('testTts'),
+  clearAudioCache: byId('clearAudioCache'),
+  clearHistory: byId('clearHistory'),
+  shareDiagnostics: byId('shareDiagnostics'),
+  appInfo: byId('appInfo'),
+  pcBtn: byId('pcBtn'),
+  pcPill: byId('pcPill'),
+  pcPillText: byId('pcPillText'),
+  updatePill: byId('updatePill'),
+  updatePillText: byId('updatePillText'),
+  tabStream: byId('tabStream'),
+  tabCards: byId('tabCards'),
+  paneToggle: byId('paneToggle'),
+  streamPage: byId('streamPage'),
+  cardsPage: byId('cardsPage'),
+  cardList: byId('cardList'),
+  cardNew: byId('cardNew'),
+  cardPage: byId('cardPage'),
+  cardFloat: byId('cardFloat'),
+  cardBody: byId('cardBody'),
+  cardPlan: byId('cardPlan'),
+  cardEditor: byId('cardEditor'),
+  cardNameField: byId('cardNameField'),
+  cardNameInput: byId('cardNameInput'),
+  cardText: byId('cardText'),
+  cardAttach: byId('cardAttach'),
+  cardMediaInput: byId('cardMediaInput'),
+  cardCopy: byId('cardCopy'),
+  cardDelete: byId('cardDelete'),
+  pcBackdrop: byId('pcBackdrop'),
+  pcSheet: byId('pcSheet'),
+  closePc: byId('closePc'),
+  pcHostInput: byId('pcHostInput'),
+  pcPortInput: byId('pcPortInput'),
+  pcUserInput: byId('pcUserInput'),
+  pcTest: byId('pcTest'),
+  pcCopyKey: byId('pcCopyKey'),
+  pcCommandInput: byId('pcCommandInput'),
+  pcRunCommand: byId('pcRunCommand'),
+  pcStatus: byId('pcStatus'),
+  pcOutput: byId('pcOutput'),
+  toast: byId('toast'),
+  messageBackdrop: byId('messageBackdrop'),
+  messageMenu: byId('messageMenu'),
+  messageCopy: byId('messageCopy'),
+  messageRead: byId('messageRead')
+};
+
+let toastTimer = null;
+let readHandler = () => {};
+
+export function setReadHandler(handler) {
+  readHandler = typeof handler === 'function' ? handler : () => {};
+}
+
+export function toast(message) {
+  els.toast.textContent = message;
+  els.toast.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => els.toast.classList.add('hidden'), 3200);
+}
+
+const messageMenu = createMessageMenu({
+  elements: {
+    backdrop: els.messageBackdrop,
+    menu: els.messageMenu,
+    copy: els.messageCopy,
+    read: els.messageRead
+  },
+  copyText: (text) => callBridge('copyText', text),
+  showToast: toast,
+  readText: (text) => readHandler(text),
+  vibrate: (ms) => callBridge('vibrate', ms)
+});
+
+/** Told after the page under the tabs has changed, so that an open card can take or give up its place. */
+let onPageShown = null;
+export function whenPageShown(told) {
+  onPageShown = told;
+}
+
+let onPanesChanged = null;
+export function whenPanesChanged(told) {
+  onPanesChanged = told;
+}
+
+// ── The computer's two panes: the conversation beside the cards, or the cards alone. ─────────
+// The choice is kept for the next start. A window too narrow for two readable columns falls
+// back to the ordinary one-page layout; widening it brings the chosen panes back.
+
+const PANE_CHOICE_KEY = 'reduction.desktopPanes';
+const PANE_SPLIT_MIN = 900;
+let paneChoice = 'split';
+let appliedPaneLayout = null;
+
+function isDesktopClient() {
+  return document.documentElement.classList.contains('desktop-client');
+}
+
+/** 'single' is the ordinary tabs; 'split' is conversation beside cards; 'cards' is cards alone. */
+export function effectivePaneLayout() {
+  if (!isDesktopClient()) return 'single';
+  if (paneChoice === 'cards') return 'cards';
+  return window.matchMedia(`(min-width: ${PANE_SPLIT_MIN}px)`).matches ? 'split' : 'single';
+}
+
+/** Whether the cards page belongs on screen, either beside the conversation or on its own. */
+export function cardPaneActive() {
+  return effectivePaneLayout() !== 'single' || state.page === 'cards';
+}
+
+function paintPaneButton() {
+  if (!els.paneToggle) return;
+  const alone = effectivePaneLayout() === 'cards';
+  els.paneToggle.title = alone ? '对话和卡片分屏显示' : '对话暂时收起，只看卡片队列';
+  els.paneToggle.setAttribute('aria-label', els.paneToggle.title);
+  els.paneToggle.setAttribute('aria-pressed', alone ? 'true' : 'false');
+}
+
+function paintPages() {
+  const layout = effectivePaneLayout();
+  const split = layout === 'split';
+  const cardsOnly = layout === 'cards';
+  const cards = state.page === 'cards';
+  els.streamPage.classList.toggle('hidden', !split && (cards || cardsOnly));
+  if (!split && !cardsOnly) els.cardsPage.classList.toggle('hidden', !cards);
+  els.tabStream.classList.toggle('active', !cards && !cardsOnly);
+  els.tabCards.classList.toggle('active', cards || cardsOnly);
+
+}
+
+/** Applies the chosen panes, after a change of choice, a resize or the page being built. */
+export function applyPanes() {
+  const layout = effectivePaneLayout();
+  const changed = layout !== appliedPaneLayout;
+  appliedPaneLayout = layout;
+  const app = document.querySelector('.app');
+  if (app) {
+    app.classList.toggle('panes-split', layout === 'split');
+    app.classList.toggle('panes-cards', layout === 'cards');
+    app.classList.toggle('panes-single', layout === 'single');
+  }
+  if (layout === 'cards') state.page = 'cards';
+  else if (changed) state.page = localStorage.getItem('reduction.lastPage') === 'cards' ? 'cards' : 'stream';
+  paintPages();
+  paintPaneButton();
+  if (changed && onPanesChanged) onPanesChanged(layout, changed);
+  if (changed && onPageShown) onPageShown();
+  refreshRenderedDiagnostics();
+}
+
+// ── The space there is to use ────────────────────────────────────────────────────────────────
+// The on-screen keyboard can cover the page without shrinking the window it is laid out in. The
+// app is kept to the part that can be seen, so the one input stays at the bottom, above it.
+
+function fitUsableHeight() {
+  const app = document.querySelector('.app');
+  if (!app) return;
+  const view = window.visualViewport;
+  const windowHeight = window.innerHeight || 0;
+  const wholeScreen = document.documentElement.classList.contains('panel-full') ||
+    document.fullscreenElement != null;
+  // The full-screen switch resizes the window, but the visual viewport can still hold the size
+  // from before the switch for a moment; that leaves the input below the window. The window is
+  // the one to trust there. Otherwise the visible viewport is the smaller one while a keyboard is
+  // up, and it is never larger than the window itself.
+  let height = view && view.height > 0
+    ? (windowHeight > 0 ? Math.min(view.height, windowHeight) : view.height)
+    : windowHeight;
+  if (wholeScreen && windowHeight > 0) height = windowHeight;
+  if (height > 0) app.style.setProperty('--usable-height', height + 'px');
+  else app.style.removeProperty('--usable-height');
+  const rawTop = !wholeScreen && view ? view.offsetTop : 0;
+  const top = Math.max(0, Math.min(rawTop, Math.max(0, windowHeight - height)));
+  app.style.setProperty('--usable-top', top + 'px');
+}
+
+let fitFrame = 0;
+let fitAgain = 0;
+
+/** Reads the height now, and once more after a size change has settled. */
+function scheduleFit() {
+  if (fitFrame) cancelAnimationFrame(fitFrame);
+  fitFrame = requestAnimationFrame(() => {
+    fitFrame = 0;
+    fitUsableHeight();
+  });
+  clearTimeout(fitAgain);
+  fitAgain = setTimeout(fitUsableHeight, 120);
+}
+
+/** Reads the visible height once, and keeps it right as the keyboard, window or zoom changes it. */
+export function initViewport() {
+  fitUsableHeight();
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', fitUsableHeight);
+    window.visualViewport.addEventListener('scroll', fitUsableHeight);
+  }
+  window.addEventListener('resize', scheduleFit);
+  window.addEventListener('orientationchange', scheduleFit);
+  window.addEventListener('pageshow', scheduleFit);
+  // The computer's full-screen switch is a class on the page, not a browser full-screen call.
+  if (document.documentElement) {
+    new MutationObserver(scheduleFit).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class']
+    });
+  }
+  document.addEventListener('fullscreenchange', scheduleFit);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) scheduleFit();
+  });
+}
+
+/** Reads the saved choice once, and keeps the panes right as the window changes. */
+export function initPanes() {
+  try {
+    const saved = localStorage.getItem(PANE_CHOICE_KEY);
+    if (saved === 'cards' || saved === 'split') paneChoice = saved;
+  } catch (_) {}
+  applyPanes();
+  window.addEventListener('resize', applyPanes);
+  const query = window.matchMedia(`(min-width: ${PANE_SPLIT_MIN}px)`);
+  if (query.addEventListener) query.addEventListener('change', applyPanes);
+}
+
+export function setPaneChoice(choice) {
+  paneChoice = choice === 'cards' ? 'cards' : 'split';
+  try { localStorage.setItem(PANE_CHOICE_KEY, paneChoice); } catch (_) {}
+  applyPanes();
+}
+
+export function togglePanes() {
+  setPaneChoice(effectivePaneLayout() === 'cards' ? 'split' : 'cards');
+}
+
+/** Shows one of the two pages: 'stream', what is being said, or 'cards', what is kept. */
+export function showPage(name) {
+  state.page = effectivePaneLayout() === 'cards' || name === 'cards' ? 'cards' : 'stream';
+  localStorage.setItem('reduction.lastPage',state.page);
+  paintPages();
+  if (onPageShown) onPageShown();
+  paintPaneButton();
+  if (state.page === 'stream') restoreChatScroll();
+  refreshRenderedDiagnostics();
+}
+
+export function setStatus(text) {
+  els.status.textContent = text;
+}
+
+export function setPcConnection(state, detail) {
+  const desktop = document.documentElement.classList.contains('desktop-client');
+  const legacyBridge = !!window.Android && typeof window.Android.pcConnectionStatus === 'undefined';
+  const connected = (state === 'connected' || state === 'account-connected') &&
+    (desktop || legacyBridge || (Number.isFinite(detail?.checkedAt) && detail?.validForMs > 0));
+  const connecting = ['connecting', 'checking', 'account-connecting'].includes(state) ||
+    (!connected && ['connected', 'account-connected'].includes(state));
+  const next = connected ? 'online' : connecting ? 'connecting' : 'offline';
+  els.pcPill.classList.remove('offline', 'connecting', 'online');
+  els.pcPill.classList.add(next);
+  const labels = {'pairing-required':'待配对', 'authorization-required':'待授权', unavailable:'不可用', stopped:'已停止'};
+  els.pcPillText.textContent = connected ? (desktop || legacyBridge ? '已连接' : '已验证') : connecting ? '检查中' : labels[state] || '未连接';
+  els.pcPill.title = legacyBridge ? els.pcPillText.textContent : connected && !desktop ? '电脑服务最近验证于 ' + new Date(detail.checkedAt).toLocaleTimeString() :
+    detail?.message || els.pcPillText.textContent;
+}
+
+const libraryStatus = new Map([
+  ['waiting', '等待电脑连接'], ['pairing-required', '已连接电脑，请先配对个人库。'],
+  ['syncing', '正在同步个人库…'], ['synced', '个人库已同步'],
+  ['retry', '个人库同步暂未完成，应用会重试。']
+]);
+const emptyCardStatus = new Map([
+  ['pairing-required', '配对电脑后，这里会显示电脑上的卡片。'],
+  ['syncing', '正在同步电脑上的卡片…'], ['synced', '个人库已同步，当前没有个人卡片。'],
+  ['retry', '卡片同步暂未完成，应用会重试。']
+]);
+let pcLibraryState;
+let pcLibraryProgress;
+
+function showSyncStatus(id, text) {
+  const target = document.getElementById(id);
+  if (!target) return;
+  const source = text ?? '';
+  if (target.dataset.syncMessage !== source) {
+    target.dataset.syncMessage = source;
+    target.textContent = source;
+  }
+  target.classList.toggle('hidden', !text);
+}
+
+function showLibraryProgress(id, visible) {
+  const bar = byId(id);
+  const count = byId(id + 'Count');
+  if (!bar || !count) return;
+  const syncing = pcLibraryState === 'syncing';
+  const { verifiedOriginals: verified, totalOriginals: total } = pcLibraryProgress ?? {};
+  const showCount = visible && syncing && total > 0;
+  bar.classList.toggle('hidden', !visible);
+  count.classList.toggle('hidden', !showCount);
+  count.lastElementChild.textContent = showCount ? verified + ' / ' + total : '';
+  if (visible && pcLibraryState === 'synced') {
+    bar.max = 1;
+    bar.value = 1;
+  } else if (visible && syncing && verified < total) {
+    bar.max = total;
+    bar.value = verified;
+  } else {
+    // The fraction is unavailable before the manifest and while the final transaction commits.
+    bar.removeAttribute('value');
+  }
+}
+
+function committingLibrary() {
+  return pcLibraryState === 'syncing' && pcLibraryProgress &&
+    pcLibraryProgress.verifiedOriginals === pcLibraryProgress.totalOriginals;
+}
+
+export function refreshCardLibrarySync() {
+  const hasCards = state.cards.some(card => !card.locked);
+  const syncing = pcLibraryState === 'syncing';
+  const text = committingLibrary() ? '正在提交个人库…' : emptyCardStatus.get(pcLibraryState);
+  showSyncStatus('cardLibrarySyncStatus', (!hasCards || syncing) ? text : undefined);
+  showLibraryProgress('cardLibraryProgress', syncing || (!hasCards && pcLibraryState === 'synced'));
+}
+
+export function setPcLibraryState(next, progress) {
+  pcLibraryState = next;
+  const { verifiedOriginals: verified, totalOriginals: total } = progress ?? {};
+  pcLibraryProgress = next === 'syncing' && Number.isInteger(verified) && Number.isInteger(total) &&
+    verified >= 0 && verified <= total ? progress : null;
+  showSyncStatus('pcLibraryStatus', committingLibrary() ? '正在提交个人库…' : libraryStatus.get(next));
+  showLibraryProgress('pcLibraryProgress', next === 'syncing' || next === 'synced');
+  refreshCardLibrarySync();
+}
+
+export function setUpdateState(state, version, progress) {
+  const button = document.getElementById('settingsUpdate');
+  if (button && /Android/i.test(navigator.userAgent) && window.Android?.checkUpdate) {
+    button.classList.remove('hidden');
+    button.disabled = ['checking', 'available', 'downloading', 'installing'].includes(state);
+    const labels = {
+      checking: '正在检查更新…',
+      available: '准备自动下载…',
+      downloading: `正在下载 ${progress || 0}%`,
+      ready: `安装更新 ${version || ''}`.trim(),
+      installing: '正在安装…',
+      error: '重试下载更新'
+    };
+    button.textContent = labels[state] || '检查并自动下载更新';
+  }
+  const visible = state === 'available' || state === 'downloading' || state === 'ready';
+  els.updatePill.classList.toggle('hidden', !visible);
+  els.updatePill.classList.remove('available', 'downloading', 'ready');
+  if (!visible) return;
+  els.updatePill.classList.add(state);
+  els.updatePill.disabled = state !== 'ready';
+  els.updatePill.title = version ? `Reduction ${version}` : '软件更新';
+  els.updatePillText.textContent = state === 'available'
+    ? '有新版本'
+    : state === 'downloading'
+      ? (progress ? `下载中 ${progress}%` : '下载中')
+      : '可更新';
+}
+
+const chatScrollKey = 'reduction.chatScroll';
+function restoreChatScroll() {
+  const box = els.messages;
+  const stored = localStorage.getItem(chatScrollKey);
+  requestAnimationFrame(() => {
+    if (box.clientHeight) box.scrollTop = stored === null ? box.scrollHeight : Number(stored);
+  });
+}
+els.messages.addEventListener('scroll', () => {
+  const box = els.messages;
+  if (!box.clientHeight || !box.childElementCount) return;
+  if (box.scrollHeight - box.clientHeight - box.scrollTop < 2) localStorage.removeItem(chatScrollKey);
+  else localStorage.setItem(chatScrollKey,String(box.scrollTop));
+}, {passive:true});
+
+let bottomScrollFrame = 0;
+export function scrollToBottom(force = false, behavior = force ? 'instant' : 'auto') {
+  const box = els.messages;
+  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+  if (!force && !nearBottom) return;
+  if (bottomScrollFrame && !force) return;
+  if (bottomScrollFrame) cancelAnimationFrame(bottomScrollFrame);
+  bottomScrollFrame = 0;
+  if (behavior === 'smooth') {
+    const from = box.scrollTop;
+    const start = performance.now();
+    function advance(now) {
+      const progress = Math.min(1, Math.max(0, (now - start) / 480));
+      const eased = progress * progress * (3 - 2 * progress);
+      const bottom = box.scrollHeight - box.clientHeight;
+      box.scrollTo({ top: from + (bottom - from) * eased, behavior: 'instant' });
+      bottomScrollFrame = progress < 1 ? requestAnimationFrame(advance) : 0;
+    }
+    bottomScrollFrame = requestAnimationFrame(advance);
+    return;
+  }
+  requestAnimationFrame(() => {
+    box.scrollTo({ top: box.scrollHeight, behavior });
+  });
+}
+
+function updateEmptyState() {
+  const hasMessages = state.messages.length > 0;
+  els.emptyState.classList.toggle('hidden', hasMessages);
+  els.messages.style.display = hasMessages ? 'block' : 'none';
+}
+
+import { assistantConfigured, pairedApiRoute } from '../core/settings-defaults.js';
+
+export function updateHint() {
+  const chiefOnly = !assistantConfigured(state.settings)
+    && pairedApiRoute('chief', state.settings.roleModels.chief) === 'desktop';
+  els.composerHint.textContent = chiefOnly ? '使用 @工作区 向主管提问' : '';
+}
+
+export function updateControls() {
+  els.sendBtn.disabled = state.loadingAttachments || (!els.textInput.value.trim() && !(state.pictures && state.pictures.length));
+  els.micBtn.classList.toggle('recording', state.recording);
+}
+
+export function showTextMode() {
+  state.textMode = true;
+  els.voiceMode.classList.add('hidden');
+  els.textMode.classList.remove('hidden');
+  updateControls();
+  setTimeout(() => {
+    try { els.textInput.focus(); } catch (_) {}
+  }, 60);
+}
+
+export function showVoiceMode() {
+  state.textMode = false;
+  try { els.textInput.blur(); } catch (_) {}
+  els.textMode.classList.add('hidden');
+  els.voiceMode.classList.remove('hidden');
+  updateHint();
+  updateControls();
+}
+
+let activeSheet = null;
+let sheetOpener = null;
+
+function handleSheetKey(event) {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    (activeSheet === els.pcSheet ? els.closePc : els.closeSettings).click();
+    return;
+  }
+  if (event.key !== 'Tab') return;
+  const candidates = activeSheet.querySelectorAll('button, input, select, textarea, a[href], summary, [tabindex], [contenteditable=true]');
+  const stops = Array.from(candidates).filter(el => el.tabIndex >= 0 &&
+    !el.matches(':disabled, details:not([open]) > :not(summary), details:not([open]) > :not(summary) *') &&
+    !el.closest('[inert]') && el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
+  const first = stops[0], last = stops[stops.length - 1];
+  if (event.shiftKey ? document.activeElement === first : document.activeElement === last) {
+    event.preventDefault();
+    (event.shiftKey ? last : first)?.focus();
+  }
+}
+
+export function openSheet(sheet, backdrop) {
+  if (!activeSheet) {
+    const opener = document.activeElement;
+    sheetOpener = opener && opener !== document.body ? opener : (sheet === els.pcSheet ? els.pcBtn : els.settingsBtn);
+  } else {
+    activeSheet.removeEventListener('keydown', handleSheetKey);
+    activeSheet.classList.add('hidden');
+    (activeSheet === els.pcSheet ? els.pcBackdrop : els.settingsBackdrop).classList.add('hidden');
+  }
+  activeSheet = sheet;
+  document.querySelector('.app').inert = true;
+  backdrop.classList.remove('hidden');
+  sheet.classList.remove('hidden');
+  sheet.addEventListener('keydown', handleSheetKey);
+  (sheet === els.pcSheet ? els.closePc : els.closeSettings).focus({preventScroll:true});
+}
+
+export function closeSheets() {
+  if (activeSheet) {
+    activeSheet.removeEventListener('keydown', handleSheetKey);
+    activeSheet = null;
+    document.querySelector('.app').inert = false;
+  }
+  for (const element of [
+    els.settingsSheet,
+    els.pcSheet,
+    els.settingsBackdrop,
+    els.pcBackdrop
+  ]) {
+    element.classList.add('hidden');
+  }
+  if (sheetOpener?.isConnected) sheetOpener.focus({preventScroll:true});
+  sheetOpener = null;
+}
+
+export function showRecordingBar(hint) {
+  state.recording = true;
+  els.recordingBar.classList.remove('hidden');
+  els.recordingHint.textContent = hint;
+  els.micBtn.classList.add('recording');
+}
+
+export function setRecordingTime(text) {
+  els.recordingTime.textContent = text;
+}
+
+export function hideRecordingBar() {
+  state.recording = false;
+  clearInterval(state.recTimer);
+  state.recTimer = null;
+  els.recordingBar.classList.add('hidden');
+  els.micBtn.classList.remove('recording');
+}
+
+export function setPcStatus(text, kind) {
+  els.pcStatus.textContent = text;
+  els.pcStatus.classList.remove('ok', 'err');
+  if (kind) els.pcStatus.classList.add(kind);
+}
+
+export function setPcOutput(text) {
+  els.pcOutput.textContent = text || '';
+}
+
+export function setAppInfo(text) {
+  els.appInfo.textContent = text || '';
+}
+
+function createMessageNode(message) {
+  const row = document.createElement('div');
+  row.className = `msg-row ${message.role}`;
+
+  const bubble = document.createElement('div');
+  bubble.className = message.role === 'assistant' ? 'bubble markdown' : 'bubble';
+  if (message.role === 'assistant') {
+    renderAssistantContent(bubble, message.content);
+  } else {
+    appendCardLinkText(bubble, message.content);
+  }
+
+  const trace = document.createElement('div');
+  trace.className = 'tool-trace hidden';
+
+  for (const file of message.attachments || []) {
+    const link = document.createElement('a');
+    link.href = '/message-original/' + encodeURIComponent(message.id) + '/' + encodeURIComponent(file.id);
+    link.download = file.name;
+    link.textContent = file.name;
+    if (['image/jpeg','image/png','image/webp','image/gif'].includes(file.mime)) {
+      const image = document.createElement('img');
+      image.src = link.href;
+      image.alt = file.name;
+      image.loading = 'lazy';
+      link.replaceChildren(image);
+    }
+    link.className = 'message-original';
+    bubble.append(link);
+  }
+  messageMenu.bind(bubble, message);
+  if (message.role === 'assistant') row.appendChild(trace);
+  row.appendChild(bubble);
+  if (message.retryTaskAnswer) {
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'text-btn';
+    retry.textContent = '重试处理';
+    retry.addEventListener('click', () => {
+      if (state.busy) {
+        toast('请等当前回复结束');
+        return;
+      }
+      retry.disabled = true;
+      if (!callBridge('retryTaskAnswer', message.id)) {
+        retry.disabled = false;
+        toast('暂时无法重试，请稍后再试');
+      }
+    });
+    row.appendChild(retry);
+  }
+  return { row, bubble, trace };
+}
+
+/** Draws a reply: the text that is read aloud, as Markdown. */
+export function renderAssistantContent(bubble, text) {
+  if (!bubble) return;
+  const scrollable = '.text-table-scroll, pre, .katex-display';
+  const offsets = Array.from(bubble.querySelectorAll(scrollable), el => el.scrollLeft);
+  bubble.innerHTML = window.ReductionMarkdown.render(text, {breaks:true});
+  formatChatLinks(bubble);
+  layoutTextTables(bubble);
+  if (offsets.some(Boolean)) {
+    bubble.querySelectorAll(scrollable).forEach((el, index) => { if (offsets[index]) el.scrollLeft = offsets[index]; });
+  }
+}
+
+export function appendMessage(role, content) {
+  const message = { role, content };
+  state.messages.push(message);
+  const node = createMessageNode(message);
+  els.messages.appendChild(node.row);
+  updateEmptyState();
+  scrollToBottom(true);
+  return { message, bubble: node.bubble, trace: node.trace };
+}
+
+function formatToolArgs(raw) {
+  try {
+    const value = JSON.parse(raw || '{}');
+    return Object.entries(value)
+      .map(([key, item]) => `${key}: ${typeof item === "string" ? item : JSON.stringify(item)}`)
+      .join('\n');
+  } catch (_) {
+    return String(raw || '');
+  }
+}
+
+function toolSection(label, text) {
+  const section = document.createElement('div');
+  section.className = 'tool-section';
+  const title = document.createElement('div');
+  title.className = 'tool-label';
+  title.textContent = label;
+  const body = document.createElement('div');
+  body.className = 'tool-text';
+  body.textContent = text;
+  section.append(title, body);
+  return section;
+}
+
+function clock(date) {
+  const two = (value) => String(value).padStart(2, '0');
+  return two(date.getHours()) + ':' + two(date.getMinutes());
+}
+
+/** A tool call begins: one line with its summary. What went in is behind a tap. */
+export function addToolTrace(trace, name, summary, argumentsJson) {
+  if (!trace) return;
+  trace.classList.remove('hidden');
+  const line = document.createElement('div');
+  line.className = 'tool-line running';
+  line.dataset.name = name;
+  const head = document.createElement('div');
+  head.className = 'tool-head';
+  const dot = document.createElement('span');
+  dot.className = 'tool-dot';
+  const title = document.createElement('span');
+  title.className = 'tool-summary';
+  title.textContent = summary || name;
+  const time = document.createElement('span');
+  time.className = 'tool-time';
+  time.textContent = '进行中';
+  head.append(dot, title, time);
+  const body = document.createElement('div');
+  body.className = 'tool-body';
+  body.appendChild(toolSection('工具', name));
+  body.appendChild(toolSection('输入', formatToolArgs(argumentsJson)));
+  line.append(head, body);
+  head.addEventListener('click', () => line.classList.toggle('open'));
+  trace.appendChild(line);
+  scrollToBottom();
+}
+
+/** The call is over: the line shows when it finished and whether it worked. */
+export function finishToolTrace(trace, name, durationMs, success, result) {
+  if (!trace) return;
+  const lines = Array.from(trace.querySelectorAll('.tool-line.running'));
+  const line = lines.reverse().find((item) => item.dataset.name === name);
+  if (!line) return;
+  line.classList.remove('running');
+  line.classList.add(success ? 'done' : 'failed');
+  const time = line.querySelector('.tool-time');
+  if (time) time.textContent = (success ? '' : '失败 ') + clock(new Date());
+  const body = line.querySelector('.tool-body');
+  if (!body) return;
+  if (result) body.appendChild(toolSection('输出', String(result)));
+  body.appendChild(toolSection('用时', (durationMs / 1000).toFixed(1) + ' 秒'));
+}
+
+/** The reply ended: a call still marked as running never finished. */
+export function settleToolTrace(trace) {
+  if (!trace) return;
+  for (const line of trace.querySelectorAll('.tool-line.running')) {
+    line.classList.remove('running');
+    line.classList.add('failed');
+    const time = line.querySelector('.tool-time');
+    if (time) time.textContent = '已中断';
+  }
+}
+
+export function removeMessage(message) {
+  const index = state.messages.indexOf(message);
+  if (index >= 0) state.messages.splice(index, 1);
+  renderAll();
+}
+
+export function renderAll() {
+  els.messages.innerHTML = '';
+  for (const message of state.messages) {
+    const node = createMessageNode(message);
+    els.messages.appendChild(node.row);
+    observeRenderedMessage(message, node.row);
+  }
+  updateEmptyState();
+  restoreChatScroll();
+  refreshRenderedDiagnostics();
+}

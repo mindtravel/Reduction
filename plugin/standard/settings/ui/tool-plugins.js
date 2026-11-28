@@ -1,0 +1,415 @@
+import { callBridge } from '../../core/bridge.js';
+import { refreshModelProfiles } from '../../core/settings-defaults.js';
+
+const mikaId = 'mika-phone';
+const mikaDefaultUrl = 'http://127.0.0.1:8765';
+const penAutoStartLabel = 'M6 落笔自动启动';
+
+function mikaSettings(change = {action:'status'}) {
+  const raw = callBridge('mikaPhoneSettings', JSON.stringify(change));
+  if (raw === undefined) return null;
+  const state = JSON.parse(raw);
+  if (!state || typeof state.enabled !== 'boolean' || typeof state.configured !== 'boolean') {
+    throw Error('无法读取 Mika 的连接设置');
+  }
+  return state;
+}
+
+// The library carries provider choices. Each host grants its installed packages access locally.
+export function bindToolPlugins(section, research, desktop) {
+  const catalog = section.querySelector('.plugin-catalog');
+  const message = section.querySelector('[data-plugin-status]');
+  const retry = section.querySelector('[data-retry-plugins]');
+  const desktopPanel = desktop && window.chrome?.webview;
+  const rows = new Map();
+  let busy = false;
+  let known = false;
+  let gazeStatus;
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  async function readOrUpdate(change) {
+    if (!desktop) {
+      const localChange = change?.action || change && (rows.get(change.id)?.local || change.id?.startsWith('ext-'));
+      let local;
+      try { local = callBridge('capabilitySettings', JSON.stringify(localChange ? change : {})); }
+      catch (error) { if (localChange) throw error; }
+      if (localChange && !local) throw Error('本机未能保存扩展包设置');
+      const additions = local ? JSON.parse(local) : [];
+      let mika;
+      try { mika = mikaSettings(); } catch { /* Read other plugins even if Mika settings are unavailable. */ }
+      const selection = callBridge('publicCardPrivacy', localChange ? '' : change?.id || '');
+      if (typeof selection !== 'string') throw Error('无法读取此设备的隐私规则');
+      return (await Promise.all(['tool','device','skill','privacy','harness'].map(async kind => {
+        const response = await fetch(new URL('../../../plugins/' + kind + '-catalog.json', import.meta.url), {cache:'no-store'});
+        if (!response.ok) throw Error('插件清单不可用');
+        const items = await response.json();
+        if (!Array.isArray(items)) throw Error('插件清单格式无效');
+        return items.map(item => item.id === mikaId && mika ? {
+          ...item, kind, enabled:mika.enabled, mika,
+          description:'从 Reduction 对话交办这部手机上的 Mika 任务，查询进度、回答追问或取消任务。',
+        } : {...item,kind,enabled:item.builtIn === true || kind === 'privacy' && item.id === selection});
+      }))).flat().concat(additions);
+    }
+    const url = '/chief/tool-plugins';
+    const options = {method:'POST', headers:{'Content-Type':'application/json','X-Reduction':'1'},
+      body:JSON.stringify(change || {}), cache:'no-store'};
+    const response = await fetch(url, options);
+    if (!response.ok) throw Error('插件清单不可用');
+    const data = await response.json();
+    const entries = data.plugins;
+    if (!Array.isArray(entries) || entries.some(item => typeof item.id !== 'string' ||
+        typeof item.name !== 'string' || typeof item.mark !== 'string' || typeof item.description !== 'string' ||
+        desktop && typeof item.enabled !== 'boolean') || new Set(entries.map(item => item.id)).size !== entries.length) {
+      throw Error('插件清单格式无效');
+    }
+    return entries;
+  }
+
+  const officialMarks = new Set(['zhihu', 'arxiv', 'alphaxiv']);
+
+  function makeMikaConnection(card, row) {
+    const details = element('details', 'plugin-config');
+    details.innerHTML = `
+      <summary><span class="catalog-action">连接设置<span class="catalog-chevron" aria-hidden="true"></span></span></summary>
+      <form class="settings-fields">
+        <small class="settings-wide settings-help">在 Mika 中打开「设置 → 高级 → 连接电脑 → Wi-Fi / VPN」，点「开启网络访问」，再点「复制令牌」。</small>
+        <label class="field settings-wide"><span>本机地址</span><input name="baseUrl" type="url" autocomplete="off" spellcheck="false" required></label>
+        <label class="field settings-wide"><span>访问令牌</span><input name="token" type="password" autocomplete="off" spellcheck="false"></label>
+        <div class="settings-wide settings-actions">
+          <button type="submit" class="secondary-btn" data-mika-save>保存</button>
+          <button type="button" class="secondary-btn" data-mika-check>检查连接</button>
+          <button type="button" class="secondary-btn" data-mika-clear>清除连接</button>
+        </div>
+        <p class="settings-wide" role="status" data-mika-status></p>
+      </form>`;
+    card.append(details);
+    const form = details.querySelector('form');
+    const url = /** @type {HTMLInputElement} */ (form.querySelector('[name=baseUrl]'));
+    const token = /** @type {HTMLInputElement} */ (form.querySelector('[name=token]'));
+    const save = /** @type {HTMLButtonElement} */ (form.querySelector('[data-mika-save]'));
+    const check = /** @type {HTMLButtonElement} */ (form.querySelector('[data-mika-check]'));
+    const clear = /** @type {HTMLButtonElement} */ (form.querySelector('[data-mika-clear]'));
+    const status = form.querySelector('[data-mika-status]');
+    row.mikaForm = {url,token,save,check,clear,status};
+    form.onsubmit = event => {
+      event.preventDefault();
+      const key = token.value.trim();
+      void updateMika(row, {action:'save',baseUrl:url.value.trim(), ...(key ? {token:key} : {})});
+    };
+    check.onclick = () => void updateMika(row, {action:'check'});
+    clear.onclick = () => void updateMika(row, {action:'clear'});
+    form.oninput = controls;
+  }
+
+  function renderMika(row, state, replaceInputs = false) {
+    const form = row.mikaForm;
+    if (replaceInputs || !row.mikaState || form.url.value === row.mikaState.baseUrl) {
+      form.url.value = state.baseUrl || mikaDefaultUrl;
+    }
+    if (replaceInputs) form.token.value = '';
+    form.token.placeholder = state.configured ? '已保存，留空保留' : '';
+    form.status.textContent = state.error || state.message || (state.checking ? '正在检查连接…' : '');
+    row.mikaState = {...state, baseUrl:state.baseUrl || mikaDefaultUrl};
+    row.enabled = state.enabled;
+  }
+
+  async function updateMika(row, change) {
+    if (busy) return;
+    busy = true;
+    const status = row.mikaForm.status;
+    controls();
+    try {
+      let state = mikaSettings(change);
+      if (!state) throw Error('Mika 设置不可用');
+      renderMika(row, state, !state.error && ['save','clear'].includes(change.action));
+      const deadline = Date.now() + 15000;
+      while (change.action === 'check' && state.checking && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        state = mikaSettings();
+        if (!state) throw Error('Mika 设置不可用');
+        renderMika(row, state);
+      }
+      if (state.checking) status.textContent = '检查连接超时，请重试。';
+      else if (!state.error && !state.message) {
+        if (change.action === 'save') status.textContent = '连接已保存。';
+        if (change.action === 'clear') status.textContent = '连接已清除。';
+      }
+    } catch (error) {
+      status.textContent = error.message || 'Mika 设置操作失败。';
+    } finally {
+      busy = false;
+      controls();
+    }
+  }
+
+  function makeRow(item) {
+    const credentials = desktop && item.id === 'alphaxiv' && research;
+    const card = credentials || element('section', 'catalog-card');
+    let heading, icon, description;
+    if (credentials) {
+      heading = card.querySelector('#alphaXivTitle');
+      icon = card.querySelector('.catalog-icon');
+      description = card.querySelector('.catalog-description');
+    } else {
+      const title = element('div', 'catalog-heading');
+      icon = element('span', 'catalog-icon catalog-tool');
+      icon.setAttribute('aria-hidden','true');
+      heading = element('h3');
+      title.append(icon,heading);
+      description = element('p','catalog-description');
+      card.append(title,description);
+    }
+    if (officialMarks.has(item.id) && icon.tagName !== 'IMG') {
+      const image = element('img', 'catalog-icon catalog-brand');
+      image.src = new URL('../../../plugins/icons/' + item.id + '.png', import.meta.url).href;
+      image.alt = '';
+      icon.replaceWith(image);
+      icon = image;
+    }
+    card.dataset.toolPlugin = item.id;
+    card.dataset.kind = item.kind;
+    const row = {card,heading,icon,description};
+    if (desktop && item.id === 'opencode') {
+      const settings = document.getElementById('opencodeSessionSettings');
+      if (settings) {
+        settings.hidden = false;
+        card.append(settings);
+      }
+    }
+    if (!item.package && item.setupUrl) {
+      const guide = element('a','catalog-action','安装与连接指南');
+      guide.href = item.setupUrl;
+      guide.target = '_blank';
+      guide.rel = 'noopener noreferrer';
+      card.append(guide);
+    }
+    if (item.mika) makeMikaConnection(card, row);
+    if (!item.builtIn && !item.sharedOnly && (desktop || item.kind === 'privacy' || item.package || item.local || item.mika)) {
+      row.toggle = element('button','catalog-action tool-plugin-switch');
+      row.toggle.type = 'button';
+      row.toggle.setAttribute('role','switch');
+      row.toggle.onclick = () => item.mika ? updateMika(row, {action:'toggle', enabled:!row.enabled})
+        : update({id:item.id, enabled:!row.enabled, ...(item.package ? {manifestDigest:item.manifestDigest} : {})});
+      card.append(row.toggle);
+      if (desktop && item.id === 'pen-input' && typeof item.autoStart === 'boolean') {
+        const label = element('label','switch-row');
+        row.autoStartInput = element('input');
+        row.autoStartInput.type = 'checkbox';
+        row.autoStartInput.dataset.penAutoStart = '';
+        row.autoStartInput.onchange = () => update({id:item.id,autoStart:row.autoStartInput.checked});
+        label.append(element('span','',penAutoStartLabel),row.autoStartInput);
+        const help = element('p','catalog-description','开启后，在其他应用用 M6 落笔也会打开圈画并开始本地录音。');
+        help.id = 'pen-auto-start-help';
+        row.autoStartInput.setAttribute('aria-describedby', help.id);
+        card.append(label,help);
+      }
+      if (item.package) {
+        const remove = element('button','catalog-action','卸载');
+        remove.type = 'button';
+        remove.onclick = () => { if (window.confirm('卸载 ' + item.name + '？')) update({action:'uninstall',id:item.id}); };
+        card.append(remove);
+        if (item.exclusiveGroup) {
+          row.revoke = element('button','catalog-action','撤销本机授权');
+          row.revoke.type = 'button';
+          row.revoke.onclick = () => update({id:item.id,enabled:false,manifestDigest:item.manifestDigest});
+          card.append(row.revoke);
+        }
+      }
+      if (item.kind === 'device' && item.exclusiveGroup === 'gaze') {
+        if (desktopPanel) {
+          const camera = element('button', 'catalog-action', '摄像头调试');
+          camera.type = 'button';
+          camera.onclick = () => document.querySelector('[aria-controls="cameraDebugSettings"]')?.click();
+          card.append(camera);
+          row.camera = camera;
+        }
+        row.runtime = element('p', 'catalog-description gaze-plugin-status');
+        row.runtime.hidden = true;
+        row.runtime.setAttribute('role', 'status');
+        if (desktopPanel && item.deviceProvider === 'native-gaze') {
+          row.setup = element('button', 'catalog-action gaze-plugin-setup', '安装运行环境');
+          row.setup.type = 'button';
+          row.setup.hidden = true;
+          row.setup.setAttribute('aria-label', '安装 ' + item.name + ' 运行环境');
+          row.setup.onclick = () => desktopPanel.postMessage('gaze:setup:' + item.id);
+          card.append(row.setup);
+        }
+        card.append(row.runtime);
+      }
+    }
+    if (item.package) {
+      const sharedAction = (action) => update({action,id:item.id,version:item.libraryVersion,digest:item.libraryDigest});
+      if (item.libraryVersion && (item.sharedOnly || item.libraryVersion > item.version)) {
+        const acquire = element('button','catalog-action', item.supported === false ? '此设备不支持' :
+          item.sharedOnly ? '从个人库安装' : '从个人库更新至 v'+item.libraryVersion);
+        acquire.type = 'button';
+        acquire.disabled = item.supported === false;
+        acquire.onclick = () => sharedAction(item.sharedOnly ? 'install-shared' : 'update-shared');
+        card.append(acquire);
+      }
+      if (item.libraryVersion) {
+        const forget = element('button','catalog-action','移除库中副本');
+        forget.type = 'button';
+        forget.onclick = () => { if (window.confirm('从个人库移除 ' + item.name + ' 的共享副本？')) sharedAction('forget-shared'); };
+        card.append(forget);
+      }
+    }
+    catalog.append(card);
+    return row;
+  }
+
+  function controls() {
+    retry.disabled = busy;
+    for (const row of rows.values()) {
+      if (!row.toggle) continue;
+      row.toggle.disabled = busy || !known || (row.kind === 'privacy' && !row.packaged || row.requiredSelection || row.id?.startsWith('system-')) && row.enabled;
+      if (row.mikaForm) {
+        const {url,token,save,check,clear} = row.mikaForm;
+        const state = row.mikaState;
+        const dirty = url.value.trim() !== state.baseUrl || token.value !== '';
+        url.disabled = token.disabled = save.disabled = busy || !known;
+        check.disabled = busy || !known || !state.configured || dirty;
+        clear.disabled = busy || !known || (!state.configured && !state.error);
+        row.toggle.disabled ||= !row.enabled && !state.configured;
+      }
+      if (known) row.toggle.setAttribute('aria-checked', String(row.enabled));
+      else row.toggle.removeAttribute('aria-checked');
+      const available = row.locallyEnabled && !row.enabled;
+      row.toggle.textContent = known ? (row.enabled ? '已启用' : available ? '切换至此提供方' : '已停用') : '状态待确认';
+      if (row.revoke) {
+        row.revoke.hidden = !known || !available;
+        row.revoke.disabled = busy || row.revoke.hidden;
+      }
+      if (row.camera) row.camera.hidden = !known || !row.enabled;
+      if (row.autoStartInput) {
+        row.autoStartInput.checked = row.autoStart === true;
+        row.autoStartInput.indeterminate = !known;
+        row.autoStartInput.disabled = busy || !known || !row.enabled || !rows.get('pen-annotation')?.enabled;
+      }
+      if (row.setup) {
+        row.setup.hidden = !known || !row.enabled;
+        row.setup.disabled = busy || row.setup.hidden;
+      }
+    }
+  }
+
+  function renderGazeStatus() {
+    for (const [id, row] of rows) {
+      if (!row.runtime) continue;
+      const state = row.enabled && gazeStatus?.id === id ? gazeStatus : null;
+      const text = row.enabled ? state?.message || '等待摄像头权限与校准' : '';
+      row.runtime.textContent = text;
+      row.runtime.hidden = !text;
+      row.runtime.dataset.availability = state?.state || 'unverified';
+    }
+  }
+
+  function render(entries) {
+    const current = new Set();
+    for (const item of entries) {
+      let row = rows.get(item.id);
+      const revision = [item.sharedOnly,item.version,item.manifestDigest,item.libraryDigest,item.supported,Boolean(item.mika),typeof item.autoStart].join('|');
+      if (row && revision !== row.revision) { row.card.remove(); rows.delete(item.id); row = null; }
+      row ??= makeRow(item);
+      row.revision = revision;
+      row.heading.textContent = item.name;
+      row.description.textContent = item.description + (item.package ? ' · v' + item.version + (item.sharedOnly ? ' · 个人库副本' : '') : '');
+      row.packaged = item.package;
+      row.locallyEnabled = item.locallyEnabled;
+      row.requiredSelection = item.requiredSelection;
+      row.sharedOnly = item.sharedOnly;
+      row.local = item.local;
+      row.id = item.id;
+      if (row.icon.tagName !== 'IMG') row.icon.textContent = item.mark;
+      if (row.toggle) row.toggle.setAttribute('aria-label', item.name+' 启用状态');
+      row.enabled = item.enabled;
+      row.autoStart = item.autoStart;
+      if (item.mika) renderMika(row, item.mika);
+      row.kind = item.kind;
+      if (item.kind === 'privacy') row.description.textContent += ' 所选规则随个人库同步。';
+      if (item.versionConflict) row.description.textContent += ' 库中同版本内容不同，更新需要更高版本号。';
+      current.add(item.id);
+      rows.set(item.id,row);
+    }
+    for (const [id,row] of rows) {
+      if (!current.has(id)) { row.card.remove(); rows.delete(id); }
+    }
+    known = true;
+    refreshModelProfiles(entries.filter(item => item.enabled && item.modelProvider).map(item => item.modelProvider));
+    window.dispatchEvent(new Event('reduction-model-catalog'));
+    if (desktop) {
+      if (gazeStatus && !rows.get(gazeStatus.id)?.enabled) gazeStatus = undefined;
+      renderGazeStatus();
+      window.dispatchEvent(new CustomEvent('reduction-plugins-updated', {detail:entries}));
+    }
+  }
+
+  async function update(change) {
+    if (busy) return;
+    busy = true;
+    const field = typeof change?.autoStart === 'boolean' ? 'autoStart' : 'enabled';
+    const value = change?.[field];
+    const name = field === 'autoStart' ? penAutoStartLabel : change && (change.manifest?.name || rows.get(change.id)?.heading.textContent || '');
+    const saved = name+'已'+(value?'启用':'停用');
+    const lifecycle = change?.action;
+    retry.hidden = true;
+    message.textContent = change ? '正在保存'+name+'设置…' : '正在读取插件清单…';
+    controls();
+    try {
+      render(await readOrUpdate(change));
+      const changedRow = change && rows.get(change.id);
+      if (change && !lifecycle && (changedRow?.[field] !== value ||
+          changedRow?.packaged && changedRow.locallyEnabled !== value)) throw Error('插件状态未生效');
+      message.textContent = lifecycle ? (lifecycle === 'forget-shared' ? name + '的库中副本已移除' :
+        lifecycle === 'uninstall' ? name + '已从本机卸载' : name + '已安装，可启用')
+        : change ? saved : '';
+    } catch (error) {
+      known = false;
+      if (change) {
+        try { render(await readOrUpdate()); } catch { /* The retry button reads the host again. */ }
+      }
+      if (lifecycle) {
+        message.textContent = '扩展包操作失败。' + (error?.message || '');
+        retry.hidden = known;
+      } else if (known) {
+        message.textContent = rows.get(change.id)?.[field] === value
+          ? saved : name+'设置未保存，已显示当前状态。';
+      } else {
+        message.textContent = change ? '保存结果未能确认，请重新读取。' : '无法读取插件清单，请重试。';
+        retry.hidden = false;
+      }
+    } finally {
+      busy = false;
+      controls();
+    }
+  }
+  const file = section.querySelector('[data-capability-file]');
+  const install = section.querySelector('[data-install-capability]');
+  if (install && file) {
+    install.onclick = () => file.click();
+    file.onchange = async () => {
+      const selected = file.files[0];
+      file.value = '';
+      if (!selected) return;
+      try {
+        if (selected.size > 65536) throw Error('扩展包文件过大');
+        const manifest = JSON.parse(await selected.text());
+        await update({action:rows.has(manifest.id) && !rows.get(manifest.id).sharedOnly ? 'update' : 'install', manifest});
+      } catch (error) { message.textContent = error.message; }
+    };
+  }
+  retry.onclick = () => update();
+  if (desktop) window.addEventListener('reduction-gaze-status', ({detail}) => {
+    if (!detail || typeof detail.id !== 'string' || typeof detail.message !== 'string') return;
+    if (known && !rows.get(detail.id)?.enabled) return;
+    gazeStatus = detail;
+    renderGazeStatus();
+  });
+  return () => update();
+}

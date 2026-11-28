@@ -1,0 +1,56 @@
+package com.mindtravel.reduction.desktop
+
+import com.mindtravel.reduction.core.ApiException
+import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.core.HttpStatusException
+import com.mindtravel.reduction.core.NetworkException
+import java.io.EOFException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
+import javax.net.ssl.SSLHandshakeException
+
+/** Retry one network operation while its ticket still owns its execution scope. */
+internal class ChiefNetworkRetry(
+    private val cancellation: CancelSignal,
+    private val checkActive: () -> Unit,
+    private val recordRetry: (Int) -> Unit,
+    private val wait: (CancelSignal, Long) -> Unit = { signal, delay ->
+        val wake = CountDownLatch(1)
+        signal.onCancel(wake::countDown).use { wake.await(delay, TimeUnit.MILLISECONDS) }
+    }
+) {
+    class Exhausted(cause: Exception) : ApiException("连接重试三次后仍失败：" + cause.message, cause) {
+        companion object { const val KIND = "network_retries_exhausted" }
+    }
+
+    fun <T> run(operation: () -> T): T {
+        var retries = 0
+        while (true) {
+            cancellation.ensureActive()
+            checkActive()
+            try {
+                return operation()
+            } catch (error: Exception) {
+                cancellation.ensureActive()
+                if (!transient(error)) throw error
+                if (retries == delays.size) throw Exhausted(error)
+                recordRetry(retries + 1)
+                wait(cancellation, delays[retries++])
+            }
+        }
+    }
+
+    private companion object {
+        val delays = longArrayOf(15_000, 30_000, 60_000)
+        fun transient(error: Exception): Boolean = when (error) {
+            is HttpStatusException -> error.status == 408 || error.status == 429 || error.status in 500..599
+            is NetworkException -> (error.cause as? SSLException)?.let { it is SSLHandshakeException && it.cause is EOFException } ?: true
+            is SocketTimeoutException, is SocketException, is EOFException, is java.net.UnknownHostException -> true
+            is SSLHandshakeException -> error.cause is EOFException
+            else -> false
+        }
+    }
+}

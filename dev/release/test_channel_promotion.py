@@ -1,0 +1,595 @@
+import json
+import os
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+from urllib.request import ProxyHandler, Request, build_opener
+
+import channels
+from android_publish import save
+from android_transport import Transport, parse_android_update_manifest, stable_route_config, windows_release_name
+from channels import fingerprint, publish_sealed
+
+
+class TestHost:
+    host = "fixture"
+
+    def __init__(self, channel):
+        self.channel = channel
+        self.directory = "/files" if channel == "stable" else "/files/beta"
+        self.manifest_url = "https://example.test" + self.directory + "/manifest.json"
+        self.live = None
+        self.files = {}
+        self.uploads = 0
+        self.fail_readback = False
+
+    def manifest_or_none(self):
+        return (self.live, json.loads(self.live)) if self.live is not None else None
+
+    def manifest(self):
+        return self.manifest_or_none()
+
+    def windows_release(self, raw, manifest):
+        return manifest.get("windows")
+
+    def upload(self, folder, baseline, raw, manifest, session, *, seal):
+        actual = fingerprint(self.live) if self.live is not None else None
+        if actual != baseline:
+            raise ValueError("Channel moved")
+        self.uploads += 1
+        names = [manifest["apk"]]
+        if "windows" in seal:
+            name = windows_release_name(manifest)
+            names.extend([json.loads((folder / name).read_bytes())["windows"]["zip"], name])
+        for name in names:
+            self.files[name] = (folder / name).read_bytes()
+        self.live = raw
+
+    def download(self, name, digest, destination, *, expected_size=None):
+        if self.fail_readback:
+            raise OSError("network")
+        save(destination, self.files[name])
+
+
+def candidate(parent, host, *, android_only=False, legacy=False, patch_bytes=None, version="1.2.3", code=19,
+              windows_bytes=b"windows"):
+    folder = parent / host.channel / version
+    folder.mkdir(parents=True)
+    apk, archive = f"Reduction-v{version}.apk", f"Reduction-Windows-x64-v{version}.zip"
+    files = {apk: b"android"}
+    if not android_only:
+        files[archive] = windows_bytes
+    patch_name = f"patch-{code-1}-{code}.bin"
+    if patch_bytes is not None:
+        files[patch_name] = patch_bytes
+    for name, data in files.items():
+        save(folder / name, data)
+    m = dict(versionCode=code, versionName=version, apk=apk, sha256=fingerprint(files[apk]))
+    if patch_bytes is not None:
+        m["patch"] = dict(fromVersionCode=code-1, apk=patch_name, sha256=fingerprint(patch_bytes))
+    origin = dict(channel=host.channel, manifestUrl=host.manifest_url, sourceVersion="7" * 64)
+    windows = None if android_only else dict(zip=archive, sha256=fingerprint(files[archive]), size=len(files[archive]))
+    if legacy:
+        m.update(origin)
+        if android_only:
+            m["releasePlatforms"] = ["android"]
+        else:
+            m["windows"] = windows
+    save(folder / "manifest.json", m)
+    seal = dict(candidate="f" * 64, manifest=fingerprint((folder / "manifest.json").read_bytes()),
+                channel=host.channel, version=version, code=code, url=host.manifest_url, source=origin["sourceVersion"],
+                android=m["sha256"], host=host.host, directory=host.directory,
+                baseline=fingerprint(host.live) if host.live is not None else None)
+    if android_only:
+        seal["platforms"] = ["android"]
+    else:
+        seal["windows"] = windows["sha256"]
+        if not legacy:
+            metadata = folder / windows_release_name(m)
+            save(metadata, dict(schema=1, versionName=m["versionName"], versionCode=m["versionCode"],
+                                manifestSha256=seal["manifest"], windows=windows, **origin))
+            seal["windowsMetadata"] = fingerprint(metadata.read_bytes())
+    save(folder / "seal.json", seal)
+    return folder
+
+
+class ChannelPromotion(unittest.TestCase):
+    def test_fixed_route_failure_does_not_invoke_legacy_route_deployment(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            stage = Path(temporary) / "candidate"
+            stage.mkdir()
+            name = "release-1.2.3.json"
+            (stage / name).write_bytes(b"metadata")
+            transport = Transport.__new__(Transport)
+            transport.channel = "stable"
+            with patch.object(transport, "download", side_effect=subprocess.CalledProcessError(22, ["curl"])) as download, \
+                    patch.object(transport, "remote") as remote, patch.object(transport, "asset_client") as client:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    transport.verify_metadata_before_switch(stage, name, "f" * 64,
+                        {"downloadProtocol": "reduction-public-downloads-v1"}, "a" * 32)
+                download.assert_called_once()
+                remote.assert_not_called()
+                client.assert_not_called()
+
+    def check_public_reads_before_cutover(self, *, corrupt=False, unavailable=False, android_failure=None, windows_corrupt=False):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            public = root / "www"
+            public.mkdir()
+            pointer = public / "manifest.json"
+            old = dict(versionCode=18, versionName="1.2.2", apk="Reduction-v1.2.2.apk",
+                       sha256=fingerprint(b"old APK"))
+            save(pointer, old)
+            baseline = pointer.read_bytes()
+            host = TestHost("stable")
+            host.directory = str(public)
+            host.live = baseline
+            requests = []
+            android_paths = ("/Reduction-v1.2.3.apk", "/patch-18-19.bin")
+
+            class Handler(SimpleHTTPRequestHandler):
+                def do_HEAD(self):
+                    if unavailable and self.path == "/release-1.2.3.json":
+                        self.send_error(405)
+                    else:
+                        super().do_HEAD()
+
+                def do_GET(self):
+                    if self.path in android_paths and not self.headers.get("X-Fixture-Origin"):
+                        requests.append((self.path, self.headers.get("Range")))
+                        if android_failure == (self.path, "206"):
+                            data = (public / self.path.removeprefix("/")).read_bytes()
+                            self.send_response(206)
+                            self.send_header("Content-Length", str(len(data)))
+                            self.send_header("Content-Range", f"bytes 0-{len(data)-1}/{len(data)}")
+                            self.end_headers()
+                            self.wfile.write(data)
+                            return
+                    if unavailable and self.path == "/release-1.2.3.json":
+                        self.send_error(404)
+                    else:
+                        super().do_GET()
+
+                def copyfile(self, source, output):
+                    if windows_corrupt and self.path == "/Reduction-Windows-x64-v1.2.3.zip" and not self.headers.get("X-Fixture-Origin"):
+                        data = source.read()
+                        output.write(bytes([data[0] ^ 255]) + data[1:])
+                        return
+                    if android_failure and self.path == android_failure[0] and not self.headers.get("X-Fixture-Origin"):
+                        data = source.read()
+                        if android_failure[1] == "wrong":
+                            output.write(bytes([data[0] ^ 255]) + data[1:])
+                            return
+                        if android_failure[1] == "truncated":
+                            output.write(data[:-1])
+                            return
+                    if corrupt and self.path == "/release-1.2.3.json" and not self.headers.get("X-Fixture-Origin"):
+                        # Keep the valid JSON and the length advertised by HEAD, but change its source digest.
+                        output.write(source.read().replace(b"7" * 64, b"8" * 64, 1))
+                    else:
+                        super().copyfile(source, output)
+
+                def log_message(self, *args):
+                    pass
+
+            handler = partial(Handler, directory=str(public))
+            with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+                host.manifest_url = f"http://127.0.0.1:{server.server_port}/manifest.json"
+                stage = candidate(root, host, patch_bytes=b"synthetic patch")
+                raw = (stage / "manifest.json").read_bytes()
+                manifest = json.loads(raw)
+                seal = json.loads((stage / "seal.json").read_bytes())
+                sidecar = stage / windows_release_name(manifest)
+                self.assertEqual(sidecar.read_bytes().count(b"7" * 64), 1)
+                transport = Transport.__new__(Transport)
+                transport.channel, transport.host, transport.manifest_url = host.channel, host.host, host.manifest_url
+                transport.base_directory = transport.directory = host.directory
+                transport.windows = False
+                transport.public_curl = ["curl", "--proto", "=http", "--noproxy", "*", "--fail", "--silent", "--show-error"]
+                transport.curl = transport.public_curl + ["-H", "X-Fixture-Origin: 1"]
+                transport.upload_attempts = 1
+
+                # Exercise the actual checksum checks and pointer rename in an isolated local publication root.
+                def local_shell(command):
+                    return subprocess.run(["/bin/sh", "-c", command], check=True, capture_output=True).stdout
+
+                def local_copy(preflight, nonce, source, digest, *, immutable):
+                    shutil.copyfile(source, Path(transport.staging_directory) / nonce / source.name)
+
+                thread = threading.Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    with patch.dict(os.environ, REDUCTION_UPDATE_VERIFY_PUBLIC="1"), \
+                            patch.object(transport, "remote", local_shell), patch.object(transport, "stage_file", local_copy):
+                        rejected = None
+                        try:
+                            transport.upload(stage, fingerprint(baseline), raw, manifest, "a" * 32, seal=seal)
+                        except ValueError as error:
+                            rejected = error
+                    if unavailable:
+                        self.assertEqual(pointer.read_bytes(), baseline)
+                        self.assertIn("--sidecar-version 1.2.3", str(rejected))
+                        return
+                    if windows_corrupt:
+                        self.assertEqual(pointer.read_bytes(), baseline,
+                                         "PUB04 same-length corrupt public Windows ZIP switched the manifest")
+                        self.assertIsNotNone(rejected, "Corrupt public Windows ZIP must reject publication")
+                        return
+                    if android_failure:
+                        failed_path, fault = android_failure
+                        self.assertEqual(pointer.read_bytes(), baseline, "Unusable public Android GET switched the live manifest")
+                        self.assertTrue((Path(transport.staging_directory) / (".release-" + "a" * 32) / "manifest.json").is_file())
+                        self.assertEqual((public / failed_path.removeprefix("/")).read_bytes(),
+                                         (stage / failed_path.removeprefix("/")).read_bytes())
+                        self.assertEqual(requests, [(name, None) for name in android_paths[:android_paths.index(failed_path) + 1]])
+                        self.assertIn("Public Android full download", str(rejected))
+                        self.assertIn(failed_path.removeprefix("/"), str(rejected))
+                        if fault == "206":
+                            self.assertIn("206", str(rejected))
+                        return
+                    # Read the served fixture independently, including after a rejected publication.
+                    public_client = build_opener(ProxyHandler({}))
+                    url = host.manifest_url.removesuffix("manifest.json") + sidecar.name
+                    with public_client.open(Request(url, method="HEAD"), timeout=3) as head:
+                        self.assertEqual(head.status, 200)
+                        self.assertEqual(int(head.headers["Content-Length"]), sidecar.stat().st_size)
+                    with public_client.open(url, timeout=3) as body:
+                        observed = body.read()
+                        self.assertEqual(len(observed), sidecar.stat().st_size)
+                        self.assertEqual(fingerprint(observed) != seal["windowsMetadata"], corrupt)
+                    if corrupt:
+                        self.assertEqual(pointer.read_bytes(), baseline, "Corrupt public GET switched the live manifest")
+                        self.assertIsNotNone(rejected, "Corrupt public metadata must reject publication")
+                    else:
+                        self.assertIsNone(rejected)
+                        self.assertEqual(pointer.read_bytes(), raw)
+                        self.assertEqual(requests, [(name, None) for name in android_paths])
+                finally:
+                    server.shutdown()
+                    thread.join()
+
+    def test_matching_public_windows_metadata_allows_cutover(self):
+        self.check_public_reads_before_cutover()
+
+    def test_same_length_wrong_public_windows_metadata_preserves_previous_pointer(self):
+        self.check_public_reads_before_cutover(corrupt=True)
+
+    def test_same_length_wrong_public_windows_zip_preserves_previous_pointer(self):
+        self.check_public_reads_before_cutover(windows_corrupt=True)
+
+    def test_missing_metadata_route_preserves_pointer_and_names_the_exact_route_command(self):
+        self.check_public_reads_before_cutover(unavailable=True)
+
+    def test_android_full_get_failure_preserves_previous_pointer(self):
+        for path in ("/Reduction-v1.2.3.apk", "/patch-18-19.bin"):
+            for fault in ("wrong", "truncated", "206"):
+                with self.subTest(path=path, fault=fault):
+                    self.check_public_reads_before_cutover(android_failure=(path, fault))
+
+    def test_only_a_missing_approved_stable_route_invokes_the_pinned_helper(self):
+        with tempfile.TemporaryDirectory() as temp:
+            stage = Path(temp)
+            source = b'{"fixture":true}'
+            name = "release-1.2.3.json"
+            (stage / name).write_bytes(source)
+            (stage / "manifest.json").write_bytes(b"old pointer")
+            helper = stage / "publish-proxy.py"
+            helper.write_text("import pathlib, sys\npathlib.Path(__file__).with_suffix('.args').write_text(' '.join(sys.argv[1:]))\n")
+            args = helper.with_suffix(".args")
+            t = Transport.__new__(Transport)
+            t.channel, t.directory = "stable", "/var/www/Reduction"
+            t.manifest_url = "https://ai.7-sunday.com/Reduction/manifest.json"
+            t.windows, t.curl, t.sftp, t.upload_attempts = False, ["fixture-curl"], "fixture-sftp", 1
+            session = "9" * 32
+            missing = subprocess.CalledProcessError(22, "fixture-curl")
+            env = {"REDUCTION_UPDATE_STABLE_ROUTE_HELPER": str(helper),
+                   "REDUCTION_UPDATE_STABLE_ROUTE_CONFIG_SHA256": "c" * 64}
+            def run_local(command):
+                command = command.replace("cd /var/www/Reduction;", "cd " + str(stage) + ";")
+                subprocess.run(["/bin/sh", "-c", command], capture_output=True, check=True)
+            t.remote = run_local
+            with patch.dict(os.environ, env):
+                seal = {"version": "1.2.3", "windowsMetadata": fingerprint(source), "baseline": fingerprint(b"old pointer"),
+                        "metadataRoute": dict(stable_route_config(t), helperSha256=fingerprint(helper.read_bytes()))}
+                def verify():
+                    t.verify_metadata_before_switch(stage, name, fingerprint(source), seal, session)
+                with patch.object(t, "download"), patch.object(t, "remote") as remote:
+                    verify()
+                    remote.assert_not_called()
+                with patch.object(t, "download", side_effect=missing), patch("android_transport.subprocess.check_output", return_value=b"404"):
+                    with self.assertRaisesRegex(ValueError, "desktop approval"):
+                        verify()
+                save(stage / "approved.json", {"review": seal, "transaction": session, "sid": "S-1-5-21"})
+                for status in (b"403", b"500"):
+                    with self.subTest(status=status), patch.object(t, "download", side_effect=missing), \
+                            patch("android_transport.subprocess.check_output", return_value=status), self.assertRaisesRegex(ValueError, "metadata HTTP"):
+                        verify()
+                self.assertFalse(args.exists())
+                with patch.object(t, "download", side_effect=[missing, None]) as get, \
+                        patch("android_transport.subprocess.check_output", return_value=b"404"):
+                    verify()
+                self.assertEqual(get.call_count, 2)
+                self.assertEqual(args.read_text().split(), ["--sidecar-version", "1.2.3", "--expected-sha256", "c" * 64,
+                                 "--evidence", str(stage / ("route-1.2.3-" + session))])
+                args.unlink()
+                helper.write_text(helper.read_text() + "# Changed after sealing\n")
+                with patch.object(t, "download", side_effect=missing), patch("android_transport.subprocess.check_output", return_value=b"405"), \
+                        self.assertRaises(subprocess.CalledProcessError):
+                    verify()
+                self.assertFalse(args.exists())
+
+    def test_reverification_requires_public_bytes_and_keeps_the_last_good_receipt(self):
+        with tempfile.TemporaryDirectory() as temp:
+            host = TestHost("beta")
+            folder = candidate(Path(temp), host)
+            publish_sealed(host, folder, lambda *args: "S-1-5-12345")
+            receipt = (folder / "verified.json").read_bytes()
+            latest = (folder.parent / "latest.json").read_bytes()
+            previous_files = {p.name: p.read_bytes() for p in (folder / "readback").iterdir()}
+            transport = Transport.__new__(Transport)
+            transport.manifest_url = host.manifest_url
+            def missing(name):
+                raise OSError("Public file missing: " + name)
+            transport.length = missing
+            with patch.object(host, "download", transport.download), self.assertRaisesRegex(OSError, "Public file missing"):
+                publish_sealed(host, folder, lambda *args: self.fail("Readback must not request write approval"))
+            self.assertEqual((folder / "verified.json").read_bytes(), receipt)
+            self.assertEqual((folder.parent / "latest.json").read_bytes(), latest)
+            self.assertEqual({p.name: p.read_bytes() for p in (folder / "readback").iterdir()}, previous_files)
+            self.assertEqual(host.uploads, 1)
+
+    def test_prepare_only_reuses_a_verified_copy_of_the_current_public_apk(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            host = TestHost("stable")
+            host.live = b'{"versionCode":18}'
+            folder = candidate(root, host)
+            receipt = publish_sealed(host, folder, lambda *args: "S-1-5-12345")
+            raw, old = host.manifest()
+            cached = folder / "readback" / old["apk"]
+            destination = root / old["apk"]
+            expected = host.files[old["apk"]]
+            for case in ("valid", "corrupt", "missing", "symlink", "directory", "bad-json", "missing-receipt",
+                         "manifest", "version", "code", "channel", "url"):
+                with self.subTest(case=case), patch.object(channels, "STATE", root), \
+                        patch.object(host, "download", wraps=host.download) as download:
+                    record = dict(receipt)
+                    if case in ("version", "code", "channel", "url"):
+                        record[case] = {"version": "1.2.2", "code": 18, "channel": "beta", "url": "https://elsewhere.test"}[case]
+                    save(folder / "verified.json", record)
+                    if case == "missing-receipt":
+                        (folder / "verified.json").unlink()
+                    if case == "bad-json":
+                        (folder / "verified.json").write_bytes(b"{")
+                    if cached.is_dir():
+                        cached.rmdir()
+                    else:
+                        cached.unlink(missing_ok=True)
+                    if case == "directory":
+                        cached.mkdir()
+                    elif case == "symlink":
+                        cached.symlink_to(folder / old["apk"])
+                    elif case != "missing":
+                        cached.write_bytes(b"changed" if case == "corrupt" else expected)
+                    # A new wire manifest may retain the old APK, version and URL.
+                    digest = fingerprint(raw + b" " if case == "manifest" else raw)
+                    channels.prepare_baseline_apk(host, old, digest, destination)
+                    if case == "valid":
+                        download.assert_not_called()
+                        self.assertFalse(destination.samefile(cached))
+                    else:
+                        download.assert_called_once_with(old["apk"], old["sha256"], destination)
+                    self.assertEqual(destination.read_bytes(), expected)
+                    destination.unlink()
+
+    def test_existing_seal_keeps_its_version_code(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            host = TestHost("stable")
+            folder = candidate(root, host)
+            existing = (folder / "seal.json").read_bytes()
+            save(root / "stable/1.2.4/seal.json", dict(channel="stable", version="1.2.4", code=20))
+            with patch.object(channels, "STATE", root), patch.object(channels, "baseline",
+                    side_effect=AssertionError("Existing seals do not allocate a new code")):
+                self.assertEqual(channels.prepare_candidate(host, "1.2.3", "f" * 64), folder)
+            self.assertEqual((folder / "seal.json").read_bytes(), existing)
+
+    def test_version_code_reservations_are_channel_local(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(channels, "STATE", Path(temp)):
+            host = TestHost("beta")
+            self.assertEqual(channels.next_version_code(host, 182), 182)
+            save(Path(temp) / "stable/1.0.142/seal.json", dict(channel="stable", version="1.0.142", code=200))
+            beta = Path(temp) / "beta/1.0.142/seal.json"
+            save(beta, dict(channel="beta", version="1.0.142", code=182))
+            self.assertEqual(channels.next_version_code(host, 182), 183)
+            self.assertEqual(channels.next_version_code(host, 184), 184)
+            save(beta, dict(channel="beta", version="1.0.142", code=True))
+            with self.assertRaisesRegex(ValueError, "Invalid release reservation"):
+                channels.next_version_code(host, 182)
+
+    def test_prepare_projects_signed_candidate_into_an_android_compatible_public_manifest(self):
+        for channel, android_only in (("stable", True), ("stable", False), ("beta", False)):
+            with self.subTest(channel=channel, android_only=android_only), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                host = TestHost(channel)
+                if channel == "stable":
+                    host.manifest_url = "https://ai.7-sunday.com/Reduction/manifest.json"
+                    host.directory = "/var/www/Reduction"
+                host.files["Reduction-v1.2.2.apk"] = b"previous APK"
+                old = dict(versionName="1.2.2", versionCode=18, apk="Reduction-v1.2.2.apk",
+                           sha256=fingerprint(host.files["Reduction-v1.2.2.apk"]))
+                host.live = json.dumps(old).encode()
+                candidate_id, source = "f" * 64, "7" * 64
+                save(root / "internal" / candidate_id / "candidate.json",
+                     dict(candidate=candidate_id, sourceTarSha256="a" * 64, sourceVersion=source))
+                save(root / channel / "1.2.3/seal.json", dict(channel=channel, version="1.2.3", code=19))
+
+                def prepare_android(command, **kwargs):
+                    self.assertEqual(command[command.index("--code") + 1], "20")
+                    baseline_dir = Path(command[command.index("--baseline") + 1])
+                    self.assertEqual((baseline_dir / "manifest.json").read_bytes(), host.live)
+                    self.assertEqual((baseline_dir / old["apk"]).read_bytes(), host.files[old["apk"]])
+                    output = Path(command[command.index("--output") + 1])
+                    apk = output / "Reduction-v1.2.4.apk"
+                    save(apk, b"signed APK")
+                    delta = output / "patch-18-20.bin"
+                    save(delta, b"signed APK patch")
+                    m = dict(versionName="1.2.4", versionCode=20, apk=apk.name, sha256=fingerprint(apk.read_bytes()),
+                             channel=channel, manifestUrl=host.manifest_url, sourceVersion=source,
+                             patch=dict(fromVersionCode=18, apk=delta.name, sha256=fingerprint(delta.read_bytes())))
+                    private = output / "manifest.json"
+                    save(private, m)
+                    save(output / "android-receipt.json", dict(channel=channel, manifestUrl=host.manifest_url,
+                         sourceVersion=source, apkSha256=m["sha256"], manifestSha256=fingerprint(private.read_bytes()),
+                         baselineManifestSha256=fingerprint(host.live)))
+
+                def prepare_windows(_, __, output, version, channel, source_version):
+                    result = output / f"Reduction-Windows-x64-v{version}.zip"
+                    save(result, b"signed Windows ZIP")
+                    return result
+
+                route_env = {"REDUCTION_UPDATE_STABLE_ROUTE_HELPER": "/private/fixture/publish-proxy.py",
+                             "REDUCTION_UPDATE_STABLE_ROUTE_CONFIG_SHA256": "6" * 64}
+                def unpack_fixture(archive, src, expected):
+                    save(src / "services/account/deploy/publish-proxy.py", b"frozen helper")
+                with patch.dict(os.environ, route_env), patch.object(channels, "STATE", root), \
+                        patch.object(channels, "unpack_source", unpack_fixture), \
+                        patch("internal_build.materialize_inputs"), patch.object(channels.subprocess, "run", prepare_android), \
+                        patch("windows_candidate.build_windows", prepare_windows):
+                    folder = channels.prepare_candidate(host, "1.2.4", candidate_id, android_only)
+                raw = (folder / "manifest.json").read_bytes()
+                wire = parse_android_update_manifest(raw)
+                self.assertEqual(wire["versionCode"], 20)
+                self.assertEqual(wire["patch"]["fromVersionCode"], 18)
+                seal = json.loads((folder / "seal.json").read_bytes())
+                self.assertEqual(seal["source"], source)
+                self.assertEqual(seal["downloadProtocol"], "reduction-public-downloads-v1")
+                self.assertEqual(seal["manifest"], fingerprint(raw))
+                metadata = folder / windows_release_name(wire)
+                self.assertEqual(metadata.is_file(), not android_only)
+                if channel == "stable" and not android_only:
+                    self.assertEqual(seal["metadataRoute"], {"helper": route_env["REDUCTION_UPDATE_STABLE_ROUTE_HELPER"],
+                                     "configSha256": "6" * 64, "helperSha256": fingerprint(b"frozen helper")})
+                else:
+                    self.assertNotIn("metadataRoute", seal)
+                if not android_only:
+                    self.assertEqual(seal["windowsMetadata"], fingerprint(metadata.read_bytes()))
+                    self.assertEqual(json.loads(metadata.read_bytes())["manifestSha256"], seal["manifest"])
+
+    def test_android_only_scope_is_reviewed_and_verified_independently(self):
+        with tempfile.TemporaryDirectory() as temp:
+            stable = TestHost("stable")
+            stable.live = b'{"versionCode":18}'
+            folder = candidate(Path(temp), stable, android_only=True)
+            def confirm(review, folder):
+                self.assertEqual(review["platforms"], ["android"])
+                self.assertNotIn("windows", review)
+                return "S-1-5-12345"
+            verified = publish_sealed(stable, folder, confirm)
+            manifest = parse_android_update_manifest(stable.live)
+            self.assertEqual(verified["platforms"], ["android"])
+            self.assertEqual(set(stable.files), {manifest["apk"]})
+
+    def test_legacy_metadata_can_only_be_read_back_after_cutover_and_approval(self):
+        for channel, android_only in (("stable", True), ("beta", False)):
+            with self.subTest(channel=channel), tempfile.TemporaryDirectory() as temp:
+                host = TestHost(channel)
+                if android_only:
+                    host.live = b'{"versionCode":18}'
+                folder = candidate(Path(temp), host, android_only=android_only, legacy=True)
+                deny = lambda *args: self.fail("An old sealed manifest must never request a new approval")
+                with self.assertRaisesRegex(ValueError, "incompatible with installed Android apps"):
+                    publish_sealed(host, folder, deny)
+                raw = (folder / "manifest.json").read_bytes()
+                host.live = raw
+                with self.assertRaisesRegex(ValueError, "incompatible with installed Android apps"):
+                    publish_sealed(host, folder, deny)
+                seal = json.loads((folder / "seal.json").read_bytes())
+                save(folder / "approved.json", dict(review=seal, sid="S-1-5-12345", transaction="3" * 32))
+                host.files = {path.name: path.read_bytes() for path in folder.iterdir() if path.suffix in {".apk", ".zip"}}
+                self.assertEqual(publish_sealed(host, folder, deny)["manifest"], fingerprint(raw))
+                self.assertEqual(host.uploads, 0)
+
+    def test_decline_is_private_and_both_channels_need_separate_consent(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            beta = TestHost("beta")
+            b = candidate(root, beta)
+            def deny(*args):
+                raise ValueError("declined")
+            with self.assertRaisesRegex(ValueError, "declined"):
+                publish_sealed(beta, b, deny)
+            self.assertIsNone(beta.live)
+            self.assertFalse((b / "approved.json").exists())
+            shown = []
+            def yes(review, folder):
+                shown.append((review["channel"], review["android"], review["windows"]))
+                return "S-1-5-12345"
+            publish_sealed(beta, b, yes)
+            self.assertEqual(parse_android_update_manifest(beta.live)["versionName"], "1.2.3")
+            self.assertIn("release-1.2.3.json", beta.files)
+            stable = TestHost("stable")
+            stable.live = b'{"versionCode":18}'
+            s = candidate(root, stable)
+            with self.assertRaisesRegex(ValueError, "declined"):
+                publish_sealed(stable, s, deny)
+            self.assertEqual(stable.uploads, 0)
+            publish_sealed(stable, s, yes)
+            self.assertEqual([v[0] for v in shown], ["beta", "stable"])
+            self.assertEqual(stable.uploads, 1)
+            self.assertEqual(beta.uploads, 1)
+
+    def test_timeout_after_cutover_only_resumes_readback_and_changed_candidate_fails(self):
+        with tempfile.TemporaryDirectory() as temp:
+            host = TestHost("beta")
+            folder = candidate(Path(temp), host)
+            host.fail_readback = True
+            with self.assertRaisesRegex(OSError, "network"):
+                publish_sealed(host, folder, lambda *args: "S-1-5-12345")
+            self.assertFalse((folder / "verified.json").exists())
+            host.fail_readback = False
+            record = publish_sealed(host, folder, lambda *args: self.fail("Already approved"))
+            self.assertEqual(record["manifest"], fingerprint(host.live))
+            self.assertEqual(host.uploads, 1)
+            (folder / json.loads(host.live)["apk"]).write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "bytes changed"):
+                publish_sealed(host, folder, lambda *args: self.fail("Changed artifact"))
+
+    def test_different_baseline_destination_or_review_cannot_be_reused(self):
+        with tempfile.TemporaryDirectory() as temp:
+            host = TestHost("beta")
+            folder = candidate(Path(temp), host)
+            host.live = b'{"versionCode":20}'
+            with self.assertRaisesRegex(ValueError, "baseline moved"):
+                publish_sealed(host, folder, lambda *args: self.fail("Stale version"))
+            host.live = None
+            save(folder / "approved.json", dict(review={"channel": "stable"}, sid="S-1-5-12345"))
+            with self.assertRaisesRegex(ValueError, "Approval belongs"):
+                publish_sealed(host, folder, lambda *args: self.fail("Foreign approval"))
+            host.directory += "/different"
+            with self.assertRaisesRegex(ValueError, "destination changed"):
+                publish_sealed(host, folder, lambda *args: self.fail("Redirected"))
+            self.assertEqual(host.uploads, 0)
+
+    def test_receipt_on_disk_cannot_authorize_a_write_or_republish_a_rollback(self):
+        with tempfile.TemporaryDirectory() as temp:
+            host = TestHost("beta")
+            folder = candidate(Path(temp), host)
+            seal = json.loads((folder / "seal.json").read_bytes())
+            save(folder / "approved.json", dict(review=seal, sid="S-1-5-12345", transaction="3" * 32))
+            def deny(*args):
+                raise ValueError("declined")
+            with self.assertRaisesRegex(ValueError, "declined"):
+                publish_sealed(host, folder, deny)
+            self.assertEqual(host.uploads, 0)
+            publish_sealed(host, folder, lambda *args: "S-1-5-12345")
+            host.live = None
+            with self.assertRaisesRegex(ValueError, "no longer live"):
+                publish_sealed(host, folder, lambda *args: self.fail("Retired candidate"))
+            self.assertEqual(host.uploads, 1)

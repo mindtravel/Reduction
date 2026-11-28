@@ -1,0 +1,11 @@
+task130 release unit test summary
+suite=app:testReleaseUnitTest
+files=44 tests=269 failures=0 errors=0 skipped=2
+
+focused suites:
+com.mindtravel.reduction.feature.chat.model.ContextBudgetTest: tests=9 failures=0 errors=0 skipped=0 time=0.442s
+com.mindtravel.reduction.feature.chat.model.tools.AgentActivityTest: tests=2 failures=0 errors=0 skipped=0 time=0.006s
+com.mindtravel.reduction.feature.chat.model.tools.AgentHarnessTest: tests=28 failures=0 errors=0 skipped=0 time=0.483s
+com.mindtravel.reduction.feature.chat.model.tools.ToolRegistryTest: tests=6 failures=0 errors=0 skipped=0 time=0.003s
+com.mindtravel.reduction.feature.voice.SentenceSplitterTest: tests=7 failures=0 errors=0 skipped=0 time=0.005s
+com.mindtravel.reduction.model.chat.DeepSeekTokenizerTest: tests=1 failures=0 errors=0 skipped=0 time=0.003s

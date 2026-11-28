@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.mindtravel.reduction.model.voice.EnergyVoiceDetectorTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-21T17:24:14" hostname="zongxiliu" time="0.003">
+  <properties/>
+  <testcase name="aSteadyBackgroundRaisesTheFloor" classname="com.mindtravel.reduction.model.voice.EnergyVoiceDetectorTest" time="0.002"/>
+  <testcase name="quietFramesAreNotSpeechAndLoudOnesAre" classname="com.mindtravel.reduction.model.voice.EnergyVoiceDetectorTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

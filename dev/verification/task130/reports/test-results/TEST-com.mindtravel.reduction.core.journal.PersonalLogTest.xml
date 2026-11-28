@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.mindtravel.reduction.core.journal.PersonalLogTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-21T17:24:10" hostname="zongxiliu" time="0.185">
+  <properties/>
+  <testcase name="keysAndTokensNeverEnterTheLog" classname="com.mindtravel.reduction.core.journal.PersonalLogTest" time="0.066"/>
+  <testcase name="nothingEmptyIsKeptAndTheDefaultSessionIsNamed" classname="com.mindtravel.reduction.core.journal.PersonalLogTest" time="0.004"/>
+  <testcase name="oneExchangeKeepsItsAudioMessagesActionsAndCodexSessionInOrder" classname="com.mindtravel.reduction.core.journal.PersonalLogTest" time="0.09"/>
+  <testcase name="theLogSurvivesANewInstanceAndStaysPrivate" classname="com.mindtravel.reduction.core.journal.PersonalLogTest" time="0.014"/>
+  <testcase name="everyKindOfUserStartedAudioIsKept" classname="com.mindtravel.reduction.core.journal.PersonalLogTest" time="0.007"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

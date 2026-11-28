@@ -1,0 +1,28 @@
+html[data-skin="study-letterpress"] {
+  --card-paper-image: linear-gradient(90deg, #a28e6926, transparent 16px);
+  --card-paper-size: auto;
+  color-scheme: light;
+  --bg: #efe9da;
+  --panel: #fcf7e9;
+  --panel-2: #e5dcca;
+  --study-ink: #312820;
+  --study-muted: #645349;
+  --study-accent: #773c3c;
+  --text: var(--study-ink);
+  --muted: var(--study-muted);
+  --accent: var(--study-accent);
+  --border: #bcb09c;
+  --study-user: #eee2d1;
+  --study-on-user: #562b2b;
+  --study-button: #683737;
+  --study-on-button: #fff5e7;
+  --study-radius: 0px;
+  --study-font: "STSong", "Songti SC", SimSun, "Noto Serif CJK SC", serif;
+}
+html[data-skin="study-letterpress"] .app { background: linear-gradient(90deg,#d5c9b4 0, #eee7d8 9px,#f6f0e1 22px,#f6f0e1 96%,#e7ddc9); }
+html[data-skin="study-letterpress"] .topbar { border-bottom: 4px double #72554a; }
+html[data-skin="study-letterpress"] .bubble { background: transparent; border: 0; border-left: 2px solid #a18973; padding-block: 6px; }
+html[data-skin="study-letterpress"] .msg-row.user .bubble { border-block: 1px solid #a18473; border-inline: 0; }
+html[data-skin="study-letterpress"] .directory-row { border-bottom: 1px dotted #9a897e; }
+html[data-skin="study-letterpress"] .tab.active { border-bottom-color: #773c3c; }
+html[data-skin="study-letterpress"] .mic-btn.big { border-radius: 4px 4px 15px 4px; }

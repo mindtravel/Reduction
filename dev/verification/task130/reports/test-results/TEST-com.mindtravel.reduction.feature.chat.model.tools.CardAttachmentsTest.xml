@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.mindtravel.reduction.feature.chat.model.tools.CardAttachmentsTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-11-21T17:24:12" hostname="zongxiliu" time="0.099">
+  <properties/>
+  <testcase name="readingACardGivesItsTextAsItIsAndItsAttachmentsToLookAt" classname="com.mindtravel.reduction.feature.chat.model.tools.CardAttachmentsTest" time="0.02"/>
+  <testcase name="aPdfIsKeptWithItsPagesAndTheyGoWhenItDoes" classname="com.mindtravel.reduction.feature.chat.model.tools.CardAttachmentsTest" time="0.006"/>
+  <testcase name="aDrawingAttachedIsKeptAsItIsAndReadAsItsSourceNotHandedOverAsAPicture" classname="com.mindtravel.reduction.feature.chat.model.tools.CardAttachmentsTest" time="0.006"/>
+  <testcase name="aCardWithNothingAttachedReadsExactlyAsBefore" classname="com.mindtravel.reduction.feature.chat.model.tools.CardAttachmentsTest" time="0.005"/>
+  <testcase name="aPdfNotYetDrawnSaysSoRatherThanShowingNothing" classname="com.mindtravel.reduction.feature.chat.model.tools.CardAttachmentsTest" time="0.006"/>
+  <testcase name="whatAToolHasToShowReachesTheModelRightAfterItsAnswerInTheSameReply" classname="com.mindtravel.reduction.feature.chat.model.tools.CardAttachmentsTest" time="0.023"/>
+  <testcase name="aPictureIsPutIntoACardByTheIdTheProgramGaveItAndAMadeUpIdIsRefused" classname="com.mindtravel.reduction.feature.chat.model.tools.CardAttachmentsTest" time="0.032"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

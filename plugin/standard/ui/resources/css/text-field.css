@@ -1,0 +1,73 @@
+/* Every native form control consumes the active skin's validated field tokens. */
+:root { --text-field-size: var(--type-size-body, 15px); }
+:where(textarea, input:not([type]), input:is([type=text], [type=search], [type=email], [type=url], [type=tel], [type=password], [type=number]), select) {
+  box-sizing: border-box;
+  font-family: var(--font-ui, inherit);
+  font-size: var(--text-field-size);
+  line-height: var(--type-leading-control, 1.5);
+  color: var(--field-ink);
+  background-color: var(--field-surface);
+  background-image: var(--field-texture);
+  background-size: var(--field-texture-size);
+  background-repeat: var(--field-texture-repeat);
+  background-position: left top;
+  border: var(--field-border-width) var(--field-border-style) var(--field-border);
+  border-radius: var(--field-radius);
+  padding: 8px 12px 8px var(--field-padding-start);
+  accent-color: var(--field-highlight);
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+:where(select) {
+  appearance: none;
+  -webkit-appearance: none;
+  min-block-size: 40px;
+  max-inline-size: 100%;
+  padding-inline-end: 38px;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+:where(select:not([multiple]):not([size]), select[size="1"]:not([multiple])) {
+  background-image: linear-gradient(45deg, transparent 50%, var(--field-arrow) 50%),
+    linear-gradient(135deg, var(--field-arrow) 50%, transparent 50%), var(--field-texture);
+  background-size: 5px 5px, 5px 5px, var(--field-texture-size);
+  background-position: right 18px center, right 13px center, left top;
+  background-repeat: no-repeat, no-repeat, var(--field-texture-repeat);
+}
+:where(select[multiple], select[size]:not([size="1"])) { padding-inline-end: 12px; }
+:where(select) :is(option, optgroup) {
+  color: var(--field-ink);
+  background-color: var(--field-surface);
+  font: inherit;
+}
+:where(select) option:checked { color: var(--field-highlight-ink); background-color: var(--field-highlight); }
+:where(select) option:disabled { color: var(--field-disabled-ink); }
+:where(textarea, input)::placeholder { color: var(--field-muted); opacity: 1; }
+@media (hover: hover) {
+  :where(textarea, input:not([type]), input:is([type=text], [type=search], [type=email], [type=url], [type=tel], [type=password], [type=number]), select):enabled:hover {
+    background-color: var(--field-hover);
+  }
+}
+:where(textarea, input:not([type]), input:is([type=text], [type=search], [type=email], [type=url], [type=tel], [type=password], [type=number]), select):focus {
+  border-color: var(--field-focus);
+}
+:where(textarea, input:not([type]), input:is([type=text], [type=search], [type=email], [type=url], [type=tel], [type=password], [type=number]), select):focus-visible {
+  outline: 2px solid var(--field-focus);
+  outline-offset: 2px;
+}
+:where(textarea, input:not([type]), input:is([type=text], [type=search], [type=email], [type=url], [type=tel], [type=password], [type=number]), select):disabled {
+  --field-surface: var(--field-disabled-surface);
+  --field-ink: var(--field-disabled-ink);
+  --field-border: var(--field-disabled-border);
+  --field-arrow: var(--field-disabled-ink);
+  --field-texture: none;
+  opacity: 1;
+  cursor: not-allowed;
+}
+@media (prefers-reduced-motion: reduce) {
+  :where(input, textarea, select) { transition: none; }
+}
+/* Respect the user's high-contrast palette and platform selector instead of drawing a themed arrow. */
+@media (forced-colors: active) {
+  :where(input, textarea, select) { background-image: none; }
+  :where(select) { appearance: auto; padding-inline-end: 12px; }
+}

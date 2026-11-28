@@ -1,0 +1,88 @@
+package com.mindtravel.reduction.hardware.audio
+
+import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.core.audio.PcmInput
+import com.mindtravel.reduction.core.audio.WavCapture
+import java.io.ByteArrayOutputStream
+
+class WavRecorder(private val capture: PcmInput) : WavCapture {
+    private val pcm = ByteArrayOutputStream()
+
+    @Volatile
+    private var recording = false
+
+    private var peak = 0
+    @Volatile private var completedAudio: ByteArray? = null
+
+    override fun access() = capture.access(PcmInput.Route.BUILT_IN)
+
+    override fun startRecording(onFailure: (String) -> Unit): Boolean {
+        if (recording) return true
+        synchronized(pcm) { pcm.reset(); peak = 0 }
+        completedAudio = null
+        recording = true
+
+        val started = capture.start(
+            route = PcmInput.Route.BUILT_IN,
+            onFrame = { frame ->
+                if (recording) {
+                    synchronized(pcm) { writeShortArray(pcm, frame) }
+                }
+            },
+            onFailure = { message ->
+                recording = false
+                completedAudio = synchronized(pcm) { pcm.toByteArray().takeIf { it.isNotEmpty() }?.let(WavEncoder::pcm16ToWav) }
+                Logs.add("Record error: $message")
+                onFailure(message)
+            }
+        )
+        if (!started) recording = false
+        return started
+    }
+
+    override fun stopRecording(): ByteArray? {
+        if (!recording && !capture.isRunning()) return null
+        recording = false
+        capture.stop()
+        val data = synchronized(pcm) {
+            logSignal("stopped")
+            completedAudio = pcm.toByteArray().takeIf { it.isNotEmpty() }?.let(WavEncoder::pcm16ToWav)
+            val captured = if (peak > 0) pcm.toByteArray() else null
+            pcm.reset()
+            peak = 0
+            captured
+        }
+        return data?.let(WavEncoder::pcm16ToWav)
+    }
+
+    override fun cancelRecording() {
+        recording = false
+        capture.cancel()
+        synchronized(pcm) {
+            logSignal("cancelled")
+            completedAudio = pcm.toByteArray().takeIf { it.isNotEmpty() }?.let(WavEncoder::pcm16ToWav)
+            pcm.reset(); peak = 0
+        }
+    }
+
+    override fun isRecording(): Boolean = recording
+    override fun resourceReleased(): Boolean? = capture.resourceReleased()
+    override fun onResourceReleased(observer: () -> Unit): AutoCloseable = capture.onResourceReleased(observer)
+    override fun capturedAudio(): ByteArray? = completedAudio?.copyOf()
+
+    private fun logSignal(outcome:String) {
+        if(pcm.size()==0)return
+        val signal="Microphone $outcome: samples=${pcm.size()/2}, peak=$peak"
+        Logs.add(signal)
+        if(com.mindtravel.reduction.BuildConfig.DEBUG)android.util.Log.d("ReductionAudio",signal)
+    }
+
+    private fun writeShortArray(out: ByteArrayOutputStream, frame: ShortArray) {
+        for (sample in frame) {
+            val value = sample.toInt()
+            peak = maxOf(peak,kotlin.math.abs(value))
+            out.write(value and 0xff)
+            out.write((value shr 8) and 0xff)
+        }
+    }
+}

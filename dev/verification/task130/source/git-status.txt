@@ -1,0 +1,132 @@
+ M README.en.md
+ M README.md
+ M app/build.gradle.kts
+ M app/src/androidTest/java/com/mindtravel/reduction/CardRenderInstrumentation.kt
+ M app/src/main/assets/css/app.css
+ M app/src/main/assets/harness/run-agent.sh
+ M app/src/main/assets/index.html
+ M app/src/main/assets/js/app.js
+ M app/src/main/assets/js/components/html/index.js
+ M app/src/main/assets/js/core/state.js
+ M app/src/main/assets/js/features/cards/cards.js
+ M app/src/main/assets/js/features/chat/pictures.js
+ M app/src/main/assets/js/features/settings/settings-store.js
+ M app/src/main/assets/js/features/settings/settings.js
+ M app/src/main/assets/js/ui/ui.js
+ M app/src/main/java/com/mindtravel/reduction/app/AppCore.kt
+ M app/src/main/java/com/mindtravel/reduction/core/settings/AppSettings.kt
+RM app/src/main/java/com/mindtravel/reduction/feature/chat/model/tools/AgentHarness.kt -> app/src/main/java/com/mindtravel/reduction/core/tool/AgentHarness.kt
+RM app/src/main/java/com/mindtravel/reduction/feature/chat/model/tools/ChatTool.kt -> app/src/main/java/com/mindtravel/reduction/core/tool/ChatTool.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/article/RenderArticleTool.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/chat/data/CardRepository.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/chat/data/HistoryRepository.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/chat/model/CardConflictReview.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/chat/model/ChatCallbacks.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/chat/model/ChatSession.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/chat/model/SystemPrompt.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/chat/model/tools/AgentLedger.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/chat/model/tools/AgentRuns.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/chat/model/tools/CalculatorTool.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/chat/model/tools/CardTools.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/chat/model/tools/ChatToolFactory.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/chat/model/tools/LocalCardTool.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/chat/model/tools/LongResults.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/chat/model/tools/RunAgentTool.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/chat/model/tools/SessionStatusTool.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/chat/model/tools/ToolRegistry.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/chat/model/tools/WebSearchTool.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/chat/ui/ChatController.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/chat/ui/Conversation.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/memo/MemoTool.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/memo/alarm/MemoAlarmReceiver.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/memo/alarm/MemoBootReceiver.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/pc/ui/PcController.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/sync/DataSync.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/voice/PushToTalkSession.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/voice/TurnListener.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/voice/VoiceIo.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/voice/VoiceRuntime.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/voice/wake/WakeWordDetector.kt
+ M app/src/main/java/com/mindtravel/reduction/feature/voice/wake/WakeWordService.kt
+ M app/src/main/java/com/mindtravel/reduction/hardware/update/AssetUpdater.kt
+ M app/src/main/java/com/mindtravel/reduction/hardware/web/CardExport.kt
+ M app/src/main/java/com/mindtravel/reduction/hardware/web/CardPageRenderer.kt
+ M app/src/main/java/com/mindtravel/reduction/model/wake/KeywordSpotterModel.kt
+ M app/src/main/java/com/mindtravel/reduction/ui/activity/MainActivity.kt
+ M app/src/main/java/com/mindtravel/reduction/ui/bridge/AndroidBridge.kt
+ M app/src/main/java/com/mindtravel/reduction/ui/bridge/CardBridge.kt
+ M app/src/main/java/com/mindtravel/reduction/ui/bridge/ChatBridge.kt
+ M app/src/main/java/com/mindtravel/reduction/ui/bridge/PcBridge.kt
+ M app/src/main/java/com/mindtravel/reduction/ui/bridge/SettingsBridge.kt
+ M app/src/main/java/com/mindtravel/reduction/ui/bridge/VoiceBridge.kt
+ M app/src/main/java/com/mindtravel/reduction/ui/di/AppGraph.kt
+ M app/src/main/java/com/mindtravel/reduction/ui/overlay/CardOverlay.kt
+ M app/src/test/java/com/mindtravel/reduction/feature/article/RenderArticleToolTest.kt
+ M app/src/test/java/com/mindtravel/reduction/feature/chat/data/CardRepositoryTest.kt
+ M app/src/test/java/com/mindtravel/reduction/feature/chat/model/SystemPromptTest.kt
+ M app/src/test/java/com/mindtravel/reduction/feature/chat/model/tools/AgentHarnessTest.kt
+ M app/src/test/java/com/mindtravel/reduction/feature/chat/model/tools/LongResultsTest.kt
+ M app/src/test/java/com/mindtravel/reduction/feature/chat/model/tools/PictureReturnLiveTest.kt
+ M app/src/test/java/com/mindtravel/reduction/feature/chat/model/tools/SessionStatusToolTest.kt
+ M app/src/test/java/com/mindtravel/reduction/feature/chat/model/tools/ToolRegistryTest.kt
+ M app/src/test/resources/system-prompt-all.txt
+ M app/src/test/resources/system-prompt-bare.txt
+ M app/src/test/resources/system-prompt-readonly.txt
+ M build.sh
+ M desktop/build.gradle.kts
+ M desktop/src/main/kotlin/com/mindtravel/reduction/desktop/CardBlocksTool.kt
+ M desktop/src/main/kotlin/com/mindtravel/reduction/desktop/CardFiles.kt
+ M desktop/src/main/kotlin/com/mindtravel/reduction/desktop/CardTool.kt
+ M desktop/src/main/kotlin/com/mindtravel/reduction/desktop/CodexSessionTool.kt
+ M desktop/src/main/kotlin/com/mindtravel/reduction/desktop/GitHubTool.kt
+ M desktop/src/main/kotlin/com/mindtravel/reduction/desktop/Main.kt
+ M desktop/src/main/kotlin/com/mindtravel/reduction/desktop/ReductionDevelopmentTool.kt
+ M desktop/src/main/resources/desktop.css
+ M docs/DEVELOPMENT.md
+ M docs/agent-principles.md
+ M gradle.properties
+ M tools/release/make_update.py
+ M tools/release/publish.sh
+ M tools/session/develop.py
+ M tools/ui-preview/run.js
+ M tools/ui-preview/screenshots/01-empty.png
+ M tools/ui-preview/screenshots/12-card-open.png
+?? app/src/main/assets/css/skins.css
+?? app/src/main/assets/js/components/html/source.js
+?? app/src/main/assets/js/core/appearance.js
+?? app/src/main/assets/js/core/settings-defaults.js
+?? app/src/main/assets/js/features/agents/
+?? app/src/main/assets/js/features/chat/author.js
+?? app/src/main/java/com/mindtravel/reduction/core/card/
+?? app/src/main/java/com/mindtravel/reduction/core/events/ReplyObserver.kt
+?? app/src/main/java/com/mindtravel/reduction/core/journal/
+?? app/src/main/java/com/mindtravel/reduction/core/sync/
+?? app/src/main/java/com/mindtravel/reduction/feature/chat/data/ContextCheckpoint.kt
+?? app/src/main/java/com/mindtravel/reduction/feature/chat/model/ContextBudget.kt
+?? app/src/main/java/com/mindtravel/reduction/feature/chat/model/tools/AgentActivity.kt
+?? app/src/main/java/com/mindtravel/reduction/feature/chat/model/tools/AgentScope.kt
+?? app/src/main/java/com/mindtravel/reduction/feature/chat/model/tools/AgentWorkflow.kt
+?? app/src/main/java/com/mindtravel/reduction/feature/memo/data/MemoStoreProvider.kt
+?? app/src/main/java/com/mindtravel/reduction/hardware/pc/PcPublisher.kt
+?? app/src/main/java/com/mindtravel/reduction/model/chat/DeepSeekTokenizer.kt
+?? app/src/main/java/com/mindtravel/reduction/model/chat/SuperAgentGateway.kt
+?? app/src/main/java/com/mindtravel/reduction/ui/overlay/PetOverlay.kt
+?? app/src/main/resources/
+?? app/src/test/java/com/mindtravel/reduction/core/journal/
+?? app/src/test/java/com/mindtravel/reduction/feature/chat/model/ContextBudgetTest.kt
+?? app/src/test/java/com/mindtravel/reduction/feature/chat/model/tools/AgentActivityTest.kt
+?? app/src/test/java/com/mindtravel/reduction/feature/chat/ui/ChatModelRoutingTest.kt
+?? app/src/test/java/com/mindtravel/reduction/hardware/pc/
+?? app/src/test/java/com/mindtravel/reduction/model/chat/DeepSeekTokenizerTest.kt
+?? desktop/src/main/kotlin/com/mindtravel/reduction/desktop/CaptureWindowTool.kt
+?? desktop/src/main/kotlin/com/mindtravel/reduction/desktop/integrations/
+?? docs/failure-attribution.md
+?? docs/failure-ledger.md
+?? docs/prompt-versions/
+?? docs/refactor-evidence.md
+?? docs/site/
+?? skills/
+?? tools/ui-preview/refactor-check.mjs
+?? tools/ui-preview/toolbar-1wV1p3.mjs
+?? tools/ui-preview/undo-0A6uVh.mjs
+?? verification/

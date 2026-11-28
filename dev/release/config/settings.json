@@ -1,0 +1,80 @@
+{
+  "assistantName": "",
+  "wakePhrase": "",
+  "apiKey": "",
+  "roleModels": {
+    "assistant": {
+      "plugin": "deepseek",
+      "deepseek": {
+        "baseUrl": "https://api.deepseek.com",
+        "model": "deepseek-flash",
+        "key": ""
+      },
+      "chatgpt": {
+        "baseUrl": "https://api.openai.com/v1",
+        "model": "",
+        "key": ""
+      },
+      "dsh": {
+        "baseUrl": "",
+        "model": "",
+        "key": ""
+      }
+    },
+    "chief": {
+      "plugin": "deepseek",
+      "deepseek": {
+        "baseUrl": "https://api.deepseek.com",
+        "model": "deepseek-flash",
+        "key": ""
+      },
+      "chatgpt": {
+        "baseUrl": "https://api.openai.com/v1",
+        "model": "",
+        "key": ""
+      },
+      "dsh": {
+        "baseUrl": "",
+        "model": "",
+        "key": ""
+      }
+    },
+    "staff": {
+      "plugin": "deepseek",
+      "deepseek": {
+        "baseUrl": "https://api.deepseek.com",
+        "model": "deepseek-flash",
+        "key": ""
+      },
+      "chatgpt": {
+        "baseUrl": "https://api.openai.com/v1",
+        "model": "",
+        "key": ""
+      },
+      "dsh": {
+        "baseUrl": "",
+        "model": "",
+        "key": ""
+      }
+    }
+  },
+  "voice": "stella",
+  "autoSpeak": true,
+  "pcHost": "",
+  "pcPort": 22,
+  "pcUser": "",
+  "webSearchEnabled": true,
+  "calculatorEnabled": true,
+  "wakeWordEnabled": false,
+  "bargeInEnabled": true,
+  "headsetMicEnabled": false,
+  "opencodeEnabled": false,
+  "opencodeWriteEnabled": false,
+  "opencodeSessionId": "",
+  "pcProject": "",
+  "promptLibrary": {
+    "versions": [],
+    "assistantId": ""
+  },
+  "agentDirectories": []
+}

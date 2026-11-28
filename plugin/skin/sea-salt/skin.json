@@ -1,0 +1,23 @@
+{
+  "zh": "海盐",
+  "en": "Sea Salt",
+  "themeColor": "#edf5f1",
+  "controls": {
+    "surface": "#f9fcfa",
+    "ink": "#172c28",
+    "border": "#80958e",
+    "focus": "#245f53",
+    "arrow": "#245f53",
+    "hover": "#eff3f1",
+    "muted": "#48635c",
+    "disabledSurface": "#e5f0eb",
+    "disabledInk": "#48635c",
+    "disabledBorder": "#a3b5af",
+    "highlight": "#245f53",
+    "highlightInk": "#ffffff",
+    "radius": 10,
+    "borderWidth": 1,
+    "borderStyle": "solid",
+    "texture": "none"
+  }
+}

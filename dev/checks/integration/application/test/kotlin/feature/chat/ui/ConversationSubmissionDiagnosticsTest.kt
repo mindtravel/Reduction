@@ -1,0 +1,190 @@
+package com.mindtravel.reduction.feature.chat.ui
+
+import com.mindtravel.reduction.blockPersonalWrites
+import com.mindtravel.reduction.core.audio.AudioGateway
+import com.mindtravel.reduction.core.events.EventSink
+import com.mindtravel.reduction.core.events.NativeEvent
+import com.mindtravel.reduction.core.settings.AppSettings
+import com.mindtravel.reduction.core.settings.SettingsGateway
+import com.mindtravel.reduction.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.feature.chat.data.CardRepository
+import com.mindtravel.reduction.feature.chat.data.HistoryRepository
+import com.mindtravel.reduction.feature.chat.model.ChatCallbacks
+import com.mindtravel.reduction.feature.chat.model.ChatEngine
+import com.mindtravel.reduction.feature.chat.model.tools.ToolRegistry
+import com.mindtravel.reduction.feature.voice.ReplyStreamer
+import com.mindtravel.reduction.feature.voice.SpeechController
+import com.mindtravel.reduction.hardware.audio.SpeechOutput
+import com.mindtravel.reduction.model.chat.ChatRequest
+import com.mindtravel.reduction.model.voice.TtsCache
+import com.mindtravel.reduction.model.voice.TtsSynthesizer
+import com.mindtravel.reduction.personal.PersonalStore
+import com.mindtravel.reduction.testLibrary
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+class ConversationSubmissionDiagnosticsTest {
+    @get:Rule val temporary = TemporaryFolder()
+
+    @Test fun malformedAttachmentsAndInvalidVoiceIdentityAreRecordedBeforeAnyInputOrModel() {
+        fixture().use { f ->
+            assertFalse(f.conversation.submitWithPictures("original text remains", "[{ malformed"))
+            assertFalse(f.conversation.submitVoice("bad\u0000id", "original voice text", "[]"))
+            assertEquals(0, f.calls.get())
+            assertEquals(2, f.log.traceIds().size)
+            val rows = f.rows()
+            assertEquals(setOf("attachment_invalid", "voice_identity_invalid"), rows.filter { it.first.getString("eventType") == "conversation.submission.finished" }
+                .map { it.second.getString("reason") }.toSet())
+            assertFalse(rows.any { it.first.getString("eventType").startsWith("model.") || it.first.getString("eventType") == "conversation.input.submitted" })
+            val raw = rows.single { it.first.getString("eventType") == "conversation.submission.started" && it.second.getString("source") == "pictures" }.second
+            assertEquals("original text remains", raw.getString("raw"))
+            assertEquals("[{ malformed", f.log.readEvidence(raw.getJSONObject("attachmentRequestRef")).toString(Charsets.UTF_8))
+            assertEquals(0, JSONArray(f.conversation.historyJson()).length())
+        }
+    }
+
+    @Test fun parsedImageBytesSurviveAnAttachmentStorageFailure() {
+        val root = temporary.newFolder()
+        File(root, "card-cache").mkdirs()
+        File(root, "card-cache/draft-media").writeText("block the real media directory")
+        fixture(root).use { f ->
+            val bytes = byteArrayOf(1, 2, 3, 4)
+            val request = JSONArray().put(JSONObject().put("name", "fixture.png").put("mediaType", "image/png")
+                .put("base64", java.util.Base64.getEncoder().encodeToString(bytes))).toString()
+            assertFalse(f.conversation.submitWithPictures("keep my text", request))
+            assertEquals(0, f.calls.get())
+            val rows = f.rows()
+            val parsed = rows.single { it.first.getString("eventType") == "conversation.submission.parsed" }.second
+            assertEquals(1, parsed.getInt("attachmentCount"))
+            assertArrayEquals(bytes, f.log.readEvidence(parsed.getJSONArray("attachments").getJSONObject(0)))
+            val rejected = rows.single { it.first.getString("eventType") == "conversation.submission.finished" }.second
+            assertEquals("attachment_save", rejected.getString("reason"))
+            assertTrue(rejected.getJSONArray("exception").length() > 0)
+            assertEquals(0, JSONArray(f.conversation.historyJson()).length())
+        }
+    }
+
+    @Test fun unreadableHistoryAndVoiceReceiptFailuresStillCloseTheirSubmissionAttempt() {
+        val root = temporary.newFolder()
+        val store = testLibrary(root)
+        store.transaction { setMeta("history.header", "[{") }
+        fixture(root, store).use { f ->
+            assertFalse(f.conversation.submitVoice("unreadable-history", "keep input", "[]"))
+            val terminal = f.rows().single { it.first.getString("eventType") == "conversation.submission.finished" }.second
+            assertEquals("history_read", terminal.getString("reason"))
+            assertEquals(0, f.calls.get())
+        }
+        fixture().use { f ->
+            val id = "broken-receipt"
+            val receipt = HistoryRepository.VoiceSubmission(id, "0".repeat(64))
+            f.store.transaction { setMeta(receipt.receiptKey, "malformed receipt") }
+            assertFalse(f.conversation.submitVoice(id, "keep this input too", "[]"))
+            val terminal = f.rows().single { it.first.getString("eventType") == "conversation.submission.finished" }.second
+            assertEquals("voice_receipt_read", terminal.getString("reason"))
+            assertTrue(terminal.getJSONArray("exception").length() > 0)
+            assertEquals(0, f.calls.get())
+        }
+    }
+
+    @Test fun duplicateConflictAndClearedReceiptsDoNotReopenTheAcceptedInputLifecycle() {
+        fixture().use { f ->
+            val id = "same-recording"
+            assertTrue(f.conversation.submitVoice(id, "original recording", "[]"))
+            assertNotNull(f.replies.poll(5, TimeUnit.SECONDS))
+            assertTrue(f.conversation.submitVoice(id, "original recording", "[]"))
+            assertFalse(f.conversation.submitVoice(id, "changed recording", "[]"))
+            assertTrue(f.conversation.clear())
+            assertFalse(f.conversation.submitVoice(id, "original recording", "[]"))
+            assertEquals(1, f.calls.get())
+            assertEquals(1, f.log.traceIds().size)
+            val rows = f.rows()
+            val types = rows.map { it.first.getString("eventType") }
+            assertEquals(1, types.count { it == "trace.started" })
+            assertEquals(1, types.count { it == "conversation.input.submitted" })
+            assertEquals(1, types.count { it == "conversation.input.persisted" })
+            val starts = rows.filter { it.first.getString("eventType") == "conversation.submission.started" }
+            val ends = rows.filter { it.first.getString("eventType") == "conversation.submission.finished" }
+            assertEquals(4, starts.size)
+            assertEquals(starts.map { it.first.getString("spanId") }.toSet(), ends.map { it.first.getString("spanId") }.toSet())
+            assertEquals(setOf("input_accepted", "already_saved", "voice_conflict", "voice_cleared"), ends.map { it.second.getString("reason") }.toSet())
+        }
+    }
+
+    @Test fun failedPersistenceThenSameVoiceRetryHasSeparateInputAttemptsAndKeepsOriginalSubmissionText() {
+        fixture().use { f ->
+            f.history.diagnosticConversationId()
+            val id = "retry-after-save-failure"
+            blockPersonalWrites(f.root, "content_parts").use {
+                assertFalse(f.conversation.submitVoice(id, " original raw input ", "[]"))
+            }
+            assertEquals(0, f.calls.get())
+            assertTrue(f.conversation.submitVoice(id, " original raw input ", "[]"))
+            assertNotNull(f.replies.poll(5, TimeUnit.SECONDS))
+            val rows = f.rows()
+            val starts = rows.filter { it.first.getString("eventType") == "conversation.input.submitted" }
+            val refused = rows.single { it.first.getString("eventType") == "conversation.input.rejected" }
+            val stored = rows.single { it.first.getString("eventType") == "conversation.input.persisted" }
+            assertEquals(2, starts.size)
+            assertNotEquals(starts[0].first.getString("spanId"), starts[1].first.getString("spanId"))
+            assertEquals(starts[0].first.getString("spanId"), refused.first.getString("spanId"))
+            assertEquals(starts[1].first.getString("spanId"), stored.first.getString("spanId"))
+            assertEquals("original raw input", stored.second.getString("text"))
+            assertTrue(rows.filter { it.first.getString("eventType") == "conversation.submission.started" }
+                .all { it.second.getString("raw") == " original raw input " })
+            assertEquals(1, f.calls.get())
+        }
+    }
+
+    private class Fixture(val root: File, val store: PersonalStore, val log: DiagnosticLog, val history: HistoryRepository,
+                          val conversation: Conversation, val calls: AtomicInteger, val replies: LinkedBlockingQueue<String>) : AutoCloseable {
+        fun rows(): List<Pair<JSONObject, JSONObject>> = log.traceIds().flatMap { trace ->
+            val events = log.readTrace(trace)
+            (0 until events.length()).map { index -> val event = events.getJSONObject(index)
+                event to JSONObject(log.readEvidence(event.getJSONObject("dataRef")).toString(Charsets.UTF_8)) }
+        }
+        override fun close() = log.close()
+    }
+
+    private fun fixture(root: File = temporary.newFolder(), store: PersonalStore = testLibrary(root)): Fixture {
+        val log = DiagnosticLog(File(root, "diagnostics"), build = "submission-fixture")
+        val history = HistoryRepository(store, File(root, "conversation.context")) { log }
+        val settings = object : SettingsGateway {
+            override fun load() = AppSettings(autoSpeak = false).let { value ->
+                value.copy(roleModels = value.roleModels.copy(assistant = value.roleModels.assistant.copy(plugin = "dot-astra"))) }
+        }
+        val emitter = object : EventSink { override fun emit(event: NativeEvent) = Unit }
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val audio = object : AudioGateway {
+            override fun transcribe(apiKey: String, wav: ByteArray): String = error("No transcription expected")
+            override fun synthesize(apiKey: String, text: String, voice: String): ByteArray = error("No speech expected")
+        }
+        val output = object : SpeechOutput {
+            override fun start(onStart: () -> Unit, onDone: () -> Unit): Long = error("No playback expected")
+            override suspend fun send(pcm: ByteArray, token: Long): Boolean = error("No playback expected")
+            override fun finish(token: Long) = Unit
+            override fun stop() = Unit
+        }
+        val cache = TtsCache(File(root, "tts"))
+        val speech = SpeechController(settings, ReplyStreamer(TtsSynthesizer(audio, cache), output, scope), cache, emitter)
+        val calls = AtomicInteger()
+        val replies = LinkedBlockingQueue<String>()
+        val engine = object : ChatEngine {
+            override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
+                calls.incrementAndGet(); callbacks.onCompleted("fixture reply"); replies.put(request.turnId)
+            }
+        }
+        val controller = ChatController(settings, engine, speech = speech, say = {}, emitter = emitter, scope = scope)
+        val conversation = Conversation(settings, history, CardRepository(store, File(root, "card-cache")), controller, emitter, { "2026-11-28" })
+        return Fixture(root, store, log, history, conversation, calls, replies)
+    }
+}

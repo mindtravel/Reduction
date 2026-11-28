@@ -1,0 +1,69 @@
+  <div class="backdrop hidden" id="pcBackdrop"></div>
+  <div class="sheet hidden" id="pcSheet" role="dialog" aria-modal="true" aria-labelledby="pcTitle">
+    <div class="sheet-header">
+      <div class="sheet-title" id="pcTitle">电脑连接</div>
+      <button class="icon-btn" id="closePc" aria-label="关闭">×</button>
+    </div>
+    <div class="sheet-body">
+      <form id="phoneInvitationForm" class="pc-invitation" data-platform="android" novalidate>
+        <p id="phoneInvitationHelp">登录后填写电脑上五分钟内生成的连接码。</p>
+        <label class="field">
+          <span>电脑上的一次性连接码</span>
+          <input id="libraryInvitationCode" type="password" autocapitalize="none" spellcheck="false" autocomplete="off" enterkeyhint="go" aria-describedby="phoneInvitationHelp joinDesktopStatus" />
+        </label>
+        <button class="primary-btn" type="submit" id="joinDesktopLibrary">连接电脑</button>
+        <button class="secondary-btn" type="button" id="scanDesktopPairingCode" hidden>扫描电脑二维码</button>
+        <div id="joinDesktopStatus" role="status" aria-live="polite"></div>
+        <button class="secondary-btn" type="button" id="pcAccountSignIn" hidden>前往账户登录</button>
+      </form>
+      <div class="app-info hidden" id="pcLibraryStatus" role="status" data-platform="android"></div>
+      <progress class="library-sync-progress hidden" id="pcLibraryProgress" max="1" aria-labelledby="pcLibraryStatus" data-platform="android"></progress>
+      <div class="library-sync-count hidden" id="pcLibraryProgressCount" data-platform="android"><span>已校验原件</span> <span translate="no"></span></div>
+      <details id="pcConnectionSettings" class="pc-connection-settings">
+        <summary>连接设置（SSH）</summary>
+        <div class="pc-connection-fields">
+      <button class="secondary-btn" type="button" id="pcUseSsh" hidden>改用已有 SSH 连接</button>
+      <div class="pc-status" id="pcStatus">未连接</div>
+
+      <label class="field">
+        <span>SSH 主机（域名或 IP）</span>
+        <input id="pcHostInput" placeholder="例如 203.0.113.10" autocomplete="off" />
+      </label>
+
+      <label class="field">
+        <span>SSH 端口</span>
+        <input id="pcPortInput" type="number" inputmode="numeric" value="22" min="1" max="65535" />
+      </label>
+
+      <label class="field">
+        <span>SSH 用户</span>
+        <input id="pcUserInput" placeholder="SSH 用户名" autocomplete="off" />
+      </label>
+
+      <div class="actions">
+        <button class="secondary-btn" id="pcTest">连接测试</button>
+        <button class="secondary-btn" id="pcCopyKey">复制公钥</button>
+      </div>
+
+      <label class="field">
+        <span>可信主机指纹</span>
+        <input id="pcHostFingerprint" placeholder="SHA256:…" autocomplete="off" autocapitalize="none" spellcheck="false" />
+      </label>
+      <div class="app-info">在服务器控制台或向管理员核对 SHA256 主机指纹。将此手机的公钥加入该 SSH 账户后，输入指纹进行配对。</div>
+      <button class="secondary-btn" type="button" id="pcPair">核对指纹并配对</button>
+
+      <label class="field" style="margin-top:16px;">
+        <span>执行命令</span>
+        <input id="pcCommandInput" placeholder="例如 notepad" autocomplete="off" />
+      </label>
+
+      <button class="secondary-btn" id="pcPublish">构建双端内部版</button>
+      <pre id="pcPublishOutput" class="hidden"></pre>
+      <button class="primary-btn" id="pcRunCommand">执行命令</button>
+
+      <div class="pc-output" id="pcOutput"></div>
+        </div>
+      </details>
+    </div>
+  </div>
+

@@ -1,0 +1,51 @@
+    <section class="page hidden" id="cardsPage">
+<!-- reduction:include tasks.progress -->      <p class="app-info hidden" id="cardLibrarySyncStatus" role="status" data-platform="android"></p>
+      <progress class="library-sync-progress hidden" id="cardLibraryProgress" max="1" aria-labelledby="cardLibrarySyncStatus" data-platform="android"></progress>
+      <div class="library-sync-count hidden" id="cardLibraryProgressCount" data-platform="android"><span>已校验原件</span> <span translate="no"></span></div>
+      <div class="card-list" id="cardList"></div>
+      <div class="card-library-actions">
+        <button type="button" id="openCardTrash">回收站</button>
+        <button type="button" id="openCardWorkspace">卡片工作区</button>
+        <button type="button" id="cardNew" class="add-action add-action-card">新增卡片</button>
+      </div>
+    </section>
+    <!-- A card that is open. It lies under the tabs like the other two pages, so that the tabs stay where they are. -->
+    <section class="page card-page hidden" id="cardPage">
+      <!-- What can be done with the card. Where it is, and the way back, are in the row of tabs above. -->
+      <div class="card-page-tools" id="cardTools">
+        <button type="button" class="text-btn" id="cardBackToDirectory" aria-label="返回目录">&lt;</button>
+        <button type="button" class="text-btn" id="cardSourceEdit" hidden>编辑文件</button>
+        <select class="text-btn" id="cardSourceReader" aria-label="阅读方式" hidden></select>
+        <button class="text-btn" id="compareCards">双卡对照</button>
+        <button class="text-btn" type="button" id="cardOrganize" hidden>整理</button>
+        <button class="text-btn" id="cardFloat">悬浮</button>
+        <label class="card-export text-btn">导出 ▾<select id="cardExport" aria-label="导出卡片"><option value="">选择格式</option></select></label>
+        <button class="text-btn" id="cardCopy" title="复制正文">复制</button>
+        <button class="text-btn" id="cardSuggestions" type="button">修改建议</button>
+        <button class="text-btn" id="cardAttach" title="添加附件">附件</button>
+        <button class="text-btn" type="button" id="cardPdf" title="插入多语言 PDF 组件">多语言 PDF</button>
+        <button type="button" class="text-btn" id="cardMove">移动</button>
+        <button class="text-btn" id="cardDelete" title="删除卡片">删除</button>
+        <button type="button" class="text-btn" id="cardPresent" hidden>演示</button>
+        <button type="button" class="text-btn hidden" id="cardLocate" title="在文件管理器中定位原件">定位</button>
+      </div>
+        <label class="field hidden" id="cardNameField">
+          <span>名称</span>
+          <input id="cardNameInput" placeholder="比如：科研想法/检索（“/”前面是文件夹）" autocomplete="off" maxlength="60" />
+        </label>
+      <div class="card-read markdown" id="cardBody"><div id="cardLivePreview"></div></div>
+      <div class="card-plan hidden" id="cardPlan"></div>
+      <div class="card-editor hidden" id="cardEditor">
+
+        <textarea hidden class="hidden" id="cardText" aria-hidden="true"></textarea>
+        <input class="hidden" id="cardMediaInput" type="file" multiple />
+        <small id="cardSaveState" role="status"></small>
+      </div>
+    </section>
+
+    <dialog id="cardWorkspace" class="dock-dialog" aria-label="卡片工作区">
+      <header class="dock-toolbar"><strong>卡片工作区</strong><button type="button" class="secondary-btn" id="dockAdd">添加卡片</button>
+        <button type="button" class="icon-btn" id="dockDone" aria-label="关闭工作区">×</button></header>
+      <div id="dockHost" class="dock-host"></div>
+    </dialog>
+

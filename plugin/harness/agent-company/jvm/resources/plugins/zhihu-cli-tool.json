@@ -1,0 +1,86 @@
+{
+  "type": "function",
+  "name": "zhihu_cli",
+  "description": "调用知乎官方 CLI。搜索与回答摘要保留原始链接。本人创作、关注和收藏仅在用户要求查看本人数据时使用。status 检查本地版本。",
+  "strict": false,
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "操作",
+        "enum": [
+          "status",
+          "hot",
+          "search_zhihu",
+          "search_global",
+          "answer",
+          "recommend",
+          "question_answers",
+          "my_contents",
+          "my_followees",
+          "my_favorites"
+        ]
+      },
+      "query": {
+        "type": "string",
+        "description": "搜索或直答的问题；推荐可选主题"
+      },
+      "url": {
+        "type": "string",
+        "description": "question_answers 的知乎问题链接"
+      },
+      "limit": {
+        "type": "integer",
+        "description": "返回条数",
+        "minimum": 1,
+        "maximum": 50
+      },
+      "offset": {
+        "type": "integer",
+        "description": "本人创作、关注或问题回答的分页起点",
+        "minimum": 0
+      },
+      "model": {
+        "type": "string",
+        "description": "直答模型",
+        "enum": [
+          "zhida-fast-1p5",
+          "zhida-thinking-1p5",
+          "zhida-agent"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "description": "本人创作类型",
+        "enum": [
+          "all",
+          "article",
+          "answer",
+          "zvideo",
+          "pin",
+          "question"
+        ]
+      },
+      "sort": {
+        "type": "string",
+        "description": "本人创作排序",
+        "enum": [
+          "ts",
+          "like_count"
+        ]
+      },
+      "order": {
+        "type": "string",
+        "description": "本人创作顺序",
+        "enum": [
+          "desc",
+          "asc"
+        ]
+      }
+    },
+    "required": [
+      "action"
+    ]
+  }
+}

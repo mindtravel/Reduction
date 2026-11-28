@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "prompts": [
+    "shared",
+    "team/delivery",
+    "roles/staff",
+    "roles/reviewer",
+    "handoff/dispatch",
+    "handoff/review",
+    "handoff/background"
+  ],
+  "skills": [
+    "reduction-evidence",
+    "reduction-workspace"
+  ],
+  "featureSkills": [
+    "pen-annotation"
+  ],
+  "profiles": {
+    "staff": [
+      "shared",
+      "roles/staff",
+      "handoff/dispatch",
+      "team/delivery"
+    ],
+    "reviewer": [
+      "shared",
+      "roles/reviewer",
+      "handoff/review",
+      "team/delivery"
+    ]
+  },
+  "promptSources": {
+    "shared": "plugin/harness/agent-company/resources/prompts/shared.md",
+    "team/delivery": "plugin/harness/agent-company/resources/prompts/team/delivery.md",
+    "roles/staff": "plugin/harness/agent-company/resources/prompts/roles/staff.md",
+    "roles/reviewer": "plugin/harness/agent-company/resources/prompts/roles/reviewer.md",
+    "handoff/dispatch": "plugin/harness/agent-company/resources/prompts/handoff/dispatch.md",
+    "handoff/review": "plugin/harness/agent-company/resources/prompts/handoff/review.md",
+    "handoff/background": "plugin/harness/agent-company/resources/prompts/handoff/background.md"
+  },
+  "workflowPrompts": [
+    {
+      "name": "assistant-dialogue",
+      "source": "plugin/standard/chat/resources/prompts/workflow/assistant-dialogue.txt"
+    },
+    {
+      "name": "assistant",
+      "source": "plugin/standard/chat/resources/prompts/workflow/assistant.txt"
+    },
+    {
+      "name": "card-conflict",
+      "source": "plugin/standard/cards/resources/prompts/workflow/card-conflict.txt"
+    },
+    {
+      "name": "chat",
+      "source": "plugin/standard/chat/resources/prompts/workflow/chat.txt"
+    },
+    {
+      "name": "consult",
+      "source": "plugin/standard/chat/resources/prompts/workflow/consult.txt"
+    },
+    {
+      "name": "delegate",
+      "source": "plugin/harness/agent-company/resources/prompts/workflow/delegate.txt"
+    },
+    {
+      "name": "dictation",
+      "source": "plugin/standard/voice/resources/prompts/workflow/dictation.txt"
+    },
+    {
+      "name": "handoff",
+      "source": "plugin/harness/agent-company/resources/prompts/workflow/handoff.txt"
+    },
+    {
+      "name": "organize",
+      "source": "plugin/harness/agent-company/resources/prompts/workflow/organize.txt"
+    },
+    {
+      "name": "personal-card",
+      "source": "plugin/harness/agent-company/resources/prompts/workflow/personal-card.txt"
+    },
+    {
+      "name": "plan",
+      "source": "plugin/harness/agent-company/resources/prompts/workflow/plan.txt"
+    },
+    {
+      "name": "question-wording",
+      "source": "plugin/harness/agent-company/resources/prompts/workflow/question-wording.txt"
+    },
+    {
+      "name": "read",
+      "source": "plugin/harness/agent-company/resources/prompts/workflow/read.txt"
+    },
+    {
+      "name": "report",
+      "source": "plugin/harness/agent-company/resources/prompts/workflow/report.txt"
+    },
+    {
+      "name": "staff-skills",
+      "source": "plugin/harness/agent-company/resources/prompts/workflow/staff-skills.txt"
+    },
+    {
+      "name": "work",
+      "source": "plugin/harness/agent-company/resources/prompts/workflow/work.txt"
+    }
+  ]
+}

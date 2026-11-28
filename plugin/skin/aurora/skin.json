@@ -1,0 +1,24 @@
+{
+  "zh": "极光彩玻",
+  "en": "Aurora glass",
+  "themeColor": "#101830",
+  "order": 2,
+  "controls": {
+    "surface": "#191919",
+    "ink": "#f4f7ff",
+    "border": "#656567",
+    "focus": "#99f3df",
+    "arrow": "#99f3df",
+    "hover": "#232323",
+    "muted": "#c1cde3",
+    "disabledSurface": "#222222",
+    "disabledInk": "#c1cde3",
+    "disabledBorder": "#4e4e4f",
+    "highlight": "#99f3df",
+    "highlightInk": "#000000",
+    "radius": 9,
+    "borderWidth": 1,
+    "borderStyle": "solid",
+    "texture": "none"
+  }
+}

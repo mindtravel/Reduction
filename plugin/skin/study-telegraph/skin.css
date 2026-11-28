@@ -1,0 +1,31 @@
+html[data-skin="study-telegraph"] {
+  color-scheme: light;
+  --bg: #f6e6bd;
+  --panel: #fae8b7;
+  --panel-2: #ddc797;
+  --study-ink: #352c1e;
+  --study-muted: #574b38;
+  --study-accent: #794628;
+  --text: var(--study-ink);
+  --muted: var(--study-muted);
+  --accent: var(--study-accent);
+  --border: #ab9269;
+  --study-user: #e3cca0;
+  --study-on-user: #392f21;
+  --study-button: #e8c37c;
+  --study-on-button: #392b1d;
+  --study-radius: 1px;
+  --font-body: "Courier New", "Microsoft YaHei", monospace;
+  --study-size: 1rem;
+  --card-paper-image: linear-gradient(#fae8b7,#fae8b7);
+}
+html[data-skin="study-telegraph"] .app { background-color:#302b24; background-image:repeating-linear-gradient(135deg,transparent 0 6px,#ffffff05 6px 7px); }
+html[data-skin="study-telegraph"] .topbar { background:var(--panel); border-bottom:4px double #584b36; }
+html[data-skin="study-telegraph"] .messages::before { content:""; display:block; width:78%; height:24px; margin:3px 0 14px; background:#efdaaa url("../skins/study-telegraph/ornament.png") left center/106px 35px repeat-x; transform:rotate(-1deg); }
+html[data-skin="study-telegraph"] .bubble { max-width:89%; border:0; border-radius:0; border-block:3px dotted #9d885c; padding:8px 12px; box-shadow:3px 3px 0 #221c16; }
+html[data-skin="study-telegraph"] .msg-row.user .bubble { border-block:3px dotted #947950; }
+html[data-skin="study-telegraph"] .directory-row { background:var(--panel); border-bottom:2px dotted #9f8a65; }
+html[data-skin="study-telegraph"] .directory-row.card-folder { background:var(--alt,#decca5); }
+html[data-skin="study-telegraph"] .composer { background:var(--panel); border-top:4px dotted #8d7651; }
+html[data-skin="study-telegraph"] .mic-btn.big { border-radius:13px 13px 3px 3px; border:2px solid #6d5236; box-shadow:0 3px 0 #6d5236; }
+html[data-skin="study-telegraph"] .empty-state { color:#f9ecd6; }

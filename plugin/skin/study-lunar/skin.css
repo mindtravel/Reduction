@@ -1,0 +1,29 @@
+html[data-skin="study-lunar"] {
+  color-scheme: dark;
+  --bg: #152237;
+  --panel: #1d3048;
+  --panel-2: #2a3f56;
+  --study-ink: #eff3ef;
+  --study-muted: #b6c9d2;
+  --study-accent: #eedba4;
+  --text: var(--study-ink);
+  --muted: var(--study-muted);
+  --accent: var(--study-accent);
+  --border: #637f94;
+  --study-user: #e1d9bb;
+  --study-on-user: #263446;
+  --study-button: #ead59a;
+  --study-on-button: #283444;
+  --study-radius: 3px 14px 14px 3px;
+  --font-body: var(--font-study-system);
+  --study-size: 1rem;
+}
+html[data-skin="study-lunar"] .app { background: radial-gradient(ellipse at 92% 0%,#334a63,transparent 48%),#152237; }
+html[data-skin="study-lunar"] .messages { background-image:linear-gradient(90deg,transparent 14px,#819aae55 14px 15px,transparent 15px); }
+html[data-skin="study-lunar"] .messages::before { content:""; display:block; height:53px; margin:0 0 12px; background:linear-gradient(90deg,#152237 4%,transparent 55%),url("../skins/study-lunar/ornament.png") right center/163px 95px no-repeat; border-bottom:1px solid #60798c; }
+html[data-skin="study-lunar"] .bubble { margin-left:4px; border:0; border-inline-start:3px solid #bacfda; padding-inline:14px; }
+html[data-skin="study-lunar"] .msg-row.user .bubble { border-radius:15px 3px 3px 15px; border-inline:0; border-right:4px solid #bfa568; }
+html[data-skin="study-lunar"] .directory-row { border-block-end:1px dotted #65839b; }
+html[data-skin="study-lunar"] .directory-row.card-folder::before { border-color:#e7d3a3; }
+html[data-skin="study-lunar"] .composer { border-block-start:1px solid #698399; }
+html[data-skin="study-lunar"] .mic-btn.big { border-radius:50%; box-shadow:0 0 0 3px #25394c,0 0 0 4px #90a4a8; }

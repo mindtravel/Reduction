@@ -1,0 +1,132 @@
+package com.mindtravel.reduction.feature.chat.ui
+
+import com.mindtravel.reduction.diagnostics.DiagnosticContext
+import com.mindtravel.reduction.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.feature.chat.data.HistoryRepository
+import com.mindtravel.reduction.feature.chat.data.ChatUpload
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+/** Conversation ownership and transaction preparation; storage and validation belong to diagnostics. */
+internal class ConversationDiagnostics(private val history: HistoryRepository, private val notificationSource: () -> String? = { null }) {
+    private val contexts = mutableMapOf<String, DiagnosticContext>()
+    private val inputs = mutableMapOf<String, DiagnosticContext>()
+
+    @Synchronized fun context(originId: String, turnId: String? = null): DiagnosticContext? {
+        contexts[originId]?.let { return it }
+        val log = history.diagnosticLog() ?: return null
+        val refs = JSONObject().put("originMessageId", originId).putOpt("turnId", turnId)
+        val previous = runCatching { log.readTrace(originId) }.getOrNull()
+        val rows = previous?.let { (0 until it.length()).map(it::getJSONObject) }.orEmpty()
+        fun validAnchor(row: JSONObject) = row.optString("spanId").isNotBlank() && row.optString("eventId").isNotBlank() &&
+            row.optString("originProcessInstanceId", row.optString("processInstanceId")).isNotBlank()
+        val anchor = rows.firstOrNull { it.optString("eventType") == "trace.started" && validAnchor(it) }
+            ?: rows.firstOrNull(::validAnchor)
+        val originalRefs = anchor?.optJSONObject("businessRefs")
+        val conversation = originalRefs?.optString("conversationId")?.takeIf(String::isNotBlank)
+            ?: runCatching { history.diagnosticMessageRefs(originId)?.optString("conversationId")?.takeIf(String::isNotBlank) }.getOrNull()
+            ?: if (rows.isEmpty()) runCatching { history.diagnosticConversationId() }.getOrNull() else null
+        refs.putOpt("conversationId", conversation)
+        refs.putOpt("notificationSource", originalRefs?.optString("notificationSource")?.takeIf(String::isNotBlank)
+            ?: runCatching(notificationSource).getOrNull())
+        if (conversation == null) refs.put("conversationIdentityUnavailable", true)
+        val links = JSONArray()
+        if (anchor != null) links.put(JSONObject().put("relation", "resumed_from").put("traceId", originId)
+            .put("spanId", anchor.getString("spanId")).put("eventId", anchor.getString("eventId"))
+            .put("processInstanceId", anchor.optString("originProcessInstanceId", anchor.optString("processInstanceId"))))
+        if (turnId != null) runCatching { log.findTraces("submissionId", turnId) }.getOrDefault(emptyList()).filter { it != originId }.forEach { audio ->
+            links.put(JSONObject().put("relation", "voice_input").put("traceId", audio).put("submissionId", turnId))
+        }
+        return log.context(originId, "conversation", refs, links = links).also { context ->
+            contexts[originId] = context
+            if (anchor != null) context.event("conversation.resumed", JSONObject().put("reason", "context_reopened")
+                .put("previousEventId", anchor.getString("eventId")).put("previousSpanId", anchor.getString("spanId"))
+                .put("previousProcessInstanceId", anchor.optString("originProcessInstanceId", anchor.optString("processInstanceId"))))
+            else if (rows.isNotEmpty()) context.event("trace.coverage", JSONObject().put("stage", "resume")
+                .put("status", "missing").put("reason", "historical_context_identity_unreadable"))
+        }
+    }
+
+    private fun declare(context: DiagnosticContext, profile: String, uiSubscribed: Boolean, speechExpected: Boolean): JSONArray {
+        val log = history.diagnosticLog() ?: return JSONArray()
+        return synchronized(log) {
+            val prior = runCatching { log.readTrace(context.traceId) }.getOrDefault(JSONArray())
+            val rows = (0 until prior.length()).map(prior::getJSONObject)
+            val start = rows.firstOrNull { it.optString("eventType") == "trace.started" }
+            if (start == null) context.event("trace.started", JSONObject().put("profile", profile).put("profileVersion", 2)
+                .put("conditions", JSONObject().put("uiSubscribed", uiSubscribed).put("remoteExpected", false)
+                    .put("speechExpected", speechExpected).put("modelExpected", true)))
+            else if (rows.none { it.optString("spanId") == context.spanId } && start.optString("spanId").isNotBlank() && start.optString("eventId").isNotBlank())
+                context.event("conversation.resumed", JSONObject().put("reason", "concurrent_submission_context")
+                    .put("previousEventId", start.getString("eventId")).put("previousSpanId", start.getString("spanId"))
+                    .put("previousProcessInstanceId", start.optString("originProcessInstanceId", start.optString("processInstanceId"))))
+            prior
+        }
+    }
+
+    fun submission(originId: String, turnId: String, source: String, raw: String, attachmentPayload: String,
+                   uiSubscribed: Boolean, speechExpected: Boolean, voiceSubmissionId: String? = null): Submission {
+        val attempt = runCatching {
+            val root = context(originId, turnId)
+            if (root != null) declare(root, if (source == "voice") "voice_chat" else "text_chat", uiSubscribed, speechExpected)
+            root?.child("conversation.submission", JSONObject().put("submissionAttemptId", UUID.randomUUID().toString())
+                .put("submissionSource", source))?.also { observed ->
+                observed.event("conversation.submission.started", JSONObject().put("source", source).put("raw", raw)
+                    .put("attachmentRequestRef", observed.text(attachmentPayload, "text/plain", "attachment-request.json"))
+                    .putOpt("voiceSubmissionId", voiceSubmissionId))
+            }
+        }.getOrNull()
+        return Submission(originId, turnId, attempt)
+    }
+
+    class Submission internal constructor(val originId: String, val turnId: String, private val context: DiagnosticContext?) {
+        private var ended = false
+        fun parsed(files: List<ChatUpload>) {
+            runCatching { context?.event("conversation.submission.parsed", JSONObject().put("attachmentCount", files.size)
+                .put("attachments", JSONArray(files.map { file -> context.blob(file.bytes, file.mime, file.name) }))) }
+        }
+        @Synchronized fun finish(result: String, reason: String, details: JSONObject = JSONObject(), error: Throwable? = null) {
+            if (ended) return
+            ended = true
+            val data = JSONObject(details.toString()).put("result", result).put("reason", reason)
+            val outcome = if (result in setOf("accepted", "duplicate")) "ok" else "denied"
+            runCatching {
+                if (error == null) context?.event("conversation.submission.finished", data, outcome)
+                else context?.failure("conversation.submission.finished", error, data, outcome = outcome)
+            }
+        }
+    }
+
+    fun begin(originId: String, turnId: String, profile: String, raw: String, shown: String,
+              attachments: (DiagnosticContext) -> JSONArray, uiSubscribed: Boolean, speechExpected: Boolean): DiagnosticContext? {
+        val context = context(originId, turnId) ?: return null
+        val prior = declare(context, profile, uiSubscribed, speechExpected)
+        val submitted = (0 until prior.length()).any { prior.getJSONObject(it).optString("eventType") == "conversation.input.submitted" }
+        if (submitted) context.event("conversation.input.retried")
+        val input = context.child("conversation.input", JSONObject().put("inputAttemptId", UUID.randomUUID().toString()).put("messageId", originId))
+        inputs[originId] = input
+        input.event("conversation.input.submitted", JSONObject().put("raw", raw).put("shown", shown)
+            .put("attachments", attachments(context)))
+        return input
+    }
+
+    fun prepared(originId: String, type: String, data: JSONObject, refs: JSONObject = JSONObject(),
+                 occurredAt: Long = System.currentTimeMillis()): List<JSONObject> {
+        val root = context(originId) ?: return emptyList()
+        val identities = JSONObject(refs.toString()).putOpt("messageId", data.optString("messageId").takeIf(String::isNotBlank))
+        val context = if (type == "conversation.input.persisted") inputs[originId] ?: root.child("conversation.commit", identities)
+            else root.child("conversation.commit", identities)
+        val payload = JSONObject(data.toString())
+        if (type in setOf("conversation.reply.persisted", "conversation.delivery.persisted"))
+            payload.put("displayedContentDigest", com.mindtravel.reduction.model.chat.DiagnosticMaterials.digest(payload.getString("content")))
+                .put("digestScope", "original_displayed_text")
+        return listOf(context.prepare(type, payload, "ok",
+            occurredAtUtc = java.time.Instant.ofEpochMilli(occurredAt).toString()))
+    }
+
+    fun rejected(originId: String, reason: String) = (inputs[originId] ?: context(originId))?.event("conversation.input.rejected",
+        JSONObject().put("reason", reason), "denied")
+
+    @Synchronized fun cleared() { contexts.clear(); inputs.clear() }
+}

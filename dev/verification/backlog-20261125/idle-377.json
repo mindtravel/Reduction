@@ -1,0 +1,29 @@
+{
+  "task": "旧 #377/#588/#655 1.0.85 原宿主空闲扫描到同号处理",
+  "evidenceFile": "D:/Reduction-review/task-377-idle-normal-vul5Px/isolated-2RMQmA/evidence.json",
+  "evidenceSha256": "967df07d84b94235c73ae562c51e5d1c6cb2a43425c917e343e38956d2156b7b",
+  "release": "historical 1.0.85",
+  "jarSha256": "a0f05d3c8c104763f4a4157de37dee5b2667b12a3e9a9c3f7bd63881aa93d43b",
+  "sourceVersion": "2efe9397e381ee06a9588795f5d0568c9ce79eec315dbe3611cbc7f26ff8cc46",
+  "case": "在正常 /bridge/submitText、run_agent.start(read) 路径创建只读合成任务。回环模型忙时跨过两次空闲扫描，释放后保持原账本不变，无新增派单。",
+  "runs": [
+    {
+      "id": 1,
+      "phase": "observed",
+      "outcome": "完成",
+      "readOnly": true,
+      "needsUserCheck": false,
+      "stableLedgerFromReceiptToIdleNotice": "0b0cfb58cc016367df9e2d3fac13492eb2c4cd54da41602930aef3a23b2a649e",
+      "msFromSyntheticModelReleaseToNotice": 3378,
+      "counts": {
+        "normalStartCall": 1,
+        "terminalReceipt": 1,
+        "idleQueueNotice": 1,
+        "idleSameRunRecord": 1,
+        "automatedReadOnlyAcceptance": 1
+      },
+      "persistentAckCount": 1
+    }
+  ],
+  "limits": "这是从原发布 JAR 重放的合成工作流，当时生产轨迹另论。报告169的旧#3由外部写入，其 record(3) 失败仍保留。"
+}

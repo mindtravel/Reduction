@@ -1,0 +1,24 @@
+{
+  "zh": "航空邮简",
+  "en": "Airmail",
+  "themeColor": "#EDEFE8",
+  "order": 60,
+  "controls": {
+    "surface": "#fffdf4",
+    "ink": "#1c3044",
+    "border": "#819198",
+    "focus": "#904034",
+    "arrow": "#904034",
+    "hover": "#f5f4ec",
+    "muted": "#495b66",
+    "disabledSurface": "#e9ede8",
+    "disabledInk": "#495b66",
+    "disabledBorder": "#a5b1b4",
+    "highlight": "#904034",
+    "highlightInk": "#ffffff",
+    "radius": 2,
+    "borderWidth": 1,
+    "borderStyle": "dashed",
+    "texture": "ribbon"
+  }
+}

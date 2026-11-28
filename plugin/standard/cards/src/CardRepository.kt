@@ -1,0 +1,578 @@
+package com.mindtravel.reduction.feature.chat.data
+
+import com.mindtravel.reduction.core.card.CardExportSource
+import com.mindtravel.reduction.core.card.PublicExportSnapshot
+import com.mindtravel.reduction.core.card.authoredAttachmentAddresses
+import com.mindtravel.reduction.personal.*
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.InputStream
+import java.nio.file.Files
+import java.util.UUID
+
+val Card.path: String get() = listOf(folder, title).filter(String::isNotEmpty).joinToString("/")
+private fun Card.withPath(path: String) = copy(title = path.substringAfterLast('/'), folder = path.substringBeforeLast('/', ""))
+
+class CardRepository(
+    internal val store: PersonalStore,
+    private val cache: File
+) : CardExportSource {
+    data class Info(val id: String, val name: String, val purpose: String, val chars: Int, val updatedAt: Long, val label: String? = null)
+    data class OpenedCard(val name: String, val text: String)
+    data class ReadSnapshot(val info: Info, val text: String)
+    private data class Generated(val info: Info, val body: String)
+    private val generated = java.util.concurrent.ConcurrentHashMap<String, Generated>()
+    @Volatile var onChange: (String) -> Unit = {}
+    val suggestions = CardSuggestions(store, ::idOf)
+
+    private fun resolve(reference: String, cards: List<Card>): Card? {
+        val name = cleanName(reference) ?: return null
+        val matches = cards.filter { it.path == name || '/' !in name && it.title == name }
+        require(matches.size <= 1) {
+            "同名卡片，请选择 ID：" + matches.joinToString("、") { it.path + " [" + it.id.value + "]" }
+        }
+        return matches.firstOrNull()
+    }
+    private fun PersonalTransaction.findCard(reference: String): Card? {
+        if (reference.isBlank() || reference.length > 256 || reference.any(Char::isISOControl)) return null
+        val id = CardId(reference)
+        if (hasCardId(id)) return card(id)
+        val path = cleanName(reference) ?: return null
+        return resolve(path,findByTitle(path.substringAfterLast('/')))
+    }
+    fun resolve(reference: String): Card? = store.transaction { findCard(reference) }
+
+    /** A host-checked card operation may commit its receipt and the card in one transaction. */
+    fun <T> cardTransaction(action: PersonalTransaction.() -> T): T = store.transaction(action)
+
+    override fun <T> commitPublicExport(snapshot: PublicExportSnapshot, publish: () -> T): T = store.transaction {
+        snapshot.requireCurrent()
+        publish()
+    }
+    /** Older chat links use a path. Once bound, that link must never select a replacement card. */
+    fun resolveLink(reference: String): String {
+        if (isProgramCard(reference)) return reference
+        if (reference.isBlank() || reference.length > 256 || reference.any(Char::isISOControl)) return ""
+        return store.transaction {
+            val id = CardId(reference)
+            if (hasCardId(id)) return@transaction card(id)?.id?.value.orEmpty()
+            val original = meta("card-link:path:" + reference)
+            if (original != null) card(CardId(original))?.id?.value.orEmpty()
+            else findCard(reference)?.id?.value.orEmpty()
+        }
+    }
+
+    fun idOf(reference: String): CardId = requireNotNull(resolve(reference)) { "卡片不存在" }.id
+    fun pathOf(reference: String): String = generated[reference]?.info?.name ?: resolve(reference)?.path ?: reference
+    fun isProgramCard(reference: String) = reference == TASK_LEDGER_ID || generated.containsKey(reference)
+    override fun exportId(reference: String): String = if (isProgramCard(reference)) reference else idOf(reference).value
+    fun agentEditable(reference: String, creatingDraft: Boolean = false) =
+        WorkflowPromptCards.requireAgentEditable(pathOf(reference), creatingDraft)
+
+    fun publishTaskLedger(document: String, purpose: String) = publish(TASK_LEDGER_ID, document, purpose, "任务账本")
+    fun writeProgramCard(name: String, content: String, purpose: String): Boolean {
+        publish(requireNotNull(cleanName(name)), content, purpose, null)
+        return true
+    }
+    @Synchronized private fun publish(name: String, body: String, purpose: String, label: String?) {
+        if (generated[name]?.let { it.body == body && it.info.purpose == purpose } == true) return
+        generated[name] = Generated(Info(name, name, purpose, body.length, System.currentTimeMillis(), label), body)
+        notifyChanges(listOf(name))
+    }
+    fun list(): List<Info> = (store.cardDirectory().map { Info(it.id.value,it.path,it.purpose,it.chars,it.updatedAt) } +
+        generated.values.map { it.info }).sortedByDescending { it.updatedAt }
+
+    /** Read-only discovery uses metadata. Existing write paths keep their exact identity resolution. */
+    fun findCards(query: String): List<Info> {
+        val reference = query.trim()
+        require(reference.length <= 256 && reference.none { it.isISOControl() && !it.isWhitespace() }) { "卡片查询须为不超过 256 字的关键词或 ID" }
+        val directory = list()
+        val id = directory.filter { it.id == reference }
+        val knownId = reference.isNotEmpty() && reference.none(Char::isISOControl) &&
+            store.transaction { hasCardId(CardId(reference)) }
+        if (id.isNotEmpty() || knownId || isProgramCard(reference) ||
+            reference.matches(Regex("[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"))) return id
+        val fullName = directory.filter { it.name.equals(reference, ignoreCase = true) || it.label?.equals(reference, ignoreCase = true) == true }
+        if (fullName.isNotEmpty()) return fullName
+        val title = directory.filter { it.name.substringAfterLast('/').equals(reference, ignoreCase = true) }
+        if (title.isNotEmpty()) return title
+        val words = reference.split(Regex("[\\s/·，、：:；;（）()【】\\[\\]]+")).filter(String::isNotBlank)
+        if (reference.isNotEmpty() && words.isEmpty()) return emptyList()
+        return directory.filter { card ->
+            val metadata = card.name + " " + card.purpose + " " + card.label.orEmpty()
+            words.all { metadata.contains(it, ignoreCase = true) }
+        }
+    }
+    /** Reads the name and body from one card version after discovery selected a stable ID. */
+    fun readSnapshot(id: String): ReadSnapshot? = generated[id]?.let { ReadSnapshot(it.info, it.body) }
+        ?: store.transaction {
+            card(CardId(id))?.let { card ->
+                ReadSnapshot(Info(card.id.value, card.path, card.purpose, card.document.length, card.updatedAt), card.document)
+            }
+        }
+    fun directoryJson(): String = JSONArray(list().map { card ->
+        JSONObject().put("id",card.id).put("name",card.name).put("purpose",card.purpose).put("label",card.label)
+            .put("chars",card.chars).put("updatedAt",card.updatedAt).put("locked",isProgramCard(card.id)).put("prompt",false)
+    }).toString()
+
+    fun privateRoots(): List<String> = store.sharingPolicy().privateRoots.toList()
+    private fun scope(policy: SharingPolicy, id: CardId?, path: String): String {
+        return when {
+            id in policy.publicCards -> "公开例外"
+            id in policy.privateCards || policy.privateRoots.any { path == it || path.startsWith("$it/") } -> "整卡私密"
+            path.substringBefore('/') in policy.annotatedRoots -> "可分享，使用隐私标注"
+            path.substringBefore('/') in policy.publicRoots -> "直接公开"
+            else -> ""
+        }
+    }
+    fun privateForSharing(name: String): Boolean {
+        val card = resolve(name)
+        return scope(store.sharingPolicy(),card?.id,card?.path ?: name) == "整卡私密"
+    }
+    override fun requireShareable(name: String) { require(!privateForSharing(name)) { "这张卡属于私人范围，只能查看作者画面" } }
+    fun promptDirectory(): List<String> {
+        val policy = store.sharingPolicy()
+        return list().filter { it.id != TASK_LEDGER_ID }.sortedWith(compareBy({ !isProgramCard(it.id) },{ it.name })).map {
+            val sharing = scope(policy,CardId(it.id),it.name)
+            "- " + it.name + " [" + it.id + "]：" + it.purpose.ifBlank { "（没有写用途）" } +
+                if (sharing.isEmpty()) "" else "【$sharing】"
+        }
+    }
+    fun read(name: String): String? = generated[name]?.body ?: resolve(name)?.document
+    override fun document(name: String): String? = read(name)?.let(CardDocument::from)
+    fun openDocument(name: String): OpenedCard? = generated[name]?.let { OpenedCard(it.info.id, CardDocument.from(it.body)) }
+        ?: resolve(name)?.let { OpenedCard(it.id.value, CardDocument.from(it.document)) }
+    fun purpose(name: String): String = generated[name]?.info?.purpose ?: resolve(name)?.purpose.orEmpty()
+    private fun normalize(text: String) = text.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim().take(MAX_PURPOSE)
+
+    private val pendingChanges = ThreadLocal<MutableSet<String>>()
+
+    fun <T> batch(work: () -> T): T {
+        if (pendingChanges.get() != null) return work()
+        val changed = linkedSetOf<String>()
+        pendingChanges.set(changed)
+        val result = try { store.transaction { work() } } finally { pendingChanges.remove() }
+        notifyChanges(changed)
+        return result
+    }
+
+    private fun notifyChanges(ids: Iterable<String>) {
+        pendingChanges.get()?.let { pending -> pending.addAll(ids); return }
+        ids.distinct().forEach { id -> runCatching { onChange(id) } }
+    }
+
+    fun create(name: String, content: String, purpose: String = "", id: CardId = CardId.new()): CardId {
+        val path = requireNotNull(cleanName(name)) { "卡名无效" }
+        require(!isProgramCard(path))
+        store.transaction {
+            check(!hasCardId(id))
+            putWithMedia(Card(id, path.substringAfterLast('/'),path.substringBeforeLast('/',""),content,normalize(purpose),updatedAt = System.currentTimeMillis()))
+        }
+        notifyChanges(listOf(id.value))
+        return id
+    }
+    fun save(name: String, content: String, purpose: String? = null): Boolean {
+        if (isProgramCard(name) || cleanName(name) == null) return false
+        val path = requireNotNull(cleanName(name))
+        val id = store.transaction {
+            val current = findCard(path)
+            if (current == null && hasCardId(CardId(path))) return@transaction null
+            val next = current ?: Card(CardId.new(),path.substringAfterLast('/'),path.substringBeforeLast('/',""))
+            putWithMedia(next.copy(document=content,purpose=purpose?.let(::normalize) ?: next.purpose,updatedAt=System.currentTimeMillis()))
+            next.id
+        } ?: return false
+        notifyChanges(listOf(id.value))
+        return true
+    }
+    private fun editorCardScope(library: LibraryId): String {
+        val generation = CardWriteGeneration.read(cache.absoluteFile.parentFile)
+        return BlobHash.of(JSONArray(listOf(generation, library.value)).toString().toByteArray(Charsets.UTF_8)).value
+    }
+
+    fun cardWriteScope(): String = store.transaction { editorCardScope(libraryId) }
+
+    fun cardEditorSnapshot(cardId: String): String = store.transaction {
+        val id = runCatching { CardId(cardId) }.getOrNull() ?: return@transaction ""
+        val row = card(id) ?: return@transaction ""
+        if (isProgramCard(id.value) || isProgramCard(row.path)) return@transaction ""
+        JSONObject().put("cardId", id.value).put("path", row.path).put("revision", row.lifecycleRevision())
+            .put("scope", editorCardScope(libraryId)).put("content", CardDocument.from(row.document)).toString()
+    }
+
+    fun submitCardWrite(requestJson: String): String {
+        val request = try {
+            EditorCardWrite.parse(requestJson)
+        } catch (_: org.json.JSONException) {
+            return editorWriteResult("invalid").toString()
+        } catch (_: IllegalArgumentException) {
+            return editorWriteResult("invalid").toString()
+        }
+        val (result, first) = try {
+            store.transaction {
+                if (request.scope != editorCardScope(libraryId))
+                    return@transaction editorWriteResult("scope_changed") to false
+                retryableCardWrite("editor:" + request.operationId, request.signature()) { applyEditorCardWrite(request) }
+            }
+        } catch (failure: CardLifecycleException) {
+            if (failure.code != "operation_conflict") throw failure
+            return editorWriteResult(failure.code).toString()
+        }
+        if (first && result.optString("status") in setOf("created", "saved", "saved-move-rejected", "moved", "deleted", "restored"))
+            notifyChanges(listOf(result.getString("cardId")))
+        return result.toString()
+    }
+
+    private fun PersonalTransaction.applyEditorCardWrite(request: EditorCardWrite): JSONObject {
+        val path = request.path?.let {
+            cleanName(it)?.takeUnless(::isProgramCard) ?: return editorWriteResult("invalid")
+        }
+        val folder = path?.substringBeforeLast('/', "")
+        val title = path?.substringAfterLast('/')
+        if ((request.purpose?.length ?: 0) > MAX_PURPOSE) return editorWriteResult("limit")
+        if (request.action == "create") {
+            val id = CardId.new()
+            if (request.rejectExistingPath && cardDestinationOccupied(id, requireNotNull(folder), requireNotNull(title)))
+                return editorWriteResult("path_conflict")
+            val row = Card(id, requireNotNull(title), requireNotNull(folder), CardDocument.from(requireNotNull(request.content)),
+                normalize(request.purpose.orEmpty()), updatedAt = System.currentTimeMillis())
+            putWithMedia(row)
+            return editorWriteResult("created", requireNotNull(card(id)))
+        }
+        if (request.action == "restore") {
+            val info = trashInfo(requireNotNull(request.trashId)) ?: return editorWriteResult("not_found")
+            if (isProgramCard(info.cardId.value) || isProgramCard(info.path)) return editorWriteResult("invalid")
+            return applyEditorLifecycle(request.action, request.operationId, null, null, request.trashId, folder, title)
+        }
+        val current = card(requireNotNull(request.cardId)) ?: return editorWriteResult("not_found")
+        if (isProgramCard(current.id.value) || isProgramCard(current.path)) return editorWriteResult("invalid")
+        if (request.revision != current.lifecycleRevision()) return editorWriteResult("version_conflict")
+        if (request.action != "save") {
+            return applyEditorLifecycle(request.action, request.operationId, current.id, request.revision, null, folder, title)
+        }
+        val next = current.copy(document = CardDocument.from(requireNotNull(request.content)),
+            purpose = request.purpose?.let(::normalize) ?: current.purpose,
+            updatedAt = maxOf(System.currentTimeMillis(), Math.addExact(current.updatedAt, 1L)))
+        val occupied = path != null && path != current.path &&
+            cardDestinationOccupied(current.id, requireNotNull(folder), requireNotNull(title))
+        putWithMedia(if (path == null || occupied) next else next.withPath(path))
+        return editorWriteResult(if (occupied) "saved-move-rejected" else "saved", requireNotNull(card(current.id)))
+    }
+
+    private fun editorWriteResult(status: String, row: Card? = null): JSONObject = JSONObject().put("status", status).apply {
+        row?.let {
+            put("cardId", it.id.value)
+            put("path", it.path)
+            put("revision", it.lifecycleRevision())
+            put("attachmentIds", JSONArray(it.attachments.map { ref -> ref.id.value }))
+        }
+    }
+
+    fun lifecycleRevision(reference: String): String = store.transaction {
+        (findCard(reference) ?: throw CardLifecycleException("not_found","卡片不存在")).lifecycleRevision()
+    }
+
+    @JvmOverloads fun rename(from: String, to: String, expectedRevision: String? = null): Boolean {
+        val path = cleanName(to) ?: return false
+        if (isProgramCard(from) || isProgramCard(path)) return false
+        val receipt = try {
+            store.transaction {
+                val row = findCard(from) ?: return@transaction null
+                moveCard(row.id,path.substringBeforeLast('/',""),path.substringAfterLast('/'),
+                    expectedRevision ?: row.lifecycleRevision(),UUID.randomUUID().toString())
+            }
+        } catch (error: CardLifecycleException) {
+            if (error.code == "path_conflict") return false
+            throw error
+        } ?: return false
+        notifyChanges(listOf(receipt.cardId.value))
+        return true
+    }
+
+    @JvmOverloads fun delete(name: String, expectedRevision: String? = null): Boolean {
+        if (isProgramCard(name)) return false
+        val receipt = store.transaction {
+            val row = findCard(name) ?: return@transaction null
+            trashCard(row.id,expectedRevision ?: row.lifecycleRevision(),UUID.randomUUID().toString())
+        } ?: return false
+        notifyChanges(listOf(receipt.cardId.value))
+        return true
+    }
+
+    fun trashListJson(): String = JSONArray(store.transaction { trashIndex() }.map {
+        JSONObject().put("trashId",it.trashId).put("id",it.cardId.value).put("path",it.path).put("deletedAt",it.deletedAt)
+    }).toString()
+
+    fun restoreFromTrash(trashId: String): Boolean {
+        val receipt = store.transaction {
+            val entry = trashedCard(trashId) ?: return@transaction null
+            if (isProgramCard(entry.card.path)) return@transaction null
+            restoreCard(trashId,UUID.randomUUID().toString())
+        } ?: return false
+        notifyChanges(listOf(receipt.cardId.value))
+        return true
+    }
+
+    fun patch(text: String): List<String> {
+        val ops = CardPatch.parse(text)
+        val summary = mutableListOf<String>()
+        val changed = store.transaction {
+            val before = cards().associateBy { it.id }
+            val after = before.toMutableMap()
+            val aliases = mutableMapOf<String,CardId>()
+            val moved = mutableSetOf<CardId>()
+            for (op in ops) {
+                val ref = CardId(op.name)
+                val row = when {
+                    op is CardPatch.Add -> null
+                    ref in after || hasCardId(ref) -> after[ref]
+                    else -> aliases[op.name]?.let(after::get) ?: resolve(op.name,after.values.toList())
+                }
+                val path = row?.path ?: op.name
+                WorkflowPromptCards.requireAgentEditable(path, creatingDraft = op is CardPatch.Add)
+                if (isProgramCard(path)) throw CardPatch.Invalid("这张卡片由程序写入，只读")
+                val at = System.currentTimeMillis()
+                when (op) {
+                    is CardPatch.Add -> {
+                        val card = Card(CardId.new(),path.substringAfterLast('/'),path.substringBeforeLast('/',""),
+                            op.text.trimEnd().let { if(it.isEmpty()) "" else it + "\n" },normalize(op.purpose),updatedAt = at)
+                        after[card.id] = card
+                        aliases[path] = card.id
+                        summary += "新建“$path” [" + card.id.value + "]"
+                    }
+                    is CardPatch.Update -> {
+                        row ?: throw CardPatch.Invalid("没有名为“$path”的卡片")
+                        val next = CardPatch.apply(path,row.document,op.hunks)
+                        if (next == row.document && op.purpose == null) throw CardPatch.Invalid("补丁没有改变任何内容")
+                        after[row.id] = row.copy(document=next,purpose=op.purpose?.let(::normalize) ?: row.purpose,updatedAt=at)
+                        summary += "修改“$path”（" + op.hunks.size + " 处）"
+                    }
+                    is CardPatch.Move -> {
+                        row ?: throw CardPatch.Invalid("没有名为“$path”的卡片")
+                        WorkflowPromptCards.requireAgentEditable(op.to)
+                        if (isProgramCard(op.to)) throw CardPatch.Invalid("这张卡片由程序写入，只读")
+                        if (row.path != op.to) moved += row.id
+                        after[row.id] = row.withPath(op.to).copy(updatedAt = at)
+                        aliases.remove(path, row.id)
+                        aliases[op.to] = row.id
+                        summary += "“$path”改名为“" + op.to + "”"
+                    }
+                    is CardPatch.Delete -> {
+                        row ?: throw CardPatch.Invalid("没有名为“$path”的卡片")
+                        after.remove(row.id)
+                        aliases.values.removeAll { it == row.id }
+                        summary += "删除“$path”"
+                    }
+                }
+            }
+            // All operations commit together. An intermediate name can be occupied as long as the final destination is free.
+            for (id in moved) {
+                val final = after[id] ?: continue
+                if (before[id]?.path != final.path && after.values.any { it.id != id && it.path == final.path })
+                    throw CardPatch.Invalid("目标路径已有另一张卡片")
+            }
+            val changed = (before.keys + after.keys).filter { before[it] != after[it] }
+            for (id in changed) after[id]?.let { putWithMedia(it) } ?: deleteCard(id)
+            changed.map { it.value }
+        }
+        notifyChanges(changed)
+        return summary
+    }
+
+    fun addSuggestion(name: String, args: JSONObject): String = suggestions.add(name,args).also { notifyChanges(listOf(idOf(name).value)) }
+    fun resolveSuggestion(name: String, id: String): Boolean = suggestions.resolve(name,id).also { if(it) notifyChanges(listOf(idOf(name).value)) }
+    override fun listAttachments(card: String): List<AttachmentRef> = resolve(card)?.attachments.orEmpty()
+    override fun openOriginal(id: AttachmentId): InputStream = store.openOriginal(id)
+    fun attachment(id: String) = store.attachment(AttachmentId(id))
+    fun attach(reference: String, filename: String, mediaType: String, input: InputStream): AttachmentRef {
+        require(!isProgramCard(reference))
+        val id = idOf(reference)
+        return store.attach(id,filename,mediaType,input).also { notifyChanges(listOf(id.value)) }
+    }
+    // Imports can precede an editor's save. Draft bytes stay local until the card transaction takes ownership.
+    private val draftMedia = File(cache,"draft-media")
+
+    /** Stage an original without changing the open card's revision. Its first successful save owns it. */
+    fun stageAttachment(filename: String, mediaType: String, bytes: ByteArray): String {
+        require(bytes.size <= MAX_MEDIA_BYTES) { "附件超过 20 MB" }
+        val ref = AttachmentRef(AttachmentId.new(), filename, mediaType.ifBlank { attachmentType(filename) }, BlobHash.of(bytes))
+        val original = editorOriginal(ref)
+        original.parentFile.mkdirs()
+        try {
+            original.writeBytes(bytes)
+            store.transaction {
+                setMeta("card-draft-attachment:" + ref.id.value, JSONArray(listOf(ref.filename, ref.mediaType, ref.content.value)).toString())
+            }
+        } catch (failure: Exception) {
+            original.delete()
+            throw failure
+        }
+        return ref.id.value
+    }
+
+    /** Release an abandoned insertion. Once the card has claimed it, only the card owns the original. */
+    @Synchronized fun releaseStagedAttachment(key: String): Boolean {
+        if (!FILE_ID.matches(key)) return false
+        return store.transaction {
+            val pending = draftAttachment(AttachmentId(key)) ?: return@transaction true
+            try {
+                if (pageDir.exists()) Files.newDirectoryStream(pageDir.toPath(), "$key.p*.jpg").use { pages ->
+                    for (page in pages) if (PAGE_NAME.matches(page.fileName.toString())) Files.deleteIfExists(page)
+                }
+                Files.deleteIfExists(editorOriginal(pending).toPath())
+            } catch (_: java.io.IOException) {
+                return@transaction false
+            } catch (_: java.nio.file.DirectoryIteratorException) {
+                return@transaction false
+            }
+            setMeta("card-draft-attachment:" + key, null)
+            true
+        }
+    }
+
+    private fun PersonalTransaction.draftAttachment(id: AttachmentId): AttachmentRef? {
+        val value = meta("card-draft-attachment:" + id.value) ?: return null
+        val fields = JSONArray(value)
+        return AttachmentRef(id, fields.getString(0), fields.getString(1), BlobHash(fields.getString(2)))
+    }
+
+    fun stagedAttachment(id: String): AttachmentRef? = if (!FILE_ID.matches(id)) null else
+        store.transaction { draftAttachment(AttachmentId(id)) }
+
+    fun previewAttachment(id: String): AttachmentRef? = if (!FILE_ID.matches(id)) null else
+        store.transaction { attachment(AttachmentId(id)) ?: draftAttachment(AttachmentId(id)) }
+
+    fun embeddedFileIds(body: String): List<String> = mediaReferences(body, ATTACHED_REF)
+
+    private fun mediaReferences(body: String, pattern: Regex): List<String> {
+        if ("media:" !in body && '&' !in body) return emptyList()
+        val urls = authoredAttachmentAddresses(body)
+        return urls.mapNotNull { pattern.matchEntire(it)?.groupValues?.get(1) }.distinct()
+    }
+
+    private fun PersonalTransaction.putWithMedia(row: Card) {
+        val references = mediaIn(row.document)
+        val attachments = row.attachments.toMutableList()
+        for (key in references) {
+            if (attachments.any { it.id.value == key }) continue
+            val shared = attachment(AttachmentId(key))
+            val file = File(draftMedia,key)
+            val hash = if (file.isFile) file.inputStream().use { putBlob(it) } else requireNotNull(shared) { "卡片引用缺少原件：$key" }.content
+            attachments += AttachmentRef(AttachmentId(key),key,attachmentType(key),hash)
+        }
+        for (key in embeddedFileIds(row.document)) {
+            val id = AttachmentId(key)
+            if (attachments.any { it.id == id }) continue
+            val existing = attachment(id)
+            if (existing != null) {
+                attachments += existing
+                continue
+            }
+            val ref = requireNotNull(draftAttachment(id)) { "卡片引用缺少原件：$key" }
+            check(originalCopy(ref).inputStream().use(::putBlob) == ref.content) { "附件校验失败：" + ref.filename }
+            attachments += ref
+            setMeta("card-draft-attachment:" + key, null)
+        }
+        val links = Regex("""((?:href=["']|\]\()#card=)([^"'()<>\s]+)""")
+        val document = links.replace(row.document) { link ->
+            val reference = java.net.URLDecoder.decode(link.groupValues[2],"UTF-8")
+            val target = findCard(reference) ?: return@replace link.value
+            link.groupValues[1] + java.net.URLEncoder.encode(target.id.value,"UTF-8")
+        }
+        put(row.copy(document=document, attachments=attachments))
+    }
+    override fun mediaIn(body: String): List<String> = mediaReferences(body, MEDIA_REF)
+    fun saveMedia(bytes: ByteArray, extension: String): String? {
+        val kind = extension.lowercase().trim('.')
+        if (kind !in MEDIA_KINDS || bytes.isEmpty() || bytes.size > MAX_MEDIA_BYTES) return null
+        val id = "m" + UUID.randomUUID().toString().replace("-","").take(12) + "." + kind
+        return if(putMedia(id,bytes)) id else null
+    }
+    fun putMedia(id: String, bytes: ByteArray): Boolean {
+        if (!MEDIA_ID.matches(id) || bytes.isEmpty() || bytes.size > MAX_MEDIA_BYTES) return false
+        draftMedia.mkdirs()
+        val target = File(draftMedia,id)
+        if (target.exists()) return false
+        val tmp = File.createTempFile(".import-",".part",draftMedia)
+        return try { tmp.writeBytes(bytes); Files.move(tmp.toPath(),target.toPath()); true } finally { tmp.delete() }
+    }
+    private fun extensionOf(ref: AttachmentRef): String? =
+        ref.filename.substringAfterLast('.',"").lowercase().takeIf { it.matches(Regex("[a-z0-9]{1,12}")) }
+
+    // Per-ID preview files let cancellation remove one abandoned original without invalidating an identical upload.
+    private fun editorOriginal(ref: AttachmentRef): File {
+        val suffix = extensionOf(ref)?.let { ".$it" }.orEmpty()
+        return File(cache, "editor-originals/" + ref.id.value + "-" + ref.content.value + suffix)
+    }
+
+    fun originalCopy(ref: AttachmentRef): File {
+        if (FILE_ID.matches(ref.id.value)) editorOriginal(ref).takeIf(File::isFile)?.let { return it }
+        val dir = File(cache,"originals/" + ref.content.value)
+        dir.mkdirs()
+        val extension = extensionOf(ref)
+        val file = File(dir,extension?.let { "original.$it" } ?: "original")
+        if (!file.isFile) {
+            val tmp = File.createTempFile(".render-",".tmp",dir)
+            try {
+                openOriginal(ref.id).use { input -> tmp.outputStream().use(input::copyTo) }
+                tmp.setReadOnly()
+                try { Files.move(tmp.toPath(),file.toPath()) } catch (_: java.nio.file.FileAlreadyExistsException) { }
+            } finally { tmp.delete() }
+        }
+        return file
+    }
+    override fun mediaFile(id: String): File? {
+        if (!MEDIA_ID.matches(id)) return null
+        val ref = store.attachment(AttachmentId(id))
+        return ref?.let(::originalCopy) ?: File(draftMedia,id).takeIf { it.isFile }
+    }
+    private val pageDir = File(cache,"pdf-pages")
+    @Synchronized fun savePage(pdfId: String,page: Int,jpeg: ByteArray): Boolean {
+        if (page !in 1..MAX_PDF_PAGES || jpeg.isEmpty() || jpeg.size > MAX_PAGE_BYTES) return false
+        val ref = previewAttachment(pdfId)
+        val isPdf = if (ref == null) pdfId.endsWith(".pdf") && mediaFile(pdfId) != null
+            else ref.mediaType == "application/pdf" || ref.filename.endsWith(".pdf", ignoreCase = true)
+        if (!isPdf) return false
+        pageDir.mkdirs()
+        File(pageDir,"$pdfId.p$page.jpg").writeBytes(jpeg)
+        return true
+    }
+    fun pageFile(name: String): File? = name.takeIf { PAGE_NAME.matches(it) }?.let { File(pageDir,it).takeIf(File::isFile) }
+    fun pages(pdfId: String): List<File> = if(!MEDIA_ID.matches(pdfId) && !FILE_ID.matches(pdfId)) emptyList() else
+        (1..MAX_PDF_PAGES).map { File(pageDir,"$pdfId.p$it.jpg") }.takeWhile(File::isFile)
+    override fun heldFile(name: String): File? {
+        val attachment = name.removePrefix("file/")
+        if (FILE_ID.matches(attachment)) return previewAttachment(attachment)?.let(::originalCopy)
+        return mediaFile(name) ?: pageFile(name)
+    }
+    override fun heldMediaType(name: String): String? = previewAttachment(name.removePrefix("file/"))?.mediaType
+    companion object {
+        const val TASK_LEDGER_ID = "/task-ledger"
+        const val MAX_NAME = com.mindtravel.reduction.core.card.CardNames.MAX_LENGTH
+        const val MAX_MEDIA_BYTES = 20 * 1024 * 1024
+        val MEDIA_KINDS = setOf("jpg", "jpeg", "png", "webp", "gif", "svg", "m4a", "mp3", "wav", "ogg", "aac", "webm", "flac", "pdf", "json", "mp4", "mov")
+        /** What is shown as a picture. */
+        val PICTURE_KINDS = setOf("jpg", "jpeg", "png", "webp", "gif", "svg")
+
+        /** Pictures a model can be handed as they are. A drawing is not one: it is lines to be drawn, not a picture of them. */
+        val RASTER_KINDS = setOf("jpg", "jpeg", "png", "webp", "gif")
+
+        /** The media type a picture of this kind is served and embedded as. */
+        fun pictureType(kind: String): String = when (kind) {
+            "jpg" -> "image/jpeg"
+            "svg" -> "image/svg+xml"
+            else -> "image/$kind"
+        }
+        const val MAX_PDF_PAGES = 200
+        private const val MAX_PAGE_BYTES = 4 * 1024 * 1024
+        private val PAGE_NAME = Regex("^(?:m[0-9a-f]{12}\\.pdf|[0-9a-f]{32})\\.p(\\d{1,3})\\.jpg$")
+        private val FILE_ID = Regex("[0-9a-f]{32}")
+        private val MEDIA_ID = Regex("^m[0-9a-f]{12}\\.[a-z0-9]{2,5}$")
+        private val ATTACHED_REF = Regex("media:([0-9a-f]{32})(?![0-9a-f])")
+        private val MEDIA_REF = Regex("media:(m[0-9a-f]{12}\\.[a-z0-9]{2,5})")
+        const val MAX_PURPOSE = 120
+
+        /** A usable card name, or null: one line, not blank, not too long. */
+        fun cleanName(raw: String): String? = com.mindtravel.reduction.core.card.CardNames.cleanName(raw)
+    }
+}

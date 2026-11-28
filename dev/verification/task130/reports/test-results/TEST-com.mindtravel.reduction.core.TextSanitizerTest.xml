@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.mindtravel.reduction.core.TextSanitizerTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-21T17:24:10" hostname="zongxiliu" time="0.015">
+  <properties/>
+  <testcase name="history strips only repeated null prefix" classname="com.mindtravel.reduction.core.TextSanitizerTest" time="0.005"/>
+  <testcase name="legitimate english null is preserved" classname="com.mindtravel.reduction.core.TextSanitizerTest" time="0.001"/>
+  <testcase name="null prefix before text is removed" classname="com.mindtravel.reduction.core.TextSanitizerTest" time="0.008"/>
+  <testcase name="plain null chunks are removed" classname="com.mindtravel.reduction.core.TextSanitizerTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

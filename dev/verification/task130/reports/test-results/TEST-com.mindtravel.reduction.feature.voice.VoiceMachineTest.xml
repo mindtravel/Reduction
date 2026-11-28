@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.mindtravel.reduction.feature.voice.VoiceMachineTest" tests="22" skipped="0" failures="0" errors="0" timestamp="2026-11-21T17:24:13" hostname="zongxiliu" time="0.427">
+  <properties/>
+  <testcase name="cancellingWhileListeningStillSaysOk" classname="com.mindtravel.reduction.feature.voice.VoiceMachineTest" time="0.002"/>
+  <testcase name="aReplyThatFailsOrNeverStartsEndsTheConversation" classname="com.mindtravel.reduction.feature.voice.VoiceMachineTest" time="0.002"/>
+  <testcase name="aTypedConversationLeavesTheMachineIdle" classname="com.mindtravel.reduction.feature.voice.VoiceMachineTest" time="0.0"/>
+  <testcase name="pressingFinishEndsTheRecordingButKeepsWhatWasSaid" classname="com.mindtravel.reduction.feature.voice.VoiceMachineTest" time="0.0"/>
+  <testcase name="theWakeWordTakesTheMicrophoneAndPreparesIt" classname="com.mindtravel.reduction.feature.voice.VoiceMachineTest" time="0.0"/>
+  <testcase name="nobodySpeakingEndsTheConversationAfterOk" classname="com.mindtravel.reduction.feature.voice.VoiceMachineTest" time="0.0"/>
+  <testcase name="theWakeWordDuringAReplyStopsItAndStartsANewTurn" classname="com.mindtravel.reduction.feature.voice.VoiceMachineTest" time="0.001"/>
+  <testcase name="whenTheReplyHasBeenSpokenTheMicrophoneStaysClosedUntilTheWakeWord" classname="com.mindtravel.reduction.feature.voice.VoiceMachineTest" time="0.0"/>
+  <testcase name="cancellingWhileStillPreparingMakesNoSound" classname="com.mindtravel.reduction.feature.voice.VoiceMachineTest" time="0.0"/>
+  <testcase name="aHeadsetPressInterruptsAReplyAndEndsARecording" classname="com.mindtravel.reduction.feature.voice.VoiceMachineTest" time="0.001"/>
+  <testcase name="nothingUnderstoodGoesBackToWaitingForTheWakeWord" classname="com.mindtravel.reduction.feature.voice.VoiceMachineTest" time="0.0"/>
+  <testcase name="typingWhileListeningDropsTheRecordingAndLetsTheReplyTakeOver" classname="com.mindtravel.reduction.feature.voice.VoiceMachineTest" time="0.0"/>
+  <testcase name="aMicrophoneThatCannotOpenReportsWhyAndGoesIdle" classname="com.mindtravel.reduction.feature.voice.VoiceMachineTest" time="0.001"/>
+  <testcase name="eventsAboutAnEarlierRecordingChangeNothing" classname="com.mindtravel.reduction.feature.voice.VoiceMachineTest" time="0.001"/>
+  <testcase name="everyWayOfNotAnsweringIsHeard" classname="com.mindtravel.reduction.feature.voice.VoiceMachineTest" time="0.0"/>
+  <testcase name="recordingStartsWhenTheMicrophoneIsReady" classname="com.mindtravel.reduction.feature.voice.VoiceMachineTest" time="0.001"/>
+  <testcase name="aSpokenTurnIsAcknowledgedAndTurnedIntoWordsAtTheSameTime" classname="com.mindtravel.reduction.feature.voice.VoiceMachineTest" time="0.0"/>
+  <testcase name="theWakeWordIsIgnoredWhileATurnIsUnderWay" classname="com.mindtravel.reduction.feature.voice.VoiceMachineTest" time="0.0"/>
+  <testcase name="theHeadsetGestureStartsARecordingThroughTheHeadsetMicrophone" classname="com.mindtravel.reduction.feature.voice.VoiceMachineTest" time="0.0"/>
+  <testcase name="theWordsAreSentWithoutWaitingForOkToFinish" classname="com.mindtravel.reduction.feature.voice.VoiceMachineTest" time="0.0"/>
+  <testcase name="theGuaranteesHoldForAnyOrderOfEvents" classname="com.mindtravel.reduction.feature.voice.VoiceMachineTest" time="0.417"/>
+  <testcase name="theWakeWordIsArmedForBargeInOnlyAfterOkHasBeenHeard" classname="com.mindtravel.reduction.feature.voice.VoiceMachineTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

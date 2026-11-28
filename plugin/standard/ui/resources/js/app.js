@@ -1,0 +1,550 @@
+import { fitTextArea } from './components/text-field.js';
+import { decodeVoice, decodePublication } from "./core/host-payload.js";
+import { bindNativeEvents } from './core/native-events.js';
+import * as pictures from './features/chat/pictures.js';
+import { callBridge } from './core/bridge.js';
+import * as agentActivity from './features/agents/activity.js';
+import * as cards from './features/cards/cards.js';
+import * as chat from './features/chat/chat.js';
+import * as pc from './features/pc/pc.js';
+import * as settings from './features/settings/settings.js';
+import { state } from './core/state.js';
+import { loadHistory } from './features/chat/history-store.js';
+import { ComposerDrafts } from './features/chat/composer-drafts.js';
+import { initializeChatDiagnostics, recordDraftObservation, chatPageInstanceId } from './features/chat/diagnostics.js';
+import { prepareUpdateInstall } from './features/chat/update-install.js';
+import { loadSettings } from './features/settings/settings-store.js';
+import * as ui from './ui/ui.js';
+import * as voice from './features/voice/voice.js';
+import { playSplash } from './ui/splash.js';
+
+import { previewSkin, restoreAppearance } from './core/appearance.js';
+import { restoreTextSize, resizeText } from './core/text-size.js';
+
+restoreTextSize();
+window.addEventListener('keydown', resizeText, true);
+
+let lastPcWorkspaceConnection;
+
+window.Native = bindNativeEvents({
+  onAppearanceChanged(json) { restoreAppearance(json); },
+  onMicPermission(granted) {
+    voice.handleMicPermission(granted);
+  },
+
+  onCaptureDiscarded(id, outcome) {
+    voice.handleDiscarded(id, outcome);
+  },
+  onCaptureText(id, submission, text) {
+    voice.handleCaptureText(id, submission, text);
+  },
+
+  onRecordingStart(id) {
+    voice.handleRecordingStart(id);
+  },
+
+  onRecordingLimit(id) {
+    voice.handleRecordingLimit(id);
+  },
+
+  onAsrResult(id, ok, text) {
+    voice.handleAsrResult(id, ok, text);
+  },
+
+  onVoiceState(name) {
+    voice.applyVoiceState(name);
+  },
+
+  onVoicePartial(text) {
+    voice.showPartial(text);
+  },
+
+  onVoiceError(message) {
+    voice.showVoiceError(message);
+  },
+
+  onStatus(id, status) {
+    if (status === '识别中') ui.setStatus('识别中…');
+    else if (status === '思考中') ui.setStatus('思考中…');
+    else ui.setStatus(status);
+  },
+
+  onReplyBegin(id, text) {
+    composerHistoryChanged = true;
+    chat.handleBegin(id, text);
+  },
+
+  onAgentReplyBegin(id) {
+    chat.handleReportBegin(id);
+    refreshComposerHistory(state.messages);
+  },
+
+  onChatToken(id, token) {
+    chat.handleToken(id, token);
+  },
+
+  onToolStarted(id, name, summary, argumentsJson) {
+    chat.handleToolStarted(id, name, summary, argumentsJson);
+  },
+
+  onToolFinished(id, name, durationMs, success, result) {
+    chat.handleToolFinished(id, name, durationMs, success, result);
+  },
+
+  onChatDone(id, full) {
+    chat.handleDone(id, full);
+    composerHistoryChanged = true;
+  },
+
+  onChatError(id, message) {
+    chat.handleError(id, message);
+  },
+
+  onChatAborted(id) {
+    chat.handleAborted(id);
+  },
+
+  onTtsStart() {
+    chat.handleTtsStart();
+  },
+
+  onTtsDone() {
+    chat.handleTtsDone();
+  },
+
+  onTtsError(id, message) {
+    chat.handleTtsError(message);
+  },
+
+  onTtsStopped() {
+    chat.handleTtsStopped();
+  },
+
+  onUpdateState(state, version, progress) {
+    ui.setUpdateState(state, version, progress);
+  },
+
+  onCardConflictReview(id,text) { cards.conflictReviewed(id,text); },
+
+  onTaskRead(id, payload) {
+    window.dispatchEvent(new CustomEvent('reduction-task-read',{detail:{id,payload}}));
+  },
+  onPersonalConflict(count) { ui.toast(`同步发现 ${count} 处冲突，已保留编辑内容和可恢复版本。`); },
+
+  onCardExport(message) { ui.toast(message); },
+
+  onCardsChanged(name) {
+    cards.onChanged(name);
+  },
+
+  onAgentActivity(payload) {
+    agentActivity.update(payload);
+  },
+
+  onOpenCard(name) {
+    cards.openLinkedCard(name);
+  },
+
+  // The conversation took in lines from the user's other device: drawn again, unless a reply is being written.
+  onHistoryChanged() {
+    composerHistoryChanged = true;
+    if (state.busy) return;
+    state.messages = loadHistory();
+    refreshComposerHistory(state.messages);
+    ui.renderAll();
+  },
+  onMemosChanged() {
+    cards.onMemosChanged();
+  },
+
+  onAssetsUpdated(version) {
+    ui.toast('界面资源已更新，重启 App 生效');
+  },
+
+  onPcConnection(state) {
+    const connection = pc.refreshLibraryState(state);
+    if (document.documentElement.classList.contains('desktop-client') ||
+        connection === lastPcWorkspaceConnection ||
+        ['connecting', 'checking', 'account-connecting', 'account-retry'].includes(connection)) return;
+    lastPcWorkspaceConnection = connection;
+    window.dispatchEvent(new Event('reduction-phone-workspace-access-changed'));
+  },
+
+  onPcLibraryState() { pc.refreshLibraryState(); },
+
+  onUpdateError(message) {
+    ui.toast(message || '自动更新失败');
+  },
+
+  onPcPublish(json) {
+    const report = decodePublication(JSON.parse(json));
+    if (report.kind === 'notice') { ui.toast(report.notice); return; }
+    pc.renderPublication(report.data);
+  },
+
+  onPcHostVerified(id) { pc.hostVerified(id); },
+
+  onPcInfo(id, json) {
+    pc.handlePcInfo(id, json);
+  },
+
+  onPcStatus(id, text) {
+    pc.handlePcStatus(id, text);
+  },
+
+  onPcExec(id, output) {
+    pc.handlePcExec(id, output);
+  },
+
+  onPcError(id, message) {
+    pc.handlePcError(id, message);
+  },
+
+  onError(id, message) {
+    if (id === 'diagnostic-storage') {
+      ui.toast(message || '诊断日志保存异常，请检查磁盘并迁移日志。');
+      return;
+    }
+    if (state.recording) voice.cancelRecording();
+    ui.toast(message || '出错了');
+    ui.setStatus('');
+  }
+});
+
+window.onAndroidBack = function () {
+  if (!ui.els.pcSheet.classList.contains('hidden')) {
+    pc.closePc();
+    return true;
+  }
+  if (!ui.els.settingsSheet.classList.contains('hidden')) {
+    ui.closeSheets();
+    return true;
+  }
+  if (cards.back()) return true;
+  if (state.page === 'cards') {
+    ui.showPage('stream');
+    return true;
+  }
+  return false;
+};
+
+pictures.bind();
+
+const textInput = ui.els.textInput;
+initializeChatDiagnostics();
+const composerDrafts = new ComposerDrafts(localStorage, recordDraftObservation, chatPageInstanceId);
+window.addEventListener('reduction-desktop-reconnected',()=>composerDrafts.flushDiagnostics());
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')composerDrafts.flushDiagnostics();});
+window.prepareUpdateInstall = () => prepareUpdateInstall({
+  attachments: state.pictures, loading: state.loadingAttachments,
+  saveDraft: () => composerDrafts.edit(textInput.value)
+});
+let composerHistoryChanged = false;
+let inputComposing = false;
+
+/** Keeps the one-line input compact and lets a pasted body grow, up to a point. */
+function fitTextInput() {
+  fitTextArea(textInput, 160);
+}
+
+// A restored draft may first be loaded while the composer is hidden.
+let measuredInputWidth = 0;
+new ResizeObserver(() => {
+  const width = textInput.clientWidth;
+  if (width === measuredInputWidth) return;
+  measuredInputWidth = width;
+  fitTextInput();
+}).observe(textInput);
+
+function refreshComposerHistory(messages) {
+  composerDrafts.setHistory(messages);
+  composerHistoryChanged = false;
+  if (textInput.value !== composerDrafts.text) showInInput(composerDrafts.text);
+}
+
+function showInInput(text) {
+  textInput.value = text;
+  fitTextInput();
+  ui.updateControls();
+  const end = text.length;
+  try { textInput.setSelectionRange(end, end); } catch (_) {}
+}
+
+let caretMirror = null;
+
+function caretLineMetrics() {
+  const style = getComputedStyle(textInput);
+  if (!caretMirror) {
+    caretMirror = document.createElement('div');
+    caretMirror.setAttribute('aria-hidden', 'true');
+    caretMirror.style.position = 'absolute';
+    caretMirror.style.top = '-10000px';
+    caretMirror.style.left = '-10000px';
+    caretMirror.style.visibility = 'hidden';
+    caretMirror.style.pointerEvents = 'none';
+    caretMirror.style.whiteSpace = 'pre-wrap';
+    caretMirror.style.wordWrap = 'break-word';
+    caretMirror.style.overflowWrap = 'break-word';
+    caretMirror.style.boxSizing = 'content-box';
+    document.body.appendChild(caretMirror);
+  }
+  for (const prop of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontVariant', 'letterSpacing', 'lineHeight', 'textTransform', 'textIndent', 'tabSize']) {
+    caretMirror.style[prop] = style[prop];
+  }
+  const padLeft = parseFloat(style.paddingLeft) || 0;
+  const padRight = parseFloat(style.paddingRight) || 0;
+  const padTop = parseFloat(style.paddingTop) || 0;
+  const padBottom = parseFloat(style.paddingBottom) || 0;
+  caretMirror.style.width = Math.max(0, textInput.clientWidth - padLeft - padRight) + 'px';
+  caretMirror.style.paddingTop = padTop + 'px';
+  caretMirror.style.paddingRight = padRight + 'px';
+  caretMirror.style.paddingBottom = padBottom + 'px';
+  caretMirror.style.paddingLeft = padLeft + 'px';
+
+  const value = textInput.value;
+  const caret = textInput.selectionStart === null ? value.length : textInput.selectionStart;
+  caretMirror.textContent = value.slice(0, caret);
+  const marker = document.createElement('span');
+  marker.textContent = value.slice(caret, caret + 1) || '\u200b';
+  caretMirror.appendChild(marker);
+  caretMirror.appendChild(document.createTextNode(value.slice(caret + 1)));
+
+  const lineHeight = parseFloat(style.lineHeight) || (parseFloat(style.fontSize) || 15) * 1.5;
+  return {
+    lineTop: marker.offsetTop,
+    height: caretMirror.scrollHeight,
+    lineHeight,
+    padTop,
+    padBottom
+  };
+}
+
+function onFirstVisualLine() {
+  const metrics = caretLineMetrics();
+  return metrics.lineTop - metrics.padTop < metrics.lineHeight / 2;
+}
+
+function onLastVisualLine() {
+  const metrics = caretLineMetrics();
+  return metrics.lineTop + metrics.lineHeight >= metrics.height - metrics.padBottom - 1;
+}
+
+function moveHistory(direction) {
+  // Streamed bubbles arrive before a screen refresh and carry no stored message ID.
+  // Read the accepted history once when it changes, keeping equal-text entries distinct.
+  if (composerHistoryChanged) refreshComposerHistory(loadHistory());
+  if (!composerDrafts.move(direction)) return false;
+  showInInput(composerDrafts.text);
+  return true;
+}
+
+function clearTextInput() {
+  composerDrafts.accepted();
+  composerHistoryChanged = true;
+  textInput.value = '';
+  textInput.style.height = '';
+  textInput.style.overflowY = 'hidden';
+  ui.updateControls();
+}
+
+function sendFromInput() {
+  const text = textInput.value;
+  if (chat.sendText(text)) {
+    clearTextInput();
+    // The send button becomes disabled. Keep keyboard input on the next message.
+    if (state.textMode && (document.activeElement === document.body || document.activeElement === ui.els.sendBtn)) {
+      textInput.focus({preventScroll: true});
+    }
+  }
+}
+
+ui.els.sendBtn.addEventListener('click', sendFromInput);
+
+document.addEventListener('click', (event) => {
+  if (event.defaultPrevented || !(event.target instanceof Element)) return;
+  const link = event.target.closest('a[href^="#card="],a[href^="#chief-report="],a[href^="#task-original="]');
+  if (!link) return;
+  event.preventDefault();
+  const href = link.getAttribute('href');
+  if (href.startsWith('#card=')) cards.openReference(href);
+  else if (event.isTrusted) window.dispatchEvent(new CustomEvent(
+    href.startsWith('#chief-report=') ? 'open-chief-report' : 'open-task-original', {detail:href}));
+});
+
+textInput.addEventListener('input', () => {
+  composerDrafts.edit(textInput.value);
+  fitTextInput();
+  ui.updateControls();
+});
+textInput.addEventListener('compositionstart', () => { inputComposing = true; });
+textInput.addEventListener('compositionend', () => { inputComposing = false; });
+textInput.addEventListener('blur', () => { inputComposing = false; });
+// Enter sends, as it did when the input held one line; Shift+Enter keeps a line break.
+textInput.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.shiftKey) {
+    if (event.isComposing || event.keyCode === 229 || inputComposing) return;
+    event.preventDefault();
+    sendFromInput();
+    return;
+  }
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+  if (event.isComposing || event.keyCode === 229 || inputComposing) return;
+  if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+  const start = textInput.selectionStart;
+  const end = textInput.selectionEnd;
+  const before = start === null ? '' : textInput.value.slice(0, start);
+  const after = end === null ? '' : textInput.value.slice(end);
+  if (start !== end) return;
+  if (event.key === 'ArrowUp') {
+    if (before.includes('\n') || !onFirstVisualLine()) return;
+    if (moveHistory('up')) event.preventDefault();
+  } else {
+    if (after.includes('\n') || !onLastVisualLine()) return;
+    if (moveHistory('down')) event.preventDefault();
+  }
+});
+
+ui.els.micBtn.addEventListener('pointerdown', voice.onMicDown);
+window.addEventListener('pointerup', voice.onMicUp);
+window.addEventListener('pointercancel', voice.onMicCancel);
+ui.els.micBtn.addEventListener('click', (event) => {
+  event.preventDefault();
+  // Pointer presses already handle tap and hold. Keyboard and assistive activation send a click without a pointer.
+  if (event.detail === 0 && !state.recording) {
+    voice.onMicDown();
+    voice.onMicUp();
+  }
+});
+ui.els.micBtn.addEventListener('contextmenu', (event) => event.preventDefault());
+ui.els.voiceBtn.addEventListener('click', ui.showVoiceMode);
+
+ui.els.finishRecording.addEventListener('click', (event) => {
+  event.preventDefault();
+  if (voice.isHandsFree()) {
+    voice.finishTurn();
+  } else if (state.recording) {
+    voice.endRecording();
+  }
+});
+
+ui.els.cancelRecording.addEventListener('click', (event) => {
+  event.preventDefault();
+  voice.cancelRecording();
+});
+
+ui.els.settingsBtn.addEventListener('click', settings.openSettings);
+window.addEventListener('open-settings', settings.openSettings);
+ui.els.closeSettings.addEventListener('click', ui.closeSheets);
+ui.els.settingsBackdrop.addEventListener('click', ui.closeSheets);
+ui.els.saveSettings.addEventListener('click', settings.saveSettingsForm);
+ui.els.testTts.addEventListener('click', settings.testTts);
+ui.els.clearAudioCache.addEventListener('click', settings.clearAudioCache);
+ui.els.clearHistory.addEventListener('click', () => {
+  settings.clearChatHistory();
+  if (!state.messages.length) refreshComposerHistory(state.messages);
+});
+ui.els.shareDiagnostics.addEventListener('click', settings.shareDiagnostics);
+
+document.getElementById('settingsPc').addEventListener('click', pc.openPc);
+ui.els.pcBtn.addEventListener('click', pc.openPc);
+ui.els.pcPill.addEventListener('click', pc.openPc);
+document.getElementById('settingsUpdate').addEventListener('click', () => {
+  callBridge(callBridge('updateState') === 'ready' ? 'installUpdate' : 'checkUpdate');
+});
+ui.els.updatePill.addEventListener('click', () => callBridge('installUpdate'));
+ui.els.closePc.addEventListener('click', pc.closePc);
+ui.els.pcBackdrop.addEventListener('click', pc.closePc);
+ui.els.pcTest.addEventListener('click', pc.testPc);
+document.getElementById('pcPair').addEventListener('click', pc.pairHost);
+ui.els.pcCopyKey.addEventListener('click', pc.copyPublicKey);
+document.getElementById('pcPublish').addEventListener('click', () => callBridge('pcPublish'));
+ui.els.pcRunCommand.addEventListener('click', pc.runPcCommand);
+ui.els.tabStream.addEventListener('click', () => {
+  if (ui.effectivePaneLayout() === 'cards') ui.setPaneChoice('split');
+  ui.showPage('stream');
+  ui.scrollToBottom(true, 'smooth');
+});
+// The two tabs only change which page shows. What is open on each — a card, its folders, what is being typed — stays as it was.
+ui.els.tabCards.addEventListener('click', () => ui.showPage('cards'));
+ui.els.paneToggle.addEventListener('click', ui.togglePanes);
+ui.whenPageShown(cards.onPage);
+ui.whenPanesChanged(cards.onPanesChanged);
+ui.els.cardNew.addEventListener('click', cards.newCard);
+document.getElementById('cardBackToDirectory').addEventListener('click', cards.back);
+ui.els.cardFloat.addEventListener('click', cards.toggleFloat);
+ui.els.cardBody.addEventListener('click', (event) => {
+  if (event.target.closest('a, button, input, img, video, audio, .pdf-pages, .card-margin-notes') || window.getSelection()?.toString()) return;
+  cards.editCard();
+});
+ui.els.cardEditor.addEventListener('keydown', (event) => {
+  if (event.ctrlKey && !event.altKey && !event.shiftKey && !event.isComposing && event.key.toLowerCase() === 'z') {
+    event.preventDefault();
+    cards.undoEdit();
+  }
+});
+ui.els.cardAttach.addEventListener('click', () => { cards.editCard(); ui.els.cardMediaInput.click(); });
+ui.els.cardMediaInput.addEventListener('change', cards.attachMedia);
+ui.els.cardCopy.addEventListener('click', cards.copyCard);
+ui.els.cardDelete.addEventListener('click', cards.deleteCard);
+
+function init() {
+  state.settings = loadSettings();
+  state.messages = loadHistory();
+  composerDrafts.setHistory(state.messages);
+  textInput.value = composerDrafts.text;
+  fitTextInput();
+  cards.loadCards();
+  if (document.documentElement.classList.contains('desktop-client')) agentActivity.refresh();
+  cards.restoreView();
+  cards.openReference(location.hash);
+  window.addEventListener('hashchange',()=>cards.openReference(location.hash));
+  ui.initViewport();
+  ui.initPanes();
+  ui.setReadHandler((text) => chat.speakText(text));
+  ui.renderAll();
+  ui.updateHint();
+  ui.updateControls();
+  ui.setStatus('');
+
+  if (document.documentElement.classList.contains('desktop-client')) {
+    callBridge('requestMicPermission');
+  } else {
+    state.micGranted = callBridge('hasMicPermission') === true;
+  }
+
+  try {
+    const voiceNow = decodeVoice(JSON.parse(callBridge('voiceState')), 'voiceState');
+    if (voiceNow.state) voice.applyVoiceState(voiceNow.state);
+  } catch (_) {}
+
+  const pcConnection = callBridge('pcState');
+  lastPcWorkspaceConnection = pcConnection;
+  pc.refreshLibraryState(pcConnection);
+  ui.setUpdateState(callBridge('updateState'), callBridge('updateVersion'), 0);
+}
+
+try { init(); } finally { requestAnimationFrame(playSplash); }
+
+// A named view, for the desktop capture tool: it loads this very page and asks for one part
+// of it. An ordinary visit has no view and starts as it always has.
+try {
+  const asked = new URLSearchParams(location.search);
+  // A capture asks for the settled window, not the opening animation.
+  if (asked.has('capture')) document.getElementById('splash')?.remove();
+  previewSkin(asked.get('skin'));
+  const view = asked.get('view');
+  if (view === 'cards' || view === 'card') ui.showPage('cards');
+  else if (view === 'stream') ui.showPage('stream');
+  if (view === 'card') {
+    const card = asked.get('card');
+    if (card) {
+      // The page applies its panes once more when it has loaded; open the card after that,
+      // so the list does not replace it again.
+      const open = () => cards.openLinkedCard(card, { activatePage: false });
+      if (document.readyState === 'complete') setTimeout(open, 0);
+      else window.addEventListener('load', () => setTimeout(open, 0), { once: true });
+    }
+  }
+} catch (_) {}
+document.addEventListener('DOMContentLoaded', () => ui.applyPanes());
+window.addEventListener('load', () => ui.applyPanes());

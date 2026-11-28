@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.mindtravel.reduction.feature.chat.model.tools.SearchCardsToolTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-11-21T17:24:12" hostname="zongxiliu" time="0.02">
+  <properties/>
+  <testcase name="severalWordsMustAllBeInTheLineUnlessAnyIsAskedFor" classname="com.mindtravel.reduction.feature.chat.model.tools.SearchCardsToolTest" time="0.004"/>
+  <testcase name="aWordInACardsNameIsToldOfAndNothingFoundSaysSo" classname="com.mindtravel.reduction.feature.chat.model.tools.SearchCardsToolTest" time="0.005"/>
+  <testcase name="caseDoesNotMatterAndAFolderNarrowsTheSearchToWhatIsUnderIt" classname="com.mindtravel.reduction.feature.chat.model.tools.SearchCardsToolTest" time="0.009"/>
+  <testcase name="aWordIsFoundWithItsCardItsLineAndItsSection" classname="com.mindtravel.reduction.feature.chat.model.tools.SearchCardsToolTest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

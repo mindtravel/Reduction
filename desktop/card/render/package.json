@@ -1,8 +1,0 @@
-{
-  "name": "reduction-card-render",
-  "private": true,
-  "type": "module",
-  "dependencies": {
-    "puppeteer-core": "23.11.1"
-  }
-}

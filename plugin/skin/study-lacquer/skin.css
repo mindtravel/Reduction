@@ -1,0 +1,29 @@
+html[data-skin="study-lacquer"] {
+  --card-paper-image: linear-gradient(110deg, transparent 30%, #b2935e13 60%, transparent 87%);
+  --card-paper-size: auto;
+  color-scheme: dark;
+  --bg: #1d1b1a;
+  --panel: #2b2523;
+  --panel-2: #39312c;
+  --study-ink: #fbf2de;
+  --study-muted: #d2bfaa;
+  --study-accent: #e5c789;
+  --text: var(--study-ink);
+  --muted: var(--study-muted);
+  --accent: var(--study-accent);
+  --border: #8b7961;
+  --study-user: #4d2928;
+  --study-on-user: #fff1d9;
+  --study-button: #802e2c;
+  --study-on-button: #fff3df;
+  --study-radius: 3px;
+  --study-font: "Reduction Letter Hand", KaiTi, STKaiti, serif;
+  --study-size: 1.16rem;
+}
+html[data-skin="study-lacquer"] .app { background: linear-gradient(110deg,#201d1c 22%,#322a26 50%,#1d1b1a 78%); }
+html[data-skin="study-lacquer"] .topbar,
+html[data-skin="study-lacquer"] .composer { border-block: 3px double #846b4f; }
+html[data-skin="study-lacquer"] .bubble { outline: 1px solid #716146; outline-offset: -5px; padding: .75em 1em; }
+html[data-skin="study-lacquer"] .msg-row.user .bubble { border: 1px solid #b38373; }
+html[data-skin="study-lacquer"] .tab.active { color: #e6c994; }
+html[data-skin="study-lacquer"] .mic-btn.big { border-radius: 5px; box-shadow: inset 0 0 0 3px #802e2c,inset 0 0 0 4px #dfbd85; }

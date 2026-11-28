@@ -1,0 +1,67 @@
+package com.mindtravel.reduction.ui.bridge
+
+import android.content.pm.PackageManager
+import android.webkit.WebView
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import org.json.JSONObject
+
+/** The scanner is available only on Reduction's own top-level page. It never returns a scanned URI. */
+internal object PairingScanWebMessages {
+    private const val ORIGIN = "https://appassets.androidplatform.net"
+    private const val PAGE = "$ORIGIN/assets/index.html"
+    private val requestId = Regex("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+    private data class Request(val id: String, val reply: JavaScriptReplyProxy)
+
+    fun install(activity: ComponentActivity, web: WebView) {
+        if (!activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) ||
+            !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+
+        var pending: Request? = null
+        fun send(request: Request, result: String, code: String? = null) {
+            if (web.url?.substringBefore('#')?.substringBefore('?') != PAGE) return
+            val reply = JSONObject().put("id", request.id).put("result", result)
+            if (code != null) reply.put("code", code)
+            runCatching { request.reply.postMessage(reply.toString()) }
+        }
+        val scanner = activity.registerForActivityResult(ScanContract()) { result ->
+            val request = pending ?: return@registerForActivityResult
+            pending = null
+            val raw = result.contents
+            val code = PairingQrPayload.code(raw)
+            when {
+                code != null -> send(request, "ok", code)
+                raw == null -> send(request, "cancelled")
+                else -> send(request, "invalid")
+            }
+        }
+
+        WebViewCompat.addWebMessageListener(web, "ReductionPairScanner", setOf(ORIGIN)) { view, message, origin, frame, reply ->
+            if (!frame || origin.toString() != ORIGIN || view.url?.substringBefore('#')?.substringBefore('?') != PAGE) {
+                return@addWebMessageListener
+            }
+            val id = message.data?.takeIf(requestId::matches) ?: return@addWebMessageListener
+            val request = Request(id, reply)
+            if (pending != null || !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                send(request, "unavailable")
+                return@addWebMessageListener
+            }
+            pending = request
+            val options = ScanOptions()
+                .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                .setBeepEnabled(false)
+                .setBarcodeImageEnabled(false)
+                .setOrientationLocked(false)
+                .setPrompt(activity.getString(com.mindtravel.reduction.R.string.scan_computer_pairing_prompt))
+            if (runCatching { scanner.launch(options) }.isFailure) {
+                pending = null
+                send(request, "unavailable")
+            }
+        }
+    }
+}

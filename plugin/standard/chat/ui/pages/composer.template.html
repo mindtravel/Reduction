@@ -1,0 +1,26 @@
+    <!-- One input for the whole app, under whichever page is showing: what is typed, attached or being said stays put when the page changes. -->
+    <footer class="composer">
+<!-- reduction:include voice.controls -->      <div class="picture-strip hidden" id="pictureStrip"></div>
+      <div class="text-mode hidden" id="textMode">
+        <button class="mode-btn" id="voiceBtn" aria-label="切换到语音">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3z"></path>
+            <path d="M19 11a7 7 0 0 1-14 0"></path>
+            <path d="M12 18v3"></path>
+          </svg>
+        </button>
+        <button class="mode-btn" id="pictureBtn" aria-label="添加附件" title="添加附件">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"></path>
+          </svg>
+        </button>
+        <input class="hidden" id="pictureInput" type="file" accept="image/*,application/pdf,text/markdown,.md,.markdown,.mdown,.mkd" multiple />
+        <textarea class="text-input" id="textInput" rows="1" placeholder="输入消息、粘贴或拖入附件" autocomplete="off" enterkeyhint="send"></textarea>
+        <button class="send-btn" id="sendBtn" aria-label="发送" disabled>
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 2 11 13"></path>
+            <path d="M22 2 15 22l-4-9-9-4z"></path>
+          </svg>
+        </button>
+      </div>
+    </footer>

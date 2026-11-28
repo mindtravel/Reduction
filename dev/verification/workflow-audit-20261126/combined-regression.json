@@ -1,0 +1,77 @@
+{
+  "command": [
+    "/home/mindtravel/tools/gradle-8.9/bin/gradle",
+    "--offline",
+    "--console=plain",
+    "--no-daemon",
+    "--max-workers=1",
+    "-Dorg.gradle.jvmargs=-Xmx1400m -XX:+UseSerialGC -Dfile.encoding=UTF-8",
+    ":desktop:runLedgerStorageContract",
+    ":shared:personal:test",
+    ":shared:application:test",
+    "--tests",
+    "*DotToolLifetimeTest",
+    "--tests",
+    "*AgentHarnessTest",
+    "--tests",
+    "*PcPublisherTest"
+  ],
+  "exit": 0,
+  "finished": "2026-11-26T01:05:08.130867+08:00",
+  "currentSourceHashesMatch": true,
+  "sources": {
+    "desktop/src/main/kotlin/com/mindtravel/reduction/desktop/ChiefOffice.kt": "84bee7d46b554415d21bcaeaa121e606f10a69a03938059534f43284d66d0e32",
+    "desktop/src/main/kotlin/com/mindtravel/reduction/desktop/ChiefResponseTools.kt": "384ab6589c210789c9414084847ae0146aa0728f58c2dfa538de0926689fffdb",
+    "desktop/src/main/kotlin/com/mindtravel/reduction/desktop/ManagedCardOperations.kt": "319ad4f912ba1b204734cce7e31269a970a6adf0b2921d1e28cb850b2ee499a6",
+    "desktop/src/main/kotlin/com/mindtravel/reduction/desktop/StaffDeliveries.kt": "3ebc577ea5ec1772c775f2ab45349c314e58526372fe877bc040876b88e103e5",
+    "desktop/src/main/kotlin/com/mindtravel/reduction/desktop/TicketContext.kt": "eb5b9b4acdbc7ccdf6403d33bc916622b2983cc5b838d6fa36acd31813c657e1",
+    "desktop/src/main/kotlin/com/mindtravel/reduction/desktop/WorkspaceCardPolicy.kt": "6ccb984fd8e9397c10e2c1522affab83ee0450b2dde5a95af9100450bb77dc4b",
+    "desktop/src/main/kotlin/com/mindtravel/reduction/desktop/WorkspaceNodeFinalReply.kt": "1a0f25a86885d0b47ac8ff65f5cc320eb59501740e8a7a9c185a8fb1ef869b30",
+    "desktop/src/test/kotlin/com/mindtravel/reduction/desktop/ChiefResponseContract.kt": "7562cc7357ccf1544c70ae4c5ab9bdd7860c490bf4072a5e08b46647dec2d3ae",
+    "desktop/src/test/kotlin/com/mindtravel/reduction/desktop/ManagedCardOperationContract.kt": "26f352ddc9aa88c7eb91f2f4b891b9ed9158022674bd64c9e2d556bed3583a82",
+    "shared/application/src/main/kotlin/com/mindtravel/reduction/feature/chat/model/ChatCallbacks.kt": "9eacde2fbe7ae8aeab4ceb43aee00ba02a1bcbc0266e6fdd3e14d82fe658e145",
+    "shared/application/src/main/kotlin/com/mindtravel/reduction/feature/chat/model/ChatSession.kt": "89543d82ef247f33a2b7887dc981da4e6024ae6d7d8fcefff16aca68e3212258",
+    "shared/application/src/main/kotlin/com/mindtravel/reduction/model/chat/GptDotModelPlugin.kt": "130ba9b90030253db9c636bb10207dc5292e40fb85f4462b8df787f036f52060",
+    "shared/application/src/test/kotlin/com/mindtravel/reduction/feature/chat/model/tools/AgentHarnessTest.kt": "1f90448fcacf7f7d20936881aa9052793c9798f19005609473ae41384068be3e",
+    "shared/application/src/test/kotlin/com/mindtravel/reduction/feature/chat/model/tools/LocalShell.kt": "a2d93dadef66df39fee43615c1195acac1e5ee2666a80f838d0fa6a0796bfdd5",
+    "shared/application/src/test/kotlin/com/mindtravel/reduction/model/chat/DotToolLifetimeTest.kt": "7578be6694e0b166614a2ccaad47438360244067b8bd255b218c8acde93653cc",
+    "shared/personal/src/main/kotlin/com/mindtravel/reduction/personal/PersonalTransaction.kt": "c9e767cfa58510536ceebdabdfbca32812f89a0ff0ca7f7132f82aedfb28fc71"
+  },
+  "suites": {
+    "application": {
+      "totals": {
+        "tests": 75,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "classes": {
+        "AgentHarnessTest": 61,
+        "PcPublisherTest": 3,
+        "DotToolLifetimeTest": 11
+      }
+    },
+    "personal": {
+      "totals": {
+        "tests": 27,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "classes": {
+        "CardLifecycleTest": 7,
+        "LargeTransferTest": 3,
+        "PersonalStoreTest": 4,
+        "SyncExchangeTest": 9,
+        "SyncSealedTest": 4
+      }
+    }
+  },
+  "gradleLogSha256": "073b60903d5d5035f022464c51b4c673822d9de602a7a26d553d867412898c52",
+  "desktopContract": {
+    "task": ":desktop:runLedgerStorageContract",
+    "executed": true,
+    "passMarkers": 27
+  },
+  "externalLockDirectoryCreated": false
+}

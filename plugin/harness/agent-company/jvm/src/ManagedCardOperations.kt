@@ -1,0 +1,250 @@
+package com.mindtravel.reduction.desktop
+
+import com.mindtravel.reduction.core.tool.ChatTool
+import com.mindtravel.reduction.core.tool.CardOperationProof
+import com.mindtravel.reduction.core.tool.ToolExecution
+import com.mindtravel.reduction.core.tool.ToolProblem
+import com.mindtravel.reduction.core.tool.ToolReceipt
+import com.mindtravel.reduction.feature.chat.data.CardRepository
+import com.mindtravel.reduction.feature.chat.data.WorkflowPromptCards
+import com.mindtravel.reduction.feature.chat.data.path
+import com.mindtravel.reduction.feature.chat.model.tools.cardOperation
+import com.mindtravel.reduction.personal.*
+import org.json.JSONObject
+
+/** The personal database transaction commits the change and its evidence together. */
+internal class ManagedCardOperations(private val cards: CardRepository, private val policy: WorkspaceCardPolicy) {
+    private val bound = ThreadLocal<Pair<WorkspaceCardTarget, String?>>()
+
+    private fun describe(args: JSONObject): WorkspaceToolEffect {
+        val effect = WorkspaceToolEffect.card(args)
+        val action = requireNotNull(effect.cardAction)
+        if (action.atomicReceipt || action.effect == CardEffect.READ) return effect
+        val reference = args.getString("card")
+        if (action != CardAction.CREATE && reference.isNotBlank() && cards.cardTransaction { hasCardId(CardId(reference)) && card(CardId(reference)) == null })
+            throw ToolProblem("not_found","目标卡片已不存在")
+        val row = if (action == CardAction.CREATE) null else resolve(reference)
+        val path = row?.path ?: requireNotNull(CardRepository.cleanName(reference))
+        val source = policy.check(args,path)
+        val historical = row?.let { cards.cardTransaction { historicalCardPaths(it.id) } }.orEmpty()
+        val aliases = historical.flatMap { listOf(it,it.substringAfterLast('/')) }.toSet() + setOfNotNull(reference,path,row?.title?.takeIf { title ->
+            runCatching { cards.resolve(title)?.id == row.id }.getOrDefault(false)
+        })
+        lateinit var target: WorkspaceCardTarget
+        target = WorkspaceCardTarget(reference,row?.id?.value,path,aliases,source, { stableId ->
+            val current = cardById(stableId) ?: throw ToolProblem("not_found","目标卡片已不存在")
+            policy.requireBinding()
+            if (policy.check(args,current.path) != source) throw ToolProblem("permission","导入源文件的绑定已变化")
+        }) { creationId, work ->
+            val outer = bound.get()
+            bound.set(target to creationId)
+            try { work() } finally { if (outer == null) bound.remove() else bound.set(outer) }
+        }
+        return effect.copy(cardTarget=target)
+    }
+
+    private fun commitFor(catalog: WorkspaceTools, args: JSONObject, target: WorkspaceCardTarget,
+                          creationId: String?, action: CardAction, requireAttempt: () -> Unit): CardCommit {
+        val id = target.id
+        if (id != null && cardById(id) == null)
+            throw ToolProblem("not_found","目标卡片已不存在")
+        return CardCommit(target.source,creationId?.let(::CardId), {
+            if (id == null && action != CardAction.CREATE && resolve(target.reference) != null)
+                throw ToolProblem("version_conflict","目标位置已被另一张卡占用")
+        }) { actual ->
+            catalog.requireEnabled("card")
+            if (action == CardAction.GITHUB_ACTIVITY) catalog.requireEnabled("github_repository")
+            requireAttempt()
+            policy.requireBinding()
+            val path = if (id != null) {
+                if (actual != id) throw ToolProblem("permission","写入对象与请求不一致")
+                cardById(id)?.path ?: throw ToolProblem("not_found","目标卡片已不存在")
+            } else if (actual == target.path || actual == target.reference) target.path
+            else cardById(actual)?.path?.takeIf { it == target.path }
+                ?: throw ToolProblem("permission","写入目标与请求不一致")
+            if (policy.check(args,path) != target.source)
+                throw ToolProblem("permission","导入源文件的绑定已变化")
+            if (action.effect == CardEffect.EDIT) {
+                if (cards.isProgramCard(actual) || cards.isProgramCard(path)) throw ToolProblem("permission","程序卡只读")
+                WorkflowPromptCards.requireAgentEditable(path, creatingDraft = action == CardAction.CREATE)
+            }
+        }
+    }
+
+    fun register(catalog: WorkspaceTools, tool: CardTool, operationId: (JSONObject) -> String,
+                 delivery: (String,CardSnapshot?) -> Unit, reconcile: (String,String?) -> Unit, requireAttempt: () -> Unit = {}) {
+        catalog.registerCard(object : ChatTool by tool {
+            override fun execute(argumentsJson: String) = executeWithOutcome(argumentsJson).text
+            override fun executeWithOutcome(argumentsJson: String): ToolExecution {
+                val args = JSONObject(argumentsJson)
+                val op = cardOperation(args) ?: JSONObject().put("source",true)
+                val request = ManagedCardRequest.parse(args,op)
+                if (request == null) {
+                    val action = CardAction.decode(op)
+                    val invocation = bound.get()
+                    val target = invocation?.first ?: describe(args).cardTarget
+                    if (target != null) {
+                        val commit = commitFor(catalog,args,target,invocation?.second,action,requireAttempt)
+                        val reference = target.id ?: target.path
+                        commit.check(reference)
+                        if (action == CardAction.GITHUB_ACTIVITY) {
+                            require(op.keySet() == setOf(action.field)) { "GitHub 刷新只接收公开仓库名" }
+                            return refreshGithub(op.getString(action.field), catalog, target, commit, delivery)
+                        }
+                        return ToolExecution(tool.execute(args.put("card",reference).toString(),commit,delivery))
+                    }
+                    val namedRead = policy.usePersonalCards && action.effect == CardEffect.READ && action !in setOf(CardAction.LIST,CardAction.HELP)
+                    val row = if (namedRead) resolve(args.optString("card")) else null
+                    if (row == null) return ToolExecution(tool.execute(argumentsJson,delivery))
+                    policy.requireRead(row.path)
+                    val output = tool.execute(args.put("card",row.id.value).toString(),delivery)
+                    if (cards.resolve(row.id.value) != row) return ToolExecution(output)
+                    policy.requireRead(row.path)
+                    val answer = if (action == CardAction.SOURCE) JSONObject(output)
+                        .put("href",com.mindtravel.reduction.core.card.CardLinkMarkdown.href(row.id.value)).toString() else output
+                    return ToolExecution(answer,receipts=listOf(ToolReceipt("card_reference",row.id.value,
+                        StaffDeliveries.digest(row.document.toByteArray(Charsets.UTF_8)),cardTitle=row.path)))
+                }
+                val result = this@ManagedCardOperations.execute(request,operationId(args)) { catalog.requireEnabled("card"); requireAttempt() }
+                val cardId = result.receipts.single().ref
+                reconcile(cardId,currentPath(cardId))
+                return result
+            }
+        }, policy, ::describe) { args ->
+            val lifecycle = cardOperation(args)?.optString("action") in cardLifecycleActions
+            authorize(args,if (lifecycle) operationId(args) else "")
+        }
+    }
+
+    private fun cardById(id: String): Card? = cards.cardTransaction { card(CardId(id)) }
+
+    private fun refreshGithub(repo: String, catalog: WorkspaceTools, target: WorkspaceCardTarget, commit: CardCommit,
+                              delivery: (String, CardSnapshot?) -> Unit): ToolExecution {
+        val scope = cards.cardWriteScope()
+        val feedback = GitHubFeedbackCard.read(repo) { page -> catalog.invokeWithOutcome("github_repository", page) }
+        val id = commit.edit(cards, target.id ?: target.path) {
+            check(cards.cardWriteScope() == scope) { "卡库已切换，请重新刷新" }
+            // Fetching public records does not depend on the card body. Read its
+            // source and full revision together only when merging the stamped area,
+            // so notes typed during the fetch remain part of the submitted version.
+            val write = CardWriteTarget.read(cards,target.id ?: target.path,allowCreate=target.id == null)
+            val next = feedback.merge(write.source)
+            if (next != write.source)
+                check(commit.save(cards,write,next) == "saved") { "卡片已变化，请重新读取" }
+            write.cardId ?: requireNotNull(cards.resolve(write.path)).id.value
+        }
+        commit.check(id)
+        delivery(id, cards.deliverySnapshot(id))
+        return ToolExecution(JSONObject().put("id", id).put("count", feedback.count).toString(), receipts = feedback.sources)
+    }
+
+    private fun resolve(reference: String): Card? = try { cards.resolve(reference) }
+        catch (_: IllegalArgumentException) { throw ToolProblem("invalid_arguments","请提供唯一卡片 ID 或规范全名") }
+
+    private data class Target(val id: CardId, val path: String)
+
+    private fun PersonalTransaction.restoreSource(trashId: String): TrashedCardInfo {
+        if (!policy.enabled(CardEffect.EDIT)) throw ToolProblem("permission","工作区没有恢复卡片的权限")
+        return trashInfo(trashId)?.takeIf { policy.canEdit(it.path) }
+            ?: throw ToolProblem("trash_not_found","授权范围内未找到该删除回执")
+    }
+
+    private fun PersonalTransaction.target(request: ManagedCardRequest, previous: CardLifecycleReceipt?): Target {
+        if (request.action == "card.restore") {
+            val trash = requireNotNull(request.trashId)
+            if (previous != null && previous.action == "restore" && previous.trashId == trash) {
+                return Target(previous.cardId, requireNotNull(previous.originalPath))
+            }
+            val source = restoreSource(trash)
+            val frozen = checkNotNull(trashedCard(trash)).card
+            check(source.cardId == frozen.id && source.path == frozen.path) { "回收记录与原卡不一致" }
+            return Target(frozen.id,frozen.path)
+        }
+        if (previous != null) return Target(previous.cardId, requireNotNull(previous.fromPath))
+        val card = resolve(request.reference) ?: throw ToolProblem("not_found","源卡片不存在")
+        return Target(card.id,card.path)
+    }
+
+    private fun verify(request: ManagedCardRequest, target: Target) {
+        cardById(target.id.value)?.let { policy.requireEdit(it.path) }
+        policy.requireEdit(target.path)
+        if (request.reference == target.path && resolve(target.path)?.let { it.id != target.id } == true)
+            throw ToolProblem("version_conflict","原路径已被另一张卡占用，请使用原卡 ID 核对")
+        if (request.reference.isNotEmpty() && request.reference !in setOf(target.id.value,target.path))
+            throw ToolProblem("version_conflict","引用与卡片当前位置不一致，请重新读取完整卡名或 ID")
+        if (request.from != null && request.from != target.path)
+            throw ToolProblem("version_conflict","原路径已变化")
+        val destination = request.to ?: target.path
+        policy.requireEdit(destination)
+        if (cards.isProgramCard(target.id.value) || cards.isProgramCard(destination)) throw ToolProblem("permission","程序卡只读")
+        WorkflowPromptCards.requireAgentEditable(target.path)
+        WorkflowPromptCards.requireAgentEditable(destination)
+    }
+
+    fun currentPath(id: String): String? = cardById(id)?.path
+
+    fun normalizePlanSubject(item: JSONObject): Boolean {
+        val raw = item.getString("subject")
+        val boundId = item.optString("subjectCardId").takeIf(String::isNotEmpty)
+        val trash = item.optString("trashId")
+        if (item.optString("action") == "card.restore" && trash.isNotEmpty()) {
+            val info = cards.cardTransaction { restoreSource(trash) }
+            require(raw in setOf(trash, info.cardId.value, info.path)) { "恢复计划的源卡与删除回执不一致" }
+            require(boundId == null || boundId == info.cardId.value) { "恢复计划的卡片 ID 与删除回执不一致" }
+            item.put("subject",info.path).put("subjectCardId",info.cardId.value)
+            return false
+        }
+        val row = cards.cardTransaction {
+            if (boundId != null) return@cardTransaction requireNotNull(card(CardId(boundId))) { "目标卡片已不存在" }
+            card(CardId(raw)) ?: findByTitle(raw.substringAfterLast('/')).filter { it.path == raw }.let { matches ->
+                require(matches.size <= 1) { "计划中的卡名不唯一，请指定卡片 ID" }
+                matches.singleOrNull()
+            }
+        } ?: return false
+        policy.requireRead(row.path)
+        item.put("subject",row.path)
+        item.put("subjectCardId",row.id.value)
+        return true
+    }
+
+    fun authorize(args: JSONObject, operationId: String) {
+        val op = cardOperation(args) ?: JSONObject().put("source",true)
+        val request = ManagedCardRequest.parse(args,op)
+        if (request == null) {
+            val action = CardAction.decode(op)
+            if (action == CardAction.RENAME || action == CardAction.DELETE) throw ToolProblem("invalid_arguments","请使用 card.move 或 card.delete 与 lifecycleRevision")
+            val raw = args.optString("card")
+            val source = if (raw.isBlank() || action == CardAction.CREATE) raw else resolve(raw)?.path ?: raw
+            policy.check(args,source)
+            return
+        }
+        cards.cardTransaction { verify(request,target(request,lifecycleReceipt(operationId))) }
+    }
+
+    fun execute(request: ManagedCardRequest, operationId: String, checkActive: () -> Unit = {}): ToolExecution {
+        var firstCommit = false
+        val (receipt, source) = try {
+            cards.cardTransaction {
+                policy.requireBinding()
+                val previous = lifecycleReceipt(operationId)
+                val target = target(request,previous)
+                verify(request,target)
+                val dest = request.to
+                val receipt = when (request.action) {
+                    "card.move" -> moveCard(target.id,requireNotNull(dest).substringBeforeLast('/',""),dest.substringAfterLast('/'),requireNotNull(request.revision),operationId)
+                    "card.delete" -> trashCard(target.id,requireNotNull(request.revision),operationId)
+                    else -> restoreCard(requireNotNull(request.trashId),operationId,dest?.substringBeforeLast('/',""),dest?.substringAfterLast('/'))
+                }
+                check(receipt.cardId == target.id && receipt.operationId == operationId && "card." + receipt.action == request.action)
+                checkActive()
+                policy.requireBinding()
+                verify(request,target)
+                firstCommit = previous == null
+                receipt to target.path
+            }
+        } catch (e: CardLifecycleException) { throw ToolProblem(e.code,e.message.orEmpty()) }
+        if (firstCommit) runCatching { cards.onChange(receipt.cardId.value) }
+        return ToolExecution(receipt.proof(source).toString(),receipts=listOf(
+            ToolReceipt("card_action",receipt.cardId.value,operationId,CardOperationProof(receipt,source))))
+    }
+}

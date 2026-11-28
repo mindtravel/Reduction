@@ -1,0 +1,83 @@
+import { callBridge } from '../../core/bridge.js';
+
+const instance = globalThis.crypto?.randomUUID?.() || 'page-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+export const chatPageInstanceId = instance;
+const pending = new Map();
+const acknowledged = new Set();
+let started = false;
+let draftQueue = Promise.resolve();
+
+async function sha256(value) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return [...new Uint8Array(hash)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+
+function reportPage(subscribed = true) {
+  try {
+    callBridge('chatPageState', JSON.stringify({pageInstanceId:instance, subscribed,
+      visible:subscribed && document.visibilityState === 'visible'}));
+  } catch { /* Diagnostics cannot prevent rendering or close a page. */ }
+}
+
+export function initializeChatDiagnostics() {
+  if (started) return;
+  started = true;
+  reportPage();
+  document.addEventListener('visibilitychange', () => {
+    reportPage();
+    if (document.visibilityState === 'visible') for (const entry of pending.values()) schedule(entry);
+  });
+  window.addEventListener('pageshow', () => { reportPage(); for (const entry of pending.values()) schedule(entry); });
+  window.addEventListener('pagehide', () => reportPage(false));
+}
+
+function visible(entry) {
+  return document.visibilityState === 'visible' && entry.row.isConnected && entry.row.getClientRects().length > 0 &&
+    entry.message.content === entry.content && entry.row.innerHTML === entry.html;
+}
+
+function schedule(entry) {
+  if (entry.scheduled || acknowledged.has(entry.key)) return;
+  entry.scheduled = true;
+  requestAnimationFrame(async () => {
+    try {
+      if (!visible(entry) || pending.get(entry.key) !== entry || !globalThis.crypto?.subtle) return;
+      const digest = await sha256(entry.content);
+      if (!visible(entry) || pending.get(entry.key) !== entry || digest !== entry.diagnostic.contentDigest) return;
+      const accepted = callBridge('acknowledgeChatRender', JSON.stringify({
+        messageId:entry.message.id, contentDigest:digest, pageInstanceId:instance,
+        conversationId:entry.diagnostic.conversationId, originMessageId:entry.diagnostic.originMessageId,
+      }));
+      if (accepted === true) { acknowledged.add(entry.key); pending.delete(entry.key); }
+    } catch { /* A failed receipt remains unacknowledged and can be retried on a later render. */ }
+    finally { entry.scheduled = false; }
+  });
+}
+
+/** Called only after the real message node is inserted. Optimistic messages have no host diagnostic identity. */
+export function observeRenderedMessage(message, row) {
+  const diagnostic = message.diagnostic;
+  if (!diagnostic || !message.id || typeof message.content !== 'string') return;
+  initializeChatDiagnostics();
+  const key = diagnostic.conversationId + '/' + message.id + '/' + diagnostic.contentDigest;
+  if (acknowledged.has(key)) return;
+  const entry = {key, message, row, diagnostic, content:message.content, html:row.innerHTML, scheduled:false};
+  pending.set(key, entry);
+  for (const [oldKey, old] of pending) if (!old.row.isConnected) pending.delete(oldKey);
+  schedule(entry);
+}
+
+export function refreshRenderedDiagnostics() {
+  reportPage();
+  for (const entry of pending.values()) schedule(entry);
+}
+
+/** The persisted outbox contains only a digest of business payload and stable metadata, never historical text. */
+export function recordDraftObservation(observation) {
+  initializeChatDiagnostics();
+  draftQueue = draftQueue.catch(()=>false).then(() => {
+    reportPage();
+    return callBridge('recordChatDraft', JSON.stringify({...observation,observerPageInstanceId:instance})) === true;
+  }).catch(()=>false);
+  return draftQueue;
+}

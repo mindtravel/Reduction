@@ -1,0 +1,415 @@
+{
+  "source": "historic artifacts read only; no queue replay or deployment",
+  "auditUTC": "2026-11-25T14:31:58.062679+00:00",
+  "history": {
+    "formalReport169": {
+      "ticket": "66942014-0e70-4b0a-9f87-b33953901685",
+      "revision": "543ac9a5856868c3226237a9d4fe0467f5b6b119c95e9190478413a39abc52b9",
+      "status": "done",
+      "syntheticRunEvidence": "D:/reduction-queue-test-temporary/legacy377-WYG2cf/evidence.json",
+      "sha256": "79c95cb326f5ebaf0a89860731ed54a5d4166e168aff66c8619e6c97d3b93422",
+      "queueNoticeObserved": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          3
+        ]
+      ],
+      "driver": "D:/reduction-queue-test-temporary/legacy377-fixture-driver.cjs",
+      "driverSHA256": "af68b4d174f89755c504f9a3316ca96436aea95ea8c69bf4ec0aa9010c01060a",
+      "coverage": "成功和失败各同号查询成功；外部插入的第三单空闲时被发现，查询失败。旧驱动22–26行只从最后一条 user 消息识别队列提醒。"
+    },
+    "candidateArchive394": {
+      "path": "C:/Users/mindtravel/.local/share/reduction/native-agent-runs/attempt-351941ff-14a3-498a-80d0-23a9e2aa2ff3/result/candidate.zip",
+      "sha256": "993e52f8b797087c8bdeef4cfa5c95399cd5c436f0e48581d9b5b7bc1d53696b"
+    },
+    "delta392": {
+      "path": "C:/Users/mindtravel/.local/share/reduction/native-agent-runs/attempt-753f0331-544c-4fa0-b878-95e5d1913760/result/increment-after-387.patch",
+      "sha256": "85a7c9089f04cf87eb439ec4a5cad1f20f4e016b094d4d8796c84f6701e3ae12",
+      "files": 12
+    },
+    "comparison655": {
+      "path": "C:/Users/mindtravel/reduction-agents/attempt-4c5c529f-9ea6-46b6-b77f-e614791ad68f/verification/377-current.json",
+      "sha256": "bc8ac1d5baa927676b077b3feedbacd99e2fab86c1a57c0d149ad661a5dcbcca",
+      "jarSHA256At655": "9658f7f5b527c52887fcbed77dee97b62624519c320ff94f642d59b8920caf7b"
+    },
+    "releaseReport": {
+      "path": "C:/Users/mindtravel/Documents/Codex/2026-11-22/ni-k/outputs/Reduction-1.0.85-宿主验证.json",
+      "sha256": "aca5413a8abac2344daa91f448096a5bcfa3178d0f2c12223b46ee31154070bc",
+      "verifiedAt": "2026-11-23T03:30:29+08:00",
+      "aggregateReported": {
+        "tests": 327,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 2
+      },
+      "integrationFileCount": 12
+    },
+    "releaseJar": {
+      "path": "C:/Users/mindtravel/AppData/Local/Reduction/backend/lib/desktop.jar",
+      "sha256": "a0f05d3c8c104763f4a4157de37dee5b2667b12a3e9a9c3f7bd63881aa93d43b"
+    },
+    "releaseApk": {
+      "path": "C:/Users/mindtravel/Documents/Codex/2026-11-22/ni-k/outputs/Reduction-v1.0.85.apk",
+      "sha256": "5ea1bce23597b35029f6e301d49eda9560bfe80bbb7b02903de096f2d60a9add",
+      "version": "1.0.85"
+    },
+    "events": {
+      "390": [
+        {
+          "seq": 18,
+          "kind": "stdout",
+          "valueSHA256": "44a12752629fe6afd2d1e28a8a62d7408b72b4c95af3a3b623d15e893830d06e",
+          "item": "item_10"
+        },
+        {
+          "seq": 39,
+          "kind": "receipt",
+          "valueSHA256": "8f4a5b0be5fbe6f179b749e40f5e20cd9b423ae0add4855d18a32e6c147591de"
+        }
+      ],
+      "392": [
+        {
+          "seq": 20,
+          "kind": "stdout",
+          "valueSHA256": "9160f01068496e4d18d81051401ef1e807977ad4974bdb59a86122d102195e7b",
+          "item": "item_11"
+        },
+        {
+          "seq": 134,
+          "kind": "stdout",
+          "valueSHA256": "145f3cd21abf587f94f2672aa63c861d715cf681dcffe1874cd2217ecd5fd07c",
+          "item": "item_86"
+        },
+        {
+          "seq": 148,
+          "kind": "receipt",
+          "valueSHA256": "171781ec36dc7b76955756b213316d337b9dac50e189c72401732b0c7f02f8d5"
+        }
+      ],
+      "393": [
+        {
+          "seq": 32,
+          "kind": "receipt",
+          "valueSHA256": "8ad49416b3933391a6e39b8618ed36ef56edc3c38c6cf80e9e03c97db034c3ce"
+        }
+      ],
+      "394": [
+        {
+          "seq": 61,
+          "kind": "stdout",
+          "valueSHA256": "ebbb4a315731de0e1c5cacd879da25cf103d8937f9da2b42fb988096900ff66c",
+          "item": "item_39"
+        },
+        {
+          "seq": 64,
+          "kind": "stdout",
+          "valueSHA256": "770a68be36d910017d65328ce4fc71efc3aef5efc5f493ed25ce1d7bd3029511",
+          "item": "item_41"
+        },
+        {
+          "seq": 75,
+          "kind": "receipt",
+          "valueSHA256": "35632f7898c2999333404e022d97c7057377fb475cbe7ca45cb54170736460ad"
+        }
+      ],
+      "405": [
+        {
+          "seq": 64,
+          "kind": "receipt",
+          "valueSHA256": "05e54d58f4b049b4be90bfb3b91dcc497fcc64e8eb87ca6a1b803b1819596e75"
+        }
+      ]
+    },
+    "sourceRoots": {
+      "387": "C:/Users/mindtravel/reduction-agents/attempt-772243ab-4139-4132-9e5a-fee1f961d5fd",
+      "390": "C:/Users/mindtravel/reduction-agents/attempt-3315c08e-935d-4980-b21c-f0a04c8cb3c2",
+      "392": "C:/Users/mindtravel/reduction-agents/attempt-753f0331-544c-4fa0-b878-95e5d1913760",
+      "394": "C:/Users/mindtravel/reduction-agents/attempt-351941ff-14a3-498a-80d0-23a9e2aa2ff3",
+      "412": "C:/Users/mindtravel/reduction-agents/attempt-657ea086-18e9-4294-a44f-9feeab11795e",
+      "419": "C:/Users/mindtravel/reduction-agents/attempt-5c130f0a-f3b1-49ce-baf4-c664d946b368"
+    }
+  },
+  "files": [
+    {
+      "path": "app/src/main/java/com/mindtravel/reduction/feature/chat/model/tools/AgentActivity.kt",
+      "candidate392": "202b1497eae594e3702edce4e4d9f2875d65863ed8850ea0999c042d6d09dd71",
+      "archive394": "202b1497eae594e3702edce4e4d9f2875d65863ed8850ea0999c042d6d09dd71",
+      "copy412": "159221c6083c540b4d14bc82ab4ca59738350cc94aead7846a9eb619cebacec1",
+      "hostRecordedIntegrated": "159221c6083c540b4d14bc82ab4ca59738350cc94aead7846a9eb619cebacec1",
+      "packagedManifest": "159221c6083c540b4d14bc82ab4ca59738350cc94aead7846a9eb619cebacec1",
+      "stage392To394": "identical",
+      "releaseRelation": "394 differs from packaged manifest"
+    },
+    {
+      "path": "app/src/main/java/com/mindtravel/reduction/feature/chat/model/tools/AgentRuns.kt",
+      "candidate392": "7e88f596639a88750cd7a033d54e67bc6d2ba3e35d5250d57eafa29358fa8e2c",
+      "archive394": "7e88f596639a88750cd7a033d54e67bc6d2ba3e35d5250d57eafa29358fa8e2c",
+      "copy412": "30499a17034861e438875773dd69e1c58abc086fb5597775f545fbcd888a4911",
+      "baseline387": "c50037982c1f54c685352dc392a5f061666f87ab4344263e878bb91ec4b4023d",
+      "inherited390": "c50037982c1f54c685352dc392a5f061666f87ab4344263e878bb91ec4b4023d",
+      "hostRecordedIntegrated": "30499a17034861e438875773dd69e1c58abc086fb5597775f545fbcd888a4911",
+      "packagedManifest": "30499a17034861e438875773dd69e1c58abc086fb5597775f545fbcd888a4911",
+      "stage392To394": "identical",
+      "releaseRelation": "394 differs from packaged manifest"
+    },
+    {
+      "path": "app/src/main/java/com/mindtravel/reduction/feature/chat/model/tools/RunAgentTool.kt",
+      "candidate392": "8deebab2fc8da8d106ec6c2dbcc012aaaa39e7d419ddab3bd5e92dc127ddfa36",
+      "archive394": "8deebab2fc8da8d106ec6c2dbcc012aaaa39e7d419ddab3bd5e92dc127ddfa36",
+      "copy412": "34a234757c22124fc76eecef3a416cd01a7062de5324d057ee02846ce65ec0a0",
+      "hostRecordedIntegrated": "34a234757c22124fc76eecef3a416cd01a7062de5324d057ee02846ce65ec0a0",
+      "packagedManifest": "34a234757c22124fc76eecef3a416cd01a7062de5324d057ee02846ce65ec0a0",
+      "stage392To394": "identical",
+      "releaseRelation": "394 differs from packaged manifest"
+    },
+    {
+      "path": "app/src/main/java/com/mindtravel/reduction/feature/chat/ui/Conversation.kt",
+      "candidate392": "9a757f22096d9a81f2ee975fd4dbfdb9302701153aafd432dd88f2a3509661a2",
+      "archive394": "d5f36cb0f4134fff01090f32dd3698bff8c7809b26fcea4552b43540b5d2b463",
+      "copy412": "db95800b2941839d2318a5fc784149f3f727c76ee6fd8e2df9d457cd66ad1531",
+      "hostRecordedIntegrated": "db95800b2941839d2318a5fc784149f3f727c76ee6fd8e2df9d457cd66ad1531",
+      "packagedManifest": "db95800b2941839d2318a5fc784149f3f727c76ee6fd8e2df9d457cd66ad1531",
+      "stage392To394": "changed",
+      "releaseRelation": "394 differs from packaged manifest"
+    },
+    {
+      "path": "app/src/test/java/com/mindtravel/reduction/feature/chat/model/tools/AgentActivityTest.kt",
+      "candidate392": "7c97261cfffb9b0596d2d548a489b42e1c918cc56a108ee296b93c8aa9f29d7a",
+      "archive394": "f51dc393cd6078f11e232dde6e7019f18207f90d1af92bedb5b485ca73cf152d",
+      "copy412": "7c97261cfffb9b0596d2d548a489b42e1c918cc56a108ee296b93c8aa9f29d7a",
+      "stage392To394": "additional test outside 392 patch",
+      "releaseRelation": "absent from both historical host integration list and packaged manifest; two later copies match 392 baseline, differ from 394"
+    },
+    {
+      "path": "app/src/test/java/com/mindtravel/reduction/feature/chat/model/tools/AgentHarnessTest.kt",
+      "candidate392": "a38bf438a2c99fe92efaa3edc5d279b51bbdd0a5b395e17968c9db8aaf46fa48",
+      "archive394": "a38bf438a2c99fe92efaa3edc5d279b51bbdd0a5b395e17968c9db8aaf46fa48",
+      "copy412": "a38bf438a2c99fe92efaa3edc5d279b51bbdd0a5b395e17968c9db8aaf46fa48",
+      "hostRecordedIntegrated": "a38bf438a2c99fe92efaa3edc5d279b51bbdd0a5b395e17968c9db8aaf46fa48",
+      "stage392To394": "identical",
+      "releaseRelation": "394 exact in host integration list; outside packaged source manifest"
+    },
+    {
+      "path": "app/src/test/java/com/mindtravel/reduction/feature/chat/ui/AgentWatchTest.kt",
+      "candidate392": "a933f63bd7bb539a2207a2ee05c3968573c4484b1583d76a41d7fb60216b55ae",
+      "archive394": "508345e54060d8e69221e877a3dc945e165a64b1d1165829a941a966a0f0a9e0",
+      "copy412": "a933f63bd7bb539a2207a2ee05c3968573c4484b1583d76a41d7fb60216b55ae",
+      "hostRecordedIntegrated": "a933f63bd7bb539a2207a2ee05c3968573c4484b1583d76a41d7fb60216b55ae",
+      "stage392To394": "changed",
+      "releaseRelation": "394 differs from host integration list; outside packaged source manifest"
+    },
+    {
+      "path": "desktop/src/main/kotlin/com/mindtravel/reduction/desktop/Main.kt",
+      "candidate392": "10de9bae31c7d62fecc112df08775086b9dd0f5222fdd36bf7889e16c6cbdff5",
+      "archive394": "10de9bae31c7d62fecc112df08775086b9dd0f5222fdd36bf7889e16c6cbdff5",
+      "copy412": "10de9bae31c7d62fecc112df08775086b9dd0f5222fdd36bf7889e16c6cbdff5",
+      "baseline387": "f8b94e5d723c0507631fd90afe6e493e6fbcba8553ccb635de9127e476a09db1",
+      "inherited390": "f8b94e5d723c0507631fd90afe6e493e6fbcba8553ccb635de9127e476a09db1",
+      "hostRecordedIntegrated": "10de9bae31c7d62fecc112df08775086b9dd0f5222fdd36bf7889e16c6cbdff5",
+      "packagedManifest": "10de9bae31c7d62fecc112df08775086b9dd0f5222fdd36bf7889e16c6cbdff5",
+      "stage392To394": "identical",
+      "releaseRelation": "394 exact in packaged manifest"
+    },
+    {
+      "path": "docs/interaction-states-simple.html",
+      "candidate392": "d1c54d61895b75b48149d1a5d8220eb6c3041efaea5546be358db7d7a4031b9a",
+      "archive394": "d1c54d61895b75b48149d1a5d8220eb6c3041efaea5546be358db7d7a4031b9a",
+      "copy412": "6d6bbede617562be273afe4c5a2cad9f20edd7d1def5b33cf4f9e693d99d9539",
+      "baseline387": "bf44634ceb6a682940d754a6c0daee92d85efbaab909b52651419155c494610a",
+      "inherited390": "bf44634ceb6a682940d754a6c0daee92d85efbaab909b52651419155c494610a",
+      "hostRecordedIntegrated": "6d6bbede617562be273afe4c5a2cad9f20edd7d1def5b33cf4f9e693d99d9539",
+      "stage392To394": "identical",
+      "releaseRelation": "394 differs from host integration list; outside packaged source manifest"
+    },
+    {
+      "path": "tests/agent-contract-regression.test.mjs",
+      "candidate392": "5caadbdfd09d910554edca49aca050fef1932db2e009c5519b7ff3b132d9cf3e",
+      "archive394": "6756bff3e46cd33a0efac9099035e70ad01a9f67c907ba26d4328e6ef67ab707",
+      "copy412": "5caadbdfd09d910554edca49aca050fef1932db2e009c5519b7ff3b132d9cf3e",
+      "baseline387": "1be97ce1a8832a4922ed74eb0d3dbb9d49727ae06cea720efb56a82038afbb30",
+      "inherited390": "1be97ce1a8832a4922ed74eb0d3dbb9d49727ae06cea720efb56a82038afbb30",
+      "hostRecordedIntegrated": "5caadbdfd09d910554edca49aca050fef1932db2e009c5519b7ff3b132d9cf3e",
+      "stage392To394": "changed",
+      "releaseRelation": "394 differs from host integration list; outside packaged source manifest"
+    },
+    {
+      "path": "app/src/test/java/com/mindtravel/reduction/feature/chat/model/tools/AcceptanceQueueTest.kt",
+      "candidate392": "238ff28bf43f542fd0e5c7e4351e0d76f20af432bbf33d8cb790f50b0a98e571",
+      "archive394": "238ff28bf43f542fd0e5c7e4351e0d76f20af432bbf33d8cb790f50b0a98e571",
+      "copy412": "68d7d8d681e82bc876064b957149ef46c7b1bcbed4840219f478f9275d34bdd2",
+      "baseline387": "fd33a9e269debfae8ed1ca31daaea71575ee3ca4aee2183f9118810fcdbf7f6b",
+      "inherited390": "fd33a9e269debfae8ed1ca31daaea71575ee3ca4aee2183f9118810fcdbf7f6b",
+      "hostRecordedIntegrated": "68d7d8d681e82bc876064b957149ef46c7b1bcbed4840219f478f9275d34bdd2",
+      "stage392To394": "identical",
+      "releaseRelation": "394 differs from host integration list; outside packaged source manifest"
+    },
+    {
+      "path": "desktop/src/main/kotlin/com/mindtravel/reduction/desktop/AcceptanceQueue.kt",
+      "candidate392": "835775b0b869c63afb30a1eda156f6a978c458d4525266b43f793de383fdf735",
+      "archive394": "835775b0b869c63afb30a1eda156f6a978c458d4525266b43f793de383fdf735",
+      "copy412": "6ddb1736289f6559d30332d8e60c847032e6787ceda1e0713c85af4e79ab3f49",
+      "baseline387": "948b0a26f63832af8efce56f583696ea1771a56290ae6f001c86d5700c2f378a",
+      "inherited390": "948b0a26f63832af8efce56f583696ea1771a56290ae6f001c86d5700c2f378a",
+      "hostRecordedIntegrated": "6ddb1736289f6559d30332d8e60c847032e6787ceda1e0713c85af4e79ab3f49",
+      "packagedManifest": "6ddb1736289f6559d30332d8e60c847032e6787ceda1e0713c85af4e79ab3f49",
+      "stage392To394": "identical",
+      "releaseRelation": "394 differs from packaged manifest"
+    },
+    {
+      "path": "desktop/src/test/kotlin/com/mindtravel/reduction/desktop/AcceptanceQueueTest.kt",
+      "candidate392": "a53ed16423e37a592ac56c1f50923c689e06056bdd6dd96ef3cdb9c841072e81",
+      "archive394": "a53ed16423e37a592ac56c1f50923c689e06056bdd6dd96ef3cdb9c841072e81",
+      "copy412": "ec08d57715d15ffe904dc5738944491e716b1e0661866ad2cd32cae4c9c23603",
+      "baseline387": "a338ecb7e8e93c17b8ee2c2a9606c629b38b0719978424db2b629bf1aede869f",
+      "inherited390": "a338ecb7e8e93c17b8ee2c2a9606c629b38b0719978424db2b629bf1aede869f",
+      "hostRecordedIntegrated": "ec08d57715d15ffe904dc5738944491e716b1e0661866ad2cd32cae4c9c23603",
+      "stage392To394": "identical",
+      "releaseRelation": "394 differs from host integration list; outside packaged source manifest"
+    }
+  ],
+  "manifest": {
+    "entry": "desktop.jar!/reduction-source-manifest.txt",
+    "sourceVersion": "2efe9397e381ee06a9588795f5d0568c9ce79eec315dbe3611cbc7f26ff8cc46",
+    "totalRawHashes": 540,
+    "matchingSourceCounts": {
+      "run412": 527,
+      "desktopJar": 2,
+      "releaseApk": 11
+    },
+    "exceptionsToRun412": [
+      {
+        "path": "app/src/main/assets/harness/__pycache__/project_workspace.cpython-312.pyc",
+        "from": "desktop.jar!/harness/__pycache__/project_workspace.cpython-312.pyc",
+        "sha256": "3e5ba33607d8b713a61e33ba6bb4d6e5e0f4135b61dc0e66059dfe9272ea89c9"
+      },
+      {
+        "path": "app/src/main/assets/harness/__pycache__/project_workspace.cpython-314.pyc",
+        "from": "desktop.jar!/harness/__pycache__/project_workspace.cpython-314.pyc",
+        "sha256": "9595b7a696c53d813ef3f28f5a3f57aaaa7dc5c441edd7d91a05a28078f4fd47"
+      },
+      {
+        "path": "app/src/main/assets/kws-en/decoder.onnx",
+        "from": "Reduction-v1.0.85.apk!/assets/kws-en/decoder.onnx",
+        "sha256": "e40ff43297abe815e8898494c17e71bba2152d9d40fa3eb803f75d0f7533329a"
+      },
+      {
+        "path": "app/src/main/assets/kws-en/encoder.onnx",
+        "from": "Reduction-v1.0.85.apk!/assets/kws-en/encoder.onnx",
+        "sha256": "1e721676515bcd42a186979733981213c66c80db680e1cc582dfedf3be76e678"
+      },
+      {
+        "path": "app/src/main/assets/kws-en/joiner.onnx",
+        "from": "Reduction-v1.0.85.apk!/assets/kws-en/joiner.onnx",
+        "sha256": "eae9da0c7e1e6c6a3f4cc42d167899c388f6c6701b94cb96320e4f55df79624c"
+      },
+      {
+        "path": "app/src/main/assets/kws-en/keywords.txt",
+        "from": "Reduction-v1.0.85.apk!/assets/kws-en/keywords.txt",
+        "sha256": "4bb25e8874c32dee6791671dda29ad5e5f5c11826496fd4ad8bbae40387be991"
+      },
+      {
+        "path": "app/src/main/assets/kws-en/tokens.txt",
+        "from": "Reduction-v1.0.85.apk!/assets/kws-en/tokens.txt",
+        "sha256": "fd2ded4050a55d2b1578870ba8697d02371980217806b7558bd0a5cc60f3ba53"
+      },
+      {
+        "path": "app/src/main/assets/kws/decoder.onnx",
+        "from": "Reduction-v1.0.85.apk!/assets/kws/decoder.onnx",
+        "sha256": "fb581d6734511676e246e0dff2fea01b31b0913176cb3ca64576dbab0a177774"
+      },
+      {
+        "path": "app/src/main/assets/kws/encoder.onnx",
+        "from": "Reduction-v1.0.85.apk!/assets/kws/encoder.onnx",
+        "sha256": "4ded45b30961270f2a9a64bede4569b324c36d4f3a772c1b35bb70a244150675"
+      },
+      {
+        "path": "app/src/main/assets/kws/joiner.onnx",
+        "from": "Reduction-v1.0.85.apk!/assets/kws/joiner.onnx",
+        "sha256": "f79760052b87239e325f0567c752ad3130b30d92effb847d4307743c20c59a24"
+      },
+      {
+        "path": "app/src/main/assets/kws/keywords.txt",
+        "from": "Reduction-v1.0.85.apk!/assets/kws/keywords.txt",
+        "sha256": "92ad1469e228cf15f5b74d0162fde0312807fcdbfdf84a6dfba8cd160e691f7a"
+      },
+      {
+        "path": "app/src/main/assets/kws/tokens.txt",
+        "from": "Reduction-v1.0.85.apk!/assets/kws/tokens.txt",
+        "sha256": "72316508d9119696145abc6f1f8cdc46287535c34e5ce7e595f845cb1499cf2e"
+      },
+      {
+        "path": "app/src/main/assets/vad/silero_vad.onnx",
+        "from": "Reduction-v1.0.85.apk!/assets/vad/silero_vad.onnx",
+        "sha256": "a35ebf52fd3ce5f1469b2a36158dba761bc47b973ea3382b3186ca15b1f5af28"
+      }
+    ],
+    "meaning": "所列540项均有逐字节匹配原件。构建清单仅覆盖所列输入；不含第13个测试，且#412为稍后副本，并非原现场完整目录。"
+  },
+  "notificationInPublished85": {
+    "archive394": [
+      "val notice = ContextLine(noticeId, Role.ASSISTANT, message, System.currentTimeMillis())",
+      "reply(id, settings, lines.filterNot { it.id == noticeId } + notice, acknowledge = acknowledge)"
+    ],
+    "recoveredPackagedSource": [
+      "val input = ContextLine(id, Role.USER, message, System.currentTimeMillis())",
+      "reply(id, settings, lines + input, acknowledge = {"
+    ],
+    "classEntrySHA256": "6c7f2e733e1cad4c047770fe891e9befab5cf8b40ac8354f754ef2e606b7d497",
+    "javapMethod": "private static final boolean receiveAcceptance$lambda$16(com.mindtravel.reduction.feature.chat.ui.Conversation, java.lang.String, kotlin.jvm.functions.Function0, java.lang.String);",
+    "javapInstructions": [
+      "57: getstatic     #174                // Field com/mindtravel/reduction/model/chat/Role.USER:Lcom/mindtravel/reduction/model/chat/Role;",
+      "68: invokespecial #241                // Method com/mindtravel/reduction/feature/chat/model/ContextLine.\"<init>\":(Ljava/lang/String;Lcom/mindtravel/reduction/model/chat/Role;Ljava/lang/String;JLjava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V",
+      "131: invokestatic  #1014               // Method kotlin/collections/CollectionsKt.plus:(Ljava/util/Collection;Ljava/lang/Object;)Ljava/util/List;"
+    ],
+    "evidence": "Role.USER 的断言有实际原始字节码反证；候选394四个改动文件只在归档证明。无当时修后13文件的实测记录。"
+  },
+  "current127": {
+    "sourceVersion": "07210e4a0a8fb343336e9a96111571442e3d8408aa02405f9ff64ca351a94527",
+    "desktopJar": "6d13a63542bf1857d058d91114edcf6648cb4dd50021c9f3c8680cc2ae4562b7",
+    "applicationJar": "49c10d8468ccbffaaeb65ecfb7af03b9ef1458941411e154897b2c2e2e69327f",
+    "verifyLog": "D:/Reduction-review/candidate-127-deployed-pet-1795615352/final/verify-build.log",
+    "verifyLogSHA256": "fd51b750ef501e5746e1488e7c35849a1861f1210e19d89ac05a57e0b0bb5344",
+    "historyTests": {
+      "path": "/home/mindtravel/.cache/reduction-127-51ff-247-3mesonwv/source/shared/application/build/test-results/test/TEST-com.mindtravel.reduction.feature.chat.ui.ConversationHistoryTest.xml",
+      "sha256": "bbb2f3637d4a277d7e8cf14b5bb66ff80800047fddc03c143eb833b047fcbee4",
+      "testsPassed": [
+        "deliverySummarizesOnceAndPreservesOriginalLinksAndQuestion",
+        "chiefDeliveryCommitsOnceUnderItsOriginalQuestion",
+        "chiefDeliveryAppendsAfterRetentionWithoutRepeatingAfterItsOwnLineAgesOut"
+      ]
+    },
+    "statement": "127 正常发布先按来源选择事件，成功写历史才 acknowledge。生成的摘要作为带稳定 chief-result- ID 的 Role.ASSISTANT 独立行，回执与历史一起持久化。摘要器的受控 USER JSON 封装的是用户原需求和 Chief 回复，工具清单为空，该封装不写入历史。",
+    "paths": {
+      "desktop/src/main/kotlin/com/mindtravel/reduction/desktop/Main.kt": {
+        "sha256": "e453f0b827f62ba39c9d9bd6324c75ca5b8746e99c3172d5e9c2a0a78ed8d1de",
+        "lineMarkers": {
+          "if (!conversation.acceptChiefNotification(event))": 866,
+          "chiefs.acknowledgeNotification(ChiefNotificationTarget.DESKTOP": 872
+        }
+      },
+      "shared/application/src/main/kotlin/com/mindtravel/reduction/feature/chat/ui/Conversation.kt": {
+        "sha256": "f23de74954d58f46098af0c5286cd1a20771cd148f2b6fc3a721188af8957f83",
+        "lineMarkers": {
+          "if (lineId in chiefDeliveryReceipts)": 437,
+          "receipts = chiefDeliveryReceipts + lineId": 451,
+          "add(next, ContextLine(lineId, Role.ASSISTANT, content, at))": 450
+        }
+      },
+      "shared/application/src/main/kotlin/com/mindtravel/reduction/feature/chat/model/ChiefReplySummary.kt": {
+        "sha256": "fbbcec5e604a35f7dce42bfccac56cceb0fbaac421e8ccc14dad913c5a2c3dc1",
+        "lineMarkers": {
+          "ChatMessage(Role.USER, JSONObject()": 11,
+          "emptyList(), modelPlugin": 14
+        }
+      }
+    }
+  }
+}

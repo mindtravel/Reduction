@@ -1,0 +1,6 @@
+    redir /Reduction/account /Reduction/account/ 308
+    handle /Reduction/account/* {
+        reverse_proxy 127.0.0.1:18794 {
+            header_up X-Real-IP {remote_host}
+        }
+    }

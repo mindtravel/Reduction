@@ -1,0 +1,152 @@
+@font-face {
+  font-family: "Reduction Letter Hand";
+  src: url("../skins/letter-paper/letter-hand.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+html[data-skin="letter-paper"] {
+  color-scheme: light;
+  --bg: #f7f3e9;
+  --panel: #fcf9f0;
+  --panel-2: #eee5d8;
+  --text: #342b27;
+  --muted: #62564f;
+  --accent: #754e42;
+  --accent-soft: #ede0d6;
+  --danger: #894536;
+  --border: #cfc0b3;
+  --font-body: var(--font-hand);
+  --letter-desk: #e4d9c9;
+  --letter-margin: #b97865;
+  --letter-fold: #cfaa98;
+  --letter-slip: #efdfd0;
+  --letter-seam: clamp(17px, 5%, 37px);
+  --letter-seam-end: calc(var(--letter-seam) + 4px);
+  --letter-writing: linear-gradient(to right,
+    #4f382510 0, transparent 10px,
+    transparent calc(var(--letter-seam) - 1px),
+    var(--letter-margin) calc(var(--letter-seam) - 1px) var(--letter-seam),
+    transparent var(--letter-seam) calc(var(--letter-seam) + 3px),
+    #dcb3a2 calc(var(--letter-seam) + 3px) var(--letter-seam-end),
+    transparent var(--letter-seam-end));
+  --card-paper-image: none;
+}
+
+html[data-skin="letter-paper"] :is(#settingsSheet, #pcSheet, dialog[aria-labelledby="desktopPhoneAssistantTitle"]) {
+  --text: #342b27;
+  --muted: #62564f;
+  --accent: #754e42;
+  color: var(--text);
+  background-color: var(--panel);
+}
+
+html[data-skin="letter-paper"] .app { background: var(--bg); }
+/* The margin is part of the writing surface and sits outside the messages. */
+html[data-skin="letter-paper"] #streamPage { background: var(--letter-desk); }
+html[data-skin="letter-paper"] :is(.messages, .empty-state) {
+  inline-size: min(100%, 56rem);
+  margin-inline: auto;
+  background: var(--letter-writing), var(--panel);
+}
+html[data-skin="letter-paper"] .messages {
+  --message-inset-start: calc(var(--letter-seam-end) + .75em);
+  padding: 24px clamp(16px, 4%, 38px) 24px var(--message-inset-start);
+}
+@media (min-width: 720px) {
+  html[data-skin="letter-paper"] :is(.messages, .empty-state) {
+    box-shadow: 3px 0 #dbccbb, 4px 0 #bda892, 7px 0 #e9dfd0, 8px 0 #c7b8a4;
+  }
+}
+
+html[data-skin="letter-paper"] :is(.topbar, .composer, .sheet-header, .card-library-actions, #cardTools) {
+  background: var(--panel);
+  border-color: var(--border);
+}
+html[data-skin="letter-paper"] .topbar { border-bottom: 3px double var(--border); }
+html[data-skin="letter-paper"] .composer { border-top: 1px solid var(--border); }
+@media (max-width: 520px) {
+  html[data-skin="letter-paper"] .topbar { flex-wrap: wrap; row-gap: 4px; }
+  html[data-skin="letter-paper"] .topbar .brand { flex: 0 0 100%; order: 1; }
+  html[data-skin="letter-paper"] .topbar .brand:has(.status:empty) { display: none; }
+}
+@media (max-width: 360px) {
+  html[data-skin="letter-paper"] .topbar .tabs { gap: 8px; }
+}
+html[data-skin="letter-paper"] .tab.active { border-bottom-color: var(--accent); }
+
+html[data-skin="letter-paper"] :is(.empty-title, .sheet-title, .card-path, .directory-label) { font-weight: 400; }
+html[data-skin="letter-paper"] :is(.empty-title, .sheet-title) { font-size: 1.4rem; }
+html[data-skin="letter-paper"] .empty-icon { border: 0; }
+html[data-skin="letter-paper"] .empty-icon .glyph { width: 45px; }
+
+html[data-skin="letter-paper"] .msg-row .bubble {
+  max-inline-size: min(93%, 39rem);
+  padding: .36em .22em .42em .74em;
+  border: 0;
+  border-inline-start: 2px solid var(--letter-margin);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  line-height: var(--type-leading-prose);
+}
+html[data-skin="letter-paper"] .msg-row.user .bubble {
+  position: relative;
+  padding: .63em 1.15em .63em .85em;
+  background: var(--letter-slip);
+  color: var(--text);
+  border-block-end: 1px solid var(--letter-fold);
+  border-inline-start: 1px solid #d6b8a7;
+  border-radius: 2px 0 2px 2px;
+}
+html[data-skin="letter-paper"] .msg-row.user .bubble::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto auto;
+  inline-size: 13px;
+  block-size: 13px;
+  background: linear-gradient(45deg, var(--letter-fold) 0 48%, var(--panel) 51%);
+  pointer-events: none;
+}
+html[data-skin="letter-paper"] .markdown { --markdown-code-surface: var(--panel-2); }
+html[data-skin="letter-paper"] :is(.mini-btn, .composer-hint, .pc-pill.offline) { color: var(--muted); }
+html[data-skin="letter-paper"] .pc-pill.online { color: var(--accent); }
+html[data-skin="letter-paper"] .pc-pill.connecting { color: #78552d; }
+
+html[data-skin="letter-paper"] .directory-row { border-bottom: 1px solid var(--border); }
+html[data-skin="letter-paper"] .directory-row:enabled:hover { background: var(--panel-2); }
+html[data-skin="letter-paper"] #cardTools .text-btn:not(select) { color: var(--text); }
+html[data-skin="letter-paper"] #cardTools #cardDelete { color: var(--danger); }
+@media (hover: hover) {
+  html[data-skin="letter-paper"] #cardTools .text-btn:not(select):hover { background: var(--panel-2); }
+}
+
+html[data-skin="letter-paper"] :is(.send-btn, .primary-btn) {
+  color: var(--panel);
+  background: var(--text);
+  border-color: transparent;
+  border-radius: 8px;
+}
+html[data-skin="letter-paper"] .mic-btn.big {
+  color: var(--text);
+  background: var(--panel);
+  border-color: #9c7e6e;
+  border-radius: 12px;
+  box-shadow: none;
+}
+html[data-skin="letter-paper"] .mic-btn.big.recording {
+  color: var(--panel);
+  background: var(--danger);
+  border-color: var(--danger);
+  animation: none;
+}
+html[data-skin="letter-paper"] :is(.sheet, .toast, .message-menu, .card-folder-menu, .agent-activity, .pc-output, .recording-bar) {
+  background: var(--panel);
+  color: var(--text);
+  border-color: var(--border);
+}
+html[data-skin="letter-paper"] .recording-bar { background: var(--accent-soft); }
+html[data-skin="letter-paper"] .recording-bar .text-btn:not(select) { color: var(--text); }
+html[data-skin="letter-paper"] .recording-bar #cancelRecording { color: var(--danger); }
+html[data-skin="letter-paper"] :focus-visible:not(input):not(select):not(textarea) { outline: 2px solid var(--field-focus); outline-offset: 2px; }

@@ -1,0 +1,46 @@
+package com.mindtravel.reduction.model.chat
+
+import com.mindtravel.reduction.core.ApiException
+import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.diagnostics.DiagnosticContext
+import org.json.JSONArray
+
+/** The host's output requirement, independent of a provider's wire-level tool selector. */
+enum class ToolRequirement { AUTO, NONE, REQUIRED }
+enum class ToolEnforcement { NONE, AUTO, NATIVE_REQUIRED, HOST_VALIDATED }
+
+/** A decision for the configured model and mode. No setting is silently changed. */
+data class ModelPlan(val enforcement: ToolEnforcement, val reason: String = "")
+
+/** Public identity plus an opaque configuration fingerprint; it never contains a credential. */
+data class ModelBinding(val provider: String, val model: String, val configuration: String)
+
+/** One inference. Credentials and endpoint configuration belong to the bound model session. */
+data class ModelInput(
+    val messages: List<ChatMessage>,
+    val tools: List<ToolSpec>,
+    val temperature: Double = 0.7,
+    val requirement: ToolRequirement = ToolRequirement.AUTO,
+    val cancellation: CancelSignal = CancelSignal(),
+    val diagnostic: DiagnosticContext? = null,
+    val diagnosticSources: JSONArray = JSONArray(),
+    val diagnosticRequestId: String? = null
+)
+
+/** Only the owning adapter reads payload. Hosts preserve it without inspecting provider state. */
+class ModelContinuation(val binding: ModelBinding, val payload: String) {
+    override fun toString(): String = "ModelContinuation(binding=$binding,payload=[opaque])"
+}
+
+interface ModelSession : AutoCloseable {
+    val binding: ModelBinding
+    fun negotiate(input: ModelInput): ModelPlan
+    fun stream(input: ModelInput, emit: (ChatStreamEvent) -> Unit)
+    fun importContinuation(value: ModelContinuation)
+    fun exportContinuation(): ModelContinuation?
+    override fun close()
+}
+
+enum class ModelFailureKind { UNSUPPORTED, INVALID_INPUT, INVALID_OUTPUT, MISSING_REQUIRED_TOOL, INCOMPLETE, PROVIDER_FAILURE, CONTINUATION_MISMATCH, CLEANUP_FAILED, CLOSED }
+
+class ModelFailure(val kind: ModelFailureKind, message: String, cause: Throwable? = null) : ApiException(message, cause)

@@ -1,0 +1,61 @@
+# 手机电脑连接状态
+
+手机打开后先检查当前选择的电脑。顶栏显示“检查中”，只有通过当前电脑的配对业务通路收到有效回执才显示“电脑可用”。SSH 登录成功、账户仍登录、个人库曾经同步完成均不能单独产生可用状态。电脑停止服务或网络中断后，当前检查失败会立即撤销可用状态；没有新回执时，旧回执到期也会撤销。
+
+SSH 连接、个人库配对、Assistant 授权、同步进度分别由各自所有者报告。个人库同步进度仍以本机提交为准。电脑可用表示最近一次同路径检查有效，实际请求仍在电脑提交点复核授权并处理失败。
+
+## 连接就绪状态机
+
+~~~mermaid
+%%{init: {"layout": "elk", "state": {"rankSpacing": 140, "nodeSpacing": 140}}}%%
+stateDiagram-v2
+    direction LR
+    state "停止" as Stopped
+    state "未连接" as Disconnected
+    state "检查中" as Checking
+    state "电脑可用" as Ready
+    state "等待配对或授权" as Required
+    state "服务不可用" as Unavailable
+    [*] --> Disconnected
+    Disconnected --> Checking: PC01 用户连接或前台检查
+    Checking --> Ready: PC02 当前代次认证握手成功
+    Checking --> Required: PC03 配对或授权缺失
+    Checking --> Unavailable: PC04 超时或传输协议失败
+    Ready --> Checking: PC05 有效期届满或重新检查<br/>PC07 目标或授权身份变化
+    Ready --> Unavailable: PC06 当前通路请求失败
+    Required --> Checking: PC08 配对授权后重新检查
+    Unavailable --> Checking: PC09 有界退避后重试
+    Checking --> Checking: PC10 丢弃旧代次回执<br/>PC17 检查期间更换目标或授权身份
+    Ready --> Stopped: PC11 用户停止
+    Checking --> Stopped: PC12 检查期间停止
+    Required --> Stopped: PC13 等待期间停止
+    Unavailable --> Stopped: PC14 故障期间停止
+    Disconnected --> Stopped: PC15 未连接时停止
+    Stopped --> Checking: PC16 用户重新连接
+    Ready --> Ready: PC18 可用期间丢弃旧代次回执
+    Stopped --> Stopped: PC19 停止后丢弃迟到回执
+~~~
+
+检查身份包含所选通路、目标、已配对主机或账户身份以及连接代次。断开、配置变更和通路切换取消旧检查。旧检查成功、失败及超时回调只允许结束自己的检查，不能写入新检查状态。每次检查有独立取消信号和截止时间，后台调度不会把正在等待的取消放进普通请求队列。
+
+检查使用同一个受主机身份约束的转发入口读取健康和密封 catalog。未配对时返回等待配对。已配对时验证回执的协议与配对身份，catalog 未授权时返回等待授权。UI 只投影控制器状态，不能由 SSH 布尔值、登录状态或同步进度推断 Ready。
+
+请求失败和有效期失效均以单调时钟判断。生产计时使用包含设备休眠的 elapsedRealtime，休眠不会冻结旧回执的有效期。失败只影响它所属的连接身份；已停止状态不会自动重连。前台恢复立即重新检查，页面不会沿用上一前台会话的可用状态。
+
+账户身份与允许连接的会话独立。Stop 保留配对身份，同时撤销本会话代次并取消自有的在途 relay。切换账户或 SSH 同样退休原会话。显式 connect 才能创建新会话。请求同时受调用方和会话取消约束，返回前复核账户与代次，完成后解除两份订阅。旧 connect 的取消只能回滚自己发布的会话。账户身份查询只读取本地状态，不等待账户状态 HTTP 的网络锁。业务 Ready 仍由当前代次的密封握手产生。
+
+## 测试与证据
+
+配对和切换连接在开始时记录用户操作序号。停止或新的连接操作会使旧操作失效，并取消其网络请求。旧操作完成回调不能重新启用已停止的连接；失败的操作重新检查实际保留的目标，不恢复过期的可用回执。
+
+Gradle 为每个测试任务设置独立的回执位置，例如 device/android/build/reports/computer-connection/testReleaseUnitTest/observed.json。根 verifyRelease 包含 app 的 verifyConnectionContracts，在 release 单测后自动核验 PC 和 SSH 两组状态回执。
+
+PcControllerReadinessTest 从实际控制器读取状态，并捕获 EventSink 的界面事件。测试先复现 SSH 已连接但 relay 失败仍报告 connected 的 PC04 偏离，再覆盖过期、旧代次、停止、恢复、账户通路和并发检查。取消测试核对取消信号与实际等待结束。PhoneCodexRouteTest 使用真实密封交换和隔离个人库验证业务握手、撤权、错误回执以及同请求身份恢复。
+
+浏览器通过真实前端模块显示控制器回执，核对顶栏、详细状态和同步进度。状态图适配器从测试产生的回执读取观测值，交给通用状态机套件验证边覆盖，并保留篡改观测值的负对照。真机使用独立调试包和隔离电脑资料，检查服务中止、恢复、前后台切换与实际作答。
+
+`PcControllerReadinessTest` 保留连接失败、过期、账户通路、停止、配置切换和超时的原有用例，另生成完整状态轨迹。每条轨迹同时记录 `statusJson()`、`isConnected()`、实际 `EventSink` 事件增量、检查次数和取消信号状态。PC10、PC18、PC19 还核对迟到检查的真实结束、旧代次和未新增界面事件，避免用测试设定的目标状态代替控制器回执。报告保存被测控制器、依赖、测试和本文的 SHA-256。
+
+Android 定向入口为 `:platform:android:testDebugUnitTest --tests '*PcControllerReadinessTest'`。测试默认写入 `platform/android/build/reports/computer-connection/observed.json`，可以通过 JVM 属性 `reduction.pcConnectionEvidence` 指定回执位置。随后运行 `node dev/checks/platform/android/computer-connection-contract.mjs --trace <回执文件>`，核对 PC01–PC19 全覆盖。适配器会故意把已观察的 Ready 改成 Unavailable，并删除 PC18，确认这两类负对照均失败。
+
+SSH 命令结果与取消规则见 [SSH 传输](ssh-transport.md)。连接和同步共用 [工程行为约定](../../overview/engineering-contracts.md)。

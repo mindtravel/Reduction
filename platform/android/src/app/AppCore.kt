@@ -1,0 +1,555 @@
+package com.mindtravel.reduction.app
+
+
+import com.mindtravel.reduction.core.events.NativeEvent
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import android.os.Handler
+import android.os.Looper
+import com.mindtravel.reduction.R
+import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.core.events.EventSink
+import com.mindtravel.reduction.feature.chat.data.CardRepository
+import com.mindtravel.reduction.feature.article.ArticleBuilder
+import com.mindtravel.reduction.feature.chat.data.HistoryRepository
+import com.mindtravel.reduction.personal.SealedPersonalExchange
+import com.mindtravel.reduction.feature.sync.PhoneSync
+import com.mindtravel.reduction.feature.sync.PhoneWorkspaceControl
+import com.mindtravel.reduction.feature.chat.ui.acceptChiefNotification
+import com.mindtravel.reduction.feature.chat.model.ChatEngine
+import com.mindtravel.reduction.feature.chat.model.ChatSession
+import com.mindtravel.reduction.core.settings.AppSettings
+import com.mindtravel.reduction.hardware.pc.PcProfile
+import com.mindtravel.reduction.feature.chat.ui.ChatController
+import com.mindtravel.reduction.feature.chat.ui.Conversation
+import com.mindtravel.reduction.feature.mika.MikaPhoneSettings
+import com.mindtravel.reduction.feature.memo.MemoCard
+import com.mindtravel.reduction.feature.memo.data.MemoStore
+import com.mindtravel.reduction.feature.memo.data.MemoStoreProvider
+import com.mindtravel.reduction.feature.pc.ui.PcController
+import com.mindtravel.reduction.feature.settings.data.SettingsRepository
+import com.mindtravel.reduction.feature.update.ui.UpdateController
+import com.mindtravel.reduction.feature.voice.AckCue
+import com.mindtravel.reduction.feature.voice.Cue
+import com.mindtravel.reduction.feature.voice.PushToTalkSession
+import com.mindtravel.reduction.feature.voice.RecordingController
+import com.mindtravel.reduction.feature.voice.ReplyStreamer
+import com.mindtravel.reduction.feature.voice.SpeechController
+import com.mindtravel.reduction.feature.voice.SpokenCues
+import com.mindtravel.reduction.feature.voice.TurnListener
+import com.mindtravel.reduction.feature.voice.TurnRecorder
+import com.mindtravel.reduction.feature.voice.VoiceRuntime
+import com.mindtravel.reduction.feature.voice.WakeControl
+import com.mindtravel.reduction.feature.voice.wake.WakeWordBus
+import com.mindtravel.reduction.feature.voice.wake.WakeWordService
+import com.mindtravel.reduction.hardware.audio.AudioQueue
+import com.mindtravel.reduction.hardware.audio.AudioRoutes
+import com.mindtravel.reduction.hardware.audio.AudioTrackSink
+import com.mindtravel.reduction.hardware.audio.HeadsetMicController
+import com.mindtravel.reduction.hardware.audio.MediaButtons
+import com.mindtravel.reduction.hardware.audio.PcmPlayer
+import com.mindtravel.reduction.hardware.audio.RecordingArchive
+import com.mindtravel.reduction.hardware.audio.WavPcm
+import com.mindtravel.reduction.core.audio.PcmInput
+import com.mindtravel.reduction.hardware.audio.WavRecorder
+import com.mindtravel.reduction.hardware.pc.PcGateway
+import com.mindtravel.reduction.hardware.pc.SshPcClient
+import com.mindtravel.reduction.model.ModelGraph
+import com.mindtravel.reduction.model.voice.RollingAsr
+import com.mindtravel.reduction.model.voice.TtsCache
+import com.mindtravel.reduction.model.voice.TtsSynthesizer
+import com.mindtravel.reduction.model.voice.VoiceDetector
+import com.mindtravel.reduction.model.wake.KeywordSpotterModel
+import com.mindtravel.reduction.ui.launcher.LauncherSkinIcon
+import com.mindtravel.reduction.ui.overlay.CardOverlay
+import com.mindtravel.reduction.ui.overlay.PetCardAccess
+import com.mindtravel.reduction.ui.overlay.PetGestures
+import com.mindtravel.reduction.ui.overlay.PetOverlay
+import com.mindtravel.reduction.ui.overlay.PetCaptureActivity
+import com.mindtravel.reduction.ui.overlay.PetHost
+import com.mindtravel.reduction.ui.overlay.PetMicrophoneAccess
+import com.mindtravel.reduction.ui.overlay.PetMicrophoneActivity
+import com.mindtravel.reduction.ui.overlay.PetMicrophoneService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import java.io.File
+import java.time.LocalDate
+
+/**
+ * Everything a conversation needs, living as long as the process does — not as long as
+ * a screen does. The wake word service keeps the process alive; this is what answers
+ * when the wake word is heard, whether or not any UI exists at that moment.
+ *
+ * A UI attaches through [ui] to show what is going on and to send the user's taps. It
+ * owns nothing here and can come and go.
+ */
+class AppCore private constructor(context: Context) {
+    init {
+        val config = File(context.filesDir,"config")
+        com.mindtravel.reduction.core.settings.WorkflowPolicy.useConfig(config)
+        com.mindtravel.reduction.core.settings.PromptSources.configure(config)
+    }
+
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val ui = UiLink(context)
+    private val voiceEvents = object : EventSink {
+        @Volatile var overlay: EventSink? = null
+
+        override fun emit(event: NativeEvent) {
+            ui.emit(event)
+            overlay?.emit(event)
+        }
+    }
+
+    private val packages = com.mindtravel.reduction.core.settings.CapabilityPackages(File(context.filesDir,"config")).also {
+        com.mindtravel.reduction.core.settings.ModelPlugins.usePackages(it)
+    }
+    val devices = com.mindtravel.reduction.hardware.audio.AndroidDeviceProviders(context,packages)
+    private val personalStore = context.filesDir.let { directory ->
+        com.mindtravel.reduction.core.card.openPersonalLibrary(directory) { AndroidLedger(File(directory, "personal.sqlite3")) }
+    }
+    val librarySettings = com.mindtravel.reduction.core.settings.LibrarySettings(personalStore)
+    val settingsRepository = SettingsRepository(context, librarySettings)
+    private val mika = MikaPhoneSettings(settingsRepository, scope)
+    init { packages.bindLibrary(librarySettings) }
+    val cardRepository = CardRepository(personalStore, File(context.filesDir, ".cards-render"))
+    init { com.mindtravel.reduction.feature.chat.data.WorkflowPromptCards.bind(cardRepository) }
+
+    /** To-dos, their times and their reminders: the memo plugin, and the only place they are kept. */
+    val memoStore = MemoStore(personalStore)
+    val alarms get() = devices.alarms
+
+    init {
+        MemoStoreProvider.provider = { memoStore }
+    }
+
+    /** One card can float over other apps; see [CardOverlay]. */
+    val cardOverlay = CardOverlay(context, cardRepository)
+    private val historyRepository = HistoryRepository(personalStore, File(context.filesDir, "chat_history.json.context"))
+
+    // ── hardware ────────────────────────────────────────────────────────────
+    internal val newMicrophone: () -> PcmInput = devices::newMicrophone
+    internal val headsetMic = HeadsetMicController(context)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val audioQueue = AudioQueue(AudioTrackSink()) { callback -> mainHandler.post(callback) }
+    private val pcmPlayer = PcmPlayer(context, audioQueue, scope)
+    private val sshGateway: PcGateway = SshPcClient(context)
+    private val accountComputer = com.mindtravel.reduction.feature.sync.AccountComputerGateway(
+        context, sshGateway, com.mindtravel.reduction.ui.bridge.AccountWebMessages.client(context))
+    private val pcGateway: PcGateway = accountComputer
+    private val recordings = RecordingArchive(File(context.filesDir, "recordings"))
+    /** The author's private log: exchanges, the audio of each, and what the app did. */
+    val diagnosticLog = com.mindtravel.reduction.diagnostics.DiagnosticLog.configure(File(context.filesDir, "diagnostics"),
+        build = javaClass.getResourceAsStream("/reduction-source-version.txt")?.bufferedReader()?.use { it.readText().trim() } ?: "unknown",
+        warning = { warning -> ui.onError("diagnostic-storage", warning.optString("message", "诊断日志空间不足或保存失败，请迁移日志目录；已有记录不会自动删除。")) })
+    val personalLog = com.mindtravel.reduction.core.journal.PersonalLog(File(context.filesDir, "personal-log"))
+
+    // ── models ──────────────────────────────────────────────────────────────
+    private fun AppSettings.pcProfile() = accountComputer.profile(PcProfile(pcHost, pcPort, pcUser))
+
+    private val models = ModelGraph()
+    private val routingGateway = com.mindtravel.reduction.model.chat.DiagnosticChatGateway(com.mindtravel.reduction.model.chat.RoutingChatGateway.builtIn(
+        models.chatGateway,
+        sendToCodex = { body, signal, diagnostic ->
+            workspaceControl.codexResponse(settingsRepository.load().pcProfile(), body, signal, diagnostic)
+        },
+        sendToDot = { body, signal, diagnostic ->
+            workspaceControl.dotResponse(settingsRepository.load().pcProfile(), body, signal, diagnostic = diagnostic)
+        },
+        streamDot = { body, signal, diagnostic, delta ->
+            workspaceControl.dotResponse(settingsRepository.load().pcProfile(), body, signal, delta, diagnostic)
+        }
+    ))
+    private val ttsCache = TtsCache(File(context.cacheDir, "tts_cache"))
+    private val ttsSynthesizer = TtsSynthesizer(models.audioGateway, ttsCache)
+
+    // ── features: voice ─────────────────────────────────────────────────────
+    private val spokenCues = SpokenCues(
+        settingsRepository = settingsRepository,
+        synthesizer = ttsSynthesizer,
+        bundled = mapOf(
+            Cue.OK to cueSound(context, R.raw.ack_done),
+            Cue.RETRYING to cueSound(context, R.raw.cue_retrying),
+            Cue.NO_NETWORK to cueSound(context, R.raw.cue_no_network),
+            Cue.FAILED to cueSound(context, R.raw.cue_failed),
+            Cue.NOT_HEARD to cueSound(context, R.raw.cue_not_heard)
+        ),
+        sampleRate = AudioQueue.SAMPLE_RATE,
+        scope = scope
+    )
+    private val ackCue = AckCue(
+        queue = audioQueue,
+        sounds = AckCue.Sounds(
+            spoken = spokenCues::sound,
+            hum = sound(context, R.raw.ack_hum, channels = 2),
+            humStereo = true,
+            // 4 dB above the recording: the same 24 dB under full scale instead of 20.
+            humGain = 1.585f
+        ),
+        scope = scope,
+        describeOutput = { AudioRoutes.describe(context) }
+    )
+    val speech = SpeechController(settingsRepository, ReplyStreamer(ttsSynthesizer, pcmPlayer, scope, com.mindtravel.reduction.model.voice.AndroidTts(context, ttsCache)::openVoice), ttsCache, ui)
+    private val pushToTalk = PushToTalkSession(
+        settingsRepository = settingsRepository,
+        audioGateway = models.audioGateway,
+        wavRecorder = WavRecorder(newMicrophone()),
+        keepRecording = ::keepAudioForLog,
+        emitter = voiceEvents,
+        scope = scope
+    )
+    val recording = RecordingController(ui, pushToTalk, voiceEvents)
+
+    // ── features: chat ──────────────────────────────────────────────────────
+    val pdfTranslation = com.mindtravel.reduction.feature.chat.model.PdfTranslation(routingGateway, settingsRepository::load)
+
+    fun reviewCardConflict(id: String, changes: String) {
+        scope.launch(Dispatchers.IO) {
+            val result = runCatching { com.mindtravel.reduction.feature.chat.model.reviewCardConflict(routingGateway,settingsRepository.load(),changes) }
+            ui.onCardConflictReview(id,result.getOrDefault("AI 暂不可用，请直接对照原文。"))
+        }
+    }
+
+    private val chatEngine: ChatEngine = ChatSession(routingGateway)
+    /** Sets cards as articles: for the assistant's tool, and for the page's preview, which asks for the template in use. */
+    private val publicProjection = com.mindtravel.reduction.feature.article.PublicCardPrivacy.builtIn(
+        { path -> context.assets.open(path).bufferedReader().use { it.readText() } },
+        { packages.selected("public-card",null) }, packages
+    )
+
+    fun installedModelProviders(): String = org.json.JSONArray(packages.installed().filter { it.kind == "model" && it.enabled }.map { it.modelProvider() }).toString()
+
+    fun mikaPhoneSettings(raw: String): String = mika.manage(raw)
+
+    private fun supportsPackage(manifest: org.json.JSONObject) = manifest.getString("kind") != "harness" &&
+        manifest.getJSONObject("provider").optString("type") != "gaze"
+
+    @Synchronized fun capabilitySettings(raw: String): String {
+        require(raw.toByteArray().size <= 65536)
+        val args = org.json.JSONObject(raw)
+        if (args.length() > 0) {
+            val priorAlarm = devices.binding("reminder")
+            val id = args.optString("id")
+            val local = devices.rows().firstOrNull { it.getString("id") == id }
+            val group = local?.getString("exclusiveGroup") ?: args.optJSONObject("manifest")?.optJSONObject("provider")?.optString("type")
+                ?: packages.installed().find { it.id == id }?.group
+            if (group == "reminder") alarms.cancel()
+            try {
+                if (local != null) {
+                    require(args.keys().asSequence().toSet() == setOf("id","enabled") && args.get("enabled") is Boolean)
+                    devices.select(id,args.getBoolean("enabled"))
+                }
+                else packages.manage(args,::supportsPackage)
+            } finally {
+                if (group == "reminder" || priorAlarm != devices.binding("reminder")) alarms.reschedule(memoStore)
+                devices.refreshCaptures()
+            }
+        }
+        return org.json.JSONArray(devices.rows() + packages.summaries(::supportsPackage)).toString()
+    }
+
+    fun publicCardPrivacy(selection: String = ""): String {
+        if (selection.startsWith("ext-")) {
+            require(packages.installed().any { it.id == selection && it.kind == "privacy" })
+            packages.manage(org.json.JSONObject().put("id",selection).put("enabled",true))
+        } else if (selection.isNotEmpty()) {
+            val id = publicProjection.profile(selection)
+            if (packages.active("public-card") != null) packages.clearGroup("public-card")
+            librarySettings.select("public-card",id)
+        }
+        return packages.selected("public-card",null) ?: publicProjection.profile()
+    }
+
+    val articles = ArticleBuilder(
+        asset = { path -> context.assets.open(path).bufferedReader().use { it.readText() } },
+        assetBytes = { path -> context.assets.open(path).use { it.readBytes() } },
+        card = { name -> cardRepository.read(name) },
+        privacy = publicProjection
+    )
+
+    fun pairedModelAvailability() = workspaceControl.modelAvailability()
+
+    fun taskRead(id:String, operation:String, raw:String) {
+        val change = when (operation) {
+            "join-library", "join-account-library", "select-ssh-computer" -> pc.beginConnectionChange()
+            else -> null
+        }
+        scope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                val value = if (change != null) {
+                    pc.changeConnection(change) { signal, current ->
+                        val args = org.json.JSONObject(raw)
+                        if (operation == "select-ssh-computer") {
+                            accountComputer.selectSsh()
+                            phoneSync.pcProfileChanged()
+                        } else {
+                            phoneSync.joinWithCode(args.getString("code"), operation == "join-account-library",
+                                stillCurrent = current, cancellation = signal)
+                        }
+                    }
+                    true
+                } else workspaceControl.readTasks(operation, org.json.JSONObject(raw))
+                org.json.JSONObject().put("value", value)
+            }.getOrElse {
+                org.json.JSONObject().put("error", it.message?.take(240) ?: "读取工作区失败")
+            }
+            ui.onTaskRead(id, result.toString())
+        }
+    }
+
+    private val chatController:ChatController = ChatController(
+        capabilities = { cfg,turn,text,origin,signal ->
+            val available = workspaceControl.assistantCapabilities(cfg.pcProfile(),turn,text,origin,signal) { packages.tools() }
+            val local = mika.tools()
+            val names = local.map { it.spec.name }.toSet()
+            available.copy(extensions = available.extensions.filterNot { it.spec.name in names } + local)
+        },
+        consultation = { cfg,workspace,question -> workspaceControl.chiefBriefing(cfg.pcProfile(),workspace,question) },
+        onChiefQuestion = { cfg,workspace,binding,turn,question,request ->
+            workspaceControl.rememberChiefQuestion(cfg.pcProfile(),workspace,binding,turn,question,request)
+        },
+        settingsRepository = settingsRepository,
+        pairedApi = { cfg, model -> workspaceControl.apiGateway(cfg.pcProfile(),model)?.let { ChatSession(com.mindtravel.reduction.model.chat.DiagnosticChatGateway(it)) } },
+        chatEngine = chatEngine,
+        speech = speech,
+        say = ackCue::say,
+        emitter = ui,
+        scope = scope
+    )
+    val conversation = Conversation(
+        settingsRepository = settingsRepository,
+        history = historyRepository,
+        cards = cardRepository,
+        chat = chatController,
+        emitter = ui,
+        today = { LocalDate.now().toString() },
+        journal = personalLog
+    )
+
+    private val installedSkins by lazy {
+        context.assets.open("skin-catalog.json").use(com.mindtravel.reduction.core.settings.InstalledSkins::read)
+    }
+    private val launcherSkinIcon by lazy { LauncherSkinIcon(context) }
+    internal val petGestures = PetGestures(context)
+
+    /** The pet that floats over other apps once the system allows drawing over them. */
+    val petOverlay: PetOverlay by lazy {
+        val host = object : PetHost {
+            override fun openPinnedCard(): PetCardAccess = cardOverlay.revealFromPet()
+
+            override fun requestCapture() {
+                context.startActivity(Intent(context, PetCaptureActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+
+            override fun microphoneAccess(): PetMicrophoneAccess = when {
+                settingsRepository.load().apiKey.isBlank() -> PetMicrophoneAccess.MISSING_KEY
+                ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
+                    PackageManager.PERMISSION_GRANTED -> PetMicrophoneAccess.NO_PERMISSION
+                else -> PetMicrophoneAccess.READY
+            }
+
+            override fun requestMicrophone(id: String) {
+                context.startActivity(Intent(context, PetMicrophoneActivity::class.java)
+                    .putExtra(PetMicrophoneService.SESSION, id)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+
+            override fun startRecording(id: String, captureEnded: () -> Unit) =
+                recording.startGrantedRecording(id, captureEnded)
+
+            override fun stopAndTranscribe(id: String) = recording.stopAndTranscribe(id)
+            override fun cancelRecording() = recording.cancelRecording()
+            override fun sendVoice(id: String, text: String) = conversation.submitVoice(id, text, "[]")
+            override fun sendText(text: String) = conversation.submit(text)
+        }
+        val skin = installedSkins.petAppearance(personalStore.preferences().skin)
+        PetOverlay(context, host, skin, petGestures::action).also {
+            voiceEvents.overlay = it
+        }
+    }
+
+    private val turnListener = TurnListener(
+        audioGateway = models.audioGateway,
+        recorder = TurnRecorder(
+            capture = newMicrophone(),
+            voice = VoiceDetector.create(context),
+            endWordSpotter = KeywordSpotterModel(context, KeywordSpotterModel.Language.CHINESE),
+            keepUnheard = { wav, note -> recordings.keep("unheard", wav, note) }
+        ),
+        headsetMic = headsetMic,
+        keepRecording = ::keepAudioForLog,
+        rollingAsr = RollingAsr(models.audioGateway, scope),
+        scope = scope
+    )
+
+    val voice = VoiceRuntime(
+        settingsRepository = settingsRepository,
+        permissions = ui,
+        hasHeadsetOutput = { AudioRoutes.hasHeadsetOutput(context) },
+        wake = object : WakeControl {
+            override fun pause() {
+                mainHandler.post { WakeWordService.pause(context) }
+            }
+
+            override fun resume() {
+                mainHandler.post { WakeWordService.resume(context) }
+            }
+        },
+        cue = ackCue,
+        capture = turnListener,
+        isPushToTalkActive = pushToTalk::isActive,
+        submit = { id, text -> conversation.submitVoice(id, text, "[]") },
+        abortReply = { conversation.interrupt() },
+        emitter = ui,
+        scope = scope
+    ).also { chatController.observer = it }
+
+    fun updateInstallBlockReason(): String? = when {
+        cardOverlay.hasUnfinishedEdit() -> "悬浮卡片仍在编辑，请先保存或结束编辑，再安装更新"
+        pushToTalk.isActive() -> "正在录音或识别语音，请结束后再点安装更新"
+        voice.state.phase != com.mindtravel.reduction.feature.voice.VoiceState.IDLE ->
+            "正在进行语音对话，请结束后再点安装更新"
+        conversation.isBusy() -> "正在发送或处理回复，请结束后再点安装更新"
+        else -> null
+    }
+
+    private val mediaButtons = MediaButtons(context) { voice.onHeadsetGesture() }
+
+    /** A staff's result reaches the conversation by itself, in a quiet moment. */
+    // ── features: pc ────────────────────────────────────────────────────────
+    val pc = PcController(
+        settingsRepository = settingsRepository,
+        pcGateway = pcGateway,
+        emitter = ui,
+        scope = scope,
+        verifyRelay = { profile, signal -> workspaceControl.verifyConnection(profile, signal) },
+        updateManifestUrl = UpdateController.MANIFEST_URL,
+        configuredProfile = { settingsRepository.load().pcProfile() },
+        accountSelected = { accountComputer.selected }
+    )
+
+    /** The conversation, cards and to-dos, shared with the computer whenever the phone is connected to it. */
+    val appearance = com.mindtravel.reduction.core.settings.LibraryAppearance(personalStore)
+    private val sealedExchange = SealedPersonalExchange(personalStore)
+    private val workspaceControl: PhoneWorkspaceControl = PhoneWorkspaceControl(
+        sealedExchange, pcGateway, { settingsRepository.load().pcProfile() },
+        File(context.filesDir,"workspace-questions"),
+        conversation::acceptChiefNotification, { phoneSync.changed() },
+        connectionGeneration = pc::generation, connectionFailed = pc::requestFailed
+    )
+    internal val phoneSync: PhoneSync = PhoneSync(
+        sealedExchange, pcGateway, settingsRepository, scope,
+        onApplied = { result ->
+            cardRepository.onChange("")
+            devices.afterExchange(memoStore)
+            conversation.reloadPersonalMessages()
+            writeMemoCard()
+            ui.onMemosChanged()
+            appearance.onChange()
+            if (result.conflicts.isNotEmpty()) ui.onPersonalConflict(result.conflicts.size)
+        },
+        onControlReady = workspaceControl::drain, reconnect = pc::retryPairedConnection,
+        profileRevision = settingsRepository::pcProfileRevision,
+        onLibraryStateChanged = {
+            ui.onPcLibraryState()
+        },
+        accountComputer = accountComputer,
+        onLibraryProgressChanged = ui::onPcLibraryState
+    )
+
+    fun refreshAccountComputer() {
+        if (accountComputer.selected) {
+            pc.connectSaved()
+            phoneSync.changed()
+        }
+    }
+
+    fun connectSavedComputer() {
+        pc.connectSaved()
+        phoneSync.changed()
+    }
+
+    private fun writeMemoCard() {
+        cardRepository.writeProgramCard(MemoCard.CARD, com.mindtravel.reduction.feature.chat.data.CardDocument.from(MemoCard.render(memoStore)), MemoCard.PURPOSE)
+    }
+
+    init {
+        // The wake word reaches the conversation directly: no screen is involved.
+        WakeWordBus.listener = {
+            WakeWordBus.consumePending()
+            voice.onWakeWord()
+        }
+        if (WakeWordBus.consumePending()) voice.onWakeWord()
+        // The review card is written from the to-dos whenever they change, and the alarms follow them.
+        val writeMemos = {
+            writeMemoCard()
+            mainHandler.post { runCatching { alarms.reschedule(memoStore) } }
+        }
+        memoStore.onChange = {
+            writeMemos()
+            ui.onMemosChanged()
+        }
+        writeMemos()
+        // A change made on the card is the user's own: the to-dos are read again afterwards.
+        cardRepository.onChange = { name ->
+            cardOverlay.onCardChanged(name)
+            ui.onCardsChanged(name)
+        }
+        mediaButtons.start()
+        appearance.onChange = {
+            mainHandler.post {
+                val snapshot = appearance.export()
+                val selectedSkin = snapshot.optJSONObject("skin")?.optString("value")
+                petOverlay.setSkin(installedSkins.petAppearance(selectedSkin))
+                launcherSkinIcon.apply(installedSkins.resolve(selectedSkin))
+                ui.onAppearanceChanged(snapshot.toString())
+            }
+        }
+        launcherSkinIcon.apply(installedSkins.resolve(personalStore.preferences().skin))
+        conversation.onChiefDeliveryReady = phoneSync::changed
+        settingsRepository.onPcProfileChanged = { pc.profileChanged(); phoneSync.pcProfileChanged() }
+        personalStore.observe(phoneSync::changed)
+        pc.onConnectionReady = phoneSync::changed
+        phoneSync.start()
+        WakeWordBus.clipSink = { wav, keyword -> recordings.keep("wake", wav, keyword) }
+        spokenCues.prepare()
+        Logs.add("Core started")
+    }
+
+    /** A recording the user made: handed to the computer as before, and kept privately under its exchange. */
+    private fun keepAudioForLog(session: String, kind: String, wav: ByteArray, heard: String) {
+        val recording = com.mindtravel.reduction.core.journal.RecordingFiles.allocate(System.currentTimeMillis(),kind)
+        recordings.keep(recording, wav, heard)
+        personalLog.audio(session, recording, wav, heard)
+    }
+
+    /** A script that runs on the computer, as bundled with the app. */
+    private fun harnessScript(context: Context, name: String): String =
+        context.assets.open("harness/$name").bufferedReader().use { it.readText() }
+
+    /** A bundled cue as PCM. The cues are 24 kHz mono, the audio queue's own format. */
+    private fun cueSound(context: Context, resId: Int): ByteArray = sound(context, resId, channels = 1)
+
+    private fun sound(context: Context, resId: Int, channels: Int): ByteArray {
+        val pcm = context.resources.openRawResource(resId).use { WavPcm.parse(it.readBytes()) }
+        check(pcm.sampleRate == AudioQueue.SAMPLE_RATE && pcm.channels == channels) { "sound $resId is not 24 kHz with $channels channel(s)" }
+        return pcm.data
+    }
+
+    companion object {
+        @Volatile
+        private var instance: AppCore? = null
+
+        /** The one core of this process, created on first use. Call from the main thread. */
+        fun get(context: Context): AppCore = instance ?: synchronized(this) {
+            instance ?: AppCore(context.applicationContext).also { instance = it }
+        }
+    }
+}

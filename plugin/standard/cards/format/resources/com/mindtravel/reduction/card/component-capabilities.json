@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "privacyContainers": "card-private,span[data-card-privacy]",
+  "directoryBoundary": "[data-card-attachment-block],table,figure,svg,blockquote,p,a,h1,h2,h3,h4,h5,h6,ol:not([data-timeline]),ul,pre,audio,video",
+  "movementBlockedAncestors": "p,li,table,figure,a,pre,svg,audio,video",
+  "privacyWholeUnits": "table,figure,section[data-card-attachment-block],section[data-pdf-group]",
+  "capabilities": ["directory", "privacy", "move", "insert", "copy", "text"],
+  "components": [
+    {"id":"private", "selector":"card-private,span[data-card-privacy]", "directory":true, "privacy":true, "move":true, "insert":true, "copy":false, "text":false},
+    {"id":"attachment-group", "selector":"section[data-card-attachment-block],section[data-pdf-group]", "directory":true, "privacy":true, "move":true, "insert":true, "copy":false, "text":false},
+    {"id":"text", "selector":"p,h1,h2,h3,h4,h5,h6,aside,blockquote", "directory":true, "privacy":true, "move":true, "insert":true, "copy":true, "text":true},
+    {"id":"source", "selector":"pre", "directory":true, "privacy":true, "move":true, "insert":true, "copy":true, "text":true},
+    {"id":"table", "selector":"table", "directory":true, "privacy":true, "move":true, "insert":true, "copy":true, "text":false},
+    {"id":"media", "selector":"figure,img,svg,audio,video", "directory":true, "privacy":true, "move":true, "insert":true, "copy":true, "text":false},
+    {"id":"list", "selector":"ol,ul", "directory":true, "privacy":true, "move":true, "insert":true, "copy":false, "text":false},
+    {"id":"list-item", "selector":"li", "directory":false, "privacy":false, "move":false, "insert":false, "copy":true, "text":false},
+    {"id":"details", "selector":"details", "directory":true, "privacy":true, "move":true, "insert":true, "copy":true, "text":false},
+    {"id":"link", "selector":"a", "directory":true, "privacy":true, "move":false, "insert":false, "copy":true, "text":true},
+    {"id":"timeline-field", "selector":"ol[data-timeline] > li > span,ol[data-timeline] > li > strong", "directory":true, "privacy":true, "move":false, "insert":false, "copy":false, "text":true},
+    {"id":"definition-list", "selector":"dl", "directory":true, "privacy":true, "move":true, "insert":true, "copy":true, "text":false},
+    {"id":"formula", "selector":"math", "directory":false, "privacy":true, "move":false, "insert":false, "copy":true, "text":false},
+    {"id":"table-cell", "selector":"td,th", "directory":false, "privacy":false, "move":false, "insert":false, "copy":false, "text":true}
+  ]
+}

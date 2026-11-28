@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.mindtravel.reduction.feature.chat.model.ContextBudgetTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-11-21T17:24:11" hostname="zongxiliu" time="0.442">
+  <properties/>
+  <testcase name="plainAndInterruptedTurnsMatchPublishedV4ProTextFraming" classname="com.mindtravel.reduction.feature.chat.model.ContextBudgetTest" time="0.092"/>
+  <testcase name="keyModelOrToolSetChangeCannotReuseOldHits" classname="com.mindtravel.reduction.feature.chat.model.ContextBudgetTest" time="0.015"/>
+  <testcase name="modelCapacityAndCancellationAreCheckedBeforeTheChatRequest" classname="com.mindtravel.reduction.feature.chat.model.ContextBudgetTest" time="0.008"/>
+  <testcase name="checkpointSurvivesRestartButNotClearOrAnIncompleteFile" classname="com.mindtravel.reduction.feature.chat.model.ContextBudgetTest" time="0.01"/>
+  <testcase name="anExpensiveCachedOpeningIsDroppedAndGrowthRestartsAtTheChosenBoundary" classname="com.mindtravel.reduction.feature.chat.model.ContextBudgetTest" time="0.249"/>
+  <testcase name="imageIdentityAffectsReuseAndOldPicturesLeaveTheWindow" classname="com.mindtravel.reduction.feature.chat.model.ContextBudgetTest" time="0.016"/>
+  <testcase name="coldStartPricesAllMissesAndUsesTheCheaperOfTwoInputs" classname="com.mindtravel.reduction.feature.chat.model.ContextBudgetTest" time="0.003"/>
+  <testcase name="anIntactPrefixKeepsGrowingPastFortyAndOneHundred" classname="com.mindtravel.reduction.feature.chat.model.ContextBudgetTest" time="0.043"/>
+  <testcase name="onlyCompleteOrPreviouslyObservedSharedPrefixesGetCredit" classname="com.mindtravel.reduction.feature.chat.model.ContextBudgetTest" time="0.005"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,421 @@
+name: Verify release
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model-testing:
+    name: Model testing component
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node dev/checks/support/check-layout.mjs
+      - run: node --test dev/checks/support/repository.test.mjs dev/checks/support/check-layout.test.mjs
+      - run: node --test dev/checks/integration/module-boundaries.test.mjs
+      - run: node --test dev/checks/support/model/model.test.mjs dev/checks/support/model/documented-machine.test.mjs
+  docs:
+    name: Documentation build and navigation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            dev/docs-site/package-lock.json
+            dev/checks/package-lock.json
+      - run: npm ci --prefix dev/docs-site --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix dev/checks --ignore-scripts --no-audit --no-fund
+      - run: npm --prefix dev/docs-site test
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+  card:
+    name: CARD standalone contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: dev/checks/package-lock.json
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci --prefix dev/checks --ignore-scripts --no-audit --no-fund
+      - run: bash gradlew :plugin:standard:cards:format:standaloneCheck
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: card-contracts
+          path: |
+            plugin/standard/cards/format/build/card-suite/browser.xml
+            plugin/standard/cards/format/build/card-suite/routes.svg
+            plugin/standard/cards/format/build/card-suite/routes.json
+            plugin/standard/cards/format/build/card-suite/routes.png
+            plugin/standard/cards/format/build/card-suite/performance.json
+            plugin/standard/cards/format/build/test-results/test/*.xml
+          if-no-files-found: warn
+  ui-interactions:
+    name: UI interaction contracts
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: dev/checks/package-lock.json
+      - run: npm ci --prefix dev/checks --ignore-scripts --no-audit --no-fund
+      - name: Assemble shared Web assets
+        run: node dev/build/assemble-web-assets.mjs build/generated/webAssets
+      - run: npm run test:ui:interaction --prefix dev/checks
+      - run: node dev/checks/platform/windows/windows-microphones-contract.mjs
+  ui:
+    name: UI regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: dev/checks/package-lock.json
+      - run: npm ci --prefix dev/checks --ignore-scripts --no-audit --no-fund
+      - name: Assemble shared Web assets
+        run: node dev/build/assemble-web-assets.mjs build/generated/webAssets
+      - name: Check shared UI behavior and design in Chrome
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: npm run test:ui --prefix dev/checks -- --quick --output "$RUNNER_TEMP/ui-regression"
+      - name: Prove the UI checks can detect injected regressions
+        id: detection
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+          REDUCTION_UI_DETECTION_EVIDENCE: ${{ runner.temp }}/ui-regression/detection
+        run: npm run test:ui:detection --prefix dev/checks
+      - name: Summarize UI checks
+        if: always()
+        env:
+          DETECTION_RESULT: ${{ steps.detection.outcome }}
+        run: |
+          if [ -f "$RUNNER_TEMP/ui-regression/summary.md" ]; then
+            cat "$RUNNER_TEMP/ui-regression/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "Fault-injection checks — $DETECTION_RESULT" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-regression-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ui-regression
+          if-no-files-found: warn
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install beautifulsoup4==4.14.3
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            dev/build/activity-view/package-lock.json
+            dev/checks/package-lock.json
+      - uses: gradle/actions/wrapper-validation@v4
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare Android inputs
+        run: |
+          set -euo pipefail
+          SDKMANAGER="${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+          bash dev/build/models/fetch-models.sh
+      - name: Prepare verified Caddy for publication integration tests
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/caddy_2.6.4_linux_amd64.tar.gz"
+          curl --fail --location --retry 3 --output "$archive" https://github.com/caddyserver/caddy/releases/download/v2.6.4/caddy_2.6.4_linux_amd64.tar.gz
+          printf '%s  %s\n' 'eed413b035ffacedfaf751a8431285c5d9a0a81a2a861444f4b95dd4c7508eabe2f3fcba6c5b8e6c70e30c9351dfa96ba39def47fa0879334d965dae3a869f1a' "$archive" | sha512sum --check -
+          mkdir -p "$RUNNER_TEMP/reduction-caddy"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/reduction-caddy" caddy
+          echo "REDUCTION_TEST_CADDY=$RUNNER_TEMP/reduction-caddy/caddy" >> "$GITHUB_ENV"
+      - name: Verify and build JVM and Android
+        run: |
+          python3 -m unittest discover -s dev/release -p 'test_*.py'
+          python3 -m unittest discover -s services/account/deploy -p 'test_*.py'
+          python3 -m unittest discover -s dev/maintenance -p 'test_*.py'
+          bash gradlew :verifyRelease :platform:android:assembleRelease :platform:windows:installDist
+          bash gradlew -PupdateManifestUrl= :platform:android:assembleDebug :platform:android:assembleDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-ui-test-apks
+          path: |
+            platform/android/build/outputs/apk/debug/android-debug.apk
+            platform/android/build/outputs/apk/androidTest/debug/android-debug-androidTest.apk
+          retention-days: 2
+          if-no-files-found: error
+      - name: Verify the CARD public export lifecycle
+        run: bash gradlew :platform:windows:cardLifecycleCheck
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: card-export-lifecycle
+          path: |
+            plugin/standard/cards/format/build/card-suite/export-lifecycle-observed.json
+            plugin/standard/cards/format/build/card-suite/export-lifecycle.xml
+          if-no-files-found: warn
+      - name: Exercise host contracts
+        run: |
+          node --test dev/checks/plugin/skill/prompt-pack.test.mjs dev/checks/plugin/skill/workflow-policy.test.mjs
+          node dev/checks/platform/windows/chief-dag.cjs
+          node dev/checks/platform/windows/chief-dag.cjs --resume-queue-phase
+          node dev/checks/platform/windows/workspace-delivery-contract.cjs
+          node dev/checks/platform/windows/workspace-delivery-contract.cjs --task-originals
+          node dev/checks/platform/windows/chief-dag.cjs --executor-cancel
+          node dev/checks/platform/windows/chief-dag.cjs --prompt-collision
+          node dev/checks/platform/windows/storage-isolation.cjs
+          node dev/checks/platform/windows/storage-isolation.cjs --card-save-journal
+          node dev/checks/platform/windows/desktop-assistant-smoke.mjs
+          node dev/checks/platform/windows/desktop-assistant-smoke.mjs --personal
+      - name: Install locked browser dependencies
+        id: browser-deps
+        run: npm ci --prefix dev/checks --ignore-scripts --prefer-offline --no-audit --no-fund
+      - name: Verify frontend journeys in Chrome
+        if: ${{ !cancelled() && steps.browser-deps.outcome == 'success' }}
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+          REDUCTION_TEST_LIBRARY: ${{ github.workspace }}/platform/windows/build/install/reduction/lib
+          REDUCTION_UI_EVIDENCE: ${{ runner.temp }}/frontend-journey-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          export REDUCTION_TEST_JAVA="$JAVA_HOME/bin/java"
+          node --test dev/checks/platform/windows/phone-invitation-host.mjs
+          node --test dev/checks/plugin/standard/ui/markdown-rendering.test.mjs
+          npm run test:frontend --prefix dev/checks
+          python3 dev/release/verify_frontend_report.py --require-chat --evidence "$REDUCTION_UI_EVIDENCE" --jar "$REDUCTION_TEST_LIBRARY/desktop.jar"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frontend-journey-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/frontend-journey-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: ignore
+      - name: Freeze the compiled inputs
+        run: python3 dev/release/source_archive.py --distribution platform/windows/build/install/reduction --output dist/verification-inputs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verification-inputs
+          path: dist/verification-inputs
+  android-webview:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-ui-test-apks
+          path: apks
+      - name: Allow emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test the packaged WebView and Android skin designs
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          avd-name: ReductionUiCheck
+          emulator-port: 5554
+          emulator-options: -no-window -gpu swangle -no-snapshot -noaudio -no-boot-anim -feature -Vulkan
+          disable-animations: true
+          script: |
+            python3 dev/checks/platform/android/ui-webview.py --serial emulator-5554 --apk apks/debug/android-debug.apk --test-apk apks/androidTest/debug/android-debug-androidTest.apk --output "$RUNNER_TEMP/android-ui/webview"
+            python3 dev/checks/platform/android/ui-webview.py --case skin-appearance --serial emulator-5554 --apk apks/debug/android-debug.apk --test-apk apks/androidTest/debug/android-debug-androidTest.apk --output "$RUNNER_TEMP/android-ui/skins"
+            python3 dev/checks/platform/android/ui-webview.py --case settings-migration --serial emulator-5554 --apk apks/debug/android-debug.apk --test-apk apks/androidTest/debug/android-debug-androidTest.apk --output "$RUNNER_TEMP/android-ui/settings-migration"
+            adb -s emulator-5554 shell am instrument -w -e case card-export-commit com.mindtravel.deepseekassistant.debug.test/com.mindtravel.reduction.CardRenderInstrumentation > "$RUNNER_TEMP/android-ui/card-export-commit.txt"
+            grep -F 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/android-ui/card-export-commit.txt"
+            adb -s emulator-5554 shell am instrument -w com.mindtravel.deepseekassistant.debug.test/com.mindtravel.reduction.CardRenderInstrumentation > "$RUNNER_TEMP/android-ui/card-exports.txt"
+            grep -F 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/android-ui/card-exports.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-ui-evidence
+          path: ${{ runner.temp }}/android-ui
+          if-no-files-found: warn
+  android-update:
+    name: Android in-app update
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare Android and the isolated device
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "emulator" "system-images;android-35;google_apis;x86_64"
+          bash dev/build/models/fetch-models.sh
+      - name: Verify the installed app downloads and replaces itself
+        run: node dev/checks/platform/android/android-update-e2e.mjs --sdk "$ANDROID_HOME" --output "$RUNNER_TEMP/android-update"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-update-evidence
+          path: ${{ runner.temp }}/android-update
+          if-no-files-found: warn
+  windows:
+    needs: linux
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verification-inputs
+          path: inputs
+      - name: Restore identical inputs
+        shell: pwsh
+        run: |
+          $receipt = Get-Content inputs/inputs.json -Raw | ConvertFrom-Json
+          foreach ($name in 'source.tar','desktop.tar') {
+            if ((Get-FileHash "inputs/$name").Hash -ine $receipt.$name) { throw "Input artifact differs: $name" }
+            tar -xf "inputs/$name"
+            if ($LASTEXITCODE) { throw 'Could not unpack inputs.' }
+          }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r dev/release/windows-runtime-requirements.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify pen input and annotation Skill together
+        shell: pwsh
+        run: |
+          $env:REDUCTION_TEST_LIBRARY = (Resolve-Path 'distribution/lib').Path
+          $env:REDUCTION_TEST_ANNOTATION_PNG = Join-Path $env:RUNNER_TEMP 'circled-seven.png'
+          node --test dev/checks/platform/windows/pen-annotation-native.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test dev/checks/platform/windows/pen-annotation-host.mjs
+      - name: Build and verify the Windows candidate
+        shell: pwsh
+        run: |
+          $version = (Get-Content version.properties | Where-Object { $_ -like 'versionName=*' }).Split('=')[1]
+          ./dev/release/build-windows-package.ps1 -Version $version -JavaRuntime $env:JAVA_HOME -Distribution distribution -OutputDir candidate
+          $package = (Get-ChildItem candidate -Filter '*.zip').FullName
+          ./dev/checks/platform/windows/windows-contracts.ps1 -Package $package -EvidenceDir evidence -Suite Package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-candidate
+          path: candidate/*.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-package-evidence
+          path: |
+            evidence/package.json
+            evidence/card-exports/**/exports.json
+  windows-interactive:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verification-inputs
+          path: inputs
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-candidate
+          path: candidate
+      - name: Verify the same shell on Explorer
+        shell: pwsh
+        run: |
+          $receipt = Get-Content inputs/inputs.json -Raw | ConvertFrom-Json
+          if ((Get-FileHash inputs/source.tar).Hash -ine $receipt.'source.tar') { throw 'Input artifact differs.' }
+          tar -xf inputs/source.tar
+          if ($LASTEXITCODE) { throw 'Could not unpack inputs.' }
+          $session = (Get-Process -Id $PID).SessionId
+          if (!(Get-Process explorer -ErrorAction SilentlyContinue | Where-Object SessionId -eq $session)) {
+            Start-Process explorer.exe -WindowStyle Hidden
+            for ($attempt=0; $attempt -lt 30; $attempt++) {
+              if (Get-Process explorer -ErrorAction SilentlyContinue | Where-Object SessionId -eq $session) { break }
+              Start-Sleep -Milliseconds 500
+            }
+          }
+          ./dev/checks/platform/windows/windows-contracts.ps1 -Package (Get-ChildItem candidate -Filter '*.zip').FullName -EvidenceDir evidence -Suite Interactive
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-interactive-evidence
+          path: evidence/interactive.json
+  verified:
+    needs: [model-testing, docs, card, ui-interactions, ui, linux, android-webview, android-update, windows, windows-interactive]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require every verification job to succeed
+        env:
+          DEPENDENCIES: ${{ toJSON(needs) }}
+        run: |
+          ruby -ryaml -rjson - <<'RUBY'
+          jobs = YAML.safe_load_file('.github/workflows/verify-release.yml').fetch('jobs').keys
+          expected = jobs - [ENV.fetch('GITHUB_JOB')]
+          results = JSON.parse(ENV.fetch('DEPENDENCIES')).transform_values { |job| job.fetch('result') }
+          missing = expected - results.keys
+          abort "Missing from verified.needs: #{missing.join(', ')}" unless missing.empty?
+          failed = results.reject { |_, result| result == 'success' }
+          abort "Unsuccessful checks: #{failed}" unless failed.empty?
+          RUBY
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: windows-*-evidence
+          path: evidence
+          merge-multiple: true
+      - run: python3 dev/release/verify_windows_receipts.py evidence/package.json evidence/interactive.json --output evidence/verified.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-verification
+          path: evidence/verified.json

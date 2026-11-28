@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Also used for the overlay's paper hit area. -->
+    <string name="pet_paper_outline" translatable="false">M20,17 L62,13 L77,27 L81,76 Q81,81 76,82 L25,87 Q20,88 19,82 L16,23 Q15,18 20,17 Z</string>
+</resources>

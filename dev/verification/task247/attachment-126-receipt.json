@@ -1,0 +1,33 @@
+{
+  "task": "旧 #247 第2节卡片附件读取",
+  "source": "D:/Reduction-review/task-247-section2-126-gn46cmbu/run-30lMlw/proof.json",
+  "sha256": "8bee395517ebe46eb0813d371b261ed0d7ab65696d7f62f94cbaf5181fd94df4",
+  "release": "1.0.126-51ff271ab1074bffa52ba639c16919be",
+  "desktopJarSha256": "7c9c4d74e20c919667f2bc3e2948b60e124a4bf3a32ee84d6919b815fdcae178",
+  "edge": "158.0.4370.33",
+  "isolated": true,
+  "remoteModel": false,
+  "role": "仅对一张合成卡有读权限的 Staff，通过本地测试模型观察正常工具输出",
+  "fileDrops": [
+    {
+      "file": "sample-31.pdf",
+      "method": "Edge Input.dispatchDragEvent file paths"
+    },
+    {
+      "file": "figure-42.png",
+      "method": "Edge Input.dispatchDragEvent file paths"
+    }
+  ],
+  "observedContents": "PDF 3 页，首页 Atlas window 7KQ. / River gate opens at six. / The lantern register is complete.。图片左侧红色方块、右侧蓝色圆形，白底。",
+  "originalHandwrittenFragmentsPreserved": true,
+  "projection": {
+    "sameHandDocument": true,
+    "pdfCount": 1,
+    "figCount": 1
+  },
+  "attachmentInsertionChangedHTML": true,
+  "htmlBeforeRead": "3ed8fcab68381efa279bf36ae44d389b36b476664c36cd03ec26b511be7f3339",
+  "htmlAfterRead": "3ed8fcab68381efa279bf36ae44d389b36b476664c36cd03ec26b511be7f3339",
+  "restrictedOtherCardRead": "拒绝",
+  "userConfirmation": "待用户自行确认"
+}

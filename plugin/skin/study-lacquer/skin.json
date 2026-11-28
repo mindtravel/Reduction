@@ -1,0 +1,24 @@
+{
+  "zh": "漆金夜笺",
+  "en": "Black Lacquer",
+  "themeColor": "#1D1B1A",
+  "order": 63,
+  "controls": {
+    "surface": "#2b2523",
+    "ink": "#fbf2de",
+    "border": "#8b7961",
+    "focus": "#e5c789",
+    "arrow": "#e5c789",
+    "hover": "#342e2b",
+    "muted": "#d2bfaa",
+    "disabledSurface": "#352d29",
+    "disabledInk": "#d2bfaa",
+    "disabledBorder": "#6d5e4d",
+    "highlight": "#e5c789",
+    "highlightInk": "#000000",
+    "radius": 5,
+    "borderWidth": 3,
+    "borderStyle": "double",
+    "texture": "none"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "zh": "建筑剖面",
+  "en": "Architectural Section",
+  "themeColor": "#eeeee7",
+  "order": 67,
+  "controls": {
+    "surface": "#fbfaf3",
+    "ink": "#242b29",
+    "border": "#8b938c",
+    "focus": "#a0442e",
+    "arrow": "#a0442e",
+    "hover": "#f1f1ea",
+    "muted": "#566059",
+    "disabledSurface": "#eaebe3",
+    "disabledInk": "#566059",
+    "disabledBorder": "#acb2aa",
+    "highlight": "#a0442e",
+    "highlightInk": "#ffffff",
+    "radius": 0,
+    "borderWidth": 3,
+    "borderStyle": "double",
+    "texture": "grid"
+  }
+}

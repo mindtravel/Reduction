@@ -1,0 +1,7 @@
+Public-domain and CC0 source art used in Spring Herbarium. The shipped WebP files are cropped, size-optimized details of the museum originals.
+
+spring-flowers.webp — Kubo Shunman, Various Spring Flowers, Art Institute of Chicago. https://www.artic.edu/artworks/81378
+violets-and-dandelions.webp — Spring Flowers: Violets and Dandelions, Art Institute of Chicago. https://www.artic.edu/artworks/32140
+tulip.webp — Tulip, Pink Dicentra, English Daisy and Borage, Florilegium, folio 13 verso. Cleveland Museum of Art, CC0. https://www.clevelandart.org/art/1963.594.13.b
+
+florilegium-13v.jpg — Original Cleveland Museum of Art open-access scan (CC0), folio 13 verso, used as a clipped tulip in the narrow conversation pane. https://www.clevelandart.org/art/1963.594.13.b

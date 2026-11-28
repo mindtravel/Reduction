@@ -1,0 +1,17 @@
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+Signer #1 certificate DN: CN=Mindtravel, OU=Personal, O=Mindtravel, L=, ST=, C=CN
+Signer #1 certificate SHA-256 digest: 49199ccce2bd7ded1a17d7128137b55d73fa8eb3699e306709d59644b1df5087
+Signer #1 certificate SHA-1 digest: bf41cf1b358640352c40783b165854d923fc24bf
+Signer #1 certificate MD5 digest: 338e0c08ef8f979b25cfbe12c2904d64
+Signer #1 key algorithm: RSA
+Signer #1 key size (bits): 2048
+Signer #1 public key SHA-256 digest: 06cebd8ece66e5003cb54f3c5abda43a4573f9aa014b32fbd4d4b9afbda858ad
+Signer #1 public key SHA-1 digest: 8731cde8b6bb9088b9bf69ba94db0e824427b3e7
+Signer #1 public key MD5 digest: b8b6ef011841f5aca10e2f9ce947aa7f

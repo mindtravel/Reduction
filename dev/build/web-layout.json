@@ -1,0 +1,1660 @@
+{
+  "schemaVersion": 1,
+  "description": "Physical source ownership is independent of packaged URLs; index is assembled without rewriting any source bytes.",
+  "assets": [
+    {
+      "url": "article/article.css",
+      "source": "plugin/tool/article/ui/article.css"
+    },
+    {
+      "url": "article/build.js",
+      "source": "plugin/tool/article/ui/build.js"
+    },
+    {
+      "url": "article/builder.html",
+      "source": "plugin/tool/article/ui/builder.html"
+    },
+    {
+      "url": "article/host.html",
+      "source": "plugin/tool/article/ui/host.html"
+    },
+    {
+      "url": "article/privacy.js",
+      "source": "plugin/tool/article/ui/privacy.js"
+    },
+    {
+      "url": "article/runtime.js",
+      "source": "plugin/tool/article/ui/runtime.js"
+    },
+    {
+      "url": "article/template.html",
+      "source": "plugin/tool/article/ui/template.html"
+    },
+    {
+      "url": "card-render.html",
+      "source": "plugin/standard/cards/ui/card-render.html"
+    },
+    {
+      "url": "css/app.css",
+      "source": "plugin/standard/ui/resources/css/app.css"
+    },
+    {
+      "url": "css/markdown.css",
+      "source": "plugin/standard/ui/resources/css/markdown.css"
+    },
+    {
+      "url": "css/settings-pages.css",
+      "source": "plugin/standard/settings/ui/settings-pages.css"
+    },
+    {
+      "url": "css/text-field.css",
+      "source": "plugin/standard/ui/resources/css/text-field.css"
+    },
+    {
+      "url": "index.html",
+      "source": "plugin/standard/ui/resources/index.template.html",
+      "template": true
+    },
+    {
+      "url": "js/app.js",
+      "source": "plugin/standard/ui/resources/js/app.js"
+    },
+    {
+      "url": "js/components/html/copy-targets.js",
+      "source": "plugin/standard/cards/ui/render/components/copy-targets.js"
+    },
+    {
+      "url": "js/components/html/index.js",
+      "source": "plugin/standard/cards/ui/render/components/index.js"
+    },
+    {
+      "url": "js/components/html/markdown-renderer.js",
+      "source": "plugin/standard/cards/ui/render/components/markdown-renderer.js"
+    },
+    {
+      "url": "js/components/html/source.js",
+      "source": "plugin/standard/cards/ui/render/components/source.js"
+    },
+    {
+      "url": "js/components/text-field.js",
+      "source": "plugin/standard/ui/resources/js/components/text-field.js"
+    },
+    {
+      "url": "js/core/appearance.js",
+      "source": "plugin/standard/ui/resources/js/core/appearance.js"
+    },
+    {
+      "url": "js/core/bridge-contract.js",
+      "source": "plugin/standard/ui/resources/js/core/bridge-contract.js"
+    },
+    {
+      "url": "js/core/bridge.d.ts",
+      "source": "plugin/standard/ui/resources/js/core/bridge.d.ts"
+    },
+    {
+      "url": "js/core/bridge.js",
+      "source": "plugin/standard/ui/resources/js/core/bridge.js"
+    },
+    {
+      "url": "js/core/card-media.js",
+      "source": "plugin/standard/cards/ui/core/card-media.js"
+    },
+    {
+      "url": "js/core/host-payload.js",
+      "source": "plugin/standard/ui/resources/js/core/host-payload.js"
+    },
+    {
+      "url": "js/core/native-events.js",
+      "source": "plugin/standard/ui/resources/js/core/native-events.js"
+    },
+    {
+      "url": "js/core/pdf.js",
+      "source": "plugin/standard/cards/ui/core/pdf.js"
+    },
+    {
+      "url": "js/core/pictures.js",
+      "source": "plugin/standard/cards/ui/core/pictures.js"
+    },
+    {
+      "url": "js/core/settings-defaults.js",
+      "source": "plugin/standard/settings/ui/core/settings-defaults.js"
+    },
+    {
+      "url": "js/core/settings-template.js",
+      "source": "plugin/standard/settings/ui/core/settings-template.js"
+    },
+    {
+      "url": "js/core/state.js",
+      "source": "plugin/standard/ui/resources/js/core/state.js"
+    },
+    {
+      "url": "js/core/text-size.js",
+      "source": "plugin/standard/ui/resources/js/core/text-size.js"
+    },
+    {
+      "url": "js/core/workspace-client.js",
+      "source": "plugin/standard/ui/resources/js/core/workspace-client.js"
+    },
+    {
+      "url": "js/features/agents/activity-entries.js",
+      "source": "plugin/standard/tasks/ui/activity/activity-entries.js"
+    },
+    {
+      "url": "js/features/agents/activity.js",
+      "source": "plugin/standard/tasks/ui/activity/activity.js"
+    },
+    {
+      "url": "js/features/agents/dependency-graph.js",
+      "source": "plugin/standard/tasks/ui/activity/dependency-graph.js"
+    },
+    {
+      "url": "js/features/article/article.js",
+      "source": "plugin/tool/article/ui/feature/article.js"
+    },
+    {
+      "url": "js/features/cards/attachment-insertion.js",
+      "source": "plugin/standard/cards/ui/attachment-insertion.js"
+    },
+    {
+      "url": "js/features/cards/card-lifecycle.js",
+      "source": "plugin/standard/cards/ui/card-lifecycle.js"
+    },
+    {
+      "url": "js/features/cards/card-link-text.js",
+      "source": "plugin/standard/cards/ui/card-link-text.js"
+    },
+    {
+      "url": "js/features/cards/card-list.js",
+      "source": "plugin/standard/cards/ui/card-list.js"
+    },
+    {
+      "url": "js/features/cards/card-presentation.js",
+      "source": "plugin/standard/cards/ui/card-presentation.js"
+    },
+    {
+      "url": "js/features/cards/card-write.js",
+      "source": "plugin/standard/cards/ui/card-write.js"
+    },
+    {
+      "url": "js/features/cards/cards.js",
+      "source": "plugin/standard/cards/ui/cards.js"
+    },
+    {
+      "url": "js/features/cards/caret-navigation.js",
+      "source": "plugin/standard/cards/ui/caret-navigation.js"
+    },
+    {
+      "url": "js/features/cards/document-reference.js",
+      "source": "plugin/standard/cards/ui/document-reference.js"
+    },
+    {
+      "url": "js/features/cards/folder-menu.js",
+      "source": "plugin/standard/cards/ui/folder-menu.js"
+    },
+    {
+      "url": "js/features/cards/html-fields.js",
+      "source": "plugin/standard/cards/ui/html-fields.js"
+    },
+    {
+      "url": "js/features/cards/image-edit.js",
+      "source": "plugin/standard/cards/ui/image-edit.js"
+    },
+    {
+      "url": "js/features/cards/image-paste.js",
+      "source": "plugin/standard/cards/ui/image-paste.js"
+    },
+    {
+      "url": "js/features/cards/merge.js",
+      "source": "plugin/standard/cards/ui/merge.js"
+    },
+    {
+      "url": "js/features/cards/multilingual-pdf/multilingual-pdf-dialog.css",
+      "source": "plugin/standard/cards/ui/multilingual-pdf/multilingual-pdf-dialog.css"
+    },
+    {
+      "url": "js/features/cards/multilingual-pdf/multilingual-pdf-dialog.js",
+      "source": "plugin/standard/cards/ui/multilingual-pdf/multilingual-pdf-dialog.js"
+    },
+    {
+      "url": "js/features/cards/multilingual-pdf/pdf-annotation-export.js",
+      "source": "plugin/standard/cards/ui/multilingual-pdf/pdf-annotation-export.js"
+    },
+    {
+      "url": "js/features/cards/multilingual-pdf/pdf-card-protocol.js",
+      "source": "plugin/standard/cards/ui/multilingual-pdf/pdf-card-protocol.js"
+    },
+    {
+      "url": "js/features/cards/multilingual-pdf/pdf-inline-reader.js",
+      "source": "plugin/standard/cards/ui/multilingual-pdf/pdf-inline-reader.js"
+    },
+    {
+      "url": "js/features/cards/multilingual-pdf/pdf-layout-blocks.js",
+      "source": "plugin/standard/cards/ui/multilingual-pdf/pdf-layout-blocks.js"
+    },
+    {
+      "url": "js/features/cards/multilingual-pdf/pdf-page-notes.js",
+      "source": "plugin/standard/cards/ui/multilingual-pdf/pdf-page-notes.js"
+    },
+    {
+      "url": "js/features/cards/multilingual-pdf/pdf-page-reader.js",
+      "source": "plugin/standard/cards/ui/multilingual-pdf/pdf-page-reader.js"
+    },
+    {
+      "url": "js/features/cards/multilingual-pdf/pdf-page-translation.js",
+      "source": "plugin/standard/cards/ui/multilingual-pdf/pdf-page-translation.js"
+    },
+    {
+      "url": "js/features/cards/multilingual-pdf/pdf-parallel-view.js",
+      "source": "plugin/standard/cards/ui/multilingual-pdf/pdf-parallel-view.js"
+    },
+    {
+      "url": "js/features/cards/multilingual-pdf/pdf-translation-storage.js",
+      "source": "plugin/standard/cards/ui/multilingual-pdf/pdf-translation-storage.js"
+    },
+    {
+      "url": "js/features/cards/multilingual-pdf/pdf-versions.js",
+      "source": "plugin/standard/cards/ui/multilingual-pdf/pdf-versions.js"
+    },
+    {
+      "url": "js/features/cards/privacy-controls.js",
+      "source": "plugin/standard/cards/ui/privacy-controls.js"
+    },
+    {
+      "url": "js/features/cards/source-documents.js",
+      "source": "plugin/standard/cards/ui/source-documents.js"
+    },
+    {
+      "url": "js/features/cards/source-editor.js",
+      "source": "plugin/standard/cards/ui/source-editor.js"
+    },
+    {
+      "url": "js/features/cards/source-markdown-reader.js",
+      "source": "plugin/standard/cards/ui/source-markdown-reader.js"
+    },
+    {
+      "url": "js/features/cards/source-pdf-reader.js",
+      "source": "plugin/standard/cards/ui/source-pdf-reader.js"
+    },
+    {
+      "url": "js/features/cards/source-reader.js",
+      "source": "plugin/standard/cards/ui/source-reader.js"
+    },
+    {
+      "url": "js/features/cards/source-storage.js",
+      "source": "plugin/standard/cards/ui/source-storage.js"
+    },
+    {
+      "url": "js/features/cards/suggestions.js",
+      "source": "plugin/standard/cards/ui/suggestions.js"
+    },
+    {
+      "url": "js/features/cards/text-format.js",
+      "source": "plugin/standard/cards/ui/text-format.js"
+    },
+    {
+      "url": "js/features/chat/author.js",
+      "source": "plugin/standard/chat/ui/author.js"
+    },
+    {
+      "url": "js/features/chat/chat.js",
+      "source": "plugin/standard/chat/ui/chat.js"
+    },
+    {
+      "url": "js/features/chat/composer-drafts.js",
+      "source": "plugin/standard/chat/ui/composer-drafts.js"
+    },
+    {
+      "url": "js/features/chat/diagnostics.js",
+      "source": "plugin/standard/chat/ui/diagnostics.js"
+    },
+    {
+      "url": "js/features/chat/draft-digest.js",
+      "source": "plugin/standard/chat/ui/draft-digest.js"
+    },
+    {
+      "url": "js/features/chat/history-store.js",
+      "source": "plugin/standard/chat/ui/history-store.js"
+    },
+    {
+      "url": "js/features/chat/pictures.js",
+      "source": "plugin/standard/chat/ui/pictures.js"
+    },
+    {
+      "url": "js/features/chat/update-install.js",
+      "source": "plugin/standard/chat/ui/update-install.js"
+    },
+    {
+      "url": "js/features/pc/pc.js",
+      "source": "plugin/standard/settings/ui/connections/pc.js"
+    },
+    {
+      "url": "js/features/settings/account.js",
+      "source": "plugin/standard/settings/ui/account.js"
+    },
+    {
+      "url": "js/features/settings/desktop-phone-assistant.js",
+      "source": "plugin/standard/settings/ui/desktop-phone-assistant.js"
+    },
+    {
+      "url": "js/features/settings/desktop-phone-invitation.js",
+      "source": "plugin/standard/settings/ui/desktop-phone-invitation.js"
+    },
+    {
+      "url": "js/features/settings/pairing-qr.js",
+      "source": "plugin/standard/settings/ui/pairing-qr.js"
+    },
+    {
+      "url": "js/features/settings/phone-invitation.js",
+      "source": "plugin/standard/settings/ui/phone-invitation.js"
+    },
+    {
+      "url": "js/features/settings/phone-pairing-scan.js",
+      "source": "plugin/standard/settings/ui/phone-pairing-scan.js"
+    },
+    {
+      "url": "js/features/settings/prompt-library.js",
+      "source": "plugin/standard/settings/ui/prompt-library.js"
+    },
+    {
+      "url": "js/features/settings/settings-pages.js",
+      "source": "plugin/standard/settings/ui/settings-pages.js"
+    },
+    {
+      "url": "js/features/settings/settings-store.js",
+      "source": "plugin/standard/settings/ui/settings-store.js"
+    },
+    {
+      "url": "js/features/settings/settings.js",
+      "source": "plugin/standard/settings/ui/settings.js"
+    },
+    {
+      "url": "js/features/settings/tool-plugins.js",
+      "source": "plugin/standard/settings/ui/tool-plugins.js"
+    },
+    {
+      "url": "js/features/voice/voice.js",
+      "source": "plugin/standard/voice/ui/voice.js"
+    },
+    {
+      "url": "js/plugins/paperhelper-import.js",
+      "source": "plugin/standard/cards/ui/import/paperhelper-import.js"
+    },
+    {
+      "url": "js/ui/chat-links.js",
+      "source": "plugin/standard/chat/ui/components/chat-links.js"
+    },
+    {
+      "url": "js/ui/dock-workspace.js",
+      "source": "plugin/standard/ui/resources/js/ui/dock-workspace.js"
+    },
+    {
+      "url": "js/ui/message-menu.js",
+      "source": "plugin/standard/chat/ui/components/message-menu.js"
+    },
+    {
+      "url": "js/ui/splash.js",
+      "source": "plugin/standard/ui/resources/js/ui/splash.js"
+    },
+    {
+      "url": "js/ui/ui.js",
+      "source": "plugin/standard/ui/resources/js/ui/ui.js"
+    },
+    {
+      "url": "plugins/card/chart-table.js",
+      "source": "plugin/standard/cards/ui/render/chart-table.js"
+    },
+    {
+      "url": "plugins/card/component-capabilities.js",
+      "source": "plugin/standard/cards/ui/render/component-capabilities.js"
+    },
+    {
+      "url": "plugins/card/components.js",
+      "source": "plugin/standard/cards/ui/render/components.js"
+    },
+    {
+      "url": "plugins/card/package.json",
+      "source": "plugin/standard/cards/ui/render/package.json"
+    },
+    {
+      "url": "plugins/card/privacy-cli.mjs",
+      "source": "plugin/standard/cards/ui/render/privacy-cli.mjs"
+    },
+    {
+      "url": "plugins/card/privacy-parser-LICENSE.txt",
+      "source": "plugin/standard/cards/ui/render/privacy-parser-LICENSE.txt"
+    },
+    {
+      "url": "plugins/card/privacy-parser.js",
+      "source": "plugin/standard/cards/ui/render/privacy-parser.js"
+    },
+    {
+      "url": "plugins/card/privacy.js",
+      "source": "plugin/standard/cards/ui/render/privacy.js"
+    },
+    {
+      "url": "plugins/card/renderer.js",
+      "source": "plugin/standard/cards/ui/render/renderer.js"
+    },
+    {
+      "url": "plugins/card/resource-address.js",
+      "source": "plugin/standard/cards/ui/render/resource-address.js"
+    },
+    {
+      "url": "plugins/card/static-media.js",
+      "source": "plugin/standard/cards/ui/render/static-media.js"
+    },
+    {
+      "url": "plugins/card/styles.js",
+      "source": "plugin/standard/cards/ui/render/styles.js"
+    },
+    {
+      "url": "plugins/card/text-tables.js",
+      "source": "plugin/standard/cards/ui/render/text-tables.js"
+    },
+    {
+      "url": "plugins/device-catalog.json",
+      "source": "plugin/standard/ui/resources/plugins/device-catalog.json"
+    },
+    {
+      "url": "plugins/harness-catalog.json",
+      "source": "plugin/standard/ui/resources/plugins/harness-catalog.json"
+    },
+    {
+      "url": "plugins/icons/alphaxiv.png",
+      "source": "plugin/standard/ui/resources/plugins/icons/alphaxiv.png"
+    },
+    {
+      "url": "plugins/icons/arxiv.png",
+      "source": "plugin/standard/ui/resources/plugins/icons/arxiv.png"
+    },
+    {
+      "url": "plugins/icons/zhihu.png",
+      "source": "plugin/standard/ui/resources/plugins/icons/zhihu.png"
+    },
+    {
+      "url": "plugins/privacy-catalog.json",
+      "source": "plugin/standard/ui/resources/plugins/privacy-catalog.json"
+    },
+    {
+      "url": "plugins/skill-catalog.json",
+      "source": "plugin/standard/ui/resources/plugins/skill-catalog.json"
+    },
+    {
+      "url": "plugins/tool-catalog.json",
+      "source": "plugin/standard/ui/resources/plugins/tool-catalog.json"
+    },
+    {
+      "url": "vendor/DOMPURIFY-LICENSE.txt",
+      "source": "plugin/standard/ui/resources/vendor/DOMPURIFY-LICENSE.txt"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_AMS-Regular.ttf",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_AMS-Regular.ttf"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_AMS-Regular.woff",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_AMS-Regular.woff"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_AMS-Regular.woff2",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_AMS-Regular.woff2"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Caligraphic-Bold.ttf",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Caligraphic-Bold.ttf"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Caligraphic-Bold.woff",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Caligraphic-Bold.woff"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Caligraphic-Bold.woff2",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Caligraphic-Bold.woff2"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Caligraphic-Regular.ttf",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Caligraphic-Regular.ttf"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Caligraphic-Regular.woff",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Caligraphic-Regular.woff"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Caligraphic-Regular.woff2",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Caligraphic-Regular.woff2"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Fraktur-Bold.ttf",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Fraktur-Bold.ttf"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Fraktur-Bold.woff",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Fraktur-Bold.woff"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Fraktur-Bold.woff2",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Fraktur-Bold.woff2"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Fraktur-Regular.ttf",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Fraktur-Regular.ttf"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Fraktur-Regular.woff",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Fraktur-Regular.woff"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Fraktur-Regular.woff2",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Fraktur-Regular.woff2"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Main-Bold.ttf",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Main-Bold.ttf"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Main-Bold.woff",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Main-Bold.woff"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Main-Bold.woff2",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Main-Bold.woff2"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Main-BoldItalic.ttf",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Main-BoldItalic.ttf"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Main-BoldItalic.woff",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Main-BoldItalic.woff"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Main-BoldItalic.woff2",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Main-BoldItalic.woff2"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Main-Italic.ttf",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Main-Italic.ttf"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Main-Italic.woff",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Main-Italic.woff"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Main-Italic.woff2",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Main-Italic.woff2"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Main-Regular.ttf",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Main-Regular.ttf"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Main-Regular.woff",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Main-Regular.woff"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Main-Regular.woff2",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Main-Regular.woff2"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Math-BoldItalic.ttf",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Math-BoldItalic.ttf"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Math-BoldItalic.woff",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Math-BoldItalic.woff"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Math-BoldItalic.woff2",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Math-BoldItalic.woff2"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Math-Italic.ttf",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Math-Italic.ttf"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Math-Italic.woff",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Math-Italic.woff"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Math-Italic.woff2",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Math-Italic.woff2"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_SansSerif-Bold.ttf",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_SansSerif-Bold.ttf"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_SansSerif-Bold.woff",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_SansSerif-Bold.woff"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_SansSerif-Bold.woff2",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_SansSerif-Bold.woff2"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_SansSerif-Italic.ttf",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_SansSerif-Italic.ttf"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_SansSerif-Italic.woff",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_SansSerif-Italic.woff"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_SansSerif-Italic.woff2",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_SansSerif-Italic.woff2"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_SansSerif-Regular.ttf",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_SansSerif-Regular.ttf"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_SansSerif-Regular.woff",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_SansSerif-Regular.woff"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_SansSerif-Regular.woff2",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_SansSerif-Regular.woff2"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Script-Regular.ttf",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Script-Regular.ttf"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Script-Regular.woff",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Script-Regular.woff"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Script-Regular.woff2",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Script-Regular.woff2"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Size1-Regular.ttf",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Size1-Regular.ttf"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Size1-Regular.woff",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Size1-Regular.woff"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Size1-Regular.woff2",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Size1-Regular.woff2"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Size2-Regular.ttf",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Size2-Regular.ttf"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Size2-Regular.woff",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Size2-Regular.woff"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Size2-Regular.woff2",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Size2-Regular.woff2"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Size3-Regular.ttf",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Size3-Regular.ttf"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Size3-Regular.woff",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Size3-Regular.woff"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Size3-Regular.woff2",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Size3-Regular.woff2"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Size4-Regular.ttf",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Size4-Regular.ttf"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Size4-Regular.woff",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Size4-Regular.woff"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Size4-Regular.woff2",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Size4-Regular.woff2"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Typewriter-Regular.ttf",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Typewriter-Regular.ttf"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Typewriter-Regular.woff",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Typewriter-Regular.woff"
+    },
+    {
+      "url": "vendor/katex/fonts/KaTeX_Typewriter-Regular.woff2",
+      "source": "plugin/standard/ui/resources/vendor/katex/fonts/KaTeX_Typewriter-Regular.woff2"
+    },
+    {
+      "url": "vendor/katex/KATEX-LICENSE.txt",
+      "source": "plugin/standard/ui/resources/vendor/katex/KATEX-LICENSE.txt"
+    },
+    {
+      "url": "vendor/katex/katex.min.css",
+      "source": "plugin/standard/ui/resources/vendor/katex/katex.min.css"
+    },
+    {
+      "url": "vendor/katex/katex.min.js",
+      "source": "plugin/standard/ui/resources/vendor/katex/katex.min.js"
+    },
+    {
+      "url": "vendor/MARKED-LICENSE.md",
+      "source": "plugin/standard/ui/resources/vendor/MARKED-LICENSE.md"
+    },
+    {
+      "url": "vendor/marked.umd.js",
+      "source": "plugin/standard/ui/resources/vendor/marked.umd.js"
+    },
+    {
+      "url": "vendor/mediapipe-hands/hand_landmark_full.tflite",
+      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hand_landmark_full.tflite"
+    },
+    {
+      "url": "vendor/mediapipe-hands/hand_landmark_lite.tflite",
+      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hand_landmark_lite.tflite"
+    },
+    {
+      "url": "vendor/mediapipe-hands/hands_solution_packed_assets_loader.js",
+      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_packed_assets_loader.js"
+    },
+    {
+      "url": "vendor/mediapipe-hands/hands_solution_packed_assets.data",
+      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_packed_assets.data"
+    },
+    {
+      "url": "vendor/mediapipe-hands/hands_solution_simd_wasm_bin.data",
+      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_simd_wasm_bin.data"
+    },
+    {
+      "url": "vendor/mediapipe-hands/hands_solution_simd_wasm_bin.js",
+      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_simd_wasm_bin.js"
+    },
+    {
+      "url": "vendor/mediapipe-hands/hands_solution_simd_wasm_bin.wasm",
+      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_simd_wasm_bin.wasm"
+    },
+    {
+      "url": "vendor/mediapipe-hands/hands_solution_wasm_bin.js",
+      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_wasm_bin.js"
+    },
+    {
+      "url": "vendor/mediapipe-hands/hands_solution_wasm_bin.wasm",
+      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands_solution_wasm_bin.wasm"
+    },
+    {
+      "url": "vendor/mediapipe-hands/hands.binarypb",
+      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands.binarypb"
+    },
+    {
+      "url": "vendor/mediapipe-hands/hands.js",
+      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/hands.js"
+    },
+    {
+      "url": "vendor/mediapipe-hands/LICENSE",
+      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/LICENSE"
+    },
+    {
+      "url": "vendor/mediapipe-hands/package.json",
+      "source": "plugin/standard/ui/resources/vendor/mediapipe-hands/package.json"
+    },
+    {
+      "url": "vendor/pdf-lib/LICENSE.md",
+      "source": "plugin/standard/ui/resources/vendor/pdf-lib/LICENSE.md"
+    },
+    {
+      "url": "vendor/pdf-lib/pdf-lib.esm.min.js",
+      "source": "plugin/standard/ui/resources/vendor/pdf-lib/pdf-lib.esm.min.js"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/78-EUC-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/78-EUC-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/78-EUC-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/78-EUC-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/78-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/78-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/78-RKSJ-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/78-RKSJ-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/78-RKSJ-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/78-RKSJ-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/78-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/78-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/78ms-RKSJ-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/78ms-RKSJ-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/78ms-RKSJ-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/78ms-RKSJ-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/83pv-RKSJ-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/83pv-RKSJ-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/90ms-RKSJ-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/90ms-RKSJ-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/90ms-RKSJ-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/90ms-RKSJ-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/90msp-RKSJ-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/90msp-RKSJ-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/90msp-RKSJ-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/90msp-RKSJ-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/90pv-RKSJ-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/90pv-RKSJ-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/90pv-RKSJ-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/90pv-RKSJ-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Add-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Add-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Add-RKSJ-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Add-RKSJ-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Add-RKSJ-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Add-RKSJ-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Add-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Add-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-CNS1-0.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-CNS1-0.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-CNS1-1.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-CNS1-1.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-CNS1-2.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-CNS1-2.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-CNS1-3.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-CNS1-3.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-CNS1-4.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-CNS1-4.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-CNS1-5.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-CNS1-5.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-CNS1-6.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-CNS1-6.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-CNS1-UCS2.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-CNS1-UCS2.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-GB1-0.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-GB1-0.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-GB1-1.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-GB1-1.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-GB1-2.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-GB1-2.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-GB1-3.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-GB1-3.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-GB1-4.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-GB1-4.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-GB1-5.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-GB1-5.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-GB1-UCS2.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-GB1-UCS2.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-Japan1-0.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-Japan1-0.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-Japan1-1.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-Japan1-1.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-Japan1-2.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-Japan1-2.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-Japan1-3.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-Japan1-3.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-Japan1-4.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-Japan1-4.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-Japan1-5.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-Japan1-5.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-Japan1-6.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-Japan1-6.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-Japan1-UCS2.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-Japan1-UCS2.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-Korea1-0.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-Korea1-0.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-Korea1-1.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-Korea1-1.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-Korea1-2.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-Korea1-2.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Adobe-Korea1-UCS2.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Adobe-Korea1-UCS2.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/B5-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/B5-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/B5-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/B5-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/B5pc-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/B5pc-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/B5pc-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/B5pc-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/CNS-EUC-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/CNS-EUC-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/CNS-EUC-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/CNS-EUC-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/CNS1-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/CNS1-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/CNS1-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/CNS1-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/CNS2-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/CNS2-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/CNS2-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/CNS2-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/ETen-B5-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/ETen-B5-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/ETen-B5-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/ETen-B5-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/ETenms-B5-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/ETenms-B5-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/ETenms-B5-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/ETenms-B5-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/ETHK-B5-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/ETHK-B5-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/ETHK-B5-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/ETHK-B5-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/EUC-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/EUC-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/EUC-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/EUC-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Ext-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Ext-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Ext-RKSJ-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Ext-RKSJ-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Ext-RKSJ-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Ext-RKSJ-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Ext-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Ext-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/GB-EUC-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GB-EUC-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/GB-EUC-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GB-EUC-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/GB-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GB-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/GB-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GB-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/GBK-EUC-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GBK-EUC-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/GBK-EUC-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GBK-EUC-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/GBK2K-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GBK2K-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/GBK2K-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GBK2K-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/GBKp-EUC-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GBKp-EUC-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/GBKp-EUC-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GBKp-EUC-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/GBpc-EUC-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GBpc-EUC-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/GBpc-EUC-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GBpc-EUC-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/GBT-EUC-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GBT-EUC-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/GBT-EUC-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GBT-EUC-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/GBT-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GBT-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/GBT-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GBT-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/GBTpc-EUC-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GBTpc-EUC-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/GBTpc-EUC-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/GBTpc-EUC-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Hankaku.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Hankaku.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Hiragana.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Hiragana.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/HKdla-B5-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/HKdla-B5-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/HKdla-B5-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/HKdla-B5-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/HKdlb-B5-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/HKdlb-B5-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/HKdlb-B5-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/HKdlb-B5-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/HKgccs-B5-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/HKgccs-B5-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/HKgccs-B5-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/HKgccs-B5-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/HKm314-B5-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/HKm314-B5-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/HKm314-B5-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/HKm314-B5-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/HKm471-B5-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/HKm471-B5-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/HKm471-B5-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/HKm471-B5-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/HKscs-B5-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/HKscs-B5-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/HKscs-B5-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/HKscs-B5-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Katakana.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Katakana.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/KSC-EUC-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/KSC-EUC-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/KSC-EUC-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/KSC-EUC-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/KSC-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/KSC-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/KSC-Johab-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/KSC-Johab-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/KSC-Johab-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/KSC-Johab-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/KSC-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/KSC-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/KSCms-UHC-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/KSCms-UHC-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/KSCms-UHC-HW-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/KSCms-UHC-HW-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/KSCms-UHC-HW-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/KSCms-UHC-HW-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/KSCms-UHC-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/KSCms-UHC-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/KSCpc-EUC-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/KSCpc-EUC-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/KSCpc-EUC-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/KSCpc-EUC-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/LICENSE",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/LICENSE"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/NWP-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/NWP-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/NWP-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/NWP-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/RKSJ-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/RKSJ-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/RKSJ-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/RKSJ-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/Roman.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/Roman.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniCNS-UCS2-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniCNS-UCS2-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniCNS-UCS2-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniCNS-UCS2-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniCNS-UTF16-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniCNS-UTF16-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniCNS-UTF16-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniCNS-UTF16-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniCNS-UTF32-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniCNS-UTF32-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniCNS-UTF32-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniCNS-UTF32-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniCNS-UTF8-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniCNS-UTF8-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniCNS-UTF8-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniCNS-UTF8-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniGB-UCS2-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniGB-UCS2-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniGB-UCS2-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniGB-UCS2-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniGB-UTF16-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniGB-UTF16-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniGB-UTF16-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniGB-UTF16-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniGB-UTF32-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniGB-UTF32-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniGB-UTF32-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniGB-UTF32-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniGB-UTF8-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniGB-UTF8-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniGB-UTF8-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniGB-UTF8-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniJIS-UCS2-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniJIS-UCS2-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniJIS-UCS2-HW-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniJIS-UCS2-HW-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniJIS-UCS2-HW-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniJIS-UCS2-HW-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniJIS-UCS2-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniJIS-UCS2-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniJIS-UTF16-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniJIS-UTF16-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniJIS-UTF16-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniJIS-UTF16-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniJIS-UTF32-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniJIS-UTF32-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniJIS-UTF32-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniJIS-UTF32-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniJIS-UTF8-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniJIS-UTF8-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniJIS-UTF8-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniJIS-UTF8-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniJIS2004-UTF16-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniJIS2004-UTF16-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniJIS2004-UTF16-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniJIS2004-UTF16-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniJIS2004-UTF32-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniJIS2004-UTF32-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniJIS2004-UTF32-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniJIS2004-UTF32-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniJIS2004-UTF8-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniJIS2004-UTF8-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniJIS2004-UTF8-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniJIS2004-UTF8-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniJISPro-UCS2-HW-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniJISPro-UCS2-HW-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniJISPro-UCS2-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniJISPro-UCS2-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniJISPro-UTF8-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniJISPro-UTF8-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniJISX0213-UTF32-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniJISX0213-UTF32-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniJISX0213-UTF32-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniJISX0213-UTF32-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniJISX02132004-UTF32-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniJISX02132004-UTF32-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniJISX02132004-UTF32-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniJISX02132004-UTF32-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniKS-UCS2-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniKS-UCS2-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniKS-UCS2-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniKS-UCS2-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniKS-UTF16-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniKS-UTF16-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniKS-UTF16-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniKS-UTF16-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniKS-UTF32-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniKS-UTF32-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniKS-UTF32-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniKS-UTF32-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniKS-UTF8-H.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniKS-UTF8-H.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/UniKS-UTF8-V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/UniKS-UTF8-V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/V.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/V.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/cmaps/WP-Symbol.bcmap",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/cmaps/WP-Symbol.bcmap"
+    },
+    {
+      "url": "vendor/pdfjs/LICENSE",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/LICENSE"
+    },
+    {
+      "url": "vendor/pdfjs/pdf.min.mjs",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/pdf.min.mjs"
+    },
+    {
+      "url": "vendor/pdfjs/pdf.worker.min.mjs",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/pdf.worker.min.mjs"
+    },
+    {
+      "url": "vendor/pdfjs/standard_fonts/FoxitDingbats.pfb",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/standard_fonts/FoxitDingbats.pfb"
+    },
+    {
+      "url": "vendor/pdfjs/standard_fonts/FoxitFixed.pfb",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/standard_fonts/FoxitFixed.pfb"
+    },
+    {
+      "url": "vendor/pdfjs/standard_fonts/FoxitFixedBold.pfb",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/standard_fonts/FoxitFixedBold.pfb"
+    },
+    {
+      "url": "vendor/pdfjs/standard_fonts/FoxitFixedBoldItalic.pfb",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/standard_fonts/FoxitFixedBoldItalic.pfb"
+    },
+    {
+      "url": "vendor/pdfjs/standard_fonts/FoxitFixedItalic.pfb",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/standard_fonts/FoxitFixedItalic.pfb"
+    },
+    {
+      "url": "vendor/pdfjs/standard_fonts/FoxitSerif.pfb",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/standard_fonts/FoxitSerif.pfb"
+    },
+    {
+      "url": "vendor/pdfjs/standard_fonts/FoxitSerifBold.pfb",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/standard_fonts/FoxitSerifBold.pfb"
+    },
+    {
+      "url": "vendor/pdfjs/standard_fonts/FoxitSerifBoldItalic.pfb",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/standard_fonts/FoxitSerifBoldItalic.pfb"
+    },
+    {
+      "url": "vendor/pdfjs/standard_fonts/FoxitSerifItalic.pfb",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/standard_fonts/FoxitSerifItalic.pfb"
+    },
+    {
+      "url": "vendor/pdfjs/standard_fonts/FoxitSymbol.pfb",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/standard_fonts/FoxitSymbol.pfb"
+    },
+    {
+      "url": "vendor/pdfjs/standard_fonts/LiberationSans-Bold.ttf",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/standard_fonts/LiberationSans-Bold.ttf"
+    },
+    {
+      "url": "vendor/pdfjs/standard_fonts/LiberationSans-BoldItalic.ttf",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/standard_fonts/LiberationSans-BoldItalic.ttf"
+    },
+    {
+      "url": "vendor/pdfjs/standard_fonts/LiberationSans-Italic.ttf",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/standard_fonts/LiberationSans-Italic.ttf"
+    },
+    {
+      "url": "vendor/pdfjs/standard_fonts/LiberationSans-Regular.ttf",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/standard_fonts/LiberationSans-Regular.ttf"
+    },
+    {
+      "url": "vendor/pdfjs/standard_fonts/LICENSE_FOXIT",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/standard_fonts/LICENSE_FOXIT"
+    },
+    {
+      "url": "vendor/pdfjs/standard_fonts/LICENSE_LIBERATION",
+      "source": "plugin/standard/ui/resources/vendor/pdfjs/standard_fonts/LICENSE_LIBERATION"
+    },
+    {
+      "url": "vendor/purify.min.js",
+      "source": "plugin/standard/ui/resources/vendor/purify.min.js"
+    },
+    {
+      "url": "vendor/qrcode-generator/LICENSE",
+      "source": "plugin/standard/ui/resources/vendor/qrcode-generator/LICENSE"
+    },
+    {
+      "url": "vendor/qrcode-generator/qrcode.mjs",
+      "source": "plugin/standard/ui/resources/vendor/qrcode-generator/qrcode.mjs"
+    },
+    {
+      "url": "workspace-chief.js",
+      "source": "plugin/standard/tasks/ui/workspace/workspace-chief.js"
+    },
+    {
+      "url": "workspace-material-picker.js",
+      "source": "plugin/standard/tasks/ui/workspace/workspace-material-picker.js"
+    },
+    {
+      "url": "workspace-mentions.js",
+      "source": "plugin/standard/tasks/ui/workspace/workspace-mentions.js"
+    },
+    {
+      "url": "workspace-organization-review.js",
+      "source": "plugin/standard/tasks/ui/workspace/workspace-organization-review.js"
+    },
+    {
+      "url": "workspace-originals.js",
+      "source": "plugin/standard/tasks/ui/workspace/workspace-originals.js"
+    },
+    {
+      "url": "workspace-questions.js",
+      "source": "plugin/standard/tasks/ui/workspace/workspace-questions.js"
+    },
+    {
+      "url": "workspace-reports.js",
+      "source": "plugin/standard/tasks/ui/workspace/workspace-reports.js"
+    },
+    {
+      "url": "workspace-research-settings.js",
+      "source": "plugin/standard/tasks/ui/workspace/workspace-research-settings.js"
+    }
+  ],
+  "fragments": [
+    {
+      "id": "tasks.activity",
+      "source": "plugin/standard/tasks/ui/pages/activity-status.html"
+    },
+    {
+      "id": "tasks.progress",
+      "source": "plugin/standard/tasks/ui/pages/progress.html"
+    },
+    {
+      "id": "voice.controls",
+      "source": "plugin/standard/voice/ui/pages/controls.html"
+    },
+    {
+      "id": "voice.settings",
+      "source": "plugin/standard/voice/ui/pages/settings.html"
+    },
+    {
+      "id": "chat.stream",
+      "source": "plugin/standard/chat/ui/pages/stream.html"
+    },
+    {
+      "id": "cards.pages",
+      "source": "plugin/standard/cards/ui/pages/cards.template.html"
+    },
+    {
+      "id": "chat.composer",
+      "source": "plugin/standard/chat/ui/pages/composer.template.html"
+    },
+    {
+      "id": "settings.sheet",
+      "source": "plugin/standard/settings/ui/pages/settings.template.html"
+    },
+    {
+      "id": "settings.connection",
+      "source": "plugin/standard/settings/ui/pages/connection.html"
+    },
+    {
+      "id": "chat.message-menu",
+      "source": "plugin/standard/chat/ui/pages/message-menu.html"
+    },
+    {
+      "id": "cards.pdf-pages",
+      "source": "plugin/standard/cards/ui/pages/pdf-pages.html"
+    }
+  ],
+  "contractSources": [
+    "plugin/standard/ui/contracts/bridge-contract.ts",
+    "plugin/standard/ui/contracts/host-payload.ts",
+    "plugin/standard/ui/contracts/native-events.ts",
+    "plugin/standard/ui/contracts/settings-defaults.d.ts"
+  ],
+  "skinSourceRoot": "plugin/skin"
+}

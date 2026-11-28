@@ -1,0 +1,219 @@
+html[data-skin="study-spring"] {
+  color-scheme: light;
+  --bg: #f7f4e8;
+  --panel: #fffdf5;
+  --panel-2: #e8ece0;
+  --study-ink: #28352a;
+  --study-muted: #515d4e;
+  --study-accent: #704255;
+  --text: var(--study-ink);
+  --muted: var(--study-muted);
+  --accent: var(--study-accent);
+  --border: #c7ceb9;
+  --study-user: #e6ead9;
+  --study-on-user: #26392b;
+  --study-button: #344d3c;
+  --study-on-button: #fffdf2;
+  --study-radius: 7px;
+  --study-size: var(--type-size-body);
+  --font-body: var(--font-ui);
+  --font-heading: var(--font-hand);
+  --spring-cover: #304837;
+  --spring-binding: #8c4b5f;
+  --spring-branches: url("../skins/study-spring/spring-flowers.webp");
+}
+
+html[data-skin="study-spring"] .topbar {
+  color: #faf4df;
+  background: var(--spring-cover);
+  border-block-end: 2px solid #aeb48c;
+}
+html[data-skin="study-spring"] .topbar :is(.icon-btn, .text-btn:not(select), .pane-toggle, .tab, .card-path, .card-breadcrumb, #status) { color: #ece8d4; }
+html[data-skin="study-spring"] .topbar :is(.icon-btn, .text-btn:not(select), .pane-toggle, .tab):focus-visible { outline-color: #f5ddab; }
+html[data-skin="study-spring"] .topbar .tab.active {
+  color: #fffdf0;
+  border-block-end-color: #d3b87d;
+}
+html[data-skin="study-spring"] .topbar .pc-pill {
+  color: #ece8d4;
+  background: transparent;
+  border-color: #86957e;
+}
+html[data-skin="study-spring"] .topbar .pc-pill.connecting { color: #ffe1a4; }
+html[data-skin="study-spring"] .topbar .pc-pill.online { color: #e2efce; }
+
+html[data-skin="study-spring"] #streamPage {
+  isolation: isolate;
+  position: relative;
+  container: spring-folio / inline-size;
+  background:
+    linear-gradient(to right, #aab398 0 1px, transparent 1px 5px, #9b6a72 5px 6px, transparent 6px) 13px 0 / 6px 100% no-repeat,
+    var(--bg);
+}
+html[data-skin="study-spring"] .messages {
+  position: relative;
+  isolation: isolate;
+  padding-inline: 29px 16px;
+}
+
+/* The botanical plate scrolls with the initial messages on a narrow folio. */
+html[data-skin="study-spring"] .messages::before {
+  content: "";
+  display: block;
+  block-size: clamp(68px, 13vh, 118px);
+  margin: 0 0 14px;
+  background: linear-gradient(115deg, #dedfc5 0, #ece6cc 66%, transparent 100%);
+  clip-path: polygon(0 30%, 100% 0, 100% 88%, 0 100%);
+}
+html[data-skin="study-spring"] .messages::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 23% 15px;
+  block-size: clamp(68px, 13vh, 118px);
+  background: var(--spring-branches) center 58% / 100% auto no-repeat;
+  mask-image: radial-gradient(ellipse 57% 78% at 56% 49%, #000 59%, transparent 100%);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+html[data-skin="study-spring"] .empty-state {
+  position: relative;
+  isolation: isolate;
+}
+html[data-skin="study-spring"] .empty-state::before {
+  content: "";
+  position: absolute;
+  inset: auto 12px 0 auto;
+  inline-size: min(75%, 450px);
+  block-size: min(66%, 500px);
+  background: var(--spring-branches) center bottom / contain no-repeat;
+  mask-image: radial-gradient(ellipse 60% 54% at 55% 68%, #000 52%, transparent 100%);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+  z-index: -1;
+}
+
+html[data-skin="study-spring"] .bubble {
+  max-inline-size: min(90%, 39em);
+  background: var(--panel);
+  border-width: 0 0 1px 2px;
+  border-color: #d6d9c8 #d6d9c8 #d6d9c8 #829978;
+  border-radius: 0 5px 5px 0;
+  box-shadow: none;
+}
+html[data-skin="study-spring"] .msg-row.user .bubble {
+  background: var(--study-user);
+  border-width: 0 2px 1px 0;
+  border-color: #ced4be #9a6573 #ced4be #ced4be;
+  border-radius: 5px 0 0 5px;
+}
+html[data-skin="study-spring"] :is(.directory-label, .card-path, .sheet-title) { font-family: var(--font-ui); }
+html[data-skin="study-spring"] .directory-row { border-radius: 0; }
+html[data-skin="study-spring"] .directory-row.card-folder {
+  color: var(--spring-cover);
+  border-inline-start: 3px solid #8da27f;
+  background: var(--panel-2);
+}
+
+html[data-skin="study-spring"] .composer {
+  background: var(--panel);
+  border-block-start: 1px solid #a7b39b;
+}
+html[data-skin="study-spring"] .mic-btn.big {
+  outline: 1px solid #84987a;
+  outline-offset: 2px;
+  border-radius: 34% 34% 34% 12%;
+  box-shadow: none;
+}
+html[data-skin="study-spring"] .mic-btn.big.recording {
+  color: #fffaf3;
+  background: #7d3e54;
+  border-color: #7d3e54;
+  outline: 2px solid #7d3e54;
+  outline-offset: 3px;
+  animation: none;
+}
+html[data-skin="study-spring"] .mic-btn.big:focus-visible {
+  outline: 2px solid var(--study-accent);
+  outline-offset: 3px;
+}
+html[data-skin="study-spring"] .recording-dot { background: #7d3e54; }
+
+@container spring-folio (min-width: 620px) {
+  html.desktop-client[data-skin="study-spring"] .app.panes-split #streamPage > .messages,
+  html[data-skin="study-spring"] #streamPage > .messages {
+    padding-block-start: clamp(24px, 7vh, 64px);
+    padding-inline: clamp(37px, 5.5%, 92px) min(36%, 424px);
+  }
+  html[data-skin="study-spring"] .messages::before {
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 0 auto;
+    inline-size: min(32%, 380px);
+    block-size: auto;
+    margin: 0;
+    background:
+      linear-gradient(to right, #a9b49a 0 1px, transparent 1px 5px, #a9b49a 5px 6px, transparent 6px) left / 6px 100% no-repeat,
+      linear-gradient(110deg, #e9ead4, #f0e7cf 75%, #e6e8cf);
+    clip-path: none;
+    pointer-events: none;
+  }
+  html[data-skin="study-spring"] .messages::after {
+    z-index: -1;
+    inset-block: 14% auto;
+    inset-inline: auto 0;
+    inline-size: min(32%, 380px);
+    block-size: clamp(240px, 64vh, 630px);
+    background-size: 113% auto;
+    background-position: center bottom;
+    mask-image: radial-gradient(ellipse 65% 62% at 53% 67%, #000 58%, transparent 99%);
+  }
+}
+
+@media (max-height: 530px) {
+  html[data-skin="study-spring"] .messages::before { margin-block-end: 8px; }
+}
+
+
+/* On phone-sized folios the specimen comes from the same plant plate as the theme. */
+@container spring-folio (max-width: 619px) {
+  html[data-skin="study-spring"] .messages { padding-block-start: clamp(18px, 4vh, 34px); }
+  html[data-skin="study-spring"] .messages::before,
+  html[data-skin="study-spring"] .messages::after,
+  html[data-skin="study-spring"] .empty-state::before { content: none; }
+  html[data-skin="study-spring"] #streamPage::after {
+    content: "";
+    position: absolute;
+    inset-inline-end: clamp(16px, 5%, 33px);
+    inset-block-end: 2px;
+    block-size: clamp(156px, 29vh, 336px);
+    aspect-ratio: 247 / 603;
+    background: url("../skins/study-spring/florilegium-13v.jpg") 73.13% 44.78% / 235.63% 149.25% no-repeat;
+    /* Trace just the central stem and tulip over its original pixels. */
+    clip-path: polygon(
+      46.56% 0.50%, 50.61% 2.49%, 59.51% 4.48%, 62.75% 5.64%, 67.21% 5.31%,
+      74.90% 4.98%, 71.66% 6.80%, 68.42% 10.45%, 71.66% 10.28%, 74.09% 10.12%,
+      80.57% 9.12%, 92.71% 8.62%, 99.19% 8.13%, 96.36% 11.11%, 93.12% 13.76%,
+      86.64% 16.58%, 79.76% 18.41%, 76.92% 20.23%, 75.71% 22.89%, 74.49% 25.70%,
+      72.47% 28.86%, 68.83% 30.68%, 63.97% 32.01%, 59.11% 33.00%, 51.42% 33.83%,
+      51.42% 39.14%, 51.82% 49.09%, 52.63% 61.69%, 53.85% 72.47%, 54.66% 81.92%,
+      55.87% 85.24%, 58.30% 88.23%, 60.73% 92.04%, 61.94% 95.69%, 63.97% 99.83%,
+      20.65% 99.67%, 18.22% 95.02%, 15.79% 90.22%, 14.17% 86.07%, 12.96% 82.92%,
+      12.15% 79.10%, 10.93% 75.46%, 10.12% 71.64%, 8.50% 68.49%, 6.88% 65.17%,
+      6.07% 62.02%, 4.86% 58.71%, 4.45% 54.06%, 4.86% 49.75%, 5.26% 46.60%,
+      5.67% 44.11%, 7.69% 41.63%, 10.93% 38.14%, 11.74% 36.98%, 12.55% 39.80%,
+      13.36% 42.62%, 15.38% 45.44%, 18.62% 48.09%, 21.46% 51.24%, 24.29% 55.06%,
+      25.10% 59.04%, 27.53% 61.69%, 31.58% 64.18%, 34.41% 67.50%, 36.44% 70.98%,
+      38.87% 73.47%, 42.51% 75.79%, 46.56% 79.60%, 46.56% 70.81%, 46.15% 58.87%,
+      46.15% 45.11%, 46.15% 34.00%, 40.08% 33.67%, 34.82% 32.84%, 31.17% 31.34%,
+      27.94% 29.52%, 25.91% 26.87%, 24.29% 23.55%, 21.86% 19.90%, 21.05% 17.25%,
+      19.03% 14.43%, 17.41% 12.94%, 12.55% 11.28%, 8.10% 9.95%, 14.17% 9.12%,
+      23.89% 8.79%, 26.72% 9.12%, 26.32% 7.46%, 23.89% 5.47%, 31.17% 5.97%,
+      33.20% 5.80%, 37.25% 3.48%, 42.91% 2.49%
+    );
+    transform: rotate(-12deg);
+    transform-origin: 50% 100%;
+    z-index: -1;
+    pointer-events: none;
+  }
+}

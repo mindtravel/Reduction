@@ -1,0 +1,191 @@
+{
+  "schema": 1,
+  "fixture": {
+    "publicAttachmentBytes": 303,
+    "sourceBytes": 681
+  },
+  "unit": "ms",
+  "java": "17.0.2",
+  "formats": [
+    {
+      "warm": [
+        {
+          "bytes": 1704,
+          "elapsedMs": 19.337571
+        },
+        {
+          "bytes": 1704,
+          "elapsedMs": 17.683248
+        },
+        {
+          "bytes": 1704,
+          "elapsedMs": 15.496278
+        }
+      ],
+      "format": "zip",
+      "first": {
+        "bytes": 1704,
+        "elapsedMs": 54.423287
+      },
+      "warmSummary": {
+        "n": 3,
+        "p50": 17.68,
+        "p90": 19.34,
+        "p95": 19.34,
+        "max": 19.34
+      }
+    },
+    {
+      "warm": [
+        {
+          "bytes": 15394,
+          "elapsedMs": 736.762285
+        },
+        {
+          "bytes": 15394,
+          "elapsedMs": 804.096206
+        },
+        {
+          "bytes": 15394,
+          "elapsedMs": 688.896531
+        }
+      ],
+      "format": "png",
+      "first": {
+        "bytes": 15394,
+        "elapsedMs": 1104.514852
+      },
+      "warmSummary": {
+        "n": 3,
+        "p50": 736.76,
+        "p90": 804.1,
+        "p95": 804.1,
+        "max": 804.1
+      }
+    },
+    {
+      "warm": [
+        {
+          "bytes": 159381,
+          "elapsedMs": 1024.029108
+        },
+        {
+          "bytes": 159381,
+          "elapsedMs": 1129.024217
+        },
+        {
+          "bytes": 159381,
+          "elapsedMs": 1708.895852
+        }
+      ],
+      "format": "jpg",
+      "first": {
+        "bytes": 159381,
+        "elapsedMs": 1016.990078
+      },
+      "warmSummary": {
+        "n": 3,
+        "p50": 1129.02,
+        "p90": 1708.9,
+        "p95": 1708.9,
+        "max": 1708.9
+      }
+    },
+    {
+      "warm": [
+        {
+          "bytes": 21958,
+          "elapsedMs": 1177.965687
+        },
+        {
+          "bytes": 21958,
+          "elapsedMs": 1330.944339
+        },
+        {
+          "bytes": 21958,
+          "elapsedMs": 1249.566925
+        }
+      ],
+      "format": "pdf",
+      "first": {
+        "bytes": 21958,
+        "elapsedMs": 1106.533406
+      },
+      "warmSummary": {
+        "n": 3,
+        "p50": 1249.57,
+        "p90": 1330.94,
+        "p95": 1330.94,
+        "max": 1330.94
+      }
+    },
+    {
+      "warm": [
+        {
+          "bytes": 14813,
+          "elapsedMs": 926.589107
+        },
+        {
+          "bytes": 14813,
+          "elapsedMs": 864.928494
+        },
+        {
+          "bytes": 14813,
+          "elapsedMs": 918.367176
+        }
+      ],
+      "format": "html",
+      "first": {
+        "bytes": 14813,
+        "elapsedMs": 1097.715199
+      },
+      "warmSummary": {
+        "n": 3,
+        "p50": 918.37,
+        "p90": 926.59,
+        "p95": 926.59,
+        "max": 926.59
+      }
+    },
+    {
+      "warm": [
+        {
+          "bytes": 1541,
+          "elapsedMs": 249.89552
+        },
+        {
+          "bytes": 1541,
+          "elapsedMs": 234.735055
+        },
+        {
+          "bytes": 1541,
+          "elapsedMs": 343.726741
+        }
+      ],
+      "format": "markdown",
+      "first": {
+        "bytes": 1541,
+        "elapsedMs": 289.157343
+      },
+      "warmSummary": {
+        "n": 3,
+        "p50": 249.9,
+        "p90": 343.73,
+        "p95": 343.73,
+        "max": 343.73
+      }
+    }
+  ],
+  "os": "Linux",
+  "scope": "desktop CardFiles.tool execute; artifact validation outside the timed interval",
+  "warmupPerFormat": 2,
+  "architecture": "amd64",
+  "startedAt": "2026-11-28T00:25:32.144Z",
+  "finishedAt": "2026-11-28T00:26:05.726Z",
+  "desktopJarSha256": "22a3ede79e1f3a96d8103b38d6b7e30519060f3591dfc3c26711cbe9eff740d5",
+  "cardJarSha256": "18aeb01f6ce6da523aad4ab9730ce3ece76afa2be623874fab90b51b329c4a88",
+  "cpu": "Intel(R) Core(TM) Ultra X7 358H",
+  "logicalCpus": 16,
+  "node": "v26.7.0",
+  "firstSemantics": "First call per format after the JVM and a public CARD preview have already run."
+}

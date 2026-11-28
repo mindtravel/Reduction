@@ -1,0 +1,27 @@
+html[data-skin="study-cyanotype"] {
+  --card-paper-image: linear-gradient(#819db428 1px, transparent 1px), linear-gradient(90deg, #819db428 1px, transparent 1px);
+  --card-paper-size: 19px 19px;
+  color-scheme: dark;
+  --bg: #173653;
+  --panel: #183e5e;
+  --panel-2: #244f6b;
+  --study-ink: #eff7f2;
+  --study-muted: #bed2db;
+  --study-accent: #b4dfed;
+  --text: var(--study-ink);
+  --muted: var(--study-muted);
+  --accent: var(--study-accent);
+  --border: #7497aa;
+  --study-user: #d5ebed;
+  --study-on-user: #183a53;
+  --study-button: #c9e6e8;
+  --study-on-button: #14334c;
+  --study-radius: 1px;
+  --study-font: "Cascadia Mono", Consolas, "Microsoft YaHei", monospace;
+}
+html[data-skin="study-cyanotype"] .app { background-color: var(--bg); background-image: linear-gradient(#7093ac35 1px, transparent 1px), linear-gradient(90deg,#7093ac35 1px, transparent 1px), linear-gradient(#94bad139 1px,transparent 1px), linear-gradient(90deg,#94bad139 1px,transparent 1px); background-size: 10px 10px,10px 10px,50px 50px,50px 50px; }
+html[data-skin="study-cyanotype"] .topbar { border-bottom: 3px double #99b9c8; }
+html[data-skin="study-cyanotype"] .bubble { border: 1px solid #aac9d2; box-shadow: 3px 3px 0 var(--bg),4px 4px 0 #7fa7b8; }
+html[data-skin="study-cyanotype"] .directory-row { border-bottom: 1px dashed var(--border); }
+html[data-skin="study-cyanotype"] .mic-btn.big { border-radius: 50%; outline: 1px dashed #a4ccd9; outline-offset: 4px; }
+html[data-skin="study-cyanotype"] .tab.active { border-bottom-style: double; }

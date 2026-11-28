@@ -1,0 +1,19 @@
+task130 lint summary
+task=app:lintRelease
+
+/tmp/opencode/task130-src/app/lint-baseline.xml: Information: 2 warnings were filtered out because they are listed in the baseline file, lint-baseline.xml [LintBaseline]
+/tmp/opencode/task130-src/app/src/main/java/com/mindtravel/reduction/ui/overlay/CardOverlay.kt:178: Warning: Using setJavaScriptEnabled can introduce XSS vulnerabilities into your application, review carefully [SetJavaScriptEnabled]
+            settings.javaScriptEnabled = true
+            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/opencode/task130-src/app/src/main/java/com/mindtravel/reduction/hardware/web/CardPageRenderer.kt:52: Warning: Using setJavaScriptEnabled can introduce XSS vulnerabilities into your application, review carefully [SetJavaScriptEnabled]
+                web.settings.javaScriptEnabled = true
+                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "SetJavaScriptEnabled":
+   Your code should not invoke setJavaScriptEnabled if you are not sure that
+   your app really requires JavaScript support.
+
+   https://goo.gle/SetJavaScriptEnabled
+   https://developer.android.com/training/articles/security-tips
+
+0 errors, 2 warnings (2 warnings filtered by baseline lint-baseline.xml)

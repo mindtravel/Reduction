@@ -1,0 +1,171 @@
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+import org.gradle.api.attributes.LibraryElements
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+
+// Host services assemble the current feature contracts from their new source owners.
+plugins {
+    id("org.jetbrains.kotlin.jvm")
+    application
+}
+
+sourceSets.main {
+    resources {
+        setSrcDirs(listOf("resources"))
+    }
+}
+
+dependencies {
+    implementation(project(":runtime:api"))
+    implementation(project(":runtime:assembly"))
+    implementation(project(":runtime:lifecycle"))
+    implementation(project(":runtime:loading"))
+    implementation(project(":runtime:permissions"))
+    implementation(project(":runtime:privacy"))
+    implementation(project(":data"))
+    implementation(project(":logging"))
+    implementation(project(":plugin:standard:chat"))
+    implementation(project(":plugin:standard:cards"))
+    implementation(project(":plugin:standard:tasks"))
+    implementation(project(":plugin:standard:voice"))
+    implementation(project(":plugin:standard:settings"))
+    implementation(project(":plugin:model:adapters"))
+    implementation(project(":plugin:standard:ui"))
+    implementation(project(":plugin:harness:agent-company:jvm"))
+    implementation(project(":plugin:harness:opencode"))
+    runtimeOnly(project(":plugin:peripheral:mika"))
+    compileOnly("androidx.annotation:annotation-jvm:1.8.1")
+    implementation("org.xerial:sqlite-jdbc:3.46.1.3")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
+    implementation("org.json:json:20240303")
+    implementation("org.apache.pdfbox:pdfbox:3.0.8")
+    implementation("com.google.code.gson:gson:2.10.1")
+}
+
+kotlin {
+    jvmToolchain(17)
+    sourceSets.named("main") { kotlin.setSrcDirs(listOf("src")) }
+    sourceSets.named("test") { kotlin.setSrcDirs(listOf("test")) }
+}
+sourceSets.test { resources.setSrcDirs(listOf("test/resources")) }
+tasks.jar { archiveBaseName.set("desktop") }
+
+// Existing host tests retain friend access without broadening production APIs.
+configurations.named("testCompileClasspath") {
+    attributes.attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
+}
+val productionJars = configurations.named("testCompileClasspath").get().incoming.artifactView {
+    componentFilter { it is ProjectComponentIdentifier }
+}.files
+val mainClasses = sourceSets.main.get().output.classesDirs
+tasks.named<KotlinCompile>("compileTestKotlin") {
+    dependsOn(productionJars, mainClasses)
+    compilerOptions.freeCompilerArgs.add(provider {
+        "-Xfriend-paths=" + (productionJars.files + mainClasses.files).sortedBy { it.absolutePath }.joinToString(",") { it.absolutePath }
+    })
+}
+tasks.withType<JavaExec>().configureEach {
+    dependsOn(rootProject.tasks.named("assembleWebAssets"))
+    environment("REDUCTION_WEB_ASSETS", rootProject.layout.buildDirectory.dir("generated/webAssets").get().asFile.absolutePath)
+}
+tasks.withType<Exec>().configureEach {
+    dependsOn(rootProject.tasks.named("assembleWebAssets"))
+    environment("REDUCTION_WEB_ASSETS", rootProject.layout.buildDirectory.dir("generated/webAssets").get().asFile.absolutePath)
+}
+
+application {
+    mainClass.set("com.mindtravel.reduction.desktop.MainKt")
+    applicationName = "reduction"
+    // A plain IPv4 listener: the only kind Windows forwards "localhost" to when this runs inside WSL.
+    applicationDefaultJvmArgs = listOf("-Djava.net.preferIPv4Stack=true")
+}
+
+val runLedgerStorageContract by tasks.registering(JavaExec::class) {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    environment("REDUCTION_ROOT", rootDir.absolutePath)
+    mainClass.set("com.mindtravel.reduction.desktop.RunLedgerStorageContract")
+}
+val runNativeCodexContract by tasks.registering(JavaExec::class) {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.mindtravel.reduction.desktop.NativeCodexContract")
+    args(providers.gradleProperty("codexExecutable").getOrElse("codex"))
+}
+
+val cardLifecycleTraceFile = project(":plugin:standard:cards:format").layout.buildDirectory.file("card-suite/export-lifecycle-observed.json")
+val observeCardExportLifecycle by tasks.registering(JavaExec::class) {
+    group = "verification"
+    description = "Record observations from the public CARD exporter in isolated test libraries."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.mindtravel.reduction.desktop.CardExportLifecycleFixtures")
+    args(cardLifecycleTraceFile.get().asFile.absolutePath)
+    outputs.file(cardLifecycleTraceFile)
+    outputs.upToDateWhen { false } // The model check must observe this run's exporter.
+}
+
+val cardLifecycleCheck by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Compare the exporter's recorded actions and on-disk results to its state machine."
+    dependsOn(observeCardExportLifecycle)
+    workingDir(rootProject.projectDir)
+    environment("CARD_LIFECYCLE_TRACES", cardLifecycleTraceFile.get().asFile.absolutePath)
+    val reports = cardLifecycleTraceFile.get().asFile.parentFile
+    commandLine("node", "--test", "--test-reporter=spec", "--test-reporter-destination=stdout",
+        "--test-reporter=junit", "--test-reporter-destination=" + reports.resolve("export-lifecycle.xml").absolutePath,
+        "plugin/standard/cards/format/test/js/export-lifecycle.test.mjs")
+}
+
+tasks.processResources {
+    from(rootProject.tasks.named("writeTraceVersion"))
+    filePermissions { unix("rw-r--r--") }
+    from(rootProject.tasks.named("buildReleaseSkins"))
+    from(rootProject.tasks.named("buildDocumentCatalog"))
+}
+// The development launcher reads all installed skins before the distribution resources.
+tasks.named<JavaExec>("run") {
+    environment("REDUCTION_ROOT", providers.environmentVariable("REDUCTION_ROOT").getOrElse(rootDir.absolutePath))
+    classpath = files(rootProject.tasks.named("buildSkins")) + classpath
+}
+tasks.check { dependsOn(runLedgerStorageContract) }
+
+val penAnnotationCheck by tasks.registering(JavaExec::class) {
+    group = "verification"
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.mindtravel.reduction.desktop.PenAnnotationContract")
+}
+tasks.check { dependsOn(penAnnotationCheck) }
+
+val componentOperationsTrace = project(":plugin:standard:cards:format").layout.buildDirectory.file("card-suite/component-operations-observed.json")
+val observeCardComponentOperations by tasks.registering(JavaExec::class) {
+    group = "verification"
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.mindtravel.reduction.desktop.CardComponentOperationsContract")
+    args(componentOperationsTrace.get().asFile.absolutePath)
+    outputs.file(componentOperationsTrace)
+    outputs.upToDateWhen { false }
+}
+val cardComponentOperationsCheck by tasks.registering(Exec::class) {
+    group = "verification"
+    dependsOn(observeCardComponentOperations)
+    workingDir(rootProject.projectDir)
+    commandLine("node", "dev/checks/platform/windows/card-component-operations.mjs", "--trace",
+        componentOperationsTrace.get().asFile.absolutePath)
+}
+tasks.check { dependsOn(cardComponentOperationsCheck) }
+
+val modelHarnessChiefTrace = layout.buildDirectory.file("reports/model-harness/chief.json")
+val modelHarnessChiefCheck by tasks.registering(JavaExec::class) {
+    group = "verification"
+    description = "Exercise the production Chief through bound model sessions and strict HTTP fixtures."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.mindtravel.reduction.desktop.ModelHarnessChiefContract")
+    args(modelHarnessChiefTrace.get().asFile.absolutePath)
+    outputs.file(modelHarnessChiefTrace)
+    outputs.upToDateWhen { false }
+}
+tasks.check { dependsOn(modelHarnessChiefCheck) }

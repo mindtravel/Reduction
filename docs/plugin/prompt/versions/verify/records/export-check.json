@@ -1,0 +1,43 @@
+{
+  "png": {
+    "path": "/home/mindtravel/Reduction/docs/prompt-versions/verify/samples/source-copy-png.png",
+    "check": {
+      "bytes": 21047,
+      "width": 1000,
+      "height": 800,
+      "signature": "PNG"
+    }
+  },
+  "pdf": {
+    "path": "/home/mindtravel/Reduction/docs/prompt-versions/verify/samples/source-copy-pdf.pdf",
+    "check": {
+      "bytes": 48216,
+      "pages": 1,
+      "signature": "%PDF-1.4"
+    }
+  },
+  "zip": {
+    "path": "/home/mindtravel/Reduction/docs/prompt-versions/verify/samples/source-copy-zip.zip",
+    "check": {
+      "bytes": 860,
+      "entries": [
+        "card.html",
+        "attachments/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/note.txt",
+        "manifest.json"
+      ],
+      "hasSource": true,
+      "hasPrivate": false,
+      "hasSourceHeader": true,
+      "manifest": [
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "note.txt",
+          "size": 13,
+          "sha256": "a84b1737ce7a7cc7f77635d89764dcec93fc845480712017de4deb2e3297d239",
+          "type": "text/plain",
+          "path": "attachments/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/note.txt"
+        }
+      ]
+    }
+  }
+}

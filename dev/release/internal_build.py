@@ -1,0 +1,400 @@
+"""Build a private internal candidate from a stable, dirty development worktree (WSL/Linux)."""
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import shlex
+import shutil
+import subprocess
+import tempfile
+import time
+from zipfile import ZipFile
+
+from android_transport import require, sha
+from verify_frontend_report import verify as verify_frontend_report
+from source_layout import source_path, source_layout, recorded_layout
+import source_archive
+
+MODELS = {
+    "sherpa-onnx-2.0.1.aar": "device/android/libs/sherpa-onnx-arm64.aar",
+    "silero_vad.onnx": "device/android/src/main/assets/vad/silero_vad.onnx",
+    "kws-english.tar.bz2": None,
+    "kws-chinese.tar.bz2": None,
+}
+HASH = re.compile(r"[0-9a-f]{64}")
+QUICK_UI_STAGES_V1 = ("web-contracts", "themed-controls", "phone-connection", "mika-settings", "design", "accessibility")
+QUICK_UI_STAGES = (*QUICK_UI_STAGES_V1, "chat-composer")
+
+
+def trusted_branch(repo):
+    require(Path(source_archive.git(repo, "rev-parse", "--show-toplevel").decode().strip()).resolve() == repo,
+            "Internal source must be the repository root")
+    expected = os.environ.get("REDUCTION_INTERNAL_BRANCH", "main")
+    subprocess.run(["git", "check-ref-format", "--branch", expected], cwd=repo, check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    require(source_archive.git(repo, "symbolic-ref", "--quiet", "HEAD").decode().strip() == "refs/heads/" + expected,
+            "Internal builds require the selected trusted local development branch")
+    return expected
+
+
+def source_id(records):
+    return hashlib.sha256(json.dumps(records, sort_keys=True, ensure_ascii=False,
+                                     separators=(",", ":")).encode()).hexdigest()
+
+
+def materialize_inputs(snapshot, repo):
+    """Restore the ignored, checksum-pinned speech dependencies into an extracted source.tar."""
+    snapshot, repo = Path(snapshot).resolve(), Path(repo).resolve()
+    require(snapshot != repo, "Materialize only into an isolated source snapshot")
+    caches = [Path(p) for p in (os.environ.get("REDUCTION_MODEL_CACHE"), repo / ".models",
+                                Path.home() / ".cache/reduction-models") if p]
+    script = source_path(snapshot, "dev/build/models/fetch-models.sh", "tools/models/fetch-models.sh")
+    # The model script owns archive names, upstream pinning and extraction. Only its scratch cache is writable.
+    found = []
+    for folder in dict.fromkeys(caches):
+        if folder.is_dir():
+            found.append({p.name:p for p in folder.iterdir() if p.is_file() and
+                          p.name.endswith((".aar", ".onnx", ".tar.bz2"))})
+    source_inputs = {n:source_path(repo, rel, rel.replace("device/android/", "app/")) for n,rel in MODELS.items()
+                     if rel and source_path(repo, rel, rel.replace("device/android/", "app/")).is_file()}
+    # Try the configured cache first. Complete a partial cache from the other local sources.
+    priorities = [*found, source_inputs]
+    with tempfile.TemporaryDirectory(prefix="model-inputs-", dir=snapshot.parent) as directory:
+        cache = Path(directory)
+        for preferred in priorities:
+            files = dict(source_inputs)
+            for group in reversed(found):
+                files.update(group)
+            files.update(preferred)
+            for name, path in files.items():
+                shutil.copyfile(path, cache/name)
+            script_env = {"PATH":os.environ["PATH"], "REDUCTION_MODEL_CACHE":str(cache)}
+            # Older frozen recipes ignore --offline. Their --check refuses downloads,
+            # so verify every cached input before invoking deployment in either version.
+            checked = subprocess.run(["bash", str(script), "--check"], cwd=snapshot, env=script_env)
+            if checked.returncode != 0:
+                continue
+            result = subprocess.run(["bash", str(script), "--offline"], cwd=snapshot,
+                                    env=script_env)
+            if result.returncode == 0:
+                break
+        else:
+            raise ValueError("No local speech dependency set passed fetch-models.sh --offline")
+    android = source_path(snapshot, "device/android", "app").relative_to(snapshot).as_posix()
+    model_files = source_archive.model_input_paths(android)
+    require(all((snapshot/name).is_file() and not (snapshot/name).is_symlink() and
+                (snapshot/name).resolve().is_relative_to(snapshot) for name in model_files),
+            "Model materialization did not produce regular inputs")
+    return {name: sha(snapshot/name) for name in model_files}
+
+
+def version_properties(snapshot):
+    props = {}
+    for row in (snapshot / "version.properties").read_text(encoding="utf-8").splitlines():
+        if "=" in row:
+            k, v = row.split("=", 1)
+            props[k.strip()] = v.strip()
+    version = props.get("versionName", "")
+    require(re.fullmatch(r"\d+\.\d+\.\d+", version) and props.get("versionCode", "").isdigit(),
+            "Invalid version.properties")
+    return version, int(props["versionCode"])
+
+
+def build_environment(work, internal):
+    keys = ("PATH", "HOME", "LANG", "LC_ALL", "JAVA_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT", "GRADLE_USER_HOME",
+            "TMPDIR", "WSL_INTEROP", "WSL_DISTRO_NAME", "SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA")
+    env = {k: os.environ[k] for k in keys if k in os.environ}
+    env.update(REDUCTION_DATA_DIR=str(work / "data"), REDUCTION_CONFIG_DIR=str(work / "config"),
+               REDUCTION_ROOT=str(work / "source"), ANDROID_USER_HOME=str(internal / ".android-user"),
+               XDG_CONFIG_HOME=str(work / "xdg-config"), XDG_DATA_HOME=str(work / "xdg-data"))
+    env.update(NPM_CONFIG_USERCONFIG=os.devnull, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    return env
+
+
+def gradle(snapshot, version, code, env, log):
+    command = shlex.split(os.environ.get("GRADLE", "")) or ["bash", str(snapshot / "gradlew")]
+    command = [str(snapshot / "gradlew") if Path(arg).name == "gradlew" else arg for arg in command]
+    args = ["--console=plain", f"-PappVersionName={version}", f"-PappVersionCode={code}",
+            "-PupdateManifestUrl=", ":verifyRelease", source_layout(snapshot).android_task + ":assembleInternal",
+            source_layout(snapshot).windows_task + ":installDist"]
+    subprocess.run([*command, *args], cwd=snapshot, env=env, check=True, stdout=log, stderr=subprocess.STDOUT)
+
+
+def verify_quick_report(evidence, *, allow_legacy=False):
+    path = evidence / "report.json"
+    require(path.is_file() and path.resolve() == path, "Missing or linked quick UI report")
+    raw = path.read_bytes()
+    report = json.loads(raw)
+    require(isinstance(report, dict) and type(report.get("schema")) is int
+            and (report["schema"] == 2 or (allow_legacy and report["schema"] == 1))
+            and report.get("mode") == "quick" and report.get("status") == "passed",
+            "Expected a passing quick UI report")
+    stages = report.get("stages")
+    required = QUICK_UI_STAGES if report["schema"] == 2 else QUICK_UI_STAGES_V1
+    require(isinstance(stages, list) and len(stages) == len(required)
+            and all(isinstance(step, dict) and step.get("id") in required
+                    and step.get("status") == "passed" for step in stages)
+            and {step["id"] for step in stages} == set(required),
+            "Quick UI report must contain all required passing stages")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def verify_frontend(snapshot, distribution, evidence, env):
+    desktop_jar = distribution / "lib/desktop.jar"
+    jar_sha = sha(desktop_jar)
+    java = os.environ.get("REDUCTION_TEST_JAVA") or (
+        str(Path(env["JAVA_HOME"]) / "bin/java") if env.get("JAVA_HOME") else "java")
+    frontend_env = {**env, "REDUCTION_WEB_ASSETS": str(snapshot / "build/generated/webAssets"),
+                    "REDUCTION_TEST_LIBRARY": str(distribution / "lib"),
+                    "REDUCTION_TEST_JAVA": java, "REDUCTION_UI_EVIDENCE": str(evidence),
+                    "CHROME_PATH": os.environ.get("CHROME_PATH") or "/usr/bin/google-chrome"}
+    with (evidence.parent / "npm.log").open("w", encoding="utf-8") as log:
+        # npm's content cache is shared across snapshots. Installed modules belong to this frozen tree.
+        subprocess.run(["npm", "ci", "--prefix", "dev/checks", "--ignore-scripts", "--prefer-offline",
+                        "--no-audit", "--no-fund"], cwd=snapshot, env=frontend_env, check=True,
+                       stdout=log, stderr=subprocess.STDOUT)
+        quick_evidence = evidence.parent / "ui-regression"
+        subprocess.run(["npm", "run", "test:ui", "--prefix", "dev/checks", "--", "--quick", "--output",
+                        str(quick_evidence)], cwd=snapshot, env=frontend_env, check=True,
+                       stdout=log, stderr=subprocess.STDOUT)
+        quick_sha = verify_quick_report(quick_evidence)
+        subprocess.run(["npm", "run", "test:frontend", "--prefix", "dev/checks"], cwd=snapshot,
+                       env=frontend_env, check=True, stdout=log, stderr=subprocess.STDOUT)
+    require(sha(desktop_jar) == jar_sha, "Frontend run modified the frozen desktop JAR")
+    return verify_frontend_report(evidence, jar_sha, require_chat=True), quick_sha
+
+
+def trace(path):
+    with ZipFile(path) as archive:
+        names = archive.namelist()
+        for name in ("reduction-source-manifest.txt", "reduction-source-version.txt"):
+            require(names.count(name) == 1, f"Missing or duplicate source identity in {path.name}")
+        manifest = archive.read("reduction-source-manifest.txt")
+        version = hashlib.sha256(manifest).hexdigest()
+        require(archive.read("reduction-source-version.txt").decode().strip() == version,
+                f"Invalid embedded source fingerprint in {path.name}")
+        return manifest, version
+
+
+def verify_android_desktop(snapshot, apk, jar, version, code, env, sealed_inputs):
+    manifest, source = trace(apk)
+    require(trace(jar) == (manifest, source), "Android and desktop came from different inputs")
+    entries = source_archive.verify_compiled_inputs(manifest, sealed_inputs)
+    for name, digest in entries.items():
+        path = snapshot / name
+        require(not path.is_symlink() and path.resolve().is_relative_to(snapshot) and sha(path) == digest,
+                f"Compiled source differs from the snapshot: {name}")
+    require({recorded_layout(entries).android + "/build.gradle.kts", "version.properties"} <= entries.keys(),
+            "Incomplete compiled source manifest")
+    sdk = env.get("ANDROID_HOME") or env.get("ANDROID_SDK_ROOT")
+    require(sdk, "Android SDK is unavailable")
+    dirs = sorted((p for p in (Path(sdk)/"build-tools").iterdir() if re.fullmatch(r"\d+(?:\.\d+)*", p.name)),
+                  key=lambda p: tuple(map(int, p.name.split("."))), reverse=True)
+    tools = next((d for d in dirs if (d/"aapt").is_file() and (d/"apksigner").is_file()), None)
+    require(tools is not None, "Android build tools are unavailable")
+    info = subprocess.check_output([str(tools/"aapt"), "dump", "badging", str(apk)], env=env, text=True)
+    header = info.splitlines()[0]
+    require("name='com.mindtravel.deepseekassistant.internal'" in header and f"versionCode='{code}'" in header
+            and f"versionName='{version}'" in header, "Internal APK identity or version differs")
+    subprocess.run([str(tools/"apksigner"), "verify", str(apk)], env=env, check=True)
+    return source
+
+
+def verify_zip(archive, source, jar_hash, version):
+    with ZipFile(archive) as z:
+        names = z.namelist()
+        for name in ("bundle/release-manifest.json", "bundle/lib/desktop.jar", "bundle/release-id.txt"):
+            require(names.count(name) == 1, f"Missing or duplicate Windows entry: {name}")
+        meta = json.loads(z.read("bundle/release-manifest.json"))
+        release = z.read("bundle/release-id.txt").decode().strip()
+        require(meta["schema"] == 2 and meta["sourceVersion"] == source and meta["channel"] == "internal"
+                and meta["releaseId"] == release and re.fullmatch(re.escape(version) + r"-[a-f0-9]{32}", release)
+                and meta["files"]["lib/desktop.jar"] == jar_hash, "Windows package receipt differs")
+        with z.open("bundle/lib/desktop.jar") as embedded:
+            require(hashlib.file_digest(embedded, "sha256").hexdigest() == jar_hash,
+                    "Windows package contains a different desktop JAR")
+
+
+def sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def atomic_json(path, value):
+    fd, tmp = tempfile.mkstemp(prefix=".receipt-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(value, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        sync_directory(path.parent)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
+
+def receipt(path):
+    return json.loads(path.read_bytes()) if path.is_file() else None
+
+
+def verify_stored(folder, entry):
+    require(entry and entry["candidate"] == folder.name, "Invalid stored internal receipt")
+    for asset in ("android", "windows"):
+        name = entry[asset]["name"]
+        require(source_archive.safe_name(name) and "/" not in name and sha(folder/name) == entry[asset]["sha256"],
+                f"Stored {asset} artifact is damaged")
+    require(sha(folder/"source.tar") == entry["sourceTarSha256"], "Stored source archive is damaged")
+    require(sha(folder/"windows-receipt.json") == entry["windowsReceiptSha256"],
+            "Stored Windows verification receipt is damaged")
+    schema = entry.get("verificationSchema", 1)
+    require(type(schema) is int and schema in (1, 2), "Unknown internal candidate verification schema")
+    if schema == 1:
+        require("uiRegressionEvidence" not in entry and "uiRegressionReportSha256" not in entry,
+                "Quick UI receipt fields require verification schema 2")
+    if schema == 2 or "frontendEvidence" in entry or "frontendReportSha256" in entry:
+        relative = entry.get("frontendEvidence")
+        require(isinstance(relative, str) and source_archive.safe_name(relative), "Invalid stored frontend evidence path")
+        parts = PurePosixPath(relative).parts
+        require(len(parts) == 4 and parts[:2] == ("frontend-evidence", folder.name) and parts[-1] == "journey",
+                "Stored frontend evidence must belong to this candidate")
+        evidence = folder.parent.resolve() / relative
+        require(evidence.is_dir() and evidence.resolve() == evidence, "Missing or linked stored frontend evidence")
+        require(verify_frontend_report(evidence, entry.get("desktopJarSha256")) == entry.get("frontendReportSha256"),
+                "Stored frontend report digest differs")
+        if schema == 2:
+            quick_relative = PurePosixPath(relative).with_name("ui-regression").as_posix()
+            require(entry.get("uiRegressionEvidence") == quick_relative, "Invalid stored quick UI evidence path")
+            require(verify_quick_report(evidence.with_name("ui-regression"), allow_legacy=True) == entry.get("uiRegressionReportSha256"),
+                    "Stored quick UI report digest differs")
+
+
+def build_internal(repo: Path, state: Path):
+    repo, state = Path(repo).resolve(), Path(state).resolve()
+    branch = trusted_branch(repo)
+    require(not state.is_relative_to(repo), "Release state must be outside the development worktree")
+    state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    require(state.stat().st_uid == os.getuid() and not state.stat().st_mode & 0o077,
+            "Channel state must be user-private")
+    internal = state / "internal"
+    internal.mkdir(parents=True, mode=0o700, exist_ok=True)
+    require(not internal.is_symlink() and internal.stat().st_uid == os.getuid() and not internal.stat().st_mode & 0o077,
+            "Internal state must be user-private")
+    with os.fdopen(os.open(internal/".build.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600),"r+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        work = internal/".work"
+        if work.exists():
+            require(work.is_dir() and not work.is_symlink(), "Invalid abandoned internal build directory")
+            shutil.rmtree(work)
+        inputs = source_archive.inventory(repo)
+        candidate = source_id(inputs)
+        folder = internal/candidate
+        latest_path, failure_path = internal/"latest.json", internal/"last-failure.json"
+        latest = receipt(latest_path)
+        if folder.exists():
+            existing = receipt(folder/"candidate.json")
+            verify_stored(folder, existing)
+            if latest and existing["versionCode"] < latest["versionCode"]:
+                require(isinstance(latest.get("candidate"), str) and HASH.fullmatch(latest["candidate"]),
+                        "Invalid latest internal candidate ID")
+                latest_folder = internal / latest["candidate"]
+                require(receipt(latest_folder / "candidate.json") == latest, "Latest internal receipt differs")
+                verify_stored(latest_folder, latest)
+                return latest  # reverting the working tree cannot downgrade the internal Android channel
+            if latest != existing:
+                atomic_json(latest_path, existing)  # resume an interrupted pointer switch
+            return existing
+        failure = receipt(failure_path) or {}
+        if failure.get("candidate") == candidate and time.time() < failure.get("retryAt", 0):
+            return {"status":"retry-later", "candidate":candidate, "retryAt":failure["retryAt"]}
+        work.mkdir(mode=0o700)
+        frontend_evidence = None
+        try:
+            publish = work/"publish"
+            publish.mkdir(mode=0o700)
+            snapshot = work/"source"
+            archive = publish/"source.tar"
+            source_archive.write_source_archive(repo, archive, inputs)
+            trusted_branch(repo)
+            source_hash = sha(archive)
+            snapshot.mkdir()
+            source_archive.unpack_source(archive, snapshot, source_hash)
+            version, base_code = version_properties(snapshot)
+            previous_code = max((receipt(p/"candidate.json")["versionCode"] for p in internal.iterdir()
+                                 if HASH.fullmatch(p.name) and p.is_dir()), default=0)
+            code = max(base_code, previous_code + 1)
+            require(0 < code <= 2_100_000_000, "Android internal versionCode exhausted")
+            sealed_inputs = {name: record[0] for name, record in inputs.items()}
+            sealed_inputs.update(materialize_inputs(snapshot, repo))
+            env = build_environment(work, internal)
+            with (internal/"last-build.log").open("w", encoding="utf-8") as log:
+                gradle(snapshot, version, code, env, log)
+            apk = source_layout(snapshot).apk(snapshot, "internal")
+            distribution = source_layout(snapshot).distribution(snapshot)
+            jar = distribution/"lib/desktop.jar"
+            source = verify_android_desktop(snapshot, apk, jar, version, code, env, sealed_inputs)
+            attempts_dir = internal / "frontend-evidence" / candidate
+            attempts_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+            attempt = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%dT%H%M%SZ-", time.gmtime()), dir=attempts_dir))
+            frontend_evidence = attempt / "journey"
+            frontend_evidence.mkdir(mode=0o700)
+            frontend_report_sha, quick_report_sha = verify_frontend(snapshot, distribution, frontend_evidence, env)
+            from windows_candidate import build_windows
+            output = work/"windows"
+            output.mkdir()
+            windows = Path(build_windows(snapshot, distribution, output, version, "internal", source_version=source)).resolve()
+            require(windows.is_relative_to(output) and windows.is_file() and windows.suffix.lower() == ".zip",
+                    "Unexpected Windows candidate output")
+            for name, (expected, _) in inputs.items():
+                require(not (snapshot/name).is_symlink() and sha(snapshot/name) == expected,
+                        f"Frozen input was modified by a build step: {name}")
+            jar_hash = sha(jar)
+            verify_zip(windows, source, jar_hash, version)
+            require(verify_quick_report(frontend_evidence.with_name("ui-regression")) == quick_report_sha,
+                    "Quick UI report changed during the candidate build")
+            proof = output/"windows-receipt.json"
+            result = {"windowsReceiptSha256":sha(proof),"candidate":candidate,"versionName":version,"versionCode":code,"sourceVersion":source,
+                      "verificationSchema":2, "frontendEvidence":frontend_evidence.relative_to(internal).as_posix(),
+                      "frontendReportSha256":frontend_report_sha,
+                      "uiRegressionEvidence":frontend_evidence.with_name("ui-regression").relative_to(internal).as_posix(),
+                      "uiRegressionReportSha256":quick_report_sha,
+                      "sourceTarSha256":sha(publish/"source.tar"),"branch":branch,"desktopJarSha256":jar_hash,
+                      "android":{"name":f"Reduction-internal-{version}-{code}.apk","sha256":sha(apk)},
+                      "windows":{"name":windows.name,"sha256":sha(windows)}}
+            shutil.move(apk, publish/result["android"]["name"])
+            shutil.move(windows, publish/result["windows"]["name"])
+            shutil.move(proof, publish/"windows-receipt.json")
+            atomic_json(publish/"candidate.json", result)
+            for entry in publish.iterdir():
+                entry.chmod(0o400)
+                with entry.open("rb") as sealed:
+                    os.fsync(sealed.fileno())
+            sync_directory(publish)
+            os.rename(publish, folder)
+            sync_directory(internal)
+            atomic_json(latest_path, result)
+            failure_path.unlink(missing_ok=True)
+            return result
+        except Exception as error:
+            attempts = failure.get("attempts", 0) + 1 if failure.get("candidate") == candidate else 1
+            delay = min(4*3600, 900 * 2**min(attempts-1, 4))
+            failure_record = {"candidate":candidate,"attempts":attempts,"retryAt":int(time.time())+delay,
+                              "error":f"Subprocess exited {error.returncode}" if isinstance(error, subprocess.CalledProcessError) else str(error)[:500]}
+            if frontend_evidence is not None:
+                attempt = frontend_evidence.parent
+                if (frontend_evidence / "report.json").is_file():
+                    failure_record["frontendEvidence"] = frontend_evidence.relative_to(internal).as_posix()
+                if (attempt / "ui-regression").is_dir():
+                    failure_record["uiRegressionEvidence"] = (attempt / "ui-regression").relative_to(internal).as_posix()
+                if (attempt / "npm.log").is_file():
+                    failure_record["frontendLog"] = (attempt / "npm.log").relative_to(internal).as_posix()
+            atomic_json(failure_path, failure_record)
+            raise
+        finally:
+            shutil.rmtree(work)
+

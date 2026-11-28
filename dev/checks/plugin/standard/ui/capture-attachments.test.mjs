@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import { test } from 'node:test';
+
+function moduleSource(path, exports) {
+  return readFileSync(new URL(path,import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'')
+    .replace(/^export /gm,'') + '\nglobalThis.api = {' + exports.join(',') + '};';
+}
+
+test('captured Page speech submits current image and Markdown attachments once and retains them on rejection',()=>{
+  const markdown = '\uFEFF# 资料\r\n原始文字 <sample> 🐈';
+  const original = [{name:'notes.md',mediaType:'text/markdown',text:markdown},
+    {name:'image.jpg',mediaType:'image/jpeg',base64:'AQID',url:'blob:fixture'}];
+  const state = {recId:'capture-id',pictures:[...original],loadingAttachments:false,settings:{}};
+  let accepted=false,cleared=0;
+  const calls=[];
+  const ui={hideRecordingBar(){},toast(){}};
+  const chatContext={state,ui,assistantConfigured:()=>true,
+    callBridge:(...args)=>{calls.push(args);return accepted;},
+    pictures:{clear(){cleared++;state.pictures=[];}}};
+  runInNewContext(moduleSource('../../../../../build/generated/webAssets/js/features/chat/chat.js',['sendText']),chatContext);
+  const voiceContext={state,ui,chat:chatContext.api};
+  runInNewContext(moduleSource('../../../../../build/generated/webAssets/js/features/voice/voice.js',['handleCaptureText']),voiceContext);
+  voiceContext.api.handleCaptureText('other-capture','submission-id','spoken words');
+  assert.equal(calls.length,0);
+  voiceContext.api.handleCaptureText('capture-id','submission-id','spoken words');
+  assert.equal(cleared,0);
+  assert.equal(state.recId,'capture-id');
+  assert.deepEqual(state.pictures,original);
+  accepted=true;
+  voiceContext.api.handleCaptureText('capture-id','submission-id','spoken words');
+  voiceContext.api.handleCaptureText('capture-id','submission-id','spoken words');
+  assert.equal(calls.length,2);
+  assert.deepEqual(calls[0],calls[1]);
+  assert.deepEqual(calls[1].slice(0,3),['submitVoice','submission-id','spoken words']);
+  assert.deepEqual(JSON.parse(calls[1][3]),[
+    {name:'notes.md',mediaType:'text/markdown',text:markdown},
+    {name:'image.jpg',mediaType:'image/jpeg',base64:'AQID'}]);
+  assert.equal(cleared,1);
+  assert.deepEqual(state.pictures,[]);
+  assert.equal(state.recId,'');
+});

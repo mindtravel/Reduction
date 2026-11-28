@@ -1,0 +1,54 @@
+{
+  "task": 631,
+  "taskOf": 626,
+  "previous": "f0d88525ae522ba21464c20b80711525eae25bec",
+  "thenHead": "74742fe986929a208701a85723417d065c62cea9",
+  "mergeBaseWithPublished": "74742fe986929a208701a85723417d065c62cea9",
+  "diff": "M\tREADME.en.md",
+  "objects": {
+    "f0d88525ae522ba21464c20b80711525eae25bec": {
+      "README.md": {
+        "lines": {
+          "2": "  <img src=\"docs/banner.png\" alt=\"Reduction\" width=\"100%\" />",
+          "5": "<h1 align=\"center\">Reduction：智能随身助手</h1>"
+        },
+        "rawSHA256": "a5fad8f334a89cb7e6f9cd38ba5fdd09656a7ccbbe090d19801dac58f8b2b2a1",
+        "matches611Among": []
+      },
+      "README.en.md": {
+        "lines": {
+          "2": "  <img src=\"docs/banner.png\" alt=\"Reduction\" width=\"100%\" />",
+          "5": "<h1 align=\"center\">Reduction-Everyone's JARVIS</h1>"
+        },
+        "rawSHA256": "b4ef4bce4c46c83a0430b16635fd8db9c4d11eff96e2c4be70ca26f9d98c1501",
+        "matches611Among": []
+      }
+    },
+    "74742fe986929a208701a85723417d065c62cea9": {
+      "README.md": {
+        "lines": {
+          "2": "  <img src=\"docs/banner.png\" alt=\"Reduction\" width=\"100%\" />",
+          "5": "<h1 align=\"center\">Reduction：智能随身助手</h1>"
+        },
+        "rawSHA256": "a5fad8f334a89cb7e6f9cd38ba5fdd09656a7ccbbe090d19801dac58f8b2b2a1",
+        "matches611Among": []
+      },
+      "README.en.md": {
+        "lines": {
+          "2": "  <img src=\"docs/banner.png\" alt=\"Reduction\" width=\"100%\" />",
+          "5": "<h1 align=\"center\">Reduction-JARVIS for everyone</h1>"
+        },
+        "rawSHA256": "ab701a1cbbde5dcd04438915b0932d361b52554277e63ca1f70c36dda0b5fa4b",
+        "matches611Among": []
+      }
+    }
+  },
+  "thenWorkingTreeTitlePerReceipt": "Reduction-JARVIS for Everyone",
+  "historicalReceipt": {
+    "file": "agent-runs.json.events/631.json",
+    "seq": 28,
+    "itemId": "item_17",
+    "sha256": "679f7ee6cfcf8a9661df8d73c16d5856739ae692620fb28ed6b85858c671d622"
+  },
+  "note": "631/seq28 所说“当前工作树”指该次运行。当时未提交工作树属于历史观察，单靠 Git 不能重建；这里另外重算的是两个不可变对象。74742fe 已包含在后来发布的 16ddba7 中。"
+}

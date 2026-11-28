@@ -1,0 +1,96 @@
+{
+  "originals": [
+    602,
+    625,
+    628
+  ],
+  "snapshots": [
+    {
+      "sha": "37699ddfba4d26bf7b1d6aa55d1002f4b835aa1460e8a083975f133606c554e0",
+      "file": "C:/Users/mindtravel/AppData/Local/Reduction/deploy-backups/20261123-162113/agent-runs.json",
+      "last": 702,
+      "runs": [
+        {
+          "number": 602,
+          "present": true,
+          "reviewSaved": true,
+          "deliveryReport": false
+        },
+        {
+          "number": 625,
+          "present": true,
+          "reviewSaved": true,
+          "deliveryReport": false
+        },
+        {
+          "number": 628,
+          "present": true,
+          "reviewSaved": true,
+          "deliveryReport": false
+        }
+      ]
+    },
+    {
+      "sha": "1d62788d8bcd226a820d10785e88d5c102ecc0ce4f524bec9fcf18dacd7266ec",
+      "file": "C:/Users/mindtravel/AppData/Local/Reduction/deploy-backups/20261123-184528/agent-runs.json",
+      "last": 721,
+      "runs": [
+        {
+          "number": 602,
+          "present": true,
+          "reviewSaved": true,
+          "deliveryReport": false
+        },
+        {
+          "number": 625,
+          "present": true,
+          "reviewSaved": true,
+          "deliveryReport": false
+        },
+        {
+          "number": 628,
+          "present": true,
+          "reviewSaved": true,
+          "deliveryReport": false
+        }
+      ]
+    },
+    {
+      "sha": "c40f5f1d3cf9d9396157754f274833aae5ce258bba2e3961d741751985f0b484",
+      "file": "C:/Users/mindtravel/Documents/Codex/2026-11-22/ni-k/work/agent-input-fix/deployment-42c1726d-672d-403e-8dc9-f399df9a4a3d/agent-runs.json",
+      "last": 372,
+      "runs": [
+        {
+          "number": 602,
+          "present": false,
+          "reviewSaved": null,
+          "deliveryReport": null
+        },
+        {
+          "number": 625,
+          "present": false,
+          "reviewSaved": null,
+          "deliveryReport": null
+        },
+        {
+          "number": 628,
+          "present": false,
+          "reviewSaved": null,
+          "deliveryReport": null
+        }
+      ]
+    }
+  ],
+  "runtimeEvidence": [
+    {
+      "path": "C:\\Users\\mindtravel\\AppData\\Local\\Temp\\Reduction-625-java17-audit\\java17-windows.txt",
+      "sha256": "5e2590892a5276ff8474f3d02ce951d0fc670f06948cbcf320dae3a794932b8b"
+    },
+    {
+      "path": "C:\\Users\\mindtravel\\AppData\\Local\\Temp\\Reduction-625-java17-audit\\java17-wsl.txt",
+      "sha256": "6a90f6a84436449a2c831e6dca34f8b1b6e2f216e974a7e5e89f839462d7110f"
+    }
+  ],
+  "result": "在列明三份快照中，较早一份尚未出现目标；较晚两份对已经存在的三条均有 projectReview。Windows 和 WSL 的 Java17 宿主实测旧库30→30，已投递副本回调0，重建副本路由至reduction 1次、评估3次、持久化建议3次、重复和重开额外调用0，正式裁决0。",
+  "scope": "复核既有原件和三份部署备份的目标字段，无新增生产重放。重建样本不证明首次真实投递；没有同时期投递前快照或正式裁决回执。"
+}

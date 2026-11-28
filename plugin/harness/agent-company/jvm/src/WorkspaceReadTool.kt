@@ -1,0 +1,111 @@
+package com.mindtravel.reduction.desktop
+
+import com.mindtravel.reduction.core.tool.ChatTool
+import com.mindtravel.reduction.core.tool.ToolExecution
+import com.mindtravel.reduction.core.tool.ToolReceipt
+import com.mindtravel.reduction.model.chat.*
+import org.apache.pdfbox.Loader
+import org.apache.pdfbox.pdmodel.PDDocument
+import org.apache.pdfbox.rendering.PDFRenderer
+import org.apache.pdfbox.text.PDFTextStripper
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.Base64
+import javax.imageio.ImageIO
+
+internal data class PdfSource(val file: File, val label: String, val reference: String, val sha: String)
+
+internal fun pdfTextPage(doc: PDDocument, page: Int, offset: Int): JSONObject {
+    require(page in 1..doc.numberOfPages) { "页码超出原文，共 ${doc.numberOfPages} 页" }
+    val text = PDFTextStripper().apply { startPage = page; endPage = page }.getText(doc).trim()
+    require(offset in 0..text.length)
+    var end = minOf(text.length.toLong(), offset.toLong() + 12000).toInt()
+    if (end < text.length && text[end].isLowSurrogate()) end++
+    return JSONObject().put("page",page).put("pages",doc.numberOfPages).put("text",text.substring(offset,end)).apply {
+        if (end < text.length) put("nextOffset",end)
+    }
+}
+
+internal class WorkspaceReadTool(
+    private val workspacePage: (String, Int) -> JSONObject,
+    private val paper: ((String) -> PdfSource)? = null,
+    private val attachment: ((String, String?) -> PdfSource)? = null,
+    private val filePdf: ((String, (PdfSource) -> ToolExecution) -> ToolExecution)? = null
+) : ChatTool {
+    override val spec = ToolSpec("read", "按引用读取工作区目录、随单文件或汇报。读 PDF 时指定页码，默认返回原版式整页图。", buildList {
+        add(ToolParam("ref", "工作区、随单文件或汇报的完整引用，省略时读 workspace/overview", false))
+        if (paper != null) add(ToolParam("id", "已授权的 arXiv 编号或官方链接", false))
+        if (attachment != null) {
+            add(ToolParam("card","含已授权 PDF 附件的卡片全名", false))
+            add(ToolParam("attachment","有多份 PDF 时选择附件名或附件编号",false))
+        }
+        add(ToolParam("page", "PDF 页码，从 1 开始", false, jsonType = JsonType.Integer))
+        add(ToolParam("view", "PDF 页的阅读方式，默认 image", false, listOf("image", "text")))
+        add(ToolParam("offset", "首次为 0，续读使用上一页的 nextOffset", false, jsonType = JsonType.Integer))
+    })
+    private var picture: ChatImage? = null
+    override fun pictures() = listOfNotNull(picture).also { picture = null }
+    override fun execute(argumentsJson:String) = executeWithOutcome(argumentsJson).text
+    override fun executeWithOutcome(argumentsJson:String): ToolExecution {
+        picture = null
+        val args = JSONObject(argumentsJson)
+        require(args.keySet().all { it in setOf("ref", "id", "card", "attachment", "page", "view", "offset", "summary") })
+        val offset = args.opt("offset") ?: 0
+        require(offset is Int && offset >= 0) { "offset 须为非负整数" }
+        val sources = listOf("ref", "id", "card").count(args::has)
+        require(sources <= 1 && (!args.has("attachment") || args.has("card"))) { "请选择一个来源" }
+        val ref = if (args.has("ref")) args.getString("ref") else null
+        if (!args.has("page")) {
+            require(!args.has("view") && !args.has("id") && !args.has("card")) { "阅读 PDF 请指定 page" }
+            val result = workspacePage(ref ?: "workspace/overview", offset)
+            val source = result.optString("ref")
+            val receipts = if ((WorkspaceSourcePages.handles(source) || result.optString("kind") == "frozen") && result.has("sha256"))
+                listOf(ToolReceipt("source", source, result.getString("sha256"))) else emptyList()
+            return ToolExecution(result.toString(), receipts = receipts)
+        }
+        val page = args.opt("page")
+        val view = args.optString("view","image")
+        require(sources == 1 && page is Int && page > 0 && view in setOf("image", "text")) { "请选择 PDF 来源和有效页码" }
+        require(view == "text" || !args.has("offset"))
+        return try {
+            when {
+                ref != null -> requireNotNull(filePdf) { "本工单没有文件 PDF 读取入口" }.invoke(ref) { source -> render(source, page, view, offset) }
+                args.has("card") -> render(requireNotNull(attachment) { "本工单没有卡片 PDF 读取授权" }.invoke(
+                    args.getString("card"), args.optString("attachment").ifEmpty { null }), page, view, offset)
+                else -> render(requireNotNull(paper) { "本工单没有 arXiv 读取授权" }.invoke(args.getString("id")), page, view, offset)
+            }
+        } catch (failure: Exception) {
+            picture = null
+            throw failure
+        }
+    }
+
+    private fun render(source: PdfSource, page: Int, view: String, offset: Int): ToolExecution {
+        val result = Loader.loadPDF(source.file).use { doc ->
+            require(page <= doc.numberOfPages) { "页码超出原文，共 ${doc.numberOfPages} 页" }
+            if (view == "text") pdfTextPage(doc,page,offset) else {
+                val box = doc.getPage(page-1).cropBox
+                val edge = maxOf(box.width,box.height)
+                require(edge.isFinite() && edge > 0)
+                val bitmap = PDFRenderer(doc).renderImage(page-1,minOf(3f,2400f/edge))
+                val encoded = ByteArrayOutputStream()
+                ImageIO.write(bitmap,"png",encoded)
+                var mime = "image/png"
+                if (encoded.size() > 4_500_000) {
+                    encoded.reset()
+                    ImageIO.write(bitmap,"jpeg",encoded)
+                    mime = "image/jpeg"
+                }
+                picture = ChatImage("${source.label} · 第 ${page} 页",mime,Base64.getEncoder().encodeToString(encoded.toByteArray()))
+                JSONObject().put("page",page).put("pages",doc.numberOfPages).put("width",bitmap.width).put("height",bitmap.height)
+            }
+        }
+        val ref = source.reference + "#page=" + page
+        result.put("source",ref).put("sha256",source.sha).put("view",view)
+        if (WorkspaceSourcePages.handles(source.reference) || source.reference.startsWith("file/"))
+            result.put("ref", source.reference)
+        return ToolExecution(result.toString(), receipts=if (picture != null || result.optString("text").isNotEmpty())
+            listOf(ToolReceipt("source",ref,source.sha)) else emptyList())
+    }
+}

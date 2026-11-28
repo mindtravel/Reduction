@@ -1,0 +1,29 @@
+html[data-skin="study-poster"] {
+  --card-paper-image: linear-gradient(to right, #c92d1b 3px, transparent 3px);
+  --card-paper-size: auto;
+  color-scheme: light;
+  --bg: #eeefec;
+  --panel: #ffffff;
+  --panel-2: #dfe0dc;
+  --study-ink: #171715;
+  --study-muted: #545450;
+  --study-accent: #a92818;
+  --text: var(--study-ink);
+  --muted: var(--study-muted);
+  --accent: var(--study-accent);
+  --border: #acafaa;
+  --study-user: #20201f;
+  --study-on-user: #ffffff;
+  --study-button: #b82818;
+  --study-on-button: #ffffff;
+  --study-radius: 0px;
+  --study-font: Inter, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+html[data-skin="study-poster"] .app { background: linear-gradient(to right,#c92d1b 0 5px,transparent 5px),var(--bg); }
+html[data-skin="study-poster"] .topbar { border-bottom: 4px solid #1f201f; }
+html[data-skin="study-poster"] .tab.active { color: #ad2716; border-bottom: 3px solid #ad2716; }
+html[data-skin="study-poster"] .bubble { border: none; border-left: 5px solid #bf3120; }
+html[data-skin="study-poster"] .msg-row.user .bubble { border-left: 5px solid #1f201f; }
+html[data-skin="study-poster"] .directory-row { border-bottom: 1px solid #70716d; }
+html[data-skin="study-poster"] .composer { border-top: 3px solid #1f201f; }
+html[data-skin="study-poster"] .mic-btn.big { border-radius: 0; box-shadow: 4px 4px 0 #171715; }

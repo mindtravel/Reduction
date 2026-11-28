@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.mindtravel.reduction.feature.sync.SharedDataTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-11-21T17:24:12" hostname="zongxiliu" time="0.088">
+  <properties/>
+  <testcase name="aCardDeletedOnOneDeviceIsDeletedOnTheOtherAndCanBeWrittenAgain" classname="com.mindtravel.reduction.feature.sync.SharedDataTest" time="0.043"/>
+  <testcase name="aPictureInACardArrivesUnderTheSameId" classname="com.mindtravel.reduction.feature.sync.SharedDataTest" time="0.002"/>
+  <testcase name="theLaterChangeStandsAndDeletingTravels" classname="com.mindtravel.reduction.feature.sync.SharedDataTest" time="0.009"/>
+  <testcase name="anExchangeWithNothingNewChangesNothing" classname="com.mindtravel.reduction.feature.sync.SharedDataTest" time="0.001"/>
+  <testcase name="twoTodosGivenTheSameNumberEndUpWithDifferentOnesTheSameOnBothDevices" classname="com.mindtravel.reduction.feature.sync.SharedDataTest" time="0.002"/>
+  <testcase name="cardsTravelWithTheirPurposeAndLockAndTheProgramsOwnStayHome" classname="com.mindtravel.reduction.feature.sync.SharedDataTest" time="0.005"/>
+  <testcase name="theLaterEditOfACardStandsOnBoth" classname="com.mindtravel.reduction.feature.sync.SharedDataTest" time="0.024"/>
+  <testcase name="aTodoWrittenOnEitherDeviceReachesTheOther" classname="com.mindtravel.reduction.feature.sync.SharedDataTest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

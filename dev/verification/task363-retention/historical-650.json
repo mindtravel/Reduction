@@ -1,0 +1,29 @@
+{
+  "historicalFixture": "#650",
+  "preclearJournalSnapshotAvailable": false,
+  "preclearAndPostclearHistoryResponses": "host-attested; captured files are startup stdout/stderr",
+  "candidateJarHostAttested": "ae4390fa2b1235f2a307aac036289cacce3381a86984c8f302c89e69be27e634",
+  "archivedSources": {
+    "desktop/src/main/kotlin/com/mindtravel/reduction/desktop/Main.kt": "3653cd3a9b277194818077f772fcd7c954c89aa6336e6539f2d338ef8553bd9a",
+    "app/src/main/java/com/mindtravel/reduction/feature/chat/ui/ChatController.kt": "4bf68e3d3713e895eb9386fb0882562527661a882b9a17501fe49055cef649d5",
+    "app/src/main/java/com/mindtravel/reduction/feature/chat/ui/Conversation.kt": "4ac645fab53982913d12068fa4fb07f6ca22d14e20f38fb84248f66e505954ab",
+    "app/src/main/java/com/mindtravel/reduction/core/journal/PersonalLog.kt": "fa996213ba7877653a9cd69228aef37447c6546322559ddfa7829e160108c975"
+  },
+  "journalBytes": 663,
+  "journalSha256": "106ba84fca979c99a214804b13fc7af503b09dcd2b9a98dffaf90b7e6aa46779",
+  "retainedActions": [
+    {
+      "name": "app.clearHistory",
+      "phase": "started"
+    },
+    {
+      "name": "history.clear",
+      "phase": null
+    },
+    {
+      "name": "app.clearHistory",
+      "phase": "returned"
+    }
+  ],
+  "sameOperationId": true
+}

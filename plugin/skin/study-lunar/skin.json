@@ -1,0 +1,24 @@
+{
+  "zh": "月相观测",
+  "en": "Lunar Observatory",
+  "themeColor": "#152237",
+  "order": 66,
+  "controls": {
+    "surface": "#1d3048",
+    "ink": "#eff3ef",
+    "border": "#637f94",
+    "focus": "#eedba4",
+    "arrow": "#eedba4",
+    "hover": "#263950",
+    "muted": "#b6c9d2",
+    "disabledSurface": "#263a52",
+    "disabledInk": "#b6c9d2",
+    "disabledBorder": "#4e677d",
+    "highlight": "#eedba4",
+    "highlightInk": "#000000",
+    "radius": 18,
+    "borderWidth": 1,
+    "borderStyle": "solid",
+    "texture": "none"
+  }
+}

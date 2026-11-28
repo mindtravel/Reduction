@@ -1,0 +1,24 @@
+{
+  "zh": "电报码带",
+  "en": "Telegraph Tape",
+  "themeColor": "#302b24",
+  "order": 68,
+  "controls": {
+    "surface": "#fae8b7",
+    "ink": "#352c1e",
+    "border": "#99835e",
+    "focus": "#794628",
+    "arrow": "#794628",
+    "hover": "#f1e0b0",
+    "muted": "#574b38",
+    "disabledSurface": "#e6d1a1",
+    "disabledInk": "#574b38",
+    "disabledBorder": "#b49e75",
+    "highlight": "#794628",
+    "highlightInk": "#ffffff",
+    "radius": 0,
+    "borderWidth": 1,
+    "borderStyle": "dotted",
+    "texture": "ribbon"
+  }
+}

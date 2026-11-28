@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.mindtravel.reduction.feature.memo.MemoStoreTest" tests="18" skipped="0" failures="0" errors="0" timestamp="2026-11-21T17:24:12" hostname="zongxiliu" time="0.074">
+  <properties/>
+  <testcase name="anEmptyDateIsBroughtUpEveryMorningUntilItIsFilled" classname="com.mindtravel.reduction.feature.memo.MemoStoreTest" time="0.033"/>
+  <testcase name="undatedTodosArePutToTheUserInTalkOnceADay" classname="com.mindtravel.reduction.feature.memo.MemoStoreTest" time="0.001"/>
+  <testcase name="aTodoStoredWithAnHourIsReadAsItsDay" classname="com.mindtravel.reduction.feature.memo.MemoStoreTest" time="0.003"/>
+  <testcase name="todayHoldsWhatIsLateAndWhatIsDueToday" classname="com.mindtravel.reduction.feature.memo.MemoStoreTest" time="0.004"/>
+  <testcase name="numbersAreGivenOutOnceAndNeverAgain" classname="com.mindtravel.reduction.feature.memo.MemoStoreTest" time="0.002"/>
+  <testcase name="aDateThatCannotBeReadIsRefusedRatherThanTakenAsEmpty" classname="com.mindtravel.reduction.feature.memo.MemoStoreTest" time="0.002"/>
+  <testcase name="aDayIsSaidWithoutAnHour" classname="com.mindtravel.reduction.feature.memo.MemoStoreTest" time="0.001"/>
+  <testcase name="everydayWordsAreReadAsDates" classname="com.mindtravel.reduction.feature.memo.MemoStoreTest" time="0.001"/>
+  <testcase name="aTodoIsBroughtUpOnceADay" classname="com.mindtravel.reduction.feature.memo.MemoStoreTest" time="0.001"/>
+  <testcase name="aPartOfTheDayIsKeptBesideTheDateAndNoHourStandsBehindIt" classname="com.mindtravel.reduction.feature.memo.MemoStoreTest" time="0.008"/>
+  <testcase name="finishingTakesATodoOutOfTheRemindersAndTheRecordStays" classname="com.mindtravel.reduction.feature.memo.MemoStoreTest" time="0.001"/>
+  <testcase name="aTodoKeepsItsDayAndSurvivesARestart" classname="com.mindtravel.reduction.feature.memo.MemoStoreTest" time="0.001"/>
+  <testcase name="theToolWritesOnlyADay" classname="com.mindtravel.reduction.feature.memo.MemoStoreTest" time="0.001"/>
+  <testcase name="anOverdueTodoIsOverdueUntilFinishedOrMoved" classname="com.mindtravel.reduction.feature.memo.MemoStoreTest" time="0.002"/>
+  <testcase name="theCardSaysWhatIsDoneAndWhatIsLate" classname="com.mindtravel.reduction.feature.memo.MemoStoreTest" time="0.001"/>
+  <testcase name="aTodoMayBeWrittenWithoutADateAndItsDateIsEmpty" classname="com.mindtravel.reduction.feature.memo.MemoStoreTest" time="0.002"/>
+  <testcase name="theReminderIsAboutTheDayItIsGivenOn" classname="com.mindtravel.reduction.feature.memo.MemoStoreTest" time="0.0"/>
+  <testcase name="todaysFinishedWorkIsAllListed" classname="com.mindtravel.reduction.feature.memo.MemoStoreTest" time="0.006"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

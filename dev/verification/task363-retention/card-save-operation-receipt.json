@@ -1,0 +1,72 @@
+{
+  "task": "旧 #363 桌面卡片保存追溯",
+  "baseline": "Windows 127 在八个实际 bridge 调用后仅写八行，没有 operationId 和结束结果，旧字段含合成卡引用。",
+  "candidate": "按八次调用记录16行，每次一对 started/finished、独立 ID，失败、拒绝、冲突、上限、创建和正常保存均区分，记录中没有测试卡名、正文、ID 等请求参数。重启后逐行一致。",
+  "baselineObservation": {
+    "sourceVersion": "07210e4a0a8fb343336e9a96111571442e3d8408aa02405f9ff64ca351a94527",
+    "calls": 8,
+    "rows": 8,
+    "fields": [
+      "at",
+      "detail",
+      "name",
+      "session",
+      "sourceVersion",
+      "type"
+    ],
+    "parameterPresent": true,
+    "operationIds": 0
+  },
+  "candidateObservation": {
+    "sourceVersion": "a6a7d3c19d322dfd81de377a13eef45b410428999b33d9a6570e1770d763b3c7",
+    "calls": 8,
+    "rows": 16,
+    "fields": [
+      "at",
+      "detail",
+      "name",
+      "operationId",
+      "phase",
+      "result",
+      "session",
+      "sourceVersion",
+      "type"
+    ],
+    "parameterPresent": false,
+    "operationIds": 8
+  },
+  "gate": {
+    "targets": [
+      ":verifyRelease",
+      ":desktop:installDist"
+    ],
+    "exit": 0
+  },
+  "patchSHA256": "3de9f1a2dd718e12d419b92995ef10aca05c71096880efd0e95f339c787f21ba",
+  "sources": {
+    "desktop/src/main/kotlin/com/mindtravel/reduction/desktop/Main.kt": "68cd737415eb5f4db127e12d724004c24da790629c7c750a48bb911b581b2a29",
+    "shared/storage/src/main/kotlin/com/mindtravel/reduction/core/journal/PersonalLog.kt": "2edfad12e6d2bcdad1e9cca9477cb8a09b6fd15798826f953445016b6c59881b",
+    "shared/storage/src/test/kotlin/com/mindtravel/reduction/core/journal/PersonalLogTest.kt": "2da36166385f70a63da0ba806572aff5ea7d44bbb3793515bca51f1305890cc4",
+    "tools/desktop-check/storage-isolation.cjs": "1484eb2a0703442e2f3402176b6e0ad9a40a3a823b7c65cc41c6b2a9339b3f43",
+    "tools/desktop-check/card-save-journal.cjs": "7bbb7fa27631b7b2261ab6f71cb48dc918a750adec8b8f10409f16cbc901cd72",
+    "docs/operation-coverage.md": "3b959f76b76c173c96ae0fe05852ad5a7e1d85498d307f9b16b334c1627d4e04"
+  },
+  "raw": {
+    "red-final.log": {
+      "path": "D:\\Reduction-review\\task-363-card-save-o2er65hb\\red-final.log",
+      "sha256": "f39e0135e07d29d001394bcde3de26ed17a8683849f9b38b729331aac8969047"
+    },
+    "working-tree-host.log": {
+      "path": "D:\\Reduction-review\\task-363-card-save-o2er65hb\\working-tree-host.log",
+      "sha256": "1f39a8f33b7be61264ddf1a52514dc38e2dd768666b19f39f8fbf61a9f39ca68"
+    },
+    "release-gate.log": {
+      "path": "D:\\Reduction-review\\task-363-card-save-o2er65hb\\release-gate.log",
+      "sha256": "25305c7f8527107eeab8bc7fa5c24a75c9d6a3c1cf8f9661e1a5d0ee7fcaf4ec"
+    },
+    "card-save-journal.patch": {
+      "path": "D:\\Reduction-review\\task-363-card-save-o2er65hb\\card-save-journal.patch",
+      "sha256": "3de9f1a2dd718e12d419b92995ef10aca05c71096880efd0e95f339c787f21ba"
+    }
+  }
+}

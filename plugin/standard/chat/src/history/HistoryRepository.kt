@@ -1,0 +1,394 @@
+package com.mindtravel.reduction.feature.chat.data
+
+import androidx.annotation.CheckResult
+import com.mindtravel.reduction.core.journal.PersonalLog
+import com.mindtravel.reduction.personal.*
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/** User-visible messages live in the personal library. Routing and retry data stay device-local. */
+class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
+    private val diagnosticsProvider: () -> com.mindtravel.reduction.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.diagnostics.DiagnosticLog.current }) {
+    enum class SaveResult { SAVED, FAILED }
+    enum class VoiceSaveResult { SAVED, ALREADY_SAVED, CONFLICT, CLEARED, FAILED }
+    data class VoiceSubmission(val id: String, val signature: String) {
+        init {
+            require(id.length in 1..128 && id.isNotBlank() && id.none(Char::isISOControl))
+            require(signature.matches(Regex("[0-9a-f]{64}")))
+        }
+        private val key = key(id)
+        val messageId = "voice-$key"
+        internal val receiptKey = "history.voice.receipt.$key"
+        internal companion object {
+            fun key(id: String) = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(id.encodeToByteArray(throwOnInvalidSequence = true)).joinToString("") { "%02x".format(it) }
+        }
+    }
+    internal val checkpoint = ContextCheckpoint(checkpointFile)
+
+    data class Original(val name: String, val mime: String, val bytes: ByteArray)
+    data class Entry(val id: String, val role: String, val content: String, val at: Long,
+                     val shown: String? = null, val retrySession: String? = null,
+                     val authoredText: String? = null, val originals: List<Original> = emptyList()) {
+        init {
+            require(id.isNotBlank() && role in setOf("user", "assistant"))
+            require(retrySession == null || retrySession.isNotBlank())
+        }
+        val visible: String get() = shown ?: content
+        internal fun persisted() = copy(originals = emptyList(), authoredText = null)
+    }
+    data class Snapshot(val entries: List<Entry>, val clearedAt: Long, val chiefDeliveryReceipts: Set<String>) {
+        init { require(entries.map { it.id }.toSet().size == entries.size) { "重复的消息 ID" } }
+    }
+
+    interface Writer {
+        @CheckResult fun save(snapshot: Snapshot, clear: Boolean, diagnosticEvents: List<JSONObject> = emptyList()): SaveResult
+        @CheckResult fun saveVoice(snapshot: Snapshot, submission: VoiceSubmission, diagnosticEvents: List<JSONObject> = emptyList()): VoiceSaveResult
+    }
+
+    /** This device's conversation identity is stable across process restarts and never synced. */
+    fun diagnosticConversationId(): String = store.transaction {
+        meta("diagnostics.conversation.v2") ?: java.util.UUID.randomUUID().toString().also {
+            setMeta("diagnostics.conversation.v2", it)
+        }
+    }
+
+    private fun PersonalTransaction.queueDiagnostics(events: List<JSONObject>) {
+        if (events.isEmpty()) return
+        val pending = JSONObject(meta(DIAGNOSTIC_OUTBOX) ?: "{}")
+        var sequence = meta("diagnostics.outbox.sequence.v2")?.toLong() ?: 0L
+        for (event in events) {
+            val id = event.getString("eventId")
+            val previous = meta("diagnostics.receipt.v2." + id)?.let(::JSONObject)
+            check(previous == null || com.mindtravel.reduction.diagnostics.DiagnosticLog.samePreparedFacts(previous,event)) { "Conflicting diagnostic transaction identity" }
+            if (!pending.has(id)) pending.put(id, JSONObject().put("sequence", ++sequence).put("event", event))
+            // This receipt is committed with the history, and survives successful outbox delivery.
+            setMeta("diagnostics.receipt.v2." + id, event.toString())
+            val refs = event.optJSONObject("businessRefs")
+            refs?.optString("messageId")?.takeIf(String::isNotBlank)?.let { messageId ->
+                setMeta("diagnostics.message.v2." + messageId, refs.toString())
+            }
+        }
+        setMeta(DIAGNOSTIC_OUTBOX, pending.toString())
+        setMeta("diagnostics.outbox.sequence.v2", sequence.toString())
+    }
+
+    /** Publish committed facts only. A failed write leaves the local transaction outbox intact. */
+    internal fun diagnosticLog() = diagnosticsProvider()
+    internal fun diagnosticMessageRefs(messageId: String): JSONObject? = store.transaction {
+        meta("diagnostics.message.v2." + messageId)?.let(::JSONObject)
+    }
+
+    fun drainDiagnostics(log: com.mindtravel.reduction.diagnostics.DiagnosticLog? = diagnosticsProvider()): Int {
+        if (log == null) return 0
+        return try {
+            val pending = store.transaction { JSONObject(meta(DIAGNOSTIC_OUTBOX) ?: "{}") }
+            var delivered = 0
+            val ids = pending.keys().asSequence().toList().sortedBy { pending.getJSONObject(it).getLong("sequence") }
+            for (id in ids) {
+                val event = pending.getJSONObject(id).getJSONObject("event")
+                if (log.publish(event) == null) break
+                store.transaction {
+                    val current = JSONObject(meta(DIAGNOSTIC_OUTBOX) ?: "{}")
+                    val currentEvent = current.optJSONObject(id)?.optJSONObject("event")
+                    if (currentEvent != null && com.mindtravel.reduction.diagnostics.DiagnosticLog.samePreparedFacts(currentEvent,event)) {
+                        current.remove(id)
+                        setMeta(DIAGNOSTIC_OUTBOX, current.takeIf { it.length() > 0 }?.toString())
+                    }
+                }
+                delivered++
+            }
+            delivered
+        } catch (_: Exception) { 0 }
+    }
+
+    internal fun pendingDiagnosticEvents(): List<JSONObject> = store.transaction {
+        val pending = JSONObject(meta(DIAGNOSTIC_OUTBOX) ?: "{}")
+        pending.keys().asSequence().map { pending.getJSONObject(it) }.sortedBy { it.getLong("sequence") }
+            .map { it.getJSONObject("event") }.toList()
+    }
+
+    fun diagnosticEvidence(request: JSONObject): JSONObject = store.transaction {
+        if (request.optString("eventType") == "conversation.submission.finished" && request.optJSONObject("data")?.optString("result") == "duplicate") {
+            val data = request.getJSONObject("data")
+            val refs = request.getJSONObject("businessRefs")
+            val messageId = data.optString("messageId")
+            if (!messageId.matches(Regex("voice-[a-f0-9]{64}")) || refs.optString("originMessageId") != messageId ||
+                data.optString("receiptResult") != VoiceSaveResult.ALREADY_SAVED.name) return@transaction JSONObject().put("verified", false)
+            val stored = meta("history.voice.receipt." + messageId.removePrefix("voice-"))?.split('\n')
+            val originalRefs = meta("diagnostics.message.v2." + messageId)?.let(::JSONObject)
+            val sameConversation = originalRefs == null || originalRefs.optString("conversationId") == refs.optString("conversationId")
+            val verified = stored?.size == 2 && stored[1] == data.optString("submissionSignature") && sameConversation
+            return@transaction JSONObject().put("verified", verified).apply {
+                if (verified) put("evidence", JSONObject().put("kind", "original_voice_submission_receipt")
+                    .put("messageId", messageId).put("signature", stored!![1]).put("receiptEpoch", stored[0].toLong())
+                    .put("currentEpoch", voiceEpoch()).put("messagePresentNow", message(MessageId(messageId)) != null))
+            }
+        }
+        val id = request.getString("eventId")
+        val saved = meta("diagnostics.receipt.v2." + id)?.let(::JSONObject)
+        val expected = request.optJSONObject("dataRef")?.optString("sha256")
+        val record = request.optJSONObject("record")
+        var verified = saved != null && saved.optString("eventType") == request.optString("eventType") &&
+            !expected.isNullOrBlank() && saved.optJSONObject("dataRef")?.optString("sha256") == expected &&
+            record != null && com.mindtravel.reduction.diagnostics.DiagnosticLog.sameCommittedFacts(saved,record)
+        if (verified && request.optString("eventType") == "notification.closed") {
+            val refs = request.getJSONObject("businessRefs")
+            val data = request.getJSONObject("data")
+            val key = "diagnostics.notification.closed.v2." + com.mindtravel.reduction.model.chat.DiagnosticMaterials.digest(
+                JSONArray(listOf(refs.getString("deliveryId"), refs.optString("recipientSource").takeIf(String::isNotBlank))).toString())
+            val receipt = meta(key)?.let(::JSONObject)
+            val events = receipt?.optJSONArray("eventIds")
+            verified = data.optString("reason") == "cleared" && receipt != null &&
+                events != null && (0 until events.length()).any { events.optString(it) == id } &&
+                receipt.optString("originMessageId") == refs.optString("originMessageId") &&
+                receipt.optString("targetSource") == refs.optString("targetSource") &&
+                receipt.optString("recipientSource") == refs.optString("recipientSource") &&
+                receipt.getLong("originAt") == data.optLong("originAt", -1) &&
+                receipt.getLong("clearedAt") == data.optLong("clearedAt", -1) &&
+                receipt.getLong("originAt") <= receipt.getLong("clearedAt")
+        }
+        JSONObject().put("verified", verified).apply {
+            if (verified) put("evidence", JSONObject().put("kind",
+                if (request.optString("eventType").startsWith("draft.")) "browser_storage_observation_receipt" else "personal_transaction_receipt")
+                .put("eventId", id).put("dataRef", saved!!.getJSONObject("dataRef")))
+        }
+    }
+
+    fun diagnosticObservationStatus(eventId: String, fingerprint: String): Boolean? = store.transaction {
+        meta("diagnostics.receipt.v2." + eventId)?.let(::JSONObject)?.getJSONObject("businessRefs")
+            ?.optString("browserEventFingerprint")?.let { it == fingerprint }
+    }
+
+    fun recordDraftObservations(events: List<JSONObject>): Boolean = try {
+        require(events.map { it.getString("eventType") }.let { types -> types.size == 3 && types.first() == "trace.started" &&
+            types[1] in setOf("draft.saved", "draft.restored", "draft.failed") && types.last() == "trace.finished" })
+        store.transaction { queueDiagnostics(events) }
+        drainDiagnostics()
+        true
+    } catch (_: Exception) { false }
+
+    /** Clearing is a user business decision. Read the committed cutoff again inside the receipt transaction. */
+    fun recordClearedNotification(deliveryId: String, originMessageId: String, originAt: Long, targetSource: String?,
+                                  recipientSource: String?, prepare: (Long) -> List<JSONObject>): Boolean = try {
+        val recorded = store.transaction {
+            val key = "diagnostics.notification.closed.v2." + com.mindtravel.reduction.model.chat.DiagnosticMaterials.digest(
+                JSONArray(listOf(deliveryId, recipientSource)).toString())
+            val prior = meta(key)?.let(::JSONObject)
+            if (prior != null) return@transaction prior.getString("originMessageId") == originMessageId && prior.getLong("originAt") == originAt &&
+                prior.optString("targetSource") == targetSource.orEmpty() && prior.optString("recipientSource") == recipientSource.orEmpty()
+            val cutoff = JSONObject(meta("history.header") ?: "{}").optLong("clearedAt")
+            if (originAt <= 0 || originAt > cutoff) false
+            else {
+                val events = prepare(cutoff)
+                require(events.all { it.getString("eventType") == "notification.closed" })
+                queueDiagnostics(events)
+                setMeta(key, JSONObject().put("originMessageId",originMessageId).put("originAt",originAt).put("clearedAt",cutoff)
+                    .put("targetSource",targetSource.orEmpty()).put("recipientSource",recipientSource.orEmpty())
+                    .put("eventIds",JSONArray(events.map { it.getString("eventId") })).toString())
+                true
+            }
+        }
+        if (recorded) drainDiagnostics()
+        recorded
+    } catch (_: Exception) { false }
+
+    private companion object { const val DIAGNOSTIC_OUTBOX = "diagnostics.outbox.v2" }
+
+    private fun PersonalTransaction.voiceEpoch(): Long = meta("history.voice.epoch")?.toLong()?.also { require(it >= 0) } ?: 0L
+
+    private fun PersonalTransaction.lookupVoiceReceipt(submission: VoiceSubmission): VoiceSaveResult? {
+        val stored = meta(submission.receiptKey) ?: return null
+        val parts = stored.split('\n')
+        check(parts.size == 2 && parts[1].matches(Regex("[0-9a-f]{64}"))) { "Invalid voice submission receipt" }
+        if (parts[1] != submission.signature) return VoiceSaveResult.CONFLICT
+        return if (parts[0].toLong() != voiceEpoch() || message(MessageId(submission.messageId)) == null)
+            VoiceSaveResult.CLEARED else VoiceSaveResult.ALREADY_SAVED
+    }
+
+    /** Small local receipts survive a history clear and are excluded from personal sync/export. */
+    fun voiceStatus(submission: VoiceSubmission): VoiceSaveResult? = store.transaction { lookupVoiceReceipt(submission) }
+    data class SavedSkillTurn(val imageHash: String?, val answer: String?)
+
+    fun savedSkillTurn(id: String): SavedSkillTurn? = store.transaction {
+        val key = VoiceSubmission.key(id)
+        val receipt = meta("history.voice.receipt.$key") ?: return@transaction null
+        if (receipt.substringBefore('\n') != voiceEpoch().toString()) return@transaction SavedSkillTurn(null,null)
+        val original = message(MessageId("voice-$key"))?.attachments?.singleOrNull()
+            ?: return@transaction SavedSkillTurn(null,null)
+        val answer = message(MessageId("skill-reply-$id"))?.takeIf { it.role == "assistant" }?.content
+        SavedSkillTurn(original.content.value,answer)
+    }
+
+    private fun tieOrder(entries: List<Entry>) = JSONObject().apply {
+        entries.groupBy { it.at }.values.filter { it.size > 1 }.forEach { group ->
+            group.forEachIndexed { rank, row -> put(row.id, rank) }
+        }
+    }
+
+    private fun PersonalTransaction.writeEntry(row: Entry, previous: Entry?) {
+        val id = MessageId(row.id)
+        val privateKey = "history.local." + row.id
+        if (row.id.startsWith("chief-result-")) {
+            val results = JSONObject(meta("history.results") ?: "{}")
+            results.put(row.id, JSONObject().put("id", row.id).put("role", row.role)
+                .put("content", row.content).put("at", row.at))
+            setMeta("history.results", results.toString())
+            return
+        }
+        val existing = message(id)
+        if (previous?.retrySession != null && row.retrySession == null) {
+            val saved = meta(privateKey)?.let(::JSONObject)
+            check(existing?.content == previous.visible && saved?.optString("retrySession") == previous.retrySession) {
+                "答复已变化或已由其他执行者处理"
+            }
+        }
+        if (previous != null && existing?.content != previous.visible) return
+        val extra = JSONObject()
+        if (row.visible != row.content) extra.put("modelContent", row.content)
+        row.retrySession?.let { extra.put("retrySession", it) }
+        if (extra.length() > 0) extra.put("visible", row.visible)
+        setMeta(privateKey, extra.takeIf { it.length() > 0 }?.toString())
+        val attachments = existing?.attachments?.takeIf { it.isNotEmpty() } ?: row.originals.map { original ->
+            require(original.name.isNotBlank() && original.name !in setOf(".", "..") &&
+                original.name.none { it == '/' || it == '\\' || it.isISOControl() }) { "消息附件文件名无效" }
+            AttachmentRef(AttachmentId.new(), original.name, original.mime, putBlob(original.bytes.inputStream()))
+        }
+        val next = PersonalMessage(id, row.role, row.visible, row.at, attachments)
+        if (existing != next) put(next)
+    }
+
+    fun original(messageId: String, attachmentId: String): Pair<String, java.io.InputStream>? {
+        val message = store.transaction { message(MessageId(messageId)) } ?: return null
+        val ref = message.attachments.find { it.id.value == attachmentId } ?: return null
+        return ref.mediaType to store.openOriginal(ref.id)
+    }
+
+    /** Read originals only when this line is selected for a model request. */
+    internal fun markdownFiles(messageId: String): Lazy<String> = lazy {
+        val message = requireNotNull(store.transaction { message(MessageId(messageId)) })
+        val files = message.attachments.filter { it.mediaType == ChatUpload.MARKDOWN }.map { ref ->
+            val text = store.openOriginal(ref.id).use { it.readBytes() }.decodeToString(throwOnInvalidSequence = true)
+            JSONObject().put("name", ref.filename).put("mediaType", ref.mediaType).put("text", text)
+        }
+        check(files.isNotEmpty()) { "消息附件无法读取" }
+        "用户随消息附上的文件资料（JSON）：\n" + JSONArray(files)
+    }
+
+    /** Add attachment labels at the Web boundary, after the typed history has been rendered. */
+    fun addAttachmentInfo(transcript: JSONArray): JSONArray = store.transaction {
+        for (index in 0 until transcript.length()) {
+            val row = transcript.getJSONObject(index)
+            meta("diagnostics.message.v2." + row.getString("id"))?.let(::JSONObject)?.let { refs ->
+                if (refs.optString("conversationId").isNotBlank() && refs.optString("originMessageId").isNotBlank())
+                    row.put("diagnostic", JSONObject().put("conversationId", refs.getString("conversationId"))
+                        .put("originMessageId", refs.getString("originMessageId"))
+                        .put("contentDigest", com.mindtravel.reduction.model.chat.DiagnosticMaterials.digest(row.getString("content"))))
+            }
+            val attachments = message(MessageId(row.getString("id")))?.attachments.orEmpty()
+            if (attachments.isNotEmpty()) row.put("attachments", JSONArray(attachments.map {
+                JSONObject().put("id", it.id.value).put("name", it.filename).put("mime", it.mediaType)
+            }))
+        }
+        transcript
+    }
+
+    /** Only an explicit clear sets this marker, in the same transaction as the message tombstones. */
+    fun finishJournalClear(journal: PersonalLog?): Boolean {
+        if (journal == null) return true
+        return try {
+            val cutoff = store.transaction { meta("history.pendingJournalClear") } ?: return true
+            journal.clearMessages(cutoff.toLong())
+            store.transaction {
+                if (meta("history.pendingJournalClear") == cutoff) setMeta("history.pendingJournalClear", null)
+            }
+            true
+        } catch (_: Exception) { false }
+    }
+
+    @Synchronized fun load(restore: (Snapshot) -> Unit): Writer {
+        drainDiagnostics()
+        var epoch = 0L
+        val saved = store.transaction {
+            epoch = voiceEpoch()
+            val entries = messages().map { message ->
+                val local = meta("history.local." + message.id.value)?.let(::JSONObject)
+                    ?.takeIf { it.optString("visible") == message.content }
+                val names = message.attachments.filter { it.mediaType == ChatUpload.MARKDOWN }.map { it.filename }
+                val modelContent = local?.opt("modelContent") as? String
+                val retry = local?.opt("retrySession") as? String
+                Entry(message.id.value, message.role, modelContent ?: message.content, message.at,
+                    shown = message.content.takeIf { modelContent != null || retry != null }, retrySession = retry,
+                    authoredText = names.takeIf { it.isNotEmpty() }?.let { ChatUpload.authoredText(message.content, it) })
+            }.toMutableList()
+            val results = JSONObject(meta("history.results") ?: "{}")
+            for (key in results.keys()) {
+                val row = results.getJSONObject(key)
+                entries += Entry(row.getString("id"), row.getString("role"), row.getString("content"), row.getLong("at"))
+            }
+            val order = JSONObject(meta("history.tieOrder") ?: "{}")
+            val header = JSONObject(meta("history.header") ?: "{}")
+            val receipts = header.optJSONArray("chiefDeliveryReceipts")
+            Snapshot(entries.sortedWith(compareBy({ it.at }, { order.optInt(it.id, Int.MAX_VALUE) }, { it.id })),
+                header.optLong("clearedAt"), receipts?.let { (0 until it.length()).map(it::getString).toSet() }.orEmpty())
+        }
+        restore(saved)
+        var previous = saved.entries.associate { it.id to it.persisted() }
+        return object : Writer {
+            private fun PersonalTransaction.writeSnapshot(snapshot: Snapshot, clear: Boolean, byId: Map<String, Entry>) {
+                if (clear) {
+                    check(snapshot.entries.isEmpty() && snapshot.chiefDeliveryReceipts.isEmpty())
+                    for (id in previous.keys) {
+                        if (!id.startsWith("chief-result-")) deleteMessage(MessageId(id))
+                        setMeta("history.local." + id, null)
+                    }
+                    setMeta("history.results", null)
+                    setMeta("history.pendingJournalClear", snapshot.clearedAt.toString())
+                } else for (row in snapshot.entries) {
+                    val old = previous[row.id]
+                    if (old != byId[row.id]) writeEntry(row, old)
+                }
+                setMeta("history.tieOrder", tieOrder(snapshot.entries).toString())
+                setMeta("history.header", JSONObject().put("clearedAt", snapshot.clearedAt)
+                    .put("chiefDeliveryReceipts", JSONArray(snapshot.chiefDeliveryReceipts.sorted())).toString())
+            }
+
+            @Synchronized override fun save(snapshot: Snapshot, clear: Boolean, diagnosticEvents: List<JSONObject>): SaveResult = try {
+                val byId = snapshot.entries.associate { it.id to it.persisted() }
+                val committedEpoch = store.transaction {
+                    val next = if (clear) Math.addExact(voiceEpoch(), 1) else epoch
+                    if (clear) setMeta("history.voice.epoch", next.toString())
+                    writeSnapshot(snapshot,clear,byId)
+                    queueDiagnostics(diagnosticEvents)
+                    if (clear) setMeta("diagnostics.conversation.v2", java.util.UUID.randomUUID().toString())
+                    next
+                }
+                previous = byId
+                epoch = committedEpoch
+                drainDiagnostics()
+                SaveResult.SAVED
+            } catch (_: Exception) { SaveResult.FAILED }
+
+            @Synchronized override fun saveVoice(snapshot: Snapshot, submission: VoiceSubmission, diagnosticEvents: List<JSONObject>): VoiceSaveResult = try {
+                val byId = snapshot.entries.associate { it.id to it.persisted() }
+                check(snapshot.entries.lastOrNull()?.let { it.id == submission.messageId && it.role == "user" } == true)
+                val result = store.transaction {
+                    lookupVoiceReceipt(submission)?.let { return@transaction it }
+                    if (voiceEpoch() != epoch) {
+                        setMeta(submission.receiptKey, "$epoch\n${submission.signature}")
+                        return@transaction VoiceSaveResult.CLEARED
+                    }
+                    if (message(MessageId(submission.messageId)) != null) return@transaction VoiceSaveResult.CONFLICT
+                    writeSnapshot(snapshot,false,byId)
+                    setMeta(submission.receiptKey, "$epoch\n${submission.signature}")
+                    queueDiagnostics(diagnosticEvents)
+                    VoiceSaveResult.SAVED
+                }
+                if (result == VoiceSaveResult.SAVED) previous = byId
+                if (result == VoiceSaveResult.SAVED) drainDiagnostics()
+                result
+            } catch (_: Exception) { VoiceSaveResult.FAILED }
+        }
+    }
+}

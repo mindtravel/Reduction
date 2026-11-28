@@ -1,0 +1,137 @@
+export const bridgeMethods = {
+    loadAppearance: ['string'],
+    setAppearance: ['boolean', 'string', 'string'],
+    installedModelProviders: ['string'],
+    capabilitySettings: ['string', 'string'],
+    mikaPhoneSettings: ['string', 'string'],
+    loadSettings: ['string'],
+    saveSettings: ['boolean', 'string'],
+    getPetLongPressSettings: ['string'],
+    setPetLongPress: ['boolean', 'string'],
+    loadHistory: ['string'],
+    chatPageState: ['boolean', 'string'],
+    acknowledgeChatRender: ['boolean', 'string'],
+    recordChatDraft: ['boolean', 'string'],
+    clearHistory: ['boolean'],
+    requestMicPermission: ['void'],
+    hasMicPermission: ['boolean'],
+    beginCapture: ['void', 'string'],
+    submitCapture: ['void', 'string'],
+    discardCapture: ['void', 'string'],
+    voiceState: ['string'],
+    voiceFinish: ['void'],
+    voiceCancel: ['void'],
+    speak: ['void', 'string', 'string'],
+    previewVoice: ['void', 'string', 'string', 'string'],
+    stopSpeaking: ['void'],
+    clearAudioCache: ['string'],
+    agentActivity: ['string'],
+    taskRead: ['void', 'string', 'string', 'string'],
+    agentActivityHistory: ['string'],
+    agentActivityDetail: ['string', 'string'],
+    personalLog: ['string', 'string'],
+    personalLogSessions: ['string'],
+    personalLogCurrent: ['string'],
+    personalLogLocation: ['string'],
+    listCards: ['string'],
+    startPdfTranslation: ['string', 'string'],
+    pollPdfTranslation: ['string', 'string'],
+    cancelPdfTranslation: ['void', 'string'],
+    importCard: ['string', 'string'],
+    cardComponents: ['string', 'string'],
+    cardSuggestions: ['string', 'string'],
+    addCardSuggestion: ['string', 'string', 'string'],
+    resolveCardSuggestion: ['boolean', 'string', 'string'],
+    readCard: ['string', 'string'],
+    canShareCard: ['boolean', 'string'],
+    cardPurpose: ['string', 'string'],
+    reviewCardConflict: ['void', 'string', 'string'],
+    exportCard: ['string', 'string', 'string'],
+    cardExportFormats: ['string'],
+    cardWriteScope: ['string'],
+    cardEditorSnapshot: ['string', 'string'],
+    submitCardWrite: ['string', 'string'],
+    resolveCardLink: ['string', 'string'],
+    listTrashedCards: ['string'],
+    attachCardFile: ['boolean', 'string', 'string', 'string'],
+    stageCardAttachment: ['string', 'string', 'string', 'string'],
+    releaseCardAttachment: ['boolean', 'string'],
+    attachTextFile: ['boolean', 'string', 'string', 'string'],
+    articleTemplate: ['string'],
+    projectPublicCard: ['string', 'string'],
+    publicCardCopy: ['string', 'string'],
+    publicCardPrivacy: ['string', 'string'],
+    saveCardPage: ['boolean', 'string', 'int', 'string'],
+    cardPages: ['int', 'string'],
+    memoView: ['string'],
+    setMemoDone: ['boolean', 'int', 'boolean'],
+    askForExactAlarms: ['boolean'],
+    askForNotifications: ['boolean'],
+    floatingCard: ['string'],
+    floatCard: ['boolean', 'string'],
+    submitVoice: ['boolean', 'string', 'string', 'string'],
+    submitText: ['boolean', 'string'],
+    retryTaskAnswer: ['boolean', 'string'],
+    submitPictures: ['boolean', 'string', 'string'],
+    pcConnect: ['void'],
+    pcConnected: ['boolean'],
+    pcState: ['string'],
+    pcConnectionStatus: ['string'],
+    pcLibraryState: ['string'],
+    pcLibraryStatus: ['string'],
+    pcPublish: ['void'],
+    pcInfo: ['void', 'string'],
+    pcExec: ['void', 'string', 'string'],
+    pcPublicKey: ['string'],
+    pcConfirmHostKey: ['void', 'string', 'string', 'int', 'string', 'string'],
+    checkUpdate: ['void'],
+    installUpdate: ['void'],
+    updateState: ['string'],
+    updateVersion: ['string'],
+    vibrate: ['void', 'int'],
+    requestBluetoothPermission: ['void'],
+    copyText: ['void', 'string'],
+    getAppInfo: ['string'],
+    shareDiagnostics: ['void'],
+    setWakeWordEnabled: ['boolean', 'boolean'],
+    cardDraftSnapshot: ['boolean', 'string', 'string', 'string'],
+    cardSourceShortcuts: ['string'],
+    cardSourceFolders: ['string'],
+    listCardSource: ['string', 'string', 'string'],
+    readCardSource: ['string', 'string', 'string'],
+    saveCardSource: ['string', 'string', 'string', 'string', 'string'],
+    showCardSource: ['boolean', 'string', 'string'],
+    revealCardPath: ['boolean', 'string'],
+};
+/** Methods shared by the two JVM desktops and absent from the Android WebView. */
+export const desktopOnlyMethods = [
+    'agentActivity', 'agentActivityHistory', 'agentActivityDetail', 'retryTaskAnswer',
+    'cardDraftSnapshot', 'cardSourceShortcuts', 'cardSourceFolders', 'listCardSource',
+    'readCardSource', 'saveCardSource', 'showCardSource', 'revealCardPath',
+];
+/** Android capabilities with no equivalent desktop action. */
+export const androidOnlyMethods = [
+    'publicCardPrivacy', 'capabilitySettings', 'mikaPhoneSettings',
+    'getPetLongPressSettings', 'setPetLongPress', 'hasMicPermission',
+    'taskRead', 'askForExactAlarms', 'askForNotifications', 'pcInfo', 'pcExec', 'pcConfirmHostKey', 'pcLibraryState', 'pcLibraryStatus', 'pcConnectionStatus',
+];
+function isField(value, type) {
+    if (type === 'int')
+        return typeof value === 'number' && Number.isInteger(value)
+            && value >= -2147483648 && value <= 2147483647;
+    if (type === 'void')
+        return value === undefined;
+    return typeof value === type;
+}
+export function checkBridgeArgs(method, args) {
+    if (!Object.prototype.hasOwnProperty.call(bridgeMethods, method))
+        throw new TypeError(`Unknown bridge method ${method}`);
+    const [, ...fields] = bridgeMethods[method];
+    if (fields.length !== args.length || fields.some((type, index) => !isField(args[index], type))) {
+        throw new TypeError(`Invalid arguments for bridge method ${method}`);
+    }
+}
+export function checkBridgeResult(method, result) {
+    if (!isField(result, bridgeMethods[method][0]))
+        throw new TypeError(`Invalid result for bridge method ${method}`);
+}

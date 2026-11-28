@@ -1,0 +1,199 @@
+{
+  "entry": {
+    "dock": true,
+    "entry": true,
+    "entryText": "调试",
+    "queue": {
+      "order": [
+        "待审甲",
+        "待审乙",
+        "待审丙"
+      ],
+      "index": 0,
+      "total": 3,
+      "name": "待审甲",
+      "open": false,
+      "camera": false,
+      "status": ""
+    }
+  },
+  "open": {
+    "open": true,
+    "visible": true,
+    "badge": "未开启",
+    "placeholder": "摄像头未开启",
+    "source": "任务155 review.js（同一路摄像头）",
+    "logEmpty": true
+  },
+  "live": {
+    "camera": true,
+    "badge": "摄像头开启",
+    "liveClass": true,
+    "width": 320,
+    "height": 240,
+    "trackStates": [
+      "live"
+    ],
+    "placeholderHidden": true,
+    "gaze": "等待注视（未检测到人脸）",
+    "gesture": "等待手势",
+    "queue": "1/3 · 待审甲"
+  },
+  "events": {
+    "gaze": "注视中 · 待审甲 · 1.3s 前",
+    "gesture": "张掌 · 378ms 前",
+    "queue": "1/3 · 待审甲",
+    "rows": [
+      {
+        "time": "00:20:19.442",
+        "what": "张掌 ×2",
+        "act": "收起当前卡片",
+        "queue": "1/3 · 待审甲"
+      },
+      {
+        "time": "00:20:19.216",
+        "what": "向左挥手",
+        "act": "翻到上一张《待审甲》",
+        "queue": "1/3 · 待审甲"
+      },
+      {
+        "time": "00:20:18.988",
+        "what": "向右挥手",
+        "act": "翻到下一张《待审乙》",
+        "queue": "2/3 · 待审乙"
+      },
+      {
+        "time": "00:20:18.763",
+        "what": "捏合",
+        "act": "打开《待审甲》",
+        "queue": "1/3 · 待审甲"
+      },
+      {
+        "time": "00:20:18.561",
+        "what": "注视",
+        "act": "高亮待审卡《待审甲》",
+        "queue": "1/3 · 待审甲"
+      }
+    ],
+    "snapshot": {
+      "open": true,
+      "camera": true,
+      "queue": {
+        "index": 0,
+        "total": 3,
+        "name": "待审甲"
+      },
+      "gaze": {
+        "at": 1795306818561,
+        "card": "待审甲"
+      },
+      "gesture": {
+        "name": "palm",
+        "at": 1795306819442
+      },
+      "events": [
+        {
+          "at": 1795306818561,
+          "name": "look",
+          "label": "注视",
+          "text": "看向 待审甲",
+          "card": "待审甲",
+          "count": 1,
+          "action": "高亮待审卡《待审甲》",
+          "queue": "1/3 · 待审甲"
+        },
+        {
+          "at": 1795306818763,
+          "name": "pinch",
+          "label": "捏合",
+          "text": "捏合：打开",
+          "card": "",
+          "count": 1,
+          "action": "打开《待审甲》",
+          "queue": "1/3 · 待审甲"
+        },
+        {
+          "at": 1795306818988,
+          "name": "wave-right",
+          "label": "向右挥手",
+          "text": "挥右：下一张",
+          "card": "",
+          "count": 1,
+          "action": "翻到下一张《待审乙》",
+          "queue": "2/3 · 待审乙"
+        },
+        {
+          "at": 1795306819216,
+          "name": "wave-left",
+          "label": "向左挥手",
+          "text": "挥左：上一张",
+          "card": "",
+          "count": 1,
+          "action": "翻到上一张《待审甲》",
+          "queue": "1/3 · 待审甲"
+        },
+        {
+          "at": 1795306819442,
+          "name": "palm",
+          "label": "张掌",
+          "text": "已收起",
+          "card": "",
+          "count": 2,
+          "action": "收起当前卡片",
+          "queue": "1/3 · 待审甲"
+        }
+      ]
+    }
+  },
+  "stopped": {
+    "camera": false,
+    "badge": "未开启",
+    "placeholder": "摄像头未开启",
+    "videoStream": true,
+    "reviewVideoStream": true,
+    "tracks": [
+      "ended"
+    ],
+    "notice": "摄像头已关闭"
+  },
+  "closed": {
+    "open": false,
+    "hidden": true
+  },
+  "errors": [],
+  "permission": {
+    "camera": false,
+    "badge": "未开启",
+    "notice": "摄像头权限被拒绝，请在系统或应用里允许",
+    "noticeHidden": false,
+    "placeholder": "摄像头未开启",
+    "gaze": "摄像头未开启",
+    "startDisabled": false,
+    "stopDisabled": true
+  },
+  "permissionErrors": [],
+  "noCamera": {
+    "camera": false,
+    "badge": "未开启",
+    "notice": "没有找到可用的摄像头",
+    "noticeHidden": false,
+    "placeholder": "摄像头未开启",
+    "gaze": "摄像头未开启",
+    "startDisabled": false,
+    "stopDisabled": true
+  },
+  "noCameraErrors": [],
+  "noReview": {
+    "source": "未加载任务155 review.js",
+    "gaze": "无识别数据",
+    "gesture": "无识别数据",
+    "queue": "无队列数据",
+    "startDisabled": true,
+    "logEmpty": true
+  },
+  "noReviewEntry": {
+    "fallback": true,
+    "dock": false
+  },
+  "noReviewErrors": []
+}

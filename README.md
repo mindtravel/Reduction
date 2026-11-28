@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.png" alt="Reduction-JARVIS for Everyone" width="100%" />
+  <img src="docs/assets/banner.png" alt="Reduction-JARVIS for Everyone" width="100%" />
 </p>
 
 <h1 align="center">Reduction-智能随身助手</h1>
@@ -7,10 +7,10 @@
 中文 · [English](README.en.md)
 
 <p align="center">
-  <img src="docs/badges/android.svg" alt="Android 8.0 及以上" />
-  <img src="docs/badges/arm64.svg" alt="arm64" />
-  <img src="docs/badges/windows.svg" alt="Windows + WSL" />
-  <img src="docs/badges/mit.svg" alt="MIT" />
+  <img src="docs/assets/badges/android.svg" alt="Android 8.0 及以上" />
+  <img src="docs/assets/badges/arm64.svg" alt="arm64" />
+  <img src="docs/assets/badges/windows.svg" alt="Windows + WSL" />
+  <img src="docs/assets/badges/mit.svg" alt="MIT" />
 </p>
 
 Reduction回答一个问题：我们有可能轻松地、可靠地控制比从前多得多的智能吗？
@@ -28,10 +28,10 @@ Reduction回答一个问题：我们有可能轻松地、可靠地控制比从�
 
 <table>
   <tr>
-    <td align="center" valign="bottom"><img src="docs/opening-animation.gif" width="130" alt="启动动画" /></td>
-    <td align="center" valign="bottom"><img src="tools/ui-preview/screenshots/08-tool-trace.png" width="130" alt="对话" /></td>
-    <td align="center" valign="bottom"><img src="tools/ui-preview/screenshots/13-card-list.png" width="130" alt="卡片" /></td>
-    <td align="center" valign="bottom"><img src="docs/pet.png" width="130" alt="电脑桌宠" /></td>
+    <td align="center" valign="bottom"><img src="docs/assets/opening-animation.gif" width="130" alt="启动动画" /></td>
+    <td align="center" valign="bottom"><img src="dev/checks/plugin/standard/ui/screenshots/08-tool-trace.png" width="130" alt="对话" /></td>
+    <td align="center" valign="bottom"><img src="dev/checks/plugin/standard/ui/screenshots/13-card-list.png" width="130" alt="卡片" /></td>
+    <td align="center" valign="bottom"><img src="docs/assets/pet.png" width="130" alt="电脑桌宠" /></td>
   </tr>
   <tr>
     <td align="center"><sub>启动动画</sub></td>
@@ -47,7 +47,7 @@ Reduction回答一个问题：我们有可能轻松地、可靠地控制比从�
 
 ## 能做什么
 
-[**CARD · Reduction 卡片协议**](docs/html-components.md) 包含组件写法、AI 调用示例、附件与导出约定。
+[**CARD · Reduction 卡片协议**](docs/plugin/standard/cards/format/html-components.md) 包含组件写法、AI 调用示例、附件与导出约定。
 
 | | |
 | :-- | :-- |
@@ -78,17 +78,17 @@ Reduction回答一个问题：我们有可能轻松地、可靠地控制比从�
 
 ```bash
 cp local.env.example local.env     # 填 JDK 17 和 Android SDK 的位置
-tools/models/fetch-models.sh       # 取语音运行库和唤醒词模型（有几十 MB，不入库）
-./build.sh                         # 得到 dist/Reduction-v<版本>.apk
+dev/build/models/fetch-models.sh       # 取语音运行库和唤醒词模型（有几十 MB，不入库）
+./scripts/build-android.sh                         # 得到 dist/Reduction-v<版本>.apk
 ```
 
 需要授予录音机常驻、悬浮窗等较高权限
 
 ### Windows、WSL 与 Linux 桌面
 
-两种桌面部署共用卡片和对话界面。**Windows** 桌宠通过 WebView2 连接本机 Java 后端。使用 [PowerShell 安装脚本](desktop/install-windows.ps1) 时，指定桌面发行包的库目录和 Windows Java 17 可执行文件。安装后，桌面快捷方式和登录自启均从 Windows 启动后端。
+两种桌面部署共用卡片和对话界面。**Windows** 桌宠通过 WebView2 连接本机 Java 后端。使用 [PowerShell 安装脚本](platform/windows/install-package.ps1) 时，指定桌面发行包的库目录和 Windows Java 17 可执行文件。安装后，桌面快捷方式和登录自启均从 Windows 启动后端。
 
-**WSL 或 Linux** 用户可先运行 `./gradlew :desktop:installDist` 构建桌面发行包，再在图形会话中运行 `desktop/open-panel.sh`。脚本会启动用户服务，并用 Linux 版 Chrome 或 Chromium 打开面板。
+**WSL 或 Linux** 用户可先运行 `./gradlew :platform:windows:installDist` 构建桌面发行包，再在图形会话中运行 `platform/windows/open-panel.sh`。脚本会启动用户服务，并用 Linux 版 Chrome 或 Chromium 打开面板。
 
 ### 云服务器
 
@@ -117,11 +117,11 @@ tools/models/fetch-models.sh       # 取语音运行库和唤醒词模型（有�
 
 ## 更多
 
-- [开发说明](docs/DEVELOPMENT.md)：功能细节、代码结构、构建、测试、发版
-- [架构图](docs/interaction-states-simple.png)：硬件、模型、功能、界面四层，以及语音状态机
-- [Agent 工作原则](docs/agent-principles.md)：super agent、sub agent 和人如何分工
-- [用到的第三方组件](docs/THIRD_PARTY.md)
+- [开发说明](docs/dev/DEVELOPMENT.md)：功能细节、代码结构、构建、测试、发版
+- [架构图](docs/overview/interaction-states-simple.png)：硬件、模型、功能、界面四层，以及语音状态机
+- [Agent 工作原则](docs/plugin/skill/agent-principles.md)：super agent、sub agent 和人如何分工
+- [用到的第三方组件](docs/overview/THIRD_PARTY.md)
 
 ## 许可证
 
-[MIT](LICENSE)。用到的第三方组件各自的许可证见[这里](docs/THIRD_PARTY.md)。
+[MIT](LICENSE)。用到的第三方组件各自的许可证见[这里](docs/overview/THIRD_PARTY.md)。

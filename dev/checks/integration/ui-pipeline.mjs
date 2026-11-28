@@ -1,0 +1,130 @@
+import {repositoryRoot} from '../support/repository.cjs';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {finished} from 'node:stream/promises';
+import {fileURLToPath} from 'node:url';
+
+const repo = repositoryRoot(import.meta.url);
+const args = process.argv.slice(2);
+let quick = false, output;
+while (args.length) {
+  const arg = args.shift();
+  if (arg === '--quick') quick = true;
+  else if (arg === '--output' && args.length && !args[0].startsWith('--')) output = path.resolve(args.shift());
+  else throw new Error('Usage: node ui-pipeline.mjs [--quick] [--output <empty-directory>]');
+}
+if (output) {
+  await fs.mkdir(output, {recursive:true});
+  if ((await fs.readdir(output)).length) throw new Error('Choose an empty evidence directory: ' + output);
+} else {
+  output = await fs.mkdtemp(path.join(os.tmpdir(), 'reduction-ui-'));
+}
+const report = {
+  schema:2, mode:quick ? 'quick' : 'full', status:'running', startedAt:new Date().toISOString(),
+  platform:process.platform, node:process.version, stages:[]
+};
+const reportPath = path.join(output, 'report.json');
+await fs.writeFile(reportPath, JSON.stringify(report, null, 2), {flag:'wx'});
+console.log('UI evidence: ' + output);
+
+async function saveReport() {
+  await fs.writeFile(reportPath + '.tmp', JSON.stringify(report, null, 2) + '\n');
+  await fs.rename(reportPath + '.tmp', reportPath);
+}
+
+function run(executable, argv, env, log) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(executable, argv, {cwd:repo, env, windowsHide:true, stdio:['ignore','pipe','pipe']});
+    child.stdout.on('data', chunk => { log.write(chunk); process.stdout.write(chunk); });
+    child.stderr.on('data', chunk => { log.write(chunk); process.stderr.write(chunk); });
+    child.once('error', reject);
+    child.once('close', (code, signal) => {
+      if (code === 0) resolve();
+      else reject(new Error(path.basename(executable) + ' exited with ' + (signal || code)));
+    });
+  });
+}
+
+const runNode = (argv, log, env = process.env) => run(process.execPath, argv, env, log);
+async function stage(id, check) {
+  const dir = path.join(output, id);
+  await fs.mkdir(dir);
+  const evidence = path.join(dir, 'evidence');
+  await fs.mkdir(evidence);
+  const record = {id, status:'running', log:id + '/run.log'};
+  report.stages.push(record);
+  await saveReport();
+  const logFile = await fs.open(path.join(dir, 'run.log'), 'wx');
+  const log = logFile.createWriteStream();
+  const start = Date.now();
+  console.log('\n[' + id + ']');
+  try {
+    await check(evidence, log);
+    record.status = 'passed';
+  } catch (error) {
+    record.status = 'failed';
+    record.error = error.message;
+    log.write('\n' + error.message + '\n');
+  } finally {
+    log.end();
+    await finished(log);
+    record.durationMs = Date.now() - start;
+    if (await fs.stat(path.join(evidence, 'report.json')).catch(() => null)) record.evidence = id + '/evidence/report.json';
+    await saveReport();
+  }
+}
+
+await stage('web-contracts', (_, log) => runNode(['--test', 'dev/checks/dev/build/skin-catalog.test.mjs',
+  'dev/checks/plugin/standard/ui/appearance-cache.test.mjs', 'dev/checks/plugin/standard/ui/contracts/bridge.test.mjs',
+  'dev/checks/plugin/standard/ui/contracts/host-payload.test.mjs', 'dev/checks/plugin/standard/ui/markdown-rendering.test.mjs',
+  'dev/checks/support/browser/card-write-fixture.test.mjs',
+  'plugin/standard/cards/format/test/js/standalone-renderer.test.mjs'], log));
+for (const [id, script] of [
+  ['themed-controls', '../plugin/standard/ui/control-contract.mjs'], ['phone-connection', '../plugin/standard/ui/phone-connection-contract.mjs'],
+  ['chat-composer', '../plugin/standard/ui/chat-composer-contract.mjs'],
+  ['mika-settings', './application/plugin-tools/mika-settings-contract.mjs'], ['design', '../plugin/standard/ui/design-regression.mjs'],
+  ['accessibility', '../plugin/standard/ui/accessibility-contract.mjs']
+]) {
+  await stage(id, async (dir, log) => {
+    await runNode([fileURLToPath(new URL(script, import.meta.url)), dir], log);
+    const result = JSON.parse(await fs.readFile(path.join(dir, 'report.json'), 'utf8'));
+    if (id === 'themed-controls') {
+      for (const skin of ['letter-paper', 'minimal', 'classic']) assert(result.skins.some(s => s.id === skin), skin);
+    } else if (id === 'phone-connection') {
+      assert(result.layouts.length >= 6 && result.behaviors.length >= 2, 'Missing phone layouts or behavior checks');
+    } else {
+      assert.equal(result.status, 'passed');
+      assert.equal(result.negativeControl, null);
+      assert(result.scenarios.length > 0, 'Missing browser scenarios');
+    }
+  });
+}
+if (!quick) await stage('host-journey', async (evidence, log) => {
+  const library = path.resolve(process.env.REDUCTION_TEST_LIBRARY || path.join(repo, 'platform/windows/build/install/reduction/lib'));
+  await runNode(['dev/checks/integration/frontend-journey.mjs'], log, {
+    ...process.env, REDUCTION_TEST_LIBRARY:library, REDUCTION_UI_EVIDENCE:evidence
+  });
+  const python = process.env.REDUCTION_TEST_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  await run(python, ['-B', 'dev/release/verify_frontend_report.py', '--require-chat', '--evidence', evidence,
+    '--jar', path.join(library, 'desktop.jar')], process.env, log);
+});
+const failures = report.stages.filter(stage => stage.status === 'failed');
+report.status = failures.length ? 'failed' : 'passed';
+report.finishedAt = new Date().toISOString();
+await saveReport();
+const summary = [
+  '## UI regression (' + report.mode + ')', '',
+  '| Check | Result | Seconds |', '| --- | --- | ---: |',
+  ...report.stages.map(row => '| ' + row.id + ' | ' + row.status + ' | ' + (row.durationMs / 1000).toFixed(1) + ' |'),
+  '', 'The evidence artifact contains a log for each check and screenshots from the browser suites.', ''
+].join('\n');
+await fs.writeFile(path.join(output, 'summary.md'), summary);
+console.log('\n' + (report.stages.length - failures.length) + '/' + report.stages.length +
+  ' checks passed. ' + reportPath);
+if (failures.length) {
+  console.error('Failed: ' + failures.map(row => row.id + ' (' + row.log + ')').join(', '));
+  process.exitCode = 1;
+}

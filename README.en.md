@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.png" alt="Reduction-JARVIS for Everyone" width="100%" />
+  <img src="docs/assets/banner.png" alt="Reduction-JARVIS for Everyone" width="100%" />
 </p>
 
 <h1 align="center">Reduction-JARVIS for Everyone</h1>
@@ -7,10 +7,10 @@
 [中文](README.md) · English
 
 <p align="center">
-  <img src="docs/badges/android.svg" alt="Android 8.0 and later" />
-  <img src="docs/badges/arm64.svg" alt="arm64" />
-  <img src="docs/badges/windows.svg" alt="Windows + WSL" />
-  <img src="docs/badges/mit.svg" alt="MIT" />
+  <img src="docs/assets/badges/android.svg" alt="Android 8.0 and later" />
+  <img src="docs/assets/badges/arm64.svg" alt="arm64" />
+  <img src="docs/assets/badges/windows.svg" alt="Windows + WSL" />
+  <img src="docs/assets/badges/mit.svg" alt="MIT" />
 </p>
 
 Can we make everyday life easier while reliably directing more AI work?
@@ -28,10 +28,10 @@ A headset, phone, computer, and optional cloud relay share the work.
 
 <table>
   <tr>
-    <td align="center" valign="bottom"><img src="docs/opening-animation.gif" width="130" alt="Startup animation" /></td>
-    <td align="center" valign="bottom"><img src="tools/ui-preview/screenshots/08-tool-trace.png" width="130" alt="Chat" /></td>
-    <td align="center" valign="bottom"><img src="tools/ui-preview/screenshots/13-card-list.png" width="130" alt="Cards" /></td>
-    <td align="center" valign="bottom"><img src="docs/pet.png" width="130" alt="Desktop pet" /></td>
+    <td align="center" valign="bottom"><img src="docs/assets/opening-animation.gif" width="130" alt="Startup animation" /></td>
+    <td align="center" valign="bottom"><img src="dev/checks/plugin/standard/ui/screenshots/08-tool-trace.png" width="130" alt="Chat" /></td>
+    <td align="center" valign="bottom"><img src="dev/checks/plugin/standard/ui/screenshots/13-card-list.png" width="130" alt="Cards" /></td>
+    <td align="center" valign="bottom"><img src="docs/assets/pet.png" width="130" alt="Desktop pet" /></td>
   </tr>
   <tr>
     <td align="center"><sub>Startup animation</sub></td>
@@ -49,7 +49,7 @@ Try saying “Remind me on Friday to send the draft to Lin.” Later, review the
 
 ## What it can do
 
-[**CARD · the Reduction card protocol**](docs/html-components.md) defines how to write CARD components (the building blocks of a card), with AI usage examples and the rules for attachments and export.
+[**CARD · the Reduction card protocol**](docs/plugin/standard/cards/format/html-components.md) defines how to write CARD components (the building blocks of a card), with AI usage examples and the rules for attachments and export.
 
 | | |
 | :-- | :-- |
@@ -80,17 +80,17 @@ A headset with a microphone.
 
 ```bash
 cp local.env.example local.env     # fill in the JDK 17 and Android SDK locations
-tools/models/fetch-models.sh       # fetch the speech runtime and wake-word models (tens of MB, not committed)
-./build.sh                         # produces dist/Reduction-v<version>.apk
+dev/build/models/fetch-models.sh       # fetch the speech runtime and wake-word models (tens of MB, not committed)
+./scripts/build-android.sh                         # produces dist/Reduction-v<version>.apk
 ```
 
 Grant microphone access for background recording and permission to display overlays.
 
 ### Windows, WSL, and Linux desktops
 
-Both desktop hosts serve the same card and chat interface. On **Windows**, the pet uses WebView2 and connects to a local Java backend. The [PowerShell installer](desktop/install-windows.ps1) takes the desktop distribution's library directory and a Windows Java 17 executable. The desktop shortcut and sign-in launcher then start the backend on Windows.
+Both desktop hosts serve the same card and chat interface. On **Windows**, the pet uses WebView2 and connects to a local Java backend. The [PowerShell installer](platform/windows/install-package.ps1) takes the desktop distribution's library directory and a Windows Java 17 executable. The desktop shortcut and sign-in launcher then start the backend on Windows.
 
-On **WSL or Linux**, build the desktop distribution with `./gradlew :desktop:installDist`, then run `desktop/open-panel.sh` in a graphical session. It starts the user service and opens the panel in Linux Chrome or Chromium.
+On **WSL or Linux**, build the desktop distribution with `./gradlew :platform:windows:installDist`, then run `platform/windows/open-panel.sh` in a graphical session. It starts the user service and opens the panel in Linux Chrome or Chromium.
 
 ### Cloud server
 
@@ -119,11 +119,11 @@ Directory permissions govern what a subagent can read or change on that computer
 
 ## More
 
-- [Development guide](docs/DEVELOPMENT.md): feature details, code structure, build, test, and release
-- [Architecture diagram](docs/interaction-states-simple.png): the four layers of hardware, models, features, and UI, plus the voice state machine
-- [Agent working principles](docs/agent-principles.md): how the super agent, sub agents, and people divide the work
-- [Third-party components used](docs/THIRD_PARTY.md)
+- [Development guide](docs/dev/DEVELOPMENT.md): feature details, code structure, build, test, and release
+- [Architecture diagram](docs/overview/interaction-states-simple.png): the four layers of hardware, models, features, and UI, plus the voice state machine
+- [Agent working principles](docs/plugin/skill/agent-principles.md): how the super agent, sub agents, and people divide the work
+- [Third-party components used](docs/overview/THIRD_PARTY.md)
 
 ## License
 
-[MIT license](LICENSE). The licenses of the third-party components used are listed [here](docs/THIRD_PARTY.md).
+[MIT license](LICENSE). The licenses of the third-party components used are listed [here](docs/overview/THIRD_PARTY.md).

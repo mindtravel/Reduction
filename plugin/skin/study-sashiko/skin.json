@@ -1,0 +1,24 @@
+{
+  "zh": "织补样本",
+  "en": "Sashiko Sampler",
+  "themeColor": "#213e50",
+  "order": 65,
+  "controls": {
+    "surface": "#243f50",
+    "ink": "#f5f1de",
+    "border": "#819d9b",
+    "focus": "#f3baa2",
+    "arrow": "#f3baa2",
+    "hover": "#2d4756",
+    "muted": "#c4d1c7",
+    "disabledSurface": "#314f5f",
+    "disabledInk": "#c4d1c7",
+    "disabledBorder": "#658286",
+    "highlight": "#f3baa2",
+    "highlightInk": "#000000",
+    "radius": 3,
+    "borderWidth": 1,
+    "borderStyle": "dashed",
+    "texture": "woven"
+  }
+}

@@ -1,0 +1,265 @@
+"""Source selection, capture and restore shared by CI and internal builds on Linux/WSL."""
+import argparse
+import contextlib
+import hashlib
+import io
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import stat
+import subprocess
+import tarfile
+import tempfile
+from zipfile import ZipFile
+
+from android_transport import require, sha
+from source_layout import source_layout
+
+
+def model_input_paths(android):
+    assets = f"{android}/resources/assets" if android == "platform/android" else f"{android}/src/main/assets"
+    names = [f"{android}/libs/sherpa-onnx-arm64.aar", f"{assets}/vad/silero_vad.onnx"]
+    for group in ("kws", "kws-en"):
+        names.extend(f"{assets}/{group}/{name}" for name in
+                     ("encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt", "keywords.txt"))
+    return names
+
+
+# The model recipe produces these ignored compiler inputs under either supported checkout layout.
+MODEL_INPUTS = set(model_input_paths("platform/android") + model_input_paths("device/android") + model_input_paths("app"))
+ROOT_FILES = {
+    "LICENSE",
+    "build.gradle.kts", "settings.gradle.kts", "gradle.properties", "version.properties",
+    "gradlew", "gradlew.bat", "scripts/build-android.sh", "scripts/start-wsl.sh", "build.sh", "desktop.sh",
+    "docs/plugin/tool/agent-tools.md", "docs/overview/interaction-states-simple.html", "docs/overview/mermaid.min.js", "docs/shared/web/chat-composer.md",
+    "docs/plugin/harness/harness-loop-contract.md", "docs/overview/agent-workflow.md",
+    "docs/plugin/harness/model-harness-protocol.md",
+    "docs/plugin/model/model-harness-boundary.md", "docs/plugin/model/model-harness-boundary.en.md",
+    "docs/shared/personal/card-management.md", "docs/shared/personal/card-lookup.md",
+    "docs/shared/diagnostics/README.md",
+    "docs/shared/personal/card-role-access.md", "docs/overview/task-result-delivery.md", "docs/plugin/harness/opencode.md",
+    "docs/plugin/standard/chat/chat-composer.md", "docs/data/storage/card-management.md",
+    "docs/plugin/standard/cards/card-lookup.md", "docs/plugin/standard/cards/format/copy-selection.md",
+    "docs/logging/diagnostics/README.md", "docs/plugin/harness/agent-company/card-role-access.md",
+    "docs/platform/android/update.md", "docs/platform/windows/microphone.md", "docs/platform/windows/pen-annotation.md",
+    "docs/overview/task-originals.md", "docs/device/android/update.md", "docs/device/windows/pen-annotation.md",
+    "docs/device/windows/microphone.md",
+    "shared/card/routes.mjs", "shared/card/routes.md", "shared/card/renderer.md", "shared/card/privacy.md", "shared/card/process-states.md",
+    "shared/card/component-operations.md", "shared/card/export-commit.md", "docs/shared/card/copy-selection.md",
+    "services/account/deploy/publish-proxy.py", "services/account/deploy/test_publish_proxy.py",
+    "services/account/deploy/Caddyfile.fragment", "services/account/deploy/Caddyfile.downloads",
+    "services/account/deploy/release_downloads.py",
+    "docs/dev/release-downloads.md",
+    "docs/platform/android/ssh-transport.md",
+    "docs/platform/android/computer-connection.md",
+    "docs/device/android/ssh-transport.md",
+    "docs/device/android/computer-connection.md",
+    "device/android/build.gradle.kts", "device/android/lint-baseline.xml", "device/windows/build.gradle.kts", "device/windows/chief/build.gradle.kts",
+    "dev/checks/package.json", "dev/checks/package-lock.json",
+}
+SOURCE_DIRS = (
+    "device/android/src/", "buildSrc/src/", "gradle/wrapper/", "config/", "plugin/core/src/",
+    "shared/web/", "shared/card/libs/", "device/windows/src/", "device/windows/chief/src/",
+    "device/windows/card/", "device/windows/public-sync/", "plugin/prompt/", "plugin/skill/",
+    "plugin/harness/", "plugin/tool/", "dev/checks/", "dev/fixtures/", "dev/build/", "dev/release/",
+    "dev/maintenance/", "dev/docs-site/",
+    "platform/android/", "platform/windows/", "platform/apple/",
+    "runtime/", "data/", "logging/", "plugin/standard/", "plugin/model/", "plugin/peripheral/", "plugin/skin/",
+)
+SKIP_DIRS = {
+    "build", "dist", "out", "node_modules", "target", "__pycache__", "backup", "backups", "keystore",
+    "runtime", "runtime-data", "venv", "secrets", "credentials", "userdata", "user-data", "captures", "staging", "logs", "personal-log", "native-agent-runs",
+}
+SECRET_NAMES = {"local.env", "local.properties", "keystore.properties", "auth.json", "credentials.json",
+                "service-account.json", "secrets.json", "secrets.yml", "secrets.yaml", "credentials.yml", "credentials.yaml",
+                "id_rsa", "id_ed25519", "id_ecdsa", "known_hosts", "authorized_keys"}
+SECRET_SUFFIXES = {".env", ".jks", ".keystore", ".p12", ".pfx", ".pem", ".key", ".sqlite", ".sqlite3",
+                   ".db", ".log", ".bak", ".apk", ".exe", ".pyc", ".class", ".header", ".ppk", ".p8", ".token"}
+
+
+def safe_name(name):
+    path = PurePosixPath(name)
+    return (not path.is_absolute() and bool(path.parts) and str(path) == name and ".." not in path.parts
+            and not any(ch in name for ch in "\\:\r\n\0"))
+
+
+def selected(name):
+    require(safe_name(name), "Invalid Git input path")
+    p = PurePosixPath(name)
+    # A mirrored build-tool test directory is source, while its nested build outputs are not.
+    workflow = p.parent == PurePosixPath(".github/workflows") and p.suffix in {".yml", ".yaml"}
+    if p.parts[:4] == ("dev", "checks", "dev", "build"):
+        source_parts = p.parts[4:]
+    elif p.parts[:3] == ("dev", "checks", "runtime"):
+        source_parts = p.parts[3:]
+    elif re.fullmatch(r"runtime/[^/]+/(?:[^/]*\.gradle\.kts|(?:src|resources|test)/.+)", name):
+        # The top-level runtime namespace is production source, not a user runtime-data directory.
+        source_parts = p.parts[1:]
+    else:
+        source_parts = p.parts[2:] if workflow or p.parts[:2] == ("dev", "build") else p.parts
+    if (any(part.startswith(".") or part.lower() in SKIP_DIRS for part in source_parts)
+            or p.name.lower() in SECRET_NAMES or p.suffix.lower() in SECRET_SUFFIXES
+            or ".local." in p.name.lower() or p.name.lower().startswith(("local.env", ".env"))
+            or p.name.lower().endswith(("-wal", "-shm", "-journal"))):
+        return False
+    if name in ROOT_FILES or name in MODEL_INPUTS or workflow:
+        return True
+    if p.parent == PurePosixPath("plugin/core") and p.name.endswith(".gradle.kts"):
+        return True
+    if p.parent in (PurePosixPath("dev/checks/shared/web/design-baselines"),
+                     PurePosixPath("dev/checks/plugin/standard/ui/design-baselines")):
+        return p.suffix == ".png"
+    if p.parts[:2] == ("dev", "checks") and {
+        "screenshots", "evidence"
+    }.intersection(p.parts[2:-1]):
+        return False
+    if re.fullmatch(r"shared/[^/]+/(build\.gradle\.kts|src/.+)", name):
+        return True
+    if p.parent == PurePosixPath("buildSrc") and p.name.endswith(".gradle.kts"):
+        return True
+    if p.parts[:2] == ("device", "windows") and len(p.parts) == 3:
+        return p.suffix in {".ps1", ".sh", ".cmd", ".cs", ".py", ".ico", ".lock", ".json"}
+    return name.startswith(SOURCE_DIRS)
+
+
+def git(repo, *args):
+    return subprocess.check_output(["git", "--no-optional-locks", "-c", "core.fsmonitor=false", *args],
+                                   cwd=repo, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+
+
+@contextlib.contextmanager
+def source_reader(repo):
+    """Pin directory handles during the scan; a renamed directory cannot redirect a read outside the tree."""
+    with contextlib.ExitStack() as stack:
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        handles = {(): os.open(repo, flags)}
+        stack.callback(os.close, handles[()])
+
+        def directory(parts):
+            if parts not in handles:
+                parent = directory(parts[:-1])
+                try:
+                    fd = os.open(parts[-1], flags, dir_fd=parent)
+                except NotADirectoryError:
+                    if stat.S_ISLNK(os.stat(parts[-1], dir_fd=parent, follow_symlinks=False).st_mode):
+                        raise ValueError(f"Linked input directory: {'/'.join(parts)}") from None
+                    raise FileNotFoundError("Tracked source directory removed") from None
+                handles[parts] = fd
+                stack.callback(os.close, fd)
+            return handles[parts]
+
+        def read(name):
+            path = PurePosixPath(name)
+            try:
+                fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                             dir_fd=directory(path.parts[:-1]))
+            except FileNotFoundError:
+                return None  # deleted but still tracked
+            with os.fdopen(fd, "rb") as f:
+                before = os.fstat(fd)
+                require(stat.S_ISREG(before.st_mode), f"Non-regular build input: {name}")
+                data = f.read()
+                after = os.fstat(fd)
+                require((before.st_size, before.st_mtime_ns, before.st_ctime_ns) ==
+                        (after.st_size, after.st_mtime_ns, after.st_ctime_ns), f"Input changed: {name}")
+            require(not re.search(rb"(?m)^-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----", data),
+                    f"Private key material in build input: {name}")
+            mode = 0o755 if name == "gradlew" or path.suffix == ".sh" or data.startswith(b"#!") else 0o644
+            return data, mode
+
+        yield read
+
+
+def inventory(repo):
+    paths = git(repo, "ls-files", "--cached", "--others", "--exclude-standard", "-z").decode("utf-8")
+    # --exclude-standard filters untracked files in the first listing; apply it to indexed paths too.
+    ignored = git(repo, "ls-files", "--cached", "--ignored", "--exclude-standard", "-z").decode("utf-8")
+    candidates = set(paths.split("\0")).difference(ignored.split("\0")) | MODEL_INPUTS
+    records = {}
+    standard = source_layout(repo).standard
+    retired_roots = ("device/", "shared/", "plugin/core/", "plugin/features/", "plugin/prompt/", "app/", "desktop/")
+    with source_reader(repo) as read:
+        for name in sorted(candidates):
+            if not name or not selected(name):
+                continue
+            item = read(name)
+            if item is not None:
+                require(not standard or not name.startswith(retired_roots),
+                        f"Retired production source still exists beside the standard layout: {name}")
+                data, mode = item
+                records[name] = [hashlib.sha256(data).hexdigest(), mode]
+    require("version.properties" in records and "settings.gradle.kts" in records, "Incomplete Reduction sources")
+    require(len({n.casefold() for n in records}) == len(records), "Case-colliding input names on Windows")
+    return records
+
+
+def verify_compiled_inputs(manifest, source_hashes):
+    entries = {}
+    for line in manifest.decode("utf-8").splitlines():
+        digest, name = line.split("  ", 1)
+        require(re.fullmatch(r"[0-9a-f]{64}", digest) and safe_name(name) and name not in entries,
+                "Invalid build manifest")
+        require(name in source_hashes, f"Build input missing or excluded from source archive: {name}")
+        require(source_hashes[name] == digest, f"Build input changed after compilation: {name}")
+        entries[name] = digest
+    require(entries, "Empty build manifest")
+    return entries
+
+
+def write_source_archive(repo, archive, records):
+    """Publish a reproducible tar only after its bytes and the final worktree inventory agree."""
+    with tempfile.TemporaryDirectory(dir=archive.parent) as temp:
+        staged = Path(temp) / "source.tar"
+        with source_reader(repo) as read, tarfile.open(staged, "w", format=tarfile.PAX_FORMAT) as tar:
+            for name, (digest, mode) in sorted(records.items()):
+                require(selected(name), f"Excluded source archive input: {name}")
+                item = read(name)
+                require(item is not None, f"Input removed while freezing: {name}")
+                data, actual_mode = item
+                require(actual_mode == mode and hashlib.sha256(data).hexdigest() == digest,
+                        f"Input changed while freezing: {name}")
+                info = tarfile.TarInfo(name)
+                info.size, info.mode = len(data), mode
+                tar.addfile(info, io.BytesIO(data))
+        require(inventory(repo) == records, "Development inputs changed during capture; retry the new snapshot")
+        staged.replace(archive)
+
+
+def unpack_source(archive, target, expected):
+    require(sha(archive) == expected, "Frozen source archive changed")
+    with tarfile.open(archive) as files:
+        for entry in files:
+            require(entry.isfile() or entry.isdir(), "Unexpected link or special file in source archive")
+            files.extract(entry, target, filter="data")
+
+
+def write_ci_inputs(root, distribution, output):
+    records = inventory(root)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as directory:
+        stage = Path(directory)
+        with tarfile.open(stage / "desktop.tar", "w") as archive:
+            archive.add(distribution, arcname="distribution")
+        # Validate the JAR that will actually be handed to the Windows job.
+        with tarfile.open(stage / "desktop.tar") as archive:
+            with archive.extractfile("distribution/lib/desktop.jar") as member, ZipFile(member) as jar:
+                manifest = jar.read("reduction-source-manifest.txt")
+        verify_compiled_inputs(manifest, {name: digest for name, (digest, _) in records.items()})
+
+        write_source_archive(root, stage / "source.tar", records)
+        receipt = {"schema": 1, "sourceVersion": hashlib.sha256(manifest).hexdigest()}
+        for name in ("source.tar", "desktop.tar"):
+            receipt[name] = sha(stage / name)
+        (stage / "inputs.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+        output.mkdir(exist_ok=True)
+        for name in ("source.tar", "desktop.tar", "inputs.json"):
+            (stage / name).replace(output / name)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--distribution", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    write_ci_inputs(Path(__file__).resolve().parents[2], args.distribution.resolve(), args.output.resolve())

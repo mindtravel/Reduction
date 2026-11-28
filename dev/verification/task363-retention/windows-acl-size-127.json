@@ -1,0 +1,120 @@
+{
+  "scope": "旧 #363 Windows 日志继承 ACL 与限定规模容量/重启实测",
+  "sourceVersion": "07210e4a0a8fb343336e9a96111571442e3d8408aa02405f9ff64ca351a94527",
+  "storageJarSha256": "d7a780fc44f89ddf225dd76e45b8ff4d45e28a1636e2f61576134842ceee339a",
+  "desktopJarSha256": "6d13a63542bf1857d058d91114edcf6648cb4dd50021c9f3c8680cc2ae4562b7",
+  "distributionJarsVerified": 25,
+  "runtime": "Windows 真实 JVM；单独用户目录，正常 PersonalLog 存储方法；六次独立进程；仅合成数据。",
+  "acl": {
+    "placement": "隔离目录与 Windows 默认应用数据根同级，沿用现有父目录继承。",
+    "currentUserActualReadWrite": true,
+    "originalAndReplacementFileDaclEqual": true,
+    "originalAndReplacementFileIdDiffer": true,
+    "directoryDaclUnchanged": true,
+    "identicalRetryFileId": true,
+    "directory": [
+      {
+        "principal": "CodexSandboxUsers",
+        "access": "Allow",
+        "rights": "ReadAndExecute, Synchronize",
+        "inherited": true,
+        "propagation": "None"
+      },
+      {
+        "principal": "SYSTEM",
+        "access": "Allow",
+        "rights": "FullControl",
+        "inherited": true,
+        "propagation": "None"
+      },
+      {
+        "principal": "Administrators",
+        "access": "Allow",
+        "rights": "FullControl",
+        "inherited": true,
+        "propagation": "None"
+      },
+      {
+        "principal": "current-user",
+        "access": "Allow",
+        "rights": "FullControl",
+        "inherited": true,
+        "propagation": "None"
+      }
+    ],
+    "file": [
+      {
+        "principal": "CodexSandboxUsers",
+        "access": "Allow",
+        "rights": "ReadAndExecute, Synchronize",
+        "inherited": true,
+        "propagation": "None"
+      },
+      {
+        "principal": "SYSTEM",
+        "access": "Allow",
+        "rights": "FullControl",
+        "inherited": true,
+        "propagation": "None"
+      },
+      {
+        "principal": "Administrators",
+        "access": "Allow",
+        "rights": "FullControl",
+        "inherited": true,
+        "propagation": "None"
+      },
+      {
+        "principal": "current-user",
+        "access": "Allow",
+        "rights": "FullControl",
+        "inherited": true,
+        "propagation": "None"
+      }
+    ],
+    "additionalLocalGroupRead": "实有 CodexSandboxUsers 的可应用 ReadAndExecute 允许项；未模拟其它账户登录。",
+    "systemOrAccountAclModified": false,
+    "scopeLimit": "报告限此机器、此父目录与继承的原件。没有设置或测试人为保护的单文件 DACL。"
+  },
+  "volume": {
+    "processHeapMiB": 384,
+    "initialMessages": 12288,
+    "independentActions": 96,
+    "initialSessions": 24,
+    "initialRows": 12384,
+    "initialBytes": 15233111,
+    "maxRowBytes": 41733,
+    "cutoffRemovedMessages": 8192,
+    "retainedMessages": 4096,
+    "retainedActions": 96,
+    "oldActionsRetained": 64,
+    "clearAuditRows": 1,
+    "afterRows": 4193,
+    "afterSessions": 25,
+    "afterBytes": 5094130,
+    "retainedOriginalRowsSha256": "80ea458cef340dc91e42df34e363f87fe93903dca9fe86b17c5a386b1acd9476",
+    "postClearAndRetryJournalSha256": "0b5772eb166a4936979c2dafc97f842e921707419243db4652785ded1f30e050",
+    "clearRetryByteIdentical": true,
+    "automaticRotationObserved": false,
+    "archiveFilesAtEachCheck": [
+      1,
+      1,
+      1
+    ]
+  },
+  "elapsedMsSingleRun": {
+    "seed": 4136,
+    "beforeAll": 754,
+    "beforeSessionList": 356,
+    "firstClear": 505,
+    "afterAll": 269,
+    "afterSessionList": 167,
+    "retry": 265
+  },
+  "docMatch": "operation-coverage.md 的 Windows 继承 ACL、按行扫描、无自动轮转、截止前聊天副本清除及独立动作保留与本次观测一致。",
+  "boundaries": [
+    "未读取或清理真实日志、录音或历史。未更改系统或实际账户 ACL，也未调用模型。",
+    "15,233,111 字节是本次规模，不是上限、性能保证或无限历史证明。未测磁盘耗尽、崩溃或跨进程并发。",
+    "执行对象是 127 分发存储入口；设置 UI、音频及 no-implicit-clear 原回执沿用，未重复运行。"
+  ]
+}

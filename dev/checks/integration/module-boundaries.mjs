@@ -1,0 +1,145 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+
+const modules = {
+  ':runtime:api': {directory:'runtime/api', projects:[':logging:diagnostics'], http:false},
+  ':plugin:model:adapters': {directory:'plugin/model/adapters', projects:[':runtime:api', ':logging:diagnostics'], http:true},
+  ':runtime:lifecycle': {directory:'runtime/lifecycle', projects:[':runtime:api', ':logging:diagnostics'], http:false},
+};
+const portable = value => value.replaceAll('\\', '/');
+const under = (child, parent) => child === parent || child.startsWith(parent + '/');
+const fail = (code, message) => { throw new Error(code + ': ' + message); };
+function files(directory, extension) {
+  if (!fs.existsSync(directory)) return [];
+  return fs.readdirSync(directory, {withFileTypes:true}).flatMap(entry => {
+    const name=path.join(directory,entry.name);
+    if(entry.isDirectory()) return files(name,extension);
+    return entry.isFile() && name.endsWith(extension) ? [name] : [];
+  });
+}
+
+// Read the class-file constant pool, including descriptor-only type references. No application code is loaded.
+export function classReferences(bytes) {
+  if(bytes.readUInt32BE(0)!==0xcafebabe) throw Error('Not a JVM class file');
+  const pool=Array(bytes.readUInt16BE(8));
+  let offset=10;
+  for(let i=1;i<pool.length;i++) {
+    const tag=bytes[offset++];
+    if(tag===1) {const length=bytes.readUInt16BE(offset);offset+=2;pool[i]=bytes.toString('utf8',offset,offset+length);offset+=length;}
+    else if(tag===7) {pool[i]={class:bytes.readUInt16BE(offset)};offset+=2;}
+    else if([3,4,9,10,11,12,17,18].includes(tag)) offset+=4;
+    else if([5,6].includes(tag)) {offset+=8;i++;}
+    else if([8,16,19,20].includes(tag)) offset+=2;
+    else if(tag===15) offset+=3;
+    else throw Error('Unknown JVM constant tag '+tag);
+  }
+  const name=pool[pool[bytes.readUInt16BE(offset+2)].class];
+  const references=new Set();
+  const strings=pool.filter(row=>typeof row==='string');
+  for(const row of pool) if(row?.class) references.add(pool[row.class]);
+  for(const text of strings) for(const match of text.matchAll(/L([a-zA-Z_$][\w$/]*);/g)) references.add(match[1]);
+  // This also catches a reflected class name retained as a string literal.
+  for(const text of strings) if(/^com\.mindtravel\.reduction\.[\w.$]+$/.test(text)) references.add(text.replaceAll('.','/'));
+  return {name,references:[...references],strings};
+}
+
+export function verifyReport(report) {
+  if(report.schema!==1 || !Array.isArray(report.modules)) fail('BM00','invalid Gradle boundary report');
+  const root=portable(fs.realpathSync(report.repository));
+  const records=new Map(report.modules.map(row=>[row.id,row]));
+  if(records.size!==report.modules.length) fail('BM00','duplicate module record');
+  const owners=new Map(), classFiles=[];
+  for(const [id,rule] of Object.entries(modules)) {
+    const row=records.get(id);
+    if(!row) fail('BM00','missing real module '+id);
+    const directory=root+'/'+rule.directory;
+    if(portable(row.directory)!==directory) fail('BM02',id+' does not compile from '+rule.directory);
+    if(!row.sourceRoots?.length || !row.configurations?.length) fail('BM00','missing compiler inputs for '+id);
+    for(const source of row.sourceRoots) {
+      const resolved=portable(source);
+      if(!under(resolved,directory+'/src') && !under(resolved,directory+'/build/generated'))
+        fail('BM02',id+' compiles another module source root '+resolved);
+    }
+    for(const source of row.sourceFiles??[]) {
+      const resolved=portable(source);
+      if(!under(resolved,directory+'/src')&&!under(resolved,directory+'/build/generated'))
+        fail('BM02',id+' compiles a file owned outside its module '+resolved);
+    }
+    for(const configuration of row.configurations) {
+      for(const target of configuration.projects) if(!rule.projects.includes(target))
+        fail('BM01',id+' '+configuration.name+' resolves forbidden project '+target);
+      for(const library of configuration.libraries) {
+        const neutral=library.startsWith('org.jetbrains.kotlin:') || library==='org.jetbrains:annotations' || library==='org.json:json';
+        const transport=rule.http && (library.startsWith('com.squareup.okhttp3:') || library.startsWith('com.squareup.okio:'));
+        if(!neutral && !transport) fail('BM01',id+' '+configuration.name+' resolves forbidden library '+library);
+      }
+    }
+    const compiled=row.classDirectories.flatMap(directory=>files(directory,'.class'));
+    if(!compiled.length) fail('BM00',id+' has no independently compiled production classes');
+    for(const file of compiled) {
+      const entry=classReferences(fs.readFileSync(file));
+      if(owners.has(entry.name)) fail('BM05','production class compiled by two modules: '+entry.name);
+      owners.set(entry.name,id); classFiles.push({id,file,...entry});
+    }
+    for(const source of row.sourceRoots.flatMap(directory=>[...files(directory,'.kt'),...files(directory,'.java')])) {
+      const code=fs.readFileSync(source,'utf8');
+      if(/Class\s*\.\s*forName\s*\(|\.\s*loadClass\s*\(|getDeclared(?:Method|Constructor|Field)\s*\(|java\.lang\.reflect|kotlin\.reflect/.test(code))
+        fail('BM04',id+' uses reflective dependency access: '+portable(path.relative(root,source)));
+      if(id!==':plugin:model:adapters' && /reasoning_content|dots_tool_lease|dots_release_tool_lease|thinking[^\n]{0,60}disabled/.test(code))
+        fail('BM04',id+' contains provider wire protocol: '+portable(path.relative(root,source)));
+    }
+  }
+  const app=records.get(':runtime:assembly');
+  if(!app) fail('BM00','missing application compiler source roots');
+  if(portable(app.directory)!==root+'/runtime/assembly') fail('BM02','application compiles from another module directory');
+  for(const source of [...app.sourceRoots,...(app.sourceFiles??[])]) {
+    const resolved=portable(source);
+    if(!under(resolved,root+'/runtime/assembly/src') && !under(resolved,root+'/runtime/assembly/build/generated') &&
+       !under(resolved,root+'/runtime/assembly/src')) fail('BM02','application mixes plugin implementation sources: '+resolved);
+  }
+  const applicationClasses=app.classDirectories.flatMap(directory=>files(directory,'.class'));
+  if(!applicationClasses.length) fail('BM00','application has no independently compiled production classes');
+  for(const file of applicationClasses) {
+    const entry=classReferences(fs.readFileSync(file));
+    if(owners.has(entry.name)) fail('BM05','production class compiled by application and another module: '+entry.name);
+    owners.set(entry.name,app.id);classFiles.push({id:app.id,file,...entry});
+  }
+  // Types not on plugin classpaths still have an owner, so reflected references cannot evade compilation isolation.
+  for(const [directory,id] of [["logging/audit/src",":logging:audit"],["logging/diagnostics/src",":logging:diagnostics"],["platform/android/src",":platform:android"],["platform/windows/src",":platform:windows"],["plugin/harness/agent-company/jvm/src",":plugin:harness:agent-company:jvm"],["plugin/harness/agent-company/src",":plugin:harness:agent-company"],["plugin/harness/opencode/src",":plugin:harness:opencode"],["plugin/model/adapters/src",":plugin:model:adapters"],["plugin/standard/cards/format/src",":plugin:standard:cards:format"],["plugin/standard/cards/src",":plugin:standard:cards"],["plugin/standard/chat/src",":plugin:standard:chat"],["plugin/standard/settings/src",":plugin:standard:settings"],["plugin/standard/tasks/src",":plugin:standard:tasks"],["plugin/standard/voice/src",":plugin:standard:voice"],["plugin/tool/article/src",":plugin:tool:article"],["plugin/tool/calculator/src",":plugin:tool:calculator"],["plugin/tool/search/src",":plugin:tool:search"],["runtime/api/src",":runtime:api"],["runtime/assembly/src",":runtime:assembly"],["runtime/loading/src",":runtime:loading"],["runtime/permissions/src",":runtime:permissions"],["runtime/privacy/src",":runtime:privacy"]]) {
+    for(const source of [...files(root+'/'+directory,'.kt'),...files(root+'/'+directory,'.java')]) {
+      const code=fs.readFileSync(source,'utf8'), pkg=/^package\s+([\w.]+)/m.exec(code)?.[1];
+      if(!pkg) continue;
+      const prefix=pkg.replaceAll('.','/')+'/';
+      if(source.endsWith('.kt')) owners.set(prefix+path.basename(source,'.kt')+'Kt',id);
+      for(const match of code.matchAll(/\b(?:class|interface|object|typealias)\s+([A-Za-z_][\w]*)/g))
+        if(!owners.has(prefix+match[1])) owners.set(prefix+match[1],id);
+    }
+  }
+  let references=0;
+  for(const entry of classFiles) {
+    // The application is the composition root and may use both model and Harness.
+    const rule=modules[entry.id];
+    if(!rule) continue;
+    for(const target of entry.references) {
+    references++;
+    const owner=owners.get(target) ?? owners.get(target.split('$')[0]);
+    if(owner && owner!==entry.id && !rule.projects.includes(owner))
+      fail('BM03',entry.id+' bytecode '+entry.name+' references '+owner+' '+target);
+    if(!rule.http && /^(?:okhttp3|okio|retrofit2)\//.test(target))
+      fail('BM03',entry.id+' contains HTTP implementation reference '+target);
+    }
+  }
+  return {status:'passed',modules:Object.keys(modules),compiledClasses:classFiles.length,
+    pluginClasses:classFiles.length-applicationClasses.length,applicationClasses:applicationClasses.length,checkedReferences:references,
+    boundaries:['BM01','BM02','BM03','BM04','BM05']};
+}
+
+if(process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href===import.meta.url) {
+  const at=process.argv.indexOf('--report');
+  if(at<0 || !process.argv[at+1]) throw Error('Usage: node module-boundaries.mjs --report <Gradle report.json>');
+  const reportPath=path.resolve(process.argv[at+1]);
+  const observed=verifyReport(JSON.parse(fs.readFileSync(reportPath,'utf8')));
+  fs.writeFileSync(path.join(path.dirname(reportPath),'verification.json'),JSON.stringify(observed,null,2)+'\n');
+  console.log(JSON.stringify(observed));
+}

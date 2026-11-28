@@ -1,0 +1,40 @@
+package com.mindtravel.reduction.feature.chat.model.tools
+
+import com.mindtravel.reduction.core.tool.ChatTool
+import com.mindtravel.reduction.core.stringOrNull
+import com.mindtravel.reduction.model.chat.SearchGateway
+import com.mindtravel.reduction.model.chat.ToolSpec
+import org.json.JSONObject
+
+class WebSearchTool(
+    private val searchApi: SearchGateway,
+    private val apiKey: String
+) : ChatTool {
+    override val spec = ToolSpec(
+        name = "web_search",
+        description = "查找公开网页，返回标题、网址和搜索服务提供的摘要。需要逐项核对或引用原文时，请读取可用的原始资料。",
+        parameterName = "query",
+        parameterDescription = "搜索关键词，1 到 128 个字符"
+    )
+
+    override fun describe(argumentsJson: String): String =
+        "搜索：" + JSONObject(argumentsJson).stringOrNull("query").orEmpty().trim()
+
+    override fun execute(argumentsJson: String) = executeWithOutcome(argumentsJson).text
+    override fun executeWithOutcome(argumentsJson: String): com.mindtravel.reduction.core.tool.ToolExecution {
+        val query = JSONObject(argumentsJson).stringOrNull("query")?.trim().orEmpty()
+        require(query.isNotBlank()) { "query 为空" }
+        val results = searchApi.search(apiKey, query)
+        if (results.isEmpty()) return com.mindtravel.reduction.core.tool.ToolExecution("没有找到相关结果", errorCode = "no_results")
+        val text = buildString {
+            appendLine("网页搜索摘要")
+            results.forEachIndexed { index, item ->
+                appendLine("${index + 1}. ${item.title}")
+                appendLine(item.url)
+                appendLine(item.summary)
+                appendLine()
+            }
+        }.trimEnd()
+        return com.mindtravel.reduction.core.tool.ToolExecution(text, receipts = results.map { com.mindtravel.reduction.core.tool.ToolReceipt("search",it.url) })
+    }
+}

@@ -1,0 +1,10 @@
+[
+  {
+    "id": "opencode",
+    "name": "OpenCode",
+    "mark": "OC",
+    "description": "使用本机 OpenCode 的独立会话执行任务，查询结果或停止运行。模型和登录由 OpenCode 管理。",
+    "optIn": true,
+    "tools": ["opencode"]
+  }
+]

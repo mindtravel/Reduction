@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "newLine": "lf",
+    "target": "ES2020",
+    "module": "ES2020",
+    "outDir": "../../../plugin/standard/tasks/ui/activity",
+    "noEmitOnError": true
+  },
+  "files": ["activity-entries.ts"]
+}

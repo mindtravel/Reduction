@@ -1,13 +1,15 @@
 .gradle/
 build/
-app/build/
+!/dev/build/
+!/dev/checks/dev/build/
+platform/android/build/
 dist/
 backup/
 .kotlin/
 local.properties
 keystore.properties
 keystore/
-tools/ui-preview/node_modules/
+node_modules/
 *.log
 __pycache__/
 
@@ -19,10 +21,31 @@ local.env
 *.p12
 *.pem
 
-# Models and the speech library: fetched by tools/models/fetch-models.sh, not kept here
-app/libs/*
-!app/libs/card/
-app/src/main/assets/kws/
-app/src/main/assets/kws-en/
-app/src/main/assets/vad/
+# Models and the speech library: fetched by dev/build/models/fetch-models.sh, not kept here
+platform/android/libs/*
+!platform/android/libs/card/
+platform/android/resources/assets/kws/
+platform/android/resources/assets/kws-en/
+platform/android/resources/assets/vad/
 .models/
+
+# Local browser profile created by desktop UI previews
+/.edge-chat-preview/
+
+# Runtime user data (desktop and Android exports)
+.local/share/reduction/
+.config/reduction/
+personal-log/
+review-recordings/
+native-agent-runs/
+tts_cache/
+chat_history.json
+agent-runs.json
+agent-runs.json.events/
+harness.sqlite3
+harness.sqlite3-wal
+harness.sqlite3-shm
+review-question.json
+agent-workflow.json
+
+turn-replay/

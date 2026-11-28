@@ -1,0 +1,30 @@
+# reproduced 2026-11-21; node v26.7.0; npm 11.19.0; esbuild 0.25.0
+# setup: npm init -y && npm install @mentra/miniapp@3.4.0 esbuild@0.25.0
+# command: npx esbuild probe.mjs --bundle --platform=node --format=esm --outfile=/tmp/probe.mjs && node /tmp/probe.mjs
+
+import=ok
+HardwareType=CAMERA,DISPLAY,MICROPHONE,SPEAKER,IMU,BUTTON,LIGHT,WIFI,EXIST
+modules=display,camera,mic,speaker,glasses,input,led,imu,stream,transcription,translation,location,navigation,meeting
+displayMethods=render
+cameraMethods=hasPermission,setFov,takePhoto,warmUp,startVideoRecording,stopVideoRecording
+
+$ npm view @mentra/miniapp version license repository.url time.modified
+version = '3.4.0'
+license = 'Apache-2.0'
+repository.url = 'git+https://github.com/Mentra-Community/MentraOS.git'
+time.modified = '2026-11-20T12:04:33.402Z'
+
+$ sha256sum img/*.png
+c290415afd0bd24b8fd340aa5c2ec9e7aa0383b0111c75f627458b678e152c0f  img/even-realities-g1.png
+3f5739eb38841e4e58ce0ccd3d530924c038824a6264c63054ebe3ddf90ee87e  img/even-realities-g2.png
+965da1fb948e451b767aa0f868669fe8bba768b1697cda239c6f267b663bd5d9  img/mentra-live.png
+dc764af15be737bd947b1cfdbb9e57a3b718ce2354b844d16a16746c15ff3a22  img/vuzix-z100.png
+
+$ file img/*.png
+img/even-realities-g1.png: PNG image data, 512 x 167, 8-bit/color RGBA, non-interlaced
+img/even-realities-g2.png: PNG image data, 2039 x 644, 8-bit colormap, non-interlaced
+img/mentra-live.png:       PNG image data, 512 x 170, 8-bit/color RGBA, non-interlaced
+img/vuzix-z100.png:        PNG image data, 272 x 89, 8-bit/color RGBA, non-interlaced
+
+$ sha256sum mentra-miniapp-3.4.0.tgz
+535ece4d4a4266d5b00591375f77a67cca8cbe69d9224985ba189385769a2aec  /tmp/mentra-sdk/mentra-miniapp-3.4.0.tgz

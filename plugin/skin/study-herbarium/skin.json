@@ -1,0 +1,24 @@
+{
+  "zh": "山野标本",
+  "en": "Herbarium",
+  "themeColor": "#E8E8D9",
+  "order": 62,
+  "controls": {
+    "surface": "#fffbed",
+    "ink": "#27382a",
+    "border": "#87937e",
+    "focus": "#3e5f3b",
+    "arrow": "#3e5f3b",
+    "hover": "#f5f2e4",
+    "muted": "#4d5d47",
+    "disabledSurface": "#e8ead7",
+    "disabledInk": "#4d5d47",
+    "disabledBorder": "#a9b19d",
+    "highlight": "#3e5f3b",
+    "highlightInk": "#ffffff",
+    "radius": 2,
+    "borderWidth": 1,
+    "borderStyle": "solid",
+    "texture": "ruled"
+  }
+}

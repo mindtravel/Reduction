@@ -1,0 +1,57 @@
+html[data-skin="aurora"] {
+  color-scheme: dark;
+  --bg: #101830;
+  --panel: #182742;
+  --panel-2: #233652;
+  --text: #f4f7ff;
+  --muted: #c1cde3;
+  --accent: #99f3df;
+  --accent-soft: #254553;
+  --danger: #ffb7c7;
+  --border: #54647f;
+}
+html[data-skin="aurora"] .app {
+  background: radial-gradient(ellipse at 0 0, #295354, transparent 44%),
+    radial-gradient(ellipse at 100% 80%, #443460, transparent 52%), var(--bg);
+}
+
+html[data-skin="aurora"] :is(#settingsSheet, #pcSheet, dialog[aria-labelledby="desktopPhoneAssistantTitle"]) {
+  --bg: #111;
+  --panel: #191919;
+  --panel-2: #262626;
+  --accent-soft: rgba(255, 255, 255, .12);
+  --border: #414141;
+  background: var(--bg);
+}
+html[data-skin="aurora"] :is(.topbar, .composer, .sheet) {
+  background: linear-gradient(115deg, #203847, #1e2642 66%, #352c49);
+  border-color: var(--border);
+}
+html[data-skin="aurora"] :is(.bubble, .card-read) {
+  color: var(--text);
+  background: linear-gradient(125deg, #233d4a, #202b46 75%);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+html[data-skin="aurora"] .msg-row.user .bubble {
+  background: linear-gradient(120deg, #373552, #424065);
+  color: var(--text);
+}
+html[data-skin="aurora"] .card-read { padding: 16px; }
+html[data-skin="aurora"] :is(.tab.active, .toast, .agent-activity) {
+  color: var(--accent);
+  background: #1b3943;
+}
+html[data-skin="aurora"] :focus-visible:not(input):not(select):not(textarea) { outline: 2px solid var(--accent); outline-offset: 2px; }
+html[data-skin="aurora"] .topbar {
+  border-bottom: 2px solid;
+  border-image: linear-gradient(90deg, #76e3ca, #849bff 53%, #d299de) 1;
+}
+html[data-skin="aurora"] .mic-btn {
+  color: #102738;
+  background: linear-gradient(135deg, #98f4df, #adbafa 65%, #e1b6ed);
+  box-shadow: 0 0 22px #80dfcf30;
+}
+html[data-skin="aurora"] :is(.composer-hint, .pc-pill.offline) { color: var(--muted); }
+html[data-skin="aurora"] .pc-pill.connecting { color: #ffd296; }
+html[data-skin="aurora"] .pc-pill.online { color: var(--accent); }

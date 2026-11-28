@@ -1,0 +1,24 @@
+{
+  "zh": "胶片暗房",
+  "en": "Darkroom",
+  "themeColor": "#20201E",
+  "order": 65,
+  "controls": {
+    "surface": "#323230",
+    "ink": "#f9f6ed",
+    "border": "#8d8981",
+    "focus": "#ffc37b",
+    "arrow": "#ffc37b",
+    "hover": "#3b3b39",
+    "muted": "#cec8bc",
+    "disabledSurface": "#363633",
+    "disabledInk": "#cec8bc",
+    "disabledBorder": "#6f6c66",
+    "highlight": "#ffc37b",
+    "highlightInk": "#000000",
+    "radius": 0,
+    "borderWidth": 3,
+    "borderStyle": "double",
+    "texture": "none"
+  }
+}

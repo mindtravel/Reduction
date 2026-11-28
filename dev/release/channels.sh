@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Run on the WSL release host; the internal worker receives only build settings.
+set -euo pipefail
+. "$(dirname "$0")/../build/env.sh"
+cd "$ROOT"
+export GRADLE
+case "${1:-status}" in
+  internal|status)
+    unset REDUCTION_ANDROID_KEYSTORE_PROPERTIES REDUCTION_ANDROID_CERT_SHA256 REDUCTION_UPDATE_MANIFEST REDUCTION_UPDATE_DIR REDUCTION_UPDATE_HOST
+    ;;
+  prepare|promote)
+    export REDUCTION_UPDATE_MANIFEST REDUCTION_UPDATE_HOST REDUCTION_UPDATE_DIR REDUCTION_ANDROID_CERT_SHA256
+    export REDUCTION_UPDATE_WINDOWS_INTERFACE REDUCTION_UPDATE_WINDOWS_BIN REDUCTION_UPDATE_HTTPS_ORIGIN_IP
+    export REDUCTION_UPDATE_STABLE_ROUTE_HELPER REDUCTION_UPDATE_STABLE_ROUTE_CONFIG_SHA256
+    export REDUCTION_UPDATE_VERIFY_PUBLIC=1
+    export REDUCTION_ANDROID_KEYSTORE_PROPERTIES="${REDUCTION_ANDROID_KEYSTORE_PROPERTIES:-$ROOT/keystore.properties}"
+    ;;
+esac
+umask 077
+exec python3 -B "$ROOT/dev/release/channels.py" "$@"

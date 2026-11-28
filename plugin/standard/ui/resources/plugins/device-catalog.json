@@ -1,0 +1,34 @@
+[
+  {
+    "id": "eyetrax",
+    "name": "EyeTrax",
+    "mark": "ET",
+    "description": "使用摄像头和九点校准，在 Windows 桌宠面板内尝试眼动选卡。",
+    "exclusiveGroup": "gaze",
+    "deviceProvider": "native-gaze"
+  },
+  {
+    "id": "eyegestures",
+    "name": "EyeGestures",
+    "mark": "EG",
+    "description": "使用摄像头和 EyeGestures，在 Windows 桌宠面板内尝试眼动选卡。",
+    "exclusiveGroup": "gaze",
+    "deviceProvider": "native-gaze"
+  },
+  {
+    "id": "webgazer",
+    "name": "WebGazer.js",
+    "mark": "WG",
+    "description": "在 Windows 桌宠面板使用浏览器摄像头校准并尝试眼动选卡。",
+    "exclusiveGroup": "gaze",
+    "deviceProvider": "webgazer"
+  },
+  {
+    "id": "pen-input",
+    "name": "屏幕圈画输入",
+    "mark": "笔",
+    "description": "在 Windows 桌宠中用数位笔圈出屏幕局部，落笔开始录音。配合「圈画批注」，点圈旁的确认键发送。",
+    "deviceProvider": "windows-pen",
+    "optIn": true
+  }
+]

@@ -1,0 +1,13 @@
+{
+  "formats": [
+    {"id":"zip","label":"ZIP · 含附件","pipeline":"archive","mime":"application/zip","hosts":["windows","android"]},
+    {"id":"png","label":"PNG · 长图","pipeline":"visual","view":"static","mime":"image/png","hosts":["windows","android"]},
+    {"id":"jpg","label":"JPG · 高清长图","pipeline":"visual","view":"static","mime":"image/jpeg","hosts":["windows"]},
+    {"id":"pdf","label":"PDF · 文档","pipeline":"visual","view":"static","mime":"application/pdf","hosts":["windows","android"]},
+    {"id":"html","label":"HTML · 网页","pipeline":"visual","view":"interactive","mime":"text/html","hosts":["windows"]},
+    {"id":"markdown","label":"Markdown · 文本","pipeline":"markdown","mime":"text/markdown","hosts":["windows"]}
+  ],
+  "profiles": [
+    {"id":"article","format":"png","label":"文章长图 PNG"}
+  ]
+}

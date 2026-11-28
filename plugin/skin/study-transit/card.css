@@ -1,0 +1,90 @@
+/* The route line follows the document's own ordered entries. */
+html[data-card-live-theme] {
+  --card-chart-0: #166289;
+  --card-chart-1: #ab5930;
+  --card-chart-2: #417d79;
+  --card-chart-3: #657b92;
+  --route-station: #24709a;
+  --route-transfer: #994a24;
+}
+
+html[data-card-live-theme] body {
+  box-sizing: border-box;
+  max-inline-size: 60rem;
+  margin-inline: auto;
+  padding: clamp(.95rem, 4vw, 2.7rem);
+  line-height: 1.72;
+  overflow-wrap: anywhere;
+}
+
+html[data-card-live-theme] h1 {
+  margin-block: 0 1.1em;
+  padding: .65em .7em .65em;
+  line-height: 1.15;
+  letter-spacing: -.025em;
+  color: #f8fcff;
+  background: #203a57;
+  border-block-end: 4px solid #4c89a4;
+}
+
+html[data-card-live-theme] h2 {
+  padding-block-end: .3em;
+  border-block-end: 1px solid #a7bbc9;
+}
+
+html[data-card-live-theme] ol[data-timeline] {
+  margin-block: 1.25em;
+  padding-inline-start: .75rem;
+}
+
+html[data-card-live-theme] ol[data-timeline] > li {
+  padding: .1em 0 1.25em 1.25rem;
+  border-inline-start: 3px solid var(--route-station);
+}
+
+html[data-card-live-theme] ol[data-timeline] > li:last-child { border-inline-start-color: transparent; }
+
+html[data-card-live-theme] ol[data-timeline] > li::before {
+  inset-inline-start: -.42rem;
+  top: .63em;
+  inline-size: .65rem;
+  block-size: .65rem;
+  background: var(--card-panel);
+  border: 2px solid var(--route-station);
+  box-sizing: border-box;
+}
+
+html[data-card-live-theme] ol[data-timeline] > li:has(> :is(ol, ul))::before {
+  border-color: var(--route-transfer);
+  border-radius: 2px;
+  transform: rotate(45deg);
+}
+
+html[data-card-live-theme] ol[data-timeline] > li > :is(ol, ul) {
+  margin-block-start: .6em;
+  padding-inline-start: 1.25rem;
+  border-inline-start: 1px solid #ad7658;
+}
+
+html[data-card-live-theme] blockquote[cite] {
+  margin-inline: 0;
+  padding: .7em .9em;
+  border-inline-start-color: var(--route-transfer);
+  background: #faf3e7;
+}
+
+html[data-card-live-theme] details {
+  border-radius: 3px;
+  border-inline-start: 3px solid var(--route-station);
+}
+
+html[data-card-live-theme] details[open] > summary { color: #165b7e; }
+
+html[data-card-live-theme] table[data-chart] { border-block-start: 2px solid var(--route-station); }
+
+html[data-card-live-theme] pre[data-card-source] {
+  max-inline-size: 100%;
+  overflow-x: auto;
+  border-radius: 2px;
+  border-block-start: 2px solid var(--route-transfer);
+}

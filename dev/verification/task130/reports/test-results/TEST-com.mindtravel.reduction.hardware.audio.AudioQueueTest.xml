@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.mindtravel.reduction.hardware.audio.AudioQueueTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-11-21T17:24:13" hostname="zongxiliu" time="0.621">
+  <properties/>
+  <testcase name="everySoundFinishesExactlyOnceUnderRandomUse" classname="com.mindtravel.reduction.hardware.audio.AudioQueueTest" time="0.084"/>
+  <testcase name="onDoneWaitsUntilTheSoundHasBeenPlayed" classname="com.mindtravel.reduction.hardware.audio.AudioQueueTest" time="0.052"/>
+  <testcase name="aSoundAfterALongQuietStartsAtOnce" classname="com.mindtravel.reduction.hardware.audio.AudioQueueTest" time="0.105"/>
+  <testcase name="soundsAreHeardInOrderBackToBack" classname="com.mindtravel.reduction.hardware.audio.AudioQueueTest" time="0.048"/>
+  <testcase name="droppingAnOwnerSilencesItsSoundsAndFinishesThemOnce" classname="com.mindtravel.reduction.hardware.audio.AudioQueueTest" time="0.033"/>
+  <testcase name="theLoopStartsOnTheSampleAfterTheSoundBeforeIt" classname="com.mindtravel.reduction.hardware.audio.AudioQueueTest" time="0.054"/>
+  <testcase name="droppingOneOwnerLeavesAnothersQueuedSoundAlone" classname="com.mindtravel.reduction.hardware.audio.AudioQueueTest" time="0.032"/>
+  <testcase name="clearSilencesEverythingIncludingTheLoop" classname="com.mindtravel.reduction.hardware.audio.AudioQueueTest" time="0.111"/>
+  <testcase name="aCueFollowedByTheLoopThenACueThenSpeech" classname="com.mindtravel.reduction.hardware.audio.AudioQueueTest" time="0.101"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

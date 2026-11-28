@@ -1,0 +1,79 @@
+{
+  "fixture": "Synthetic three-card delivery links",
+  "cards": [
+    {
+      "title": "Link fixture/Index",
+      "marker": "SYNTHETIC-INDEX-03",
+      "deliveryId": "e9f295c8-9545-44b3-a7c4-352f447283ab",
+      "personalId": "ca78bbb3-059d-438d-8524-36bc8cb88720",
+      "sha256": "8771d428b0acf0b58ff197d0b39a8162947ea5b61e738056b5e89709b3917160",
+      "packageRevision": "0def57188745d05a1902bf587d89c4f8650ef79600d24454f6b8dd78f13a8b01",
+      "href": "#card=ca78bbb3-059d-438d-8524-36bc8cb88720",
+      "domHref": "#card=ca78bbb3-059d-438d-8524-36bc8cb88720",
+      "openedId": "ca78bbb3-059d-438d-8524-36bc8cb88720",
+      "renderedMarker": "SYNTHETIC-INDEX-03"
+    },
+    {
+      "title": "Link fixture/Detail A",
+      "marker": "SYNTHETIC-A-17",
+      "deliveryId": "294b203d-0384-4aaf-9170-a50db949787a",
+      "personalId": "8c65a0b8-8bb2-4e91-af95-4653b866def1",
+      "sha256": "edd5b76c3b9b771b50dc76a2ca5da0c7fcffa962b2e32c67872e8adbc97ec7b4",
+      "packageRevision": "806cfbcb2473caeaf840bea58d65849e0009488c3dddff742b80ef05e86e9f5a",
+      "href": "#card=8c65a0b8-8bb2-4e91-af95-4653b866def1",
+      "domHref": "#card=8c65a0b8-8bb2-4e91-af95-4653b866def1",
+      "openedId": "8c65a0b8-8bb2-4e91-af95-4653b866def1",
+      "renderedMarker": "SYNTHETIC-A-17"
+    },
+    {
+      "title": "Link fixture/Detail [B]",
+      "marker": "SYNTHETIC-B-29",
+      "deliveryId": "929107c5-381b-44aa-a750-b02b9463be8b",
+      "personalId": "f1310196-1476-44fc-b180-83f5e2032f18",
+      "sha256": "0caf7fa04dfd83507d67ffb8b20a80762fd1bce6d6fd69e25ec9960c4fc2ab48",
+      "packageRevision": "95e69b343415aeb12e89c480ca6b2fef6cb5f0255eb8d4698fc2e4c66c7aa6fe",
+      "href": "#card=f1310196-1476-44fc-b180-83f5e2032f18",
+      "domHref": "#card=f1310196-1476-44fc-b180-83f5e2032f18",
+      "openedId": "f1310196-1476-44fc-b180-83f5e2032f18",
+      "renderedMarker": "SYNTHETIC-B-29"
+    }
+  ],
+  "stages": [
+    "real receipts, distinct published IDs, frozen document hashes",
+    "assistant read_result tool payload, persisted Markdown",
+    "current pinned report retains 3 links; pre-publication revision acquires none",
+    "same persisted message ID and Markdown after desktop restart",
+    "exact DOM href set per message, trusted click, open ID and unique rendered body"
+  ],
+  "ticket": "b806ebaa-eaf4-400f-8e8a-96446a301a7d",
+  "prePublicationRevision": "928fe3a7bb990663865dd5815f494b5a93d8ca47f92dd27561c4941eef4cc9d1",
+  "publishedRevision": "3e26e030d5a5d5278c247b4afa975ccf3cab192f5f7be32242e9286859224c6c",
+  "assistantToolTargets": [
+    "#card=8c65a0b8-8bb2-4e91-af95-4653b866def1",
+    "#card=f1310196-1476-44fc-b180-83f5e2032f18",
+    "#card=ca78bbb3-059d-438d-8524-36bc8cb88720"
+  ],
+  "message": "Three fixtures are ready. [Index](#card=ca78bbb3-059d-438d-8524-36bc8cb88720)\n\n[Link fixture/Detail A](#card=8c65a0b8-8bb2-4e91-af95-4653b866def1)\n\n[Link fixture/Detail \\[B\\]](#card=f1310196-1476-44fc-b180-83f5e2032f18)",
+  "pinnedReportTargets": [
+    "#card=8c65a0b8-8bb2-4e91-af95-4653b866def1",
+    "#card=f1310196-1476-44fc-b180-83f5e2032f18",
+    "#card=ca78bbb3-059d-438d-8524-36bc8cb88720"
+  ],
+  "messageId": "d4bf21cf-909e-4c9e-9c76-a8f15acdf22e",
+  "beforeFix": {
+    "receiptCount": 3,
+    "assistantToolTargetCount": 3,
+    "savedMarkdownTargetCount": 1,
+    "failure": "The ordinary Assistant reply retained only the model-authored Index link."
+  },
+  "actualScope": "Isolated real desktop storage, Chief/Staff/Assistant tool execution, loopback deterministic model and real Chromium browser. No original cards or personal documents were used.",
+  "testSourceSha256": {
+    "tools/desktop-check/card-delivery-links.cjs": "8f0a24bc209ecc1d0ab95e93d25b3957b155f4191cd30e147b71bbe3fb51662e",
+    "app/src/main/java/com/mindtravel/reduction/core/card/CardLinkMarkdown.kt": "181c44698c6441ee4dc4bf146dad9ee7c02f67b086b149ab6fd17f9a45b0ba88",
+    "app/src/main/java/com/mindtravel/reduction/feature/chat/model/tools/AssistantTools.kt": "28fe2a85470e9092246fa8c091aec3452fbaf0fdc8f9b6477447eb74e241a32b",
+    "app/src/main/java/com/mindtravel/reduction/feature/chat/ui/ChatController.kt": "280555607651274ab13a3c9933e5fc943133f3ab150793591e23854e909204ca",
+    "app/src/main/java/com/mindtravel/reduction/feature/chat/ui/Conversation.kt": "8016765d90e9f1c4b46430222886fef7bfa63ec935ad087cb9be75c640d55e81",
+    "desktop/src/main/kotlin/com/mindtravel/reduction/desktop/CardDeliveries.kt": "287d6075e87ef2215aff7d5eb617ee0dd5056ed1e76bd942071afa5aa0fe5d1c",
+    "desktop/src/main/kotlin/com/mindtravel/reduction/desktop/ChiefTickets.kt": "0b6d873294c6d5b1f0cbe79b617c3394ee1fbd0cf5073789f54e5e91daf8afe2"
+  }
+}

@@ -1,0 +1,102 @@
+package com.mindtravel.reduction.core.settings
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AppSettingsTest {
+    @Test fun defaultConstructorsDecodeTheShippedReleaseTemplate() {
+        val raw=requireNotNull(javaClass.getResourceAsStream("/release/settings.json")).bufferedReader().use { it.readText() }
+        val expected=AppSettings.fromJson(raw)
+        assertEquals(expected,AppSettings())
+        assertEquals(expected.roleModels, AppSettings().roleModels)
+        assertEquals(listOf("deepseek", "deepseek", "deepseek"),
+            listOf(expected.assistantProfile, expected.chiefProfile, expected.staffProfile))
+        assertTrue(expected.apiKey.isEmpty() && expected.agentDirectories.isEmpty() && !expected.opencodeWriteEnabled)
+    }
+
+    @Test fun rolesResolveIndependentEndpointsModelsAndCredentials() {
+        val assistant = ModelApi("https://shared.example/v1", "assistant-model", "assistant-fixture")
+        val chief = ModelApi("https://shared.example/v1", "chief-model", "chief-fixture")
+        val staff = ModelApi("https://staff.example/v1", "staff-model", "staff-fixture")
+        val original = AppSettings().roleModels.assistant
+        val selected = AppSettings(apiKey = "voice-fixture", roleModels = RoleModels(
+            original.copy(plugin = "dsh", apis = original.apis + ("dsh" to assistant)), original.copy(plugin = "dsh", apis = original.apis + ("dsh" to chief)),
+            original.copy(plugin = "dsh", apis = original.apis + ("dsh" to staff))))
+        val restored = AppSettings.fromJson(selected.toJson().toString())
+        assertEquals(assistant, restored.assistantApi)
+        assertEquals(chief, restored.chiefApi)
+        assertEquals(staff, restored.staffApi)
+        assertEquals("voice-fixture", restored.apiKey)
+    }
+
+    @Test fun eachGptRoleCanChooseItsRouteWithoutLosingDirectSettings() {
+        val roles = AppSettings().roleModels
+        val direct = ModelApi("https://api.openai.com/v1", "gpt-6.2-astra-dot", "fixture-key")
+        val selected = AppSettings(roleModels = RoleModels(
+            roles.assistant.copy(plugin = "dot-sol", apis = roles.assistant.apis + ("chatgpt" to direct)),
+            roles.chief.copy(plugin = "chatgpt", apis = roles.chief.apis + ("chatgpt" to direct)),
+            roles.staff.copy(plugin = "dot-astra", apis = roles.staff.apis + ("chatgpt" to direct))))
+        val restored = AppSettings.fromJson(selected.toJson().toString())
+
+        assertEquals(selected.roleModels, restored.roleModels)
+        assertEquals("gpt-6.2-sol-dot", restored.assistantModel)
+        assertEquals(null, restored.assistantApi)
+        assertEquals(direct, restored.chiefApi)
+        assertEquals("gpt-6.2-astra-dot", restored.staffModel)
+        assertEquals(null, restored.staffApi)
+        assertEquals(direct, restored.roleModels.assistant.copy(plugin = "chatgpt").api())
+    }
+
+    @Test fun canonicalSettingsRoundTripWithoutRewritingProjectPaths() {
+        for (path in listOf(AppSettings.DEFAULT_PROJECT, "~/projects/sample", "/home/someone/project")) {
+            val settings = AppSettings(pcProject = path, agentDirectories = listOf(AgentDirectory("/work", false)))
+            assertEquals(settings, AppSettings.fromJson(settings.toJson().toString()))
+        }
+    }
+
+    @Test fun oldRoleAndPromptSelectionAreRejectedWithoutChangingTheInput() {
+        val config = AppSettings(promptLibrary = PromptLibrary(listOf(PromptVersion("v1", "model", "我的提示词")), "v1"))
+        val original = config.toJson().toString()
+        for (change in listOf<(org.json.JSONObject) -> Unit>(
+            { it.getJSONObject("roleModels").apply { put("secretary", remove("assistant")); put("subAgent", remove("staff")) } },
+            { it.getJSONObject("promptLibrary").apply { put("secretaryId", remove("assistantId")) } }
+        )) {
+            val old = config.toJson().also(change)
+            val snapshot = old.toString()
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { AppSettings.fromJson(snapshot) }
+            assertEquals(snapshot,old.toString())
+            assertEquals(original,config.toJson().toString())
+        }
+        val oldSelection = config.promptLibrary.toJson().apply { put("secretaryId", remove("assistantId")) }
+        val snapshot = oldSelection.toString()
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { PromptLibrary.fromJson(oldSelection) }
+        assertEquals(snapshot,oldSelection.toString())
+        assertEquals(config,AppSettings.fromJson(original))
+    }
+    @Test fun missingUnknownAndCoercedSettingsAreRejected() {
+        for (change in listOf<(org.json.JSONObject) -> Unit>(
+            { it.remove("promptLibrary") }, { it.remove("roleModels") }, { it.put("extra", false) },
+            { it.put("opencodeWriteEnabled", "true") }, { it.put("pcPort", "22") },
+            { it.getJSONObject("roleModels").getJSONObject("chief").put("plugin", "../invalid") },
+            { it.getJSONObject("roleModels").getJSONObject("staff").put("constructor", org.json.JSONObject()) },
+            { it.put("agentDirectories", org.json.JSONArray("""[{"path":"/work"}]""")) }
+        )) {
+            val snapshot = AppSettings().toJson().also(change)
+            assertTrue(runCatching { AppSettings.fromJson(snapshot.toString()) }.isFailure)
+        }
+    }
+
+    @Test fun catalogChangesPreserveLocalSettingsAndKeepAbsentPluginsInactive() {
+        val role = AppSettings().roleModels.assistant.toJson()
+        role.remove("dsh")
+        val dormant = ModelApi("https://example.invalid/v1", "saved-model", "fixture-key")
+        role.put("uninstalled", dormant.toJson()).put("plugin", "uninstalled")
+        val read = RoleModelProfile.read(role)
+        assertEquals("uninstalled", read.plugin)
+        assertTrue(read.missingApi())
+        assertEquals(null, read.api())
+        assertEquals(ModelApi(), read.apis["dsh"])
+        assertEquals(dormant, RoleModelProfile.read(read.toJson()).apis["uninstalled"])
+    }
+}

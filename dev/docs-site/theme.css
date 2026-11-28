@@ -1,0 +1,29 @@
+:root {
+  --ifm-color-primary: #28615d;
+  --ifm-color-primary-dark: #235753;
+  --ifm-color-primary-darker: #21524e;
+  --ifm-color-primary-darkest: #1b433f;
+  --ifm-color-primary-light: #2d6b66;
+  --ifm-color-primary-lighter: #2f716c;
+  --ifm-color-primary-lightest: #35817b;
+  --ifm-font-family-base: system-ui, "Microsoft YaHei", "PingFang SC", sans-serif;
+}
+
+[data-theme='dark'] {
+  --ifm-color-primary: #8dcac1;
+}
+
+.docusaurus-mermaid-container {
+  overflow-x: auto;
+}
+
+.docusaurus-mermaid-container.docusaurus-mermaid-container > svg {
+  max-width: none;
+}
+
+/* State transitions contain complete Chinese labels. Keep readable glyphs and scroll the panel on phones. */
+article:has(#完整性状态机) .docusaurus-mermaid-container > svg {
+  width: 1100px;
+  min-width: 1100px;
+  height: auto;
+}

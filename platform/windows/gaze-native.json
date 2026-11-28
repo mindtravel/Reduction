@@ -1,0 +1,24 @@
+{
+  "eyetrax": {
+    "name": "EyeTrax",
+    "factory": "EyeTraxModel",
+    "packages": [
+      "eyetrax==0.4.0",
+      "mediapipe==0.10.21",
+      "numpy==1.26.4",
+      "opencv-python==4.11.0.86",
+      "opencv-contrib-python==4.11.0.86"
+    ]
+  },
+  "eyegestures": {
+    "name": "EyeGestures",
+    "factory": "EyeGesturesModel",
+    "packages": [
+      "eyeGestures==3.2.4",
+      "mediapipe==0.10.21",
+      "numpy==1.26.4",
+      "opencv-contrib-python==4.11.0.86",
+      "scikit-learn==1.6.1"
+    ]
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "origin": "#630 → #639 → #643，补 #316 旧需求盘点。历史验收状态保留。",
+  "sourceHash247": "f70653e0c2929f4bb92b9562ab08737f5c01209135e39cf6040fec0190947544",
+  "prior": [
+    {
+      "number": 293,
+      "status": "完成"
+    },
+    {
+      "number": 294,
+      "status": "完成"
+    },
+    {
+      "number": 295,
+      "status": "完成"
+    },
+    {
+      "number": 296,
+      "status": "完成"
+    },
+    {
+      "number": 316,
+      "status": "完成"
+    }
+  ],
+  "legacySource": {
+    "number": 639,
+    "event": 42,
+    "kind": "receipt",
+    "hash": "d9e5d09406a52bd8d149723b5836332274f8b9ebc6aeef66fbeaea3b9a74c4b7"
+  },
+  "sectionDecisions": {
+    "1": "用户于 2026-11-21 将手动 Markdown 编辑/长图预览和自动重渲染一并作废。",
+    "2": "已装 Windows 126，通过对命名卡有权限的 Staff 接口读回三页 PDF 首页文字和图片。只读前后全文哈希相等；用户是否从需求卡划掉仍待其确认。",
+    "3": "已核 WSL 配置与执行约束、Windows 设置保存与重启。Windows 原生 51ff 的正常预检单独返回 WORKSPACE_ISOLATION_UNAVAILABLE；候选设置修复已通过重启和完整分发专项。",
+    "4": "10 个 Issue、8 个 PR，18 条原链接；PR #9 已合并。两次隔离原位刷新、重启读回、两处手写备注均已验。",
+    "5": "用户于 2026-11-21 确认电脑端双击空格打断完成，本条留作历史。",
+    "6": "在报告193的七份固定公开来源里 About 为 null，topics 为空，两项关键词在指定样本未命中。README 名称的公开版本流转另由 R-05 核对。"
+  },
+  "nativeReports": {
+    "2": {
+      "seq": 196,
+      "ticket": "62faea5b-a190-4d46-a624-878a7437d288",
+      "revision": "37719615c8b356b340f82b51f4359d0a6ab870a7b3675632733fc6145e9fee29"
+    },
+    "3": {
+      "seq": 195,
+      "ticket": "14d1da8e-84c3-4f6a-8daa-6c311e837e4b",
+      "revision": "984df7b085cd42bb1187f2363b06a904d8ac15190a4ada603865d80b6c5d1b1c"
+    },
+    "4": {
+      "seq": 194,
+      "ticket": "590e985d-5361-4045-a540-e2e88d3654e7",
+      "revision": "08978d4ecdae8e708feba804443dabbd465e0137604636a8660c0cd927a93352",
+      "also": 193
+    },
+    "6": {
+      "seq": 193,
+      "ticket": "8621d086-3e56-4e20-9117-7833bf39543c",
+      "revision": "1bebc9847e6b00261f3129ef77b339bb92224e10136f6544b18ceb09c4dba815"
+    }
+  },
+  "windowsProfileReceipt": "D:/Reduction-review/task-247-directory-d978216e75/native-profile.json"
+}

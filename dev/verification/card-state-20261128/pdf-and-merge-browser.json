@@ -1,0 +1,205 @@
+{
+  "browserModules": "Serve all /js/features/cards/*.js modules verbatim from current checkout; actual isolated JVM for storage and application",
+  "checkout": {
+    "cards.js": false,
+    "merge.js": true,
+    "multilingual-pdf/pdf-inline-reader.js": true,
+    "multilingual-pdf/pdf-versions.js": true,
+    "multilingual-pdf/pdf-layout-blocks.js": true
+  },
+  "translation-small": {
+    "ui": {
+      "calls": [
+        1,
+        1
+      ],
+      "status": "中文译文已写入卡片",
+      "save": "已自动保存"
+    },
+    "saved": true,
+    "sourceLength": 723
+  },
+  "translation-large": {
+    "ui": {
+      "calls": [
+        1,
+        1
+      ],
+      "status": "翻译失败：pages is not iterable",
+      "save": ""
+    },
+    "saved": false,
+    "sourceLength": 55408
+  },
+  "inline-wrong-page": {
+    "page": "1",
+    "total": "/ 2",
+    "status": "",
+    "drawn": "ONLY-SECOND-PAGE"
+  },
+  "modern-picker-and-repeat": {
+    "before": {
+      "hidden": true,
+      "options": [
+        ""
+      ]
+    },
+    "after": {
+      "refs": [
+        [
+          "English",
+          "media:c9135537b08f4959b86f5635e7010bfd"
+        ],
+        [
+          "Another",
+          "media:433194ea73dc42fa8ffddd7594494a6d"
+        ]
+      ],
+      "message": ""
+    }
+  },
+  "merge-auto": {
+    "stored": [
+      "Mine",
+      "RemoteSecond"
+    ],
+    "ui": {
+      "reviews": 0,
+      "writes": [
+        "version_conflict",
+        "saved"
+      ],
+      "status": "已自动保存",
+      "draft": [
+        "Mine",
+        "RemoteSecond"
+      ]
+    }
+  },
+  "merge-manual": {
+    "stored": [
+      "Mine"
+    ],
+    "ui": {
+      "reviews": 1,
+      "writes": [
+        "version_conflict",
+        "saved"
+      ],
+      "status": "已自动保存",
+      "draft": [
+        "Mine"
+      ]
+    }
+  },
+  "merge-whole": {
+    "stored": [
+      "Mine"
+    ],
+    "ui": {
+      "reviews": 0,
+      "writes": [
+        "version_conflict",
+        "saved"
+      ],
+      "status": "已自动保存",
+      "draft": [
+        "Mine"
+      ]
+    }
+  },
+  "merge-private": {
+    "stored": [
+      "Mine"
+    ],
+    "ui": {
+      "reviews": 0,
+      "writes": [
+        "version_conflict",
+        "saved"
+      ],
+      "status": "已自动保存",
+      "draft": [
+        "Mine"
+      ]
+    }
+  },
+  "merge-stale": {
+    "stored": [
+      "Remote"
+    ],
+    "ui": {
+      "reviews": 2,
+      "writes": [
+        "version_conflict",
+        "version_conflict"
+      ],
+      "status": "请选择两种改动",
+      "draft": [
+        "LatestLocal"
+      ]
+    }
+  },
+  "merge-later": {
+    "afterLater": {
+      "stored": [
+        "Remote"
+      ],
+      "ui": {
+        "reviews": 1,
+        "writes": [
+          "version_conflict"
+        ],
+        "status": "请选择两种改动",
+        "draft": [
+          "Mine"
+        ]
+      }
+    },
+    "afterWait": {
+      "stored": [
+        "Remote"
+      ],
+      "ui": {
+        "reviews": 1,
+        "writes": [
+          "version_conflict"
+        ],
+        "status": "请选择两种改动",
+        "draft": [
+          "Mine"
+        ]
+      }
+    }
+  },
+  "merge-publicSuggestion": {
+    "stored": [
+      "Combined"
+    ],
+    "ui": {
+      "reviews": 1,
+      "writes": [
+        "version_conflict",
+        "saved"
+      ],
+      "status": "已自动保存",
+      "draft": [
+        "Combined"
+      ]
+    }
+  },
+  "merge-two": {
+    "ui": {
+      "summaries": [
+        "我的草稿",
+        "已保存版本"
+      ],
+      "buttons": [
+        "采用我的完整草稿",
+        "采用已保存版本",
+        "继续编辑"
+      ]
+    },
+    "source": "2 identical paragraph positions; local and remote independently change both texts"
+  }
+}

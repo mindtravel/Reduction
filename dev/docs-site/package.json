@@ -1,0 +1,29 @@
+{
+  "name": "reduction-docs",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "prestart": "node prepare.mjs",
+    "start": "docusaurus start --host 127.0.0.1 --no-open",
+    "prebuild": "node prepare.mjs",
+    "build": "docusaurus build --out-dir build/site",
+    "test": "node --test localization.test.mjs && npm run build -- --no-minify && node ../checks/dev/docs-site/docs-site-contract.mjs",
+    "serve": "docusaurus serve --dir build/site --host 127.0.0.1 --no-open"
+  },
+  "dependencies": {
+    "@docusaurus/core": "3.10.2",
+    "@docusaurus/preset-classic": "3.10.2",
+    "@docusaurus/theme-mermaid": "3.10.2",
+    "@mermaid-js/layout-elk": "0.1.9",
+    "mermaid": "11.17.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remark-gfm": "4.0.1",
+    "remark-parse": "11.0.0",
+    "remark-stringify": "11.0.0",
+    "unified": "11.0.5",
+    "github-slugger": "1.5.0"
+  }
+}

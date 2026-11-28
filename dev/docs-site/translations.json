@@ -1,0 +1,26 @@
+{
+  "docs/README.md": {
+    "sourceSha256": "1ae57f68430b31750aa6c5b3d43c9c702c7fa74649fe6bcc7cbc1545966a6c06",
+    "reviewed": "2026-11-28"
+  },
+  "docs/plugin/README.md": {
+    "sourceSha256": "5c46abfef48f52ff915631432445a4102129a6b1438b294d0aecfc6649ea1085",
+    "reviewed": "2026-11-28"
+  },
+  "docs/runtime/loading/capability-packages.md": {
+    "sourceSha256": "8fba6db1204cdf22fb42829a1a83b40ac931a1bab067ee2fa29541cdb391c820",
+    "reviewed": "2026-11-28"
+  },
+  "docs/plugin/harness/model-harness-protocol.md": {
+    "sourceSha256": "082ce3d47dd2a3b1bf4fd4238db61f812432f3b3bcb0d53aa194da31a5cac69c",
+    "reviewed": "2026-11-28"
+  },
+  "docs/dev/documentation-languages.md": {
+    "sourceSha256": "637876e90d67d6faf450f3efeb222dd6a5183db6cc16c154baa608d56e5af699",
+    "reviewed": "2026-11-28"
+  },
+  "docs/dev/checks/test-layout.md": {
+    "sourceSha256": "5b406c74dfba551f403a3f8022357d59655129476c4ae461e558d6bb2a7412b8",
+    "reviewed": "2026-11-28"
+  }
+}

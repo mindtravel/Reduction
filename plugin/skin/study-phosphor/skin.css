@@ -1,0 +1,28 @@
+html[data-skin="study-phosphor"] {
+  --card-paper-image: repeating-linear-gradient(0deg, transparent 0 3px, #89af7f10 3px 4px);
+  --card-paper-size: auto;
+  color-scheme: dark;
+  --bg: #111e18;
+  --panel: #15281e;
+  --panel-2: #213729;
+  --study-ink: #ccf6c6;
+  --study-muted: #a6c6a5;
+  --study-accent: #c1f1ac;
+  --text: var(--study-ink);
+  --muted: var(--study-muted);
+  --accent: var(--study-accent);
+  --border: #5d8061;
+  --study-user: #c2dfaf;
+  --study-on-user: #183421;
+  --study-button: #bce5a9;
+  --study-on-button: #17291c;
+  --study-radius: 0px;
+  --study-font: "Cascadia Mono", Consolas, "Microsoft YaHei", monospace;
+}
+html[data-skin="study-phosphor"] .app { background: repeating-linear-gradient(0deg,transparent 0 3px,#89af7f0a 3px 4px),#111e18; }
+html[data-skin="study-phosphor"] .topbar { border-bottom: 1px dashed #85aa81; }
+html[data-skin="study-phosphor"] .bubble { background: transparent; border: 0; border-left: 2px solid #92c48a; }
+html[data-skin="study-phosphor"] .msg-row.user .bubble { border: 1px solid #bfe3ae; }
+html[data-skin="study-phosphor"] .directory-row { border-bottom: 1px dashed #4e6b52; }
+html[data-skin="study-phosphor"] .composer { border-top: 1px dashed #85aa81; }
+html[data-skin="study-phosphor"] .mic-btn.big { border-radius: 2px; outline: 1px solid #82a97d; outline-offset: 3px; }

@@ -1,0 +1,51 @@
+package com.mindtravel.reduction.ui.overlay
+
+import android.content.Intent
+import android.media.projection.MediaProjectionManager
+import android.os.Bundle
+import android.view.View
+import androidx.core.view.doOnDetach
+import java.lang.ref.WeakReference
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import com.mindtravel.reduction.app.AppCore
+
+class PetCaptureActivity : ComponentActivity() {
+    companion object {
+        private var closingWindow: WeakReference<View>? = null
+
+        internal fun afterConsentWindowCloses(action: () -> Unit) {
+            val view = closingWindow?.get()
+            closingWindow = null
+            if (view?.isAttachedToWindow == true) view.doOnDetach { action() } else action()
+        }
+    }
+
+    private var handedOff = false
+    private val consent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val permission = result.data
+        if (result.resultCode == RESULT_OK && permission != null) {
+            closingWindow = WeakReference(window.decorView)
+            handedOff = runCatching {
+                startForegroundService(Intent(this, PetCaptureService::class.java)
+                    .putExtra(PetCaptureService.CONSENT, permission))
+            }.isSuccess
+        }
+        finishAndRemoveTask()
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) {
+            val manager = getSystemService(MediaProjectionManager::class.java)
+            runCatching { consent.launch(manager.createScreenCaptureIntent()) }.onFailure { finish() }
+        }
+    }
+
+    override fun onDestroy() {
+        if (isFinishing && !handedOff) AppCore.get(this).petOverlay.finishCapture()
+        super.onDestroy()
+    }
+}

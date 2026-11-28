@@ -1,0 +1,258 @@
+package com.mindtravel.reduction.desktop
+
+import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.core.tool.ChatTool
+import com.mindtravel.reduction.core.tool.ToolExecution
+import com.mindtravel.reduction.core.tool.ToolProblem
+import com.mindtravel.reduction.model.chat.ToolParam
+import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.model.chat.JsonType
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Path
+import java.util.Base64
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
+
+/** One disconnected Shell process per call. Its only host RPC is this node's card dispatcher. */
+internal class WorkspaceBash(
+    private val cancellation: CancelSignal,
+    private val checkAccess: () -> Unit,
+    private val privateRoots: List<File>,
+    private val ticketFolder: File,
+    private val originals: WorkspaceShellInputs,
+    private val cardsAvailable: () -> Boolean,
+    private val cards: ReductionCardCli,
+    private val mayManageWorkspace: () -> Boolean = { false },
+    private val updateWorkspaceAccess: ((Boolean) -> Unit)? = null
+) : ChatTool {
+    var diagnostic: com.mindtravel.reduction.diagnostics.DiagnosticContext? = null
+    override val spec: ToolSpec get() = ToolSpec("shell",
+        "在断网 Shell 中执行命令。/input 是只读原件副本；/work 可写并跨调用保留，当前目录为 /work。/workspace " +
+            (if (originals.description().getBoolean("writable")) "按当前工作区授权读写。" else "按本次授权只读。") +
+            "命令默认限时 35 秒，可指定 1 至 300 秒。" +
+            (if (cardsAvailable()) "用 reduction card --help 查看授权卡片命令。" else ""), buildList {
+        add(ToolParam("command", "在当前工单中运行的 Bash 脚本。", required = !canManageWorkspace()))
+        add(ToolParam("timeoutSeconds", "命令限时，默认 35 秒，范围 1 至 300 秒。", false, jsonType = JsonType.Integer))
+        if (canManageWorkspace()) add(ToolParam("workspaceWritable", "Chief 修改自己工作区的读写设置。单独提交此字段，不能同时执行 command。", false, jsonType = JsonType.Boolean))
+    })
+
+    private fun canManageWorkspace() = updateWorkspaceAccess != null && mayManageWorkspace()
+
+    fun environment() = JSONObject().put("cwd","/work").put("input",JSONObject().put("path","/input").put("writable",false))
+        .put("work",JSONObject().put("path","/work").put("writable",true)).put("workspace",originals.description())
+        .put("network",false).put("defaultTimeoutSeconds",35).put("maximumTimeoutSeconds",300)
+
+    private data class Mounts(val input: Path, val work: Path)
+    private var mounted: Mounts? = null
+
+    override fun execute(argumentsJson: String): String = executeWithOutcome(argumentsJson).text
+
+    override fun executeWithOutcome(argumentsJson: String): ToolExecution {
+        val args = JSONObject(argumentsJson)
+        require(args.keySet().all { it in setOf("command","summary","timeoutSeconds","workspaceWritable") })
+        if (args.has("workspaceWritable")) {
+            if (!canManageWorkspace()) throw ToolProblem("permission", "只有当前工作区的 Chief 可以修改工作区读写设置")
+            require(!args.has("command") && !args.has("timeoutSeconds") && args.get("workspaceWritable") is Boolean)
+            checkAccess()
+            requireNotNull(updateWorkspaceAccess).invoke(args.getBoolean("workspaceWritable"))
+            return ToolExecution(environment().put("workspaceAccessSaved",true).toString())
+        }
+        val command = args.getString("command")
+        require(command.isNotBlank() && command.length <= 32768)
+        val timeout = args.opt("timeoutSeconds") ?: 35
+        require(timeout is Int && timeout in 1..300) { "timeoutSeconds 必须为 1 至 300 的整数" }
+        val access = originals.access(checkAccess)
+        val mounts = mounts()
+        access.check()
+        return run(command, mounts.input, mounts.work, access, timeout)
+    }
+
+    @Synchronized private fun mounts(): Mounts {
+        checkAccess()
+        mounted?.let { return it }
+        val folder = Files.createDirectories(ticketFolder.toPath()).toRealPath()
+        discardInputs(folder.toFile())
+        val work = Files.createDirectories(workFolder(folder.toFile()).toPath())
+        require(Files.isDirectory(work, NOFOLLOW_LINKS) && work.toRealPath() == work) { "工单工作目录不可用" }
+        val input = Files.createTempDirectory(folder, ".shell-input-")
+        try {
+            originals.copyTo(input, checkAccess)
+        } catch (error: Exception) {
+            deleteInput(input)
+            throw error
+        }
+        return Mounts(input, work).also { mounted = it }
+    }
+
+    private fun run(command: String, inputPath: Path, work: Path, access: WorkspaceShellInputs.Access, timeout: Int): ToolExecution {
+        access.check()
+        val trace = diagnostic?.child("shell.process")
+        trace?.event("shell.launch.requested",environment().put("command",command).put("actualWorkDirectory",work.toString())
+            .put("inputDirectory",inputPath.toString()).put("timeoutSeconds",timeout))
+        val fullOutput = trace?.openTextCapture("shell-combined-output")
+        val python = listOf("/usr/bin/systemd-run", "--user", "--scope", "--quiet", "--property=TasksMax=32",
+            "--property=MemoryMax=384M", "/usr/bin/python3", "-I", "-c", bootstrap)
+        val process = try {
+        val executable = CompanyHost.platform.linuxCommand(python, rootDirectory = true)
+        ProcessBuilder(executable).apply {
+            if (!CompanyHost.platform.windows) directory(File("/"))
+        }.start() } catch (e: Exception) {
+            trace?.failure("shell.launch.failed",e)
+            fullOutput?.interrupted("executor did not start")
+            fullOutput?.finish()
+            throw ToolProblem("executor_unavailable", "无法启动受限 Bash：${e.message}")
+        }
+        trace?.event("shell.started", environment().put("command",command).put("timeoutSeconds",timeout)
+            .put("pid",process.pid()).put("scope","executor_process")
+            .put("executorHost",if (CompanyHost.platform.windows) "windows_wsl_bridge" else "linux_scope_process"))
+        val stopped = AtomicReference<Exception?>()
+        val cancel = cancellation.onCancel { process.destroyForcibly() }
+        val output = StringBuilder()
+        var truncated = false
+        val capture = thread(name = "card-bash-output", isDaemon = true) {
+            try {
+                process.errorStream.bufferedReader(Charsets.UTF_8).use { stream ->
+                    val chunk = CharArray(4096)
+                    while (true) {
+                        val size = stream.read(chunk)
+                        if (size < 0) break
+                        fullOutput?.append(String(chunk,0,size))
+                        val keep = minOf(size, 65536 - output.length)
+                        output.append(chunk, 0, keep)
+                        if (keep < size) truncated = true
+                    }
+                }
+            } catch (error: IOException) {
+                fullOutput?.interrupted(error.message.orEmpty())
+                trace?.failure("shell.output.interrupted",error)
+            } finally {
+                fullOutput?.finish()?.let { trace?.event("shell.output", JSONObject().put("evidence",it).put("combinedStreams",true)) }
+            }
+        }
+        val watcher = thread(name = "card-bash-lease", isDaemon = true) {
+            try {
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeout.toLong() + 10)
+                while (!process.waitFor(250, TimeUnit.MILLISECONDS)) {
+                    access.check()
+                    if (System.nanoTime() >= deadline) throw ToolProblem("timeout", "Shell 超过本次 $timeout 秒限时，命令已停止")
+                }
+            } catch (_: InterruptedException) {
+                // The caller finished.
+            } catch (e: Exception) {
+                stopped.set(e)
+                process.destroyForcibly()
+            }
+        }
+        val marker = UUID.randomUUID().toString()
+        var ready = false
+        var timedOut = false
+        var exitRecorded = false
+        try {
+            val input = process.outputStream.bufferedWriter(Charsets.UTF_8)
+            fun send(message: JSONObject) { input.write(message.toString()); input.write("\n"); input.flush() }
+            send(JSONObject().put("command", command).put("input", inputPath.toString()).put("work", work.toString())
+                .put("outputMarker", marker).put("private", JSONArray(privateRoots.map { it.absolutePath }))
+                .put("timeoutSeconds",timeout).put("workspaceWritable",access.writable).put("excluded",access.excluded)
+                .apply { access.root?.let { put("workspace",it.toString()) } }
+                .apply { if (cardsAvailable()) put("cli", cli) })
+            process.inputStream.bufferedReader(Charsets.UTF_8).use { stream ->
+                ready = frame(stream) == "READY"
+                var calls = 0
+                while (ready) {
+                    val frame = frame(stream) ?: break
+                    if (frame == "TIMEOUT") { timedOut = true; break }
+                    require(++calls <= 24) { "Bash 中单次最多调用 24 个卡片命令" }
+                    access.check()
+                    val result = try { cards.execute(JSONObject(frame),trace) }
+                        catch (e: org.json.JSONException) { ToolExecution("卡片命令格式无效", status=ToolExecution.Status.FAILED) }
+                        catch (e: IllegalArgumentException) { ToolExecution(e.message ?: "卡片命令格式无效", status=ToolExecution.Status.FAILED) }
+                    send(JSONObject().put("ok", result.status == ToolExecution.Status.SUCCEEDED).put("text", result.text))
+                }
+            }
+            val exit = process.waitFor()
+            capture.join()
+            trace?.event("shell.exited",JSONObject().put("exitCode",exit).put("timedOut",timedOut)
+                .put("modelOutputTruncated",truncated).put("pid",process.pid()).put("scope","executor_process")
+                .put("cancelRequested",cancellation.isCancelled).put("outputReaderStopped",!capture.isAlive).put("processStopped",true)
+                .put("executorHost",if (CompanyHost.platform.windows) "windows_wsl_bridge" else "linux_scope_process"))
+            exitRecorded = true
+            stopped.get()?.let { throw it }
+            cancellation.ensureActive()
+            access.check()
+            if (!ready)
+                throw ToolProblem("executor_unavailable", output.toString().ifBlank { "受限 Bash 执行端不可用" })
+            // Windows can report WSL startup diagnostics on stderr before the isolated Bash starts.
+            val start = output.indexOf(marker + "\n")
+            if (start < 0) throw ToolProblem("executor_error", "受限 Bash 的输出通道未就绪")
+            val report = environment().put("workspace",access.description()).put("timeoutSeconds",timeout)
+                .put("exit", exit).put("output", output.substring(start + marker.length + 1)).put("truncated", truncated)
+            if (timedOut) return ToolExecution(report.put("error","timeout").toString(), status = ToolExecution.Status.FAILED, errorCode = "timeout")
+            return if (exit == 0) ToolExecution(report.toString())
+                else ToolExecution(report.toString(), status = ToolExecution.Status.FAILED, errorCode = "command_failed")
+        } catch (e: IOException) {
+            throw ToolProblem(if (ready) "executor_error" else "executor_unavailable", "受限 Bash 通道中断：${e.message}")
+        } finally {
+            watcher.interrupt()
+            cancel.close()
+            process.destroyForcibly()
+            val stoppedObserved = process.waitFor(3, TimeUnit.SECONDS)
+            capture.join(3000)
+            if (!exitRecorded && stoppedObserved) trace?.event("shell.exited", JSONObject().put("exitCode",process.exitValue())
+                .put("timedOut",timedOut).put("pid",process.pid()).put("scope","executor_process")
+                .put("cancelRequested",cancellation.isCancelled).put("outputReaderStopped",!capture.isAlive).put("processStopped",true)
+                .put("executorHost",if (CompanyHost.platform.windows) "windows_wsl_bridge" else "linux_scope_process"))
+            if (!stoppedObserved) trace?.event("shell.stop.unconfirmed", JSONObject().put("reason","executor_still_running")
+                .put("pid",process.pid()).put("scope","executor_process").put("processStopped",false)
+                .put("executorHost",if (CompanyHost.platform.windows) "windows_wsl_bridge" else "linux_scope_process"), "effect_unknown")
+            if (capture.isAlive) {
+                val unfinished = runCatching { fullOutput?.interrupted("output reader still running after stop"); true }.getOrDefault(false)
+                if (unfinished) trace?.event("shell.output.incomplete",JSONObject().put("reason","output thread still active"),"incomplete")
+            }
+            stopped.get()?.let { throw it }
+            cancellation.ensureActive()
+        }
+    }
+
+    private fun frame(stream: BufferedReader): String? {
+        val text = StringBuilder()
+        while (true) {
+            val c = stream.read()
+            if (c == -1) { require(text.isEmpty()) { "卡片命令传输未完成" }; return null }
+            if (c == 10) return text.toString()
+            require(text.length < 8 * 1024 * 1024) { "卡片命令过大" }
+            text.append(c.toChar())
+        }
+    }
+
+    companion object {
+        fun workFolder(ticketFolder: File) = File(ticketFolder, "shell")
+
+        fun discardInputs(ticketFolder: File) {
+            val folder = ticketFolder.toPath()
+            if (!Files.isDirectory(folder, NOFOLLOW_LINKS)) return
+            Files.newDirectoryStream(folder, ".shell-input-*").use { paths ->
+                for (path in paths) deleteInput(path)
+            }
+        }
+
+        private fun deleteInput(path: Path) {
+            Files.walk(path).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach(Files::deleteIfExists) }
+        }
+
+        private fun resource(name: String) = requireNotNull(WorkspaceBash::class.java.getResourceAsStream("/card-cli/$name"))
+            .bufferedReader(Charsets.UTF_8).use { it.readText() }
+        private val cli by lazy { resource("reduction") }
+        private val bootstrap by lazy {
+            val encoded = Base64.getEncoder().encodeToString(resource("sandbox.py").toByteArray(Charsets.UTF_8))
+            "import base64;exec(base64.b64decode('$encoded'))"
+        }
+    }
+}

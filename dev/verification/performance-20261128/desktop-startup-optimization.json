@@ -1,0 +1,328 @@
+{
+  "schema": 1,
+  "scenario": "Desktop startup to the first verified recovery of five persisted work-order evidence entries",
+  "unit": "ms",
+  "protocol": {
+    "order": [
+      "before1",
+      "after1",
+      "after2",
+      "before2"
+    ],
+    "restoredJvmsPerRun": 5,
+    "fixture": "One seeded order in a separate temporary library per run. OS disk caches retained, not cleared between fresh JVMs. One request at a time.",
+    "command": "REDUCTION_TEST_LIBRARY=<before-or-after-install-lib> node dev/checks/performance/desktop-requests.mjs --cold 5 --warm 1 --output <run.json>",
+    "builds": "Same installDist dependencies copied before testing; candidate updates the compiled DeepSeekHttp and optional desktop integration client classes (Kotlin 2.0.21, JVM target 17).",
+    "polling": "The isolated host checks the startup announcement and HTTP readiness every 100ms."
+  },
+  "runs": [
+    {
+      "name": "before1",
+      "from": "2026-11-28T00:29:13.564Z",
+      "to": "2026-11-28T00:29:28.244Z",
+      "environment": {
+        "node": "v26.7.0",
+        "platform": "linux",
+        "arch": "x64",
+        "cpu": "Intel(R) Core(TM) Ultra X7 358H",
+        "logicalCpus": 16,
+        "java": "openjdk version \"17.0.2\" 2022-01-18",
+        "desktopJarSha256": "22a3ede79e1f3a96d8103b38d6b7e30519060f3591dfc3c26711cbe9eff740d5",
+        "applicationJarSha256": "6d54281a30acb996b58fa7821b5dd5a0f15febdd5ba670a1dc86dd97927979c4"
+      },
+      "cold": [
+        {
+          "hostReady": 1933.4497810000003,
+          "verifiedRecovery": 1940.7464559999999,
+          "firstRead": 7.217953000000307,
+          "firstWrite": 50.22135099999923
+        },
+        {
+          "hostReady": 1540.9041079999997,
+          "verifiedRecovery": 1550.9561970000004,
+          "firstRead": 9.998584999999366,
+          "firstWrite": 52.27016999999978
+        },
+        {
+          "hostReady": 1427.361296,
+          "verifiedRecovery": 1434.9119070000006,
+          "firstRead": 7.467902000000322,
+          "firstWrite": 49.21925199999896
+        },
+        {
+          "hostReady": 1431.404990000001,
+          "verifiedRecovery": 1438.757273000001,
+          "firstRead": 7.318409999999858,
+          "firstWrite": 54.30379299999913
+        },
+        {
+          "hostReady": 1423.7055309999996,
+          "verifiedRecovery": 1430.3964340000002,
+          "firstRead": 6.644835999999486,
+          "firstWrite": 52.99018099999921
+        }
+      ],
+      "writesRecovered": 17,
+      "allPagesVerified": true
+    },
+    {
+      "name": "after1",
+      "from": "2026-11-28T00:29:30.275Z",
+      "to": "2026-11-28T00:29:42.247Z",
+      "environment": {
+        "node": "v26.7.0",
+        "platform": "linux",
+        "arch": "x64",
+        "cpu": "Intel(R) Core(TM) Ultra X7 358H",
+        "logicalCpus": 16,
+        "java": "openjdk version \"17.0.2\" 2022-01-18",
+        "desktopJarSha256": "ddc6b9466f8b39797daef1695cb0e0e35404de08526d9b3ab19fb9b6df20cf42",
+        "applicationJarSha256": "d857e058dc28ab03536698ea3b3c9424972bebe140cf8a43fde47ac0ce842970"
+      },
+      "cold": [
+        {
+          "hostReady": 1226.6462769999998,
+          "verifiedRecovery": 1233.7193750000001,
+          "firstRead": 6.986779000000297,
+          "firstWrite": 54.45557499999995
+        },
+        {
+          "hostReady": 1228.7251489999999,
+          "verifiedRecovery": 1235.500551,
+          "firstRead": 6.729851999999482,
+          "firstWrite": 56.84795900000063
+        },
+        {
+          "hostReady": 1227.4911339999999,
+          "verifiedRecovery": 1234.5944570000001,
+          "firstRead": 7.066332999999759,
+          "firstWrite": 57.33915700000034
+        },
+        {
+          "hostReady": 1226.5234030000001,
+          "verifiedRecovery": 1234.0417029999999,
+          "firstRead": 7.484677999998894,
+          "firstWrite": 54.93239200000062
+        },
+        {
+          "hostReady": 1333.2506570000005,
+          "verifiedRecovery": 1341.0020240000013,
+          "firstRead": 7.706092000000353,
+          "firstWrite": 52.59003800000028
+        }
+      ],
+      "writesRecovered": 17,
+      "allPagesVerified": true
+    },
+    {
+      "name": "after2",
+      "from": "2026-11-28T00:29:44.275Z",
+      "to": "2026-11-28T00:29:58.070Z",
+      "environment": {
+        "node": "v26.7.0",
+        "platform": "linux",
+        "arch": "x64",
+        "cpu": "Intel(R) Core(TM) Ultra X7 358H",
+        "logicalCpus": 16,
+        "java": "openjdk version \"17.0.2\" 2022-01-18",
+        "desktopJarSha256": "ddc6b9466f8b39797daef1695cb0e0e35404de08526d9b3ab19fb9b6df20cf42",
+        "applicationJarSha256": "d857e058dc28ab03536698ea3b3c9424972bebe140cf8a43fde47ac0ce842970"
+      },
+      "cold": [
+        {
+          "hostReady": 1429.365573,
+          "verifiedRecovery": 1437.3762849999998,
+          "firstRead": 7.9383819999998195,
+          "firstWrite": 50.72344199999998
+        },
+        {
+          "hostReady": 1541.51296,
+          "verifiedRecovery": 1548.9613689999996,
+          "firstRead": 7.386520000000019,
+          "firstWrite": 52.72541799999999
+        },
+        {
+          "hostReady": 1542.7168709999996,
+          "verifiedRecovery": 1561.2511729999997,
+          "firstRead": 18.485429000000295,
+          "firstWrite": 54.87369399999989
+        },
+        {
+          "hostReady": 1428.7437490000002,
+          "verifiedRecovery": 1436.5490469999995,
+          "firstRead": 7.749689999998736,
+          "firstWrite": 52.39200699999856
+        },
+        {
+          "hostReady": 1328.9117989999995,
+          "verifiedRecovery": 1335.540563999999,
+          "firstRead": 6.584236000000601,
+          "firstWrite": 50.49997900000017
+        }
+      ],
+      "writesRecovered": 17,
+      "allPagesVerified": true
+    },
+    {
+      "name": "before2",
+      "from": "2026-11-28T00:30:00.317Z",
+      "to": "2026-11-28T00:30:14.357Z",
+      "environment": {
+        "node": "v26.7.0",
+        "platform": "linux",
+        "arch": "x64",
+        "cpu": "Intel(R) Core(TM) Ultra X7 358H",
+        "logicalCpus": 16,
+        "java": "openjdk version \"17.0.2\" 2022-01-18",
+        "desktopJarSha256": "22a3ede79e1f3a96d8103b38d6b7e30519060f3591dfc3c26711cbe9eff740d5",
+        "applicationJarSha256": "6d54281a30acb996b58fa7821b5dd5a0f15febdd5ba670a1dc86dd97927979c4"
+      },
+      "cold": [
+        {
+          "hostReady": 1329.3489519999998,
+          "verifiedRecovery": 1336.271515,
+          "firstRead": 6.86105600000019,
+          "firstWrite": 54.85254500000019
+        },
+        {
+          "hostReady": 1526.0586600000006,
+          "verifiedRecovery": 1533.073109,
+          "firstRead": 6.973826000000372,
+          "firstWrite": 48.42885699999988
+        },
+        {
+          "hostReady": 1426.8761720000002,
+          "verifiedRecovery": 1433.6161490000004,
+          "firstRead": 6.706210000000283,
+          "firstWrite": 49.05439200000001
+        },
+        {
+          "hostReady": 1431.6940839999997,
+          "verifiedRecovery": 1440.311106,
+          "firstRead": 8.57598699999835,
+          "firstWrite": 51.941366000000926
+        },
+        {
+          "hostReady": 1428.7407970000004,
+          "verifiedRecovery": 1438.2819319999999,
+          "firstRead": 9.446504000001369,
+          "firstWrite": 49.562018000000535
+        }
+      ],
+      "writesRecovered": 17,
+      "allPagesVerified": true
+    }
+  ],
+  "summaries": {
+    "before": {
+      "hostReady": {
+        "n": 10,
+        "p50": 1428.74,
+        "p90": 1540.9,
+        "max": 1933.45
+      },
+      "verifiedRecovery": {
+        "n": 10,
+        "p50": 1438.28,
+        "p90": 1550.96,
+        "max": 1940.75
+      },
+      "firstRead": {
+        "n": 10,
+        "p50": 7.22,
+        "p90": 9.45,
+        "max": 10
+      },
+      "firstWrite": {
+        "n": 10,
+        "p50": 50.22,
+        "p90": 54.3,
+        "max": 54.85
+      }
+    },
+    "after": {
+      "hostReady": {
+        "n": 10,
+        "p50": 1328.91,
+        "p90": 1541.51,
+        "max": 1542.72
+      },
+      "verifiedRecovery": {
+        "n": 10,
+        "p50": 1335.54,
+        "p90": 1548.96,
+        "max": 1561.25
+      },
+      "firstRead": {
+        "n": 10,
+        "p50": 7.39,
+        "p90": 7.94,
+        "max": 18.49
+      },
+      "firstWrite": {
+        "n": 10,
+        "p50": 52.73,
+        "p90": 56.85,
+        "max": 57.34
+      }
+    }
+  },
+  "diagnostic": {
+    "description": "Separate instrumented fresh JVMs, first profile-creation JVM excluded. A temporary bytecode agent timestamps the Desktop constructor calls/field assignments on the main thread. Durations are intervals ending at the named call or assignment; not all intervals are isolated function self-time. These runs are excluded from the ABBA HTTP observations.",
+    "stages": {
+      "before": [
+        {
+          "personalStoreOpen": 198.03,
+          "defaultModelClientConstruction": 126.29,
+          "integrationsConstruction": 30.9,
+          "initialMemoDocument": 184.48,
+          "fromAgentStartToReadyLoop": 1080.08
+        },
+        {
+          "personalStoreOpen": 206.07,
+          "defaultModelClientConstruction": 132.62,
+          "integrationsConstruction": 26.12,
+          "initialMemoDocument": 164.97,
+          "fromAgentStartToReadyLoop": 1087.09
+        },
+        {
+          "personalStoreOpen": 200.95,
+          "defaultModelClientConstruction": 119.43,
+          "integrationsConstruction": 27.45,
+          "initialMemoDocument": 136.67,
+          "fromAgentStartToReadyLoop": 1008.87
+        }
+      ],
+      "after": [
+        {
+          "personalStoreOpen": 199.21,
+          "defaultModelClientConstruction": 5.68,
+          "integrationsConstruction": 7.73,
+          "initialMemoDocument": 195.48,
+          "fromAgentStartToReadyLoop": 1020.95
+        },
+        {
+          "personalStoreOpen": 198.43,
+          "defaultModelClientConstruction": 5.63,
+          "integrationsConstruction": 7.06,
+          "initialMemoDocument": 184.72,
+          "fromAgentStartToReadyLoop": 981.97
+        },
+        {
+          "personalStoreOpen": 211.65,
+          "defaultModelClientConstruction": 4.63,
+          "integrationsConstruction": 7.28,
+          "initialMemoDocument": 191.41,
+          "fromAgentStartToReadyLoop": 1032.24
+        }
+      ]
+    }
+  },
+  "transportChecks": [
+    "Default model client: two successful loopback requests retained Authorization and reused the same TCP connection.",
+    "Injected Java-constructible OkHttpClient: interceptor marker arrived at the loopback server.",
+    "Default optional integration client: loopback GET, POST bodies and redirects passed. An injected client with redirects disabled returned 302.",
+    "DeepSeekHttpCancelTest: cancellation closed an active loopback SSE stream."
+  ],
+  "limits": "A first real network request now initializes its default client; the endpoint measurements are local work-order recovery, not remote network speed. A/B sample count is 10 per condition."
+}
