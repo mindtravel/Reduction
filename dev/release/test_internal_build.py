@@ -19,10 +19,16 @@ from source_archive import inventory, unpack_source, write_ci_inputs, write_sour
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGMUibrDwMDAxMDAwMDAAAAO2gFO12e/OwAAAABJRU5ErkJggg==")
 
 
-def quick_ui_fixture():
-    return {"schema": 2, "mode": "quick", "status": "passed",
-            "stages": [{"id": name, "status": "passed"} for name in
-                       ("web-contracts", "themed-controls", "phone-connection", "mika-settings", "design", "accessibility", "chat-composer")]}
+def quick_ui_fixture(schema=3):
+    historical = ("web-contracts", "themed-controls", "phone-connection", "mika-settings", "design", "accessibility")
+    matrices = {
+        1: historical,
+        2: (*historical, "chat-composer"),
+        3: ("preview", "web-contracts", "themed-controls", "phone-connection", "chat-composer", "question-inbox",
+            "shared-model-settings", "mika-settings", "design", "accessibility", "pet-reply"),
+    }
+    return {"schema": schema, "mode": "quick", "status": "passed",
+            "stages": [{"id": name, "status": "passed"} for name in matrices[schema]]}
 
 
 def frontend_fixture(jar_sha, schema=1):
@@ -78,16 +84,119 @@ class FrontendReportTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing or linked quick UI report"):
             builder.verify_quick_report(self.evidence)
 
-    def test_sealed_quick_report_can_use_the_pre_composer_matrix(self):
-        current = quick_ui_fixture()
-        previous_stages = [row for row in current["stages"] if row["id"] != "chat-composer"]
-        self.report.write_text(json.dumps({**current, "schema": 1, "stages": previous_stages}))
-        self.assertEqual(builder.verify_quick_report(self.evidence, allow_legacy=True), builder.sha(self.report))
-        with self.assertRaises(ValueError):
-            builder.verify_quick_report(self.evidence)
-        self.report.write_text(json.dumps({**current, "stages": previous_stages}))
+    def test_sealed_quick_reports_use_only_their_original_schema_matrices(self):
+        for schema in (1, 2):
+            with self.subTest(schema=schema):
+                report = quick_ui_fixture(schema)
+                raw = json.dumps(report, indent=2).encode()
+                self.report.write_bytes(raw)
+                self.assertEqual(builder.verify_quick_report(self.evidence, allow_legacy=True), builder.sha(self.report))
+                self.assertEqual(raw, self.report.read_bytes())  # Reading an archive never rewrites its report.
+                with self.assertRaises(ValueError):
+                    builder.verify_quick_report(self.evidence)
+                stages = report["stages"]
+                for change in [
+                    {"stages": stages[1:]},
+                    {"stages": stages + stages[:1]},
+                    {"stages": stages[:-1] + stages[:1]},
+                    {"stages": stages[:-1] + [{"id": "unknown", "status": "passed"}]},
+                    {"stages": stages[:-1] + [{**stages[-1], "status": "failed"}]},
+                    {"stages": stages + [{"id": "shared-model-settings", "status": "passed"}]},
+                ]:
+                    with self.subTest(change=change):
+                        self.report.write_text(json.dumps({**report, **change}))
+                        with self.assertRaises(ValueError):
+                            builder.verify_quick_report(self.evidence, allow_legacy=True)
+        self.report.write_text(json.dumps(quick_ui_fixture()))
         with self.assertRaises(ValueError):
             builder.verify_quick_report(self.evidence, allow_legacy=True)
+
+    def test_current_schema_requires_every_current_stage_and_rejects_a_retired_or_downgraded_matrix(self):
+        current = quick_ui_fixture()
+        for stage in current["stages"]:
+            for mutation in ("missing", "failed", "duplicate"):
+                with self.subTest(stage=stage["id"], mutation=mutation):
+                    report = json.loads(json.dumps(current))
+                    if mutation == "missing":
+                        report["stages"] = [row for row in report["stages"] if row["id"] != stage["id"]]
+                    elif mutation == "failed":
+                        next(row for row in report["stages"] if row["id"] == stage["id"])["status"] = "failed"
+                    else:
+                        report["stages"].append(stage)
+                    self.report.write_text(json.dumps(report))
+                    with self.assertRaises(ValueError):
+                        builder.verify_quick_report(self.evidence)
+        for schema in (1, 2):
+            report = {**quick_ui_fixture(schema), "schema": 3}
+            self.report.write_text(json.dumps(report))
+            with self.assertRaises(ValueError):
+                builder.verify_quick_report(self.evidence)
+        report = json.loads(json.dumps(current))
+        next(row for row in report["stages"] if row["id"] == "shared-model-settings")["id"] = "remote-chief-settings"
+        self.report.write_text(json.dumps(report))
+        with self.assertRaises(ValueError):
+            builder.verify_quick_report(self.evidence)
+        for invalid in (True, "3", 3.0, 0, 4, None):
+            self.report.write_text(json.dumps({**current, "schema": invalid}))
+            with self.assertRaises(ValueError):
+                builder.verify_quick_report(self.evidence)
+        # Historical producers did not promise a stage order; strict membership and uniqueness remain sufficient.
+        self.report.write_text(json.dumps({**current, "stages": list(reversed(current["stages"]))}))
+        self.assertEqual(builder.sha(self.report), builder.verify_quick_report(self.evidence))
+
+    def sealed_quick_fixture(self, candidate_schema, report_schema):
+        identity = hashlib.sha256(f"sealed-{candidate_schema}-{report_schema}".encode()).hexdigest()
+        folder = self.root / "internal" / identity
+        folder.mkdir(parents=True)
+        entry = {"candidate": identity, "verificationSchema": candidate_schema, "desktopJarSha256": self.jar_sha}
+        for kind, name in (("android", "archived.apk"), ("windows", "archived.zip")):
+            (folder / name).write_bytes(("unchanged " + kind).encode())
+            entry[kind] = {"name": name, "sha256": builder.sha(folder / name)}
+        for name, field in (("source.tar", "sourceTarSha256"), ("windows-receipt.json", "windowsReceiptSha256")):
+            (folder / name).write_bytes(("unchanged " + name).encode())
+            entry[field] = builder.sha(folder / name)
+        evidence = folder.parent / "frontend-evidence" / identity / "archived-attempt" / "journey"
+        evidence.mkdir(parents=True)
+        journey = frontend_fixture(self.jar_sha)
+        for scene in journey["scenarios"]:
+            (evidence / scene["screenshots"][0]).write_bytes(PNG)
+        (evidence / "report.json").write_text(json.dumps(journey))
+        entry["frontendEvidence"] = evidence.relative_to(folder.parent).as_posix()
+        entry["frontendReportSha256"] = builder.sha(evidence / "report.json")
+        quick = evidence.with_name("ui-regression")
+        quick.mkdir()
+        (quick / "report.json").write_text(json.dumps(quick_ui_fixture(report_schema), indent=2))
+        entry["uiRegressionEvidence"] = quick.relative_to(folder.parent).as_posix()
+        entry["uiRegressionReportSha256"] = builder.sha(quick / "report.json")
+        return folder, entry, quick / "report.json"
+
+    def test_stored_candidate_schema_binds_the_report_generation_without_rewriting_history(self):
+        for report_schema in (1, 2):
+            with self.subTest(historical_report=report_schema):
+                folder, entry, report = self.sealed_quick_fixture(2, report_schema)
+                raw = report.read_bytes()
+                report.chmod(0o400)
+                builder.verify_stored(folder, entry)
+                self.assertEqual(raw, report.read_bytes())
+                self.assertEqual(0o400, report.stat().st_mode & 0o777)
+                with self.assertRaises(ValueError):
+                    builder.verify_stored(folder, {**entry, "verificationSchema": 3})
+                # Work only on the isolated fixture when checking cross-generation substitution.
+                report.chmod(0o600)
+                report.write_text(json.dumps(quick_ui_fixture()))
+                with self.assertRaises(ValueError):
+                    builder.verify_stored(folder, {**entry, "uiRegressionReportSha256": builder.sha(report)})
+        folder, entry, report = self.sealed_quick_fixture(3, 3)
+        builder.verify_stored(folder, entry)
+        with self.assertRaises(ValueError):
+            builder.verify_stored(folder, {**entry, "verificationSchema": 2})
+        for old in (1, 2):
+            report.write_text(json.dumps(quick_ui_fixture(old)))
+            with self.assertRaises(ValueError):
+                builder.verify_stored(folder, {**entry, "uiRegressionReportSha256": builder.sha(report)})
+        for invalid in (True, 0, 4, None):
+            with self.assertRaisesRegex(ValueError, "Unknown internal candidate verification schema"):
+                builder.verify_stored(folder, {**entry, "verificationSchema": invalid})
 
     def test_cli_accepts_additional_green_steps_and_rejects_empty_scenarios(self):
         report = frontend_fixture(self.jar_sha)
@@ -407,6 +516,7 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
              patch.object(builder, "verify_frontend", side_effect=frontend_gate) as frontend, \
              patch("windows_candidate.build_windows", side_effect=self.fake_windows) as windows:
             first = builder.build_internal(self.repo, self.state)
+            self.assertEqual(3, first["verificationSchema"])
             current = self.state/"internal/latest.json"
             sealed = self.state/"internal"/first['candidate']
             self.assertEqual(first, json.loads((sealed/"candidate.json").read_text()))

@@ -37,7 +37,6 @@ export const events = {
     onPcConnection: ['string'],
     onPcLibraryState: [],
     onUpdateError: ['string'],
-    onPcPublish: ['string'],
     onPcHostVerified: ['string'],
     onPcInfo: ['string', 'string'],
     onPcStatus: ['string', 'string'],

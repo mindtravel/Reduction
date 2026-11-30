@@ -1,45 +1,30 @@
 // Focused interaction check for the persistent composer and the live refactor card.
 // It runs the real page with a stand-in bridge; it does not replace run.js.
-import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readAsset } from '../../../support/browser/read-asset.mjs';
-import puppeteer from 'puppeteer-core';
 import { previewSettings } from '../../../support/browser/settings-fixture.mjs';
 import { installPreviewCardWrites } from '../../../support/browser/card-write-fixture.mjs';
-import { previewTaskActivity } from '../../../support/browser/browser-fixture.mjs';
+import { openPreview, previewTaskActivity } from '../../../support/browser/browser-fixture.mjs';
+import { installTaskPreviewFixture } from '../tasks/task-preview-fixture.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '../../../../../build/generated/webAssets');
 const desktopCss = path.resolve(here, '../../../../../platform/windows/resources/desktop.css');
-const chrome = process.env.CHROME_PATH || '/usr/bin/google-chrome';
-const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8', '.png': 'image/png', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf' };
-
-const server = http.createServer((req, res) => {
-  const requestPath = decodeURIComponent((req.url || '/').split('?')[0]);
-  const file = path.resolve(root, '.' + (requestPath === '/' ? '/index.html' : requestPath));
-  if (!file.startsWith(root)) return res.writeHead(403).end();
-  readAsset(root, file, (error, data) => {
-    if (error) return res.writeHead(404).end('not found');
-    res.writeHead(200, { 'Content-Type': mime[path.extname(file)] || 'application/octet-stream' });
-    res.end(data);
-  });
-});
-await new Promise(resolve => server.listen(8767, '127.0.0.1', resolve));
-
-const browser = await puppeteer.launch({ executablePath: chrome, headless: 'new', args: ['--no-sandbox', '--disable-dev-shm-usage'] });
-const page = await browser.newPage();
+const preview = await openPreview();
+try {
+const page = await preview.newPage();
 await page.setViewport({ width: 412, height: 915, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
-const errors = [];
-page.on('pageerror', error => errors.push(error.message));
+const errors = page.previewErrors;
 page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
 
 await page.evaluateOnNewDocument((settings, emptyActivity) => {
   window.__cards = { 卡片: { purpose: '测试', text: '<h2>标题</h2><p>正文</p>' } };
   window.Android = {
     loadSettings: () => JSON.stringify(window.__savedSettings ?? settings),
-    saveSettings: () => true,
+    saveSettings: (raw) => {
+      const edit=JSON.parse(raw),prior=window.__savedSettings ?? settings;
+      window.__savedSettings={...edit.settings,settingsContext:prior.settingsContext,modelSettings:prior.modelSettings};
+      return JSON.stringify({version:1,ok:true,settings:window.__savedSettings});
+    },
     loadHistory: () => '[]',
     canShareCard: () => true,
     copyText: () => {},
@@ -54,13 +39,14 @@ await page.evaluateOnNewDocument((settings, emptyActivity) => {
   };
 }, previewSettings({pcHost:'desktop', webSearchEnabled:false, calculatorEnabled:false}), previewTaskActivity());
 await page.evaluateOnNewDocument(installPreviewCardWrites);
+await page.evaluateOnNewDocument(installTaskPreviewFixture);
 
-await page.goto('http://127.0.0.1:8767/', { waitUntil: 'networkidle0' });
+await page.goto(preview.origin, { waitUntil: 'networkidle0' });
 await page.waitForFunction(() => Object.keys(window.__cards || {}).every(name =>
   Array.from(document.querySelectorAll('#cardList .card-row')).some(row => row.dataset.name === name)
 ) && document.querySelector('#cardList .card-row'));
 
-const result = await page.evaluate(async (activity, emptyActivity) => {
+const result = await page.evaluate(async activity => {
   const hidden = id => document.getElementById(id).classList.contains('hidden');
   document.getElementById('micBtn').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
   window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
@@ -83,18 +69,42 @@ const result = await page.evaluate(async (activity, emptyActivity) => {
   const backToSpeech = kept() && !hidden('streamPage');
 
   document.getElementById('tabCards').click();
-  window.Native.onAgentActivity(activity);
+  const taskFixture = window.previewTaskFixture;
+  taskFixture.activity = JSON.parse(activity);
+  const sample = taskFixture.activity.runs[0];
   const progress = document.getElementById('runProgress');
-  const first = progress.textContent;
-  const row = progress.querySelector('.run-item');
-  const rowText = row ? row.textContent : '';
-  const shown = progress.getBoundingClientRect().height > 0 && row?.querySelector('summary[data-detail]')?.dataset.detail === JSON.stringify({kind:'task', number:7}) && rowText.includes('核对输入框');
-  await new Promise(resolve => setTimeout(resolve, 1150));
-  const ticking = progress.textContent !== first;
-  window.Native.onAgentActivity(emptyActivity);
-  const hiddenWhenDone = progress.getBoundingClientRect().height === 0;
-  return { speaking, cardsPage, openCard, backToList, backToSpeech, shown, ticking, hiddenWhenDone };
-}, previewTaskActivity(Date.now() - 3000), previewTaskActivity());
+  const taskRow = () => progress.querySelector('[data-task-target="task/7"]');
+  const waitFor = async condition => {
+    const deadline = performance.now() + 18000;
+    while (!condition()) {
+      if (performance.now() >= deadline) throw new Error('Current task page did not return its expected receipt');
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  };
+  document.getElementById('openChief').click();
+  await waitFor(taskRow);
+  const shown = progress.getBoundingClientRect().height > 0 &&
+    taskRow().textContent.includes(sample.title) && taskRow().dataset.status === sample.status &&
+    taskRow().querySelector('[role="img"]')?.getAttribute('aria-label') === sample.status && kept();
+  const readsBefore = taskFixture.reads.filter(read => read.action === 'tasks').length;
+  taskFixture.completed = true;
+  // The current page polls task receipts; the old activity panel's ticking seconds are retired.
+  await waitFor(() => taskRow()?.dataset.status === '完成');
+  const refreshes = taskFixture.reads.filter(read => read.action === 'tasks').length > readsBefore;
+  const completedVisible = progress.getBoundingClientRect().height > 0 &&
+    taskRow().textContent.includes(sample.title) && kept();
+  taskRow().click();
+  await waitFor(() => progress.querySelector('.chief-content')?.textContent.includes('核对完成'));
+  const detail = taskFixture.reads.find(read => read.action === 'record');
+  const detailMatches = JSON.stringify(detail?.args) ===
+    JSON.stringify({kind:'task',number:7,project:'preview',scope:'scope-preview'}) && kept();
+  const readOnlyTasks = taskFixture.reads.every(read => ['questions','directory','tasks','record'].includes(read.action));
+  // Completion remains readable. Leaving Tasks, rather than an empty legacy event, hides the page.
+  document.getElementById('tabCards').click();
+  const hiddenAfterLeaving = progress.getBoundingClientRect().height === 0 && kept();
+  return { speaking, cardsPage, openCard, backToList, backToSpeech, shown, refreshes,
+    completedVisible, detailMatches, readOnlyTasks, hiddenAfterLeaving };
+}, previewTaskActivity(Date.now() - 3000));
 
 // The one input under the three layouts at phone sizes: read-aloud, cards alone, and the two
 // side by side. Its bottom is measured against the visible viewport, not the window, and the
@@ -260,10 +270,11 @@ const checks = {
   keyboardMeta: phone.keyboardContent.includes('interactive-widget=resizes-content')
 };
 
-await browser.close();
-server.close();
 const failed = Object.entries(checks).filter(([, value]) => !value).map(([key]) => key);
 if (errors.length) throw new Error('page errors: ' + errors.join(' | '));
 if (failed.length) throw new Error('failed checks: ' + failed.join(', '));
 console.log('PASS', JSON.stringify(checks));
 console.log('GEOMETRY', JSON.stringify({ phone: { stream: phone.stream, cards: phone.cards }, split: split.alone, splitCard: split.withCard, cardsOnly: split.cardsOnly, cardsCard: split.cardsCard, cardsEditing: split.cardsEditing, editing: split.editing, keyboard: split.keyboard, restored: split.restored }));
+} finally {
+  await preview.close();
+}

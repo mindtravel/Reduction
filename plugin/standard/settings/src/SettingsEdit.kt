@@ -4,7 +4,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Apply edits from an open form to the current settings. A conflicting credential or workspace grant needs a fresh form. */
-class SettingsEdit private constructor(val proposed: AppSettings, private val original: AppSettings) {
+class SettingsEdit private constructor(val proposed: AppSettings, val original: AppSettings, val context: JSONObject? = null) {
+    class Conflict : IllegalStateException("设置已在其他设备或窗口修改，请重新打开后保存")
+    class WrongLibrary : IllegalStateException("个人资料库已切换")
+    class UnresolvedModelConflict : IllegalStateException("模型设置有未解决的同步冲突")
     fun resolve(current: AppSettings): AppSettings {
         if (original == current) return proposed
         fun same(a: Any?, b: Any?): Boolean = when {
@@ -20,12 +23,12 @@ class SettingsEdit private constructor(val proposed: AppSettings, private val or
             same(live,base) || same(edit,live) -> edit
             key == "promptLibrary" -> current.promptLibrary.mergeVersions(proposed.promptLibrary,
                 original.promptLibrary.assistantId != proposed.promptLibrary.assistantId).toJson()
-            base is JSONObject && edit is JSONObject && live is JSONObject && !base.has("baseUrl") -> JSONObject().apply {
+            base is JSONObject && edit is JSONObject && live is JSONObject && !base.has("baseUrl") && !base.has("plugin") -> JSONObject().apply {
                 for (field in (base.keys().asSequence() + edit.keys().asSequence() + live.keys().asSequence()).toSet()) {
                     put(field, merge(field, base.opt(field), edit.opt(field), live.opt(field)))
                 }
             }
-            else -> error("设置已在其他设备或窗口修改，请重新打开后保存")
+            else -> throw Conflict()
         }
         return AppSettings.fromJson(merge("", original.toJson(), proposed.toJson(), current.toJson()).toString())
     }
@@ -35,13 +38,18 @@ class SettingsEdit private constructor(val proposed: AppSettings, private val or
         private fun readForm(form: JSONObject): AppSettings {
             // Paired availability is a read-only host observation. Only the host can grant it.
             form.remove("pairedApi")
+            form.remove("settingsContext")
+            form.remove("modelSettings")
             return AppSettings.fromJson(form.toString())
         }
 
         fun read(raw: String): SettingsEdit {
             val input = JSONObject(raw)
             require(input.keys().asSequence().toSet() == setOf("original","settings"))
-            return SettingsEdit(readForm(input.getJSONObject("settings")), readForm(input.getJSONObject("original")))
+            val context = input.getJSONObject("original").getJSONObject("settingsContext")
+            require(context.keySet() == setOf("libraryId", "roleRevisions"))
+            require(context.getJSONObject("roleRevisions").keySet() == setOf("assistant", "chief", "staff"))
+            return SettingsEdit(readForm(input.getJSONObject("settings")), readForm(input.getJSONObject("original")), context)
         }
     }
 }

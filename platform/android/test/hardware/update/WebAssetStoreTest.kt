@@ -172,7 +172,9 @@ class WebAssetStoreTest {
 
         System.getenv("REDUCTION_UPDATE_EVIDENCE_DIR")?.takeIf { it.isNotBlank() }?.let { location ->
             File(location).apply { mkdirs() }.resolve("assets.json").writeText(
-                org.json.JSONObject().put("status", "passed")
+                org.json.JSONObject().put("schema", 1).put("producer", "WebAssetStoreTest")
+                    .put("testTask", System.getProperty("reduction.updateEvidenceTask", "unbound"))
+                    .put("status", "passed")
                     .put("scope", "Production resource store and handler resolver; local filesystem byte reads")
                     .put("transitions", transitions).toString(2)
             )

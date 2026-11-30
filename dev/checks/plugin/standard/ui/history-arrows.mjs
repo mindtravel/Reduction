@@ -59,7 +59,11 @@ await page.evaluateOnNewDocument(settings => {
   const history = [];
   window.Android = {
     loadSettings: () => JSON.stringify(window.__savedSettings ?? settings),
-    saveSettings: () => true,
+    saveSettings: (raw) => {
+      const edit=JSON.parse(raw),prior=window.__savedSettings ?? settings;
+      window.__savedSettings={...edit.settings,settingsContext:prior.settingsContext,modelSettings:prior.modelSettings};
+      return JSON.stringify({version:1,ok:true,settings:window.__savedSettings});
+    },
     listCards: () => '[]',
     readCard: () => '',
     cardPurpose: () => '',

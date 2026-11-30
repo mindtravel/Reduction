@@ -1,0 +1,377 @@
+import assert from 'node:assert/strict';
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {createRequire} from 'node:module';
+import path from 'node:path';
+import {openPreview,previewTaskActivity} from '../../../support/browser/browser-fixture.mjs';
+import {sharedSettingsFixture} from '../../../support/browser/settings-fixture.mjs';
+import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
+
+const fixturePath=new URL('./fixtures/shared-model-settings-native.json',import.meta.url);
+const fixtureBytes=await readFile(fixturePath),native=JSON.parse(fixtureBytes);
+assert.equal(native.syntheticOnly,true);
+const output=path.resolve(process.argv[2]??'build/shared-settings-ui');
+await mkdir(output,{recursive:true});
+const report={status:'running',negativeControl:null,scenarios:[],gmTraces:[],gcTraces:[],
+ actualNativeFixtureSha256:createHash('sha256').update(fixtureBytes).digest('hex'),assets:{}};
+const doc=new URL('../../../../../docs/plugin/standard/settings/shared-model-settings.md',import.meta.url);
+const gmLabels={GM01:'打开模型设置',GM02:'读取共享配置',GM03:'读取失败',GM04:'编辑任一角色',
+ GM05:'提交原始快照',GM06:'提交并读回',GM07:'保存失败保稿',GM08:'配置版本冲突',
+ GM09:'资料库已变化',GM10:'资料库已变化',GM11:'资料库已变化',GM12:'重新读取',
+ GM13:'重新读取',GM14:'主动刷新',GM15:'放弃本页修改',GM16:'放弃冲突草稿',GM17:'放弃未确认草稿',GM18:'重新读取并放弃本页修改'};
+const gcLabels={GC01:'查看冲突',GC02:'读回完整候选',GC03:'读取失败',GC04:'明确选择完整配置',
+ GC05:'提交并读回目标角色',GC06:'解决失败',GC07:'重新读取候选',GC08:'放弃本次选择',
+ GC09:'资料库已变化',GC10:'资料库已变化',GC11:'资料库已变化',GC12:'关闭未确认的候选视图'};
+const {machine:gm}=await readDocumentedMachine(doc,{section:'编辑与保存',labels:gmLabels});
+const {machine:gc}=await readDocumentedMachine(doc,{section:'明确选择冲突配置',labels:gcLabels});
+const preview=await openPreview(),pages=[];
+function installHost({settings,desktop,activity,language}) {
+ const host=window.sharedSettingsHost={current:settings,saves:[],conflicts:[],calls:[],failLoad:false,
+  saveReply:null,readReply:null,resolveReply:null,scopeOnSave:false,scopeOnRead:false,scopeOnResolve:false,guardBusy:false,busyChecks:[],
+  realMedia:0,unexpectedRemote:0};
+ const observed=method=>{
+  const sheet=document.getElementById('settingsSheet'),dialog=document.getElementById('modelSettingsConflict');
+  const before={method,gm:sheet?.dataset.modelState??'Closed',gc:dialog?.dataset.state??'Closed'};
+  host.calls.push(before);
+  if(host.guardBusy&&['Reading','Saving'].includes(before.gm)){
+    document.getElementById('discardSettingsDraft').click();document.getElementById('closeSettings').click();
+    document.getElementById('settingsBackdrop').click();window.onAndroidBack?.();
+    host.busyChecks.push({kind:'form',before:before.gm,after:sheet.dataset.modelState,visible:!sheet.classList.contains('hidden')});
+  }
+  if(host.guardBusy&&['Reading','Resolving'].includes(before.gc)){
+    document.getElementById('modelConflictClose').click();
+    dialog.dispatchEvent(new Event('cancel',{cancelable:true}));window.onAndroidBack?.();
+    host.busyChecks.push({kind:'conflict',before:before.gc,after:dialog.dataset.state,visible:dialog.open});
+  }
+ };
+ if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=()=>{host.realMedia++;return Promise.reject(Error('No real media in this fixture'));};
+ const foreign=()=>{host.current=structuredClone(host.current);host.current.settingsContext.libraryId='switched-library';};
+ const answer=(value,which)=>{
+  const reply=structuredClone(value);
+  if(reply?.ok===true&&reply.settings)host.current=structuredClone(reply.settings);
+  if(host[which])foreign();
+  return typeof reply==='boolean'?reply:JSON.stringify(reply);
+ };
+ window.Android={
+  loadAppearance:()=>JSON.stringify({language:{value:language}}),loadHistory:()=> '[]',listCards:()=> '[]',
+  installedModelProviders:()=> '[]',hasMicPermission:()=>true,requestMicPermission:()=>{},
+  pcState:()=> 'disconnected',voiceState:()=> '{"state":"IDLE"}',updateState:()=> 'idle',updateVersion:()=> '',
+  agentActivity:()=>activity,agentActivityHistory:()=>activity,
+  loadSettings(){observed('load');if(host.failLoad)throw Error('fixture unreadable');return JSON.stringify(host.current);},
+  saveSettings(raw){observed('save');host.saves.push(JSON.parse(raw));return answer(host.saveReply,'scopeOnSave');},
+  modelSettingsConflict(raw){
+   const request=JSON.parse(raw);observed(request.mode);host.conflicts.push(request);
+   return answer(request.mode==='read'?host.readReply:host.resolveReply,request.mode==='read'?'scopeOnRead':'scopeOnResolve');
+  },
+  taskRead(id,action){if(action==='chief-settings')host.unexpectedRemote++;setTimeout(()=>window.Native.onTaskRead(id,'{"value":[]}'),0);}
+ };
+ if(desktop){
+  const nativeFetch=fetch.bind(window);window.fetch=(input,init)=>{
+   const p=new URL(typeof input==='string'?input:input.url,location.href).pathname;
+   if(['/chief/questions','/chief/topics','/chief/directory'].includes(p))return Promise.resolve(new Response('[]',{headers:{'Content-Type':'application/json'}}));
+   if(p==='/account-client')return Promise.resolve(new Response('{"status":"signed-out"}',{headers:{'Content-Type':'application/json'}}));
+   return nativeFetch(input,init);
+  };
+  const mark=()=>{if(!document.documentElement)return false;document.documentElement.classList.add('desktop-client');return true;};
+  if(!mark()){const observer=new MutationObserver(()=>{if(mark())observer.disconnect();});observer.observe(document,{childList:true});}
+ }
+}
+const check=name=>report.scenarios.push(name);
+const state=(page,kind)=>page.$eval(kind==='gm'?'#settingsSheet':'#modelSettingsConflict',(el,kind)=>kind==='gm'?el.dataset.modelState:el.dataset.state,kind);
+async function waitState(page,kind,want){await page.waitForFunction(({kind,want})=>{
+ const el=document.getElementById(kind==='gm'?'settingsSheet':'modelSettingsConflict');
+ return (kind==='gm'?el.dataset.modelState:el.dataset.state)===want;
+},{},{kind,want});}
+const nativeState=(page,method,kind)=>page.evaluate(({method,kind})=>window.sharedSettingsHost.calls.findLast(row=>row.method===method)[kind],{method,kind});
+const step=async(page,trace,event,kind,method)=>trace.push({event,state:method?await nativeState(page,method,kind):await state(page,kind)});
+const set=async(page,id,value)=>page.$eval('#'+id,(el,value)=>{el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));},value);
+const value=(page,id)=>page.$eval('#'+id,el=>el.value);
+const gate=page=>page.evaluate(async()=>(await import('/js/features/chat/update-install.js')).prepareUpdateInstall({saveDraft(){}}));
+async function configure(page,values){await page.evaluate(values=>Object.assign(window.sharedSettingsHost,values),values);}
+async function setup(settings=native.chooseCandidate.loadSettings,{desktop=false,language='zh',width=390}={}){
+ const page=await preview.newPage();pages.push(page);await page.setViewport({width,height:900,isMobile:!desktop});
+ await page.evaluateOnNewDocument(installHost,{settings,desktop,language,activity:previewTaskActivity()});
+ await page.goto(preview.origin+'/?capture=1',{waitUntil:'networkidle0'});await page.waitForSelector('#splash',{hidden:true});
+ return page;
+}
+async function open(page,trace){await page.click('#settingsBtn');await waitState(page,'gm','Ready');
+ if(trace){await step(page,trace,'GM01','gm','load');await step(page,trace,'GM02','gm');}}
+async function editRole(page,role,configuration){
+ await page.$eval('[data-model-role="'+role+'"]',el=>{el.open=true;});
+ await page.select('#'+({assistant:'assistantProfile',chief:'chiefProfile',staff:'staffPlugin'}[role]),configuration.plugin);
+ const api=configuration[configuration.plugin];
+ if(api)await page.evaluate(({role,api})=>{
+  for(const [suffix,key] of [['Base','baseUrl'],['Model','model'],['Key','key']])document.getElementById(role+suffix).value=api[key];
+  document.getElementById(role+'Model').dispatchEvent(new Event('input',{bubbles:true}));
+ },{role,api});
+}
+async function review(page,row,trace){
+ await configure(page,{readReply:row.readResponse});
+ await page.$eval('[data-model-role="chief"]',el=>{el.open=true;});
+ await page.click('[data-model-conflict="chief"]');await waitState(page,'gc','Choosing');
+ if(trace){await step(page,trace,'GC01','gc','read');await step(page,trace,'GC02','gc');}
+}
+async function reload(page,trace,event){
+ await page.click('#reloadModelSettings');await waitState(page,'gm','Ready');
+ if(trace){await step(page,trace,event,'gm','load');await step(page,trace,'GM02','gm');}
+}
+try{
+ for(const [kind,row] of Object.entries(native).filter(([key])=>['chooseCandidate','keepCurrent'].includes(key))){
+  const page=await setup(row.loadSettings),gt=[];report.gmTraces.push(gt);await open(page,gt);
+  assert.deepEqual(await page.$$eval('[data-model-role]',els=>els.map(el=>[el.dataset.modelRole,getComputedStyle(el).display])),[['assistant','block'],['chief','block'],['staff','block']]);
+  assert.equal(await page.$('#remoteChiefDialog'),null);
+  await editRole(page,'chief',row.rejectedSaveRequest.settings.roleModels.chief);await step(page,gt,'GM04','gm');
+  await configure(page,{saveReply:row.rejectedSaveResponse});await page.click('#saveSettings');await waitState(page,'gm','Conflict');
+  await step(page,gt,'GM05','gm','save');await step(page,gt,'GM08','gm');
+  const proposed=await value(page,'chiefModel');assert(proposed);assert(await gate(page));
+  await reload(page,gt,'GM12');
+  await reload(page,gt,'GM14');
+  const ct=[];report.gcTraces.push(ct);
+  // Preserve both another role's complete API draft and an ordinary preference.
+  const staff=structuredClone(row.loadSettings.roleModels.staff),staffApi=staff[staff.plugin];
+  if(staffApi){staffApi.model='synthetic-unsaved-staff';staffApi.key='synthetic-unsaved-staff-key';await editRole(page,'staff',staff);}
+  await set(page,'assistantName','synthetic-unsaved-name');
+  await review(page,row,ct);
+  const read=await page.evaluate(()=>window.sharedSettingsHost.conflicts.at(-1));assert.deepEqual(read,row.readRequest);
+  const candidates=await page.$$eval('#modelConflictChoices input[type="password"]',els=>els.map(el=>({type:el.type,value:el.value})));
+  assert(candidates.some(x=>x.value.startsWith('synthetic-')));
+  const firstSecret=await page.$('[data-configuration-source="current"] details[open] input[type="password"]');
+  const reveal=await firstSecret.evaluateHandle(el=>el.closest('label').querySelector('button'));
+  await reveal.asElement().click();assert.equal(await firstSecret.evaluate(el=>el.type),'text');
+  await reveal.asElement().click();assert.equal(await firstSecret.evaluate(el=>el.type),'password');
+  const keyStrings=candidates.map(x=>x.value).filter(Boolean);
+  assert.equal(await page.evaluate(keys=>keys.some(key=>JSON.stringify({...localStorage}).includes(key)),keyStrings),false);
+  assert.equal(await page.$$eval('[data-model-sync]',(els,keys)=>keys.some(key=>els.some(el=>el.textContent.includes(key))),keyStrings),false);
+  await configure(page,{resolveReply:row.resolveResponse});
+  const candidate=kind==='keepCurrent'?'current':row.resolveRequest.candidateId;
+  await page.click('[data-resolve-candidate="'+candidate+'"]');await waitState(page,'gc','Closed');
+  await step(page,ct,'GC04','gc','resolve');await step(page,ct,'GC05','gc');
+  assert.deepEqual(await page.evaluate(()=>window.sharedSettingsHost.conflicts.at(-1)),row.resolveRequest);
+  const selected=row.resolveResponse.settings.roleModels.chief;
+  assert.equal(await value(page,'chiefKey'),selected[selected.plugin]?.key??'');
+  assert.equal(await value(page,'assistantName'),'synthetic-unsaved-name');
+  if(staffApi){assert.equal(await value(page,'staffModel'),staffApi.model);assert.equal(await value(page,'staffKey'),staffApi.key);}
+  assert(await gate(page),'Resolving Chief must not mark other drafts saved');
+  await configure(page,{saveReply:row.staleResolveResponse});await page.click('#saveSettings');
+  const edit=await page.evaluate(()=>window.sharedSettingsHost.saves.at(-1));
+  assert.deepEqual(edit.original.roleModels.staff,row.loadSettings.roleModels.staff);
+  assert.equal(edit.original.settingsContext.roleRevisions.staff,row.loadSettings.settingsContext.roleRevisions.staff);
+  assert.deepEqual(edit.original.roleModels.chief,selected);
+  assert.equal(edit.original.settingsContext.roleRevisions.chief,row.resolveResponse.settings.settingsContext.roleRevisions.chief);
+  assert.equal(edit.settings.assistantName,'synthetic-unsaved-name');
+  if(staffApi)assert.equal(edit.settings.roleModels.staff[staff.plugin].key,staffApi.key);
+  assert(await gate(page));
+  check('Actual native '+kind+' receipts drive full candidate selection and rebase only Chief, preserving Staff and preference drafts');
+ }
+ // Exact native normal-save receipt: this test observes the stored readback, not an echo.
+ {
+  const row=native.chooseCandidate,page=await setup(row.normalSaveRequest.original,{desktop:true,width:1120}),trace=[];report.gmTraces.push(trace);
+  await open(page,trace);
+  const transient=structuredClone(row.normalSaveRequest.original.roleModels.chief);
+  transient[transient.plugin].model+='-draft';await editRole(page,'chief',transient);await step(page,trace,'GM04','gm');
+  await editRole(page,'chief',row.normalSaveRequest.settings.roleModels.chief);
+  for(const key of ['assistantName','wakePhrase'])if(row.normalSaveRequest.original[key]!==row.normalSaveRequest.settings[key])await set(page,key,row.normalSaveRequest.settings[key]);
+  await configure(page,{saveReply:row.normalSaveResponse});await page.click('#saveSettings');await waitState(page,'gm','Ready');
+  await step(page,trace,'GM05','gm','save');await step(page,trace,'GM06','gm');
+  assert.deepEqual(await page.evaluate(()=>window.sharedSettingsHost.saves.at(-1)),row.normalSaveRequest);
+  assert.equal(await value(page,'assistantName'),row.normalSaveResponse.settings.assistantName);
+  assert.equal(await gate(page),null);
+  check('Desktop common Save sends the original bound snapshot and accepts the exact native committed readback');
+ }
+ // No string truthiness or library switch can settle an old form.
+ for(const failure of ['boolean','malformed','wrong-scope','switch-after-save']){
+  const page=await setup(),trace=[];report.gmTraces.push(trace);await open(page,trace);
+  const draft=structuredClone(native.chooseCandidate.rejectedSaveRequest.settings.roleModels.chief);
+  await editRole(page,'chief',draft);await step(page,trace,'GM04','gm');
+  let result=structuredClone(native.chooseCandidate.resolveResponse);
+  if(failure==='boolean')result=true;
+  if(failure==='malformed')result={version:1,ok:'true',settings:result.settings};
+  if(failure==='wrong-scope')result.settings.settingsContext.libraryId='foreign-receipt';
+  await configure(page,{saveReply:result,scopeOnSave:failure==='switch-after-save'});
+  await page.click('#saveSettings');
+  await step(page,trace,'GM05','gm','save');
+  await step(page,trace,['wrong-scope','switch-after-save'].includes(failure)?'GM11':'GM07','gm');
+  assert.equal(await value(page,'chiefKey'),draft[draft.plugin].key);assert(await gate(page));
+  assert.equal(await page.$eval('#settingsSheet',el=>el.classList.contains('hidden')),false);
+ }
+ check('Legacy Boolean, malformed and wrong-library or late save receipts preserve drafts and cannot report success');
+ // Actual polling of native library identity invalidates both ready and editing forms.
+ for(const editing of [false,true]){
+  const page=await setup(),trace=[];report.gmTraces.push(trace);await open(page,trace);
+  if(editing){await editRole(page,'chief',native.chooseCandidate.rejectedSaveRequest.settings.roleModels.chief);await step(page,trace,'GM04','gm');}
+  await page.evaluate(()=>{window.sharedSettingsHost.current.settingsContext.libraryId='replacement-library';});
+  await waitState(page,'gm','Unavailable');await step(page,trace,editing?'GM10':'GM09','gm');
+  const before=await page.evaluate(()=>window.sharedSettingsHost.saves.length);
+  await page.evaluate(async()=>(await import('/js/features/settings/settings.js')).saveSettingsForm());
+  assert.equal(await page.evaluate(()=>window.sharedSettingsHost.saves.length),before);
+  await reload(page,trace,'GM13');
+ }
+ {
+  const page=await setup(),trace=[];report.gmTraces.push(trace);await configure(page,{failLoad:true});
+  await page.click('#settingsBtn');await waitState(page,'gm','Unavailable');
+  await step(page,trace,'GM01','gm','load');await step(page,trace,'GM03','gm');
+  assert.equal(await page.evaluate(()=>window.sharedSettingsHost.saves.length),0);
+  await configure(page,{failLoad:false});await reload(page,trace,'GM13');
+ }
+ check('Unreadable libraries never become default writes; native scope changes block old drafts before submission');
+ // Conflict negative cases and explicit retry/cancel use only real native failure envelopes.
+ for(const failure of ['read-failed','resolve-failed','read-scope','choose-scope','resolve-scope','wrong-role']){
+  const row=native.chooseCandidate,page=await setup(),trace=[];report.gcTraces.push(trace);await open(page);
+  await set(page,'assistantName','keep-this-preference');
+  const malformed=structuredClone(row.readResponse);malformed.role='staff';
+  await configure(page,{readReply:failure==='read-failed'?row.wrongLibraryReadResponse:failure==='wrong-role'?malformed:row.readResponse,
+    scopeOnRead:failure==='read-scope'});
+  await page.$eval('[data-model-role="chief"]',el=>{el.open=true;});await page.click('[data-model-conflict="chief"]');
+  await step(page,trace,'GC01','gc','read');
+  if(['read-failed','wrong-role','read-scope'].includes(failure)){
+   await waitState(page,'gc','Unavailable');await step(page,trace,failure==='read-scope'||failure==='read-failed'?'GC09':'GC03','gc');
+   await page.click('#modelConflictClose');await step(page,trace,'GC12','gc');
+  }else{
+   await step(page,trace,'GC02','gc');
+   if(failure==='choose-scope'){
+    await page.evaluate(()=>{window.sharedSettingsHost.current.settingsContext.libraryId='replacement-library';});
+    await waitState(page,'gc','Unavailable');await step(page,trace,'GC10','gc');
+    await page.click('#modelConflictClose');await step(page,trace,'GC12','gc');
+   }else{
+    await configure(page,{resolveReply:failure==='resolve-failed'?row.unknownCandidateResponse:row.resolveResponse,scopeOnResolve:failure==='resolve-scope'});
+    await page.click('[data-resolve-candidate="'+row.resolveRequest.candidateId+'"]');
+    await step(page,trace,'GC04','gc','resolve');await step(page,trace,failure==='resolve-scope'?'GC11':'GC06','gc');
+    if(failure==='resolve-failed'){
+     await configure(page,{readReply:row.readResponse});await page.click('#modelConflictReload');await waitState(page,'gc','Choosing');
+     await step(page,trace,'GC07','gc','read');await step(page,trace,'GC02','gc');
+     await page.click('#modelConflictClose');await step(page,trace,'GC08','gc');
+    }else{await page.click('#modelConflictClose');await step(page,trace,'GC12','gc');}
+   }
+  }
+  assert.equal(await value(page,'assistantName'),'keep-this-preference');assert(await gate(page));
+  assert.equal(await page.$$eval('#modelConflictChoices input',els=>els.length),0);
+ }
+ check('Wrong-role, scope-changing, invalid-candidate and unconfirmed conflict operations never clear other drafts or claim success');
+
+ // Local discard remains usable without a readable library and never writes.
+ for(const scenario of ['Editing','Conflict','Unavailable']){
+  const page=await setup(),trace=[];report.gmTraces.push(trace);await configure(page,{guardBusy:true});await open(page,trace);
+  await editRole(page,'chief',native.chooseCandidate.rejectedSaveRequest.settings.roleModels.chief);
+  await step(page,trace,'GM04','gm');
+  if(scenario!=='Editing'){
+   await configure(page,{saveReply:scenario==='Conflict'?native.chooseCandidate.rejectedSaveResponse:true});
+   await page.click('#saveSettings');await step(page,trace,'GM05','gm','save');
+   await step(page,trace,scenario==='Conflict'?'GM08':'GM07','gm');
+   if(scenario==='Unavailable'){
+    await page.evaluate(()=>{window.sharedSettingsHost.current.settingsContext.libraryId='replacement-library';});
+    await waitState(page,'gm','Unavailable');await step(page,trace,'GM10','gm');
+   }
+  }
+  await configure(page,{failLoad:true});
+  const before=await page.evaluate(()=>({saves:window.sharedSettingsHost.saves.length,conflicts:window.sharedSettingsHost.conflicts.length,loads:window.sharedSettingsHost.calls.filter(x=>x.method==='load').length}));
+  assert(await gate(page));await page.click('#discardSettingsDraft');
+  await step(page,trace,{Editing:'GM15',Conflict:'GM16',Unavailable:'GM17'}[scenario],'gm');
+  assert.equal(await gate(page),null);
+  assert.equal(await value(page,'chiefKey'),'');
+  assert.deepEqual(await page.evaluate(()=>({saves:window.sharedSettingsHost.saves.length,conflicts:window.sharedSettingsHost.conflicts.length,loads:window.sharedSettingsHost.calls.filter(x=>x.method==='load').length})),before);
+  assert.equal(await page.$eval('#settingsSheet',el=>el.classList.contains('hidden')),true);
+  assert(await page.evaluate(()=>window.sharedSettingsHost.busyChecks.every(x=>x.before===x.after&&x.visible)));
+ }
+ {
+  const page=await setup(),trace=[];report.gmTraces.push(trace);await open(page,trace);
+  await editRole(page,'chief',native.chooseCandidate.rejectedSaveRequest.settings.roleModels.chief);await step(page,trace,'GM04','gm');
+  await reload(page,trace,'GM18');assert.equal(await gate(page),null);
+ }
+ check('Offline local discard clears only the UI draft and unknown observation, sends no request, and busy read/save cannot be closed or discarded');
+
+ // A provider already present in the library remains selectable even if absent locally.
+ {
+  const initial=sharedSettingsFixture();
+  initial.roleModels.chief.plugin='ext-other-device';
+  initial.roleModels.chief['ext-other-device']={baseUrl:'https://synthetic.invalid/v1',model:'synthetic-original-model',key:'synthetic-original-key',pluginOptions:{thinking:{type:'enabled'}}};
+  const page=await setup(initial);await open(page);
+  assert.equal(await value(page,'chiefKey'),'synthetic-original-key');
+  await page.select('#chiefProfile','deepseek');await page.select('#chiefProfile','ext-other-device');
+  assert.equal(await value(page,'chiefKey'),'synthetic-original-key');
+  await page.$eval('[data-model-role="staff"]',el=>{el.open=true;});await page.select('#staffPlugin','ext-other-device');
+  assert.equal(await value(page,'staffKey'),'','Selecting a shared provider cannot copy another role credential');
+  await set(page,'staffKey','synthetic-staff-only');await set(page,'staffModel','synthetic-staff-model');
+  await set(page,'chiefModel','synthetic-chief-edit');
+  await configure(page,{saveReply:{version:1,ok:false,code:'invalid_settings',message:'fixed'}});
+  await page.click('#saveSettings');
+  const edit=await page.evaluate(()=>window.sharedSettingsHost.saves.at(-1));
+  assert.equal(edit.settings.roleModels.chief['ext-other-device'].key,'synthetic-original-key');
+  assert.deepEqual(edit.settings.roleModels.chief['ext-other-device'].pluginOptions,{thinking:{type:'enabled'}});
+  assert.equal(edit.settings.roleModels.staff['ext-other-device'].key,'synthetic-staff-only');
+  assert.equal(edit.settings.roleModels.staff['ext-other-device'].model,'synthetic-staff-model');
+  assert.equal(edit.settings.roleModels.chief['ext-other-device'].model,'synthetic-chief-edit');
+ }
+ check('Shared uninstalled providers remain editable/selectable; provider switches preserve options without copying another role key');
+
+ // The same conflict UI dispatches Staff as Staff and keeps a Chief draft.
+ {
+  const initial=sharedSettingsFixture(),configuration=native.chooseCandidate.readResponse.candidates[0].configuration;
+  initial.modelSettings.roles.staff.syncState='conflict';initial.modelSettings.roles.staff.conflictIds=['synthetic-staff-candidate'];
+  const read={version:1,ok:true,role:'staff',current:{id:null,configuration:initial.roleModels.staff},
+   candidates:[{id:'synthetic-staff-candidate',configuration}],settingsContext:initial.settingsContext};
+  const settled=structuredClone(initial);settled.roleModels.staff=structuredClone(configuration);
+  settled.settingsContext.roleRevisions.staff='synthetic-staff-resolved';
+  Object.assign(settled.modelSettings.roles.staff,{revision:'synthetic-staff-resolved',syncState:'local',conflictIds:[]});
+  const page=await setup(initial);await open(page);
+  await set(page,'chiefModel','synthetic-chief-draft');await configure(page,{readReply:read,resolveReply:{version:1,ok:true,settings:settled},guardBusy:true});
+  await page.$eval('[data-model-role="staff"]',el=>{el.open=true;});await page.click('[data-model-conflict="staff"]');await waitState(page,'gc','Choosing');
+  await page.click('[data-resolve-candidate="synthetic-staff-candidate"]');await waitState(page,'gc','Closed');
+  assert.deepEqual(await page.evaluate(()=>window.sharedSettingsHost.conflicts.map(x=>x.role)),['staff','staff']);
+  assert.equal(await value(page,'chiefModel'),'synthetic-chief-draft');assert(await gate(page));
+  assert(await page.evaluate(()=>window.sharedSettingsHost.busyChecks.every(x=>x.before===x.after&&x.visible)));
+ }
+ check('One conflict editor handles Staff independently and cannot close a pending read or resolve');
+ // Source/peer confirmation is a native fact, never the connection indicator.
+ for(const kind of ['local','pending','synced','unavailable']){
+  const snapshot=sharedSettingsFixture();
+  for(const role of ['assistant','chief','staff']){
+   const status=snapshot.modelSettings.roles[role];status.syncState=kind;status.confirmationState=kind;
+   status.confirmedPeers=kind==='synced'?['confirmed-peer']:[];status.pendingPeers=kind==='pending'?['awaiting-peer']:[];
+  }
+  const page=await setup(snapshot);await open(page);
+  const labels=await page.$$eval('[data-model-sync]',els=>els.map(el=>el.textContent));
+  assert(labels.every(text=>({local:/已加密保存/,pending:/等待对端确认/,synced:/对端已确认此版本/,unavailable:/暂不可用/}[kind]).test(text)));
+ }
+ check('Local, pending, confirmed-peer and unavailable statuses are distinct even with a disconnected PC indicator');
+ report.gmCoverage=gm.verifyCoverage(report.gmTraces);report.gcCoverage=gc.verifyCoverage(report.gcTraces);
+ const broken=structuredClone(report.gcTraces[0]);broken.find(x=>x.event==='GC05').state='Choosing';
+ assert.throws(()=>gc.verifyTrace(broken),/GC05/);
+ const wrong=structuredClone(report.gmTraces.find(t=>t.some(x=>x.event==='GM06')));wrong.find(x=>x.event==='GM06').state='Editing';
+ assert.throws(()=>gm.verifyTrace(wrong),/GM06/);
+ for(const [language,width,desktop] of [['zh',390,false],['en',1120,true]]){
+  const page=await setup(native.chooseCandidate.loadSettings,{language,width,desktop});await open(page);
+  await page.$$eval('[data-model-role]',panels=>panels.forEach(panel=>{panel.open=false;}));
+  await page.$eval('#modelSettingsMessage',el=>el.scrollIntoView({block:'start'}));
+  await page.screenshot({path:path.join(output,'settings-'+language+'-'+width+'.png')});
+  await review(page,native.chooseCandidate);
+  await page.addScriptTag({path:createRequire(import.meta.url).resolve('axe-core/axe.min.js')});
+  assert.deepEqual(await page.evaluate(async()=>(await axe.run('#modelSettingsConflict',{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}})).violations.map(x=>({id:x.id,targets:x.nodes.map(n=>n.target)}))),[]);
+  await page.screenshot({path:path.join(output,'conflict-'+language+'-'+width+'.png')});
+  const seen=new Set();
+  await page.evaluate(()=>{window.focusNodes=new WeakMap();window.nextFocusNode=1;});
+  for(let n=0;n<10;n++){
+    await page.keyboard.press('Tab');
+    const focused=await page.evaluate(()=>{
+      const el=document.activeElement;
+      if(!window.focusNodes.has(el))window.focusNodes.set(el,window.nextFocusNode++);
+      return {inside:document.getElementById('modelSettingsConflict').contains(el)||el===document.body,id:window.focusNodes.get(el)};
+    });
+    assert(focused.inside);seen.add(focused.id);
+  }
+  assert(seen.size>=4,'Keyboard must advance through the native conflict dialog');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.$eval('#modelSettingsConflict',el=>el.open),false);
+  assert.equal(await page.$eval('#settingsSheet',el=>el.classList.contains('hidden')),false);
+ }
+ for(const page of pages){
+  assert.deepEqual(page.previewErrors,[]);
+  assert.equal(await page.evaluate(()=>window.sharedSettingsHost.realMedia),0);
+  assert.equal(await page.evaluate(()=>window.sharedSettingsHost.unexpectedRemote),0);
+ }
+ for(const file of ['index.html','js/features/settings/settings.js','js/features/settings/settings-store.js','js/features/settings/model-settings-conflicts.js','js/core/host-payload.js','js/core/bridge-contract.js']){
+  const bytes=await readFile(new URL('../../../../../build/generated/webAssets/'+file,import.meta.url));
+  report.assets[file]=createHash('sha256').update(bytes).digest('hex');
+ }
+ report.status='passed';
+}catch(error){report.status='failed';report.error={message:error.message,stack:error.stack};throw error;}
+finally{await preview.close();await writeFile(path.join(output,'report.json'),JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify({status:report.status,scenarios:report.scenarios.length,GM:report.gmCoverage,GC:report.gcCoverage,output}));}

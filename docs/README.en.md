@@ -36,7 +36,7 @@ The personal library stores cards, conversations, tasks, suggestions, originals,
 
 - **Android** provides mobile voice interaction, card reading and editing, and phone system capabilities. [Development](dev/DEVELOPMENT.md) · [Updates](platform/android/update.md)
 - **Windows** provides the native desktop interface, companion pet, and workspace execution. [Build and run](plugin/harness/harness.md#从原生-windows-构建桌面版) · [Programming sessions](platform/windows/programming-sessions.md)
-- **Linux / WSL** runs the desktop backend and Linux execution environment; its page can open in a browser. [Runtime](plugin/harness/harness.md) · [Launcher](../scripts/start-wsl.sh)
+- **Linux / WSL** runs the desktop backend and Linux execution environment; its page can open in a browser. [Runtime](plugin/harness/harness.md) · [Launcher](../dev/maintenance/start-wsl.sh)
 
 ### External hardware and interaction
 
@@ -52,7 +52,7 @@ Pair phones and computers to synchronize personal data and collaborate within gr
 
 ## Development guides
 
-Start with build and runtime instructions, then follow the relevant module's design, source, and regression checks. [Development](dev/DEVELOPMENT.md) · [Handoff](dev/maintenance/HANDOFF.md)
+Start with build and runtime instructions, then follow the relevant module's design, source, and regression checks. [Development](dev/DEVELOPMENT.md) · [Historical handoff · 2026-11-18](dev/maintenance/HANDOFF.md)
 
 ### Workflow review
 
@@ -71,7 +71,7 @@ Edit the repository Markdown and Mermaid sources, not generated files. Rebuild w
 
 ### Checking documentation
 
-Install browser test dependencies and run the site tests. They check links and section anchors, both languages, and CARD diagram rendering on desktop and mobile. Wide mobile diagrams must scroll inside their own container.
+Install browser test dependencies and run the site tests. The runner uses an installed Chrome or Edge; `npm ci` installs the driver, not the browser. For another executable location, set `CHROME_PATH` or `REDUCTION_TEST_BROWSER` (for example, `CHROME_PATH=/usr/bin/chromium npm --prefix dev/docs-site test` on Linux). They check links and section anchors, both languages, and CARD diagram rendering on desktop and mobile. Wide mobile diagrams must scroll inside their own container.
 
 ```sh
 npm --prefix dev/checks ci
@@ -86,11 +86,11 @@ Large cards, exports, task I/O, and local audio have repeatable timing baselines
 
 | Source area | Starting points |
 | --- | --- |
-| `plugin/skill`, `plugin/skill` | [Role responsibilities](plugin/skill/agent-principles.md) · [Capability packages](runtime/loading/capability-packages.md) · [Prompt versions](plugin/prompt/versions/README.md) |
+| `plugin/skill` | [Role responsibilities](plugin/skill/agent-principles.md) · [Capability packages](runtime/loading/capability-packages.md) · [Historical prompt samples · 2026-11-21](plugin/prompt/versions/README.md) |
 | `plugin/tool`, `plugin/harness` | [Roles and tools](plugin/tool/agent-tools.md) · [Model protocol](plugin/harness/model-harness-protocol.md) · [Execution](plugin/harness/harness.md) · [Stage contracts](plugin/harness/harness-loop-contract.md) · [Known cases](plugin/harness/harness-loop-cases.md) |
 | `plugin/standard/cards/format` | [CARD body and components](plugin/standard/cards/format/html-components.md) · [Rendering tests](../plugin/standard/cards/format/renderer.md) |
 | `data` | [Saving, moving, and recovering cards](data/storage/card-management.md) |
-| `runtime` | [Assistant tool rounds](plugin/harness/harness-loop-contract.md#assistant-工具轮次状态机) · [ChatSession](../runtime/assembly/src/chat/ChatSession.kt) · [Conversation tests](../dev/checks/integration/application/test/kotlin/feature/chat/ui/ConversationHistoryTest.kt) · [Request capture](../dev/checks/integration/application/assistant-card-round.mjs) · [When to ask users](overview/user-questions.md) |
+| `runtime/api`, `runtime/assembly`, `runtime/lifecycle` | [Model, session and module boundaries](plugin/model/model-harness-boundary.en.md) · [Assistant tool rounds](plugin/harness/harness-loop-contract.md#assistant-工具轮次状态机) · [ChatSession](../runtime/assembly/src/chat/ChatSession.kt) · [Conversation tests](../dev/checks/integration/application/test/kotlin/feature/chat/ui/ConversationHistoryTest.kt) · [Request capture](../dev/checks/integration/application/assistant-card-round.mjs) · [When to ask users](overview/user-questions.md) |
 | `plugin/standard/ui` | [Composer state](plugin/standard/chat/chat-composer.md) |
 | `platform/windows` | [Workspace Chief](platform/windows/chief/workspace-chief.md) · [Card organization](platform/windows/chief/card-organizer-staff.md) · [Programming sessions](platform/windows/programming-sessions.md) |
 | `services/account` | [Account and computer](services/account/account-computer.md) · [Pairing](overview/device-pairing.md) |
@@ -106,7 +106,7 @@ Large cards, exports, task I/O, and local audio have repeatable timing baselines
 
 | Material | Entry |
 | --- | --- |
-| Compare prompt versions using the same example | [Prompt comparison](plugin/prompt/versions/prompt-diff.md) |
+| Compare historical prompt samples from 2026-11-21 | [Prompt comparison](plugin/prompt/versions/prompt-diff.md) |
 | Check block-by-block source copying | [Source-copy evidence](plugin/prompt/versions/source-copy-evidence.md) |
 | Repeat reading and export checks | [Run the checks](plugin/prompt/versions/verify/README.md) |
 | Review phone, desktop, and website styling | [Visual style](site/skills/reduction-visual-style/SKILL.md) |

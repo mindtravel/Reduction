@@ -43,12 +43,20 @@
       "source": "plugin/standard/ui/resources/css/markdown.css"
     },
     {
+      "url": "css/model-settings-conflicts.css",
+      "source": "plugin/standard/settings/ui/model-settings-conflicts.css"
+    },
+    {
       "url": "css/settings-pages.css",
       "source": "plugin/standard/settings/ui/settings-pages.css"
     },
     {
       "url": "css/text-field.css",
       "source": "plugin/standard/ui/resources/css/text-field.css"
+    },
+    {
+      "url": "css/workspace-questions.css",
+      "source": "plugin/standard/tasks/ui/workspace/workspace-questions.css"
     },
     {
       "url": "index.html",
@@ -350,6 +358,10 @@
     {
       "url": "js/features/settings/desktop-phone-invitation.js",
       "source": "plugin/standard/settings/ui/desktop-phone-invitation.js"
+    },
+    {
+      "url": "js/features/settings/model-settings-conflicts.js",
+      "source": "plugin/standard/settings/ui/model-settings-conflicts.js"
     },
     {
       "url": "js/features/settings/pairing-qr.js",

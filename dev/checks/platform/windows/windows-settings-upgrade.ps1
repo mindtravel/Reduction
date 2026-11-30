@@ -73,10 +73,12 @@ function Save-Settings($Original,$Settings,[bool]$Legacy) {
     $form = if ($Legacy) { $Settings } else { @{original=$Original;settings=$Settings} }
     Assert-True (Call-Bridge 'saveSettings' @((ConvertTo-Json -InputObject $form -Depth 15 -Compress))) 'settings bridge accepted fixture'
 }
-function Assert-Settings($Actual,$Expected) {
-    foreach ($property in 'apiKey','assistantName','wakePhrase','voice','autoSpeak','pcProject','calculatorEnabled','webSearchEnabled','opencodeEnabled','opencodeWriteEnabled','headsetMicEnabled','bargeInEnabled') {
+function Assert-Settings($Actual,$Expected,[bool]$Legacy = $false) {
+    foreach ($property in 'apiKey','assistantName','wakePhrase','voice','autoSpeak','calculatorEnabled','webSearchEnabled','opencodeEnabled','opencodeWriteEnabled','headsetMicEnabled','bargeInEnabled') {
         Assert-True ($Actual.$property -ceq $Expected.$property) ('preserved settings field ' + $property)
     }
+    if ($Legacy) { Assert-True ($Actual.pcProject -ceq $Expected.pcProject) 'legacy runtime retains original project setting' }
+    else { Assert-True (!($Actual.PSObject.Properties.Name -contains 'pcProject')) 'upgraded runtime omits retired default project setting' }
     Assert-True (@($Actual.agentDirectories).Count -eq 2) 'agent directory count'
     for ($i=0; $i -lt 2; $i++) {
         foreach ($field in 'projectId','path','writable') {
@@ -163,7 +165,7 @@ try {
     }
     Save-Settings $original $settings $true
     $baseline = Load-Settings
-    Assert-Settings $baseline $settings
+    Assert-Settings $baseline $settings $true
     Assert-True (Call-Bridge 'saveCard' @('settings-upgrade/fixture','settings upgrade','synthetic card retained through upgrade')) 'source card available'
     $oldDb = Inspect-Database $database $secrets
     Assert-True ($oldDb.device -eq 0 -and $oldDb.cards -eq 1 -and !$oldDb.plaintext) 'baseline legacy preferences and library'
@@ -221,7 +223,7 @@ try {
         }
         Assert-True $excluded 'beta refused ownership of the original stable installation'
         Assert-Serving $oldManifest.releaseId $oldJar
-        Assert-Settings (Load-Settings) $baseline
+        Assert-Settings (Load-Settings) $baseline $true
         Assert-Files $legacyOriginal
         Assert-Files $previousProgram
         Assert-Files $shortcutOriginal
@@ -291,7 +293,7 @@ try {
         Assert-True ($fault.hit -and $rolledBack) 'genuine candidate startup and failure injection'
     }
     Assert-Serving $oldManifest.releaseId $oldJar
-    Assert-Settings (Load-Settings) $baseline
+    Assert-Settings (Load-Settings) $baseline $true
     Assert-Files $legacyOriginal
     Assert-Files $previousProgram
     Assert-Files $shortcutOriginal

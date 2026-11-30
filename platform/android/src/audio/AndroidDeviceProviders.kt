@@ -16,7 +16,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Re-resolve physical devices on each capture. AudioDeviceInfo.id is valid only while connected. */
-class AndroidDeviceProviders(private val context: Context, private val packages: CapabilityPackages) {
+class AndroidDeviceProviders(
+    private val context: Context,
+    private val packages: CapabilityPackages,
+    private val audioSessions: AndroidAudioSessionCoordinator? = null
+) {
     private val preferences = context.getSharedPreferences("device-providers",Context.MODE_PRIVATE)
     private val sessions = mutableSetOf<SelectedInput>()
     private var switchingInputs = 0
@@ -90,23 +94,25 @@ class AndroidDeviceProviders(private val context: Context, private val packages:
     }
 
     fun binding(group: String) = selected(group) to packages.active(group)?.epoch
-    fun newMicrophone(): PcmInput = SelectedInput()
-    private fun input(route: PcmInput.Route): Pair<PcmInput,PcmInput.Route?> {
+    fun newMicrophone(owner: AudioSessionPolicy.Owner = AudioSessionPolicy.Owner.TURN): PcmInput = SelectedInput(owner)
+    private fun input(route: PcmInput.Route, owner: AudioSessionPolicy.Owner): Pair<PcmInput,PcmInput.Route?> {
         val extension = packages.active(inputKey)
-        if (extension != null) return PcmCapture(context,allowShared=false) to PcmInput.Route.valueOf(extension.provider.getString("route"))
+        if (extension != null) return PcmCapture(context,allowShared=false,owner=owner,sessions=audioSessions) to PcmInput.Route.valueOf(extension.provider.getString("route"))
         val id = selected(inputKey)
         if (id == "system-microphone") {
             val external = if (route == PcmInput.Route.BUILT_IN) {
                 microphones.pressToTalkDevice(route, physical(), ::describe)
             } else null
-            return (external?.let(::physicalCapture) ?: PcmCapture(context)) to null
+            return (external?.let { physicalCapture(it, owner) } ?: PcmCapture(context, owner=owner, sessions=audioSessions)) to null
         }
         inputs[id]?.let { return it.second() to null }
-        return physicalCapture(id) to null
+        return physicalCapture(id, owner) to null
     }
 
-    private fun physicalCapture(id: String) =
-        PcmCapture(context, allowShared = false, selectedDevice = { physical()[id] })
+    private fun physicalCapture(id: String, owner: AudioSessionPolicy.Owner) =
+        PcmCapture(context, allowShared = false, selectedDevice = { physical()[id] }, owner = owner, sessions = audioSessions)
+    private fun physicalCapture(device: AudioDeviceInfo, owner: AudioSessionPolicy.Owner) =
+        PcmCapture(context, allowShared = false, selectedDevice = { device }, owner = owner, sessions = audioSessions)
     fun refreshCaptures() {
         val obsolete = synchronized(this) {
             val pending = sessions.mapNotNull { it.obsoleteBinding() }
@@ -120,7 +126,7 @@ class AndroidDeviceProviders(private val context: Context, private val packages:
         } finally { synchronized(this) { switchingInputs-- } }
     }
 
-    private inner class SelectedInput : PcmInput {
+    private inner class SelectedInput(private val owner: AudioSessionPolicy.Owner) : PcmInput {
         @Volatile private var current: PcmInput? = null
         @Volatile private var lastResource: PcmInput? = null
         private var failed: ((String) -> Unit)? = null
@@ -133,7 +139,7 @@ class AndroidDeviceProviders(private val context: Context, private val packages:
             return { cancelBinding(previous,notify=true) }
         }
         override fun access(route: PcmInput.Route) = synchronized(this@AndroidDeviceProviders) {
-            val (device,preferred) = input(route)
+            val (device,preferred) = input(route, owner)
             device.access(preferred ?: route)
         }
         override fun isRunning() = current?.isRunning() == true
@@ -144,7 +150,7 @@ class AndroidDeviceProviders(private val context: Context, private val packages:
             synchronized(this@AndroidDeviceProviders) {
                 val stamp = binding(inputKey)
                 if (isRunning() || closing || switchingInputs > 0 || sessions.any { !it.boundTo(stamp) }) return@synchronized false
-                val (device,preferred) = input(route)
+                val (device,preferred) = input(route, owner)
                 current = device
                 lastResource = device
                 source = stamp

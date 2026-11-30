@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 
 const expected = {
   'default-thinking-query-pages':[true,4,0,2,1,0],
+  'unbounded-query-pages':[true,32,0,30,1,0],
   'enabled-thinking-query-pages':[true,4,0,2,1,0],
   'disabled-thinking-query-pages':[true,4,0,2,1,0],
   'missing-call-corrected':[true,4,1,2,0,0],
@@ -107,7 +108,6 @@ export function verifyChiefObservations(data,{model,session}) {
       assert.equal(row.corrections,correctionCount);assert.equal(row.toolsDispatched,tools);
       assert.equal(row.successfulReads,tools);assert.equal(row.materialLoads,materialLoads);
       assert.equal(row.businessRejections.length,businessRejects);assert.equal(row.storeUnchanged,true);
-      assert.equal(row.queryBudgetRemaining,2-tools);
       assert.equal(row.provider,dot?'gpt-dot':'deepseek');
       if(accepted) assert.equal(row.acceptedPlan.nodes[0].task,row.cardMarker+' '+row.materialTail);
       else assert(!row.acceptedPlan);
@@ -191,20 +191,35 @@ export function verifyChiefObservations(data,{model,session}) {
     });
     const finished=row.driverEvents.filter(event=>event.event==='finished_tool');
     check(model,'MA11',()=>{
+      assert.equal(row.queryDeclarationsRetained,true);
+      for(const request of row.driverRequests) {
+        const names=new Set(request.tools.map(tool=>tool.function.name));
+        assert(names.has("search_cards") && names.has("read_card"),"query declarations disappeared without Chief decision");
+      }
       for(const event of finished) {
         const call=parsed[event.requestIndex-1].calls.find(call=>call.id===event.data.callId);
         assert(call);assert.equal(call.name,event.data.name);
         const later=resultMaps[event.requestIndex];
         if(later) assert.equal(later.get(call.id),event.data.result,'Wire receipt differs from actual host tool result');
       }
-      assert.equal(finished.filter(event=>['lookup','read'].includes(event.data.callId)).length,tools);
+      assert.equal(finished.filter(event=>['search_cards','read_card'].includes(event.data.name)).length,tools);
       if(tools) {
         const read=JSON.parse(resultMaps.at(-1).get('read'));
         assert.equal(read.status,'found');assert.equal(read.text,'<p>'+row.cardMarker+'</p>');
         assert.equal(read.sha256,hash(read.text));
         assert.equal(JSON.parse(resultMaps.at(-1).get('lookup')).total,1);
-        assert(!row.driverRequests.at(-1).tools.some(tool=>['search_cards','read_card'].includes(tool.function.name)));
-        assert(row.driverRequests.at(-1).tools.some(tool=>tool.function.name==='submit_plan'),'Zero query budget blocked terminal submission');
+        assert(row.driverRequests.at(-1).tools.some(tool=>tool.function.name==='search_cards'));
+        assert(row.driverRequests.at(-1).tools.some(tool=>tool.function.name==='read_card'));
+        assert(row.driverRequests.at(-1).tools.some(tool=>tool.function.name==='submit_plan'),'Chief cannot submit after receiving actual query receipts');
+      }
+      if(row.name==='unbounded-query-pages') {
+        assert(tools>24 && row.accepted,'Long query sequence did not reach its explicit terminal submission');
+        const queries=finished.filter(event=>['search_cards','read_card'].includes(event.data.name));
+        assert.equal(new Set(queries.map(event=>event.data.callId)).size,30);
+        for(let index=1;index<=28;index++) {
+          const receipt=JSON.parse(resultMaps.at(-1).get('continued-query-'+index));
+          assert.equal(receipt.total,1);
+        }
       }
       if(materialLoads) {
         const page=JSON.parse(resultMaps.at(-1).get('page'));
@@ -327,6 +342,12 @@ export function verifyChiefNegativeControls(data,verify,{model,session}) {
   reject('deferred-plan-pretends-accepted','mixed-query-read-submission',row=>changeReceipt(row,1,'deferred-plan',item=>{
     setText(item,JSON.stringify({status:'accepted',nodes:row.acceptedPlan.nodes}));
   }),model,'MA11');
+  reject('queries-withdrawn-after-twenty-four','unbounded-query-pages',row=>{
+    const last=row.driverRequests.length-1;
+    row.driverRequests[last].tools=row.driverRequests[last].tools.filter(tool=>!['search_cards','read_card'].includes(tool.function.name));
+    row.wire[last].tools=row.wire[last].tools.filter(tool=>!['search_cards','read_card'].includes(tool.function.name));
+    row.timeline.filter(event=>event.kind==='model').at(-1).body=structuredClone(row.wire[last]);
+  },model,'MA11');
   reject('correction-budget-reset-after-page','correction-budget-across-pages',row=>{row.corrections=2;},model,'MA08');
   reject('sixth-inference-after-budget','correction-budget-across-pages',row=>{row.requestCount=6;},model,'MA08');
   reject('dot-message-type-omitted','dot-query-pages',row=>{

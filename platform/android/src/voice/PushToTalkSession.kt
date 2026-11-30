@@ -90,6 +90,21 @@ class PushToTalkSession(
 
     fun isActive(): Boolean = current != null
 
+    /**
+     * The system took the input while this take was recording. End the take without a
+     * submission: releasing the button afterwards must not send a partial or reset take.
+     */
+    @Synchronized
+    fun interruptFromSystem(message: String = "音频被系统打断") {
+        val take = current?.takeIf { !it.finishing } ?: return
+        current = null
+        take.diagnostics.failed(message, wavRecorder.resourceReleased() == true)
+        wavRecorder.cancelRecording()
+        wavRecorder.capturedAudio()?.let(take.diagnostics::audio)
+        take.captureEnded()
+        emitter.onError(take.id, message)
+    }
+
     @Synchronized
     fun cancel(id: String) {
         if (current?.id == id) cancel()

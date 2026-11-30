@@ -20,13 +20,12 @@ val traceSources = rootProject.fileTree(".") {
         "plugin/standard/cards/format/*.mjs", "plugin/standard/cards/format/*.md",
         "dev/build/**", "dev/release/config/**",
         "dev/release/build-windows-package.ps1", "dev/release/build-windows-shell.ps1", "dev/release/bundle_windows_cards.py",
-        "dev/release/source_layout.py",
-        "buildSrc/src/**", "buildSrc/*.gradle.kts",
-        "build.gradle.kts", "settings.gradle.kts", "version.properties", "gradle.properties",
-        "gradle/wrapper/**", "scripts/*.sh"
+        "dev/release/source_layout.py", "dev/release/version.properties",
+        "dev/maintenance/start-wsl.sh",
+        "build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradlew", "gradlew.bat"
     )
     exclude(
-        "**/node_modules/**", "**/.gradle/**", "**/__pycache__/**",
+        "**/node_modules/**", "**/.gradle/**", "**/.kotlin/**", "**/__pycache__/**",
         "platform/**/build/**", "runtime/**/build/**", "data/**/build/**", "logging/**/build/**",
         "plugin/**/build/**", "dev/build/**/build/**",
         "**/test/**", "**/tests/**", "**/instrumentation/**", "platform/android/src/androidTest/**",

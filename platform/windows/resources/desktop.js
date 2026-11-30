@@ -387,42 +387,114 @@
   window.Android = new Proxy({}, { get: (_, method) => here[method] || ((...args) => call(method, args)) });
 
   // ── what the server tells this page ─────────────────────────────────────
-  function listen(decodeDesktopSignal) {
-    const events = new EventSource('/events');
-    let connected = false;
-    events.onopen = () => {
-      for (const value of playbackSessions.values()) reportPlayback(value);
-      if (connected) {
-        native('onCardsChanged', '');
-        window.dispatchEvent(new Event('reduction-desktop-reconnected'));
-      }
-      connected = true;
-    };
-    events.onmessage = (message) => {
-      const wire = JSON.parse(message.data);
-      if (Object.hasOwn(wire, 'fn')) return native(wire.fn, ...wire.args);
-      let event;
-      try { event = decodeDesktopSignal(wire); }
-      catch (error) {
-        if (wire.signal !== 'gazeSelection') throw error;
-        // A binding the panel cannot verify must release its provider immediately.
-        event = {signal:'gazeSelection', id:'', epoch:''};
-      }
+  function listen({decodeDesktopSignal, decodeDesktopNative}) {
+    let socket = null;
+    let generation = 0;
+    let epoch = '';
+    let sequence = 0;
+    let phase = 'waiting';
+    let retryTimer = null;
+    let retryDelay = 250;
+    let restored = false;
+    let hidden = false;
+    window.ReductionDesktopStream = Object.freeze({
+      get state() { return {phase, generation, epoch, sequence}; }
+    });
 
-      if (event.signal === 'audio') play(event.pcm,event.session,event.playbackGeneration);
-      else if (event.signal === 'audioEnd') whenPlayed(event.session,event.playbackGeneration);
-      else if (event.signal === 'audioStop') stopSound(event.session,event.playbackGeneration);
-      else if (event.signal === 'gazeSelection') {
-        window.dispatchEvent(new CustomEvent('reduction-gaze-selection', {detail:{id:event.id,epoch:event.epoch}}));
+    function connect() {
+      if (socket || hidden || !window.ReductionChatStream || !window.Native) return;
+      clearTimeout(retryTimer);
+      retryTimer = null;
+      const currentGeneration = ++generation;
+      const events = socket = new EventSource('/events');
+      let snapshotSeen = false;
+      if (phase !== 'disconnected') phase = 'waiting';
+      const current = () => socket === events && generation === currentGeneration;
+      function resync() {
+        if (!current()) return;
+        socket = null;
+        generation++;
+        events.close();
+        phase = 'disconnected';
+        try { window.ReductionChatStream.disconnected(); }
+        catch (error) { console.warn('Chat disconnect display failed', error); }
+        window.dispatchEvent(new Event('reduction-desktop-disconnected'));
+        retryTimer = setTimeout(connect, retryDelay);
+        retryDelay = Math.min(4000, retryDelay * 2);
       }
-      else if (event.signal === 'approval') {
-        const allowed = window.confirm(event.title + '\n\n' + event.message);
-        post('/approve', JSON.stringify({ id: event.id, allowed }));
-      }
-    };
-    events.onerror = () => window.dispatchEvent(new Event('reduction-desktop-disconnected'));
+      events.onopen = () => {
+        if (!current()) return;
+        for (const value of playbackSessions.values()) reportPlayback(value);
+      };
+      events.onmessage = (message) => {
+        if (!current()) return;
+        try {
+          const wire = JSON.parse(message.data);
+          if (Object.hasOwn(wire, 'fn')) {
+            const event = decodeDesktopNative(wire, 'desktop event');
+            if (!snapshotSeen || event.epoch !== epoch) return resync();
+            if (event.sequence <= sequence) return;
+            if (event.sequence !== sequence + 1) return resync();
+            window.ReductionChatStream.applyEvent(event);
+            sequence = event.sequence;
+            return;
+          }
+          let event;
+          try { event = decodeDesktopSignal(wire); }
+          catch (error) {
+            if (wire.signal !== 'gazeSelection') throw error;
+            // A binding the panel cannot verify must release its provider immediately.
+            event = {signal:'gazeSelection', id:'', epoch:''};
+          }
+          if (event.signal === 'chatSnapshot') {
+            if (snapshotSeen) {
+              if (event.epoch === epoch && event.sequence <= sequence) return;
+              return resync();
+            }
+            if (event.epoch === epoch && event.sequence < sequence) return resync();
+            window.ReductionChatStream.applySnapshot(event);
+            epoch = event.epoch;
+            sequence = event.sequence;
+            snapshotSeen = true;
+            phase = 'live';
+            retryDelay = 250;
+            if (restored) {
+              native('onCardsChanged', '');
+              window.dispatchEvent(new Event('reduction-desktop-reconnected'));
+            }
+            restored = true;
+            return;
+          }
+          if (!snapshotSeen) return resync();
+          if (event.signal === 'audio') play(event.pcm,event.session,event.playbackGeneration);
+          else if (event.signal === 'audioEnd') whenPlayed(event.session,event.playbackGeneration);
+          else if (event.signal === 'audioStop') stopSound(event.session,event.playbackGeneration);
+          else if (event.signal === 'gazeSelection') {
+            window.dispatchEvent(new CustomEvent('reduction-gaze-selection', {detail:{id:event.id,epoch:event.epoch}}));
+          } else if (event.signal === 'approval') {
+            const allowed = window.confirm(event.title + '\n\n' + event.message);
+            post('/approve', JSON.stringify({ id: event.id, allowed }));
+          }
+        } catch (error) {
+          console.warn('Chat event stream requires a fresh snapshot', error);
+          resync();
+        }
+      };
+      events.onerror = resync;
+    }
+    window.addEventListener('reduction-chat-ready', connect);
+    window.addEventListener('pagehide', () => {
+      hidden = true;
+      generation++;
+      clearTimeout(retryTimer);
+      socket?.close();
+      socket = null;
+      phase = 'disconnected';
+    });
+    window.addEventListener('pageshow', () => { hidden = false; connect(); });
+    connect();
   }
-  import('./js/core/host-payload.js').then(({decodeDesktopSignal}) => listen(decodeDesktopSignal));
+  import('./js/core/host-payload.js').then(listen);
 })();
 
 document.addEventListener('DOMContentLoaded', () => {

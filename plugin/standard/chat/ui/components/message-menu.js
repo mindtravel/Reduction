@@ -14,6 +14,7 @@ export function createMessageMenu({
   let menuPointerId = null;
   let menuActiveAction = null;
   let menuContent = '';
+  let menuSpeech = null;
   let menuCanRead = false;
 
   function setActive(action) {
@@ -71,6 +72,7 @@ export function createMessageMenu({
 
   function runAction(action) {
     const content = menuContent;
+    const speech = menuSpeech === null ? menuContent : menuSpeech;
     const canRead = menuCanRead;
     close();
     if (!content) return;
@@ -78,13 +80,14 @@ export function createMessageMenu({
       copyText(content);
       showToast('已复制');
     } else if (action === 'read' && canRead) {
-      readText(content);
+      readText(speech);
     }
   }
 
   function open(message, x, y, pointerId) {
     close();
     menuContent = message.content;
+    menuSpeech = typeof message.speech === 'string' ? message.speech : null;
     menuCanRead = message.role === 'assistant';
     elements.read.classList.toggle('hidden', !menuCanRead);
     elements.backdrop.classList.remove('hidden');
@@ -123,6 +126,7 @@ export function createMessageMenu({
     menuOpen = false;
     menuActiveAction = null;
     menuContent = '';
+    menuSpeech = null;
     menuCanRead = false;
     elements.backdrop.classList.add('hidden');
     elements.menu.classList.add('hidden');

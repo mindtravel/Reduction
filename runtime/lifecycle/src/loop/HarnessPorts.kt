@@ -24,7 +24,6 @@ interface HarnessTools {
     fun declarations(): List<ToolSpec>
     /** Called only after the entire response passed protocol validation. No dispatch here. */
     fun prepare(calls: List<ToolCall>) = Unit
-    fun usesRoundBudget(name: String): Boolean = true
     fun presentation(call: ToolCall): ToolPresentation = ToolPresentation(call.name)
     fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult
 }
@@ -32,7 +31,6 @@ interface HarnessTools {
 /** A role supplies semantic policy, never a second inference loop or message history. */
 interface HarnessPolicy {
     val correctionLimit: Int get() = 0
-    val continueAfterToolBudget: Boolean get() = false
     val propagateFailures: Boolean get() = false
     fun correction(failure: Exception): String? = null
     fun onCorrection(failure: Exception) = Unit
@@ -45,6 +43,8 @@ interface HarnessRetryPolicy {
     fun exhausted(failure: Exception): Exception = failure
 }
 
+data class ToolBatchControl(val shouldYield: Boolean = false, val instruction: String? = null)
+
 /** Host observations are injected; the loop knows no UI, settings, ledger or provider. */
 interface HarnessHooks {
     fun beforeModelRequest() = Unit
@@ -54,10 +54,10 @@ interface HarnessHooks {
     fun onToolStarted(call: ToolCall, presentation: ToolPresentation) = Unit
     fun onToolFinished(call: ToolCall, durationMs: Long, result: HarnessToolResult) = Unit
     fun yieldAfterTools(): Boolean = false
+    fun afterToolBatch(): ToolBatchControl = ToolBatchControl(shouldYield = yieldAfterTools())
     fun onAwaitingNotification(projects: List<String>) = Unit
     fun onRetrying(attempt: Int, attempts: Int) = Unit
     fun onCompleted(text: String) = Unit
-    fun onToolLimit(message: String, finalInput: ModelInput?) = onFailed(message)
     fun onFailed(message: String) = Unit
     fun request(round: Int, attempt: Int, input: ModelInput) = Unit
     fun event(type: String, round: Int, data: JSONObject) = Unit

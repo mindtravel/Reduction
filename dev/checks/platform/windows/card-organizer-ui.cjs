@@ -12,13 +12,15 @@ module.exports = async function verifyOrganizerUI(host, post) {
     await page.goto(host);
     await page.locator('#openChief').click();
     const tasks=page.locator('#runRows');
-    const inbox=page.locator('.task-inbox');
-    await inbox.locator('summary').click();
-    await inbox.getByRole('button',{name:'回答：Scoped delivery',exact:true}).first().click();
-    const questionDialog=page.getByRole('dialog');
+    await page.locator('#userQuestionButton').click();
+    const questionDialog=page.locator('#userQuestionPopover[open]');
+    await questionDialog.locator('.question-select').evaluate(select=>{
+      const option=[...select.options].find(option=>option.textContent.includes('Scoped delivery'));
+      if(!option)throw Error('The stored scoped delivery question is missing');
+      select.value=option.value;select.dispatchEvent(new Event('change',{bubbles:true}));
+    });
     await questionDialog.getByRole('textbox',{name:'你的回答'}).waitFor();
     await questionDialog.getByRole('button',{name:'关闭',exact:true}).click();
-    await inbox.locator('summary').click();
     await tasks.locator('[data-workspace="alpha"]').click();
     await tasks.getByRole('button',{name:'@alpha',exact:true}).click();
     const addressed=page.locator('#textInput');assert.equal(await addressed.inputValue(),'@alpha ');
@@ -26,10 +28,12 @@ module.exports = async function verifyOrganizerUI(host, post) {
     assert.equal(await addressed.inputValue(),'@beta ');
     await addressed.fill('');await page.locator('#openChief').click();
     await tasks.getByText('Scoped delivery',{exact:true}).click();
-    await tasks.locator('form.user-question strong').waitFor();
-    const decisionForm=tasks.locator('form.user-question');
+    await tasks.locator('.question-entry').click();
+    await questionDialog.locator('form.user-question strong').waitFor();
+    const decisionForm=questionDialog.locator('form.user-question');
     assert.equal(await decisionForm.locator('details').getAttribute('open'),null);
     assert(!(await decisionForm.innerText()).includes('Checked scoped delivery'));
+    await questionDialog.locator('.question-close').click();
     assert(!(await tasks.innerText()).includes('验收条件：'));
     await tasks.getByText('查看依据',{exact:true}).click();
     await tasks.getByText(/Checked scoped delivery/).last().waitFor();
@@ -39,8 +43,9 @@ module.exports = async function verifyOrganizerUI(host, post) {
     await tasks.getByText('查看验收记录',{exact:true}).click();
     await tasks.getByText('verified A',{exact:true}).waitFor();
     assert.equal(await tasks.getByText('交给 Chief',{exact:true}).count(),0);
-    await tasks.getByRole('textbox',{name:'你的回答'}).fill('reviewed fixture');
-    await tasks.getByRole('button',{name:'符合要求',exact:true}).click();
+    await tasks.locator('.question-entry').click();
+    await questionDialog.getByRole('textbox',{name:'你的回答'}).fill('reviewed fixture');
+    await questionDialog.getByRole('button',{name:'符合要求',exact:true}).click();
     await tasks.getByText('已通过验收',{exact:true}).waitFor();
     await page.locator('#tabCards').click();
     await page.locator('#settingsBtn').click();

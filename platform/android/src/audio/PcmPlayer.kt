@@ -24,7 +24,8 @@ import kotlinx.coroutines.withContext
 class PcmPlayer(
     context: Context,
     private val queue: AudioQueue,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val sessions: AndroidAudioSessionCoordinator? = null
 ) : SpeechOutput, SpeechPlaybackFacts {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
@@ -32,6 +33,8 @@ class PcmPlayer(
     private var channel: Channel<ByteArray>? = null
     private var owner: Any? = null
     private var focusRequest: AudioFocusRequest? = null
+    @Volatile private var focusGeneration = 0L
+    @Volatile private var focusRequestId: String? = null
 
     @Volatile
     private var session = 0L
@@ -55,7 +58,15 @@ class PcmPlayer(
                 slots.acquire()
                 if (current != session) return@launch
                 val first = pieces++ == 0
-                if (first) requestFocus()
+                if (first && !requestFocus(current)) {
+                    if (current == session) {
+                        Logs.add("Speech not started: audio focus was not granted")
+                        observer?.invoke(SpeechPlaybackFact("failed", true, JSONObject()
+                            .put("boundary", "audio_focus.request").put("granted", false)))
+                        withContext(Dispatchers.Main) { if (current == session) onDone() }
+                    }
+                    return@launch
+                }
                 queue.play(
                     pcm = pcm,
                     owner = mine,
@@ -71,7 +82,7 @@ class PcmPlayer(
             repeat(QUEUED_AHEAD) { slots.acquire() }
             if (current == session) {
                 Logs.add("Speech played pieces=$pieces")
-                abandonFocus()
+                finishFocus()
                 val observation=observer
                 if(fullyPlayed.get()) observation?.invoke(SpeechPlaybackFact("completed",true,JSONObject()
                     .put("boundary","audio_queue.playback_head").put("allPiecesPlayed",true).put("pieces",pieces)))
@@ -117,11 +128,12 @@ class PcmPlayer(
             .put("boundary","audio_queue.owner_drop_completed").put("ownerReleased",true))) }
         else observation?.invoke(SpeechPlaybackFact("stopped",true,JSONObject().put("boundary","audio_queue.no_owner")))
         owner = null
-        abandonFocus()
+        finishFocus()
     }
 
-    private fun requestFocus() {
-        if (focusRequest != null) return
+    private fun requestFocus(generation: Long): Boolean {
+        val existing = focusRequest
+        if (existing != null) return true
         val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -129,15 +141,51 @@ class PcmPlayer(
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
             )
-            .setOnAudioFocusChangeListener { change -> Logs.add("Speech audio focus change=$change") }
+            .setOnAudioFocusChangeListener { change ->
+                Logs.add("Speech audio focus change=$change")
+                if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                    sessions?.outputFocusLost(generation)
+                }
+            }
             .build()
+        val requestId = "speech-$generation"
         focusRequest = request
-        runCatching { audioManager.requestAudioFocus(request) }
+        focusGeneration = generation
+        focusRequestId = requestId
+        fun actual(): Boolean = runCatching {
+            audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        }.getOrDefault(false)
+        if (sessions == null) return actual()
+        val handler = object : AndroidAudioSessionCoordinator.OwnerHandler {
+            override fun open(intent: com.mindtravel.reduction.hardware.audio.AudioSessionPolicy.Intent): AndroidAudioSessionCoordinator.AcquireOutcome =
+                if (actual()) AndroidAudioSessionCoordinator.AcquireOutcome.Acquired("focus-$requestId")
+                else AndroidAudioSessionCoordinator.AcquireOutcome.Rejected(
+                    com.mindtravel.reduction.hardware.audio.AudioSessionPolicy.Blocker.OUTPUT_FOCUS_LOST)
+            override fun close(generation: Long, handle: String?) { if (focusGeneration == generation) abandonFocus() }
+            override fun stopPlayback(owner: com.mindtravel.reduction.hardware.audio.AudioSessionPolicy.Owner) = stop()
+        }
+        val granted = sessions.requestOutput(
+            com.mindtravel.reduction.hardware.audio.AudioSessionPolicy.Intent(
+                com.mindtravel.reduction.hardware.audio.AudioSessionPolicy.Owner.SPEECH,
+                requestId, generation, "media", resumable = false), handler = handler)
+        if (!granted) abandonFocus()
+        return granted
+    }
+
+    /** Normal end: release the output lease without replaying anything. */
+    private fun finishFocus() {
+        val generation = focusGeneration
+        sessions?.outputFinished(generation)
+        // A focus loss already moved the lease to Releasing; confirm the actual abandonment.
+        sessions?.releaseObserved(
+            com.mindtravel.reduction.hardware.audio.AudioSessionPolicy.Resource.OUTPUT, generation)
+        abandonFocus()
     }
 
     private fun abandonFocus() {
         focusRequest?.let { request -> runCatching { audioManager.abandonAudioFocusRequest(request) } }
         focusRequest = null
+        focusRequestId = null
     }
 
     private companion object {

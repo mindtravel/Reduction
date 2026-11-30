@@ -27,3 +27,11 @@ article:has(#完整性状态机) .docusaurus-mermaid-container > svg {
   min-width: 1100px;
   height: auto;
 }
+
+/* Keep the root documentation directory descriptions readable inside the table's own scroll area. */
+article #按代码目录找文档 + table th:last-child,
+article #按代码目录找文档 + table td:last-child,
+article #find-documentation-by-source-directory + table th:last-child,
+article #find-documentation-by-source-directory + table td:last-child {
+  min-width: 18rem;
+}

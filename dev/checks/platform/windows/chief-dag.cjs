@@ -1397,8 +1397,8 @@ async function main() {
   }
 }
 async function run() {
-  if (process.argv.includes('--paged-round-limit')) return require('./workspace-paged-round-limit.cjs')();
+  if (process.argv.includes('--paged-continuation')) return require('./workspace-paged-continuation.cjs')();
   await main();
-  if (process.argv.length === 2) await require('./workspace-paged-round-limit.cjs')();
+  if (process.argv.length === 2) await require('./workspace-paged-continuation.cjs')();
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

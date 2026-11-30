@@ -59,6 +59,39 @@ class PushToTalkDiagnosticsTest {
             assertTrue(events.any { it.first.getJSONObject("businessRefs").optString("submissionId")=="cancelled-input" })
         } finally { session.dispose();scope.cancel();log.close() }
     }
+    @Test fun aNormalReleaseTranscribesAndPublishesExactlyOnce() {
+        val scope=CoroutineScope(SupervisorJob()+Dispatchers.Unconfined)
+        val capture=Capture()
+        var transcriptions=0
+        val published=java.util.concurrent.CopyOnWriteArrayList<NativeEvent>()
+        val session=PushToTalkSession(settings(),audio { transcriptions++; "你好" },capture,{_,_,_,_->},
+            object:EventSink { override fun emit(event:NativeEvent) { published += event } },scope,diagnosticLog={null})
+        try {
+            assertTrue(session.start("ptt-normal"))
+            session.stopAndTranscribe("ptt-normal")
+            runBlocking { withTimeout(5000) { scope.coroutineContext[Job]!!.children.toList().forEach { it.join() } } }
+            assertEquals(1,transcriptions)
+            assertEquals(1,published.filterIsInstance<NativeEvent.AsrResult>().count { it.ok })
+        } finally { session.dispose();scope.cancel() }
+    }
+
+    @Test fun releasingAfterASystemInterruptionTranscribesAndSubmitsNothing() {
+        val scope=CoroutineScope(SupervisorJob()+Dispatchers.Unconfined)
+        val capture=Capture()
+        var transcriptions=0
+        val published=java.util.concurrent.CopyOnWriteArrayList<NativeEvent>()
+        val session=PushToTalkSession(settings(),audio { transcriptions++; "should not be used" },capture,{_,_,_,_->},
+            object:EventSink { override fun emit(event:NativeEvent) { published += event } },scope,diagnosticLog={null})
+        try {
+            assertTrue(session.start("ptt-interrupted"))
+            session.interruptFromSystem("音频被系统打断")
+            session.stopAndTranscribe("ptt-interrupted")
+            runBlocking { withTimeout(5000) { scope.coroutineContext[Job]!!.children.toList().forEach { it.join() } } }
+            assertEquals("an interrupted take is not transcribed",0,transcriptions)
+            assertEquals("an interrupted release is not submitted",0,published.filterIsInstance<NativeEvent.AsrResult>().count { it.ok })
+        } finally { session.dispose();scope.cancel() }
+    }
+
     @Test fun lateTranscriptionIsRetainedWithoutPublishingAnAbandonedInput() {
         val log=DiagnosticLog(temporary.newFolder())
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.Unconfined)

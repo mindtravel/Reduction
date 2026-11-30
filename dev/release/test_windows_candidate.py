@@ -133,11 +133,16 @@ class WindowsCandidateTest(unittest.TestCase):
         script = self.root / "dev/build/env.sh"
         script.parent.mkdir(parents=True)
         shutil.copyfile(Path(__file__).resolve().parents[2] / "dev/build/env.sh", script)
-        (self.root / "local.env").write_text("REDUCTION_WINDOWS_JAVA_HOME='/fixture/Windows JDK 17'\n")
-        output = subprocess.check_output(["bash", "-c",
-            '''source "$1"; python3 -c 'import os; print(os.environ["REDUCTION_WINDOWS_JAVA_HOME"])' ''',
-            "fixture", str(script)], text=True)
-        self.assertEqual(output.strip(), "/fixture/Windows JDK 17")
+        for name in ("dev/local/local.env", "local.env"):
+            with self.subTest(location=name):
+                environment = self.root / name
+                environment.parent.mkdir(parents=True, exist_ok=True)
+                environment.write_text("REDUCTION_WINDOWS_JAVA_HOME='/fixture/Windows JDK 17'\n")
+                output = subprocess.check_output(["bash", "-c",
+                    '''source "$1"; python3 -c 'import os; print(os.environ["REDUCTION_WINDOWS_JAVA_HOME"])' ''',
+                    "fixture", str(script)], text=True)
+                self.assertEqual(output.strip(), "/fixture/Windows JDK 17")
+                environment.unlink()
 
 
 class WindowsCandidateToolchainTest(unittest.TestCase):

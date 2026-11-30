@@ -48,6 +48,7 @@ object DiagnosticContract {
         for (name in listOf("chat.completed", "chat.failed", "chat.cancelled", "chat.yielded", "chat.awaiting_chief"))
             add(name, fields("detail" to Type.TEXT), conversation)
         for (name in listOf("chat.tool.started", "chat.tool.succeeded", "chat.tool.failed")) add(name, fields("detail" to Type.TEXT), conversation)
+        add("chat.speech.contract_failed", fields("detail" to Type.ID), conversation)
         add("execution.model.planned", fields("requestId" to Type.ID, "provider" to Type.ID, "model" to Type.ID, "attempt" to Type.NUMBER, "boundary" to Type.ID), setOf("requestId", "provider", "model", "attempt"))
         add("execution.model.aborted", fields("requestId" to Type.ID, "boundary" to Type.ID, "invocationStarted" to Type.BOOLEAN, "exception" to Type.ARRAY), setOf("requestId"))
         add("model.request", fields("boundary" to Type.ID, "model" to Type.ID, "provider" to Type.ID, "messages" to Type.ARRAY, "tools" to Type.ARRAY, "materials" to Type.ARRAY), model, "model", "start", "refs.requestId")

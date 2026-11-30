@@ -4,114 +4,234 @@ import com.mindtravel.reduction.personal.PersonalStore
 import com.mindtravel.reduction.personal.PersonalTransaction
 import org.json.JSONObject
 
-/** The personal library owns portable choices. Credentials, endpoints, grants and device bindings belong to the host. */
+/** Model profiles belong to the encrypted personal library; device bindings stay local. */
 class LibrarySettings(private val store: PersonalStore,
     private val diagnosticLog: () -> com.mindtravel.reduction.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.diagnostics.DiagnosticLog.current },
     private val configurationBoundary: (String) -> Unit = {}) : CapabilityPackagePreferences {
     init { drainConfigurationDiagnostics() }
-    private fun values(settings: AppSettings): Map<String, String> = buildMap {
-        put("assistant.name", settings.assistantName)
-        put("wake.phrase", settings.wakePhrase)
-        put("voice.id", settings.voice)
-        put("voice.autoSpeak", settings.autoSpeak.toString())
-        put("prompt.library", settings.promptLibrary.portableText())
-        for ((name, role) in listOf("assistant" to settings.roleModels.assistant, "chief" to settings.roleModels.chief, "staff" to settings.roleModels.staff)) {
-            put("model.$name.profile", role.plugin)
-            role.apis.forEach { (id, api) -> put("model.$name.name.$id", api.model) }
-        }
-    }
-
+    private val roleNames = listOf("assistant", "chief", "staff")
     private val portableFields = setOf("assistantName", "wakePhrase", "voice", "autoSpeak", "promptLibrary")
     private val deviceRecord = "settings.device.v1"
+    private val chiefChoicesRecord = "settings.device.chief-choices.v1"
     private val mikaDeviceRecord = "settings.device.mika.v1"
 
+    fun bindCipher(cipher: SettingsCipher) = store.bindModelSettingsCipher(cipher)
     fun hasDeviceSettings(): Boolean = store.transaction { meta(deviceRecord) != null }
-
     fun hasMikaDeviceSettings(): Boolean = store.transaction { meta(mikaDeviceRecord) != null }
+    fun hasEncryptedModelSettings(): Boolean = store.transaction { meta("settings.shared-models.v1") != null }
+    fun loadMikaDeviceSettings(cipher: SettingsCipher): String? = store.transaction { meta(mikaDeviceRecord)?.let(cipher::open) }
+    fun saveMikaDeviceSettings(cipher: SettingsCipher, value: String?) = store.transaction { setMeta(mikaDeviceRecord, value?.let(cipher::seal)) }
 
-    fun loadMikaDeviceSettings(cipher: SettingsCipher): String? = store.transaction {
-        meta(mikaDeviceRecord)?.let(cipher::open)
-    }
-
-    fun saveMikaDeviceSettings(cipher: SettingsCipher, value: String?) = store.transaction {
-        setMeta(mikaDeviceRecord, value?.let(cipher::seal))
-    }
+    private fun values(settings: AppSettings): Map<String, String> = mapOf(
+        "assistant.name" to settings.assistantName, "wake.phrase" to settings.wakePhrase,
+        "voice.id" to settings.voice, "voice.autoSpeak" to settings.autoSpeak.toString(),
+        "prompt.library" to settings.promptLibrary.portableText())
 
     private fun device(settings: AppSettings): JSONObject = settings.toJson().apply {
         portableFields.forEach(::remove)
-        val roles = getJSONObject("roleModels")
-        for (name in listOf("assistant", "chief", "staff")) {
-            val role = roles.getJSONObject(name)
-            role.remove("plugin")
-            role.keys().asSequence().toList().forEach { role.getJSONObject(it).remove("model") }
-        }
+        remove("roleModels")
     }
 
     private fun decode(raw: String?): AppSettings {
         if (raw == null) return AppSettings()
-        val local = JSONObject(raw)
+        val local = JSONObject(raw).apply { remove("pcProject") }
         val all = AppSettings().toJson()
-        require(local.keys().asSequence().toSet() == all.keys().asSequence().toSet() - portableFields) {
-            "本机设置字段与当前格式不符"
-        }
-        val roles = local.getJSONObject("roleModels")
-        require(roles.keys().asSequence().toSet() == setOf("assistant", "chief", "staff"))
-        for (name in listOf("assistant", "chief", "staff")) {
-            val role = roles.getJSONObject(name)
-            require(!role.has("plugin"))
-            val defaults = all.getJSONObject("roleModels").getJSONObject(name)
-            for (id in role.keys().asSequence().toList()) {
-                val api = role.getJSONObject(id)
-                require(!api.has("model"))
-                api.put("model", defaults.optJSONObject(id)?.optString("model").orEmpty())
+        val required = all.keySet() - portableFields - "roleModels"
+        require(local.keySet() == required || local.keySet() == required + "roleModels") { "本机设置字段与当前格式不符；原记录已保留" }
+        if (local.has("roleModels")) {
+            val roles = local.getJSONObject("roleModels")
+            require(roles.keySet() == roleNames.toSet())
+            for (name in roleNames) {
+                val role = roles.getJSONObject(name)
+                require(!role.has("plugin"))
+                val defaults = all.getJSONObject("roleModels").getJSONObject(name)
+                for (id in role.keySet().toList()) {
+                    val api = role.getJSONObject(id)
+                    require(!api.has("model"))
+                    api.put("model", defaults.optJSONObject(id)?.optString("model").orEmpty())
+                }
+                role.put("plugin", defaults.getString("plugin"))
             }
-            role.put("plugin", defaults.getString("plugin"))
         }
         local.keys().forEach { all.put(it, local.get(it)) }
         return AppSettings.fromJson(all.toString())
     }
 
-    private fun overlay(local: AppSettings, prefs: Map<String, String>): AppSettings {
-        if (prefs.isEmpty()) return local
-        fun role(name: String, current: RoleModelProfile): RoleModelProfile {
-            val prefix = "model.$name.name."
-            val apis = current.apis.toMutableMap()
-            for ((key, value) in prefs) if (key.startsWith(prefix)) {
-                val id = key.removePrefix(prefix)
-                apis[id] = (apis[id] ?: ModelApi()).copy(model = value)
+    private fun overlay(local: AppSettings, prefs: Map<String, String>): AppSettings = local.copy(
+        assistantName = prefs["assistant.name"] ?: local.assistantName,
+        wakePhrase = prefs["wake.phrase"] ?: local.wakePhrase, voice = prefs["voice.id"] ?: local.voice,
+        autoSpeak = prefs["voice.autoSpeak"]?.toBooleanStrict() ?: local.autoSpeak,
+        promptLibrary = prefs["prompt.library"]?.let(PromptLibrary::fromPortable) ?: local.promptLibrary)
+
+    /** One-time extraction only. These old fields never override an existing shared role. */
+    private fun legacyRole(name: String, current: RoleModelProfile, prefs: Map<String, String>): RoleModelProfile {
+        val prefix = "model.$name.name."
+        val apis = current.apis.toMutableMap()
+        for ((key, value) in prefs) if (key.startsWith(prefix)) {
+            val id = key.removePrefix(prefix)
+            apis[id] = (apis[id] ?: ModelApi()).copy(model = value)
+        }
+        return current.copy(plugin = prefs["model.$name.profile"] ?: current.plugin, apis = apis)
+    }
+
+    private fun PersonalTransaction.readSettings(cipher: SettingsCipher): AppSettings {
+        val encrypted = meta(deviceRecord)
+        val raw = encrypted?.let(cipher::open)
+        val local = decode(raw)
+        val prefs = preferences().portable
+        val legacy = raw?.let(::JSONObject)?.has("roleModels") == true
+        if (raw == null) check(meta(chiefChoicesRecord) == null) { "旧主管选择缺少配套设备设置；原记录已保留" }
+        val roles = local.roleModels.toJson()
+        for (name in roleNames) {
+            var shared = modelSettings.read(name)
+            if (shared == null && (legacy || prefs.keys.any { it.startsWith("model.$name.") })) {
+                var candidate = legacyRole(name, RoleModelProfile.read(roles.getJSONObject(name)), prefs)
+                if (name == "chief") meta(chiefChoicesRecord)?.let { ciphertext ->
+                    check(legacy) { "旧主管选择缺少配套设备设置；原记录已保留" }
+                    val choice = JSONObject(cipher.open(ciphertext))
+                    require(choice.keySet() == setOf("version", "plugin", "models") && choice.opt("version") == 1)
+                    val models = choice.getJSONObject("models")
+                    candidate = RoleModelProfile(choice.requiredText("plugin"),
+                        (candidate.apis.keys + models.keySet()).associateWith { id ->
+                            (candidate.apis[id] ?: ModelApi()).copy(model = if (models.has(id)) models.requiredText(id) else "")
+                        })
+                }
+                shared = candidate.toJson()
+                modelSettings.write(name, shared)
             }
-            return current.copy(plugin = prefs["model.$name.profile"] ?: current.plugin, apis = apis)
+            if (shared != null) roles.put(name, shared)
         }
-        with(local.roleModels) {
-            return local.copy(assistantName = prefs["assistant.name"] ?: local.assistantName,
-                wakePhrase = prefs["wake.phrase"] ?: local.wakePhrase, voice = prefs["voice.id"] ?: local.voice,
-                autoSpeak = prefs["voice.autoSpeak"]?.toBooleanStrict() ?: local.autoSpeak,
-                promptLibrary = prefs["prompt.library"]?.let(PromptLibrary::fromPortable) ?: local.promptLibrary,
-                roleModels = RoleModels(role("assistant",assistant), role("chief",chief), role("staff",staff)))
+        return overlay(local, prefs).copy(roleModels = RoleModels.read(roles))
+    }
+
+    fun load(cipher: SettingsCipher): AppSettings {
+        bindCipher(cipher)
+        return store.transaction { readSettings(cipher) }
+    }
+
+    private fun PersonalTransaction.ui(settings: AppSettings): JSONObject {
+        val statuses = JSONObject()
+        val revisions = JSONObject()
+        for (name in roleNames) {
+            val status = modelSettings.status(name)
+            statuses.put(name, status.toJson())
+            revisions.put(name, status.revision)
+        }
+        return settings.toJson().put("settingsContext", JSONObject().put("libraryId", libraryId.value).put("roleRevisions", revisions))
+            .put("modelSettings", JSONObject().put("scope", "personal_library").put("roles", statuses))
+    }
+
+    fun loadForUi(cipher: SettingsCipher, runtime: (AppSettings) -> AppSettings = { it }): String {
+        bindCipher(cipher)
+        return store.transaction { ui(runtime(readSettings(cipher))).toString() }
+    }
+
+    private fun PersonalTransaction.checkContext(context: JSONObject, roles: Collection<String>) {
+        require(context.keySet() == setOf("libraryId", "roleRevisions"))
+        require(context.getJSONObject("roleRevisions").keySet() == roleNames.toSet())
+        if (context.getString("libraryId") != libraryId.value) throw SettingsEdit.WrongLibrary()
+        for (name in roles) {
+            val status = modelSettings.status(name)
+            if (status.syncState == "unavailable") throw com.mindtravel.reduction.personal.ModelSettingsException(
+                status.code ?: "stored_configuration_unavailable", "共享模型设置暂时无法读取")
+            if (context.getJSONObject("roleRevisions").getString(name) != status.revision) throw SettingsEdit.Conflict()
         }
     }
 
-    fun load(cipher: SettingsCipher): AppSettings = store.transaction {
-        overlay(decode(meta(deviceRecord)?.let(cipher::open)), preferences().portable)
+    /** Runs after commit observers; a library adopted during commit cannot produce a foreign-library success. */
+    private fun checkCommittedScope(context: JSONObject?) {
+        if (context != null && store.libraryId.value != context.getString("libraryId")) throw SettingsEdit.WrongLibrary()
     }
 
-    /** Device ciphertext and portable choices have the same SQLite commit point. */
-    fun save(cipher: SettingsCipher, proposed: AppSettings, original: AppSettings) = store.transaction {
+    @JvmOverloads
+    fun save(cipher: SettingsCipher, proposed: AppSettings, original: AppSettings,
+             context: JSONObject? = null, beforeCommit: (AppSettings) -> Unit = {}): String {
+        bindCipher(cipher)
+        val snapshot = store.transaction {
+            val current = readSettings(cipher)
+            if (context != null) {
+                val originalRoles = original.roleModels.toJson()
+                val nextRoles = proposed.roleModels.toJson()
+                checkContext(context, roleNames.filter {
+                    !originalRoles.getJSONObject(it).similar(nextRoles.getJSONObject(it))
+                })
+            }
+            beforeCommit(current)
+            val next = SettingsEdit.between(original, proposed).resolve(current)
+            persistSettings(cipher, next, current)
+            // Configuration, role revisions and library identity are read back in this same transaction.
+            ui(readSettings(cipher)).toString()
+        }
+        checkCommittedScope(context)
+        return snapshot
+    }
+
+    fun saveEdit(cipher: SettingsCipher, raw: String): String = SettingsSaveReceipt.capture {
+        val edit = SettingsEdit.read(raw)
+        save(cipher, edit.proposed, edit.original, edit.context)
+    }
+
+    /** Candidate configurations are returned only for this explicit user configuration operation. */
+    fun modelSettingsConflict(cipher: SettingsCipher, raw: String): String = SettingsSaveReceipt.capturePayload {
+        val request = JSONObject(raw)
+        val mode = request.requiredText("mode")
+        val expectedFields = setOf("mode", "role", "settingsContext") +
+            if (mode == "resolve") setOf("candidateId") else emptySet()
+        require(mode in setOf("read", "resolve") && request.keySet() == expectedFields)
+        val role = request.requiredText("role").also { require(it in roleNames) }
+        val context = request.getJSONObject("settingsContext")
+        bindCipher(cipher)
+        val result = store.transaction {
+            checkContext(context, listOf(role))
+            val current = readSettings(cipher)
+            if (mode == "read") {
+                val candidate = modelSettings.read(role) ?: current.roleModels.toJson().getJSONObject(role)
+                JSONObject().put("role", role)
+                    .put("current", JSONObject().put("id", JSONObject.NULL).put("configuration", candidate))
+                    .put("candidates", org.json.JSONArray(modelSettings.conflicts(role).map {
+                        JSONObject().put("id", it.id).put("configuration", it.configuration())
+                    }))
+                    .put("settingsContext", ui(current).getJSONObject("settingsContext"))
+            } else {
+                val id = if (request.isNull("candidateId")) null else request.requiredText("candidateId")
+                modelSettings.resolve(role, id, context.getJSONObject("roleRevisions").getString(role))
+                JSONObject().put("settings", ui(readSettings(cipher)))
+            }
+        }
+        checkCommittedScope(context)
+        result
+    }
+
+    fun importLegacy(cipher: SettingsCipher, saved: AppSettings): Boolean {
+        bindCipher(cipher)
+        return store.transaction {
+            if (meta(deviceRecord) != null) return@transaction false
+            check(meta(chiefChoicesRecord) == null) { "旧主管选择缺少配套设备设置；原记录已保留" }
+            val prefs = preferences().portable
+            val roles = saved.roleModels.toJson()
+            for (name in roleNames) if (modelSettings.read(name) == null) {
+                modelSettings.write(name, legacyRole(name, RoleModelProfile.read(roles.getJSONObject(name)), prefs).toJson())
+            }
+            val current = readSettings(cipher)
+            persistSettings(cipher, overlay(saved, prefs).copy(roleModels = current.roleModels), current)
+            true
+        }
+    }
+
+    private fun PersonalTransaction.persistSettings(cipher: SettingsCipher, next: AppSettings, current: AppSettings) {
         val prefs = preferences()
-        val current = overlay(decode(meta(deviceRecord)?.let(cipher::open)), prefs.portable)
-        val next = SettingsEdit.between(original, proposed).resolve(current)
-        persistSettings(cipher, next)
-    }
-
-    /** Explicit desktop import preserves the effective settings of a host that used the portable overlay. */
-    fun importLegacy(cipher: SettingsCipher, saved: AppSettings): Boolean = store.transaction {
-        if (meta(deviceRecord) != null) return@transaction false
-        persistSettings(cipher, overlay(saved, preferences().portable))
-        true
-    }
-
-    private fun PersonalTransaction.persistSettings(cipher: SettingsCipher, next: AppSettings) {
-        val prefs = preferences()
+        val beforeRoles = current.roleModels.toJson()
+        val nextRoles = next.roleModels.toJson()
+        for (name in roleNames) if (!beforeRoles.getJSONObject(name).similar(nextRoles.getJSONObject(name))) {
+            val status = modelSettings.status(name)
+            if (status.conflictIds.isNotEmpty()) throw SettingsEdit.UnresolvedModelConflict()
+            modelSettings.write(name, nextRoles.getJSONObject(name), status.revision)
+        }
+        // Preserve the complete old ciphertext before retiring its active model fields.
+        meta(deviceRecord)?.let { old ->
+            if (JSONObject(cipher.open(old)).has("roleModels") && meta("settings.migration.device-models.v1") == null)
+                setMeta("settings.migration.device-models.v1", old)
+        }
         val encrypted = cipher.seal(device(next).toString())
         setPreferences(prefs.copy(portable = prefs.portable + values(next)))
         setMeta(deviceRecord, encrypted)

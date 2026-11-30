@@ -256,6 +256,28 @@ class DiagnosticRecoveryTest {
         }
     }
 
+    @Test fun repeatedCorrelationQueryDoesNotRewriteAnUnchangedValidIndex() {
+        val root = temporary.newFolder()
+        log(root).use { recorder ->
+            completed(recorder.context("stable-index-origin", "capture", JSONObject().put("captureId", "stable-capture")))
+            assertEquals(listOf("stable-index-origin"), recorder.findTraces("captureId", "stable-capture"))
+            val index = File(recorder.storageDirectory, "index/references.json").toPath()
+            val bytes = java.nio.file.Files.readAllBytes(index)
+            // A past sentinel makes a rewrite observable even on coarse timestamp filesystems.
+            // This changes only fixture metadata; the valid index bytes and source segments stay intact.
+            val stamp = java.nio.file.attribute.FileTime.fromMillis(946684800000L)
+            java.nio.file.Files.setLastModifiedTime(index, stamp)
+            val before = java.nio.file.Files.readAttributes(index, java.nio.file.attribute.BasicFileAttributes::class.java)
+            repeat(3) {
+                assertEquals(listOf("stable-index-origin"), recorder.findTraces("captureId", "stable-capture"))
+                assertArrayEquals("A read must preserve an already-current index", bytes, java.nio.file.Files.readAllBytes(index))
+                val after = java.nio.file.Files.readAttributes(index, java.nio.file.attribute.BasicFileAttributes::class.java)
+                assertEquals("Unchanged correlation queries must not rewrite the entire derived index", before.lastModifiedTime(), after.lastModifiedTime())
+                if (before.fileKey() != null) assertEquals("Unchanged queries must not replace the index file", before.fileKey(), after.fileKey())
+            }
+        }
+    }
+
     @Test fun preparedRedactedFactCanBeDeliveredAfterEvidenceStorageRecovers() {
         val root=temporary.newFolder()
         log(root).use { recorder ->

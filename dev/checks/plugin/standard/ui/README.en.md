@@ -2,23 +2,25 @@
 
 [中文](README.md) · English
 
-This directory owns interface regressions, previews and visual baselines for `plugin/standard/ui`. Install shared dependencies at `dev/checks`; cross-module pipelines live in `integration` and browser fixtures in `support/browser`. Move tests with their production modules. See the [test layout convention](../../../../docs/dev/checks/test-layout.en.md).
+This directory owns interface regressions, previews and visual baselines for `plugin/standard/ui`. Install shared dependencies at `dev/checks`; cross-module pipelines live in `integration` and browser fixtures in `support/browser`. Move tests with their production modules. See the [test layout convention](../../../../../docs/dev/checks/test-layout.en.md).
+
+Before changing skins, selectors or the bottom input, check the [form control visual contract](../../../../../docs/plugin/skin/form-controls.en.md) approved on 2026-11-30 and its in-repository visual references: solid fills, 1px solid edges and keyboard focus aligned with the edge, retaining existing composer corner exceptions. Focused checks use `skin-catalog.test.mjs` and `control-contract.mjs`; the `test:ui -- --quick` aggregate below also includes them.
 
 ## Browser regression against the desktop host
 
-For everyday UI changes, install dependencies with `npm ci --prefix dev/checks` and run `npm run test:ui --prefix dev/checks -- --quick` from the repository root. Run `npm run test:ui --prefix dev/checks` with a current `:platform:windows:installDist` to include the real host. Both commands print the evidence directory with a per-check summary, logs and browser screenshots. [UI regression runbook](../../../../.agents/skills/reduction-ui-test/SKILL.md)
+For everyday UI changes, install dependencies with `npm ci --prefix dev/checks` and run `npm run test:ui --prefix dev/checks -- --quick` from the repository root. Run `npm run test:ui --prefix dev/checks` with a current `:platform:windows:installDist` to include the real host. Both quick and full runs include a separate preview stage that executes the same main preview script, with a per-check summary, logs and browser screenshots. [UI regression runbook](../../../../../docs/dev/checks/ui-interaction-contracts.md)
 
-From the repository root, build `:platform:windows:installDist`, run `npm ci --prefix dev/checks`, then `npm run test:frontend --prefix dev/checks`. The runner opens separate test libraries for desktop mouse and narrow touch input, moves a card, trashes it, restores it and reloads the page. It checks the original ID, link and body, and prints the directory containing the JSON report and screenshots. CI and private internal builds use this entry point. [Runbook and failure reproduction](../../../../.agents/skills/reduction-ui-test/SKILL.md)
+From the repository root, build `:platform:windows:installDist`, run `npm ci --prefix dev/checks`, then `npm run test:frontend --prefix dev/checks`. The runner opens separate test libraries for desktop mouse and narrow touch input, moves a card, trashes it, restores it and reloads the page. It checks the original ID, link and body, and prints the directory containing the JSON report and screenshots. CI and private internal builds use this entry point. [Runbook and failure reproduction](../../../../../docs/dev/checks/ui-interaction-contracts.md)
 
 ## Run
 
 ```bash
-cd dev/checks
-npm ci --ignore-scripts --no-audit --no-fund
-npm run preview
+npm ci --prefix dev/checks --ignore-scripts --no-audit --no-fund
+node dev/build/assemble-web-assets.mjs build/generated/webAssets
+npm run preview --prefix dev/checks
 ```
 
-Requires Chrome on the machine, default path `/usr/bin/google-chrome`. Can be overridden with `CHROME_PATH`.
+Run from the repository root. The shared browser fixture uses Edge on Windows and Chrome at `/usr/bin/google-chrome` on Linux. Override the executable with `CHROME_PATH` or `REDUCTION_TEST_BROWSER`. Screenshots default to `build/reports/ui-preview`; override this with `REDUCTION_UI_EVIDENCE`. The aggregate pipeline writes them to the current preview stage’s separate evidence directory, leaving tracked visual references unchanged.
 
 ## Screenshots
 
@@ -28,27 +30,16 @@ Requires Chrome on the machine, default path `/usr/bin/google-chrome`. Can be ov
 - `04-pc.png`
 - `05-wake-listening.png`
 
-The script also checks for frontend JS runtime errors and prints the plain-text fragments passed to TTS. It is not an Android real-device test; it is only for quickly viewing the UI, Markdown/math rendering, and interaction states.
+The script also checks for frontend JS runtime errors and each scenario’s assertions. It is not an Android real-device test; it is only for quickly viewing the UI, Markdown/math rendering, and interaction states.
 
-## Check subtask order at 390 CSS pixels
+## Check the current task page at 390 CSS pixels
 
-Each task has one row. Once an execution succeeds, the task stays complete. Expand it to inspect earlier attempts and reviews. Show what the user needs to know or act on now before information kept for later reference. In the task panel, show running tasks first, failures next and completed work last.
+The task page reads the authorized workspace directory, task list and selected task record through the host task interface. Run this focused browser regression from the repository root:
 
-1. From the project root run `python -m http.server 8000 --bind 127.0.0.1 --directory platform/android/src/main`. Keep the terminal open and visit `http://127.0.0.1:8000/assets/index.html` in Edge or Chrome.
-2. Press F12 and Ctrl+Shift+M, select Responsive, and set the viewport to 390 × 844 CSS pixels. Reload, wait for the page to load, and click Cards (卡片, `#tabCards`). Paste the entire block into the top-level page Console.
-
-```js
-const t = Date.now();
-const payload = {
-  total: 1, kinds: [{ kind: "QA", count: 1 }], workflows: [],
-  runs: [
-    { number: 31, kind: "QA", title: "Archive notes", status: "完成", finished: true, startedAt: t - 90000 },
-    { number: 32, kind: "QA", title: "Check export", status: "失败", finished: true, startedAt: t - 60000 },
-    { number: 33, kind: "QA", title: "Build preview", status: "进行中", finished: false, startedAt: t - 120000 }
-  ]
-};
-window.Native.onAgentActivity(payload);
+```bash
+node dev/checks/plugin/standard/ui/phone-workspaces-contract.mjs
 ```
 
-3. In the Cards progress panel click Subtasks (子任务, `.run-open-card`) to open “staff 任务”. Start at the top with QA expanded and task details collapsed. Before scrolling, record the first visible task name and capture the viewport. Scroll down and record each name and status in display order. Compare with Build preview (running) → Check export (failed) → Archive notes (completed). If no name is visible initially, record that observation.
-4. Move the failed task’s start time earlier than the completed task’s and send the fixture again. Both runs should show Build preview first, Check export second and Archive notes last.
+The fixture uses a 390 × 844 viewport and checks opening tasks, reading a completed task, returning to the list, filtering, changing workspace authorization, disconnecting and retrying. It verifies the requested workspace and scope, rejects stale replies after an authorization change, and requires errors to leave no stale task content. It uses synthetic receipts and does not execute user work.
+
+The main `npm run preview --prefix dev/checks` entry also checks task status refresh, detail readback and preservation of the chat draft across the current task and card pages. Use the host journey above for persistence against an isolated real library. The retired Cards progress-panel console fixture (`.run-open-card` and direct `onAgentActivity` injection) no longer opens the current task page.

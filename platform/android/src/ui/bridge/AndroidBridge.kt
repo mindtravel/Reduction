@@ -16,7 +16,7 @@ class AndroidBridge(
     private val readPcLibraryState: () -> String,
     private val readPcLibraryStatus: () -> String,
     private val update: UpdateBridge,
-    private val pdfTranslation: com.mindtravel.reduction.feature.chat.model.PdfTranslation,
+    private val pdfTranslation: com.mindtravel.reduction.feature.cards.model.PdfTranslation,
     private val conflictReview: (String,String) -> Unit,
     private val system: SystemBridge,
     private val memos: MemoStore,
@@ -49,7 +49,10 @@ class AndroidBridge(
     fun mikaPhoneSettings(raw: String): String = manageMika(raw)
 
     @JavascriptInterface
-    fun saveSettings(json: String): Boolean = settings.saveSettings(json)
+    fun saveSettings(json: String): String = settings.saveSettings(json)
+
+    @JavascriptInterface
+    fun modelSettingsConflict(raw: String): String = settings.modelSettingsConflict(raw)
 
     @JavascriptInterface
     fun getPetLongPressSettings(): String = petLongPressSettings()
@@ -266,9 +269,6 @@ class AndroidBridge(
 
     @JavascriptInterface
     fun pcLibraryStatus(): String = readPcLibraryStatus()
-
-    @JavascriptInterface
-    fun pcPublish(): Unit = pc.publish()
 
     @JavascriptInterface
     fun pcInfo(id: String): Unit = pc.info(id)

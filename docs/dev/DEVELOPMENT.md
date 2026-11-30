@@ -8,11 +8,11 @@
 
 | 要改什么 | 代码入口 |
 |---|---|
-| Android、Windows 桌面、Apple 的界面接入、权限或安装 | [Android](../../platform/android) · [Windows 桌面](../../platform/windows) · `device/apple/` 为预留目录 |
+| Android、Windows 桌面、Apple 的界面接入、权限或安装 | [Android](../../platform/android) · [Windows 桌面](../../platform/windows) · `platform/apple/` 为预留目录 |
 | 两端共用的对话和界面、个人库同步、卡片、媒体或存储 | [运行机制](../../runtime) · [数据](../../data) · [标准插件](../../plugin/standard) |
-| Agent 的能力 | [公共契约](../../plugin/skill)、[提示词](../../plugin/skill)、[工具](../../plugin/tool)、[技能](../../plugin/skill)、[任务执行](../../plugin/harness) |
+| Agent 的能力 | [公共契约](../../runtime/api)、[提示词](../../plugin/skill)、[工具](../../plugin/tool)、[技能](../../plugin/skill)、[任务执行](../../plugin/harness) |
 | 账号服务、设备授权或按账号转发的同步请求 | [services/account/](../../services/account) |
-| 构建 Android 安装包、启动 WSL 或 Linux 桌面后端 | [scripts/](../../scripts) |
+| 构建 Android 安装包、启动 WSL 或 Linux 桌面后端 | [Android 构建](../../dev/build/build-android.sh) · [WSL / Linux 启动](../../dev/maintenance/start-wsl.sh) |
 | 构建、检查、测试样例、维护、发布及工程验收 | [dev/](../../dev) |
 | 设计约定、数据位置与回归入口 | [架构规范](../overview/architecture.md) · [工程行为约定](../overview/engineering-contracts.md) |
 
@@ -179,7 +179,7 @@ python3 dev/checks/platform/android/pet-microphone.py --adb "$ANDROID_SDK_ROOT/p
 - DeepSeek TTS 只有 `stella`、`tide` 两个音色。
 - 联网搜索和计算器默认开启；搜索会产生 DeepSeek Search API 的额外费用。
 - 音频缓存存在 App 缓存目录，系统可能在空间不足时清理。
-- API Key 存在手机本地，请使用单独的低额度 Key。
+- 角色模型的 API Key 在个人库中加密保存，并按配对关系同步；请使用单独的低额度 Key。
 - SSH 使用公钥登录。手机按主机及端口固定可信 SHA256 指纹。旧版全局指纹在原密钥验证通过后迁移，新主机或密钥轮换须在电脑面板明确核对。
 - PC 命令默认是 raw shell，需要二次点击确认；自动更新只在连接电脑期间监听。
 - opencode 写入当前是任务级确认；严格 per-tool 审批还需要 opencode 权限客户端支持。
@@ -194,7 +194,7 @@ python3 dev/checks/platform/android/pet-microphone.py --adb "$ANDROID_SDK_ROOT/p
 
 ### 从手机构建内部版
 
-手机「电脑」面板的「构建双端内部版」在选定的 Reduction 项目目录执行 `bash dev/release/channels.sh internal`。原有 SSH 工作区授权和同步专用账号限制同样适用。后台日志位于电脑的 `~/reduction-agents/logs/publish.log`。
+内部构建从开发机上的 Reduction 源码目录执行 `bash dev/release/channels.sh internal`。应用内不提供构建入口，也不保存开发仓库的默认路径；日常任务的内部工作目录由应用自行管理。
 
 ### Windows Codex 宿主入口
 
@@ -206,76 +206,39 @@ python3 dev/checks/platform/android/pet-microphone.py --adb "$ANDROID_SDK_ROOT/p
 
 ## 代码结构
 
-四层结构只允许向下调用、向上发事件。[工作流和代码分层图](../overview/interaction-states-simple.html#role-architecture) · [角色分工和判断准则](../plugin/skill/agent-principles.md)
+平台入口通过公开接口装配共用模块；接口、生命周期与具体实现各有生产归属。[工作流和代码分层图](../overview/interaction-states-simple.html#role-architecture) · [角色分工和判断准则](../plugin/skill/agent-principles.md)
 
 ```text
-ui/                    UI 层：只画状态、只发意图
-  activity/            MainActivity（Android 宿主）
-  bridge/              AndroidBridge（JS facade）、VoiceBridge、ChatBridge、
-                       SettingsBridge、PcBridge、UpdateBridge、SystemBridge、JsEmitter
-  di/                  AppGraph（界面自己的接线，挂接到 AppCore）
-  overlay/             CardOverlay（浮在其它应用上面的卡片）
-
-app/                   应用核心：随进程存活，不依赖界面
-  AppCore              组装硬件、模型、功能三层；唤醒词直接由它应答
-  UiLink               核心眼里的界面：在就转发事件、请求授权；不在就丢弃事件、拒绝需要点按的请求
-  ReductionApp           进程启动时创建核心
-
-feature/               功能层：决定什么时候做什么；状态机在这里
-  voice/               VoiceMachine（免按住状态机，纯函数：状态 + 事件 → 新状态 + 要做的事）
-                       VoiceRuntime（执行器：照清单办事，把结果作为事件送回）、VoiceState
-                       AckCue（提示音播放与超时）、SpokenCues（预先备好的几句话：“好的”和各种没能回答的原因）
-                       TurnListener、TurnRecorder、TurnEndpointer、EndWords（一轮用户语音）
-                       ReplyStreamer、SentenceSplitter、SpeechTextExtractor（流式朗读）
-                       SpeechController、PushToTalkSession、RecordingController
-  voice/wake/          WakeWordService、WakeWordDetector、PausedPhrase（带停顿的唤醒词）、WakeWordBus
-  chat/model/          ChatSession、ChatEngine、ChatCallbacks、ToolCallAccumulator
-  chat/model/tools/    ToolRegistry、DelegateTaskTool、RunAgentTool 与 AgentRuns（旧执行器及账本）、
-                       CardTools（备忘卡片）、WebSearchTool、CalculatorTool、
-                       AgentLedger（把任务记录按固定版式写成卡片）、AgentRunMonitor（旧执行器进度）
-  chat/ui/             Conversation（对话本身：历史、请求、说的和打字的都走它）、ChatController、ReplyObserver
-  chat/model/          SystemPrompt（系统提示）
-  chat/data/           HistoryRepository、CardRepository、CardPatch（卡片补丁的解析与应用）
-  pc/ui/               PcController
-  update/ui/           UpdateController
-  settings/data/       SettingsRepository
-
-model/                 模型层：输入进、结果出，无状态
-  DeepSeekHttp         HTTP / SSE 传输与错误映射
-  ModelGraph           远端模型组装点
-  chat/                ChatGateway、DeepSeekChatGateway、ChatStreamParser、
-                       SearchGateway、DeepSeekSearchApi、ChatModel（消息与请求类型）
-  voice/               DeepSeekAudioApi（ASR / TTS）、RollingAsr、
-                       TtsSynthesizer、TtsCache、VoiceDetector（Silero VAD）
-  wake/                KeywordSpotterModel（sherpa-onnx：英文模型认唤醒词，中文模型认结束词）
-
-hardware/              硬件层：设备与系统的薄封装，不含策略
-  audio/               PcmCapture、WavRecorder、WavEncoder、HeadsetMicController、
-                       AudioQueue（唯一的播放队列）、AudioTrackSink（唯一的输出流）、PcmPlayer（朗读入队）、WavPcm、
-                       RecordingArchive（等待送往电脑的录音）、Loudness（响度归一）、MediaButtons（耳机播放键）
-  power/               DeviceBattery（手机与蓝牙耳机电量）
-  pc/                  SshPcClient、SshKeyStore、PinnedHostKeyRepository、PcGateway
-  update/              UpdateClient、UpdateInstaller、AssetUpdater、BsPatch
-  web/                 HotAssetPathHandler
-
-core/                  各层共用的接口与基础类型
-  audio/AudioGateway   语音识别 / 合成接口
-  events/EventSink     事件出口接口
-  host/Hosts           权限 / 音频输出 / 更新 Host 接口
-  settings/            AppSettings、SettingsGateway
+platform/android/src/       Android 装配、界面桥接、免按住语音与设备适配
+platform/windows/src/       桌面 HTTP、进程、窗口与本机执行适配
+runtime/api/src/            消息、工具、模型会话与宿主端口
+runtime/assembly/src/       ChatSession、模型路由与工具生命周期装配
+runtime/lifecycle/src/      公共 ModelLoop、工具调用收集与校验
+plugin/model/adapters/src/  提供方请求、流解析和私有续接会话
+plugin/standard/chat/src/   Conversation、历史与 SystemPrompt
+plugin/standard/cards/src/  CardRepository、正文修改与卡片工具
+plugin/standard/tasks/src/  待办卡片、提醒与存储
+plugin/standard/voice/src/  语音接口、提示音、音量与朗读分段
+plugin/standard/settings/src/ 设置事务、角色配置和外观
+plugin/harness/             Company、OpenCode 编排与执行接入
+plugin/tool/                独立工具模块及公开能力声明
+data/storage/src/           个人库事务与实体
+data/files/src/             文件替换、WAV 与原件基础能力
+data/sync/src/              配对交换、合并与模型配置同步
+logging/                   诊断、审计与关联证据
 ```
 
-前端是 UI 层的一部分，`index.html` 只保留 DOM，CSS 在 `assets/css`：
+前端源码位于各标准插件的 `ui` 目录，共用外壳在 `plugin/standard/ui`。`assembleWebAssets` 按 [资源清单](../../dev/build/web-layout.json)装配到 `build/generated/webAssets`；下列路径相对于该生成目录，表示包内 URL，不是源码归属。
 
 ```text
-assets/js/app.js                       Native 事件入口与 DOM 事件绑定
-assets/js/core/bridge.js, state.js
-assets/js/features/chat/chat.js, history-store.js   显示对话；历史和请求都在 App 里
-assets/js/features/cards/cards.js       卡片页：名称列表、整页阅读与编辑
-assets/js/features/voice/voice.js      渲染 onVoiceState；按住说话
-assets/js/features/settings/settings.js, settings-store.js
-assets/js/features/pc/pc.js
-assets/js/ui/ui.js, markdown.js, splash.js（启动动画落进图标框）
+js/app.js                       Native 事件入口与 DOM 事件绑定
+js/core/bridge.js, state.js
+js/features/chat/chat.js, history-store.js   显示对话；历史和请求都在 App 里
+js/features/cards/cards.js       卡片页：名称列表、整页阅读与编辑
+js/features/voice/voice.js      渲染 onVoiceState；按住说话
+js/features/settings/settings.js, settings-store.js
+js/features/pc/pc.js
+js/ui/ui.js, splash.js（启动动画落进图标框）
 ```
 
 免按住语音的桥接协议：
@@ -299,8 +262,8 @@ assets/js/ui/ui.js, markdown.js, splash.js（启动动画落进图标框）
 - 会打断声音输出的操作（蓝牙耳机在听歌模式和通话模式之间切换）只发生在乐音响起之前和“好的”播完之后，不在任何声音播放期间。
 - `VoiceMachineTest` 逐条检查每个转换，并用任意事件顺序验证：每次开始的录音恰好以一个“好的”结束，空闲时一定在听唤醒词。
 - 回复文本由 App 同时送给界面和朗读，JS 不参与朗读分句。
-- 回复只有一种：要念出来的话。App 把它整条朗读，界面原样显示；需要留下来看的证据由助手写进卡片。每个工具都多带一个 `summary` 参数，由助手填写，是界面上那一行摘要的来源。系统提示由 `feature/chat/model/SystemPrompt.kt` 组装。`SystemPromptTest` 验证对话使用的提示词、升级兼容和当前工具范围。
-- 下层不 import 上层：`hardware/` 与 `model/` 不依赖 `feature/`、`ui/`。
+- 回复只有一种：要念出来的话。App 把它整条朗读，界面原样显示；需要留下来看的证据由助手写进卡片。每个工具都多带一个 `summary` 参数，由助手填写，是界面上那一行摘要的来源。系统提示由 `plugin/standard/chat/src/prompt/SystemPrompt.kt` 组装。`SystemPromptTest` 验证对话使用的提示词、升级兼容和当前工具范围。
+- 通用接口、生命周期和模型适配不依赖宿主与角色业务实现；平台通过模块公开接口装配。模型会话保留提供方私有续接状态，并由会话所有者关闭。
 - Linux 或 WSL 执行器通过 `assets/harness/run-agent.sh` 启动子任务，需要 Bubblewrap 和 Python 3。可用 `python3 dev/checks/dev/fixtures/harness/directories.py` 检查授权目录。Windows 原生执行器通过 `WindowsAgentLauncher` 启动 Codex，工作目录和授权记录见下文。
 - SSE 中 `content: null` 不会变成字符串 `"null"`。
 - 工具参数只接受字符串片段，缺 id/name 会直接失败。
@@ -312,15 +275,15 @@ assets/js/ui/ui.js, markdown.js, splash.js（启动动画落进图标框）
 
 ```bash
 ./gradlew testReleaseUnitTest                          # Kotlin 单测
-cd dev/checks/plugin/standard/ui && node run.js                     # 前端截图 + 免按住状态渲染检查
-cd dev/checks/plugin/standard/ui && node refactor-check.mjs         # 输入框常驻、草稿、重构进度卡
+node dev/checks/plugin/standard/ui/run.js                     # 前端截图 + 免按住状态渲染检查
+node dev/checks/plugin/standard/ui/refactor-check.mjs         # 输入框常驻、草稿、重构进度卡
 ```
 
 ### 双端发布渠道
 
 发布机在 Windows PowerShell 运行 `dev/release/install-internal-trigger.ps1` 安装内部版任务。WSL 用户服务运行时每五分钟检查本机 `main` 的开发源码，包含尚未提交的工程改动。源码相同会复用上次成功的内部候选。Android、桌面和共享测试以及 Windows 原生验收通过后，当前用户可以在 WSL 的 `~/.local/state/reduction/channels/internal/` 获取 APK 和 ZIP。`latest.json` 指向最近的成功候选。保留旧候选便于重试和核对。用同一安装脚本的 `-Remove` 移除计划任务。
 
-在发布机的 WSL 仓库内用 `bash dev/release/channels.sh status` 查看本机渠道记录。准备外发前，按 `local.env.example` 配好 Java、Gradle、Android SDK、更新服务器和发行签名。用 `bash dev/release/channels.sh prepare beta X.Y.Z` 私下准备指定版本。将 `beta` 换成 `stable` 可准备正式版。可加 `--candidate 源码快照摘要` 选择已有内部候选。
+在发布机的 WSL 仓库内用 `bash dev/release/channels.sh status` 查看本机渠道记录。准备外发前，按 `dev/local/local.env.example` 配好 Java、Gradle、Android SDK、更新服务器和发行签名。用 `bash dev/release/channels.sh prepare beta X.Y.Z` 私下准备指定版本。将 `beta` 换成 `stable` 可准备正式版。可加 `--candidate 源码快照摘要` 选择已有内部候选。
 
 用 `bash dev/release/channels.sh promote beta X.Y.Z` 或 `bash dev/release/channels.sh promote stable X.Y.Z` 发起对应渠道的发布。当前 Windows 桌面用户会看到目标地址、版本、源码快照及两个安装包的 SHA-256。点「是」只批准所列渠道和文件。内测更新清单位于 `beta/manifest.json`，正式用户继续订阅原更新清单。两个安装包均通过校验后才切换同一份渠道清单，随后下载文件并核对摘要。
 
@@ -334,7 +297,7 @@ cd dev/checks/plugin/standard/ui && node refactor-check.mjs         # 输入框�
 
 ## 电脑端
 
-Android 和桌面共同依赖 `:shared:media`，其中包括 WAV 解析、音量处理、朗读分段和语音接口。该模块可独立运行 `./gradlew :shared:media:test`。Android 自带语音提示音的资源测试由 Android 模块运行。
+Android 和桌面的音量处理、朗读分段和语音接口归 `:plugin:standard:voice`；WAV 编解码等文件基础能力归 `:data`。分别运行 `./gradlew :plugin:standard:voice:test :data:test` 检查。Android 自带语音提示音的资源测试由 Android 模块运行。
 
 两个宿主共同依赖 `:data`，其中包括文件替换、同步设置、个人日志和任务账本。账本通过接口使用各宿主的 SQLite 驱动，原有文件和数据库可直接读取。运行 `./gradlew :data:test` 可独立检查文件替换与日志持久化。
 
@@ -342,12 +305,12 @@ Android 和桌面共同依赖 `:shared:media`，其中包括 WAV 解析、音量
 
 清空聊天和合并设备历史共用同一次原子替换，清空时间与聊天行一起写入。已有安装首次读取旧文件时仍兼容 `chat_history.json.cleared`。下一次保存会将该时间写入历史文件。同步协议中的 `clearedAt` 和 `lines` 字段沿用原格式。
 
-桌面仍通过 `platform/windows/build.gradle.kts` 编译 `app` 中尚未迁移的对话、卡片和 Staff 等源码。桌面服务只监听 `127.0.0.1`，由桌宠面板显示共享网页。在浏览器里打开 `http://localhost:8780` 也能使用同一界面。
+桌面通过 Gradle 依赖 `:runtime:assembly`、实际使用的标准插件及其他生产模块，各模块独立编译自己的源码。桌面服务只监听 `127.0.0.1`，由桌宠面板显示共享网页。在浏览器里打开 `http://localhost:8780` 也能使用同一界面。
 
 ```bash
 bash platform/windows/install.sh    # 准备 CARD 依赖、构建并启动 Linux/WSL 用户服务，安装音频工具和文件读取器
-bash scripts/start-wsl.sh          # 重新构建，并重启默认端口 8780 的用户服务
-bash scripts/start-wsl.sh 8799     # 构建后在当前终端启动指定端口
+bash dev/maintenance/start-wsl.sh          # 重新构建，并重启默认端口 8780 的用户服务
+bash dev/maintenance/start-wsl.sh 8799     # 构建后在当前终端启动指定端口
 ```
 
 原生 Windows 先构建封装 ZIP，再运行解压目录中的 `install-package.ps1`。构建与安装步骤见 [Windows 桌面安装](../plugin/harness/harness.md#从原生-windows-构建桌面版)。
@@ -362,13 +325,13 @@ bash scripts/start-wsl.sh 8799     # 构建后在当前终端启动指定端口
   - 右键选「桌宠手势…」可编辑 `pet-gestures.txt`。保留 `tap`、`drag`、`context-menu` 各一行。单击可选 `toggle-panel`、`open-panel` 或 `none`，拖动可选 `move` 或 `none`，右键可选 `show-menu` 或 `none`。保存后自动重新读取，配置无效时继续使用上次生效的动作。若已关闭右键菜单，可直接编辑桌宠数据目录中的该文件。
 - Linux 的音频工具和旧版 Office 读取器安装在 `~/.local/lib/reduction`，可用 `REDUCTION_TOOLS_DIR` 指定。桌面启动器会为用户服务保存显式传入的配置、数据和工具目录。旧安装在升级前可继续使用本配置数据目录中原有的工具。WebView2 下载缓存使用 XDG 缓存目录。
 - **子代理目录权限**在当前端的设置中长期保存。从新任务起生效。可以为多个根设「只读」或「读写」，更具体的子目录规则优先。在桌面设置的「目录授权与绑定」中选择「添加目录」并选中已绑定工作区内的子目录，即可单独设置它的读写权限。[保存与重启回归](../../dev/checks/platform/windows/directory-overrides.cjs)只读任务和关闭修改开关时，授权目录只读。Linux 和 WSL 执行器通过目录挂载实施授权，Git worktree 的外部元数据也需要核对。Windows 原生命令执行器使用最小读取权限，再按工单绑定授予目录读写权限。启动任务前，宿主用同一权限配置核对隔离是否生效。[各角色的实际权限](../plugin/tool/agent-tools.md)
-- **手机和电脑共享对话、卡片和待办**（`feature/sync`）：两边各存一份，各自离线可用；手机连着电脑时由手机发起交换——把自己的数据发给电脑上的服务，电脑并入后回答合并结果，手机再并入。手机这边有改动后约 2.5 秒交换一次，另外每分钟一次，电脑上的改动就是这样到手机的。
+- **手机和电脑共享对话、卡片和待办**（`data/sync`）：两边各存一份，各自离线可用；手机连着电脑时由手机发起交换——把自己的数据发给电脑上的服务，电脑并入后回答合并结果，手机再并入。手机这边有改动后约 2.5 秒交换一次，另外每分钟一次，电脑上的改动就是这样到手机的。
   - 对话按每句话的编号取并集，按说出的时间排序；一边清空，另一边同样清空。
   - 卡片逐张比较，后改的为准；删除会传过去；锁定状态跟着卡片走；卡片附件按原编号补齐。超过 6 MiB、最大 20 MiB 的原件由两端通过 `media-range-v1` 分段同步。每段最多 512 KiB，每个方向与普通附件共享本轮 6 MiB 预算。断线后从接收端持久保存的位置继续，完整文件通过 SHA-256 校验才对卡片可见。旧版本仍可交换卡片正文和小附件。程序写的卡片（「计划」「任务账本」）各写各的，不传。
   - 待办逐条比较，后改的为准；删除会传过去；两边各自发出过同一个编号时以电脑的编号为准，另一条换新编号。提醒记录是各设备自己的。
-  - 设置（API Key、各开关、项目路径）是各设备自己的，不传。
+  - Assistant、Chief、Staff 的完整模型配置和 API 凭据在个人库中加密保存，经配对通道同步；冲突时选择整份角色配置。电脑连接、目录授权、独立语音凭据、CLI 登录缓存和本机加密密钥仍归设备。[共享模型设置](../plugin/standard/settings/shared-model-settings.md)
 - **声音和麦克风是电脑自己的**：朗读从系统扬声器出来，按住麦克风按钮时录的是系统默认麦克风，都由服务直接接音频系统（`pacat`），不经过窗口。在 WSL 里，这就是 Windows 的默认播放和录音设备。
-- 第一次打开在设置里填 DeepSeek API Key；也可以用环境变量 `DEEPSEEK_API_KEY`。设置存在 `~/.config/reduction/settings.json`，只有本人可读。
+- 第一次打开在设置里填 DeepSeek API Key；也可以用环境变量 `DEEPSEEK_API_KEY` 提供本机运行值。当前配置由 `personal.sqlite3` 中的加密记录保存；旧 `~/.config/reduction/settings.json` 只为显式升级及回退保留，不是日常写入入口。
 - 打字提问，或按住麦克风按钮说话，松开发送。
 - 卡片、对话历史、任务记录存在 `~/.local/share/reduction/`，和手机上的是两份；Linux 运行日志写入数据目录的 `logs/desktop.log`，Windows 写入 `logs/backend`。Windows 升级时按启动记录里的数据目录和设置文件识别旧日志，仅迁移与当前配置相符的文件对。回退启动器或程序库后，可以继续在原数据目录查阅已迁移的日志。
 - 子任务在所选桌面后端运行。Windows 原生后端使用每次任务独立的 Codex 配置，Linux 和 WSL 后端使用 `run-agent.sh`。
@@ -384,11 +347,11 @@ Linux/WSL 安装器从系统软件源取得音频工具，放在 `~/.local/lib/r
 
 ## 从源码构建
 
-需要 JDK 17、Android SDK（compileSdk 35、build-tools 35.0.0）。本机特有的东西写在根目录的 `local.env` 里（不入库），照 `local.env.example` 填：
+需要 JDK 17、Android SDK（compileSdk 35、build-tools 35.0.0）。本机特有的东西写在`dev/local/local.env` 里（不入库），照 `dev/local/local.env.example` 填：
 
 ```bash
-cp local.env.example local.env     # 填 JAVA_HOME、ANDROID_HOME
-./scripts/build-android.sh         # dist/Reduction-v<版本>.apk
+cp dev/local/local.env.example dev/local/local.env     # 填 JAVA_HOME、ANDROID_HOME
+./dev/build/build-android.sh         # dist/Reduction-v<版本>.apk
 ```
 
 本地语音用的运行库和模型不入库，clone 之后取一次：
@@ -399,11 +362,13 @@ dev/build/models/fetch-models.sh       # 下载并核对 sha256，放到 App 需
 
 要哪些东西、从哪来、怎么换成别的模型，见 [dev/build/models/README.md](../../dev/build/models/README.md)。唤醒词是 `Hi Reduction`，结束词是“完毕”。
 
-签名：自己生成一个签名文件，路径和口令写进根目录的 `keystore.properties`（不入库；字段是 `storeFile`、`storePassword`、`keyAlias`、`keyPassword`）。没有这个文件时构建出来的是未签名的包。升级安装必须始终用同一个签名文件。
+签名：自己生成一个签名文件，路径和口令写进`dev/local/keystore.properties`（不入库；字段是 `storeFile`、`storePassword`、`keyAlias`、`keyPassword`）。没有这个文件时构建出来的是未签名的包。升级安装必须始终用同一个签名文件。
+
+IDE 使用的 SDK 本机配置仍保留在根目录的 `local.properties`。发行版本统一读取 `dev/release/version.properties`；根 `gradlew` 和 `gradlew.bat` 继续作为命令入口。
 
 ### 添加界面皮肤
 
-在 `plugin/standard/ui/skins/` 下新增一个目录。目录名是跨端同步使用的稳定 ID，以小写字母开头，最多 40 个字符，可包含小写字母、数字和连字符。`skin.json` 声明中英文名 `zh`、`en` 和六位十六进制窗口颜色 `themeColor`，也可用 `order` 指定排序。必须完整声明 `controls`：`surface`、`ink`、`border`、`focus`、`arrow`、`hover`、`muted`、`disabledSurface`、`disabledInk`、`disabledBorder`、`highlight`、`highlightInk`、`radius`、`borderWidth`、`borderStyle`、`texture`。颜色须为不透明六位十六进制值；构建器校验文字、边框和焦点的对比度。半径为 0–24 的一个或四个整数，边框宽度为 1–3，双线宽度必须为 3。纹理可选 `none`、`ruled`、`ribbon`、`grid`、`woven`。以 [Letter Paper 声明](../../plugin/skin/letter-paper/skin.json)和[构建校验器](../../dev/build/build-skins.mjs)为完整参考。把界面样式写在 `skin.css`，用 `html[data-skin="<ID>"]` 限定作用范围。
+在 `plugin/skin/` 下新增一个目录。目录名是跨端同步使用的稳定 ID，以小写字母开头，最多 40 个字符，可包含小写字母、数字和连字符。`skin.json` 声明中英文名 `zh`、`en` 和六位十六进制窗口颜色 `themeColor`，也可用 `order` 指定排序。必须完整声明 `controls`：`surface`、`ink`、`border`、`focus`、`arrow`、`hover`、`muted`、`disabledSurface`、`disabledInk`、`disabledBorder`、`highlight`、`highlightInk`、`radius`、`borderWidth`、`borderStyle`、`texture`。颜色须为不透明六位十六进制值；构建器校验文字、边框和焦点的对比度。active 皮肤的表单控件遵守用户确认的[视觉约定](../plugin/skin/form-controls.md)：`radius: 6`、`borderWidth: 1`、`borderStyle: "solid"`、`texture: "none"`，保留底部 composer 的既有圆角特例。构建器在生成时拒绝违背这些结构值的声明；旧的纹理或边框范围不是当前设计选择。以 [Letter Paper 声明](../../plugin/skin/letter-paper/skin.json)和[构建校验器](../../dev/build/build-skins.mjs)为完整参考。把界面样式写在 `skin.css`，用 `html[data-skin="<ID>"]` 限定作用范围。
 
 可选的 `resources/` 整体打包到 `skins/<ID>/`。皮肤 CSS 以 `../skins/<ID>/` 为相对路径引用其中的文件。Android 和桌面构建都会从这些目录生成皮肤目录与样式，设置页和首次绘制使用同一份目录。
 
@@ -433,7 +398,7 @@ Windows staff 使用 Reduction 专用的 CodexHome，从各次派发生成的 pr
 
 ### 核对 Windows 子任务预检
 
-1.0.122 的 Windows 启动器在启动 Staff 前，用本次任务的工作目录和权限配置执行预检。按执行编号查看同一目录的 `output-probe.log`。脚本检查宿主文件隔离和任务声明的工具，并在每个声明的 `result/` 产物路径创建、删除一个探针文件。没有声明产物时跳过产物试写，其余检查照常运行。试写结论只覆盖本次检查的产物路径。[启动器](../../platform/windows/src/WindowsAgentLauncher.kt) · [探针脚本](../../platform/windows/resources/artifact-probe.ps1)
+1.0.122 的 Windows 启动器在启动 Staff 前，用本次任务的工作目录和权限配置执行预检。按执行编号查看同一目录的 `output-probe.log`。脚本检查宿主文件隔离和任务声明的工具，并在每个声明的 `result/` 产物路径创建、删除一个探针文件。没有声明产物时跳过产物试写，其余检查照常运行。试写结论只覆盖本次检查的产物路径。[启动器](../../platform/windows/src/host/execution/WindowsAgentLauncher.kt) · [探针脚本](../../platform/windows/resources/artifact-probe.ps1)
 
 只有探针进程退出码为 `0`，且输出中有独占一行的 `OUTPUT_PROBE_OK`，启动器才判为通过。启动器即时读取退出码，`output-probe.log` 保存进程输出。遇到 `OUTPUT_PROBE_DENIED`，核对该单的 `blockReason` 和派发错误。超时或缺少成功标记时也查看派发错误。空日志或仅有退出码时，试写结果仍待核实。[探针结果标记](../../platform/windows/resources/artifact-probe.ps1#L50)
 

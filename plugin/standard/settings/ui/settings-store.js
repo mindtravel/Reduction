@@ -1,23 +1,83 @@
-import { callBridge } from '../../core/bridge.js';
-import { DEFAULT_SETTINGS } from '../../core/settings-defaults.js';
-import { decodeSettings } from '../../core/host-payload.js';
+import {callBridge} from '../../core/bridge.js';
+import {DEFAULT_SETTINGS} from '../../core/settings-defaults.js';
+import {decodeSettings,decodeSettingsSaveReceipt,decodeModelSettingsConflict,decodeSettingsContext} from '../../core/host-payload.js';
 
-export { DEFAULT_SETTINGS };
-export let settingsNeedConfiguration = false;
-
-export function loadSettings() {
-  const raw = callBridge('loadSettings');
-  settingsNeedConfiguration = raw === '';
-  if (raw === undefined || settingsNeedConfiguration) {
-    return { ...DEFAULT_SETTINGS };
-  }
-  const data = JSON.parse(raw);
-  return decodeSettings(data);
+export {DEFAULT_SETTINGS};
+export let settingsNeedConfiguration=false;
+const roles=new Set(['assistant','chief','staff']);
+export function settingsFailure(code='unavailable') {
+  const messages={
+    library_changed:'个人资料库已切换，请保留草稿并重新打开设置。',
+    revision_conflict:'模型设置已在其他设备或窗口修改，请保留草稿并重新读取。',
+    model_conflict:'模型设置存在同步冲突，请保留草稿并先核对完整配置。',
+    invalid_settings:'设置格式无效，草稿已保留。'
+  };
+  return {version:1,ok:false,code,message:messages[code] ?? '尚未确认保存结果，请保留草稿并重新读取设置。'};
 }
-export function saveSettings(settings, original) {
-  const validated = decodeSettings(settings);
-  const edit = original ? {settings:validated, original:decodeSettings(original)} : validated;
-  const saved = callBridge('saveSettings', JSON.stringify(edit));
-  if (saved === true) settingsNeedConfiguration = false;
-  return { ok: saved === true, settings: saved === true ? loadSettings() : validated };
+export function loadSettings() {
+  const raw=callBridge('loadSettings');
+  settingsNeedConfiguration=raw==='';
+  if(raw===undefined||settingsNeedConfiguration)return {...DEFAULT_SETTINGS};
+  return decodeSettings(JSON.parse(raw));
+}
+export function readSettingsForEdit() {
+  const actual=loadSettings();
+  if(!actual.settingsContext||!actual.modelSettings)throw Error('Shared settings snapshot unavailable');
+  return actual;
+}
+function scope(context) {
+  const expected=decodeSettingsContext(context,'settingsContext');
+  const actual=readSettingsForEdit();
+  if(actual.settingsContext.libraryId!==expected.libraryId)return settingsFailure('library_changed');
+  return {ok:true,actual,expected};
+}
+function parse(raw,decoder) {
+  if(typeof raw!=='string')throw Error('Unconfirmed settings receipt');
+  return decoder(JSON.parse(raw));
+}
+function confirmed(receipt,libraryId) {
+  if(!receipt.ok)return settingsFailure(receipt.code);
+  if(receipt.settings.settingsContext.libraryId!==libraryId)return settingsFailure('library_changed');
+  if(readSettingsForEdit().settingsContext.libraryId!==libraryId)return settingsFailure('library_changed');
+  settingsNeedConfiguration=false;
+  return receipt;
+}
+export function saveSettings(settings,original) {
+  let validated,base;
+  try {validated=decodeSettings(settings);base=decodeSettings(original);}
+  catch{return settingsFailure('invalid_settings');}
+  try {
+    const check=scope(base.settingsContext);
+    if(!check.ok)return check;
+    const receipt=parse(callBridge('saveSettings',JSON.stringify({original:base,settings:validated})),decodeSettingsSaveReceipt);
+    return confirmed(receipt,check.expected.libraryId);
+  }catch{return settingsFailure();}
+}
+export function readModelSettingsConflict(role,original) {
+  if(!roles.has(role))return settingsFailure('invalid_settings');
+  try {
+    const check=scope(original.settingsContext);
+    if(!check.ok)return check;
+    const context=check.actual.settingsContext;
+    const receipt=parse(callBridge('modelSettingsConflict',JSON.stringify({mode:'read',role,settingsContext:context})),decodeModelSettingsConflict);
+    if(!receipt.ok)return settingsFailure(receipt.code);
+    if(receipt.role!==role)throw Error('Wrong conflict role');
+    if(receipt.settingsContext.libraryId!==context.libraryId)return settingsFailure('library_changed');
+    const current=scope(context);
+    if(!current.ok)return current;
+    if(receipt.settingsContext.roleRevisions[role]!==context.roleRevisions[role]||
+       current.actual.settingsContext.roleRevisions[role]!==receipt.settingsContext.roleRevisions[role])
+      return settingsFailure('revision_conflict');
+    return receipt;
+  }catch{return settingsFailure();}
+}
+export function resolveModelSettingsConflict(role,candidateId,context) {
+  if(!roles.has(role)||(candidateId!==null&&typeof candidateId!=='string'))return settingsFailure('invalid_settings');
+  try {
+    const check=scope(context);
+    if(!check.ok)return check;
+    if(check.actual.settingsContext.roleRevisions[role]!==check.expected.roleRevisions[role])return settingsFailure('revision_conflict');
+    const receipt=parse(callBridge('modelSettingsConflict',JSON.stringify({mode:'resolve',role,candidateId,settingsContext:check.expected})),decodeSettingsSaveReceipt);
+    return confirmed(receipt,check.expected.libraryId);
+  }catch{return settingsFailure();}
 }

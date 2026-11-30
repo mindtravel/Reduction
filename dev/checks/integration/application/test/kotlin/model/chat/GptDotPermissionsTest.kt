@@ -101,14 +101,21 @@ class GptDotPermissionsTest {
             override fun onFailed(message: String) { fail(message) }
             override fun onToolStarted(name: String, summary: String, arguments: String, announce: Boolean) {}
             override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String) {}
-            override fun onToolLimit(message: String, finalRequest: ChatRequest) {
-                assertTrue(toolFree)
-                gateway.stream(finalRequest) { if (it is ChatStreamEvent.Content) answer += it.text }
-            }
         }
-        ChatSession(gateway, toolRoundBudget = ToolRoundBudget(if (toolFree) 1 else 4)).run(
-            ChatRequest("", "gpt-6.2-astra-dot", listOf(ChatMessage(Role.SYSTEM, system), ChatMessage(Role.USER, question)),
-                listOf(tool), requireTool = toolFree, modelPlugin = "dot-astra"), registry, sink)
+        val request = ChatRequest("", "gpt-6.2-astra-dot",
+            listOf(ChatMessage(Role.SYSTEM, system), ChatMessage(Role.USER, question)),
+            listOf(tool), requireTool = toolFree, modelPlugin = "dot-astra")
+        if (toolFree) ToolLifetime.Run().use { lifetime ->
+            val bound = request.copy(toolLifetime = lifetime, tools = registry.specs())
+            val model = lifetime.session(gateway, bound)
+            val first = com.mindtravel.reduction.harness.loop.ModelResponseCollector.collect(model, bound.toModelInput())
+            val call = first.calls.single()
+            val actual = registry.executeWithOutcome(call.name, call.arguments, call.id)
+            val finalRequest = bound.copy(tools = emptyList(), requireTool = false,
+                messages = bound.messages + ChatMessage(Role.ASSISTANT, first.content, first.calls) +
+                    ChatMessage(Role.TOOL, actual.text, toolCallId = call.id))
+            answer = com.mindtravel.reduction.harness.loop.ModelResponseCollector.collect(model, finalRequest.toModelInput()).content
+        } else ChatSession(gateway).run(request, registry, sink)
         assertEquals(expectedReceipt, answer)
         assertEquals(1, executions)
         assertEquals(2, packets.size)

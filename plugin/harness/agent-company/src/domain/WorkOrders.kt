@@ -5,6 +5,7 @@ import com.mindtravel.reduction.core.journal.LedgerSql
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.UUID
 
 /** Human-owned delivery orders. Members are references, never copies of staff input or authority. */
 class WorkOrders(file: File) {
@@ -31,6 +32,20 @@ class WorkOrders(file: File) {
             sql.execute("CREATE TABLE IF NOT EXISTS user_answer(version TEXT PRIMARY KEY, answer TEXT NOT NULL)")
             sql.execute("CREATE TABLE IF NOT EXISTS answer_delivery(version TEXT PRIMARY KEY REFERENCES user_answer(version), project TEXT NOT NULL, scope TEXT NOT NULL, origin TEXT NOT NULL, pending TEXT NOT NULL)")
             sql.execute("CREATE TABLE IF NOT EXISTS question_archive(version TEXT PRIMARY KEY, project TEXT NOT NULL, item TEXT NOT NULL, source TEXT NOT NULL, prompt TEXT NOT NULL, at INTEGER NOT NULL)")
+            val archiveColumns=sql.rows("PRAGMA table_info(question_archive)").map { it[1] }
+            if("scope" !in archiveColumns)sql.execute("ALTER TABLE question_archive ADD COLUMN scope TEXT NOT NULL DEFAULT ''")
+            if("kind" !in archiveColumns)sql.execute("ALTER TABLE question_archive ADD COLUMN kind TEXT NOT NULL DEFAULT ''")
+            if("owner" !in archiveColumns)sql.execute("ALTER TABLE question_archive ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
+            if("owner_ref" !in archiveColumns)sql.execute("ALTER TABLE question_archive ADD COLUMN owner_ref TEXT NOT NULL DEFAULT ''")
+            if("restored_at" !in archiveColumns)sql.execute("ALTER TABLE question_archive ADD COLUMN restored_at INTEGER")
+            sql.execute("CREATE TABLE IF NOT EXISTS question_management_receipt(" +
+                "operation_id TEXT NOT NULL, target_key TEXT NOT NULL, version TEXT NOT NULL, project TEXT NOT NULL, " +
+                "scope TEXT NOT NULL, action TEXT NOT NULL, result TEXT NOT NULL, receipt TEXT NOT NULL, at INTEGER NOT NULL, " +
+                "PRIMARY KEY(operation_id,target_key))")
+            sql.execute("CREATE TABLE IF NOT EXISTS question_management_outbox(" +
+                "id TEXT PRIMARY KEY, operation_id TEXT NOT NULL, target_key TEXT NOT NULL, kind TEXT NOT NULL, " +
+                "payload TEXT NOT NULL, created INTEGER NOT NULL, delivered INTEGER NOT NULL DEFAULT 0)")
+            sql.execute("CREATE INDEX IF NOT EXISTS question_management_outbox_pending ON question_management_outbox(delivered,created)")
             val answerColumns=sql.rows("PRAGMA table_info(user_answer)").map { it[1] }
             if("shown_question" !in answerColumns)sql.execute("ALTER TABLE user_answer ADD COLUMN shown_question TEXT")
             if("source_question" !in answerColumns)sql.execute("ALTER TABLE user_answer ADD COLUMN source_question TEXT")
@@ -49,7 +64,7 @@ class WorkOrders(file: File) {
     fun pendingQuestions(project:String,root:String):List<JSONObject> = db.transaction { sql ->
         sql.rows("SELECT id,prompt,choices,recipient,subject_context FROM super_question WHERE project=? AND root=? AND NOT EXISTS "+
             "(SELECT 1 FROM user_answer WHERE version=super_question.id) AND NOT EXISTS " +
-            "(SELECT 1 FROM question_archive WHERE version=super_question.id) ORDER BY rowid",project,root).map { row ->
+            "(SELECT 1 FROM question_archive WHERE version=super_question.id AND restored_at IS NULL) ORDER BY rowid",project,root).map { row ->
             JSONObject().put("project",project).put("order",row[0]).put("version",row[0]).put("subject",if(row[3]=="chief")"mention" else "chat")
                 .put("kind","input").put("title",row[1]).put("text",row[1]).put("context","").put("choices",JSONArray(row[2]))
                 .put("subjectContext",row[4])
@@ -67,15 +82,176 @@ class WorkOrders(file: File) {
         sql.rows("SELECT answer FROM user_answer WHERE version=?",version).singleOrNull()?.first()
     }
     fun archivedSources(project: String): Set<String> = db.transaction { sql ->
-        sql.rows("SELECT source FROM question_archive WHERE project=?",project).map { it.single() }.toSet()
+        sql.rows("SELECT source FROM question_archive WHERE project=? AND restored_at IS NULL",project).map { it.single() }.toSet()
     }
     fun archivedItem(version: String): List<String>? = db.transaction { sql ->
-        sql.rows("SELECT project,item FROM question_archive WHERE version=?",version).singleOrNull()
+        sql.rows("SELECT project,item FROM question_archive WHERE version=? AND restored_at IS NULL",version).singleOrNull()
     }
     fun archive(q: JSONObject) = db.transaction { sql ->
         val version = q.getString("version")
         sql.execute("INSERT INTO question_archive(version,project,item,source,prompt,at) VALUES(?,?,?,?,?,?)",
             version,q.getString("project"),q.getString("order"),q.optString("sourceVersion",version),q.getString("text"),System.currentTimeMillis().toString())
+    }
+
+    data class QuestionArchiveRecord(
+        val version: String, val project: String, val item: String, val source: String, val prompt: String,
+        val scope: String, val kind: String, val owner: String, val ownerRef: String,
+        val at: Long, val restoredAt: Long?
+    ) {
+        val active: Boolean get() = restoredAt == null
+
+        fun toJson(): JSONObject = JSONObject().put("version", version).put("project", project)
+            .put("item", item).put("source", source).put("prompt", prompt).put("scope", scope)
+            .put("kind", kind).put("owner", owner).put("ownerRef", ownerRef).put("at", at)
+            .put("restoredAt", restoredAt ?: JSONObject.NULL)
+    }
+
+    /** `result` uses the management receipt vocabulary: applied/already_applied/stale/denied/failed. */
+    data class QuestionMutation(val result: String, val receipt: JSONObject)
+
+    private fun archiveRecord(row: List<String>) = QuestionArchiveRecord(
+        version = row[0], project = row[1], item = row[2], source = row[3], prompt = row[4],
+        scope = row[5], kind = row[6], owner = row[7], ownerRef = row[8], at = row[9].toLong(),
+        restoredAt = row[10].takeIf { it.isNotEmpty() }?.toLong()
+    )
+
+    /** Active archived questions, including legacy rows that predate explicit owner fields. */
+    fun archivedQuestions(project: String? = null, scope: String? = null): List<QuestionArchiveRecord> = db.transaction { sql ->
+        val conditions = buildList {
+            add("restored_at IS NULL")
+            if (project != null) add("project=?")
+            if (scope != null) add("scope=?")
+        }
+        val values = listOfNotNull(project, scope).toTypedArray()
+        sql.rows("SELECT version,project,item,source,prompt,coalesce(scope,''),coalesce(kind,'')," +
+            "coalesce(owner,''),coalesce(owner_ref,''),at,coalesce(restored_at,'') FROM question_archive WHERE " +
+            conditions.joinToString(" AND ") + " ORDER BY at,version", *values).map(::archiveRecord)
+    }
+
+    fun archivedRecord(version: String): QuestionArchiveRecord? = db.transaction { sql ->
+        sql.rows("SELECT version,project,item,source,prompt,coalesce(scope,''),coalesce(kind,'')," +
+            "coalesce(owner,''),coalesce(owner_ref,''),at,coalesce(restored_at,'') FROM question_archive WHERE version=?",
+            version).singleOrNull()?.let(::archiveRecord)
+    }
+
+    /** A direct owner question is live before any archive decision; used to validate restore. */
+    fun directQuestionLive(version: String, project: String, scope: String): Boolean = db.transaction { sql ->
+        sql.rows("SELECT 1 FROM super_question WHERE id=? AND project=? AND root=? AND NOT EXISTS " +
+            "(SELECT 1 FROM user_answer WHERE version=super_question.id)", version, project, scope).isNotEmpty()
+    }
+
+    fun questionManagementReceipt(operationId: String, targetKey: String): JSONObject? = db.transaction { sql ->
+        sql.rows("SELECT receipt FROM question_management_receipt WHERE operation_id=? AND target_key=?",
+            operationId, targetKey).singleOrNull()?.let { JSONObject(it[0]) }
+    }
+
+    fun archiveQuestion(version: String, project: String, item: String, sourceVersion: String, scope: String,
+                        kind: String, prompt: String, owner: String, ownerRef: String,
+                        operationId: String, targetKey: String, expectedVersion: String): QuestionMutation =
+        db.transaction { sql ->
+            fun existing(): QuestionMutation? = sql.rows("SELECT receipt FROM question_management_receipt " +
+                "WHERE operation_id=? AND target_key=?", operationId, targetKey).singleOrNull()?.let { row ->
+                val receipt = JSONObject(row[0])
+                require(receipt.optString("action") == "question.archive" &&
+                    receipt.optString("version") == version && receipt.optString("project") == project &&
+                    receipt.optString("scope") == scope) { "同一操作项已登记不同事实" }
+                QuestionMutation(receipt.optString("result", "already_applied"), receipt)
+            }
+            existing()?.let { return@transaction it }
+            fun record(result: String, detail: String, committed: String? = null): QuestionMutation {
+                val now = System.currentTimeMillis()
+                val receipt = JSONObject().put("operationId", operationId).put("targetKey", targetKey)
+                    .put("action", "question.archive").put("version", version).putOpt("committedVersion", committed)
+                    .put("project", project).put("scope", scope).put("result", result)
+                    .put("detail", detail).put("at", now)
+                sql.execute("INSERT OR REPLACE INTO question_management_receipt" +
+                    "(operation_id,target_key,version,project,scope,action,result,receipt,at) VALUES(?,?,?,?,?,?,?,?,?)",
+                    operationId, targetKey, version, project, scope, "question.archive", result, receipt.toString(), now.toString())
+                sql.execute("INSERT INTO question_management_outbox(id,operation_id,target_key,kind,payload,created,delivered) " +
+                    "VALUES(?,?,?,?,?,?,0)", UUID.randomUUID().toString(), operationId, targetKey,
+                    if (result == "applied") "question.archived" else "question.archive.rejected",
+                    receipt.toString(), now.toString())
+                return QuestionMutation(result, receipt)
+            }
+            if (version != expectedVersion) return@transaction record("stale", "question_version_changed")
+            if (sql.rows("SELECT 1 FROM user_answer WHERE version=?", version).isNotEmpty())
+                return@transaction record("denied", "question_already_answered")
+            val active = sql.rows("SELECT project FROM question_archive WHERE version=? AND restored_at IS NULL", version)
+                .singleOrNull()
+            if (active != null) {
+                if (active[0] != project) return@transaction record("stale", "question_belongs_to_other_project")
+                return@transaction record("already_applied", "already_archived", version)
+            }
+            val prior = sql.rows("SELECT project FROM question_archive WHERE version=?", version).singleOrNull()
+            if (prior != null) {
+                if (prior[0] != project) return@transaction record("stale", "question_belongs_to_other_project")
+                // Reopening preserves the original source, prompt and archive time; only visibility changes.
+                sql.execute("UPDATE question_archive SET restored_at=NULL WHERE version=?", version)
+                sql.execute("UPDATE question_archive SET " +
+                    "scope=CASE WHEN scope='' THEN ? ELSE scope END, kind=CASE WHEN kind='' THEN ? ELSE kind END, " +
+                    "owner=CASE WHEN owner='' THEN ? ELSE owner END, owner_ref=CASE WHEN owner_ref='' THEN ? ELSE owner_ref END " +
+                    "WHERE version=?", scope, kind, owner, ownerRef, version)
+                return@transaction record("applied", "reopened_archive", version)
+            }
+            val now = System.currentTimeMillis()
+            sql.execute("INSERT INTO question_archive" +
+                "(version,project,item,source,prompt,at,scope,kind,owner,owner_ref,restored_at) VALUES(?,?,?,?,?,?,?,?,?,?,NULL)",
+                version, project, item, sourceVersion, prompt, now.toString(), scope, kind, owner, ownerRef)
+            record("applied", "archived", version)
+        }
+
+    fun restoreQuestion(version: String, project: String, item: String, sourceVersion: String, scope: String,
+                        kind: String, prompt: String, owner: String, ownerRef: String,
+                        operationId: String, targetKey: String, expectedVersion: String,
+                        stillValid: Boolean): QuestionMutation = db.transaction { sql ->
+        fun existing(): QuestionMutation? = sql.rows("SELECT receipt FROM question_management_receipt " +
+            "WHERE operation_id=? AND target_key=?", operationId, targetKey).singleOrNull()?.let { row ->
+            val receipt = JSONObject(row[0])
+            require(receipt.optString("action") == "question.restore" &&
+                receipt.optString("version") == version && receipt.optString("project") == project &&
+                receipt.optString("scope") == scope) { "同一操作项已登记不同事实" }
+            QuestionMutation(receipt.optString("result", "already_applied"), receipt)
+        }
+        existing()?.let { return@transaction it }
+        fun record(result: String, detail: String, committed: String? = null): QuestionMutation {
+            val now = System.currentTimeMillis()
+            val receipt = JSONObject().put("operationId", operationId).put("targetKey", targetKey)
+                .put("action", "question.restore").put("version", version).putOpt("committedVersion", committed)
+                .put("project", project).put("scope", scope).put("result", result)
+                .put("detail", detail).put("at", now)
+            sql.execute("INSERT OR REPLACE INTO question_management_receipt" +
+                "(operation_id,target_key,version,project,scope,action,result,receipt,at) VALUES(?,?,?,?,?,?,?,?,?)",
+                operationId, targetKey, version, project, scope, "question.restore", result, receipt.toString(), now.toString())
+            sql.execute("INSERT INTO question_management_outbox(id,operation_id,target_key,kind,payload,created,delivered) " +
+                "VALUES(?,?,?,?,?,?,0)", UUID.randomUUID().toString(), operationId, targetKey,
+                if (result == "applied") "question.restored" else "question.restore.rejected",
+                receipt.toString(), now.toString())
+            return QuestionMutation(result, receipt)
+        }
+        if (version != expectedVersion) return@transaction record("stale", "question_version_changed")
+        val row = sql.rows("SELECT project,coalesce(restored_at,'') FROM question_archive WHERE version=?", version)
+            .singleOrNull() ?: return@transaction record("stale", "question_not_archived")
+        if (row[0] != project) return@transaction record("stale", "question_belongs_to_other_project")
+        if (row[1].isNotEmpty()) return@transaction record("already_applied", "already_restored", version)
+        if (!stillValid) return@transaction record("denied", "question_no_longer_live")
+        if (sql.rows("SELECT 1 FROM user_answer WHERE version=?", version).isNotEmpty())
+            return@transaction record("denied", "question_already_answered")
+        val now = System.currentTimeMillis()
+        sql.execute("UPDATE question_archive SET restored_at=? WHERE version=? AND restored_at IS NULL",
+            now.toString(), version)
+        record("applied", "restored", version)
+    }
+
+    fun pendingQuestionNotifications(limit: Int = 100): List<JSONObject> = db.transaction { sql ->
+        sql.rows("SELECT id,operation_id,target_key,kind,payload,created FROM question_management_outbox " +
+            "WHERE delivered=0 ORDER BY created,id LIMIT ?", limit.toString()).map { row ->
+            JSONObject().put("id", row[0]).put("operationId", row[1]).put("targetKey", row[2])
+                .put("kind", row[3]).put("payload", JSONObject(row[4])).put("created", row[5].toLong())
+        }
+    }
+
+    fun finishQuestionNotification(id: String) = db.transaction { sql ->
+        sql.execute("UPDATE question_management_outbox SET delivered=1 WHERE id=?", id)
     }
     data class AnswerBinding(val project: String, val scope: String, val origin: String)
     data class AnswerDelivery(val version: String, val binding: AnswerBinding, val message: String, val note: String)

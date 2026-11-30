@@ -5,6 +5,9 @@ import com.mindtravel.reduction.personal.PersonalMerge
 import com.mindtravel.reduction.personal.PersonalWire
 import com.mindtravel.reduction.testLibrary
 import com.mindtravel.reduction.core.journal.JdbcLedger
+import com.mindtravel.reduction.core.journal.LedgerConnection
+import com.mindtravel.reduction.core.journal.LedgerSql
+import com.mindtravel.reduction.personal.PersonalStore
 import javax.crypto.spec.SecretKeySpec
 import java.io.File
 import java.util.Base64
@@ -17,6 +20,121 @@ import org.junit.rules.TemporaryFolder
 class LibrarySettingsTest {
     @get:Rule val temp = TemporaryFolder()
     private fun cipher(salt: Int = 0) = SettingsCipher(SecretKeySpec(ByteArray(32) { (it + salt).toByte() }, "AES"))
+
+    /** Count complete shared-model reads, not chunks, device settings or cipher rebind challenges. */
+    private class ModelRecordMeter(private val database: LedgerConnection) : LedgerConnection {
+        var reads = 0
+        override fun <T> transaction(work: (LedgerSql) -> T): T = database.transaction { db ->
+            work(object : LedgerSql by db {
+                override fun rows(sql: String, vararg values: String) = super<LedgerSql>.rows(sql, *values)
+                override fun scan(sql: String, vararg values: String, visit: (List<String>) -> Unit) {
+                    if (sql.trimStart().startsWith("SELECT", ignoreCase = true) &&
+                        sql.contains("content_parts", ignoreCase = true) &&
+                        "settings.shared-models.v1" in values) reads++
+                    db.scan(sql, *values, visit = visit)
+                }
+            })
+        }
+    }
+
+    private fun modelChoices(base: AppSettings, suffix: String): AppSettings {
+        fun role(name: String, current: RoleModelProfile) = current.copy(plugin = "dsh", apis = current.apis +
+            ("dsh" to ModelApi("https://$name.invalid/v1", "$name-$suffix", "fixture-$name-$suffix")))
+        return base.copy(roleModels = RoleModels(role("assistant", base.roleModels.assistant),
+            role("chief", base.roleModels.chief), role("staff", base.roleModels.staff)))
+    }
+
+    private fun assertUiModels(ui: JSONObject, expected: AppSettings, revisions: Map<String, String>) {
+        assertTrue(expected.roleModels.toJson().similar(ui.getJSONObject("roleModels")))
+        for (role in listOf("assistant", "chief", "staff")) {
+            val status = ui.getJSONObject("modelSettings").getJSONObject("roles").getJSONObject(role)
+            assertTrue(status.getBoolean("configured"))
+            assertEquals(revisions.getValue(role), status.getString("revision"))
+            assertEquals(revisions.getValue(role), ui.getJSONObject("settingsContext")
+                .getJSONObject("roleRevisions").getString(role))
+        }
+    }
+
+    @Test fun oneUiReadLoadsOneSharedModelRecordForAllRolesAndRevisions() {
+        val meter = ModelRecordMeter(JdbcLedger(File(temp.newFolder(), "personal.sqlite3")))
+        val store = PersonalStore(meter)
+        val settings = LibrarySettings(store)
+        val key = cipher()
+        val original = settings.load(key)
+        val saved = modelChoices(original, "single-read")
+        settings.save(key, saved, original)
+        val revisions = store.transaction {
+            listOf("assistant", "chief", "staff").associateWith { modelSettings.status(it).revision }
+        }
+        meter.reads = 0
+        store.transaction { meta("settings.device.v1") }
+        assertEquals("Device records are outside the shared-model read counter", 0, meter.reads)
+        val before = store.transaction { meta("settings.shared-models.v1") }
+        assertEquals("One explicit shared-record read calibrates the counter", 1, meter.reads)
+        meter.reads = 0
+
+        val ui = JSONObject(settings.loadForUi(key))
+        val observedReads = meter.reads
+
+        assertUiModels(ui, saved, revisions)
+        assertEquals(store.libraryId.value, ui.getJSONObject("settingsContext").getString("libraryId"))
+        assertEquals(before, store.transaction { meta("settings.shared-models.v1") })
+        assertEquals("One UI read must load the shared model record once for all role values and revisions",
+            1, observedReads)
+    }
+
+    @Test fun uiModelReadsObserveSameTransactionWritesAndLaterTransactionChanges() {
+        val store = testLibrary(temp.newFolder())
+        val settings = LibrarySettings(store)
+        val key = cipher()
+        val initial = settings.load(key)
+        val saved = modelChoices(initial, "before")
+        settings.save(key, saved, initial)
+        val edited = modelChoices(saved, "after")
+        store.transaction {
+            val before = JSONObject(settings.loadForUi(key)).getJSONObject("settingsContext").getJSONObject("roleRevisions")
+            modelSettings.write("assistant", edited.roleModels.assistant.toJson())
+            val after = JSONObject(settings.loadForUi(key))
+            val revisions = listOf("assistant", "chief", "staff").associateWith { modelSettings.status(it).revision }
+            assertUiModels(after, saved.copy(roleModels = saved.roleModels.copy(assistant = edited.roleModels.assistant)), revisions)
+            assertNotEquals(before.getString("assistant"), revisions.getValue("assistant"))
+            assertEquals(before.getString("chief"), revisions.getValue("chief"))
+            assertEquals(before.getString("staff"), revisions.getValue("staff"))
+        }
+        store.transaction { modelSettings.write("chief", edited.roleModels.chief.toJson()) }
+        val expected = saved.copy(roleModels = saved.roleModels.copy(
+            assistant = edited.roleModels.assistant, chief = edited.roleModels.chief))
+        val revisions = store.transaction {
+            listOf("assistant", "chief", "staff").associateWith { modelSettings.status(it).revision }
+        }
+        assertUiModels(JSONObject(settings.loadForUi(key)), expected, revisions)
+    }
+
+    @Test fun uiModelReadsStayWithTheirLibraryAndForeignFormCannotSave() {
+        val firstStore = testLibrary(temp.newFolder())
+        val secondStore = testLibrary(temp.newFolder())
+        val first = LibrarySettings(firstStore)
+        val second = LibrarySettings(secondStore)
+        val key = cipher()
+        val firstOriginal = first.load(key)
+        val secondOriginal = second.load(key)
+        val a = modelChoices(firstOriginal, "library-a")
+        val b = modelChoices(secondOriginal, "library-b")
+        first.save(key, a, firstOriginal)
+        second.save(key, b, secondOriginal)
+        val firstUi = JSONObject(first.loadForUi(key))
+        val secondUi = JSONObject(second.loadForUi(key))
+        assertTrue(a.roleModels.toJson().similar(firstUi.getJSONObject("roleModels")))
+        assertTrue(b.roleModels.toJson().similar(secondUi.getJSONObject("roleModels")))
+        assertEquals(secondStore.libraryId.value, secondUi.getJSONObject("settingsContext").getString("libraryId"))
+        val before = secondStore.transaction { meta("settings.shared-models.v1") }
+        assertThrows(SettingsEdit.WrongLibrary::class.java) {
+            second.save(key, modelChoices(b, "foreign-edit"), b, firstUi.getJSONObject("settingsContext"))
+        }
+        assertEquals(before, secondStore.transaction { meta("settings.shared-models.v1") })
+        assertEquals(b, second.load(key))
+        assertTrue(a.roleModels.toJson().similar(JSONObject(first.loadForUi(key)).getJSONObject("roleModels")))
+    }
 
     @Test fun pairedPreferencesKeepLocalCredentialsBindingsAndBothOfflinePromptVersions() {
         val phone = testLibrary(temp.newFolder())
@@ -72,7 +190,7 @@ class LibrarySettingsTest {
         val readOnly = org.json.JSONObject().put("roles", org.json.JSONObject().put("chief", "untrusted"))
         val proposedForm = proposed.toJson().put("pairedApi", readOnly)
         assertThrows(IllegalArgumentException::class.java) { SettingsEdit.read(proposedForm.toString()) }
-        val raw = org.json.JSONObject().put("original",original.toJson().put("pairedApi", readOnly)).put("settings",proposedForm).toString()
+        val raw = org.json.JSONObject().put("original",original.toJson().put("pairedApi", readOnly).put("settingsContext", JSONObject().put("libraryId", "fixture").put("roleRevisions", JSONObject().put("assistant","a").put("chief","c").put("staff","s")))).put("settings",proposedForm).toString()
         assertEquals(current.copy(wakePhrase="hello"), SettingsEdit.read(raw).resolve(current))
     }
 
@@ -158,12 +276,15 @@ class LibrarySettingsTest {
     }
 
     @Test fun portableFieldsHaveNoDuplicateInTheEncryptedDeviceRecord() {
-        val store = testLibrary(temp.newFolder())
+        val directory = temp.newFolder()
+        val store = testLibrary(directory)
         val settings = LibrarySettings(store)
         val key = cipher()
         val original = settings.load(key)
         val role = original.roleModels.assistant
         val saved = original.copy(assistantName="portable-name",wakePhrase="portable-wake",apiKey="device-secret",pcHost="device-host",
+            voice=if (original.voice == "tide") "stella" else "tide", autoSpeak=!original.autoSpeak,
+            promptLibrary=PromptLibrary(listOf(PromptVersion("portable-version","portable-prompt-model","portable-prompt-body")),"portable-version"),
             roleModels=original.roleModels.copy(assistant=role.copy(plugin="dsh",apis=role.apis +
                 ("dsh" to ModelApi("https://device.invalid/v1","portable-model","role-secret")))))
         settings.save(key,saved,original)
@@ -171,17 +292,34 @@ class LibrarySettingsTest {
         assertFalse(encrypted.contains("device-secret"))
         val device = JSONObject(key.open(encrypted))
         for (field in listOf("assistantName","wakePhrase","voice","autoSpeak","promptLibrary")) assertFalse(device.has(field))
-        val roles = device.getJSONObject("roleModels")
-        for (name in listOf("assistant","chief","staff")) {
-            val local = roles.getJSONObject(name)
-            assertFalse(local.has("plugin"))
-            local.keys().forEach { assertFalse(local.getJSONObject(it).has("model")) }
-        }
+        assertFalse(device.has("roleModels"))
         val wire = PersonalWire.encode(store.snapshot()).toString()
         for (secret in listOf("device-secret","role-secret","device-host","device.invalid","settings.device.v1",encrypted))
             assertFalse(secret,wire.contains(secret))
-        assertTrue(wire.contains("portable-model"))
+        assertFalse(wire.contains("portable-model"))
         assertEquals(saved,settings.load(key))
+        assertEquals(saved, LibrarySettings(testLibrary(directory)).load(key))
+
+        val otherStore = testLibrary(temp.newFolder())
+        val other = LibrarySettings(otherStore)
+        val otherKey = cipher(17)
+        val otherInitial = other.load(otherKey)
+        val local = otherInitial.copy(apiKey="other-device-secret", pcHost="other-device-host")
+        other.save(otherKey, local, otherInitial)
+        val baseline = PersonalBaseline.from(otherStore.snapshot())
+        // The sending desktop owns the selected prompt; ordinary portable fields still use their baseline.
+        val merged = PersonalMerge.merge(baseline, otherStore.snapshot(),
+            PersonalWire.decode(JSONObject(wire)).copy(libraryId=otherStore.libraryId), otherIsPromptAuthority=true)
+        otherStore.transaction { replace(merged) }
+        val received = other.load(otherKey)
+        assertEquals(saved.assistantName, received.assistantName)
+        assertEquals(saved.wakePhrase, received.wakePhrase)
+        assertEquals(saved.voice, received.voice)
+        assertEquals(saved.autoSpeak, received.autoSpeak)
+        assertEquals(saved.promptLibrary, received.promptLibrary)
+        assertEquals(local.apiKey, received.apiKey)
+        assertEquals(local.pcHost, received.pcHost)
+        assertEquals(local.roleModels, received.roleModels)
     }
 
     @Test fun libraryCatalogRetainsTheVerifiedVersionOnConflictOrDowngrade() {
@@ -199,4 +337,100 @@ class LibrarySettingsTest {
         library.forgetPackage("ext-catalog-test")
         assertTrue(library.sharedPackages().isEmpty())
     }
+    @Test fun legacy151DeviceRecordLoadsWithoutRewritingAndSavesCurrentFormat() {
+        val directory = temp.newFolder()
+        val store = testLibrary(directory)
+        val settings = LibrarySettings(store)
+        val key = cipher()
+        val original = settings.load(key)
+        val saved = original.copy(
+            assistantName = "saved assistant", wakePhrase = "saved wake", apiKey = "api-151-secret",
+            pcHost = "phone-151.invalid", pcPort = 2207, pcUser = "saved-user",
+            opencodeSessionId = "ses_saved151", agentDirectories = listOf(AgentDirectory("/granted-151", false, projectId = "kept-project")),
+            roleModels = original.roleModels.copy(assistant = original.roleModels.assistant.copy(plugin = "dsh",
+                apis = original.roleModels.assistant.apis + ("dsh" to ModelApi("https://saved.invalid/v1", "saved-model", "model-151-secret"))))
+        )
+        settings.save(key, saved, original)
+        val legacy = legacy151Device(saved)
+        val encrypted = key.seal(legacy.toString())
+        store.transaction {
+            setMeta("settings.device.v1", encrypted)
+            setMeta("upgrade.fixture.unrelated", "must remain")
+        }
+        val libraryId = store.libraryId
+        val before = store.snapshot()
+        val portable = store.preferences()
+        val reopenedStore = testLibrary(directory)
+        val reopened = LibrarySettings(reopenedStore)
+
+        val loaded = reopened.load(key)
+        assertEquals(saved, loaded)
+        assertEquals(saved.agentDirectories, loaded.agentDirectories)
+        assertFalse(loaded.toJson().has("pcProject"))
+        assertEquals(encrypted, reopenedStore.transaction { meta("settings.device.v1") })
+        assertEquals(before, reopenedStore.snapshot())
+        assertEquals(portable, reopenedStore.preferences())
+        assertEquals(libraryId, reopenedStore.libraryId)
+        assertNull(reopenedStore.transaction { meta("settings.device.chief-choices.v1") })
+        assertThrows(Exception::class.java) { reopened.load(cipher(1)) }
+        assertEquals(encrypted, reopenedStore.transaction { meta("settings.device.v1") })
+
+        val edited = loaded.copy(wakePhrase = "explicitly edited")
+        reopened.save(key, edited, loaded)
+        val currentEncrypted = requireNotNull(reopenedStore.transaction { meta("settings.device.v1") })
+        val currentDevice = JSONObject(key.open(currentEncrypted))
+        assertNotEquals(encrypted, currentEncrypted)
+        assertFalse(currentDevice.has("pcProject"))
+        assertEquals(legacy.keySet() - "pcProject" - "roleModels", currentDevice.keySet())
+        val expectedDevice = JSONObject(legacy.toString()).apply { remove("pcProject"); remove("roleModels") }
+        assertTrue(expectedDevice.similar(currentDevice))
+        assertEquals(encrypted, reopenedStore.transaction { meta("settings.migration.device-models.v1") })
+        assertEquals(edited, reopened.load(key))
+        assertEquals(libraryId, reopenedStore.libraryId)
+        assertEquals("must remain", reopenedStore.transaction { meta("upgrade.fixture.unrelated") })
+        assertNull(reopenedStore.transaction { meta("settings.device.chief-choices.v1") })
+        assertThrows(Exception::class.java) { reopened.load(cipher(1)) }
+        assertEquals(currentEncrypted, reopenedStore.transaction { meta("settings.device.v1") })
+    }
+
+    @Test fun legacy151RetiredAndUnknownFieldsStillRejectWithoutReplacingTheRecord() {
+        val store = testLibrary(temp.newFolder())
+        val settings = LibrarySettings(store)
+        val key = cipher()
+        val saved = settings.load(key).copy(apiKey = "saved-secret", pcHost = "saved-host")
+        settings.save(key, saved, settings.load(key))
+        val legacy = legacy151Device(saved).put("unrecognizedDeviceField", "must not be discarded")
+        val encrypted = key.seal(legacy.toString())
+        store.transaction { setMeta("settings.device.v1", encrypted) }
+        val before = store.snapshot()
+        val portable = store.preferences()
+        assertThrows(IllegalArgumentException::class.java) { settings.load(key) }
+        var beforeCommitCalled = false
+        assertThrows(IllegalArgumentException::class.java) {
+            settings.save(key, saved.copy(pcHost = "replacement"), saved) { beforeCommitCalled = true }
+        }
+        assertFalse(beforeCommitCalled)
+        assertFalse(settings.importLegacy(key, saved.copy(pcHost = "fallback")))
+        assertEquals(encrypted, store.transaction { meta("settings.device.v1") })
+        assertEquals(before, store.snapshot())
+        assertEquals(portable, store.preferences())
+    }
+
+    // Beta 1.0.151/157 APK trace: AppSettings 131aef5ef18e92149fe6fd914d93166f7e6a639d5f20cd2fe0df419a9c4e6150;
+    // LibrarySettings b96e735f593fca26c212ca31d0c18ee49efc3a45d84ab60e45c94fa46dc9933e.
+    // Reconstruct that writer's device envelope, with a fixed v151 field set independent of today's decoder.
+    private fun legacy151Device(value: AppSettings): JSONObject = value.toJson().apply {
+        put("pcProject", "/retired-ungranted-151")
+        listOf("assistantName", "wakePhrase", "voice", "autoSpeak", "promptLibrary").forEach(::remove)
+        val roles = getJSONObject("roleModels")
+        for (name in listOf("assistant", "chief", "staff")) {
+            val role = roles.getJSONObject(name)
+            role.remove("plugin")
+            role.keys().asSequence().toList().forEach { role.getJSONObject(it).remove("model") }
+        }
+        assertEquals(setOf("apiKey", "pcHost", "pcPort", "pcUser", "pcProject", "roleModels", "agentDirectories",
+            "webSearchEnabled", "calculatorEnabled", "wakeWordEnabled", "bargeInEnabled", "headsetMicEnabled",
+            "opencodeEnabled", "opencodeWriteEnabled", "opencodeSessionId"), keySet())
+    }
+
 }

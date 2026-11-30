@@ -60,27 +60,42 @@ function modelId(value, path) {
         invalid(path, 'a model profile ID');
     return id;
 }
-function roleModel(value, path) {
+function roleModel(value, path, defaults = true) {
     const input = object(value, path);
     const apis = {};
     for (const [key, entry] of Object.entries(input)) {
         if (key !== 'plugin')
             apis[modelId(key, path)] = modelApi(entry, path + '.' + key);
     }
-    for (const profile of Object.values(MODEL_PROFILES)) {
+    for (const profile of defaults ? Object.values(MODEL_PROFILES) : []) {
         if (!profile.model && !Object.prototype.hasOwnProperty.call(apis, profile.id))
             apis[profile.id] = { baseUrl: '', model: '', key: '' };
     }
     return { ...apis, plugin: modelId(input.plugin, path + '.plugin') };
 }
+const nonempty = (v, p) => { const value = text(v, p); return value.trim() ? value : invalid(p, 'a nonempty string'); };
+const roleName = choice('assistant', 'chief', 'staff');
+const roleRevisions = fields({ assistant: text, chief: text, staff: text });
+export const decodeSettingsContext = fields({ libraryId: nonempty, roleRevisions });
+const modelStatus = fields({
+    role: roleName, configured: flag, revision: text,
+    syncState: choice('local', 'pending', 'synced', 'conflict', 'unavailable'),
+    confirmationState: choice('local', 'pending', 'synced', 'unavailable'),
+    confirmedPeers: array(nonempty), pendingPeers: array(nonempty), conflictIds: array(nonempty),
+    code: optional((v, p) => v === null ? null : text(v, p))
+});
+const sharedModels = fields({ scope: choice('personal_library'), roles: fields({
+        assistant: modelStatus, chief: modelStatus, staff: modelStatus
+    }) });
 const settings = fields({
     roleModels: fields({ assistant: roleModel, chief: roleModel, staff: roleModel }),
     assistantName: text, wakePhrase: text, apiKey: text,
     voice: choice('stella', 'tide', 'android-system'), autoSpeak: flag,
     pcHost: text, pcPort: integer(1, 65535), pcUser: text, webSearchEnabled: flag, calculatorEnabled: flag,
     wakeWordEnabled: flag, bargeInEnabled: flag, headsetMicEnabled: flag, opencodeEnabled: flag,
-    opencodeWriteEnabled: flag, opencodeSessionId: text, pcProject: text, agentDirectories: array(directory),
-    promptLibrary: library
+    opencodeWriteEnabled: flag, opencodeSessionId: text, agentDirectories: array(directory),
+    promptLibrary: library,
+    settingsContext: optional(decodeSettingsContext), modelSettings: optional(sharedModels)
 });
 export function decodeSettings(value) {
     const result = settings(value, 'settings');
@@ -92,6 +107,46 @@ export function decodeSettings(value) {
     }
     if (result.agentDirectories.some(d => !d.path.trim()))
         invalid('settings.agentDirectories', 'nonempty paths');
+    const { settingsContext, modelSettings, ...configuration } = result;
+    if ((settingsContext === undefined) !== (modelSettings === undefined))
+        invalid('settings', 'paired context and model status');
+    if (settingsContext && modelSettings) {
+        for (const role of ['assistant', 'chief', 'staff']) {
+            const status = modelSettings.roles[role];
+            if (status.role !== role || status.revision !== settingsContext.roleRevisions[role])
+                invalid('settings.modelSettings.roles.' + role, 'the same role and revision as settingsContext');
+            if (status.syncState === 'synced' && (status.confirmationState !== 'synced' || !status.confirmedPeers.length || status.pendingPeers.length))
+                invalid('settings.modelSettings.roles.' + role, 'an actual peer confirmation');
+        }
+        return { ...configuration, settingsContext, modelSettings };
+    }
+    return configuration;
+}
+const receiptVersion = (v, p) => v === 1 ? 1 : invalid(p, 'version 1');
+const receiptFailure = fields({ version: receiptVersion, ok: (v, p) => v === false ? false : invalid(p, 'false'), code: nonempty, message: text });
+function actualSettings(value, path) {
+    const settings = decodeSettings(value);
+    if (!settings.settingsContext || !settings.modelSettings)
+        invalid(path, 'a current library snapshot');
+    return settings;
+}
+export function decodeSettingsSaveReceipt(value) {
+    const input = object(value, 'settings receipt');
+    if (input.ok === false)
+        return receiptFailure(input, 'settings receipt');
+    return fields({ version: receiptVersion, ok: (v, p) => v === true ? true : invalid(p, 'true'),
+        settings: actualSettings })(input, 'settings receipt');
+}
+export function decodeModelSettingsConflict(value) {
+    const input = object(value, 'model conflict receipt');
+    if (input.ok === false)
+        return receiptFailure(input, 'model conflict receipt');
+    const configuration = (v, p) => roleModel(v, p, false);
+    const result = fields({ version: receiptVersion, ok: (v, p) => v === true ? true : invalid(p, 'true'), role: roleName,
+        current: fields({ id: (v, p) => v === null ? null : invalid(p, 'null'), configuration }),
+        candidates: array(fields({ id: nonempty, configuration })), settingsContext: decodeSettingsContext })(input, 'model conflict receipt');
+    if (new Set(result.candidates.map(row => row.id)).size !== result.candidates.length)
+        invalid('model conflict receipt.candidates', 'unique candidate IDs');
     return result;
 }
 const historyLine = fields({
@@ -102,11 +157,12 @@ const historyLine = fields({
         } })),
     attachments: optional(array(fields({ id: text, name: text, mime: text }))),
     retryTaskAnswer: (v, p) => v === undefined ? undefined : flag(v, p),
+    speech: optional(text),
 });
 export function decodeHistory(value) {
-    return array(historyLine)(value, 'history').map(({ attachments, retryTaskAnswer, diagnostic, ...line }) => ({
+    return array(historyLine)(value, 'history').map(({ attachments, retryTaskAnswer, diagnostic, speech, ...line }) => ({
         ...line, ...(attachments ? { attachments } : {}), ...(retryTaskAnswer === undefined ? {} : { retryTaskAnswer }),
-        ...(diagnostic ? { diagnostic } : {})
+        ...(diagnostic ? { diagnostic } : {}), ...(speech === undefined ? {} : { speech })
     }));
 }
 const count = integer(0, Number.MAX_SAFE_INTEGER);
@@ -152,18 +208,6 @@ export const decodeDraft = fields({ original: fields({ text, path: text, revisio
     name: text, text, rejected: optional(text), stagedAttachments: optional(array(text)) });
 export const decodeTemplate = fields({ template: text, style: text, problem: (v, p) => v === null ? null : text(v, p) });
 export const decodePrivacyRule = fields({ attribute: text, pattern: text });
-const notice = fields({ notice: text });
-const publishError = fields({ active: choiceFalse, step: choice('失败'), log: optional(text) });
-function choiceFalse(v, p) { return v === false ? false : invalid(p, 'false'); }
-const progress = fields({ active: flag, startedAt: count, number: count, kind: choice('发布'), title: text, step: text, version: text, log: text });
-export function decodePublication(value) {
-    const row = object(value, 'publication');
-    if ('notice' in row)
-        return { kind: 'notice', ...notice(row, 'publication') };
-    if ('startedAt' in row)
-        return { kind: 'progress', data: progress(row, 'publication') };
-    return { kind: 'failure', data: publishError(row, 'publication') };
-}
 const askForMerge = fields({ ask: text });
 const mergedFields = fields({ merged: array(text) });
 export function decodeConflictReview(value) {
@@ -179,6 +223,37 @@ const gazeSelection = fields({
     signal: choice('gazeSelection'), id: text, epoch: text
 });
 const approval = fields({ signal: choice('approval'), id: text, title: text, message: text });
+const streamIdentity = (value, path) => {
+    const id = text(value, path);
+    return id.trim() ? id : invalid(path, 'a nonempty identity');
+};
+const streamToolFields = fields({ name: text, summary: text, argumentsJson: text,
+    state: choice('running', 'done', 'failed'), durationMs: optional(count), result: optional(text) });
+const streamTool = (value, path) => {
+    const { durationMs, result, ...tool } = streamToolFields(value, path);
+    if (tool.state === 'running') {
+        if (durationMs !== undefined || result !== undefined)
+            invalid(path, 'an unfinished tool without a receipt');
+        return tool;
+    }
+    if (durationMs === undefined || result === undefined)
+        invalid(path, 'a finished tool receipt');
+    return { ...tool, durationMs, result };
+};
+const activeReply = fields({ id: streamIdentity, originMessageId: text, content: text,
+    phase: choice('thinking', 'tools', 'text'), status: text, tools: array(streamTool) });
+const chatSnapshot = fields({ signal: choice('chatSnapshot'), epoch: streamIdentity, sequence: count,
+    history: decodeHistory, active: (v, p) => v === null ? null : activeReply(v, p), speaking: flag });
+export function decodeChatSnapshot(value) {
+    const result = chatSnapshot(value, 'chatSnapshot');
+    if (result.active?.originMessageId && !result.history.some(line => line.id === result.active.originMessageId && line.role === 'user')) {
+        invalid('chatSnapshot.active.originMessageId', 'a user message in the supplied history');
+    }
+    return result;
+}
+export const decodeDesktopNative = fields({ fn: text,
+    args: (v, p) => Array.isArray(v) ? v : invalid(p, 'an argument array'),
+    epoch: streamIdentity, sequence: integer(1, Number.MAX_SAFE_INTEGER), originMessageId: optional(text) });
 export function decodeDesktopSignal(value) {
     const row = object(value, 'desktop signal');
     switch (row.signal) {
@@ -187,6 +262,7 @@ export function decodeDesktopSignal(value) {
         case 'audioStop': return audioStop(row, 'audioStop');
         case 'gazeSelection': return gazeSelection(row, 'gazeSelection');
         case 'approval': return approval(row, 'approval');
+        case 'chatSnapshot': return decodeChatSnapshot(row);
         default: return invalid('desktop signal', 'a supported signal');
     }
 }

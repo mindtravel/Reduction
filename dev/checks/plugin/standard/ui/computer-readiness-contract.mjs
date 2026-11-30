@@ -38,6 +38,7 @@ try{
     assert.equal(request.method(),'GET','No relay or state-changing HTTP request belongs in this UI fixture');request.continue();
   });
   await page.goto(origin+'/',{waitUntil:'networkidle0'});
+  await page.addScriptTag({url:origin+'/js/core/skin-catalog.js'});
   await page.evaluate(()=>{
     document.getElementById('splash')?.remove();
     window.readiness={detail:null,raw:'connected',calls:0};
@@ -49,7 +50,7 @@ try{
       taskRead:()=>{throw Error('No workspace request expected')},
     };
   });
-  await page.evaluate(async()=>{window.pcReadiness=await import('/js/features/pc/pc.js');window.uiReadiness=await import('/js/ui/ui.js')});
+  await page.evaluate(async()=>{window.pcReadiness=await import('/js/features/pc/pc.js');window.uiReadiness=await import('/js/ui/ui.js');await import('/js/core/appearance.js')});
   const fresh={state:'connected',transport:'ssh',sshConnected:true,generation:7,checkedAt:Date.now(),validForMs:15000};
   async function check(id,detail,raw,event,expected,online=false){
     const observed=await page.evaluate(({detail,raw,event})=>{
@@ -111,6 +112,85 @@ try{
   assert.equal(opened.label,'已停止');
   report.cases.push({id:'opening-status-sheet-does-not-reconnect',...opened});
   await page.screenshot({path:path.join(output,'stopped.png')});
+  await page.evaluate(async()=>{
+    const {state}=await import('/js/core/state.js');
+    window.readiness.savedSettings=state.settings;
+    window.readiness.infoRequests=[];
+    window.Android.loadSettings=()=>JSON.stringify(window.readiness.savedSettings);
+    window.Android.saveSettings=raw=>{
+      window.readiness.savedSettings=JSON.parse(raw).settings;
+      return true;
+    };
+    window.Android.pcInfo=id=>{window.readiness.infoRequests.push(id)};
+    document.getElementById('pcTest').addEventListener('click',window.pcReadiness.testPc);
+    document.getElementById('pcConnectionSettings').open=true;
+  });
+  const hostInfo={hostname:'legacy-host',os:'fixture-os',user:'fixture-user',
+    time:'fixture-time',hostKey:'fixture-host-key',ips:[]};
+  for(const width of [390,1440]){
+    await page.setViewport({width,height:844,isMobile:true,hasTouch:true});
+    await page.click('#pcTest');
+    const captured=await page.evaluate(()=>{
+      const id=window.readiness.infoRequests.at(-1);
+      return {id,count:window.readiness.infoRequests.length};
+    });
+    assert.equal(typeof captured.id,'string');
+    assert(captured.id.length>0);
+    const legacy=await page.evaluate(({id,info})=>{
+      const snapshot=()=>({label:document.getElementById('pcStatus').textContent,
+        ok:document.getElementById('pcStatus').classList.contains('ok'),
+        output:document.getElementById('pcOutput').textContent,
+        toast:document.getElementById('toast').textContent});
+      const pending=snapshot();
+      window.pcReadiness.handlePcInfo('stale-'+id,JSON.stringify(info));
+      const stale=snapshot();
+      window.pcReadiness.handlePcInfo(id,JSON.stringify(info));
+      return {pending,stale,...snapshot()};
+    },{id:captured.id,info:hostInfo});
+    report.cases.push({id:'legacy-host-info-is-neutral-'+width,request:captured,...legacy});
+    await page.$eval('#pcStatus',element=>element.scrollIntoView({block:'start'}));
+    await page.screenshot({path:path.join(output,'legacy-host-info-'+width+'.png')});
+    assert.deepEqual(legacy.stale,legacy.pending,'A stale host-info receipt changed the page');
+    assert.equal(legacy.label,'已收到主机信息，电脑服务尚未验证');
+    assert.equal(legacy.ok,false,'Host metadata must not imply service readiness');
+    assert.equal(legacy.toast,'已收到主机信息');
+    for(const value of Object.values(hostInfo).filter(value=>typeof value==='string'))assert(legacy.output.includes(value));
+
+    await page.click('#pcTest');
+    const verified=await page.evaluate(info=>{
+      const id=window.readiness.infoRequests.at(-1);
+      window.pcReadiness.handlePcInfo(id,JSON.stringify(info));
+      return {requestId:id,label:document.getElementById('pcStatus').textContent,
+        ok:document.getElementById('pcStatus').classList.contains('ok'),
+        toast:document.getElementById('toast').textContent};
+    },{...hostInfo,relay:{checkedAt:Date.now()}});
+    assert.notEqual(verified.requestId,captured.id,'Each explicit information request needs its own ID');
+    assert.equal(verified.label,'个人资料同步服务可达');
+    assert.equal(verified.ok,true);
+    assert.equal(verified.toast,'个人资料同步服务可达');
+    report.cases.push({id:'verified-relay-info-keeps-success-'+width,...verified});
+  }
+  await page.evaluate(async()=>{
+    const {applyLanguage}=await import('/js/core/appearance.js');
+    applyLanguage('en');
+  });
+  await page.click('#pcTest');
+  await page.evaluate(info=>{
+    window.pcReadiness.handlePcInfo(window.readiness.infoRequests.at(-1),JSON.stringify(info));
+  },hostInfo);
+  await page.waitForFunction(()=>document.getElementById('pcStatus').textContent===
+    'Host information received. Computer service has not been verified.');
+  const englishInfo=await page.evaluate(()=>({
+    label:document.getElementById('pcStatus').textContent,
+    toast:document.getElementById('toast').textContent,
+    ok:document.getElementById('pcStatus').classList.contains('ok'),
+    requests:window.readiness.infoRequests.length
+  }));
+  assert.equal(englishInfo.toast,'Host information received');
+  assert.equal(englishInfo.ok,false);
+  assert.equal(englishInfo.requests,5);
+  report.cases.push({id:'legacy-host-info-is-neutral-in-english',...englishInfo});
+  report.hostInformationRequests=englishInfo.requests;
   assert.deepEqual(report.errors,[]);assert.deepEqual(report.externalRequests,[]);
   report.status='passed';console.log('PASS '+report.cases.length+' native receipt, stale event, account, expiry, stop and visibility checks');
 }catch(error){report.status='failed';report.error=error.message;throw error}

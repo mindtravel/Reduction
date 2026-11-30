@@ -8,11 +8,11 @@ For people reading and changing the code: feature details, code structure, build
 
 | What you are changing | Where to start |
 |---|---|
-| Android, Windows desktop or Apple host integration, permissions and installation | [Android](../../platform/android) · [Windows desktop](../../platform/windows) · `device/apple/` is reserved |
+| Android, Windows desktop or Apple host integration, permissions and installation | [Android](../../platform/android) · [Windows desktop](../../platform/windows) · `platform/apple/` is reserved |
 | Shared conversation UI, personal library sync, cards, media or storage | [Runtime](../../runtime) · [data](../../data) · [standard plugins](../../plugin/standard) |
-| Agent capabilities | [Core contracts](../../plugin/skill), [prompts](../../plugin/skill), [tools](../../plugin/tool), [skills](../../plugin/skill) and [task execution](../../plugin/harness) |
+| Agent capabilities | [Core contracts](../../runtime/api), [prompts](../../plugin/skill), [tools](../../plugin/tool), [skills](../../plugin/skill) and [task execution](../../plugin/harness) |
 | Accounts, device authorization or authenticated sync forwarding | [services/account/](../../services/account) |
-| Build the Android APK or start the WSL/Linux desktop backend | [scripts/](../../scripts) |
+| Build the Android APK or start the WSL/Linux desktop backend | [Android build](../../dev/build/build-android.sh) · [WSL/Linux launcher](../../dev/maintenance/start-wsl.sh) |
 | Builds, checks, fixtures, maintenance, releases and verification records | [dev/](../../dev) |
 | Design decisions, data locations and regression checks | [Architecture](../overview/architecture.md) · [Engineering contracts](../overview/engineering-contracts.md) |
 
@@ -172,7 +172,7 @@ The test checks Android's silencing flag, streams two synthetic tones at differe
 - DeepSeek TTS has only two voices, `stella` and `tide`.
 - Web search and calculator are on by default; search incurs extra DeepSeek Search API costs.
 - The audio cache is stored in the app cache directory; the system may clear it when space is low.
-- The API Key is stored locally on the phone; please use a separate low-quota key.
+- Role-model API keys are encrypted in the personal library and synchronized to paired devices; use a separate low-quota key.
 - SSH uses public-key login and pins a verified SHA256 fingerprint for each host and port. Existing global pins migrate after a successful key match. Pair new hosts or rotated keys explicitly in the computer panel.
 - PC commands are raw shell by default and require a second click to confirm; auto-update only listens while connected to the computer.
 - opencode writes currently use task-level confirmation; strict per-tool approval also needs opencode permission client support.
@@ -187,7 +187,7 @@ The phone connects to your own computer over SSH: dispatching staff and sending 
 
 ### Start an internal build from the phone
 
-“Build internal Android and Windows versions” runs `bash dev/release/channels.sh internal` in the selected Reduction project on the release computer. The existing SSH authorization applies. Progress and errors are written to `~/reduction-agents/logs/publish.log`.
+Run `bash dev/release/channels.sh internal` from the Reduction source checkout on the development computer. The app does not expose a build action or store a default development checkout path; it manages its own internal working directory for everyday tasks.
 
 ### Windows Codex host entry
 
@@ -199,76 +199,39 @@ The phone connects to your own computer over SSH: dispatching staff and sending 
 
 ## Code structure
 
-The four layers call downward and emit events upward. [Workflow and code layering diagram](../overview/interaction-states-simple.html#role-architecture-en) · [Role responsibilities and review principles](../plugin/skill/agent-principles.en.md)
+Platform entry points compose shared modules through public interfaces. Contracts, lifecycle behavior and implementations have separate production owners. [Workflow and code layering diagram](../overview/interaction-states-simple.html#role-architecture-en) · [Role responsibilities and review principles](../plugin/skill/agent-principles.en.md)
 
 ```text
-ui/                    UI layer: draws state only, emits intents only
-  activity/            MainActivity (Android host)
-  bridge/              AndroidBridge (JS facade), VoiceBridge, ChatBridge,
-                       SettingsBridge, PcBridge, UpdateBridge, SystemBridge, JsEmitter
-  di/                  AppGraph (the UI's own wiring, attached to AppCore)
-  overlay/             CardOverlay (a card floating above other apps)
-
-app/                   App core: lives with the process, independent of the UI
-  AppCore              Assembles the hardware, model, and feature layers; answers the wake word directly
-  UiLink               The UI as seen by the core: forwards events and requests permissions when present; drops events and denies tap-required requests when absent
-  ReductionApp           Creates the core at process startup
-
-feature/               Feature layer: decides when to do what; state machines live here
-  voice/               VoiceMachine (hands-free state machine, pure functions: state + event -> new state + actions)
-                       VoiceRuntime (executor: follows the list, sends results back as events), VoiceState
-                       AckCue (cue playback and timeout), SpokenCues (prepared phrases: "好的" and the reasons for not answering)
-                       TurnListener, TurnRecorder, TurnEndpointer, EndWords (one user turn)
-                       ReplyStreamer, SentenceSplitter, SpeechTextExtractor (streaming read-aloud)
-                       SpeechController, PushToTalkSession, RecordingController
-  voice/wake/          WakeWordService, WakeWordDetector, PausedPhrase (wake word with pauses), WakeWordBus
-  chat/model/          ChatSession, ChatEngine, ChatCallbacks, ToolCallAccumulator
-  chat/model/tools/    ToolRegistry, DelegateTaskTool, RunAgentTool and AgentRuns (legacy executor and ledger),
-                       CardTools (memo cards), WebSearchTool, CalculatorTool,
-                       AgentLedger (writes task records as cards in a fixed layout), AgentRunMonitor (tracks legacy executors)
-  chat/ui/             Conversation (the conversation itself: history, requests, spoken and typed input all go through it), ChatController, ReplyObserver
-  chat/model/          SystemPrompt (system prompt)
-  chat/data/           HistoryRepository, CardRepository, CardPatch (parsing and applying card patches)
-  pc/ui/               PcController
-  update/ui/           UpdateController
-  settings/data/       SettingsRepository
-
-model/                 Model layer: input in, result out, stateless
-  DeepSeekHttp         HTTP / SSE transport and error mapping
-  ModelGraph           Remote model assembly point
-  chat/                ChatGateway, DeepSeekChatGateway, ChatStreamParser,
-                       SearchGateway, DeepSeekSearchApi, ChatModel (message and request types)
-  voice/               DeepSeekAudioApi (ASR / TTS), RollingAsr,
-                       TtsSynthesizer, TtsCache, VoiceDetector (Silero VAD)
-  wake/                KeywordSpotterModel (sherpa-onnx: the English model recognizes the wake word, the Chinese model recognizes the end word)
-
-hardware/              Hardware layer: thin wrappers over devices and the system, no policy
-  audio/               PcmCapture, WavRecorder, WavEncoder, HeadsetMicController,
-                       AudioQueue (the only playback queue), AudioTrackSink (the only output stream), PcmPlayer (enqueues read-aloud), WavPcm,
-                       RecordingArchive (recordings waiting to be sent to the computer), Loudness (loudness normalization), MediaButtons (headset play button)
-  power/               DeviceBattery (phone and Bluetooth headset battery)
-  pc/                  SshPcClient, SshKeyStore, PinnedHostKeyRepository, PcGateway
-  update/              UpdateClient, UpdateInstaller, AssetUpdater, BsPatch
-  web/                 HotAssetPathHandler
-
-core/                  Interfaces and base types shared by all layers
-  audio/AudioGateway   Speech recognition / synthesis interface
-  events/EventSink     Event output interface
-  host/Hosts           Permission / audio output / update Host interfaces
-  settings/            AppSettings, SettingsGateway
+platform/android/src/       Android composition, UI bridges, hands-free voice and devices
+platform/windows/src/       Desktop HTTP, processes, windows and local execution
+runtime/api/src/            Messages, tools, model sessions and host ports
+runtime/assembly/src/       ChatSession, model routing and tool-lifetime composition
+runtime/lifecycle/src/      Shared ModelLoop, tool-call accumulation and validation
+plugin/model/adapters/src/  Provider requests, streams and private continuation
+plugin/standard/chat/src/   Conversation, history and SystemPrompt
+plugin/standard/cards/src/  CardRepository, body editing and card tools
+plugin/standard/tasks/src/  To-do cards, reminders and storage
+plugin/standard/voice/src/  Voice interfaces, cues, loudness and speech segmentation
+plugin/standard/settings/src/ Settings transactions, role profiles and appearance
+plugin/harness/             Company and OpenCode orchestration and execution
+plugin/tool/                Independent tool modules and capability declarations
+data/storage/src/           Personal-library transactions and entities
+data/files/src/             File replacement, WAV and original-file primitives
+data/sync/src/              Paired exchange, merging and model-settings sync
+logging/                   Diagnostics, auditing and correlation
 ```
 
-The frontend is part of the UI layer; `index.html` keeps only the DOM, and the CSS is in `assets/css`:
+Frontend sources belong to each standard plugin’s `ui` directory, with the shared shell under `plugin/standard/ui`. `assembleWebAssets` follows the [asset manifest](../../dev/build/web-layout.json) to create `build/generated/webAssets`. The paths below are relative to that generated directory: packaged URLs, not source ownership.
 
 ```text
-assets/js/app.js                       Native 事件入口与 DOM 事件绑定
-assets/js/core/bridge.js, state.js
-assets/js/features/chat/chat.js, history-store.js   显示对话；历史和请求都在 App 里
-assets/js/features/cards/cards.js       卡片页：名称列表、整页阅读与编辑
-assets/js/features/voice/voice.js      渲染 onVoiceState；按住说话
-assets/js/features/settings/settings.js, settings-store.js
-assets/js/features/pc/pc.js
-assets/js/ui/ui.js, markdown.js, splash.js（启动动画落进图标框）
+js/app.js                       Native 事件入口与 DOM 事件绑定
+js/core/bridge.js, state.js
+js/features/chat/chat.js, history-store.js   显示对话；历史和请求都在 App 里
+js/features/cards/cards.js       卡片页：名称列表、整页阅读与编辑
+js/features/voice/voice.js      渲染 onVoiceState；按住说话
+js/features/settings/settings.js, settings-store.js
+js/features/pc/pc.js
+js/ui/ui.js, splash.js（启动动画落进图标框）
 ```
 
 Bridging protocol for hands-free voice:
@@ -292,8 +255,8 @@ Key constraints:
 - Operations that would interrupt sound output (a Bluetooth headset switching between music mode and call mode) happen only before the musical tone starts and after “好的” finishes playing, never while any sound is playing.
 - `VoiceMachineTest` checks each transition one by one, and verifies with arbitrary event orders: every recording that starts ends with exactly one “好的”, and when idle it is always listening for the wake word.
 - Reply text is sent by the app to both the interface and read-aloud at the same time; JS does not participate in sentence splitting for read-aloud.
-- The app reads the whole reply aloud and displays it on screen. The assistant writes evidence into cards for later reading. The tool's `summary` parameter supplies the activity line shown in the interface. `feature/chat/model/SystemPrompt.kt` assembles the system prompt. `SystemPromptTest` verifies the prompt used in conversation, upgrade compatibility and current tool exposure.
-- Lower layers do not import upper layers: `hardware/` and `model/` do not depend on `feature/` or `ui/`.
+- The app reads the whole reply aloud and displays it on screen. The assistant writes evidence into cards for later reading. The tool's `summary` parameter supplies the activity line shown in the interface. `plugin/standard/chat/src/prompt/SystemPrompt.kt` assembles the system prompt. `SystemPromptTest` verifies the prompt used in conversation, upgrade compatibility and current tool exposure.
+- Shared contracts, lifecycle code and model adapters do not depend on hosts or role-specific business implementations. Platforms compose their public APIs. Model sessions retain private provider continuation and are closed by their owner.
 - The Linux and WSL launchers run staff through `assets/harness/run-agent.sh` with Bubblewrap and Python 3. Use `python3 dev/checks/dev/fixtures/harness/directories.py` to check directory grants. The native Windows launcher starts Codex through `WindowsAgentLauncher`. See the Windows staff sections below for configuration and working-directory checks.
 - `content: null` in SSE does not become the string `"null"`.
 - Tool parameters accept only string fragments; missing id/name fails directly.
@@ -305,15 +268,15 @@ Tests:
 
 ```bash
 ./gradlew testReleaseUnitTest                          # Kotlin 单测
-cd dev/checks/plugin/standard/ui && node run.js                     # 前端截图 + 免按住状态渲染检查
-cd dev/checks/plugin/standard/ui && node refactor-check.mjs         # 输入框常驻、草稿、重构进度卡
+node dev/checks/plugin/standard/ui/run.js                     # 前端截图 + 免按住状态渲染检查
+node dev/checks/plugin/standard/ui/refactor-check.mjs         # 输入框常驻、草稿、重构进度卡
 ```
 
 ### Android and Windows release channels
 
 On the release computer, run `dev/release/install-internal-trigger.ps1` in Windows PowerShell. While the release host’s WSL user service is running, its systemd timer checks the local development sources on `main` every five minutes, including uncommitted project changes. Identical sources reuse a successful build. The private APK and ZIP appear under `~/.local/state/reduction/channels/internal/` in WSL after the Android, desktop, shared and Windows package checks pass. See `latest.json` for the latest successful candidate. Pass `-Remove` to the installer to remove the trigger.
 
-Run `bash dev/release/channels.sh status` in WSL to view the local release records. Configure the release machine's Java, Gradle, Android SDK, signing identity and update host as described in `local.env.example`. Run `bash dev/release/channels.sh prepare beta X.Y.Z` to prepare private signed release files. Use `stable` for a production release. Add `--candidate SOURCE_DIGEST` to select a specific internal snapshot.
+Run `bash dev/release/channels.sh status` in WSL to view the local release records. Configure the release machine's Java, Gradle, Android SDK, signing identity and update host as described in `dev/local/local.env.example`. Run `bash dev/release/channels.sh prepare beta X.Y.Z` to prepare private signed release files. Use `stable` for a production release. Add `--candidate SOURCE_DIGEST` to select a specific internal snapshot.
 
 Run `bash dev/release/channels.sh promote beta X.Y.Z` or `bash dev/release/channels.sh promote stable X.Y.Z` to request publication. A confirmation on the signed-in Windows user's desktop displays the destination, version, source snapshot and both package digests. Each decision applies to that candidate and channel. Beta uses `beta/manifest.json`. Production uses the existing manifest URL. Upload verification covers both packages before the shared channel manifest switches. The publisher then reads back the files and verifies their digests.
 
@@ -327,12 +290,12 @@ Unit tests cover SSE null, tool-call fragmentation, the tool loop, message seria
 
 ## Desktop
 
-Reduction on the computer is the same conversation core: conversation, prompts, tools, cards, staff, read-aloud; what is compiled is the same code as on the phone (`platform/windows/build.gradle.kts` directly references the non-Android-dependent source files in `app`). It starts a small service on the local machine that listens only on `127.0.0.1`, and the interface is the same set of web pages as on the phone, drawn by the desktop pet's panel; opening `http://localhost:8780` in any browser is the same interface.
+Android and desktop share production modules through Gradle dependencies, including `:runtime:assembly` and the standard plugins. Each module compiles its own sources. Loudness, speech segmentation and voice interfaces belong to `:plugin:standard:voice`; WAV/file primitives belong to `:data`. Run `./gradlew :plugin:standard:voice:test :data:test` for those checks. The desktop service listens only on `127.0.0.1` and serves the shared pages through the pet panel; `http://localhost:8780` opens the same interface in a browser.
 
 ```bash
 bash platform/windows/install.sh    # Prepare CARD, build/start the Linux/WSL user service, and install audio tools and readers
-bash scripts/start-wsl.sh          # Rebuild and restart the user service on port 8780
-bash scripts/start-wsl.sh 8799     # Build and run the specified port in this terminal
+bash dev/maintenance/start-wsl.sh          # Rebuild and restart the user service on port 8780
+bash dev/maintenance/start-wsl.sh 8799     # Build and run the specified port in this terminal
 ```
 
 For native Windows, build the packaged ZIP and run `install-package.ps1` from its extracted directory. See the [Windows build and installation steps](../plugin/harness/harness.md#从原生-windows-构建桌面版).
@@ -345,13 +308,13 @@ For native Windows, build the packaged ZIP and run `install-package.ps1` from it
   - **Click the black circle itself** to pop up the panel (conversation, cards, settings), and click again to collapse. The refracted image around it does not trigger clicks. The panel is a card beside the desktop pet: no title bar or border, rounded corners, and it does not take up the taskbar. The default is 520×720; hold any edge or corner and drag to resize; the changed size is remembered in `%LOCALAPPDATA%\Reduction\panel-size.txt` and used next time, with a minimum of 340×420. The button in the top-right corner or F11 makes it fill the screen (leaving the taskbar), and pressing again returns to card size; when full screen, pressing Esc first returns to the card. It has no drag bar of its own: drag the pet and it follows; when full screen it does not follow. The page is drawn by WebView2 (the web engine built into Windows) in the desktop pet's own window, without launching a browser; collapsing just hides it, and reopening is instant. Links in cards open in the system default browser. `dev/release/build-windows-package.ps1` verifies the WebView2 SDK against `platform/windows/webview2-sdk.lock` and packages its runtime libraries with the compiled desktop pet.
   - Drag it anywhere and it stays there; the position is remembered; the right-click menu has options (make it quiet, hold a key to talk, shortcuts…, collapse the desktop pet).
 - **Staff directory permissions** are stored long-term in the settings of the current endpoint. They take effect starting from new tasks. You can set “read-only” or “read-write” for multiple roots, and more specific subdirectory rules take precedence. In desktop settings, use the directory picker to add a subdirectory of an existing workspace and set its access level. [Save and restart test](../../dev/checks/platform/windows/directory-overrides.cjs) For read-only tasks and when the modification switch is off, authorized directories are read-only. The Linux and WSL runners enforce grants through directory mounts and check external Git worktree metadata. The native Windows command runner starts with minimal read access and applies the directory permissions bound to the task. Before starting the task, the host checks isolation using the same permission profile. [Role permissions](../plugin/tool/agent-tools.md)
-- **The phone and computer share conversations, cards, and to-dos** (`feature/sync`): each side keeps a copy and works offline on its own; while the phone is connected to the computer, the phone initiates the exchange—it sends its data to the service on the computer, the computer merges it and replies with the merged result, and the phone merges that. After a change on the phone side it exchanges about every 2.5 seconds, and once a minute otherwise; this is how changes on the computer reach the phone.
+- **The phone and computer share conversations, cards, and to-dos** (`data/sync`): each side keeps a copy and works offline on its own; while the phone is connected to the computer, the phone initiates the exchange—it sends its data to the service on the computer, the computer merges it and replies with the merged result, and the phone merges that. After a change on the phone side it exchanges about every 2.5 seconds, and once a minute otherwise; this is how changes on the computer reach the phone.
   - Conversations are merged by the number of each sentence, sorted by the time spoken; if one side clears, the other side clears too.
   - Cards are compared one by one, and the later change wins; deletions are propagated; the lock state follows the card; attachments retain their original IDs. Files larger than 6 MiB and up to 20 MiB use the paired peers’ `media-range-v1` protocol. Chunks of up to 512 KiB share the ordinary 6 MiB allowance per direction per round. Transfer resumes at the receiver’s durable offset. A complete file becomes visible after SHA-256 verification. Older peers can still exchange card text and small attachments. Program-written cards (“计划”, “任务账本”) are written separately and not transferred.
   - To-dos are compared one by one, and the later change wins; deletions are propagated; when both sides have emitted the same number, the computer's number prevails and the other one gets a new number. Reminder records belong to each device.
-  - Settings (API Key, switches, project paths) belong to each device and are not transferred.
+  - Complete Assistant, Chief and Staff model profiles and API credentials are encrypted in the personal library and synchronized over the paired channel. Conflicts select one complete role configuration. Computer connections, directory grants, separate voice credentials, CLI login caches and local encryption keys remain device-specific. [Shared model settings](../plugin/standard/settings/shared-model-settings.md)
 - **Sound and microphone belong to the computer**: read-aloud comes out of the system speaker, and holding the microphone button records from the system default microphone, both directly connected to the audio system (`pacat`) by the service, not through a window. Inside WSL, these are Windows' default playback and recording devices.
-- On first launch, enter the DeepSeek API Key in Settings; you can also use the environment variable `DEEPSEEK_API_KEY`. Settings are stored in `~/.config/reduction/settings.json`, readable only by the owner.
+- On first launch, enter the DeepSeek API Key in Settings; `DEEPSEEK_API_KEY` can supply a local runtime value. Current settings use encrypted records in `personal.sqlite3`. Legacy `~/.config/reduction/settings.json` is retained for explicit upgrades and rollback, not normal writes.
 - Type a question, or hold the microphone button to speak and release to send.
 - Cards, conversation history, and task records are stored in `~/.local/share/reduction/`, separate from those on the phone; Linux service logs are under `logs/desktop.log` in the data directory. Windows uses `logs/backend` and migrates only legacy log pairs whose startup record matches the current data and settings locations. Migrated logs stay in their data directory across launcher or runtime rollbacks. Linux installs optional audio tools and Office readers in `~/.local/lib/reduction` or `REDUCTION_TOOLS_DIR`. Explicit directory overrides persist for the user service.
 - Staff run on the selected desktop backend. The native Windows backend uses a per-attempt Codex profile. Linux and WSL use `run-agent.sh`.
@@ -367,11 +330,11 @@ There are only two channels between the page and the service: calls from the pag
 
 ## Building from source
 
-Requires JDK 17 and Android SDK (compileSdk 35, build-tools 35.0.0). Machine-specific things are written in `local.env` in the repository root (not in version control); fill it in according to `local.env.example`:
+Requires JDK 17 and Android SDK (compileSdk 35, build-tools 35.0.0). Machine-specific things are written in `dev/local/local.env` (not in version control); fill it in according to `dev/local/local.env.example`:
 
 ```bash
-cp local.env.example local.env     # 填 JAVA_HOME、ANDROID_HOME
-./scripts/build-android.sh         # dist/Reduction-v<版本>.apk
+cp dev/local/local.env.example dev/local/local.env     # 填 JAVA_HOME、ANDROID_HOME
+./dev/build/build-android.sh         # dist/Reduction-v<版本>.apk
 ```
 
 The runtime libraries and models for local speech are not in version control; fetch them once after cloning:
@@ -382,7 +345,17 @@ dev/build/models/fetch-models.sh       # 下载并核对 sha256，放到 App 需
 
 For what is needed, where it comes from, and how to switch to other models, see [dev/build/models/README.en.md](../../dev/build/models/README.en.md). The wake word is `Hi Reduction`, and the end word is “完毕”.
 
-Signing: generate a signing file yourself, and write the path and passwords into `keystore.properties` in the repository root (not in version control; the fields are `storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Without this file, the build produces an unsigned package. Upgrade installations must always use the same signing file.
+Signing: generate a signing file yourself, and write the path and passwords into `dev/local/keystore.properties` (not in version control; the fields are `storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Without this file, the build produces an unsigned package. Upgrade installations must always use the same signing file.
+
+The IDE's local SDK configuration remains in `local.properties` at the repository root. Release versions are read from `dev/release/version.properties`; `gradlew` and `gradlew.bat` remain the root command entry points.
+
+### Adding an interface skin
+
+Add a directory under `plugin/skin/`; its name is the stable skin ID used across devices. Declare the skin's names, opaque colors and complete `controls` values in `skin.json`, and scope `skin.css` to its skin ID. See the [Letter Paper declaration](../../plugin/skin/letter-paper/skin.json) and [skin builder](../../dev/build/build-skins.mjs) for the declaration format.
+
+Active skins follow the approved [form control visual contract](../plugin/skin/form-controls.en.md): `radius: 6`, `borderWidth: 1`, `borderStyle: "solid"` and `texture: "none"`, retaining existing bottom-composer corner exceptions. The builder rejects declarations that violate these structural values during generation; historical textures or border ranges are not current design choices. Optional `resources/` files are packaged under `skins/<ID>/`; skin CSS refers to them through `../skins/<ID>/`.
+
+The current fallback is `letter-paper`; the release catalog also includes `minimal` and `classic`. A device without a selected skin retains its saved ID while showing the fallback, so installation can restore the user's selection.
 
 ## Next steps
 
@@ -402,7 +375,7 @@ Verify that the staff can read the file and that its `models` array contains exa
 
 ### Checking the Windows staff preflight
 
-In 1.0.122 the Windows launcher runs the preflight with the attempt’s working directory and permission profile before starting the staff process. Open `output-probe.log` in the directory for that attempt ID. The script checks host-file isolation and the declared tools. It creates and removes a probe file at each declared `result/` output path. An empty output list skips the output writes while the other checks still run. The write result covers only the paths tested. [Launcher](../../platform/windows/src/WindowsAgentLauncher.kt) · [Probe script](../../platform/windows/resources/artifact-probe.ps1)
+In 1.0.122 the Windows launcher runs the preflight with the attempt’s working directory and permission profile before starting the staff process. Open `output-probe.log` in the directory for that attempt ID. The script checks host-file isolation and the declared tools. It creates and removes a probe file at each declared `result/` output path. An empty output list skips the output writes while the other checks still run. The write result covers only the paths tested. [Launcher](../../platform/windows/src/host/execution/WindowsAgentLauncher.kt) · [Probe script](../../platform/windows/resources/artifact-probe.ps1)
 
 The launcher requires both exit code `0` and a line containing only `OUTPUT_PROBE_OK`. It reads the exit code from the process and keeps the process output in `output-probe.log`. For `OUTPUT_PROBE_DENIED`, check the attempt’s `blockReason` and dispatch error. Also consult the dispatch error after a timeout or a missing success marker. An empty log or an exit code alone leaves the write unverified. [Probe result markers](../../platform/windows/resources/artifact-probe.ps1#L50)
 

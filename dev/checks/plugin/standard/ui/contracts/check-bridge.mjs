@@ -29,7 +29,7 @@ assert.deepEqual(androidSignatures,
   Object.fromEntries(Object.entries(bridgeMethods).filter(([name]) => !desktopOnlyMethods.includes(name))),
   'Android JavascriptInterface signatures must match the web contract');
 
-const desktop = read('platform/windows/src/Main.kt')
+const desktop = read('platform/windows/src/http/DesktopBridge.kt')
   .split('private fun bridge(method: String, args: JSONArray): Any? = when (method) {')[1]?.split('else -> throw UnknownBridgeMethod()')[0];
 assert.ok(desktop, 'Desktop bridge dispatch must have named cases');
 const desktopCases = new Map();

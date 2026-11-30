@@ -19,7 +19,6 @@ data class AppSettings(
     val opencodeEnabled: Boolean = ReleaseSettings.defaults.opencodeEnabled,
     val opencodeWriteEnabled: Boolean = ReleaseSettings.defaults.opencodeWriteEnabled,
     val opencodeSessionId: String = ReleaseSettings.defaults.opencodeSessionId,
-    val pcProject: String = ReleaseSettings.defaults.pcProject,
     val agentDirectories: List<AgentDirectory> = ReleaseSettings.defaults.agentDirectories.toList(),
     val assistantName: String = ReleaseSettings.defaults.assistantName,
     val wakePhrase: String = ReleaseSettings.defaults.wakePhrase,
@@ -61,19 +60,16 @@ data class AppSettings(
         put("opencodeEnabled", opencodeEnabled)
         put("opencodeWriteEnabled", opencodeWriteEnabled)
         put("opencodeSessionId", opencodeSessionId)
-        put("pcProject", pcProject)
         put("agentDirectories", JSONArray(agentDirectories.map { it.toJson() }))
     }
 
     companion object {
         val SUPPORTED_VOICES = setOf("stella", "tide", "android-system")
-        /** On the computer; "~" is the home directory of the user the phone logs in as. */
-        val DEFAULT_PROJECT: String get() = ReleaseSettings.defaults.pcProject
-
         fun fromJson(raw: String): AppSettings {
             val json = JSONObject(raw)
-            val keys = setOf("apiKey", "voice", "pcHost", "pcUser", "opencodeSessionId", "pcProject", "assistantName", "wakePhrase", "autoSpeak", "webSearchEnabled", "calculatorEnabled", "wakeWordEnabled", "bargeInEnabled", "headsetMicEnabled", "opencodeEnabled", "opencodeWriteEnabled", "pcPort", "promptLibrary", "agentDirectories", "roleModels")
-            require(json.keys().asSequence().toSet() == keys) { "设置字段与协议不符" }
+            val keys = setOf("apiKey", "voice", "pcHost", "pcUser", "opencodeSessionId", "assistantName", "wakePhrase", "autoSpeak", "webSearchEnabled", "calculatorEnabled", "wakeWordEnabled", "bargeInEnabled", "headsetMicEnabled", "opencodeEnabled", "opencodeWriteEnabled", "pcPort", "promptLibrary", "agentDirectories", "roleModels")
+            // A previous version stored a user-selected default project. The host now owns it.
+            require(json.keys().asSequence().toSet() - "pcProject" == keys) { "设置字段与协议不符" }
             val port = json.get("pcPort")
             require(port is Int && port in 1..65535) { "pcPort 需要 1 到 65535 的整数" }
             val grants = json.getJSONArray("agentDirectories")
@@ -91,7 +87,6 @@ data class AppSettings(
                 pcHost = json.requiredText("pcHost"),
                 pcUser = json.requiredText("pcUser"),
                 opencodeSessionId = json.requiredText("opencodeSessionId"),
-                pcProject = json.requiredText("pcProject"),
                 assistantName = json.requiredText("assistantName"),
                 wakePhrase = json.requiredText("wakePhrase"),
                 autoSpeak = json.requiredFlag("autoSpeak"),

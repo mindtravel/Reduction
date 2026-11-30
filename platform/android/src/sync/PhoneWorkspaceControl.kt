@@ -26,6 +26,10 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.CancellationException
 
+/** A missing reply cannot authorize a new remote execution under another request identity. */
+internal class PhoneModelExecutionUncertain(val transportRequestId: String, cause: Throwable) :
+    ApiException("电脑端请求结果未确认，已停止自动重试。请在电脑上查看执行状态。", cause)
+
 /** Workspace permissions are a separate desktop grant over the end-to-end sealed connection. */
 internal class PhoneWorkspaceControl(
     private val exchange: SealedPersonalExchange,
@@ -211,10 +215,18 @@ internal class PhoneWorkspaceControl(
                 if (fragment.isNotEmpty()) pause(90, cancellation)
             }
         } catch (error: Throwable) {
-            failed = error
-            trace?.failure("phone.transport.failure", error, JSONObject().put("receivedCharacters", offset)
-                .put("cancelled", cancellation.isCancelled))
-            throw error
+            // invoke has already retried this execution with the same ID. A generic network
+            // error would let the outer model loop start it again with a new ID.
+            val failure = if (error is NetworkException && !resultObserved && !cancellation.isCancelled)
+                PhoneModelExecutionUncertain(id, error) else error
+            failed = failure
+            val details = JSONObject().put("receivedCharacters", offset).put("cancelled", cancellation.isCancelled)
+            if (failure is PhoneModelExecutionUncertain) {
+                details.put("executionOutcome", "unknown").put("transportRequestId", failure.transportRequestId)
+                    .put("automaticReexecutionAllowed", false)
+            }
+            trace?.failure("phone.transport.failure", failure, details)
+            throw failure
         } finally {
             cancellationSubscription.close()
             var closeAcknowledged = false
@@ -285,7 +297,7 @@ internal class PhoneWorkspaceControl(
                 override fun executeWithOutcome(argumentsJson: String): ToolExecution {
                     val query = request("extension-call").put("scope",extensionScope).put("tool",spec.name)
                         .put("arguments",JSONObject(argumentsJson))
-                    val response = requireNotNull(send(profile,query,hostKey,cancellation)) { "未收到电脑工具回执" }
+                    val response = requireNotNull(send(profile,query,hostKey,cancellation,expectedPeer=pair.identity)) { "未收到电脑工具回执" }
                     if (response.has("error")) error(response.getString("error"))
                     val value = response.getJSONObject("value")
                     return ToolExecution(value.getString("text"), status = ToolExecution.Status.valueOf(value.getString("status")),

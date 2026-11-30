@@ -22,3 +22,10 @@ const wrongResult: boolean | undefined = callBridge('submitCardWrite', '{}');
 
 // @ts-expect-error appearance accepts only an explicit key/value, never a cache seed flag
 callBridge('setAppearance', 'skin', 'classic', true);
+
+const settingsReceipt: string | undefined = callBridge('saveSettings', '{}');
+const conflictReceipt: string | undefined = callBridge('modelSettingsConflict', '{}');
+// @ts-expect-error settings saves return JSON receipt text, never a boolean
+const oldSettingsResult: boolean | undefined = callBridge('saveSettings', '{}');
+// @ts-expect-error conflict operations use one serialized request
+callBridge('modelSettingsConflict', 'read', 'chief');

@@ -5,7 +5,31 @@ const repo = path.resolve(__dirname,'../../../..');
 
 async function saveSettings(call, settings) {
   const original = JSON.parse(await call('loadSettings',[]));
-  return call('saveSettings',[JSON.stringify({original,settings})]);
+  const raw = await call('saveSettings',[JSON.stringify({original,settings})]);
+  if (typeof raw !== 'string') throw Error('Settings setup requires a JSON receipt');
+  let receipt;
+  try { receipt = JSON.parse(raw); } catch { throw Error('Settings setup receipt is not valid JSON'); }
+  if (receipt?.version !== 1 || typeof receipt.ok !== 'boolean') throw Error('Settings setup receipt has an invalid shape');
+  if (!receipt.ok) return false;
+  const library = original.settingsContext?.libraryId;
+  if (!library || receipt.settings?.settingsContext?.libraryId !== library) return false;
+  const current = JSON.parse(await call('loadSettings',[]));
+  if (current.settingsContext?.libraryId !== library) return false;
+  return requestedValuesPersisted(settings, current);
+}
+
+function requestedValuesPersisted(requested, current) {
+  if (Array.isArray(requested)) {
+    if (!Array.isArray(current) || requested.length !== current.length) return false;
+    return requested.every((value, index) => requestedValuesPersisted(value, current[index]));
+  }
+  if (requested !== null && typeof requested === 'object') {
+    if (current === null || typeof current !== 'object' || Array.isArray(current)) return false;
+    return Object.entries(requested).every(([key, value]) =>
+      key === 'settingsContext' || (Object.prototype.hasOwnProperty.call(current, key) &&
+        requestedValuesPersisted(value, current[key])));
+  }
+  return Object.is(requested, current);
 }
 
 function fixture(operation,configDir,dataDir,settings,options={}) {

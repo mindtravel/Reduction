@@ -31,7 +31,7 @@ flowchart TD
 
 **什么时候停下来？** 文件超限、读取失败、插入位置失效或暂存失败，本次插入就停止。原件已经暂存，但转换或插入出错时，应用会请求释放它。PDF 的缩略图是在插入后生成的，即使缩略图失败，原件仍在。
 
-**只想把文件随卡带上？** 在文件工具里选挂载。权限和文件检查通过后，原件会进入附件清单，正文保持原样。[格式规则](routes.md) · [附件转换](../ui/attachment-insertion.js) · [编辑器插入](../ui/cards.js) · [文件挂载](../../../harness/agent-company/jvm/src/CardFiles.kt)
+**只想把文件随卡带上？** 在文件工具里选挂载。权限和文件检查通过后，原件会进入附件清单，正文保持原样。[格式规则](routes.md) · [附件转换](../ui/attachment-insertion.js) · [编辑器插入](../ui/cards.js) · [文件挂载](../../../harness/agent-company/jvm/src/cards/CardFiles.kt)
 
 ## 02 · 暂存原件何时归卡或释放
 
@@ -276,7 +276,7 @@ flowchart TD
 
 **确认时查什么？** 系统核对当前批次、权限、卡片保护、未保存的草稿和正文。库中正文仍与提案原文一致才写入修改。已经是建议结果时，登记确认即可。正文另有变化时，保留作者当前版本。要求重新拟定后，旧批次的建议失效。
 
-**同批有好几张卡呢？** 一次只确认一张，其余卡片仍可单独审阅。重复确认同一项会读取已有回执，重启后也能核对原确认结果。[桌面审批](../../../harness/agent-company/jvm/src/ChiefOffice.kt) · [审批与重放用例](../../../../dev/checks/platform/windows/card-organization-approval.cjs)
+**同批有好几张卡呢？** 一次只确认一张，其余卡片仍可单独审阅。重复确认同一项会读取已有回执，重启后也能核对原确认结果。[桌面审批](../../../harness/agent-company/jvm/src/chief/ChiefOffice.kt) · [审批与重放用例](../../../../dev/checks/platform/windows/card-organization-approval.cjs)
 
 ## 11 · 从作者视图取得公开快照
 
@@ -353,7 +353,7 @@ flowchart TD
 
 **Android。** 编码完成先核对一次，把文件写入待发布的位置后再核对一次。Android 10 及以上通过 MediaStore 把待发布下载项设为可见。旧系统把临时副本移到下载目录。失败时清理本次暂存文件和待发布项。
 
-用户重新导出时，从图 11 取得新快照。桌面 ZIP 的九个真实场景覆盖了成功交付、撤权、快照过期、编码失败和重试。[Windows 提交](../../../harness/agent-company/jvm/src/CardFiles.kt) · [Android 提交](../../../../platform/android/src/web/CardExport.kt) · [桌面 ZIP 时序](test/js/export-lifecycle.test.mjs)
+用户重新导出时，从图 11 取得新快照。桌面 ZIP 的九个真实场景覆盖了成功交付、撤权、快照过期、编码失败和重试。[Windows 提交](../../../harness/agent-company/jvm/src/cards/CardFiles.kt) · [Android 提交](../../../../platform/android/src/web/CardExport.kt) · [桌面 ZIP 时序](test/js/export-lifecycle.test.mjs)
 
 ## 14 · 文章预览与长图
 

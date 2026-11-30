@@ -59,7 +59,7 @@ export function observeRenderedMessage(message, row) {
   const diagnostic = message.diagnostic;
   if (!diagnostic || !message.id || typeof message.content !== 'string') return;
   initializeChatDiagnostics();
-  const key = diagnostic.conversationId + '/' + message.id + '/' + diagnostic.contentDigest;
+  const key = JSON.stringify([diagnostic.conversationId, diagnostic.originMessageId, message.id, diagnostic.contentDigest]);
   if (acknowledged.has(key)) return;
   const entry = {key, message, row, diagnostic, content:message.content, html:row.innerHTML, scheduled:false};
   pending.set(key, entry);
@@ -75,9 +75,8 @@ export function refreshRenderedDiagnostics() {
 /** The persisted outbox contains only a digest of business payload and stable metadata, never historical text. */
 export function recordDraftObservation(observation) {
   initializeChatDiagnostics();
-  draftQueue = draftQueue.catch(()=>false).then(() => {
-    reportPage();
-    return callBridge('recordChatDraft', JSON.stringify({...observation,observerPageInstanceId:instance})) === true;
-  }).catch(()=>false);
+  draftQueue = draftQueue.catch(()=>false).then(() =>
+    callBridge('recordChatDraft', JSON.stringify({...observation,observerPageInstanceId:instance})) === true
+  ).catch(()=>false);
   return draftQueue;
 }

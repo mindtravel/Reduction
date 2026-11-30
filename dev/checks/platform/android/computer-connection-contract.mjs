@@ -11,7 +11,6 @@ assert.equal(report.producer, 'PcControllerReadinessTest');
 const controller = 'platform/android/src/pc/ui/PcController.kt';
 const sources = [
   controller,
-  'plugin/harness/agent-company/src/legacy/PcPublisher.kt',
   'runtime/api/src/pc/PcGateway.kt',
   'runtime/api/src/pc/PcCommandResult.kt',
   'platform/android/test/feature/pc/ui/PcControllerReadinessTest.kt',

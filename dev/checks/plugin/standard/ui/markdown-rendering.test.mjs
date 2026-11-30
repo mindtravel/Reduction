@@ -94,6 +94,47 @@ test('the reader, article preview and standalone CLI page assemble the same CARD
   }
 });
 
+test('the original article preview sample keeps its complete document semantics through article.page', async () => {
+  const preview = await openPreview();
+  try {
+    const source = '# 标题在这里\n\n第一段，**重点**。\n\n## 小节\n\n- 一\n- 二';
+    const page = await preview.newPage();
+    await page.evaluateOnNewDocument(settings => {
+      window.articleProjectionInputs = [];
+      window.Android = {
+        loadSettings:() => JSON.stringify(settings),
+        projectPublicCard(source) { window.articleProjectionInputs.push(source); return source; },
+      };
+    }, previewSettings());
+    await page.goto(preview.origin, {waitUntil:'load'});
+    const result = await page.evaluate(async source => {
+      const {page:articlePage} = await import('/js/features/article/article.js');
+      const {html} = await articlePage(source);
+      const document = new DOMParser().parseFromString(html, 'text/html');
+      const body = document.querySelector('.article-body');
+      body.querySelectorAll('[data-card-copy]').forEach(node => node.remove());
+      return {
+        projectedInputs:window.articleProjectionInputs,
+        title:document.title,
+        headings:[...document.querySelectorAll('.article-title')].map(node => node.textContent),
+        bodyOrder:[...body.children].map(node => node.tagName),
+        paragraphs:[...body.querySelectorAll('p')].map(node => node.textContent),
+        subheadings:[...body.querySelectorAll('h2')].map(node => node.textContent),
+        strong:[...body.querySelectorAll('strong')].map(node => node.textContent),
+        lists:[...body.querySelectorAll('ul')].map(list =>
+          [...list.children].map(node => ({tag:node.tagName, text:node.textContent}))),
+      };
+    }, source);
+    // The former cardPreview/cardArticleFrame toggle and its 540px viewport are retired.
+    assert.deepEqual(result, {
+      projectedInputs:[source], title:'标题在这里', headings:['标题在这里'],
+      bodyOrder:['P', 'H2', 'UL'], paragraphs:['第一段，重点。'], subheadings:['小节'],
+      strong:['重点'], lists:[[{tag:'LI', text:'一'}, {tag:'LI', text:'二'}]],
+    });
+    assert.deepEqual(page.previewErrors, []);
+  } finally { await preview.close(); }
+});
+
 test('chat, Markdown files and article previews preserve the same document structure', async () => {
   const preview = await openPreview();
   try {
@@ -186,6 +227,73 @@ test('chat, Markdown files and article previews preserve the same document struc
         doc.querySelector('.article-title strong')?.textContent, doc.querySelector('.article-body p')?.textContent];
     });
     assert.deepEqual(title, ['比例 \\frac{a}{b} 和 {{body}}', true, '{{body}}', '结束。']);
+  } finally { await preview.close(); }
+});
+
+test('fragmented chat replies keep Markdown structure while streaming, completing and replaying history', async () => {
+  const preview = await openPreview();
+  try {
+    const source = [
+      '    leading = 1', '', '## 目录方案', '',
+      '| 项目 | 数量 |', '| --- | ---: |',
+      '| **知识库** | 37 |', '| **测试** | 25 |', '',
+      '## 三处需要你决定', '',
+      '**1. 保留格式。** 后续说明。', '',
+      '第一行  ', '第二行。', '',
+      '~~~python', 'if ready:', '    run()', '~~~',
+    ].join('\n');
+    const expected = {
+      headings:['目录方案', '三处需要你决定'],
+      cells:['知识库', '37', '测试', '25'],
+      strong:['知识库', '测试', '1. 保留格式。'],
+      code:['leading = 1\n', 'if ready:\n    run()\n'],
+      hardBreak:true,
+    };
+    for (const width of [390, 1120]) {
+      const page = await preview.newPage();
+      await page.setViewport({width, height:900, deviceScaleFactor:1});
+      await page.evaluateOnNewDocument(settings => {
+        window.Android = {loadSettings:() => JSON.stringify(settings), loadHistory:() => '[]'};
+      }, previewSettings());
+      await page.goto(preview.origin, {waitUntil:'load'});
+      await page.evaluate(async source => {
+        const chat = await import('/js/features/chat/chat.js');
+        const ui = await import('/js/ui/ui.js');
+        const {state} = await import('/js/core/state.js');
+        state.messages = [];
+        ui.renderAll();
+        chat.handleBegin('markdown-whitespace', '显示目录方案');
+        for (const token of source) chat.handleToken('markdown-whitespace', token);
+      }, source);
+      await page.waitForFunction(() => document.querySelectorAll('.bubble.markdown h2').length === 2);
+      const structure = () => page.evaluate(() => {
+        const bubble = document.querySelector('.bubble.markdown');
+        return {
+          headings:[...bubble.querySelectorAll('h2')].map(node => node.textContent),
+          cells:[...bubble.querySelectorAll('tbody td')].map(node => node.textContent),
+          strong:[...bubble.querySelectorAll('strong')].map(node => node.textContent),
+          code:[...bubble.querySelectorAll('pre code')].map(node => node.textContent),
+          hardBreak:[...bubble.querySelectorAll('p')].some(node =>
+            node.textContent === '第一行第二行。' && node.querySelector('br')),
+        };
+      });
+      assert.deepEqual(await structure(), expected, width + 'px streaming');
+      await page.evaluate(async source => {
+        const chat = await import('/js/features/chat/chat.js');
+        chat.handleDone('markdown-whitespace', source);
+      }, source);
+      assert.deepEqual(await structure(), expected, width + 'px completed');
+      await page.evaluate(async source => {
+        const {state} = await import('/js/core/state.js');
+        const ui = await import('/js/ui/ui.js');
+        const {loadHistory} = await import('/js/features/chat/history-store.js');
+        window.Android.loadHistory = () => JSON.stringify([{id:'markdown-whitespace', at:1, role:'assistant', content:source}]);
+        state.messages = loadHistory();
+        ui.renderAll();
+      }, source);
+      assert.deepEqual(await structure(), expected, width + 'px history');
+      assert.deepEqual(page.previewErrors, []);
+    }
   } finally { await preview.close(); }
 });
 

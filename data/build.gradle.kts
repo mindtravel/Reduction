@@ -19,3 +19,16 @@ dependencies {
 }
 
 tasks.test { maxHeapSize = "256m" }
+
+val modelSettingsEvidence = layout.buildDirectory.dir("model-settings-evidence")
+tasks.test {
+    systemProperty("modelSettingsEvidence", modelSettingsEvidence.get().asFile.absolutePath)
+    outputs.dir(modelSettingsEvidence)
+    doFirst { delete(modelSettingsEvidence) }
+}
+val verifyModelSettingsContract by tasks.registering(Exec::class) {
+    dependsOn(tasks.test)
+    workingDir(rootProject.projectDir)
+    commandLine("node", "dev/checks/data/sync/model-settings.mjs", modelSettingsEvidence.get().asFile.absolutePath)
+}
+tasks.check { dependsOn(verifyModelSettingsContract) }

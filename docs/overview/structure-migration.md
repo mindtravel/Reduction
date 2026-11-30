@@ -1,15 +1,21 @@
 # 目录与模块迁移目标
 
-开发者查找卡片读取工具时，应能直接打开 `plugin/standard/cards/src/tools/CardReadTools.kt`。目录说明能力归属，源码根后的子目录说明业务职责。Android、Windows 和 Apple 的入口分别归入 `platform`。外设扩展使用 `plugin/peripheral`。
+开发者查找卡片读取工具时，应能直接打开 `plugin/standard/cards/src/tools/CardReadTools.kt`。目录说明能力归属，源码根后的子目录说明业务职责。Android、Windows 和 Apple 的入口分别归入 `platform`。外设扩展使用 `plugin/device`。
 
 用户在 2026 年 11 月 28 日确认先更新迁移文档，再重构生产代码，并明确将现有测试作为固定验收基准。迁移涉及生产源码、构建配置、资源装配、启动与封存入口，以及文档中的源码链接。
 
-标准插件使用目标目录 `plugin/standard`，集中包含内置的 `ui`、`chat`、`cards`、`tasks`、`voice`、`settings` 六个子模块。本文描述迁移目标；主树当前实现的位置以实际源码为准。
+标准插件现位于 `plugin/standard`，包含内置的 `ui`、`chat`、`cards`、`tasks`、`voice`、`settings` 六个子模块。本文保留迁移目标及原验收约定；当前生产职责与依赖见[架构规范](architecture.md)。
 
 ## 目标目录
 
 ```text
 Reduction/
+├─ settings.gradle.kts
+├─ build.gradle.kts
+├─ gradle.properties
+├─ gradlew
+├─ gradlew.bat
+├─ local.properties
 ├─ platform/
 │  ├─ android/
 │  ├─ windows/
@@ -42,23 +48,53 @@ Reduction/
 │  │  ├─ agent-company/
 │  │  └─ opencode/
 │  ├─ tool/
-│  ├─ peripheral/
+│  ├─ device/
 │  ├─ skill/
 │  └─ skin/
 ├─ services/
 │  └─ account/
 ├─ dev/
 │  ├─ build/
+│  │  ├─ gradle/
+│  │  │  ├─ src/
+│  │  │  └─ wrapper/
+│  │  └─ build-android.sh
 │  ├─ checks/
 │  ├─ fixtures/
 │  ├─ release/
+│  │  └─ version.properties
 │  ├─ maintenance/
+│  │  └─ start-wsl.sh
+│  ├─ local/
+│  │  ├─ local.env
+│  │  ├─ local.env.example
+│  │  ├─ keystore.properties
+│  │  └─ keystore/
 │  ├─ docs-site/
 │  └─ verification/
 └─ docs/
 ```
 
 各目录按实际实现建立。当前 Apple 检出包含预留说明及空源码目录，迁移记录这一状态。后续 Apple 实现接入同一平台边界。
+
+## 根目录与开发入口
+
+根目录保留 `settings.gradle.kts`、`build.gradle.kts`、`gradle.properties` 和 `gradlew`／`gradlew.bat`，作为工程配置与命令入口。根 `local.properties` 继续使用 IDE 和 Android Gradle 的默认 SDK 配置位置。
+
+Gradle 构建逻辑通过根设置显式接入 `dev/build/gradle` 这个 included build。原 `buildSrc` 的三个 Java 任务类归入其 `src`，Wrapper 文件归入 `wrapper`。根和 Android 构建脚本显式接入任务类型，根启动脚本指向新的 Wrapper 位置；重新生成或升级 Wrapper 时保持这一布局。
+
+| 原位置 | 目标位置 | 约定 |
+| --- | --- | --- |
+| `buildSrc/src/**` | `dev/build/gradle/src/**` | 构建逻辑有独立构建配置，通过 included build 接入 |
+| `gradle/wrapper/**` | `dev/build/gradle/wrapper/**` | Wrapper 的 JAR、属性文件与生成配置共同迁移 |
+| `version.properties` | `dev/release/version.properties` | 当前源码的版本读取与发布入口使用同一份文件 |
+| `scripts/build-android.sh` | `dev/build/build-android.sh` | Android 构建入口 |
+| `scripts/start-wsl.sh` | `dev/maintenance/start-wsl.sh` | WSL 构建、启动与用户服务维护入口 |
+| `local.env`、`local.env.example` | `dev/local/local.env`、`dev/local/local.env.example` | 本机环境配置与可入库的示例分开保存 |
+| `keystore.properties`、`keystore/` | `dev/local/keystore.properties`、`dev/local/keystore/` | 本机签名配置和签名文件随原身份迁移 |
+| 根 `local.properties` | 根 `local.properties` | 保留 IDE 默认 SDK 配置入口 |
+
+`dev/local` 中的本机环境配置、签名配置和签名文件不入库，也不进入源码或发布归档；`local.env.example` 仅保存可公开的配置示例。源码指纹、归档清单、缓存输入、命令及当前文档链接按上述位置同步。历史封存包继续按包内记录读取，历史验收记录保留原样。
 
 ## 职责与依赖
 
@@ -73,7 +109,7 @@ Reduction/
 | `plugin/model` | 模型及语音引擎的具体接入 | 使用通用推理与取消协议 |
 | `plugin/harness` | 具体执行和编排实现 | Company 与 OpenCode 各自装配，共用执行协议 |
 | `plugin/tool` | 外部工具与服务接入 | 声明能力及所需授权 |
-| `plugin/peripheral` | 笔、眼动等外设接入 | 使用平台提供的设备接口 |
+| `plugin/device` | 笔、眼动等外设接入 | 使用平台提供的设备接口 |
 | `services` | 独立运行、部署的服务端程序 | 当前账号服务包含登录、设备授权及同步代理 |
 | `dev` | 构建、测试、发布、维护和文档站工具 | 模块测试与跨模块验收各有明确入口 |
 

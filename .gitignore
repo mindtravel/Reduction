@@ -15,6 +15,8 @@ __pycache__/
 
 # What is particular to one machine and one person
 local.env
+/dev/local/*
+!/dev/local/*.example
 .env
 *.jks
 *.keystore

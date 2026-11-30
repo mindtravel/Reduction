@@ -37,7 +37,6 @@ export const els = {
   opencodeEnabledInput: byId('opencodeEnabledInput'),
   opencodeWriteInput: byId('opencodeWriteInput'),
   opencodeSessionInput: byId('opencodeSessionInput'),
-  pcProjectInput: byId('pcProjectInput'),
   saveSettings: byId('saveSettings'),
   testTts: byId('testTts'),
   clearAudioCache: byId('clearAudioCache'),
@@ -287,6 +286,7 @@ export function showPage(name) {
 }
 
 export function setStatus(text) {
+  if (els.status.textContent === text) return;
   els.status.textContent = text;
 }
 
@@ -381,6 +381,7 @@ export function setUpdateState(state, version, progress) {
     button.disabled = ['checking', 'available', 'downloading', 'installing'].includes(state);
     const labels = {
       checking: '正在检查更新…',
+      'up-to-date': '已检查，暂无可用更新',
       available: '准备自动下载…',
       downloading: `正在下载 ${progress || 0}%`,
       ready: `安装更新 ${version || ''}`.trim(),
@@ -419,8 +420,10 @@ els.messages.addEventListener('scroll', () => {
 }, {passive:true});
 
 let bottomScrollFrame = 0;
+let autoScrollPending = false;
 export function scrollToBottom(force = false, behavior = force ? 'instant' : 'auto') {
   const box = els.messages;
+  if (!force && autoScrollPending) return;
   const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
   if (!force && !nearBottom) return;
   if (bottomScrollFrame && !force) return;
@@ -439,7 +442,9 @@ export function scrollToBottom(force = false, behavior = force ? 'instant' : 'au
     bottomScrollFrame = requestAnimationFrame(advance);
     return;
   }
+  autoScrollPending = true;
   requestAnimationFrame(() => {
+    autoScrollPending = false;
     box.scrollTo({ top: box.scrollHeight, behavior });
   });
 }
@@ -572,9 +577,18 @@ export function setAppInfo(text) {
   els.appInfo.textContent = text || '';
 }
 
+const renderedMessages = new WeakMap();
+const failedMessageImages = new WeakSet();
+
 function createMessageNode(message) {
   const row = document.createElement('div');
   row.className = `msg-row ${message.role}`;
+  row.addEventListener('error', event => {
+    if (event.target instanceof HTMLImageElement) failedMessageImages.add(event.target);
+  }, true);
+  row.addEventListener('load', event => {
+    if (event.target instanceof HTMLImageElement) failedMessageImages.delete(event.target);
+  }, true);
 
   const bubble = document.createElement('div');
   bubble.className = message.role === 'assistant' ? 'bubble markdown' : 'bubble';
@@ -707,15 +721,15 @@ export function addToolTrace(trace, name, summary, argumentsJson) {
 }
 
 /** The call is over: the line shows when it finished and whether it worked. */
-export function finishToolTrace(trace, name, durationMs, success, result) {
+export function finishToolTrace(trace, name, durationMs, success, result, {restored = false} = {}) {
   if (!trace) return;
   const lines = Array.from(trace.querySelectorAll('.tool-line.running'));
-  const line = lines.reverse().find((item) => item.dataset.name === name);
+  const line = lines.find((item) => item.dataset.name === name);
   if (!line) return;
   line.classList.remove('running');
   line.classList.add(success ? 'done' : 'failed');
   const time = line.querySelector('.tool-time');
-  if (time) time.textContent = (success ? '' : '失败 ') + clock(new Date());
+  if (time) time.textContent = restored ? (success ? '已完成' : '失败') : (success ? '' : '失败 ') + clock(new Date());
   const body = line.querySelector('.tool-body');
   if (!body) return;
   if (result) body.appendChild(toolSection('输出', String(result)));
@@ -740,13 +754,51 @@ export function removeMessage(message) {
 }
 
 export function renderAll() {
-  els.messages.innerHTML = '';
-  for (const message of state.messages) {
-    const node = createMessageNode(message);
-    els.messages.appendChild(node.row);
-    observeRenderedMessage(message, node.row);
+  // Phone history belongs to the page's fixed personal store. Desktop reconnects
+  // can select another library, so they retain the full-refresh boundary.
+  const phone = !isDesktopClient();
+  const available = new Map();
+  if (phone) {
+    for (const row of els.messages.children) {
+      const snapshot = renderedMessages.get(row);
+      if (snapshot === undefined) continue;
+      if (!available.has(snapshot)) available.set(snapshot, []);
+      available.get(snapshot).push(row);
+    }
+  }
+  const entries = state.messages.map(message => {
+    // Include identity, diagnostics and attachment/retry metadata, not just text.
+    const snapshot = JSON.stringify(message);
+    const row = available.get(snapshot)?.shift() || createMessageNode(message).row;
+    if (phone) renderedMessages.set(row, snapshot);
+    for (const image of row.querySelectorAll('img')) {
+      if (failedMessageImages.has(image)) {
+        failedMessageImages.delete(image);
+        image.src = image.currentSrc || image.src;
+      }
+    }
+    // A fresh host snapshot permits retry again after a rejected/finished attempt.
+    if (message.retryTaskAnswer) row.lastElementChild.disabled = false;
+    return { message, row };
+  });
+  const retained = new Set(entries.map(entry => entry.row));
+  let changed = false;
+  for (const row of [...els.messages.childNodes]) {
+    if (!retained.has(row)) {
+      row.remove();
+      changed = true;
+    }
+  }
+  let next = els.messages.firstChild;
+  for (const { message, row } of entries) {
+    if (row !== next) {
+      els.messages.insertBefore(row, next);
+      changed = true;
+    }
+    next = row.nextSibling;
+    observeRenderedMessage(message, row);
   }
   updateEmptyState();
-  restoreChatScroll();
+  if (changed) restoreChatScroll();
   refreshRenderedDiagnostics();
 }

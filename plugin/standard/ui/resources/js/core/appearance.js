@@ -104,6 +104,51 @@ export function setLanguage(language) {
 // ── The words the interface uses ────────────────────────────────────────────────────────────
 
 const EN = {
+  "放弃本页修改": "Discard edits on this page",
+  "三个角色的服务、模型、API 地址和保存的密钥会随个人资料库加密同步。配置完整不代表已经联网调用成功。": "Providers, models, API URLs, and saved keys for all three roles sync through the encrypted personal library. Complete configuration does not confirm a successful network call.",
+  "重新读取设置": "Reload settings",
+  "重新读取（放弃本页修改）": "Reload and discard edits",
+  "查看完整配置冲突": "Review complete conflicting configurations",
+  "共享配置暂不可用": "Shared configuration unavailable",
+  "存在完整配置冲突": "Complete configurations are in conflict",
+  "尚未保存共享配置": "No shared configuration saved yet",
+  "已加密保存到本机资料库": "Saved encrypted in this device’s library",
+  "本机已保存，等待对端确认": "Saved locally, awaiting peer confirmation",
+  "对端已确认此版本": "A peer has confirmed this version",
+  "资料库中此角色已更新，请重新读取": "This role changed in the library. Reload to review.",
+  "本页模型修改尚未保存": "Model edits on this page are not saved",
+  "已确认此角色的完整配置，其他草稿已保留。": "This role’s complete configuration is confirmed. Other drafts are kept.",
+  "修改尚未保存到资料库。": "Edits have not been saved to the library.",
+  "共享配置暂时无法读取，草稿已保留。": "Shared configuration cannot be read. Your draft is kept.",
+  "正在读取资料库设置…": "Reading library settings…",
+  "正在保存并读回设置…": "Saving and reading back settings…",
+  "设置已保存到资料库，同步状态以对端确认为准。": "Settings saved to the library. Sync status requires peer confirmation.",
+  "个人资料库已切换，请保留草稿并重新打开设置。": "The personal library changed. Keep your draft and reopen settings.",
+  "模型设置已在其他设备或窗口修改，请保留草稿并重新读取。": "Model settings changed on another device or window. Keep your draft and reload.",
+  "模型设置存在同步冲突，请保留草稿并先核对完整配置。": "Model settings have a sync conflict. Keep your draft and review the complete configurations.",
+  "设置格式无效，草稿已保留。": "The settings format is invalid. Your draft is kept.",
+  "尚未确认保存结果，请保留草稿并重新读取设置。": "Saving is not confirmed. Keep your draft and reload settings.",
+  "核对模型配置冲突 ·": "Review model configuration conflicts ·",
+  "选择会替换该角色的完整配置和本页修改，其他角色及普通设置的草稿会保留。": "Choosing replaces this role’s entire configuration and edits on this page. Drafts for other roles and preferences are kept.",
+  "重新读取候选": "Reload candidates",
+  "正在读取完整冲突配置…": "Reading complete conflicting configurations…",
+  "请选择一份完整配置。只有确认选择后才会保存。": "Choose a complete configuration. It is saved only after your explicit choice.",
+  "正在提交配置选择…": "Submitting the configuration choice…",
+  "显示密钥": "Show key",
+  "隐藏密钥": "Hide key",
+  "供应商选项": "Provider options",
+  "保留当前已保存配置": "Keep the currently saved configuration",
+  "采用这份完整配置": "Use this entire configuration",
+  "本页草稿（选择后将替换）": "Draft on this page (replaced by your choice)",
+  "本页未保存修改": "Unsaved edits on this page",
+  "当前已保存配置": "Currently saved configuration",
+  "冲突候选": "Conflicting candidate",
+  "正在处理模型配置冲突，请等待确认后再安装更新": "Resolving model configuration conflicts. Wait for confirmation before installing an update.",
+  "设置正在保存，请等待确认后再安装更新": "Settings are being saved. Wait for confirmation before installing an update.",
+  "设置中有未保存或未确认的修改，请先保存、重新读取或放弃修改，再安装更新": "Settings have unsaved or unconfirmed edits. Save, reload, or discard them before installing an update.",
+  "助手": "Assistant",
+  "主管": "Chief",
+  "员工": "Staff",
   '阅读方式': 'Reader',
   '阅读版': 'Reading view',
   '编辑文件': 'Edit file',
@@ -179,7 +224,6 @@ const EN = {
   '员工只读访问': 'Staff read-only access',
   '员工执行与写入': 'Staff execution and write access',
   'OpenCode 会话 ID（选填）': 'OpenCode session ID (optional)',
-  '默认项目目录': 'Default project folder',
   '填写已授权的目录': 'Enter an authorized folder',
   '填写已授权的项目目录': 'Enter a project folder you’ve granted access to',
   '目录授权与绑定': 'Folder access and bindings',
@@ -208,6 +252,7 @@ const EN = {
   '请配置 Assistant 的模型插件': 'Set up the Assistant’s model',
   '检查并自动下载更新': 'Check for updates',
   '正在检查更新…': 'Checking for updates…',
+  '已检查，暂无可用更新': 'Checked. No update available.',
   '准备自动下载…': 'Preparing download…',
   '安装更新': 'Install update',
   '正在安装…': 'Installing…',
@@ -254,6 +299,8 @@ const EN = {
   '任务目录可读，桌面尚未绑定工作区': 'The task list is available. No desktop workspaces are linked yet.',
   '请核对同步中转指向的桌面实例及版本。': 'Check the desktop instance and version configured in the sync relay.',
   '电脑连接成功': 'Connected to the computer',
+  '已收到主机信息，电脑服务尚未验证': 'Host information received. Computer service has not been verified.',
+  '已收到主机信息': 'Host information received',
   '电脑操作失败': 'Computer operation failed',
   '连接电脑失败': 'Couldn’t connect to the computer',
   '主机指纹未能验证': 'Couldn’t verify the host fingerprint',
@@ -262,7 +309,6 @@ const EN = {
   '命令执行失败': 'Couldn’t run the command',
   '生成公钥失败': 'Couldn’t generate a public key',
   '公钥已复制': 'Public key copied',
-  '请先在设置中选定发布项目目录': 'Choose the publishing project folder in Settings first',
   '已有发布正在执行': 'A release is already in progress',
   '测试与 lint': 'Tests and lint',
   '构建': 'Building',
@@ -370,7 +416,6 @@ const EN = {
   '工作区任务': 'Workspace tasks',
   'Staff 执行中…': 'Staff running…',
   'opencode 会话 ID（可留空）': 'opencode session ID (optional)',
-  '默认项目路径（须在下方授权）': 'Default project path (authorize below)',
   '子代理目录权限': 'Staff directory permissions',
   '填写电脑上的绝对路径或 ~/ 路径。子目录可单独设置，优先于上级目录。写入还需要开启上方的修改开关。':
     'Enter absolute or ~/ paths on the computer. Subdirectories can be set separately and take priority. Writing also requires the toggle above.',
@@ -407,7 +452,6 @@ const EN = {
     'Check the SHA256 host fingerprint in the server console or with its administrator. Authorize this phone’s public key on the SSH account, then enter the fingerprint to pair.',
   '执行命令': 'Run command',
   '例如 notepad': 'e.g. notepad',
-  '构建双端内部版': 'Build internal Android and Windows versions',
   '复制': 'Copy',
   '识别中': 'Recognizing',
   '识别中…': 'Recognizing…',
@@ -417,6 +461,8 @@ const EN = {
   '已设置': 'Set',
   '未设置': 'Not set',
   '连接中': 'Connecting',
+  '连接已断开，正在恢复…': 'Connection lost, restoring conversation…',
+  '已完成': 'Completed',
   '连接中…': 'Connecting…',
   '有新版本': 'New version',
   '下载中': 'Downloading',
@@ -707,7 +753,7 @@ const SKIP = [
   '.card-read', '.card-plan', '.card-editor', '#cardBody', '#cardPlan', '#cardEditor',
   '#cardText', '#cardNameInput', '#cardLivePreview', '#cardCrumbs', '.crumb',
   '.card-row', '.card-folder', '.run-text', '.tool-text', '#runRows',
-  'textarea', 'input', 'pre:not(#pcPublishOutput)', 'code', '[contenteditable]', '[translate="no"]', 'iframe',
+  'textarea', 'input', 'pre', 'code', '[contenteditable]', '[translate="no"]', 'iframe',
   '.article', '.drawing', '.pdf-pages', '.bubble-pictures'
 ].join(',');
 
@@ -716,7 +762,7 @@ let writing = false;
 let observer = null;
 const textTranslations = new WeakMap();
 const attributeTranslations = new WeakMap();
-const fieldsWithInterfaceLabels = '#textInput, :is(#settingsSheet, #pcSheet) :is(input, textarea, code)';
+const fieldsWithInterfaceLabels = '#textInput, :is(#settingsSheet, #pcSheet, #modelSettingsConflict) :is(input, textarea, code)';
 
 function skipped(node) {
   const element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;

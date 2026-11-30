@@ -7,6 +7,7 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinProjectExtension
 import com.mindtravel.reduction.buildlogic.GenerateWebAssets
 
 plugins {
+    id("com.mindtravel.reduction.buildlogic")
     id("com.android.application") version "8.7.3" apply false
     id("org.jetbrains.kotlin.android") version "2.0.21" apply false
     id("org.jetbrains.kotlin.jvm") version "2.0.21" apply false
@@ -14,7 +15,7 @@ plugins {
 }
 
 tasks.register("verifyRelease") {
-    dependsOn(":platform:android:verifyConnectionContracts")
+    dependsOn(":platform:android:verifyConnectionContracts", ":platform:android:verifyUpdateContracts", ":data:verifyModelSettingsContract")
     group = "verification"
     description = "Run the Android, desktop and shared contracts required before publication."
     dependsOn("verifyTestLayout", "verifyPluginBoundaries", "verifyModelHarnessStates", ":platform:android:testReleaseUnitTest", ":platform:android:lintRelease",
@@ -26,6 +27,18 @@ gradle.projectsEvaluated {
         dependsOn(subprojects.filter { it.path != ":platform:android" }
             .flatMap { project -> project.tasks.matching { it.name == "test" || it.name == "jvmTest" }.toList() })
     }
+}
+
+tasks.register("compileCiInputs") {
+    group = "build"
+    description = "Compile the release distribution and Android release candidate consumed by the CI compile/freeze producer."
+    dependsOn(":platform:android:assembleRelease", ":platform:windows:installDist")
+}
+
+tasks.register("compileCiDebugInputs") {
+    group = "build"
+    description = "Compile the debug and instrumentation APKs with the CI-selected empty update channel property."
+    dependsOn(":platform:android:assembleDebug", ":platform:android:assembleDebugAndroidTest")
 }
 
 val verifyModelHarnessStates by tasks.registering(Exec::class) {
@@ -43,22 +56,45 @@ val writePluginBoundaryReport by tasks.registering {
     group = "verification"
     description = "Export resolved production dependencies and compiler source roots for plugin isolation."
     dependsOn(":runtime:api:classes", ":plugin:model:adapters:classes", ":runtime:lifecycle:classes", ":runtime:assembly:classes")
+    subprojects.filter { !it.path.startsWith(":dev:checks:") }.forEach { module ->
+        listOf("classes", "jvmMainClasses", "jvmJar", "compileReleaseKotlin", "compileReleaseJavaWithJavac").forEach { name ->
+            module.tasks.findByName(name)?.let { dependsOn(it) }
+        }
+    }
     outputs.file(pluginBoundaryReport)
     outputs.upToDateWhen { false }
     doLast {
-        val modules = listOf(":runtime:api", ":plugin:model:adapters", ":runtime:lifecycle", ":runtime:assembly").map { id ->
-            val module = project(id)
-            val kotlin = module.extensions.getByType<KotlinProjectExtension>()
-            val kotlinMain = kotlin.sourceSets.filterNot { it.name.contains("test", ignoreCase = true) }
+        fun productionSources(module: Project): Pair<List<String>, List<String>> {
+            val kotlinMain = module.extensions.findByType<KotlinProjectExtension>()?.sourceSets
+                ?.filterNot { it.name.contains("test", ignoreCase = true) }.orEmpty()
             val javaMain = module.extensions.findByType<SourceSetContainer>()
                 ?.filterNot { it.name.contains("test", ignoreCase = true) }.orEmpty()
             val roots = (kotlinMain.flatMap { it.kotlin.srcDirs } + javaMain.flatMap { it.java.srcDirs })
                 .map { it.canonicalPath }.distinct().sorted()
-            // Task sources also catch a JavaCompile task supplied files without a SourceSet srcDir.
+            // Include task-supplied Java files as well as declared source sets.
             val javaTaskSources = module.tasks.withType<JavaCompile>()
                 .filterNot { it.name.contains("test", ignoreCase = true) }.flatMap { it.source.files }
             val sources = (kotlinMain.flatMap { it.kotlin.files } + javaMain.flatMap { it.java.files } + javaTaskSources)
+                .filter { it.extension == "kt" || it.extension == "java" }
                 .map { it.canonicalPath }.distinct().sorted()
+            return roots to sources
+        }
+        fun mainClassDirs(module: Project): List<String> {
+            val android = module.file("AndroidManifest.xml").exists() || module.file("src/main/AndroidManifest.xml").exists()
+            val dirs = linkedSetOf<File>()
+            if (!android) module.extensions.findByType<SourceSetContainer>()?.findByName("main")?.output?.classesDirs?.files?.let(dirs::addAll)
+            if (android) dirs += module.file("build/tmp/kotlin-classes/release")
+            if (android) dirs += module.file("build/intermediates/javac/release/compileReleaseJavaWithJavac/classes")
+            if (android) dirs += module.file("build/intermediates/javac/release/classes")
+            if (!android) dirs += module.file("build/classes/kotlin/jvm/main")
+            return dirs.filter { it.exists() }.map { it.canonicalPath }.sorted()
+        }
+        val moduleIds = subprojects.filter { !it.path.startsWith(":dev:checks:") && it.buildFile.isFile }
+            .filter { module -> productionSources(module).second.isNotEmpty() }
+            .map { it.path }.sorted()
+        val modules = moduleIds.map { id ->
+            val module = project(id)
+            val (roots, sources) = productionSources(module)
             val configurations = module.configurations.filter { it.isCanBeResolved &&
                 !it.name.contains("test", ignoreCase = true) &&
                 (it.name.endsWith("compileClasspath", ignoreCase = true) || it.name.endsWith("runtimeClasspath", ignoreCase = true))
@@ -68,14 +104,22 @@ val writePluginBoundaryReport by tasks.registering {
                     "projects" to components.filterIsInstance<ProjectComponentIdentifier>().map { it.projectPath }.filter { it != id }.distinct().sorted(),
                     "libraries" to components.filterIsInstance<ModuleComponentIdentifier>().map { it.group + ":" + it.module }.distinct().sorted())
             }
-            val classes = module.extensions.getByType<SourceSetContainer>().getByName("main").output.classesDirs.files
             mapOf("id" to id, "directory" to module.projectDir.canonicalPath, "sourceRoots" to roots, "sourceFiles" to sources,
-                "configurations" to configurations, "classDirectories" to classes.map { it.canonicalPath }.sorted())
+                "configurations" to configurations, "classDirectories" to mainClassDirs(module))
         }
+        // Ownership follows registered production projects and their actual compiler inputs.
+        // New modules and custom/generated source roots need no checker-side directory list.
+        val sourceOwners = subprojects.filter { !it.path.startsWith(":dev:checks:") && it.buildFile.isFile }
+            .sortedBy { it.path }.map { module ->
+                val (roots, sources) = productionSources(module)
+                mapOf("id" to module.path, "directory" to module.projectDir.canonicalPath,
+                    "sourceRoots" to roots, "sourceFiles" to sources)
+            }
         val file = pluginBoundaryReport.get().asFile
         file.parentFile.mkdirs()
         file.writeText(JsonOutput.prettyPrint(JsonOutput.toJson(mapOf("schema" to 1,
-            "repository" to rootProject.projectDir.canonicalPath, "modules" to modules))))
+            "repository" to rootProject.projectDir.canonicalPath, "modules" to modules,
+            "sourceOwners" to sourceOwners))))
     }
 }
 val verifyPluginBoundaries by tasks.registering(Exec::class) {
@@ -87,6 +131,7 @@ val verifyPluginBoundaries by tasks.registering(Exec::class) {
         pluginBoundaryReport.get().asFile.absolutePath)
     doLast {
         exec { commandLine("node", "--test", "dev/checks/integration/module-boundaries.test.mjs") }
+        exec { commandLine("node", "--test", "dev/checks/integration/module-report-coverage.test.mjs") }
     }
 }
 
@@ -144,6 +189,7 @@ val verifyWorkflowDocs by tasks.registering(Exec::class) {
 
 val verifyActivityView by tasks.registering(Exec::class) {
     dependsOn(installActivityCompiler, verifyWorkflowDocs, assembleWebAssets)
+    dependsOn(":plugin:standard:cards:format:prepareCardBrowserDependencies")
     workingDir("dev/build/activity-view")
     environment("REDUCTION_WEB_ASSETS", rootProject.layout.buildDirectory.dir("generated/webAssets").get().asFile.absolutePath)
     commandLine("node", "check.mjs")

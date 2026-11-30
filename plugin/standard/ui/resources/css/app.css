@@ -165,7 +165,6 @@
   @media (min-width: 700px) {
     #runProgress:not(.ledger-full) { max-height: 62vh; }
   }
-  #pcPublishOutput { white-space: pre-wrap; overflow-wrap: anywhere; }
   .agent-activity::before {
     content: "";
     display: inline-block;
@@ -1416,32 +1415,6 @@ html.desktop-client .app #runProgress:not(.ledger-full) {
 
 
 
-.user-question-notice {display:block;width:100%;padding:9px 12px;text-align:left;color:var(--text);background:var(--panel);border:0;border-bottom:1px solid var(--border)}
-.user-question-notice[hidden] {display:none}
-.user-question {display:grid;gap:8px;padding:12px 0;border-block:1px solid var(--border)}
-.user-question p {margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
-.user-question p:empty {display:none}
-.user-question textarea,.question-inbox select {box-sizing:border-box;width:100%}
-.user-question-notice>button {margin-inline-start:12px}
-.user-question-notice .user-question {border:0;padding-bottom:0}
-.user-question-notice .user-question p:not([role=status]) {max-height:5em;overflow:auto}
-
-.task-question-list {margin:0 0 12px;padding:8px 0;border-bottom:1px solid var(--border)}
-.task-question-list h3,.task-question-list h4,.task-question-list p {margin:4px 0}
-.task-question-list h4,.task-question-list p {color:var(--muted);font-size:.8rem;font-weight:normal}
-.task-question-list ul {list-style:none;padding:0;margin:0}
-.task-question-list li button {width:100%;display:grid;grid-template-columns:7px minmax(0,1fr) auto;align-items:center;gap:10px;min-height:40px;padding:6px 3px;border:0;border-bottom:1px solid var(--border);background:transparent;text-align:start;color:var(--text)}
-.task-question-list li button::before {content:'';width:7px;height:7px;border-radius:50%;background:#c79b35}
-.question-description {display:block;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.5}
-.question-description .question-workspace {font-weight:600}
-.task-question-list .question-description {font-size:.92rem}
-.task-question-list li strong {font-size:.92rem;font-weight:550}
-.task-question-list h4 {margin-top:12px}
-.task-question-list li button:focus-visible,.task-question-list li button:hover {background:var(--panel)}
-.task-question-list li small {color:var(--muted);font-size:.78rem}
-
-.task-inbox>summary {padding:8px 2px;cursor:pointer;font-weight:600}
-.task-inbox[open]>summary {border-bottom:1px solid var(--border)}
 #runRows[hidden] {display:none}
 
 #textMode {position:relative}

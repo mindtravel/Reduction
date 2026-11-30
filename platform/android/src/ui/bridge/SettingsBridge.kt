@@ -24,14 +24,23 @@ class SettingsBridge(
         com.mindtravel.reduction.core.settings.ModelProfileResolver.preview(
             role, draft, try { pairedModels() } catch (_: Exception) { null })
 
-    fun saveSettings(json: String): Boolean = runCatching {
-        settings.saveEdit(json)
-        // The values are not logged: they include the API key.
-        journal?.action("settings.save")
-        true
-    }.getOrElse {
-        Logs.add("saveSettings failed: ${it.message}")
-        false
+    fun saveSettings(json: String): String {
+        val result = try { settings.saveEdit(json) } catch (failure: Exception) {
+            com.mindtravel.reduction.core.settings.SettingsSaveReceipt.capture { throw failure }
+        }
+        val receipt = org.json.JSONObject(result)
+        if (receipt.opt("ok") == true) journal?.action("settings.save")
+        else Logs.add("saveSettings failed: " + receipt.optString("code", "unavailable"))
+        return result
+    }
+
+    fun modelSettingsConflict(raw: String): String {
+        val result = try { settings.modelSettingsConflict(raw) } catch (failure: Exception) {
+            com.mindtravel.reduction.core.settings.SettingsSaveReceipt.capture { throw failure }
+        }
+        if (org.json.JSONObject(result).opt("ok") == true && org.json.JSONObject(raw).optString("mode") == "resolve")
+            journal?.action("settings.model_conflict.resolve")
+        return result
     }
 
     fun loadHistory(): String = conversation.historyJson()

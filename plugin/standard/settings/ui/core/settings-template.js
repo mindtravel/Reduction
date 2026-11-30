@@ -72,7 +72,6 @@ export const DEFAULT_SETTINGS = Object.freeze({
   "opencodeEnabled": false,
   "opencodeWriteEnabled": false,
   "opencodeSessionId": "",
-  "pcProject": "",
   "promptLibrary": {
     "versions": [],
     "assistantId": ""

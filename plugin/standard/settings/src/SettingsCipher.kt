@@ -5,11 +5,11 @@ import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** The host owns the key; only authenticated ciphertext is stored as device metadata. */
-class SettingsCipher(private val key: SecretKey) {
+/** The host owns the wrapping key for local metadata and shared model records at rest. */
+class SettingsCipher(private val key: SecretKey) : com.mindtravel.reduction.personal.PersonalModelSettingsCipher {
     private val context = "reduction-device-settings-v1".toByteArray(Charsets.UTF_8)
 
-    fun seal(value: String): String {
+    override fun seal(value: String): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)
         cipher.updateAAD(context)
@@ -17,7 +17,7 @@ class SettingsCipher(private val key: SecretKey) {
         return Base64.getEncoder().encodeToString(cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8)))
     }
 
-    fun open(value: String): String {
+    override fun open(value: String): String {
         val bytes = Base64.getDecoder().decode(value)
         require(bytes.size >= 28) { "本机设置密文不完整" }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")

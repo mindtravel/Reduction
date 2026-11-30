@@ -21,7 +21,8 @@ class OpenCodeHarness(
     private val privateRoots: List<File> = emptyList(),
     private val platform: OpenCodePlatform = OpenCodePlatform.installed()
 ) {
-    private val root = File(data, "opencode")
+    private val directories = OpenCodeDirectories(data, privateRoots, platform)
+    private val root = directories.root
     private val driver by lazy {
         checkNotNull(javaClass.getResourceAsStream("/harness/opencode.py"))
             .bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -30,12 +31,12 @@ class OpenCodeHarness(
     fun tools(): List<ChatTool> = listOf(object : ChatTool {
         override val spec = ToolSpec("opencode",
             "在独立 OpenCode 会话中执行任务。start 返回运行编号，status 分页读取结果，stop 停止该运行。" +
-                "OpenCode 使用自己的模型和登录。目录须来自宿主授权，write 默认 false。", listOf(
+                "OpenCode 使用自己的模型和登录。默认使用软件内部工作区，外部目录须来自宿主授权，write 默认 false。", listOf(
                 ToolParam("action", "操作", true, listOf("start", "status", "stop")),
                 ToolParam("request", "start 的 UUID 请求编号，重试同一请求沿用该编号", false),
                 ToolParam("prompt", "start 的任务正文", false),
-                ToolParam("directory", "start 使用的已授权目录，省略时使用默认项目目录", false),
-                ToolParam("write", "允许修改已授权的读写目录", false, jsonType = JsonType.Boolean),
+                ToolParam("directory", "start 使用的已授权外部目录，省略时由软件管理内部工作区", false),
+                ToolParam("write", "允许写入本次工作区，外部目录仍须具有读写授权", false, jsonType = JsonType.Boolean),
                 ToolParam("session", "续用的 OpenCode 会话编号，留空创建新会话", false),
                 ToolParam("run", "status 或 stop 使用 start 返回的运行编号", false),
                 ToolParam("offset", "status 续读使用上一页的 nextOffset", false, jsonType = JsonType.Integer),
@@ -55,12 +56,7 @@ class OpenCodeHarness(
                 else -> throw IllegalArgumentException("未知的 OpenCode 操作")
             }
             val result = invoke(request)
-            if (action == "status") {
-                val directory = platform.localPath(result.getString("directory")).canonicalFile
-                if (settings().agentDirectories.none { platform.localPath(it.path).canonicalFile == directory })
-                    throw ToolProblem("permission", "OpenCode 运行目录的读取授权已撤销")
-            }
-            ToolExecution(result.toString())
+            ToolExecution(directories.visibleResult(result, settings(), stopping = action == "stop").toString())
         }
     })
 
@@ -69,26 +65,17 @@ class OpenCodeHarness(
         val cfg = settings()
         val prompt = args.getString("prompt")
         require(prompt.isNotBlank() && prompt.length <= 32000) { "OpenCode 任务正文须为 1 至 32000 字符" }
-        val requested = args.optString("directory", cfg.pcProject)
-        require(requested.isNotBlank()) { "请选择已授权的 OpenCode 目录" }
-        val directory = platform.localPath(requested).canonicalFile
-        val grant = cfg.agentDirectories.singleOrNull { platform.localPath(it.path).canonicalFile == directory }
-            ?: throw ToolProblem("permission", "OpenCode 目录尚未获得宿主授权")
         val write = args.opt("write") ?: false
         require(write is Boolean) { "OpenCode write 须为布尔值" }
-        if (write && !grant.writable) throw ToolProblem("permission", "OpenCode 目录当前为只读")
-        require(directory.isDirectory) { "OpenCode 授权目录不可用" }
-        val nested = (cfg.agentDirectories.map { platform.localPath(it.path).canonicalFile } + privateRoots.map { it.canonicalFile })
-            .filter { it != directory && it.toPath().startsWith(directory.toPath()) }.distinct()
-        if (privateRoots.any { directory.toPath().startsWith(it.canonicalFile.toPath()) })
-            throw ToolProblem("permission", "OpenCode 不能使用应用私有目录作为项目")
+        val selected = directories.select(args.optString("directory", ""), cfg, write)
         val timeout = args.opt("timeout") ?: 600
         require(timeout is Int && timeout in 10..3600) { "OpenCode 超时须为 10 至 3600 秒" }
         val session = args.optString("session", cfg.opencodeSessionId)
         require(session.isEmpty() || session.matches(Regex("ses_[A-Za-z0-9]+"))) { "OpenCode 会话编号无效" }
         return JSONObject().put("action", "start").put("request", UUID.fromString(args.getString("request")).toString())
-            .put("prompt", prompt).put("directory", directory.path).put("write", write).put("session", session)
-            .put("timeout", timeout).put("excluded", JSONArray(nested.map { it.path })).put("driver", driver)
+            .put("prompt", prompt).put("directory", selected.directory.path).put("managedWorkspace", selected.managed)
+            .put("write", write).put("session", session)
+            .put("timeout", timeout).put("excluded", JSONArray(selected.excluded.map { it.path })).put("driver", driver)
             .apply { System.getenv("REDUCTION_OPENCODE_EXECUTABLE")?.takeIf(String::isNotBlank)?.let { put("executable", it) } }
     }
 
@@ -114,6 +101,7 @@ class OpenCodeHarness(
     }
 
     @Synchronized private fun invoke(request: JSONObject): JSONObject {
+        directories.prepareRoot()
         request.put("root", root.absolutePath)
         val python = listOf("/usr/bin/python3", "-I", "-c", driver)
         val command = platform.linuxCommand(python, rootDirectory = false)
@@ -129,7 +117,7 @@ class OpenCodeHarness(
                 throw ToolProblem("timeout", "OpenCode 控制请求超时，请使用原请求或运行编号查询")
             }
             val result = JSONObject(output.get(2, TimeUnit.SECONDS))
-            if (result.has("error") && !result.has("run")) throw ToolProblem("executor_error", result.getString("error"))
+            if (result.has("error") && !result.has("run")) throw ToolProblem("executor_error", directories.hiddenMessage(result.getString("error")))
             return result
         } finally {
             if (process.isAlive) process.destroyForcibly()

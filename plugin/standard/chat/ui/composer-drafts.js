@@ -23,11 +23,13 @@ function versioned(raw) {
 }
 
 export class ComposerDrafts {
-  constructor(storage, observe = () => false, pageInstanceId = identity()) {
+  constructor(storage, observe = () => false, pageInstanceId = identity(), options = {}) {
     this.storage=storage; this.pageInstanceId=pageInstanceId;
+    this.recover=options.recover===true; this.defer=options.defer===true;
     this.observe=observation=>{try{return Promise.resolve(observe(observation)).catch(()=>false);}catch{return Promise.resolve(false);}};
     this.history=[]; this.selected=null; this.copies=new Map(); this.draft='';
     this.draftId=identity(); this.revision=identity(); this.pending=[]; this.confirmed=new Map(); this.pumping=null;
+    this.flushTimer=null; this.saveTimer=null; this.dirty=false; this.warning=''; this.digestText=null; this.digestValue='';
     let source='empty_local_storage';
     try {
       const current=storage.getItem(storageKey);
@@ -49,7 +51,8 @@ export class ComposerDrafts {
       }
     } catch(error) {
       this.observe(this.metadata('failed',this.revision,this.payload(),source,{operation:'restore',reason:error.name||'storage_unavailable'}));
-      throw error;
+      if(!this.recover) throw error;
+      this.warning='草稿损坏或暂不可读，已打开空草稿并保留原文件';
     }
     this.flushDiagnostics();
     this.observe(this.metadata('restored',this.revision,this.payload(),source));
@@ -63,18 +66,22 @@ export class ComposerDrafts {
   payload() { return {draft:this.draft,selected:this.selected,copies:[...this.copies]}; }
   metadata(event,revision,payload,source='local_storage',extra={}) {
     const text=payloadText(payload);
+    if(text!==this.digestText){this.digestText=text;this.digestValue=sha256Text(text);}
     return {eventId:identity(),event,draftId:this.draftId,revision,pageInstanceId:this.pageInstanceId,source,
-      sha256:sha256Text(text),digestScope:'business_payload',length:text.length,persisted:event!=='failed',
+      sha256:this.digestValue,digestScope:'business_payload',length:text.length,persisted:event!=='failed',
       atUtc:new Date().toISOString(),...extra};
   }
 
   save() {
+    if(this.saveTimer!==null){clearTimeout(this.saveTimer);this.saveTimer=null;}
+    this.dirty=false;
     const revision=identity(),payload=this.payload();
     try {
       const current=this.storage.getItem(storageKey);
       const persisted=current===null?[]:versioned(current).diagnostic.pending;
       const combined=[],seen=new Set();
       for(const receipt of [...persisted,...this.pending]) {
+        if(receipt?.draftId===this.draftId && receipt?.event==='saved') continue;
         const fingerprint=JSON.stringify(receipt),key=String(receipt?.eventId)+'/'+fingerprint;
         if(seen.has(key) || this.confirmed.get(receipt?.eventId)===fingerprint) continue;
         seen.add(key);combined.push(receipt);
@@ -85,11 +92,46 @@ export class ComposerDrafts {
       this.storage.setItem(storageKey,encoded);
       if(this.storage.getItem(storageKey)!==encoded) throw Object.assign(Error('Draft storage readback did not match'),{name:'DraftReadbackMismatch'});
       this.revision=revision; this.pending=pending;
-      this.flushDiagnostics();
+      if(this.defer) this.scheduleFlush(1500); else this.flushDiagnostics();
     } catch(error) {
       this.observe(this.metadata('failed',revision,payload,'local_storage',{operation:'save',reason:error.name||'storage_unavailable'}));
       throw error;
     }
+  }
+
+  requestSave() {
+    if(!this.defer){this.save();return;}
+    this.dirty=true;
+    if(this.flushTimer!==null){clearTimeout(this.flushTimer);this.flushTimer=null;}
+    if(this.saveTimer!==null)clearTimeout(this.saveTimer);
+    this.saveTimer=setTimeout(()=>{this.saveTimer=null;this.flushSave();},350);
+    this.saveTimer?.unref?.();
+  }
+
+  flushSave() {
+    if(this.saveTimer!==null){clearTimeout(this.saveTimer);this.saveTimer=null;}
+    if(!this.dirty)return;
+    this.dirty=false;
+    try{this.save();}catch(_){}
+  }
+
+  persistNow() {
+    if(this.saveTimer!==null){clearTimeout(this.saveTimer);this.saveTimer=null;}
+    this.dirty=false;
+    return this.save();
+  }
+
+  scheduleFlush(delay=1500) {
+    if(this.flushTimer!==null)clearTimeout(this.flushTimer);
+    this.flushTimer=setTimeout(()=>{this.flushTimer=null;this.flushDiagnostics();},delay);
+    this.flushTimer?.unref?.();
+    return this.flushTimer;
+  }
+
+  flushNow() {
+    if(this.dirty){try{this.persistNow();}catch(_){}}
+    if(this.flushTimer!==null){clearTimeout(this.flushTimer);this.flushTimer=null;}
+    return this.flushDiagnostics();
   }
 
   // Never rewrite business payload asynchronously to remove an acknowledgement. Compact confirmed metadata on the next atomic save.
@@ -124,7 +166,7 @@ export class ComposerDrafts {
     if(this.selected===null)this.draft=value;
     else if(value===this.history.find(message=>message.id===this.selected).content)this.copies.delete(this.selected);
     else this.copies.set(this.selected,value);
-    this.save();
+    this.requestSave();
   }
   move(direction) {
     const index=this.selected===null?this.history.length:this.history.findIndex(message=>message.id===this.selected);
@@ -135,6 +177,7 @@ export class ComposerDrafts {
   }
   accepted() {
     if(this.selected!==null)this.copies.delete(this.selected);
-    this.selected=null;this.draft='';this.save();
+    this.selected=null;this.draft='';
+    if(this.defer){try{this.persistNow();}catch(_){}} else this.save();
   }
 }

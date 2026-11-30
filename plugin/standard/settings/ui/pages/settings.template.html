@@ -1,5 +1,5 @@
   <div class="backdrop hidden" id="settingsBackdrop"></div>
-  <div class="sheet hidden" id="settingsSheet" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+  <div class="sheet hidden" id="settingsSheet" data-model-state="Closed" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
     <div class="sheet-header">
       <div class="sheet-title" id="settingsTitle">设置</div>
       <button type="button" class="primary-btn" id="saveSettings">保存</button>
@@ -34,6 +34,10 @@
       </fieldset>
       <fieldset class="settings-group">
         <legend>模型</legend>
+        <p class="settings-help">三个角色的服务、模型、API 地址和保存的密钥会随个人资料库加密同步。配置完整不代表已经联网调用成功。</p>
+        <p id="modelSettingsMessage" class="settings-help" role="status" aria-live="polite"></p>
+        <button type="button" id="reloadModelSettings" class="secondary-btn">重新读取设置</button>
+        <button type="button" id="discardSettingsDraft" class="secondary-btn" disabled>放弃本页修改</button>
         <div class="settings-models">
           <details class="plugin-config" data-model-role="assistant" open>
             <summary><strong>助手 · 汇报和对话</strong><span class="plugin-status"></span></summary>
@@ -46,7 +50,7 @@
               </div>
             </div>
           </details>
-          <details class="plugin-config" data-model-role="chief" data-platform="desktop">
+<details class="plugin-config" data-model-role="chief">
             <summary><strong>主管 · 总管工作区</strong><span class="plugin-status"></span></summary>
             <div class="settings-fields">
               <label class="field settings-wide"><span>服务</span><select id="chiefProfile"></select></label>
@@ -99,10 +103,6 @@
             <label id="opencodeSessionSettings" class="field" hidden>
               <span>OpenCode 会话 ID（选填）</span>
               <input id="opencodeSessionInput" placeholder="ses_..." autocomplete="off" />
-            </label>
-            <label class="field settings-wide">
-              <span>默认项目目录</span>
-              <input id="pcProjectInput" placeholder="填写已授权的目录" autocomplete="off" />
             </label>
             <details class="settings-directories settings-wide">
               <summary>目录授权与绑定</summary>
@@ -161,3 +161,15 @@
     </div>
   </div>
 
+
+  <link rel="stylesheet" href="./css/model-settings-conflicts.css" />
+  <dialog id="modelSettingsConflict" data-state="Closed" class="model-conflict-dialog" aria-labelledby="modelConflictTitle" aria-describedby="modelConflictHelp">
+    <header><h2 id="modelConflictTitle">核对模型配置冲突 · <span id="modelConflictRole"></span></h2>
+      <button type="button" class="icon-btn" id="modelConflictClose" aria-label="关闭">×</button></header>
+    <div class="model-conflict-body">
+      <p id="modelConflictHelp">选择会替换该角色的完整配置和本页修改，其他角色及普通设置的草稿会保留。</p>
+      <p id="modelConflictMessage" role="status" aria-live="polite"></p>
+      <div id="modelConflictChoices"></div>
+    </div>
+    <footer><button type="button" id="modelConflictReload" class="secondary-btn">重新读取候选</button></footer>
+  </dialog>

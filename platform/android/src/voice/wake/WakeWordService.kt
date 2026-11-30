@@ -18,6 +18,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import android.os.Handler
 import android.os.Looper
+import com.mindtravel.reduction.hardware.audio.AudioSessionPolicy
 import com.mindtravel.reduction.hardware.audio.HeadsetMicController
 import com.mindtravel.reduction.hardware.audio.WarmHeadsetInput
 import java.util.concurrent.Executors
@@ -124,7 +125,7 @@ class WakeWordService : Service() {
         detector?.stop()
         routeStaff.execute {
             WarmHeadsetInput.close()
-            if (!destroyed && input == WakeMicrophone.Input.HEADSET) WarmHeadsetInput.open(applicationContext)
+            if (!destroyed && input == WakeMicrophone.Input.HEADSET) WarmHeadsetInput.open(applicationContext, AppCore.get(this).audioSessions)
             main.post {
                 if (!destroyed && generation == routeGeneration) {
                     changingRoute = input == WakeMicrophone.Input.CONNECTING
@@ -144,6 +145,8 @@ class WakeWordService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // A foreground microphone service is a legal capture context even with no visible activity.
+        AppCore.get(this).audioSessions.foregroundAllowed = true
         if (intent?.action == ACTION_STOP) {
             settings.update { it.copy(wakeWordEnabled = false) }
             stopSelf()
@@ -187,7 +190,7 @@ class WakeWordService : Service() {
     private fun startDetector() {
         updateNotification("正在监听“$listeningPhrase”")
         val current = detector ?: WakeWordDetector(
-            capture = AppCore.get(this).newMicrophone(),
+            capture = AppCore.get(this).microphone(AudioSessionPolicy.Owner.WAKE),
             phrase = listeningPhrase,
             model = KeywordSpotterModel(this, KeywordSpotterModel.Language.ENGLISH),
             onWake = {

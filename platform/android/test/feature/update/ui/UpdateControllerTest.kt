@@ -14,6 +14,7 @@ import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
+import org.junit.AfterClass
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -51,12 +52,16 @@ class UpdateControllerTest {
 
     internal inner class Fixture(patch: ByteArray? = null, advertised: Int = 2) : AutoCloseable {
         val folder = temporary.newFolder()
+        val sequence = java.util.UUID.randomUUID().toString()
         val host = Host(folder)
         val bytes = ByteArray(120_000) { 34 }
-        val requests = mutableListOf<String>()
-        val events = mutableListOf<NativeEvent>()
+        val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val events = java.util.concurrent.CopyOnWriteArrayList<NativeEvent>()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         var assetChecks = 0
+        var manifestStatus = 200
+        var beforeManifest: () -> Unit = {}
+        var onEvent: (NativeEvent) -> Unit = {}
         val manifest = JSONObject().put("versionName", "9.0.2").put("versionCode", advertised)
             .put("apk", "Reduction-v9.0.2.apk").put("sha256", digest(bytes)).apply {
                 if (patch != null) put("patch", JSONObject().put("fromVersionCode", 1)
@@ -66,18 +71,24 @@ class UpdateControllerTest {
             val request = chain.request()
             requests += request.url.encodedPath
             val body = when {
-                request.url.encodedPath.endsWith("manifest.json") -> manifest.toString().toByteArray()
+                request.url.encodedPath.endsWith("manifest.json") -> {
+                    beforeManifest()
+                    manifest.toString().toByteArray()
+                }
                 request.url.encodedPath.endsWith("patch-1-2.bin") -> checkNotNull(patch)
                 request.url.encodedPath.endsWith("Reduction-v9.0.2.apk") -> bytes
                 else -> error("Unexpected update request")
             }
-            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("fixture")
+            val code = if (request.url.encodedPath.endsWith("manifest.json")) manifestStatus else 200
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("fixture")
                 .body(body.toResponseBody()).build()
         }.build())
-        fun controller(manifestUrl: String = "https://updates.fixture.invalid/Reduction/manifest.json") =
+        fun controller(manifestUrl: String = "https://updates.fixture.invalid/Reduction/manifest.json",
+                       main: CoroutineDispatcher = Dispatchers.Unconfined,
+                       io: CoroutineDispatcher = Dispatchers.Unconfined) =
             UpdateController(host, client, { _, _ -> assetChecks++; false },
-            object : EventSink { override fun emit(event: NativeEvent) { events += event } },
-            scope, Dispatchers.Unconfined, Dispatchers.Unconfined, manifestUrl = manifestUrl)
+            object : EventSink { override fun emit(event: NativeEvent) { events += event; onEvent(event) } },
+            scope, main, io, manifestUrl = manifestUrl)
         override fun close() { scope.cancel() }
     }
 
@@ -133,7 +144,10 @@ class UpdateControllerTest {
             assertNull(UpdateStateStore(f.host.updateDirectory()).read())
             edge("U13", "Installed")
             val output = File(System.getenv("REDUCTION_UPDATE_EVIDENCE_DIR") ?: "build/reports/update-controller").apply { mkdirs() }
-            File(output, "controller.json").writeText(JSONObject().put("status", "passed")
+            File(output, "controller.json").writeText(JSONObject().put("schema", 1)
+                .put("producer", "UpdateControllerTest")
+                .put("testTask", System.getProperty("reduction.updateEvidenceTask", "unbound"))
+                .put("status", "passed")
                 .put("transitions", trace).put("explicitInstallCalls", f.host.installAttempts).toString(2))
         }
     }
@@ -201,6 +215,120 @@ class UpdateControllerTest {
         }
     }
 
+    @Test fun manualCurrentChecksReportSuccessForEqualAndLowerChannelCodes() {
+        for (installed in listOf(1L, 2L)) Fixture(advertised = 1).use { f ->
+            f.host.installed = installed
+            val controller = f.controller()
+            val id = if (installed == 1L) "manual-equal" else "manual-lower"
+            feedback(f, controller, id, manual = true)
+            assertEquals("up-to-date", controller.state())
+            assertTrue(f.events.none { it is NativeEvent.UpdateError })
+            assertEquals(1, f.assetChecks)
+            assertEquals(listOf("/Reduction/manifest.json"), f.requests.toList())
+            assertEquals(0, f.host.installAttempts)
+        }
+    }
+
+    @Test fun automaticChecksStayQuietAndManualChecksCanBeRepeated() {
+        Fixture(advertised = 1).use { f ->
+            val controller = f.controller()
+            feedback(f, controller, "manual-before-auto", manual = true)
+            assertEquals("up-to-date", controller.state())
+            feedback(f, controller, "auto-after-manual", manual = false)
+            assertEquals("idle", controller.state())
+            assertTrue(f.events.none { it is NativeEvent.UpdateError ||
+                it is NativeEvent.UpdateState && it.state == "up-to-date" })
+            feedback(f, controller, "manual-again", manual = true)
+            assertEquals("up-to-date", controller.state())
+            assertEquals(0, f.host.installAttempts)
+            assertTrue(f.requests.all { it.endsWith("manifest.json") })
+        }
+    }
+
+    @Test fun manualFailureCannotLookLikeSuccessAndCanRecover() {
+        Fixture(advertised = 1).use { f ->
+            val controller = f.controller()
+            f.manifestStatus = 503
+            feedback(f, controller, "manual-error", manual = true)
+            assertEquals("error", controller.state())
+            assertTrue(f.events.filterIsInstance<NativeEvent.UpdateError>().single().message.contains("HTTP 503"))
+            feedback(f, controller, "auto-error", manual = false)
+            assertEquals("error", controller.state())
+            assertTrue(f.events.none { it is NativeEvent.UpdateError })
+            f.manifestStatus = 200
+            feedback(f, controller, "manual-recovered", manual = true)
+            assertEquals("up-to-date", controller.state())
+            assertEquals(0, f.host.installAttempts)
+        }
+    }
+
+    @Test fun repeatedManualChecksKeepVerifiedUpdatesReady() {
+        Fixture().use { f ->
+            f.controller().check()
+            val store = UpdateStateStore(f.host.updateDirectory())
+            val saved = requireNotNull(store.read())
+            val bytes = store.apk(saved).readBytes()
+            val controller = f.controller()
+            for (id in listOf("ready-restored", "ready-rechecked", "ready-network-fallback")) {
+                if (id == "ready-network-fallback") f.manifestStatus = 503
+                feedback(f, controller, id, manual = true)
+                assertEquals("ready", controller.state())
+                assertEquals(saved.versionName, controller.version())
+                assertArrayEquals(bytes, store.apk(requireNotNull(store.read())).readBytes())
+                assertEquals(0, f.host.installAttempts)
+            }
+            assertEquals(1, f.requests.count { it.endsWith(".apk") })
+        }
+    }
+
+    @Test fun manualRequestsJoinTheCurrentAutomaticCheck() = joinedCheck("joined-current", 1, 200, "up-to-date")
+
+    @Test fun joinedManualRequestsReceiveTheAutomaticChecksFailure() = joinedCheck("joined-error", 1, 503, "error")
+
+    @Test fun repeatedManualRequestsDoNotStartParallelDownloads() = joinedCheck("joined-ready", 2, 200, "ready")
+
+    private fun joinedCheck(id: String, advertised: Int, status: Int, expected: String) {
+        Fixture(advertised = advertised).use { f ->
+            val entered = java.util.concurrent.CountDownLatch(1)
+            val release = java.util.concurrent.CountDownLatch(1)
+            val completed = java.util.concurrent.CountDownLatch(1)
+            val dispatcher = java.util.concurrent.Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+            f.manifestStatus = status
+            f.beforeManifest = {
+                entered.countDown()
+                check(release.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            }
+            f.onEvent = { event ->
+                if (event is NativeEvent.UpdateState && event.state in setOf("idle", "up-to-date", "ready", "error"))
+                    completed.countDown()
+            }
+            val controller = f.controller(main = dispatcher, io = Dispatchers.IO)
+            try {
+                controller.onForeground()
+                assertTrue(entered.await(3, java.util.concurrent.TimeUnit.SECONDS))
+                val bridge = com.mindtravel.reduction.ui.bridge.UpdateBridge(controller)
+                repeat(3) { bridge.check() }
+                runBlocking(dispatcher) { } // A queue barrier observes all three manual entries before the response.
+                val pending = JSONObject().put("state", controller.state()).put("requests", f.requests.size).put("manualRequests", 3)
+                release.countDown()
+                assertTrue(completed.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                runBlocking(dispatcher) { } // Include the error event emitted after the terminal state.
+                saveFeedback(f, controller, id, "idle", manual = true, requests = f.requests.toList(), joined = pending)
+                assertEquals("checking", pending.getString("state"))
+                assertEquals(1, pending.getInt("requests"))
+                assertEquals(expected, controller.state())
+                assertEquals(if (status == 200) 0 else 1, f.events.filterIsInstance<NativeEvent.UpdateError>().size)
+                assertEquals(1, f.requests.count { it.endsWith("manifest.json") })
+                assertEquals(if (advertised > 1 && status == 200) 1 else 0, f.requests.count { it.endsWith(".apk") })
+                assertEquals(0, f.host.installAttempts)
+            } finally {
+                release.countDown()
+                f.scope.cancel()
+                dispatcher.close()
+            }
+        }
+    }
+
     @Test fun disabledChannelNeverChecksRestoresOrInstallsEvenWithAVerifiedCachedApk() {
         Fixture().use { f ->
             val enabled = f.controller()
@@ -224,7 +352,7 @@ class UpdateControllerTest {
             assertEquals(0, f.host.installAttempts)
             assertArrayEquals(before, receipt.readBytes())
 
-            disabled.check(userInitiated = true)
+            feedback(f, disabled, "no-channel", manual = true)
             assertEquals("当前版本未配置更新地址，无法检查更新",
                 f.events.filterIsInstance<NativeEvent.UpdateError>().single().message)
             disabled.install()
@@ -232,6 +360,38 @@ class UpdateControllerTest {
             assertTrue(f.requests.isEmpty())
             assertEquals(0, f.host.installAttempts)
             assertArrayEquals(before, receipt.readBytes())
+        }
+    }
+
+    private fun feedback(f: Fixture, controller: UpdateController, id: String, manual: Boolean) {
+        val before = controller.state()
+        val offset = f.requests.size
+        f.events.clear()
+        if (manual) com.mindtravel.reduction.ui.bridge.UpdateBridge(controller).check() else controller.check()
+        saveFeedback(f, controller, id, before, manual, f.requests.drop(offset))
+    }
+
+    private fun saveFeedback(f: Fixture, controller: UpdateController, id: String, before: String,
+                             manual: Boolean, requests: List<String>, joined: JSONObject? = null) {
+        val events = f.events.map { event ->
+            JSONObject().put("wire", event.wire).put("arguments", JSONArray(event.arguments.toList()))
+        }
+        feedbackCases += JSONObject().put("id", id).put("sequence", f.sequence).put("before", before).put("manual", manual)
+            .put("state", controller.state()).put("version", controller.version())
+            .put("events", JSONArray(events)).put("requests", JSONArray(requests))
+            .put("installedCode", f.host.installed).put("channelCode", f.manifest.getInt("versionCode"))
+            .put("installAttempts", f.host.installAttempts).putOpt("joined", joined)
+    }
+
+    companion object {
+        private val feedbackCases = java.util.concurrent.CopyOnWriteArrayList<JSONObject>()
+
+        @JvmStatic @AfterClass fun saveManualFeedback() {
+            val output = File(System.getenv("REDUCTION_UPDATE_EVIDENCE_DIR") ?: "build/reports/update-controller").apply { mkdirs() }
+            File(output, "manual-feedback.json").writeText(JSONObject().put("schema", 1)
+                .put("producer", "UpdateControllerTest")
+                .put("testTask", System.getProperty("reduction.updateEvidenceTask", "unbound"))
+                .put("cases", JSONArray(feedbackCases)).toString(2))
         }
     }
 

@@ -9,7 +9,7 @@ Assistant、Chief 和 Staff 共用 `search_cards(query, offset)` 与 `read_card(
 | 角色 | tools.json 角色 | 发行版默认能力 | 实际入口与可用资料 |
 | --- | --- | --- | --- |
 | 对话助手 Assistant | `assistant` | `delegate_task` | 这是宿主委派通道的配置键。对话模型使用 `send_request(chief, message)` 交需求；跨区制卡可用 `use_reply` 选取已交付的汇报，宿主装入有版本的原文、`read_result(reply_ref)` 看结果、`read_card(card_ref)` 读指定卡片。Assistant 总结 Chief 回复，并带回原交付链接和待回答的问题。 |
-| 工作区 Chief | `chief` | 无 | 规划时通过 `submit_plan` 提交分工。计划可显式指定执行角色；未指定时单节点由 Chief 使用工作区工具执行，多节点由 Staff 执行，Chief 通过 `submit_report` 交付结果。出现可分页的资料时提供 `read_material`。宿主校验依赖、调度和保存结果。可按引用分页读取本工作区的交接、选定附件、关联报告和任务日志。规划时还可查询当前绑定内的历史汇报。 |
+| 工作区 Chief | `chief` | `web_search` | 规划时通过 `submit_plan` 提交分工。计划可显式指定执行角色；未指定时单节点由 Chief 使用工作区工具执行，多节点由 Staff 执行，Chief 通过 `submit_report` 交付结果。出现可分页的资料时提供 `read_material`。宿主校验依赖、调度和保存结果。可按引用分页读取本工作区的交接、选定附件、关联报告和任务日志。规划时还可查询当前绑定内的历史汇报。 |
 | Staff（员工） | `staff` | `web_search`、`github_repository`、`calculator`、`arxiv_pdf`、`alphaxiv_discover` | 工作区文件工具为 `read` 和 `shell`。`read` 可按引用读取已授权目录、文本和 PDF 页。`shell` 在授权范围内运行命令，并可写入当前工单的工作目录。其余工具按设置启用。 |
 | Windows API Staff | `windowsApiStaff` | `powershell`、`zhihu_cli` | API 请求只包含此角色允许的函数。PowerShell 命令使用本次执行的 Windows 权限配置；知乎查询通过 CLI 适配器执行。两项可以独立开关。 |
 | Windows 原生 Codex Staff | `windowsCodexStaff` | `zhihu_cli` | 启用时，宿主为这次子任务注册知乎 MCP，服务端按分配到的配置提供工具。Codex 自带的执行能力受其权限配置控制。 |
@@ -17,7 +17,7 @@ Assistant、Chief 和 Staff 共用 `search_cards(query, offset)` 与 `read_card(
 
 桌面主进程在启动时读取本机策略。Windows Staff 子进程沿用宿主绑定的配置；原生知乎 MCP 在服务启动时再次核对工具授权。Linux 与 WSL 的既有执行器按各自的沙箱和技能配置启动。需要检索论文时，用户或 Assistant 在交办时选择个人工作区的研究技能。
 
-旧版 Windows Staff 按工单绑定的工作区、子目录权限、任务输入和结果目录生成权限配置。启动前的 PowerShell 预检要求工单控制目录同时拒绝读取和写入。无法验证隔离时，旧任务记录的失败原因可为 `WORKSPACE_ISOLATION_UNAVAILABLE`。旧执行器现在负责查询和停止历史任务，新任务通过工作区工单交办。更改目录授权时，宿主按新的目录绑定和读写权限复核仍在运行的旧任务，先向失去授权的任务发出停止请求，再保存设置。[旧执行器入口](../../../platform/windows/src/WindowsAgentLauncher.kt#L50) · [授权变更处理](../../../platform/windows/src/WindowsRunGrants.kt#L19) · [Codex 权限文档](https://developers.openai.com/codex/permissions)
+旧版 Windows Staff 按工单绑定的工作区、子目录权限、任务输入和结果目录生成权限配置。启动前的 PowerShell 预检要求工单控制目录同时拒绝读取和写入。无法验证隔离时，旧任务记录的失败原因可为 `WORKSPACE_ISOLATION_UNAVAILABLE`。旧执行器现在负责查询和停止历史任务，新任务通过工作区工单交办。更改目录授权时，宿主按新的目录绑定和读写权限复核仍在运行的旧任务，先向失去授权的任务发出停止请求，再保存设置。[旧执行器入口](../../../platform/windows/src/host/execution/WindowsAgentLauncher.kt#L50) · [授权变更处理](../../../platform/windows/src/host/execution/WindowsRunGrants.kt#L19) · [Codex 权限文档](https://developers.openai.com/codex/permissions)
 
 知乎 CLI 的 `status` 检查本机版本。查询时可读热榜、站内或全网搜索结果、直答及问题下的回答摘要，引用时保留原始链接。读取本人创作、关注或收藏需要账户授权，且应由用户明确提出。
 

@@ -27,7 +27,8 @@ parser.add_argument("output", type=Path, help="new artifact directory, outside t
 parser.add_argument("worktree", type=Path, nargs="?", help="defaults to the repo containing this script")
 args = parser.parse_args()
 source = (args.worktree or next(parent for parent in Path(args.script).resolve().parents
-    if (parent / 'settings.gradle.kts').is_file() and (parent / 'version.properties').is_file())).resolve(strict=True)
+    if (parent / 'settings.gradle.kts').is_file() and any((parent / name).is_file()
+        for name in ('dev/release/version.properties', 'version.properties')))).resolve(strict=True)
 output = args.output.resolve()
 state = Path(os.environ.get("REDUCTION_PREVIEW_STATE",
     Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "reduction-joint-debug")).resolve()
@@ -94,9 +95,9 @@ def debug_signing():
         shutil.copyfile(seed, key)
         key.chmod(0o600)
 
-roots = {"device", "shared", "plugin", "buildSrc", "gradle", "config", "docs"}
+roots = {"platform", "runtime", "data", "logging", "plugin", "docs"}
 dev_inputs = {"build", "checks", "fixtures", "release"}
-top = {"build.gradle.kts", "settings.gradle.kts", "gradle.properties", "version.properties", "gradlew",
+top = {"build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradlew", "gradlew.bat",
        "README.md", "README.en.md", "LICENSE"}
 build_tools = {"dev/build/build-skins.mjs", "dev/build/build-android-launcher.mjs", "dev/build/build-document-catalog.mjs",
                "dev/build/release-settings.mjs", "dev/checks/plugin/skill/check-role-docs.mjs", "dev/release/build-windows-package.ps1",
@@ -119,7 +120,7 @@ def worktree_files():
     # Offline model assets are intentionally ignored by Git.
     files.add(Path("platform/android/libs/sherpa-onnx-arm64.aar"))
     for model in ("kws", "kws-en", "vad"):
-        directory = source / "platform/android/src/main/assets" / model
+        directory = source / "platform/android/resources/assets" / model
         if directory.is_dir():
             files.update(p.relative_to(source) for p in directory.rglob("*"))
     return {p for p in files if accepted(p) and (source / p).is_file() and

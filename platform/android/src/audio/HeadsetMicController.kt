@@ -19,9 +19,11 @@ import com.mindtravel.reduction.core.Logs
 
 /** One system communication route, shared by wake listening, hands-free turns and push-to-talk. */
 class HeadsetMicController internal constructor(
-    private val route: HeadsetRoute
+    private val route: HeadsetRoute,
+    private val sessions: AndroidAudioSessionCoordinator? = null
 ) {
     constructor(context: Context) : this(AndroidHeadsetRoute(context))
+    constructor(context: Context, sessions: AndroidAudioSessionCoordinator?) : this(AndroidHeadsetRoute(context), sessions)
 
     enum class User { WAKE, TURN, PUSH_TO_TALK }
 
@@ -34,6 +36,7 @@ class HeadsetMicController internal constructor(
         val available = route.availableDevice()
         if (device != null && device != available) {
             route.clear()
+            sessions?.routeInactive()
             device = null
         }
         return available
@@ -46,10 +49,20 @@ class HeadsetMicController internal constructor(
             return false
         }
         if (device != target) {
-            if (device != null) route.clear()
+            if (device != null) {
+                route.clear()
+                sessions?.routeInactive()
+            }
             device = null
             if (!route.select(target)) return false
             device = target
+            if (sessions?.routeActive("headset-$target") == false) {
+                route.clear()
+                device = null
+                return false
+            }
+        } else {
+            sessions?.routeActive("headset-$target")
         }
         users.add(user)
         return true
@@ -87,6 +100,7 @@ class HeadsetMicController internal constructor(
     fun release(user: User) {
         if (users.remove(user) && users.isEmpty() && device != null) {
             route.clear()
+            sessions?.routeInactive()
             device = null
         }
     }

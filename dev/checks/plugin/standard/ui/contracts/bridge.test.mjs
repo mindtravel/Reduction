@@ -15,6 +15,8 @@ for (const host of ['Android', 'Windows', 'WSL']) {
       cardPages() { return 2; },
       agentActivityDetail() { return '{"task":"inspect"}'; },
       speak() {},
+      saveSettings(raw) { calls.push([raw]); return '{"version":1,"ok":false,"code":"revision_conflict","message":"settings changed"}'; },
+      modelSettingsConflict(raw) { calls.push([raw]); return '{"version":1,"ok":false,"code":"unavailable","message":"unavailable"}'; },
     };
     globalThis.window = { Android: bridge };
     globalThis.document = { documentElement: { classList: { contains: () => host !== 'Android' } } };
@@ -26,7 +28,15 @@ for (const host of ['Android', 'Windows', 'WSL']) {
     assert.throws(() => callBridge('agentActivityDetail', 'attempt', '701'), /Invalid arguments/);
     assert.throws(() => callBridge('saveCardPage', 'pdf', 1.5, 'jpeg'), /Invalid arguments/);
     assert.throws(() => callBridge('saveCardPage', 'pdf', 2147483648, 'jpeg'), /Invalid arguments/);
+    assert.equal(typeof callBridge('saveSettings', '{"original":{},"settings":{}}'), 'string');
+    assert.equal(typeof callBridge('modelSettingsConflict', '{"mode":"read","role":"chief"}'), 'string');
+    assert.throws(() => callBridge('modelSettingsConflict', 'read', 'chief'), /Invalid arguments/);
+    bridge.saveSettings = () => true;
+    assert.throws(() => callBridge('saveSettings', '{}'), /Invalid result/);
+    bridge.modelSettingsConflict = () => false;
+    assert.throws(() => callBridge('modelSettingsConflict', '{}'), /Invalid result/);
     assert.throws(() => callBridge('constructor'), /Unknown bridge method/);
+    assert.throws(() => callBridge('pcPublish'), /Unknown bridge method/);
     bridge.cardPages = () => '2';
     assert.throws(() => callBridge('cardPages', 'pdf'), /Invalid result/);
     bridge.speak = () => true;

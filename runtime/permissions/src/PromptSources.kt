@@ -10,6 +10,7 @@ import java.io.File
 object PromptSources {
     // Installed config files and synced cards can both contain a verbatim copy of a previous default.
     private val retiredDefaults = mapOf(
+        "workflow/assistant" to "4b7d8eae7d52a9bb00c3ca81006b006890fa2276b648feb25e11835f22836b6f",
         "workflow/chat" to "e6318a8430b15dfcf1e35cd531b62fcbe09adee6933705a26941555a24f528fa",
         "workflow/assistant-dialogue" to "3cc29098dfbc8171f0912b20a2dcc86df3a537519f8bfb3b42da37f98e75624a",
         "workflow/consult" to "601ee1a2f164e46a173bc7eb877c618e00377c419571da7b2a0a3611f3dd5bb2",

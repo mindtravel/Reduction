@@ -44,7 +44,7 @@ Rule details:
 ## 3. Where to write
 
 - Human-readable records and the to-fix list: `docs/dev/maintenance/failure-ledger.en.md`.
-- Environment prerequisites: the instructions for `docs/dev/DEVELOPMENT.en.md`, `local.env.example`, `~/.config/reduction/development.json`; do not write real keys.
+- Environment prerequisites: the instructions for `docs/dev/DEVELOPMENT.en.md`, `dev/local/local.env.example`, `~/.config/reduction/development.json`; do not write real keys.
 - Prompt suggestions: only write “which file and which section to change”; do not directly change `SystemPrompt.kt` or locked cards.
 - Protocol suggestions: clearly state the target file, fields, validation, and tests; do not automatically change the implementation.
 - Do not copy raw evidence to multiple places; give paths and line numbers in the record to avoid distortion from retyping.

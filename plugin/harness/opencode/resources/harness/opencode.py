@@ -51,13 +51,59 @@ def terminate(process):
         os.killpg(process['pid'], signal.SIGKILL)
 
 
-def local_path(value):
+def local_path(value, resolve=True):
     if re.match(r'^[A-Za-z]:[\\/]', value):
         value = subprocess.check_output(['wslpath', '-a', value], text=True).strip()
     path = Path(value).expanduser()
     if not path.is_absolute():
         raise ValueError('OpenCode 目录须为绝对路径')
-    return path.resolve()
+    return path.resolve() if resolve else Path(os.path.abspath(path))
+
+
+def managed_directory(root, value, create=False):
+    directory = root / 'workspace'
+    if root.is_symlink() or root.resolve() != root or local_path(value, resolve=False) != directory:
+        raise ValueError('OpenCode 内部工作目录不可用或已被替换')
+    if create and not directory.exists() and not directory.is_symlink():
+        directory.mkdir(exist_ok=True)
+    if directory.is_symlink() or not directory.is_dir() or directory.resolve() != directory:
+        raise ValueError('OpenCode 内部工作目录不可用或已被替换')
+    return directory
+
+
+def private_paths(root, directory):
+    aliases = set()
+    for path in (str(directory), str(root), str(root.parent)):
+        variants = {path, path.replace('\\', '/')}
+        for value in tuple(variants):
+            windows = re.match(r'^([A-Za-z]):/(.*)$', value)
+            mounted = re.match(r'^/mnt/([A-Za-z])/(.*)$', value)
+            if windows:
+                variants.add('/mnt/' + windows[1].lower() + '/' + windows[2])
+            if mounted:
+                variants.add(mounted[1].upper() + ':/' + mounted[2])
+        for value in tuple(variants):
+            if re.match(r'^[A-Za-z]:/', value):
+                variants.add(value.replace('/', '\\'))
+                variants.add(value.replace('/', '\\\\'))
+        aliases.update(variants)
+    return sorted(aliases, key=len, reverse=True)
+
+
+def visible_text(text, root, directory):
+    for value in private_paths(root, directory):
+        text = re.sub(re.escape(value), '[应用内部目录]', text, flags=re.IGNORECASE)
+    return text
+
+
+def visible_bounds(text, start, end, root, directory):
+    pattern = '|'.join(re.escape(value) for value in private_paths(root, directory))
+    for match in re.finditer(pattern, text, flags=re.IGNORECASE):
+        if match.start() < start < match.end():
+            start = match.start()
+        if match.start() < end < match.end():
+            end = match.end()
+    return start, end
 
 
 def permission(writable, excluded):
@@ -75,6 +121,8 @@ def permission(writable, excluded):
 
 
 def sandbox_command(request, command):
+    if request.get('managedWorkspace') is True:
+        managed_directory(local_path(request['root'], resolve=False), request['directory'])
     bubblewrap = shutil.which('bwrap')
     if not bubblewrap:
         raise RuntimeError('OpenCode 执行端缺少 Bubblewrap，无法应用目录授权')
@@ -208,25 +256,33 @@ def state(folder):
 
 def inspect(folder, offset=0):
     record = state(folder)
+    managed = record.get('managedWorkspace') is True
+    if managed:
+        managed_directory(folder.parent.parent, record['directory'])
     content, session, failed_event = read_events(folder)
+    visible = lambda text: visible_text(text, folder.parent.parent, Path(record['directory'])) if managed else text
     if not session and (folder / 'session.json').is_file():
         session = json.loads((folder / 'session.json').read_text(encoding='utf-8'))['session']
     session = session or record.get('session', '')
     if type(offset) is not int or not 0 <= offset <= len(content):
         raise ValueError('OpenCode 结果续读位置无效')
+    start, end = offset, min(len(content), offset + 12000)
+    if managed:
+        start, end = visible_bounds(content, start, end, folder.parent.parent, Path(record['directory']))
     result = {key: record[key] for key in ('run', 'status', 'directory', 'write', 'started')}
-    result.update(session=session, output=content[offset:offset + 12000])
+    result['managedWorkspace'] = managed
+    result.update(session=session, output=visible(content[start:end]))
     if failed_event and result['status'] == 'done':
         result['status'] = 'failed'
     for key in ('exit', 'ended', 'error'):
         if key in record:
-            result[key] = record[key]
-    if offset + 12000 < len(content):
-        result['nextOffset'] = offset + 12000
+            result[key] = visible(record[key]) if isinstance(record[key], str) else record[key]
+    if end < len(content):
+        result['nextOffset'] = end
     if record['status'] in ('failed', 'interrupted', 'timed_out'):
         errors = folder / 'stderr.txt'
         if errors.exists():
-            result['diagnostic'] = errors.read_text(encoding='utf-8', errors='replace')[-4000:]
+            result['diagnostic'] = visible(errors.read_text(encoding='utf-8', errors='replace'))[-4000:]
     return result
 
 
@@ -245,7 +301,9 @@ def dispatch(request):
     for run, process in list(SUPERVISORS.items()):
         if process.poll() is not None:
             del SUPERVISORS[run]
-    root = local_path(request['root'])
+    root = local_path(request['root'], resolve=False)
+    if root.is_symlink() or root.resolve() != root:
+        raise ValueError('OpenCode 内部工作目录不可用或已被替换')
     root.mkdir(parents=True, exist_ok=True)
     with (root / 'control.lock').open('a') as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
@@ -265,10 +323,11 @@ def dispatch(request):
             if str(uuid.UUID(run)) != run:
                 raise ValueError('OpenCode 请求编号无效')
             folder = root / 'runs' / run
-            directory = local_path(request['directory'])
+            managed = request.get('managedWorkspace') is True
+            directory = managed_directory(root, request['directory'], create=True) if managed else local_path(request['directory'])
             if folder.exists():
                 saved = json.loads((folder / 'request.json').read_text(encoding='utf-8'))
-                if any(saved.get(key) != request.get(key) for key in ('prompt', 'write', 'session', 'timeout')) or saved['directory'] != str(directory):
+                if any(saved.get(key) != request.get(key) for key in ('prompt', 'write', 'session', 'timeout')) or saved['directory'] != str(directory) or (saved.get('managedWorkspace') is True) != managed:
                     raise ValueError('同一个 OpenCode 请求编号不能用于不同任务')
                 return inspect(folder)
             if not directory.is_dir():
@@ -286,7 +345,7 @@ def dispatch(request):
                             raise ValueError('这个 OpenCode 会话已有运行，请先查询或停止原运行')
             folder.mkdir(parents=True)
             save(folder / 'request.json', request)
-            record = {'run': run, 'status': 'starting', 'directory': str(directory), 'write': request['write'],
+            record = {'run': run, 'status': 'starting', 'directory': str(directory), 'write': request['write'], 'managedWorkspace': managed,
                       'started': int(time.time() * 1000), 'session': request.get('session', '')}
             save(folder / 'state.json', record)
             driver = folder / 'driver.py'
@@ -301,7 +360,7 @@ def dispatch(request):
             record['worker'] = process_identity(process.pid)
             save(folder / 'state.json', record)
             (folder / 'ready').touch()
-            return {'run': run, 'status': 'starting', 'directory': str(directory), 'write': request['write']}
+            return {'run': run, 'status': 'starting', 'directory': str(directory), 'write': request['write'], 'managedWorkspace': managed}
         folder = run_folder(root, request['run'])
         if action == 'status':
             return inspect(folder, request.get('offset', 0))

@@ -48,6 +48,7 @@ class DiagnosticLog(
     private var indexPositions = JSONObject()
     private var indexLoaded = false
     private var indexStamp = ""
+    private var referenceIndexDirty = false
 
     init {
         require(lowSpaceBytes >= 0)
@@ -168,7 +169,7 @@ class DiagnosticLog(
             }
             indexEvent(row, data)
             indexPositions.put(target.relativeTo(storageDirectory).invariantSeparatorsPath, target.length())
-            saveReferenceIndex()
+            referenceIndexDirty = true
             row
         } catch (error: Exception) {
             failed(traceId.takeIf { it.matches(ID) }, "event_write_failed", error); segments.remove(traceId); null
@@ -201,7 +202,7 @@ class DiagnosticLog(
         try {
             ensureInitialized(); space()
             val target = evidenceFile(hash, VERSION)
-            if (target.isFile) require(target.length() == bytes.size.toLong() && digest(target) == hash) { "Diagnostic evidence is corrupted" }
+            if (target.isFile) require(target.length() == bytes.size.toLong()) { "Diagnostic evidence is corrupted" }
             else atomic(target, bytes)
             ref.put("complete", true).put("completeness", if (redacted) "redacted" else "complete")
         } catch (error: Exception) {
@@ -314,9 +315,8 @@ class DiagnosticLog(
     fun findTraces(reference: String, value: String): List<String> = synchronized(lock) {
         require(reference in INDEX_FIELDS) { "Unsupported diagnostic reference" }
         require(value.isNotBlank() && value.length <= 512) { "Invalid diagnostic reference value" }
-        loadReferenceIndex()
+        refreshReferenceIndex()
         val key=digest((reference+"\u0000"+value).toByteArray(Charsets.UTF_8))
-        if (!referenceIndex.has(key)) refreshReferenceIndex()
         val candidates=referenceIndex.optJSONArray(key) ?: return@synchronized emptyList()
         (0 until candidates.length()).map(candidates::getString).filter { traceId ->
             var matched=false
@@ -367,8 +367,9 @@ class DiagnosticLog(
             }
         }
     }
-    private fun refreshReferenceIndex() {
+    private fun refreshReferenceIndex(): Boolean {
         loadReferenceIndex()
+        var changed = referenceIndexDirty
         for(traceId in traceIds()) for(file in traceFiles(traceId,VERSION)) {
             val key=file.relativeTo(storageDirectory).invariantSeparatorsPath
             val offset=indexPositions.optLong(key,0)
@@ -381,9 +382,10 @@ class DiagnosticLog(
                 indexEvent(row,data)
             }
             // A partial tail is revisited on the next refresh; its bytes are never discarded.
-            if(issues.length()==0) indexPositions.put(key,length)
+            if(issues.length()==0) { indexPositions.put(key,length); changed=true }
         }
-        saveReferenceIndex()
+        if(changed) saveReferenceIndex()
+        return changed
     }
     private fun saveReferenceIndex() {
         if(!initialized) return
@@ -396,6 +398,7 @@ class DiagnosticLog(
                     val target=File(storageDirectory,"index/references.json")
                     atomic(target,data.toString().toByteArray(Charsets.UTF_8))
                     indexStamp=Files.getLastModifiedTime(target.toPath()).toString()+":"+target.length()
+                    referenceIndexDirty=false
                 }
             }
         } catch (_: Exception) { /* Derived cache is rebuilt from append-only source records after restart or a miss. */ }
@@ -423,6 +426,7 @@ class DiagnosticLog(
     }
     override fun close() = synchronized(lock) {
         if (!closed) {
+            if (referenceIndexDirty) { saveReferenceIndex(); referenceIndexDirty = false }
             if (initialized) try { atomic(File(storageDirectory, "recorders/$processId.closed.json"),
                 JSONObject().put("closedAtUtc", now()).put("processInstanceId", processId).toString().toByteArray()) }
             catch (error: Exception) { failed(null, "close_failed", error) }

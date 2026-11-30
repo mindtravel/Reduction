@@ -173,7 +173,7 @@ G15 返回冻结输入检查点。宿主重新核对绑定和已交付版本后�
 
 1. **先跑正常交付，再逐项破坏交接。** 用本地脚本化模型驱动生产入口。夹具只有在真实收到正确标记与版本时才作答。选中的资料、无关资料、工具回执和交付物分别使用不同标记。每次只改变一个条件，依次覆盖删除、换版、串单、重复、乱序、撤权和中断。期望值从原题与夹具独立生成。
 2. **状态和证据同时通过。** 用 `verifyTrace` 比较实际状态序列，用 `verifyCoverage` 核对每条可达边的覆盖。交接内容从模型实际请求、SQLite、产物读回和重开的原对话分别取证。业务反例应到达规格规定的拒绝、补交或暂停。另篡改一项正例观测值，确认校验器在第一处偏差报出 G 编号。测试失败至少报边号、事件序列、预期、实际和可重跑命令。因环境跳过的场景单独列出。
-3. **复用现有入口，补齐缺失的观察点。** 已有工单状态、工具轮次、跨页预算和文件交付回归继续使用。G 系列是本节规定的验收目标，接入时优先补聊天附件到 Chief、工具回执跨页和最后回到原对话这三段。[状态机测试说明](../../../dev/checks/support/model/README.md) · [当前问题清单](harness-loop-cases.md) · [文件交付回归](../../../dev/checks/platform/windows/workspace-delivery-contract.cjs)
+3. **复用现有入口，补齐缺失的观察点。** 已有工单状态、工具轮次、跨页续读和文件交付回归继续使用。G 系列是本节规定的验收目标，接入时优先补聊天附件到 Chief、工具回执跨页和最后回到原对话这三段。[状态机测试说明](../../../dev/checks/support/model/README.md) · [当前问题清单](harness-loop-cases.md) · [文件交付回归](../../../dev/checks/platform/windows/workspace-delivery-contract.cjs)
 
 ## 调试与优先顺序
 
@@ -183,7 +183,7 @@ G15 返回冻结输入检查点。宿主重新核对绑定和已交付版本后�
 
 ```sh
 . dev/build/env.sh
-"$GRADLE" :dev:checks:integration:application:test --tests '*ConversationHistoryTest.namedCardBodyReachesOnlyTheNextAssistantRequestWithItsCallId'
+"$GRADLE" :dev:checks:integration:application:test --tests '*ConversationHistoryTest.cardBodyReachesOnlyTheNextAssistantRequestWithItsCallId'
 ```
 
 这条用例覆盖绑定 Chief 的共享 Assistant 路径，使用真实对话、工具循环和隔离卡库，模型为内存夹具。各提供方的 HTTP 字节、手机配对、独立读卡和新 Bash 能力另按清单验收。从仓库根目录运行 `node --test dev/checks/integration/application/agent-contract-regression.test.mjs`，也会在常规 agent 契约回归中执行同一用例。[回归代码](../../../dev/checks/integration/application/test/kotlin/feature/chat/ui/ConversationHistoryTest.kt) · [常规回归入口](../../../dev/checks/integration/application/agent-contract-regression.test.mjs)
@@ -221,6 +221,69 @@ stateDiagram-v2
 | H03、H04 | T，L02、L27 | 核对工具完成事件，以及按 ID 绑定的卡片正文或结构化未找到结果。没有委派绑定时仍可读当前卡库；读取不产生写入。 |
 | H05、H06 | T → D，L27、L44、L48 | 在模型的第二次请求中核对原调用、调用 ID、TOOL 角色和回执全文。模型侧的结构化错误码仍按 L27 跟踪。 |
 | H07 | D，L48 | 从宿主收到的模型文本核对答复是否使用了该回执。 |
-| H08 | D → U，L39 | 比较界面完成事件与重开后的历史，独立回读卡库和回收站。 |
+| H08 | D → U，L39 | 比较界面流式文本、完成事件与重开后的历史，逐字保留模型正文中的空格、换行和缩进；独立回读卡库和回收站。 |
 
 运行上面的共享 JVM 测试或常规 agent 契约入口会校验全部八条边。JVM 测试通过 PATH 中的 Node.js 核对文档图。测试还在本次捕获的请求副本上把第二轮 TOOL 正文替换为卡名、替换未找到回执的调用 ID，分别核对第一处偏差是否落在 H05、H06。[宿主夹具](../../../dev/checks/integration/application/test/kotlin/feature/chat/ui/ConversationHistoryTest.kt) · [接收证据与反例](../../../dev/checks/integration/application/assistant-card-round.mjs)
+
+H08 的空白保真回归用同一份带标题、表格、加粗、硬换行和代码缩进的答复，分别整段、按空白分段和逐字交给真实 `ChatSession → Conversation` 路径。空格、单换行、双换行和制表符即使独立成片，也必须原样出现在流式事件拼接结果、完成事件和重开后的历史里。首次可见正文之前的空白可暂存；重试不能带入失败尝试的暂存空白，只有空白的答复仍视为没有内容。截图中出现的 `##标题`、连成一行的表格或裸露加粗标记，若由宿主丢弃空白分片造成，第一处偏差在 H08；不得靠渲染器补猜原文修复。[空白保真回归](../../../dev/checks/integration/application/test/kotlin/feature/chat/ui/ConversationHistoryTest.kt)中的 `streamedMarkdownPreservesWhitespaceThroughCompletionAndHistoryRestart` 从隔离卡库回读结果。
+
+## Chief 控制继续与结束
+
+长任务超过原先的 24 批工具或材料页数时继续处理，不触发额外的“最后一次”收尾请求。Assistant、Chief、Staff、内置 Harness 和包式 Harness 均不保存累计工具轮数或材料读取额度。模型按真实工具回执继续请求，节点产出进入已有的 Chief 计划、交付核验与汇报路径，由 Chief 判断继续处理、调整计划、提问或结束；宿主不因次数自动作出这些决定。
+
+工具失败仍返回真实错误与调用 ID。相同失败的检测只触发一次监督通知，不直接停止；宿主把实际回执交给 Chief 的 supervise_node 决策，继续或调整时沿用当前历史，暂停或停止时按该明确决定落账。继续后仍可再次请求监督，不设置监督次数上限。用户停止、授权撤销、协议无效与传输错误仍按各自契约中止；一次模型答复的 32 个调用和 64,000 字符参数总量仍在副作用发生前校验。这些检查保护当前操作，不是累计轮数预算。材料引用须来自当前任务，偏移和原件一致性检查保持；4000 字符分页与 16000 字符保留窗口只决定每页内容和上下文大小，不决定能读多少次。
+
+```mermaid
+%%{init: {"layout": "elk"}}%%
+stateDiagram-v2
+    direction LR
+    state "等待有权执行的请求" as Ready
+    state "按真实回执继续处理" as Running
+    state "Chief 已提交并通过本阶段核验" as Completed
+    state "用户停止或授权已撤销" as Cancelled
+    state "协议或传输失败" as Failed
+    state "Chief 已明确暂停" as Paused
+    state "Chief 已明确停止" as Stopped
+    [*] --> Ready
+    Ready --> Running : HC01 接收已授权请求
+    Running --> Running : HC02 超过旧工具轮数仍接收下一批<br/>HC03 超过旧读取额度仍返回真实页<br/>HC04 重复失败交Chief后明确继续或调整<br/>HC11 Chief 根据交付缺口决定续办
+    Running --> Completed : HC05 Chief 根据回执选择提交结束
+    Running --> Cancelled : HC06 用户停止或执行授权撤销
+    Running --> Failed : HC07 传输失败结束当前请求<br/>HC08 非法工具批次在执行前拒绝
+    Running --> Paused : HC09 Chief 选择暂停并保留回执
+    Running --> Stopped : HC10 Chief 选择停止并确认执行结束
+    Completed --> [*]
+    Cancelled --> [*]
+    Failed --> [*]
+    Paused --> [*]
+    Stopped --> [*]
+```
+
+HC02 从模型实际收到的后续请求、工具调用 ID 和效果记录取证，至少执行 40 个批次，并覆盖跨材料页和超过 24 个前置步骤的包式 Harness。HC03 对同一有效引用读取超过旧公式允许的次数，并核对页正文、偏移及引用拒绝。HC04 使用连续与交替失败，核对 Chief 实际收到的调用 ID 与失败回执、结构化继续或调整决定，以及决定后的真实工具效果。HC09/HC10 核对账本中的明确决定与暂停/停止状态，之后不得出现工具效果；停止沿用执行归还确认，不能只凭发出取消信号记为已停止。HC05 捕获 Chief 的真实提交与完成结果；HC06 在超过旧限制后取消，并观察没有后续工具效果。HC07 保留重试规则并证明已执行工具不被重放；HC08 注入超大批次和重复调用 ID，所有工具均不得执行。另破坏实际观测序列中的完成结果，状态机必须拒绝该负对照。
+
+HC11 从实际缺文件的节点输出进入监督，Chief 的调整指导触发后续尝试并产生原要求的文件；已完成节点和已有副作用保持。端到端回归入口为 [工作区连续执行](../../../dev/checks/platform/windows/workspace-paged-continuation.cjs)，使用隔离模型 HTTP 服务和真实桌面工单库。
+
+HC06 的撤权场景在第 40 个真实工具回执后保持一条无新事件的模型 HTTP 响应，再删除实际工作区绑定。设置保存后的 syncBindings 立即对仍由本次 signal/epoch 持有且已失去原 root 的执行请求取消；HTTP 必须关闭，不能等下一段模型输出。仅模型配置或 writable 标志变化不等于解绑。stopped/effectKnown 仍由执行者清理并归还后写入，通知方不伪造停止回执。
+
+
+## Assistant 工作区只读盘点
+
+用户问“还积压哪些任务，哪些问题等我回答”，Assistant 先用 `read_workspace` 的 `directory` 查看当前获准工作区及数量，再用 `tasks`、`questions` 逐页读取。电脑直接执行同一个工具，配对手机通过已有的工具目录和调用通道执行。读取不提交需求、不确认收到汇报，也不替用户回答或验收。
+
+```mermaid
+stateDiagram-v2
+    state "已取得本轮工具声明" as Declared
+    state "已返回真实待办页" as Page
+    state "已拒绝过期或越权读取" as Rejected
+    [*] --> Declared
+    Declared --> Page: WR01 本机读取当前授权账本<br/>WR02 配对手机读取当前授权账本
+    Page --> Page: WR03 按总数继续分页
+    Declared --> Rejected: WR04 拒绝未授权工作区<br/>WR05 拒绝旧绑定或撤销授权<br/>WR06 拒绝非只读参数
+    Rejected --> [*]
+```
+
+工具在执行前后复核当前授权与绑定，手机目录的作用域版本也包含这份绑定。任务复用 `StaffDirectory.phoneTasks` 的工单合并和目录归属校验，只返回未结束的项；问题复用 Chief/WorkOrders 收件箱，排除已回答项，并核对所属待办。普通工作区提问保留独立身份。已经交付但仍等用户输入或验收的任务仍属待办。无当前目录归属证据的旧工单、未绑定工作区及全局对话问题不混入工作区盘点。
+
+每页最多 30 条，`total` 为该列表当前总数，`nextOffset` 表示还有下一页；页面读取的是调用时的账本。`directory` 的每行给出待办和待答数量。查询不增加文件、回答、任务写入权限，正式提示词保持原文。
+
+验收从真实工具注册表、手机 `catalog`/`extension-call` 和隔离 SQLite 账本读取回执，比较读取前后持久化记录，覆盖 WR01–WR06。运行 `:platform:windows:runAssistantWorkspaceReadContract` 后，用 `node dev/checks/platform/windows/assistant-workspace-read.mjs <回执.json>` 核对图与实测轨迹；反例必须能定位到对应 WR 边。

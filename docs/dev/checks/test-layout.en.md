@@ -38,7 +38,7 @@ When only ownership changes, preserve the existing success, failure and rejectio
 
 `dev/checks/package.json` and its lockfile manage Node test dependencies centrally. Module scripts use this one dependency set. CI, native Windows tests and frozen source archives prepare dependencies there.
 
-Use [repositoryRoot](../../../dev/checks/support/repository.cjs) to read source across directories. Starting from the script's own absolute path or `file:` URL, it looks for `settings.gradle.kts` and `version.properties` in the same ancestor. This also works in source snapshots without `.git` and does not depend on the current working directory.
+Use [repositoryRoot](../../../dev/checks/support/repository.cjs) to read source across directories. Starting from the script's own absolute path or `file:` URL, it looks for `settings.gradle.kts` and `dev/release/version.properties` beneath the same ancestor. Older sealed sources may retain `version.properties` in the root. This also works in source snapshots without `.git` and does not depend on the current working directory.
 
 Samples and baseline images follow their owner. Generated screenshots, reports and caches go to ignored output directories or the evidence directory selected for the task. `dev/verification` holds historical verification records. A layout migration does not rewrite them or substitute them for actual results from the migrated tests.
 

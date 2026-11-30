@@ -1,11 +1,89 @@
 """Authenticated release-host transport and independent public HTTPS reads."""
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
 from public_migration import route_paths
 from public_projection import (PUBLIC_DOWNLOAD_PROTOCOL, PUBLIC_DOWNLOAD_DESCRIPTOR, published_root,
                                published_directory, descriptor_bytes)
+import threading
 
 class DownloadRouteUnavailable(ValueError):
     """The approved public download route is not ready."""
+
+
+class RangeProtocolError(ValueError):
+    """A partial public response does not match the requested byte range."""
+
+
+@dataclass(frozen=True)
+class PublicReadbackContext:
+    """Caller-pinned identity for one complete public readback attempt.
+
+    A retry may resume ranges only while transaction, epoch, purpose, URL and
+    expected identity still match. A newly issued verification uses a new epoch
+    so completed ranges from an older verification can never satisfy it.
+    """
+    transaction: str
+    epoch: str
+    purpose: str = "public_verification"
+    schema: int = 1
+
+    def namespace(self, url, expected, length):
+        require(isinstance(self.transaction, str) and bool(self.transaction) and
+                isinstance(self.epoch, str) and bool(self.epoch) and
+                isinstance(self.purpose, str) and bool(self.purpose),
+                "Incomplete public readback context")
+        identity = dict(schema=self.schema, transaction=self.transaction, epoch=self.epoch,
+                        purpose=self.purpose, url=url, sha256=expected, length=length)
+        return hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def public_range_cache_root():
+    return Path(tempfile.gettempdir()) / "reduction-public-ranges"
+
+
+def public_range_cache_directory(context, manifest_url, name, expected, length, chunk):
+    root = public_range_cache_root()
+    if context is None:
+        # Legacy calls retain the digest-only namespace they have always used.
+        return root / f"{expected}-{chunk}"
+    url = urljoin(manifest_url, name)
+    return root / ("readback-" + context.namespace(url, expected, length)) / f"{expected}-{chunk}"
+
+
+# Only ranges fetched and validated from the origin by this running downloader are
+# reusable. A cache-side sidecar can be rewritten with the part files, so it is not
+# independent proof of an HTTPS read. This intentionally gives same-process resume
+# only; safe cross-process resume needs a separately trusted origin receipt.
+_verified_parts = {}
+_verified_parts_lock = threading.Lock()
+
+
+def _verified_part_is_current(cache, start, part):
+    key = (str(cache), start)
+    with _verified_parts_lock:
+        record = _verified_parts.get(key)
+    if record is None:
+        return False
+    size, digest = record
+    try:
+        if part.is_symlink() or part.stat().st_size != size or sha(part) != digest:
+            raise OSError
+    except OSError:
+        with _verified_parts_lock:
+            _verified_parts.pop(key, None)
+        return False
+    return True
+
+
+def _remember_verified_part(cache, start, part):
+    with _verified_parts_lock:
+        _verified_parts[(str(cache), start)] = (part.stat().st_size, sha(part))
+
+
+def _forget_verified_parts(cache):
+    with _verified_parts_lock:
+        for key in [key for key in _verified_parts if key[0] == str(cache)]:
+            del _verified_parts[key]
 
 import hashlib
 import ipaddress
@@ -176,68 +254,155 @@ class Transport:
             require(destination.stat().st_size == size and sha(destination) == expected,
                     f"Public Android full download size or SHA-256 differs: {name}")
 
-    def download(self,name,expected,dest,*,expected_size=None):
+    def _native_path(self, path):
+        if self.windows:
+            return subprocess.check_output(["wslpath", "-w", str(path)], text=True).strip()
+        return str(path)
+
+    def _response_header(self, path, name):
+        try:
+            headers = path.read_bytes().decode("iso-8859-1")
+        except OSError:
+            return None
+        found = re.findall(rf"(?im)^{re.escape(name)}:\s*([^\r\n]+)", headers)
+        return found[-1].strip() if found else None
+
+    def _require_identity_encoding(self, header_path, label):
+        encoding = self._response_header(header_path, "content-encoding")
+        require(encoding is None or encoding.strip().lower() == "identity",
+                f"Public {label} Content-Encoding {encoding!r} is not identity")
+
+    def _full_public_get(self, client, url, destination, length, name):
+        with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as staged:
+            header_path = Path(staged.name)
+        try:
+            status = subprocess.check_output([*client, "--max-time", "300", "--retry", "0",
+                "--max-filesize", str(length), "-H", "Accept-Encoding: identity",
+                "--dump-header", self._native_path(header_path),
+                "--output", self._native_path(destination), "--write-out", "%{http_code}", url]).strip()
+            require(status == b"200", f"Public full download HTTP {status!r}: {name}")
+            self._require_identity_encoding(header_path, "full download")
+            require(destination.stat().st_size == length, f"Public full download size differs: {name}")
+        finally:
+            header_path.unlink(missing_ok=True)
+
+    def _discard_ranges(self, cache, cache_root, parts):
+        _forget_verified_parts(cache)
+        for part in parts:
+            part.unlink(missing_ok=True)
+        for path in (cache, cache.parent, cache_root):
+            try:
+                path.rmdir()
+            except OSError:
+                pass
+
+    def download(self,name,expected,dest,*,expected_size=None,context=None):
         url = urljoin(self.manifest_url, name)
         length = self.length(name) if expected_size is None else expected_size
         chunk = 512 * 1024
         dest.parent.mkdir(parents=True, exist_ok=True)
-        cache = dest.parent / f".ranges-{expected}-{chunk}"
-        parts = [cache / str(start) for start in range(0, length, chunk)]
         client = self.asset_client(public=expected_size is not None)
 
         if length <= 8 * 1024 * 1024:
             with tempfile.TemporaryDirectory(dir=dest.parent) as temp:
                 joined = Path(temp) / "download"
-                output = str(joined)
-                if self.windows:
-                    output = subprocess.check_output(["wslpath", "-w", output], text=True).strip()
+                header_path = Path(temp) / "headers"
                 subprocess.run([*client, "--max-time", "300", "--retry-all-errors",
-                                "--max-filesize", str(length), "--output", output, url], check=True)
+                                "--max-filesize", str(length), "--dump-header", self._native_path(header_path),
+                                "--output", self._native_path(joined), url], check=True)
+                self._require_identity_encoding(header_path, "download")
                 require(joined.stat().st_size == length and sha(joined) == expected,
                         f"Public SHA-256 mismatch: {name}")
                 os.replace(joined, dest)
             return
 
-        cache.mkdir(exist_ok=True)
+        # Completed ranges are reusable only inside the same pinned readback context.
+        cache_root = public_range_cache_root()
+        cache = public_range_cache_directory(context, self.manifest_url, name, expected, length, chunk)
+        parts = [cache / str(start) for start in range(0, length, chunk)]
+        cache.mkdir(parents=True, exist_ok=True)
+        stopped = threading.Event()
+        ignored = object()
+
         def fetch(part):
             start = int(part.name)
             end = min(length, start + chunk) - 1
-            if part.is_file() and part.stat().st_size == end - start + 1:
-                return part
+            expected_part = end - start + 1
+            if stopped.is_set():
+                return None
+            if part.is_file() and not part.is_symlink():
+                if _verified_part_is_current(cache, start, part):
+                    return part
+                part.unlink(missing_ok=True)  # Unexplained bytes from an unproven origin.
             with tempfile.NamedTemporaryFile(dir=cache, delete=False) as staged:
                 staged_path = Path(staged.name)
+            header_path = Path(str(staged_path) + ".headers")
             try:
-                output = str(staged_path)
-                if self.windows:
-                    output = subprocess.check_output(["wslpath", "-w", output], text=True).strip()
-                status = subprocess.check_output([*client, "--max-time", "55", "--retry-all-errors",
-                    "--speed-limit", "8192", "--speed-time", "12", "-H", "Accept-Encoding: identity",
-                    "--range", f"{start}-{end}", "--output", output, "--write-out", "%{http_code}", url])
-                require(status.strip() == b"206" and staged_path.stat().st_size == end-start+1,
-                        "Server did not return the requested public range")
+                if stopped.is_set():
+                    return None
+                status = subprocess.check_output([*client, "--max-time", "180", "--retry", "3", "--retry-all-errors",
+                    "--speed-limit", "1024", "--speed-time", "60", "-H", "Accept-Encoding: identity",
+                    "--dump-header", self._native_path(header_path), "--range", f"{start}-{end}",
+                    "--output", self._native_path(staged_path), "--write-out", "%{http_code}", url]).strip()
+                if status == b"200":
+                    # The server ignored Range. Never consume this body as a part; the
+                    # caller falls back to one independent full public GET.
+                    stopped.set()
+                    return ignored
+                if status != b"206":
+                    raise RangeProtocolError(f"Public range HTTP {status!r}: {start}-{end}/{length}")
+                content_range = self._response_header(header_path, "content-range")
+                match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", content_range or "")
+                if not match or (int(match[1]), int(match[2]), int(match[3])) != (start, end, length):
+                    raise RangeProtocolError(
+                        f"Public range Content-Range {content_range!r} != bytes {start}-{end}/{length}")
+                self._require_identity_encoding(header_path, "range")
+                if staged_path.stat().st_size != expected_part:
+                    raise RangeProtocolError(f"Public range body length differs: {start}-{end}")
                 os.replace(staged_path, part)
+                _remember_verified_part(cache, start, part)
+                return part
             finally:
                 staged_path.unlink(missing_ok=True)
-            return part
+                header_path.unlink(missing_ok=True)
 
-        with tempfile.TemporaryDirectory(dir=dest.parent) as temp:
-            joined = Path(temp) / "download"
-            with ThreadPoolExecutor(max_workers=5) as pool, joined.open("wb") as out:
-                for part in pool.map(fetch, parts):
-                    with part.open("rb") as inp:
-                        shutil.copyfileobj(inp, out)
-            valid = joined.stat().st_size == length and sha(joined) == expected
-            if valid:
-                os.replace(joined, dest)
-            # A transfer error above keeps completed ranges for resume. A bad complete
-            # hash must discard those ranges so the next attempt reads fresh bytes.
-            for part in parts:
-                part.unlink(missing_ok=True)
-            try:
-                cache.rmdir()
-            except OSError:
-                pass
-            require(valid, f"Public SHA-256 mismatch: {name}")
+        try:
+            with tempfile.TemporaryDirectory(dir=dest.parent) as temp:
+                joined = Path(temp) / "download"
+                with ThreadPoolExecutor(max_workers=5) as pool:
+                    futures = [pool.submit(fetch, part) for part in parts]
+                    try:
+                        for future in as_completed(futures):
+                            if future.result() is ignored:
+                                for pending in futures:
+                                    pending.cancel()
+                                break
+                    except BaseException:
+                        for pending in futures:
+                            pending.cancel()
+                        raise
+                if stopped.is_set():
+                    try:
+                        self._full_public_get(client, url, joined, length, name)
+                    except BaseException:
+                        self._discard_ranges(cache, cache_root, parts)
+                        raise
+                    valid = sha(joined) == expected
+                else:
+                    with joined.open("wb") as out:
+                        for part in parts:
+                            with part.open("rb") as inp:
+                                shutil.copyfileobj(inp, out)
+                    valid = joined.stat().st_size == length and sha(joined) == expected
+                if valid:
+                    os.replace(joined, dest)
+                # A complete bad digest or an ignored-Range fallback invalidates this
+                # range set. A transport error above exits before this and keeps it.
+                self._discard_ranges(cache, cache_root, parts)
+                require(valid, f"Public SHA-256 mismatch: {name}")
+        except RangeProtocolError:
+            self._discard_ranges(cache, cache_root, parts)
+            raise
 
     def remote(self,command,capture=False,*,input_data=None):
         return subprocess.run([self.ssh,*self.options,self.host,command],check=True,
@@ -307,7 +472,7 @@ class Transport:
         helper = PurePosixPath(route["helper"])
         evidence = helper.parent / ("preview-" + seal["manifest"])
         guards = [verify_remote_file(str(helper.parent / name), digest) for name, digest in route["tools"].items()]
-        command = ("set -eu; " + "; ".join(guards) + "; /usr/bin/python3 -I -B " +
+        command = ("set -eu; " + "; ".join(guards) + "; /usr/bin/python3.11 -I -B " +
                    shlex.quote(str(helper)) + " --preview --evidence " + shlex.quote(str(evidence)))
         try:
             result = json.loads(self.remote(command, capture=True, input_data=json.dumps(seal).encode()))
@@ -330,7 +495,7 @@ class Transport:
             helper = PurePosixPath(route["helper"])
             evidence = helper.parent / f"route-{self.channel}-{seal['version']}-{release_id}"
             guards = [verify_remote_file(str(helper.parent / name), digest) for name, digest in route["tools"].items()]
-            command = ("set -eu; " + "; ".join(guards) + "; /usr/bin/python3 -I -B " +
+            command = ("set -eu; " + "; ".join(guards) + "; /usr/bin/python3.11 -I -B " +
                        shlex.quote(str(helper)) + (" --initialize" if "downloadProtocol" in seal else " --preflight") +
                        " --transaction " + shlex.quote(release_id) +
                        " --evidence " + shlex.quote(str(evidence)))
@@ -397,7 +562,7 @@ class Transport:
         arguments = ["--seal", str(transaction / "seal.json"), "--approval", str(transaction / "approved.json"),
                      "--manifest", str(transaction / "manifest.json"), "--directory", destination,
                      "--transaction", release_id, "--evidence", str(evidence)]
-        command = (locked + check + "; " + "; ".join(guards) + "; /usr/bin/python3 -I -B " +
+        command = (locked + check + "; " + "; ".join(guards) + "; /usr/bin/python3.11 -I -B " +
                    shlex.quote(str(helper)) + " " + " ".join(shlex.quote(value) for value in arguments))
         self.retry_upload(lambda: self.remote(command))
         return private_records

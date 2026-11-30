@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {openPreview} from '../../../support/browser/browser-fixture.mjs';
+import {previewSettings} from '../../../support/browser/settings-fixture.mjs';
+
+const speech = '结论已经确认。请你决定是否继续。';
+const response = '\r\n# 完整正文\r\n\r\n    indented code\r\n\r\n公式 $x^2$ 与 [资料](https://example.invalid/source)。\r\n';
+const message = (extra = {}) => ({id:'speech-menu-result', role:'assistant', at:1, content:response, ...extra});
+
+async function fixture(t, entry, componentOnly = false) {
+  const preview = await openPreview({sourceAssets:process.env.REDUCTION_TEST_SOURCE_ASSETS === '1'});
+  t.after(() => preview.close());
+  const page = await preview.newPage();
+  page.setDefaultTimeout(5000);
+  await page.setViewport({width:1050,height:900});
+  await page.evaluateOnNewDocument(({settings, history}) => {
+    const f = window.speechMenuFixture = {history, spoken:[], copied:[]};
+    window.Android = {
+      loadSettings:() => JSON.stringify(settings), loadHistory:() => JSON.stringify(f.history),
+      listCards:() => '[]', hasMicPermission:() => true, chatPageState:() => true,
+      recordChatDraft:() => true, acknowledgeChatRender:() => true,
+      speak:(_id, text) => { f.spoken.push(text); }, copyText:text => { f.copied.push(text); },
+    };
+    Object.defineProperty(navigator, 'clipboard', {configurable:true,
+      value:{writeText:async text => { f.copied.push(text); }}});
+  }, {settings:previewSettings({autoSpeak:false}), history:componentOnly ? [] : [entry]});
+  await page.goto(preview.origin + '/?capture=1', {waitUntil:'load'});
+  await page.waitForFunction(() => Boolean(window.ReductionChatStream)).catch(error => {
+    throw new Error('Speech UI startup failed: ' + page.previewErrors.join('; '), {cause:error});
+  });
+  await page.waitForSelector('#splash', {hidden:true});
+  if (componentOnly) {
+    // Exercise the real renderer and menu independently; the separate host-history
+    // test below guards decoding of speech at the native/Web boundary.
+    await page.evaluate(async row => {
+      const {state} = await import('/js/core/state.js');
+      const ui = await import('/js/ui/ui.js');
+      state.messages = [row]; ui.renderAll();
+    }, entry);
+  }
+  await page.waitForSelector('#messages .bubble', {visible:true});
+  return {page, async action(kind) {
+    await page.click('#messages .bubble', {button:'right'});
+    await page.waitForSelector('#messageMenu', {visible:true});
+    const selector = kind === 'read' ? '#messageRead' : '#messageCopy';
+    if (kind === 'read' && !await page.$eval(selector, node => node.checkVisibility())) {
+      return;
+    }
+    await page.click(selector);
+  }, async observations() {
+    assert.deepEqual(page.previewErrors, [], 'Speech UI must not throw during decoding or menu actions');
+    return page.evaluate(() => ({spoken:window.speechMenuFixture.spoken, copied:window.speechMenuFixture.copied}));
+  }};
+}
+
+test('speech-regression: host history accepts independent speech and renders only response', async t => {
+  const f = await fixture(t, message({speech}));
+  const body = await f.page.$eval('#messages .bubble', node => node.textContent);
+  assert(body.includes('完整正文')); assert(!body.includes(speech));
+  assert(!body.includes('【口播】') && !body.includes('【正文】'));
+  await f.action('read');
+  assert.deepEqual((await f.observations()).spoken, [speech]);
+});
+
+test('speech-regression: menu reads speech and copies exact Markdown response independently', async t => {
+  const f = await fixture(t, message({speech}), true);
+  await f.action('read'); await f.action('copy');
+  const result = await f.observations();
+  assert.deepEqual(result.spoken, [speech], 'Formula, link and code from response must never enter the read action');
+  assert.deepEqual(result.copied, [response], 'Copy must preserve Markdown CRLF and indentation exactly');
+});
+
+test('speech-regression: old history without speech falls back to response for manual reading', async t => {
+  const f = await fixture(t, message());
+  await f.action('read');
+  assert.deepEqual((await f.observations()).spoken, [response]);
+});
+
+test('speech-regression: explicit empty speech never falls back to reading the response', async t => {
+  const f = await fixture(t, message({speech:''}), true);
+  await f.action('read');
+  assert.deepEqual((await f.observations()).spoken, [], 'Present but empty speech is distinct from an old absent field');
+});
+
+test('speech-regression: speech-only refresh updates the menu while preserving response text', async t => {
+  const f = await fixture(t, message({speech}), true);
+  const updated = '这是更新后的口播，请确认新的选择。';
+  await f.page.evaluate(async row => {
+    const {state} = await import('/js/core/state.js');
+    const ui = await import('/js/ui/ui.js');
+    state.messages = [row]; ui.renderAll();
+  }, message({speech:updated}));
+  await f.action('read'); await f.action('copy');
+  assert.deepEqual(await f.observations(), {spoken:[updated],copied:[response]});
+});
+

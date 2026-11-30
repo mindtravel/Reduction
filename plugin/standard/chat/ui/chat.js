@@ -50,10 +50,14 @@ export function sendText(raw, voiceId) {
 }
 
 /** A new exchange has begun, typed or spoken: draw what was said and a place for the reply. */
-export function handleBegin(id, text) {
+export function handleBegin(id, text, originMessageId = '') {
   if (state.busy) closeReply();
   state.speaking = false;
-  const said = ui.appendMessage('user', text);
+  const existing = originMessageId ? state.messages.findIndex(message => message.id === originMessageId && message.role === 'user') : -1;
+  const said = existing < 0 ? ui.appendMessage('user', text) : {
+    message:state.messages[existing], bubble:ui.els.messages.children[existing].querySelector('.bubble')
+  };
+  if (originMessageId) said.message.id = originMessageId;
   if (state.sentPictures && state.sentPictures.length) {
     const strip = document.createElement('div');
     strip.className = 'bubble-pictures';
@@ -62,32 +66,88 @@ export function handleBegin(id, text) {
       image.src = url;
       strip.appendChild(image);
     }
-    said.bubble.appendChild(strip);
+    if (!said.message.attachments?.length) said.bubble.appendChild(strip);
     state.sentPictures = null;
   }
-  startAssistantReply(id);
+  startAssistantReply(id, originMessageId);
 }
 
 // Status notices were already persisted on the assistant side. Only the reply streams here.
-export function handleReportBegin(id) {
+export function handleReportBegin(id, originMessageId = '') {
   if (state.busy) closeReply();
   state.speaking = false;
   state.messages = loadHistory();
   ui.renderAll();
-  startAssistantReply(id);
+  startAssistantReply(id, originMessageId);
 }
 
-function startAssistantReply(id) {
+function placeAssistantAfterOrigin(assistant, originMessageId) {
+  if (!originMessageId) return;
+  const origin = state.messages.findIndex(message => message.id === originMessageId && message.role === 'user');
+  if (origin < 0 || state.messages.indexOf(assistant.message) === origin + 1) return;
+  state.messages.splice(state.messages.indexOf(assistant.message), 1);
+  state.messages.splice(origin + 1, 0, assistant.message);
+  ui.els.messages.insertBefore(assistant.bubble.parentElement, ui.els.messages.children[origin + 1]);
+}
+
+function startAssistantReply(id, originMessageId = '') {
   state.busy = true;
   ui.updateControls();
 
   const assistant = ui.appendMessage('assistant', '');
-  assistant.bubble.classList.add('streaming');
+  placeAssistantAfterOrigin(assistant, originMessageId);
+  assistant.bubble.dataset.phase = 'thinking';
   state.assistantMsg = assistant.message;
   state.assistantBubble = assistant.bubble;
   state.assistantTrace = assistant.trace;
   state.chatId = id;
   ui.setStatus('思考中…');
+}
+
+/** Replace only the transcript from the host's atomic display snapshot. Drafts and uploads stay local. */
+export function restoreSnapshot(snapshot) {
+  const box = ui.els.messages;
+  const top = box.scrollTop;
+  const atBottom = box.scrollHeight - top - box.clientHeight < 120;
+  state.assistantBubble?.classList.remove('streaming');
+  state.assistantMsg = null;
+  state.assistantBubble = null;
+  state.assistantTrace = null;
+  // Match loadHistory's existing display window; the active reply is added separately.
+  state.messages = snapshot.history.slice(-100);
+  state.chatId = snapshot.active?.id ?? null;
+  state.busy = snapshot.active !== null;
+  state.speaking = snapshot.speaking;
+  ui.renderAll();
+  const active = snapshot.active;
+  if (active) {
+    const assistant = ui.appendMessage('assistant', active.content);
+    placeAssistantAfterOrigin(assistant, active.originMessageId);
+    state.assistantMsg = assistant.message;
+    state.assistantBubble = assistant.bubble;
+    state.assistantTrace = assistant.trace;
+    assistant.bubble.dataset.phase = active.phase;
+    assistant.bubble.classList.toggle('streaming', active.phase === 'text');
+    for (const tool of active.tools) {
+      ui.addToolTrace(assistant.trace, tool.name, tool.summary, tool.argumentsJson);
+      if (tool.state !== 'running') ui.finishToolTrace(assistant.trace, tool.name, tool.durationMs, tool.state === 'done', tool.result, {restored:true});
+    }
+  }
+  ui.updateControls();
+  ui.setStatus(active ? active.status : snapshot.speaking ? '播放中…' : '');
+  requestAnimationFrame(() => {
+    box.scrollTop = atBottom ? box.scrollHeight : Math.min(top, Math.max(0, box.scrollHeight - box.clientHeight));
+  });
+}
+
+export function handleDisconnected() {
+  state.assistantBubble?.classList.remove('streaming');
+  ui.setStatus('连接已断开，正在恢复…');
+}
+
+export function handleStatus(id, status) {
+  if (state.busy && id !== state.chatId) return;
+  ui.setStatus(status === '识别中' || status === '思考中' ? status + '…' : status);
 }
 
 /** Ends the reply being drawn. An empty assistant bubble is removed. */
@@ -116,6 +176,10 @@ export function handleToken(id, token) {
   const text = cleanLeadingNullToken(token, state.assistantMsg.content.length > 0);
   if (!text) return;
   state.assistantMsg.content += text;
+  if (state.assistantBubble) {
+    state.assistantBubble.classList.add('streaming');
+    state.assistantBubble.dataset.phase = 'text';
+  }
   scheduleAssistantRender();
   ui.setStatus(state.speaking ? '播放中…' : '回复中…');
   ui.scrollToBottom();
@@ -127,7 +191,11 @@ export function handleToolStarted(id, name, summary, argumentsJson) {
   state.speaking = false;
   if (state.assistantMsg) {
     state.assistantMsg.content = '';
-    if (state.assistantBubble) state.assistantBubble.innerHTML = '';
+    if (state.assistantBubble) {
+      state.assistantBubble.innerHTML = '';
+      state.assistantBubble.classList.remove('streaming');
+      state.assistantBubble.dataset.phase = 'tools';
+    }
   }
   ui.addToolTrace(state.assistantTrace, name, summary, argumentsJson);
   const label = name === 'web_search' ? '联网搜索中…' : name === 'calculator' ? '计算中…' : '使用工具…';

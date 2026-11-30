@@ -106,6 +106,7 @@ class SourceArchiveTest(unittest.TestCase):
             "shared/card/component-operations.md": (b"# CARD registered component operations\n", 0o644),
             "docs/shared/card/copy-selection.md": (b"# CARD source-bound copy\n", 0o644),
             "docs/overview/mermaid.min.js": (b"/* offline diagram renderer */", 0o644),
+            "docs/plugin/standard/chat/chat-stream-recovery.md": (b"# Chat stream recovery state contract\n", 0o644),
             "services/account/deploy/publish-proxy.py": (b"# Release metadata route helper\n", 0o644),
             "dev/release/public_projection.py": (b"# Approved public projection\n", 0o644),
             "dev/release/publish-routes.py": (b"# Reviewed exact route deployment\n", 0o644),
@@ -199,6 +200,65 @@ class SourceArchiveTest(unittest.TestCase):
         (self.repo / source).unlink()
         with self.assertRaisesRegex(ValueError, re.escape(source)):
             write_ci_inputs(self.repo, distribution, self.root / "missing")
+
+    def test_relocated_build_owner_and_version_survive_capture_without_generated_outputs(self):
+        (self.repo / "version.properties").unlink()
+        production = {
+            "settings.gradle.kts": self.definitions["settings.gradle.kts"],
+            "dev/release/version.properties": self.definitions["version.properties"],
+            "platform/android/build.gradle.kts": b"// current Android owner\n",
+            "dev/build/gradle/build.gradle.kts": b"// included build\n",
+            "dev/build/gradle/settings.gradle.kts": b"// included build settings\n",
+            "dev/build/gradle/src/main/kotlin/BuildInputs.kt": b"// source ownership checks\n",
+            "dev/build/gradle/wrapper/gradle-wrapper.properties": b"distributionUrl=synthetic\n",
+            "dev/build/gradle/wrapper/gradle-wrapper.jar": b"\0synthetic wrapper binary\r\n",
+            "gradlew": b"#!/bin/sh\nexec synthetic-wrapper\n",
+            "gradlew.bat": b"@echo synthetic-wrapper\r\n",
+            "dev/build/build-android.sh": b"#!/bin/sh\nexit 0\n",
+            "dev/maintenance/start-wsl.sh": b"#!/bin/sh\nexit 0\n",
+        }
+        excluded = (
+            "dev/build/gradle/build/libs/build-logic.jar",
+            "dev/build/gradle/build/generated/Generated.kt",
+            "dev/build/gradle/.gradle/build-state.bin",
+            "dev/build/gradle/.kotlin/compiler-state.bin",
+            "dev/local/fixture.json",
+            "dev/local/local.env",
+            "dev/local/keystore.properties",
+            "dev/local/keystore/fixture.jks",
+        )
+        for name, content in production.items():
+            self.write(name, content)
+        for name in excluded:
+            self.write(name, b"synthetic excluded bytes")
+        self.commit()  # Even indexed included-build outputs and local settings stay excluded.
+        records = inventory(self.repo)
+        self.assertEqual(set(records), set(production))
+        distribution, manifest = self.make_distribution(production)
+        frozen = self.root / "relocated"
+        write_ci_inputs(self.repo, distribution, frozen)
+        expected = {name: (data, 0o755 if name == "gradlew" or name.endswith(".sh") else 0o644)
+                    for name, data in production.items()}
+        self.assertEqual(self.members(frozen / "source.tar"), expected)
+        receipt = json.loads((frozen / "inputs.json").read_text())
+        self.assertEqual(receipt["sourceVersion"], hashlib.sha256(manifest).hexdigest())
+        restored = self.root / "gitless-relocated"
+        unpack_source(frozen / "source.tar", restored, receipt["source.tar"])
+        self.assertFalse((restored / "version.properties").exists())
+        for name, content in production.items():
+            self.assertEqual((restored / name).read_bytes(), content)
+        for name in excluded:
+            self.assertFalse((restored / name).exists())
+        wrapper = "dev/build/gradle/wrapper/gradle-wrapper.jar"
+        self.write(wrapper, b"changed wrapper")
+        with self.assertRaisesRegex(ValueError, "Build input changed after compilation: " + re.escape(wrapper)):
+            write_ci_inputs(self.repo, distribution, self.root / "changed-wrapper")
+
+    def test_ignored_current_version_cannot_fall_back_to_a_stale_root_version(self):
+        self.write("dev/release/version.properties", self.definitions["version.properties"])
+        self.write(".gitignore", b"/dev/release/version.properties\n")
+        with self.assertRaisesRegex(ValueError, "Incomplete Reduction sources"):
+            inventory(self.repo)
 
     def test_docs_site_owner_sources_survive_archive_and_gitless_layout_check(self):
         if shutil.which("node") is None:

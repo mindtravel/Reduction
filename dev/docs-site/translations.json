@@ -4,15 +4,15 @@
     "reviewed": "2026-11-28"
   },
   "docs/plugin/README.md": {
-    "sourceSha256": "5c46abfef48f52ff915631432445a4102129a6b1438b294d0aecfc6649ea1085",
-    "reviewed": "2026-11-28"
+    "sourceSha256": "e36f8f40c9921ebe560d2fff2011e7b81366bd98aad8d35f5a77b3482ea719a7",
+    "reviewed": "2026-11-30"
   },
   "docs/runtime/loading/capability-packages.md": {
     "sourceSha256": "8fba6db1204cdf22fb42829a1a83b40ac931a1bab067ee2fa29541cdb391c820",
     "reviewed": "2026-11-28"
   },
   "docs/plugin/harness/model-harness-protocol.md": {
-    "sourceSha256": "082ce3d47dd2a3b1bf4fd4238db61f812432f3b3bcb0d53aa194da31a5cac69c",
+    "sourceSha256": "d50c24651d1b7f4684fab1213cab0f76152739ca38abfd2a57bf249f0b1f70b9",
     "reviewed": "2026-11-28"
   },
   "docs/dev/documentation-languages.md": {
@@ -22,5 +22,9 @@
   "docs/dev/checks/test-layout.md": {
     "sourceSha256": "5b406c74dfba551f403a3f8022357d59655129476c4ae461e558d6bb2a7412b8",
     "reviewed": "2026-11-28"
+  },
+  "docs/plugin/skin/form-controls.md": {
+    "sourceSha256": "91f8f31033e75929b311aad675fea43c54c4f53e531c2345273ee668fd25f66d",
+    "reviewed": "2026-11-30"
   }
 }

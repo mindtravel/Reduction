@@ -1,11 +1,13 @@
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { test, beforeEach, afterEach } from 'node:test';
-import { decodeSettings, decodeHistory, decodePcInfo, decodeDesktopSignal } from '../../../../../../build/generated/webAssets/js/core/host-payload.js';
+import { decodeSettings, decodeSettingsSaveReceipt, decodeModelSettingsConflict, decodeHistory, decodePcInfo, decodeDesktopSignal, decodeDesktopNative, decodeChatSnapshot } from '../../../../../../build/generated/webAssets/js/core/host-payload.js';
 import { bindNativeEvents, events } from '../../../../../../build/generated/webAssets/js/core/native-events.js';
 import { DEFAULT_SETTINGS, assistantConfigured, pairedApiRoute } from '../../../../../../build/generated/webAssets/js/core/settings-defaults.js';
 
 import {modelResolutionCases, installModelResolutionFixture} from '../../settings/model-resolution-fixture.mjs';
+import {openPreview} from '../../../../support/browser/browser-fixture.mjs';
+import {previewSettings,sharedSettingsFixture} from '../../../../support/browser/settings-fixture.mjs';
 
 function setPairedApiAvailability(value) { window.modelResolutionFixture.paired = value; }
 beforeEach(() => {
@@ -14,6 +16,28 @@ beforeEach(() => {
   installModelResolutionFixture(modelResolutionCases);
 });
 afterEach(() => { delete globalThis.window; delete globalThis.document; });
+
+test('chat snapshots preserve raw reply whitespace and require identifiable history and complete tool receipts', () => {
+  const snapshot = {signal:'chatSnapshot', epoch:'host-a', sequence:4,
+    history:[{id:'origin',at:1,role:'user',content:'问题'}], speaking:false,
+    active:{id:'reply',originMessageId:'origin',content:'    code\n\n## 标题\n',phase:'text',status:'回复中…',
+      tools:[{name:'read_card',summary:'读取',argumentsJson:'{}',state:'done',durationMs:4,result:'  原始回执\n'}]}};
+  assert.deepEqual(decodeChatSnapshot(snapshot), snapshot);
+  assert.deepEqual(decodeDesktopSignal(snapshot), snapshot);
+  assert.equal(decodeChatSnapshot({...snapshot,active:null}).active,null);
+  assert.equal(decodeChatSnapshot({...snapshot,active:{...snapshot.active,originMessageId:''}}).active.originMessageId,'');
+  for (const change of [{epoch:''},{sequence:-1},{sequence:Number.MAX_SAFE_INTEGER + 1},{speaking:'false'},
+    {history:[]},{active:{...snapshot.active,phase:'unknown'}},
+    {active:{...snapshot.active,tools:[{name:'read',summary:'',argumentsJson:'{}',state:'done'}]}},
+    {active:{...snapshot.active,tools:[{name:'read',summary:'',argumentsJson:'{}',state:'running',durationMs:0,result:''}]}}]) {
+    assert.throws(() => decodeChatSnapshot({...snapshot,...change}),TypeError);
+  }
+  const event = {fn:'onReplyBegin',args:['reply','问题'],epoch:'host-a',sequence:5,originMessageId:'origin'};
+  assert.deepEqual(decodeDesktopNative(event,'native'),event);
+  assert.equal(decodeDesktopNative({fn:'onChatToken',args:['reply','\n'],epoch:'host-a',sequence:6},'native').args[1],'\n');
+  for (const change of [{sequence:0},{sequence:'5'},{args:{}},{epoch:''}])
+    assert.throws(() => decodeDesktopNative({...event,...change},'native'),TypeError);
+});
 
 test('desktop gaze signals carry the selected provider and its local execution epoch', () => {
   const stopped = {signal:'gazeSelection', id:'', epoch:''};
@@ -36,8 +60,18 @@ test('connection probe returns only personal service reachability',()=>{
 test('each host callback has the same argument types in Kotlin and TypeScript', () => {
   const src = readFileSync(new URL('../../../../../../runtime/api/src/events/EventSink.kt', import.meta.url), 'utf8');
   const primitives = {String:'string', Boolean:'boolean', Int:'int', Long:'long'};
-  const actual = Object.fromEntries([...src.matchAll(/fun (on\w+)\(([^)]*)\) = emit/g)].map(([,name,fields]) =>
-    [name, fields ? fields.split(', ').map(arg => primitives[arg.split(': ')[1]]) : []]));
+  // Constructor metadata may be absent from the wire; inspect the actual NativeEvent arguments.
+  const declarations = [...src.matchAll(/(?:class|object)\s+\w+(?:\s+@JvmOverloads\s+constructor)?(?:\(([^)]*)\))?\s*:\s*NativeEvent\("(on\w+)"([^)]*)\)/g)];
+  const actual = Object.fromEntries(declarations.map(([,fields,name,args]) => {
+    const types = Object.fromEntries([...(fields || '').matchAll(/(?:val\s+)?(\w+):\s*(String|Boolean|Int|Long)\??/g)]
+      .map(([,field,type]) => [field,primitives[type]]));
+    const forwarded = args.trim() ? args.replace(/^\s*,/,'').split(',').map(field => {
+      assert.ok(types[field.trim()],name + ' forwards an unknown argument ' + field);
+      return types[field.trim()];
+    }) : [];
+    return [name,forwarded];
+  }));
+  assert.equal(declarations.length,Object.keys(events).length,'every Kotlin wire event must be inspected');
   assert.deepEqual(events, actual);
 });
 test('callbacks validate arity and primitive identity before delivery', () => {
@@ -59,6 +93,60 @@ test('settings reject coercions, missing grants and invalid version selections',
     {promptLibrary:{versions:[],assistantId:'missing'}}]) {
     assert.throws(() => decodeSettings({...settings,...change}), TypeError);
   }
+});
+
+test('settings no longer expose or accept a user-selected default project', () => {
+  const settings = structuredClone(DEFAULT_SETTINGS);
+  assert.equal(Object.hasOwn(settings, 'pcProject'), false);
+  assert.equal(Object.hasOwn(decodeSettings(settings), 'pcProject'), false);
+  assert.throws(() => decodeSettings({...settings, pcProject:'/retired-project'}), /settings.pcProject/);
+});
+
+test('saving settings at phone and desktop widths never requests or publishes the internal project directory', async () => {
+  const preview = await openPreview();
+  try {
+    for (const width of [390, 1120]) {
+      const page = await preview.newPage();
+      await page.setViewport({width, height:900});
+      await page.evaluateOnNewDocument(initial => {
+        let saved = initial;
+        window.settingsEdits = [];
+        window.Android = {
+          loadSettings:() => JSON.stringify(saved),
+          loadHistory:() => '[]',
+          saveSettings(raw) {
+            const edit = JSON.parse(raw);
+            window.settingsEdits.push(edit);
+            saved = {...edit.settings,settingsContext:saved.settingsContext,modelSettings:saved.modelSettings};
+            return JSON.stringify({version:1,ok:true,settings:saved});
+          }
+        };
+      }, sharedSettingsFixture());
+      await page.goto(preview.origin + '/?capture=1', {waitUntil:'load'});
+      const result = await page.evaluate(async width => {
+        const settings = await import('/js/features/settings/settings.js');
+        document.documentElement.classList.toggle('desktop-client', width >= 900);
+        settings.openSettings();
+        const projectField = document.getElementById('pcProjectInput');
+        const projectLabel = document.getElementById('settingsSheet').textContent.includes('默认项目目录');
+        document.getElementById('assistantName').value = 'Managed workspace fixture';
+        settings.saveSettingsForm();
+        settings.openSettings();
+        return {projectField:!!projectField, projectLabel, edits:window.settingsEdits,
+          reopened:document.getElementById('assistantName').value};
+      }, width);
+      assert.equal(result.projectField, false);
+      assert.equal(result.projectLabel, false);
+      assert.equal(result.edits.length, 1);
+      assert.equal(result.reopened, 'Managed workspace fixture');
+      for (const snapshot of [result.edits[0].original, result.edits[0].settings]) {
+        assert.equal(Object.hasOwn(snapshot, 'pcProject'), false);
+        assert.deepEqual(snapshot.agentDirectories, []);
+      }
+      assert.deepEqual(page.previewErrors, []);
+      await page.close();
+    }
+  } finally { await preview.close(); }
 });
 test('uninstalled model settings stay dormant and new configurable providers start empty', () => {
   const settings = structuredClone(DEFAULT_SETTINGS);
@@ -147,4 +235,45 @@ test('paired phone model readiness displays the host snapshot without network pr
   } finally {
     setPairedApiAvailability(undefined);
   }
+});
+
+
+test('shared model metadata preserves scope and per-role status without accepting forged synced facts',()=>{
+  const settings=sharedSettingsFixture();
+  assert.deepEqual(decodeSettings(settings).settingsContext,settings.settingsContext);
+  const synced=structuredClone(settings);
+  Object.assign(synced.modelSettings.roles.chief,{syncState:'synced',confirmationState:'synced',confirmedPeers:['peer-a']});
+  assert.equal(decodeSettings(synced).modelSettings.roles.chief.syncState,'synced');
+  for(const mutate of [
+    x=>{x.settingsContext.libraryId='';},
+    x=>{x.settingsContext.roleRevisions.staff=7;},
+    x=>{x.modelSettings.roles.chief.role='staff';},
+    x=>{x.modelSettings.roles.chief.revision='another-revision';},
+    x=>{x.modelSettings.roles.chief.syncState='synced';},
+    x=>{x.modelSettings.roles.chief.key='must-not-be-in-status';},
+    x=>{x.modelSettings.roles.staff.syncState='connected';},
+    x=>{delete x.settingsContext;}
+  ]){const broken=structuredClone(settings);mutate(broken);assert.throws(()=>decodeSettings(broken),TypeError);}
+});
+
+test('settings receipts require versioned actual snapshots and reject Boolean or credential-bearing failures',()=>{
+  const settings=sharedSettingsFixture();
+  assert.deepEqual(decodeSettingsSaveReceipt({version:1,ok:true,settings}).settings,decodeSettings(settings));
+  const error={version:1,ok:false,code:'revision_conflict',message:'safe'};
+  assert.deepEqual(decodeSettingsSaveReceipt(error),error);
+  for(const input of [true,false,'true',{version:1,ok:'true',settings},{version:2,ok:true,settings},
+    {version:1,ok:true,settings:structuredClone(DEFAULT_SETTINGS)},{...error,settings},{...error,key:'private'}])
+    assert.throws(()=>decodeSettingsSaveReceipt(input),TypeError);
+});
+
+test('explicit conflict reads carry complete atomic configurations and strictly typed role identities',()=>{
+  const settings=sharedSettingsFixture(),configuration={plugin:'ext-other-device',
+    'ext-other-device':{baseUrl:'https://fixture.invalid/v1',model:'remote-model',key:'synthetic-candidate-key',pluginOptions:{thinking:{type:'enabled'}}}};
+  const input={version:1,ok:true,role:'staff',current:{id:null,configuration:settings.roleModels.staff},
+    candidates:[{id:'candidate-1',configuration}],settingsContext:settings.settingsContext};
+  assert.deepEqual(decodeModelSettingsConflict(input).candidates[0].configuration,configuration);
+  for(const mutate of [
+    x=>{x.role='unknown';},x=>{x.current.id='current';},x=>{x.candidates.push(x.candidates[0]);},
+    x=>{x.candidates[0].configuration['ext-other-device'].key=3;},x=>{delete x.settingsContext;}
+  ]){const broken=structuredClone(input);mutate(broken);assert.throws(()=>decodeModelSettingsConflict(broken),TypeError);}
 });

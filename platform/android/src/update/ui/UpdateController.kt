@@ -51,6 +51,7 @@ class UpdateController(
     @Volatile private var display = Display("idle")
     private val saved by lazy { UpdateStateStore(host.updateDirectory()) }
     private var checking = false
+    private var manualCheckRequested = false
     private var preparingInstall = false
     private var ready: ReadyUpdate? = null
     private var foreground: Job? = null
@@ -82,8 +83,13 @@ class UpdateController(
                 if (userInitiated) emitter.onUpdateError("当前版本未配置更新地址，无法检查更新")
                 return@launch
             }
-            if (checking || preparingInstall || state() == "installing") return@launch
+            if (checking) {
+                manualCheckRequested = manualCheckRequested || userInitiated
+                return@launch
+            }
+            if (preparingInstall || state() == "installing") return@launch
             checking = true
+            manualCheckRequested = userInitiated
             setStatus("checking")
             try {
                 val result = withContext(ioDispatcher) { preparation.withLock { checkOnDisk() } }
@@ -96,8 +102,8 @@ class UpdateController(
                 ready = result.update
                 if (result.update != null) {
                     setStatus("ready", result.update.versionName)
-                    } else {
-                    setStatus("idle")
+                } else {
+                    setStatus(if (manualCheckRequested) "up-to-date" else "idle")
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -106,9 +112,10 @@ class UpdateController(
                 scheduleRetry()
                 ready = null
                 setStatus("error")
-                if (userInitiated) emitter.onUpdateError(error.message ?: "自动更新失败")
+                if (manualCheckRequested) emitter.onUpdateError(error.message ?: "自动更新失败")
             } finally {
                 checking = false
+                manualCheckRequested = false
             }
         }
     }

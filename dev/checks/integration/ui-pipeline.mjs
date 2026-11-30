@@ -23,7 +23,7 @@ if (output) {
   output = await fs.mkdtemp(path.join(os.tmpdir(), 'reduction-ui-'));
 }
 const report = {
-  schema:2, mode:quick ? 'quick' : 'full', status:'running', startedAt:new Date().toISOString(),
+  schema:3, mode:quick ? 'quick' : 'full', status:'running', startedAt:new Date().toISOString(),
   platform:process.platform, node:process.version, stages:[]
 };
 const reportPath = path.join(output, 'report.json');
@@ -77,6 +77,11 @@ async function stage(id, check) {
   }
 }
 
+await stage('preview', async (evidence, log) => {
+  await runNode(['dev/checks/plugin/standard/ui/run.js'], log,
+    {...process.env, REDUCTION_UI_EVIDENCE:evidence});
+  await runNode(['dev/checks/plugin/standard/ui/refactor-check.mjs'], log);
+});
 await stage('web-contracts', (_, log) => runNode(['--test', 'dev/checks/dev/build/skin-catalog.test.mjs',
   'dev/checks/plugin/standard/ui/appearance-cache.test.mjs', 'dev/checks/plugin/standard/ui/contracts/bridge.test.mjs',
   'dev/checks/plugin/standard/ui/contracts/host-payload.test.mjs', 'dev/checks/plugin/standard/settings/model-resolution-fixture.test.mjs', 'dev/checks/plugin/standard/ui/markdown-rendering.test.mjs',
@@ -85,12 +90,38 @@ await stage('web-contracts', (_, log) => runNode(['--test', 'dev/checks/dev/buil
 for (const [id, script] of [
   ['themed-controls', '../plugin/standard/ui/control-contract.mjs'], ['phone-connection', '../plugin/standard/ui/phone-connection-contract.mjs'],
   ['chat-composer', '../plugin/standard/ui/chat-composer-contract.mjs'],
+  ['question-inbox', '../plugin/standard/tasks/question-inbox-contract.mjs'],
+  ['shared-model-settings', '../plugin/standard/settings/shared-model-settings-ui.mjs'],
   ['mika-settings', './application/plugin-tools/mika-settings-contract.mjs'], ['design', '../plugin/standard/ui/design-regression.mjs'],
   ['accessibility', '../plugin/standard/ui/accessibility-contract.mjs']
 ]) {
   await stage(id, async (dir, log) => {
     await runNode([fileURLToPath(new URL(script, import.meta.url)), dir], log);
     const result = JSON.parse(await fs.readFile(path.join(dir, 'report.json'), 'utf8'));
+    if (id === 'chat-composer') {
+      // Keep the established stage identity; every added contract must pass before
+      // the existing release report consumer may accept this stage.
+      result.additionalChecks = [];
+      for (const [name, checker] of [
+        ['resilience', 'chat-resilience-contract.mjs'],
+        ['input-performance', 'chat-input-performance-contract.mjs'],
+      ]) {
+        const evidence = path.join(dir, name);
+        await fs.mkdir(evidence, {recursive:true});
+        const item = {id:name, status:'running', report:name + '/report.json'};
+        result.additionalChecks.push(item);
+        try {
+          await runNode(['dev/checks/plugin/standard/ui/' + checker, evidence], log);
+          const proof = JSON.parse(await fs.readFile(path.join(evidence, 'report.json'), 'utf8'));
+          assert.equal(proof.status, 'passed');
+          assert.equal(proof.negativeControl, null);
+          assert(proof.scenarios.length > 0, 'Missing chat regression observations');
+          item.status = 'passed';
+        } catch (error) { item.status = 'failed'; item.error = error.message; }
+      }
+      if (result.additionalChecks.some(check => check.status !== 'passed')) result.status = 'failed';
+      await fs.writeFile(path.join(dir, 'report.json'), JSON.stringify(result, null, 2) + '\n');
+    }
     if (id === 'themed-controls') {
       for (const skin of ['letter-paper', 'minimal', 'classic']) assert(result.skins.some(s => s.id === skin), skin);
     } else if (id === 'phone-connection') {
@@ -102,6 +133,14 @@ for (const [id, script] of [
     }
   });
 }
+await stage('pet-reply', async (evidence, log) => {
+  await runNode(['dev/checks/platform/windows/pet-reply-theme.mjs', evidence], log);
+  const proof = path.join(evidence, 'verification.json');
+  const result = JSON.parse(await fs.readFile(proof, 'utf8'));
+  assert.equal(result.status, 'passed');
+  assert(result.skinCount > 0 && result.events.length > 0, 'Missing pet skin or rendering observations');
+  await fs.copyFile(proof, path.join(evidence, 'report.json'));
+});
 if (!quick) await stage('host-journey', async (evidence, log) => {
   const library = path.resolve(process.env.REDUCTION_TEST_LIBRARY || path.join(repo, 'platform/windows/build/install/reduction/lib'));
   await runNode(['dev/checks/integration/frontend-journey.mjs'], log, {

@@ -162,16 +162,107 @@ function Get-CardRuntimeCache([string]$InstallDir, $Identity) {
     return Join-Path $directory.FullName ($Identity.releaseId + '-card.zip')
 }
 
+function Assert-CardRuntimeSource([string]$Bundle, $Files) {
+    $runtime = Join-Path $Bundle 'card-runtime'
+    if (!(Test-Path -LiteralPath $runtime -PathType Container)) {
+        throw 'The release bundle does not contain a CARD runtime directory.'
+    }
+    $directory = Get-Item -LiteralPath $runtime -Force
+    if ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked CARD runtime source.' }
+    $expected = [hashtable]::new([StringComparer]::Ordinal)
+    foreach ($file in $Files) { $expected[$file.Name] = $file.Sha256 }
+    $seen = [hashtable]::new([StringComparer]::Ordinal)
+    $root = [IO.Path]::GetFullPath($runtime).TrimEnd('\') + '\'
+    foreach ($item in Get-ChildItem -LiteralPath $runtime -Force -Recurse) {
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw "Linked CARD runtime source: $($item.FullName)"
+        }
+        if ($item.PSIsContainer) { continue }
+        $name = $item.FullName.Substring($root.Length).Replace('\', '/')
+        if ($seen.ContainsKey($name)) { throw "Duplicate CARD runtime source: $name" }
+        $seen[$name] = $item.FullName
+        if (!$expected.ContainsKey($name)) { throw "CARD runtime source has an extra file: $name" }
+        if ((Get-FileSha256 $item.FullName) -cne $expected[$name]) {
+            throw "CARD runtime source differs from its release: $name"
+        }
+    }
+    foreach ($name in $expected.Keys) {
+        if (!$seen.ContainsKey($name)) { throw "CARD runtime source is missing: $name" }
+    }
+}
+
+function Get-VerifiedCardRuntimeEntries($Archive, $Files) {
+    $expected = [hashtable]::new([StringComparer]::Ordinal)
+    foreach ($file in $Files) { $expected[$file.Name] = $file.Sha256 }
+    $seen = [hashtable]::new([StringComparer]::Ordinal)
+    foreach ($entry in $Archive.Entries) {
+        $name = $entry.FullName.Replace('\', '/')
+        $parts = $name.TrimEnd('/').Split('/')
+        if ($name.StartsWith('/') -or $name.Contains(':') -or
+            @($parts | Where-Object { $_ -in @('', '.', '..') }).Count) {
+            throw "Unsafe CARD runtime archive path: $name"
+        }
+        if (!$entry.Name) { continue }
+        if ($seen.ContainsKey($name)) { throw "Duplicate CARD runtime entry: $name" }
+        if (!$expected.ContainsKey($name)) { throw "Unexpected CARD runtime entry: $name" }
+        $seen[$name] = $entry
+    }
+    foreach ($name in $expected.Keys) {
+        if (!$seen.ContainsKey($name)) { throw "CARD runtime archive is missing: $name" }
+    }
+    return $seen
+}
+
+function Test-CardRuntimeArchive([string]$Path, $Files) {
+    $expected = [hashtable]::new([StringComparer]::Ordinal)
+    foreach ($file in $Files) { $expected[$file.Name] = $file.Sha256 }
+    $archive = $null
+    try {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $archive = [IO.Compression.ZipFile]::OpenRead($Path)
+        $seen = [hashtable]::new([StringComparer]::Ordinal)
+        foreach ($entry in $archive.Entries) {
+            $name = $entry.FullName.Replace('\', '/')
+            $parts = $name.TrimEnd('/').Split('/')
+            if ($name.StartsWith('/') -or $name.Contains(':') -or
+                @($parts | Where-Object { $_ -in @('', '.', '..') }).Count) { return $false }
+            if (!$entry.Name) { continue }
+            if ($seen.ContainsKey($name) -or !$expected.ContainsKey($name)) { return $false }
+            $stream = $entry.Open()
+            $digest = [Security.Cryptography.SHA256]::Create()
+            try {
+                $hash = [BitConverter]::ToString($digest.ComputeHash($stream)).Replace('-', '').ToLowerInvariant()
+            } finally { $digest.Dispose(); $stream.Dispose() }
+            if ($hash -cne $expected[$name]) { return $false }
+            $seen[$name] = $true
+        }
+        foreach ($name in $expected.Keys) { if (!$seen.ContainsKey($name)) { return $false } }
+        return $true
+    } catch { return $false }
+    finally { if ($archive) { $archive.Dispose() } }
+}
+
 function Save-CardRuntimeCache([string]$InstallDir, [string]$Bundle, $Identity) {
+    $files = @(Get-CardRuntimeFiles $Bundle $Identity)
     $runtime = Join-Path $Bundle 'card-runtime'
     $cache = Get-CardRuntimeCache $InstallDir $Identity
+    Assert-CardRuntimeSource $Bundle $files
     Add-Type -AssemblyName System.IO.Compression.FileSystem
+    if ([IO.File]::Exists($cache)) {
+        if ((Get-Item -LiteralPath $cache -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'Linked CARD runtime archive.'
+        }
+        if (Test-CardRuntimeArchive $cache $files) { return }
+    }
     $temporary = Join-Path (Split-Path -Parent $cache) ('.card-cache-' + [Guid]::NewGuid().ToString('N') + '.zip')
     $previous = $temporary + '.previous'
     try {
         [IO.Compression.ZipFile]::CreateFromDirectory($runtime, $temporary, [IO.Compression.CompressionLevel]::Fastest, $false)
+        if (!(Test-CardRuntimeArchive $temporary $files)) {
+            throw 'The rebuilt CARD runtime archive is invalid.'
+        }
         if ([IO.File]::Exists($cache)) {
-            if ((Get-Item -LiteralPath $cache).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            if ((Get-Item -LiteralPath $cache -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
                 throw 'Linked CARD runtime archive.'
             }
             [IO.File]::Replace($temporary, $cache, $previous)
@@ -219,13 +310,7 @@ function Restore-CardRuntime([string]$InstallDir, [string]$Bundle, $Identity, [s
             }
             Add-Type -AssemblyName System.IO.Compression.FileSystem
             $archive = [IO.Compression.ZipFile]::OpenRead($cache)
-            $entries = @{}
-            foreach ($entry in $archive.Entries) {
-                if (!$entry.Name) { continue }
-                $name = $entry.FullName.Replace('\','/')
-                if ($entries.ContainsKey($name)) { throw "Duplicate CARD runtime entry: $name" }
-                $entries[$name] = $entry
-            }
+            $entries = Get-VerifiedCardRuntimeEntries $archive $files
         }
         foreach ($file in $files) {
             $target = Join-Path $stage $file.Name

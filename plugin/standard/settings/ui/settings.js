@@ -3,7 +3,8 @@ import { MODEL_PROFILES, modelResolution, pairedApiRoute } from '../../core/sett
 import { decodeAppInfo } from "../../core/host-payload.js";
 import { callBridge } from '../../core/bridge.js';
 import { clearHistory as clearStoredHistory } from '../chat/history-store.js';
-import { loadSettings, saveSettings as persistSettings, settingsNeedConfiguration } from './settings-store.js';
+import { readSettingsForEdit, saveSettings as persistSettings, settingsFailure } from './settings-store.js';
+import {createModelConflictView} from './model-settings-conflicts.js';
 import { state, uid } from '../../core/state.js';
 import * as ui from '../../ui/ui.js';
 import { openPromptLibrary, promptLibraryValue } from './prompt-library.js';
@@ -12,6 +13,7 @@ import { registerUpdateBlocker } from '../chat/update-install.js';
 const field = id => document.getElementById(id);
 const roleSelectors = {assistant: 'assistantProfile', chief: 'chiefProfile', staff: 'staffPlugin'};
 const rolePanels = Array.from(document.querySelectorAll('[data-model-role]'));
+let roleModels;
 function renderRoleSelectors() {
   for (const select of Object.values(roleSelectors).map(field)) {
     select.replaceChildren();
@@ -25,6 +27,10 @@ function renderRoleSelectors() {
       }
       (groups.get(group) || select).append(new Option(label, id));
     }
+    const configured=new Set(Object.values(roleModels||{}).flatMap(role=>[role.plugin,...Object.keys(role).filter(id=>id!=='plugin')]));
+    for(const id of configured)if(!MODEL_PROFILES[id]){
+      const option=new Option(id,id);option.dataset.unavailable='';option.translate=false;select.append(option);
+    }
   }
 }
 renderRoleSelectors();
@@ -34,9 +40,119 @@ window.addEventListener('reduction-model-catalog', () => {
   if (roleModels) for (const panel of rolePanels) showRole(panel);
 });
 const petLongPress = /** @type {HTMLSelectElement} */ (field('petLongPress'));
-let roleModels;
 let openedSettings;
 let savedForm;
+let formState='Closed', formEpoch=0, liveSettings, pollTimer, unconfirmed=false, priorSettingsBack;
+const clone=value=>JSON.parse(JSON.stringify(value));
+function markSettings(next,message='') {
+  formState=next;ui.els.settingsSheet.dataset.modelState=next;
+  field('modelSettingsMessage').textContent=message;
+  field('saveSettings').disabled=['Reading','Saving','Unavailable'].includes(next);
+  field('reloadModelSettings').disabled=['Reading','Saving'].includes(next);
+  const discard=field('discardSettingsDraft');
+  if(discard)discard.disabled=!['Editing','Conflict','Unavailable'].includes(next)||conflicts.busy;
+}
+function formDirty(){return savedForm!==undefined&&settingsFormSnapshot()!==savedForm;}
+function roleDirty(role){return !!openedSettings&&JSON.stringify(roleModels[role])!==JSON.stringify(openedSettings.roleModels[role]);}
+function syncLabel(status){
+  if(!status||status.syncState==='unavailable')return '共享配置暂不可用';
+  if(status.syncState==='conflict')return '存在完整配置冲突';
+  if(!status.configured)return '尚未保存共享配置';
+  return {local:'已加密保存到本机资料库',pending:'本机已保存，等待对端确认',synced:'对端已确认此版本'}[status.syncState]||'共享配置暂不可用';
+}
+function renderSharedStatus(snapshot=liveSettings||openedSettings) {
+  for(const panel of rolePanels){
+    const role=panel.dataset.modelRole,details=snapshot?.modelSettings?.roles?.[role];
+    const status=panel.querySelector('[data-model-sync]'),button=panel.querySelector('[data-model-conflict]');
+    const changed=openedSettings&&snapshot?.settingsContext?.roleRevisions?.[role]!==openedSettings.settingsContext?.roleRevisions?.[role];
+    status.textContent=formState==='Unavailable'?'共享配置暂不可用':changed?'资料库中此角色已更新，请重新读取':
+      roleDirty(role)?'本页模型修改尚未保存':syncLabel(details);
+    button.hidden=!details?.conflictIds?.length;
+    button.disabled=!openedSettings||['Reading','Saving','Unavailable'].includes(formState)||conflicts.busy;
+  }
+  field('reloadModelSettings').textContent=formDirty()||unconfirmed?'重新读取（放弃本页修改）':'重新读取设置';
+}
+function libraryChanged() {
+  unconfirmed=unconfirmed||formState==='Saving';formEpoch++;
+  markSettings('Unavailable',settingsFailure('library_changed').message);
+  conflicts.invalidate();renderSharedStatus();
+}
+function rebaseResolvedRole(role,actual) {
+  if(!openedSettings||actual.settingsContext.libraryId!==openedSettings.settingsContext.libraryId){libraryChanged();return;}
+  const baseline=savedForm===undefined?null:JSON.parse(savedForm);
+  openedSettings.roleModels[role]=clone(actual.roleModels[role]);
+  openedSettings.settingsContext.roleRevisions[role]=actual.settingsContext.roleRevisions[role];
+  openedSettings.modelSettings.roles[role]=clone(actual.modelSettings.roles[role]);
+  roleModels[role]=clone(actual.roleModels[role]);state.settings=actual;liveSettings=actual;
+  showRole(rolePanels.find(panel=>panel.dataset.modelRole===role));
+  if(baseline){
+    const ids=new Set([roleSelectors[role],role+'Base',role+'Model',role+'Key']);
+    const current=JSON.parse(settingsFormSnapshot());
+    baseline[0]=baseline[0].map(row=>ids.has(row[0])?current[0].find(next=>next[0]===row[0]):row);
+    baseline[1][role]=clone(roleModels[role]);savedForm=JSON.stringify(baseline);
+  }
+  markSettings(formDirty()||unconfirmed?'Editing':'Ready','已确认此角色的完整配置，其他草稿已保留。');
+  renderSharedStatus();
+}
+const conflicts=createModelConflictView({
+  original:()=>openedSettings,token:()=>formEpoch,draft:role=>clone(roleModels[role]),isDirty:roleDirty,
+  commit:rebaseResolvedRole,scopeChanged:libraryChanged
+});
+for(const panel of rolePanels){
+  const summary=document.createElement('p');summary.className='model-sync-state';summary.dataset.modelSync='';
+  const review=document.createElement('button');review.type='button';review.className='secondary-btn';
+  review.dataset.modelConflict=panel.dataset.modelRole;review.textContent='查看完整配置冲突';review.hidden=true;
+  review.onclick=()=>conflicts.open(panel.dataset.modelRole);
+  panel.append(summary,review);
+}
+function noteSettingsEdit() {
+  if(!openedSettings||['Reading','Saving','Unavailable'].includes(formState))return;
+  if(formDirty()&&formState==='Ready')markSettings('Editing','修改尚未保存到资料库。');
+  renderSharedStatus();
+}
+function scheduleStatusRefresh() {
+  clearTimeout(pollTimer);
+  if(ui.els.settingsSheet.classList.contains('hidden')){
+    if(window.onAndroidBack===settingsBack)window.onAndroidBack=priorSettingsBack;
+    return;
+  }
+  pollTimer=setTimeout(()=>{
+    if(ui.els.settingsSheet.classList.contains('hidden'))return;
+    try{
+      const actual=readSettingsForEdit();
+      if(openedSettings&&actual.settingsContext.libraryId!==openedSettings.settingsContext.libraryId)libraryChanged();
+      else{liveSettings=actual;renderSharedStatus(actual);}
+    }catch{
+      if(openedSettings&&!['Reading','Saving'].includes(formState))markSettings('Unavailable','共享配置暂时无法读取，草稿已保留。');
+    }
+    scheduleStatusRefresh();
+  },1500);
+}
+new MutationObserver(scheduleStatusRefresh).observe(ui.els.settingsSheet,{attributes:true,attributeFilter:['class']});
+for(const event of ['input','change'])ui.els.settingsSheet.addEventListener(event,noteSettingsEdit);
+field('reloadModelSettings').addEventListener('click',()=>openSettings());
+function closeBlocked(){return ['Reading','Saving'].includes(formState)||conflicts.busy;}
+function settingsBack(...args){
+  if(!ui.els.settingsSheet.classList.contains('hidden')&&closeBlocked())return true;
+  return typeof priorSettingsBack==='function'?priorSettingsBack.apply(this,args):false;
+}
+for(const id of ['closeSettings','settingsBackdrop'])field(id).addEventListener('click',event=>{
+  if(closeBlocked()){event.preventDefault();event.stopImmediatePropagation();}
+},true);
+field('discardSettingsDraft').addEventListener('click',()=>{
+  if(!['Editing','Conflict','Unavailable'].includes(formState)||conflicts.busy)return;
+  ++formEpoch;conflicts.close();clearTimeout(pollTimer);
+  roleModels=undefined;openedSettings=undefined;liveSettings=undefined;savedForm=undefined;unconfirmed=false;
+  for(const input of ui.els.settingsSheet.querySelectorAll('input,select,textarea')){
+    if(['skinSelect','languageSelect','petLongPress'].includes(input.id))continue;
+    if(input.type==='checkbox')input.checked=false;else input.value='';
+  }
+  directoryList.replaceChildren();
+  openPromptLibrary(state.settings.promptLibrary);
+  markSettings('Closed');ui.closeSheets();
+});
+
+
 function settingsFormSnapshot() {
   const fields = [...ui.els.settingsSheet.querySelectorAll('input, select, textarea')]
     .filter(field => !['skinSelect', 'languageSelect', 'petLongPress'].includes(field.id))
@@ -44,8 +160,9 @@ function settingsFormSnapshot() {
   return JSON.stringify([fields, roleModels, promptLibraryValue()]);
 }
 export function updateInstallBlockReason() {
-  return savedForm !== undefined && settingsFormSnapshot() !== savedForm
-    ? '设置中有未保存的修改，请先保存，或重新打开设置放弃修改，再安装更新' : null;
+  if(formState==='Saving'||conflicts.busy)return '设置正在保存，请等待确认后再安装更新';
+  return unconfirmed||formDirty()
+    ? '设置中有未保存或未确认的修改，请先保存、重新读取或放弃修改，再安装更新' : null;
 }
 registerUpdateBlocker(updateInstallBlockReason);
 
@@ -66,7 +183,7 @@ petLongPress.addEventListener('change', () => {
 
 function captureRole(role) {
   const draft = roleModels[role];
-  if (!MODEL_PROFILES[draft.plugin] || !draft[draft.plugin]) return;
+  if (!draft[draft.plugin]) return;
   draft[draft.plugin] = {
     ...draft[draft.plugin],
     baseUrl: field(role + 'Base').value.trim(), model: field(role + 'Model').value.trim(), key: field(role + 'Key').value.trim()
@@ -79,12 +196,13 @@ function roleStatus(panel) {
   const config = draft[draft.plugin];
   const status = panel.querySelector('.plugin-status');
   const profile = MODEL_PROFILES[draft.plugin];
-  const resolution = modelResolution(role, draft);
+  let resolution;
+  try {resolution=modelResolution(role,draft);}catch{status.translate=true;status.textContent='暂时无法读取模型配置';return;}
   const route = resolution.route;
   if (route === 'desktop' || route === 'check') {
     const name = document.createElement('span');
     name.translate = false;
-    name.textContent = config.model;
+    name.textContent = resolution.model || config?.model || draft.plugin;
     status.translate = true;
     status.replaceChildren(name, ' · ', route === 'desktop' ? '配对电脑' : '发送时核验配对电脑');
     return;
@@ -93,24 +211,20 @@ function roleStatus(panel) {
   status.translate = !model;
   status.textContent = resolution.reason === 'host_unavailable' ? '暂时无法读取模型配置'
     : !resolution.known ? '此设备未安装所选模型' : profile?.model ? profile.label : model || '待配置';
-  if (profile?.provider === 'gpt-dot' && !document.documentElement.classList.contains('desktop-client')) {
-    status.textContent += ' · 经已授权的配对电脑';
-  }
 }
 
 function showRole(panel) {
   const role = panel.dataset.modelRole;
   const draft = roleModels[role];
   const selector = field(roleSelectors[role]);
-  selector.querySelector('[data-unavailable]')?.remove();
-  if (!MODEL_PROFILES[draft.plugin]) {
-    const unavailable = new Option(draft.plugin + (pairedApiRoute(role, draft) ? '（配对电脑）' : '（未安装）'), draft.plugin);
-    unavailable.disabled = true;
+  if (![...selector.options].some(option=>option.value===draft.plugin)) {
+    let paired=false;try{paired=!!pairedApiRoute(role,draft);}catch{}
+    const unavailable = new Option(draft.plugin + (paired ? '（配对电脑）' : '（未安装）'), draft.plugin);
     unavailable.dataset.unavailable = '';
     selector.append(unavailable);
   }
   selector.value = draft.plugin;
-  const config = MODEL_PROFILES[draft.plugin] && draft[draft.plugin];
+  const config = draft[draft.plugin];
   panel.querySelector('[data-model-api]').classList.toggle('hidden', !config);
   field(role + 'Base').value = config?.baseUrl || '';
   field(role + 'Model').value = config?.model || '';
@@ -127,7 +241,9 @@ for (const panel of rolePanels) {
   field(roleSelectors[role]).addEventListener('change', event => {
     captureRole(role);
     roleModels[role].plugin = event.target.value;
-    if (event.target.value.startsWith('ext-')) roleModels[role][event.target.value] ??= {baseUrl:'', model:'', key:''};
+    const id=event.target.value;
+    if(id.startsWith('ext-')||Object.values(roleModels).some(profile=>profile[id]))
+      roleModels[role][id] ??= {baseUrl:'',model:'',key:''};
     showRole(panel);
   });
 }
@@ -298,15 +414,13 @@ function directoriesFromForm() {
   return entries;
 }
 
-export function openSettings() {
-  state.settings = loadSettings();
-  openedSettings = JSON.parse(JSON.stringify(state.settings));
-  if (settingsNeedConfiguration) ui.toast('现有设置无法读取，请重新配置并保存');
+function populateSettings(actual) {
+  state.settings=actual;openedSettings=clone(actual);liveSettings=actual;unconfirmed=false;
   document.getElementById('assistantName').value = state.settings.assistantName || '';
   document.getElementById('wakePhrase').value = state.settings.wakePhrase || '';
   ui.els.apiKeyInput.value = state.settings.apiKey || '';
   roleModels = JSON.parse(JSON.stringify(state.settings.roleModels));
-  rolePanels.forEach(showRole);
+  renderRoleSelectors();rolePanels.forEach(showRole);
   openPromptLibrary(state.settings.promptLibrary);
   if (window.Android?.checkUpdate && !document.documentElement.classList.contains('desktop-client') &&
       !ui.els.voiceSelect.querySelector('option[value="android-system"]')) {
@@ -320,14 +434,22 @@ export function openSettings() {
   ui.els.opencodeEnabledInput.checked = state.settings.opencodeEnabled === true;
   ui.els.opencodeWriteInput.checked = state.settings.opencodeWriteEnabled === true;
   ui.els.opencodeSessionInput.value = state.settings.opencodeSessionId || '';
-  ui.els.pcProjectInput.value = state.settings.pcProject ?? '';
   loadPetGestures();
   directoryList.replaceChildren();
   state.settings.agentDirectories.forEach(entry => addDirectory(entry));
 
   refreshAppInfo();
   savedForm = settingsFormSnapshot();
-  ui.openSheet(ui.els.settingsSheet, ui.els.settingsBackdrop);
+  markSettings('Ready');renderSharedStatus();
+}
+export function openSettings() {
+  if(formState==='Saving'||conflicts.busy)return;
+  if(window.onAndroidBack!==settingsBack){priorSettingsBack=window.onAndroidBack;window.onAndroidBack=settingsBack;}
+  ++formEpoch;markSettings('Reading','正在读取资料库设置…');
+  ui.openSheet(ui.els.settingsSheet,ui.els.settingsBackdrop);
+  try {populateSettings(readSettingsForEdit());}
+  catch {markSettings('Unavailable','共享配置暂时无法读取，草稿已保留。');renderSharedStatus();}
+  scheduleStatusRefresh();
 }
 
 function refreshAppInfo() {
@@ -391,7 +513,6 @@ function currentSettingsFromForm() {
     opencodeEnabled: ui.els.opencodeEnabledInput.checked,
     opencodeWriteEnabled: ui.els.opencodeWriteInput.checked,
     opencodeSessionId: ui.els.opencodeSessionInput.value.trim(),
-    pcProject: ui.els.pcProjectInput.value.trim(),
     pcHost: state.settings.pcHost || '',
     pcPort: state.settings.pcPort || 22,
     pcUser: state.settings.pcUser || ''
@@ -399,21 +520,28 @@ function currentSettingsFromForm() {
 }
 
 export function saveSettingsForm() {
-  const next = currentSettingsFromForm();
-  if (!next) return;
-  const result = persistSettings(next, openedSettings);
-  if (!result.ok) {
-    ui.toast('保存失败');
+  if(!openedSettings||['Reading','Saving','Unavailable'].includes(formState)||conflicts.busy)return;
+  const next=currentSettingsFromForm();if(!next)return;
+  const turn=formEpoch,libraryId=openedSettings.settingsContext.libraryId;
+  markSettings('Saving','正在保存并读回设置…');unconfirmed=true;
+  const result=persistSettings(next,openedSettings);
+  if(turn!==formEpoch)return;
+  if(!result.ok){
+    unconfirmed=!['revision_conflict','model_conflict','invalid_settings','library_changed'].includes(result.code);
+    if(result.code==='library_changed')libraryChanged();
+    else{
+      markSettings(['revision_conflict','model_conflict'].includes(result.code)?'Conflict':'Editing',result.message);
+      renderSharedStatus();
+      try{const actual=readSettingsForEdit();if(actual.settingsContext.libraryId===libraryId){liveSettings=actual;renderSharedStatus(actual);}else libraryChanged();}catch{}
+    }
     return;
   }
-  state.settings = result.settings;
-  savedForm = settingsFormSnapshot();
-  ui.updateHint();
-  callBridge('setWakeWordEnabled', result.settings.wakeWordEnabled);
-  if (result.settings.headsetMicEnabled) callBridge('requestBluetoothPermission');
-  ui.closeSheets();
-  window.dispatchEvent(new Event('workspace-bindings-saved'));
-  ui.toast(next.wakeWordEnabled ? '免按住模式已开启，正在加载唤醒词' : '设置已保存');
+  if(result.settings.settingsContext.libraryId!==libraryId){libraryChanged();return;}
+  populateSettings(result.settings);ui.updateHint();
+  callBridge('setWakeWordEnabled',result.settings.wakeWordEnabled);
+  if(result.settings.headsetMicEnabled)callBridge('requestBluetoothPermission');
+  ui.closeSheets();window.dispatchEvent(new Event('workspace-bindings-saved'));
+  ui.toast('设置已保存到资料库，同步状态以对端确认为准。');
 }
 
 export function testTts() {

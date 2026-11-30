@@ -44,13 +44,15 @@ stateDiagram-v2
 
 账户身份与允许连接的会话独立。Stop 保留配对身份，同时撤销本会话代次并取消自有的在途 relay。切换账户或 SSH 同样退休原会话。显式 connect 才能创建新会话。请求同时受调用方和会话取消约束，返回前复核账户与代次，完成后解除两份订阅。旧 connect 的取消只能回滚自己发布的会话。账户身份查询只读取本地状态，不等待账户状态 HTTP 的网络锁。业务 Ready 仍由当前代次的密封握手产生。
 
+当前 Android 界面没有导出的停止连接 bridge 调用。关闭电脑面板只改变显示，不调用 PcController.close。这里的停止边和相应用例证明控制器接口行为，不能作为 UI 停止按钮的验收。
+
 ## 测试与证据
 
 配对与后台个人库交换共用一把串行锁。配对排队每 50ms 检查自己的取消信号和用户操作序号，取消排队不会停止正在进行的健康交换。PhoneSyncQueueCancellationTest 读取实际 SQLite 提交和传输计数，核对取消后没有额外 health/join，正常排队仍按顺序执行。
 
 配对和切换连接在开始时记录用户操作序号。停止或新的连接操作会使旧操作失效，并取消其网络请求。旧操作完成回调不能重新启用已停止的连接；失败的操作重新检查实际保留的目标，不恢复过期的可用回执。
 
-Gradle 为每个测试任务设置独立的回执位置，例如 platform/android/build/reports/computer-connection/testReleaseUnitTest/observed.json。根 verifyRelease 包含 app 的 verifyConnectionContracts，在 release 单测后自动核验 PC 和 SSH 两组状态回执。
+Gradle 为每个测试任务设置独立的回执位置，例如 platform/android/build/reports/computer-connection/testReleaseUnitTest/observed.json。根 :verifyRelease 包含 :platform:android:verifyConnectionContracts，在 release 单测后自动核验 PC、SSH 和 PhoneControlRetry 三组实际状态回执。更新与手动检查反馈由独立的 :platform:android:verifyUpdateContracts 验证，也属于根门禁。
 
 PcControllerReadinessTest 从实际控制器读取状态，并捕获 EventSink 的界面事件。测试先复现 SSH 已连接但 relay 失败仍报告 connected 的 PC04 偏离，再覆盖过期、旧代次、停止、恢复、账户通路和并发检查。取消测试核对取消信号与实际等待结束。PhoneCodexRouteTest 使用真实密封交换和隔离个人库验证业务握手、撤权、错误回执以及同请求身份恢复。
 
@@ -58,6 +60,6 @@ PcControllerReadinessTest 从实际控制器读取状态，并捕获 EventSink �
 
 `PcControllerReadinessTest` 保留连接失败、过期、账户通路、停止、配置切换和超时的原有用例，另生成完整状态轨迹。每条轨迹同时记录 `statusJson()`、`isConnected()`、实际 `EventSink` 事件增量、检查次数和取消信号状态。PC10、PC18、PC19 还核对迟到检查的真实结束、旧代次和未新增界面事件，避免用测试设定的目标状态代替控制器回执。报告保存被测控制器、依赖、测试和本文的 SHA-256。
 
-Android 定向入口为 `:platform:android:testDebugUnitTest --tests '*PcControllerReadinessTest'`。测试默认写入 `platform/android/build/reports/computer-connection/observed.json`，可以通过 JVM 属性 `reduction.pcConnectionEvidence` 指定回执位置。随后运行 `node dev/checks/platform/android/computer-connection-contract.mjs --trace <回执文件>`，核对 PC01–PC19 全覆盖。适配器会故意把已观察的 Ready 改成 Unavailable，并删除 PC18，确认这两类负对照均失败。
+Android 定向入口为 `:platform:android:testDebugUnitTest --tests '*PcControllerReadinessTest'`。该 Gradle 命令写入 `platform/android/build/reports/computer-connection/testDebugUnitTest/observed.json`。直接运行 JUnit 时，可通过 JVM 属性 `reduction.pcConnectionEvidence` 指定回执位置。随后运行 `node dev/checks/platform/android/computer-connection-contract.mjs --trace <回执文件>`，核对 PC01–PC19 全覆盖。适配器会故意把已观察的 Ready 改成 Unavailable，并删除 PC18，确认这两类负对照均失败。
 
 SSH 命令结果与取消规则见 [SSH 传输](ssh-transport.md)。连接和同步共用 [工程行为约定](../../overview/engineering-contracts.md)。

@@ -1,4 +1,4 @@
-/* Every native form control consumes the active skin's validated field tokens. */
+/* Native form controls follow docs/plugin/skin/form-controls.md and validated skin tokens. */
 :root { --text-field-size: var(--type-size-body, 15px); }
 :where(textarea, input:not([type]), input:is([type=text], [type=search], [type=email], [type=url], [type=tel], [type=password], [type=number]), select) {
   box-sizing: border-box;
@@ -27,9 +27,9 @@
   text-overflow: ellipsis;
 }
 :where(select:not([multiple]):not([size]), select[size="1"]:not([multiple])) {
-  background-image: linear-gradient(45deg, transparent 50%, var(--field-arrow) 50%),
-    linear-gradient(135deg, var(--field-arrow) 50%, transparent 50%), var(--field-texture);
-  background-size: 5px 5px, 5px 5px, var(--field-texture-size);
+  background-image: linear-gradient(45deg, transparent 40%, var(--field-arrow) 40% 60%, transparent 60%),
+    linear-gradient(135deg, transparent 40%, var(--field-arrow) 40% 60%, transparent 60%), var(--field-texture);
+  background-size: 6px 6px, 6px 6px, var(--field-texture-size);
   background-position: right 18px center, right 13px center, left top;
   background-repeat: no-repeat, no-repeat, var(--field-texture-repeat);
 }
@@ -52,7 +52,7 @@
 }
 :where(textarea, input:not([type]), input:is([type=text], [type=search], [type=email], [type=url], [type=tel], [type=password], [type=number]), select):focus-visible {
   outline: 2px solid var(--field-focus);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 :where(textarea, input:not([type]), input:is([type=text], [type=search], [type=email], [type=url], [type=tel], [type=password], [type=number]), select):disabled {
   --field-surface: var(--field-disabled-surface);

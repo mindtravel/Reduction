@@ -3,7 +3,6 @@ package com.mindtravel.reduction.core.settings
 import com.mindtravel.reduction.core.io.installFrom
 import com.mindtravel.reduction.core.io.readTextIfPresent
 import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.model.chat.ToolRoundBudget
 import com.mindtravel.reduction.model.chat.ToolSpec
 import org.json.JSONArray
 import org.json.JSONObject
@@ -324,7 +323,6 @@ class CapabilityPackages(private val directory: File,
                 "harness" -> {
                     p.exact("steps","result")
                     val steps=p.getJSONArray("steps")
-                    require(steps.length() <= ToolRoundBudget.WORKSPACE_LIMIT)
                     for (i in 0 until steps.length()) {
                         val step=steps.getJSONObject(i)
                         step.exact("tool","arguments")

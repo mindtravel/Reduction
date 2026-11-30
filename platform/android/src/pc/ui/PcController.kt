@@ -64,16 +64,6 @@ class PcController(
     private var watch: AutoCloseable? = null
     private var watchStarting = false
 
-    private val publisher = com.mindtravel.reduction.hardware.pc.PcPublisher(pcGateway, scope) {
-        emitter.onPcPublish(it)
-    }
-
-    fun publish() {
-        val target = profile()
-        if (target.syncOnly) emitter.onPcPublish("当前账号用于手机同步，发布请使用桌面入口。")
-        else publisher.start(target, settingsRepository.load().pcProject)
-    }
-
     @Synchronized fun state(): String {
         if (!connectionAllowed) return "stopped"
         if (selectedProfile != profile() || selectedKey != pcGateway.pairedHostKey(profile())) return "checking"
@@ -119,7 +109,6 @@ class PcController(
             "connected" -> {
                 startConnectedWork()
                 onConnectionReady()
-                onUpdateSignal()
             }
             "disconnected", "unavailable", "stopped", "pairing-required", "authorization-required" -> stopWatch()
         }

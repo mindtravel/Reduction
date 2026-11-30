@@ -9,27 +9,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Application assembly only: host tools, replay and UI callbacks adapt to the common Harness. */
-class ChatSession private constructor(
+class ChatSession(
     private val gateway: ChatGateway,
-    private val maxToolRounds: Int?,
-    private val unresolvedContext: () -> String,
-    private val replay: TurnReplay?,
-    private val networkAttempts: Int,
-    private val pause: (Long) -> Unit,
-    private val toolRoundBudget: ToolRoundBudget?
+    private val unresolvedContext: () -> String = { "" },
+    private val replay: TurnReplay? = null,
+    private val networkAttempts: Int = ATTEMPTS,
+    private val pause: (Long) -> Unit = { Thread.sleep(it) }
 ) : ChatEngine {
-    constructor(gateway: ChatGateway, maxToolRounds: Int? = null, unresolvedContext: () -> String = { "" },
-                replay: TurnReplay? = null, networkAttempts: Int = ATTEMPTS,
-                pause: (Long) -> Unit = { Thread.sleep(it) }) :
-        this(gateway, maxToolRounds, unresolvedContext, replay, networkAttempts, pause, null)
-
-    constructor(gateway: ChatGateway, toolRoundBudget: ToolRoundBudget, unresolvedContext: () -> String = { "" },
-                replay: TurnReplay? = null, networkAttempts: Int = ATTEMPTS,
-                pause: (Long) -> Unit = { Thread.sleep(it) }) :
-        this(gateway, null, unresolvedContext, replay, networkAttempts, pause, toolRoundBudget)
-
-    init { require(maxToolRounds == null || maxToolRounds >= 0) { "The tool round limit must be nonnegative" } }
-
     companion object {
         const val ATTEMPTS = 3
         const val MAX_PICTURES_SHOWN = 8
@@ -83,14 +69,10 @@ class ChatSession private constructor(
                 callbacks.onToolStarted(call.name, presentation.summary, call.arguments, presentation.announce)
             override fun onToolFinished(call: ToolCall, durationMs: Long, result: HarnessToolResult) =
                 callbacks.onToolFinished(call.name, durationMs, result.succeeded, result.text)
-            override fun yieldAfterTools() = callbacks.yieldAfterTools()
+            override fun afterToolBatch() = callbacks.afterToolBatch()
             override fun onAwaitingNotification(projects: List<String>) = callbacks.onAwaitingNotification(projects)
             override fun onRetrying(attempt: Int, attempts: Int) = callbacks.onRetrying(attempt, attempts)
             override fun onCompleted(text: String) = callbacks.onCompleted(text)
-            override fun onToolLimit(message: String, finalInput: ModelInput?) {
-                if (finalInput == null) callbacks.onToolLimit(message)
-                else callbacks.onToolLimit(message, request.fromModelInput(finalInput))
-            }
             override fun onFailed(message: String) = callbacks.onFailed(message)
             override fun request(round: Int, attempt: Int, input: ModelInput) {
                 observedRound = round
@@ -101,8 +83,7 @@ class ChatSession private constructor(
                 DiagnosticMaterials.source(index, message, kind, id).apply { callId?.let { put("modelCallId", it) } }
             override fun firstContent(text: String) = TextSanitizer.stripLeadingNullChunks(text)
         }
-        val budget = toolRoundBudget ?: maxToolRounds?.let(::ToolRoundBudget)
-        ModelLoop(lifetime.session(gateway, request), port, hooks, budget, networkAttempts, pause).run(
+        ModelLoop(lifetime.session(gateway, request), port, hooks, networkAttempts = networkAttempts, pause = pause).run(
             request.copy(tools = tools.specs()).toModelInput().copy(messages = messages, diagnosticSources = sources))
     }
 }

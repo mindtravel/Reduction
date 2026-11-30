@@ -1,0 +1,76 @@
+# 桌宠回复的皮肤与布局
+
+桌宠说出一段回复后，文字所在的小窗应与当前皮肤一致。用户把皮肤从信笺切到深色，已经打开的回复直接换色，选中的文字和阅读位置仍保留；不会重新转换正文，也不会闪出另一份回复。长内容在窗口内滚动，回复框避开桌宠，不叠在它身上，也不缩成只能看到一条文字的窄带。
+
+本约定覆盖原生回复框、外层回复网页和 CARD iframe。三层使用同一份已安装皮肤目录；文字、卡片点击、外部链接和原生文本回退沿用现有边界。
+
+## 主题来源与消息
+
+网页加载应用的 `css/app.css` 基础 token、生成的 `css/skins.css` 和 `js/core/skin-catalog.js`。皮肤 ID 从安装目录解析，未安装或无效的 ID 使用目录声明的 `fallback`，不修改用户已经保存的偏好。外层背景、文字与边框使用该皮肤已有的 `pet.surface`、`pet.ink`、`pet.border`；其余排版和 CARD 样式仍由皮肤包提供，不另建颜色对照表。
+
+外层维护 `document.documentElement.dataset.skin`，CARD 使用现有主题绑定随它更新。不得对 iframe 写死 `color-scheme: dark`，也不得用重新挂载正文实现换肤。
+
+| 边界 | 数据与处理 |
+| --- | --- |
+| 宿主 `GET /pet` | 保留已有字段，附加 `replyTheme: {surface, ink, border}`；三个值均为 `#RRGGBB`。`skin` 与颜色从同一份皮肤选择快照解析 |
+| 新正文 | `{version, words, skin}`；`version` 是安全整数且大于当前正文版本，`words` 是字符串。旧消息没有 `skin` 时保留已确认主题 |
+| 仅换肤 | `{type: 'skin', skin, version}`；只接受当前版本，初始无正文时可接受版本 0。不增加正文版本，不发 `importCard` 请求 |
+| 网页回执 | 继续使用 `ready`、`height:<version>:<height>`、`fallback:<version>`；过期回执不影响新回复 |
+| 点击回执 | 继续使用 `card:<version>:<reference>` 和 `external:<version>:<url>`，只接受当前正文中的可信用户点击 |
+
+`InstalledSkins.petAppearance` 提供原生三色。原生在显示回复前应用 `replyTheme`，并在已显示时更新原生文字、边框及 WebView 背景。仅换肤不重新调用发送正文的入口，不改回复版本、文本、选区或渲染状态。
+
+## 回复渲染状态机
+
+本图描述当前正文的渲染状态；原生窗口的显示与收起仍由原生宿主管理。无效版本、旧内容结果、旧换肤消息或未来版本的单独换肤消息不触发状态转换，也不能覆盖当前正文或主题。
+
+```mermaid
+%%{init: {"layout":"elk","state":{"useMaxWidth":false,"rankSpacing":90,"nodeSpacing":90}}}%%
+stateDiagram-v2
+    direction LR
+    state "等待正文" as idle
+    state "转换当前正文" as loading
+    state "显示当前正文" as shown
+    state "原生文本回退" as fallback
+    [*] --> idle
+    idle --> loading: RP01 接受首个新版本正文
+    loading --> shown: RP02 当前正文渲染成功
+    loading --> fallback: RP03 当前正文转换失败
+    shown --> loading: RP04 接受较新版本正文
+    fallback --> loading: RP05 回退后接受新正文
+    loading --> loading: RP06 新版本取代在途正文<br/>RP08 转换期间仅更新当前主题
+    shown --> shown: RP07 换肤保留正文和阅读状态<br/>RP11 可信点击交给宿主<br/>RP12 内容或显示条件变化后重新布局
+    idle --> idle: RP09 初始化已安装皮肤
+    fallback --> fallback: RP10 更新回退主题
+```
+
+| 编号 | 实际证据 |
+| --- | --- |
+| RP01 | 接受较新版本，按该版本发出一次 `importCard` 请求；转换期间不会把旧正文当作当前回复 |
+| RP02 | 当前版本的实际 CARD iframe 可读，回报该版本的内容高度；外层与 iframe 都使用当前安装皮肤 |
+| RP03 | HTTP 失败、响应无有效正文或当前渲染失败时，发出当前版本 `fallback`，由原生显示同一份文字 |
+| RP04 | 显示中收到更高版本，接受新文字；旧版本的点击与高度回执不再生效 |
+| RP05 | 回退后收到更高版本可再次渲染；旧失败回执不能压过新正文 |
+| RP06 | 两个转换先后在途，后一个先完成时只显示后一个；较早请求随后成功或失败均不能覆盖它 |
+| RP07 | 遍历安装目录中的全部皮肤：实际 iframe 节点不变、选中文字不变、滚动位置保留，`importCard` 次数不增加；外层三色与目录 `pet` token 一致，iframe 保留同皮肤普通 CARD 挂载的纸面与文字样式 |
+| RP08 | 转换期间收到同版本皮肤消息，完成后直接使用最新主题，不重新发起正文转换 |
+| RP09 | 无正文时解析目录默认或指定已安装皮肤；未知皮肤回退到同目录的默认项，没有独立颜色表 |
+| RP10 | 原生回退期间换肤只改变主题，不清空文字、重置版本或再次请求 `importCard` |
+| RP11 | 真实用户点击当前版本的卡片或 HTTP(S) 链接产生对应宿主消息；脚本合成点击、非法协议和旧版本点击的宿主消息数为零 |
+| RP12 | HTML 内容高度、字体、DPI 或工作区变化后取得实际尺寸；回复框仍在工作区内、与桌宠留有间距，长内容可滚动 |
+
+## 布局边界
+
+原生回复框采用明确的可读宽度，通常约 400 DIP（含内边距），并受当前工作区宽度约束。文本使用独立测量；不能从已折叠控件的 `DesiredSize` 推导窗口尺寸。HTML 的高度回执只决定当前版本的内容高度，再由原生工作区上限约束。
+
+桌宠边界、回复窗口及监视器工作区必须处于同一 DIP 坐标系。优先选择能容纳回复的桌宠上方或下方位置，必要时选择侧边；最终矩形既在工作区内，又不与桌宠矩形相交。覆盖屏幕四角、负坐标显示器和高 DPI；不得通过压扁内容区域来避免越界。
+
+原生回退文字与 HTML 正文是互斥的显示方式，按钮和内容区各有实际布局空间。长正文在内容区内滚动，复制、选择和关闭入口仍可用。换肤只更新样式，不能用重新载入网页、重新转换正文或重置窗口尺寸来替代主题更新。
+
+## 实现与验收
+
+[回复网页](../../../platform/windows/resources/pet-reply.html)与[消息处理](../../../platform/windows/resources/pet-reply.js)复用[现有 CARD 挂载与主题绑定](../../../plugin/standard/cards/ui/render/components/index.js)。[宿主颜色快照](../../../platform/windows/src/host/Desktop.kt)提供目录解析后的原生颜色，由 [HTTP 路由](../../../platform/windows/src/http/DesktopHttpRoutes.kt)返回；[原生桌宠](../../../platform/windows/native/pet.cs)负责显示前应用颜色及窗口测量、定位。
+
+浏览器回归使用 mock WebView 消息桥、真实 `mountHtml` 和安装皮肤全包，读取实际样式、iframe 身份、选区、滚动、请求次数与点击回执。原生回归使用可注入的桌宠边界和工作区，在隔离窗口中读取实际测量结果，不依赖已折叠控件的缓存尺寸。验收不安装、启动或重启用户正在使用的桌宠，也不读取或写入用户私人卡库。
+
+[浏览器回归入口](../../../dev/checks/platform/windows/pet-reply-theme.mjs)直接在内存中装配当前资源，不覆盖共享生成目录。运行 `node dev/checks/platform/windows/pet-reply-theme.mjs <验收输出目录>`，得到逐皮肤截图、状态边和实际消息记录；可用 `CHROME_PATH` 指定隔离浏览器。

@@ -3,14 +3,12 @@ package com.mindtravel.reduction.harness.node
 import com.mindtravel.reduction.core.settings.CapabilityPackages
 import com.mindtravel.reduction.core.tool.ToolExecution
 import com.mindtravel.reduction.feature.chat.model.tools.ToolRegistry
-import com.mindtravel.reduction.model.chat.ToolRoundBudget
 import org.json.JSONObject
 
 /** A package can request only tool calls in the current node's audited registry. */
 class PackagedNodeHarness(
     private val packages: CapabilityPackages,
     private val binding: CapabilityPackages.Entry,
-    private val budget: ToolRoundBudget,
     private val diagnostic: com.mindtravel.reduction.diagnostics.DiagnosticContext? = null
 ) {
     private var previous: String? = null
@@ -44,9 +42,6 @@ class PackagedNodeHarness(
                     }
                 }
                 val tool = step.getString("tool")
-                if (!budget.trySpendRound()) {
-                    return StaffResult("", "round_limit", "工具调用已达上限 ${budget.limit} 轮，Harness 第 ${i + 1} 步尚未执行")
-                }
                 val result = tools.executeWithOutcome(tool, args.toString())
                 verify()
                 if (result.status != ToolExecution.Status.SUCCEEDED) return StaffResult("", "failed", result.text.take(500))

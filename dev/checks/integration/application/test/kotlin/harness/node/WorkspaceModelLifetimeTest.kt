@@ -15,7 +15,7 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
-/** MS04: material pages and the last tool-free answer borrow one actual provider session. */
+/** MS04: material pages and the final answer borrow one actual provider session. */
 class WorkspaceModelLifetimeTest {
     private fun frame(delta: JSONObject, finish: String? = null) = "data: " + JSONObject().put("choices", JSONArray()
         .put(JSONObject().put("delta", delta).put("finish_reason", finish ?: JSONObject.NULL))) + "\n\n"
@@ -34,24 +34,24 @@ class WorkspaceModelLifetimeTest {
             val body = JSONObject(exchange.requestBody.bufferedReader(Charsets.UTF_8).use { it.readText() }); wire += body
             assertEquals("enabled", body.getJSONObject("thinking").getString("type"))
             val result = when (wire.size) {
-                in 1..23 -> call("page-one-${wire.size}", "PAGE_ONE_STATE_${wire.size}")
-                24 -> {
+                in 1..30 -> call("page-one-${wire.size}", "PAGE_ONE_STATE_${wire.size}")
+                31 -> {
                     val messages = body.getJSONArray("messages")
                     val assistants = (0 until messages.length()).map(messages::getJSONObject).filter { it.optString("role") == "assistant" }
-                    assertEquals((1..23).map { "PAGE_ONE_STATE_$it" }, assistants.map { it.getString("reasoning_content") })
-                    assertEquals("page-one-23", messages.getJSONObject(messages.length() - 1).getString("tool_call_id"))
+                    assertEquals((1..30).map { "PAGE_ONE_STATE_$it" }, assistants.map { it.getString("reasoning_content") })
+                    assertEquals("page-one-30", messages.getJSONObject(messages.length() - 1).getString("tool_call_id"))
                     answer("{\"_read\":\"file/0\",\"offset\":1200}")
                 }
-                25 -> call("page-two-call", "PAGE_TWO_STATE")
-                26 -> {
-                    assertFalse(body.has("tools")); assertFalse(body.has("tool_choice"))
+                32 -> call("page-two-call", "PAGE_TWO_STATE")
+                33 -> {
+                    assertTrue(body.has("tools"))
                     val messages = body.getJSONArray("messages")
                     val rows = (0 until messages.length()).map(messages::getJSONObject)
                     val assistants = rows.filter { it.optString("role") == "assistant" }
-                    assertEquals((1..23).map { "PAGE_ONE_STATE_$it" } + "PAGE_TWO_STATE", assistants.map { it.getString("reasoning_content") })
-                    assertEquals((1..23).map { "page-one-$it" } + "page-two-call", rows.filter { it.optString("role") == "tool" }.map { it.getString("tool_call_id") })
-                    assertEquals((1..24).map { "receipt-$it" }, rows.filter { it.optString("role") == "tool" }.map { it.getString("content") })
-                    answer("{\"status\":\"complete\",\"text\":\"Both observed receipts verified\"}")
+                    assertEquals((1..30).map { "PAGE_ONE_STATE_$it" } + "PAGE_TWO_STATE", assistants.map { it.getString("reasoning_content") })
+                    assertEquals((1..30).map { "page-one-$it" } + "page-two-call", rows.filter { it.optString("role") == "tool" }.map { it.getString("tool_call_id") })
+                    assertEquals((1..31).map { "receipt-$it" }, rows.filter { it.optString("role") == "tool" }.map { it.getString("content") })
+                    answer("Both observed receipts verified")
                 }
                 else -> error("Unexpected additional model round")
             }
@@ -93,26 +93,24 @@ class WorkspaceModelLifetimeTest {
             pluginOptions = ModelPluginOptions("deepseek", JSONObject("{\"thinking\":{\"type\":\"enabled\"}}")))
         fun model(request: ChatRequest) = buildList { gateway.stream(request) { add(it) } }
         attempt.use {
-            val first = attempt.runPage(base, tools, true, {}, { false }, ::model)
+            val first = attempt.runPage(base, tools, true, {}, { NodeReview() }, ::model)
             assertEquals("reading", first.stopReason)
             assertEquals(1200, first.pageRequest!!.getInt("offset"))
-            assertEquals(1, attempt.toolRounds.remaining)
-            assertEquals(23, executions)
+            assertEquals(30, executions)
             assertEquals(0, closed)
-            val second = attempt.runPage(base.copy(messages = listOf(ChatMessage(Role.USER, "second material page"))), tools, false, {}, { false }, ::model)
+            val second = attempt.runPage(base.copy(messages = listOf(ChatMessage(Role.USER, "second material page"))), tools, false, {}, { NodeReview() }, ::model)
             assertEquals("returned", second.stopReason)
             assertEquals("Both observed receipts verified", second.text)
-            assertEquals(0, attempt.toolRounds.remaining)
             assertEquals(0, closed)
         }
         assertEquals(1, opened); assertEquals(1, closed)
-        assertEquals(24, executions); assertEquals(26, wire.size)
+        assertEquals(31, executions); assertEquals(33, wire.size)
         attempt.close(); assertEquals(1, closed)
         val rejected = assertThrows(ModelFailure::class.java) {
-            attempt.runPage(base, tools, false, {}, { false }, ::model)
+            attempt.runPage(base, tools, false, {}, { NodeReview() }, ::model)
         }
         assertEquals(ModelFailureKind.CLOSED, rejected.kind)
-        assertEquals(26, wire.size)
+        assertEquals(33, wire.size)
         failure.get()?.let { throw AssertionError("Loopback provider assertion failed", it) }
         } catch (error: Throwable) {
             failure.get()?.takeIf { it !== error }?.let(error::addSuppressed)

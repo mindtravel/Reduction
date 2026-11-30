@@ -38,7 +38,7 @@
 
 `dev/checks/package.json` 和锁文件集中管理 Node 测试依赖。模块脚本使用这一份依赖；在 CI、Windows 原生测试和冻结源码包中均从这里准备。
 
-跨目录读取源码使用 [repositoryRoot](../../../dev/checks/support/repository.cjs)，从脚本自身的绝对路径或 `file:` URL 向上查找 `settings.gradle.kts` 与 `version.properties`。这个规则兼容无 `.git` 的源码快照，不依赖当前工作目录。
+跨目录读取源码使用 [repositoryRoot](../../../dev/checks/support/repository.cjs)，从脚本自身的绝对路径或 `file:` URL 向上查找同时包含 `settings.gradle.kts` 与 `dev/release/version.properties` 的源码根。旧封存源码仍兼容根目录的 `version.properties`。这个规则兼容无 `.git` 的源码快照，不依赖当前工作目录。
 
 样例和基准图跟随 owner；生成的截图、报告和缓存放在被忽略的输出目录或任务指定证据目录。`dev/verification` 记录历史验收，目录重组不改写这些记录，也不拿历史回执替代迁移后实际运行结果。
 

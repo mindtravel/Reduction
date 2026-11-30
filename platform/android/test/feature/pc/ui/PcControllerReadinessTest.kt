@@ -462,7 +462,6 @@ class PcControllerReadinessTest {
             val root = configured?.let(::File) ?: generateSequence(File(".").absoluteFile) { it.parentFile }
                 .first { File(it, controllerSource).isFile }
             val paths = listOf(controllerSource,
-                "plugin/harness/agent-company/src/legacy/PcPublisher.kt",
                 "runtime/api/src/pc/PcGateway.kt",
                 "runtime/api/src/pc/PcCommandResult.kt",
                 "platform/android/test/feature/pc/ui/PcControllerReadinessTest.kt",

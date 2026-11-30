@@ -14,15 +14,36 @@ const {saveSettings} = require('../../support/desktop/settings-fixture.cjs');
 async function main() {
   const tempRoot = await fs.realpath(os.tmpdir());
   const profile = await fs.mkdtemp(path.join(tempRoot, 'reduction-opencode-entry-'));
-  const workspace = path.join(profile, 'project');
+  const workspace = path.join(profile, 'data/opencode/workspace');
   const executable = path.join(profile, 'opencode-fixture');
   const runs = new Map();
   const actions = [];
   const declarations = [];
+  const events = [];
+  const eventAbort = new AbortController();
+  let eventReader;
+  let eventFailure;
   let host;
   let modelError;
   let phase = '';
   let stage = '';
+  async function failureEvidence() {
+    const read = async file => {
+      try { return (await fs.readFile(file, 'utf8')).slice(-12000); }
+      catch (error) { return {unavailable:error.code || error.message}; }
+    };
+    const records = [];
+    for (const [runPhase, run] of runs) {
+      const folder = path.join(profile, 'data/opencode/runs', run);
+      records.push({phase:runPhase, run, state:await read(path.join(folder, 'state.json')),
+        stderr:await read(path.join(folder, 'stderr.txt')), events:await read(path.join(folder, 'events.jsonl'))});
+    }
+    let history;
+    try { history = host && JSON.parse(await host.call('loadHistory', [])); }
+    catch (error) { history = {unavailable:error.message}; }
+    return {phase, stage, actions, declarations, events, history, records, host:host?.diagnostics(),
+      modelError:modelError?.stack, eventFailure:eventFailure?.message};
+  }
   const model = http.createServer(async (req, res) => {
     try {
       assert(req.url.endsWith('/chat/completions'));
@@ -30,13 +51,14 @@ async function main() {
       for await (const chunk of req) chunks.push(chunk);
       const request = JSON.parse(Buffer.concat(chunks));
       const names = (request.tools || []).map(tool => tool.function.name);
-      declarations.push({phase, names});
+      declarations.push({phase, names, opencode:request.tools?.find(tool => tool.function.name === 'opencode')});
       assert(!names.includes('send_request'), 'A Company workspace was unexpectedly required');
       let delta;
       const call = args => {
         actions.push({phase, action:args.action});
+        const summary = {start:'启动内部工作区任务', status:'查看执行结果', stop:'停止执行'}[args.action];
         return {tool_calls:[{index:0, id:randomUUID(), type:'function',
-          function:{name:'opencode', arguments:JSON.stringify(args)}}]};
+          function:{name:'opencode', arguments:JSON.stringify({...args, summary})}}]};
       };
       if (phase.startsWith('disabled')) {
         assert(!names.includes('opencode'), 'Disabled OpenCode remained exposed');
@@ -51,9 +73,10 @@ async function main() {
           const run = randomUUID();
           runs.set(phase, run);
           stage = 'waiting';
-          delta = call({action:'start', request:run, prompt:'entry-' + phase,
-            directory:workspace, write:true, timeout:30});
+          delta = call({action:'start', request:run, prompt:'entry-' + phase, write:true, timeout:30});
         } else if (stage === 'waiting') {
+          assert.equal(result.workspace, 'internal');
+          assert(!Object.hasOwn(result, 'directory'), 'Managed workspace leaked its internal path');
           assert.equal(result.run, runs.get(phase), JSON.stringify(result));
           assert(['starting', 'running'].includes(result.status), JSON.stringify(result));
           if (!result.output?.includes('OPENCODE_ENTRY_READY')) {
@@ -66,11 +89,15 @@ async function main() {
             delta = call({action:'stop', run:result.run});
           }
         } else if (stage === 'stopping') {
+          assert.equal(result.workspace, 'internal');
+          assert(!Object.hasOwn(result, 'directory'));
           assert.equal(result.status, 'cancelled', JSON.stringify(result));
           stage = 'stopped';
           delta = call({action:'status', run:result.run});
         } else {
           assert.equal(stage, 'stopped');
+          assert.equal(result.workspace, 'internal');
+          assert(!Object.hasOwn(result, 'directory'));
           assert.equal(result.status, 'cancelled');
           assert(result.output.includes('OPENCODE_ENTRY_READY'));
           delta = {content:phase + '-verified'};
@@ -85,9 +112,8 @@ async function main() {
     }
   });
   try {
-    await fs.mkdir(workspace);
     await fs.writeFile(executable, [
-      '../../device/windows#!/usr/bin/python3',
+      '#!/usr/bin/python3',
       'import json, os, sys, time',
       'from pathlib import Path',
       'prompt = sys.stdin.read()',
@@ -116,12 +142,25 @@ async function main() {
     model.listen(0, '127.0.0.1');
     await once(model, 'listening');
     host = await open(profile, undefined, env);
+    const eventStream = await fetch(host.base + '/events', {signal:eventAbort.signal});
+    assert(eventStream.ok);
+    eventReader = (async () => {
+      const decoder = new TextDecoder();
+      let pending = '';
+      for await (const chunk of eventStream.body) {
+        pending += decoder.decode(chunk, {stream:true});
+        const lines = pending.split('\n');
+        pending = lines.pop();
+        for (const line of lines) if (line.startsWith('data: '))
+          events.push({phase, ...JSON.parse(line.slice(6))});
+      }
+    })().catch(error => { if (!eventAbort.signal.aborted) eventFailure = error; });
     const settings = JSON.parse(await host.call('loadSettings', []));
     settings.autoSpeak = false;
     settings.opencodeEnabled = false;
     settings.opencodeWriteEnabled = false;
     settings.opencodeSessionId = '';
-    settings.agentDirectories = [{path:workspace, writable:true, projectId:''}];
+    settings.agentDirectories = [];
     settings.roleModels.assistant.plugin = 'dsh';
     settings.roleModels.assistant.dsh = {baseUrl:'http://127.0.0.1:' + model.address().port,
       model:'opencode-entry-fixture', key:'fixture-only'};
@@ -135,6 +174,9 @@ async function main() {
       const deadline = Date.now() + 45000;
       while (Date.now() < deadline) {
         if (modelError) throw modelError;
+        if (eventFailure) throw eventFailure;
+        const failed = events.find(event => event.phase === phase && ['onChatError', 'onChatAborted'].includes(event.fn));
+        if (failed) throw Error('Assistant failed in ' + phase + ': ' + JSON.stringify(failed));
         const lines = JSON.parse(await host.call('loadHistory', []));
         if (lines.some(row => row.role === 'assistant' &&
           String(row.content).includes(phase + '-verified'))) return;
@@ -150,6 +192,7 @@ async function main() {
     await chat('independent-run');
     assert.equal(await fs.readFile(path.join(workspace, 'entry-started.txt'), 'utf8'), 'entry-independent-run');
     await chat('hold-for-disable');
+    assert.equal(await fs.readFile(path.join(workspace, 'entry-started.txt'), 'utf8'), 'entry-hold-for-disable');
     const running = JSON.parse(await fs.readFile(path.join(profile, 'data/opencode/runs', runs.get(phase), 'state.json'), 'utf8'));
     assert.equal(running.status, 'running');
     assert.equal(choice(await host.post('/chief/tool-plugins', {id:'opencode', enabled:false})).enabled, false);
@@ -167,7 +210,12 @@ async function main() {
     console.log(JSON.stringify({opencodeEntry:'passed', nativeHost:process.platform, companyTickets:count,
       oldOpenCodeSwitches:false, companyBindings:0, disableStoppedRunningSession:true,
       actions, declarations:declarations.map(({phase, names}) => ({phase, tools:names}))}));
+  } catch (error) {
+    console.error(JSON.stringify({opencodeEntry:'failed', evidence:await failureEvidence()}));
+    throw error;
   } finally {
+    eventAbort.abort();
+    await eventReader;
     if (host) {
       try { await host.post('/chief/tool-plugins', {id:'opencode', enabled:false}); } catch {}
       await host.close();

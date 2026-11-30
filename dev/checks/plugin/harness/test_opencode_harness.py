@@ -114,6 +114,89 @@ else:
         self.assertFalse((self.root / 'workspace-chiefs').exists())
         self.observe(('OC05', 'Running'), ('OC07', 'Running'), ('OC08', 'Done'))
 
+    def test_managed_workspace_is_created_reused_and_cannot_read_parent_data(self):
+        workspace = self.root / 'harness/workspace'
+        first = dict(self.request(write=True), directory=str(workspace), managedWorkspace=True)
+        accepted = driver.dispatch(first)
+        result = self.wait_for(accepted['run'])
+        self.assertEqual(result['status'], 'done')
+        self.assertTrue(result['managedWorkspace'])
+        self.assertTrue(workspace.is_dir())
+        (workspace / 'source.txt').write_text('PRESERVED_WORK')
+        secret = self.root / 'harness/settings-secret'
+        secret.write_text('APP_PRIVATE')
+        (workspace / 'outside-link').symlink_to(secret)
+        (workspace / 'private.txt').symlink_to(secret)
+        request = dict(self.request('check-mounts', write=True), directory=str(workspace), managedWorkspace=True)
+        second = driver.dispatch(request)
+        result = self.wait_for(second['run'])
+        self.assertEqual(result['status'], 'done')
+        observed = json.loads(result['output'].splitlines()[-1])
+        self.assertEqual(observed['source.txt'], 'PRESERVED_WORK')
+        self.assertEqual(observed['outside-link'], 'DENIED')
+        self.assertEqual(observed['private.txt'], 'DENIED')
+        self.assertTrue(observed['write'])
+        self.assertEqual((workspace / 'created.txt').read_text(), 'FROM_OPEN_CODE')
+        self.assertEqual(secret.read_text(), 'APP_PRIVATE')
+        self.assertEqual(self.status(second['run'])['directory'], str(workspace))
+
+    def test_managed_workspace_rejects_links_and_forged_stored_paths(self):
+        workspace = self.root / 'harness/workspace'
+        request = dict(self.request(), directory=str(workspace), managedWorkspace=True)
+        accepted = driver.dispatch(request)
+        self.assertEqual(self.wait_for(accepted['run'])['status'], 'done')
+        folder = self.root / 'harness/runs' / accepted['run']
+        state_path = folder / 'state.json'
+        original = json.loads(state_path.read_text())
+        driver.save(state_path, dict(original, directory=str(self.project)))
+        with self.assertRaisesRegex(ValueError, '内部工作目录'):
+            self.status(accepted['run'])
+        driver.save(state_path, original)
+        workspace.rmdir()
+        workspace.symlink_to(self.project, target_is_directory=True)
+        try:
+            with self.assertRaisesRegex(ValueError, '内部工作目录'):
+                self.status(accepted['run'])
+            with self.assertRaisesRegex(ValueError, '内部工作目录'):
+                driver.dispatch(dict(request, request=str(uuid.uuid4())))
+            self.assertEqual(list(self.project.iterdir()), [])
+        finally:
+            workspace.unlink()
+            workspace.mkdir()
+        with self.assertRaisesRegex(ValueError, '内部工作目录'):
+            driver.dispatch(dict(request, request=str(uuid.uuid4()), directory=str(self.project)))
+
+    def test_managed_result_hides_paths_before_pagination_and_diagnostic_tail(self):
+        workspace = self.root / 'harness/workspace'
+        request = dict(self.request(), directory=str(workspace), managedWorkspace=True)
+        accepted = driver.dispatch(request)
+        self.assertEqual(self.wait_for(accepted['run'])['status'], 'done')
+        folder = self.root / 'harness/runs' / accepted['run']
+        raw = 'x' * 11995 + str(workspace) + '/result.md' + 'y' * 13000
+        event_file = folder / 'events.jsonl'
+        event_file.write_text(json.dumps({'type':'text', 'part':{'text':raw}}))
+        original_events = event_file.read_bytes()
+        state_file = folder / 'state.json'
+        record = json.loads(state_file.read_text())
+        record.update(status='failed', error='Failure at ' + str(workspace))
+        driver.save(state_file, record)
+        diagnostic = str(workspace) + '/result.md' + 'z' * 3995
+        (folder / 'stderr.txt').write_text(diagnostic)
+        pages = []
+        offset = 0
+        while True:
+            result = driver.dispatch({'action':'status', 'run':accepted['run'], 'root':str(self.root / 'harness'), 'offset':offset})
+            pages.append(result['output'])
+            if offset == 0:
+                self.assertEqual(result['nextOffset'], 11995 + len(str(workspace)))
+            self.assertNotIn(str(workspace), result['error'])
+            self.assertEqual(result['diagnostic'], diagnostic.replace(str(workspace), '[应用内部目录]')[-4000:])
+            if 'nextOffset' not in result:
+                break
+            offset = result['nextOffset']
+        self.assertEqual(''.join(pages), raw.replace(str(workspace), '[应用内部目录]'))
+        self.assertEqual(event_file.read_bytes(), original_events)
+
     def test_stop_confirms_process_exit_and_keeps_queryable_receipt(self):
         accepted = driver.dispatch(self.request('wait', write=True))
         running = self.wait_for(accepted['run'], terminal=False)

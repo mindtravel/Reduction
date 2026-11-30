@@ -44,6 +44,19 @@ stateDiagram-v2
 | PUB09 | 封存内容、目的渠道或候选身份变化时，在上传前拒绝。 |
 | PUB10 | 新 seal 绑定下载协议和精确产物声明。入口检查失败时，上传次数为零，原清单与旧封存件保持原值。 |
 
+## 本地升级之后的版本号
+
+只在本机安装过、尚未发布到公网的内测包也占用了它的 versionCode。准备下一版时，可显式传入最低号；发布器取公网号加一、本渠道已封存号加一和显式下限中的最大值，不把内部渠道的计数拿来替代已有公网渠道的版本序列。
+
+例如手机已安装 1.0.152/code158，而公网仍为 1.0.151/code157，下一版使用以下入口。这里的 159 是已核实本机安装回执后选择的下限，不创建虚构的 code158 seal，也不改 version.properties 冒充这个约束。
+
+~~~sh
+dev/release/channels.sh prepare beta 1.0.153 --minimum-version-code 159 --candidate <已验收候选SHA>
+dev/release/channels.sh promote beta 1.0.153 --minimum-version-code 159 --candidate <同一候选SHA>
+~~~
+
+下限必须是 1 到 2147483647 的十进制整数；省略时保留原分配规则。已经存在的 seal 不重新分配、也不改写任何制品：满足下限时复用原件，低于下限时拒绝本次请求，须使用新版本。PUB09 的候选校验拒绝同时覆盖这个保护；非法下限不开始构建或创建候选，已有封存拒绝后所有字节仍保持原样。test_channel_promotion.py 从实际 prepare 入口核对构建参数、最终清单、seal 和 Windows metadata，兼顾省略下限、非法输入、已有封存与更高预留。
+
 ## 路径与并发
 
 新候选的 seal 保存 `downloadProtocol`、`publicRoot` 和 `publication`。`promote` 先通过真实公网 GET 和 HEAD 检查渠道的 `downloads-contract.json`，入口未就绪时在上传和发布确认之前停止，并指出一次性路由部署入口。已有 seal 沿用原协议，不补写新字段。已经切换的事务继续原文件回读。

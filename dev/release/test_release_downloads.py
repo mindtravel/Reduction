@@ -247,7 +247,7 @@ class Publication:
     def remote(self, command, capture=False, input_data=None):
         self.remote_calls += 1
         if hasattr(self, "route_launcher"):
-            command=command.replace("/usr/bin/python3 -I -B "+shlex.quote(self.route_helper),
+            command=command.replace("/usr/bin/python3.11 -I -B "+shlex.quote(self.route_helper),
                 shlex.quote(sys.executable)+" -I -B "+shlex.quote(str(self.route_launcher)))
         result = subprocess.run(["/bin/sh", "-c", command], check=True, capture_output=True,
                                 input=input_data,env=self.server.environment)
@@ -273,12 +273,12 @@ class Publication:
             if self.barrier:
                 self.barrier.wait(timeout=10)
 
-    def public_download(self, name, digest, destination, *, expected_size=None):
+    def public_download(self, name, digest, destination, *, expected_size=None, context=None):
         if self.corrupt_windows and name == self.windows_name:
             data = (self.public / name).read_bytes()
             (self.public / name).write_bytes(bytes([data[0] ^ 255]) + data[1:])
             self.corrupt_windows = False
-        result = self.download(name, digest, destination, expected_size=expected_size)
+        result = self.download(name, digest, destination, expected_size=expected_size, context=context)
         self.observe_public(name)
         return result
 

@@ -25,16 +25,78 @@ class ModelLoopTest {
         var completed = ""
         var failure = ""
         var retries = 0
-        var final: ModelInput? = null
         override fun onCompleted(text: String) { completed = text }
         override fun onFailed(message: String) { failure = message }
         override fun onRetrying(attempt: Int, attempts: Int) { retries++ }
-        override fun onToolLimit(message: String, finalInput: ModelInput?) { final = finalInput }
     }
     private fun calls(emit: (ChatStreamEvent) -> Unit, arguments: String = """{"topic":"one"}""", id: String = "call-1", name: String = "lookup", complete: Boolean = true) {
         emit(ChatStreamEvent.ToolCallDelta(0, id, name, arguments))
         emit(ChatStreamEvent.Finished("tool_calls"))
         if (complete) emit(ChatStreamEvent.Done)
+    }
+
+    private val noTools = object : HarnessTools {
+        override fun declarations() = emptyList<ToolSpec>()
+        override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult =
+            error("A text reply must not execute tools")
+    }
+
+    @Test fun markdownWhitespaceSurvivesEveryStreamingBoundary() {
+        val source = "    first = 1\n\n## 测试目录\n\n" +
+            "| 目录 | 数量 |\n| --- | ---: |\n| 知识库 | 37 |\n| 测试 | 25 |\n\n" +
+            "**1. 保留格式。** 后续说明。\n\n```python\nif ready:\n    run()\n```\n\n末尾  \n换行。\n"
+        val fragments = listOf(listOf(source), source.map(Char::toString))
+        for (chunks in fragments) {
+            val streamed = StringBuilder()
+            var completed: String? = null
+            val session = Session { _, emit ->
+                chunks.forEach { emit(ChatStreamEvent.Content(it)) }
+                emit(ChatStreamEvent.Finished("stop")); emit(ChatStreamEvent.Done)
+            }
+            val result = ModelLoop(session, noTools, object : HarnessHooks {
+                override fun onToken(text: String) { streamed.append(text) }
+                override fun onCompleted(text: String) { completed = text }
+                override fun onFailed(message: String) = fail(message)
+            }).run(input(ToolRequirement.NONE))
+            assertEquals("H08 streamed Markdown with ${chunks.size} chunks", source, streamed.toString())
+            assertEquals("H08 completed Markdown", source, completed)
+            assertEquals("H08 returned Markdown", source, result)
+        }
+    }
+
+    @Test fun whitespaceBeforeNetworkRetryBelongsOnlyToTheSuccessfulAttempt() {
+        var requests = 0
+        var retries = 0
+        val streamed = StringBuilder()
+        val session = Session { _, emit ->
+            if (++requests == 1) {
+                emit(ChatStreamEvent.Content("\n\t"))
+                throw NetworkException("reset before visible text")
+            }
+            listOf("    ", "code", "\n").forEach { emit(ChatStreamEvent.Content(it)) }
+            emit(ChatStreamEvent.Finished("stop")); emit(ChatStreamEvent.Done)
+        }
+        val result = ModelLoop(session, noTools, object : HarnessHooks {
+            override fun onToken(text: String) { streamed.append(text) }
+            override fun onRetrying(attempt: Int, attempts: Int) {
+                assertEquals("Whitespace must not publish a failed attempt", "", streamed.toString())
+                retries++
+            }
+        }, pause = {}).run(input(ToolRequirement.NONE))
+        assertEquals(2, requests); assertEquals(1, retries)
+        assertEquals("    code\n", result)
+        assertEquals(result, streamed.toString())
+    }
+
+    @Test fun whitespaceOnlyReplyStillFailsWithoutPublishingAnEmptyAnswer() {
+        val seen = Observations()
+        val session = Session { _, emit ->
+            listOf(" ", "\n", "\t", "").forEach { emit(ChatStreamEvent.Content(it)) }
+            emit(ChatStreamEvent.Finished("stop")); emit(ChatStreamEvent.Done)
+        }
+        assertNull(ModelLoop(session, noTools, seen).run(input(ToolRequirement.NONE)))
+        assertEquals("", seen.completed)
+        assertEquals("模型没有返回内容", seen.failure)
     }
 
     @Test fun borrowedSessionRunsActualToolsAndPreservesReceiptsBeforeFinalAnswer() {
@@ -63,19 +125,18 @@ class ModelLoopTest {
         session.close(); assertEquals(1, session.closes)
     }
 
-    @Test fun invalidWholeBatchNeverStartsAnyToolOrSpendsBudget() {
+    @Test fun invalidWholeBatchNeverStartsAnyTool() {
         val bad = listOf("""{"topic":17}""", """{"topic":"outside"}""", """{"topic":"one","nested":{}}""",
             """{"topic":"one","nested":{"count":0}}""", """{"topic":"one","extra":true}""", "{} trailing")
         for (arguments in bad) {
             var effects = 0
-            val budget = ToolRoundBudget(1)
             val session = Session { _, emit -> calls(emit, arguments) }
             val seen = Observations()
             ModelLoop(session, object : HarnessTools {
                 override fun declarations() = listOf(tool)
                 override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult { effects++; return HarnessToolResult("bad", true) }
-            }, seen, budget).run(input())
-            assertTrue(arguments, seen.failure.isNotEmpty()); assertEquals(arguments, 0, effects); assertEquals(1, budget.remaining)
+            }, seen).run(input())
+            assertTrue(arguments, seen.failure.isNotEmpty()); assertEquals(arguments, 0, effects)
         }
     }
 
@@ -118,7 +179,7 @@ class ModelLoopTest {
         }
     }
 
-    @Test fun tooManyCallsRejectTheWholeBatchWithoutToolEffectsOrBudgetUse() {
+    @Test fun tooManyCallsRejectTheWholeBatchWithoutToolEffects() {
         assertEquals(32, ModelToolLimits.MAX_CALLS)
         assertRejectedWithoutEffects { emit ->
             repeat(ModelToolLimits.MAX_CALLS + 1) { index ->
@@ -129,7 +190,7 @@ class ModelLoopTest {
         }
     }
 
-    @Test fun oversizedArgumentsRejectTheWholeBatchWithoutToolEffectsOrBudgetUse() {
+    @Test fun oversizedArgumentsRejectTheWholeBatchWithoutToolEffects() {
         assertEquals(64000, ModelToolLimits.MAX_ARGUMENT_CHARS)
         val valid = "{\"topic\":\"one\"}"
         // The complete argument remains valid JSON; only its declared transport size is invalid.
@@ -149,26 +210,22 @@ class ModelLoopTest {
         var loopRequests = 0
         var effects = 0
         val seen = Observations()
-        val budget = ToolRoundBudget(1)
         ModelLoop(Session { _, emit -> loopRequests++; reply(emit) }, object : HarnessTools {
             override fun declarations() = listOf(tool)
             override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
                 effects++
                 return HarnessToolResult("must not execute", true)
             }
-        }, seen, budget).run(input())
+        }, seen).run(input())
         assertTrue(seen.failure.isNotEmpty())
         assertEquals("", seen.completed)
-        assertNull(seen.final)
         assertEquals(1, loopRequests)
         assertEquals(0, seen.retries)
         assertEquals(0, effects)
-        assertEquals(1, budget.remaining)
     }
 
-    @Test fun cancellationAfterPermissionHookPreventsExecutionAndBudgetConsumption() {
+    @Test fun cancellationAfterPermissionHookPreventsExecution() {
         val signal = CancelSignal()
-        val budget = ToolRoundBudget(1)
         val session = Session { _, emit -> calls(emit) }
         val tools = object : HarnessTools {
             override fun declarations() = listOf(tool)
@@ -176,29 +233,35 @@ class ModelLoopTest {
         }
         assertThrows(CancellationException::class.java) { ModelLoop(session, tools, object : HarnessHooks {
             override fun beforeToolExecution(): Boolean { signal.cancel(); return true }
-        }, budget).run(input(signal = signal)) }
-        assertEquals(1, budget.remaining)
+        }).run(input(signal = signal)) }
     }
 
-    @Test fun networkFailureBeforeVisibleTextRetriesOnlyInferenceAndFinalBudgetKeepsReceipts() {
+    @Test fun networkFailureBeforeVisibleTextRetriesOnlyInferenceAndKeepsReceipts() {
         var requests = 0
         var effects = 0
         val seen = Observations()
-        val session = Session { _, emit ->
-            if (++requests == 1) { emit(ChatStreamEvent.ToolCallDelta(0,"partial","lookup","{\"topic\":")); throw NetworkException("reset") }
-            calls(emit)
+        val session = Session { request, emit ->
+            when (++requests) {
+                1 -> { emit(ChatStreamEvent.ToolCallDelta(0, "partial", "lookup", """{"topic":""")); throw NetworkException("reset") }
+                2 -> calls(emit)
+                3 -> {
+                    assertEquals("receipt", request.messages.last().content)
+                    assertEquals("call-1", request.messages.last().toolCallId)
+                    emit(ChatStreamEvent.Content("finished"))
+                    emit(ChatStreamEvent.Finished("stop")); emit(ChatStreamEvent.Done)
+                }
+                else -> error("Unexpected inference")
+            }
         }
         ModelLoop(session, object : HarnessTools {
             override fun declarations() = listOf(tool)
             override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult { effects++; return HarnessToolResult("receipt", true) }
-        }, seen, ToolRoundBudget(1), pause = {}).run(input())
-        assertEquals(2, requests); assertEquals(1, effects); assertEquals(1, seen.retries)
-        assertEquals(ToolRequirement.NONE, seen.final!!.requirement)
-        assertEquals("receipt", seen.final!!.messages.last().content)
-        assertTrue(seen.final!!.tools.isEmpty())
+        }, seen, pause = {}).run(input())
+        assertEquals(3, requests); assertEquals(1, effects); assertEquals(1, seen.retries)
+        assertEquals("finished", seen.completed)
     }
 
-    @Test fun structuredStageUsesOneHistoryAndCorrectionBudgetAcrossReadsAndQueryLimit() {
+    @Test fun structuredStageUsesOneHistoryAndCorrectionPolicyAcrossReads() {
         val submit = ToolSpec.fromDeclaration(JSONObject("""{"type":"function","name":"submit","parameters":{"type":"object","properties":{"value":{"type":"string"}},"required":["value"],"additionalProperties":false}}"""))
         val read = ToolSpec.fromDeclaration(JSONObject("""{"type":"function","name":"read","parameters":{"type":"object","properties":{"value":{"type":"string"}},"required":["value"],"additionalProperties":false}}"""))
         for (rejectAgain in listOf(false, true)) {
@@ -206,7 +269,6 @@ class ModelLoopTest {
             var queryEffects = 0
             var reads = 0
             var prior = emptyList<ChatMessage>()
-            val budget = ToolRoundBudget(1)
             val observed = mutableListOf<String?>()
             val session = Session { request, emit ->
                 assertEquals(ToolRequirement.REQUIRED, request.requirement)
@@ -216,12 +278,11 @@ class ModelLoopTest {
                 when (++requests) {
                     1 -> calls(emit, id = "query")
                     2 -> {
-                        assertFalse(request.tools.any { it.name == "lookup" })
+                        assertTrue(request.tools.any { it.name == "lookup" })
                         assertEquals("query-receipt", request.messages.last().content)
                         calls(emit, """{"value":"bad"}""", "rejected", "submit")
                     }
                     3 -> {
-                        assertEquals(0, budget.remaining)
                         val refused = request.messages.single { it.toolCallId == "rejected" }
                         assertEquals("business-reject-marker", refused.content)
                         assertEquals(Role.USER, request.messages.last().role)
@@ -237,8 +298,7 @@ class ModelLoopTest {
             }
             val port = object : HarnessTools {
                 override fun declarations() = listOf(tool, submit, read)
-                override fun usesRoundBudget(name: String) = name == tool.name
-                override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult = when (call.name) {
+                    override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult = when (call.name) {
                     "lookup" -> { queryEffects++; HarnessToolResult("query-receipt", true) }
                     "read" -> { reads++; HarnessToolResult("actual-page-marker", true) }
                     else -> if (call.id == "rejected" || rejectAgain)
@@ -248,18 +308,17 @@ class ModelLoopTest {
             }
             val policy = object : HarnessPolicy {
                 override val correctionLimit = 1
-                override val continueAfterToolBudget = true
                 override val propagateFailures = true
                 override fun correction(failure: Exception) = "Correct: " + failure.message
             }
             val loop = ModelLoop(session, port, object : HarnessHooks {
                 override fun request(round: Int, attempt: Int, input: ModelInput) { observed += input.diagnosticRequestId }
-            }, budget, policy = policy)
+            }, policy = policy)
             if (rejectAgain) assertEquals("business-reject-marker",
                 assertThrows(IllegalArgumentException::class.java) { loop.run(input(ToolRequirement.REQUIRED)) }.message)
             else assertEquals("validated-form", loop.run(input(ToolRequirement.REQUIRED)))
             assertEquals(4, requests); assertEquals(4, observed.size)
-            assertEquals(1, queryEffects); assertEquals(1, reads); assertEquals(0, budget.remaining)
+            assertEquals(1, queryEffects); assertEquals(1, reads)
             assertEquals(0, session.closes)
         }
     }
@@ -326,6 +385,56 @@ class ModelLoopTest {
         }).run(input())
         assertEquals("done", seen.completed)
         assertEquals(1, effects); assertEquals(3, requests); assertEquals(1, seen.retries)
+    }
+
+    @Test fun productiveBatchesRemainDeclaredBeyondTheFormerLimitAndKeepEveryReceipt() {
+        val effects = mutableListOf<String>()
+        var requests = 0
+        val seen = Observations()
+        val session = Session { request, emit ->
+            requests++
+            assertEquals(listOf(tool), request.tools)
+            assertEquals(effects.map { "receipt:" + it }, request.messages.filter { it.role == Role.TOOL }.map { it.content })
+            if (effects.size < 40) calls(emit, id = "call-" + requests)
+            else {
+                emit(ChatStreamEvent.Content("Chief accepted forty receipts"))
+                emit(ChatStreamEvent.Finished("stop")); emit(ChatStreamEvent.Done)
+            }
+        }
+        ModelLoop(session, object : HarnessTools {
+            override fun declarations() = listOf(tool)
+            override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
+                assertFalse(call.id in effects); effects += call.id
+                return HarnessToolResult("receipt:" + call.id, true)
+            }
+        }, seen).run(input())
+        assertEquals(40, effects.size)
+        assertEquals(41, requests)
+        assertEquals("Chief accepted forty receipts", seen.completed)
+    }
+
+    @Test fun userCancellationAfterFortyBatchesPreventsTheNextEffect() {
+        val signal = CancelSignal()
+        var effects = 0
+        var requests = 0
+        val session = Session { _, emit -> calls(emit, id = "call-" + ++requests) }
+        val tools = object : HarnessTools {
+            override fun declarations() = listOf(tool)
+            override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
+                effects++
+                return HarnessToolResult("receipt-" + effects, true)
+            }
+        }
+        assertThrows(CancellationException::class.java) {
+            ModelLoop(session, tools, object : HarnessHooks {
+                override fun afterToolBatch(): ToolBatchControl {
+                    if (effects == 40) signal.cancel()
+                    return ToolBatchControl()
+                }
+            }).run(input(signal = signal))
+        }
+        assertEquals(40, effects)
+        assertEquals(40, requests)
     }
 
 }

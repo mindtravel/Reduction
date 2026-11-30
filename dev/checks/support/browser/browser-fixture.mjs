@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import puppeteer from 'puppeteer-core';
 import {readAsset} from './read-asset.mjs';
+import {collectWebAssets} from '../../../build/assemble-web-assets.mjs';
 
 export function previewTaskActivity(startedAt) {
   const states = ['待执行', '执行中', '受阻', '待返工', '待验收'];
@@ -29,7 +30,10 @@ const contentTypes = {
   '.ttf':'font/ttf', '.wasm':'application/wasm'
 };
 
-export async function openPreview() {
+export async function openPreview({sourceAssets = false} = {}) {
+  // Review current sources without replacing another build's generated assets.
+  // CI keeps exercising the packaged assets unless explicitly opted in.
+  const source = sourceAssets ? await collectWebAssets() : null;
   const server = http.createServer(async (req, res) => {
     try {
       const name = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
@@ -37,7 +41,8 @@ export async function openPreview() {
       if (name === '/favicon.ico') return res.writeHead(204).end();
       const file = path.resolve(assets, '.' + (name === '/' ? '/index.html' : name));
       if (!file.startsWith(assets + path.sep)) return res.writeHead(403).end();
-      const bytes = await loadAsset(assets, file);
+      const url = path.relative(assets, file).split(path.sep).join('/');
+      const bytes = source?.assets.get(url) ?? await loadAsset(assets, file);
       res.writeHead(200, {'Content-Type':contentTypes[path.extname(file)] || 'application/octet-stream'}).end(bytes);
     } catch (error) {
       res.writeHead(error.code === 'ENOENT' ? 404 : 400).end();
@@ -56,8 +61,8 @@ export async function openPreview() {
     await stopServer();
     throw error;
   }
-  async function newPage() {
-    const context = await browser.createBrowserContext();
+  async function newPage(existingContext) {
+    const context = existingContext ?? await browser.createBrowserContext();
     const page = await context.newPage();
     const errors = page.previewErrors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -74,7 +79,7 @@ export async function openPreview() {
     });
     return page;
   }
-  return {origin, browser, newPage, async close() {
+  return {origin, browser, newPage, assetMode:source ? 'current-source' : 'generated', async close() {
     try { await browser.close(); } finally { await stopServer(); }
   }};
 }

@@ -8,12 +8,102 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Interop;
+using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Wpf;
 
 class PetReplyCheck {
   static string http = "http://example.test/open?q=one#section";
   static string https = "https://example.test/path?q=two%20words#report";
   static bool useSystemBrowser;
+  static FixtureDesktopGuard desktopGuard;
+
+  // Only this test UI thread is hooked. Other applications and user windows are untouched.
+  sealed class FixtureDesktopGuard : IDisposable {
+    delegate IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam);
+    [StructLayout(LayoutKind.Sequential)] struct Bounds { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll", SetLastError=true)] static extern IntPtr SetWindowsHookEx(int kind, HookProc callback, IntPtr module, uint thread);
+    [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll", SetLastError=true)] static extern bool UnhookWindowsHookEx(IntPtr hook);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Bounds bounds);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int metric);
+    readonly HookProc callback;
+    readonly List<Window> windows = new List<Window>();
+    readonly Dictionary<IntPtr,string> observed = new Dictionary<IntPtr,string>();
+    readonly JavaScriptSerializer diagnostic = new JavaScriptSerializer();
+    readonly uint process = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+    IntPtr hook;
+    string violation;
+    int blocked;
+    public FixtureDesktopGuard() {
+      callback = delegate(int code, IntPtr wParam, IntPtr lParam) {
+        if (code == 5) { blocked++; return new IntPtr(1); } // HCBT_ACTIVATE
+        return CallNextHookEx(hook, code, wParam, lParam);
+      };
+      hook = SetWindowsHookEx(5, callback, IntPtr.Zero, GetCurrentThreadId()); // WH_CBT, thread-local
+      if (hook == IntPtr.Zero) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "Cannot isolate fixture activation");
+    }
+    public void Watch(Window window) {
+      window.WindowStartupLocation = WindowStartupLocation.Manual;
+      window.ShowActivated = false; window.Left = -10000; window.Top = -10000;
+      windows.Add(window);
+      window.SourceInitialized += delegate { CheckWindow(window,"source-initialized"); };
+      window.LocationChanged += delegate { CheckWindow(window,"location-changed"); };
+      window.SizeChanged += delegate { CheckWindow(window,"size-changed"); };
+      window.IsVisibleChanged += delegate { CheckWindow(window,"visibility-changed"); };
+      window.Activated += delegate { violation = "A fixture window activated despite the test-thread veto";CheckWindow(window,"activated"); };
+    }
+    void CheckWindow(Window window,string eventName) {
+      IntPtr handle = new WindowInteropHelper(window).Handle; Bounds bounds=new Bounds();
+      bool hasBounds=handle!=IntPtr.Zero && GetWindowRect(handle,out bounds);
+      bool nativeVisible=handle!=IntPtr.Zero && IsWindowVisible(handle);
+      int left=GetSystemMetrics(76),top=GetSystemMetrics(77);
+      int right=left+GetSystemMetrics(78),bottom=top+GetSystemMetrics(79);
+      uint foregroundProcess;IntPtr foreground=GetForegroundWindow();
+      GetWindowThreadProcessId(foreground,out foregroundProcess);
+      bool intersects=hasBounds && bounds.Right>left && bounds.Left<right && bounds.Bottom>top && bounds.Top<bottom;
+      string details=diagnostic.Serialize(new {
+        kind="fixture-window",eventName=eventName,hwnd=handle.ToInt64(),title=window.Title,
+        hasBounds=hasBounds,rect=new {left=bounds.Left,top=bounds.Top,right=bounds.Right,bottom=bounds.Bottom},
+        nativeVisible=nativeVisible,wpfVisible=window.IsVisible,
+        wpfPlacement=new {left=window.Left,top=window.Top,width=window.Width,height=window.Height},
+        virtualBounds=new {left=left,top=top,right=right,bottom=bottom},intersectsDesktop=intersects,
+        foregroundHwnd=foreground.ToInt64(),foregroundPid=foregroundProcess,fixturePid=process
+      });
+      string previous;
+      if(eventName!="assert" || !observed.TryGetValue(handle,out previous) || previous!=details) {
+        Console.WriteLine("GUARD "+details);observed[handle]=details;
+      }
+      if (nativeVisible && intersects)
+        violation = violation ?? ("A fixture window entered the desktop: "+window.Title+"; event="+eventName+
+          "; nativeVisible="+nativeVisible+"; wpfVisible="+window.IsVisible);
+    }
+    public void AssertSafe() {
+      foreach(Window window in windows) CheckWindow(window,"assert");
+      uint foregroundProcess;
+      GetWindowThreadProcessId(GetForegroundWindow(),out foregroundProcess);
+      if(foregroundProcess==process)violation="The fixture process acquired the foreground";
+      if(violation!=null)throw new Exception(violation);
+    }
+    public void Report() { AssertSafe();Console.WriteLine("PASS fixture windows stayed offscreen and never owned foreground; test-thread activation vetoes="+blocked); }
+    public void Dispose() {
+      IntPtr active=hook;hook=IntPtr.Zero;
+      try {
+        if(active!=IntPtr.Zero && !UnhookWindowsHookEx(active))
+          throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(),"Cannot release fixture activation hook");
+      } finally { GC.KeepAlive(callback); }
+    }
+  }
+
+  static void KeepOffscreen(Window window) {
+    if(desktopGuard==null)throw new Exception("Fixture activation guard must be installed before creating windows");
+    desktopGuard.Watch(window);
+  }
 
   [STAThread] static int Main(string[] args) {
     if (args.Length == 4) {
@@ -26,14 +116,21 @@ class PetReplyCheck {
     int result = 1;
     app.Startup += async delegate {
       try {
-        if(args.Length==3 && args[2]=="--question-cards") await VerifyQuestionCards(args[0],args[1]);
+        if(args.Length==3 && args[2]=="--geometry") VerifyGeometry(Assembly.LoadFrom(args[0]).GetType("ReplyBox",true));
+        else if(args.Length==3 && args[2]=="--question-cards") await VerifyQuestionCards(args[0],args[1]);
         else await Verify(args[0], args[1]);
+        if(desktopGuard!=null)desktopGuard.Report();
         result = 0;
       }
       catch (Exception e) { Console.Error.WriteLine(e); }
       finally { app.Shutdown(); }
     };
-    app.Run();
+    try {
+      if(!(args.Length==3 && args[2]=="--geometry"))desktopGuard=new FixtureDesktopGuard();
+      app.Run();
+    } finally {
+      if(desktopGuard!=null) { desktopGuard.Dispose();desktopGuard=null; }
+    }
     return result;
   }
 
@@ -49,7 +146,7 @@ class PetReplyCheck {
     var box = Activator.CreateInstance(rt, new object[] {service, Path.Combine(Path.GetTempPath(),"pet-answer-"+Guid.NewGuid().ToString("N"))});
     var pet = Activator.CreateInstance(pt);
     var win = (Window)rt.GetField("Window").GetValue(box);
-    win.ShowActivated = false; win.Left = -10000; win.Top = -10000;
+    KeepOffscreen(win);
     pt.GetField("window", Fields).SetValue(pet,win);
     pt.GetField("api", Fields).SetValue(pet,service.TrimEnd('/'));
     var question = new Dictionary<string,object> {{"project","fixture"},{"order","order-1"},{"version","specific-question-version"}};
@@ -120,21 +217,24 @@ class PetReplyCheck {
   }
 
   static async Task Verify(string binary, string service) {
+    if (!new Uri(service).IsLoopback) throw new ArgumentException("A loopback reply fixture is required");
     var assembly = Assembly.LoadFrom(binary);
     VerifyGlobalKeys(assembly.GetType("GlobalKeyLease", true));
     var type = assembly.GetType("ReplyBox", true);
+    VerifyGeometry(type);
     var profile = Path.Combine(Path.GetTempPath(), "reduction-reply-" + Guid.NewGuid());
     var box = Activator.CreateInstance(type, new object[] {service, profile});
     var view = (WebView2)type.GetField("cardView", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(box);
     var window = (Window)type.GetField("Window").GetValue(box);
     var text = (TextBox)type.GetField("text", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(box);
-    window.Left = -10000; window.Top = -10000;
+    KeepOffscreen(window);
     view.NavigationStarting += (s,e) => Console.WriteLine("Navigation {0}, cancelled {1}", e.Uri, e.Cancel);
     view.NavigationCompleted += (s,e) => Console.WriteLine("Navigation completed: {0}", e.WebErrorStatus);
     view.CoreWebView2InitializationCompleted += (s,e) => {
       if (!e.IsSuccess) Console.Error.WriteLine(e.InitializationException);
     };
-    if (window.ResizeMode != ResizeMode.NoResize || window.Background != System.Windows.Media.Brushes.Black) throw new Exception("Reply chrome is visible");
+    if (window.ResizeMode != ResizeMode.NoResize || window.SizeToContent != SizeToContent.Manual)
+      throw new Exception("Reply geometry must be explicitly constrained");
     var samples = new[] {
       new[] {"用不了麦克风", "d.body.innerText.trim()==='用不了麦克风'"},
       new[] {"Today's courses\n\n- **Deep Learning**, room 13-303\n- **Advanced Databases**, room 13-310", "d.querySelectorAll('li strong').length===2 && !d.body.innerText.includes('**')"},
@@ -168,19 +268,123 @@ class PetReplyCheck {
       var options = (WrapPanel)type.GetField("options", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(box);
       if (view.IsVisible || !text.IsVisible || text.Text != "Original source" || options.Children.Count != 1)
         throw new Exception("Fallback lost source or response options");
+      await VerifyThemeAndSize(type,box,view,window,text);
       await VerifyExternal(assembly, box, view, service, profile);
-      Console.WriteLine("PASS black CARD renders lists/tables; stale replies are ignored and fallback retains source and options");
+      Console.WriteLine("PASS themed CARD renders lists/tables; stale replies are ignored and fallback retains source and options");
     } finally { view.Dispose(); window.Close(); }
   }
 
   const BindingFlags Fields = BindingFlags.Instance | BindingFlags.NonPublic;
+  static void VerifyGeometry(Type type) {
+    var choose=type.GetMethod("ChooseBounds",BindingFlags.Public|BindingFlags.Static);
+    var convert=type.GetMethod("FromPixels",BindingFlags.Public|BindingFlags.Static);
+    var areas=new[] {new Rect(0,0,1920,1040),new Rect(-1920,0,1920,1040),
+      new Rect(0,-1440,2560,1400),new Rect(-1280,-720,1280,680),
+      new Rect(0,0,640,480),new Rect(0,0,900,280),new Rect(0,0,480,640)};
+    int cases=0;
+    foreach(Rect work in areas) {
+      var positions=new[] {new Point(work.Left+8,work.Top+8),new Point(work.Right-208,work.Top+8),
+        new Point(work.Left+8,work.Bottom-208),new Point(work.Right-208,work.Bottom-208),
+        new Point(work.Left+(work.Width-200)/2,work.Top+(work.Height-200)/2)};
+      foreach(Point origin in positions) foreach(double dpi in new[] {1d,1.25d,1.5d,2d}) {
+        Rect pet=new Rect(origin.X,origin.Y,200,200);
+        var toDevice=new Matrix(dpi,0,0,dpi,0,0);var fromDevice=new Matrix(1/dpi,0,0,1/dpi,0,0);
+        Rect pixels=work;pixels.Transform(toDevice);
+        Rect actualWork=(Rect)convert.Invoke(null,new object[]{pixels,fromDevice});
+        pixels=pet;pixels.Transform(toDevice);
+        Rect actualPet=(Rect)convert.Invoke(null,new object[]{pixels,fromDevice});
+        var arguments=new object[]{actualPet,actualWork,new Size(400,360),12d};
+        Rect result=(Rect)choose.Invoke(null,arguments);
+        Rect margin=actualPet;margin.Inflate(11.9,11.9);
+        if(result.IsEmpty || !actualWork.Contains(result) || result.IntersectsWith(margin) || result.Width<160 || result.Height<64)
+          throw new Exception("RP12: reply outside work area or overlapping pet at DPI "+dpi+": "+result+" / "+actualPet+" / "+actualWork);
+        for(int repeat=0;repeat<5;repeat++)
+          if((Rect)choose.Invoke(null,arguments)!=result)throw new Exception("RP12: placement oscillated without new geometry");
+        cases++;
+      }
+    }
+    if(!((Rect)choose.Invoke(null,new object[]{new Rect(0,0,200,200),new Rect(0,0,200,200),new Size(400,360),12d})).IsEmpty)
+      throw new Exception("RP12: an impossible work area must not overlap the pet");
+    Console.WriteLine("PASS RP12: "+cases+" pure placement cases, four corners, side placement, negative monitors and 96/120/144/192 DPI; no windows moved");
+  }
+
+  static Color BrushColor(Brush brush) { return ((SolidColorBrush)brush).Color; }
+  static async Task VerifyThemeAndSize(Type type,object box,WebView2 web,Window window,TextBox text) {
+    var say=type.GetMethod("Say");var receive=type.GetMethod("ReceiveCard",Fields);
+    var apply=type.GetMethod("ApplySkin");var versionField=type.GetField("version",Fields);
+    var preview=(RichTextBox)type.GetField("preview",Fields).GetValue(box);
+    var draft=(TextBox)type.GetField("answer",Fields).GetValue(box);
+    var send=(Button)type.GetField("send",Fields).GetValue(box);
+    var cite=(Button)type.GetField("cite",Fields).GetValue(box);
+    var options=(WrapPanel)type.GetField("options",Fields).GetValue(box);
+    var card=(Border)window.Content;
+    const string words="Theme reply [card](#card=theme-id)\n\nSecond paragraph.";
+    say.Invoke(box,new object[]{words,60d,new[]{"Continue"}});
+    if(text.Visibility!=Visibility.Collapsed || web.Width<298 || window.Width<320 || window.Width>420)
+      throw new Exception("RP12: linked reply width was measured from a collapsed source");
+    await WaitFor(async()=>web.IsVisible && await web.ExecuteScriptAsync(
+      "!!document.querySelector('iframe')?.contentDocument?.querySelector('a')")=="true","Themed reply did not render");
+    window.UpdateLayout();
+    if(web.ActualWidth<298 || window.ActualWidth<320 || window.ActualWidth>420)
+      throw new Exception("RP12: actual CARD viewport became a narrow strip");
+    await web.ExecuteScriptAsync("(()=>{const f=document.querySelector('iframe'),d=f.contentDocument;window.replyWitness=f;const w=d.createTreeWalker(d.body,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){const i=n.textContent.indexOf('Theme');if(i>=0){const r=d.createRange();r.setStart(n,i);r.setEnd(n,i+5);d.getSelection().removeAllRanges();d.getSelection().addRange(r);break;}}})()");
+    draft.Text="unfinished themed answer";draft.Select(3,4);text.Select(0,5);
+    int version=(int)versionField.GetValue(box);
+    string state=type.GetField("renderState",Fields).GetValue(box).ToString();
+    double width=window.Width;
+    var colors=new Dictionary<string,object>{{"surface","#F7F1E7"},{"ink","#352A24"},{"border","#BDAE9D"}};
+    apply.Invoke(box,new object[]{"letter-paper",colors});
+    await WaitFor(async()=>await web.ExecuteScriptAsync("document.documentElement.dataset.skin==='letter-paper'")=="true","Skin-only message was not applied");
+    var expectedSurface=(Color)ColorConverter.ConvertFromString((string)colors["surface"]);
+    var expectedInk=(Color)ColorConverter.ConvertFromString((string)colors["ink"]);
+    var expectedBorder=(Color)ColorConverter.ConvertFromString((string)colors["border"]);
+    foreach(Brush brush in new[]{window.Background,card.Background,text.Background,preview.Background,draft.Background,send.Background,cite.Background})
+      if(BrushColor(brush)!=expectedSurface)throw new Exception("RP07: a native surface did not use replyTheme");
+    foreach(Brush brush in new[]{text.Foreground,preview.Foreground,draft.Foreground,send.Foreground,cite.Foreground})
+      if(BrushColor(brush)!=expectedInk)throw new Exception("RP07: native ink did not use replyTheme");
+    if(BrushColor(card.BorderBrush)!=expectedBorder || web.DefaultBackgroundColor.R!=expectedSurface.R ||
+       web.DefaultBackgroundColor.G!=expectedSurface.G || web.DefaultBackgroundColor.B!=expectedSurface.B)
+      throw new Exception("RP07: border or WebView background did not use replyTheme");
+    if((int)versionField.GetValue(box)!=version || text.Text!=words || text.SelectionStart!=0 || text.SelectionLength!=5 ||
+       draft.Text!="unfinished themed answer" || draft.SelectionStart!=3 || draft.SelectionLength!=4 ||
+       type.GetField("renderState",Fields).GetValue(box).ToString()!=state || window.Width!=width)
+      throw new Exception("RP07: skin-only update reset reply identity, selection, draft or width");
+    if(await web.ExecuteScriptAsync("document.querySelector('iframe')===window.replyWitness && window.replyWitness.contentDocument.getSelection().toString()==='Theme'")!="true")
+      throw new Exception("RP07: skin-only update remounted CARD or discarded selection");
+    say.Invoke(box,new object[]{words,60d,new[]{"Continue"}});
+    version=(int)versionField.GetValue(box);
+    receive.Invoke(box,new object[]{"fallback:"+version});
+    draft.Text="fallback draft";text.Select(1,3);
+    colors=new Dictionary<string,object>{{"surface","#152431"},{"ink","#E9F1F7"},{"border","#53778A"}};
+    apply.Invoke(box,new object[]{"study-rivers",colors});
+    if(web.IsVisible || !preview.IsVisible || (int)versionField.GetValue(box)!=version || text.Text!=words ||
+       text.SelectionStart!=1 || text.SelectionLength!=3 || draft.Text!="fallback draft" || options.Children.Count!=1 ||
+       type.GetField("renderState",Fields).GetValue(box).ToString()!="Fallback")
+      throw new Exception("RP10: fallback theme update reset source, selection, options or state");
+    foreach(var block in preview.Document.Blocks) {
+      var paragraph=block as System.Windows.Documents.Paragraph;if(paragraph==null)continue;
+      foreach(var inline in paragraph.Inlines) {
+        var link=inline as System.Windows.Documents.Hyperlink;
+        if(link!=null && BrushColor(link.Foreground)!=(Color)ColorConverter.ConvertFromString((string)colors["ink"]))
+          throw new Exception("RP10: fallback link kept its old ink");
+      }
+    }
+    if(window.Left>-9000 || window.Top>-9000)throw new Exception("Native reply fixture escaped its offscreen position");
+    Console.WriteLine("PASS RP07/RP10/RP12: linked CARD stays readable; native surfaces/ink/border follow supplied theme; skin-only preserves version, iframe, selection and answer draft");
+  }
+
   static async Task WaitFor(Func<Task<bool>> predicate, string label) {
-    for (int i = 0; i < 100; i++) { if (await predicate()) return; await Task.Delay(80); }
+    for (int i = 0; i < 100; i++) {
+      if(desktopGuard!=null)desktopGuard.AssertSafe();
+      if (await predicate()) { if(desktopGuard!=null)desktopGuard.AssertSafe();return; }
+      await Task.Delay(80);
+    }
     throw new Exception(label);
   }
 
   // WebView2 dispatches a trusted pointer click. A DOM .click() deliberately cannot open links in replies.
   static async Task Click(WebView2 web, string browserExpression) {
+    if(desktopGuard!=null)desktopGuard.AssertSafe();
     string location = await web.ExecuteScriptAsync(browserExpression);
     double[] point = new JavaScriptSerializer().Deserialize<double[]>(location);
     string position = String.Format(CultureInfo.InvariantCulture, "\"x\":{0},\"y\":{1}", point[0], point[1]);
@@ -227,10 +431,15 @@ class PetReplyCheck {
     var panelType = assembly.GetType("Panel", true);
     var panel = Activator.CreateInstance(panelType);
     panelType.GetField("Place").SetValue(panel, new Func<double, double, Point>((width,height) => new Point(-10000,-10000)));
+    panelType.GetMethod("Build", Fields).Invoke(panel,new object[]{service,profile});
+    var panelWindow=(Window)panelType.GetField("host",Fields).GetValue(panel);
+    if(panelWindow==null)throw new Exception("Could not build the isolated panel");
+    KeepOffscreen(panelWindow);
     var replyWindow = (Window)boxType.GetField("Window").GetValue(box);
     var petType = assembly.GetType("Pet", true);
     var pet = Activator.CreateInstance(petType);
     var petWindow = new Window {Left = -10000, Top = -10000, Width = 80, Height = 80, ShowInTaskbar = false, ShowActivated = false};
+    KeepOffscreen(petWindow);
     petWindow.Show();
     petType.GetField("window", Fields).SetValue(pet,petWindow);
     petType.GetField("box", Fields).SetValue(pet,box);

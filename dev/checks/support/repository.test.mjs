@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtempSync, mkdirSync, writeFileSync, rmSync} from 'node:fs';
+import {mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -24,6 +24,17 @@ test('frozen sources without .git resolve from CJS paths and encoded ESM URLs', 
   assert.equal(repositoryRoot(pathToFileURL(script)), root);
   assert.equal(repositoryRoot(pathToFileURL(script).href), root);
   assert.equal(repositoryRoot(path.dirname(script)), root);
+});
+
+test('relocated release metadata identifies the checkout beyond its included Gradle build', t => {
+  const {root, script} = fixture(t);
+  mkdirSync(path.join(root, 'dev/release'), {recursive: true});
+  renameSync(path.join(root, 'version.properties'), path.join(root, 'dev/release/version.properties'));
+  const included = path.join(root, 'dev/build/gradle');
+  mkdirSync(included, {recursive: true});
+  writeFileSync(path.join(included, 'settings.gradle.kts'), 'rootProject.name = "build-logic"');
+  assert.equal(repositoryRoot(script), root);
+  assert.equal(repositoryRoot(pathToFileURL(path.join(included, 'settings.gradle.kts'))), root);
 });
 
 test('lookup uses both markers and ignores a nearer partial repository', t => {

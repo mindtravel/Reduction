@@ -18,7 +18,7 @@ import tempfile
 import uuid
 
 from android_publish import locked, read, save
-from android_transport import (ANDROID_UPDATE_KEYS, Transport, assets, check_windows_package,
+from android_transport import (ANDROID_UPDATE_KEYS, PublicReadbackContext, Transport, assets, check_windows_package,
                                parse_android_update_manifest, parse_manifest, require, sealed_windows_assets,
                                sha, windows_release_name)
 from release_protocol import (publication_manifest, validated_publication, sealed_route_update,
@@ -29,6 +29,22 @@ STATE = Path.home() / ".local/state/reduction/channels"
 DIGEST = re.compile(r"[a-f0-9]{64}")
 VERSION = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}")
 REVIEW_SCRIPT = ROOT / "dev/release/confirm-channel.ps1"
+MAX_VERSION_CODE = 2**31 - 1
+
+
+def check_minimum_version_code(value):
+    require(type(value) is int and 1 <= value <= MAX_VERSION_CODE,
+            "Invalid minimum version code: expected an integer from 1 to 2147483647")
+    return value
+
+
+def parse_minimum_version_code(raw):
+    if not re.fullmatch(r"[1-9][0-9]*", raw):
+        raise argparse.ArgumentTypeError("minimum version code must be a positive decimal integer")
+    try:
+        return check_minimum_version_code(int(raw))
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("minimum version code must be from 1 to 2147483647") from error
 
 
 def timestamp():
@@ -106,11 +122,13 @@ def next_version_code(net, minimum):
                 and type(seal.get("code")) is int and seal["code"] > 0,
                 f"Invalid release reservation: {version}")
         code = max(code, seal["code"] + 1)
-    require(code <= 2**31 - 1, "Android version code space exhausted")
+    require(code <= MAX_VERSION_CODE, "Android version code space exhausted")
     return code
 
 
-def prepare_candidate(net, version, candidate_id, android_only=False, migration_request=None):
+def prepare_candidate(net, version, candidate_id, android_only=False, migration_request=None, minimum_version_code=None):
+    if minimum_version_code is not None:
+        check_minimum_version_code(minimum_version_code)
     require(VERSION.fullmatch(version), "Expected version X.Y.Z")
     require(not android_only or net.channel == "stable", "Android-only publication requires the stable phone channel")
     folder = STATE / net.channel / version
@@ -122,6 +140,11 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
                 "This version is sealed for a different set of platforms")
         require(candidate_id is None or existing["candidate"] == candidate_id,
                 "This version already names a different sealed candidate")
+        if minimum_version_code is not None:
+            require(type(existing.get("code")) is int and 1 <= existing["code"] <= MAX_VERSION_CODE,
+                    "Invalid sealed version code")
+            require(existing["code"] >= minimum_version_code,
+                    "Existing sealed version code is below requested minimum; use a new version")
         return folder
     latest = read(STATE / "internal/latest.json")
     if candidate_id is None:
@@ -138,7 +161,10 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
     if old is not None:
         require(tuple(map(int, version.split("."))) > tuple(map(int, old["versionName"].split("."))),
                 "This channel requires a higher version")
-    code = next_version_code(net, old["versionCode"] + 1 if old else candidate["versionCode"])
+    minimum = old["versionCode"] + 1 if old else candidate["versionCode"]
+    if minimum_version_code is not None:
+        minimum = max(minimum, minimum_version_code)
+    code = next_version_code(net, minimum)
     base_hash = fingerprint(raw) if raw is not None else None
     folder.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=folder.parent, prefix=".prepare-") as name:
@@ -291,13 +317,17 @@ def publish_sealed(net, folder, confirm=prompt_owner):
     readback = folder / "readback"
     # Resume an unfinished first read in place. Updating a completed receipt requires a new
     # set of public bytes and must not consume a previous run's completed files or ranges.
+    readback_context = PublicReadbackContext(
+        approval["transaction"], uuid.uuid4().hex if reverify else "publication-" + approval["transaction"],
+        "reverification" if reverify else "publication")
     with (tempfile.TemporaryDirectory(dir=folder) if reverify else nullcontext(readback)) as work:
         for name, digest in files:
             dest = Path(work) / name
             if name == windows_release_name(m):
-                net.download(name, digest, dest, expected_size=(folder / name).stat().st_size)
+                net.download(name, digest, dest, expected_size=(folder / name).stat().st_size,
+                             context=readback_context)
             else:
-                net.download(name, digest, dest)
+                net.download(name, digest, dest, context=readback_context)
             require(sha(dest) == digest, f"Public download mismatch: {name}")
         require(net.manifest()[0] == raw, "Channel moved during verification")
         if reverify:
@@ -323,6 +353,8 @@ def main():
         command.add_argument("channel", choices=("beta", "stable"))
         command.add_argument("version")
         command.add_argument("--candidate", help="internal candidate SHA-256; defaults to the latest successful build")
+        command.add_argument("--minimum-version-code", type=parse_minimum_version_code,
+                             help="minimum Android versionCode, including local-only installs; never rewrites an existing seal")
         command.add_argument("--migrate-downloads", type=Path,
                              help="explicit old configuration, fragment and trusted historical sealed directories")
         command.add_argument("--android-only", action="store_true", help="update the existing Android-only stable feed")
@@ -351,7 +383,8 @@ def main():
     # Separate channels can prepare independently. The same channel serializes staging, consent and publication.
     with locked(STATE / (args.channel + ".lock")):
         net = Transport(args.channel)
-        folder = prepare_candidate(net, args.version, args.candidate, args.android_only, args.migrate_downloads)
+        folder = prepare_candidate(net, args.version, args.candidate, args.android_only, args.migrate_downloads,
+                                   minimum_version_code=args.minimum_version_code)
         if args.command == "prepare":
             print(folder)
         else:

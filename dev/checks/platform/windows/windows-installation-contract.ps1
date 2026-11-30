@@ -85,6 +85,96 @@ try {
     try { New-InstallationPlan $install $bundle $receipt $options | Out-Null; throw 'Foreign shortcut accepted.' }
     catch { if ($_.Exception.Message -notlike '*belongs to another target*') { throw } }
     Write-Output 'PASS first installation, shortcut identity, preserved disable, exact rollback, package-bound repair and foreign shortcut rejection'
+
+    # RP02 focused behavior: a verified same-identity cache is reused, source mismatch cannot
+    # replace it, and Restore only consumes an exact, safe member set.
+    $cache = Get-CardRuntimeCache $install $receipt.Package
+    $sentinel = [DateTime]::SpecifyKind([DateTime]'2001-02-03T04:05:06',[DateTimeKind]::Utc)
+    [IO.File]::SetLastWriteTimeUtc($cache,$sentinel)
+    $cacheHash = Get-FileSha256 $cache
+    Save-CardRuntimeCache $install $bundle $receipt.Package
+    if ((Get-FileSha256 $cache) -cne $cacheHash -or [IO.File]::GetLastWriteTimeUtc($cache) -ne $sentinel) {
+        throw 'A verified same-identity repair cache was rewritten.'
+    }
+    $goodMtime = [IO.File]::GetLastWriteTimeUtc($cache)
+    $python = Join-Path $bundle 'card-runtime/python/python.exe'
+    $pythonBytes = [IO.File]::ReadAllBytes($python)
+    $node = Join-Path $bundle 'card-runtime/node/node.exe'
+    $nodeBytes = [IO.File]::ReadAllBytes($node)
+    $extraSource = Join-Path $bundle 'card-runtime/extra.dat'
+    try {
+        foreach ($kind in 'changed','missing','extra') {
+            switch ($kind) {
+                changed { [IO.File]::WriteAllBytes($python,[Text.Encoding]::UTF8.GetBytes('changed source')) }
+                missing { [IO.File]::Delete($node) }
+                extra { [IO.File]::WriteAllBytes($extraSource,[byte[]]@(8,9,10)) }
+            }
+            $sourceRejected = $false
+            try { Read-ReleaseManifest $bundle -VerifyFiles | Out-Null } catch { $sourceRejected = $true }
+            if (!$sourceRejected) { throw "Source $kind was not rejected by the full validator." }
+            $saveRejected = $false
+            try { Save-CardRuntimeCache $install $bundle $receipt.Package } catch { $saveRejected = $true }
+            if (!$saveRejected -or (Get-FileSha256 $cache) -cne $cacheHash -or [IO.File]::GetLastWriteTimeUtc($cache) -ne $goodMtime) {
+                throw "Save $kind source mismatch did not preserve the old good cache."
+            }
+            [IO.File]::WriteAllBytes($python,$pythonBytes)
+            if (![IO.File]::Exists($node)) { [IO.File]::WriteAllBytes($node,$nodeBytes) }
+            if ([IO.File]::Exists($extraSource)) { [IO.File]::Delete($extraSource) }
+        }
+    } finally {
+        [IO.File]::WriteAllBytes($python,$pythonBytes)
+        if (![IO.File]::Exists($node)) { [IO.File]::WriteAllBytes($node,$nodeBytes) }
+        if ([IO.File]::Exists($extraSource)) { [IO.File]::Delete($extraSource) }
+    }
+    $focus = [IO.Directory]::CreateDirectory((Join-Path $fixture 'focus')).FullName
+    $focusBundle = Join-Path $focus 'bundle'
+    Copy-Item -LiteralPath $bundle -Destination $focusBundle -Recurse
+    $focusInstall = [IO.Directory]::CreateDirectory((Join-Path $focus 'install')).FullName
+    $focusIdentity = Read-ReleaseManifest $focusBundle -VerifyFiles
+    Save-CardRuntimeCache $focusInstall $focusBundle $focusIdentity
+    $focusCache = Get-CardRuntimeCache $focusInstall $focusIdentity
+    $focusRuntime = Join-Path $focusBundle 'card-runtime'
+    $heldRuntime = Join-Path $focus 'held-runtime'
+    function Write-FocusZip([string]$Kind) {
+        $names = @($hashes.Keys | Where-Object { $_ -clike 'card-runtime/*' } |
+            ForEach-Object { $_.Substring('card-runtime/'.Length) } | Sort-Object)
+        $temp = Join-Path $focus ('bad-' + [guid]::NewGuid().ToString('N') + '.zip')
+        $zip = [IO.Compression.ZipFile]::Open($temp,[IO.Compression.ZipArchiveMode]::Create)
+        try {
+            foreach ($name in $names) {
+                $entry = $zip.CreateEntry($name,[IO.Compression.CompressionLevel]::NoCompression)
+                $stream = $entry.Open()
+                try { $bytes=[IO.File]::ReadAllBytes((Join-Path $focusRuntime $name)); $stream.Write($bytes,0,$bytes.Length) }
+                finally { $stream.Dispose() }
+            }
+            $bad = switch ($Kind) { extra { 'unexpected.dat' }; traversal { '../outside-runtime.dat' } }
+            if ($bad) {
+                $entry = $zip.CreateEntry($bad,[IO.Compression.CompressionLevel]::NoCompression)
+                $stream = $entry.Open()
+                try { $bytes=[Text.Encoding]::UTF8.GetBytes('synthetic bad extra member'); $stream.Write($bytes,0,$bytes.Length) }
+                finally { $stream.Dispose() }
+            }
+        } finally { $zip.Dispose() }
+        [IO.File]::Copy($temp,$focusCache,$true)
+        Remove-Item -LiteralPath $temp -Force
+    }
+    foreach ($kind in 'extra','traversal') {
+        Save-CardRuntimeCache $focusInstall $focusBundle $focusIdentity
+        Write-FocusZip $kind
+        [IO.Directory]::Move($focusRuntime,$heldRuntime)
+        try {
+            $restoreRejected = $false
+            try { Restore-CardRuntime $focusInstall $focusBundle $focusIdentity } catch { $restoreRejected = $true }
+            if (!$restoreRejected) { throw "Restore accepted a $kind repair archive." }
+        } finally {
+            if ([IO.Directory]::Exists($heldRuntime)) {
+                if ([IO.Directory]::Exists($focusRuntime)) { Remove-Item -LiteralPath $focusRuntime -Recurse -Force }
+                [IO.Directory]::Move($heldRuntime,$focusRuntime)
+            }
+        }
+    }
+    Write-Output 'PASS verified same-identity cache reuse, source mismatch preservation and exact safe repair member sets'
+
     $manifestPath = Join-Path $bundle 'release-manifest.json'
     $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
     foreach ($channel in 'internal','beta') {

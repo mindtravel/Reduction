@@ -48,6 +48,12 @@ function fieldStyles(id, controls) {
       !['solid','double','dashed','dotted'].includes(controls.borderStyle) ||
       controls.borderStyle === 'double' && controls.borderWidth !== 3) fail('invalid border');
   if (!Object.hasOwn(fieldTextures,controls.texture)) fail('unknown texture');
+  // Approved 2026-11-30 form-control contract: docs/plugin/skin/form-controls.md.
+  // Palette changes stay theme-specific; control structure stays plain and consistent.
+  if (controls.borderWidth !== 1 || controls.borderStyle !== 'solid' ||
+      controls.texture !== 'none' || radius.some(value => value !== 6)) {
+    fail('approved solid control design requires 1px solid borders, 6px corners and texture none; see docs/plugin/skin/form-controls.md');
+  }
   for (const [foreground,background,minimum] of [['ink','surface',4.5],['ink','hover',4.5],['muted','surface',4.5],
     ['arrow','surface',3],['border','surface',3],['focus','surface',3],['disabledInk','disabledSurface',3],['highlightInk','highlight',4.5]]) {
     if (contrast(controls[foreground],controls[background]) < minimum) fail(foreground+'/'+background+' contrast is below '+minimum);

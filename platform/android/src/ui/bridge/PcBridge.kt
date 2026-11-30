@@ -27,11 +27,6 @@ class PcBridge(
         pc.exec(id, command)
     }
 
-    fun publish() {
-        journal?.action("pc.publish")
-        pc.publish()
-    }
-
     fun confirmHostKey(id: String, host: String, port: Int, user: String, expected: String) =
         pc.confirmHostKey(id, com.mindtravel.reduction.hardware.pc.PcProfile(host, port, user), expected)
 

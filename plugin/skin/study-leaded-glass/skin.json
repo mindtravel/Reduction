@@ -17,8 +17,8 @@
     "highlight": "#f4cf98",
     "highlightInk": "#000000",
     "radius": 6,
-    "borderWidth": 3,
-    "borderStyle": "double",
-    "texture": "ribbon"
+    "borderWidth": 1,
+    "borderStyle": "solid",
+    "texture": "none"
   }
 }

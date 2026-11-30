@@ -38,7 +38,7 @@ Agent Company 定义多个 agent 的分工与协作方式。Assistant 理解人�
 
 - **Android**提供随身语音交互、卡片阅读与编辑，以及手机系统能力的接入。[手机端开发](dev/DEVELOPMENT.md) · [应用更新](platform/android/update.md)
 - **Windows**提供原生桌面界面、桌宠交互和工作区任务执行。[桌面构建与运行](plugin/harness/harness.md#从原生-windows-构建桌面版) · [编程会话](platform/windows/programming-sessions.md)
-- **Linux / WSL**运行桌面后端和 Linux 执行环境，页面可在浏览器中打开。[运行方式](plugin/harness/harness.md) · [启动脚本](../scripts/start-wsl.sh)
+- **Linux / WSL**运行桌面后端和 Linux 执行环境，页面可在浏览器中打开。[运行方式](plugin/harness/harness.md) · [启动脚本](../dev/maintenance/start-wsl.sh)
 
 ### 外接硬件与交互
 
@@ -54,7 +54,7 @@ Agent Company 定义多个 agent 的分工与协作方式。Assistant 理解人�
 
 ## 开发指南
 
-从开发说明找到构建和运行入口，再按要修改的模块查看设计、源码与回归用例。[开发说明](dev/DEVELOPMENT.md) · [交接说明](dev/maintenance/HANDOFF.md)
+从开发说明找到构建和运行入口，再按要修改的模块查看设计、源码与回归用例。[开发说明](dev/DEVELOPMENT.md) · [历史交接 · 2026-11-18](dev/maintenance/HANDOFF.md)
 
 ### 流程审阅
 
@@ -73,7 +73,7 @@ npm --prefix dev/docs-site run start
 
 ### 检查文档
 
-安装浏览器测试依赖后，运行 `npm --prefix dev/docs-site test`。它会检查文档链接和章节锚点，再用 Chromium 核对 CARD 流程图能否显示、桌面和手机能否跳到目标章节。手机上的宽图还要能在图内横移。
+安装浏览器测试依赖后，运行 `npm --prefix dev/docs-site test`。检查使用已安装的 Chrome 或 Edge；`npm ci` 安装驱动，不安装浏览器。非默认位置用 `CHROME_PATH` 或 `REDUCTION_TEST_BROWSER` 指定，例如 Linux 上运行 `CHROME_PATH=/usr/bin/chromium npm --prefix dev/docs-site test`。它会检查文档链接和章节锚点，再用 Chromium 核对 CARD 流程图能否显示、桌面和手机能否跳到目标章节。手机上的宽图还要能在图内横移。
 
 ```sh
 npm --prefix dev/checks ci
@@ -88,11 +88,11 @@ npm --prefix dev/docs-site test
 
 | 你正在看哪个目录 | 可以从这里开始 |
 | --- | --- |
-| `plugin/skill`、`plugin/skill` | [助手和员工各管什么](plugin/skill/agent-principles.md) · [怎样安装一个能力包](runtime/loading/capability-packages.md) · [提示词版本对照](plugin/prompt/versions/README.md) |
+| `plugin/skill` | [助手和员工各管什么](plugin/skill/agent-principles.md) · [怎样安装一个能力包](runtime/loading/capability-packages.md) · [历史提示词样例 · 2026-11-21](plugin/prompt/versions/README.md) |
 | `plugin/tool`、`plugin/harness` | [每个角色能用哪些工具](plugin/tool/agent-tools.md) · [模型怎样调用工具](plugin/harness/model-harness-protocol.md) · [一项任务怎样执行](plugin/harness/harness.md) · [每一步应当发生什么](plugin/harness/harness-loop-contract.md) · [已有用例和待解决的问题](plugin/harness/harness-loop-cases.md) |
 | `plugin/standard/cards/format` | [一张卡的正文和附件怎么写](plugin/standard/cards/format/html-components.md) · [怎样运行渲染和导出测试](../plugin/standard/cards/format/renderer.md) |
 | `data` | [卡片怎么保存、移动和找回](data/storage/card-management.md) |
-| `runtime` | [助手读完卡，下一轮怎样拿到正文](plugin/harness/harness-loop-contract.md#assistant-工具轮次状态机) · [读卡代码](../runtime/assembly/src/chat/ChatSession.kt) · [对话测试](../dev/checks/integration/application/test/kotlin/feature/chat/ui/ConversationHistoryTest.kt) · [检查模型实际收到的内容](../dev/checks/integration/application/assistant-card-round.mjs) · [什么时候该问用户](overview/user-questions.md) |
+| `runtime/api`、`runtime/assembly`、`runtime/lifecycle` | [模型、会话与模块边界](plugin/model/model-harness-boundary.md) · [助手读完卡，下一轮怎样拿到正文](plugin/harness/harness-loop-contract.md#assistant-工具轮次状态机) · [读卡代码](../runtime/assembly/src/chat/ChatSession.kt) · [对话测试](../dev/checks/integration/application/test/kotlin/feature/chat/ui/ConversationHistoryTest.kt) · [检查模型实际收到的内容](../dev/checks/integration/application/assistant-card-round.mjs) · [什么时候该问用户](overview/user-questions.md) |
 | `plugin/standard/ui` | [输入框怎么找回草稿、编辑历史消息](plugin/standard/chat/chat-composer.md) |
 | `logging/diagnostics` | [事件目录、必填字段与完整性判定](logging/diagnostics/README.md) · [查看、保留与恢复](logging/diagnostics/maintenance.md) |
 | `platform/windows` | [电脑上的工作区怎样执行任务](platform/windows/chief/workspace-chief.md) · [怎样逐张确认卡片整理建议](platform/windows/chief/card-organizer-staff.md) · [怎样启动和恢复编程会话](platform/windows/programming-sessions.md) |
@@ -109,7 +109,7 @@ npm --prefix dev/docs-site test
 
 | 资料 | 中文 | English |
 | --- | --- | --- |
-| 用同一个例子比较两个版本的提示词 | [版本对照](plugin/prompt/versions/prompt-diff.md) | [Prompt comparison](plugin/prompt/versions/prompt-diff.en.md) |
+| 比较 2026-11-21 的历史提示词样例 | [版本对照](plugin/prompt/versions/prompt-diff.md) | [Prompt comparison](plugin/prompt/versions/prompt-diff.en.md) |
 | 看卡片里的源码能否逐块复制 | [实测记录](plugin/prompt/versions/source-copy-evidence.md) | [Test results](plugin/prompt/versions/source-copy-evidence.en.md) |
 | 在桌面重跑阅读和导出测试 | [运行步骤](plugin/prompt/versions/verify/README.md) | [Run the checks](plugin/prompt/versions/verify/README.en.md) |
 | 查手机、桌面和网站的界面样式 | [视觉规范](site/skills/reduction-visual-style/SKILL.md) | [Visual style](site/skills/reduction-visual-style/SKILL.en.md) |

@@ -19,6 +19,7 @@ function desktopWindow({browser=false,microphone,holdBegin,holdUpload,failRenew=
     onAsrResult:(...args)=>events.push(['result',...args]),onRecordingStart:(...args)=>events.push(['start',...args]),
     onCaptureDiscarded:(...args)=>events.push(['discarded',...args]),onStatus:(...args)=>events.push(['status',...args]),
   }};
+  window.ReductionChatStream={applySnapshot(){},disconnected(){},applyEvent(event){window.Native[event.fn](...event.args);}};
   class XMLHttpRequest { open(){} setRequestHeader(){} send(){this.status=200;this.responseText=JSON.stringify({result:!browser});} }
   class AudioContext {
     constructor(){this.state='running';this.sampleRate=48000;this.destination={};contexts.push(this);}
@@ -70,7 +71,7 @@ function desktopWindow({browser=false,microphone,holdBegin,holdUpload,failRenew=
     return response({...snapshot(owner),capture});
   };
   vm.runInNewContext(proxy,{window,document,XMLHttpRequest,navigator:{mediaDevices:{getUserMedia:microphone}},
-    EventSource:eventSource,CustomEvent,fetch,crypto:{randomUUID},performance,AbortController,AudioContext,
+    EventSource:eventSource,Event,CustomEvent,fetch,crypto:{randomUUID},performance,AbortController,AudioContext,
     setTimeout,clearTimeout,setInterval:(...args)=>{intervals.push(args[0]);return setInterval(...args).unref();},clearInterval,
   },{filename:mountedProxy,importModuleDynamically:vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER});
   return {client:window.Android,events,commands,signals,uploads,contexts,renew:()=>Promise.all(intervals.map(fn=>fn())),get submissions(){return submissions;}};
@@ -80,6 +81,7 @@ test('desktop receiver forwards confirmed gaze bindings and rejects malformed ep
   let connect;const stream=new Promise(resolve=>{connect=resolve;});
   const {signals}=desktopWindow({eventSource:class{constructor(){connect(this);}}});
   const socket=await stream;
+  socket.onmessage({data:JSON.stringify({signal:'chatSnapshot',epoch:'fixture',sequence:0,history:[],active:null,speaking:false})});
   socket.onmessage({data:JSON.stringify({signal:'gazeSelection',id:'ext-eye',epoch:'local-epoch'})});
   socket.onmessage({data:JSON.stringify({signal:'gazeSelection',id:'ext-eye',epoch:{invalid:true}})});
   assert.deepEqual(signals,[['reduction-gaze-selection','ext-eye','local-epoch'],['reduction-gaze-selection','','']]);

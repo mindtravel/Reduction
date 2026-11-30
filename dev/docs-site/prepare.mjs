@@ -1,10 +1,11 @@
-import {cp,mkdir,readFile,readdir,rm,stat,writeFile} from 'node:fs/promises';
+import {cp,mkdir,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {unified} from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import remarkStringify from 'remark-stringify';
+import {sourceLinkTarget} from './historical-source-links.mjs';
 import {canonicalName,digest,localeRoute,missingTranslation,sectionPairs,sharedSectionIds,translationState,sourceAnchor} from './localization.mjs';
 
 const site=fileURLToPath(new URL('./',import.meta.url));
@@ -57,11 +58,7 @@ async function rewriteUrl(raw,file,line,locale){
   const current=pages.get(files.get(file).name),id=decodeURIComponent(raw.slice(1));
   return '#'+(locale==='en'?current.sections.englishIds.get(id)??id:id);
  }
- const [,location,suffix]=/^([^?#]+)([\s\S]*)$/.exec(raw),decoded=decodeURIComponent(location);
- const target=decoded.startsWith('/')?path.resolve(root,'.'+decoded):path.resolve(path.dirname(file),decoded);
- const relative=slash(path.relative(root,target));
- if(relative==='..'||relative.startsWith('../')||path.isAbsolute(relative))throw Error('Link leaves repository: '+raw);
- const info=await stat(target).catch(e=>{if(!['ENOENT','ENOTDIR'].includes(e.code))throw e;return null;});
+ const {target,relative,suffix,info}=await sourceLinkTarget(raw,file,root);
  if(!info){missingTargets.add(slash(path.relative(root,file))+':'+line+': '+relative);return sourceLink(relative,false,suffix);}
  if(info.isDirectory())return sourceLink(relative,true,suffix);
  if(files.has(target)){

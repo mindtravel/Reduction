@@ -262,6 +262,77 @@ async function checkAddedStateDocuments(page,base,width,errors) {
   assert.deepEqual(failures,[],'New state diagrams must satisfy their full rendering and overlap contract');
 }
 
+
+const tooltipEvidence = [];
+const tooltipOnly = process.env.REDUCTION_DOCS_TOOLTIP_ONLY === '1';
+
+async function checkMermaidTooltips(page, base, errors) {
+  const routes = ['/plugin/model/model-harness-boundary', '/plugin/harness/tool-access',
+    '/plugin/model/model-harness-boundary'];
+  for (const [visit, route] of routes.entries()) {
+    const evidence = {route, navigation:visit ? 'client-link' : 'cold-load', diagrams:[]};
+    tooltipEvidence.push(evidence);
+    const previousHeading = visit ? await page.$eval('main article h1', node => node.textContent) : null;
+    if (!visit) await page.goto(new URL(route, base).href);
+    else {
+      await page.evaluate(target => {
+        window.__mermaidTooltipNavigation = 'same-document';
+        const link = [...document.querySelectorAll('a')].find(a =>
+          new URL(a.href).pathname.replace(/\/$/, '') === target);
+        if (!link) throw new Error('No existing internal link to ' + target);
+        link.click();
+      }, route);
+      await page.waitForFunction(target => location.pathname.replace(/\/$/, '') === target, {}, route);
+      assert.equal(await page.evaluate(() => window.__mermaidTooltipNavigation), 'same-document',
+        'The regression must exercise client-side navigation, not replace it with page.goto');
+    }
+    if (visit) await page.waitForFunction(previous => document.querySelector('main article h1')?.textContent !== previous, {}, previousHeading);
+    await page.waitForSelector('main article h1');
+    evidence.title = await page.$eval('main article h1', node => node.textContent);
+    for (const summary of await page.$$('main article details > summary')) {
+      if (await summary.evaluate(node => !node.parentElement.open)) await summary.click();
+    }
+    await page.waitForFunction(() => {
+      const diagrams = [...document.querySelectorAll('main article .docusaurus-mermaid-container > svg')];
+      return ['flowchart-v2', 'stateDiagram'].every(role =>
+        diagrams.some(svg => svg.getAttribute('aria-roledescription') === role && svg.querySelector('g.node')));
+    });
+    await page.evaluate(async () => { await document.fonts.ready; await new Promise(requestAnimationFrame); });
+    for (const role of ['flowchart-v2', 'stateDiagram']) {
+      const svg = await page.$('main article svg[aria-roledescription="' + role + '"]');
+      assert.equal(await svg.evaluate(node => node.querySelectorAll('.error-icon,.error-text').length), 0);
+      const node = await svg.$('g.node');
+      await page.mouse.move(1, 1);
+      await node.evaluate(element => element.scrollIntoView({block:'center', inline:'center'}));
+      const originalTitle = await node.evaluate(element => element.getAttribute('title'));
+      const row = {role, originalTitle}; evidence.diagrams.push(row);
+      // Ordinary nodes have no tooltip title, but their native mouseout still needs transition().
+      await node.hover(); await page.mouse.move(1, 1);
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+      row.errorsAfterUntitledLeave = [...errors];
+      assert.deepEqual(errors, [], 'Mermaid tooltip mouseout must not throw on a rendered ' + role);
+      // Exercise the existing Mermaid listener's show and hide paths, not just an absent title.
+      const title = 'Mermaid tooltip regression ' + role;
+      try {
+        await node.evaluate((element, value) => element.setAttribute('title', value), title);
+        await node.hover();
+        await page.waitForFunction(expected => [...document.querySelectorAll('.mermaidTooltip')].some(tip =>
+          tip.textContent === expected && Number(getComputedStyle(tip).opacity) > 0.5), {}, title);
+        row.tooltipShown = true;
+        await page.mouse.move(1, 1);
+        await page.waitForFunction(() => [...document.querySelectorAll('.mermaidTooltip')].every(tip =>
+          Number(getComputedStyle(tip).opacity) < 0.01));
+        row.tooltipHidden = true;
+      } finally {
+        await node.evaluate((element, value) => value === null ?
+          element.removeAttribute('title') : element.setAttribute('title', value), originalTitle);
+      }
+      assert.deepEqual(errors, [], 'Mermaid tooltip show/hide must not throw on a rendered ' + role);
+    }
+    evidence.status = 'passed';
+  }
+}
+
 const chrome = process.env.CHROME_PATH || process.env.REDUCTION_TEST_BROWSER ||
   (process.platform === 'win32' ? path.join(process.env['ProgramFiles(x86)'] || 'C:/Program Files (x86)',
     'Microsoft/Edge/Application/msedge.exe') : '/usr/bin/google-chrome');
@@ -270,7 +341,7 @@ let browser;
 try {
   browser = await puppeteer.launch({executablePath:chrome, headless:true, args:['--disable-dev-shm-usage']});
   const origin = new URL(preview.url).origin;
-  for (const width of [1440, 390]) {
+  for (const width of (tooltipOnly ? [1440] : [1440, 390])) {
     const page = await browser.newPage();
     try {
       await page.setViewport({width, height:900, isMobile:width === 390, hasTouch:width === 390});
@@ -290,6 +361,8 @@ try {
       });
       const home = await page.goto(preview.url);
       assert.equal(home.status(), 200, 'The built documentation homepage must open');
+      if (width === 1440) await checkMermaidTooltips(page,preview.url,errors);
+      if (tooltipOnly) continue;
       await checkLanguages(page,preview.url,width);
       await page.goto(preview.url);
       await follow(page, 'main article a[href*="/overview/card-lifecycle"]');
@@ -446,12 +519,15 @@ try {
       await page.close();
     }
   }
+  await writeFile(path.join(build,'tooltip-check.json'),JSON.stringify({checkedAt:new Date().toISOString(),tooltipEvidence},null,2)+'\n');
+  if (!tooltipOnly) {
   const languageEdges=languageContract.machine.verifyCoverage(languageTraces);
   assert.throws(()=>languageContract.machine.verifyTrace([{event:'L03',state:'Translated'}]),/L03/);
   await writeFile(path.join(build,'documentation-check.json'),JSON.stringify({
-    checkedAt:new Date().toISOString(),languageEdges,languageTraces,viewportEvidence,diagnosticEvidence,modelBoundaryEvidence,addedStateEvidence,protocolTranslation,
+    checkedAt:new Date().toISOString(),languageEdges,languageTraces,viewportEvidence,diagnosticEvidence,modelBoundaryEvidence,addedStateEvidence,protocolTranslation,tooltipEvidence,
     negativeControl:'L03 cannot claim a missing translation is translated',
   },null,2)+'\n');
+  }
 } finally {
   try { await browser?.close(); } finally { preview.close(); }
 }

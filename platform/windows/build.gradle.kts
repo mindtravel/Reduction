@@ -32,7 +32,7 @@ dependencies {
     implementation(project(":plugin:standard:ui"))
     implementation(project(":plugin:harness:agent-company:jvm"))
     implementation(project(":plugin:harness:opencode"))
-    runtimeOnly(project(":plugin:peripheral:mika"))
+    runtimeOnly(project(":plugin:device:mika"))
     compileOnly("androidx.annotation:annotation-jvm:1.8.1")
     implementation("org.xerial:sqlite-jdbc:3.46.1.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
@@ -40,6 +40,7 @@ dependencies {
     implementation("org.json:json:20240303")
     implementation("org.apache.pdfbox:pdfbox:3.0.8")
     implementation("com.google.code.gson:gson:2.10.1")
+    testImplementation("junit:junit:4.13.2")
 }
 
 kotlin {
@@ -88,6 +89,12 @@ val runLedgerStorageContract by tasks.registering(JavaExec::class) {
     environment("REDUCTION_MODEL_TRANSPORT_EVIDENCE", modelTransportEvidence.get().asFile.absolutePath)
     mainClass.set("com.mindtravel.reduction.desktop.RunLedgerStorageContract")
 }
+val runChatStreamRecoveryContract by tasks.registering(JavaExec::class) {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.mindtravel.reduction.desktop.ChatStreamRecoveryContract")
+}
+tasks.named("check") { dependsOn(runChatStreamRecoveryContract) }
 val runNativeCodexContract by tasks.registering(JavaExec::class) {
     dependsOn(tasks.testClasses)
     classpath = sourceSets.test.get().runtimeClasspath
@@ -179,3 +186,36 @@ val modelTransportCheck by tasks.registering(Exec::class) {
     commandLine("node", "--test", rootProject.file("dev/checks/plugin/model/model-transport.test.mjs").absolutePath)
 }
 tasks.check { dependsOn(modelTransportCheck) }
+
+val sharedModelSettingsCheck by tasks.registering(JavaExec::class) {
+    group = "verification"
+    description = "Verify shared model settings through actual saves, migration and encrypted two-library sync."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.mindtravel.reduction.desktop.SharedModelSettingsContract")
+    val report = layout.buildDirectory.dir("reports/shared-model-settings")
+    args(report.get().asFile.absolutePath)
+    systemProperty("reduction.sharedModelSettingsChecker",
+        rootProject.file("dev/checks/plugin/standard/settings/shared-model-settings.mjs").absolutePath)
+    environment("DEEPSEEK_API_KEY", "shared-settings-environment-fixture")
+    inputs.files(rootProject.file("docs/plugin/standard/settings/shared-model-settings.md"),
+        rootProject.file("dev/checks/plugin/standard/settings/shared-model-settings.mjs"),
+        rootProject.file("dev/checks/support/model/documented-machine.mjs"),
+        rootProject.file("dev/checks/support/model/model.mjs"))
+}
+tasks.check { dependsOn(sharedModelSettingsCheck) }
+
+val runAssistantWorkspaceReadContract by tasks.registering(JavaExec::class) {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.mindtravel.reduction.desktop.AssistantWorkspaceReadContract")
+    args(layout.buildDirectory.file("reports/assistant-workspace-read/observed.json").get().asFile.absolutePath)
+}
+
+val assistantWorkspaceReadCheck by tasks.registering(Exec::class) {
+    dependsOn(runAssistantWorkspaceReadContract)
+    workingDir(rootProject.projectDir)
+    commandLine("node", "dev/checks/platform/windows/assistant-workspace-read.mjs",
+        layout.buildDirectory.file("reports/assistant-workspace-read/observed.json").get().asFile.absolutePath)
+}
+tasks.check { dependsOn(assistantWorkspaceReadCheck) }

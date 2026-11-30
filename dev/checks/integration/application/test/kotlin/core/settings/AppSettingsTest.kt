@@ -49,10 +49,29 @@ class AppSettingsTest {
     }
 
     @Test fun canonicalSettingsRoundTripWithoutRewritingProjectPaths() {
-        for (path in listOf(AppSettings.DEFAULT_PROJECT, "~/projects/sample", "/home/someone/project")) {
-            val settings = AppSettings(pcProject = path, agentDirectories = listOf(AgentDirectory("/work", false)))
+        for (path in listOf("C:/projects/sample", "~/projects/sample", "/home/someone/project")) {
+            val settings = AppSettings(agentDirectories = listOf(AgentDirectory(path, false)))
             assertEquals(settings, AppSettings.fromJson(settings.toJson().toString()))
         }
+    }
+
+    @Test fun retiredDefaultProjectIsIgnoredAndNeverSavedAgain() {
+        val expected = AppSettings(agentDirectories = listOf(AgentDirectory("/authorized", false)))
+        assertTrue(!expected.toJson().has("pcProject"))
+        for (path in listOf("", "D:/retired-project", "~/retired-project")) {
+            val saved = expected.toJson().put("pcProject", path)
+            val raw = saved.toString()
+            val restored = AppSettings.fromJson(raw)
+            assertEquals(expected, restored)
+            assertTrue(!restored.toJson().has("pcProject"))
+            assertEquals(raw, saved.toString())
+            assertEquals(restored, AppSettings.fromJson(restored.toJson().toString()))
+        }
+        val invalid = expected.toJson().put("pcProject", "/retired").put("unrecognizedProject", "/other")
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { AppSettings.fromJson(invalid.toString()) }
+        invalid.remove("unrecognizedProject")
+        invalid.remove("agentDirectories")
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { AppSettings.fromJson(invalid.toString()) }
     }
 
     @Test fun oldRoleAndPromptSelectionAreRejectedWithoutChangingTheInput() {

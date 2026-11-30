@@ -3,8 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test:components": "node --test integration/test-components.test.mjs",
     "preview": "node plugin/standard/ui/run.js",
     "test:ui": "node integration/ui-pipeline.mjs",
+    "test:question-inbox": "node plugin/standard/tasks/question-inbox-contract.mjs",
+    "test:pet-reply": "node platform/windows/pet-reply-theme.mjs",
     "test:chat-composer": "node plugin/standard/ui/chat-composer-contract.mjs",
     "test:chat-diagnostics": "node plugin/standard/ui/chat-diagnostics-contract.mjs",
     "test:ui:interaction": "node --test integration/ui-interactions.test.mjs",
@@ -12,7 +15,14 @@
     "test:frontend": "node integration/frontend-journey.mjs",
     "test:phone-connection": "node plugin/standard/ui/phone-connection-contract.mjs",
     "test:desktop-phone-qr": "node integration/desktop-phone-qr-contract.mjs",
-    "test:layout": "node support/check-layout.mjs && node --test support/repository.test.mjs support/check-layout.test.mjs"
+    "test:layout": "node support/check-layout.mjs && node --test support/repository.test.mjs support/check-layout.test.mjs",
+    "test:shared-model-settings": "node plugin/standard/settings/shared-model-settings-ui.mjs",
+    "test:plugin-pages": "node plugin/standard/ui/plugin-pages-contract.mjs",
+    "test:chat-resilience": "node plugin/standard/ui/chat-resilience-contract.mjs",
+    "test:chat-input-performance": "node plugin/standard/ui/chat-input-performance-contract.mjs",
+    "test:performance": "node integration/performance-contracts.mjs",
+    "test:performance:unit": "node --test support/performance/evaluator.test.mjs support/performance/reference.test.mjs plugin/standard/ui/performance-probe.test.mjs",
+    "freeze:performance": "node plugin/standard/ui/freeze-performance-reference.mjs"
   },
   "devDependencies": {
     "axe-core": "4.14.1",

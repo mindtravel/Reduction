@@ -464,7 +464,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const binding=space;
     const question=inbox.find(binding.id,data.id);
     if(data.summary)content.append(make('p',summaryText(data.summary)));
-    if(question && !question.answered)content.append(inbox.form(question));
+    if(question && !question.answered)content.append(inbox.entry(question));
     else if(!data.summary)content.append(make('p',summaryText(data.deliverable || data.title)));
     for(const paper of data.papers || [])paperActions(paper);
     const delivery=data.delivery;
@@ -611,7 +611,7 @@ document.addEventListener('DOMContentLoaded', () => {
       content.append(trace);
     }
     const question=inbox.find(space.id,t.id);
-    if(question && !question.answered)content.append(inbox.form(question));
+    if(question && !question.answered)content.append(inbox.entry(question));
     if(desktop && space.organize && t.proposals?.length)content.append(button('查看整理建议',()=>reviewOrganization(t,api,refresh)));
     if(t.papers?.length) {
       for(const paper of t.papers)paperActions({...paper, project:t.project, id:t.id});

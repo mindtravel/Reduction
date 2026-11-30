@@ -1,4 +1,5 @@
 pluginManagement {
+    includeBuild("dev/build/gradle")
     repositories {
         google()
         mavenCentral()

@@ -79,9 +79,9 @@ A headset with a microphone.
 ### Phone (Android 8.0 and later, arm64)
 
 ```bash
-cp local.env.example local.env     # fill in the JDK 17 and Android SDK locations
+cp dev/local/local.env.example dev/local/local.env     # fill in the JDK 17 and Android SDK locations
 dev/build/models/fetch-models.sh       # fetch the speech runtime and wake-word models (tens of MB, not committed)
-./scripts/build-android.sh                         # produces dist/Reduction-v<version>.apk
+./dev/build/build-android.sh                       # produces dist/Reduction-v<version>.apk
 ```
 
 Grant microphone access for background recording and permission to display overlays.

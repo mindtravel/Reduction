@@ -11,6 +11,20 @@ class PersonalStore(private val connection: LedgerConnection, initialLibraryId: 
     private val active = ThreadLocal<PersonalTransaction>()
     private val observers = CopyOnWriteArrayList<() -> Unit>()
     private val hasSqlJson: Boolean
+    @Volatile private var modelSettingsCipher: PersonalModelSettingsCipher? = null
+
+    /** Bind the host-owned key before sync; equivalent new cipher instances may reopen the same store. */
+    @Synchronized fun bindModelSettingsCipher(cipher: PersonalModelSettingsCipher) {
+        val current = modelSettingsCipher
+        if (current != null && current !== cipher) {
+            val challenge = "reduction-model-settings-rebind:" + java.util.UUID.randomUUID()
+            val sameKey = try {
+                cipher.open(current.seal(challenge)) == challenge && current.open(cipher.seal(challenge)) == challenge
+            } catch (_: Exception) { false }
+            if (!sameKey) throw ModelSettingsException("cipher_mismatch", "本机模型设置密码器不匹配；原绑定已保留")
+        }
+        modelSettingsCipher = cipher
+    }
 
     init {
         hasSqlJson = connection.transaction { db ->
@@ -64,7 +78,7 @@ class PersonalStore(private val connection: LedgerConnection, initialLibraryId: 
         }
         var changed = false
         val result = connection.transaction { db ->
-            val tx = PersonalTransaction(db)
+            val tx = PersonalTransaction(db) { modelSettingsCipher }
             active.set(tx)
             try {
                 val value = tx.work()

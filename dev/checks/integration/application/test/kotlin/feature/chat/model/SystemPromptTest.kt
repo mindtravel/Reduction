@@ -111,11 +111,73 @@ class SystemPromptTest {
         val date = "2026-01-02"
         val base = PromptPack.resource("workflow/assistant").body.replace("{{name}}",settings.assistantName.ifBlank { "Reduction" })
             .replace("{{place}}","电脑").replace("{{date}}",date)
-        val dialogue = PromptPack.resource("workflow/assistant-dialogue").body
-        assertEquals(base + "\n" + text + "\n" + dialogue,SystemPrompt.build(settings,date,"电脑",true))
         val disabled = settings.copy(promptLibrary=settings.promptLibrary.copy(assistantId=""))
-        assertEquals(base + "\n" + dialogue,SystemPrompt.build(disabled,date,"电脑",true))
+        for (canDelegate in listOf(false, true)) {
+            val tailId = if (canDelegate) "workflow/assistant-dialogue" else "workflow/chat"
+            val dialogue = PromptPack.resource(tailId).body
+            val assembly = SystemPrompt.assemble(settings,date,"电脑",canDelegate)
+            assertEquals(listOf("workflow/assistant", "assistant/supplement/literal", tailId), assembly.sources.map { it.id })
+            assertEquals(base + "\n" + text + "\n" + dialogue,assembly.text)
+            assertEquals(base + "\n" + dialogue,SystemPrompt.build(disabled,date,"电脑",canDelegate))
+        }
         assertEquals("unchanged-label",settings.promptLibrary.forAssistant()?.model)
+    }
+
+    @Test fun packagedAssistantRequiresBothSpeechAndBodyInThatOrder() {
+        PromptSources.clear()
+        val body = PromptPack.resource("workflow/assistant").body
+        assertTrue("The final response must require both fields", body.contains("两个标记都不能省略"))
+        assertTrue("The speech field must precede the full body", body.indexOf("【口播】") in 0 until body.indexOf("【正文】"))
+        assertTrue(body.contains("顺序固定"))
+        assertTrue(body.contains("口播不是正文的截断或复述"))
+        assertTrue(body.contains("完成工具后的最终答复必须重新以【口播】开始"))
+        for (canDelegate in listOf(false, true)) {
+            val prompt = SystemPrompt.build(AppSettings(), "2026-11-30", "电脑", canDelegate)
+            assertTrue(prompt.contains("两个标记都不能省略"))
+            assertTrue(prompt.indexOf("【口播】") < prompt.indexOf("【正文】"))
+        }
+    }
+
+    @Test fun configuredInstalledDefaultUsesNewContractWithoutRewritingItsOriginalFile() {
+        PromptSources.clear()
+        val root = temp.newFolder()
+        // Verbatim assistant default from the installed pre-speech candidate, with Windows line endings.
+        val old = "你是 {{name}}，运行在{{place}}上的对话助手。今天是 {{date}}。\r\n"
+        val original = java.io.File(root, "workflow/prompts/assistant.txt")
+        original.parentFile.mkdirs()
+        original.writeBytes(old.toByteArray(Charsets.UTF_8))
+        val before = original.readBytes()
+        val packaged = PromptPack.resource("workflow/assistant")
+        assertTrue("Fixture must be the known retired default", PromptSources.isRetiredDefault(packaged, old))
+        try {
+            repeat(2) {
+                PromptSources.configure(root)
+                assertEquals(packaged.source, PromptPack.resource("workflow/assistant").source)
+                assertTrue(SystemPrompt.build(AppSettings(), "2026-11-30", "电脑").contains("两个标记都不能省略"))
+                org.junit.Assert.assertArrayEquals("Resolving an old default must preserve its original bytes", before, original.readBytes())
+                PromptSources.clear()
+            }
+        } finally { PromptSources.clear() }
+    }
+
+    @Test fun configuredCustomAssistantKeepsItsBytesAndRemainsTheSelectedSource() {
+        PromptSources.clear()
+        val root = temp.newFolder()
+        val custom = "  用户定稿的助手职责 {{place}}\r\n\r\n    保留原缩进和独立表达。\r\n"
+        val original = java.io.File(root, "workflow/prompts/assistant.txt")
+        original.parentFile.mkdirs()
+        original.writeBytes(custom.toByteArray(Charsets.UTF_8))
+        val before = original.readBytes()
+        assertFalse(PromptSources.isRetiredDefault(PromptPack.resource("workflow/assistant"), custom))
+        try {
+            repeat(2) {
+                PromptSources.configure(root)
+                assertEquals(custom, PromptPack.resource("workflow/assistant").source)
+                assertTrue(SystemPrompt.build(AppSettings(), "2026-11-30", "电脑").startsWith(custom.trim().replace("{{place}}", "电脑")))
+                org.junit.Assert.assertArrayEquals(before, original.readBytes())
+                PromptSources.clear()
+            }
+        } finally { PromptSources.clear() }
     }
 
     @Test fun enabledAssistantUsesTheShortDialogueInstructions() {

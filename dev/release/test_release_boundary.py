@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 from pathlib import Path
 import shutil
 import subprocess
@@ -370,6 +371,94 @@ class ReleaseBoundary(unittest.TestCase):
             reloads = backend.reloads
             self.assertTrue(apply()["readOnly"])
             self.assertEqual(backend.reloads, reloads)
+
+    def test_route_commands_require_python311_for_preview_preflight_initialization_and_apply(self):
+        from android_transport import Transport
+        from public_migration import route_paths
+        from public_projection import add_descriptor
+        from release_protocol import ROUTE_TOOL_SOURCES, store_route_tools
+        for mode in ("preview", "preflight", "initialize", "apply"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                net, folder, raw, manifest, seal, approval = release(root)
+                net.base_directory = net.directory
+                if mode in ("initialize", "apply"):
+                    net.public_root = str(root / "projection")
+                    seal.update(downloadProtocol="reduction-public-downloads-v1", publicRoot=net.public_root)
+                    add_descriptor(folder, seal)
+                    seal["publication"] = publication_manifest(net, folder, raw, manifest, seal, new_projection=True)
+                bundle = root / "program"
+                bundle.mkdir()
+                for name, relative in ROUTE_TOOL_SOURCES.items():
+                    write(bundle / name, (ROOT / relative).read_bytes())
+                helper = str(bundle / "publish-routes.py")
+                route = dict(schema=1, helper=helper, configSha256=sha(b"current config"),
+                             tools={name: sha((bundle / name).read_bytes()) for name in ROUTE_TOOL_SOURCES})
+                seal["routeUpdate"] = route
+                approval["review"] = copy.deepcopy(seal)
+                write(folder / "seal.json", seal)
+                write(folder / "approved.json", approval)
+                store_route_tools(ROOT, folder, route)
+                before = {p.relative_to(folder): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+                transport = Transport.__new__(Transport)
+                transport.__dict__.update(vars(net), windows=False, curl=["fixture-curl"])
+                response = dict(status="validated-only", manifestSha256=seal["manifest"],
+                                transaction=None if mode == "preview" else TX, paths=route_paths(seal))
+                environment = {"REDUCTION_UPDATE_ROUTE_HELPER": helper,
+                               "REDUCTION_UPDATE_ROUTE_CONFIG_SHA256": route["configSha256"]}
+
+                def invoke():
+                    if mode == "preview":
+                        return transport.preview_public_routes(seal)
+                    if mode in ("preflight", "initialize"):
+                        return transport.preflight_public_routes(folder, raw, manifest, seal, TX)
+                    return transport.ensure_public_routes(folder, raw, manifest, seal, TX,
+                                                          "fixture-preflight", ".release-" + TX, "set -eu; ", "true")
+
+                def invocation(command):
+                    arguments = shlex.split(command)
+                    self.assertEqual(arguments.count("/usr/bin/python3.11"), 1)
+                    self.assertNotIn("/usr/bin/python3", arguments)
+                    first = arguments.index("/usr/bin/python3.11")
+                    self.assertEqual(arguments[first:first + 4], ["/usr/bin/python3.11", "-I", "-B", helper])
+                    return arguments[first + 4:]
+
+                with patch.dict(os.environ, environment), patch.object(transport, "remote",
+                        return_value=json.dumps(response).encode()) as remote, patch.object(transport, "stage_file") as stage:
+                    result = invoke()
+                remote.assert_called_once()
+                command = remote.call_args.args[0]
+                arguments = invocation(command)
+                # A command that merely falls back to the legacy interpreter must fail this contract.
+                with self.assertRaises(AssertionError):
+                    invocation(command.replace("/usr/bin/python3.11", "/usr/bin/python3"))
+                for digest in route["tools"].values():
+                    self.assertIn(digest, command)
+                if mode == "preview":
+                    self.assertIn("--preview", arguments)
+                    self.assertNotIn("--transaction", arguments)
+                    self.assertEqual(json.loads(remote.call_args.kwargs["input_data"]), seal)
+                    stage.assert_not_called()
+                elif mode in ("preflight", "initialize"):
+                    self.assertIn("--initialize" if mode == "initialize" else "--preflight", arguments)
+                    self.assertEqual(arguments[arguments.index("--transaction") + 1], TX)
+                    self.assertEqual(json.loads(remote.call_args.kwargs["input_data"]), {"seal": seal, "approval": approval})
+                    stage.assert_not_called()
+                else:
+                    self.assertEqual(result, ["seal.json", "approved.json"])
+                    self.assertEqual([call.args[2].name for call in stage.call_args_list], result)
+                    for option in ("--seal", "--approval", "--manifest", "--directory", "--transaction", "--evidence"):
+                        self.assertIn(option, arguments)
+                    self.assertEqual(arguments[arguments.index("--transaction") + 1], TX)
+                self.assertEqual({p.relative_to(folder): p.read_bytes() for p in folder.rglob("*") if p.is_file()}, before)
+
+                # Missing 3.11 is a real failure, never a retry with the incompatible default Python.
+                with patch.dict(os.environ, environment), patch.object(transport, "stage_file"), \
+                        patch.object(transport, "remote", side_effect=subprocess.CalledProcessError(
+                            127, ["/usr/bin/python3.11"])) as failed, self.assertRaises(Exception):
+                    invoke()
+                failed.assert_called_once()
+                invocation(failed.call_args.args[0])
 
     def test_preflight_capabilities_fail_before_any_upload(self):
         from android_transport import Transport

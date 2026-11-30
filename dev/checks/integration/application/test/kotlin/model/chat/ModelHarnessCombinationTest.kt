@@ -205,14 +205,14 @@ class ModelHarnessCombinationTest {
                         executions++; return HarnessToolResult("LIMIT_RECEIPT_73", true)
                     }
                 }
-                val hooks = object : HarnessHooks {
-                    override fun onToolLimit(message: String, finalInput: ModelInput?) {
-                        check(finalInput != null && finalInput.requirement == ToolRequirement.NONE && finalInput.tools.isEmpty())
-                        finalAnswer = ModelResponseCollector.collect(model, finalInput).content
-                    }
-                    override fun onFailed(message: String) { fail(message) }
-                }
-                ModelLoop(model, tools, hooks, budget = ToolRoundBudget(1), networkAttempts = 1, pause = {}).run(input())
+                val initial = input()
+                val response = ModelResponseCollector.collect(model, initial)
+                val call = response.calls.single()
+                val actual = tools.execute(call, "actual-execution", "actual-request")
+                val finalInput = initial.copy(tools = emptyList(), requirement = ToolRequirement.NONE,
+                    messages = initial.messages + ChatMessage(Role.ASSISTANT, response.content, response.calls) +
+                        ChatMessage(Role.TOOL, actual.text, toolCallId = call.id))
+                finalAnswer = ModelResponseCollector.collect(model, finalInput).content
                 assertEquals(1, executions); assertEquals("LIMIT_RECEIPT_73", finalAnswer); assertEquals(2, provider.wire.size)
                 observe(JSONObject().put("case", "tool-free-final").put("httpCalls", provider.wire.size)
                     .put("toolExecutions", executions).put("answer", finalAnswer).put("statePreserved", true))

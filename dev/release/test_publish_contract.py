@@ -196,9 +196,8 @@ class PublishContractTest(unittest.TestCase):
         root, dist = self.root, publisher.DIST
         (root/"dev/build").mkdir(parents=True)
         repo = Path(__file__).resolve().parents[2]
-        entry = root / "scripts/build-android.sh"
-        entry.parent.mkdir()
-        shutil.copyfile(repo / "scripts/build-android.sh", entry)
+        entry = root / "dev/build/build-android.sh"
+        shutil.copyfile(repo / "dev/build/build-android.sh", entry)
         shutil.copyfile(repo/"dev/build/env.sh",root/"dev/build/env.sh")
         fake = root/"fixture-gradle"
         fake.write_text("#!/bin/sh\nset -eu\ntest ! -e /proc/self/fd/9\nif flock -n dist/.publish.lock true; then exit 9; fi\n"

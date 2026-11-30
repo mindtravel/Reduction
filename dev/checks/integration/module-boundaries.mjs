@@ -10,6 +10,12 @@ const modules = {
 const portable = value => value.replaceAll('\\', '/');
 const under = (child, parent) => child === parent || child.startsWith(parent + '/');
 const fail = (code, message) => { throw new Error(code + ': ' + message); };
+const pluginOwners = new Set(['core','device','harness','model','skill','skin','standard','tool']);
+function classified(directory) {
+  const [first, second] = directory.split('/');
+  if (['platform','runtime','data','logging','services'].includes(first)) return true;
+  return first === 'plugin' && pluginOwners.has(second);
+}
 function files(directory, extension) {
   if (!fs.existsSync(directory)) return [];
   return fs.readdirSync(directory, {withFileTypes:true}).flatMap(entry => {
@@ -45,10 +51,34 @@ export function classReferences(bytes) {
 }
 
 export function verifyReport(report) {
-  if(report.schema!==1 || !Array.isArray(report.modules)) fail('BM00','invalid Gradle boundary report');
+  if(report.schema!==1 || !Array.isArray(report.modules) || !Array.isArray(report.sourceOwners) ||
+     !report.sourceOwners.length) fail('BM00','invalid Gradle boundary report or missing compiler source ownership');
   const root=portable(fs.realpathSync(report.repository));
   const records=new Map(report.modules.map(row=>[row.id,row]));
   if(records.size!==report.modules.length) fail('BM00','duplicate module record');
+  const genericRows=[];
+  for(const row of report.modules) {
+    if(Object.hasOwn(modules,row.id) || row.id===':runtime:assembly') continue;
+    genericRows.push(row);
+    const rowDirectory=portable(row.directory??'');
+    const relative=portable(path.relative(root,rowDirectory));
+    if(!relative || relative.startsWith('..') || path.isAbsolute(relative))
+      fail('BM02',row.id+' compiles outside the repository');
+    if(!classified(relative)) fail('BM00','unclassified production module '+row.id);
+    if(!row.sourceRoots?.length || !row.configurations?.length) fail('BM00','missing compiler inputs for '+row.id);
+    for(const source of [...row.sourceRoots,...(row.sourceFiles??[])]) {
+      const resolved=portable(source);
+      if(!under(resolved,rowDirectory))
+        fail('BM02',row.id+' compiles outside its module '+resolved);
+    }
+    if(!row.classDirectories?.length) fail('BM00',row.id+' has no independently compiled production classes');
+    if(!relative.startsWith('platform/')) {
+      for(const configuration of row.configurations) {
+        for(const target of configuration.projects??[])
+          if(target.startsWith(':platform:')) fail('BM01',row.id+' '+configuration.name+' resolves forbidden project '+target);
+      }
+    }
+  }
   const owners=new Map(), classFiles=[];
   for(const [id,rule] of Object.entries(modules)) {
     const row=records.get(id);
@@ -105,15 +135,54 @@ export function verifyReport(report) {
     if(owners.has(entry.name)) fail('BM05','production class compiled by application and another module: '+entry.name);
     owners.set(entry.name,app.id);classFiles.push({id:app.id,file,...entry});
   }
-  // Types not on plugin classpaths still have an owner, so reflected references cannot evade compilation isolation.
-  for(const [directory,id] of [["logging/audit/src",":logging:audit"],["logging/diagnostics/src",":logging:diagnostics"],["platform/android/src",":platform:android"],["platform/windows/src",":platform:windows"],["plugin/harness/agent-company/jvm/src",":plugin:harness:agent-company:jvm"],["plugin/harness/agent-company/src",":plugin:harness:agent-company"],["plugin/harness/opencode/src",":plugin:harness:opencode"],["plugin/model/adapters/src",":plugin:model:adapters"],["plugin/standard/cards/format/src",":plugin:standard:cards:format"],["plugin/standard/cards/src",":plugin:standard:cards"],["plugin/standard/chat/src",":plugin:standard:chat"],["plugin/standard/settings/src",":plugin:standard:settings"],["plugin/standard/tasks/src",":plugin:standard:tasks"],["plugin/standard/voice/src",":plugin:standard:voice"],["plugin/tool/article/src",":plugin:tool:article"],["plugin/tool/calculator/src",":plugin:tool:calculator"],["plugin/tool/search/src",":plugin:tool:search"],["runtime/api/src",":runtime:api"],["runtime/assembly/src",":runtime:assembly"],["runtime/loading/src",":runtime:loading"],["runtime/permissions/src",":runtime:permissions"],["runtime/privacy/src",":runtime:privacy"]]) {
-    for(const source of [...files(root+'/'+directory,'.kt'),...files(root+'/'+directory,'.java')]) {
+  // The compiled classes above are authoritative. Other production types come from
+  // Gradle's compiler inputs, including new modules and custom/generated source roots.
+  const sourceOwnerIds=new Set(), sourceOwners=new Map();
+  for(const row of report.sourceOwners) {
+    if(!row || typeof row.id!=='string' || !row.id.startsWith(':') || sourceOwnerIds.has(row.id) || typeof row.directory!=='string' ||
+       !Array.isArray(row.sourceFiles)) fail('BM00','invalid or duplicate compiler source owner');
+    sourceOwnerIds.add(row.id);
+    const directory=portable(row.directory);
+    if(!under(directory,root) || directory===root) fail('BM02','source owner is outside the repository: '+row.id);
+    const expectedId=':'+portable(path.relative(root,directory)).replaceAll('/',':');
+    if(row.id!==expectedId)
+      fail('BM02',row.id+' does not match compiler source directory '+directory+' ('+expectedId+')');
+    for(const source of row.sourceFiles) {
+      if(typeof source!=='string' || !/\.(kt|java)$/.test(source))
+        fail('BM00','invalid compiler source file for '+row.id);
+      const resolved=portable(source);
+      if(!under(resolved,directory)) fail('BM02',row.id+' owns a compiler source outside its module: '+resolved);
+      if(!fs.existsSync(source)) fail('BM00','compiler source file is missing: '+resolved);
+      const prior=sourceOwners.get(resolved);
+      if(prior && prior!==row.id) fail('BM05','compiler source belongs to two modules: '+resolved);
+      sourceOwners.set(resolved,row.id);
       const code=fs.readFileSync(source,'utf8'), pkg=/^package\s+([\w.]+)/m.exec(code)?.[1];
       if(!pkg) continue;
       const prefix=pkg.replaceAll('.','/')+'/';
-      if(source.endsWith('.kt')) owners.set(prefix+path.basename(source,'.kt')+'Kt',id);
-      for(const match of code.matchAll(/\b(?:class|interface|object|typealias)\s+([A-Za-z_][\w]*)/g))
-        if(!owners.has(prefix+match[1])) owners.set(prefix+match[1],id);
+      const types=[...code.matchAll(/\b(?:class|interface|object|typealias)\s+([A-Za-z_][\w]*)/g)]
+        .map(match=>prefix+match[1]);
+      if(source.endsWith('.kt')) {
+        const facade=/@file:JvmName\("([^"]+)"\)/.exec(code)?.[1] ?? path.basename(source,'.kt')+'Kt';
+        types.push(prefix+facade);
+      }
+      for(const type of types) if(!owners.has(type)) owners.set(type,row.id);
+    }
+  }
+  for(const row of records.values()) if(!sourceOwnerIds.has(row.id))
+    fail('BM00','missing compiler source owner for '+row.id);
+  for(const row of genericRows) {
+    const compiled=(row.classDirectories??[]).flatMap(directory=>files(directory,'.class'));
+    if(!compiled.length) fail('BM00',row.id+' has no independently compiled production bytecode');
+    for(const file of compiled) {
+      const entry=classReferences(fs.readFileSync(file));
+      const prior=owners.get(entry.name);
+      if(prior && prior!==row.id) fail('BM05','production class compiled by two modules: '+entry.name);
+      owners.set(entry.name,row.id);
+      for(const target of entry.references) {
+        const owner=owners.get(target) ?? owners.get(target.split('$')[0]);
+        if(owner && owner!==row.id && owner.startsWith(':platform:'))
+          fail('BM03',row.id+' bytecode '+entry.name+' references '+owner+' '+target);
+      }
     }
   }
   let references=0;
@@ -124,6 +193,8 @@ export function verifyReport(report) {
     for(const target of entry.references) {
     references++;
     const owner=owners.get(target) ?? owners.get(target.split('$')[0]);
+    if(!owner && target.startsWith('com/mindtravel/reduction/'))
+      fail('BM03',entry.id+' bytecode '+entry.name+' references an unowned project type '+target);
     if(owner && owner!==entry.id && !rule.projects.includes(owner))
       fail('BM03',entry.id+' bytecode '+entry.name+' references '+owner+' '+target);
     if(!rule.http && /^(?:okhttp3|okio|retrofit2)\//.test(target))

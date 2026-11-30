@@ -14,7 +14,7 @@ import tempfile
 from zipfile import ZipFile
 
 from android_transport import require, sha
-from source_layout import source_layout
+from source_layout import source_layout, version_file
 
 
 def model_input_paths(android):
@@ -29,8 +29,11 @@ def model_input_paths(android):
 # The model recipe produces these ignored compiler inputs under either supported checkout layout.
 MODEL_INPUTS = set(model_input_paths("platform/android") + model_input_paths("device/android") + model_input_paths("app"))
 ROOT_FILES = {
+    "docs/plugin/standard/tasks/question-inbox.md", "docs/platform/windows/pet-reply.md",
+    "docs/plugin/standard/settings/shared-model-settings.md",
+    "docs/data/sync/model-settings.md",
     "LICENSE",
-    "build.gradle.kts", "settings.gradle.kts", "gradle.properties", "version.properties",
+    "build.gradle.kts", "settings.gradle.kts", "gradle.properties", "version.properties", "dev/release/version.properties",
     "gradlew", "gradlew.bat", "scripts/build-android.sh", "scripts/start-wsl.sh", "build.sh", "desktop.sh",
     "docs/plugin/tool/agent-tools.md", "docs/overview/interaction-states-simple.html", "docs/overview/mermaid.min.js", "docs/shared/web/chat-composer.md",
     "docs/plugin/harness/harness-loop-contract.md", "docs/overview/agent-workflow.md",
@@ -40,7 +43,18 @@ ROOT_FILES = {
     "docs/shared/personal/card-management.md", "docs/shared/personal/card-lookup.md",
     "docs/shared/diagnostics/README.md",
     "docs/shared/personal/card-role-access.md", "docs/overview/task-result-delivery.md", "docs/plugin/harness/opencode.md",
-    "docs/plugin/standard/chat/chat-composer.md", "docs/data/storage/card-management.md",
+    "docs/plugin/standard/chat/chat-composer.md", "docs/plugin/standard/chat/chat-stream-recovery.md",
+    "docs/plugin/standard/chat/chat-input-performance.md",
+    "docs/plugin/standard/voice/gpt-realtime.md",
+    "docs/plugin/harness/tool-access.md",
+    "docs/plugin/model/service-capabilities.md",
+    "docs/plugin/standard/settings/plugin-pages.md",
+    "docs/plugin/tool/search.md",
+    "docs/dev/checks/performance-contracts.md", "docs/dev/checks/performance-contracts.en.md",
+    "docs/plugin/skin/form-controls.md", "docs/plugin/skin/form-controls.en.md",
+    "docs/plugin/skin/assets/form-controls-2026-11-30-release-before-after.png",
+    "docs/plugin/skin/assets/form-controls-2026-11-30-all-skins.png",
+    "docs/data/storage/card-management.md",
     "docs/plugin/standard/cards/card-lookup.md", "docs/plugin/standard/cards/format/copy-selection.md",
     "docs/logging/diagnostics/README.md", "docs/plugin/harness/agent-company/card-role-access.md",
     "docs/platform/android/update.md", "docs/platform/windows/microphone.md", "docs/platform/windows/pen-annotation.md",
@@ -51,8 +65,11 @@ ROOT_FILES = {
     "services/account/deploy/publish-proxy.py", "services/account/deploy/test_publish_proxy.py",
     "services/account/deploy/Caddyfile.fragment", "dev/deploy/proxy_config.py",
     "docs/dev/release-downloads.md", "docs/dev/release-boundary.md", "docs/dev/release-migration.md",
+    "docs/dev/release-performance-plan.md",
     "docs/platform/android/ssh-transport.md",
     "docs/platform/android/computer-connection.md",
+    "docs/platform/android/phone-control-retry.md",
+    "docs/platform/android/audio-session-priority.md",
     "docs/device/android/ssh-transport.md",
     "docs/device/android/computer-connection.md",
     "device/android/build.gradle.kts", "device/android/lint-baseline.xml", "device/windows/build.gradle.kts", "device/windows/chief/build.gradle.kts",
@@ -65,7 +82,7 @@ SOURCE_DIRS = (
     "plugin/harness/", "plugin/tool/", "dev/checks/", "dev/fixtures/", "dev/build/", "dev/release/",
     "dev/maintenance/", "dev/docs-site/",
     "platform/android/", "platform/windows/", "platform/apple/",
-    "runtime/", "data/", "logging/", "plugin/standard/", "plugin/model/", "plugin/peripheral/", "plugin/skin/",
+    "runtime/", "data/", "logging/", "plugin/standard/", "plugin/model/", "plugin/device/", "plugin/skin/",
 )
 SKIP_DIRS = {
     "build", "dist", "out", "node_modules", "target", "__pycache__", "backup", "backups", "keystore",
@@ -189,7 +206,8 @@ def inventory(repo):
                         f"Retired production source still exists beside the standard layout: {name}")
                 data, mode = item
                 records[name] = [hashlib.sha256(data).hexdigest(), mode]
-    require("version.properties" in records and "settings.gradle.kts" in records, "Incomplete Reduction sources")
+    require(version_file(repo).relative_to(repo).as_posix() in records and "settings.gradle.kts" in records,
+            "Incomplete Reduction sources")
     require(len({n.casefold() for n in records}) == len(records), "Case-colliding input names on Windows")
     return records
 

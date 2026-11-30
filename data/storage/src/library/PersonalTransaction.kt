@@ -7,7 +7,9 @@ import java.util.UUID
 import java.io.InputStream
 import java.util.Base64
 
-class PersonalTransaction internal constructor(private val sql: LedgerSql) {
+class PersonalTransaction internal constructor(private val sql: LedgerSql,
+    modelCipher: () -> PersonalModelSettingsCipher? = { null }) {
+    val modelSettings = PersonalModelSettings(this, modelCipher)
     private var active = true
     private val db: LedgerSql get() { check(active) { "Personal transaction has ended" }; return sql }
     internal var changed = false

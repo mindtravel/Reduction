@@ -91,8 +91,8 @@ test('every attachment kind has one authorized path to each export advertised by
 });
 
 const gates = [
-  {call:/\bCardArchive\.writeCard\s*\(/, owners:['plugin/harness/agent-company/jvm/src/CardFiles.kt', android+'CardExport.kt']},
-  {call:/\bCardArchive\.writeMarkdown\s*\(/, owners:['plugin/harness/agent-company/jvm/src/CardFiles.kt']},
+  {call:/\bCardArchive\.writeCard\s*\(/, owners:['plugin/harness/agent-company/jvm/src/cards/CardFiles.kt', android+'CardExport.kt']},
+  {call:/\bCardArchive\.writeMarkdown\s*\(/, owners:['plugin/harness/agent-company/jvm/src/cards/CardFiles.kt']},
   {call:/\bfrom\s+markdown_export\s+import\s+convert\b/, owners:['platform/windows/card/files.py']},
   {call:/\bpage\.pdf\s*\(/, owners:[renderer], domains:['platform/windows/card/','dev/build/article/',assets+'plugins/card/']},
   {call:/\bcallBridge\(\s*['"]stageCardAttachment['"]/, owners:[assets+'js/features/cards/attachment-insertion.js']},
@@ -143,7 +143,7 @@ async function walk(dir, visit) {
 
 test('public delivery adapters enter the shared router and snapshot before invoking their writers', async () => {
   const {formats} = await loadRoutes();
-  for (const file of ['plugin/harness/agent-company/jvm/src/CardFiles.kt', android+'CardExport.kt']) {
+  for (const file of ['plugin/harness/agent-company/jvm/src/cards/CardFiles.kt', android+'CardExport.kt']) {
     const src = await read(file);
     checkHostEntry(file, src, formats);
     assert.throws(() => checkHostEntry(file, src.replaceAll('.publicExportSnapshot(', '.readRawCard('), formats), /mandatory CARD/);
@@ -166,7 +166,7 @@ test('public delivery adapters enter the shared router and snapshot before invok
   assert.match(worker, /attachmentId\(el\.dataset\.attachment\)/);
   assert.doesNotMatch(worker, /new DOMParser\(/, 'The worker must normalize during the shared mount');
   assert.doesNotMatch(worker, /['"]puppeteer-core['"]|\.reduction-puppeteer|task\.modules\s*\?(?!\.)/);
-  assert.match(await read('plugin/harness/agent-company/jvm/src/CardScript.kt'), /CardExportRoutes\.requireFor\s*\(/);
+  assert.match(await read('plugin/harness/agent-company/jvm/src/cards/CardScript.kt'), /CardExportRoutes\.requireFor\s*\(/);
   assert.match(await read('platform/windows/card/files.py'), /export-routes\.json/);
   assert.match(await read(assets+'card-render.html'), /\bprepareStaticMedia\s*\(doc\)/);
   assert.match(await read(android+'CardPageRenderer.kt'), /window\.drawCard\(/);
@@ -180,7 +180,7 @@ test('public delivery adapters enter the shared router and snapshot before invok
   const select = (await read(assets+'index.html')).match(/<select\b[^>]*\bid="cardExport"[^>]*>([\s\S]*?)<\/select>/)?.[1];
   assert.ok(select && !/<option\b[^>]*value="[^"]+"/.test(select), 'Export options must come from the host registry');
   assert.match(await read(assets+'js/features/cards/cards.js'), /callBridge\('cardExportFormats'\)/);
-  assert.match(await read(desktop+'Main.kt'), /"cardExportFormats"\s*->\s*CardExportRoutes\.menu/);
+  assert.match(await read(desktop+'http/DesktopBridge.kt'), /"cardExportFormats"\s*->\s*CardExportRoutes\.menu/);
   assert.match(await read('platform/android/src/ui/bridge/AndroidBridge.kt'),
     /fun cardExportFormats\(\): String\s*=\s*CardExportRoutes\.menu/);
   for (const dir of ["build/generated/webAssets","dev/build/article","logging/audit/src","logging/diagnostics/src","platform/android/resources","platform/android/src","platform/windows/card","platform/windows/resources","platform/windows/src","plugin/harness/agent-company/jvm/resources","plugin/harness/agent-company/jvm/src","plugin/harness/agent-company/src","plugin/harness/opencode/src","plugin/model/adapters/resources","plugin/model/adapters/src","plugin/standard/cards/format/resources","plugin/standard/cards/format/src","plugin/standard/cards/src","plugin/standard/chat/src","plugin/standard/settings/src","plugin/standard/tasks/src","plugin/standard/voice/src","plugin/tool/article/resources","plugin/tool/article/src","plugin/tool/calculator/src","plugin/tool/search/src","runtime/api/src","runtime/assembly/src","runtime/lifecycle/src","runtime/loading/src","runtime/permissions/src","runtime/privacy/src"]) {

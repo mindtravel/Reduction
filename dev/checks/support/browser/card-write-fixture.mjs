@@ -3,9 +3,13 @@ export function installPreviewCardWrites() {
   if (window !== window.top) return;
   const scope = localStorage.getItem('fixture.cardWriteScope') ?? 'a'.repeat(64);
   const key = 'fixture.cardLibrary:' + scope;
+  const published = window.__cards ?? {};
   const state = JSON.parse(localStorage.getItem(key) ?? 'null') ?? {
-    cards: window.__cards, trash: {}, receipts: {}, nextRevision: 0,
+    cards: published, trash: {}, receipts: {}, nextRevision: 0,
   };
+  for (const [name, card] of Object.entries(published)) {
+    if (card.locked === true) state.cards[name] = card;
+  }
   window.__cards = state.cards;
   const revision = card => {
     const signature = JSON.stringify([card.path, card.text, card.purpose]);
@@ -28,12 +32,22 @@ export function installPreviewCardWrites() {
   };
   const snapshot = card => ({cardId:card.id, path:card.path, scope, revision:revision(card), content:card.text});
   const receipt = (status, card) => card ? {status, cardId:card.id, path:card.path, revision:revision(card)} : {status};
-  const occupied = (path, id) => catalog().some(({card}) => card.path === path && card.id !== id);
+  const program = reference => reference === '/task-ledger' || catalog().some(({card}) =>
+    card.locked === true && (card.id === reference || card.path === reference));
+  const occupied = (path, id) => catalog().some(({card}) => card.locked !== true && card.path === path && card.id !== id);
   const insert = card => { state.cards[Object.hasOwn(state.cards, card.path) ? card.id : card.path] = card; };
+  const cleanName = raw => {
+    if (typeof raw !== 'string') return null;
+    const name = raw.trim();
+    if (!name || name.length > 60 || /[\u0000-\u001f\u007f-\u009f]/.test(name)) return null;
+    const parts = name.split('/').map(part => part.trim());
+    return parts.some(part => !part || part === '.' || part === '..' || part.includes('\\')) ? null : parts.join('/');
+  };
 
   function apply(request) {
-    const {action, cardId, trashId, path, content, purpose, rejectExistingPath} = request;
-    if (path !== undefined && (typeof path !== 'string' || !path.trim())) return receipt('invalid');
+    const {action, cardId, trashId, content, purpose, rejectExistingPath} = request;
+    const path = request.path === undefined ? undefined : cleanName(request.path);
+    if (request.path !== undefined && (!path || program(path))) return receipt('invalid');
     if ((purpose?.length ?? 0) > 120) return receipt('limit');
     if (action === 'create') {
       if (!path || typeof content !== 'string') return receipt('invalid');
@@ -46,6 +60,7 @@ export function installPreviewCardWrites() {
       const entry = state.trash[trashId];
       if (!entry) return receipt('not_found');
       const card = entry.card;
+      if (card.locked === true || program(card.id) || program(card.path)) return receipt('invalid');
       const destination = path ?? card.path;
       if (occupied(destination, card.id)) return receipt('path_conflict');
       card.path = destination;
@@ -54,8 +69,10 @@ export function installPreviewCardWrites() {
       return receipt('restored', card);
     }
     const entry = find(cardId);
-    if (!entry || entry.card.id !== cardId) return receipt('not_found');
+    // Program cards are published by the host, not rows in the writable personal library.
+    if (!entry || entry.card.id !== cardId || entry.card.locked === true) return receipt('not_found');
     const card = entry.card;
+    if (program(card.id) || program(card.path)) return receipt('invalid');
     if (revision(card) !== request.revision) return receipt('version_conflict');
     if (action === 'delete') {
       const trashId = crypto.randomUUID();
@@ -79,6 +96,42 @@ export function installPreviewCardWrites() {
     return receipt(blocked ? 'saved-move-rejected' : action === 'save' ? 'saved' : 'moved', card);
   }
 
+  function publicCardCopy(raw) {
+    try {
+      const request = JSON.parse(raw);
+      if (typeof request.card !== 'string' || typeof request.source !== 'string' ||
+          request.kind !== 'whole' || Object.hasOwn(request, 'selection') || Object.hasOwn(request, 'fragment'))
+        throw Error('Preview only supports whole public fixture cards; native component-copy tests verify selection privacy');
+      if (request.card && !find(request.card)) throw Error('卡片不存在');
+      // PublicCardPrivacy.clipboard returns plain text. wholeText preserves authored text
+      // nodes and BR newlines; it does not add visual paragraph spacing like innerText.
+      const html = /^\s*(?:<!doctype\s+html\b|<html\b)/i.test(request.source) ? request.source :
+        window.marked.parse(request.source, {gfm:true, breaks:true});
+      const body = new DOMParser().parseFromString(html, 'text/html').body;
+      if (body.querySelector('card-private,[data-card-privacy],[data-card-private]'))
+        throw Error('Preview copy accepts synthetic public cards only');
+      body.querySelectorAll('script,style,template,[hidden],[aria-hidden="true"]').forEach(node => node.remove());
+      function wholeText(node) {
+        if (node.nodeType === Node.TEXT_NODE) return node.textContent;
+        if (node.nodeType !== Node.ELEMENT_NODE) return '';
+        if (node.tagName === 'BR') return '\n';
+        return Array.from(node.childNodes, wholeText).join('');
+      }
+      for (const table of Array.from(body.querySelectorAll('table')).reverse()) {
+        const cellText = node => wholeText(node).replace(/[\t\r\n]+/g, ' ').trim();
+        const lines = [];
+        const caption = Array.from(table.children).find(node => node.tagName === 'CAPTION');
+        if (caption) lines.push(cellText(caption));
+        for (const row of table.querySelectorAll('tr')) {
+          if (row.closest('table') !== table) continue;
+          lines.push(Array.from(row.children).filter(node => ['TH', 'TD'].includes(node.tagName)).map(cellText).join('\t'));
+        }
+        table.replaceWith(document.createTextNode('\n' + lines.join('\n') + '\n'));
+      }
+      return JSON.stringify({text:wholeText(body).trim()});
+    } catch (error) { return JSON.stringify({error:error.message}); }
+  }
+
   Object.assign(window.Android, {
     listCards: () => JSON.stringify(catalog().map(({card}) => ({
       id:card.id, name:card.path, purpose:card.purpose, chars:card.text.length, updatedAt:0,
@@ -88,10 +141,12 @@ export function installPreviewCardWrites() {
     importCard: source => source,
     cardPurpose: reference => find(reference)?.card.purpose ?? '',
     resolveCardLink: reference => find(reference)?.card.id ?? '',
+    canShareCard: reference => Boolean(find(reference)),
+    publicCardCopy,
     cardWriteScope: () => scope,
     cardEditorSnapshot: id => {
       const card = find(id)?.card;
-      return card?.id === id ? JSON.stringify(snapshot(card)) : '';
+      return card?.id === id && !program(id) && !program(card.path) ? JSON.stringify(snapshot(card)) : '';
     },
     listTrashedCards: () => JSON.stringify(Object.entries(state.trash).map(([trashId, {card, deletedAt}]) => ({
       id:card.id, trashId, path:card.path, deletedAt,
@@ -105,7 +160,9 @@ export function installPreviewCardWrites() {
       if (previous) return previous.raw === raw ? previous.reply : JSON.stringify(receipt('operation_conflict'));
       const reply = JSON.stringify(apply(request));
       state.receipts[request.operationId] = {raw, reply};
-      localStorage.setItem(key, JSON.stringify(state));
+      localStorage.setItem(key, JSON.stringify({...state,
+        cards:Object.fromEntries(catalog().filter(({card}) => card.locked !== true).map(({key, card}) => [key, card])),
+      }));
       return reply;
     },
   });

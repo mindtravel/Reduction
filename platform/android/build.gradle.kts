@@ -5,12 +5,13 @@ import java.net.URI
 import java.util.Properties
 
 plugins {
+    id("com.mindtravel.reduction.buildlogic")
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
 
 val keystorePropsFile = rootProject.file(
-    providers.environmentVariable("REDUCTION_ANDROID_KEYSTORE_PROPERTIES").orElse("keystore.properties").get()
+    providers.environmentVariable("REDUCTION_ANDROID_KEYSTORE_PROPERTIES").orElse("dev/local/keystore.properties").get()
 )
 val keystoreProps = Properties().apply {
     if (keystorePropsFile.exists()) {
@@ -18,7 +19,7 @@ val keystoreProps = Properties().apply {
     }
 }
 
-val releaseVersion = Properties().apply { rootProject.file("version.properties").inputStream().use(::load) }
+val releaseVersion = Properties().apply { rootProject.file("dev/release/version.properties").inputStream().use(::load) }
 val appVersionCode = (project.findProperty("appVersionCode") as String?)?.toInt() ?: releaseVersion.getProperty("versionCode").toInt()
 val appVersionName = (project.findProperty("appVersionName") as String?) ?: releaseVersion.getProperty("versionName")
 
@@ -210,26 +211,55 @@ dependencies {
     testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")
     testImplementation("org.ow2.asm:asm-tree:9.6")
     testImplementation("org.json:json:20240303")
+    // Unit-test desktop subprocesses exercise the production sealed-control receiver.
+    testImplementation(project(":platform:windows"))
+    testImplementation(project(":plugin:harness:agent-company:jvm"))
 }
 
 tasks.withType<Test>().configureEach {
+    val updateEvidence = layout.buildDirectory.dir("reports/update-controller/$name")
+    val updateReceipts = listOf("controller.json", "assets.json", "manual-feedback.json").map { filename ->
+        updateEvidence.map { it.file(filename) }
+    }
+    environment("REDUCTION_UPDATE_EVIDENCE_DIR", updateEvidence.get().asFile.absolutePath)
+    systemProperty("reduction.updateEvidenceTask", path)
     val sshEvidence = layout.buildDirectory.file("reports/ssh-transport/$name/observed.json")
     val connectionEvidence = layout.buildDirectory.file("reports/computer-connection/$name/observed.json")
+    val retryEvidence = providers.gradleProperty("phoneControlRetryEvidence").orNull?.let(::File)
+        ?: layout.buildDirectory.file("reports/phone-control-retry/$name/observed.json").get().asFile
     systemProperty("reduction.sshTransportEvidence", sshEvidence.get().asFile.absolutePath)
     systemProperty("reduction.pcConnectionEvidence", connectionEvidence.get().asFile.absolutePath)
     systemProperty("reduction.pcConnectionSourceRoot", rootProject.projectDir.absolutePath)
+    systemProperty("reduction.phoneControlRetryEvidence", retryEvidence.absolutePath)
+    systemProperty("reduction.phoneControlRetryDoubleEffect",
+        providers.gradleProperty("phoneControlRetryDoubleEffect").getOrElse("false"))
     inputs.files(rootProject.file("docs/platform/android/ssh-transport.md"),
         rootProject.file("dev/checks/platform/android/ssh-transport.mjs"),
         rootProject.file("dev/checks/support/model/documented-machine.mjs"),
         rootProject.file("dev/checks/support/model/model.mjs"))
     inputs.files(rootProject.file("docs/platform/android/computer-connection.md"),
         rootProject.file("dev/checks/platform/android/computer-connection-contract.mjs"))
+    inputs.files(rootProject.file("docs/platform/android/phone-control-retry.md"),
+        rootProject.file("dev/checks/integration/phone-control-retry.mjs"))
+    inputs.files(rootProject.file("docs/platform/android/update.md"),
+        rootProject.file("dev/checks/platform/android/android-update-state.test.mjs"),
+        rootProject.file("dev/checks/platform/android/android-update-feedback.mjs"))
+    outputs.files(updateReceipts)
     outputs.file(sshEvidence)
     outputs.file(connectionEvidence)
+    outputs.file(retryEvidence)
     doFirst {
+        for (receipt in updateReceipts) {
+            val file = receipt.get().asFile
+            check(!file.exists() || file.isFile && file.delete()) { "Cannot replace test receipt: $file" }
+        }
+        systemProperty("reduction.phoneControlRetryClasspath", classpath.asPath)
         for (receipt in listOf(sshEvidence, connectionEvidence)) {
             val file = receipt.get().asFile
             check(!file.exists() || file.isFile && file.delete()) { "Cannot replace test receipt: $file" }
+        }
+        check(!retryEvidence.exists() || retryEvidence.isFile && retryEvidence.delete()) {
+            "Cannot replace test receipt: $retryEvidence"
         }
     }
 }
@@ -249,5 +279,21 @@ tasks.register("verifyConnectionContracts") {
                     "--trace", layout.buildDirectory.file("reports/$directory/testReleaseUnitTest/observed.json").get().asFile)
             }
         }
+        project.exec {
+            workingDir(rootProject.projectDir)
+            commandLine("node", rootProject.file("dev/checks/integration/phone-control-retry.mjs"),
+                "--trace", layout.buildDirectory.file("reports/phone-control-retry/testReleaseUnitTest/observed.json").get().asFile)
+        }
     }
+}
+
+tasks.register<Exec>("verifyUpdateContracts") {
+    group = "verification"
+    description = "Verify observed update, resource-publication and manual-feedback contracts for the release variant."
+    dependsOn("testReleaseUnitTest", ":assembleWebAssets", ":plugin:standard:cards:format:prepareCardBrowserDependencies")
+    workingDir(rootProject.projectDir)
+    environment("REDUCTION_UPDATE_EVIDENCE_DIR",
+        layout.buildDirectory.dir("reports/update-controller/testReleaseUnitTest").get().asFile.absolutePath)
+    environment("REDUCTION_UPDATE_TEST_TASK", "${project.path}:testReleaseUnitTest")
+    commandLine("node", "--test", rootProject.file("dev/checks/platform/android/android-update-state.test.mjs"))
 }

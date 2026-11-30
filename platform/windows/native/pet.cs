@@ -549,13 +549,19 @@ sealed class ReductionTextField : TextBox {
 }
 
 // ── the box the pet speaks in ─────────────────────────────────────────────
-// A black CARD above the pet. Its context menu supports copying, editing and closing.
+// A themed CARD beside the pet. Its context menu supports copying, editing and closing.
 // The window fits its content and never takes the
 // keyboard by appearing — only when clicked.
 class ReplyBox {
   public readonly Window Window = new Window();
   readonly TextBox text = new ReductionTextField();
   readonly RichTextBox preview = new RichTextBox();
+  readonly Border card = new Border();
+  readonly ScrollViewer replyScroll = new ScrollViewer();
+  Brush surface = Brushes.Black, ink = Brushes.White, border = Brushes.DimGray;
+  string skin = "";
+  bool placing;
+  double renderedHeight;
 
   readonly Microsoft.Web.WebView2.Wpf.WebView2 cardView = new Microsoft.Web.WebView2.Wpf.WebView2();
   readonly Uri cardPage;
@@ -581,16 +587,18 @@ class ReplyBox {
   DateTime until = DateTime.MinValue;
   bool kept, setting;
   public Func<Point> Anchor;                                      // the point its bottom edge is centred on
+  public Func<Rect> PetBounds;                                    // pet and work area share screen DIP coordinates
+  public Func<Rect> WorkArea;
 
   public ReplyBox(string service, string profile) {
     cardPage = new Uri(new Uri(service), "/pet-reply.html");
     Window.WindowStyle = WindowStyle.None; Window.Background = Brushes.Black;
     Window.Topmost = true; Window.ShowInTaskbar = false; Window.ShowActivated = false; Window.Title = "Reduction Reply";
-    Window.ResizeMode = ResizeMode.NoResize; Window.SizeToContent = SizeToContent.WidthAndHeight;
-    Window.MinWidth = 90; Window.MinHeight = 32; Window.MaxWidth = 520; Window.MaxHeight = 460;
+    Window.ResizeMode = ResizeMode.NoResize; Window.SizeToContent = SizeToContent.Manual;
+    Window.Width = 400; Window.Height = 64; Window.MaxWidth = 520; Window.MaxHeight = 460;
 
-    Border card = new Border();
     card.Background = Brushes.Black;
+    card.BorderBrush = border; card.BorderThickness = new Thickness(1);
     card.Padding = new Thickness(10, 6, 10, 6);
     DockPanel rows = new DockPanel();
     MenuItem copy = new MenuItem { Header = "复制全文" };
@@ -599,7 +607,7 @@ class ReplyBox {
     edit.Click += delegate {
       renderTimeout.Stop(); renderState = RenderState.Editing;
       cardView.Visibility = preview.Visibility = Visibility.Collapsed;
-      text.Visibility = Visibility.Visible; kept = true; text.Focus();
+      text.Visibility = Visibility.Visible; kept = true; Place(); text.Focus();
     };
     MenuItem close = new MenuItem { Header = "关闭" };
     close.Click += delegate { Hide(); };
@@ -621,7 +629,10 @@ class ReplyBox {
     answer.ToolTip = "输入自己的回答";
     System.Windows.Automation.AutomationProperties.SetName(answer, "输入自己的回答");
     inputRow.Children.Add(answer); replies.Children.Add(inputRow);
-    DockPanel.SetDock(replies, Dock.Bottom); rows.Children.Add(replies);
+    replyScroll.Content = replies; replyScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+    replyScroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+    replyScroll.Visibility = Visibility.Collapsed;
+    DockPanel.SetDock(replyScroll, Dock.Bottom); rows.Children.Add(replyScroll);
     send.Click += delegate { SendAnswer(answer.Text); };
     answer.KeyDown += delegate(object sender, KeyEventArgs e) {
       if (e.Key == Key.Enter) { e.Handled = true; SendAnswer(answer.Text); }
@@ -632,7 +643,7 @@ class ReplyBox {
     text.TextWrapping = TextWrapping.Wrap; text.AcceptsReturn = true; text.MaxWidth = 480;
     text.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
     // Edited by hand, it is the user's now: it stays until closed.
-    text.TextChanged += delegate { if (!setting) kept = true; };
+    text.TextChanged += delegate { if (!setting) { kept = true; Place(); } };
     preview.Background = text.Background; preview.Foreground = text.Foreground;
     preview.BorderThickness = new Thickness(0); preview.FontFamily = text.FontFamily;
     preview.FontSize = text.FontSize; preview.MaxWidth = text.MaxWidth;
@@ -674,11 +685,141 @@ class ReplyBox {
     renderTimeout.Tick += delegate { RenderFallback(); };
   }
 
-  static void Style(Button button, object label) {
+  void Style(Button button, object label) {
     button.Content = label; button.Margin = new Thickness(6, 0, 0, 0); button.Padding = new Thickness(8, 1, 8, 2);
-    button.Background = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)); button.BorderThickness = new Thickness(0);
-    button.Foreground = new SolidColorBrush(Color.FromRgb(0xD8, 0xD8, 0xD8)); button.FontSize = 12; button.Cursor = Cursors.Hand;
+    button.Background = surface; button.BorderBrush = border; button.BorderThickness = new Thickness(0);
+    button.Foreground = ink; button.FontSize = 12; button.Cursor = Cursors.Hand;
     button.Focusable = false;
+  }
+
+  static bool ThemeColor(Dictionary<string, object> theme, string name, out Color value) {
+    value = Colors.Black; object raw;
+    if (theme == null || !theme.TryGetValue(name, out raw) || !(raw is string) ||
+        !System.Text.RegularExpressions.Regex.IsMatch((string)raw, @"\A#[0-9a-fA-F]{6}\z")) return false;
+    value = (Color)ColorConverter.ConvertFromString((string)raw); return true;
+  }
+
+  // Colors come from InstalledSkins.petAppearance; native code has no skin-to-color table.
+  public void ApplySkin(string id, Dictionary<string, object> theme) {
+    id = id ?? ""; Color nextSurface, nextInk, nextBorder;
+    bool palette = ThemeColor(theme, "surface", out nextSurface) &
+      ThemeColor(theme, "ink", out nextInk) & ThemeColor(theme, "border", out nextBorder);
+    bool colorsChanged = palette && (((SolidColorBrush)surface).Color != nextSurface ||
+      ((SolidColorBrush)ink).Color != nextInk || ((SolidColorBrush)border).Color != nextBorder);
+    if (skin == id && !colorsChanged) return;
+    skin = id;
+    if (palette) {
+      surface = new SolidColorBrush(nextSurface); ink = new SolidColorBrush(nextInk); border = new SolidColorBrush(nextBorder);
+    }
+    Window.Background = surface; PaintNative(card); PaintNative(actions);
+    if (cardPicker != null) PaintNative(cardPicker.Child);
+    Color background = ((SolidColorBrush)surface).Color;
+    cardView.DefaultBackgroundColor = System.Drawing.Color.FromArgb(background.A, background.R, background.G, background.B);
+    if (cardReady && cardView.CoreWebView2 != null && renderState != RenderState.Hidden) {
+      var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+      cardView.CoreWebView2.PostWebMessageAsJson(serializer.Serialize(new { type = "skin", skin = skin, version = version }));
+    }
+  }
+
+  void PaintNative(DependencyObject node) {
+    if (node == null || node == cardView) return;
+    var control = node as Control;
+    if (control != null) { control.Background = surface; control.Foreground = ink; control.BorderBrush = border; }
+    var field = node as System.Windows.Controls.Primitives.TextBoxBase;
+    if (field != null) { field.CaretBrush = ink; field.SelectionBrush = border; }
+    var block = node as TextBlock; if (block != null) block.Foreground = ink;
+    var panel = node as System.Windows.Controls.Panel; if (panel != null) panel.Background = surface;
+    var edge = node as Border; if (edge != null) { edge.Background = surface; edge.BorderBrush = border; }
+    var words = node as System.Windows.Documents.TextElement; if (words != null) words.Foreground = ink;
+    foreach (object child in LogicalTreeHelper.GetChildren(node)) PaintNative(child as DependencyObject);
+  }
+
+  public static Rect FromPixels(Rect pixels, Matrix fromDevice) {
+    pixels.Transform(fromDevice); return pixels;
+  }
+
+  public static Rect ScreenWorkArea(Window owner) {
+    Panel.MonitorInfo monitor;
+    if (Panel.ReadMonitor(new WindowInteropHelper(owner).Handle, out monitor)) {
+      var source = PresentationSource.FromVisual(owner);
+      Matrix fromDevice = source == null || source.CompositionTarget == null ? Matrix.Identity : source.CompositionTarget.TransformFromDevice;
+      return FromPixels(new Rect(monitor.Work.Left, monitor.Work.Top,
+        monitor.Work.Right - monitor.Work.Left, monitor.Work.Bottom - monitor.Work.Top), fromDevice);
+    }
+    return SystemParameters.WorkArea;
+  }
+
+  static double Clamp(double value, double low, double high) { return Math.Max(low, Math.Min(value, high)); }
+
+  // Pure geometry: both providers and the returned rectangle use the same screen DIP coordinates.
+  public static Rect ChooseBounds(Rect pet, Rect work, Size wanted, double gap) {
+    if (work.IsEmpty || work.Width <= 16 || work.Height <= 16) return Rect.Empty;
+    Rect area = new Rect(work.Left + 8, work.Top + 8, work.Width - 16, work.Height - 16);
+    double width = Math.Min(wanted.Width, area.Width), height = Math.Min(wanted.Height, area.Height);
+    var regions = new[] {
+      new Rect(area.Left, area.Top, area.Width, Math.Max(0, Math.Min(area.Bottom, pet.Top - gap) - area.Top)),
+      new Rect(area.Left, Math.Max(area.Top, Math.Min(area.Bottom, pet.Bottom + gap)), area.Width,
+        Math.Max(0, area.Bottom - Math.Max(area.Top, pet.Bottom + gap))),
+      new Rect(area.Left, area.Top, Math.Max(0, Math.Min(area.Right, pet.Left - gap) - area.Left), area.Height),
+      new Rect(Math.Max(area.Left, Math.Min(area.Right, pet.Right + gap)), area.Top,
+        Math.Max(0, area.Right - Math.Max(area.Left, pet.Right + gap)), area.Height)
+    };
+    Rect best = Rect.Empty; double score = -1;
+    for (int i = 0; i < regions.Length; i++) {
+      Rect region = regions[i];
+      double w = Math.Min(width, region.Width), h = Math.Min(height, region.Height);
+      if (w < Math.Min(160, width) || h < Math.Min(64, height)) continue;
+      double x = i == 2 ? region.Right - w : i == 3 ? region.Left : Clamp(pet.Left + pet.Width / 2 - w / 2, region.Left, region.Right - w);
+      double y = i == 0 ? region.Bottom - h : i == 1 ? region.Top : Clamp(pet.Top + pet.Height / 2 - h / 2, region.Top, region.Bottom - h);
+      Rect candidate = new Rect(x, y, w, h);
+      if (w == width && h == height) return candidate;
+      if (w * h > score) { best = candidate; score = w * h; }
+    }
+    return best;
+  }
+
+  bool LayoutReply() {
+    if (placing) return true;
+    placing = true;
+    try {
+      Rect area = WorkArea == null ? SystemParameters.WorkArea : WorkArea();
+      if (area.IsEmpty || area.Width <= 16 || area.Height <= 16) return false;
+      double wide = Math.Min(400, area.Width - 16), inner = Math.Max(1, wide - 22);
+      // This measuring element is never collapsed, even while the link or CARD view is visible.
+      var measure = new TextBlock { Text = text.Text, TextWrapping = TextWrapping.Wrap,
+        FontFamily = text.FontFamily, FontSize = text.FontSize, FontStyle = text.FontStyle,
+        FontWeight = text.FontWeight, Padding = text.Padding };
+      measure.Measure(new Size(inner, Double.PositiveInfinity));
+      double bodyHeight = renderState == RenderState.Rendered ? renderedHeight : Math.Max(24, Math.Min(325, Math.Ceiling(measure.DesiredSize.Height)));
+      double answerHeight = 0;
+      if (replies.Visibility == Visibility.Visible) {
+        replies.Measure(new Size(inner, Double.PositiveInfinity));
+        answerHeight = Math.Min(120, Math.Ceiling(replies.DesiredSize.Height));
+      }
+      Size wanted = new Size(wide, Math.Min(460, bodyHeight + answerHeight + 14));
+      bool positioned = PetBounds != null || Anchor != null;
+      Rect bounds;
+      if (positioned) {
+        Rect petBounds;
+        if (PetBounds != null) petBounds = PetBounds();
+        else { Point at = Anchor(); petBounds = new Rect(at.X, at.Y, 0, 0); }
+        bounds = ChooseBounds(petBounds, area, wanted, PetBounds == null ? 0 : 12);
+        if (bounds.IsEmpty) return false;
+      } else bounds = new Rect(0, 0, wanted.Width, Math.Min(wanted.Height, area.Height - 16));
+      inner = Math.Max(1, bounds.Width - 22);
+      answerHeight = Math.Min(answerHeight, Math.Max(0, (bounds.Height - 14) * .45));
+      double viewport = Math.Max(1, bounds.Height - 14 - answerHeight);
+      text.Width = preview.Width = cardView.Width = inner;
+      text.MaxHeight = preview.MaxHeight = cardView.Height = viewport;
+      replyScroll.MaxHeight = answerHeight;
+      if (Math.Abs(Window.Width - bounds.Width) > .1) Window.Width = bounds.Width;
+      if (Math.Abs(Window.Height - bounds.Height) > .1) Window.Height = bounds.Height;
+      if (positioned) {
+        if (Double.IsNaN(Window.Left) || Math.Abs(Window.Left - bounds.Left) > .1) Window.Left = bounds.Left;
+        if (Double.IsNaN(Window.Top) || Math.Abs(Window.Top - bounds.Top) > .1) Window.Top = bounds.Top;
+      }
+      return true;
+    } finally { placing = false; }
   }
 
   /// Puts what the box holds on the clipboard, and says on the button whether it got there.
@@ -699,6 +840,7 @@ class ReplyBox {
     renderTimeout.Stop();
     renderState = RenderState.Fallback;
     cardView.Visibility = Visibility.Collapsed;
+    Place();
   }
 
   void ReceiveCard(string value) {
@@ -720,15 +862,16 @@ class ReplyBox {
     if (parts[0] != "height" || !int.TryParse(parts[2], out height) || height <= 0) return;
     renderTimeout.Stop();
     renderState = RenderState.Rendered;
-    cardView.Height = Math.Max(24, Math.Min(323, height) + 2);
+    renderedHeight = Math.Max(24, Math.Min(323, height) + 2);
     preview.Visibility = text.Visibility = Visibility.Collapsed;
     cardView.Visibility = Visibility.Visible;
+    Place();
   }
 
   void SendCard() {
     if (!cardReady || renderState != RenderState.Pending) return;
     var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
-    cardView.CoreWebView2.PostWebMessageAsJson(serializer.Serialize(new {version = version, words = text.Text}));
+    cardView.CoreWebView2.PostWebMessageAsJson(serializer.Serialize(new {version = version, words = text.Text, skin = skin}));
   }
 
   /// Shows [words] for [seconds]; while the mouse is on it, or it is being worked in, it stays.
@@ -749,7 +892,7 @@ class ReplyBox {
       if (cardLink && String.IsNullOrWhiteSpace(name)) continue;
       paragraph.Inlines.Add(new System.Windows.Documents.Run(words.Substring(offset, match.Index - offset)));
       var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(bare ? target : System.Text.RegularExpressions.Regex.Replace(match.Groups["label"].Value, @"\\([\\\[\]*_~\x60<>&!])", "$1")));
-      link.Foreground = Brushes.LightSkyBlue; link.ToolTip = cardLink ? name : target;
+      link.Foreground = ink; link.ToolTip = cardLink ? name : target;
       link.Click += delegate {
         if (cardLink) { if (OpenCard != null) OpenCard(name); }
         else if (OpenExternal != null) OpenExternal(target);
@@ -772,6 +915,7 @@ class ReplyBox {
   public void EnableAnswerCardReferences() {
     answer.MaxLength = 2000;
     cite.Visibility = Visibility.Visible;
+    Place();
   }
 
   void CloseCardPicker() {
@@ -789,13 +933,14 @@ class ReplyBox {
     System.Windows.Automation.AutomationProperties.SetName(list, "可引用的卡片");
     var status = new TextBlock { Text = "正在读取卡片…", Margin = new Thickness(4) };
     var pick = new Button { Content = "插入引用", IsEnabled = false, Margin = new Thickness(4) };
-    var content = new StackPanel { Width = 280, Background = Brushes.White };
+    var content = new StackPanel { Width = 280, Background = surface };
     content.Children.Add(search); content.Children.Add(list); content.Children.Add(status); content.Children.Add(pick);
     var popup = new System.Windows.Controls.Primitives.Popup {
-      Child = new Border { Child = content, BorderBrush = Brushes.DimGray, BorderThickness = new Thickness(1) },
+      Child = new Border { Child = content, Background = surface, BorderBrush = border, BorderThickness = new Thickness(1) },
       PlacementTarget = cite, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom, StaysOpen = false
     };
     cardPicker = popup;
+    PaintNative(popup.Child);
     Action insert = delegate {
       var card = list.SelectedItem as ListBoxItem;
       if (card == null || version != questionVersion || !popup.IsOpen || sending) return;
@@ -838,7 +983,7 @@ class ReplyBox {
             if (card.Value.IndexOf(search.Text, StringComparison.OrdinalIgnoreCase) < 0 &&
                 card.Key.IndexOf(search.Text, StringComparison.OrdinalIgnoreCase) < 0) continue;
             string label = counts[card.Value] > 1 ? card.Value + " · " + card.Key : card.Value;
-            list.Items.Add(new ListBoxItem { Content = label, Tag = card, ToolTip = label });
+            list.Items.Add(new ListBoxItem { Content = label, Tag = card, ToolTip = label, Background = surface, Foreground = ink });
           }
           status.Text = list.Items.Count == 0 ? "没有匹配的卡片" : "";
         };
@@ -858,7 +1003,7 @@ class ReplyBox {
       if (version != submittedVersion) return;
       sending = false; cite.IsEnabled = send.IsEnabled = options.IsEnabled = answer.IsEnabled = true;
       send.Content = ok ? "发送" : "重试";
-      if (ok) { answer.Clear(); options.Children.Clear(); replies.Visibility = Visibility.Collapsed; kept = false; }
+      if (ok) { answer.Clear(); options.Children.Clear(); replies.Visibility = replyScroll.Visibility = Visibility.Collapsed; kept = false; Place(); }
       else { kept = true; answer.Focus(); }
     });
   }
@@ -866,10 +1011,10 @@ class ReplyBox {
   public void Say(string words, double seconds, System.Collections.IEnumerable choices = null) {
     CloseCardPicker();
     cite.Visibility = Visibility.Collapsed; cite.IsEnabled = true; answer.MaxLength = 0;
-    version++; renderState = RenderState.Pending;
+    version++; renderState = RenderState.Pending; renderedHeight = 0;
     sending = false; send.IsEnabled = options.IsEnabled = answer.IsEnabled = true; send.Content = "发送";
     cardView.Visibility = Visibility.Collapsed;
-    replies.Visibility = choices == null ? Visibility.Collapsed : Visibility.Visible;
+    replies.Visibility = replyScroll.Visibility = choices == null ? Visibility.Collapsed : Visibility.Visible;
     options.Children.Clear(); answer.Clear();
     if (choices != null) foreach (object item in choices) {
       string value = item as string;
@@ -883,11 +1028,10 @@ class ReplyBox {
     ShowLinks(words);
     text.ScrollToHome(); kept = false;
     until = DateTime.Now.AddSeconds(seconds);
-    if (!Window.IsVisible) Window.Show();
-    text.Measure(new Size(480, Double.PositiveInfinity));
-    cardView.Width = Math.Max(80, Math.Min(480, text.DesiredSize.Width + 12));
     // Keep the plain-text fallback visible until the rendered document reports its size.
     cardView.Height = 1; cardView.Visibility = Visibility.Hidden;
+    if (!LayoutReply()) return;
+    if (!Window.IsVisible) Window.Show();
     renderTimeout.Stop(); renderTimeout.Start();
     if (cardView.Source == null) cardView.Source = cardPage;
     else if (cardLoadFailed && cardView.CoreWebView2 != null) cardView.CoreWebView2.Reload();
@@ -914,11 +1058,7 @@ class ReplyBox {
   }
 
   public void Place() {
-    if (Anchor == null || !Window.IsVisible) return;
-    Point at = Anchor(); Rect area = SystemParameters.WorkArea;
-    double left = at.X - Window.ActualWidth / 2, top = at.Y - Window.ActualHeight;
-    Window.Left = Math.Max(area.Left, Math.Min(left, area.Right - Window.ActualWidth));
-    Window.Top = Math.Max(area.Top, top);
+    if (Window.IsVisible && !LayoutReply()) Window.Hide();
   }
 }
 
@@ -1555,6 +1695,8 @@ class Pet {
   System.Windows.Shapes.Path paperSheet, paperGlow;
   Brush animatedBackground;
   bool paperTheme, riverTheme, loadingRiverSeal;
+  string replySkin = "";
+  Dictionary<string, object> replyTheme;
   Canvas paperLetter, paperRivers;
   Image riverSeal;
   LensEffect lens; Desktop desktop; WriteableBitmap picture;
@@ -1720,6 +1862,8 @@ class Pet {
   static bool IsPaperSkin(string skin) { return skin == "letter-paper" || skin == "study-rivers"; }
 
   void SetSkin(string skin) {
+    replySkin = skin ?? "";
+    if (box != null) box.ApplySkin(replySkin, replyTheme);
     SetPaperTheme(IsPaperSkin(skin));
     bool rivers = skin == "study-rivers";
     if (riverTheme == rivers) return;
@@ -1982,12 +2126,23 @@ class Pet {
 
     // Speaking: a key held, anywhere. The pet itself is only clicked and dragged.
     box = new ReplyBox(url, panelData);
+    box.ApplySkin(replySkin, replyTheme);
     browserLinks = new PetBrowserLinks(box, panel, PetBrowserLinks.Launch);
     box.ReadAnswerCardIndex = ReadAnswerCardIndex;
     box.SubmitAnswer = SubmitPetAnswer;
     box.OpenCard = delegate(string name) { OpenPanel(); panel.ReviewCard(name); };
     box.Anchor = delegate { return new Point(window.Left + window.Width / 2, window.Top + 118); };
+    box.PetBounds = delegate {
+      var source = PresentationSource.FromVisual(window);
+      if (source != null && source.CompositionTarget != null && pet.IsLoaded) {
+        return ReplyBox.FromPixels(new Rect(pet.PointToScreen(new Point(0, 0)),
+          pet.PointToScreen(new Point(pet.ActualWidth, pet.ActualHeight))), source.CompositionTarget.TransformFromDevice);
+      }
+      return new Rect(window.Left + (window.Width - 200) / 2, window.Top + window.Height - 200, 200, 200);
+    };
+    box.WorkArea = delegate { return ReplyBox.ScreenWorkArea(window); };
     window.LocationChanged += delegate { box.Place(); panel.Follow(); };
+    window.SizeChanged += delegate { box.Place(); };
     // The card sits beside the pet, its foot level with the pet's, on whichever side there is room.
     panel.Place = delegate(double wide, double high) {
       Rect work = SystemParameters.WorkArea;
@@ -2186,8 +2341,12 @@ class Pet {
     bool connected = now != null && now.TryGetValue("state", out reportedState) && reportedState is string &&
       now.ContainsKey("lineId") && now.TryGetValue("line", out reportedLine) && reportedLine is string;
     UpdateGlobalKeys(connected && !hiddenToTray);
-    object skin;
-    if (connected && now.TryGetValue("skin", out skin)) SetSkin(skin as string);
+    object skin, appearance;
+    if (connected && now.TryGetValue("skin", out skin)) {
+      now.TryGetValue("replyTheme", out appearance);
+      replyTheme = appearance as Dictionary<string, object>;
+      SetSkin(skin as string);
+    }
     if (hiddenToTray) {
       state = connected ? (string)now["state"] : "asleep";
       if (connected) {

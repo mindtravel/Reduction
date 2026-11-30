@@ -20,7 +20,7 @@ from android_transport import Transport, assets, channel_manifest_url, parse_and
 from verify_windows_receipts import verify_windows_seal
 
 
-from source_layout import source_layout
+from source_layout import source_layout, version_file
 
 ROOT=Path(__file__).resolve().parents[2]
 DIST=ROOT/"dist"
@@ -234,20 +234,26 @@ def prepare(channel, version, code, output, baseline=None):
 
 
 def product_defaults():
-    values = dict(line.split("=", 1) for line in (ROOT / "version.properties").read_text().splitlines() if line and not line.startswith("#"))
+    values = dict(line.split("=", 1) for line in version_file(ROOT).read_text().splitlines() if line and not line.startswith("#"))
     require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", values["versionName"]) is not None, "Invalid product version")
     return {"versionName": values["versionName"], "versionCode": int(values["versionCode"])}
 
 
 def set_defaults(m):
     """Only replace product defaults; historical version notes remain intact."""
-    before_version = (ROOT / "version.properties").read_bytes()
+    version = version_file(ROOT)
+    before_version = version.read_bytes()
     old=product_defaults()
     require(old["versionCode"]<=m["versionCode"],"Refusing to lower local product version")
     name=m["versionName"];code=str(m["versionCode"])
-    require((ROOT / "version.properties").read_bytes() == before_version, "Concurrent edit in version.properties")
-    change("version.properties", [(r"^(versionName=)[0-9.]+(\r?)$", name),
-                                  (r"^(versionCode=)[0-9]+(\r?)$", code)])
+    updated = before_version.decode()
+    for pattern, value in ((r"^(versionName=)[0-9.]+(\r?)$", name),
+                           (r"^(versionCode=)[0-9]+(\r?)$", code)):
+        updated, count = re.subn(pattern, lambda match: match[1] + value + match[2], updated, flags=re.M)
+        require(count == 1, "Invalid or duplicate product version field")
+    require(version_file(ROOT) == version and version.read_bytes() == before_version, "Concurrent edit in version.properties")
+    if updated.encode() != before_version:
+        save(version, updated.encode())
     for filename in ("docs/dev/DEVELOPMENT.md","docs/dev/DEVELOPMENT.en.md"):
         p=ROOT/filename
         if not p.exists():

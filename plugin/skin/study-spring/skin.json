@@ -16,14 +16,9 @@
     "disabledBorder": "#abb3a4",
     "highlight": "#704255",
     "highlightInk": "#ffffff",
-    "radius": [
-      8,
-      8,
-      8,
-      2
-    ],
+    "radius": 6,
     "borderWidth": 1,
     "borderStyle": "solid",
-    "texture": "ruled"
+    "texture": "none"
   }
 }

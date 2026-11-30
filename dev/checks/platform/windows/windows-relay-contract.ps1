@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Python,[string]$RelaySource,[string]$PreviousInstaller,[string]$CandidateInstaller,[string]$PreviousSupervisor)
 $ErrorActionPreference='Stop'
-if (!$RelaySource) { $RelaySource=Join-Path $PSScriptRoot '../../../../device/windows/public-sync' }
+if (!$RelaySource) { $RelaySource=Join-Path $PSScriptRoot '../../../../platform/windows/public-sync' }
 $RelaySource=(Get-Item -LiteralPath $RelaySource).FullName
 $module=Join-Path $RelaySource 'activation.ps1'
 $root=[IO.Directory]::CreateDirectory((Join-Path $env:TEMP ('rd-relay-'+[guid]::NewGuid().ToString('N')))).FullName

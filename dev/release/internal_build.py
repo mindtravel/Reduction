@@ -10,11 +10,13 @@ import shutil
 import subprocess
 import tempfile
 import time
+from contextlib import nullcontext
 from zipfile import ZipFile
 
 from android_transport import require, sha
+import dependency_preparation
 from verify_frontend_report import verify as verify_frontend_report
-from source_layout import source_path, source_layout, recorded_layout
+from source_layout import source_path, source_layout, recorded_layout, version_file
 import source_archive
 
 MODELS = {
@@ -25,7 +27,10 @@ MODELS = {
 }
 HASH = re.compile(r"[0-9a-f]{64}")
 QUICK_UI_STAGES_V1 = ("web-contracts", "themed-controls", "phone-connection", "mika-settings", "design", "accessibility")
-QUICK_UI_STAGES = (*QUICK_UI_STAGES_V1, "chat-composer")
+QUICK_UI_STAGES_V2 = (*QUICK_UI_STAGES_V1, "chat-composer")
+QUICK_UI_STAGES = ("preview", "web-contracts", "themed-controls", "phone-connection", "chat-composer",
+                   "question-inbox", "shared-model-settings", "mika-settings", "design", "accessibility", "pet-reply")
+QUICK_UI_STAGE_SCHEMAS = {1: QUICK_UI_STAGES_V1, 2: QUICK_UI_STAGES_V2, 3: QUICK_UI_STAGES}
 
 
 def trusted_branch(repo):
@@ -92,7 +97,7 @@ def materialize_inputs(snapshot, repo):
 
 def version_properties(snapshot):
     props = {}
-    for row in (snapshot / "version.properties").read_text(encoding="utf-8").splitlines():
+    for row in version_file(snapshot).read_text(encoding="utf-8").splitlines():
         if "=" in row:
             k, v = row.split("=", 1)
             props[k.strip()] = v.strip()
@@ -113,13 +118,18 @@ def build_environment(work, internal):
     return env
 
 
-def gradle(snapshot, version, code, env, log):
+def gradle(snapshot, version, code, env, log, timing=None):
     command = shlex.split(os.environ.get("GRADLE", "")) or ["bash", str(snapshot / "gradlew")]
     command = [str(snapshot / "gradlew") if Path(arg).name == "gradlew" else arg for arg in command]
     args = ["--console=plain", f"-PappVersionName={version}", f"-PappVersionCode={code}",
             "-PupdateManifestUrl=", ":verifyRelease", source_layout(snapshot).android_task + ":assembleInternal",
             source_layout(snapshot).windows_task + ":installDist"]
-    subprocess.run([*command, *args], cwd=snapshot, env=env, check=True, stdout=log, stderr=subprocess.STDOUT)
+    if timing is None:
+        subprocess.run([*command, *args], cwd=snapshot, env=env, check=True, stdout=log, stderr=subprocess.STDOUT)
+    else:
+        log_path = Path(log) if isinstance(log, (str, os.PathLike)) else Path(log.name)
+        timing.subprocess("gradle", [*command, *args], parent="internal", cwd=snapshot, env=env,
+                          stdout_path=log_path, stderr_path=log_path)
 
 
 def verify_quick_report(evidence, *, allow_legacy=False):
@@ -127,12 +137,14 @@ def verify_quick_report(evidence, *, allow_legacy=False):
     require(path.is_file() and path.resolve() == path, "Missing or linked quick UI report")
     raw = path.read_bytes()
     report = json.loads(raw)
+    # Legacy mode is only for already sealed schema-2 candidates. New builds must prove the current matrix.
+    schemas = (1, 2) if allow_legacy else (3,)
     require(isinstance(report, dict) and type(report.get("schema")) is int
-            and (report["schema"] == 2 or (allow_legacy and report["schema"] == 1))
+            and report["schema"] in schemas
             and report.get("mode") == "quick" and report.get("status") == "passed",
             "Expected a passing quick UI report")
     stages = report.get("stages")
-    required = QUICK_UI_STAGES if report["schema"] == 2 else QUICK_UI_STAGES_V1
+    required = QUICK_UI_STAGE_SCHEMAS[report["schema"]]
     require(isinstance(stages, list) and len(stages) == len(required)
             and all(isinstance(step, dict) and step.get("id") in required
                     and step.get("status") == "passed" for step in stages)
@@ -141,7 +153,7 @@ def verify_quick_report(evidence, *, allow_legacy=False):
     return hashlib.sha256(raw).hexdigest()
 
 
-def verify_frontend(snapshot, distribution, evidence, env):
+def verify_frontend(snapshot, distribution, evidence, env, timing=None):
     desktop_jar = distribution / "lib/desktop.jar"
     jar_sha = sha(desktop_jar)
     java = os.environ.get("REDUCTION_TEST_JAVA") or (
@@ -150,18 +162,35 @@ def verify_frontend(snapshot, distribution, evidence, env):
                     "REDUCTION_TEST_LIBRARY": str(distribution / "lib"),
                     "REDUCTION_TEST_JAVA": java, "REDUCTION_UI_EVIDENCE": str(evidence),
                     "CHROME_PATH": os.environ.get("CHROME_PATH") or "/usr/bin/google-chrome"}
-    with (evidence.parent / "npm.log").open("w", encoding="utf-8") as log:
-        # npm's content cache is shared across snapshots. Installed modules belong to this frozen tree.
-        subprocess.run(["npm", "ci", "--prefix", "dev/checks", "--ignore-scripts", "--prefer-offline",
-                        "--no-audit", "--no-fund"], cwd=snapshot, env=frontend_env, check=True,
-                       stdout=log, stderr=subprocess.STDOUT)
-        quick_evidence = evidence.parent / "ui-regression"
-        subprocess.run(["npm", "run", "test:ui", "--prefix", "dev/checks", "--", "--quick", "--output",
-                        str(quick_evidence)], cwd=snapshot, env=frontend_env, check=True,
-                       stdout=log, stderr=subprocess.STDOUT)
-        quick_sha = verify_quick_report(quick_evidence)
-        subprocess.run(["npm", "run", "test:frontend", "--prefix", "dev/checks"], cwd=snapshot,
-                       env=frontend_env, check=True, stdout=log, stderr=subprocess.STDOUT)
+    npm_log = evidence.parent / "npm.log"
+    log_context = npm_log.open("w", encoding="utf-8") if timing is None else nullcontext(None)
+    with log_context as log:
+        def run(command, name, append=False):
+            if timing is None:
+                subprocess.run(command, cwd=snapshot, env=frontend_env, check=True,
+                               stdout=log, stderr=subprocess.STDOUT)
+            else:
+                timing.subprocess(name, command, parent="internal", cwd=snapshot, env=frontend_env,
+                                  stdout_path=npm_log, stderr_path=npm_log, append=append)
+        # One owner prepares this frozen tree's modules. Consumers hold a read lease while
+        # they run, so a writer never runs npm ci inside the directory being read. npm's
+        # download cache remains shared; the installed tree does not.
+        def install_dependencies(command, cwd, environment):
+            if timing is None:
+                subprocess.run(command, cwd=cwd, env=environment, check=True,
+                               stdout=log, stderr=subprocess.STDOUT)
+            else:
+                timing.subprocess("npm.ci", command, parent="internal", cwd=cwd, env=environment,
+                                  stdout_path=npm_log, stderr_path=npm_log)
+
+        installed = dependency_preparation.ensure(snapshot / "dev/checks", env=frontend_env,
+                                                  run_install=install_dependencies)
+        with dependency_preparation.read_lease(installed):
+            quick_evidence = evidence.parent / "ui-regression"
+            run(["npm", "run", "test:ui", "--prefix", "dev/checks", "--", "--quick", "--output",
+                 str(quick_evidence)], "npm.ui", append=True)
+            quick_sha = verify_quick_report(quick_evidence)
+            run(["npm", "run", "test:frontend", "--prefix", "dev/checks"], "npm.frontend", append=True)
     require(sha(desktop_jar) == jar_sha, "Frontend run modified the frozen desktop JAR")
     return verify_frontend_report(evidence, jar_sha, require_chat=True), quick_sha
 
@@ -186,7 +215,8 @@ def verify_android_desktop(snapshot, apk, jar, version, code, env, sealed_inputs
         path = snapshot / name
         require(not path.is_symlink() and path.resolve().is_relative_to(snapshot) and sha(path) == digest,
                 f"Compiled source differs from the snapshot: {name}")
-    require({recorded_layout(entries).android + "/build.gradle.kts", "version.properties"} <= entries.keys(),
+    require({recorded_layout(entries).android + "/build.gradle.kts",
+             version_file(snapshot).relative_to(snapshot).as_posix()} <= entries.keys(),
             "Incomplete compiled source manifest")
     sdk = env.get("ANDROID_HOME") or env.get("ANDROID_SDK_ROOT")
     require(sdk, "Android SDK is unavailable")
@@ -253,11 +283,11 @@ def verify_stored(folder, entry):
     require(sha(folder/"windows-receipt.json") == entry["windowsReceiptSha256"],
             "Stored Windows verification receipt is damaged")
     schema = entry.get("verificationSchema", 1)
-    require(type(schema) is int and schema in (1, 2), "Unknown internal candidate verification schema")
+    require(type(schema) is int and schema in (1, 2, 3), "Unknown internal candidate verification schema")
     if schema == 1:
         require("uiRegressionEvidence" not in entry and "uiRegressionReportSha256" not in entry,
-                "Quick UI receipt fields require verification schema 2")
-    if schema == 2 or "frontendEvidence" in entry or "frontendReportSha256" in entry:
+                "Quick UI receipt fields require verification schema 2 or 3")
+    if schema in (2, 3) or "frontendEvidence" in entry or "frontendReportSha256" in entry:
         relative = entry.get("frontendEvidence")
         require(isinstance(relative, str) and source_archive.safe_name(relative), "Invalid stored frontend evidence path")
         parts = PurePosixPath(relative).parts
@@ -267,14 +297,14 @@ def verify_stored(folder, entry):
         require(evidence.is_dir() and evidence.resolve() == evidence, "Missing or linked stored frontend evidence")
         require(verify_frontend_report(evidence, entry.get("desktopJarSha256")) == entry.get("frontendReportSha256"),
                 "Stored frontend report digest differs")
-        if schema == 2:
+        if schema in (2, 3):
             quick_relative = PurePosixPath(relative).with_name("ui-regression").as_posix()
             require(entry.get("uiRegressionEvidence") == quick_relative, "Invalid stored quick UI evidence path")
-            require(verify_quick_report(evidence.with_name("ui-regression"), allow_legacy=True) == entry.get("uiRegressionReportSha256"),
+            require(verify_quick_report(evidence.with_name("ui-regression"), allow_legacy=(schema == 2)) == entry.get("uiRegressionReportSha256"),
                     "Stored quick UI report digest differs")
 
 
-def build_internal(repo: Path, state: Path):
+def build_internal(repo: Path, state: Path, timing=None):
     repo, state = Path(repo).resolve(), Path(state).resolve()
     branch = trusted_branch(repo)
     require(not state.is_relative_to(repo), "Release state must be outside the development worktree")
@@ -319,35 +349,49 @@ def build_internal(repo: Path, state: Path):
             publish.mkdir(mode=0o700)
             snapshot = work/"source"
             archive = publish/"source.tar"
-            source_archive.write_source_archive(repo, archive, inputs)
-            trusted_branch(repo)
+            with (timing.phase("source.archive", parent="internal") if timing else nullcontext()):
+                source_archive.write_source_archive(repo, archive, inputs)
+                trusted_branch(repo)
             source_hash = sha(archive)
             snapshot.mkdir()
-            source_archive.unpack_source(archive, snapshot, source_hash)
+            with (timing.phase("source.unpack", parent="internal") if timing else nullcontext()):
+                source_archive.unpack_source(archive, snapshot, source_hash)
             version, base_code = version_properties(snapshot)
             previous_code = max((receipt(p/"candidate.json")["versionCode"] for p in internal.iterdir()
                                  if HASH.fullmatch(p.name) and p.is_dir()), default=0)
             code = max(base_code, previous_code + 1)
             require(0 < code <= 2_100_000_000, "Android internal versionCode exhausted")
             sealed_inputs = {name: record[0] for name, record in inputs.items()}
-            sealed_inputs.update(materialize_inputs(snapshot, repo))
+            with (timing.phase("source.materialize", parent="internal") if timing else nullcontext()):
+                sealed_inputs.update(materialize_inputs(snapshot, repo))
             env = build_environment(work, internal)
-            with (internal/"last-build.log").open("w", encoding="utf-8") as log:
-                gradle(snapshot, version, code, env, log)
+            with (timing.phase("gradle", parent="internal") if timing else nullcontext()):
+                log_path = internal/"last-build.log"
+                if timing is None:
+                    with log_path.open("w", encoding="utf-8") as log:
+                        gradle(snapshot, version, code, env, log)
+                else:
+                    gradle(snapshot, version, code, env, log_path, timing=timing)
             apk = source_layout(snapshot).apk(snapshot, "internal")
             distribution = source_layout(snapshot).distribution(snapshot)
             jar = distribution/"lib/desktop.jar"
-            source = verify_android_desktop(snapshot, apk, jar, version, code, env, sealed_inputs)
+            with (timing.phase("android.desktop.verify", parent="internal") if timing else nullcontext()):
+                source = verify_android_desktop(snapshot, apk, jar, version, code, env, sealed_inputs)
             attempts_dir = internal / "frontend-evidence" / candidate
             attempts_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
             attempt = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%dT%H%M%SZ-", time.gmtime()), dir=attempts_dir))
             frontend_evidence = attempt / "journey"
             frontend_evidence.mkdir(mode=0o700)
-            frontend_report_sha, quick_report_sha = verify_frontend(snapshot, distribution, frontend_evidence, env)
+            with (timing.phase("frontend.verify", parent="internal") if timing else nullcontext()):
+                if timing is None:
+                    frontend_report_sha, quick_report_sha = verify_frontend(snapshot, distribution, frontend_evidence, env)
+                else:
+                    frontend_report_sha, quick_report_sha = verify_frontend(snapshot, distribution, frontend_evidence, env, timing=timing)
             from windows_candidate import build_windows
             output = work/"windows"
             output.mkdir()
-            windows = Path(build_windows(snapshot, distribution, output, version, "internal", source_version=source)).resolve()
+            with (timing.phase("windows.build", parent="internal") if timing else nullcontext()):
+                windows = Path(build_windows(snapshot, distribution, output, version, "internal", source_version=source)).resolve()
             require(windows.is_relative_to(output) and windows.is_file() and windows.suffix.lower() == ".zip",
                     "Unexpected Windows candidate output")
             for name, (expected, _) in inputs.items():
@@ -359,7 +403,7 @@ def build_internal(repo: Path, state: Path):
                     "Quick UI report changed during the candidate build")
             proof = output/"windows-receipt.json"
             result = {"windowsReceiptSha256":sha(proof),"candidate":candidate,"versionName":version,"versionCode":code,"sourceVersion":source,
-                      "verificationSchema":2, "frontendEvidence":frontend_evidence.relative_to(internal).as_posix(),
+                      "verificationSchema":3, "frontendEvidence":frontend_evidence.relative_to(internal).as_posix(),
                       "frontendReportSha256":frontend_report_sha,
                       "uiRegressionEvidence":frontend_evidence.with_name("ui-regression").relative_to(internal).as_posix(),
                       "uiRegressionReportSha256":quick_report_sha,

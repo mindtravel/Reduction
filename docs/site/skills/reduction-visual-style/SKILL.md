@@ -1,6 +1,6 @@
 ---
 name: reduction-visual-style
-description: 提炼 Reduction 手机、桌面与项目主页的视觉系统：默认的黑白极简与原主题两套皮肤、颜色层级、字号、圆角、间距、主操作、焦点、响应式与无障碍。Use when designing or reviewing a Reduction page, card, README banner, project homepage, or any UI that should match the existing Reduction interface rather than inventing a new theme.
+description: 提炼 Reduction 当前皮肤、表单控件与页面布局的视觉规则，包含默认手写信笺、白色和黑色正式皮肤，以及用户在 2026-11-30 确认的纯色实线控件规范。Use when reviewing Reduction UI against the approved interface and visual references.
 ---
 
 # Reduction 视觉规范
@@ -22,16 +22,15 @@ description: 提炼 Reduction 手机、桌面与项目主页的视觉系统：�
 - 沿用项目 [MIT License](../../../../LICENSE)。界面截图与样式源码同属该仓库；第三方组件许可证见 [docs/overview/THIRD_PARTY.md](../../../overview/THIRD_PARTY.md)。
 - 本技能只做整理与预筛，不替人决定品牌方向、信息架构或发布范围。
 
-## 适用范围：原主题与默认极简
+## 当前皮肤与表单控件约定
 
-应用有两套皮肤，设置里的「界面皮肤」可切换，选择存在本机 `localStorage`：
+当前默认／回退皮肤为 `letter-paper`（手写信笺），正式目录还包含 `minimal`（白色主题）和 `classic`（黑色主题），另有 active 内测皮肤。[皮肤构建器](../../../../dev/build/build-skins.mjs)统一生成目录与资源；缺少所选皮肤时保留用户选择并临时回退，不把目录写死成两个值。
 
-- **黑白极简（minimal）是默认**。白底黑字：`--bg`/`--panel` 为 `#FFFFFF`，`--panel-2` 为 `#F4F4F4`，`--text` 为 `#111111`，`--muted` 为 `#666666`，`--border` 为 `rgba(0,0,0,.18)`；状态色改为灰阶，阴影去掉。控件圆角由 `skins.css` 覆盖为 `8px`，大麦克风 `12px`，底部面板 `12px 12px 0 0`。
-- **原主题（classic）** 才是下文第 1–7 节描述的黑底白字、暖色状态色与 `11–24px` 圆角层级。给默认界面做新页面时，先按极简的覆盖值；只有明确要还原原主题时，才用下表的深色令牌与分级圆角。
+2026-11-30 用户确认的[表单控件视觉约定](../../../plugin/skin/form-controls.md)及仓库内截图是当前依据：控件内部纯色、无装饰线与纹理，1px 实线，基础圆角 6px，贴边的 2px 键盘焦点（`outline-offset: -2px`），细 chevron。保留 minimal composer 8px、其他既有 16px 等特例；纸面装订线和正文引用线不属于控件内部，不随之删除。
 
-源码：`platform/android/src/main/assets/js/core/appearance.js:10–47`（默认 `minimal`，只有 `classic` / `minimal` 两值）、`platform/android/src/main/assets/index.html:10–22`（首帧前读取本机选择）、`platform/android/src/main/assets/css/skins.css:1–20`（两套皮肤说明与极简令牌）。
+配色继续跟随当前皮肤。下文含旧 Android assets 路径的行号与非表单组件数值记录历史布局；当前表单声明、焦点和截图以本节链接的约定、`plugin/skin/` 及共享表单 CSS 为准。
 
-## 1. 设计令牌（原主题）
+## 1. 配色参考（原主题历史记录）
 
 | 令牌 | 值 | 用途 | 源码 |
 | --- | --- | --- | --- |
@@ -53,7 +52,7 @@ description: 提炼 Reduction 手机、桌面与项目主页的视觉系统：�
 | 失败 / 危险 | `#C05050` | `platform/android/src/main/assets/css/app.css:123`、`:446` |
 | 就绪 / 冷状态 | `#8FA6C6`、`#9FB6D4` | `platform/android/src/main/assets/css/app.css:120`、`:177` |
 
-原则：黑底承托深灰面板，白色只给主文字与主操作，灰色承担层级。不要引入第二个高饱和主色；状态色面积要小，并同时给文字或形状。以上颜色与状态色用于原主题；默认黑白极简改成白底黑字与灰阶状态（见上一节），不要把这里的暖色和深色底当作默认。
+原则：黑底承托深灰面板，白色只给主文字与主操作，灰色承担层级。不要引入第二个高饱和主色；状态色面积要小，并同时给文字或形状。以上颜色与状态色用于原主题；白色主题（minimal）改成白底黑字与灰阶状态（见上一节），不要把这里的暖色和深色底当作默认。
 
 ## 2. 字体与排版
 
@@ -65,61 +64,57 @@ description: 提炼 Reduction 手机、桌面与项目主页的视觉系统：�
 
 ## 3. 圆角与间距（原主题）
 
-下表是原主题（classic）的分级圆角；默认黑白极简在 `skins.css` 里覆盖，见本节末。现有圆角是一组有层级的数值，不要所有元素都用一个值：
+表单控件以当前视觉约定为准。下表中的非表单组件数值是原主题（classic）的历史布局参考；不要把按钮、气泡与表单输入的圆角混为一条规则：
 
 | 场景 | 圆角 | 源码 |
 | --- | --- | --- |
 | Logo 方框 | `11px` | `platform/android/src/main/assets/css/app.css:286` |
 | 图标按钮、Toast、状态块 | `12px` | `platform/android/src/main/assets/css/app.css:308`、`:812` |
 | 胶囊标签 | `999px` | `platform/android/src/main/assets/css/app.css:95`、`:146` |
-| 输入框、主/次按钮、字段 | `13px` | `platform/android/src/main/assets/css/app.css:721`、`:748` |
+| 当前表单输入与下拉框 | `6px` 基础 token | `plugin/standard/ui/resources/css/text-field.css`、`plugin/skin/*/skin.json` |
+| 主/次按钮（历史参考） | `13px` | `platform/android/src/main/assets/css/app.css:748` |
 | 新建卡片虚线块、录音条 | `14px` | `platform/android/src/main/assets/css/app.css:1020`、`:634` |
-| 文本输入、发送/麦克风按钮 | `16px` | `platform/android/src/main/assets/css/app.css:575`、`:592` |
+| 底部 composer（minimal） | `8px` | `plugin/skin/minimal/skin.css` |
+| 底部 composer（classic、letter-paper 等） | `16px` | `plugin/standard/ui/resources/css/app.css` |
+| 发送／麦克风按钮（历史参考） | `16px` | `platform/android/src/main/assets/css/app.css:592` |
 | 消息气泡 | `18px` | `platform/android/src/main/assets/css/app.css:488` |
 | 空状态图标（`.empty-icon`）、底部面板 | `24px` | `platform/android/src/main/assets/css/app.css:395`、`:691` |
 
 间距以 `8 / 12 / 16 / 20 / 24` 为主；局部会用 `6 / 7 / 9 / 10 / 15 / 18` 做微调，`48` 多用于控件高度而不是间距。手机页边距常见 `20px`，卡片列表行内边距 `15px 0`；桌面面板页边距更小。源码：`platform/android/src/main/assets/css/app.css:1001`、`:1006`、`:1043`、`:1180`。不要用没有理由的随机值堆版式。
 
-默认「黑白极简」的圆角覆盖：`.logo`、`.icon-btn`、`.bubble`、`.text-input`、`.send-btn`、`.mic-btn`、`.sheet`、`.field input/select`、`.primary-btn`、`.secondary-btn`、`.toast`、`.message-menu`、`.card-new` 等为 `8px`；`.mic-btn.big` 为 `12px`；`.sheet` 为 `12px 12px 0 0`。间距不随皮肤变化。源码：`platform/android/src/main/assets/css/skins.css:164–191`。
+白色主题（minimal）的 composer 保留 `8px`，共享表单字段使用基础 `6px`。Logo、按钮、气泡和面板沿各自组件规则维护；不要把旧的 `.field input/select = 8px` 覆盖重新应用到当前控件。[当前 minimal 样式](../../../../plugin/skin/minimal/skin.css)
 
 ## 4. 主操作与次操作
 
 - 主操作：白底黑字。源码：`platform/android/src/main/assets/css/app.css:598`、`:754`。按钮高度 `46px`，圆角 `13px`，字重 `600–700`。
 - 次操作：透明或 `--panel` 底，细边框，文字为 `--text`。源码：`platform/android/src/main/assets/css/app.css:756–760`。
 - 文本操作：无边框、`--muted` 或白色，最小点击区建议 `28–40px`。源码：`platform/android/src/main/assets/css/app.css:653`、`:1038`。
-- 禁用态用透明度，不换颜色语义：`opacity: 0.35`。源码：`platform/android/src/main/assets/css/app.css:599`。
+- `opacity: 0.35` 是历史按钮禁用样式记录，不是表单控件规则。当前表单使用皮肤的禁用底色、文字和边框，保持文字可读。
 - 危险操作不靠红色大面积铺底；现有界面用文字色或细边框表达。源码：`platform/android/src/main/assets/css/app.css:653`、`:660`。
 - 同一屏最多一个实心白主操作。其他操作降为描边、文本或图标。
-- 默认黑白极简把主操作反转为黑底白字（`--text` 作背景、`--bg` 作文字），同一屏仍最多一个实心主操作。
+- 白色主题（minimal）把主操作反转为黑底白字（`--text` 作背景、`--bg` 作文字），同一屏仍最多一个实心主操作。
 
 ## 5. 焦点与键盘
 
-现有界面已有局部焦点样式：
-
-- 文本输入聚焦时边框变亮：`border-color: rgba(255,255,255,0.55)`。源码：`platform/android/src/main/assets/css/app.css:585`。
-- 文件夹菜单按钮：`outline:1px solid currentColor; outline-offset:-2px`。源码：`platform/android/src/main/assets/css/app.css:1296`。
-- 导出选择器：`focus-within` 显示轮廓。源码：`platform/android/src/main/assets/css/app.css:1300`。
-
-新页面建议统一为：
+当前表单控件的焦点跟随皮肤 `--field-focus`，不得使用固定白色圈、分离的外圈或额外圆角覆盖。共享规则为：
 
 ```css
-:focus-visible {
-  outline: 2px solid #FFFFFF;
-  outline-offset: 3px;
-  border-radius: 4px;
+:where(textarea, input:not([type]),
+  input:is([type=text], [type=search], [type=email], [type=url],
+    [type=tel], [type=password], [type=number]), select):focus-visible {
+  outline: 2px solid var(--field-focus);
+  outline-offset: -2px;
 }
 ```
 
-规则：
+轮廓保留组件原有圆角，贴着控件边缘成单圈。`:focus` 的边框颜色也可响应鼠标焦点；可见键盘焦点由 `:focus-visible` 维护。非表单按钮和菜单保持各自可访问焦点行为，不套用旧的通用外扩示例。[共享实现](../../../../plugin/standard/ui/resources/css/text-field.css)
 
-1. 只用 `:focus-visible` 做键盘焦点，避免鼠标点击也出现强轮廓。
-2. 焦点环不能被 `overflow: hidden` 裁掉；给父级留出至少 `3px` 空间。
-3. 不移除默认 outline 而不提供替代。
-4. 图标按钮必须有可读名称：`aria-label` 或可见文字。
-5. 交互顺序跟随 DOM；不要用正数 `tabindex`。
-6. 跳过链接放在页面最前，聚焦时可见。
-
-默认黑白极简是白底，建议里的 2px 白色焦点环改用自己的深色（如 `#111111`）；白色环只用于原主题的深色底。
+1. 不隐藏焦点以换取简洁，键盘轮廓必须完整可辨。
+2. 输入框内部保持纯色，不为焦点加装饰线或纹理。
+3. 普通态截图先移走焦点并等待两帧；记录 `activeElement` 与 `:focus-visible`，不把光标所在输入框标成普通态。
+4. 图标按钮使用 `aria-label` 或可见文字提供可读名称。
+5. 交互顺序跟随 DOM，不使用正数 `tabindex`。
+6. 跳过链接聚焦时可见，系统高对比度行为应被保留。
 
 ## 6. 层级与布局
 
@@ -128,7 +123,7 @@ description: 提炼 Reduction 手机、桌面与项目主页的视觉系统：�
 - 阴影只给浮层：菜单 `0 16px 40px rgba(0,0,0,.45)`，Toast `0 12px 32px rgba(0,0,0,.4)`。源码：`platform/android/src/main/assets/css/app.css:944`、`:818`。
 - 页面主体不要用大面积渐变或发光。项目主页可在背景加极低透明度的径向光，正文仍保持黑底。
 - 桌面分屏：对话与卡片并排，卡片可单独占满；手机保留两个页签。源码：`platform/android/src/main/assets/css/app.css:985–986`、`platform/windows/resources/desktop.css:46–51`。
-- 默认黑白极简把层级反过来：白底 `#FFFFFF`、悬停 `#F4F4F4`、边框 `rgba(0,0,0,.18)`；留白与字重仍然优先于装饰。
+- 白色主题（minimal）把层级反过来：白底 `#FFFFFF`、悬停 `#F4F4F4`、边框 `rgba(0,0,0,.18)`；留白与字重仍然优先于装饰。
 
 ## 7. 状态与反馈
 
@@ -143,7 +138,7 @@ description: 提炼 Reduction 手机、桌面与项目主页的视觉系统：�
   项目主页里的 GIF 不用隐藏，换成同尺寸的静态首帧（`docs/site/assets/opening-first.png`），仍然交代画面内容。
 - 错误提示写清“哪一步失败、能做什么”，不要只换颜色。
 - 链接、按钮、状态都要有文字；不要用颜色作为唯一信息。
-- 默认黑白极简把状态色改为灰阶（见 `skins.css` 里的 `.run-dot`、`.pc-pill`、`.tool-dot` 等覆盖），仍然同时给文字或形状。
+- 白色主题（minimal）把状态色改为灰阶（见 `skins.css` 里的 `.run-dot`、`.pc-pill`、`.tool-dot` 等覆盖），仍然同时给文字或形状。
 
 ## 8. 响应式
 
@@ -167,10 +162,10 @@ description: 提炼 Reduction 手机、桌面与项目主页的视觉系统：�
 
 ## 10. 自检清单
 
-- [ ] 原主题：底色是纯黑或近黑；默认极简：底色是纯白或近白，面板不比主文字更亮。
+- [ ] 原主题：底色是纯黑或近黑；白色主题（minimal）：底色是纯白或近白，面板不比主文字更亮。
 - [ ] 全页只有一个实心白主操作。
-- [ ] 灰色文字对比度足够；`#8A8A8A`（原主题）或 `#666666`（默认极简）只用于辅助信息。
-- [ ] 圆角来自 11/12/13/14/16/18/24 这组值（原主题）；默认黑白极简用 8px，大麦克风与底部面板 12px。
+- [ ] 灰色文字对比度足够；`#8A8A8A`（原主题）或 `#666666`（白色主题（minimal））只用于辅助信息。
+- [ ] 表单使用纯色、1px 实线、基础 6px；composer 保留 minimal 8px、其他既有 16px 特例；键盘焦点为 2px／-2px 贴边单圈。
 - [ ] 间距来自 8/12/16/18/20/24/32/48。
 - [ ] 键盘 Tab 能到所有交互元素，焦点环可见。
 - [ ] 图标按钮有 `aria-label`；图片有 `alt`。
@@ -195,12 +190,12 @@ description: 提炼 Reduction 手机、桌面与项目主页的视觉系统：�
 | Toast | `platform/android/src/main/assets/css/app.css:804–821` |
 | 页签 | `platform/android/src/main/assets/css/app.css:968–983` |
 | 卡片行与新建 | `platform/android/src/main/assets/css/app.css:997–1026` |
-| 焦点样式 | `platform/android/src/main/assets/css/app.css:585`、`:1296`、`:1300` |
+| 当前表单描边与焦点 | `plugin/standard/ui/resources/css/text-field.css` |
 | 减少动效 | `platform/android/src/main/assets/css/app.css:1121–1123` |
 | 桌面布局 | `platform/windows/resources/desktop.css:1–58` |
 | 短窗口桌面（页签 14px） | `platform/windows/resources/desktop.css:60–68`，条件 `max-height: 600px` |
 | 项目主页 | `docs/site/index.html`、`docs/site/styles.css` |
-| 皮肤切换与默认极简 | `platform/android/src/main/assets/js/core/appearance.js:10–47`、`platform/android/src/main/assets/index.html:10–22`、`platform/android/src/main/assets/css/skins.css:1–20`、`:164–191` |
+| 当前皮肤目录与回退 | `dev/build/build-skins.mjs`、`plugin/standard/ui/resources/js/core/appearance.js`、`plugin/standard/ui/resources/index.template.html` |
 | 空状态图标 | `platform/android/src/main/assets/css/app.css:392–402`、`platform/android/src/main/assets/index.html:96–100` |
 | 产品说明 | `README.md:16–27`、`:44–63` |
 | 安装与数据 | `docs/dev/DEVELOPMENT.md:93–99`、`README.md:98–105` |

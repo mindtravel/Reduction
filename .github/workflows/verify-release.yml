@@ -19,7 +19,7 @@ jobs:
       - run: node dev/checks/support/check-layout.mjs
       - run: node --test dev/checks/support/repository.test.mjs dev/checks/support/check-layout.test.mjs
       - run: node --test dev/checks/integration/module-boundaries.test.mjs
-      - run: node --test dev/checks/support/model/model.test.mjs dev/checks/support/model/documented-machine.test.mjs
+      - run: npm run test:components --prefix dev/checks
   docs:
     name: Documentation build and navigation
     runs-on: ubuntu-24.04
@@ -38,38 +38,6 @@ jobs:
       - run: npm --prefix dev/docs-site test
         env:
           CHROME_PATH: /usr/bin/google-chrome
-  card:
-    name: CARD standalone contracts
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: dev/checks/package-lock.json
-      - uses: gradle/actions/setup-gradle@v4
-      - run: npm ci --prefix dev/checks --ignore-scripts --no-audit --no-fund
-      - run: bash gradlew :plugin:standard:cards:format:standaloneCheck
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: card-contracts
-          path: |
-            plugin/standard/cards/format/build/card-suite/browser.xml
-            plugin/standard/cards/format/build/card-suite/routes.svg
-            plugin/standard/cards/format/build/card-suite/routes.json
-            plugin/standard/cards/format/build/card-suite/routes.png
-            plugin/standard/cards/format/build/card-suite/performance.json
-            plugin/standard/cards/format/build/test-results/test/*.xml
-          if-no-files-found: warn
   ui-interactions:
     name: UI interaction contracts
     runs-on: windows-latest
@@ -125,7 +93,68 @@ jobs:
           name: ui-regression-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/ui-regression
           if-no-files-found: warn
+  build-freeze:
+    name: Compile and freeze release inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            dev/build/activity-view/package-lock.json
+            dev/checks/package-lock.json
+      - uses: gradle/actions/wrapper-validation@v4
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare Android inputs
+        run: |
+          set -euo pipefail
+          SDKMANAGER="${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+          bash dev/build/models/fetch-models.sh
+      - name: Compile release inputs without running behavior gates
+        run: bash gradlew :compileCiInputs
+      - name: Compile debug and instrumentation inputs with the no-update property
+        run: bash gradlew -PupdateManifestUrl= :compileCiDebugInputs
+      - name: Freeze the compiled inputs and validate the JAR manifest
+        run: python3 dev/release/source_archive.py --distribution platform/windows/build/install/reduction --output dist/verification-inputs
+      - name: Record the producer run and every sealed digest
+        run: |
+          python3 dev/release/ci_pipeline.py producer \
+            --inputs dist/verification-inputs \
+            --debug-apk platform/android/build/outputs/apk/debug/android-debug.apk \
+            --test-apk platform/android/build/outputs/apk/androidTest/debug/android-debug-androidTest.apk \
+            --output dist/ci-receipt.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-producer-receipt
+          path: dist/ci-receipt.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verification-inputs
+          path: dist/verification-inputs
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-ui-test-apks
+          path: |
+            platform/android/build/outputs/apk/debug/android-debug.apk
+            platform/android/build/outputs/apk/androidTest/debug/android-debug-androidTest.apk
+          if-no-files-found: error
   linux:
+    name: Linux host, frontend and shared behavior
+    needs: build-freeze
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -147,13 +176,12 @@ jobs:
             dev/checks/package-lock.json
       - uses: gradle/actions/wrapper-validation@v4
       - uses: gradle/actions/setup-gradle@v4
-      - name: Prepare Android inputs
+      - name: Prepare Android SDK
         run: |
           set -euo pipefail
           SDKMANAGER="${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
-          bash dev/build/models/fetch-models.sh
       - name: Prepare verified Caddy for publication integration tests
         run: |
           set -euo pipefail
@@ -163,23 +191,40 @@ jobs:
           mkdir -p "$RUNNER_TEMP/reduction-caddy"
           tar -xzf "$archive" -C "$RUNNER_TEMP/reduction-caddy" caddy
           echo "REDUCTION_TEST_CADDY=$RUNNER_TEMP/reduction-caddy/caddy" >> "$GITHUB_ENV"
-      - name: Verify and build JVM and Android
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-producer-receipt
+          path: sealed
+      - uses: actions/download-artifact@v4
+        with:
+          name: verification-inputs
+          path: inputs
+      - name: Verify and restore the sealed producer inputs
+        run: |
+          python3 dev/release/ci_pipeline.py consumer --receipt sealed/ci-receipt.json \
+            --artifact inputs.json=inputs/inputs.json \
+            --artifact source.tar=inputs/source.tar \
+            --artifact desktop.tar=inputs/desktop.tar
+          tar -xf inputs/source.tar
+          tar -xf inputs/desktop.tar
+      - name: Verify and build JVM and Android behavior
         run: |
           python3 -m unittest discover -s dev/release -p 'test_*.py'
           python3 -m unittest discover -s services/account/deploy -p 'test_*.py'
           python3 -m unittest discover -s dev/maintenance -p 'test_*.py'
-          bash gradlew :verifyRelease :platform:android:assembleRelease :platform:windows:installDist
-          bash gradlew -PupdateManifestUrl= :platform:android:assembleDebug :platform:android:assembleDebugAndroidTest
+          bash gradlew :verifyRelease
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: android-ui-test-apks
+          name: card-contracts
           path: |
-            platform/android/build/outputs/apk/debug/android-debug.apk
-            platform/android/build/outputs/apk/androidTest/debug/android-debug-androidTest.apk
-          retention-days: 2
-          if-no-files-found: error
-      - name: Verify the CARD public export lifecycle
-        run: bash gradlew :platform:windows:cardLifecycleCheck
+            plugin/standard/cards/format/build/card-suite/browser.xml
+            plugin/standard/cards/format/build/card-suite/routes.svg
+            plugin/standard/cards/format/build/card-suite/routes.json
+            plugin/standard/cards/format/build/card-suite/routes.png
+            plugin/standard/cards/format/build/card-suite/performance.json
+            plugin/standard/cards/format/build/test-results/test/*.xml
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -208,7 +253,7 @@ jobs:
         if: ${{ !cancelled() && steps.browser-deps.outcome == 'success' }}
         env:
           CHROME_PATH: /usr/bin/google-chrome
-          REDUCTION_TEST_LIBRARY: ${{ github.workspace }}/platform/windows/build/install/reduction/lib
+          REDUCTION_TEST_LIBRARY: ${{ github.workspace }}/distribution/lib
           REDUCTION_UI_EVIDENCE: ${{ runner.temp }}/frontend-journey-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           export REDUCTION_TEST_JAVA="$JAVA_HOME/bin/java"
@@ -222,22 +267,25 @@ jobs:
           name: frontend-journey-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/frontend-journey-${{ github.run_id }}-${{ github.run_attempt }}
           if-no-files-found: ignore
-      - name: Freeze the compiled inputs
-        run: python3 dev/release/source_archive.py --distribution platform/windows/build/install/reduction --output dist/verification-inputs
-      - uses: actions/upload-artifact@v4
-        with:
-          name: verification-inputs
-          path: dist/verification-inputs
   android-webview:
-    needs: linux
+    needs: build-freeze
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
+          name: ci-producer-receipt
+          path: sealed
+      - uses: actions/download-artifact@v4
+        with:
           name: android-ui-test-apks
           path: apks
+      - name: Verify the sealed WebView APKs
+        run: |
+          python3 dev/release/ci_pipeline.py consumer --receipt sealed/ci-receipt.json \
+            --artifact debug.apk=apks/debug/android-debug.apk \
+            --artifact androidTest.apk=apks/androidTest/debug/android-debug-androidTest.apk
       - name: Allow emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -270,10 +318,25 @@ jobs:
           if-no-files-found: warn
   android-update:
     name: Android in-app update
+    needs: build-freeze
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-producer-receipt
+          path: sealed
+      - uses: actions/download-artifact@v4
+        with:
+          name: verification-inputs
+          path: inputs
+      - name: Restore the same sealed source for the update journey
+        run: |
+          python3 dev/release/ci_pipeline.py consumer --receipt sealed/ci-receipt.json \
+            --artifact inputs.json=inputs/inputs.json \
+            --artifact source.tar=inputs/source.tar
+          tar -xf inputs/source.tar
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -300,28 +363,23 @@ jobs:
           name: android-update-evidence
           path: ${{ runner.temp }}/android-update
           if-no-files-found: warn
-  windows:
-    needs: linux
+  windows-build:
+    needs: build-freeze
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-producer-receipt
+          path: sealed
       - uses: actions/download-artifact@v4
         with:
           name: verification-inputs
           path: inputs
-      - name: Restore identical inputs
-        shell: pwsh
-        run: |
-          $receipt = Get-Content inputs/inputs.json -Raw | ConvertFrom-Json
-          foreach ($name in 'source.tar','desktop.tar') {
-            if ((Get-FileHash "inputs/$name").Hash -ine $receipt.$name) { throw "Input artifact differs: $name" }
-            tar -xf "inputs/$name"
-            if ($LASTEXITCODE) { throw 'Could not unpack inputs.' }
-          }
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -r dev/release/windows-runtime-requirements.txt
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -329,6 +387,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Restore identical sealed inputs
+        shell: pwsh
+        run: |
+          python dev/release/ci_pipeline.py consumer --receipt sealed/ci-receipt.json --artifact inputs.json=inputs/inputs.json --artifact source.tar=inputs/source.tar --artifact desktop.tar=inputs/desktop.tar
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          tar -xf inputs/source.tar
+          if ($LASTEXITCODE) { throw 'Could not unpack source inputs.' }
+          tar -xf inputs/desktop.tar
+          if ($LASTEXITCODE) { throw 'Could not unpack desktop inputs.' }
+      - run: python -m pip install -r dev/release/windows-runtime-requirements.txt
       - name: Verify pen input and annotation Skill together
         shell: pwsh
         run: |
@@ -337,28 +405,31 @@ jobs:
           node --test dev/checks/platform/windows/pen-annotation-native.mjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node --test dev/checks/platform/windows/pen-annotation-host.mjs
-      - name: Build and verify the Windows candidate
+      - name: Build the single final Windows ZIP
         shell: pwsh
         run: |
-          $version = (Get-Content version.properties | Where-Object { $_ -like 'versionName=*' }).Split('=')[1]
+          $version = (Get-Content dev/release/version.properties | Where-Object { $_ -like 'versionName=*' }).Split('=')[1]
           ./dev/release/build-windows-package.ps1 -Version $version -JavaRuntime $env:JAVA_HOME -Distribution distribution -OutputDir candidate
           $package = (Get-ChildItem candidate -Filter '*.zip').FullName
-          ./dev/checks/platform/windows/windows-contracts.ps1 -Package $package -EvidenceDir evidence -Suite Package
+          python dev/release/ci_pipeline.py windows-build --producer sealed/ci-receipt.json --zip "$package" --output candidate/windows-build.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-candidate
-          path: candidate/*.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-package-evidence
           path: |
-            evidence/package.json
-            evidence/card-exports/**/exports.json
-  windows-interactive:
-    needs: windows
+            candidate/*.zip
+            candidate/windows-build.json
+          if-no-files-found: error
+  windows-package:
+    needs: windows-build
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-producer-receipt
+          path: sealed
       - uses: actions/download-artifact@v4
         with:
           name: verification-inputs
@@ -367,13 +438,78 @@ jobs:
         with:
           name: windows-candidate
           path: candidate
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify the same sealed source and final ZIP
+        shell: pwsh
+        run: |
+          python dev/release/ci_pipeline.py consumer --receipt sealed/ci-receipt.json --artifact inputs.json=inputs/inputs.json --artifact source.tar=inputs/source.tar
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          tar -xf inputs/source.tar
+          if ($LASTEXITCODE) { throw 'Could not unpack source inputs.' }
+          $package = (Get-ChildItem candidate -Filter '*.zip').FullName
+          python dev/release/ci_pipeline.py windows-consumer --zip "$package" --build-receipt candidate/windows-build.json --producer sealed/ci-receipt.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Verify the Package contracts on the same final ZIP
+        shell: pwsh
+        run: |
+          $package = (Get-ChildItem candidate -Filter '*.zip').FullName
+          ./dev/checks/platform/windows/windows-contracts.ps1 -Package $package -EvidenceDir evidence -Suite Package
+          python dev/release/ci_pipeline.py windows-contract --receipt evidence/package.json --suite Package --zip "$package" --build-receipt candidate/windows-build.json --producer sealed/ci-receipt.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-package-evidence
+          path: |
+            evidence/package.json
+            evidence/card-exports/**/exports.json
+  windows-interactive:
+    needs: windows-build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-producer-receipt
+          path: sealed
+      - uses: actions/download-artifact@v4
+        with:
+          name: verification-inputs
+          path: inputs
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-candidate
+          path: candidate
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify the same sealed source and final ZIP
+        shell: pwsh
+        run: |
+          python dev/release/ci_pipeline.py consumer --receipt sealed/ci-receipt.json --artifact inputs.json=inputs/inputs.json --artifact source.tar=inputs/source.tar
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          tar -xf inputs/source.tar
+          if ($LASTEXITCODE) { throw 'Could not unpack source inputs.' }
+          $package = (Get-ChildItem candidate -Filter '*.zip').FullName
+          python dev/release/ci_pipeline.py windows-consumer --zip "$package" --build-receipt candidate/windows-build.json --producer sealed/ci-receipt.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Verify the same shell on Explorer
         shell: pwsh
         run: |
-          $receipt = Get-Content inputs/inputs.json -Raw | ConvertFrom-Json
-          if ((Get-FileHash inputs/source.tar).Hash -ine $receipt.'source.tar') { throw 'Input artifact differs.' }
-          tar -xf inputs/source.tar
-          if ($LASTEXITCODE) { throw 'Could not unpack inputs.' }
+          $package = (Get-ChildItem candidate -Filter '*.zip').FullName
           $session = (Get-Process -Id $PID).SessionId
           if (!(Get-Process explorer -ErrorAction SilentlyContinue | Where-Object SessionId -eq $session)) {
             Start-Process explorer.exe -WindowStyle Hidden
@@ -382,39 +518,53 @@ jobs:
               Start-Sleep -Milliseconds 500
             }
           }
-          ./dev/checks/platform/windows/windows-contracts.ps1 -Package (Get-ChildItem candidate -Filter '*.zip').FullName -EvidenceDir evidence -Suite Interactive
+          ./dev/checks/platform/windows/windows-contracts.ps1 -Package $package -EvidenceDir evidence -Suite Interactive
+          python dev/release/ci_pipeline.py windows-contract --receipt evidence/interactive.json --suite Interactive --zip "$package" --build-receipt candidate/windows-build.json --producer sealed/ci-receipt.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-interactive-evidence
           path: evidence/interactive.json
   verified:
-    needs: [model-testing, docs, card, ui-interactions, ui, linux, android-webview, android-update, windows, windows-interactive]
+    needs: [model-testing, docs, ui-interactions, ui, build-freeze, linux, android-webview, android-update, windows-build, windows-package, windows-interactive]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Require every verification job to succeed
-        env:
-          DEPENDENCIES: ${{ toJSON(needs) }}
-        run: |
-          ruby -ryaml -rjson - <<'RUBY'
-          jobs = YAML.safe_load_file('.github/workflows/verify-release.yml').fetch('jobs').keys
-          expected = jobs - [ENV.fetch('GITHUB_JOB')]
-          results = JSON.parse(ENV.fetch('DEPENDENCIES')).transform_values { |job| job.fetch('result') }
-          missing = expected - results.keys
-          abort "Missing from verified.needs: #{missing.join(', ')}" unless missing.empty?
-          failed = results.reject { |_, result| result == 'success' }
-          abort "Unsuccessful checks: #{failed}" unless failed.empty?
-          RUBY
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Record dependency results
+        env:
+          DEPENDENCIES: ${{ toJSON(needs) }}
+        run: printf '%s' "$DEPENDENCIES" > dependencies.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-producer-receipt
+          path: sealed
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-candidate
+          path: candidate
       - uses: actions/download-artifact@v4
         with:
           pattern: windows-*-evidence
           path: evidence
           merge-multiple: true
-      - run: python3 dev/release/verify_windows_receipts.py evidence/package.json evidence/interactive.json --output evidence/verified.json
+      - name: Require the complete union and the verified final ZIP
+        env:
+          GITHUB_JOB: ${{ github.job }}
+        run: |
+          python3 dev/release/ci_pipeline.py final \
+            --workflow .github/workflows/verify-release.yml \
+            --needs dependencies.json \
+            --current-job "$GITHUB_JOB" \
+            --producer sealed/ci-receipt.json \
+            --build-receipt candidate/windows-build.json \
+            --zip candidate \
+            --package evidence/package.json \
+            --interactive evidence/interactive.json \
+            --output evidence/verified.json
       - uses: actions/upload-artifact@v4
         with:
           name: windows-verification

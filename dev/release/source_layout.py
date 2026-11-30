@@ -6,6 +6,19 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
+VERSION_FILE = "dev/release/version.properties"
+
+
+def version_file(root):
+    """Use the version file actually present in this checkout or sealed snapshot."""
+    root = Path(root)
+    for name in (VERSION_FILE, "version.properties"):
+        path = root / name
+        if path.exists() or path.is_symlink():
+            return path
+    return root / VERSION_FILE
+
+
 @dataclass(frozen=True)
 class SourceLayout:
     name: str
@@ -35,8 +48,20 @@ class SourceLayout:
 
     @property
     def recovery_source(self):
-        return self.windows + ("/src/WindowsLibraryRecovery.kt" if self.standard else
+        return self.windows + ("/src/host/WindowsLibraryRecovery.kt" if self.standard else
                                "/src/main/kotlin/com/mindtravel/reduction/desktop/WindowsLibraryRecovery.kt")
+
+    def recorded_recovery_source(self, records):
+        """Choose the exact helper named by the JAR, never by checkout file existence."""
+        allowed = {self.recovery_source}
+        if self.standard:
+            allowed.add(self.windows + "/src/WindowsLibraryRecovery.kt")
+        supported = {layout.recovery_source for layout in (STANDARD, GROUPED, LEGACY)}
+        supported.add(STANDARD.windows + "/src/WindowsLibraryRecovery.kt")
+        helpers = [name for name in records if name in supported]
+        if len(helpers) != 1 or helpers[0] not in allowed:
+            raise ValueError("Desktop manifest must identify exactly one recovery helper for " + self.name)
+        return helpers[0]
 
     def native_source(self, name):
         return self.windows + ("/native/" if self.standard and name.endswith(".cs") else "/") + name

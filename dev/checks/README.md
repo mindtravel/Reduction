@@ -6,8 +6,10 @@
 
 ```text
 dev/checks/
-├─ shared/<模块>/       共享代码的脚本测试
-├─ device/<设备>/       设备宿主与原生验收
+├─ platform/<设备>/     平台宿主与原生验收
+├─ runtime/<模块>/      运行机制与公共边界的脚本测试
+├─ data/<模块>/         存储、文件与同步验收
+├─ logging/<模块>/      诊断与审计验收
 ├─ plugin/<模块>/       插件、提示词和 harness 验收
 ├─ services/<服务>/     服务的外部验收脚本（按需增加）
 ├─ dev/<工具模块>/      构建工具、开发工具或兼容夹具的验收
@@ -49,7 +51,7 @@ Node 依赖只在 `dev/checks` 安装；运行 owner 目录下的脚本时会使
 
 ## 稳定定位仓库
 
-脚本通过 [repository.cjs](support/repository.cjs) 从自身文件向上定位仓库。定位依据是同时存在的 `settings.gradle.kts` 和 `version.properties`，因此解包后的冻结源码无需 `.git`，也无需从仓库根目录启动。
+脚本通过 [repository.cjs](support/repository.cjs) 从自身文件向上定位仓库。定位依据是同时存在的 `settings.gradle.kts` 和 `dev/release/version.properties`（旧封存源码兼容根目录 `version.properties`），因此解包后的冻结源码无需 `.git`，也无需从仓库根目录启动。
 
 ```js
 import {repositoryRoot} from '../../support/repository.cjs';

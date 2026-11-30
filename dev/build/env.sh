@@ -1,8 +1,11 @@
-# Sourced by every script here. Reads what is particular to this machine and its owner from local.env,
-# a file beside the README that is never committed: where the toolchain is, and where updates are published.
-# See local.env.example.
+# Shared build environment. Machine-specific settings stay in ignored dev/local/local.env.
+# See dev/local/local.env.example. Existing checkouts may still use the former root location.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-[ -f "$ROOT/local.env" ] && . "$ROOT/local.env"
+if [ -f "$ROOT/dev/local/local.env" ]; then
+  . "$ROOT/dev/local/local.env"
+elif [ -f "$ROOT/local.env" ]; then
+  . "$ROOT/local.env"
+fi
 [ -n "${JAVA_HOME:-}" ] && export JAVA_HOME && export PATH="$JAVA_HOME/bin:$PATH"
 [ -n "${ANDROID_HOME:-}" ] && export ANDROID_HOME && export ANDROID_SDK_ROOT="$ANDROID_HOME"
 # Gradle: the one named in local.env, else the wrapper that comes with the sources.

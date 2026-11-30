@@ -36,11 +36,10 @@ export async function checkOrderMaterials(phone, until, lab, workspace) {
     const content='#runRows .chief-content';
     const has=text=>phone('document.querySelector('+JSON.stringify(content)+')?.innerText.includes('+JSON.stringify(text)+')');
     await click('#openChief');
-    await click('.task-inbox > summary');
-    await click('.task-inbox button[aria-label="回答：测试工单资料"]');
-    await until('paired phone rendered stored question',()=>phone('document.querySelector("dialog[open] textarea")?.getAttribute("aria-label")==="你的回答"'));
-    await click('dialog[open] button','关闭');
-    await click('.task-inbox > summary');
+    await click('#userQuestionButton');
+    await until('paired phone selected stored question',()=>phone('(()=>{const select=document.querySelector("#userQuestionPopover .question-select");const option=select&&[...select.options].find(option=>option.textContent.includes("测试工单资料"));if(!option)return false;select.value=option.value;select.dispatchEvent(new Event("change",{bubbles:true}));return true;})()'));
+    await until('paired phone rendered stored question',()=>phone('document.querySelector("#userQuestionPopover[open] textarea")?.getAttribute("aria-label")==="你的回答"'));
+    await click('#userQuestionPopover .question-close');
     await until('paired Android opened the witness workspace',()=>phone(`(()=>{
       const crumb=document.querySelector('#runRows[data-screen="tasks"] button[aria-current="page"]');
       if(crumb?.textContent===${JSON.stringify(project)})return true;
@@ -56,7 +55,7 @@ export async function checkOrderMaterials(phone, until, lab, workspace) {
       return true;
     })()`));
     await click(content+' [data-task-kind="order"] strong',title);
-    await until('order confirmation form',()=>has('符合要求'));
+    await until('order confirmation entry',()=>phone('Boolean(document.querySelector("#runRows .chief-content .question-entry")?.getClientRects().length)'));
     assert.equal(await has('验收条件：'),false);
     assert(await has(summary),'A concrete finding must be visible before opening evidence');
     await click(content+' summary','查看依据');
@@ -72,7 +71,9 @@ export async function checkOrderMaterials(phone, until, lab, workspace) {
     assert.equal(await has('通过验收'),false);
     assert.equal(db.prepare('SELECT received FROM chief_report WHERE ticket=?').get(ticket).received,0);
     assert.equal(db.prepare('SELECT count(*) AS n FROM chief_report_page WHERE ticket=?').get(ticket).n,0);
-    await click(content+' button','符合要求');
+    await click(content+' .question-entry');
+    await until('same order in the shared question popover',()=>phone('(()=>{const form=document.querySelector("#userQuestionPopover[open] .user-question");if(!form)return false;const id=JSON.parse(form.dataset.questionId);return id[0]==='+JSON.stringify(project)+'&&id[1]==='+JSON.stringify(order)+';})()'));
+    await click('#userQuestionPopover[open] button','符合要求');
     await until('review decision from the paired phone',()=>has('已通过验收'));
     const saved=db.prepare('SELECT decision FROM order_review WHERE ticket=? AND revision=?').get(ticket,revision);
     assert.equal(saved.decision,'accepted');

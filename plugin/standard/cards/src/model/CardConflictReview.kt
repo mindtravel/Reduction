@@ -1,20 +1,17 @@
-package com.mindtravel.reduction.feature.chat.model
+package com.mindtravel.reduction.feature.cards.model
 
 import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.model.chat.*
+import com.mindtravel.reduction.harness.loop.ModelResponseCollector
+import com.mindtravel.reduction.model.chat.ChatMessage
+import com.mindtravel.reduction.model.chat.ModelInput
+import com.mindtravel.reduction.model.chat.Role
 
 /** Read-only review of conflicting public text. The caller alone can persist a decision. */
-fun reviewCardConflict(model: ChatGateway, settings: AppSettings, differences: String): String {
-    val summary = StringBuilder()
+fun reviewCardConflict(sessions: CardModelSessionFactory, settings: AppSettings, differences: String): String {
     val prompt = com.mindtravel.reduction.harness.prompts.PromptPack.resource("workflow/card-conflict").body
-    model.stream(ChatRequest(settings.assistantApi?.key.orEmpty(),settings.assistantModel,listOf(ChatMessage(Role.SYSTEM,prompt),
-        ChatMessage(Role.USER,differences)),emptyList(),0.0, modelPlugin = settings.assistantProfile, apiBase = settings.assistantApi?.baseUrl.orEmpty(),
-        pluginOptions = settings.assistantApi?.pluginOptions ?: ModelPluginOptions())) {
-        when(it) {
-            is ChatStreamEvent.Content -> summary.append(it.text)
-            is ChatStreamEvent.Failure -> error(it.message)
-            else -> Unit
-        }
+    val summary = sessions.open(settings).use { session ->
+        ModelResponseCollector.collect(session, ModelInput(listOf(ChatMessage(Role.SYSTEM, prompt),
+            ChatMessage(Role.USER, differences)), emptyList(), 0.0)).content
     }
-    return summary.toString().trim().ifEmpty { "请核对下面两种修改。" }
+    return summary.trim().ifEmpty { "请核对下面两种修改。" }
 }

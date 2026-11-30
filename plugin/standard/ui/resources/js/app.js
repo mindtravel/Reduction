@@ -1,5 +1,5 @@
 import { fitTextArea } from './components/text-field.js';
-import { decodeVoice, decodePublication } from "./core/host-payload.js";
+import { decodeVoice } from "./core/host-payload.js";
 import { bindNativeEvents } from './core/native-events.js';
 import * as pictures from './features/chat/pictures.js';
 import { callBridge } from './core/bridge.js';
@@ -25,6 +25,7 @@ restoreTextSize();
 window.addEventListener('keydown', resizeText, true);
 
 let lastPcWorkspaceConnection;
+let incomingReplyOrigin = '';
 
 window.Native = bindNativeEvents({
   onAppearanceChanged(json) { restoreAppearance(json); },
@@ -64,18 +65,16 @@ window.Native = bindNativeEvents({
   },
 
   onStatus(id, status) {
-    if (status === '识别中') ui.setStatus('识别中…');
-    else if (status === '思考中') ui.setStatus('思考中…');
-    else ui.setStatus(status);
+    chat.handleStatus(id, status);
   },
 
   onReplyBegin(id, text) {
     composerHistoryChanged = true;
-    chat.handleBegin(id, text);
+    chat.handleBegin(id, text, incomingReplyOrigin);
   },
 
   onAgentReplyBegin(id) {
-    chat.handleReportBegin(id);
+    chat.handleReportBegin(id, incomingReplyOrigin);
     refreshComposerHistory(state.messages);
   },
 
@@ -176,12 +175,6 @@ window.Native = bindNativeEvents({
     ui.toast(message || '自动更新失败');
   },
 
-  onPcPublish(json) {
-    const report = decodePublication(JSON.parse(json));
-    if (report.kind === 'notice') { ui.toast(report.notice); return; }
-    pc.renderPublication(report.data);
-  },
-
   onPcHostVerified(id) { pc.hostVerified(id); },
 
   onPcInfo(id, json) {
@@ -232,9 +225,14 @@ pictures.bind();
 
 const textInput = ui.els.textInput;
 initializeChatDiagnostics();
-const composerDrafts = new ComposerDrafts(localStorage, recordDraftObservation, chatPageInstanceId);
-window.addEventListener('reduction-desktop-reconnected',()=>composerDrafts.flushDiagnostics());
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')composerDrafts.flushDiagnostics();});
+const composerDrafts = new ComposerDrafts(localStorage, recordDraftObservation, chatPageInstanceId, {recover:true, defer:true});
+if(composerDrafts.warning)ui.toast(composerDrafts.warning);
+window.addEventListener('reduction-desktop-reconnected',()=>composerDrafts.flushNow());
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='visible')composerDrafts.flushDiagnostics();
+  else composerDrafts.flushNow();
+});
+window.addEventListener('pagehide',()=>composerDrafts.flushNow());
 window.prepareUpdateInstall = () => prepareUpdateInstall({
   attachments: state.pictures, loading: state.loadingAttachments,
   saveDraft: () => composerDrafts.edit(textInput.value)
@@ -245,6 +243,13 @@ let inputComposing = false;
 /** Keeps the one-line input compact and lets a pasted body grow, up to a point. */
 function fitTextInput() {
   fitTextArea(textInput, 160);
+}
+
+let fitScheduled = false;
+function scheduleFitTextInput() {
+  if (fitScheduled) return;
+  fitScheduled = true;
+  requestAnimationFrame(() => { fitScheduled = false; fitTextInput(); });
 }
 
 // A restored draft may first be loaded while the composer is hidden.
@@ -373,7 +378,7 @@ document.addEventListener('click', (event) => {
 
 textInput.addEventListener('input', () => {
   composerDrafts.edit(textInput.value);
-  fitTextInput();
+  scheduleFitTextInput();
   ui.updateControls();
 });
 textInput.addEventListener('compositionstart', () => { inputComposing = true; });
@@ -457,7 +462,6 @@ ui.els.pcBackdrop.addEventListener('click', pc.closePc);
 ui.els.pcTest.addEventListener('click', pc.testPc);
 document.getElementById('pcPair').addEventListener('click', pc.pairHost);
 ui.els.pcCopyKey.addEventListener('click', pc.copyPublicKey);
-document.getElementById('pcPublish').addEventListener('click', () => callBridge('pcPublish'));
 ui.els.pcRunCommand.addEventListener('click', pc.runPcCommand);
 ui.els.tabStream.addEventListener('click', () => {
   if (ui.effectivePaneLayout() === 'cards') ui.setPaneChoice('split');
@@ -523,7 +527,24 @@ function init() {
   ui.setUpdateState(callBridge('updateState'), callBridge('updateVersion'), 0);
 }
 
-try { init(); } finally { requestAnimationFrame(playSplash); }
+try {
+  init();
+  window.ReductionChatStream = Object.freeze({
+    applyEvent(event) {
+      const handler = window.Native[event.fn];
+      if (typeof handler !== 'function') throw new TypeError('Unknown native event ' + event.fn);
+      const previous = incomingReplyOrigin;
+      incomingReplyOrigin = ['onReplyBegin', 'onAgentReplyBegin'].includes(event.fn) ? event.originMessageId ?? '' : '';
+      try { handler(...event.args); } finally { incomingReplyOrigin = previous; }
+    },
+    applySnapshot(snapshot) {
+      chat.restoreSnapshot(snapshot);
+      refreshComposerHistory(state.messages);
+    },
+    disconnected:chat.handleDisconnected,
+  });
+  window.dispatchEvent(new Event('reduction-chat-ready'));
+} finally { requestAnimationFrame(playSplash); }
 
 // A named view, for the desktop capture tool: it loads this very page and asks for one part
 // of it. An ordinary visit has no view and starts as it always has.

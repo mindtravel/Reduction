@@ -9,7 +9,7 @@ const cwd = fileURLToPath(new URL('.', import.meta.url));
 const output = mkdtempSync(join(tmpdir(), 'reduction-activity-'));
 try {
   execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '-p', '.', '--outDir', output], { cwd, stdio: 'inherit' });
-  execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '--strict', '--noEmit', '--target', 'ES2020', 'activity-contract.type-test.ts'], { cwd, stdio: 'inherit' });
+  execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '--strict', '--noEmit', '--target', 'ES2020', '../../checks/plugin/standard/tasks/activity/activity-contract.type-test.ts'], { cwd, stdio: 'inherit' });
   execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '--strict', '--target', 'ES2020', '--module', 'ES2020',
     '--newLine', 'lf', '--outDir', output, '../../../plugin/standard/ui/contracts/host-payload.ts', '../../../plugin/standard/ui/contracts/native-events.ts',
     '../../../plugin/standard/ui/contracts/bridge-contract.ts'], { cwd, stdio: 'inherit' });
@@ -29,12 +29,13 @@ try {
   // Node 22.14 requires an explicit flag to execute the source TypeScript fixture.
   const sourceFlags = !process.features.typescript && process.allowedNodeEnvironmentFlags.has('--experimental-strip-types')
     ? ['--experimental-strip-types'] : [];
-  execFileSync(process.execPath, [...sourceFlags, '--test', 'activity-entries.test.mjs',
+  execFileSync(process.execPath, [...sourceFlags, '--test', '../../checks/plugin/standard/tasks/activity/activity-entries.test.mjs',
     '../../checks/plugin/standard/ui/contracts/host-payload.test.mjs', '../../checks/plugin/standard/ui/contracts/bridge.test.mjs',
     '../../checks/dev/build/skin-catalog.test.mjs', '../../checks/plugin/standard/ui/appearance-cache.test.mjs', '../../checks/dev/build/document-catalog.test.mjs',
-    '../../checks/platform/windows/desktop-capture.test.mjs', '../../checks/plugin/standard/ui/capture-attachments.test.mjs', '../../checks/platform/windows/gaze-package.test.mjs',
+    '../../checks/support/desktop/settings-fixture.test.cjs', '../../checks/platform/windows/desktop-capture.test.mjs', '../../checks/plugin/standard/ui/capture-attachments.test.mjs', '../../checks/platform/windows/gaze-package.test.mjs',
     '../../checks/plugin/standard/cards/card-write-retry.test.mjs', '../../checks/plugin/standard/ui/composer-diagnostics.test.mjs',
-    '../../checks/platform/windows/desktop-audio-observation.test.mjs'], { cwd, stdio: 'inherit' });
+    '../../checks/platform/windows/desktop-audio-observation.test.mjs', '../../checks/platform/windows/desktop-chat-stream.test.mjs',
+    '../../checks/plugin/standard/ui/chat-stream-recovery.test.mjs'], { cwd, stdio: 'inherit' });
 } finally {
   rmSync(output, { recursive: true, force: true });
 }

@@ -66,17 +66,17 @@ docs/                       本文、DEVELOPMENT.md、THIRD_PARTY.md
 
 ## 五、搭环境、构建、运行
 
-需要 JDK 17、Android SDK（compileSdk 35）。本机路径写在根目录的 `local.env`（不入库），照 `local.env.example` 填。
+需要 JDK 17、Android SDK（compileSdk 35）。本机路径写在`dev/local/local.env`（不入库），照 `dev/local/local.env.example` 填。
 
 ```bash
 dev/build/models/fetch-models.sh   # 第一次：取本地语音模型，核对校验值
-./scripts/build-android.sh         # 手机安装包：dist/Reduction-v<版本>.apk
+./dev/build/build-android.sh         # 手机安装包：dist/Reduction-v<版本>.apk
 platform/windows/install.sh          # 电脑端：构建、编译桌宠、装图标、重启服务和桌宠
 ```
 
 电脑端跑在 WSL 里，桌宠是 Windows 程序。`install.sh` 用 Windows 自带的 C# 编译器编译 `pet.cs`，从 NuGet 取 WebView2 的库，编译失败会报错停下。改了电脑端任何东西都重跑它。
 
-三样东西不入库，换机器要自己带过去：`local.env`、`keystore.properties`、`keystore/` 里的签名文件。**签名文件丢了，已装的手机就再也升不了级。**
+三样东西不入库，换机器要自己带过去：`dev/local/local.env`、`dev/local/keystore.properties`、`dev/local/keystore/` 里的签名文件。**签名文件丢了，已装的手机就再也升不了级。**
 
 ## 六、验证
 
@@ -108,9 +108,9 @@ dev/release/publish.sh major    # 大版本号加一
 
 它改版本号、跑测试和 lint、构建、从上一版生成补丁、上传、最后替换清单并用 App 自己的更新代码检查线上文件。清单最后才换，之前任何一步失败都不会发出去。
 
-- 更新服务器的地址在 `local.env` 里，三个 `REDUCTION_UPDATE_*`。
+- 更新服务器的地址在 `dev/local/local.env` 里，三个 `REDUCTION_UPDATE_*`。
 - 它需要 `dist/` 里有上一版的安装包来生成补丁。`dist/` 不入库。
-- 发完要把版本号文件的改动提交掉（`platform/android/build.gradle.kts`、`scripts/build-android.sh`、`AssetUpdater.kt`、`docs/dev/DEVELOPMENT.md`）。这一步脚本不做。
+- 发完要把版本号文件的改动提交掉（`dev/release/version.properties`、`docs/dev/DEVELOPMENT.md`）。这一步脚本不做。
 - 电脑端没有版本，改完跑 `platform/windows/install.sh` 就是发了。
 
 ## 八、数据和日志在哪
@@ -150,7 +150,7 @@ dev/release/publish.sh major    # 大版本号加一
 - **验收要用真的东西。** 真模型、真渲染出来的图、真跑过的命令。没验证的部分要明说。
 - **不要自作主张加复杂度。** 用户否决过两次：给长录音做磁盘缓存；给卡片做历史留底。他的原话是“自己实现一堆 bug”。
 - **确定性的事做成直接工具，不派 staff。** 出长图就是这么定的。
-- **密钥、服务器地址、个人路径不进仓库。** 都在 `local.env` 和 `keystore.properties` 里。
+- **密钥、服务器地址、个人路径不进仓库。** 都在 `dev/local/local.env` 和 `dev/local/keystore.properties` 里。
 - **图要有设计，不是把东西摆正。** 文章配图返工了四次，最后定的是黑白、反白色块、粗直线箭头、大号编号。
 - 用户的话常是语音转写的，会有同音错字和半截句子，按意思理解。
 

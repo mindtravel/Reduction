@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { skinAssets } from '../../../build/build-skins.mjs';
@@ -15,6 +16,8 @@ function generated(assets) {
 
 const catalog = assets => generated(assets).ReductionSkinCatalog;
 const validControls = JSON.parse(readFileSync(new URL('../../../../plugin/skin/classic/skin.json', import.meta.url),'utf8')).controls;
+const webAssets = process.env.REDUCTION_WEB_ASSETS ? resolve(process.env.REDUCTION_WEB_ASSETS) :
+  fileURLToPath(new URL('../../../../build/generated/webAssets/', import.meta.url));
 
 test('the internal catalogue defaults to Letter Paper and excludes retired skins', () => {
   const assets = skinAssets();
@@ -71,7 +74,7 @@ test('release assets contain Letter Paper, White Theme and Black Theme', () => {
 
 test('shared application and field styles do not depend on any skin ID', () => {
   for (const file of ['app.css', 'text-field.css']) {
-    const css = readFileSync(new URL('../../../../build/generated/webAssets/css/' + file, import.meta.url), 'utf8');
+    const css = readFileSync(join(webAssets, 'css', file), 'utf8');
     assert.doesNotMatch(css, /\[\s*data-skin\s*=/, file);
   }
 });
@@ -121,6 +124,35 @@ function controlFixture(context) {
   return source;
 }
 
+test('new skin packages cannot reintroduce textures, decorative edges or a different base radius', context => {
+  const source = controlFixture(context), id = 'study-control-regression';
+  const directory = join(source, id); mkdirSync(directory);
+  const manifestPath = join(directory, 'skin.json');
+  const valid = {zh:'Control contract', en:'Control contract', themeColor:'#112233',
+    controls:{...validControls, texture:'none', borderWidth:1, borderStyle:'solid', radius:6}};
+  writeFileSync(join(directory, 'skin.css'), 'html[data-skin="'+id+'"] {}');
+  writeFileSync(manifestPath, JSON.stringify(valid));
+  assert.ok(catalog(skinAssets(source)).skins.some(skin => skin.id === id), 'A new conforming skin remains installable');
+  for(const radius of [[6],[6,6,6,6]]) {
+    writeFileSync(manifestPath,JSON.stringify({...valid,controls:{...valid.controls,radius}}));
+    assert.ok(catalog(skinAssets(source)).skins.some(skin=>skin.id===id),
+      'Equivalent six-pixel corner declarations remain valid');
+  }
+  const invalidShapes = [
+    ...['ruled','ribbon','grid','woven'].map(texture => ({texture})),
+    {borderStyle:'double',borderWidth:3}, {borderStyle:'dashed'}, {borderStyle:'dotted'},
+    {borderWidth:2}, {borderWidth:3},
+    {radius:0}, {radius:8}, {radius:16}, {radius:[6,6,6,8]}
+  ];
+  for (const shape of invalidShapes) {
+    writeFileSync(manifestPath, JSON.stringify({...valid, controls:{...valid.controls,...shape}}));
+    assert.throws(() => skinAssets(source), /Invalid control tokens for study-control-regression/,
+      'New skin must reject '+JSON.stringify(shape));
+  }
+  writeFileSync(manifestPath, JSON.stringify(valid));
+  assert.ok(catalog(skinAssets(source)).skins.some(skin => skin.id === id));
+});
+
 test('pet illustrations must come from the same skin package', context => {
   const source = controlFixture(context);
   const directory = join(source, 'letter-paper');
@@ -138,12 +170,17 @@ test('every installed skin explicitly supplies the same validated semantic field
   assert.deepEqual(Array.from(generated(assets).ReductionFieldTokens).sort(),declared);
   for(const {id} of catalog(assets).skins) {
     const manifest=JSON.parse(readFileSync(new URL('../../../../plugin/skin/'+id+'/skin.json',import.meta.url),'utf8'));
+    assert.deepEqual({texture:manifest.controls.texture,borderWidth:manifest.controls.borderWidth,
+      borderStyle:manifest.controls.borderStyle},
+      {texture:'none',borderWidth:1,borderStyle:'solid'},id+' plain control shape');
+    const radius=Array.isArray(manifest.controls.radius)?manifest.controls.radius:[manifest.controls.radius];
+    assert([1,4].includes(radius.length)&&radius.every(value=>value===6),id+' all base corners remain six pixels');
     for(const field of ['surface','ink','border','focus','arrow','hover','muted','disabledSurface','disabledInk','disabledBorder','highlight','highlightInk'])
       assert.match(manifest.controls[field],/^#[0-9a-f]{6}$/i,id+' '+field);
     for(const token of ['surface','ink','border','focus','arrow','disabled-surface','disabled-ink','disabled-border','radius','texture'])
       assert.ok(assets['css/skins.css'].includes('--field-'+token+':'),id+' '+token);
   }
-  const css=readFileSync(new URL('../../../../build/generated/webAssets/css/text-field.css',import.meta.url),'utf8');
+  const css=readFileSync(join(webAssets,'css','text-field.css'),'utf8');
   assert.match(css,/:where\(select\)/);
   assert.match(css,/appearance: none/);
   assert.match(css,/forced-colors: active/);

@@ -1,0 +1,35 @@
+package com.mindtravel.reduction.desktop
+
+import com.mindtravel.reduction.core.tool.ChatTool
+import com.mindtravel.reduction.feature.chat.model.tools.AssistantTools
+import com.mindtravel.reduction.feature.chat.model.tools.ToolRegistry
+import org.json.JSONArray
+import java.security.MessageDigest
+
+/** Transport exposure is intentional: classpath tools remain local to the desktop. */
+internal enum class AssistantToolExposure { LOCAL, PAIRED_PHONE }
+
+/** One selection supplies declarations, membership checks and the guarded executors. */
+internal class AssistantToolBinding(
+    val tools: List<ChatTool>,
+    private val packageVersions: List<Pair<String, String>>
+) {
+    val registry by lazy { ToolRegistry(tools) }
+
+    fun withWorkspaceRead(tool: AssistantWorkspaceReadTool) =
+        AssistantToolBinding(tools + tool, packageVersions + ("workspace-read" to tool.version))
+
+
+    fun scope(owner: String, turn: String): String {
+        val input = JSONArray(listOf(owner, turn, JSONArray(packageVersions.map { (id, epoch) ->
+            JSONArray(listOf(id, epoch))
+        }))).toString()
+        return MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+    }
+
+    // These shared façade functions execute on the calling Assistant client; the model proxy
+    // may describe them without gaining a desktop executor for them.
+    fun permitsInferenceTool(name: String): Boolean = name in AssistantTools.names || name in registry
+}
+

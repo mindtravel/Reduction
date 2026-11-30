@@ -1,5 +1,5 @@
 // Drives Reduction's computer version end to end in a headless browser, against a stand-in
-// The fixture model runs locally. Build the Linux or WSL host with scripts/start-wsl.sh first.
+// The fixture model runs locally. Build the Linux or WSL host with dev/maintenance/start-wsl.sh first.
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';

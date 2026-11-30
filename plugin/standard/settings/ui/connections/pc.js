@@ -75,7 +75,7 @@ if (!document.documentElement.classList.contains('desktop-client') && typeof win
 
 function updateMode() {
   const syncOnly = ui.els.pcUserInput.value.trim() === 'reduction-sync';
-  for (const node of [ui.els.pcCommandInput.closest('label'), ui.els.pcRunCommand, document.getElementById('pcPublish')]) {
+  for (const node of [ui.els.pcCommandInput.closest('label'), ui.els.pcRunCommand]) {
     if (node) node.classList.toggle('hidden', syncOnly);
   }
 }
@@ -215,9 +215,9 @@ export function handlePcInfo(id, json) {
   try {
     const info = decodePcInfo(JSON.parse(json), 'pcInfo');
     const relay = info.relay;
-    const status = relay ? '个人资料同步服务可达' : `已连接：${info.hostname || '电脑'}`;
+    const status = relay ? '个人资料同步服务可达' : '已收到主机信息，电脑服务尚未验证';
     const diagnostic = relay ? new Date(relay.checkedAt).toLocaleString() : '';
-    ui.setPcStatus(status, 'ok');
+    ui.setPcStatus(status, relay ? 'ok' : undefined);
     ui.setPcOutput(
       `主机：${info.hostname || ''}\n` +
       `系统：${info.os || ''}\n` +
@@ -225,7 +225,7 @@ export function handlePcInfo(id, json) {
       `时间：${info.time || ''}\n` +
       `Host key：${info.hostKey || ''}` + (diagnostic ? '\n\n'+diagnostic : '')
     );
-    ui.toast(relay ? status : '电脑连接成功');
+    ui.toast(relay ? status : '已收到主机信息');
   } catch (error) {
     ui.setPcStatus('返回格式异常', 'err');
   }
@@ -250,13 +250,4 @@ export function handlePcError(id, message) {
   ui.setPcStatus(message || '电脑操作失败', 'err');
   ui.setPcOutput((message || '电脑操作失败')+'\n检查时间：'+new Date().toLocaleString());
   ui.toast(message || '电脑操作失败');
-}
-
-export function renderPublication({version, step, log}) {
-  const output = document.getElementById('pcPublishOutput');
-  output.classList.remove('hidden');
-  output.replaceChildren();
-  if (version) output.append(privateText(version), step || log ? '\n' : '');
-  if (step) output.append(step, log ? '\n' : '');
-  if (log) output.append(privateText(log));
 }

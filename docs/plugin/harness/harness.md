@@ -10,13 +10,13 @@ Android、原生 Windows 和 WSL 共用任务状态和对话逻辑。手机经�
 
 在 Windows PowerShell 中进入仓库根目录。使用 Windows x64 JDK 17，将 `JAVA_HOME` 指向 JDK 安装目录，并让 `node.exe`、`npm.cmd` 和 Windows x64 Python 3.11 或更新版本可从 `PATH` 调用。Python 构建环境需要 beautifulsoup4、soupsieve、typing_extensions、Pillow 和 pypandoc_binary。Gradle 校验前端资源、编译共享内核和桌面代码，随后打包器生成完整的 Windows ZIP。
 
-以下示例构建并安装内部版。版本号读取仓库的 `version.properties`，输出使用本次新建的临时目录。
+以下示例构建并安装内部版。版本号读取仓库的 `dev/release/version.properties`，输出使用本次新建的临时目录。
 
 ```powershell
 $ErrorActionPreference = 'Stop'
 ./gradlew.bat :platform:windows:installDist
 if ($LASTEXITCODE -ne 0) { throw 'Desktop build failed.' }
-$windowsVersion = (Get-Content ./version.properties | Where-Object { $_ -like 'versionName=*' }) -replace '^versionName=', ''
+$windowsVersion = (Get-Content ./dev/release/version.properties | Where-Object { $_ -like 'versionName=*' }) -replace '^versionName=', ''
 $windowsOutput = Join-Path $env:TEMP ('reduction-windows-' + [guid]::NewGuid().ToString('N'))
 ./dev/release/build-windows-package.ps1 -Version $windowsVersion -Channel internal -JavaRuntime $env:JAVA_HOME -OutputDir $windowsOutput
 $windowsArchive = Join-Path $windowsOutput ("Reduction-Windows-x64-v" + $windowsVersion + ".zip")

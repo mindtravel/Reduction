@@ -26,6 +26,7 @@ import com.mindtravel.reduction.core.settings.AppSettings
 import com.mindtravel.reduction.hardware.pc.PcProfile
 import com.mindtravel.reduction.feature.chat.ui.ChatController
 import com.mindtravel.reduction.feature.chat.ui.Conversation
+import com.mindtravel.reduction.model.chat.openModelSession
 import com.mindtravel.reduction.feature.mika.MikaPhoneSettings
 import com.mindtravel.reduction.feature.memo.MemoCard
 import com.mindtravel.reduction.feature.memo.data.MemoStore
@@ -46,8 +47,10 @@ import com.mindtravel.reduction.feature.voice.VoiceRuntime
 import com.mindtravel.reduction.feature.voice.WakeControl
 import com.mindtravel.reduction.feature.voice.wake.WakeWordBus
 import com.mindtravel.reduction.feature.voice.wake.WakeWordService
+import com.mindtravel.reduction.hardware.audio.AndroidAudioSessionCoordinator
 import com.mindtravel.reduction.hardware.audio.AudioQueue
 import com.mindtravel.reduction.hardware.audio.AudioRoutes
+import com.mindtravel.reduction.hardware.audio.AudioSessionPolicy
 import com.mindtravel.reduction.hardware.audio.AudioTrackSink
 import com.mindtravel.reduction.hardware.audio.HeadsetMicController
 import com.mindtravel.reduction.hardware.audio.MediaButtons
@@ -110,7 +113,9 @@ class AppCore private constructor(context: Context) {
     private val packages = com.mindtravel.reduction.core.settings.CapabilityPackages(File(context.filesDir,"config")).also {
         com.mindtravel.reduction.core.settings.ModelPlugins.usePackages(it)
     }
-    val devices = com.mindtravel.reduction.hardware.audio.AndroidDeviceProviders(context,packages)
+    /** One process-wide audio-session coordinator: input, output focus and communication route. */
+    internal val audioSessions = AndroidAudioSessionCoordinator()
+    val devices = com.mindtravel.reduction.hardware.audio.AndroidDeviceProviders(context,packages,audioSessions)
     private val personalStore = context.filesDir.let { directory ->
         com.mindtravel.reduction.core.card.openPersonalLibrary(directory) { AndroidLedger(File(directory, "personal.sqlite3")) }
     }
@@ -134,11 +139,12 @@ class AppCore private constructor(context: Context) {
     private val historyRepository = HistoryRepository(personalStore, File(context.filesDir, "chat_history.json.context"))
 
     // ── hardware ────────────────────────────────────────────────────────────
-    internal val newMicrophone: () -> PcmInput = devices::newMicrophone
-    internal val headsetMic = HeadsetMicController(context)
+    internal val newMicrophone: () -> PcmInput = { devices.newMicrophone(AudioSessionPolicy.Owner.TURN) }
+    internal fun microphone(owner: AudioSessionPolicy.Owner): PcmInput = devices.newMicrophone(owner)
+    internal val headsetMic = HeadsetMicController(context, audioSessions)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val audioQueue = AudioQueue(AudioTrackSink()) { callback -> mainHandler.post(callback) }
-    private val pcmPlayer = PcmPlayer(context, audioQueue, scope)
+    private val pcmPlayer = PcmPlayer(context, audioQueue, scope, audioSessions)
     private val sshGateway: PcGateway = SshPcClient(context)
     private val accountComputer = com.mindtravel.reduction.feature.sync.AccountComputerGateway(
         context, sshGateway, com.mindtravel.reduction.ui.bridge.AccountWebMessages.client(context))
@@ -199,7 +205,7 @@ class AppCore private constructor(context: Context) {
     private val pushToTalk = PushToTalkSession(
         settingsRepository = settingsRepository,
         audioGateway = models.audioGateway,
-        wavRecorder = WavRecorder(newMicrophone()),
+        wavRecorder = WavRecorder(microphone(AudioSessionPolicy.Owner.PUSH_TO_TALK)),
         keepRecording = ::keepAudioForLog,
         emitter = voiceEvents,
         scope = scope
@@ -207,11 +213,17 @@ class AppCore private constructor(context: Context) {
     val recording = RecordingController(ui, pushToTalk, voiceEvents)
 
     // ── features: chat ──────────────────────────────────────────────────────
-    val pdfTranslation = com.mindtravel.reduction.feature.chat.model.PdfTranslation(routingGateway, settingsRepository::load)
+    private val cardSessions = com.mindtravel.reduction.feature.cards.model.CardModelSessionFactory { cfg ->
+        routingGateway.openModelSession(com.mindtravel.reduction.model.chat.ChatRequest(
+            apiKey = cfg.assistantApi?.key.orEmpty(), model = cfg.assistantModel, messages = emptyList(), tools = emptyList(),
+            modelPlugin = cfg.assistantProfile, apiBase = cfg.assistantApi?.baseUrl.orEmpty(),
+            pluginOptions = cfg.assistantApi?.pluginOptions ?: com.mindtravel.reduction.model.chat.ModelPluginOptions()))
+    }
+    val pdfTranslation = com.mindtravel.reduction.feature.cards.model.PdfTranslation(cardSessions, settingsRepository::load)
 
     fun reviewCardConflict(id: String, changes: String) {
         scope.launch(Dispatchers.IO) {
-            val result = runCatching { com.mindtravel.reduction.feature.chat.model.reviewCardConflict(routingGateway,settingsRepository.load(),changes) }
+            val result = runCatching { com.mindtravel.reduction.feature.cards.model.reviewCardConflict(cardSessions,settingsRepository.load(),changes) }
             ui.onCardConflictReview(id,result.getOrDefault("AI 暂不可用，请直接对照原文。"))
         }
     }
@@ -379,7 +391,7 @@ class AppCore private constructor(context: Context) {
     private val turnListener = TurnListener(
         audioGateway = models.audioGateway,
         recorder = TurnRecorder(
-            capture = newMicrophone(),
+            capture = microphone(AudioSessionPolicy.Owner.TURN),
             voice = VoiceDetector.create(context),
             endWordSpotter = KeywordSpotterModel(context, KeywordSpotterModel.Language.CHINESE),
             keepUnheard = { wav, note -> recordings.keep("unheard", wav, note) }
@@ -503,6 +515,11 @@ class AppCore private constructor(context: Context) {
             cardOverlay.onCardChanged(name)
             ui.onCardsChanged(name)
         }
+        audioSessions.onCaptureInterrupted = { owner ->
+            if (owner == AudioSessionPolicy.Owner.PUSH_TO_TALK) pushToTalk.interruptFromSystem()
+        }
+        audioSessions.permissionAllowed = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
         mediaButtons.start()
         appearance.onChange = {
             mainHandler.post {

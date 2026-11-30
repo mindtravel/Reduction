@@ -4,6 +4,7 @@ import {writeFile,mkdir} from 'node:fs/promises';
 import path from 'node:path';
 import {openPreview} from '../../../support/browser/browser-fixture.mjs';
 import {previewSettings} from '../../../support/browser/settings-fixture.mjs';
+import {checkHistoryImages} from './chat-history-images.mjs';
 import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
 
 const digest=text=>createHash('sha256').update(text,'utf8').digest('hex');
@@ -12,11 +13,11 @@ const saved=message('saved-1','已经保存 **诊断结果**');
 const seed=[saved,{id:'optimistic',at:2,role:'assistant',content:'临时输出'},
   {...message('wrong-hash','原始正文'),content:'已经变化'}];
 function installHost({seed,settings}) {
-  window.diagnosticFixture={renders:[],drafts:[],pageStates:[],rejectDrafts:false};
+  window.diagnosticFixture={renders:[],drafts:[],pageStates:[],rejectDrafts:false,rejectRenders:false,history:seed,historyReads:0};
   window.Android={loadSettings:()=>JSON.stringify(settings),listCards:()=> '[]',hasMicPermission:()=>true,
-    loadHistory:()=>JSON.stringify(seed),
+    loadHistory:()=>{window.diagnosticFixture.historyReads++;return JSON.stringify(window.diagnosticFixture.history);},
     chatPageState:raw=>{window.diagnosticFixture.pageStates.push(JSON.parse(raw));return true;},
-    acknowledgeChatRender:raw=>{window.diagnosticFixture.renders.push(JSON.parse(raw));return true;},
+    acknowledgeChatRender:raw=>{window.diagnosticFixture.renders.push(JSON.parse(raw));return !window.diagnosticFixture.rejectRenders;},
     recordChatDraft:raw=>{window.diagnosticFixture.drafts.push(JSON.parse(raw));return !window.diagnosticFixture.rejectDrafts;}};
 }
 const preview=await openPreview();
@@ -41,7 +42,7 @@ try {
   assert.equal(await page.evaluate(()=>window.diagnosticFixture.renders.length),1);
   evidence.checks.push('Repeated rendering does not duplicate an accepted receipt');
   const hidden=message('hidden-1','等待切回对话再确认');
-  await page.evaluate(async entry=>{const ui=await import('/js/ui/ui.js');const {state}=await import('/js/core/state.js');ui.showPage('cards');state.messages=[entry];ui.renderAll();},hidden);
+  await page.evaluate(async entry=>{const ui=await import('/js/ui/ui.js');const {state}=await import('/js/core/state.js');ui.showPage('cards');state.messages=[entry];ui.renderAll();window.diagnosticFixture.history=[entry];window.Native.onHistoryChanged();},hidden);
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   assert.equal(await page.evaluate(()=>window.diagnosticFixture.renders.length),1);
   await page.evaluate(async()=>{(await import('/js/ui/ui.js')).showPage('stream');});
@@ -52,6 +53,146 @@ try {
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   assert.equal(await page.evaluate(()=>window.diagnosticFixture.renders.some(row=>row.messageId==='detached-1')),false);
   evidence.checks.push('A detached node cannot produce a stale acknowledgement');
+
+  await page.evaluate(entries=>{window.diagnosticFixture.history=entries;window.Native.onHistoryChanged();},seed);
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  const unchanged=await page.evaluate(()=>{
+    const fixture=window.diagnosticFixture;
+    const rows=[...document.querySelector('#messages').children];
+    const text=document.createTreeWalker(rows[0].querySelector('.bubble'),NodeFilter.SHOW_TEXT).nextNode();
+    const selection=document.getSelection();
+    selection.setBaseAndExtent(text,0,text,4);
+    const selected=selection.toString();
+    // JSONObject field order may differ while the decoded host history is identical.
+    fixture.history=fixture.history.map(row=>Object.fromEntries(Object.entries(row).reverse()));
+    const reads=fixture.historyReads;
+    window.Native.onHistoryChanged();
+    return {before:selected,after:selection.toString(),nodesRetained:rows.every((row,index)=>row===document.querySelector('#messages').children[index]),reads:fixture.historyReads-reads};
+  });
+  assert(unchanged.before.length>0);
+  assert.equal(unchanged.after,unchanged.before,'An unchanged host history must preserve the reader selection');
+  assert(unchanged.nodesRetained,'An unchanged host history must retain rendered message nodes');
+  assert.equal(unchanged.reads,1,'A notification still reads the current authoritative history');
+  evidence.checks.push('Identical decoded history preserves reader selection and existing nodes while reading the host once');
+
+  const added=message('added-1','新同步的一条 **合成结果**');
+  const appended=await page.evaluate(entry=>{
+    const rows=[...document.querySelector('#messages').children],selection=document.getSelection(),before=selection.toString();
+    window.diagnosticFixture.history=[...window.diagnosticFixture.history,entry];
+    window.Native.onHistoryChanged();
+    return {before,after:selection.toString(),retained:rows.every((row,index)=>row===document.querySelector('#messages').children[index]),count:document.querySelector('#messages').childElementCount};
+  },added);
+  assert.equal(appended.after,appended.before,'Appending a host message must preserve the selection in an unchanged row');
+  assert(appended.retained);assert.equal(appended.count,seed.length+1);
+  const trimmed=message('trimmed-1','截断历史之后的新结果');
+  const shifted=await page.evaluate(entry=>{
+    const rows=[...document.querySelector('#messages').children];
+    const text=document.createTreeWalker(rows[1].querySelector('.bubble'),NodeFilter.SHOW_TEXT).nextNode();
+    const selection=document.getSelection();selection.setBaseAndExtent(text,0,text,2);
+    const before=selection.toString();
+    window.diagnosticFixture.history=[...window.diagnosticFixture.history.slice(1),entry];
+    window.Native.onHistoryChanged();
+    return {before,after:selection.toString(),retained:rows.slice(1).every((row,index)=>row===document.querySelector('#messages').children[index])};
+  },trimmed);
+  assert(shifted.before.length>0);assert.equal(shifted.after,shifted.before);assert(shifted.retained);
+  evidence.checks.push('Appending one message and trimming the oldest row retain all other nodes and their reader selection');
+
+  const desktopRefresh=await page.evaluate(()=>{
+    document.documentElement.classList.add('desktop-client');
+    const before=document.querySelector('#messages').firstElementChild;
+    window.Native.onHistoryChanged();
+    const replaced=before!==document.querySelector('#messages').firstElementChild;
+    document.documentElement.classList.remove('desktop-client');
+    window.Native.onHistoryChanged();
+    return replaced;
+  });
+  assert(desktopRefresh,'Desktop reconnect/readback retains the existing full-refresh boundary');
+  evidence.checks.push('Phone row reuse does not extend across the desktop host boundary');
+
+  const retry=message('retry-1','需要重新确认的结果');
+  await page.evaluate(entry=>{const f=window.diagnosticFixture;f.history=[entry];f.rejectRenders=true;window.Native.onHistoryChanged();},retry);
+  await page.waitForFunction(()=>window.diagnosticFixture.renders.filter(row=>row.messageId==='retry-1').length===1);
+  await page.evaluate(()=>{window.retainedRetryRow=document.querySelector('#messages').firstElementChild;window.diagnosticFixture.rejectRenders=false;window.Native.onHistoryChanged();});
+  await page.waitForFunction(()=>window.diagnosticFixture.renders.filter(row=>row.messageId==='retry-1').length===2);
+  assert(await page.evaluate(()=>window.retainedRetryRow===document.querySelector('#messages').firstElementChild));
+  evidence.checks.push('An unchanged-history notification retries an unconfirmed render acknowledgement without replacing its node');
+
+  const revised=message('retry-1','原身份的新正文 **必须显示**');
+  await page.evaluate(entry=>{window.diagnosticFixture.history=[entry];window.Native.onHistoryChanged();},revised);
+  await page.waitForFunction(digest=>window.diagnosticFixture.renders.some(row=>row.messageId==='retry-1'&&row.contentDigest===digest),{},revised.diagnostic.contentDigest);
+  assert((await page.$eval('#messages',node=>node.textContent)).includes('原身份的新正文'));
+  assert.equal(await page.evaluate(()=>window.retainedRetryRow===document.querySelector('#messages').firstElementChild),false);
+  const rerouted={...revised,diagnostic:{...revised.diagnostic,conversationId:'conversation-2',originMessageId:'origin-2'}};
+  await page.evaluate(entry=>{window.oldContextRow=document.querySelector('#messages').firstElementChild;window.diagnosticFixture.history=[entry];window.Native.onHistoryChanged();},rerouted);
+  await page.waitForFunction(()=>window.diagnosticFixture.renders.some(row=>row.messageId==='retry-1'&&row.conversationId==='conversation-2'));
+  assert.equal(await page.evaluate(()=>window.oldContextRow===document.querySelector('#messages').firstElementChild),false);
+  evidence.checks.push('A changed conversation/origin identity with identical visible content gets its own node and acknowledgement');
+  const originOnly={...rerouted,diagnostic:{...rerouted.diagnostic,originMessageId:'origin-3'}};
+  await page.evaluate(entry=>{
+    window.oldOriginRow=document.querySelector('#messages').firstElementChild;
+    window.diagnosticFixture.history=[entry];window.Native.onHistoryChanged();
+  },originOnly);
+  await page.waitForFunction(()=>window.diagnosticFixture.renders.some(row=>row.messageId==='retry-1'&&row.conversationId==='conversation-2'&&row.originMessageId==='origin-3'),{timeout:2000})
+    .catch(error=>{if(error.name!=='TimeoutError')throw error;});
+  const originReceipts=await page.evaluate(()=>window.diagnosticFixture.renders
+    .filter(row=>row.messageId==='retry-1'&&row.conversationId==='conversation-2').map(row=>row.originMessageId));
+  assert.deepEqual(originReceipts,['origin-2','origin-3'],'Changing only originMessageId must acknowledge the new origin identity');
+  assert.equal(await page.evaluate(()=>window.oldOriginRow===document.querySelector('#messages').firstElementChild),false);
+  evidence.checks.push('A changed origin with the same conversation, message ID and content receives a distinct acknowledgement');
+  const enriched={...originOnly,attachments:[{id:'attachment-1',name:'synthetic.txt',mime:'text/plain'}],retryTaskAnswer:true};
+  await page.evaluate(entry=>{window.diagnosticFixture.history=[entry];window.Native.onHistoryChanged();},enriched);
+  assert.equal(await page.$eval('#messages .message-original',node=>node.textContent),'synthetic.txt');
+  assert((await page.$eval('#messages',node=>node.textContent)).includes('重试处理'));
+  evidence.checks.push('Changed content, diagnostic identity and attachment/retry metadata are rendered even when the message ID is retained');
+
+  const retryEnabled=await page.evaluate(()=>{
+    window.Android.retryTaskAnswer=()=>true;
+    const button=document.querySelector('#messages .msg-row > button');
+    button.click();
+    const disabled=button.disabled;
+    window.Native.onHistoryChanged();
+    return {disabled,enabled:!document.querySelector('#messages .msg-row > button').disabled};
+  });
+  assert(retryEnabled.disabled&&retryEnabled.enabled,'An authoritative retryable snapshot must restore the retry control');
+  evidence.checks.push('An unchanged retryable host snapshot restores the retry button after an accepted attempt');
+
+  await page.evaluate(()=>document.querySelector('#messages').replaceChildren());
+  await page.evaluate(()=>window.Native.onHistoryChanged());
+  assert.equal(await page.$eval('#messages',node=>node.childElementCount),1);
+  assert.equal(await page.$eval('#messages .message-original',node=>node.textContent),'synthetic.txt');
+  evidence.checks.push('A missing rendered row is repaired despite unchanged history data');
+
+  const concurrent=message('after-stream','宿主同步后的持久结果');
+  const busy=await page.evaluate(entry=>{
+    window.Native.onReplyBegin('in-flight','合成问题');
+    window.Native.onChatToken('in-flight','正在回复');
+    window.diagnosticFixture.history=[entry];
+    const reads=window.diagnosticFixture.historyReads;
+    const rows=[...document.querySelector('#messages').children];
+    window.Native.onHistoryChanged();
+    return {reads:window.diagnosticFixture.historyReads-reads,nodesRetained:rows.every((row,index)=>row===document.querySelector('#messages').children[index])};
+  },concurrent);
+  assert.equal(busy.reads,0);assert(busy.nodesRetained);
+  await page.evaluate(()=>{window.Native.onChatAborted('in-flight');window.Native.onHistoryChanged();});
+  assert.equal(await page.$eval('#messages',node=>node.childElementCount),1);
+  assert((await page.$eval('#messages',node=>node.textContent)).includes(concurrent.content));
+  evidence.checks.push('A live reply is preserved; the next history notification after it stops applies the authoritative data');
+  const legacy=[{id:'legacy-1',at:1,role:'user',content:'重复旧消息'},{id:'legacy-2',at:2,role:'user',content:'重复旧消息'},{id:'legacy-3',at:3,role:'assistant',content:'旧格式正文'}];
+  const legacyResult=await page.evaluate(entries=>{
+    const f=window.diagnosticFixture;
+    f.history=entries;window.Native.onHistoryChanged();
+    const rows=[...document.querySelector('#messages').children];
+    f.history=JSON.parse(JSON.stringify(entries));window.Native.onHistoryChanged();
+    const retained=rows.every((row,index)=>row===document.querySelector('#messages').children[index]);
+    f.history=[];window.Native.onHistoryChanged();
+    const cleared=document.querySelector('#messages').childElementCount===0;
+    f.history=entries;window.Native.onHistoryChanged();
+    return {retained,cleared,recreated:rows.every(row=>!row.isConnected),count:document.querySelector('#messages').childElementCount};
+  },legacy);
+  assert(legacyResult.retained&&legacyResult.cleared&&legacyResult.recreated);
+  assert.equal(legacyResult.count,3);
+  evidence.checks.push('Legacy messages with duplicate text remain distinct, and cleared rows cannot be revived from a cache');
+
   const storageFailure=await page.evaluate(async()=>{
     const {ComposerDrafts}=await import('/js/features/chat/composer-drafts.js');
     const draft=new ComposerDrafts(localStorage,()=>false,'failure-fixture');
@@ -120,6 +261,11 @@ try {
   evidence.outboxTrace.push({event:'DR05',state:'Pending'});
   evidence.checks.push('Only host-confirmed metadata is compacted during the next atomic business save');
   assert.deepEqual(page.previewErrors,[]);
+  evidence.imageChecks=[];
+  for(const kind of ['attachment','markdown','html']){
+    const result=await checkHistoryImages({directory:process.argv[2],kind});
+    evidence.imageChecks.push(...result.checks.map(check=>kind+': '+check));
+  }
   evidence.passed=true;
   outboxMachine.verifyTrace(evidence.outboxTrace);outboxMachine.verifyCoverage([evidence.outboxTrace]);
   assert.throws(()=>outboxMachine.verifyTrace([{event:'DR04',state:'Acknowledged'}]),/DR04/);

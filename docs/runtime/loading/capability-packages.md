@@ -27,7 +27,7 @@ ID 符合 `ext-[a-z][a-z0-9-]{0,40}`。单包上限为 48 KiB。其它字段会�
 | --- | --- | --- |
 | model | `{"adapter":"completions"}` | 在角色模型设置中填写这个包独立的 Chat Completions 端点、模型名与凭据。 |
 | tool | `{"tool":"ext_example","before":"[","after":"]"}` | 接受字符串参数 text，返回加过前后缀的文本。工具名为包 ID 的下划线形式。可加 operations 数组，按顺序执行最多 24 个纯文本操作。每项声明 op，可选 trim、uppercase、lowercase、sha256、field（额外 key 字段读取 JSON 文本中的字符串）或 replace（额外 from 与 to 字段做字面替换）。 |
-| harness | 上例 | Chief 将节点上下文交给选中的 Harness。steps 按顺序执行，每一步占用本次节点尝试的一轮工具预算。参数值可以用 `{"input":"assignment"}` 读取 assignment、role、deliverables、upstream 或 lastTool。result 允许 lastTool、assignment 或 model。model 收到最后一个步骤的结果，沿用本次 24 轮预算的余额；余额为零时仅可作一次无工具收尾。 |
+| harness | 上例 | Chief 将节点上下文交给选中的 Harness。steps 按顺序执行，不设累计步骤或工具轮数上限，每一步仍核对当前授权与绑定版本。参数值可以用 `{"input":"assignment"}` 读取 assignment、role、deliverables、upstream 或 lastTool。result 允许 lastTool、assignment 或 model。model 收到最后一个步骤的结果后继续执行。是否续办、调整、暂停或停止，由 Chief 根据实际回执决定。 |
 | privacy | `{"redact":["内部编号"]}` | 宿主先移除私密标记，再按顺序移除指定词。所有公开目的地共用投影。 |
 | device | `{"type":"microphone","route":"RECOGNITION"}` | Android 音频采集，支持 DEFAULT、BUILT_IN、RECOGNITION、COMMUNICATION。设置也可直接选择具有稳定标识的已连接输入。只有临时总线地址或无法区分的同型号输入，可使用系统路由。 |
 | device | `{"type":"reminder","hour":8,"minute":30}` | 使用 Android 的定时与通知权限在本地时间安排每日提醒。 |

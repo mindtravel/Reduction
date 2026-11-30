@@ -2,7 +2,9 @@
   "assistant": [
     "delegate_task"
   ],
-  "chief": [],
+  "chief": [
+    "web_search"
+  ],
   "staff": [
     "web_search",
     "github_repository",

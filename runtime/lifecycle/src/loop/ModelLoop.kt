@@ -11,7 +11,6 @@ class ModelLoop(
     private val session: ModelSession,
     private val tools: HarnessTools,
     private val hooks: HarnessHooks = object : HarnessHooks {},
-    private val budget: ToolRoundBudget? = null,
     private val networkAttempts: Int = 3,
     private val pause: (Long) -> Unit = { Thread.sleep(it) },
     private val policy: HarnessPolicy = object : HarnessPolicy {},
@@ -19,12 +18,7 @@ class ModelLoop(
 ) {
     init { require(networkAttempts > 0); require(policy.correctionLimit >= 0); require(retry == null || retry.maximumAttempts > 0) }
 
-    fun run(input: ModelInput): String? {
-        var result: String? = null
-        val action = { result = runRounds(input) }
-        if (budget == null) action() else budget.runSession(action)
-        return result
-    }
+    fun run(input: ModelInput): String? = runRounds(input)
 
     private fun runRounds(input: ModelInput): String? {
         val cancellation = input.cancellation
@@ -52,12 +46,6 @@ class ModelLoop(
         }
         rounds@ while (true) {
             cancellation.ensureActive()
-            if (budget?.remaining == 0 && !policy.continueAfterToolBudget) {
-                val message = "工具调用已达上限 ${budget.limit} 轮"
-                hooks.onToolLimit(message, if (!budget.offerFinalReply()) null else input.copy(messages = messages.toList(),
-                    tools = emptyList(), requirement = ToolRequirement.NONE, diagnosticSources = JSONArray(sources.toString())))
-                return null
-            }
             round++
             var attempt = 1
             var requestId = ""
@@ -66,9 +54,9 @@ class ModelLoop(
             var response: ModelResponse
             while (true) {
                 cancellation.ensureActive()
+                presented.setLength(0)
                 requestId = UUID.randomUUID().toString()
                 val declared = if (input.requirement == ToolRequirement.NONE) emptyList() else tools.declarations()
-                    .filter { budget?.remaining != 0 || !tools.usesRoundBudget(it.name) }
                 val outgoing = input.copy(messages = messages.toList(), tools = declared,
                     diagnosticSources = JSONArray(sources.toString()), diagnosticRequestId = requestId)
                 hooks.beforeModelRequest()
@@ -76,7 +64,14 @@ class ModelLoop(
                 try {
                     response = ModelResponseCollector.collectCompleted(session, outgoing) { chunk ->
                         val text = if (visible) chunk else hooks.firstContent(chunk)
-                        if (text.isNotBlank()) { visible = true; presented.append(text); hooks.onToken(text) }
+                        // Whitespace is part of the reply, even when it arrives in its own chunk.
+                        presented.append(text)
+                        if (visible && text.isNotEmpty()) hooks.onToken(text)
+                        else if (text.isNotBlank()) {
+                            visible = true
+                            // Keep leading indentation without publishing a whitespace-only attempt.
+                            hooks.onToken(presented.toString())
+                        }
                     }
                     break
                 } catch (failure: ModelFailure) {
@@ -122,7 +117,6 @@ class ModelLoop(
             append(ChatMessage(Role.ASSISTANT, response.content.takeIf(String::isNotEmpty), response.calls), "model_response", requestId)
             val shown = mutableListOf<ChatImage>()
             val notifications = linkedSetOf<String>()
-            var spent = false
             var completion: String? = null
             var correction: Exception? = null
             for (call in response.calls) {
@@ -133,10 +127,6 @@ class ModelLoop(
                 cancellation.ensureActive()
                 val started = System.nanoTime()
                 val executionId = UUID.randomUUID().toString()
-                if (!spent && tools.usesRoundBudget(call.name)) {
-                    check(budget?.trySpendRound() != false) { "The tool round budget is exhausted" }
-                    spent = true
-                }
                 val result = tools.execute(call, executionId, requestId)
                 cancellation.ensureActive()
                 hooks.event("tool_result", round, JSONObject().put("callId", call.id).put("name", call.name).put("result", result.text))
@@ -162,7 +152,12 @@ class ModelLoop(
                 hooks.event("awaiting_notification", round, JSONObject())
                 hooks.onAwaitingNotification(notifications.toList()); return null
             }
-            if (hooks.yieldAfterTools()) return null
+            val control = hooks.afterToolBatch()
+            cancellation.ensureActive()
+            if (control.shouldYield) return null
+            control.instruction?.takeIf(String::isNotBlank)?.let {
+                append(ChatMessage(Role.USER, it), "host_continuation", UUID.randomUUID().toString())
+            }
         }
     }
 }

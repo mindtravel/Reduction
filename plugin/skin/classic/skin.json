@@ -16,7 +16,7 @@
     "disabledBorder": "#4a4a4a",
     "highlight": "#ffffff",
     "highlightInk": "#000000",
-    "radius": 8,
+    "radius": 6,
     "borderWidth": 1,
     "borderStyle": "solid",
     "texture": "none"

@@ -11,9 +11,10 @@ internal object WarmHeadsetInput {
     @Volatile var available = false
         private set
 
-    @Synchronized fun open(context: Context): Boolean {
+    @Synchronized fun open(context: Context, sessions: AndroidAudioSessionCoordinator? = null): Boolean {
         if (available && hardware?.isRunning() == true) return true
-        val recorder = PcmCapture(context.applicationContext, allowShared = false)
+        val recorder = PcmCapture(context.applicationContext, allowShared = false,
+            owner = AudioSessionPolicy.Owner.WAKE, sessions = sessions)
         hardware = recorder
         available = recorder.start(PcmInput.Route.COMMUNICATION, { pcm ->
             synchronized(this) {

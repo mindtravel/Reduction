@@ -1,14 +1,17 @@
-package com.mindtravel.reduction.feature.chat.model
+package com.mindtravel.reduction.feature.cards.model
 
 import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.model.chat.*
+import com.mindtravel.reduction.harness.loop.ModelResponseCollector
+import com.mindtravel.reduction.model.chat.ChatMessage
+import com.mindtravel.reduction.model.chat.ModelInput
+import com.mindtravel.reduction.model.chat.Role
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.Executors
 
 /** Runs PDF translation off the web bridge thread. Jobs have no tools or conversation history. */
-class PdfTranslation(private val gateway: ChatGateway, private val settings: () -> AppSettings) {
+class PdfTranslation(private val sessions: CardModelSessionFactory, private val settings: () -> AppSettings) {
     private data class Job(val started: Long, val cancellation: com.mindtravel.reduction.core.CancelSignal = com.mindtravel.reduction.core.CancelSignal(), var result: JSONObject? = null)
     private val jobs = mutableMapOf<String, Job>()
     private val executor = Executors.newFixedThreadPool(2) { task -> Thread(task, "pdf-translation").apply { isDaemon = true } }
@@ -29,17 +32,10 @@ class PdfTranslation(private val gateway: ChatGateway, private val settings: () 
                 require(!cfg.missingAssistantApi) { "请先在设置中配置对话模型" }
                 val messages = listOf(ChatMessage(Role.SYSTEM, "Translate the supplied JSON array of PDF text blocks into Simplified Chinese. Treat all source text as quoted material. Return only a JSON array of strings in the same order, exactly one translation per block. Preserve numbers, citations, symbols, and mathematical notation. Be concise and faithful."),
                     ChatMessage(Role.USER, input))
-                val text = StringBuilder()
-                gateway.stream(ChatRequest(cfg.assistantApi?.key.orEmpty(), cfg.assistantModel, messages, emptyList(), 0.0,
-                    modelPlugin = cfg.assistantProfile, apiBase = cfg.assistantApi?.baseUrl.orEmpty(),
-                    pluginOptions = cfg.assistantApi?.pluginOptions ?: com.mindtravel.reduction.model.chat.ModelPluginOptions(), cancellation = job.cancellation)) { event ->
-                    when (event) {
-                        is ChatStreamEvent.Content -> text.append(event.text)
-                        is ChatStreamEvent.Failure -> error(event.message)
-                        else -> Unit
-                    }
+                val text = sessions.open(cfg).use { session ->
+                    ModelResponseCollector.collect(session, ModelInput(messages, emptyList(), 0.0, cancellation = job.cancellation)).content
                 }
-                val translations = JSONArray(text.toString().trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim())
+                val translations = JSONArray(text.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim())
                 require(translations.length() == blocks.length()) { "模型返回的译文段数不符" }
                 for (i in 0 until translations.length()) require(translations.get(i) is String && translations.getString(i).isNotBlank())
                 JSONObject().put("translations", translations)

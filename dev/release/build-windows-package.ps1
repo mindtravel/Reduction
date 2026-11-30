@@ -29,7 +29,7 @@ if (!(Test-Path -LiteralPath (Join-Path $desktop 'build.gradle.kts') -PathType L
 if (!$Distribution) { $Distribution = Join-Path $desktop 'build/install/reduction' }
 if (!$OutputDir) { $OutputDir = Join-Path $root 'dist' }
 $lib = Join-Path $Distribution 'lib'
-if (!(Test-Path -LiteralPath (Join-Path $lib 'desktop.jar') -PathType Leaf)) { throw 'Build desktop:installDist first.' }
+if (!(Test-Path -LiteralPath (Join-Path $lib 'desktop.jar') -PathType Leaf)) { throw 'Build :platform:windows:installDist first.' }
 if (!(Test-Path -LiteralPath (Join-Path $JavaRuntime 'bin/java.exe') -PathType Leaf)) { throw 'Supply a Windows Java 17 runtime.' }
 $javaProperties = Get-Content -LiteralPath (Join-Path $JavaRuntime 'release')
 if (!($javaProperties -match '^JAVA_VERSION="17\.') -or !($javaProperties -match '^OS_ARCH="(amd64|x86_64)"')) {

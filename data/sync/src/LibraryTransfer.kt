@@ -10,7 +10,7 @@ internal class LibraryTransfer(private val store: PersonalStore) {
 
     /** Reset only the desktop's old phone transfer history, inside the pairing transaction. */
     fun resetPhoneReceipts() = store.transaction {
-        for (key in listOf("sync.phone", "sync.received", "sync.offerSequence", "sync.lastPhone")) setMeta(key, null)
+        for (key in listOf("sync.phone", "sync.received", "sync.offerSequence", "sync.lastPhone", ModelSettingsSync.LAST_PHONE)) setMeta(key, null)
         transferParts.prepare(UPLOAD, emptySet())
         transferParts.prepare(SERVED, emptySet())
     }

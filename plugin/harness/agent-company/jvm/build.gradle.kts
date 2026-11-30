@@ -9,6 +9,7 @@ kotlin {
     sourceSets.test { kotlin.setSrcDirs(listOf("test")) }
 }
 sourceSets.main { resources.srcDir("resources") }
+sourceSets.test { resources.srcDir("test/resources") }
 
 dependencies {
     api(project(":plugin:standard:settings"))

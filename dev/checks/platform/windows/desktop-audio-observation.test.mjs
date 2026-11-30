@@ -18,6 +18,7 @@ async function player({rejectFirst=false}={}) {
   }
   class XMLHttpRequest {open(){}setRequestHeader(){}send(){this.status=200;this.responseText='{"result":false}';}}
   const window={AudioContext,addEventListener(){},dispatchEvent(){},Native:{}};
+  window.ReductionChatStream={applySnapshot(){},disconnected(){},applyEvent(event){window.Native[event.fn](...event.args);}};
   const fetch=async(path,options)=>{posts.push({path,body:JSON.parse(options.body)});if(path==='/audio-observed'&&rejectFirst&&attempts++===0)throw Error('lost reply');return {ok:true,json:async()=>({})};};
   vm.runInNewContext(source,{window,document:{addEventListener(){},documentElement:{classList:{add(){}}}},XMLHttpRequest,fetch,
     EventSource:class{constructor(){socket=this;ready();}},navigator:{},AudioContext,Uint8Array,Int16Array,Float32Array,DataView,
@@ -26,6 +27,7 @@ async function player({rejectFirst=false}={}) {
   },{filename,importModuleDynamically:vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER});
   await connected;
   const emit=event=>socket.onmessage({data:JSON.stringify(event)});
+  emit({signal:'chatSnapshot',epoch:'fixture',sequence:0,history:[],active:null,speaking:false});
   const chunk=(session=7,playbackGeneration='generation-a')=>emit({signal:'audio',session,playbackGeneration,pcm:'AQACAAMA'});
   return {posts,nodes,timers,emit,chunk,open:()=>socket.onopen(),facts:()=>posts.filter(row=>row.path==='/audio-observed').map(row=>row.body)};
 }

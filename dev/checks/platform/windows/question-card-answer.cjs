@@ -167,10 +167,10 @@ async function runChecks(evidence, result) {
       assert.equal(await composer.getAttribute('placeholder'),placeholderZh);
       await page.locator('#closeSettings').click();
       await composer.fill('');
-      await page.getByRole('button',{name:'其他问题'}).click();
-      const dialog = page.locator('dialog.question-inbox[open]');
+      await page.locator('#userQuestionButton').click();
+      const dialog = page.locator('#userQuestionPopover[open]');
       const select = dialog.getByRole('combobox');
-      await select.selectOption(q.version);
+      await select.selectOption(JSON.stringify([q.project,q.order,q.version]));
       const input = dialog.getByRole('textbox');
       async function choose() {
         await dialog.getByRole('button',{name:'引用卡片',exact:true}).click();
@@ -194,16 +194,16 @@ async function runChecks(evidence, result) {
       assert(reference.includes('](#card='+encodeURIComponent(id)+')'), 'card reference targets stable ID: '+reference);
       assert(reference.includes('参考\\[甲\\]'), 'Markdown escapes literal brackets in the selected title');
 
-      await select.selectOption(other.version);
+      await select.selectOption(JSON.stringify([other.project,other.order,other.version]));
       assert.equal(await input.inputValue(),'');
-      await select.selectOption(q.version);
+      await select.selectOption(JSON.stringify([q.project,q.order,q.version]));
       assert.equal(await input.inputValue(),note);
       const refreshed = page.waitForResponse(r => new URL(r.url()).pathname === '/chief/questions');
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
       await refreshed;
       await dialog.getByRole('button',{name:'关闭',exact:true}).click();
-      await page.getByRole('button',{name:'其他问题'}).click();
-      await select.selectOption(q.version);
+      await page.locator('#userQuestionButton').click();
+      await select.selectOption(JSON.stringify([q.project,q.order,q.version]));
       assert.equal(await input.inputValue(),note);
       assert.deepEqual(writes,[]);
       assert((await post('/chief/questions',{})).some(x => x.version === q.version && !x.answered));
@@ -232,7 +232,9 @@ async function runChecks(evidence, result) {
         assert((await row.textContent()).includes(before));
         assert((await link.textContent()).includes(leaf));
         assert((await row.textContent()).endsWith(after));
-        if (evidence) await link.screenshot({path:path.join(evidence,width+'-'+phase+'-link.png')});
+        // A persisted-history refresh can replace this message node while Chromium captures it.
+        // Keep the exact link assertions above and capture its page without holding a stale element.
+        if (evidence) await page.screenshot({path:path.join(evidence,width+'-'+phase+'-link.png')});
         const opened = page.waitForRequest(req => new URL(req.url()).pathname === '/bridge/readCard' && req.postDataJSON()[0] === id);
         await link.click();
         await opened;

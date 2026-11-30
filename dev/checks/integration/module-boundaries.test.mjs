@@ -30,8 +30,23 @@ function fixture(t) {
   fs.mkdirSync(applicationClasses,{recursive:true});
   fs.writeFileSync(path.join(applicationClasses,'Composition.class'),bytecode('app/Composition',['core/Contract','model/Adapter','harness/Loop']));
   modules.push({id:':runtime:assembly',directory:path.join(root,'runtime/assembly'),sourceRoots:[path.join(root,'runtime/assembly/src/main/kotlin'),path.join(root,'runtime/assembly/src/main/kotlin')],classDirectories:[applicationClasses],configurations:[]});
-  return {schema:1,repository:root,modules};
+  const sourceOwners=modules.map(row=>({id:row.id,directory:row.directory,
+    sourceFiles:row.id===':runtime:assembly'?[]:[path.join(row.sourceRoots[0],'Entry.kt')]}));
+  return {schema:1,repository:root,modules,sourceOwners};
 }
+
+function sourceOwner(report,id,directory,name='Contract',pkg='com.mindtravel.reduction.boundaryfixture',relative='src/Contract.kt') {
+  const ownerDirectory=path.join(report.repository,directory),source=path.join(ownerDirectory,relative);
+  fs.mkdirSync(path.dirname(source),{recursive:true});
+  fs.writeFileSync(source,'package '+pkg+'\nclass '+name+'\n');
+  report.sourceOwners.push({id,directory:ownerDirectory,sourceFiles:[source]});
+  return pkg.replaceAll('.','/')+'/'+name;
+}
+
+function harnessReference(report,target) {
+  fs.writeFileSync(path.join(report.modules[2].classDirectories[0],'Entry.class'),bytecode('harness/Loop',[target]));
+}
+
 test('independent core, model and harness outputs satisfy the declared production boundary',t=>{
   const report=fixture(t),observed=verifyReport(report);assert.equal(observed.status,'passed');assert.equal(observed.compiledClasses,4);
   assert.equal(observed.pluginClasses,3);assert.equal(observed.applicationClasses,1);
@@ -100,3 +115,191 @@ test('class parsing preserves class identities and descriptor references',()=>{
   assert.equal(parsed.name,'model/Adapter');assert(parsed.references.includes('core/Value'));
   assert.throws(()=>classReferences(Buffer.alloc(20)),/Not a JVM/);
 });
+
+
+test('compiler ownership rejects data, skill and newly registered module references with hidden dependencies',t=>{
+  for(const [id,directory,relative] of [
+    [':data','data','storage/src/library/Contract.kt'],
+    [':plugin:skill','plugin/skill','src/common/Contract.kt'],
+    [':plugin:new-provider','plugin/new-provider','generated/contracts/Contract.kt'],
+  ]) {
+    const report=fixture(t),target=sourceOwner(report,id,directory,'Contract',undefined,relative);
+    harnessReference(report,target);
+    assert.throws(()=>verifyReport(report),error=>/BM03/.test(error.message)&&error.message.includes(id));
+  }
+});
+
+test('unknown project types and omitted new-module ownership fail closed',t=>{
+  const unknown=fixture(t);
+  harnessReference(unknown,'com/mindtravel/reduction/newmodule/Unlisted');
+  assert.throws(()=>verifyReport(unknown),/BM03.*unowned project type/);
+  const omitted=fixture(t),target=sourceOwner(omitted,':plugin:future','plugin/future');
+  omitted.sourceOwners.pop();harnessReference(omitted,target);
+  assert.throws(()=>verifyReport(omitted),/BM03.*unowned project type/);
+});
+
+test('allowed dependency types, Kotlin facades and nested types retain their real compiler owner',t=>{
+  const report=fixture(t),target=sourceOwner(report,':logging:diagnostics','logging/diagnostics');
+  harnessReference(report,target+'$Nested');
+  assert.equal(verifyReport(report).status,'passed');
+  const owner=report.sourceOwners.at(-1),source=owner.sourceFiles[0];
+  fs.writeFileSync(source,'@file:JvmName("DiagnosticFunctions")\npackage com.mindtravel.reduction.boundaryfixture\nfun record() = Unit\n');
+  harnessReference(report,'com/mindtravel/reduction/boundaryfixture/DiagnosticFunctions');
+  assert.equal(verifyReport(report).status,'passed');
+  harnessReference(report,'core/Contract');
+  assert.equal(verifyReport(report).status,'passed');
+});
+
+test('missing, malformed and duplicate compiler ownership inventories are rejected',t=>{
+  const missing=fixture(t);delete missing.sourceOwners;
+  assert.throws(()=>verifyReport(missing),/BM00.*ownership/);
+  const malformed=fixture(t);malformed.sourceOwners.push(null);
+  assert.throws(()=>verifyReport(malformed),/BM00.*invalid/);
+  const duplicate=fixture(t);duplicate.sourceOwners.push(duplicate.sourceOwners[0]);
+  assert.throws(()=>verifyReport(duplicate),/BM00.*duplicate/);
+  const absent=fixture(t);absent.sourceOwners.shift();
+  assert.throws(()=>verifyReport(absent),/BM00.*missing compiler source owner/);
+  const stale=fixture(t);stale.sourceOwners[0].sourceFiles.push(path.join(stale.repository,'runtime/api/src/Missing.kt'));
+  assert.throws(()=>verifyReport(stale),/BM00.*source file is missing/);
+});
+
+test('compiler source ownership cannot reassign another module file to an allowed dependency',t=>{
+  const report=fixture(t);
+  sourceOwner(report,':logging:diagnostics','logging/diagnostics');
+  const owner=report.sourceOwners.at(-1);
+  owner.sourceFiles=[report.sourceOwners[1].sourceFiles[0]];
+  assert.throws(()=>verifyReport(report),/BM02.*outside its module/);
+});
+
+test('compiler owner identity must match its directory before granting allowed dependency access',t=>{
+  const report=fixture(t),target=sourceOwner(report,':logging:diagnostics','data','PersonalStore',
+    'com.mindtravel.reduction.personal','storage/src/library/PersonalStore.kt');
+  harnessReference(report,target);
+  assert.throws(()=>verifyReport(report),/BM02.*:logging:diagnostics.*\(:data\)/);
+  report.sourceOwners.at(-1).id=':data';
+  assert.throws(()=>verifyReport(report),/BM03.*references :data/);
+});
+
+function additionalProductionModule(report, id, directory, projects = []) {
+  const type=sourceOwner(report,id,directory,'OwnedBoundaryType'+report.modules.length,
+    'com.mindtravel.reduction.boundaryfixture');
+  const classes=path.join(report.repository,directory,'build/classes/main');
+  fs.mkdirSync(classes,{recursive:true});
+  fs.writeFileSync(path.join(classes,'Owned.class'),bytecode(type));
+  const row={id,directory:path.join(report.repository,directory),sourceRoots:[path.join(report.repository,directory,'src')],
+    classDirectories:[classes],configurations:[{name:'compileClasspath',projects,libraries:['org.jetbrains.kotlin:kotlin-stdlib','org.json:json']}]};
+  report.modules.push(row);
+  return row;
+}
+
+for (const [id,directory] of [[':data','data'],[':plugin:standard:cards','plugin/standard/cards']]) {
+  test('refactor-boundary: '+id+' cannot acquire a Windows implementation dependency',t=>{
+    const report=fixture(t);
+    additionalProductionModule(report,id,directory,[':platform:windows']);
+    sourceOwner(report,':platform:windows','platform/windows','PlatformBoundaryType');
+    assert.throws(()=>verifyReport(report),/BM01.*forbidden project/,
+      'BM01 must also constrain stable business/data modules, not only the three model core modules');
+  });
+}
+
+test('refactor-boundary: a standard plugin cannot hide a platform dependency in runtimeClasspath',t=>{
+  const report=fixture(t);
+  const cards=additionalProductionModule(report,':plugin:standard:cards','plugin/standard/cards');
+  sourceOwner(report,':platform:android','platform/android','AndroidBoundaryType');
+  cards.configurations.push({name:'runtimeClasspath',projects:[':platform:android'],libraries:[]});
+  assert.throws(()=>verifyReport(report),/BM01.*forbidden project/,
+    'Resolved transitive platform dependencies require the same direction check');
+});
+
+test('refactor-boundary: a new production module must have an explicit rule or composition exemption',t=>{
+  const report=fixture(t);
+  additionalProductionModule(report,':plugin:unclassified-owner','plugin/unclassified-owner');
+  assert.throws(()=>verifyReport(report),/BM00|BM01/,
+    'An unclassified production module must not silently disappear from dependency validation');
+});
+
+test('refactor-boundary: data accepts its storage, files and sync production source roots',t=>{
+  const report=fixture(t),data=additionalProductionModule(report,':data','data');
+  const owner=report.sourceOwners.find(row=>row.id===data.id);
+  fs.unlinkSync(owner.sourceFiles[0]);
+  fs.unlinkSync(path.join(data.classDirectories[0],'Owned.class'));
+  owner.sourceFiles=[];
+  data.sourceRoots=['storage/src','files/src','sync/src'].map(relative=>path.join(data.directory,relative));
+  for(const [index,sourceRoot] of data.sourceRoots.entries()) {
+    const name=['StorageEntry','FilesEntry','SyncEntry'][index],source=path.join(sourceRoot,name+'.kt');
+    fs.mkdirSync(sourceRoot,{recursive:true});
+    fs.writeFileSync(source,'package com.mindtravel.reduction.datafixture\nclass '+name+'\n');
+    fs.writeFileSync(path.join(data.classDirectories[0],name+'.class'),bytecode('com/mindtravel/reduction/datafixture/'+name));
+    owner.sourceFiles.push(source);
+  }
+  data.sourceFiles=[...owner.sourceFiles];
+  assert.equal(verifyReport(report).status,'passed');
+});
+
+test('refactor-boundary: generic data and card compilers reject another module source root',t=>{
+  for(const [id,directory] of [[':data','data'],[':plugin:standard:cards','plugin/standard/cards']]) {
+    const report=fixture(t),module=additionalProductionModule(report,id,directory);
+    assert.equal(verifyReport(report).status,'passed');
+    module.sourceRoots.push(report.modules[0].sourceRoots[0]);
+    assert.throws(()=>verifyReport(report),error=>/BM02/.test(error.message)&&error.message.includes(id),
+      'A valid production module must reject compiling runtime/api sources under its own identity');
+  }
+});
+
+test('refactor-boundary: generic modules require real class files at their declared output paths',async t=>{
+  for(const [id,directory] of [[':data','data'],[':plugin:standard:cards','plugin/standard/cards']]) {
+    for(const output of ['empty directory','missing directory']) {
+      await t.test(id+' with '+output,child=>{
+        const report=fixture(child),module=additionalProductionModule(report,id,directory);
+        assert.equal(verifyReport(report).status,'passed');
+        if(output==='empty directory') {
+          fs.unlinkSync(path.join(module.classDirectories[0],'Owned.class'));
+          fs.writeFileSync(path.join(module.classDirectories[0],'build-marker.txt'),'Compilation did not produce bytecode.');
+        } else {
+          module.classDirectories=[path.join(module.directory,'build/classes/missing')];
+        }
+        assert.throws(()=>verifyReport(report),error=>/BM00/.test(error.message)&&error.message.includes(id)&&/class|compiled/.test(error.message),
+          'Listing an output path cannot substitute for independently compiled production bytecode');
+      });
+    }
+  }
+});
+
+test('refactor-boundary: generic bytecode cannot hide a platform dependency from the declared classpath',async t=>{
+  for(const [id,directory,platformId,platformDirectory] of [
+    [':data','data',':platform:windows','platform/windows'],
+    [':plugin:standard:cards','plugin/standard/cards',':platform:android','platform/android'],
+  ]) {
+    await t.test(id+' references '+platformId,child=>{
+      const report=fixture(child),module=additionalProductionModule(report,id,directory);
+      const target=sourceOwner(report,platformId,platformDirectory,'HiddenPlatformType');
+      const output=path.join(module.classDirectories[0],'Owned.class'),self=classReferences(fs.readFileSync(output)).name;
+      assert.equal(verifyReport(report).status,'passed');
+      fs.writeFileSync(output,bytecode(self,[target]));
+      assert.deepEqual(module.configurations[0].projects,[]);
+      assert.throws(()=>verifyReport(report),error=>/BM03/.test(error.message)&&error.message.includes(id)&&error.message.includes(platformId),
+        'The real class reference must expose the forbidden platform dependency even when the project list is empty');
+    });
+  }
+});
+
+test('refactor-boundary: generic output cannot duplicate a core production type',t=>{
+  const report=fixture(t),data=additionalProductionModule(report,':data','data');
+  assert.equal(verifyReport(report).status,'passed');
+  fs.writeFileSync(path.join(data.classDirectories[0],'Duplicate.class'),bytecode('core/Contract'));
+  assert.throws(()=>verifyReport(report),/BM05.*core\/Contract/,
+    'Duplicate compiled identities must be checked across core and generic production outputs');
+});
+
+test('refactor-boundary: two generic production modules cannot compile the same type',t=>{
+  const report=fixture(t),data=additionalProductionModule(report,':data','data');
+  const cards=additionalProductionModule(report,':plugin:standard:cards','plugin/standard/cards');
+  const duplicated=classReferences(fs.readFileSync(path.join(data.classDirectories[0],'Owned.class'))).name;
+  assert.equal(verifyReport(report).status,'passed');
+  fs.writeFileSync(path.join(cards.classDirectories[0],'Duplicate.class'),bytecode(duplicated));
+  assert.throws(()=>verifyReport(report),error=>/BM05/.test(error.message)&&error.message.includes(duplicated),
+    'Generic modules must not escape duplicate ownership checks when neither owner is a core module');
+});
+
+// The agreed physical owners and pure reply boundary are part of module verification.
+import './module-layout.test.mjs';

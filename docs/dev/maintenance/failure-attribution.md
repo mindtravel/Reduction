@@ -44,7 +44,7 @@
 ## 3. 写到哪
 
 - 人读的记录和待改清单：`docs/dev/maintenance/failure-ledger.md`。
-- 环境前置条件：`docs/dev/DEVELOPMENT.md`、`local.env.example`、`~/.config/reduction/development.json` 的说明；不写真实密钥。
+- 环境前置条件：`docs/dev/DEVELOPMENT.md`、`dev/local/local.env.example`、`~/.config/reduction/development.json` 的说明；不写真实密钥。
 - prompt 建议：只写“建议改哪个文件哪一段”，不直接改 `SystemPrompt.kt` 或锁定卡片。
 - 协议建议：写清目标文件、字段、校验和测试；不自动改实现。
 - 原始证据不复制到多个地方；记录里给路径和行号，避免二次转写失真。

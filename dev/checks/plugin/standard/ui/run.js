@@ -1,62 +1,23 @@
 import {installTaskPreviewFixture} from '../tasks/task-preview-fixture.mjs';
 import {modelResolutionCases, installModelResolutionFixture} from '../settings/model-resolution-fixture.mjs';
-import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readAsset } from '../../../support/browser/read-asset.mjs';
-import puppeteer from 'puppeteer-core';
 import { previewSettings } from '../../../support/browser/settings-fixture.mjs';
 import { installPreviewCardWrites } from '../../../support/browser/card-write-fixture.mjs';
-import { previewTaskActivity } from '../../../support/browser/browser-fixture.mjs';
+import { openPreview, previewTaskActivity } from '../../../support/browser/browser-fixture.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '../../../../../build/generated/webAssets');
-const screenshots = process.env.REDUCTION_UI_EVIDENCE || path.join(here, 'screenshots');
-const chrome = process.env.CHROME_PATH || '/usr/bin/google-chrome';
-const mime = {
-  '.html': 'text/html; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.png': 'image/png',
-  '.svg': 'image/svg+xml',
-  '.woff': 'font/woff',
-  '.woff2': 'font/woff2',
-  '.ttf': 'font/ttf'
-};
+const screenshots = process.env.REDUCTION_UI_EVIDENCE || path.resolve(here, '../../../../../build/reports/ui-preview');
 
 fs.mkdirSync(screenshots, { recursive: true });
 
-const server = http.createServer((req, res) => {
-  const requestPath = decodeURIComponent((req.url || '/').split('?')[0]);
-  const file = path.resolve(root, '.' + (requestPath === '/' ? '/index.html' : requestPath));
-  if (!file.startsWith(root)) {
-    res.writeHead(403).end();
-    return;
-  }
-  readAsset(root, file, (error, data) => {
-    if (error) {
-      res.writeHead(404).end('not found');
-      return;
-    }
-    res.writeHead(200, { 'Content-Type': mime[path.extname(file)] || 'application/octet-stream' });
-    res.end(data);
-  });
-});
-
-await new Promise((resolve) => server.listen(8766, '127.0.0.1', resolve));
-
-const browser = await puppeteer.launch({
-  executablePath: chrome,
-  headless: 'new',
-  args: ['--no-sandbox', '--disable-dev-shm-usage']
-});
-const page = await browser.newPage();
+const preview = await openPreview();
+try {
+const page = await preview.newPage();
 await page.setViewport({ width: 412, height: 915, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 
-const errors = [];
-page.on('pageerror', (error) => errors.push(error.message));
+const errors = page.previewErrors;
 page.on('console', (message) => {
   if (message.type() === 'error') errors.push(message.text());
 });
@@ -65,10 +26,17 @@ await page.evaluateOnNewDocument(settings => {
   window.__spoken = [];
   window.__replies = 0;
   window.__cards = {};
+  window.__settingsWrites = [];
   window.Android = {
     loadSettings: () => JSON.stringify(window.__savedSettings ?? settings),
-    saveSettings: (raw) => { window.__savedSettings = JSON.parse(raw); return true; },
-    lockCard: (name, locked) => { if (!window.__cards[name]) return false; window.__cards[name].prompt = locked; return true; },
+    saveSettings: (raw) => {
+      const edit = JSON.parse(raw);
+      if (!edit.original || !edit.settings) throw Error('Settings save needs the original snapshot and proposed settings');
+      window.__settingsWrites.push(edit);
+      const prior=window.__savedSettings ?? settings;
+      window.__savedSettings={...edit.settings,settingsContext:prior.settingsContext,modelSettings:prior.modelSettings};
+      return JSON.stringify({version:1,ok:true,settings:window.__savedSettings});
+    },
     floatingCard: () => window.__floating || '',
     floatCard: (name) => { window.__floating = name; return true; },
     loadHistory: () => '[]',
@@ -137,14 +105,16 @@ await page.evaluateOnNewDocument(settings => {
       cacheMb: 1.2
     }),
     shareDiagnostics: () => {},
-    pcInfo: (id) => setTimeout(() => window.Native.onPcInfo(id, JSON.stringify({
+    pcInfo: (id) => { setTimeout(() => window.Native.onPcInfo(id, JSON.stringify({
       hostname: 'DESKTOP-MIND',
       os: 'windows/amd64',
       user: 'user',
       ips: ['192.168.1.10'],
-      time: '2026-11-15T00:00:00+08:00'
-    })), 10),
-    pcExec: (id, command) => setTimeout(() => window.Native.onPcExec(id, `ok: ${command}`), 10),
+      time: '2026-11-15T00:00:00+08:00',
+      hostKey: 'SHA256:preview-host-key',
+      relay: {checkedAt: Date.now()}
+    })), 10); },
+    pcExec: (id, command) => { setTimeout(() => window.Native.onPcExec(id, `ok: ${command}`), 10); },
     pcPublicKey: () => 'ssh-rsa AAAAB3NzaC1yc2E preview Reduction@android',
     pcConnect: () => {},
     pcConnected: () => true,
@@ -167,7 +137,7 @@ await page.evaluateOnNewDocument(installPreviewCardWrites);
 await page.evaluateOnNewDocument(installTaskPreviewFixture);
 await page.evaluateOnNewDocument(installModelResolutionFixture, modelResolutionCases);
 
-await page.goto('http://127.0.0.1:8766/index.html', { waitUntil: 'networkidle0' });
+await page.goto(preview.origin + '/index.html', { waitUntil: 'networkidle0' });
 
 // The opening animation: the logo assembles without taking touches, then shrinks into its box in the top bar.
 const splash = await page.evaluate(async () => {
@@ -248,12 +218,12 @@ const cardsShown = await page.evaluate(async activity => {
   taskFixture.activity = JSON.parse(activity);
   const sample = taskFixture.activity.runs[0];
   const progress = document.getElementById('runProgress');
-  const waitFor = async condition => {
+  const waitFor = async (condition, description = '当前任务入口') => {
     for (let i=0; i<100; i++) {
       if (condition()) return;
       await new Promise(resolve => setTimeout(resolve,50));
     }
-    throw new Error('当前任务入口未返回预期回执');
+    throw new Error(description + '未返回预期回执');
   };
   document.getElementById('openChief').click();
   await waitFor(() => progress.querySelector('[data-task-target="task/7"]'));
@@ -303,12 +273,35 @@ const cardsShown = await page.evaluate(async activity => {
     text: bodyDoc()?.body.textContent.includes('用倒排索引做粗筛'),
     reading: hidden('cardEditor') && !hidden('cardBody')
   };
-  // One tap locks the card as a prompt: it can no longer be edited, until it is unlocked.
-  const lock = document.getElementById('cardLock');
-  lock.click();
-  const lockedNow = window.__cards['科研想法·检索'].prompt === true && lock.textContent === '解锁' && crumbs.querySelector('.crumb.here').textContent.startsWith('🔒');
-  lock.click();
-  opened.locks = lockedNow && window.__cards['科研想法·检索'].prompt === false && lock.textContent === '审核并锁定';
+  // Program-owned cards are host-reported read-only documents; the retired prompt toggle is absent.
+  const cards = await import('/js/features/cards/cards.js');
+  const protectedName = '程序维护验收';
+  const protectedSource = window.__cards['科研想法·检索'].text;
+  window.__cards[protectedName] = {purpose:'程序维护，只读', text:protectedSource, locked:true};
+  window.Native.onCardsChanged(protectedName);
+  cards.openDocument({kind:'card', name:protectedName});
+  await waitFor(() => bodyDoc()?.body.textContent.includes('用倒排索引做粗筛'));
+  bodyDoc().body.click();
+  cards.editCard();
+  const protectedRead = hidden('cardEditor') && !hidden('cardBody') &&
+    hidden('cardAttach') && hidden('cardDelete') &&
+    document.getElementById('cardMove').hidden && document.getElementById('cardPdf').hidden &&
+    !hidden('cardCopy') && !hidden('cardFloat') &&
+    window.Android.cardEditorSnapshot(protectedName) === '';
+  const rejected = ['save','move','delete'].map(action => JSON.parse(window.Android.submitCardWrite(JSON.stringify({
+    operationId:crypto.randomUUID(), scope:window.Android.cardWriteScope(), action, cardId:protectedName,
+    revision:'a'.repeat(64), ...(action === 'save' ? {content:'不应覆盖'} : {}),
+    ...(action === 'move' ? {path:'不应移动'} : {})
+  }))).status);
+  opened.locks = !document.getElementById('cardLock') && protectedRead &&
+    rejected.every(status => status === 'not_found') &&
+    window.Android.readCard(protectedName) === protectedSource &&
+    JSON.parse(window.Android.listCards()).some(card => card.id === protectedName && card.locked && !card.prompt);
+  cards.back();
+  delete window.__cards[protectedName];
+  window.Native.onCardsChanged(protectedName);
+  cards.openDocument({kind:'card', name:'科研想法·检索'});
+  await waitFor(() => bodyDoc()?.body.textContent.includes('用倒排索引做粗筛'));
   // The tabs only change the page. "朗读" goes to speech with the card left open; "卡片" comes back to it; pressed
   // again it changes nothing. What is being typed is in the one input under both pages, and stays.
   document.getElementById('textInput').value = '写到一半的话';
@@ -331,7 +324,8 @@ const cardsShown = await page.evaluate(async activity => {
   // One tap on the reading page copies the whole card.
   window.__copied = '';
   document.getElementById('cardCopy').click();
-  opened.copied = window.__copied.includes('用倒排索引做粗筛') && !hidden('cardCopy');
+  await waitFor(() => window.__copied === '粗筛用倒排索引做粗筛待验证对比 HNSW 的召回', '整卡复制按钮');
+  opened.copied = window.__copied === '粗筛用倒排索引做粗筛待验证对比 HNSW 的召回' && !hidden('cardCopy');
   // The open card can be floated over other apps, and put away again.
   const float = document.getElementById('cardFloat');
   float.click();
@@ -351,13 +345,18 @@ const cardsEdited = await page.evaluate(async () => {
   await new Promise(resolve => setTimeout(resolve, 60));
   const followed = bodyDoc()?.body.textContent.includes('新加的一条');
   // Edit by hand.
+  const composerHeight = document.querySelector('.composer').getBoundingClientRect().height;
   bodyDoc().body.click();
-  const editing = !document.querySelector('.composer').getBoundingClientRect().height && !hidden('cardEditor') && hidden('cardBody') && !hidden('cardCopy');
+  const composerStyle = getComputedStyle(document.querySelector('.composer'));
+  const editing = composerStyle.visibility === 'hidden' && composerStyle.pointerEvents === 'none' && !hidden('cardEditor') &&
+    composerHeight > 0 && Math.abs(document.querySelector('.composer').getBoundingClientRect().height - composerHeight) <= 0.75 &&
+    !hidden('cardBody') && document.querySelector('#cardBody iframe')?.boundForEditing === true && !hidden('cardCopy');
   document.getElementById('cardText').value = '改过的正文';
   document.getElementById('cardText').dispatchEvent(new Event('input', { bubbles: true }));
   window.onAndroidBack();
   await new Promise(resolve => setTimeout(resolve, 60));
-  const saved = document.querySelector('.composer').getBoundingClientRect().height > 0 && hidden('cardEditor') &&
+  const saved = getComputedStyle(document.querySelector('.composer')).visibility === 'visible' &&
+    document.querySelector('.composer').getBoundingClientRect().height > 0 && hidden('cardEditor') &&
     (window.__cards['科研想法·检索'].text.includes('改过的正文') || bodyDoc()?.body.textContent.includes('改过的正文'));
   const backToList = hidden('cardPage') && !hidden('cardsPage');
   // Create a card by hand.
@@ -412,17 +411,27 @@ if (!headerAndCards) throw new Error('Logo alignment or retired card preview');
 // Folders: a card renamed to "文件夹/名称" moves under that folder, which can be closed and opened.
 const folders = await page.evaluate(async () => {
   const hidden = (id) => document.getElementById(id).classList.contains('hidden');
+  const waitFor = async condition => {
+    for (let i=0; i<100; i++) {
+      if (condition()) return;
+      await new Promise(resolve => setTimeout(resolve,25));
+    }
+    throw new Error('目录验收未进入预期卡片状态');
+  };
   document.getElementById('tabCards').click();
   Array.from(document.querySelectorAll('#cardList .card-row')).find((row) => row.textContent === '科研想法·检索').click();
-  document.getElementById('cardBody').click();
-  await new Promise(resolve => setTimeout(resolve, 60));
+  await waitFor(() => document.querySelector('#cardBody iframe')?.contentDocument?.body.textContent.includes('改过的正文'));
+  document.querySelector('#cardBody iframe').contentDocument.body.click();
+  await waitFor(() => !hidden('cardEditor'));
   document.getElementById('cardNameInput').value = '科研 / 检索';
   document.getElementById('cardText').dispatchEvent(new Event('input', { bubbles: true }));
   window.onAndroidBack();
   await new Promise(resolve => setTimeout(resolve, 120));
+  const cards = await import('/js/features/cards/cards.js');
+  cards.openDocument({kind:'card',name:window.Android.resolveCardLink('科研/检索')});
   // The page shows the card's own name large and its folders above it; the whole name is on the title itself.
   const title = document.getElementById('cardCrumbs').title;
-  const shownAs = Array.from(document.querySelectorAll('#cardCrumbs .crumb')).map((el) => el.textContent).slice(1);
+  const shownAs = Array.from(document.querySelectorAll('#cardCrumbs .crumb:not(.crumb-mark)')).map((el) => el.textContent);
   window.onAndroidBack();
   window.__cards['科研/评测'] = { purpose: '评测', text: '指标' };
   window.Native.onCardsChanged('');
@@ -452,18 +461,25 @@ const folders = await page.evaluate(async () => {
   delete window.__cards['科研/基准/代码/SWE'];
   delete window.__cards['科研/基准/综述'];
   window.Native.onCardsChanged('');
-  // A folder named beside the tabs is a way back to the list, with that folder open and in view.
+  // Folder breadcrumbs now browse siblings; the explicit directory button returns with the current folder open.
   const movedId = window.Android.resolveCardLink('科研/检索');
   Array.from(document.querySelectorAll('#cardList .card-row')).find((row) => row.dataset.name === movedId).click();
-  document.querySelector('#cardList .card-folder') && null;
+  Array.from(document.querySelectorAll('#cardCrumbs button.crumb:not(.here)')).find(button => button.textContent === '科研').click();
+  const chooser = document.querySelector('dialog.card-folder-menu[open]');
+  const choices = Array.from(chooser.querySelectorAll('button'));
+  const siblings = chooser.getAttribute('aria-label') === '科研' && choices.map(button => button.textContent).join('|') === '‹ 科研|检索|评测';
+  choices.find(button => button.textContent === '评测').click();
+  const crumbPicker = siblings && document.getElementById('cardCrumbs').title === '科研/评测';
+  cards.openDocument({kind:'card',name:movedId});
   localStorage.setItem('reduction_closed_folders', JSON.stringify(['科研']));
-  document.querySelectorAll('#cardCrumbs button.crumb')[1].click();
+  window.Native.onCardsChanged('');
+  document.getElementById('cardBackToDirectory').click();
   const crumbBack = document.getElementById('cardPage').classList.contains('hidden') && !document.getElementById('cardsPage').classList.contains('hidden') &&
     Array.from(document.querySelectorAll('#cardList .card-row')).some((row) => row.dataset.name === movedId);
-  return { title, shownAs, crumbBack, open, closed, deep, deepClosed, kept: !!window.__cards['科研/检索'] && !window.__cards['科研想法·检索'] };
+  return { title, shownAs, crumbPicker, crumbBack, open, closed, deep, deepClosed, kept: !!window.__cards['科研/检索'] && !window.__cards['科研想法·检索'] };
 });
 console.log('folders:', JSON.stringify(folders));
-if (folders.title !== '科研/检索' || folders.shownAs.join('|') !== '科研|检索' || !folders.crumbBack || !folders.kept || !folders.open.includes('[科研 2]') || !folders.open.includes('  检索') || !folders.open.includes('  评测') ||
+if (folders.title !== '科研/检索' || folders.shownAs.join('|') !== '科研|检索' || !folders.crumbPicker || !folders.crumbBack || !folders.kept || !folders.open.includes('[科研 2]') || !folders.open.includes('  检索') || !folders.open.includes('  评测') ||
     folders.closed.includes('  检索') || !folders.closed.includes('[科研 2]') || folders.open.indexOf('备忘') > folders.open.indexOf('[科研 2]')) {
   throw new Error('folders did not behave: ' + JSON.stringify(folders));
 }
@@ -483,7 +499,7 @@ await shot('13-card-list.png');
 // The review card for to-dos: three blocks, a tap finishes a to-do, and the card says what the
 // reminders cannot do instead of promising anything.
 await page.evaluate(() => {
-  window.__cards['计划'] = { purpose: '待办与时间', text: '由程序写入' };
+  window.__cards['计划'] = { purpose: '待办与时间', text: '由程序写入', locked:true };
   window.__plan = {
     today: [
       { id: 4, text: '交周报', done: false, due: '11-16', overdue: true },
@@ -497,9 +513,11 @@ await page.evaluate(() => {
     undated: [
       { id: 3, text: '想想假期去哪', done: false, due: 'empty', empty: true, overdue: false }
     ],
-    exact: false,
-    notify: false
+    reminders: {exact:false, notify:false}
   };
+  for (const group of ['today','future','undated']) {
+    window.__plan[group] = window.__plan[group].map(item => ({part:'', empty:false, ...item}));
+  }
   window.Native.onCardsChanged('计划');
 });
 await new Promise((resolve) => setTimeout(resolve, 80));
@@ -531,8 +549,8 @@ const plan = await page.evaluate(async () => {
 await shot('14-plan-card.png');
 // With both permissions, the card is only the three blocks.
 const planQuiet = await page.evaluate(async () => {
-  window.__plan.exact = true;
-  window.__plan.notify = true;
+  window.__plan.reminders.exact = true;
+  window.__plan.reminders.notify = true;
   window.Native.onMemosChanged();
   return { warning: !!document.querySelector('#cardPlan .plan-warning'), rows: document.querySelectorAll('#cardPlan .plan-row').length };
 });
@@ -614,6 +632,8 @@ await page.click('#closeSettings');
 
 await page.click('#pcBtn');
 await new Promise((resolve) => setTimeout(resolve, 100));
+await page.click('#pcConnectionSettings > summary');
+await page.waitForSelector('#pcTest', {visible:true});
 await page.click('#pcTest');
 await new Promise((resolve) => setTimeout(resolve, 150));
 await shot('04-pc.png');
@@ -659,7 +679,10 @@ if (JSON.stringify(round) !== JSON.stringify(expected)) errors.push('hands-free 
 
 // A spoken exchange that happened with no page showing appears once the page hears of it.
 const missed = await page.evaluate(async () => {
-  window.Android.loadHistory = () => JSON.stringify([{ role: 'user', content: '熄屏时说的话' }, { role: 'assistant', content: '熄屏时的回答' }]);
+  window.Android.loadHistory = () => JSON.stringify([
+    {id:'missed-user',at:1,role:'user',content:'熄屏时说的话'},
+    {id:'missed-assistant',at:2,role:'assistant',content:'熄屏时的回答'}
+  ]);
   window.Native.onChatDone('unknown-reply', '熄屏时的回答');
   const text = document.getElementById('messages').textContent;
   return { shown: text.includes('熄屏时说的话') && text.includes('熄屏时的回答') };
@@ -722,7 +745,7 @@ if (line.running !== '进行中' || line.closed.bodyShown || line.closed.height 
   errors.push('tool line ' + JSON.stringify(line));
 }
 
-const review = await page.evaluate(() => {
+const review = await page.evaluate(async () => {
   const visible = (id) => !document.getElementById(id).classList.contains('hidden');
   const title = () => document.getElementById('cardCrumbs').title;
   document.getElementById('tabStream').click();
@@ -732,10 +755,13 @@ const review = await page.evaluate(() => {
   const showsRequested = visible('cardPage') && title() === '备忘';
   window.Native.onCardsChanged(window.Android.resolveCardLink('科研/检索'));
   const keepsCurrent = title() === '备忘';
-  document.getElementById('cardBody').click();
+  for (let i=0; i<100 && !document.querySelector('#cardBody iframe')?.contentDocument?.body.textContent.includes('周五前交报告'); i++)
+    await new Promise(resolve => setTimeout(resolve,25));
+  document.querySelector('#cardBody iframe').contentDocument.body.click();
   const editor = document.getElementById('cardText');
   editor.value = '还没保存的草稿';
-  window.Native.onOpenCard('科研/检索');
+  editor.dispatchEvent(new Event('input', {bubbles:true}));
+  window.Native.onOpenCard(window.Android.resolveCardLink('科研/检索'));
   const keepsDraft = visible('cardEditor') && editor.value === '还没保存的草稿' && title() === '备忘';
   window.onAndroidBack();
   document.getElementById('tabStream').click();
@@ -764,12 +790,13 @@ const directorySettings = await page.evaluate(() => {
   const restored = rows.length === 3 && rows[2].querySelector('select').value === 'write';
   rows[0].querySelector('button').click();
   document.getElementById('saveSettings').click();
-  return { saved, restored, remaining: window.__savedSettings.agentDirectories.length };
+  return { saved, restored, remaining: window.__savedSettings.agentDirectories.length,
+    originalCount:window.__settingsWrites.at(-1).original.agentDirectories.length };
 });
 console.log('directory permissions settings:', JSON.stringify(directorySettings));
 if (directorySettings.saved.length !== 3 || directorySettings.saved[0].writable ||
     directorySettings.saved[2].path !== '~/project/drafts' || !directorySettings.saved[2].writable ||
-    !directorySettings.restored || directorySettings.remaining !== 2) {
+    !directorySettings.restored || directorySettings.remaining !== 2 || directorySettings.originalCount !== 3) {
   errors.push('directory permissions settings ' + JSON.stringify(directorySettings));
 }
 
@@ -787,24 +814,39 @@ const autoSaved = await page.evaluate(async () => {
   const created = window.__cards['自动保存验收']?.text === box.value;
   type('待撤销');
   box.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
-  if (box.value !== '  保留缩进  ' || document.getElementById('cardSave') || document.getElementById('cardEdit')) return false;
+  if (box.value !== '  保留缩进  ' || document.getElementById('cardSave') || document.getElementById('cardEdit'))
+    throw Error('Ctrl+Z did not restore the exact draft or retired edit/save controls reappeared');
   document.getElementById('tabCards').click();
-  cards.openDocument({kind:'card',name:'自动保存验收'}, {activatePage:false});
+  const cardId = window.Android.resolveCardLink('自动保存验收');
+  cards.openDocument({kind:'card',name:cardId}, {activatePage:false});
   cards.editCard();
   type('点空白前最后一个字');
   box.click();
+  window.__copied = '';
   document.getElementById('cardCopy').click();
-  if (document.getElementById('cardEditor').classList.contains('hidden') || window.__copied !== box.value) return false;
+  for (let i=0; i<100 && window.__copied !== '点空白前最后一个字'; i++)
+    await new Promise(resolve => setTimeout(resolve,25));
+  if (document.getElementById('cardEditor').classList.contains('hidden') || window.__copied !== '点空白前最后一个字')
+    throw Error('Copy must preserve the editor and copy the complete current text');
   document.getElementById('cardTools').click();
-  if (!document.getElementById('cardEditor').classList.contains('hidden') ||
-      !document.getElementById('cardBody').textContent.includes('点空白前最后一个字')) return false;
   const flushed = window.__cards['自动保存验收']?.text === box.value;
+  const keptEditing = !document.getElementById('cardEditor').classList.contains('hidden') &&
+    box.value === '点空白前最后一个字';
+  // A blank tap saves in place. The directory action leaves editing; reopening reads the committed version.
+  cards.back();
+  if (!document.getElementById('cardPage').classList.contains('hidden'))
+    throw Error('The committed card did not return to its directory');
+  cards.openDocument({kind:'card',name:cardId}, {activatePage:false});
+  for (let i=0; i<100 && !document.querySelector('#cardBody iframe')?.contentDocument?.body.textContent.includes('点空白前最后一个字'); i++)
+    await new Promise(resolve => setTimeout(resolve,25));
+  const readback = document.getElementById('cardEditor').classList.contains('hidden') &&
+    document.querySelector('#cardBody iframe')?.contentDocument?.body.textContent.includes('点空白前最后一个字');
   cards.editCard();
   type('我的草稿');
   window.__cards['自动保存验收'].text = '其他设备的新内容';
   cards.back();
   cards.editCard();
-  return created && flushed && box.value === '我的草稿' && window.__cards['自动保存验收'].text === '其他设备的新内容';
+  return created && flushed && keptEditing && readback && box.value === '我的草稿' && window.__cards['自动保存验收'].text === '其他设备的新内容';
 });
 if (!autoSaved) errors.push('card autosave or draft recovery failed');
 console.log('card autosave:', autoSaved);
@@ -816,5 +858,6 @@ if (errors.length) {
   console.log('no js errors');
 }
 
-await browser.close();
-server.close();
+} finally {
+  await preview.close();
+}

@@ -66,17 +66,17 @@ The Assistant delegates through the host to the workspace Chief. See the [role a
 
 ## 5. Setting up, building, running
 
-Requires JDK 17 and Android SDK (compileSdk 35). Machine-specific paths are written in `local.env` in the repository root (not in version control); fill it in according to `local.env.example`.
+Requires JDK 17 and Android SDK (compileSdk 35). Machine-specific paths are written in `dev/local/local.env` (not in version control); fill it in according to `dev/local/local.env.example`.
 
 ```bash
 dev/build/models/fetch-models.sh   # 第一次：取本地语音模型，核对校验值
-./scripts/build-android.sh         # 手机安装包：dist/Reduction-v<版本>.apk
+./dev/build/build-android.sh         # 手机安装包：dist/Reduction-v<版本>.apk
 platform/windows/install.sh          # 电脑端：构建、编译桌宠、装图标、重启服务和桌宠
 ```
 
 The computer runs in WSL, and the desktop pet is a Windows program. `install.sh` compiles `pet.cs` with the C# compiler built into Windows, fetches the WebView2 libraries from NuGet, and stops with an error if compilation fails. After changing anything on the computer side, rerun it.
 
-Three things are not in version control; you must bring them yourself when changing machines: `local.env`, `keystore.properties`, and the signing files in `keystore/`. **If the signing file is lost, installed phones can never be upgraded again.**
+Three things are not in version control; you must bring them yourself when changing machines: `dev/local/local.env`, `dev/local/keystore.properties`, and the signing files in `dev/local/keystore/`. **If the signing file is lost, installed phones can never be upgraded again.**
 
 ## 6. Verification
 
@@ -108,9 +108,9 @@ dev/release/publish.sh major    # 大版本号加一
 
 It changes the version number, runs tests and lint, builds, generates a patch from the previous version, uploads, finally replaces the manifest, and checks the online files with the app's own update code. The manifest is replaced last; failure at any earlier step means nothing is published.
 
-- The update server address is in `local.env`, the three `REDUCTION_UPDATE_*`.
+- The update server address is in `dev/local/local.env`, the three `REDUCTION_UPDATE_*`.
 - It needs the previous version's installation package in `dist/` to generate a patch. `dist/` is not in version control.
-- After releasing, commit the changes to the version number files (`platform/android/build.gradle.kts`, `scripts/build-android.sh`, `AssetUpdater.kt`, `docs/dev/DEVELOPMENT.md`). The script does not do this step.
+- After releasing, commit the changes to the version number files (`dev/release/version.properties`, `docs/dev/DEVELOPMENT.md`). The script does not do this step.
 - The desktop has no version; after changing it, running `platform/windows/install.sh` is releasing it.
 
 ## 8. Where data and logs are
@@ -150,7 +150,7 @@ This project is made by the user together with a programming assistant; the foll
 - **Acceptance must use real things.** Real models, really rendered images, really run commands. Parts not verified must be stated explicitly.
 - **Do not add complexity on your own initiative.** The user rejected this twice: disk caching for long recordings; history retention for cards. His exact words were “自己实现一堆 bug”.
 - **Make deterministic things into direct tools, do not dispatch staff.** Producing long images was decided this way.
-- **Keys, server addresses, and personal paths do not go into the repository.** They are all in `local.env` and `keystore.properties`.
+- **Keys, server addresses, and personal paths do not go into the repository.** They are all in `dev/local/local.env` and `dev/local/keystore.properties`.
 - **Images must have design, not just things arranged straight.** Article illustrations were reworked four times, and the final decision was black-and-white, inverted white blocks, thick straight arrows, and large numbers.
 - The user's words are often speech transcriptions, with homophone typos and half sentences; understand them by meaning.
 

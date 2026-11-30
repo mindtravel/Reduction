@@ -7,5 +7,5 @@
     "outDir": "../../../plugin/standard/tasks/ui/activity",
     "noEmitOnError": true
   },
-  "files": ["activity-entries.ts"]
+  "files": ["../../../plugin/standard/tasks/ui/activity/activity-entries.ts"]
 }

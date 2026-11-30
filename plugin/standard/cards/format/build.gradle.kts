@@ -61,14 +61,27 @@ val verifyComponentCapabilities by tasks.registering(Exec::class) {
 }
 tasks.check { dependsOn(verifyComponentCapabilities) }
 
+val dependencyPreparation = rootProject.file("dev/release/dependency_preparation.py")
+val checksDirectory = rootProject.file("dev/checks")
+val windowsBuildHost = System.getProperty("os.name").startsWith("Windows")
+val dependencyPython = providers.environmentVariable("PYTHON").orElse(if (windowsBuildHost) "python" else "python3")
+val dependencyNodeVersion = providers.exec { commandLine("node", "--version") }.standardOutput.asText.map { it.trim() }
+val dependencyNpmVersion = providers.exec {
+    commandLine(if (windowsBuildHost) "npm.cmd" else "npm", "--version")
+}.standardOutput.asText.map { it.trim() }
+
 val prepareCardBrowserDependencies by tasks.registering(Exec::class) {
     group = "verification"
-    description = "Prepare locked browser-test dependencies before standalone CARD checks."
-    workingDir(rootProject.file("dev/checks"))
-    inputs.files(rootProject.file("dev/checks/package.json"), rootProject.file("dev/checks/package-lock.json"))
-    outputs.dir(rootProject.file("dev/checks/node_modules"))
-    commandLine(if (System.getProperty("os.name").startsWith("Windows")) "npm.cmd" else "npm",
-        "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline")
+    description = "Prepare one verified locked dependency install for standalone CARD and UI checks."
+    workingDir(rootProject.projectDir)
+    inputs.files(checksDirectory.resolve("package.json"), checksDirectory.resolve("package-lock.json"), dependencyPreparation)
+    inputs.property("nodeVersion", dependencyNodeVersion)
+    inputs.property("npmVersion", dependencyNpmVersion)
+    inputs.property("platform", System.getProperty("os.name") + "-" + System.getProperty("os.arch"))
+    outputs.dir(checksDirectory.resolve("node_modules"))
+    outputs.upToDateWhen { false }
+    commandLine(dependencyPython.get(), dependencyPreparation.absolutePath, "ensure",
+        "--package-dir", checksDirectory.absolutePath)
 }
 
 val attachmentFixtureFile = layout.buildDirectory.file("card-suite/attachments.json")

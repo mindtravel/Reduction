@@ -2,6 +2,8 @@
 
 为十一月盘点选财务报表时，先查原请求、用户已选的文件和这次盘点采用的口径。若已经明确用实际发生额，就用实际报表继续。若手边同时有预算表、实支表，两种口径都会产生合理但不同的盘点结果，才需要用户选。这里的报表示例用于说明问法，文件名和候选必须来自实际任务。
 
+问题已经产生后，顶栏入口、草稿、卡片引用和答复回执的界面约定见[顶栏待答与紧凑浮层](../plugin/standard/tasks/question-inbox.md)。
+
 ## 从 Codex 和 Claude Code 借鉴什么
 
 - **先查再问。** Codex 的 Plan 模式要求先检查环境，能从代码或已有信息得出的事实自行查证。Default 模式倾向于按合理假设推进，提问的答案应当显著改善结果。Reduction 可把同一规则用于卡片、工单和已回答的问题。[Codex Plan 模板](https://github.com/openai/codex/blob/afe555b9d3e95b4f58b247212565070f1555bc5d/codex-rs/collaboration-mode-templates/templates/plan.md#L41-L90) · [Default 模板](https://github.com/openai/codex/blob/afe555b9d3e95b4f58b247212565070f1555bc5d/codex-rs/collaboration-mode-templates/templates/default.md#L7-L19)
@@ -10,8 +12,8 @@
 
 ## 当前能定位的问题
 
-1. 普通对话会从答复里提取确认问句，部分桌面或手机入口传入空选项。现有展示测试允许“请为十一月盘点选用财务报表”配“选哪一份？”，没有要求显示候选对象及差异。[对话完成回调](../../plugin/standard/chat/src/ChatController.kt) · [桌面入口](../../platform/windows/src/Main.kt) · [现有测试样例](../../plugin/harness/agent-company/test/QuestionPresentationTest.kt)
-2. 旧工单改写按原类型接收结果。新版提示要求 input 只给有依据的问题，review 只给已交付的成果名；类型不合适时给 skip。宿主只在部分 input 项上保存 skip，因此不能依靠改写把所有过时条目收起。普通新对话使用自己的提问规则。[改写要求](../../plugin/harness/agent-company/resources/prompts/workflow/question-wording.txt) · [接收与存储](../../plugin/harness/agent-company/jvm/src/ChiefOffice.kt) · [问题汇集](../../plugin/harness/agent-company/jvm/src/WorkspaceQuestions.kt)
+1. 普通对话会从答复里提取确认问句，部分桌面或手机入口传入空选项。现有展示测试允许“请为十一月盘点选用财务报表”配“选哪一份？”，没有要求显示候选对象及差异。[对话完成回调](../../plugin/standard/chat/src/conversation/ChatController.kt) · [桌面入口](../../platform/windows/src/host/Desktop.kt) · [现有测试样例](../../plugin/harness/agent-company/test/QuestionPresentationTest.kt)
+2. 旧工单改写按原类型接收结果。新版提示要求 input 只给有依据的问题，review 只给已交付的成果名；类型不合适时给 skip。宿主只在部分 input 项上保存 skip，因此不能依靠改写把所有过时条目收起。普通新对话使用自己的提问规则。[改写要求](../../plugin/harness/agent-company/resources/prompts/workflow/question-wording.txt) · [接收与存储](../../plugin/harness/agent-company/jvm/src/chief/ChiefOffice.kt) · [问题汇集](../../plugin/harness/agent-company/jvm/src/workspace/WorkspaceQuestions.kt)
 3. 在缺独立审核签署的特定场景中，展示文案改为请用户补结论，类型仍是 review。前端隐藏“符合要求”，唯一的审核提交动作是“需要修改”。用户即使拿到了结论，也缺少语义正确的提交入口。[展示逻辑](../../plugin/harness/agent-company/src/domain/QuestionPresentation.kt) · [前端按钮](../../plugin/standard/tasks/ui/workspace/workspace-questions.js)
 
 这些结论来自当前代码和合成测试样例；用户实际收件箱里各类问题的占比仍待测量。

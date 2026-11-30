@@ -26,12 +26,13 @@ function repositoryRoot(start) {
   let directory = stat(file)?.isDirectory() ? path.normalize(file) : path.dirname(file);
   while (true) {
     if (stat(path.join(directory, 'settings.gradle.kts'))?.isFile() &&
-        stat(path.join(directory, 'version.properties'))?.isFile()) return directory;
+        (stat(path.join(directory, 'dev/release/version.properties'))?.isFile() ||
+         stat(path.join(directory, 'version.properties'))?.isFile())) return directory;
     const parent = path.dirname(directory);
     if (parent === directory) break;
     directory = parent;
   }
-  throw new Error(`Cannot locate repository from ${file}: expected settings.gradle.kts and version.properties in the same ancestor`);
+  throw new Error(`Cannot locate repository from ${file}: expected settings.gradle.kts and version.properties (dev/release/ or legacy root) under the same ancestor`);
 }
 
 exports.repositoryRoot = repositoryRoot;

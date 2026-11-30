@@ -1,4 +1,8 @@
 import json
+import contextlib
+import io
+import sys
+import tarfile
 import os
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -52,7 +56,7 @@ class TestHost:
             self.files[name] = (folder / name).read_bytes()
         self.live = raw
 
-    def download(self, name, digest, destination, *, expected_size=None):
+    def download(self, name, digest, destination, *, expected_size=None, context=None):
         if self.fail_readback:
             raise OSError("network")
         save(destination, self.files[name])
@@ -319,6 +323,31 @@ class ChannelPromotion(unittest.TestCase):
             remote.assert_not_called()
             self.assertEqual((stage / "approved.json").read_bytes(), approval)
 
+    def test_readback_context_uses_a_fresh_epoch_for_reverification(self):
+        with tempfile.TemporaryDirectory() as temp:
+            host = TestHost("beta")
+            folder = candidate(Path(temp), host)
+            contexts = []
+            original = host.download
+
+            def capture(name, digest, destination, *, expected_size=None, context=None):
+                contexts.append(context)
+                return original(name, digest, destination, expected_size=expected_size, context=context)
+
+            host.download = capture
+            publish_sealed(host, folder, lambda *args: "S-1-5-12345")
+            first = [context for context in contexts if context is not None]
+            self.assertTrue(first)
+            contexts.clear()
+            publish_sealed(host, folder, lambda *args: self.fail("Readback must not request write approval"))
+            second = [context for context in contexts if context is not None]
+            self.assertTrue(second)
+            self.assertEqual({context.transaction for context in first + second},
+                             {first[0].transaction})
+            self.assertFalse({context.epoch for context in first} & {context.epoch for context in second})
+            self.assertNotEqual({context.purpose for context in first},
+                                {context.purpose for context in second})
+
     def test_reverification_requires_public_bytes_and_keeps_the_last_good_receipt(self):
         with tempfile.TemporaryDirectory() as temp:
             host = TestHost("beta")
@@ -382,6 +411,147 @@ class ChannelPromotion(unittest.TestCase):
                         download.assert_called_once_with(old["apk"], old["sha256"], destination)
                     self.assertEqual(destination.read_bytes(), expected)
                     destination.unlink()
+
+    def prepare_minimum_fixture(self, root, floor, expected, reservation=None):
+        """Exercise the production prepare orchestrator; only platform builds and public transport are fixtures."""
+        host = TestHost("beta")
+        old = dict(versionName="1.0.151", versionCode=157, apk="Reduction-v1.0.151.apk",
+                   sha256=fingerprint(b"public baseline APK"))
+        host.files[old["apk"]] = b"public baseline APK"
+        host.live = json.dumps(old).encode()
+        identity, source = "f" * 64, "7" * 64
+        internal = root / "internal" / identity
+        internal.mkdir(parents=True)
+        archive = internal / "source.tar"
+        with tarfile.open(archive, "w") as frozen:
+            for name in ("platform/windows/build.gradle.kts", "dev/release/android_publish.py",
+                         "dev/release/run-windows-candidate.ps1"):
+                content = ("frozen fixture " + name).encode()
+                info = tarfile.TarInfo(name)
+                info.size = len(content)
+                frozen.addfile(info, io.BytesIO(content))
+        save(internal / "candidate.json", dict(candidate=identity, sourceTarSha256=fingerprint(archive.read_bytes()),
+                                               sourceVersion=source, versionCode=209))
+        if reservation is not None:
+            candidate(root, host, version="1.0.152", code=reservation)
+        allocated = []
+
+        def prepare_android(command, **kwargs):
+            code = int(command[command.index("--code") + 1])
+            allocated.append(code)
+            self.assertEqual(code, expected)
+            baseline = Path(command[command.index("--baseline") + 1])
+            self.assertEqual((baseline / "manifest.json").read_bytes(), host.live)
+            self.assertEqual((baseline / old["apk"]).read_bytes(), host.files[old["apk"]])
+            output = Path(command[command.index("--output") + 1])
+            apk = output / "Reduction-v1.0.153.apk"
+            save(apk, f"fixture Android code {code}".encode())
+            delta = output / f"patch-157-{code}.bin"
+            save(delta, f"fixture patch 157 to {code}".encode())
+            m = dict(versionName="1.0.153", versionCode=code, apk=apk.name, sha256=fingerprint(apk.read_bytes()),
+                     channel="beta", manifestUrl=host.manifest_url, sourceVersion=source,
+                     patch=dict(fromVersionCode=157, apk=delta.name, sha256=fingerprint(delta.read_bytes())))
+            save(output / "manifest.json", m)
+            save(output / "android-receipt.json", dict(channel="beta", manifestUrl=host.manifest_url,
+                 sourceVersion=source, apkSha256=m["sha256"],
+                 manifestSha256=fingerprint((output / "manifest.json").read_bytes()),
+                 baselineManifestSha256=fingerprint(host.live)))
+
+        def prepare_windows(frozen, distribution, output, version, channel, source_version):
+            self.assertEqual((frozen / "dev/release/android_publish.py").read_bytes(),
+                             b"frozen fixture dev/release/android_publish.py")
+            self.assertEqual(source_version, source)
+            self.assertEqual((version, channel), ("1.0.153", "beta"))
+            result = output / "Reduction-Windows-x64-v1.0.153.zip"
+            save(result, b"fixture Windows package")
+            return result
+
+        with patch.object(channels, "STATE", root), \
+                patch.dict(os.environ, {"REDUCTION_UPDATE_ROUTE_HELPER": "", "REDUCTION_UPDATE_ROUTE_CONFIG_SHA256": ""}), \
+                patch("internal_build.materialize_inputs"), \
+                patch.object(channels.subprocess, "run", side_effect=prepare_android), \
+                patch("windows_candidate.build_windows", side_effect=prepare_windows):
+            folder = channels.prepare_candidate(host, "1.0.153", identity, minimum_version_code=floor)
+        self.assertEqual(allocated, [expected])
+        public = parse_android_update_manifest((folder / "manifest.json").read_bytes())
+        seal = json.loads((folder / "seal.json").read_bytes())
+        windows = json.loads((folder / "release-1.0.153.json").read_bytes())
+        self.assertEqual(public["versionCode"], expected)
+        self.assertEqual(public["patch"]["fromVersionCode"], 157)
+        self.assertEqual((seal["code"], windows["versionCode"]), (expected, expected))
+        self.assertEqual(windows["manifestSha256"], fingerprint((folder / "manifest.json").read_bytes()))
+        self.assertEqual(seal["candidate"], identity)
+        self.assertEqual(host.uploads, 0)
+        if reservation is None:
+            # Local installation of code158 is represented by the explicit floor, never by a fabricated seal.
+            self.assertFalse((root / "beta/1.0.152/seal.json").exists())
+        return folder
+
+    def test_prepare_explicit_minimum_avoids_a_locally_installed_unpublished_code(self):
+        with tempfile.TemporaryDirectory() as temp:
+            self.prepare_minimum_fixture(Path(temp), 159, 159)
+
+    def test_prepare_omitted_or_lower_minimum_preserves_existing_allocation_and_accepts_android_max(self):
+        for floor, expected in ((None, 158), (1, 158), (2**31 - 1, 2**31 - 1)):
+            with self.subTest(floor=floor), tempfile.TemporaryDirectory() as temp:
+                self.prepare_minimum_fixture(Path(temp), floor, expected)
+
+    def test_prepare_minimum_cannot_undercut_a_real_channel_seal(self):
+        with tempfile.TemporaryDirectory() as temp:
+            self.prepare_minimum_fixture(Path(temp), 159, 162, reservation=161)
+
+    def test_existing_seal_below_explicit_minimum_is_never_rewritten(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            host = TestHost("beta")
+            folder = candidate(root, host, version="1.0.153", code=159)
+            before = {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+            with patch.object(channels, "STATE", root), \
+                    patch.object(channels, "baseline", side_effect=AssertionError("No network for an existing seal")), \
+                    patch.object(channels.subprocess, "run", side_effect=AssertionError("No rebuild for an existing seal")):
+                for floor in (None, 158, 159):
+                    self.assertEqual(channels.prepare_candidate(host, "1.0.153", "f" * 64,
+                                                               minimum_version_code=floor), folder)
+                with self.assertRaisesRegex(ValueError, "below.*minimum"):
+                    channels.prepare_candidate(host, "1.0.153", "f" * 64, minimum_version_code=160)
+            self.assertEqual({p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}, before)
+
+    def test_invalid_minimum_is_rejected_before_candidate_or_network_work(self):
+        for floor in (0, -1, 2**31, True, 159.0, "159", [], {}):
+            with self.subTest(floor=floor), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                with patch.object(channels, "STATE", root), \
+                        patch.object(channels, "baseline", side_effect=AssertionError("No network for invalid floor")), \
+                        self.assertRaisesRegex(ValueError, "minimum version code"):
+                    channels.prepare_candidate(TestHost("beta"), "1.0.153", "f" * 64, minimum_version_code=floor)
+                self.assertEqual(list(root.iterdir()), [])
+
+    def test_cli_minimum_is_strict_and_forwarded_for_prepare_and_promote(self):
+        for action in ("prepare", "promote"):
+            with self.subTest(action=action), tempfile.TemporaryDirectory() as temp:
+                state = Path(temp)
+                with patch.object(channels, "STATE", state), \
+                        patch.object(channels, "Transport", return_value=TestHost("beta")), \
+                        patch.object(channels, "prepare_candidate", return_value=state / "beta/1.0.153") as prepare, \
+                        patch.object(channels, "publish_sealed", return_value={"code": 159}), \
+                        patch.object(channels, "locked", return_value=contextlib.nullcontext()), \
+                        patch.object(channels.os, "umask"), contextlib.redirect_stdout(io.StringIO()), \
+                        patch.object(sys, "argv", ["channels.py", action, "beta", "1.0.153", "--candidate", "f"*64,
+                                                  "--minimum-version-code", "159"]):
+                    channels.main()
+                self.assertEqual(prepare.call_args.kwargs["minimum_version_code"], 159)
+                self.assertIs(type(prepare.call_args.kwargs["minimum_version_code"]), int)
+        for value in ("0", "-1", "+159", "0159", "159.0", "1e3", "True", " 159 ", str(2**31)):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as temp:
+                state = Path(temp) / "must-not-be-created"
+                with patch.object(channels, "STATE", state), patch.object(channels, "Transport") as transport, \
+                        contextlib.redirect_stderr(io.StringIO()), \
+                        patch.object(sys, "argv", ["channels.py", "prepare", "beta", "1.0.153", "--minimum-version-code", value]), \
+                        self.assertRaises(SystemExit) as rejected:
+                    channels.main()
+                self.assertEqual(rejected.exception.code, 2)
+                transport.assert_not_called()
+                self.assertFalse(state.exists())
 
     def test_existing_seal_keeps_its_version_code(self):
         with tempfile.TemporaryDirectory() as temp:

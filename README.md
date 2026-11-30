@@ -77,9 +77,9 @@ Reduction回答一个问题：我们有可能轻松地、可靠地控制比从�
 ### 手机（Android 8.0 及以上，arm64）
 
 ```bash
-cp local.env.example local.env     # 填 JDK 17 和 Android SDK 的位置
+cp dev/local/local.env.example dev/local/local.env     # 填 JDK 17 和 Android SDK 的位置
 dev/build/models/fetch-models.sh       # 取语音运行库和唤醒词模型（有几十 MB，不入库）
-./scripts/build-android.sh                         # 得到 dist/Reduction-v<版本>.apk
+./dev/build/build-android.sh                       # 得到 dist/Reduction-v<版本>.apk
 ```
 
 需要授予录音机常驻、悬浮窗等较高权限

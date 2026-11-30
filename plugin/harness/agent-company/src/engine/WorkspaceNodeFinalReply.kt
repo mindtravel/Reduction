@@ -52,18 +52,6 @@ class WorkspaceNodeReplies {
         else StaffResult(text, "missing_evidence", "本节点没有可继续分页的材料")
 }
 
-/** A bounded workspace node can still deliver the result of its last tool batch. */
-fun finishWorkspaceNode(model: ChatGateway, request: ChatRequest, limit: String): StaffResult {
-    require(request.tools.isEmpty() && !request.requireTool)
-    val instruction = ChatMessage(Role.USER,
-        "［宿主通知］${limit}。依据全部已取得的回执核对本节点的交付要求。仅返回 JSON 对象：" +
-        "证据足够时填写 {\"status\":\"complete\",\"text\":\"实际交付正文\"}。" +
-        "仍需工具或证据时填写 {\"status\":\"incomplete\",\"text\":\"已有发现及具体缺口\"}。")
-    val missing = StaffResult("", "round_limit", "$limit，未收到完整的节点交付")
-    val form = replyObject(model, request.copy(messages = request.messages + instruction)) ?: return missing
-    return resultForm(form, "round_limit", limit) ?: missing
-}
-
 private fun resultForm(form: JSONObject, incompleteReason: String, blocker: String): StaffResult? {
     if (form.keySet() != setOf("status", "text")) return null
     val text = (form.opt("text") as? String)?.takeIf { it.isNotBlank() && it.length <= 64000 } ?: return null

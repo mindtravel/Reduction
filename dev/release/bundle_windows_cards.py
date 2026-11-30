@@ -7,14 +7,18 @@ the checked-in lock file. No dependencies are installed on the end user's PC.
 import hashlib
 from importlib import metadata
 import json
+import os
 from pathlib import Path, PurePosixPath
 import platform
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import uuid
 from zipfile import ZipFile
 
+import dependency_preparation as dependencies
 from source_layout import recorded_layout
 
 REPO = Path(__file__).resolve().parents[2]
@@ -50,31 +54,289 @@ def bundle_python(runtime):
     copy(pandoc / "COPYRIGHT.txt", runtime / "pandoc/COPYRIGHT.txt")
 
 
-def install_renderer(source, render):
-    # Build dependencies in scratch. Both desktop layouts consume the same two files.
-    runner = ["npm"]
+RENDER_INSTALL_FLAGS = ("--include=dev", "--ignore-scripts", "--no-bin-links",
+                        "--no-audit", "--no-fund", "--prefer-offline")
+RENDER_OUTPUTS = ("puppeteer.cjs", "NOTICES.txt")
+RENDER_NOTICE_NAMES = {"license", "licence", "notice", "copying"}
+RENDER_RECIPE = {
+    "schema": 1,
+    "installer": "npm-ci-scratch",
+    "flags": list(RENDER_INSTALL_FLAGS),
+    "bundle": "npm run bundle",
+    "noticeRule": "sorted-license-notice-copying-text-v1",
+    "outputs": list(RENDER_OUTPUTS),
+}
+
+
+def _render_cache_root(env):
+    configured = env.get("REDUCTION_RENDER_CACHE")
+    return Path(configured) if configured else Path.home() / ".cache/reduction-render"
+
+
+def _which(name, env):
+    return shutil.which(name, path=env.get("PATH", os.environ.get("PATH")))
+
+
+def _render_runner(env):
     if sys.platform == "win32":
-        npm = shutil.which("npm.cmd")
-        runner = [npm] if npm else ["wsl.exe", "--exec", "npm"]
-    with tempfile.TemporaryDirectory(prefix="rd-render-") as temp:
-        build = Path(temp)
-        for name in ("package.json", "package-lock.json", "bundle.cjs"):
-            copy(source / name, build / name)
-        subprocess.run([*runner, "ci", "--include=dev", "--ignore-scripts", "--no-bin-links",
-                        "--no-audit", "--no-fund", "--prefer-offline"], cwd=build, check=True)
-        subprocess.run([*runner, "run", "bundle"], cwd=build, check=True)
-        target = render / "build"
-        notices = []
-        for path in sorted((build / "node_modules").rglob("*"), key=lambda item: item.relative_to(build).as_posix()):
-            if path.is_file() and path.name.lower().split(".")[0] in {"license", "licence", "notice", "copying"}:
-                notices.append(f"{path.relative_to(build).as_posix()}\n{path.read_text(encoding='utf-8', errors='replace')}")
-        target.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix=".install-", dir=target) as staging:
-            staged = Path(staging)
-            copy(build / "build/puppeteer.cjs", staged / "puppeteer.cjs")
-            (staged / "NOTICES.txt").write_bytes("\n\n".join(notices).encode("utf-8"))
-            (staged / "NOTICES.txt").replace(target / "NOTICES.txt")
-            (staged / "puppeteer.cjs").replace(target / "puppeteer.cjs")
+        npm = _which("npm.cmd", env)
+        return [npm] if npm else ["wsl.exe", "--exec", "npm"]
+    return ["npm"]
+
+
+def _runner_label(runner):
+    return [Path(runner[0]).name, *runner[1:]] if runner else []
+
+
+def _render_source_files(source):
+    source = Path(source).resolve()
+    files = {}
+
+    def skip(relative):
+        return relative.split("/", 1)[0] in {"node_modules", "build"}
+
+    for directory, directories, names in os.walk(source, topdown=True, followlinks=False):
+        directories.sort()
+        names.sort()
+        base = Path(directory)
+        for name in list(directories):
+            path = base / name
+            relative = path.relative_to(source).as_posix()
+            if skip(relative):
+                directories.remove(name)
+                continue
+            if path.is_symlink():
+                raise ValueError(f"Linked renderer source: {relative}")
+        for name in names:
+            path = base / name
+            relative = path.relative_to(source).as_posix()
+            if skip(relative):
+                continue
+            if path.is_symlink() or not path.is_file():
+                raise ValueError(f"Linked renderer source: {relative}")
+            files[relative] = path.read_bytes()
+    for name in RENDER_INPUTS:
+        if name not in files:
+            raise ValueError(f"Missing renderer input: {name}")
+    return files
+
+
+def _render_identity(source, runner, node, env, flags):
+    files = _render_source_files(source)
+    recipe = {**RENDER_RECIPE, "flags": list(flags)}
+    return {
+        "schema": RENDER_RECIPE["schema"],
+        "recipe": recipe,
+        "inputs": {name: digest(files[name]) for name in RENDER_INPUTS},
+        "resources": {name: digest(files[name]) for name in sorted(files)},
+        "tools": dependencies.tool_identity(runner, node, env),
+        "runner": _runner_label(runner),
+        "platform": dependencies.platform_identity(),
+        "config": dependencies.config_identity(env),
+        "outputs": list(RENDER_OUTPUTS),
+    }
+
+
+def _render_notices(build):
+    notices = []
+    root = build / "node_modules"
+    for directory, directories, names in os.walk(root, topdown=True, followlinks=False):
+        directories.sort()
+        names.sort()
+        base = Path(directory)
+        for name in list(directories):
+            if (base / name).is_symlink():
+                raise ValueError(f"Linked renderer dependency: {(base / name).relative_to(build).as_posix()}")
+        for name in names:
+            path = base / name
+            if path.is_symlink():
+                raise ValueError(f"Linked renderer dependency: {path.relative_to(build).as_posix()}")
+            if path.is_file() and name.lower().split(".")[0] in RENDER_NOTICE_NAMES:
+                notices.append((path.relative_to(build).as_posix(),
+                                path.read_text(encoding="utf-8", errors="replace")))
+    notices.sort()
+    return "\n\n".join(f"{name}\n{text}" for name, text in notices).encode("utf-8")
+
+
+def _render_outputs(build):
+    puppeteer = build / "build/puppeteer.cjs"
+    if puppeteer.is_symlink() or not puppeteer.is_file():
+        raise ValueError("Renderer bundle did not produce puppeteer.cjs")
+    outputs = {"puppeteer.cjs": puppeteer.read_bytes(), "NOTICES.txt": _render_notices(build)}
+    for name, data in outputs.items():
+        if not data:
+            raise ValueError(f"Renderer did not produce a non-empty {name}")
+    return outputs
+
+
+def _output_hashes(outputs):
+    return {name: {"sha256": digest(data), "size": len(data)} for name, data in outputs.items()}
+
+
+def _path_leaked(data, paths):
+    for path in paths:
+        names = {str(path), str(path).replace("/", "\\")}
+        for name in names:
+            if name and (name.encode("utf-8") in data or os.fsencode(name) in data):
+                return True
+    return False
+
+
+def _trusted_outputs(trusted, key):
+    if trusted is None:
+        return None, "no-trusted-output"
+    if not isinstance(trusted, dict) or trusted.get("key") != key:
+        return None, "trusted-key-mismatch"
+    outputs = trusted.get("outputs", trusted)
+    expected = {}
+    for name in RENDER_OUTPUTS:
+        value = outputs.get(name)
+        if isinstance(value, dict):
+            value = value.get("sha256")
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value):
+            raise ValueError(f"Invalid trusted renderer output: {name}")
+        expected[name] = value
+    return expected, "cache-miss"
+
+
+def _entry_dir(cache_root, key):
+    return Path(cache_root) / "entries" / key
+
+
+def _quarantine(entry, cache_root):
+    if entry.exists() or entry.is_symlink():
+        quarantine = Path(cache_root) / "quarantine"
+        quarantine.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.replace(entry, quarantine / f"{entry.name}-{uuid.uuid4().hex}")
+
+
+def _load_entry(entry, key, expected, recipe=RENDER_RECIPE):
+    receipt = entry / "receipt.json"
+    if receipt.is_symlink() or not receipt.is_file():
+        raise ValueError("Missing or linked renderer cache receipt")
+    record = json.loads(receipt.read_bytes())
+    if (not isinstance(record, dict) or record.get("schema") != RENDER_RECIPE["schema"]
+            or record.get("key") != key or record.get("recipe") != recipe):
+        raise ValueError("Renderer cache receipt does not match this recipe")
+    outputs = record.get("outputs")
+    if not isinstance(outputs, dict) or set(outputs) != set(RENDER_OUTPUTS):
+        raise ValueError("Renderer cache receipt lacks a required output")
+    data = {}
+    for name in RENDER_OUTPUTS:
+        row = outputs[name]
+        value = row.get("sha256") if isinstance(row, dict) else None
+        if expected is not None and value != expected[name]:
+            raise ValueError("Renderer cache output disagrees with the trusted binding")
+        file = entry / name
+        if file.is_symlink() or not file.is_file():
+            raise ValueError(f"Missing or linked cached renderer output: {name}")
+        content = file.read_bytes()
+        if digest(content) != value or len(content) != row.get("size"):
+            raise ValueError(f"Cached renderer output is damaged: {name}")
+        data[name] = content
+    return record, data
+
+
+def _publish_entry(cache_root, key, outputs, hashes, identity, recipe):
+    entries = Path(cache_root) / "entries"
+    temporary = Path(cache_root) / "tmp"
+    entries.mkdir(parents=True, exist_ok=True, mode=0o700)
+    temporary.mkdir(parents=True, exist_ok=True, mode=0o700)
+    staging = Path(tempfile.mkdtemp(prefix=".entry-", dir=temporary))
+    try:
+        for name, data in outputs.items():
+            target = staging / name
+            with target.open("xb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+        receipt = {"schema": RENDER_RECIPE["schema"], "recipe": recipe, "key": key,
+                   "identity": identity, "outputs": hashes}
+        (staging / "receipt.json").write_bytes(
+            json.dumps(receipt, sort_keys=True, indent=2).encode("utf-8") + b"\n")
+        destination = _entry_dir(cache_root, key)
+        if destination.exists() or destination.is_symlink():
+            _quarantine(destination, cache_root)
+        os.replace(staging, destination)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+
+def _write_renderer(render, outputs, hashes):
+    render = Path(render)
+    render.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=".rd-render-target-", dir=render))
+    old = None
+    target = render / "build"
+    try:
+        for name, data in outputs.items():
+            if digest(data) != hashes[name]["sha256"]:
+                raise ValueError(f"Renderer output changed while copying: {name}")
+            (staging / name).write_bytes(data)
+        if target.exists() or target.is_symlink():
+            old = render / f".rd-render-old-{uuid.uuid4().hex}"
+            os.replace(target, old)
+        try:
+            os.replace(staging, target)
+        except Exception:
+            if old is not None:
+                os.replace(old, target)
+            raise
+        if old is not None:
+            shutil.rmtree(old, ignore_errors=True) if old.is_dir() and not old.is_symlink() else old.unlink(missing_ok=True)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+
+def install_renderer(source, render, *, trusted=None, cache_root=None, runner=None, node=None, env=None, run=None,
+                     flags=RENDER_INSTALL_FLAGS):
+    source, render = Path(source).resolve(), Path(render).resolve()
+    env = dict(os.environ if env is None else env)
+    runner = (([os.fspath(runner)] if isinstance(runner, (str, os.PathLike)) else list(runner))
+              if runner is not None else _render_runner(env))
+    node = (([os.fspath(node)] if isinstance(node, (str, os.PathLike)) else list(node))
+            if node is not None else ["node"])
+    identity = _render_identity(source, runner, node, env, flags)
+    key = dependencies.key_digest(identity)
+    cache_root = Path(cache_root or _render_cache_root(env)).resolve()
+    cache_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    expected, reason = _trusted_outputs(trusted, key)
+    command = run or (lambda args, cwd, environment: subprocess.run(args, cwd=cwd, env=environment, check=True))
+    with dependencies.file_lock(cache_root / "locks" / f"{key}.lock"):
+        if expected is not None:
+            entry = _entry_dir(cache_root, key)
+            if entry.exists() or entry.is_symlink():
+                try:
+                    receipt, outputs = _load_entry(entry, key, expected, identity["recipe"])
+                    _write_renderer(render, outputs, receipt["outputs"])
+                    return {**receipt, "cache": "hit", "reason": "verified trusted output"}
+                except (OSError, ValueError, json.JSONDecodeError) as error:
+                    _quarantine(entry, cache_root)
+                    reason = f"invalid cache: {error}"
+        temporary = cache_root / "tmp"
+        temporary.mkdir(parents=True, exist_ok=True, mode=0o700)
+        scratch = Path(tempfile.mkdtemp(prefix=".build-", dir=temporary))
+        try:
+            source_files = _render_source_files(source)
+            for name, data in source_files.items():
+                target = scratch / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+            command([*runner, "ci", *flags], scratch, env)
+            command([*runner, "run", "bundle"], scratch, env)
+            outputs = _render_outputs(scratch)
+            hashes = _output_hashes(outputs)
+            if expected is not None and any(hashes[name]["sha256"] != expected[name] for name in RENDER_OUTPUTS):
+                raise ValueError("Renderer output disagrees with the trusted receipt")
+            leaked = any(_path_leaked(data, (scratch, source, cache_root, render)) for data in outputs.values())
+            receipt = {"schema": RENDER_RECIPE["schema"], "recipe": identity["recipe"], "key": key,
+                       "identity": identity, "outputs": hashes}
+            if not leaked:
+                _publish_entry(cache_root, key, outputs, hashes, identity, identity["recipe"])
+            _write_renderer(render, outputs, hashes)
+            return {**receipt, "cache": "miss", "reason": "path-leak" if leaked else reason}
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
 
 CARD_FILES = (
     "files.py", "privacy.py", "card_privacy.py", "markdown_export.py",
@@ -279,7 +541,7 @@ def bundle_cards(bundle, node, source, jar):
     for pattern in ("vcruntime*.dll", "msvcp*.dll", "concrt*.dll", "vccorlib*.dll"):
         for dll in node.parent.glob(pattern):
             copy(dll, runtime / "node" / dll.name)
-    install_renderer(source / "render", card / "render")
+    install_renderer(source / "render", card / "render", node=node)
 
 
 def seal_bundle(bundle, channel="stable"):
@@ -294,7 +556,7 @@ def seal_bundle(bundle, channel="stable"):
     with ZipFile(bundle / "lib/desktop.jar") as jar:
         source_version, hashes = verified_build(jar, bundle / "lib")
         layout = recorded_layout(hashes)
-        helper = layout.recovery_source
+        helper = layout.recorded_recovery_source(hashes)
         entry = "com/mindtravel/reduction/desktop/WindowsLibraryRecovery.class"
         if hashes.get(helper) != digest((REPO / helper).read_bytes()) or entry not in jar.namelist():
             raise ValueError("Desktop JAR lacks the matching personal SQLite recovery helper")

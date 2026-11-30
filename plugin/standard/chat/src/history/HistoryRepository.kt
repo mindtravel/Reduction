@@ -26,11 +26,13 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
         }
     }
     internal val checkpoint = ContextCheckpoint(checkpointFile)
+    private val digestCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
 
     data class Original(val name: String, val mime: String, val bytes: ByteArray)
     data class Entry(val id: String, val role: String, val content: String, val at: Long,
                      val shown: String? = null, val retrySession: String? = null,
-                     val authoredText: String? = null, val originals: List<Original> = emptyList()) {
+                     val authoredText: String? = null, val originals: List<Original> = emptyList(),
+                     val speech: String? = null) {
         init {
             require(id.isNotBlank() && role in setOf("user", "assistant"))
             require(retrySession == null || retrySession.isNotBlank())
@@ -250,6 +252,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
         row.retrySession?.let { extra.put("retrySession", it) }
         if (extra.length() > 0) extra.put("visible", row.visible)
         setMeta(privateKey, extra.takeIf { it.length() > 0 }?.toString())
+        setMeta("history.speech." + row.id, row.speech)
         val attachments = existing?.attachments?.takeIf { it.isNotEmpty() } ?: row.originals.map { original ->
             require(original.name.isNotBlank() && original.name !in setOf(".", "..") &&
                 original.name.none { it == '/' || it == '\\' || it.isISOControl() }) { "消息附件文件名无效" }
@@ -280,13 +283,22 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
     fun addAttachmentInfo(transcript: JSONArray): JSONArray = store.transaction {
         for (index in 0 until transcript.length()) {
             val row = transcript.getJSONObject(index)
-            meta("diagnostics.message.v2." + row.getString("id"))?.let(::JSONObject)?.let { refs ->
-                if (refs.optString("conversationId").isNotBlank() && refs.optString("originMessageId").isNotBlank())
+            val id = row.getString("id")
+            meta("diagnostics.message.v2." + id)?.let(::JSONObject)?.let { refs ->
+                if (refs.optString("conversationId").isNotBlank() && refs.optString("originMessageId").isNotBlank()) {
+                    val content = row.getString("content")
+                    val cached = digestCache[id]
+                    val digest = if (cached != null && cached.first == content) cached.second else
+                        com.mindtravel.reduction.model.chat.DiagnosticMaterials.digest(content).also {
+                            if (digestCache.size > 512) digestCache.clear()
+                            digestCache[id] = content to it
+                        }
                     row.put("diagnostic", JSONObject().put("conversationId", refs.getString("conversationId"))
                         .put("originMessageId", refs.getString("originMessageId"))
-                        .put("contentDigest", com.mindtravel.reduction.model.chat.DiagnosticMaterials.digest(row.getString("content"))))
+                        .put("contentDigest", digest))
+                }
             }
-            val attachments = message(MessageId(row.getString("id")))?.attachments.orEmpty()
+            val attachments = message(MessageId(id))?.attachments.orEmpty()
             if (attachments.isNotEmpty()) row.put("attachments", JSONArray(attachments.map {
                 JSONObject().put("id", it.id.value).put("name", it.filename).put("mime", it.mediaType)
             }))
@@ -320,7 +332,8 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                 val retry = local?.opt("retrySession") as? String
                 Entry(message.id.value, message.role, modelContent ?: message.content, message.at,
                     shown = message.content.takeIf { modelContent != null || retry != null }, retrySession = retry,
-                    authoredText = names.takeIf { it.isNotEmpty() }?.let { ChatUpload.authoredText(message.content, it) })
+                    authoredText = names.takeIf { it.isNotEmpty() }?.let { ChatUpload.authoredText(message.content, it) },
+                    speech = meta("history.speech." + message.id.value))
             }.toMutableList()
             val results = JSONObject(meta("history.results") ?: "{}")
             for (key in results.keys()) {
@@ -342,6 +355,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                     for (id in previous.keys) {
                         if (!id.startsWith("chief-result-")) deleteMessage(MessageId(id))
                         setMeta("history.local." + id, null)
+                        setMeta("history.speech." + id, null)
                     }
                     setMeta("history.results", null)
                     setMeta("history.pendingJournalClear", snapshot.clearedAt.toString())

@@ -308,10 +308,12 @@ export async function checkModelRoute(phone, adb, until, mention) {
       cfg.roleModels.chief.plugin='dsh';cfg.roleModels.chief.dsh={baseUrl:'http://127.0.0.1:'+port+'/v1',model:'fixture-model',key:''};
       assert(await desktop('saveSettings',[JSON.stringify(cfg)]));
       await click('#openChief');
-      await click('.task-inbox > summary');
-      await click('.task-inbox button','el.getAttribute("aria-label")==="回答：需要哪份样本？"');
-      await phone('document.querySelector("dialog[open] textarea").value="使用样本甲"');
-      await click('dialog[open] button','el.textContent==="回复主管"');
+      await click('#userQuestionButton');
+      await phone('(()=>{const select=document.querySelector("#userQuestionPopover .question-select");select.value='+
+        JSON.stringify(JSON.stringify([question.project,question.order,question.version]))+
+        ';select.dispatchEvent(new Event("change",{bubbles:true}));})()');
+      await phone('(()=>{const input=document.querySelector("#userQuestionPopover textarea");input.value="使用样本甲";input.dispatchEvent(new Event("input",{bubbles:true}));})()');
+      await click('#userQuestionPopover[open] button','el.textContent==="回复主管"');
       await until('scoped reply delivered to Chief',()=>consultations.length===3);
       const responseToChief=JSON.parse(consultations[2].messages.at(-1).content);
       assert.equal(responseToChief.workspace,project);assert(responseToChief.question.includes('使用样本甲'));

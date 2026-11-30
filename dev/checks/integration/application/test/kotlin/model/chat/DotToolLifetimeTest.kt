@@ -50,7 +50,6 @@ class DotToolLifetimeTest {
         override fun onFailed(message:String) { outcome=message }
         override fun onToolStarted(name:String,summary:String,arguments:String,announce:Boolean) {}
         override fun onToolFinished(name:String,durationMs:Long,success:Boolean,result:String) {}
-        override fun onToolLimit(message:String) { outcome="limit" }
         override fun onAwaitingNotification(projects:List<String>) { outcome="waiting" }
         override fun onRetrying(attempt:Int, attempts:Int) { retries += attempt }
     }
@@ -111,7 +110,7 @@ class DotToolLifetimeTest {
     }
 
     @Test fun oneAcknowledgedLeaseIsReleasedWhenTheToolLoopExitsEarlyEvenThroughTheBufferedGateway() {
-        for (exit in listOf("limit","yield","waiting","cancel-tool","cancel-response")) {
+        for (exit in listOf("yield","waiting","cancel-tool","cancel-response")) {
             val request=request()
             val http=Transport { packet,signal ->
                 completed(true,token(packet)).also { if(exit=="cancel-response")signal.cancel() }
@@ -127,7 +126,7 @@ class DotToolLifetimeTest {
                 if(exit=="cancel-tool")request.cancellation.cancel()
                 if(exit=="waiting")ToolExecution("queued",true,"fixture") else ToolExecution("answer")
             }
-            val session=ChatSession(buffered,maxToolRounds=1)
+            val session=ChatSession(buffered)
             http.releaseFailure = true
             if(exit.startsWith("cancel")) {
                 val failure = assertThrows(CancellationException::class.java) { session.run(request,tools,sink) }
@@ -136,7 +135,7 @@ class DotToolLifetimeTest {
                 val failure = assertThrows(ModelFailure::class.java) { session.run(request,tools,sink) }
                 assertEquals(ModelFailureKind.CLEANUP_FAILED, failure.kind)
             }
-            if(exit=="limit" || exit=="waiting") assertEquals(exit,sink.outcome)
+            if(exit=="waiting") assertEquals(exit,sink.outcome)
             assertEquals(exit,listOf(token(http.requests.single())),http.releases)
             assertNotSame(request.cancellation,http.signals.single())
         }
@@ -147,7 +146,7 @@ class DotToolLifetimeTest {
             val http=Transport { _,_ -> completed(true,echo) }
             var executions = 0
             val sink = Sink()
-            ChatSession(http.gateway,maxToolRounds=1).run(request(),registry { executions++; ToolExecution("unexpected") },sink)
+            ChatSession(http.gateway).run(request(),registry { executions++; ToolExecution("unexpected") },sink)
             assertEquals(0, executions)
             assertTrue(sink.outcome.contains("回执与请求不匹配"))
             assertEquals(listOf(token(http.requests.single())), http.releases)
@@ -166,13 +165,20 @@ class DotToolLifetimeTest {
                 completed(false)
             }
         }
-        val sink = object : Sink() {
-            override fun onToolLimit(message: String, finalRequest: ChatRequest) {
-                http.gateway.stream(finalRequest) { if (it is ChatStreamEvent.Content) outcome = it.text }
-            }
+        var answer = ""
+        ToolLifetime.Run().use { lifetime ->
+            val actualRegistry = registry()
+            val bound = request().copy(requireTool = true, toolLifetime = lifetime, tools = actualRegistry.specs())
+            val model = lifetime.session(http.gateway, bound)
+            val response = com.mindtravel.reduction.harness.loop.ModelResponseCollector.collect(model, bound.toModelInput())
+            val call = response.calls.single()
+            val actual = actualRegistry.executeWithOutcome(call.name, call.arguments, call.id)
+            val finalRequest = bound.copy(tools = emptyList(), requireTool = false,
+                messages = bound.messages + ChatMessage(Role.ASSISTANT, response.content, response.calls) +
+                    ChatMessage(Role.TOOL, actual.text, toolCallId = call.id))
+            answer = com.mindtravel.reduction.harness.loop.ModelResponseCollector.collect(model, finalRequest.toModelInput()).content
         }
-        ChatSession(http.gateway,toolRoundBudget=ToolRoundBudget(1)).run(request().copy(requireTool=true),registry(),sink)
-        assertEquals("done", sink.outcome)
+        assertEquals("done", answer)
         assertEquals(2, http.requests.size)
         assertEquals(listOf(token(http.requests.first())), http.releases)
     }
