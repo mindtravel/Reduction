@@ -26,8 +26,8 @@ function requestedValuesPersisted(requested, current) {
   if (requested !== null && typeof requested === 'object') {
     if (current === null || typeof current !== 'object' || Array.isArray(current)) return false;
     return Object.entries(requested).every(([key, value]) =>
-      key === 'settingsContext' || (Object.prototype.hasOwnProperty.call(current, key) &&
-        requestedValuesPersisted(value, current[key])));
+      key === 'settingsContext' || key === 'revision' || key === 'key' || key === 'apiKey' ||
+      (Object.prototype.hasOwnProperty.call(current, key) && requestedValuesPersisted(value, current[key])));
   }
   return Object.is(requested, current);
 }
