@@ -18,6 +18,7 @@ class PetReplyCheck {
   static string https = "https://example.test/path?q=two%20words#report";
   static bool useSystemBrowser;
   static FixtureDesktopGuard desktopGuard;
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
 
   // Only this test UI thread is hooked. Other applications and user windows are untouched.
   sealed class FixtureDesktopGuard : IDisposable {
@@ -118,6 +119,7 @@ class PetReplyCheck {
       try {
         if(args.Length==3 && args[2]=="--geometry") VerifyGeometry(Assembly.LoadFrom(args[0]).GetType("ReplyBox",true));
         else if(args.Length==3 && args[2]=="--question-cards") await VerifyQuestionCards(args[0],args[1]);
+        else if(args.Length==3 && args[2]=="--workspace-folder") await VerifyWorkspaceFolder(args[0],args[1]);
         else await Verify(args[0], args[1]);
         if(desktopGuard!=null)desktopGuard.Report();
         result = 0;
@@ -213,6 +215,78 @@ class PetReplyCheck {
       Console.WriteLine("PASS WPF question-card citation, duplicates, selection, size bound, retry draft, stale response and fallback destination");
     } finally {
       ((WebView2)rt.GetField("cardView",Fields).GetValue(box)).Dispose();win.Close();
+    }
+  }
+
+  static async Task VerifyWorkspaceFolder(string binary, string service) {
+    if (!new Uri(service).IsLoopback) throw new ArgumentException("A loopback workspace fixture is required");
+    var assembly = Assembly.LoadFrom(binary);
+    var petType = assembly.GetType("Pet", true);
+    var panelType = assembly.GetType("Panel", true);
+    var replyType = assembly.GetType("ReplyBox", true);
+    var profile = Path.Combine(Path.GetDirectoryName(binary), "webview");
+    var panel = Activator.CreateInstance(panelType);
+    var pet = Activator.CreateInstance(petType);
+    var reply = Activator.CreateInstance(replyType, new object[] {service, profile});
+    var replyWindow = (Window)replyType.GetField("Window").GetValue(reply);
+    KeepOffscreen(replyWindow);
+    var petWindow = new Window { Width = 80, Height = 80, ShowInTaskbar = false };
+    KeepOffscreen(petWindow);
+    var links = Activator.CreateInstance(assembly.GetType("PetBrowserLinks", true), new object[] {
+      reply, panel, new Action<Uri>(uri => { throw new Exception("Folder test dispatched a browser link"); })
+    });
+    petType.GetField("window", Fields).SetValue(pet, petWindow);
+    petType.GetField("box", Fields).SetValue(pet, reply);
+    petType.GetField("panel", Fields).SetValue(pet, panel);
+    petType.GetField("browserLinks", Fields).SetValue(pet, links);
+    try {
+      petWindow.Show();
+      panelType.GetMethod("Build", Fields).Invoke(panel, new object[] {service, profile});
+      var window = (Window)panelType.GetField("host", Fields).GetValue(panel);
+      var web = (WebView2)panelType.GetField("view", Fields).GetValue(panel);
+      KeepOffscreen(window);
+      // Exercise the full-panel branch and a real topmost HWND without moving it onto the user's monitor.
+      panelType.GetField("full", Fields).SetValue(panel, true);
+      window.Topmost = true;
+      window.Show();
+      const string button = "document.querySelector('.chief-folder')";
+      await WaitFor(async () => web.CoreWebView2 != null &&
+        await web.ExecuteScriptAsync("!!document.querySelector('#openChief')") == "true", "Workspace UI did not initialize");
+      await web.ExecuteScriptAsync("document.querySelector('#openChief').click()");
+      await WaitFor(async () => await web.ExecuteScriptAsync("!!" + button) == "true", "Bound workspace button did not render");
+      var hwnd = new WindowInteropHelper(window).Handle;
+      var serializer = new JavaScriptSerializer();
+      Func<string> state = () => IsWindowVisible(hwnd)
+        ? (bool)panelType.GetProperty("Full").GetValue(panel) ? "Full" : "Windowed"
+        : "Yielded";
+      Action<string> observe = id => Console.WriteLine("FOLDER_TRACE " + serializer.Serialize(new { @event = id, state = state() }));
+      if (state() != "Full") throw new Exception("The native full-panel fixture did not become visible");
+      await web.ExecuteScriptAsync("document.getElementById('textInput').value = 'unsent folder fixture'; document.body.dataset.folderWitness = 'retained'");
+      const string hit = "(()=>{const b=" + button + ";b.scrollIntoView({block:'nearest'});const r=b.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()";
+      await Click(web, hit);
+      await WaitFor(async () => await web.ExecuteScriptAsync(
+        "document.querySelector('.chief-notice')?.textContent === 'fixture folder unavailable'") == "true", "HTTP 400 did not show the folder error");
+      observe("WF02");
+      if (!window.IsVisible || !(bool)panelType.GetProperty("Full").GetValue(panel))
+        throw new Exception("Rejected folder request hid the full panel");
+
+      await Click(web, hit);
+      await WaitFor(() => Task.FromResult(!window.IsVisible && !IsWindowVisible(hwnd)),
+        "Successful folder request left the full panel visible");
+      observe("WF01");
+      if (!petWindow.IsVisible) throw new Exception("Folder handoff hid the pet used to return");
+      petType.GetMethod("TogglePanel", Fields).Invoke(pet, null);
+      if (!window.IsVisible || !(bool)panelType.GetProperty("Full").GetValue(panel) ||
+          !Object.ReferenceEquals(web, panelType.GetField("view", Fields).GetValue(panel)) ||
+          await web.ExecuteScriptAsync("document.getElementById('textInput').value === 'unsent folder fixture' && document.body.dataset.folderWitness === 'retained'") != "true")
+        throw new Exception("Returning from the folder did not restore the same panel and page");
+      observe("WF03");
+      Console.WriteLine("PASS workspace folder HTTP 400 kept panel; HTTP 200 yielded; pet restored the same WebView and DOM");
+    } finally {
+      panelType.GetMethod("Close").Invoke(panel, null);
+      ((WebView2)replyType.GetField("cardView", Fields).GetValue(reply)).Dispose();
+      replyWindow.Close();
+      petWindow.Close();
     }
   }
 

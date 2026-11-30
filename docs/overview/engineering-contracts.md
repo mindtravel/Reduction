@@ -20,6 +20,8 @@ v2 追加段、证据和报告完整保留，v1 原件显式只读。坏尾行�
 
 根任务 `:verifyRelease` 包含 `:logging:diagnostics:test` 及所属应用、Android 和桌面接入回归。桌面账本入口覆盖事务补送、回执投影、归属核对、取消与通知全集；这些测试读取真实持久化结果，不从诊断的成功文字反推业务提交。[组件测试](../../logging/diagnostics/test/DiagnosticVerifierTest.kt) · [业务投影回归](../../platform/windows/test/integration/workflow/ChiefDiagnosticProjectionContract.kt)
 
+工单报告更新可能同时提交状态事实与新版本通知。若在批次首条写入后、待投递确认前退出，重启既要保留已发布事件，也要补送尚未发布的事件；恢复后的身份集合必须恰好等于退出前已发布与持久待投递集合的并集，每个身份一次，事实内容与业务引用不变。批次末条写入后退出才要求恢复时总数不增加。通知被新版本替代也不删除旧版本已经提交的诊断事实。对应既有 DL02/DL03 的[工单诊断补送回归](../../platform/windows/test/integration/workflow/ChiefDiagnosticOutboxContract.kt)覆盖首条、末条、待投递通知被替代及再次重启，逐项读回日志与清空后的待投递账本。
+
 浏览器运行 `node dev/checks/plugin/standard/ui/chat-diagnostics-contract.mjs <隔离回执目录>`，核对草稿原子提交、真实渲染进程崩溃恢复和页面确认。封存桌面分发后运行 `node dev/checks/platform/windows/conversation-diagnostics.cjs`；真实模型加 `--real`。两种运行分别使用全新空资料目录，通过 `REDUCTION_TEST_LIBRARY` 绑定同一候选；脚本保留包摘要、两轮报告、重启与损坏副本负对照。已有业务资料不作为测试写入目标，原始日志前后摘要必须相同。实际覆盖范围和未完成的真机验收写进证据，不能用单条文本链代表所有设备入口。
 
 ## 产品发布渠道

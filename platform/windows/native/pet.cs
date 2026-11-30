@@ -1220,6 +1220,7 @@ class Panel {
   /// Where the size the user gave it is kept.
   public string SizeFile;
   public Action<string> OpenExternal;
+  internal Action YieldToWorkspaceFolder;
 
   double width = Width, height = Height;
   bool full, leaving, moving, pageReady;
@@ -1323,6 +1324,12 @@ class Panel {
             IntPtr owner = new WindowInteropHelper(host).Handle;
             args.Request.Headers.SetHeader("X-Reduction-Window", owner.ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture));
           }
+        };
+        var folderUrl = new Uri(service, "/chief/open-folder").AbsoluteUri;
+        web.WebResourceResponseReceived += delegate(object from, Microsoft.Web.WebView2.Core.CoreWebView2WebResourceResponseReceivedEventArgs args) {
+          if (!Current(builtView) || args.Request.Method != "POST" || args.Request.Uri != folderUrl ||
+              args.Response.StatusCode != 200 || YieldToWorkspaceFolder == null) return;
+          YieldToWorkspaceFolder();
         };
         view.CoreWebView2.PermissionRequested += delegate(object asker, Microsoft.Web.WebView2.Core.CoreWebView2PermissionRequestedEventArgs asked) {
           if (!Current(builtView)) { asked.State = Microsoft.Web.WebView2.Core.CoreWebView2PermissionState.Deny; return; }
@@ -1598,6 +1605,13 @@ sealed class PetBrowserLinks {
   public PetBrowserLinks(ReplyBox reply, Panel panel, Action<Uri> launch) {
     this.reply = reply; this.panel = panel; this.launch = launch;
     panel.OpenExternal = Open; reply.OpenExternal = Open;
+    panel.YieldToWorkspaceFolder = YieldPanel;
+  }
+
+  void YieldPanel() {
+    if (Pending || !panel.Open || !panel.Full) return;
+    resumePanel = true;
+    panel.Hide();
   }
 
   public static void Launch(Uri address) {

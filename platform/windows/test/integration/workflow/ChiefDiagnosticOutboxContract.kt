@@ -45,14 +45,17 @@ internal fun verifyChiefDiagnosticOutbox(temp: File) {
         val delivery=store.pendingNotifications("desktop",bindings).getJSONObject(0)
         check(store.acknowledgeNotification("desktop",delivery.getString("id"),bindings))
         val db=JdbcLedger(File(folder,"tickets.sqlite3"))
-        val before=db.transaction { it.rows("SELECT body FROM ticket WHERE id=?",ticket).single().single() }
+        fun readTicketBody(): String = db.transaction {
+            it.rows("SELECT body FROM ticket WHERE id=?",ticket).single().single()
+        }
+        val before=readTicketBody()
         check(JSONObject(before).getJSONObject("_diagnosticPending").length()>=5)
         check(!before.contains("private-outbox-credential"))
         check(log.readTrace(origin).length()==1) { "Diagnostic delivery must remain pending after the committed business operations" }
         check(store.calls(ticket).getJSONObject(0).getString("status")=="ok")
         check(!store.detail(ticket).has("_diagnosticPending"))
         val restarted=ChiefTickets(folder,diagnostics={log})
-        check(!JSONObject(db.transaction { it.rows("SELECT body FROM ticket WHERE id=?",ticket).single().single() }).has("_diagnosticPending"))
+        check(!JSONObject(readTicketBody()).has("_diagnosticPending"))
         val events=log.readTrace(origin)
         val ids=(0 until events.length()).map { events.getJSONObject(it).getString("eventId") }
         check(ids.toSet().size==ids.size)
@@ -74,21 +77,109 @@ internal fun verifyChiefDiagnosticOutbox(temp: File) {
                 check(!restarted.diagnosticEvidence(request).getBoolean("verified"))
             }
         }
-        val failAfterAppend=ChiefTickets(folder,diagnostics={log},deliverDiagnostic={recorder,prepared ->
-            recorder.publish(prepared)
-            throw IOException("simulated exit after append and before outbox acknowledgement")
+        fun readPublishedEvents(): List<JSONObject> = log.readTrace(origin).let { rows ->
+            (0 until rows.length()).map { rows.getJSONObject(it) }
+        }
+        fun readPendingEvents(): List<JSONObject> = JSONObject(readTicketBody()).optJSONObject("_diagnosticPending")?.let { pending ->
+            pending.keys().asSequence().map { pending.getJSONObject(it) }.toList()
+        }.orEmpty()
+        fun readEventFacts(event: JSONObject) = JSONObject().apply {
+            for (key in listOf("schemaVersion","contractVersion","eventId","eventType","traceId","spanId",
+                "parentSpanId","links","component","businessRefs","outcome","atUtc","dataRef"))
+                put(key,event.get(key))
+            put("data",JSONObject(log.readEvidence(event.getJSONObject("dataRef")).toString(Charsets.UTF_8)))
+        }
+        // The scenarios share one contract: recover every committed fact, then restart idempotently.
+        fun verifyRecoveryAcrossTwoRestarts(label: String) {
+            val publishedBeforeRestart=readPublishedEvents()
+            val pendingBeforeRestart=readPendingEvents()
+            check(pendingBeforeRestart.isNotEmpty()) { "$label: the fault must leave a durable outbox" }
+            val committedEvents=(publishedBeforeRestart+pendingBeforeRestart).groupBy { it.getString("eventId") }
+            val expectedFacts=committedEvents.mapValues { (id,versions) ->
+                val original=readEventFacts(versions.first())
+                check(versions.all { readEventFacts(it).similar(original) }) { "$label: conflicting prepared facts for $id" }
+                original
+            }
+            ChiefTickets(folder,diagnostics={log})
+            val recovered=readPublishedEvents()
+            val recoveredById=recovered.groupBy { it.getString("eventId") }
+            // Every committed identity is delivered once, with its original facts.
+            check(recoveredById.keys==expectedFacts.keys) {
+                "$label: recovery must publish exactly the committed facts; missing=${expectedFacts.keys-recoveredById.keys}, unexpected=${recoveredById.keys-expectedFacts.keys}"
+            }
+            for ((id,versions) in recoveredById) {
+                check(versions.size==1) { "$label: restart duplicated event $id (${versions.size} copies)" }
+                check(readEventFacts(versions.single()).similar(expectedFacts.getValue(id))) { "$label: recovery changed facts or business references for $id" }
+            }
+            // Existing log records stay intact, and successful delivery clears the outbox.
+            for (event in publishedBeforeRestart) check(event.similar(recoveredById.getValue(event.getString("eventId")).single())) {
+                "$label: recovery rewrote an already published event"
+            }
+            check(readPendingEvents().isEmpty()) { "$label: recovery did not acknowledge the durable outbox" }
+            val recoveredTrace=log.readTrace(origin)
+            ChiefTickets(folder,diagnostics={log})
+            check(log.readTrace(origin).similar(recoveredTrace)) { "$label: another restart changed the recovered trace" }
+            check(readPendingEvents().isEmpty())
+        }
+
+        // One business update queues both a state fact and a new report notification. A crash
+        // after the first append must replay that identity AND deliver the still-unpublished fact.
+        var firstAppendedEventId: String? = null
+        val failAfterFirstAppend=ChiefTickets(folder,diagnostics={log},deliverDiagnostic={recorder,prepared ->
+            check(firstAppendedEventId==null) { "The simulated first-append crash must stop this drain" }
+            check(recorder.publish(prepared)!=null)
+            firstAppendedEventId=prepared.getString("eventId")
+            throw IOException("simulated exit after first append and before outbox acknowledgement")
         })
-        failAfterAppend.update(ticket) { it.put("phase","追加核验完成") }
-        val published=log.readTrace(origin).length()
-        check(JSONObject(db.transaction { it.rows("SELECT body FROM ticket WHERE id=?",ticket).single().single() })
-            .getJSONObject("_diagnosticPending").length()>0)
-        ChiefTickets(folder,diagnostics={log})
-        check(log.readTrace(origin).length()==published) { "Restart must not duplicate a published but unacknowledged event" }
+        failAfterFirstAppend.update(ticket) { it.put("phase","首条写入后核验") }
+        val firstPublishedIds=readPublishedEvents().map { it.getString("eventId") }.toSet()
+        check(firstAppendedEventId!=null && readPendingEvents().any { it.getString("eventId")==firstAppendedEventId })
+        check(readPublishedEvents().count { it.getString("eventId")==firstAppendedEventId }==1)
+        check(readPendingEvents().any { it.getString("eventId") !in firstPublishedIds }) {
+            "First-append fixture must also leave an event that has never been published"
+        }
+        verifyRecoveryAcrossTwoRestarts("first append / DL02-DL03")
+
+        var lastAppendedEventId: String? = null
+        var appendCount=0
+        val failAfterLastAppend=ChiefTickets(folder,diagnostics={log},deliverDiagnostic={recorder,prepared ->
+            val result=checkNotNull(recorder.publish(prepared))
+            appendCount++
+            if(readPendingEvents().size==1) {
+                lastAppendedEventId=prepared.getString("eventId")
+                throw IOException("simulated exit after last append and before outbox acknowledgement")
+            }
+            result
+        })
+        failAfterLastAppend.update(ticket) { it.put("phase","末条写入后核验") }
+        check(appendCount>1 && lastAppendedEventId!=null)
+        check(readPendingEvents().single().getString("eventId")==lastAppendedEventId)
+        check(readPublishedEvents().count { it.getString("eventId")==lastAppendedEventId }==1)
+        val fullyPublishedCount=readPublishedEvents().size
+        verifyRecoveryAcrossTwoRestarts("last append / DL02-DL03")
+        check(readPublishedEvents().size==fullyPublishedCount) { "A fully published batch must not grow during recovery" }
+
+        // Superseding the user-facing notification does not erase its committed diagnostic fact.
+        val deferred=ChiefTickets(folder,diagnostics={log},deliverDiagnostic={_,_->null})
+        deferred.update(ticket) { it.put("phase","待投递版本一") }
+        val olderNotice=deferred.pendingNotifications("desktop",bindings).getJSONObject(0)
+        deferred.update(ticket) { it.put("phase","待投递版本二") }
+        val latestNotices=deferred.pendingNotifications("desktop",bindings)
+        check(latestNotices.length()==1)
+        val latestNotice=latestNotices.getJSONObject(0)
+        check(olderNotice.getString("id")!=latestNotice.getString("id"))
+        check(olderNotice.getString("revision")!=latestNotice.getString("revision"))
+        val pendingPublications=readPendingEvents().filter { it.getString("eventType")=="notification.published" }
+        check(pendingPublications.map { it.getJSONObject("businessRefs").getString("deliveryId") }.toSet()==
+            setOf(olderNotice.getString("id"),latestNotice.getString("id")))
+        val publishedIdsBeforeDeferredRecovery=readPublishedEvents().map { it.getString("eventId") }.toSet()
+        check(pendingPublications.all { it.getString("eventId") !in publishedIdsBeforeDeferredRecovery })
+        verifyRecoveryAcrossTwoRestarts("superseded pending publication / DL02-DL03")
         check(db.transaction { it.rows("PRAGMA user_version").single().single() }=="1")
-        val finalBody=db.transaction { it.rows("SELECT body FROM ticket WHERE id=?",ticket).single().single() }
+        val finalBody=readTicketBody()
         check(!JSONObject(finalBody).has("_diagnosticPending"))
         check(runCatching { restarted.update(ticket) { it.put("phase","uncommitted");throw IOException("rollback") } }.isFailure)
-        check(db.transaction { it.rows("SELECT body FROM ticket WHERE id=?",ticket).single().single() }==finalBody)
+        check(readTicketBody()==finalBody)
         println("PASS Chief diagnostic outbox commit, restart delivery, identity deduplication, rollback and independent business readback")
     }
     verifyChiefDiagnosticProjection(temp)

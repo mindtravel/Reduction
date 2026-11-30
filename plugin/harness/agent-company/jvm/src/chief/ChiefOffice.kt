@@ -951,12 +951,22 @@ class ChiefOffice(private val dir: File, private val settings: () -> AppSettings
         cancellation.ensureActive()
         return result.toString().trim().also { require(it.isNotBlank()) { "模型没有交回内容" } }
     }
+    /** A node can only see tools its own actor may invoke; Chief must not inherit STAFF scoped tools. */
+    private fun nodeTools(all: List<ChatTool>, actor: WorkspaceActor): List<ChatTool> {
+        if (actor != WorkspaceActor.CHIEF) return all
+        return all.filter { tool ->
+            val name = tool.spec.name
+            !(WorkflowPolicy.allows(WorkflowRole.STAFF, name) && !WorkflowPolicy.allows(WorkflowRole.CHIEF, name))
+        }
+    }
+
     private fun registerBaseTools(catalog: WorkspaceTools, cfg: AppSettings, project: String, root: File, cardPolicy: WorkspaceCardPolicy, audit: WorkspaceCallAudit,
                                   cancellation: CancelSignal, reconcile: (String,String?) -> Unit, delivery: (String, CardSnapshot?) -> Unit): ManagedCardOperations? {
         fun allowed(name: String) = WorkflowPolicy.allows(WorkflowRole.STAFF, name)
         catalog.register(WebSearchTool(searchGateway, cfg.apiKey), effect = { WorkspaceToolEffect.REPEATABLE }) {
             val now = settings()
-            allowed("web_search") && now.webSearchEnabled && cfg.apiKey.isNotBlank() && cfg.apiKey == now.apiKey
+            allowed("web_search") && now.webSearchEnabled && toolPlugins.permits("web_search") &&
+                cfg.apiKey.isNotBlank() && cfg.apiKey == now.apiKey
         }
         catalog.register(PublicRepositoryTool(cancellation), "github", effect = { WorkspaceToolEffect.REPEATABLE }) {
             allowed("github_repository") && settings().webSearchEnabled && toolPlugins.permits("github_repository")
@@ -1193,7 +1203,7 @@ class ChiefOffice(private val dir: File, private val settings: () -> AppSettings
             val context=TicketContext(240)
             val planInput=documents.plan(context).put("cardPermissions",cardPolicy.cardPermissions())
             requested?.let { planInput.put("requestedTool", it) }
-            planInput.put("workspaceTools", JSONArray(catalog.tools.map { it.spec.name })).put("toolOrigins", catalog.origins())
+            planInput.put("workspaceTools", JSONArray(nodeTools(catalog.tools, WorkspaceActor.CHIEF).map { it.spec.name })).put("toolOrigins", catalog.origins())
             planInput.put("shellEnvironment",shell.environment()).put("workspaceAccessManagement",
                 "Chief 可单独调用 shell 的 workspaceWritable 参数修改当前工作区读写设置。Staff 继承该设置。")
             val proposed = try {
@@ -1362,7 +1372,7 @@ class ChiefOffice(private val dir: File, private val settings: () -> AppSettings
             val before = progress()
             audit.begin(node, actor, forNode(before,"missing"))
             cli.beginNode()
-            val tools = catalog.tools
+            val tools = nodeTools(catalog.tools, actor)
             val shellAudit = WorkspaceCallAudit(store, id, epoch, catalog::authorize, catalog::effect)
             shellAudit.begin(node, actor, forNode(before, "missing"))
             val nodeDiagnostic = bindChiefDiagnosticContext(diagnostic,"workspace.node","node",JSONObject().put("node",nodeId)

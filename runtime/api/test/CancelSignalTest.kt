@@ -7,8 +7,57 @@ import org.junit.Test
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 
 class CancelSignalTest {
+
+    @Test(timeout = 5000) fun failingAndReentrantHooksDoNotSuppressOtherRegisteredCleanup() {
+        val signal = CancelSignal()
+        val calls = AtomicInteger()
+        signal.onCancel { throw IllegalStateException("synthetic cleanup failure") }
+        signal.onCancel {
+            calls.incrementAndGet()
+            signal.onCancel { calls.incrementAndGet() }
+            signal.cancel()
+        }
+        signal.onCancel { calls.incrementAndGet() }
+        signal.cancel()
+        signal.cancel()
+        assertEquals(3, calls.get())
+    }
+
+    @Test(timeout = 10000) fun registrationRacingWithCancellationRunsTheHookExactlyOnce() {
+        repeat(32) {
+            val signal = CancelSignal()
+            val start = CountDownLatch(1)
+            val finished = CountDownLatch(2)
+            val calls = AtomicInteger()
+            val failure = AtomicReference<Throwable?>()
+            val workers = listOf(
+                thread(start = true, isDaemon = true) {
+                    try { start.await(); signal.onCancel { calls.incrementAndGet() } }
+                    catch (error: Throwable) { failure.compareAndSet(null, error) }
+                    finally { finished.countDown() }
+                },
+                thread(start = true, isDaemon = true) {
+                    try { start.await(); signal.cancel() }
+                    catch (error: Throwable) { failure.compareAndSet(null, error) }
+                    finally { finished.countDown() }
+                }
+            )
+            start.countDown()
+            try {
+                assertTrue("registration/cancellation race did not finish", finished.await(2, TimeUnit.SECONDS))
+                failure.get()?.let { throw AssertionError("worker failed", it) }
+                signal.cancel()
+                assertEquals(1, calls.get())
+            } finally {
+                workers.forEach { it.interrupt(); it.join(2000) }
+            }
+        }
+    }
 
     @Test
     fun `cancel runs each hook once`() {
