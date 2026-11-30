@@ -187,7 +187,7 @@ The phone connects to your own computer over SSH: dispatching staff and sending 
 
 ### Start an internal build from the phone
 
-Run `bash dev/release/channels.sh internal` from the Reduction source checkout on the development computer. The app does not expose a build action or store a default development checkout path; it manages its own internal working directory for everyday tasks.
+Run `bash dev/release/release.sh internal` from the Reduction source checkout on the development computer. The app does not expose a build action or store a default development checkout path; it manages its own internal working directory for everyday tasks.
 
 ### Windows Codex host entry
 
@@ -276,9 +276,9 @@ node dev/checks/plugin/standard/ui/refactor-check.mjs         # 输入框常驻�
 
 On the release computer, run `dev/release/install-internal-trigger.ps1` in Windows PowerShell. While the release host’s WSL user service is running, its systemd timer checks the local development sources on `main` every five minutes, including uncommitted project changes. Identical sources reuse a successful build. The private APK and ZIP appear under `~/.local/state/reduction/channels/internal/` in WSL after the Android, desktop, shared and Windows package checks pass. See `latest.json` for the latest successful candidate. Pass `-Remove` to the installer to remove the trigger.
 
-Run `bash dev/release/channels.sh status` in WSL to view the local release records. Configure the release machine's Java, Gradle, Android SDK, signing identity and update host as described in `dev/local/local.env.example`. Run `bash dev/release/channels.sh prepare beta X.Y.Z` to prepare private signed release files. Use `stable` for a production release. Add `--candidate SOURCE_DIGEST` to select a specific internal snapshot.
+Follow the [standard testing and release workflow](release-workflow.md) through the existing `dev/release/release.sh` stage entry points. Run `bash dev/release/release.sh status` in WSL to view local release records. Configure the toolchain, signing identity and update host using `dev/local/local.env.example`. After `internal` returns a successful candidate, run `bash dev/release/release.sh prepare beta X.Y.Z --candidate CANDIDATE_SHA256`, replacing both placeholders with the intended version and full candidate digest. Use `stable` only when that channel was explicitly requested.
 
-Run `bash dev/release/channels.sh promote beta X.Y.Z` or `bash dev/release/channels.sh promote stable X.Y.Z` to request publication. A confirmation on the signed-in Windows user's desktop displays the destination, version, source snapshot and both package digests. Each decision applies to that candidate and channel. Beta uses `beta/manifest.json`. Production uses the existing manifest URL. Upload verification covers both packages before the shared channel manifest switches. The publisher then reads back the files and verifies their digests.
+Run `bash dev/release/release.sh promote beta X.Y.Z --candidate CANDIDATE_SHA256` with the same channel, version and full candidate digest used during preparation. A confirmation on the signed-in Windows user's desktop displays the destination, version, source snapshot and both package digests. Each decision applies to that candidate and channel. Beta uses `beta/manifest.json`. Production uses the existing manifest URL. Upload verification covers both packages before the shared channel manifest switches. The publisher then reads back the files and verifies their digests. A matching `verified.json` records completed publication; report local installation separately.
 
 The local Linux backend is managed by the user service `reduction-desktop.service`. Use `systemctl --user status reduction-desktop.service` to check its status. After the desktop package is updated, run `systemctl --user restart reduction-desktop.service` at the end of the current conversation and background tasks to load the new version.
 

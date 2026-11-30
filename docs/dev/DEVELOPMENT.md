@@ -194,7 +194,7 @@ python3 dev/checks/platform/android/pet-microphone.py --adb "$ANDROID_SDK_ROOT/p
 
 ### 从手机构建内部版
 
-内部构建从开发机上的 Reduction 源码目录执行 `bash dev/release/channels.sh internal`。应用内不提供构建入口，也不保存开发仓库的默认路径；日常任务的内部工作目录由应用自行管理。
+内部构建从开发机上的 Reduction 源码目录执行 `bash dev/release/release.sh internal`。应用内不提供构建入口，也不保存开发仓库的默认路径；日常任务的内部工作目录由应用自行管理。
 
 ### Windows Codex 宿主入口
 
@@ -283,9 +283,9 @@ node dev/checks/plugin/standard/ui/refactor-check.mjs         # 输入框常驻�
 
 发布机在 Windows PowerShell 运行 `dev/release/install-internal-trigger.ps1` 安装内部版任务。WSL 用户服务运行时每五分钟检查本机 `main` 的开发源码，包含尚未提交的工程改动。源码相同会复用上次成功的内部候选。Android、桌面和共享测试以及 Windows 原生验收通过后，当前用户可以在 WSL 的 `~/.local/state/reduction/channels/internal/` 获取 APK 和 ZIP。`latest.json` 指向最近的成功候选。保留旧候选便于重试和核对。用同一安装脚本的 `-Remove` 移除计划任务。
 
-在发布机的 WSL 仓库内用 `bash dev/release/channels.sh status` 查看本机渠道记录。准备外发前，按 `dev/local/local.env.example` 配好 Java、Gradle、Android SDK、更新服务器和发行签名。用 `bash dev/release/channels.sh prepare beta X.Y.Z` 私下准备指定版本。将 `beta` 换成 `stable` 可准备正式版。可加 `--candidate 源码快照摘要` 选择已有内部候选。
+日常执行以[标准测试与发版流程](release-workflow.md)为准，统一调用 `dev/release/release.sh` 的阶段入口。先用 `bash dev/release/release.sh status` 查看本机渠道记录，按 `dev/local/local.env.example` 配好工具链、更新服务器和发行签名。`internal` 取得本次成功候选后，用 `bash dev/release/release.sh prepare beta X.Y.Z --candidate CANDIDATE_SHA256` 私下准备指定版本；版本和摘要必须换成实际值。将 `beta` 换成明确授权的 `stable` 可准备正式版。
 
-用 `bash dev/release/channels.sh promote beta X.Y.Z` 或 `bash dev/release/channels.sh promote stable X.Y.Z` 发起对应渠道的发布。当前 Windows 桌面用户会看到目标地址、版本、源码快照及两个安装包的 SHA-256。点「是」只批准所列渠道和文件。内测更新清单位于 `beta/manifest.json`，正式用户继续订阅原更新清单。两个安装包均通过校验后才切换同一份渠道清单，随后下载文件并核对摘要。
+用 `bash dev/release/release.sh promote beta X.Y.Z --candidate CANDIDATE_SHA256` 发起发布，沿用准备阶段的渠道、版本和完整候选摘要。当前 Windows 桌面用户会看到目标地址、版本、源码快照及两个安装包的 SHA-256。点「是」只批准所列渠道和文件。内测更新清单位于 `beta/manifest.json`，正式用户继续订阅原更新清单。两个安装包均通过校验后才切换同一份渠道清单，随后下载文件并核对摘要。发布完成以匹配的 `verified.json` 为准；本机安装单独汇报。
 
 本机 Linux 后端由用户服务 `reduction-desktop.service` 管理。用 `systemctl --user status reduction-desktop.service` 查看状态。桌面包更新后，在当前对话和后台任务结束时运行 `systemctl --user restart reduction-desktop.service` 加载新版。
 

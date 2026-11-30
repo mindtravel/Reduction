@@ -44,7 +44,7 @@ object RunLedgerStorageContract {
             check(!LocalOrigin.allows(8780,"localhost:8780","https://example.test"))
             verifyWorkflowPromptCards(temp)
             verifyChiefNotifications(temp)
-            verifyChiefDiagnosticOutbox(temp)
+            verifyRecords(temp)
             verifyChiefCancellationDiagnostics(temp)
             verifyChiefNotificationDiagnosticSet(temp)
             verifyPhoneModelRequestClaims(temp)

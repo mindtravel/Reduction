@@ -52,7 +52,7 @@ export function checkLayout(start = import.meta.url) {
         report.errors.push(`${relative}: root files must be metadata; put checks under their owner, integration or support`);
       continue;
     }
-    if (generated.has(entry.name)) {
+    if (generated.has(entry.name) || entry.name.startsWith('.rd-')) {
       report.ignored.push(relative);
       continue;
     }

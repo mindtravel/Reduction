@@ -8,8 +8,8 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 
-/** Business commit and diagnostic delivery are interrupted at both sides of the publication boundary. */
-internal fun verifyChiefDiagnosticOutbox(temp: File) {
+/** 验证诊断记录与已提交业务一致，并覆盖中断补送、重复确认和事务回滚。 */
+internal fun verifyRecords(temp: File) {
     val root=File(temp,"chief-diagnostic-outbox").apply { mkdirs() }
     val folder=File(root,"office")
     DiagnosticLog(File(root,"diagnostics"),"outbox-contract").use { log ->
@@ -83,21 +83,21 @@ internal fun verifyChiefDiagnosticOutbox(temp: File) {
         fun readPendingEvents(): List<JSONObject> = JSONObject(readTicketBody()).optJSONObject("_diagnosticPending")?.let { pending ->
             pending.keys().asSequence().map { pending.getJSONObject(it) }.toList()
         }.orEmpty()
-        fun readEventFacts(event: JSONObject) = JSONObject().apply {
+        fun readDiagnosticFacts(event: JSONObject) = JSONObject().apply {
             for (key in listOf("schemaVersion","contractVersion","eventId","eventType","traceId","spanId",
                 "parentSpanId","links","component","businessRefs","outcome","atUtc","dataRef"))
                 put(key,event.get(key))
             put("data",JSONObject(log.readEvidence(event.getJSONObject("dataRef")).toString(Charsets.UTF_8)))
         }
-        // The scenarios share one contract: recover every committed fact, then restart idempotently.
-        fun verifyRecoveryAcrossTwoRestarts(label: String) {
+        // 先恢复并逐项核对身份与内容，再次重启确认日志不再变化。
+        fun verifyRecovery(label: String) {
             val publishedBeforeRestart=readPublishedEvents()
             val pendingBeforeRestart=readPendingEvents()
             check(pendingBeforeRestart.isNotEmpty()) { "$label: the fault must leave a durable outbox" }
             val committedEvents=(publishedBeforeRestart+pendingBeforeRestart).groupBy { it.getString("eventId") }
             val expectedFacts=committedEvents.mapValues { (id,versions) ->
-                val original=readEventFacts(versions.first())
-                check(versions.all { readEventFacts(it).similar(original) }) { "$label: conflicting prepared facts for $id" }
+                val original=readDiagnosticFacts(versions.first())
+                check(versions.all { readDiagnosticFacts(it).similar(original) }) { "$label: conflicting prepared facts for $id" }
                 original
             }
             ChiefTickets(folder,diagnostics={log})
@@ -109,7 +109,7 @@ internal fun verifyChiefDiagnosticOutbox(temp: File) {
             }
             for ((id,versions) in recoveredById) {
                 check(versions.size==1) { "$label: restart duplicated event $id (${versions.size} copies)" }
-                check(readEventFacts(versions.single()).similar(expectedFacts.getValue(id))) { "$label: recovery changed facts or business references for $id" }
+                check(readDiagnosticFacts(versions.single()).similar(expectedFacts.getValue(id))) { "$label: recovery changed facts or business references for $id" }
             }
             // Existing log records stay intact, and successful delivery clears the outbox.
             for (event in publishedBeforeRestart) check(event.similar(recoveredById.getValue(event.getString("eventId")).single())) {
@@ -138,7 +138,7 @@ internal fun verifyChiefDiagnosticOutbox(temp: File) {
         check(readPendingEvents().any { it.getString("eventId") !in firstPublishedIds }) {
             "First-append fixture must also leave an event that has never been published"
         }
-        verifyRecoveryAcrossTwoRestarts("first append / DL02-DL03")
+        verifyRecovery("first append / DL02-DL03")
 
         var lastAppendedEventId: String? = null
         var appendCount=0
@@ -156,7 +156,7 @@ internal fun verifyChiefDiagnosticOutbox(temp: File) {
         check(readPendingEvents().single().getString("eventId")==lastAppendedEventId)
         check(readPublishedEvents().count { it.getString("eventId")==lastAppendedEventId }==1)
         val fullyPublishedCount=readPublishedEvents().size
-        verifyRecoveryAcrossTwoRestarts("last append / DL02-DL03")
+        verifyRecovery("last append / DL02-DL03")
         check(readPublishedEvents().size==fullyPublishedCount) { "A fully published batch must not grow during recovery" }
 
         // Superseding the user-facing notification does not erase its committed diagnostic fact.
@@ -174,13 +174,13 @@ internal fun verifyChiefDiagnosticOutbox(temp: File) {
             setOf(olderNotice.getString("id"),latestNotice.getString("id")))
         val publishedIdsBeforeDeferredRecovery=readPublishedEvents().map { it.getString("eventId") }.toSet()
         check(pendingPublications.all { it.getString("eventId") !in publishedIdsBeforeDeferredRecovery })
-        verifyRecoveryAcrossTwoRestarts("superseded pending publication / DL02-DL03")
+        verifyRecovery("superseded pending publication / DL02-DL03")
         check(db.transaction { it.rows("PRAGMA user_version").single().single() }=="1")
         val finalBody=readTicketBody()
         check(!JSONObject(finalBody).has("_diagnosticPending"))
         check(runCatching { restarted.update(ticket) { it.put("phase","uncommitted");throw IOException("rollback") } }.isFailure)
         check(readTicketBody()==finalBody)
-        println("PASS Chief diagnostic outbox commit, restart delivery, identity deduplication, rollback and independent business readback")
+        println("PASS diagnostic records: lossless recovery, deduplication, unchanged facts, rollback and independent business readback")
     }
     verifyChiefDiagnosticProjection(temp)
     verifyChiefDiagnosticOwnership(temp)
