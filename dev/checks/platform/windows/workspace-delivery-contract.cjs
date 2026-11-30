@@ -87,6 +87,8 @@ async function terminal(host, model, ref) {
 
 async function configure(host, workspace, writable) {
   const settings = JSON.parse(await host.call('loadSettings', []));
+  // Model readiness changes when this fixture switches the configured provider.
+  delete settings.modelSettings;
   settings.autoSpeak = false;
   settings.calculatorEnabled = true;
   settings.opencodeEnabled = true;
@@ -140,7 +142,7 @@ function ticketRows(profile, id) {
   try {
     return {
       ticket:JSON.parse(db.prepare('SELECT body FROM ticket WHERE id=?').get(id).body),
-      calls:db.prepare('SELECT node, attempt, name, status FROM workspace_call WHERE ticket=? ORDER BY started').all(id)
+      calls:db.prepare('SELECT id, node, epoch, attempt, name, status, error, ended FROM workspace_call WHERE ticket=? ORDER BY started').all(id)
     };
   } finally {
     db.close();
@@ -650,6 +652,137 @@ async function verifyFrozenShellInput(compare) {
   });
 }
 
+async function verifyChatAttachmentShell() {
+  const dispatch='Inspect the attached originals in your Bash and report their SHA-256 values.';
+  const assignment='Verify opaque chat attachment bytes';
+  const originals=[
+    {name:'scan.pdf',mediaType:'application/pdf',bytes:Buffer.from('%PDF-1.7\nopaque scanned content\0\xff','latin1')},
+    {name:'table.xlsx',mediaType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      bytes:storedZip([['fixture.bin',Buffer.from([0,1,2,255])]])}
+  ];
+  let dispatched=false, issued=false, readBack=false, manifest;
+  const quote=value=>"'"+value.replaceAll("'","'\\''")+"'";
+  const respond=async(names,text)=>{
+    if(names.includes('send_request') && text.includes(dispatch) && !dispatched){
+      dispatched=true;
+      return tool('send_request',{chief:'alpha',message:dispatch},'chat-attachment-dispatch');
+    }
+    if(names.includes('submit_plan')){
+      manifest=contextWith(text,'chatAttachments')?.chatAttachments;
+      assert.equal(manifest?.length,originals.length,'AF05: saved chat originals did not reach the Chief');
+      assert.deepEqual(manifest.map(file=>file.sha256),originals.map(file=>sha(file.bytes)));
+      assert(manifest.every(file=>file.path.startsWith('/input/attachments/') && file.contentRead===false && !('base64' in file) && !('text' in file)));
+      assert.equal(contextWith(text,'shellEnvironment')?.shellEnvironment.workspace.writable,true);
+      return tool('submit_plan',{nodes:[{title:assignment,task:assignment,deliverables:[{kind:'text',subject:'Attachment byte verification'}]}]},'chat-attachment-plan');
+    }
+    if(names.includes('submit_report'))return tool('submit_report',{report:'Chat original bytes verified.',summary:'Chat original bytes verified.'},'chat-attachment-report');
+    if(contextWith(text,'assignment')?.assignment===assignment){
+      if(!issued){
+        issued=true;
+        const commands=manifest.flatMap(file=>[
+          'sha256sum '+quote(file.path),
+          'if printf forbidden >> '+quote(file.path)+' 2>/dev/null; then exit 71; fi'
+        ]);
+        return tool('shell',{command:['set -eu',...commands,
+          'printf DERIVED_FROM_RAW_ATTACHMENT > /work/attachment-derived.txt',
+          'test -r /workspace/project.txt',
+          'printf WORKSPACE_PERMISSION_PRESERVED > /workspace/attachment-workspace.txt',
+          'cat /work/attachment-derived.txt','printf "\\nCHAT_ATTACHMENT_BASH_OK\\n"'].join('; ')},'chat-attachment-shell');
+      }
+      readBack=text.includes('CHAT_ATTACHMENT_BASH_OK') && originals.every(file=>text.includes(sha(file.bytes)));
+      assert(readBack,'AF06: production Bash did not read every exact original or enforce input/work permissions');
+      return message('Chat original bytes verified.');
+    }
+    return message('Fixture reply.');
+  };
+  return withWorkspace({filename:'project.txt',source:Buffer.from('Existing project file')},respond,async({host,model,profile,workspace})=>{
+    assert(await host.call('submitPictures',[dispatch,JSON.stringify(originals.map(file=>({name:file.name,mediaType:file.mediaType,base64:file.bytes.toString('base64')})))]));
+    const {DatabaseSync}=require('node:sqlite');
+    let id;
+    const deadline=Date.now()+60000;
+    while(Date.now()<deadline){
+      model.check();
+      const ledger=path.join(profile,'data','workspace-chiefs','tickets.sqlite3');
+      const db=new DatabaseSync(ledger,{readOnly:true});
+      try{id=db.prepare('SELECT id FROM ticket WHERE project=?').get('alpha')?.id;}finally{db.close();}
+      if(id)break;
+      await delay(100);
+    }
+    assert(id,'AF05: conversation did not create an attachment-bound ticket');
+    assert.equal(await terminal(host,model,{project:'alpha',id}),'done');
+    assert(readBack);
+    const saved=ticketRows(profile,id).ticket;
+    assert.equal(saved.sources.length,0,'Chat uploads must not masquerade as selected project files');
+    assert.equal(saved.chatAttachments.length,originals.length);
+    const objectRoot=path.join(profile,'data','workspace-chiefs','source-originals',sha(Buffer.from('alpha')));
+    for(const [index,file] of saved.chatAttachments.entries())assert((await fs.readFile(path.join(objectRoot,file.sha256))).equals(originals[index].bytes));
+    assert.equal(await fs.readFile(path.join(workspace,'attachment-workspace.txt'),'utf8'),'WORKSPACE_PERMISSION_PRESERVED');
+    assert.equal(await fs.readFile(path.join(profile,'data','workspace-chiefs','work',sha(Buffer.from('alpha')).slice(0,20),id,'shell','attachment-derived.txt'),'utf8'),'DERIVED_FROM_RAW_ATTACHMENT');
+    return {ticket:id,originalSha256:originals.map(file=>sha(file.bytes)),inputReadOnly:true,workWritable:true,workspaceWritable:true};
+  },{writable:true});
+}
+
+async function verifyShellRevocation(compare) {
+  const project='alpha';
+  const fixture={filename:'fixture.txt',source:Buffer.from('Official file for revocation fixture.\n')};
+  const assignment='Observe running Shell after revocation';
+  const respond=async(names,text)=>{
+    if(names.includes('submit_plan')) return tool('submit_plan',{nodes:[{
+      title:assignment,task:assignment,deliverables:[{kind:'text',subject:'Scope result'}]
+    }]},'revoke-plan');
+    if(names.includes('submit_report')) return tool('submit_report',{report:'Revoked.',summary:'Revoked.'},'revoke-report');
+    if(contextWith(text,'assignment')?.assignment===assignment && !text.includes('command_failed') && !text.includes('permission'))
+      return tool('shell',{command:'printf started > /work/started; sleep 16; printf late > /work/late'},'revoke-shell');
+    return message('');
+  };
+  return withWorkspace(fixture,respond,async({host,model,profile})=>{
+    const {id}=await host.post('/assistant/submit',{project,request:randomUUID(),goal:assignment,files:[]});
+    const scratch=path.join(profile,'data','workspace-chiefs','work',sha(Buffer.from(project)).slice(0,20),id,'shell');
+    const wait=Date.now()+20000;
+    while(Date.now()<wait && !await fs.access(path.join(scratch,'started')).then(()=>true,()=>false)){
+      model.check();
+      await delay(100);
+    }
+    compare('F08',await fs.readFile(path.join(scratch,'started'),'utf8')==='started','Shell process never reached its write');
+    const running=ticketRows(profile,id).calls.filter(call=>call.name==='shell'&&call.status==='started');
+    compare('F08',running.length===1,'Expected exactly one running Shell owner before revocation');
+    const owner=running[0];
+    const scheduledWriteShouldHavePassed=Date.now()+17000;
+    const settings=JSON.parse(await host.call('loadSettings',[]));
+    settings.agentDirectories=[];
+    compare('F08',await saveSettings(host.call.bind(host),settings),'Grant not revoked');
+    const deadline=Date.now()+14000;
+    while(Date.now()<deadline){
+      const current=ticketRows(profile,id);
+      if(current.calls.some(call=>call.id===owner.id&&call.status!=='started') &&
+        current.ticket._diagnosticExecutionReturns?.[String(owner.epoch)]?.evidence?.localExecutorStopped===true)break;
+      await delay(100);
+    }
+    const observed=ticketRows(profile,id);
+    const completed=observed.calls.find(call=>call.id===owner.id);
+    const returned=observed.ticket._diagnosticExecutionReturns?.[String(owner.epoch)];
+    const details=()=>JSON.stringify({calls:observed.calls,cancellation:observed.ticket.cancellation,returned,
+      epoch:observed.ticket.epoch,status:observed.ticket.status,host:host.diagnostics()});
+    compare('F08',observed.ticket.status==='cancelled' && observed.ticket.epoch>owner.epoch &&
+      observed.ticket.cancellation?.targetEpoch===owner.epoch,'Revocation did not invalidate the original execution: '+details());
+    // syncBindings invalidates the epoch before cancelling its process. The old owner then
+    // correctly records stale_cancelled/stale_failed; a stale success is never a stop receipt.
+    compare('F08',completed?.epoch===owner.epoch && completed.ended>0 &&
+      ['failed','cancelled','stale_failed','stale_cancelled'].includes(completed.status) &&
+      ['permission','cancelled'].includes(completed.error),'Shell has no rejected/cancelled owner receipt: '+details());
+    compare('F08',returned?.evidence?.ownerReturned===true && returned.evidence.cleanupComplete===true &&
+      returned.evidence.localExecutorStopped===true && returned.evidence.unclosedCalls.length===0 &&
+      returned.evidence.executorReceipts.some(receipt=>receipt.processStopped===true&&Number.isInteger(receipt.exitCode)),
+      'Shell executor exit was not observed after revocation: '+details());
+    await delay(Math.max(0,scheduledWriteShouldHavePassed-Date.now()));
+    await assert.rejects(fs.access(path.join(scratch,'late')),{code:'ENOENT'});
+    await assert.rejects(host.post('/chief/detail',{project,id}),/HTTP 4\d\d/);
+    return [{event:'F01',state:'Active'},{event:'F08',state:'Revoked',evidence:{
+      callId:owner.id,epoch:owner.epoch,status:completed.status,executorReceipts:returned.evidence.executorReceipts,
+      lateWriteObserved:false,subsequentReadDenied:true}}];
+  });
+}
+
 async function readShellContract() {
   const {readDocumentedMachine} = await import('../../support/model/documented-machine.mjs');
   const {machine,location} = await readDocumentedMachine(
@@ -792,41 +925,13 @@ async function readShellContract() {
     traces.push(trace);
   });
 
-  const revocationAssignment='Observe running Shell after revocation';
-  const revokedRespond=async(names,text)=>{
-    if(names.includes('submit_plan')) return tool('submit_plan',{nodes:[{
-      title:revocationAssignment,task:revocationAssignment,deliverables:[{kind:'text',subject:'Scope result'}]
-    }]},'revoke-plan');
-    if(names.includes('submit_report')) return tool('submit_report',{report:'Revoked.',summary:'Revoked.'},'revoke-report');
-    if(contextWith(text,'assignment')?.assignment===revocationAssignment && !text.includes('command_failed') && !text.includes('permission'))
-      return command('printf started > /work/started; sleep 16; printf late > /work/late','revoke-shell');
-    return message('');
-  };
-  await withWorkspace(fixture,revokedRespond,async({host,model,profile})=>{
-    const {id}=await host.post('/assistant/submit',{project,request:randomUUID(),goal:revocationAssignment,files:[]});
-    const scratch=work(profile,id);
-    const wait=Date.now()+20000;
-    while(Date.now()<wait && !await fs.access(path.join(scratch,'started')).then(()=>true,()=>false)){
-      model.check();
-      await delay(100);
-    }
-    compare('F08',await fs.readFile(path.join(scratch,'started'),'utf8')==='started','Shell process never reached its write');
-    const scheduledWriteShouldHavePassed=Date.now()+17000;
-    const settings=JSON.parse(await host.call('loadSettings',[]));
-    settings.agentDirectories=[];
-    compare('F08',await saveSettings(host.call.bind(host),settings),'Grant not revoked');
-    const deadline=Date.now()+14000;
-    while(Date.now()<deadline && !callsFor(profile,id).some(call=>call.name==='shell'&&call.status!=='started')) await delay(100);
-    compare('F08',callsFor(profile,id).some(call=>call.name==='shell'&&['failed','cancelled'].includes(call.status)),'Shell did not terminate after the grant changed');
-    await delay(Math.max(0,scheduledWriteShouldHavePassed-Date.now()));
-    await assert.rejects(fs.access(path.join(scratch,'late')),{code:'ENOENT'});
-    traces.push([{event:'F01',state:'Active'},{event:'F08',state:'Revoked'}]);
-  });
+  traces.push(await verifyShellRevocation(compare));
   await verifyFrozenShellInput(compare);
+  const chatAttachments=await verifyChatAttachmentShell();
   for(const trace of traces) machine.verifyTrace(trace);
   const covered=machine.verifyCoverage(traces);
   assert.throws(()=>machine.verifyCoverage(traces.map(trace=>trace.filter(step=>step.event!=='F05'))),{message:/\[F05\]/});
-  return {readShellCoverage:covered,traces};
+  return {readShellCoverage:covered,traces,chatAttachments};
 }
 
 async function synthetic() {
@@ -897,7 +1002,9 @@ async function legacyRecovery(fixture, archive, library) {
 
 async function main() {
   let receipt;
-  if (process.argv.includes('--read-shell')) {
+  if (process.argv.includes('--read-shell-revocation')) {
+    receipt={focused:'F08',trace:await verifyShellRevocation((event,test,message)=>assert(test,event+' '+message))};
+  } else if (process.argv.includes('--read-shell')) {
     receipt = await readShellContract();
   } else if (process.argv.includes('--task-originals')) {
     receipt = await taskOriginals();

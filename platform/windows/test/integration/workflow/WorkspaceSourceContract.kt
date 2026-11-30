@@ -16,6 +16,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal fun verifyWorkspaceSourcePages(temp: File) {
+    verifyWorkspaceChatAttachments(temp)
     val project = File(temp,"project-sources").apply { mkdirs() }
     val nested = File(project,"separate-project").apply { mkdir() }
     val control = File(project,"host-control").apply { mkdir() }

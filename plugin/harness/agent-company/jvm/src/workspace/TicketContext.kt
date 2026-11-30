@@ -11,6 +11,14 @@ internal class TicketContext(private val previewSize:Int, private val sourcePage
                 ?.takeIf { it.has("_read") || it.has("_reads") }
     }
     val projectSource: JSONObject? get() = sourcePages?.rootReference()
+    /** A manifest is not document text; the Agent reads the original through its Shell. */
+    fun attachments(files: JSONArray) = JSONArray(files.objects().map { file ->
+        val identity = TaskOriginals.attachmentIdentity(file)
+        val path = TaskOriginals.attachmentPath(file.getString("messageId"),identity)
+        require(file.getString("path") == path) { "随单附件路径无效" }
+        identity.toJson().put("path","/input/$path").put("bytes",file.getLong("originalSize"))
+            .put("readWith","shell").put("contentRead",false)
+    })
     private val resources = linkedMapOf<String,String>()
     private class FrozenText(val value: String, val expected: String?) {
         val digest: String by lazy {

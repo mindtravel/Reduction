@@ -587,11 +587,13 @@ class ConversationHistoryTest {
         assertTrue(chat.submitWithPictures(typed, JSONArray().put(file).put(image).toString()))
         val message = requests.poll(5, TimeUnit.SECONDS)!!.messages.last()
         assertEquals(listOf("图.png"), message.images.map { it.name })
-        fun material(text: String) = JSONArray(text.substringAfter("文件资料（JSON）：\n")).getJSONObject(0)
+        fun material(text: String) = JSONObject(text.substringAfter("附件清单（JSON）：\n")).getJSONArray("files").getJSONObject(0)
         assertTrue(message.content!!.startsWith(typed))
         assertEquals("会议笔记.md", material(message.content!!).getString("name"))
-        assertEquals(body, material(message.content!!).getString("text"))
-        val label = typed + "\n［附件：会议笔记.md］"
+        assertEquals(BlobHash.of(body.toByteArray()).value, material(message.content!!).getString("sha256"))
+        assertFalse(material(message.content!!).has("text"))
+        assertFalse(message.content!!.contains("文档里的话"))
+        val label = typed + "\n［附件：会议笔记.md］\n［附件：图.png］"
         assertEquals(label, shown.poll(5, TimeUnit.SECONDS))
         val peer = temp.newFolder()
         val target = testLibrary(peer)
@@ -608,7 +610,8 @@ class ConversationHistoryTest {
             org.junit.Assert.assertArrayEquals(body.toByteArray(), original.second.use { it.readBytes() })
             assertTrue(reopened.submit("继续"))
             val earlier = requests.poll(5, TimeUnit.SECONDS)!!.messages.first { it.role.wire == "user" }.content!!
-            assertEquals(body, material(earlier).getString("text"))
+            assertEquals(BlobHash.of(body.toByteArray()).value, material(earlier).getString("sha256"))
+            assertFalse(earlier.contains("文档里的话"))
         }
     }
 
@@ -640,7 +643,9 @@ class ConversationHistoryTest {
         val first = requests.poll(5, TimeUnit.SECONDS)!!
         assertEquals("voice-doc", first.turnId)
         assertTrue(first.messages.last().images.isEmpty())
-        assertEquals("", JSONArray(first.messages.last().content!!.substringAfter("文件资料（JSON）：\n")).getJSONObject(0).getString("text"))
+        val manifest = JSONObject(first.messages.last().content!!.substringAfter("附件清单（JSON）：\n")).getJSONArray("files")
+        assertEquals(BlobHash.of(byteArrayOf()).value, manifest.getJSONObject(0).getString("sha256"))
+        assertFalse(manifest.getJSONObject(0).has("text"))
         assertEquals("［附件：空.md］", JSONArray(chat.historyJson()).getJSONObject(0).getString("content"))
         assertTrue(chat.submitVoice("voice-image", "原有图片路径", files(image)))
         val next = requests.poll(5, TimeUnit.SECONDS)!!
@@ -648,6 +653,134 @@ class ConversationHistoryTest {
         assertEquals("图.png", next.messages.last().images.single().name)
         assertTrue(chat.submitVoice("voice-only", "原有语音路径", "[]"))
         assertEquals("原有语音路径", requests.poll(5, TimeUnit.SECONDS)!!.messages.last().content)
+    }
+
+    @Test fun rawAttachmentsKeepTheirBytesAndTrustedIdentitiesAcrossReopenAndSync() {
+        val dir = temp.newFolder()
+        val content = listOf(
+            "%PDF-1.7\nopaque scanned document\n".toByteArray() + byteArrayOf(0,-1,2),
+            "%PDF-1.7\ndifferent document with the same filename\n".toByteArray(),
+            byteArrayOf(0,-1,-2,3),
+            "# PRIVATE_FILE_BODY\r\nOnly an agent reading the original should see this.".toByteArray())
+        val names = listOf("扫描件.pdf","扫描件.pdf","data.bin","notes.md")
+        val types = listOf("application/pdf","application/pdf","application/octet-stream","text/markdown")
+        val payload = JSONArray(content.mapIndexed { index, bytes -> JSONObject().put("name",names[index])
+            .put("mediaType",types[index]).put("base64",java.util.Base64.getEncoder().encodeToString(bytes)) }).toString()
+        val requests = LinkedBlockingQueue<ChatRequest>()
+        val origins = LinkedBlockingQueue<com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin>()
+        val chat = open(dir, observeOrigin = { origins.add(it) }) { request, cb -> requests.add(request); cb.onCompleted("已保存原件。") }
+        assertTrue(chat.submitWithPictures("交给工作区读取",payload))
+        val request = requests.poll(5,TimeUnit.SECONDS)!!
+        val origin = origins.poll(5,TimeUnit.SECONDS)!!
+        assertTrue(request.messages.last().images.isEmpty())
+        val modelText = request.messages.last().content!!
+        assertFalse(modelText.contains("PRIVATE_FILE_BODY"))
+        assertFalse(modelText.contains("opaque scanned document"))
+        val manifest = JSONObject(modelText.substringAfter("附件清单（JSON）：\n"))
+        assertEquals(origin.messageId,manifest.getString("messageId"))
+        assertEquals(names,origin.attachments.map { it.name })
+        assertEquals(content.map { BlobHash.of(it).value },origin.attachments.map { it.sha256 })
+        assertEquals(4,origin.attachments.map { it.id }.toSet().size)
+        assertTrue(origin.attachmentsJson().similar(manifest.getJSONArray("files")))
+        val peer = temp.newFolder()
+        val target = testLibrary(peer)
+        target.transaction { replace(PersonalWire.decode(PersonalWire.encode(testLibrary(dir).snapshot())).copy(libraryId=target.libraryId)) }
+        for (folder in listOf(dir,peer)) {
+            val reopened = open(folder) { req, cb -> requests.add(req); cb.onCompleted("仍在聊天中。") }
+            val row = JSONArray(reopened.historyJson()).getJSONObject(0)
+            val refs = row.getJSONArray("attachments")
+            assertEquals(origin.messageId,row.getString("id"))
+            for (index in content.indices) {
+                assertEquals(origin.attachments[index].id,refs.getJSONObject(index).getString("id"))
+                val original = requireNotNull(reopened.original(origin.messageId,origin.attachments[index].id))
+                assertEquals(types[index],original.first)
+                assertArrayEquals(content[index],original.second.use { it.readBytes() })
+            }
+            assertTrue(reopened.submit("继续"))
+            val earlier = requests.poll(5,TimeUnit.SECONDS)!!.messages.first { it.role == Role.USER }.content!!
+            assertTrue(manifest.similar(JSONObject(earlier.substringAfter("附件清单（JSON）：\n"))))
+        }
+    }
+
+    @Test fun rawAttachmentSaveFailureDoesNotStartAModelAndCanRetry() {
+        val dir = temp.newFolder()
+        val bytes = byteArrayOf(0,1,-1,2)
+        val payload = JSONArray().put(JSONObject().put("name","raw.pdf").put("mediaType","application/pdf")
+            .put("base64",java.util.Base64.getEncoder().encodeToString(bytes))).toString()
+        val requests = LinkedBlockingQueue<ChatRequest>()
+        val chat = open(dir) { request, cb -> requests.add(request); cb.onCompleted("收到。") }
+        blockPersonalWrites(dir,"content_parts").use { assertFalse(chat.submitWithPictures("读取原件",payload)) }
+        assertTrue(requests.isEmpty())
+        assertTrue(testLibrary(dir).messages().isEmpty())
+        assertTrue(chat.submitWithPictures("读取原件",payload))
+        assertTrue(requests.poll(5,TimeUnit.SECONDS) != null)
+        val message = testLibrary(dir).messages().single { it.role == "user" }
+        assertArrayEquals(bytes,testLibrary(dir).openOriginal(message.attachments.single().id).use { it.readBytes() })
+    }
+
+    @Test fun messageRemovalAfterCommitCannotLeaveTheConversationBusy() {
+        val dir = temp.newFolder()
+        val requests = LinkedBlockingQueue<ChatRequest>()
+        val chat = open(dir) { request, cb -> requests.add(request); cb.onCompleted("收到。") }
+        chat.onChange = {
+            testLibrary(dir).transaction { messages().filter { it.role == "user" }.forEach { deleteMessage(it.id) } }
+        }
+        val payload = JSONArray().put(JSONObject().put("name","original.pdf").put("mediaType","application/pdf")
+            .put("base64","AAEC/w==")).toString()
+        assertFalse(chat.submitWithPictures("读取原件",payload))
+        assertFalse(chat.isBusy())
+        assertTrue(requests.isEmpty())
+        assertEquals(0,JSONArray(chat.historyJson()).length())
+        chat.onChange = {}
+        assertTrue(chat.submit("新的消息仍可发送"))
+        assertEquals("新的消息仍可发送",requests.poll(5,TimeUnit.SECONDS)!!.messages.last().content)
+    }
+
+    @Test fun changedAttachmentCannotMixAnOldDispatchOriginWithANewModelManifest() {
+        val dir = temp.newFolder()
+        val requests = LinkedBlockingQueue<ChatRequest>()
+        val finished = java.util.concurrent.CountDownLatch(1)
+        val chat = open(dir,observeOrigin = { origin ->
+            testLibrary(dir).transaction {
+                val saved = requireNotNull(message(MessageId(origin.messageId)))
+                val changed = saved.attachments.single().copy(content=putBlob("changed-original".byteInputStream()))
+                put(saved.copy(attachments=listOf(changed)))
+            }
+        }) { request, cb -> requests.add(request); cb.onCompleted("不应运行") }
+        chat.onChiefDeliveryReady = { finished.countDown() }
+        val payload = JSONArray().put(JSONObject().put("name","original.pdf").put("mediaType","application/pdf")
+            .put("base64","AAEC/w==")).toString()
+        assertTrue(chat.submitWithPictures("读取原件",payload))
+        assertTrue(finished.await(5,TimeUnit.SECONDS))
+        assertFalse(chat.isBusy())
+        assertTrue(requests.isEmpty())
+        val saved = testLibrary(dir).messages().single { it.role == "user" }
+        assertEquals(BlobHash.of("changed-original".toByteArray()),saved.attachments.single().content)
+    }
+
+    @Test fun fileCapacityIsIndependentOfTheNativeImageLimit() {
+        val bytes = ByteArray(5*1024*1024) { 7 }
+        val raw = JSONObject().put("name","large.png").put("mediaType","image/png")
+            .put("base64",java.util.Base64.getEncoder().encodeToString(bytes))
+        val file = com.mindtravel.reduction.feature.chat.data.ChatUpload.parse(JSONArray().put(raw).toString()).single()
+        assertNull(file.image)
+        assertArrayEquals(bytes,file.bytes)
+        // Build one wire string, without extra 100-MiB fixture copies retained by JSONArray.
+        val encodedChars = (50*1024*1024+1)/3*4 // This decoded size is divisible by three.
+        val chunk = "A".repeat(8192)
+        val oversized = buildString(2*encodedChars+256) {
+            append('[')
+            repeat(2) { index ->
+                if (index > 0) append(',')
+                append("{\"name\":\"").append(index).append(".bin\",\"mediaType\":\"application/octet-stream\",\"base64\":\"")
+                repeat(encodedChars/chunk.length) { append(chunk) }
+                append(chunk,0,encodedChars%chunk.length).append("\"}")
+            }
+            append(']')
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            com.mindtravel.reduction.feature.chat.data.ChatUpload.parse(oversized)
+        }
     }
 
     @Test fun localLibraryReadsAreAvailableWithoutDelegationBeforeAndAfterSync() {
@@ -1481,6 +1614,67 @@ class ConversationHistoryTest {
         return conversation to saved
     }
 
+    @Test fun originalImageFilesSurviveAggregateInlineLimitsInRecentAndChiefRequests() {
+        val dir = temp.newFolder()
+        val originals = (0..2).map { index -> ByteArray(3 * 1024 * 1024) { index.toByte() } }
+        val files = JSONArray(originals.mapIndexed { index, bytes -> JSONObject().put("name","image-$index.png")
+            .put("mediaType","image/png").put("base64",java.util.Base64.getEncoder().encodeToString(bytes)) })
+        val requests = LinkedBlockingQueue<ChatRequest>()
+        val finished = LinkedBlockingQueue<Unit>()
+        val settings = AppSettings(autoSpeak=false).let { cfg -> cfg.copy(roleModels=cfg.roleModels.copy(
+            assistant=cfg.roleModels.assistant.copy(plugin="dot-astra"),chief=cfg.roleModels.chief.copy(plugin="dot-astra"))) }
+        val conversation = open(dir,configured=settings,hasChief=false,
+            consult={ _,_,_ -> JSONObject().put("scope","inline-image-workspace") }) { request, callbacks ->
+            requests.add(request); callbacks.onCompleted("原件已保存。")
+        }
+        conversation.onChiefDeliveryReady = { finished.offer(Unit) }
+        fun sent(text: String, payload: JSONArray): ChatRequest {
+            assertTrue(conversation.submitWithPictures(text,payload.toString()))
+            val request = requireNotNull(requests.poll(10,TimeUnit.SECONDS))
+            assertTrue(finished.poll(10,TimeUnit.SECONDS) != null)
+            assertTrue(request.messages.flatMap { it.images }.sumOf { it.base64.length } <=
+                com.mindtravel.reduction.feature.chat.model.InlineImageBudget.MAX_BASE64_CHARS)
+            assertTrue(request.messages.last().content!!.contains("附件清单"))
+            return request
+        }
+        val first = sent("核对三份图片原件",files)
+        assertEquals(1,first.messages.flatMap { it.images }.size)
+        val next = sent("再看这份图片",JSONArray().put(files.getJSONObject(0)))
+        assertEquals(1,next.messages.flatMap { it.images }.size)
+        assertTrue(next.messages.filter { it.role == Role.USER }.first().images.isEmpty())
+        val consult = sent("@demo 核对全部原件",files)
+        assertEquals(1,consult.messages.flatMap { it.images }.size)
+        val saved = testLibrary(dir).messages().filter { it.role == "user" }.sortedBy { it.at }
+        assertEquals(listOf(3,1,3),saved.map { it.attachments.size })
+        for (message in saved) for (attachment in message.attachments) {
+            val index = attachment.filename.removePrefix("image-").removeSuffix(".png").toInt()
+            assertArrayEquals(originals[index],testLibrary(dir).openOriginal(attachment.id).use { it.readBytes() })
+        }
+    }
+
+    @Test fun smallHistoricalPicturesKeepTheExistingRecentGroupLimitAndAllOriginals() {
+        val dir = temp.newFolder()
+        val requests = LinkedBlockingQueue<ChatRequest>()
+        val finished = LinkedBlockingQueue<Unit>()
+        val conversation = open(dir) { request, callbacks ->
+            requests.add(request); callbacks.onCompleted("已收到图片。")
+        }
+        conversation.onChiefDeliveryReady = { finished.offer(Unit) }
+        for (turn in 1..2) {
+            val payload = JSONArray((0..2).map { index -> JSONObject().put("name","$turn-$index.png")
+                .put("mediaType","image/png").put("base64","AQID") })
+            assertTrue(conversation.submitWithPictures("第 $turn 轮图片",payload.toString()))
+            val request = requireNotNull(requests.poll(5,TimeUnit.SECONDS))
+            assertTrue(finished.poll(5,TimeUnit.SECONDS) != null)
+            assertEquals((0..2).map { "$turn-$it.png" },request.messages.flatMap { it.images }.map { it.name })
+            assertTrue(request.messages.sumOf { it.images.size } <= 4)
+        }
+        val originals = testLibrary(dir).messages().filter { it.role == "user" }.flatMap { it.attachments }
+        assertEquals(6,originals.size)
+        assertEquals(6,originals.map { it.id }.toSet().size)
+        for (original in originals) assertArrayEquals(byteArrayOf(1,2,3),testLibrary(dir).openOriginal(original.id).use { it.readBytes() })
+    }
+
     private fun open(
         dir: File,
         events: (NativeEvent) -> Unit = {},
@@ -1493,6 +1687,7 @@ class ConversationHistoryTest {
         configured: AppSettings? = null,
         pairedApi: (AppSettings, com.mindtravel.reduction.model.chat.PairedApiModel) -> ChatEngine? = { _,_ -> null },
         pairedAvailability: (AppSettings) -> JSONObject? = { null },
+        observeOrigin: (com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin) -> Unit = {},
         consult: (AppSettings,String,String) -> JSONObject = { _,_,_ -> error("Unexpected consultation") },
         runEngine: (ChatRequest, ChatCallbacks) -> Unit = { _, _ -> error("Unexpected model request") }
     ): Conversation {
@@ -1527,7 +1722,7 @@ class ConversationHistoryTest {
             override val spec = ToolSpec("delegate_task", "", listOf(ToolParam("project", "", choices = listOf("demo"))))
             override fun execute(argumentsJson: String): String = error("Unexpected dispatch")
         } else null
-        val chat = ChatController(settings, engine, { _, _, _, _, _ -> AssistantTurnCapabilities(delegate) }, consult, pairedApi=pairedApi, pairedModelAvailability=pairedAvailability,
+        val chat = ChatController(settings, engine, { _, _, _, origin, _ -> observeOrigin(origin); AssistantTurnCapabilities(delegate) }, consult, pairedApi=pairedApi, pairedModelAvailability=pairedAvailability,
             onChiefQuestion = { _, _, _, _, _, _ -> error("Unexpected question") },
             speech = speech, say = {}, emitter = emitter, scope = scope)
         return Conversation(settings, history, CardRepository(testLibrary(dir), File(dir, ".cards-render")),

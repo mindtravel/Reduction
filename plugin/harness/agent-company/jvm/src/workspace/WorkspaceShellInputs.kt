@@ -58,6 +58,18 @@ internal class WorkspaceShellInputs(
                 policy.requireSnapshotFile(original.toFile())
             }
         }
+        for (ref in originals.references(ticket).filter { it.source == "chat_attachment" }) {
+            checkAccess()
+            policy.requireBinding()
+            val target = destination.resolve(ref.path).normalize()
+            require(target.startsWith(destination.normalize())) { "随单附件路径无效" }
+            Files.createDirectories(target.parent)
+            // Input snapshots must not overwrite an identically named project file.
+            require(!Files.exists(target,java.nio.file.LinkOption.NOFOLLOW_LINKS)) { "随单附件与项目输入路径冲突" }
+            originals.copyInput(ref,target)
+            checkAccess()
+            policy.requireBinding()
+        }
         checkAccess()
     }
 

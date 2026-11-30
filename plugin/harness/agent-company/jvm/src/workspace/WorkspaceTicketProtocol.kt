@@ -3,6 +3,7 @@ package com.mindtravel.reduction.desktop
 import com.mindtravel.reduction.harness.delivery.OriginalDeliveryContract
 import org.json.JSONArray
 import org.json.JSONObject
+import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
 
 internal object WorkspaceTicketProtocol {
     const val VERSION = "workspace/1"
@@ -27,7 +28,7 @@ internal object WorkspaceTicketProtocol {
     fun intent(project: String, root: String, goal: String, files: List<String>, parent: String,
                reports: List<JSONObject>, orderTitle: String, handoff: JSONObject?,
                selected: List<SelectedMaterial>, paper: String?, skill: String, usePersonalCards: Boolean = false,
-               declaredContractHash: String = ""): String {
+               declaredContractHash: String = "", origin: ChiefDispatchOrigin? = null): String {
         val fields = JSONArray(listOf(VERSION, project, root, goal.replace(Regex("\\s+"), " "), JSONArray(files)))
         if (declaredContractHash.isNotEmpty()) fields.put(JSONObject().put("deliveryContract", declaredContractHash))
         if (usePersonalCards) fields.put(JSONObject().put("usePersonalCards",true))
@@ -40,6 +41,8 @@ internal object WorkspaceTicketProtocol {
         if (selected.isNotEmpty()) fields.put(JSONArray(selected.map { it.json() }))
         if (paper != null) fields.put(paper)
         if (skill.isNotBlank()) fields.put(skill)
+        if (origin != null && origin.attachments.isNotEmpty()) fields.put(JSONObject()
+            .put("messageId",origin.messageId).put("at",origin.at).put("attachments",origin.attachmentsJson()))
         return StaffDeliveries.digest(fields.toString().toByteArray(Charsets.UTF_8))
     }
 
@@ -49,10 +52,16 @@ internal object WorkspaceTicketProtocol {
         val selected = ticket.optJSONArray("materials")?.let { SelectedMaterial.parse(it) }.orEmpty()
         val direct = ticket.optJSONObject("toolCall")
         val paper = if (direct?.optString("name") == "arxiv_pdf") direct.getJSONObject("arguments").getString("id") else null
+        val attached = ticket.optJSONArray("chatAttachments")?.objects().orEmpty()
+        val origin = attached.firstOrNull()?.let { first -> ChiefDispatchOrigin(first.getString("messageId"),first.getLong("messageAt"),
+            attached.map { file ->
+                require(file.getString("messageId") == first.getString("messageId") && file.getLong("messageAt") == first.getLong("messageAt"))
+                TaskOriginals.attachmentIdentity(file)
+            }) }
         return intent(ticket.getString("project"), ticket.getString("root"), ticket.getString("goal"),
             sources.filterNot { it.has("reportProject") }.map { it.getString("path") }, ticket.optString("parentTicket"),
             sources.filter { it.has("reportProject") }, ticket.getJSONObject("workOrder").getString("title"),
-            ticket.optJSONObject("handoff"), selected, paper, ticket.optString("skill"), ticket.optBoolean("usePersonalCards"), ticket.optString("declaredContractHash"))
+            ticket.optJSONObject("handoff"), selected, paper, ticket.optString("skill"), ticket.optBoolean("usePersonalCards"), ticket.optString("declaredContractHash"), origin)
     }
 
     fun dispatchIntent(intent: String, ticket: JSONObject): String {

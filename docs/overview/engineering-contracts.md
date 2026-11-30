@@ -152,9 +152,9 @@ Windows 桌宠的普通关窗（包括 `Window.Close`、`WM_CLOSE` 和 Alt+F4）
 
 文字输入和已发送历史的接口由[对话输入框状态图](../plugin/standard/chat/chat-composer.md)定义。按 ↓ 回到底部恢复暂存的新草稿，宿主接受发送后追加一条并清空输入框。回归按图中的边验证实际操作、刷新和宿主回读。
 
-## 聊天中的 Markdown 附件
+## 聊天附件原件
 
-将 Markdown 文件拖入聊天输入区后，附件栏显示文件名。用户可以移除文件，也可以和图片一起发送。松手时保留输入框中的草稿。宿主接受消息后清空本次草稿和附件，拒绝时可原样重试。每条消息共用 4 个附件位置，单个 Markdown 文件上限为 1 MiB。聊天历史按文件名保留原件，模型按用户附件读取其内容。[浏览器拖放回归](../../dev/checks/platform/windows/markdown-drop-ui.cjs) · [真实宿主收发回归](../../dev/checks/platform/windows/markdown-drop-host.cjs)
+文件先随聊天保存原件，委派 Chief 时自动交给对应任务。PDF 占一个附件位置，不预选页、不转换成 JPEG；Agent 使用已有 Bash 按需读取只读原件，派生文件写入任务工作目录。每条消息最多 4 份、原始字节合计最多 100 MiB。模型接收文件清单，文件正文不自动拼入提示词；小图片仍支持原有视觉输入。宿主接受后清空附件，拒绝时保留重试。手机必须先同步对应消息原件，电脑核验归属、摘要及当前授权后才能派单。[附件保存与委派状态图](../plugin/standard/chat/attachments.md) · [浏览器拖放回归](../../dev/checks/platform/windows/markdown-drop-ui.cjs) · [真实宿主收发回归](../../dev/checks/platform/windows/markdown-drop-host.cjs)
 
 ## 公开仓库资料的来源
 

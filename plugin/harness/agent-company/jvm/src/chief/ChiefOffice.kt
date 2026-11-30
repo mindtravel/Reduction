@@ -8,6 +8,7 @@ import com.mindtravel.reduction.feature.chat.model.tools.WebSearchTool
 import com.mindtravel.reduction.core.settings.WorkflowPolicy
 import com.mindtravel.reduction.core.settings.WorkflowRole
 import com.mindtravel.reduction.core.workflow.WorkspaceHandoff
+import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
 import com.mindtravel.reduction.feature.chat.data.CardRepository
 import com.mindtravel.reduction.core.settings.AppSettings
 import com.mindtravel.reduction.core.settings.ModelPlugins
@@ -32,7 +33,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /** Explicit desktop handoffs only. A project lane owns one ticket at a time; staff cannot dispatch. */
-class ChiefOffice(private val dir: File, private val settings: () -> AppSettings, private val gateway: ChatGateway, private val orders: WorkOrders, private val materials:PersonalMaterials, private val ledger:LegacyOrderEvidence, private val searchGateway: SearchGateway, private val cardSources: CardSources, private val toolPlugins: CompanyToolPlugins, private val protectedRoots: List<File>, directoryFactory: (ChiefOffice) -> StaffDirectory, private val cardTool:(AppSettings,String,File,Boolean)->CardTool, private val cardReadTools: ((() -> Unit) -> List<ChatTool>) = { emptyList() }, private val updateWorkspaceAccess: ((String, String, Boolean) -> Unit)? = null, private val alphaXivKey: () -> String) {
+class ChiefOffice(private val dir: File, private val settings: () -> AppSettings, private val gateway: ChatGateway, private val orders: WorkOrders, private val materials:PersonalMaterials, private val ledger:LegacyOrderEvidence, private val searchGateway: SearchGateway, private val cardSources: CardSources, private val toolPlugins: CompanyToolPlugins, private val protectedRoots: List<File>, directoryFactory: (ChiefOffice) -> StaffDirectory, private val cardTool:(AppSettings,String,File,Boolean)->CardTool, private val cardReadTools: ((() -> Unit) -> List<ChatTool>) = { emptyList() }, private val updateWorkspaceAccess: ((String, String, Boolean) -> Unit)? = null, private val chatAttachments: WorkspaceChatAttachments? = null, private val alphaXivKey: () -> String) {
     private val hostLock = FileChannel.open(Files.createDirectories(dir.toPath()).resolve("host.lock"),
         StandardOpenOption.CREATE,StandardOpenOption.WRITE).tryLock() ?: error("工作区主管已在其他进程运行")
     private val store = ChiefTickets(dir) { ticket ->
@@ -242,7 +243,7 @@ class ChiefOffice(private val dir: File, private val settings: () -> AppSettings
         require(bound.toString() == ticket.getString("root")) { "工单与当前工作区不匹配" }
         val policy = cardPolicy(project, bound.toFile())
         if (ref.cardTitle == null) {
-            if (ref.kind == "output" && ref.source == "work") policy.requireBinding()
+            if (ref.source == "chat_attachment" || ref.kind == "output" && ref.source == "work") policy.requireBinding()
             else {
                 val pages = WorkspaceSourcePages(bound.toFile(), policy::requireFile, policy::requireBinding)
                 policy.requireSnapshotFile(pages.snapshotPath(ref.path, artifact = ref.kind == "output").toFile())
@@ -704,8 +705,9 @@ class ChiefOffice(private val dir: File, private val settings: () -> AppSettings
     fun diagnosticEvidence(request: JSONObject): JSONObject = store.diagnosticEvidence(request)
     fun acknowledgeNotification(source: String, id: String, counterpart: String? = null) = store.acknowledgeNotification(source, id, notificationBindings(), counterpart)
 
-    fun submitForConversation(args: JSONObject, target: ChiefNotificationTarget?): JSONObject {
-        val id = submit(args, target)
+    fun submitForConversation(args: JSONObject, target: ChiefNotificationTarget?, origin: ChiefDispatchOrigin? = null,
+                              checkAccess: () -> Unit = {}, commit: (() -> String) -> String = { action -> action() }): JSONObject {
+        val id = submit(args, target, origin, checkAccess, commit)
         return JSONObject().put("id", id).put("project", args.getString("project")).apply {
             if (target != null && store.notificationBound(id, target)) put("awaitingNotification", true)
         }
@@ -759,7 +761,10 @@ class ChiefOffice(private val dir: File, private val settings: () -> AppSettings
             TaskOriginals.captureInput(projectOriginals(project), name, captured)
         }
     })
-    fun submit(args: JSONObject, target: ChiefNotificationTarget? = null): String {
+    fun submit(args: JSONObject, target: ChiefNotificationTarget? = null, origin: ChiefDispatchOrigin? = null,
+               checkAccess: () -> Unit = {}, commit: (() -> String) -> String = { action -> action() }): String {
+        checkAccess()
+        require(!args.has("chatAttachments") && !args.has("attachments")) { "随单附件只能由宿主绑定本次消息" }
         val request=UUID.fromString(args.getString("request")).toString()
         val project=args.getString("project")
         val base=root(project)
@@ -770,7 +775,7 @@ class ChiefOffice(private val dir: File, private val settings: () -> AppSettings
         val names=(0 until input.length()).map { input.getString(it).trim().replace('\\','/') }.distinct().sorted()
         val handoff=WorkspaceHandoff.from(args).toJson()
         val requestedPaper = args.optString("arxivId").ifBlank {
-            if (paperEnabled(project) && names.isEmpty()) runCatching { ArxivPaper.identify(goal) }.getOrNull().orEmpty() else ""
+            if (paperEnabled(project) && names.isEmpty() && origin?.attachments.orEmpty().isEmpty()) runCatching { ArxivPaper.identify(goal) }.getOrNull().orEmpty() else ""
         }
         val identifier = requestedPaper.takeIf { it.isNotBlank() }?.let {
             require(paperEnabled(project) && names.isEmpty()) { "原文 PDF 工单需要启用该工具的个人工作区" }
@@ -803,17 +808,29 @@ class ChiefOffice(private val dir: File, private val settings: () -> AppSettings
         val declared = if (args.has("deliveryContract")) args.getJSONObject("deliveryContract") else null
         val contractHash = declared?.let { digest(StaffDeliveries.canonical(it).toByteArray(Charsets.UTF_8)) }.orEmpty()
         val intent = WorkspaceTicketProtocol.intent(project, base.toString(), goal, names, parent?.getString("id").orEmpty(),
-            forwarded, explicitTitle, handoff, selected, identifier, args.optString("skill"), usePersonalCards, contractHash)
-        store.existing(request,intent,target)?.let { return it }
+            forwarded, explicitTitle, handoff, selected, identifier, args.optString("skill"), usePersonalCards, contractHash, origin)
+        fun checkAttachmentAccess() {
+            checkAccess()
+            require(root(project) == base) { "附件目标工作区授权已变化" }
+            cardPolicy(project,base.toFile()).requireBinding()
+        }
+        val attachments = if (origin != null && origin.attachments.isNotEmpty()) {
+            require(!discover && !organize && identifier == null) { "消息附件须交给工作区处理，不能附在独立检索或下载请求上" }
+            requireNotNull(chatAttachments) { "当前宿主不能读取聊天原件" }
+                .capture(origin,projectOriginals(project),::checkAttachmentAccess)
+        } else JSONArray()
+        val existing = commit { checkAttachmentAccess(); store.existing(request,intent,target).orEmpty() }
+        if (existing.isNotEmpty()) return existing
         val order=orders.byTitle(project,explicitTitle.ifBlank { goal })
         if(explicitTitle.isNotEmpty())require(order!=null) { "该工作区没有这项待办" }
         val refs=sources(project,base,names)
         forwarded.forEach(refs::put)
         val selectedRefs=if(selected.isEmpty())JSONArray() else materials.capture(project,base.toString(),selected)
-        val id=store.submit(request,intent,JSONObject().put("project",project).put("root",base.toString()).put("usePersonalCards",usePersonalCards)
+        val ticket=JSONObject().put("project",project).put("root",base.toString()).put("usePersonalCards",usePersonalCards)
             .put("artifactSource","work")
             .apply { if (requestedCall != null) put("toolCall", requestedCall) }
             .put("goal",goal).put("topic",TicketTopics.requireTopic(args.optString("topic","unknown"))).put("sources",refs).apply {
+                if (attachments.length() > 0) put("chatAttachments",attachments)
                 parent?.let { put("parentTicket",it.getString("id")) }
                 if(selectedRefs.length()>0)put("materials",selectedRefs)
                 if(organize)put("inputRevision",digest(selectedRefs.toString().toByteArray()))
@@ -839,7 +856,8 @@ class ChiefOffice(private val dir: File, private val settings: () -> AppSettings
                 }
                 if (declared != null) put("declaredContractHash", contractHash)
                 put("deliveryContract", WorkspaceTicketProtocol.originalDelivery(this, declared).toJson())
-            }, target)
+            }
+        val id=commit { checkAttachmentAccess(); store.submit(request,intent,ticket,target) }
         schedule()
         refreshDocuments(project,base.toString())
         return id
@@ -1044,6 +1062,7 @@ class ChiefOffice(private val dir: File, private val settings: () -> AppSettings
         }
         fun chiefReply(context: TicketContext, input: JSONObject, system: String, output: ToolSpec,
                        validate: ((JSONObject) -> Unit)? = null): String {
+            input.put("chatAttachments",context.attachments(ticket.optJSONArray("chatAttachments") ?: JSONArray()))
             val cardReads = ChiefResponseTools.CardReads(ToolRegistry(cardReadTools(::checkActive)), checkAccess = ::checkActive)
             val management = managementTools(::checkActive)
             return cardReads.use {
@@ -1364,6 +1383,7 @@ class ChiefOffice(private val dir: File, private val settings: () -> AppSettings
             }
             val prompt=documents.workspaceInput(context).put("workspaceBindings", JSONArray(bindings)).put("assignment",node.getString("task")).put("upstream",upstream)
                 .put("role",actor.value).put("recipient","chief")
+                .put("chatAttachments",context.attachments(ticket.optJSONArray("chatAttachments") ?: JSONArray()))
                 .put("cardPermissions",cardPolicy.cardPermissions())
                 .put("shellEnvironment",shell.environment())
             prompt.put("executionLog",context.workspaceText("execution/log",store.executionLog(id).toString()))

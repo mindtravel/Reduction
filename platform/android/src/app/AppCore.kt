@@ -455,7 +455,12 @@ class AppCore private constructor(context: Context) {
         sealedExchange, pcGateway, { settingsRepository.load().pcProfile() },
         File(context.filesDir,"workspace-questions"),
         conversation::acceptChiefNotification, { phoneSync.changed() },
-        connectionGeneration = pc::generation, connectionFailed = pc::requestFailed
+        connectionGeneration = pc::generation, connectionFailed = pc::requestFailed,
+        synchronizeAttachments = { profile, hostKey, peer, origin, signal ->
+            verifyChatAttachments(origin, signal)
+            phoneSync.synchronizeAttachments(profile, hostKey, peer, signal)
+            verifyChatAttachments(origin, signal)
+        }
     )
     internal val phoneSync: PhoneSync = PhoneSync(
         sealedExchange, pcGateway, settingsRepository, scope,
@@ -476,6 +481,36 @@ class AppCore private constructor(context: Context) {
         accountComputer = accountComputer,
         onLibraryProgressChanged = ui::onPcLibraryState
     )
+
+    private fun verifyChatAttachments(origin: com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin,
+                                      signal: com.mindtravel.reduction.core.CancelSignal) {
+        signal.ensureActive()
+        val id = com.mindtravel.reduction.personal.MessageId(origin.messageId)
+        val message = personalStore.transaction { message(id) }
+        check(message != null && message.role == "user" && message.at == origin.at) { "聊天附件的原始消息已变化，请重新发送" }
+        val saved = message.attachments.map {
+            com.mindtravel.reduction.core.workflow.ChiefAttachment(it.id.value, it.filename, it.mediaType, it.content.value)
+        }
+        check(saved == origin.attachments) { "聊天附件清单已变化，请重新发送" }
+        var total = 0L
+        for (attachment in message.attachments) {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            personalStore.openOriginal(attachment.id).use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    signal.ensureActive()
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    check(total <= com.mindtravel.reduction.core.workflow.ChiefAttachment.MAX_BYTES) { "聊天附件原件合计不能超过 100 MiB" }
+                    digest.update(buffer, 0, count)
+                }
+            }
+            check(digest.digest().joinToString("") { "%02x".format(it) } == attachment.content.value) { "聊天附件原件损坏，请重新添加" }
+        }
+        signal.ensureActive()
+        check(personalStore.transaction { message(id) } == message) { "聊天附件的原始消息已变化，请重新发送" }
+    }
 
     fun refreshAccountComputer() {
         if (accountComputer.selected) {

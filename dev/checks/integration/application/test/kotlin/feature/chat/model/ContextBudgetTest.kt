@@ -120,6 +120,44 @@ class ContextBudgetTest {
         assertFalse(file.exists())
     }
 
+    @Test fun aggregateImageBytesUseTheSameSelectionForTokensWireAndPrefixIdentity() {
+        val large = "A".repeat(4 * 1024 * 1024)
+        val history = lines(2).toMutableList()
+        history[0] = history[0].copy(images = listOf(ChatImage("older.png", "image/png", large)))
+        history[2] = history[2].copy(images = listOf(ChatImage("latest.png", "image/png", large),
+            ChatImage("omitted.png", "image/png", "B".repeat(large.length))))
+        val chosen = plan(history)
+        assertEquals(listOf("latest.png"), chosen.messages.flatMap { it.images }.map { it.name })
+        assertTrue(chosen.messages.flatMap { it.images }.sumOf { it.base64.length } <= InlineImageBudget.MAX_BASE64_CHARS)
+        val expected = history.mapIndexed { index, line -> line.copy(images = if (index == 2) line.images.take(1) else emptyList()) }
+        val expectedChoice = plan(expected)
+        assertArrayEquals(expectedChoice.snapshot.tokens, chosen.snapshot.tokens)
+        assertEquals(expectedChoice.growing.total, chosen.growing.total)
+        assertEquals(expectedChoice.recent.total, chosen.recent.total)
+
+        history[0] = history[0].copy(images = listOf(ChatImage("older.png", "image/png", "C".repeat(large.length))))
+        history[2] = history[2].copy(images = listOf(history[2].images.first(), ChatImage("omitted.png", "image/png", "D".repeat(large.length))))
+        val omittedChanged = plan(history, chosen.snapshot)
+        assertArrayEquals(chosen.snapshot.tokens, omittedChanged.snapshot.tokens)
+        assertTrue(omittedChanged.growing.hit >= chosen.snapshot.tokens.size)
+        history[2] = history[2].copy(images = listOf(ChatImage("latest.png", "image/png", "E".repeat(large.length)), history[2].images.last()))
+        assertEquals(0, plan(history, chosen.snapshot).growing.hit)
+        assertEquals(3, history.sumOf { it.images.size }) // Request selection never removes stored originals.
+    }
+
+    @Test fun aggregateSelectionRetainsSmallPicturesAndOriginalOrderAcrossRecentMessages() {
+        val groups = listOf(listOf(ChatImage("old-a", "image/png", "AA=="), ChatImage("old-b", "image/png", "AQ==")),
+            listOf(ChatImage("new-a", "image/png", "Ag=="), ChatImage("new-b", "image/png", "Aw==")) )
+        assertEquals(groups, InlineImageBudget.select(groups))
+        val overflow = groups + listOf(listOf(ChatImage("newest", "image/png", "BA==")))
+        assertEquals(listOf("new-a", "new-b", "newest"), InlineImageBudget.select(overflow).flatten().map { it.name })
+        val history = lines(4).mapIndexed { index, line -> line.copy(images = when (index) {
+            0 -> groups[0]; 2 -> groups[1]; 4 -> overflow.last(); else -> emptyList()
+        }) }
+        assertEquals(3, plan(history).messages.sumOf { it.images.size })
+        assertEquals(5, history.sumOf { it.images.size })
+    }
+
     @Test fun modelCapacityAndCancellationAreCheckedBeforeTheChatRequest() {
         val history = lines(30)
         val prev = plan(history.take(19)).snapshot

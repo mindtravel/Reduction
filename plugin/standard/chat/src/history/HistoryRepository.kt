@@ -2,6 +2,8 @@ package com.mindtravel.reduction.feature.chat.data
 
 import androidx.annotation.CheckResult
 import com.mindtravel.reduction.core.journal.PersonalLog
+import com.mindtravel.reduction.core.workflow.ChiefAttachment
+import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
 import com.mindtravel.reduction.personal.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -32,13 +34,13 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
     data class Entry(val id: String, val role: String, val content: String, val at: Long,
                      val shown: String? = null, val retrySession: String? = null,
                      val authoredText: String? = null, val originals: List<Original> = emptyList(),
-                     val speech: String? = null) {
+                     val speech: String? = null, val attachments: List<ChiefAttachment> = emptyList()) {
         init {
             require(id.isNotBlank() && role in setOf("user", "assistant"))
             require(retrySession == null || retrySession.isNotBlank())
         }
         val visible: String get() = shown ?: content
-        internal fun persisted() = copy(originals = emptyList(), authoredText = null)
+        internal fun persisted() = copy(originals = emptyList(), authoredText = null, attachments = emptyList())
     }
     data class Snapshot(val entries: List<Entry>, val clearedAt: Long, val chiefDeliveryReceipts: Set<String>) {
         init { require(entries.map { it.id }.toSet().size == entries.size) { "重复的消息 ID" } }
@@ -268,15 +270,21 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
         return ref.mediaType to store.openOriginal(ref.id)
     }
 
-    /** Read originals only when this line is selected for a model request. */
-    internal fun markdownFiles(messageId: String): Lazy<String> = lazy {
-        val message = requireNotNull(store.transaction { message(MessageId(messageId)) })
-        val files = message.attachments.filter { it.mediaType == ChatUpload.MARKDOWN }.map { ref ->
-            val text = store.openOriginal(ref.id).use { it.readBytes() }.decodeToString(throwOnInvalidSequence = true)
-            JSONObject().put("name", ref.filename).put("mediaType", ref.mediaType).put("text", text)
-        }
-        check(files.isNotEmpty()) { "消息附件无法读取" }
-        "用户随消息附上的文件资料（JSON）：\n" + JSONArray(files)
+    /** Capture identities from the saved message, never from model-supplied tool arguments. */
+    internal fun dispatchOrigin(messageId: String, at: Long): ChiefDispatchOrigin = store.transaction {
+        val saved = requireNotNull(message(MessageId(messageId))) { "原消息不存在，请重新发送附件" }
+        check(saved.role == "user" && saved.at == at) { "原消息身份已变化" }
+        ChiefDispatchOrigin(messageId, at, saved.attachments.map {
+            ChiefAttachment(it.id.value, it.filename, it.mediaType, it.content.value)
+        })
+    }
+
+    /** Models see file identities; workspace agents read the originals through their own tools. */
+    internal fun attachmentManifest(origin: ChiefDispatchOrigin): Lazy<String> = lazy {
+        check(origin.attachments.isNotEmpty()) { "消息附件无法读取" }
+        "附件原件已随消息保存。以下是文件清单，尚未读取正文；委派工作区时本条消息的全部附件会自动随单提供，" +
+            "由 Agent 使用 Bash 按需读取原件。不能仅凭文件名声称已经读过文件。附件清单（JSON）：\n" +
+            JSONObject().put("messageId",origin.messageId).put("files",origin.attachmentsJson())
     }
 
     /** Add attachment labels at the Web boundary, after the typed history has been rendered. */
@@ -327,13 +335,20 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
             val entries = messages().map { message ->
                 val local = meta("history.local." + message.id.value)?.let(::JSONObject)
                     ?.takeIf { it.optString("visible") == message.content }
-                val names = message.attachments.filter { it.mediaType == ChatUpload.MARKDOWN }.map { it.filename }
+                val names = message.attachments.map { it.filename }
+                val authored = names.takeIf { it.isNotEmpty() }?.let {
+                    val words = ChatUpload.authoredText(message.content, it)
+                    // Older mixed uploads displayed labels only for Markdown.
+                    if (words != message.content) words else ChatUpload.authoredText(message.content,
+                        message.attachments.filter { ref -> ref.mediaType == ChatUpload.MARKDOWN }.map { ref -> ref.filename })
+                }
                 val modelContent = local?.opt("modelContent") as? String
                 val retry = local?.opt("retrySession") as? String
                 Entry(message.id.value, message.role, modelContent ?: message.content, message.at,
                     shown = message.content.takeIf { modelContent != null || retry != null }, retrySession = retry,
-                    authoredText = names.takeIf { it.isNotEmpty() }?.let { ChatUpload.authoredText(message.content, it) },
-                    speech = meta("history.speech." + message.id.value))
+                    authoredText = authored,
+                    speech = meta("history.speech." + message.id.value),
+                    attachments = message.attachments.map { ChiefAttachment(it.id.value,it.filename,it.mediaType,it.content.value) })
             }.toMutableList()
             val results = JSONObject(meta("history.results") ?: "{}")
             for (key in results.keys()) {

@@ -18,7 +18,7 @@ const recovery=readDocumentedMachine(new URL('../../../../../docs/plugin/standar
 const observedState=result=>result.transport.phase==='live'?(result.busy?'Active':'Idle'):'Detached';
 
 async function fixture() {
-  const preview=await openPreview();
+  const preview=await openPreview({sourceAssets:process.env.REDUCTION_TEST_SOURCE_ASSETS==='1'});
   const page=await preview.newPage();
   await page.setViewport({width:1120,height:900});
   await page.evaluateOnNewDocument(({settings,activity})=>{
@@ -86,7 +86,7 @@ test('CR02/CR04/CR06/CR07: a missed A finish and B begin recover the real reply,
   try {
     const trace=[];
     const draft='  还没发送的草稿\n';
-    const pictures=[{name:'未发送.md',mediaType:'text/markdown',text:'# 原始附件\n'}];
+    const pictures=[{name:'未发送.md',mediaType:'text/markdown',base64:Buffer.from('# 原始附件\n','utf8').toString('base64')}];
     await f.page.evaluate(async({draft,pictures})=>{
       const {state}=await import('/js/core/state.js');
       document.getElementById('textInput').value=draft;
@@ -159,7 +159,7 @@ test('the restored display window keeps the latest 100 historical rows and reuse
   try {
     const history=Array.from({length:130},(_,index)=>line('history-'+index,'user','历史问题 '+index,index+1));
     const draft='  仍未发送的草稿\n';
-    const pictures=[{name:'待发送.md',mediaType:'text/markdown',text:'# 原文\n'}];
+    const pictures=[{name:'待发送.md',mediaType:'text/markdown',base64:Buffer.from('# 原文\n','utf8').toString('base64')}];
     await f.page.evaluate(async({draft,pictures})=>{
       const {state}=await import('/js/core/state.js');
       document.getElementById('textInput').value=draft;

@@ -59,7 +59,7 @@ async function inspectPage(page) {
         body:line.querySelector('.tool-body')?.textContent
       })),
       draft:document.getElementById('textInput').value,
-      attachments:(state.pictures || []).map(({name,mediaType,text}) => ({name,mediaType,text})),
+      attachments:(state.pictures || []).map(({name,mediaType,base64}) => ({name,mediaType,base64})),
       attachmentNames:[...document.querySelectorAll('#pictureStrip .attachment-name')].map(node => node.textContent),
       snapshots:window.recoveryObservation.frames.filter(frame => frame.signal === 'chatSnapshot'),
       frames:window.recoveryObservation.frames.filter(frame => frame.fn).map(({epoch,sequence,fn,args}) => ({
@@ -77,7 +77,8 @@ function metadata(view) {
     messages:view.messages.map(row => ({id:row.id,role:row.role,chars:row.content.length,sha256:hash(row.content)})),
     rows:view.rows.map(row => ({role:row.role,streaming:row.streaming,chars:row.text.length,sha256:hash(row.text)})),
     tools:view.tools.map(tool => ({name:tool.name,state:tool.state})),
-    draftSha256:hash(view.draft),attachments:view.attachments.map(file => ({name:file.name,mediaType:file.mediaType,sha256:hash(file.text || '')})),
+    draftSha256:hash(view.draft),attachments:view.attachments.map(file => ({name:file.name,mediaType:file.mediaType,
+      sha256:hash(Buffer.from(file.base64,'base64'))})),
     sources:view.sources,transportErrors:view.transportErrors,frames:view.frames,
     snapshots:view.snapshots.map(snapshot => ({epoch:snapshot.epoch,sequence:snapshot.sequence,
       activeId:snapshot.active?.id ?? null,originMessageId:snapshot.active?.originMessageId ?? null,
@@ -220,7 +221,8 @@ async function main() {
   }
   function assertDraft(view) {
     assert.equal(view.draft,draft);
-    assert.deepEqual(view.attachments,[{...attachment,mediaType:'text/markdown'}]);
+    assert.deepEqual(view.attachments,[{name:attachment.name,mediaType:'text/markdown',base64:Buffer.from(attachment.text,'utf8').toString('base64')}]);
+    assert.deepEqual(Buffer.from(view.attachments[0].base64,'base64'),Buffer.from(attachment.text,'utf8'));
     assert.deepEqual(view.attachmentNames,[attachment.name]);
   }
   function assertActive(view,snapshot,label) {
@@ -297,12 +299,15 @@ async function main() {
       report.servedAssets[url]=served;
     }
     const settings=JSON.parse(await host.call('loadSettings',[]));
+    delete settings.modelSettings;
     settings.autoSpeak=false;settings.apiKey='';settings.agentDirectories=[];
     settings.wakeWordEnabled=false;settings.webSearchEnabled=false;settings.calculatorEnabled=false;
     for(const role of Object.values(settings.roleModels)) {
-      role.plugin='dsh';role.dsh={baseUrl:'http://127.0.0.1:'+model.address().port+'/v1',model:modelName,key:'fixture-only'};
+      role.plugin='deepseek';delete role.dsh;
+      role.deepseek={baseUrl:'http://127.0.0.1:'+model.address().port+'/v1',model:modelName,key:'fixture-only'};
     }
     assert.equal(await saveSettings(host.call.bind(host),settings),true);
+    assert.equal(JSON.parse(await host.call('loadSettings',[])).modelSettings.roles.assistant.configured,true);
     const executablePath=process.env.REDUCTION_TEST_BROWSER||process.env.CHROME_PATH||
       (process.platform==='win32'?'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe':'/usr/bin/google-chrome');
     browser=await puppeteer.launch({executablePath,headless:true,args:['--disable-background-networking','--disable-sync','--no-first-run']});

@@ -17,6 +17,7 @@ import com.mindtravel.reduction.feature.chat.model.SpeechResponseSplitter
 import com.mindtravel.reduction.feature.chat.model.ChatEngine
 import com.mindtravel.reduction.feature.chat.model.ChatSession
 import com.mindtravel.reduction.feature.chat.model.ContextBudget
+import com.mindtravel.reduction.feature.chat.model.InlineImageBudget
 import com.mindtravel.reduction.core.tool.ChatTool
 import com.mindtravel.reduction.feature.chat.model.tools.ToolRegistry
 import com.mindtravel.reduction.core.NetworkException
@@ -155,7 +156,7 @@ class ChatController(
         origin: ChiefDispatchOrigin,
         diagnosticContext: com.mindtravel.reduction.diagnostics.DiagnosticContext? = null,
         images:List<com.mindtravel.reduction.model.chat.ChatImage> = emptyList(),
-        markdownFiles: Lazy<String>? = null,
+        attachmentManifest: Lazy<String>? = null,
         visibleUserText: String = userText,
         replyOrder: Pair<String, String>? = null,
         readNamedCard: (String) -> String? = { null },
@@ -238,10 +239,10 @@ class ChatController(
                     briefing.remove("scope")
                     val history=synchronized(chiefHistory) { chiefHistory[key].orEmpty() }
                     val system=com.mindtravel.reduction.harness.prompts.PromptPack.resource("workflow/consult").body
-                    val messages = listOf(ChatMessage(Role.SYSTEM,system))+history+
+                    val messages = InlineImageBudget.messages(listOf(ChatMessage(Role.SYSTEM,system))+history+
                         ChatMessage(Role.USER,briefing.put("question",question).apply {
-                            markdownFiles?.let { put("attachedFileMaterial", it.value) }
-                        }.toString(),images=images)
+                            attachmentManifest?.let { put("attachmentManifest", it.value) }
+                        }.toString(),images=images))
                     PreparedChat(messages, diagnosticSources = com.mindtravel.reduction.model.chat.DiagnosticMaterials
                         .snapshot(messages, "consultation_snapshot", "$key/$requestId"))
                 }

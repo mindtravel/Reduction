@@ -17,22 +17,24 @@ import org.json.JSONObject
 internal data class ContextLine(
     val id: String, val role: Role, val content: String, val at: Long,
     val images: List<ChatImage> = emptyList(), val shown:String? = null,
-    val markdownFiles: Lazy<String>? = null, val authoredText: String? = null,
+    val attachmentManifest: Lazy<String>? = null, val authoredText: String? = null,
     val speech: String? = null
 ) {
-    val modelContent: String get() = markdownFiles?.let { content + "\n\n" + it.value } ?: content
+    val modelContent: String get() = attachmentManifest?.let { content + "\n\n" + it.value } ?: content
     val namedCardText: String get() = authoredText ?: shown ?: content
     @Volatile private var encoded: IntArray? = null
     fun textTokens(checkActive: () -> Unit) = encoded ?: DeepSeekTokenizer.encode(modelContent, checkActive).also { encoded = it }
 
     // Image bytes are never text-tokenized or saved in the previous prompt. A changed image breaks the prefix.
-    val imageTokens by lazy {
+    val imageTokens by lazy { encodeImages(images) }
+    fun imageTokensFor(selected: List<ChatImage>): IntArray = if (selected == images) imageTokens else encodeImages(selected)
+    private fun encodeImages(selected: List<ChatImage>): IntArray {
         val out = TokenBuffer()
-        for (image in images) {
+        for (image in selected) {
             val hash = MessageDigest.getInstance("SHA-256").digest(image.base64.toByteArray(Charsets.US_ASCII))
             repeat(ContextBudget.IMAGE_TOKENS) { i -> out.add(-1 - (hash[i % hash.size].toInt() and 255)) }
         }
-        out.toArray()
+        return out.toArray()
     }
 }
 
@@ -97,13 +99,9 @@ internal class ContextBudget(private val maxInput: Int = MODEL_CONTEXT) {
         // render_tools templates, tokenized with the same vocabulary as the schema below.
         val schemaSize = if (hasTools) toolDeclarations.encode(schema, checkActive).size + (if (flash) 212 else 222) else 0
 
-        // Preserve the existing four-image budget within the most recent 20 messages in both candidates.
-        var room = 4
-        val visible = HashSet<Int>()
-        for (i in history.lastIndex downTo shortStart) {
-            val count = history[i].images.size
-            if (count in 1..room) { visible.add(i); room -= count }
-        }
+        // Both candidates price and send this same selection, bounded by count and aggregate wire bytes.
+        val visible = InlineImageBudget.select(history.drop(shortStart).map { it.images })
+            .mapIndexed { index, images -> index + shortStart to images }.filter { it.second.isNotEmpty() }.toMap()
 
         fun tokens(from: Int): IntArray {
             val out = TokenBuffer()
@@ -132,7 +130,7 @@ internal class ContextBudget(private val maxInput: Int = MODEL_CONTEXT) {
                     DeepSeekTokenizer.encode(joined, checkActive)
                 }
                 out.addAll(words)
-                if (i in visible) out.addAll(history[i].imageTokens)
+                if (i in visible) out.addAll(history[i].imageTokensFor(visible.getValue(i)))
                 i++
                 if (i < history.size && history[i].role == Role.ASSISTANT) {
                     out.add(ASSISTANT)
@@ -179,7 +177,7 @@ internal class ContextBudget(private val maxInput: Int = MODEL_CONTEXT) {
             add(ChatMessage(Role.SYSTEM, system))
             for (i in from until history.size) {
                 val line = history[i]
-                add(ChatMessage(line.role, line.modelContent, images = if (i in visible) line.images else emptyList()))
+                add(ChatMessage(line.role, line.modelContent, images = visible[i].orEmpty()))
             }
         }
         val chosenPrefix = if (useRecent) shortPrefix else fullPrefix

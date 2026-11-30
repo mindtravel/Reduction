@@ -36,6 +36,7 @@ class DelegateTaskTool private constructor(
         JSONObject().apply { projects.forEach { put(it, WorkflowPolicy.cardGrant(it).cardPermissions()) } }
     override val spec = ToolSpec(NAME,
         "向工作区 Chief 委派一个交付目标，由 Chief 自主派遣 Staff。收到结果通知后再处理交付。查询已有任务时只传工单号和工作区。"+
+            "本条用户消息的文件原件由宿主自动随单保存，Agent 可在只读 /input/attachments 中用 Bash 按需读取，不必把附件名填入项目 files。"+
             (if(unread>0)"工作区有 $unread 份未收汇报，需要跟进时用 reportPage 读取。" else ""),
         listOf(
             ToolParam("project",projectDescription,required=projects.size>1,choices=projects),
@@ -166,7 +167,9 @@ class DelegateTaskTool private constructor(
                 origin?.let { put("originMessageId", it.messageId).put("originAt", it.at) }
             }
         // A synced user message has one identity even when continued through the other device.
-        val identity = JSONArray(listOf(NAME, origin?.messageId ?: turnId, canonicalRequest(handoff))).toString()
+        val identity = JSONArray(listOf(NAME, origin?.messageId ?: turnId, canonicalRequest(handoff))).apply {
+            if (origin?.attachments?.isNotEmpty() == true) put(origin.attachmentsJson())
+        }.toString()
         val request = UUID.nameUUIDFromBytes(identity.toByteArray(Charsets.UTF_8))
         val submission=sent.getOrPut(request) {
             val accepted = submit(handoff.put("request", request.toString()))

@@ -40,7 +40,10 @@ internal class PhoneWorkspaceControl(
     private val changed:()->Unit,
     private val connectionGeneration: (PcProfile) -> Long = { 0L },
     private val connectionFailed: (PcProfile, Long, Throwable) -> Unit = { _, _, _ -> },
-    private val closeTimeoutMs: Long = 3_000
+    private val closeTimeoutMs: Long = 3_000,
+    private val synchronizeAttachments: (PcProfile, String, String, ChiefDispatchOrigin, CancelSignal) -> Unit = { _, _, _, _, _ ->
+        error("当前手机未接入聊天原件同步，请更新后重试")
+    }
 ) {
     private data class ApiCatalog(val profile: PcProfile, val hostKey: String, val peer: String, val roles: String)
     @Volatile private var apiCatalog: ApiCatalog? = null
@@ -314,18 +317,28 @@ internal class PhoneWorkspaceControl(
         val scope = capability.getString("scope")
         require(scope.isNotBlank() && connected()) { "电脑连接已变化，请重新连接" }
         val notify = capability.optBoolean("notifications")
-        val delegate = PhoneAssistantTool(descriptor, verifyScope = {
-            val latest = send(profile, request("catalog"), hostKey, cancellation)
+        fun verifyScope() {
+            cancellation.ensureActive()
+            check(connected() && library(profile, hostKey)?.identity == pair.identity) { "工作区配对已变化，请重新发送这条消息" }
+            val latest = send(profile, request("catalog"), hostKey, cancellation, expectedPeer=pair.identity)
             check(latest?.optJSONObject("value")?.optString("scope") == scope) {
                 "工作区绑定或委派权限已变化，请重新发送这条消息"
             }
-        }) { arguments ->
+        }
+        val delegate = PhoneAssistantTool(descriptor, verifyScope = ::verifyScope) { arguments ->
             check(connected()) { "电脑已断开，请重新连接后继续" }
-            val call = request("call").put("scope", scope).put("text", userText).put("arguments", arguments)
-            if (notify && origin != null && arguments.has("goal")) {
-                call.put("notify", true).put("originMessageId", origin.messageId).put("originAt", origin.at)
+            if (arguments.has("goal") && origin?.attachments?.isNotEmpty() == true) {
+                synchronizeAttachments(profile, hostKey, pair.identity, origin, cancellation)
+                verifyScope()
             }
-            val response = send(profile, call, hostKey, cancellation)
+            val call = request("call").put("scope", scope).put("text", userText).put("arguments", arguments)
+            if (origin != null && arguments.has("goal")) {
+                call.put("originMessageId", origin.messageId).put("originAt", origin.at)
+                if (origin.attachments.isNotEmpty()) call.put("attachments", origin.attachmentsJson())
+                if (notify) call.put("notify", true)
+            }
+            cancellation.ensureActive()
+            val response = send(profile, call, hostKey, cancellation, expectedPeer=pair.identity)
             check(response?.optString("protocol") == "workspace-control-v1") { "电脑没有返回交办结果" }
             check(connected()) { "电脑连接已变化，请在原工作区查看进度" }
             if (response!!.has("error")) error(response.getString("error"))

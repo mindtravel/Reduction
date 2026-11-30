@@ -71,7 +71,7 @@ private class WorkspaceReadFixture(private val temp: File) {
     private var readHook: (() -> Unit)? = null
     private val endpoint = PhoneAssistantEndpoint(folder("phone"), { settings }, office::questionScope,
         libraryIdentity = { identity }, assistantTools = { binding(AssistantToolExposure.PAIRED_PHONE) },
-        taskView = { _, _ -> error("Assistant escaped into UI task actions") }) { _, _, _, _, _ -> null }
+        taskView = { _, _ -> error("Assistant escaped into UI task actions") }) { _, _, _, _, _, _ -> null }
     private val pendingTargets = linkedSetOf<String>()
     private val pendingQuestions = linkedSetOf<String>()
     private lateinit var paused: String

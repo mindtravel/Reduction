@@ -14,6 +14,7 @@ import com.mindtravel.reduction.feature.chat.data.HistoryRepository
 import com.mindtravel.reduction.feature.chat.data.HistoryRepository.SaveResult
 import com.mindtravel.reduction.feature.chat.data.HistoryRepository.VoiceSaveResult
 import com.mindtravel.reduction.feature.chat.model.ContextBudget
+import com.mindtravel.reduction.feature.chat.model.InlineImageBudget
 import com.mindtravel.reduction.feature.chat.model.ContextLine
 import com.mindtravel.reduction.feature.chat.model.SystemPrompt
 import com.mindtravel.reduction.model.chat.ChatImage
@@ -97,9 +98,11 @@ class Conversation(
             val content = if (role == Role.ASSISTANT && !item.id.startsWith(CHIEF_RESULT_PREFIX)) said(item.content) else item.content
             if (content.isBlank()) continue
             if (role == Role.ASSISTANT && item.id.startsWith(CHIEF_RESULT_PREFIX)) restoredReceipts += item.id
-            val files = item.authoredText?.let { history.markdownFiles(item.id) }
+            val files = item.attachments.takeIf { it.isNotEmpty() }?.let {
+                history.attachmentManifest(ChiefDispatchOrigin(item.id,item.at,it))
+            }
             restoredLines += ContextLine(item.id, role, content, item.at, shown = item.shown,
-                markdownFiles = files, authoredText = item.authoredText, speech = item.speech)
+                attachmentManifest = files, authoredText = item.authoredText, speech = item.speech)
             if (role == Role.USER && item.id.startsWith("answer-") && !item.shown.isNullOrEmpty())
                 item.retrySession?.let { restoredRetries[item.id] = it }
         }
@@ -125,9 +128,8 @@ class Conversation(
     fun submit(raw: String, shown: String): Boolean = submit(raw, shown, emptyList())
 
     /**
-     * As above, with pictures for the assistant to look at. They go to the model with the
-     * message, and again with the replies that follow while they are among the latest
-     * [PICTURES_IN_VIEW]; they are not written to the record.
+     * As above, with pictures for the assistant to look at. Recent messages share the
+     * [InlineImageBudget] for model input; the history keeps every original independently.
      */
     @Synchronized
     fun submit(raw: String, shown: String, images: List<ChatImage>, trace: String? = null, deliveryId: String? = null, privateRouting:Boolean = false): Boolean =
@@ -180,10 +182,9 @@ class Conversation(
         }
 
         if (skill != null && !skill.authorized()) { diagnostics.rejected(lineId, "authorization_changed"); return false }
-        val names = uploads.filter { it.mime == ChatUpload.MARKDOWN }.map { it.name }
-        val markdown = if (names.isEmpty()) null else history.markdownFiles(lineId)
+        val names = uploads.map { it.name }
         val authored = if (names.isEmpty()) null else ChatUpload.authoredText(shown, names)
-        val line = ContextLine(lineId, Role.USER, text, System.currentTimeMillis(), images, if(privateRouting || shown != text) shown else null, markdown, authored)
+        val line = ContextLine(lineId, Role.USER, text, System.currentTimeMillis(), images, if(privateRouting || shown != text) shown else null, authoredText = authored)
         val inputEvents = diagnostics.prepared(lineId, "conversation.input.persisted",
             JSONObject().put("text", text).put("shown", shown).put("messageId", lineId)
                 .put("attachments", JSONArray(uploads.mapNotNull { submittedDiagnostic?.blob(it.bytes, it.mime, it.name) })),
@@ -259,7 +260,16 @@ class Conversation(
 
     private fun reply(id: String, settings: AppSettings, entries: List<ContextLine>, shown: String, retry: Boolean = false, skill: TurnSkill? = null): Boolean {
         val turn = generation
-        val input = entries.last()
+        val saved = entries.last()
+        val origin = try { history.dispatchOrigin(saved.id,saved.at) } catch (error: Exception) {
+            diagnostics.rejected(saved.id, "message_changed")
+            runCatching { reloadPersonalMessages() }
+            emitter.onError(id, "消息或附件已变化，请重新发送")
+            return false
+        }
+        val input = saved.copy(attachmentManifest = origin.attachments.takeIf { it.isNotEmpty() }?.let { history.attachmentManifest(origin) })
+        val index = lines.indexOfFirst { it.id == input.id }
+        if (index >= 0) lines[index] = input
         val authorized = skill?.authorized ?: if (isPrivateAnswer(input)) taskAnswerAuthorization(input.id.removePrefix("answer-")) else ({ true })
         activeOrigins += input.id
         var toolExecutionMayHaveStarted = false
@@ -269,7 +279,7 @@ class Conversation(
             check(authorized()) { "原工作区或手机授权已变化，已停止读取卡片" }
             check(cards.cardWriteScope() == cardScope) { "卡库已切换，请重新查询卡片" }
         })
-        return chat.send(id, settings, input.content, ChiefDispatchOrigin(input.id, input.at), images=input.images, markdownFiles=input.markdownFiles,
+        return chat.send(id, settings, input.content, origin, images=input.images, attachmentManifest=input.attachmentManifest,
             diagnosticContext = diagnostics.context(input.id, id),
             visibleUserText=shown,
             authorized = authorized,
@@ -283,7 +293,8 @@ class Conversation(
                 val (reference, context) = synchronized(this) {
                     val index = lines.indexOfFirst { it.id == input.id }
                     check(index >= 0) { "该消息已从同步对话中移除" }
-                    previous to lines.take(index + 1)
+                    check(history.dispatchOrigin(input.id,input.at) == origin) { "消息附件已变化，请重新发送" }
+                    previous to (lines.take(index) + input)
                 }
                 val api = settings.assistantApi
                 val deepSeek = settings.assistantProfile == "deepseek" &&
@@ -369,21 +380,10 @@ class Conversation(
 
     /** The window used by models that do not price a DeepSeek cache. */
     private fun recentMessages(system: String, entries: List<ContextLine>): List<ChatMessage> {
-        // The latest pictures stay in view; older ones have been spoken of and are let go.
         val shown = entries.takeLast(CONTEXT_LINES)
-        var room = PICTURES_IN_VIEW
-        val withPictures = HashSet<String>()
-        for (line in shown.asReversed()) {
-            if (line.images.isEmpty() || line.images.size > room) continue
-            room -= line.images.size
-            withPictures += line.id
-        }
-        val messages = ArrayList<ChatMessage>()
-        messages += ChatMessage(role = Role.SYSTEM, content = system)
-        shown.mapTo(messages) { line ->
-            ChatMessage(role = line.role, content = line.modelContent, images = if (line.id in withPictures) line.images else emptyList())
-        }
-        return messages
+        return InlineImageBudget.messages(listOf(ChatMessage(Role.SYSTEM, system)) + shown.map { line ->
+            ChatMessage(line.role, line.modelContent, images = line.images)
+        })
     }
 
     /**
@@ -464,11 +464,9 @@ class Conversation(
         } catch (error: Exception) { diagnostic.finish("rejected", "input_exception", error = error); throw error }
         if (files.isEmpty()) return submitObserved { submit(raw, raw, emptyList(), trace,voice?.messageId ?: diagnostic.originId,false,emptyList(),voice,
             submissionObservation = diagnostic) }
-        val markdown = files.filter { it.mime == ChatUpload.MARKDOWN }
         val images = files.mapNotNull { it.image }
-        val text = raw.trim().ifEmpty { if (markdown.isEmpty()) "请看图。" else "请阅读附件。" }
-        val shown = if (markdown.isEmpty()) text else
-            listOf(raw.trim(), ChatUpload.labels(markdown.map { it.name })).filter(String::isNotEmpty).joinToString("\n")
+        val text = raw.trim().ifEmpty { if (images.size == files.size) "请看图。" else "请阅读附件。" }
+        val shown = listOf(raw.trim(), ChatUpload.labels(files.map { it.name })).filter(String::isNotEmpty).joinToString("\n")
         val ids = try {
             files.filter { it.image != null }.map { upload ->
                 val kind = if (upload.mime == "image/jpeg") "jpg" else upload.mime.substringAfter('/')
@@ -825,7 +823,5 @@ class Conversation(
         const val KEPT_LINES = 100
         const val CHIEF_RESULT_PREFIX = "chief-result-"
 
-        /** How many of the latest pictures the assistant is still shown with each request. */
-        const val PICTURES_IN_VIEW = 4
     }
 }

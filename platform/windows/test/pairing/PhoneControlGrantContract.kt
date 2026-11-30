@@ -10,6 +10,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 internal fun verifyPhoneControlGrant(temp:File) {
+    verifyPhoneAttachmentOrigins(temp)
     verifyPhoneModelRequestClaims(temp)
     verifyPairedApiModels(temp)
     val input=JSONArray().put(JSONObject().put("role","user").put("content",JSONArray().put(
@@ -66,7 +67,7 @@ internal fun verifyPhoneControlGrant(temp:File) {
                 "register-question" -> JSONObject().put("ok", args.getString("scope") == workspace)
                 else -> JSONObject().put("ok",true)
             }
-        }) { _,_,_,_,_->null }
+        }) { _,_,_,_,_,_->null }
     val secret="a".repeat(64)
     var endpoint = open()
     fun request(op:String)=JSONObject().put("protocol",PhoneAssistantEndpoint.PROTOCOL).put("operation",op).put("credential",identity)
@@ -232,6 +233,39 @@ internal fun verifyPhoneControlGrant(temp:File) {
     check(started.await(5, TimeUnit.SECONDS))
     endpoint.manage("revoke")
     check(cancelled.await(5, TimeUnit.SECONDS) && outstanding.get(5, TimeUnit.SECONDS).has("error"))
+}
+
+/** Parse host-captured originals independently of the optional notification target. */
+private fun verifyPhoneAttachmentOrigins(temp: File) {
+    val identity="f".repeat(64)
+    val captured=mutableListOf<com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin?>()
+    val targets=mutableListOf<ChiefNotificationTarget?>()
+    val endpoint=PhoneAssistantEndpoint(File(temp,"phone-attachment-origin").apply { mkdirs() },
+        { AppSettings() }, { "scope" }, { identity },
+        assistantTools={AssistantToolBinding(emptyList(),emptyList())}, taskView={_,_->error("unused")}) {
+            _,_,_,_,target,origin -> captured+=origin;targets+=target;null
+        }
+    endpoint.authorizeLibraryPeer(identity)
+    val attachment=com.mindtravel.reduction.core.workflow.ChiefAttachment("original-id","原始.pdf","application/pdf","a".repeat(64))
+    fun packet()=JSONObject().put("protocol",PhoneAssistantEndpoint.PROTOCOL).put("operation","call")
+        .put("credential",identity).put("turn","attachment-turn").put("text","Read this original")
+        .put("scope","scope").put("arguments",JSONObject().put("goal","Read original"))
+        .put("originMessageId","message-id").put("originAt",123)
+    fun send(value:JSONObject, sender:String=identity)=endpoint.handle(sender,value,value.toString().toByteArray().size)
+    // This fixture supplies no delegation capability: reaching its factory is the
+    // parser boundary, and the ordinary scope check must still reject execution.
+    check(send(packet().put("attachments",JSONArray().put(attachment.toJson()))).has("error"))
+    check(captured.single()?.attachments==listOf(attachment) && targets.single()==null)
+    captured.clear();targets.clear()
+    check(send(packet().put("notify",true)).has("error"))
+    check(captured.single()?.attachments?.isEmpty()==true && targets.single()?.originMessageId=="message-id")
+    captured.clear();targets.clear()
+    val forged=attachment.toJson().put("base64","not allowed in control")
+    check(send(packet().put("attachments",JSONArray().put(forged))).has("error"))
+    check(send(packet().put("attachments",JSONArray().put(attachment.toJson()).put(attachment.toJson()))).has("error"))
+    check(send(packet().put("attachments",JSONArray().put(attachment.toJson())).apply { remove("originMessageId") }).has("error"))
+    check(send(packet().put("attachments",JSONArray().put(attachment.toJson())),"another-peer").has("error"))
+    check(captured.isEmpty())
 }
 
 private infix fun String.withStatus(code: Int) = com.mindtravel.reduction.model.chat.ModelTransportResponse(code, body = this)

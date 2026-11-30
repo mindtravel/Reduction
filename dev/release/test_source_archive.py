@@ -107,6 +107,8 @@ class SourceArchiveTest(unittest.TestCase):
             "docs/shared/card/copy-selection.md": (b"# CARD source-bound copy\n", 0o644),
             "docs/overview/mermaid.min.js": (b"/* offline diagram renderer */", 0o644),
             "docs/plugin/standard/chat/chat-stream-recovery.md": (b"# Chat stream recovery state contract\n", 0o644),
+            "docs/plugin/standard/chat/attachments.md": (b"# AF01-AF08 original attachment state contract\n", 0o644),
+            ".gitattributes": (b"plugin/standard/cards/ui/card-write-contract.js text eol=lf\n", 0o644),
             "services/account/deploy/publish-proxy.py": (b"# Release metadata route helper\n", 0o644),
             "dev/release/public_projection.py": (b"# Approved public projection\n", 0o644),
             "dev/release/publish-routes.py": (b"# Reviewed exact route deployment\n", 0o644),
@@ -163,6 +165,7 @@ class SourceArchiveTest(unittest.TestCase):
             "dev/checks/integration/evidence/report.json",
             "dev/checks/device/windows/screenshots/last.png",
             "dev/verification/unsaved-result.json",
+            "docs/plugin/standard/chat/unrelated-draft.md",
             f"{android}/src/main/assets/local.properties",
         ):
             self.write(name, b"synthetic excluded input\n")

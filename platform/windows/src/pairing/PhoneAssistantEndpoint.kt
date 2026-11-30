@@ -6,6 +6,8 @@ import com.mindtravel.reduction.model.chat.ChatGateway
 import com.mindtravel.reduction.model.chat.PairedModelRole
 import com.mindtravel.reduction.core.settings.AppSettings
 import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.core.workflow.ChiefAttachment
+import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
 import com.mindtravel.reduction.diagnostics.DiagnosticContext
 import com.mindtravel.reduction.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.model.chat.DiagnosticModelData
@@ -41,7 +43,7 @@ internal class PhoneAssistantEndpoint(
     private val diagnosticLog: () -> DiagnosticLog? = { DiagnosticLog.current },
     private val assistantTools: () -> AssistantToolBinding,
     private val taskView:(String,JSONObject)->Any,
-    private val createTool: (AppSettings, AssistantWorkspaceAccess, String, String, ChiefNotificationTarget?) -> DelegateTaskTool?
+    private val createTool: (AppSettings, AssistantWorkspaceAccess, String, String, ChiefNotificationTarget?, ChiefDispatchOrigin?) -> DelegateTaskTool?
 ) {
     private val digestFile = File(config, "workspace-control.sha256")
     private val dotSlot = Semaphore(1)
@@ -181,11 +183,12 @@ internal class PhoneAssistantEndpoint(
     private fun questionBinding(phone: PairedPhone, scope: String) =
         digest(JSONArray(listOf(phone.source,scope)).toString())
 
-    private fun select(phone: PairedPhone, turn: String, text: String, target: ChiefNotificationTarget? = null): Selection? {
+    private fun select(phone: PairedPhone, turn: String, text: String, target: ChiefNotificationTarget? = null,
+                       origin: ChiefDispatchOrigin? = null): Selection? {
         val current = settings()
         val access = AssistantWorkspaceAccess.resolve(current, workspaceScope)
         val requestTurn = "phone-control/${phone.generation}/$turn"
-        val tool = createTool(current, access, requestTurn, text, target)
+        val tool = createTool(current, access, requestTurn, text, target, origin)
             ?: return null
         val function = tool.spec.toJson().getJSONObject("function")
         val input = JSONArray(listOf(phone.source, turn, access.version(), function.getJSONObject("parameters")))
@@ -354,24 +357,31 @@ internal class PhoneAssistantEndpoint(
                 }
                 "call" -> {
                     require(payload.keySet().all { it in setOf("protocol", "operation", "turn", "text", "scope", "arguments",
-                        "credential", "notify", "originMessageId", "originAt") }) {
+                        "credential", "notify", "originMessageId", "originAt", "attachments") }) {
                         "手机委派调用含未知字段"
                     }
                     val scope = payload.opt("scope") as? String ?: error("缺少工作区绑定版本")
                     val arguments = payload.optJSONObject("arguments") ?: error("手机委派参数应为对象")
                     val notify = payload.opt("notify") ?: false
                     require(notify is Boolean) { "通知选项格式无效" }
-                    val target = if (notify) {
+                    val origin = if (notify || payload.has("originMessageId") || payload.has("originAt") || payload.has("attachments")) {
                         val message = payload.opt("originMessageId") as? String ?: error("缺少原始消息标识")
+                        require(message.isNotBlank()) { "原始消息标识无效" }
                         val at = when (val stamp = payload.opt("originAt")) {
                             is Long -> stamp
                             is Int -> stamp.toLong()
                             else -> error("缺少原始消息时间")
                         }
-                        ChiefNotificationTarget(phone.source, turn, message, at)
+                        val attachments = if (payload.has("attachments")) {
+                            val rows = payload.optJSONArray("attachments") ?: error("附件清单格式无效")
+                            require(rows.length() <= ChiefAttachment.MAX_FILES) { "消息附件最多四份" }
+                            (0 until rows.length()).map { ChiefAttachment.fromJson(rows.getJSONObject(it)) }
+                        } else emptyList()
+                        ChiefDispatchOrigin(message, at, attachments)
                     } else null
+                    val target = if (notify) requireNotNull(origin).let { ChiefNotificationTarget(phone.source, turn, it.messageId, it.at) } else null
                     val result = withAuthorization(phone) {
-                        val selected = select(phone, turn, text, target)
+                        val selected = select(phone, turn, text, target, origin)
                         require(selected != null && selected.scope == scope) { "工作区绑定或委派权限已变化，请重新发送这条消息" }
                         selected.tool.executeWithOutcome(arguments.toString())
                     }

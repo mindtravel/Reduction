@@ -1668,10 +1668,6 @@
     {
       "id": "chat.message-menu",
       "source": "plugin/standard/chat/ui/pages/message-menu.html"
-    },
-    {
-      "id": "cards.pdf-pages",
-      "source": "plugin/standard/cards/ui/pages/pdf-pages.html"
     }
   ],
   "contractSources": [

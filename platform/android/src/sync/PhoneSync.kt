@@ -153,8 +153,8 @@ class PhoneSync(
     private fun sshProfile(): PcProfile = settings.load().let { PcProfile(it.pcHost,it.pcPort,it.pcUser) }
     private fun configuredProfile(): PcProfile = sshProfile().let { accountComputer?.profile(it) ?: it }
 
-    private fun healthyLibrary(profile: PcProfile, hostKey: String): LibraryId {
-        val json = send(profile, hostKey, HEALTH, byteArrayOf())
+    private fun healthyLibrary(profile: PcProfile, hostKey: String, cancellation: CancelSignal? = null): LibraryId {
+        val json = send(profile, hostKey, HEALTH, byteArrayOf(), cancellation)
         return libraryFromHealth(json)
     }
 
@@ -227,24 +227,43 @@ class PhoneSync(
         } finally { exchangeLock.unlock() }
     }
 
-    internal fun exchangeWith(profile: PcProfile): Boolean {
-        exchangeLock.lock()
+    /** AF04/AF05: a returned transfer committed originals; `more` is not a success flag. */
+    internal fun synchronizeAttachments(profile: PcProfile, hostKey: String, peer: String, cancellation: CancelSignal) {
+        exchangeWith(profile, cancellation, hostKey, peer)
+        cancellation.ensureActive()
+    }
+
+    internal fun exchangeWith(profile: PcProfile, cancellation: CancelSignal? = null,
+                              expectedHostKey: String? = null, expectedPeer: String? = null): Boolean {
+        val queuedRevision = profileRevision()
+        if (cancellation == null) exchangeLock.lock() else awaitJoinTurn(cancellation) {
+            profileRevision() == queuedRevision && configuredProfile() == profile && pcGateway.isConnectedTo(profile) &&
+                pcGateway.pairedHostKey(profile) == expectedHostKey
+        }
         try {
+            cancellation?.ensureActive()
             val revision = profileRevision()
-            val hostKey = pcGateway.pairedHostKey(profile) ?: return false
-            fun stillPaired() = profileRevision() == revision && configuredProfile() == profile && pcGateway.isConnectedTo(profile) &&
-                pcGateway.pairedHostKey(profile) == hostKey
-            if (!stillPaired()) return false
+            val hostKey = pcGateway.pairedHostKey(profile)
+            if (expectedPeer != null) check(hostKey != null && hostKey == expectedHostKey) { "附件同步的配对电脑已变化" }
+            if (hostKey == null) return false
+            val phone = BlobHash.of(pcGateway.publicKey().trim().toByteArray(Charsets.UTF_8)).value
+            fun stillPaired() = cancellation?.isCancelled != true && profileRevision() == revision && configuredProfile() == profile &&
+                pcGateway.isConnectedTo(profile) && pcGateway.pairedHostKey(profile) == hostKey &&
+                (expectedPeer == null || sync.controlPairing(phone)?.identity == expectedPeer)
+            if (!stillPaired()) {
+                check(expectedPeer == null) { "附件同步的个人库配对已变化" }
+                return false
+            }
             return try {
-                val library = healthyLibrary(profile, hostKey)
-                val phone = BlobHash.of(pcGateway.publicKey().trim().toByteArray(Charsets.UTF_8)).value
+                val library = healthyLibrary(profile, hostKey, cancellation)
                 val pairing = sync.pairing(library, phone) ?: run {
+                    check(expectedPeer == null) { "附件同步需要原来的个人库配对" }
                     if (profile.syncOnly) {
                         setLibraryState(revision, LibraryState.PAIRING_REQUIRED)
                         return false
                     }
                     val request = JSONObject().put("library", library.value).put("phone", phone)
-                    val response = send(profile, hostKey, PAIR, request.toString().toByteArray(Charsets.UTF_8))
+                    val response = send(profile, hostKey, PAIR, request.toString().toByteArray(Charsets.UTF_8), cancellation)
                     sync.saveDirectPairing(response, library, phone, ::stillPaired)
                 }
                 check(stillPaired()) { "配对电脑已变化" }
@@ -253,8 +272,10 @@ class PhoneSync(
                 val applied = sync.transfer(pairing, ::stillPaired, onProgress = { progress ->
                     if (stillPaired()) setLibraryState(revision, LibraryState.SYNCING, progress)
                 }) { packet, part ->
-                    send(profile, hostKey, if (part) PARTS else EXCHANGE, packet.toString().toByteArray(Charsets.UTF_8))
+                    send(profile, hostKey, if (part) PARTS else EXCHANGE, packet.toString().toByteArray(Charsets.UTF_8), cancellation)
                 }
+                cancellation?.ensureActive()
+                check(stillPaired()) { "附件同步完成前配对已变化" }
                 if (applied.changed) runCatching { onApplied(applied) }.onFailure {
                     if (it is CancellationException) throw it
                     Logs.add("Committed personal library refresh failed: ${it.javaClass.simpleName}")
@@ -278,7 +299,9 @@ class PhoneSync(
     }
 
     private fun send(profile: PcProfile, hostKey: String, command: String, input: ByteArray, cancellation: CancelSignal? = null): JSONObject {
+        cancellation?.ensureActive()
         val output = pcGateway.sendToPinnedHost(profile, hostKey, command, input, cancellation)
+        cancellation?.ensureActive()
         return parseReply(output)
     }
 

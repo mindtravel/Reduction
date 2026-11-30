@@ -84,6 +84,8 @@ application {
 val modelTransportEvidence = layout.buildDirectory.dir("reports/model-transport")
 val runLedgerStorageContract by tasks.registering(JavaExec::class) {
     dependsOn(tasks.testClasses)
+    inputs.files(rootProject.file("docs/plugin/standard/chat/attachments.md"),
+        rootProject.file("dev/checks/plugin/harness/agent-company/chat-attachments.mjs"))
     classpath = sourceSets.test.get().runtimeClasspath
     environment("REDUCTION_ROOT", rootDir.absolutePath)
     environment("REDUCTION_MODEL_TRANSPORT_EVIDENCE", modelTransportEvidence.get().asFile.absolutePath)

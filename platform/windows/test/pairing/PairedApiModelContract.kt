@@ -82,7 +82,7 @@ internal fun verifyPairedApiModels(temp: File) {
         }
         val endpoint = PhoneAssistantEndpoint(File(temp,"paired-api").apply { mkdirs() },{cfg},{""},{sender},apiGateway=gateway,
             assistantTools={AssistantToolBinding(emptyList(), emptyList())},
-            taskView={ _,_ -> error("host management reached") }) { _,_,_,_,_ -> null }
+            taskView={ _,_ -> error("host management reached") }) { _,_,_,_,_,_ -> null }
         fun packet(op:String,id:String) = JSONObject().put("protocol",PhoneAssistantEndpoint.PROTOCOL)
             .put("operation","api-" + op).put("id",id).put("credential",sender)
         fun send(packet:JSONObject, identity:String=sender): JSONObject {
@@ -121,9 +121,11 @@ internal fun verifyPairedApiModels(temp: File) {
         }
         check(seen.isEmpty())
 
+        var lastModelRequestBytes = 0
         fun client(role:PairedModelRole) = PairedApiModel(role,"dsh","fixture").gateway { bytes, _:CancelSignal, _, emit ->
             val id=UUID.randomUUID().toString()
             val request=start(JSONObject(String(bytes,Charsets.UTF_8)),id)
+            lastModelRequestBytes = request.toString().toByteArray(Charsets.UTF_8).size
             repeat(2) { check(!send(request).has("error")) }
             var offset=0
             var result:String?=null
@@ -178,6 +180,40 @@ internal fun verifyPairedApiModels(temp: File) {
         check(calls == 2 && reply.contains("完成") && seen.size == beforeChief + 2)
         check(seen.drop(beforeChief).all { it.first == "Bearer desk-chief" })
         check(seen.last().second.getJSONArray("messages").objects().last().getString("content") == "phone-only tool result")
+        // Three 3-MiB originals exceed the paired 12-MiB request limit if all are inlined.
+        val imageStore = com.mindtravel.reduction.personal.PersonalStore(
+            com.mindtravel.reduction.core.journal.JdbcLedger(File(temp,"paired-large-image-originals.sqlite3")))
+        val imageHistory = com.mindtravel.reduction.feature.chat.data.HistoryRepository(imageStore,File(temp,"paired-large-image-context"))
+        val png = java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAE0lEQVR4nGMM7bjLAANMcBZeDgBW0AHC4KytUgAAAABJRU5ErkJggg==")
+        val imageBytes = (1..3).map { index -> png + ByteArray(3 * 1024 * 1024 - png.size) { index.toByte() } }
+        val originalFiles = imageBytes.mapIndexed { index, bytes ->
+            com.mindtravel.reduction.feature.chat.data.HistoryRepository.Original("image-$index.png","image/png",bytes)
+        }
+        check(imageHistory.load {}.save(com.mindtravel.reduction.feature.chat.data.HistoryRepository.Snapshot(listOf(
+            com.mindtravel.reduction.feature.chat.data.HistoryRepository.Entry("paired-images","user","inspect originals",1,originals=originalFiles)),0,emptySet()),false) ==
+            com.mindtravel.reduction.feature.chat.data.HistoryRepository.SaveResult.SAVED)
+        val manifest = imageHistory.attachmentManifest(imageHistory.dispatchOrigin("paired-images",1)).value
+        val originalImageMessages = listOf(ChatMessage(Role.USER,
+            "inspect originals\n" + manifest, images=imageBytes.mapIndexed { index, bytes ->
+                ChatImage("image-$index.png","image/png",java.util.Base64.getEncoder().encodeToString(bytes))
+            }))
+        val beforeImages = seen.size
+        check(runCatching { client(PairedModelRole.ASSISTANT).stream(request.copy(messages=originalImageMessages)) {} }.isFailure)
+        check(seen.size == beforeImages) { "The paired size guard must reject the oversized request before upstream inference" }
+        val imageMessages = com.mindtravel.reduction.feature.chat.model.InlineImageBudget.messages(originalImageMessages)
+        check(imageMessages.single().images.size == 1)
+        client(PairedModelRole.ASSISTANT).stream(request.copy(messages=imageMessages)) {}
+        check(lastModelRequestBytes < 12 * 1024 * 1024)
+        check(seen.size == beforeImages + 1 && seen.last().first == "Bearer desk-assistant")
+        val upstreamImages = seen.last().second.getJSONArray("messages").objects().last().getJSONArray("content").objects()
+        check(upstreamImages.count { it.getString("type") == "image_url" } == 1)
+        val savedImages = imageStore.messages().single().attachments
+        check(savedImages.size == 3 && savedImages.map { it.id }.toSet().size == 3)
+        savedImages.forEachIndexed { index, attachment ->
+            check(manifest.contains(attachment.id.value) && manifest.contains(attachment.content.value))
+            check(imageHistory.original("paired-images",attachment.id.value)!!.second.use { it.readBytes() }.contentEquals(imageBytes[index]))
+        }
+
         val changed=UUID.randomUUID().toString()
         check(!send(start(inference("chief","scope"),changed)).has("error"))
         var position=0

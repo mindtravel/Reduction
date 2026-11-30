@@ -4,6 +4,8 @@ import org.apache.pdfbox.Loader
 import org.apache.pdfbox.text.PDFTextStripper
 import org.json.JSONArray
 import org.json.JSONObject
+import com.mindtravel.reduction.core.workflow.ChiefAttachment
+import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.file.FileAlreadyExistsException
@@ -18,9 +20,10 @@ import java.util.Base64
 /** Stores the exact bytes referenced by a workspace ticket. The view is derived from host receipts. */
 internal class TaskOriginals(private val projectObjects: File, private val ticketFolder: File) {
     data class Ref(val id: String, val path: String, val kind: String, val sha256: String, val size: Long,
-                   val cardTitle: String? = null, val source: String = "workspace") {
-        val name get() = path.substringAfterLast('/')
-        val mediaType get() = when (name.substringAfterLast('.', "").lowercase()) {
+                   val cardTitle: String? = null, val source: String = "workspace", private val declaredMediaType: String? = null,
+                   private val originalName: String? = null) {
+        val name get() = originalName ?: path.substringAfterLast('/')
+        val mediaType get() = declaredMediaType ?: when (name.substringAfterLast('.', "").lowercase()) {
             "pdf" -> "application/pdf"
             "png" -> "image/png"
             "jpg", "jpeg" -> "image/jpeg"
@@ -83,6 +86,42 @@ internal class TaskOriginals(private val projectObjects: File, private val ticke
                 }
         }
 
+        fun attachmentPath(messageId: String, attachment: ChiefAttachment): String {
+            var name = attachment.name.replace(Regex("[<>:\"|?*]"),"_").trimEnd('.', ' ').ifEmpty { "attachment" }
+            if (name.substringBefore('.').matches(Regex("(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])"))) name = "_" + name
+            if (name.toByteArray(Charsets.UTF_8).size > 96) {
+                val extension = name.substringAfterLast('.',"").takeIf { it.length in 1..16 && it.toByteArray(Charsets.UTF_8).size <= 24 }
+                    ?.let { ".$it" }.orEmpty()
+                val stem = name.removeSuffix(extension)
+                val budget = 96 - extension.toByteArray(Charsets.UTF_8).size
+                val shortened = StringBuilder()
+                var size = 0
+                var offset = 0
+                while (offset < stem.length) {
+                    val code = stem.codePointAt(offset)
+                    val part = String(Character.toChars(code))
+                    val bytes = part.toByteArray(Charsets.UTF_8).size
+                    if (size + bytes > budget) break
+                    shortened.append(part); size += bytes; offset += Character.charCount(code)
+                }
+                name = shortened.toString().trimEnd('.', ' ').ifEmpty { "attachment" } + extension
+            }
+            return "attachments/" + StaffDeliveries.digest(JSONArray(listOf(messageId,attachment.id)).toString().toByteArray(Charsets.UTF_8)).take(24) +
+                "/" + name
+        }
+
+        /** Freeze opaque bytes; parsing a PDF or any other document belongs to the Agent's tools. */
+        fun captureAttachment(folder: File, origin: ChiefDispatchOrigin, attachment: ChiefAttachment, captured: File): JSONObject {
+            require(captured.length() <= ChiefAttachment.MAX_BYTES) { "消息原件合计最多 100 MiB" }
+            require(hash(captured.toPath()) == attachment.sha256) { "消息原件摘要不匹配" }
+            archive(folder,captured,attachment.sha256,captured.length())
+            return attachment.toJson().put("messageId",origin.messageId).put("messageAt",origin.at)
+                .put("path",attachmentPath(origin.messageId,attachment)).put("originalSize",captured.length())
+        }
+
+        fun attachmentIdentity(value: JSONObject) = ChiefAttachment(value.getString("id"),value.getString("name"),
+            value.getString("mediaType"),value.getString("sha256"))
+
         private fun readPdf(file: File): String = Loader.loadPDF(file).use { document ->
             val text = StringBuilder()
             val stripper = PDFTextStripper()
@@ -140,6 +179,13 @@ internal class TaskOriginals(private val projectObjects: File, private val ticke
         (ticket.optJSONArray("sources") ?: JSONArray()).objects().forEachIndexed { index, source ->
             if (source.has("originalSize")) add(Ref("input-" + index,source.getString("path"),"input",
                 source.getString("sha256"),source.getLong("originalSize")))
+        }
+        (ticket.optJSONArray("chatAttachments") ?: JSONArray()).objects().forEach { attachment ->
+            val identity = attachmentIdentity(attachment)
+            val path = attachmentPath(attachment.getString("messageId"),identity)
+            require(attachment.getString("path") == path) { "随单附件路径无效" }
+            add(Ref("attachment-" + path.split('/')[1],path,"input",identity.sha256,
+                attachment.getLong("originalSize"),source="chat_attachment",declaredMediaType=identity.mediaType,originalName=identity.name))
         }
         ticket.optJSONObject("deliveryProgress")?.optJSONArray("fulfilled")?.objects().orEmpty().forEach { row ->
             val receipt = row.optJSONObject("receipt") ?: return@forEach

@@ -195,6 +195,7 @@ async function checkLanguages(page,url,width) {
 
 async function checkAddedStateDocuments(page,base,width,errors) {
   const targets=[
+    {prefix:'AF',route:'/plugin/standard/chat/attachments',heading:'保存状态',diagrams:2,index:0,inspect:[0,1],edges:3},
     {prefix:'MR',route:'/plugin/standard/settings/model-resolution',heading:'状态机',diagrams:2,index:0,inspect:[0,1],edges:8},
     {prefix:'CE',route:'/data/storage/card-management',heading:'网页卡片编辑会话',diagrams:6,index:5,inspect:[5],edges:15},
     {prefix:'MT',route:'/plugin/model/model-harness-boundary',heading:'模型传输状态机',diagrams:4,index:3,inspect:[3],edges:6},

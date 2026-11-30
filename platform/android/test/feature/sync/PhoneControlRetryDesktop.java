@@ -25,7 +25,7 @@ public final class PhoneControlRetryDesktop {
                 null, null, null, upstream, null, () -> null,
                 () -> new AssistantToolBinding(Collections.emptyList(), Collections.emptyList()),
                 (action, args) -> { throw new AssertionError("Unexpected task operation"); },
-                (cfg, access, turn, text, target) -> null);
+                (cfg, access, turn, text, target, origin) -> null);
     }
 
     public void grant(String identity) {

@@ -44,6 +44,7 @@ ROOT_FILES = {
     "docs/shared/diagnostics/README.md",
     "docs/shared/personal/card-role-access.md", "docs/overview/task-result-delivery.md", "docs/plugin/harness/opencode.md",
     "docs/plugin/standard/chat/chat-composer.md", "docs/plugin/standard/chat/chat-stream-recovery.md",
+    "docs/plugin/standard/chat/attachments.md",
     "docs/plugin/standard/chat/chat-input-performance.md",
     "docs/plugin/standard/voice/gpt-realtime.md",
     "docs/plugin/harness/tool-access.md",
@@ -103,6 +104,8 @@ def safe_name(name):
 
 def selected(name):
     require(safe_name(name), "Invalid Git input path")
+    if name == ".gitattributes":
+        return True  # Preserve checkout byte rules; all other hidden paths remain excluded.
     p = PurePosixPath(name)
     # A mirrored build-tool test directory is source, while its nested build outputs are not.
     workflow = p.parent == PurePosixPath(".github/workflows") and p.suffix in {".yml", ".yaml"}

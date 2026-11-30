@@ -225,7 +225,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             if (liveLibrary) CardTool(cards, cardFiles, cfg, cardSources, libraryRoot = root)
             else workspaceCardTools.forWorkspace(cfg, project, root)
         }, cardReadTools = { checkAccess -> com.mindtravel.reduction.feature.chat.model.tools.CardReadTools(cards,checkAccess).tools() },
-        updateWorkspaceAccess = ::updateWorkspaceAccess) { integrationConfig.get(IntegrationConfig.ALPHAXIV_KEY) }
+        updateWorkspaceAccess = ::updateWorkspaceAccess, chatAttachments = WorkspaceChatAttachments(personalStore)) { integrationConfig.get(IntegrationConfig.ALPHAXIV_KEY) }
     /** Optional external interfaces; each has its own tool and its own card. */
     private val integrations = Integrations(cards, integrationConfig)
     private val runMonitor = AgentRunMonitor(
@@ -253,12 +253,18 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             ChiefNotificationTarget(ChiefNotificationTarget.DESKTOP, turn, it.messageId, it.at)
         }
     ): DelegateTaskTool? {
-        return DelegateTaskTool.create(access.applyTo(cfg), turn, text, { chiefs.submitForConversation(it, target) },
+        val stillAuthorized = { access == AssistantWorkspaceAccess.resolve(settings.load(), chiefs::questionScope) }
+        val checkAccess = { check(stillAuthorized()) { "工作区绑定或委派权限已变化，请重新发送这条消息" } }
+        return DelegateTaskTool.create(access.applyTo(cfg), turn, text, {
+            chiefs.submitForConversation(it, target, origin, checkAccess) { action ->
+                synchronized(settingsEditLock) { checkAccess(); action() }
+            }
+        },
             chiefs::receipt, chiefs::report, chiefs::pendingReports,
             control = { project, ticket, action -> chiefs.change(project, ticket, action); Unit },
             askUser = { project, requestTurn, prompt -> if (phone) chiefs.askUser(project,requestTurn,prompt,emptyList()) else recordSpokenQuestion(project, requestTurn, prompt, emptyList()) },
             origin = origin, selectedCardId = { name -> cards.idOf(name).value },
-            stillAuthorized = { access == AssistantWorkspaceAccess.resolve(settings.load(), chiefs::questionScope) })
+            stillAuthorized = stillAuthorized)
     }
     private fun assistantToolBinding(exposure: AssistantToolExposure): AssistantToolBinding {
         val access = AssistantWorkspaceAccess.resolve(settings.load(), chiefs::questionScope)
@@ -282,9 +288,9 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         queryDot = { body, signal, diagnostic -> sendToDot(body, signal, timeoutSeconds = 45, diagnostic = diagnostic) },
         streamDot = { body, signal, diagnostic, delta -> sendToDot(body, signal, onDelta = delta, diagnostic = diagnostic) },
         apiGateway = routingGateway, packages = toolPlugins.packages,
-        assistantTools = { assistantToolBinding(AssistantToolExposure.PAIRED_PHONE) }, taskView=::phoneTask) { cfg, access, turn, text, target ->
-        val origin = target?.let { com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin(it.originMessageId, it.originAt) }
-        delegateTask(cfg, turn, text, origin, phone = true, access = access, target = target)
+        assistantTools = { assistantToolBinding(AssistantToolExposure.PAIRED_PHONE) }, taskView=::phoneTask) { cfg, access, turn, text, target, origin ->
+        val boundOrigin = origin ?: target?.let { com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin(it.originMessageId, it.originAt) }
+        delegateTask(cfg, turn, text, boundOrigin, phone = true, access = access, target = target)
     }
     private fun phoneTask(action:String,args:JSONObject):Any = when(action) {
         "chief-question-scope" -> chiefs.questionScope(args.getString("project"))

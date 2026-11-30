@@ -1,3 +1,5 @@
 plugin/standard/tasks/ui/activity/activity-entries.js text eol=lf
+plugin/standard/cards/ui/card-write-contract.js text eol=lf
+plugin/standard/cards/src/CardWriteContract.kt text eol=lf
 *.sh text eol=lf
 /gradlew text eol=lf
