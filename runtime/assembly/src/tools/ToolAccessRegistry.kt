@@ -225,7 +225,11 @@ class ToolAccessRegistry(
                 ?: return PrepareResult.Rejected(rejected(call, ToolAccessReason.UNKNOWN_TOOL, removeClaim = false))
             if (call.toolId !in allowed || call.toolId !in authority.grantedTools())
                 return PrepareResult.Rejected(rejected(call, ToolAccessReason.PERMISSION, removeClaim = false))
-            val safe = call.copy(arguments = call.arguments.mapValues { deepCopy(it.value) })
+            val safe = try {
+                call.copy(arguments = call.arguments.mapValues { deepCopy(it.value) })
+            } catch (_: InvalidJsonValue) {
+                return PrepareResult.Rejected(rejected(call, ToolAccessReason.INVALID_ARGUMENTS, removeClaim = false))
+            }
             if (!valid(safe.arguments, definition.spec))
                 return PrepareResult.Rejected(rejected(call, ToolAccessReason.INVALID_ARGUMENTS, removeClaim = false))
             PrepareResult.Ready(safe, definition)
@@ -353,11 +357,16 @@ class ToolAccessRegistry(
         false
     }
 
+    private class InvalidJsonValue : RuntimeException()
+
     private fun deepCopy(value: Any?): Any? = when {
         value == null -> null
         value === JSONObject.NULL -> JSONObject.NULL
         value is String || value is Number || value is Boolean -> value
-        value is Map<*, *> -> value.entries.associate { (k, v) -> k.toString() to deepCopy(v) }
+        value is Map<*, *> -> value.entries.associate { (k, v) ->
+            if (k !is String) throw InvalidJsonValue()
+            k to deepCopy(v)
+        }
         value is List<*> -> value.map { deepCopy(it) }
         value is JSONObject -> value.keys().asSequence().associateWith { deepCopy(value.opt(it)) }
         value is JSONArray -> (0 until value.length()).map { deepCopy(value.opt(it)) }
@@ -366,7 +375,7 @@ class ToolAccessRegistry(
         value is LongArray -> value.toList()
         value is DoubleArray -> value.toList()
         value is BooleanArray -> value.toList()
-        else -> value.toString()
+        else -> throw InvalidJsonValue()
     }
 
     private fun jsonValue(value: Any?): Any? = when {

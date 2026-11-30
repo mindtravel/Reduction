@@ -18,6 +18,29 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 class ToolAccessCoreRegressionTest {
+    @Test fun tc02NonJsonObjectsCannotBecomeValidArgumentsByStringification() {
+        Fixture().use { f ->
+            val s = f.bind()
+            positive(f, s)
+            val effectsBefore = f.calls.size
+            val values = listOf(
+                object { override fun toString() = "looks like a valid query" },
+                StringBuilder("looks like a valid query")
+            )
+            values.forEachIndexed { index, value ->
+                val id = "non-json-$index"
+                val result = s.invoke(call(id, mapOf("query" to value)))
+                assertEquals("TC02: unsupported objects must not be converted into schema-valid strings",
+                    ToolAccessReason.INVALID_ARGUMENTS, result.reason)
+                assertEquals(ToolAccessStatus.FAILED, result.status)
+                assertEquals(ToolEffectState.NOT_STARTED, result.effect)
+                assertEquals(effectsBefore, f.calls.size)
+                val audit = f.registry.audit().records.single { it.callId == id }
+                assertEquals(ToolEffectState.NOT_STARTED, audit.effect)
+            }
+        }
+    }
+
     @Test fun p01PublicDeclarationMutationCannotChangeLiveCapability() {
         Fixture(spec(
             mapOf("query" to field("string"), "confirm" to field("boolean")),

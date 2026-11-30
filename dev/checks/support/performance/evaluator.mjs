@@ -2,6 +2,8 @@ import {PERFORMANCE_BUDGETS as B, PERFORMANCE_COVERAGE as COVERAGE} from './budg
 
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const finite=v=>typeof v==='number'&&Number.isFinite(v);
+function maximum(values){let best=-Infinity;for(const value of values)if(value>best)best=value;return best;}
+function minimum(values){let best=Infinity;for(const value of values)if(value<best)best=value;return best;}
 const count=v=>Number.isSafeInteger(v)&&v>=0;
 const positive=v=>Number.isSafeInteger(v)&&v>0;
 const own=(v,k)=>Object.prototype.hasOwnProperty.call(v,k);
@@ -54,7 +56,7 @@ function metric(c,key,{unit,stat='max',raw=false,native=false,task=false}={}){
  if(values.some(v=>!finite(v)||v<0))fail(key+' contains invalid/negative numeric observations');
  if(['count','bytes','ns'].includes(m.unit)&&values.some(v=>!count(v)))fail(key+' requires safe integer observations');
  if(m.unit==='ns')values=values.map(v=>v/1e6);
- const value=stat==='p95'?percentile(values):stat==='max'?Math.max(...values):values.reduce((a,b)=>a+b,0);
+ const value=stat==='p95'?percentile(values):stat==='max'?maximum(values):values.reduce((a,b)=>a+b,0);
  if(!finite(value)||(['count','bytes'].includes(normalized)&&!count(value)))fail(key+' aggregate is not a finite safe value');
  return {value,values,unit:normalized,rawUnit:m.unit,sampleCount:m.sampleCount,isSeries:hasSamples,evidence:jsonSafe(e)};
 }
@@ -69,9 +71,9 @@ function add(c,keys,options={}){
  let values;
  if(!parts.every(p=>p.values.length===parts[0].values.length))fail(keys.join('+')+' samples are not aligned by workload');
  values=parts[0].values.map((_,i)=>parts.reduce((n,p)=>n+p.values[i],0));
- const value=options.stat==='max'?Math.max(...values):values.reduce((a,b)=>a+b,0);
+ const value=options.stat==='max'?maximum(values):values.reduce((a,b)=>a+b,0);
  if(!count(value))fail(keys.join('+')+' aggregate is not safe');
- return {value,unit:parts[0].unit,values,sampleCount:Math.max(...parts.map(p=>p.sampleCount)),evidence:{components:parts.map(p=>p.evidence)}};
+ return {value,unit:parts[0].unit,values,sampleCount:maximum(parts.map(p=>p.sampleCount)),evidence:{components:parts.map(p=>p.evidence)}};
 }
 const facet=c=>c.producer==='native'?'native':c.producer==='browser'?'browser':'invalid';
 function rowBase(c,metricName){return {workload:jsonSafe(c.workload??{}),id:c.id??'invalid',producer:c.producer??'unknown',scenario:c.name??'unnamed',facet:c.facet??facet(c),metric:metricName};}
@@ -87,18 +89,23 @@ function comparison(c,name,info,operator,limit,{reference=null,formula=null,deri
  const passed=operator==='<'?actual<limit:operator==='<='?actual<=limit:operator==='='?perObservation.every(v=>v===limit):false;
  return {...rowBase(c,name),actual,limit,operator,reference,delta:actual-base,
   ratio:base===0?null:actual/base,ratioReason:base===0?'zero comparison base':null,
-  comparisonBase:reference===null?'limit':'reference',unit:info.unit,sampleCount:info.sampleCount??null,sampleMinimum:Math.min(...perObservation),sampleMaximum:Math.max(...perObservation),
-  status:passed?'passed':'failed',formula,derived,reason:passed?reason:(reason??(operator==='='?'each workload must equal '+limit+'; min='+Math.min(...perObservation)+' max='+Math.max(...perObservation):'hard budget exceeded')),evidence:info.evidence??null};
+  comparisonBase:reference===null?'limit':'reference',unit:info.unit,sampleCount:info.sampleCount??null,sampleMinimum:minimum(perObservation),sampleMaximum:maximum(perObservation),
+  status:passed?'passed':'failed',formula,derived,reason:passed?reason:(reason??(operator==='='?'each workload must equal '+limit+'; min='+minimum(perObservation)+' max='+maximum(perObservation):'hard budget exceeded')),evidence:info.evidence??null};
 }
 function invalidRow(c,name,error){return {...rowBase(c,name),actual:null,limit:null,operator:null,reference:null,delta:null,ratio:null,ratioReason:'unavailable observation',
  comparisonBase:null,unit:null,sampleCount:null,status:error.status??'invalid',formula:null,derived:false,reason:error.message??String(error),evidence:null};}
 function observed(c,name,info){return {...rowBase(c,name),actual:info.value,limit:null,operator:null,reference:null,delta:null,ratio:null,ratioReason:'diagnostic metric has no budget',
  comparisonBase:null,unit:info.unit,sampleCount:info.sampleCount,status:'observed',formula:null,derived:false,reason:'recorded diagnostic; no performance budget inferred',evidence:info.evidence};}
 
+function measurementStatusReason(value, label='producer'){
+ if(value===undefined)return null;
+ if(typeof value==='string'&&['observed','measured'].includes(value))return null;
+ return label+' measurement state is '+String(value);
+}
 function referenceStatusReason(ref){
  for(const key of ['status','observationStatus','measurementStatus']){
-  if(ref[key]!==undefined&&!['observed','measured'].includes(ref[key]))
-   return 'reference '+key+' is '+String(ref[key]);
+  const reason=measurementStatusReason(ref[key],'reference '+key);
+  if(reason)return reason;
  }
  return null;
 }
@@ -130,7 +137,7 @@ function attachReference(row,ref,read){
   if(info.unit!==row.unit)fail('reference unit does not match current observation');
   const value=representative(info,row.operator,row.limit);
   row.reference=value;row.referenceReason=null;row.referenceSampleCount=info.sampleCount;
-  row.referenceSampleMinimum=Math.min(...info.values);row.referenceSampleMaximum=Math.max(...info.values);
+  row.referenceSampleMinimum=minimum(info.values);row.referenceSampleMaximum=maximum(info.values);
   row.delta=row.actual-value;row.comparisonBase='reference';
   const ratio=value===0?null:row.actual/value;
   row.ratio=ratio!==null&&finite(ratio)?ratio:null;
@@ -144,8 +151,10 @@ function checkCase(c,rows,references,referenceMeta){
  attempt('caseSchema',()=>{
   if(!object(c)||!COVERAGE.some(x=>x.id===c.id))fail('unknown or missing P1–P12 case ID');
   if(!['browser','native'].includes(c.producer)||typeof c.name!=='string'||!c.name.trim()||!object(c.workload)||!object(c.metrics))fail('case producer/name/workload/metrics are required');
-  if(c.observationStatus&&c.observationStatus!=='observed'&&c.observationStatus!=='measured')fail('case observation is '+c.observationStatus,c.observationStatus==='unsupported'?'unsupported':'failed');
-  if(c.status&&!['measured','observed'].includes(c.status))fail('producer case status is '+c.status,'failed');
+  for(const key of ['status','observationStatus','measurementStatus']){
+   const reason=measurementStatusReason(c[key],'case '+key);
+   if(reason)fail(reason, c[key]==='unsupported'?'unsupported':'failed');
+  }
   const checks=c.correctness?.checks;
   if(!Array.isArray(checks)||!checks.length||checks.some(x=>!object(x)||typeof x.name!=='string'||typeof x.passed!=='boolean'))fail('nonempty explicit correctness checks are required','missing');
   return comparison(c,'correctness',{value:checks.filter(x=>x.passed).length,unit:'count',sampleCount:checks.length,evidence:jsonSafe(checks)},'=',checks.length);
