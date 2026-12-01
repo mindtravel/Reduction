@@ -1,0 +1,56 @@
+# Reduction 实现待办
+
+用户从 Assistant 发出「调研 Orca 这个 AI workflow 项目」后，消息进入指定工作区。该工作区的 SuperAgent Engine 接单，执行者用获准工具核对公开资料，由子 Agent 写出有出处的完整报告。报告和语音摘要回到发出请求的对话，手机端也能读到原文和当前工单状态。
+
+本清单覆盖 Kotlin SuperAgent、独立 DSH 运行时接入、模块与平台边界、Android 本地开发，以及候选验收和发版。Kotlin 行为对照固定上游 `deepseek-ai/dsh-superagent-prototype@8c32a9dc5d72c033816c6a8110b37f40cf94fba4`。每个工作区一个活跃 Engine。Assistant 负责原消息和语音回传，模型模块复用 Reduction 模型接口，工具模块复用卡片、授权和原生能力，诊断模块记录运行证据。保留现有卡片、个人库、设置、聊天与配对。旧任务语义和旧读取入口按既定要求退出。 [固定上游](https://github.com/deepseek-ai/dsh-superagent-prototype/tree/8c32a9dc5d72c033816c6a8110b37f40cf94fba4)
+
+每项验收记录源码提交或冻结摘要、平台、运行入口、预期与实际结果、回执位置。只有对应证据齐备才勾选。出现缺陷，从实际派工找到第一条偏离的状态边，对照固定的上游实现，补复现后修正。若上游行为和现有宿主接口有冲突，记录双方证据及需决策的边界。
+
+## 1. Kotlin SuperAgent 与真实 Orca
+
+- [ ] **SA-01 工作区生命周期。** 对照上游任务、Ticket、派工、并发、订阅、反馈、重试、停止、恢复、存储和状态展示。用同一输入序列比对原生记录及产出，核对两个工作区同时运行、授权变更、重新打开和停止后晚到回执。
+- [ ] **SA-02 Assistant 路由和原件。** 从桌面对话、语音和手机配对入口发出原消息。核对显式目标、个人卡片默认 `personal`、授权目录的只读或读写、消息身份和原件摘要。目录按授权轻量开放，显式附件以不可变原件进入 Ticket，回归大目录启动和已移除的旧读取入口。
+- [ ] **SA-03 Ticket 准备与执行。** 验证每 Ticket 独立目录、可选首次 prepare、重试复用和自动识别或初始化授权范围内的 Git。大项目核验记录实际文件访问量、启动延迟和凭据拒绝。Windows 真机确认 Shell 启动、授予的读写、断网和停止时本次进程树实际退出。用无 Windows 程序与盘符的环境验证 Linux/WSL 路径。
+- [ ] **SA-04 模型与工具。** 接入现有模型服务和可授权工具。实测角色工具清单、实际联网检索、至少两个子 Agent 并发产生有效工具回执。验证只读、撤权、禁止重放副作用及失败后的重新派工。在渠道准备中按现有门禁核对真实 DeepSeek HTTP 并发。
+- [ ] **SA-05 原对话交付。** 核对原始消息、触发记录、Ticket、Assignment、报告原文和语音摘要的身份。桌面与手机能打开完整报告。测试重启后回执和摘要持久、失败补送、重复确认及错误配对拒绝。
+- [ ] **SA-06 真实 Orca 验收。** 从正式产品入口在同一冻结预览提交新的调研需求。保存公开来源链接、派工和子 Agent 写作回执、完整报告、进程退出证据与原对话实读结果。记录实际模型和平台。固定资料的 Orca 发布回归继续每版执行，真实联网验收另附实测证据。
+
+## 2. DSH + Playwright
+
+Reduction 由 `TaskHarness` 选择 Kotlin `superagent` 或外部 `dsh`。`DshHarness` 通过本机认证 RPC 连接 DSH / Node。DSH 负责生命周期和工具声明，`dsh-superagent` 负责工作区运行。Playwright 通过 DSH profile 托管的 stdio MCP 子进程提供，工具仅进入执行者的 Session。 [Playwright MCP 上游](https://github.com/microsoft/playwright-mcp)
+
+- [ ] **DSH-01 独立桥。** 在独立 harness 模块实现 `TaskHarness` 并登记 provider。定义进程启动、就绪、协议版本、本机认证、超时、取消、断线重连和关闭语义。只经 RPC 提交已保存的原消息及授权引用、查询 Ticket/Attention/Result 并领取回执。验证错误认证、重复提交与丢失回执，确认独立状态目录和经 RPC 重启恢复。检查源码依赖，Kotlin 只包含 RPC 和生命周期，DSH SQLite 由 Node 进程持有。
+- [ ] **DSH-02 确定 MCP 接法。** 核对选定版本的 DSH 是否有 MCP 配置和按会话隔离能力，记录实际实现和版本。具备能力时复用 profile 配置。确需适配时，`reduction-playwright` TS 插件只启动锁定版本的 `@playwright/mcp`、转发 stdio 工具并回收进程。DSH 提供浏览器，Kotlin SuperAgent core 保持独立。
+- [ ] **DSH-03 工具暴露与权限。** worker preset 声明 `browser_snapshot`、`browser_navigate`、`browser_click`、`browser_type`、`browser_press_key`、`browser_wait_for` 所需能力。工具名以锁定版本的 `tools/list` 为准，逐一核对。验证 main Session、Assistant、禁用工具的 Worker 均无法列出或直接调用浏览器工具。沿用工作区授权、目标地址和文件范围约束，网页内容作为外部数据处理。
+- [ ] **DSH-04 Assignment 浏览器隔离。** 每个 Assignment 拥有独立、默认临时的 browser context。两个 Ticket 和同 Ticket 的不同 Assignment 不共享 Cookie、localStorage 或登录态。重试开新上下文，Assignment 终止和 Ticket 结束回收各自资源，宿主重启或授权撤销后清理遗留进程。用真实 MCP 进程读回隔离证据，覆盖正常完成、超时、取消和崩溃。优先系统 Chrome/Edge，平台安装包不强带第二份 Chromium。
+- [ ] **DSH-05 端到端。** 通过 DshHarness 从 Assistant 提交公开资料任务，验证 Worker 使用 MCP 查阅指定来源，产出报告回到同一对话。测试两种 harness 的选择、恢复及结果互不串写。首批范围为浏览器工具，Windows UIA 与 Android Accessibility 留待单独需求。
+
+## 3. 模块和平台边界
+
+预览中的 `app:superagent`、`app:workspace-tools`、Legacy core/node/host 和 CARD tools/privacy 拆分是已有工作。以当前主树、预览树和候选的模块依赖图为准复核，按文件归属和实际依赖验收。
+
+- [ ] **MOD-01 迁移与宿主拆分。** 核对两树中 `agent-company/jvm` 剩余文件。SuperAgent 宿主归 SuperAgent，CARD 工具归 CARD，Chief、Staff 和管理归 Legacy。将 `app/superagent` 适配包调整为 `com.mindtravel.reduction.app.superagent`，按工作区生命周期、工具绑定、卡片/工作区策略、Shell/子代理和诊断拆分。
+- [ ] **MOD-02 交付与原生绑定。** 按协议、持久化、设备授权、确认与重放职责拆分 ConversationDelivery，明确 Shell jobs 和 Children 的宿主/原生绑定。测试完整报告、语音摘要、停止和重启在现有入口仍按合同工作。
+- [ ] **MOD-03 依赖方向。** 清除 Legacy node → `app:assembly`、Legacy host → `app:workspace-tools`、标准 Chat → `app:assembly` 等反向依赖。将共享契约移至正确的 runtime/API 或能力所有者。拆分 workspace、CARD 与 integrations，SuperAgent 只装配其使用的工具。用 Gradle 依赖边、provider 注册和现有回归证明边界。
+- [ ] **MOD-04 平台编译边界。** 把 Windows 与 Linux/WSL 的执行器、进程、文件系统和启动适配放进各自的平台模块。通用功能归其共享模块。Windows 构建和运行在没有 WSL 的环境验证，Linux/WSL 构建和运行在看不到 Windows 程序的环境验证。Android 和 Apple 分别核对平台依赖与可用的宿主验证环境，记录真实运行、编译或待验证的范围。
+- [ ] **MOD-05 待答事实源。** 检查 AssistantQuestionStore、历史 WorkOrders 与 SuperAgent Attention 的实际使用。对同一待答事项确立一个权威状态，手机列表从授权视图读取。覆盖回复、重复、归档、撤权、重启，与原对话恢复。需要迁移待答数据时先列出映射和读回证据。
+
+## 4. 本地开发、预览与发版
+
+- [x] **DEV-01 分支与文档。** Android debug 构建、设备选择、配对联调与交接规范已写入中英文开发说明。本地三条旧发布分支已清理，原工作树固定在原提交，远端原有分支和提交已比对。
+- [ ] **DEV-02 Android 原生本机验证。** 在独立工作树校验工具链与语音模型/AAR。在 Windows 的冻结源码快照中已跑通 `:platform:android:testDebugUnitTest`、`:platform:android:lintDebug` 和 `:platform:android:assembleDebug`。剩余设备端验证需用明确选定的测试设备安装独立 debug 应用，记录包摘要及受影响的配对、冷启动、语音和 WebView 实测。 [本地 Android 规范](DEVELOPMENT.md#本地-android-开发)
+- [ ] **DEV-03 固定预览。** 沿用统一入口与 `127.0.0.1:18881`，记录源码身份。核对同一窗口的前端热刷新、原生构建后同端口更新、构建失败保留上次可用版本、保留原预览数据及工作区隔离。
+- [ ] **DEV-04 审核与推送。** 短期任务按可独立验证的提交推送。纯移动、行为修复、发版工具分别可审。同一个文件由单一负责人修改，集成候选每次刷新前像并验证并行的主树改动。原有远端分支按用户指定的范围维护。每次推送检查提交内容、目标引用和远端回读。
+- [ ] **DEV-05 异步候选与发版。** 预览验收同一源码候选后再进入集成。用现有 `internal`、`prepare`、`promote` 入口，沿用同一候选摘要、真实 Orca/并发回执及渠道规则。下一批开发在独立工作树继续。正式渠道切换按用户授权执行。 [标准发版流程](release-workflow.md)
+
+## 执行顺序与负责人
+
+| 负责人 | 实施项与交接 |
+|---|---|
+| 当前会话 | 负责 SA-01 至 SA-06 的业务行为和最终验收，牵头 DSH-01 至 DSH-05 的桥与真实任务。优先写独立 DSH 进程/RPC，再接 MCP、worker 工具、浏览器隔离。把真实 Orca 缺陷留在主验收线上并跟进。 |
+| 另一个会话「评估项目采用 Rust 的选型」 | 先交接完整报告与语音恢复现有修复，再负责 MOD-01 至 MOD-03 的纯重构。交付前像、按职责拆分的补丁和回归。涉及验收行为的改动由当前会话接收后独立跟踪。 |
+| Windows 原生执行子代理 | 负责 SA-03 和 MOD-04 的 Windows 执行证据，交接大目录 Git 检查、授权、取消和进程回收。 |
+| Android / Linux 验证子代理 | 负责 DEV-02 与 MOD-04 的 Android、Linux/WSL 原生复验，交接构建产物、工具链和设备结果。 |
+| 集成候选子代理 | 负责 DEV-04 的冻结候选、模块依赖检查、服务发现、主树差异及审核索引。用同一候选跑定向验证，报告未覆盖和失败。 |
+
+DSH 新链路依次完成 DSH-01 至 DSH-05。可并行完成 Kotlin Orca 验收与候选审查。模块迁移以其独立回归接入集成。最终以真实 Orca 完整交付、上下游合同通过和各平台回执为准。
