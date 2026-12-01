@@ -27,6 +27,7 @@ public final class PhoneControlRetryDesktop {
                 () -> new AssistantToolBinding(Collections.emptyList(), Collections.emptyList()),
                 (action, args) -> { throw new AssertionError("Unexpected task operation"); },
                 null,
+                () -> "fixture-harness",
                 (cfg, access, turn) -> { throw new AssertionError("No workspace binding in model transport fixture"); });
     }
 

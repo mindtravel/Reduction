@@ -140,14 +140,23 @@ export function inspectModuleLayout(root) {
       fail('ML02', 'Desktop still implements the delivery queue, acknowledgement, authorization or delivery identity');
     if (service) {
       const qualified = service.package + '.TaskAnswerDelivery';
-      const aliases = ['TaskAnswerDelivery', qualified, ...desktop.imports.filter(item => item.name === qualified && item.alias).map(item => item.alias)];
-      const typePattern = aliases.map(escaped).join('|');
-      const binding = new RegExp('\\b(?:val|var)\\s+(\\w+)\\s*(?::\\s*(?:' + typePattern + ')\\b|(?:=|by\\s+lazy\\s*\\{)\\s*(?:' + typePattern + ')\\s*\\()', 'g');
-      const names = [...desktop.code.matchAll(binding)].map(match => match[1]);
-      if (/\bobject\s+TaskAnswerDelivery\b/.test(service.code)) names.push(...aliases);
-      const methods = [...service.code.matchAll(/\bfun\s+(\w+)\s*\(/g)].map(match => match[1]);
-      const called = names.some(name => methods.some(method => new RegExp('\\b' + escaped(name) + '\\s*(?:\\.\\s*' + escaped(method) + '\\s*\\(|::\\s*' + escaped(method) + '\\b)').test(desktop.code)));
-      if (!uses(desktop, qualified) || !called) fail('ML02', 'Desktop must invoke the extracted delivery service; an unused import or marker instance is insufficient');
+      function invokesDelivery(host) {
+        const aliases = ['TaskAnswerDelivery', qualified, ...host.imports.filter(item => item.name === qualified && item.alias).map(item => item.alias)];
+        const typePattern = aliases.map(escaped).join('|');
+        const binding = new RegExp('\\b(?:val|var)\\s+(\\w+)\\s*(?::\\s*(?:' + typePattern + ')\\b|(?:=|by\\s+lazy\\s*\\{)\\s*(?:' + typePattern + ')\\s*\\()', 'g');
+        const names = [...host.code.matchAll(binding)].map(match => match[1]);
+        if (/\bobject\s+TaskAnswerDelivery\b/.test(service.code)) names.push(...aliases);
+        const methods = [...service.code.matchAll(/\bfun\s+(\w+)\s*\(/g)].map(match => match[1]);
+        const called = names.some(name => methods.some(method => new RegExp('\\b' + escaped(name) + '\\s*(?:\\.\\s*' + escaped(method) + '\\s*\\(|::\\s*' + escaped(method) + '\\b)').test(host.code)));
+        return uses(host, qualified) && called;
+      }
+      const adapters=['LegacyHarness','SuperAgentHarness'];
+      const viaHarness=/\bharness\s*\.\s*deliverQueuedAnswers\s*\(/.test(desktop.code) && adapters.every(name => {
+        const host=byPath.get('platform/windows/src/host/'+name+'.kt');
+        return host && desktop.code.includes(name+'(') && invokesDelivery(host) &&
+          /\boverride\s+fun\s+deliverQueuedAnswers\s*\(\s*\)\s*\{[^}]*\.\s*deliverAll\s*\(/.test(host.code);
+      });
+      if (!invokesDelivery(desktop) && !viaHarness) fail('ML02','Desktop must delegate queued answers to the delivery service through each selected harness');
       for (const operation of ['pendingDeliveries', 'finishDelivery'])
         if (!new RegExp('\\.\\s*' + operation + '\\s*\\(').test(service.code)) fail('ML02', 'TaskAnswerDelivery must own ' + operation + ' rather than leave it in Desktop');
     }

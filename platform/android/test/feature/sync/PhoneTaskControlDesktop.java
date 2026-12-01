@@ -25,6 +25,7 @@ public final class PhoneTaskControlDesktop {
             control == null ? null : (action,args,authorization) -> control.execute(action,args,new Authority() {
                 @Override public <T> T withCurrent(Supplier<T> block) { return authorization.withCurrent(block::get); }
             }),
+            () -> "fixture-harness",
             (cfg,access,turn) -> { throw new AssertionError("Task management does not construct Assistant workspace tools"); });
     }
     public void grant(String identity) { endpoint.authorizeLibraryPeer(identity); }
