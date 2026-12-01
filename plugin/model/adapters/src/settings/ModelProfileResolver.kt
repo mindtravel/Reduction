@@ -38,7 +38,7 @@ object ModelProfileResolver {
         val canServe = installed?.provider?.adapter == "completions" && ready
         val candidate = !ready && role in setOf("assistant", "chief") && model.isNotBlank() &&
             (installed?.provider?.adapter == "completions" ||
-                (installed == null && CapabilityPackages.idPattern.matches(profile.plugin)))
+                (installed == null && InstalledModelPackages.idPattern.matches(profile.plugin)))
         val route = when {
             ready -> "local"
             !candidate || paired == null -> "none"

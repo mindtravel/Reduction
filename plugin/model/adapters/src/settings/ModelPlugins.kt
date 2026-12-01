@@ -45,26 +45,26 @@ object ModelPlugins {
         Catalog(providers.values.toList(), profiles.toMap())
     }
 
-    @Volatile private var packages: CapabilityPackages? = null
-    @Synchronized fun usePackages(store: CapabilityPackages?): CapabilityPackages? {
+    @Volatile private var packages: InstalledModelPackages? = null
+    @Synchronized fun usePackages(store: InstalledModelPackages?): InstalledModelPackages? {
         val previous = packages
         packages = store
         return previous
     }
     fun checkBinding(id: String): () -> Unit {
-        if (!CapabilityPackages.idPattern.matches(id)) return {}
+        if (!InstalledModelPackages.idPattern.matches(id)) return {}
         val store = checkNotNull(packages) { "此设备未安装模型提供方" }
-        val binding = store.installed().singleOrNull { it.id == id && it.kind == "model" && it.enabled }
+        val binding = store.installedModels().singleOrNull { it.id == id && it.enabled }
             ?: error("此设备未启用所选模型提供方")
-        return { check(store.isCurrent(binding)) { "模型提供方已停用或更换" } }
+        return { check(store.currentModel(binding)) { "模型提供方已停用或更换" } }
     }
-    private fun additions() = packages?.installed().orEmpty().filter { it.enabled && it.kind == "model" }
-        .associate { it.id to Profile(it.id, Provider(it.id, it.provider.getString("adapter"), Credential.OPENAI_HOST), null) }
+    private fun additions() = packages?.installedModels().orEmpty().filter { it.enabled }
+        .associate { it.id to Profile(it.id, Provider(it.id, it.adapter, Credential.OPENAI_HOST), null) }
     val providers: List<Provider> get() = catalog.providers + additions().values.map { it.provider }
     val configurable: Set<String> get() = catalog.profiles.values.filter { it.model == null }.map { it.id }.toSet() + additions().keys
     fun profile(id: String): Profile? = catalog.profiles[id] ?: additions()[id]
-    fun observedPackageEpoch(id: String): String? = if (!CapabilityPackages.idPattern.matches(id)) null else
-        runCatching { packages?.installed()?.singleOrNull { it.id==id && it.kind=="model" }?.epoch }.getOrNull()
+    fun observedPackageEpoch(id: String): String? = if (!InstalledModelPackages.idPattern.matches(id)) null else
+        runCatching { packages?.installedModels()?.singleOrNull { it.id==id }?.epoch }.getOrNull()
     fun hostedModels(provider: String): Map<String, String> = catalog.profiles.values
         .filter { it.provider.id == provider && it.model != null }
         .associate { it.id to checkNotNull(it.model) }

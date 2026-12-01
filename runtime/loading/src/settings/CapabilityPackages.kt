@@ -12,7 +12,7 @@ import java.util.UUID
 
 /** Version-one packages contain data, interpreted only by their declared host capability. */
 class CapabilityPackages(private val directory: File,
-    private val diagnosticLog: () -> com.mindtravel.reduction.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.diagnostics.DiagnosticLog.current }) {
+    private val diagnosticLog: () -> com.mindtravel.reduction.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.diagnostics.DiagnosticLog.current }) : InstalledModelPackages {
     data class Entry(val manifest: JSONObject, val enabled: Boolean, val epoch: String) {
         val id get() = manifest.getString("id")
         val kind get() = manifest.getString("kind")
@@ -52,6 +52,13 @@ class CapabilityPackages(private val directory: File,
     private fun state() = file.readTextIfPresent()?.let(::JSONObject) ?: JSONObject()
     private fun entry(item: JSONObject) = Entry(item.getJSONObject("manifest"),item.getBoolean("enabled"),item.getString("epoch"))
     private fun entries(state: JSONObject) = state.keys().asSequence().map { entry(state.getJSONObject(it)) }.toList()
+    override fun installedModels() = installed().filter { it.kind == "model" }.map {
+        InstalledModelPackages.Model(it.id, it.provider.getString("adapter"), it.enabled, it.epoch)
+    }
+    override fun currentModel(model: InstalledModelPackages.Model): Boolean = installed().singleOrNull {
+        it.kind == "model" && it.id == model.id && it.epoch == model.epoch
+    }?.let(::isCurrent) == true
+
     fun installed() = entries(state())
     @Volatile var preferences: CapabilityPackagePreferences? = null
         private set
@@ -238,7 +245,7 @@ class CapabilityPackages(private val directory: File,
 
     companion object {
         private val lock = Any()
-        val idPattern = Regex("ext-[a-z][a-z0-9-]{0,40}")
+        val idPattern = InstalledModelPackages.idPattern
         private fun JSONObject.exact(vararg names: String) = require(keys().asSequence().toSet() == names.toSet()) { "扩展包字段不匹配" }
         private fun JSONObject.string(key: String,max: Int) = (get(key) as? String)?.takeIf { it.length <= max } ?: error("扩展包文本字段无效")
         private fun JSONObject.number(key: String,range: IntRange) { val n=get(key); require(n is Int && n in range) { "扩展包数值字段无效" } }
