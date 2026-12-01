@@ -19,6 +19,8 @@
 
 Reduction 由 `TaskHarness` 选择 Kotlin `superagent` 或外部 `dsh`。`DshHarness` 通过本机认证 RPC 连接 DSH / Node。DSH 负责生命周期和工具声明，`dsh-superagent` 负责工作区运行。Playwright 通过 DSH profile 托管的 stdio MCP 子进程提供，工具仅进入执行者的 Session。 [Playwright MCP 上游](https://github.com/microsoft/playwright-mcp)
 
+DSH-01 的接入点、状态图及待验证的原生启动限制见 [DSH Harness 接入契约](../plugin/harness/dsh-bridge.md)。
+
 - [ ] **DSH-01 独立桥。** 在独立 harness 模块实现 `TaskHarness` 并登记 provider。定义进程启动、就绪、协议版本、本机认证、超时、取消、断线重连和关闭语义。只经 RPC 提交已保存的原消息及授权引用、查询 Ticket/Attention/Result 并领取回执。验证错误认证、重复提交与丢失回执，确认独立状态目录和经 RPC 重启恢复。检查源码依赖，Kotlin 只包含 RPC 和生命周期，DSH SQLite 由 Node 进程持有。
 - [ ] **DSH-02 确定 MCP 接法。** 核对选定版本的 DSH 是否有 MCP 配置和按会话隔离能力，记录实际实现和版本。具备能力时复用 profile 配置。确需适配时，`reduction-playwright` TS 插件只启动锁定版本的 `@playwright/mcp`、转发 stdio 工具并回收进程。DSH 提供浏览器，Kotlin SuperAgent core 保持独立。
 - [ ] **DSH-03 工具暴露与权限。** worker preset 声明 `browser_snapshot`、`browser_navigate`、`browser_click`、`browser_type`、`browser_press_key`、`browser_wait_for` 所需能力。工具名以锁定版本的 `tools/list` 为准，逐一核对。验证 main Session、Assistant、禁用工具的 Worker 均无法列出或直接调用浏览器工具。沿用工作区授权、目标地址和文件范围约束，网页内容作为外部数据处理。
