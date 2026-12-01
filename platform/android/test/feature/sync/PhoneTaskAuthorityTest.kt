@@ -167,7 +167,6 @@ class PhoneTaskAuthorityTest {
                 when(action) {
                     "chief-question-scope" -> binding
                     "register-question" -> personal.transaction {setMeta("registered",args.toString());JSONObject().put("ok",true)}
-                    "answer" -> personal.transaction {require(args.getString("version")=="question-version"&&args.getString("note")=="host-validated");setMeta("answer",args.toString());JSONObject().put("ok",true)}
                     "tasks" -> {
                         val core=if(binding=="mount-one")selected else replacement
                         CompletableFuture.supplyAsync({beforeWork();reads++;JSONObject().put("ticket",core.read()).also{afterWork()}},queue).get(5,TimeUnit.SECONDS)
@@ -175,6 +174,13 @@ class PhoneTaskAuthorityTest {
                     else -> error("Unexpected legacy task: $action")
                 }
             },if(!hasControl)null else PhoneTaskControlDesktop.Control {action,args,authority->
+                if (action == "answer") return@Control authority.withCurrent {
+                    personal.transaction {
+                        require(args.getString("version") == "question-version" && args.getString("note") == "host-validated")
+                        setMeta("answer", args.toString())
+                        JSONObject().put("ok", true)
+                    }
+                }
                 require(args.getString("project")=="lab"&&args.getString("scope")==binding)
                 val core=if(binding=="mount-one")selected else replacement
                 CompletableFuture.supplyAsync({
