@@ -7,7 +7,7 @@ import {verifyTaskAuthorities} from './phone-task-authority.mjs';
 const [location, output, gradleResults] = process.argv.slice(2);
 assert(location && output, 'Use <isolated JVM evidence directory> <output.json>');
 if (gradleResults) {
-  for (const [name, count] of [['PhoneAttachmentDispatchTest',11],['PhoneNotificationReceiptTest',6],['PhoneTaskAuthorityTest',9]]) {
+  for (const [name, count] of [['PhoneAttachmentDispatchTest',11],['PhoneNotificationReceiptTest',7],['PhoneTaskAuthorityTest',9]]) {
     const xml=await readFile(path.join(gradleResults,'TEST-com.mindtravel.reduction.feature.sync.'+name+'.xml'),'utf8');
     const tag=xml.match(/<testsuite\b[^>]*>/)?.[0];
     assert(tag && !/<failure\b|<error\b/.test(xml), 'Failed or missing native tests: '+name);
