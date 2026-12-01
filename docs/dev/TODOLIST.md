@@ -23,11 +23,12 @@ DSH-01 的接入点、状态图及待验证的原生启动限制见 [DSH Harness
 
 - [ ] **DSH-01 独立桥。** 在独立 harness 模块实现 `TaskHarness` 并登记 provider。定义进程启动、就绪、协议版本、本机认证、超时、取消、断线重连和关闭语义。只经 RPC 提交已保存的原消息及授权引用、查询 Ticket/Attention/Result 并领取回执。验证错误认证、重复提交与丢失回执，确认独立状态目录和经 RPC 重启恢复。检查源码依赖，Kotlin 只包含 RPC 和生命周期，DSH SQLite 由 Node 进程持有。
 - [x] **DSH-02 确定 MCP 接法。** DSH `0.2.1-alpha.2` 支持按 Session 注册工具。`reduction-playwright` TypeScript profile 在 Worker 预执行阶段注册工具，启动锁定的 `@playwright/mcp@0.0.86` stdio 服务，转发工具并回收进程。Windows 和 WSL 已实测真实 DSH Session 注册及 MCP 调用，Kotlin SuperAgent core 保持独立。
-- [ ] **DSH-03 工具暴露与权限。** worker preset 声明 `browser_snapshot`、`browser_navigate`、`browser_click`、`browser_type`、`browser_press_key`、`browser_wait_for` 所需能力。工具名以锁定版本的 `tools/list` 为准，逐一核对。验证 main Session、Assistant、禁用工具的 Worker 均无法列出或直接调用浏览器工具。沿用工作区授权、目标地址和文件范围约束，网页内容作为外部数据处理。
+- [x] **DSH-03 工具暴露与权限。** worker preset 声明 `browser_snapshot`、`browser_navigate`、`browser_click`、`browser_type`、`browser_press_key`、`browser_wait_for` 所需能力。工具名以锁定版本的 `tools/list` 为准，逐一核对。验证 main Session、Assistant、禁用工具的 Worker 均无法列出或直接调用浏览器工具。沿用工作区授权、目标地址和文件范围约束，网页内容作为外部数据处理。
+  - Windows 和 WSL 的真实 DSH Session 均读回授权 Worker 的六项工具。主控、Assistant 和禁用的 Worker 工具清单为空，直接调用返回 `UNKNOWN_TOOL`。实际 MCP 验证来源和文件输出范围，网页结果标记为外部数据。Windows 桌面设置回归核对 64 个来源保存并启动、无效来源拒绝、关闭联网后旧授权拒绝及清除后读回。状态图回执为 `dsh-rpc/desktop-browser-settings-20261202/browser-grants-model.json`。
 - [x] **DSH-04 Assignment 浏览器隔离。** 每个 Assignment 拥有独立、默认临时的 browser context。两个 Ticket 和同 Ticket 的不同 Assignment 不共享 Cookie、localStorage 或登录态。重试开新上下文，Assignment 终止和 Ticket 结束回收各自资源，宿主重启或授权撤销后清理遗留进程。用真实 MCP 进程读回隔离证据，覆盖正常完成、超时、取消和崩溃。优先系统 Chrome/Edge，平台安装包不强带第二份 Chromium。
   - `tests/plugin/harness/dsh/browser/browser-profile.test.mjs` 在 Windows 与 WSL 各通过 4 项。用真实 DSH Session、受控 Ticket、实际 MCP 与系统浏览器核对存储隔离、越界跳转、撤权、重试、取消、超时及崩溃后整个受管进程树退出。真实任务端到端在 DSH-05 单独验收。本机日志为 `dsh-rpc/browser-contract-verified-windows.log` 和 `dsh-rpc/browser-contract-verified-wsl.log`。
 - [ ] **DSH-05 端到端。** 通过 DshHarness 从 Assistant 提交公开资料任务，验证 Worker 使用 MCP 查阅指定来源，产出报告回到同一对话。测试两种 harness 的选择、恢复及结果互不串写。首批范围为浏览器工具，Windows UIA 与 Android Accessibility 留待单独需求。
-  - Windows 冻结源码运行 `TaskHarnessSwitchTest` 通过。真实 Assistant 派工回执显示 `received=stored`、`configured=false` 和 `setupProblem.code=repositoryUnset`，当前上游要求 GitHub 仓库和可推送账号。真实 Worker 派工、工作区浏览器来源授权及同一对话交付仍待验证。本机回执位于 `dsh-rpc/readiness-desktop-20261202`。
+  - Windows 冻结源码运行 `TaskHarnessSwitchTest` 通过。真实 Assistant 派工回执显示 `received=stored`、`configured=false` 和 `setupProblem.code=repositoryUnset`，当前上游要求 GitHub 仓库和可推送账号。真实 Worker 派工、获准来源上的实际研究及同一对话交付仍待验证。本机回执位于 `dsh-rpc/readiness-desktop-20261202`。
 
 ## 3. 模块和平台边界
 
