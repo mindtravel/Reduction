@@ -92,8 +92,10 @@ def run():
             type(v) is not str or "\0" in v for k, v in environment.items()):
         raise ValueError("Invalid execution environment")
     environment = {k: v for k, v in environment.items() if not re.search(r"KEY|PASSWORD|SECRET|TOKEN", k, re.I)}
-    if native_work and "DSH_SUPERAGENT_DIR" in environment and environment["DSH_SUPERAGENT_DIR"] != str(work):
-        raise ValueError("Ticket environment directory differs from the execution root")
+    if native_work and "DSH_SUPERAGENT_DIR" in environment:
+        if host_directory(environment["DSH_SUPERAGENT_DIR"]) != work:
+            raise ValueError("Ticket environment directory differs from the execution root")
+        environment["DSH_SUPERAGENT_DIR"] = str(work)
     script = input_file("task", initial["command"])
     descriptors = [script]
     args = [wrapper, "--die-with-parent", "--new-session", "--unshare-all", "--unshare-user", "--disable-userns",
