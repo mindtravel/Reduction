@@ -59,6 +59,8 @@ flowchart LR
 
 独立执行 `:verifyRelease` 可用于开发排障，但**不是每次 `internal` 前固定追加的一步**。quick UI 与真实前端旅程覆盖不同观察，不能只凭名称相近删掉其中一个。
 
+标准布局的内部构建在桌面分发目录生成后，先核对安装包的 JAR 资源归属、源码摘要和 CARD 编译资源清单，再启动浏览器验收。这里只读分发输入。实际封包和 Windows 原生验收仍使用同一份冻结制品。
+
 渠道准备需要在发布环境提供 `DEEPSEEK_API_KEY`。冻结源码的桌面测试使用官方 DeepSeek API，把一条合成需求送到指定工作区，核对两个子 Agent 实际完成的 HTTP 请求是否重叠，并读回工作区文件和原对话。缺少凭据、执行失败或缺少通过回执都会阻止封存。成功的回执随渠道产物保存在 `superagent-deepseek-concurrency.json`。可单独运行 `bash gradlew :platform:windows:runSuperAgentDeepSeekConcurrency` 排查。
 
 目前 internal 与渠道 prepare 仍各有一次完整验证入口。这是现有构建链的边界，不表示所有 Gradle 任务都从头执行；有效缓存命中仍可使用。内部包与 beta 包的渠道、版本和字节也不同，不能把内部包回执直接当成 beta 包验收。通用验证证明的复用属于[发布性能计划](release-performance-plan.md)，在实现并验证之前不得自行加 skip、删测试或伪造回执。本规范减少入口外的重复调用，保留已有门禁。

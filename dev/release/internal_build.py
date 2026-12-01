@@ -372,11 +372,17 @@ def build_internal(repo: Path, state: Path, timing=None):
                         gradle(snapshot, version, code, env, log)
                 else:
                     gradle(snapshot, version, code, env, log_path, timing=timing)
-            apk = source_layout(snapshot).apk(snapshot, "internal")
-            distribution = source_layout(snapshot).distribution(snapshot)
+            layout = source_layout(snapshot)
+            apk = layout.apk(snapshot, "internal")
+            distribution = layout.distribution(snapshot)
             jar = distribution/"lib/desktop.jar"
             with (timing.phase("android.desktop.verify", parent="internal") if timing else nullcontext()):
                 source = verify_android_desktop(snapshot, apk, jar, version, code, env, sealed_inputs)
+            if layout.standard:
+                from bundle_windows_cards import verify_windows_card_inputs
+                with (timing.phase("windows.verify_inputs", parent="internal") if timing else nullcontext()):
+                    verify_windows_card_inputs(distribution, snapshot)
+                print("Windows classpath and CARD build inputs verified", flush=True)
             attempts_dir = internal / "frontend-evidence" / candidate
             attempts_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
             attempt = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%dT%H%M%SZ-", time.gmtime()), dir=attempts_dir))
