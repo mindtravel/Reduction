@@ -199,7 +199,8 @@ def prepare(channel, version, code, output, baseline=None):
         require(re.fullmatch(r"[0-9a-f]{64}", pin), "Configure the trusted Android signing certificate")
         variant = "beta" if channel == "beta" else "release"
         layout = source_layout(ROOT)
-        tasks = [":verifyRelease", layout.windows_task + ":installDist", f"{layout.android_task}:assemble{variant.capitalize()}"]
+        tasks = ["--continue", ":verifyRelease", layout.windows_task + ":installDist",
+                 f"{layout.android_task}:assemble{variant.capitalize()}"]
         if channel == "beta":
             tasks.extend([layout.android_task + ":testBetaUnitTest", layout.android_task + ":lintBeta"])
         concurrency_report = ROOT/layout.windows/"build/reports/superagent-deepseek-concurrency/live-result.json"

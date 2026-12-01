@@ -121,7 +121,7 @@ def build_environment(work, internal):
 def gradle(snapshot, version, code, env, log, timing=None):
     command = shlex.split(os.environ.get("GRADLE", "")) or ["bash", str(snapshot / "gradlew")]
     command = [str(snapshot / "gradlew") if Path(arg).name == "gradlew" else arg for arg in command]
-    args = ["--console=plain", f"-PappVersionName={version}", f"-PappVersionCode={code}",
+    args = ["--console=plain", "--continue", f"-PappVersionName={version}", f"-PappVersionCode={code}",
             "-PupdateManifestUrl=", ":verifyRelease", source_layout(snapshot).android_task + ":assembleInternal",
             source_layout(snapshot).windows_task + ":installDist"]
     if timing is None:

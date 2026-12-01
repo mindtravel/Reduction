@@ -48,6 +48,18 @@ def frontend_fixture(jar_sha, schema=1):
     return {"schema": schema, "status": "passed", "desktopJarSha256": jar_sha, "negativeControl": None, "scenarios": scenarios}
 
 
+class InternalGradleTest(unittest.TestCase):
+    def test_gradle_collects_independent_failures_without_accepting_a_failed_build(self):
+        failure = subprocess.CalledProcessError(1, ["gradle"])
+        with patch.dict(os.environ, {"GRADLE": "gradle"}), \
+                patch.object(builder.subprocess, "run", side_effect=failure) as run:
+            with self.assertRaises(subprocess.CalledProcessError):
+                builder.gradle(Path("/candidate/source"), "1.0.159", 217, {}, None)
+        self.assertIn("--continue", run.call_args.args[0])
+        self.assertIn(":verifyRelease", run.call_args.args[0])
+        self.assertTrue(run.call_args.kwargs["check"])
+
+
 class FrontendReportTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

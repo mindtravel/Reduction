@@ -39,6 +39,7 @@ class AndroidChannelsTest(unittest.TestCase):
     def mock_build(self):
         def build(tasks, desired, manifest_url):
             self.assertEqual(manifest_url, channel_manifest_url("stable"))
+            self.assertIn("--continue", tasks)
             self.assertIn(":verifyRelease", tasks)
             layout = publisher.source_layout(self.project)
             variant = "beta" if layout.android_task + ":assembleBeta" in tasks else "release"
