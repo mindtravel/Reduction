@@ -4,6 +4,21 @@
 
 ## 固定预算
 
+### Android 进程冷启动与 CARD 表格
+
+| 回归项目 | 固定工作量 | 失败条件 |
+| --- | --- | --- |
+| Android 冷启动 | API 35 独立模拟器；空目录、正常历史、异常退出各冷启动 3 次。两组历史均为 78 条 trace、390 段、1,560 条事件 | 每组同步诊断中位数超过 250 ms、系统首帧超过 6,000 ms 或首次实际设置点击响应超过 12,000 ms |
+| 历史数据附加成本 | 同一 APK、同一模拟器交替重复三种场景，各组与空目录的中位数比较 | 首帧增量超过 1,500 ms，或点击响应增量超过 2,000 ms |
+| Android 数据完整性 | 后台核查完成后逐文件比对历史字节，读取损坏、异常退出回执 | 原件变化、缺失、回执重复、丢失或虚报，任一项即失败。缺 APK 身份、样本、阶段或真实点击同样失败 |
+| CARD 定向编辑 | 两张同名表、重复行；24 次已注册工具的目录读取和写入，覆盖 cellRef、数字坐标和表头坐标。每次读回整表 | p95 超过 250 ms、写错任何一格或未执行全部 24 次即失败；错误码及批量原子性由同一入口校验 |
+
+Android 使用 Android 系统 `am start -W` 的 `TotalTime` 作为首帧。点击耗时从同次启动命令发出算到 WebView 接受输入且设置页可见状态切换，包含页面启动动画和采样往返。记录原始值、中位数及最慢样本；三次重复不用于估算 p95。CARD 的 p95 是 24 项升序排列后的第 23 项，包含本地目录读取和经过参数验证的写入，不含远端模型推理。
+
+本地在一次性 AVD 安装待测 debug APK 后运行 `node tests/platform/android/startup/run.mjs --serial emulator-5554 --avd ReductionUiCheck --apk <同一APK> --output <新目录>`。CI 在 `android-webview` 作业复用已校验的 APK，上传 `startup.json` 和 `summary.md`。CARD 在 `:platform:windows:cardComponentOperationsCheck` 和发布检查中运行，结果写入 `card-suite/table-performance.json`。变更预算时需同时复核旧版和新版；不自动更新预算。
+
+### 输入、页面与存储
+
 以下毫秒上限采用本次要求的数值。报告必须同时记录浏览器、CPU 限速、运行平台、源码和资产摘要。旧版[输入响应回归](../../plugin/standard/chat/chat-input-performance.md)的慢存储、输入法和恢复合同继续单独验证。
 
 | 编号 | 固定操作 | 数值约束 |

@@ -78,14 +78,26 @@ internal class WorkspaceCardPolicy(
         val grant = permissions()
         val effects = permittedEffects(grant)
         val namesLimited = initial.cardNames != null || grant.cardNames != null
+        val visibleFields = CardAction.entries
+            .filter { it.effect.name.lowercase() in effects && !(namesLimited && it == CardAction.LIST) }
+            .flatMap { it.modelArguments() }.toSet()
+        val editable = "edit" in effects
+        val actions = if (editable) cardLifecycleActions.toList()+"block.move"+CardTableProtocol.actions else listOf(CardTableProtocol.query)
         val doFields = spec.parameters.map { param ->
-            if (param.name != "do") param else param.copy(fields = param.fields.filter { field ->
-                val action = CardAction.entries.find { it.field == field.name }
-                field.name != "move" && (field.name != "action" || "edit" in effects) && (action == null || action.effect.name.lowercase() in effects) &&
-                    !(namesLimited && action == CardAction.LIST)
-            })
+            if (param.name != "do") return@map param
+            val fields = param.fields.filter { it.name in visibleFields }.map { field ->
+                when {
+                    !editable && field.name=="action" -> field.copy(description="table.reconcile 按 operationId 查询本卡表格提交回执。")
+                    !editable && field.name=="source" -> field.copy(description="传 true 读取完整 CARD 正文及版本。",otherTypes=emptyList())
+                    else -> field
+                }
+            }
+            CardTableProtocol.project(param.copy(fields=fields),actions)
         }
-        return spec.copy(parameters = doFields, description = spec.description +
+        val guide = if (editable && doFields.any { it.name=="do" && it.fields.any { field -> field.name=="tableRef" } })
+            """编辑表格先调用 {"card":"卡片ID","do":{"blocks":true}}。若刚读过源码，直接用 tableDirectory。下一次调用应写入：单格用 table.cell.replace，多格用 table.cells.replace；复制表格的 revision、tableRef、cellRef 和原值 old。相同的读取不提供新信息。""" + "\n"
+            else ""
+        return spec.copy(parameters = doFields, description = guide + spec.description +
             "\n本次卡片权限：" + cardPermissions() +
             "。cardNames 为 null 时卡名不限，为数组时只允许列出的完整卡名；新建卡也必须满足此范围。")
     }

@@ -64,6 +64,35 @@ internal fun verifyWorkspaceCardCommits(temp: File) {
     fun request(target: String, op: JSONObject) = JSONObject().put("card",target).put("do",op)
     fun call(target: String, op: JSONObject) = registry.executeWithOutcome("card",request(target,op).toString())
     fun revision() = JSONObject(registry.executeWithOutcome("card",JSONObject().put("card",id).toString()).text).getString("revision")
+    // Lose the reply after the actual transaction, then query from a fresh audit on the same ticket.
+    check(cards.save(id,"<!doctype html><html><body><table><tr><td>before</td></tr></table></body></html>"))
+    val readTable=JSONObject(call(id,JSONObject().put("blocks",true)).text)
+    val table=readTable.getJSONArray("blocks").getJSONObject(0)
+    val update=JSONObject().put("action","table.cell.replace").put("tableRef",table.getString("tableRef"))
+        .put("revision",readTable.getString("revision")).put("row",1).put("column",1).put("old","before").put("text","after")
+    check(runCatching { first.call("card",request(id,update).toString()) { raw ->
+        check(JSONObject(guarded.executeWithOutcome(raw).text).getString("status")=="saved")
+        error("lost table reply")
+    } }.exceptionOrNull()?.message=="lost table reply")
+    val uncertain=call(id,update)
+    check(uncertain.errorCode=="reconcile_write")
+    val token=Regex("[0-9a-f]{64}").find(uncertain.text)!!.value
+    val verify=JSONObject().put("action","table.reconcile").put("operationId",token)
+    val proof=JSONObject(call(id,verify).text)
+    check(proof.getString("status")=="confirmed" && proof.getJSONObject("receipt").getString("cardId")==id)
+    val savedTable=cards.resolve(id)
+    check(JSONObject(call(id,update).text).getString("operationId")==token && cards.resolve(id)==savedTable)
+    val aborted=JSONObject(update.toString()).put("revision",cards.lifecycleRevision(id)).put("old","after").put("text","recovered")
+    check(runCatching { first.call("card",request(id,aborted).toString()) { error("before commit") } }
+        .exceptionOrNull()?.message=="before commit")
+    val blocked=call(id,aborted)
+    check(blocked.errorCode=="reconcile_write")
+    val pendingToken=Regex("[0-9a-f]{64}").find(blocked.text)!!.value
+    check(JSONObject(call(id,JSONObject().put("action","table.reconcile").put("operationId",pendingToken)).text)
+        .getString("status")=="no_receipt")
+    check(JSONObject(call(id,aborted).text).getString("operationId")==pendingToken &&
+        org.jsoup.Jsoup.parse(cards.document(id)!!).select("td").single().text()=="recovered")
+    check(cards.save(id,"original"))
     fun failed(block: () -> ToolExecution): String = runCatching(block).fold({ output ->
         check(output.status == ToolExecution.Status.FAILED) { output.text }
         output.text

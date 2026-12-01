@@ -2,27 +2,36 @@ package com.mindtravel.reduction.desktop
 
 import com.mindtravel.reduction.card.CardComponents
 import com.mindtravel.reduction.feature.chat.data.CardRepository
+import com.mindtravel.reduction.feature.chat.data.CardDocument
+import com.mindtravel.reduction.personal.lifecycleRevision
 import org.json.JSONObject
 
 /** Internal adapter. The registered card tool owns its single public schema and authorization. */
 internal class CardBlocksTool(private val cards: CardRepository) {
+    fun directory(source:String, id:String, version:String?):JSONObject =
+        CardComponents.apply(JSONObject().put("source",source).put("cardId",id)).also {
+            if (version!=null) it.put("revision",version).put("cardId",id)
+        }
     fun execute(argumentsJson: String): String = execute(argumentsJson,null)
 
     internal fun execute(argumentsJson: String, commit: CardCommit?): String {
         val args = JSONObject(argumentsJson)
         val card = args.getString("card")
-        if(args.has("change"))cards.agentEditable(card)
-        val change = if (args.has("change")) args.getJSONObject("change") else null
-        val target = if (change != null) CardWriteTarget.read(cards, card, allowCreate = true) else null
-        val saved = if (target != null) target.content else cards.document(card)
-        require(saved != null || change != null) { "卡片不存在" }
-        if (change != null) {
-            require(!cards.isProgramCard(card)) { "程序生成的卡片只读" }
+        if (!args.has("change")) {
+            val row = cards.resolve(card)
+            val source = row?.let { CardDocument.from(it.document) } ?: cards.document(card) ?: error("卡片不存在")
+            return directory(source,row?.id?.value ?: card,row?.lifecycleRevision()).toString()
         }
+        cards.agentEditable(card)
+        val change = args.getJSONObject("change")
+        val target = CardWriteTarget.read(cards,card,allowCreate=true)
+        val saved = target.content
+        require(!cards.isProgramCard(card)) { "程序生成的卡片只读" }
         val request = JSONObject().put("source", saved.orEmpty()).put("change", change)
+            .put("cardId",target.cardId ?: card)
             .put("revision", args.optString("revision"))
-        if (change != null) {
-            val owned = cards.listAttachments(requireNotNull(target).reference).associateBy { it.id.value }
+        run {
+            val owned = cards.listAttachments(target.reference).associateBy { it.id.value }
             val legacy = cards.mediaIn(saved.orEmpty()).toSet()
             val files = JSONObject()
             fun visit(component: JSONObject, depth: Int) {
@@ -53,12 +62,13 @@ internal class CardBlocksTool(private val cards: CardRepository) {
             visit(change, 0)
             request.put("files", files)
         }
-        val result = CardComponents.apply(request)
-        if (change == null) return result.toString()
+        val result = try { CardComponents.apply(request) } catch (e:com.mindtravel.reduction.card.CardTableProblem) {
+            throw com.mindtravel.reduction.core.tool.ToolProblem(e.code, e.message.orEmpty())
+        }
         val output = result.remove("source") as String
         if (result.optString("status") == "already_in_place" && cards.document(card) == output)
             return result.toString()
-        val status = commit.save(cards,requireNotNull(target),output)
+        val status = commit.save(cards,target,output)
         if (change.has("move") && status == "version_conflict") error("stale_ref：请重新读取组件目录")
         check(status == "saved") { "组件写入失败：$status" }
         if (change.has("move")) {

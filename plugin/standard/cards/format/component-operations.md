@@ -21,10 +21,36 @@
 ## 正式工具入口
 
 - `{"card":"卡片ID","do":{"blocks":true}}` 返回当前组件目录和引用。
+- 追加二级标题用 `{"card":"卡片ID","do":{"text":"小标题","style":"h2"}}`。`text` 按纯文本保存，省略 `style` 写为段落。写入后用 `blocks` 核对组件的 `tag`。
+- `ref` 或 `target` 与 `text` 一起使用时只修改原组件的文字。要把已有段落改成标题，先读取 `source` 和 `revision`，再用 `replace` 提交完整正文及该版本。整卡的 `create` 和 `replace` 接受 HTML 或 Markdown。
+- 带出处的引用用 `{"card":"卡片ID","do":{"quote":"引文","source":"https://example.org/report"}}`。`source:true` 单独使用时读取整卡正文及版本，与 `import` 或 `importMarkdown` 同用时传挂载目录名。
 - `{"card":"卡片ID","do":{"ref":"当前引用","private":true}}` 包裹完整组件；`false` 只解除所选隐私容器。
 - `{"card":"卡片ID","do":{"components":[{"type":"text","text":"私密说明"},{"type":"media","id":"本卡附件ID"}]}}` 新建私密组，子项允许继续嵌套 `type:private`。
 - 组内媒体由宿主递归解析，必须属于当前卡片；无效、其他卡片或不存在的 ID 都在保存前拒绝。纯组件核心只使用宿主提供的类型映射，不自行读取文件或扩大授权。
 - 旧 `target + text` 与 `ref + old + text` 仍可修改单行私人备注，保留容器和其他字节。复杂容器不允许被一句文字替换而丢掉其他组件。
+
+## 表格组件协议
+
+如果已经读取整卡源码，响应中的 `tableDirectory` 提供同一版表格目录。用其中的 `revision`、表与格引用直接编辑即可。源码顶层的 `revision` 用于整卡替换。
+
+先读 `blocks:true`，使用同次返回的 revision、tableRef、cellRef 和单元格原文。单格替换示例为 `{"action":"table.cell.replace","tableRef":"…","row":2,"column":"负责人","old":"小李","text":"小王","revision":"…"}`。行列从 1 开始，列也可用唯一的表头。多格用 `table.cells.replace`，传入同一张表、同一版本和 `changes:[{"cellRef":"…","old":"小李","text":"小王"}]`。所有旧值都匹配才保存。合并单元格、混排内容和重复目标均拒绝整批写入。
+
+旧表首次读取使用当前版本的临时引用；第一次成功写入时持久化其表与单元格身份，此后改文字或移动行仍能按引用定位。丢失回复或收到 reconcile_write 后，用 `{"action":"table.reconcile","operationId":"…"}` 查询该卡持久回执。confirmed 表示已经提交；当前值以最新 blocks 为准。没有回执时，先核对当前版本与原值。相同请求可安全重发。
+
+```mermaid
+stateDiagram-v2
+    state "读取当前版本" as Read
+    state "整批已提交" as Saved
+    state "原卡未变" as Rejected
+    state "已核对回执" as Checked
+    [*] --> Read
+    Read --> Saved: CT01 精确单格提交<br/>CT02 原子批量提交
+    Read --> Rejected: CT03 冲突保留原文
+    Read --> Checked: CT04 核对提交回执
+    Saved --> [*]
+    Rejected --> [*]
+    Checked --> [*]
+```
 
 ## 组件提交状态
 
@@ -35,12 +61,12 @@ stateDiagram-v2
     state "卡库已保存修改" as Saved
     state "拒绝且原卡未变" as Rejected
     [*] --> Ready
-    Ready --> Saved: CO01 正式工具保存隐私包裹<br/>CO02 正式工具保存单层解除<br/>CO03 合法嵌套媒体组已保存<br/>CO07 单行私密备注修改保留边界<br/>CO08 裸图片定位与移动保留原件
-    Ready --> Rejected: CO04 权限拒绝且卡库未变<br/>CO05 过期引用拒绝且卡库未变<br/>CO06 非本卡媒体拒绝且卡库未变
+    Ready --> Saved: CO01 正式工具保存隐私包裹<br/>CO02 正式工具保存单层解除<br/>CO03 合法嵌套媒体组已保存<br/>CO07 单行私密备注修改保留边界<br/>CO08 裸图片定位与移动保留原件<br/>CO09 声明标题样式并保存标题<br/>CO10 带出处的引用保存
+    Ready --> Rejected: CO04 权限拒绝且卡库未变<br/>CO05 过期引用拒绝且卡库未变<br/>CO06 非本卡媒体拒绝且卡库未变<br/>CO11 文字替换中的样式被拒绝
     Saved --> [*]
     Rejected --> [*]
 ```
 
 ## 验收
 
-核心矩阵检验目录、包裹、解除、插入、移动及文字修改；浏览器矩阵检验链接和各类组件的隐私控件。正式工具契约必须通过 `WorkspaceTools` 和 `ToolRegistry` 取得目录、执行动作并读回真实隔离卡库；权限拒绝、过期引用和外来附件分别保留原文与原件列表。用真实观察记录覆盖 CO01—CO08，删去拒绝记录或把拒绝改成成功时校验必须失败。
+核心矩阵检验目录、包裹、解除、插入、移动及文字修改。浏览器矩阵检验链接和各类组件的隐私控件。正式工具契约通过 `WorkspaceTools` 和 `ToolRegistry` 验证模型声明、执行动作并读回隔离卡库。标题和带出处的引用需要同时通过参数校验与结构回读。权限拒绝、过期引用、外来附件和无效样式修改保留原文与原件列表。真实观察记录覆盖 CO01—CO11，删去拒绝记录或把拒绝改成成功时校验必须失败。

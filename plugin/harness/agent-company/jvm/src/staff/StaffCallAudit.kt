@@ -28,6 +28,7 @@ internal class WorkspaceCallAudit(private val store: ChiefTickets, private val t
     private var card: ToolReceipt? = null
     private lateinit var actor: WorkspaceActor
     private var activeOperation = ""
+    private var checkedTableWrite: Pair<String,String>? = null
     var diagnostic: com.mindtravel.reduction.diagnostics.DiagnosticContext? = null
 
     @Synchronized fun begin(value: JSONObject, actor: WorkspaceActor, missing: JSONArray? = null) {
@@ -38,6 +39,7 @@ internal class WorkspaceCallAudit(private val store: ChiefTickets, private val t
         failures.clear()
         pendingFailures.clear()
         successfulCalls.clear()
+        checkedTableWrite = null
         needsSupervision = false
         evidence.clear()
     }
@@ -164,6 +166,15 @@ internal class WorkspaceCallAudit(private val store: ChiefTickets, private val t
                 denial != null -> denial
                 !validSlot -> ToolExecution("交付编号不属于本节点",status=ToolExecution.Status.FAILED,errorCode="invalid_slot")
                 managed -> execute(requireNotNull(args).toString()) // Atomic storage receipts reconcile this exact id on retry.
+                action in setOf(CardAction.TABLE_CELL,CardAction.TABLE_BATCH) && target?.id != null && decision != CallDisposition.EXECUTE -> {
+                    val token = CardTableProtocol.operationId(target.id,requireNotNull(effect.cardOperation))
+                    if (decision == CallDisposition.COMMITTED ||
+                        target.reference == target.id && checkedTableWrite == (target.id to token)) {
+                        target.runBound(null) { execute(requireNotNull(executionArgs).toString()) }
+                    } else ToolExecution("reconcile_write：请按卡片 ID ${target.id} 调用 " +
+                        JSONObject().put("action",CardTableProtocol.query).put("operationId",token) +
+                        "。confirmed 即完成；无回执先读 blocks。",status=ToolExecution.Status.FAILED,errorCode="reconcile_write")
+                }
                 decision == CallDisposition.COMMITTED -> ToolExecution("宿主已核对该操作的提交记录。")
                 decision == CallDisposition.UNCERTAIN -> ToolExecution("该操作已发起，请先核对已有产物或写入结果。",
                     status=ToolExecution.Status.FAILED,errorCode="reconcile_write")
@@ -199,6 +210,9 @@ internal class WorkspaceCallAudit(private val store: ChiefTickets, private val t
                 throw CancellationException("工具返回时执行已失效")
             }
             if (!authorizedAtReturn) throw CancellationException("工具返回前授权已变化，本轮结果未交付")
+            if (!failed && action == CardAction.TABLE_RECONCILE) {
+                checkedTableWrite = requireNotNull(args).optString("card") to requireNotNull(effect.cardOperation).getString("operationId")
+            }
             val key = "$name/$hash/$code/" + if (failed) StaffDeliveries.digest(result.text.toByteArray()) else ""
             if (failed) {
                 failures[key] = (failures[key] ?: 0) + 1

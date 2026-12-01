@@ -26,18 +26,19 @@ object CardComponents {
     fun apply(request: JSONObject): JSONObject {
         val source = request.cardString("source")
         require(source.isBlank() || htmlDocument.containsMatchIn(source)) { "需要经过导入转换的 CARD 文档" }
-        val card = AuthoredCard(source)
+        val card = AuthoredCard(source,request.optString("cardId"))
         val change = request.optJSONObject("change")
         if (request.has("change") && !request.isNull("change")) requireNotNull(change) { "需要 CARD 组件对象" }
         return if (change == null) card.directory() else card.edit(change, request)
     }
 
-    private class AuthoredCard(source: String) {
+    private class AuthoredCard(source: String, private val cardId:String) {
         private val markup = source.ifEmpty { emptyCard }
         private val doc = parse(markup)
         private val body = doc.body()
         private val items = blocks(doc)
         private val revision = revision(source)
+        private val tables by lazy { CardTableEdits(items.filter { it.normalName() == "table" },revision,cardId) }
 
         init {
             CardPrivacy.validateHtml(markup)
@@ -59,16 +60,20 @@ object CardComponents {
                     val limit = title.offsetByCodePoints(0, minOf(60, title.codePointCount(0, title.length)))
                     result.put("preview", title.substring(0, limit)).put("empty", emptyParagraph(tag))
                 }
+                if (tag.normalName() == "table") tables.describe(tag,result)
                 if (tag.normalName() == "figure") {
                     tag.selectFirst("[data-attachment]")?.let { result.put("media", it.attr("data-attachment").removePrefix("media:")) }
                     tag.selectFirst("figcaption")?.let { result.put("caption", text(it)) }
                 }
                 result
             }
-            return JSONObject().put("blocks", JSONArray(entries))
+            return JSONObject().put("revision", revision).put("blocks", JSONArray(entries))
         }
 
         fun edit(change: JSONObject, request: JSONObject): JSONObject {
+            if (change.optString("action") in setOf("table.cell.replace","table.cells.replace")) {
+                return tables.edit(markup,change).also { CardPrivacy.validateHtml(it.getString("source")) }
+            }
             if (change.has("private")) {
                 require(change.keys().asSequence().toSet() == setOf("ref", "private")) {
                     "隐私操作需要当前组件 ref 和 private 布尔值"
@@ -190,6 +195,7 @@ object CardComponents {
             val span = bounds(block)
             var target = selected
             if (change.has("cell")) {
+                if (block.normalName() == "table") requireEditableCardTable(block)
                 val cell = change.getJSONArray("cell")
                 val row = cell.opt(0) as? Int
                 val col = cell.opt(1) as? Int

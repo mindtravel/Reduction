@@ -124,10 +124,11 @@ private fun verifyCardWriteRoleBoundary(temp: File) {
     check(!policy.enabled(CardEffect.EDIT) && !policy.bashCanMutateCards)
     check("edit" !in policy.cardPermissions().getJSONArray("card").toList())
     val fields = catalog.tools.single().spec.parameters.single { it.name == "do" }.fields.map { it.name }
-    check("action" !in fields)
+    check(catalog.tools.single().spec.parameters.single { it.name=="do" }.fields.single { it.name=="action" }.choices ==
+        listOf("table.reconcile"))
     check(fields.none { field -> CardAction.entries.any { it.field == field && it.effect == CardEffect.EDIT } })
     for (action in CardAction.entries.filter { it.effect == CardEffect.EDIT }) {
-        val op = if (action.atomicReceipt) JSONObject().put("action", action.field) else JSONObject().put(action.field, "fixture")
+        val op = if ("action" in action.arguments) JSONObject().put("action", action.field) else JSONObject().put(action.field, "fixture")
         val denied = runCatching { policy.check(JSONObject().put("card", title).put("do", op)) }.exceptionOrNull()
         check(denied is ToolProblem && denied.code == "permission") { "Role boundary allowed " + action.field }
     }

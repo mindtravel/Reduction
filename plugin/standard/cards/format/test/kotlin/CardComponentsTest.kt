@@ -176,6 +176,18 @@ class CardComponentsTest {
         }
     }
 
+    @Test fun positionalBridgeEditsRefuseComplexTablesWithoutProducingReplacementSource() {
+        for (table in listOf("<tr><td rowspan='2'>a</td></tr><tr><td>b</td></tr>",
+            "<tr><td colspan='2'>a</td></tr>", "<tr><td>a</td><td><table><tr><td>b</td></tr></table></td></tr>")) {
+            val source=card("<table>$table</table>")
+            val change=JSONObject().put("ref",directory(source).getJSONObject(0).getString("ref"))
+                .put("cell",JSONArray(listOf(1,1))).put("text","replacement")
+            val reply=JSONObject(CardComponentBridge.prepare(request(source,change).toString()))
+            assertEquals("table_structure_unsupported",reply.getString("errorCode"))
+            assertFalse(reply.has("source"))
+        }
+    }
+
     @Test fun movesOriginalFragmentOnceAndReportsAlreadyInPlaceOnReplayWithCurrentRefs() {
         val first = "<p data-anchor='a'>甲&nbsp;句</p>"
         val middle = "\r\n<!-- 原有间隔 -->\r\n"

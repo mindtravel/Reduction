@@ -13,6 +13,6 @@ class ReductionApp : Application() {
     override fun onCreate() {
         super.onCreate()
         VoiceTrace.directory = filesDir
-        AppCore.get(this)
+        startupPhase("AppCore") { AppCore.get(this) }
     }
 }

@@ -121,16 +121,12 @@
           </div>
         </fieldset>
         <section id="researchSettings" class="catalog-card hidden" aria-labelledby="alphaXivTitle">
-          <details id="alphaXivSettings" class="plugin-config">
-            <summary>
-              <span class="catalog-heading">
-                <img class="catalog-icon catalog-brand" src="./plugins/icons/alphaxiv.png" width="46" height="46" alt="">
-                <strong id="alphaXivTitle">alphaXiv</strong>
-              </span>
-              <span class="catalog-description">研究插件</span>
-              <span class="catalog-action">配置<span class="catalog-chevron" aria-hidden="true"></span></span>
-              <span id="alphaXivStatus" class="plugin-status" role="status"></span>
-            </summary>
+          <details id="alphaXivSettings" class="catalog-info plugin-config"><summary class="catalog-heading">
+            <img class="catalog-icon catalog-brand" src="./plugins/icons/alphaxiv.png" width="24" height="24" alt="">
+            <h3 id="alphaXivTitle">alphaXiv</h3>
+          </summary>
+            <p class="catalog-description">研究插件</p>
+            <span id="alphaXivStatus" class="plugin-status" role="status"></span>
             <div class="settings-fields">
               <label class="field settings-wide"><span>API 密钥</span><input id="alphaXivKey" type="password" autocomplete="off" spellcheck="false" /></label>
               <div class="settings-wide settings-actions">
@@ -151,12 +147,9 @@
         </fieldset>
       </details>
       <section class="catalog-card" id="skinPlugin" aria-labelledby="skinPluginTitle">
-        <h3 id="skinPluginTitle">界面皮肤</h3>
-        <label class="field">
-          <span>主题</span>
-          <select id="skinSelect" aria-describedby="skinStatus"></select>
-          <small id="skinStatus" hidden></small>
-        </label>
+        <h3 id="skinPluginTitle"><label for="skinSelect">界面皮肤</label></h3>
+        <div class="catalog-actions"><select id="skinSelect" aria-describedby="skinStatus"></select></div>
+        <small id="skinStatus" role="status" hidden></small>
       </section>
     </div>
   </div>

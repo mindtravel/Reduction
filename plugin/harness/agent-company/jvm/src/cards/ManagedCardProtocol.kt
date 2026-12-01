@@ -18,13 +18,8 @@ internal data class ManagedCardRequest(val action: String, val reference: String
     companion object {
         fun parse(args: JSONObject, op: JSONObject): ManagedCardRequest? {
             val action = op.optString("action")
-            if (action !in cardLifecycleActions) return null
-            val fields = when (action) {
-                "card.move" -> setOf("action","from","to","revision")
-                "card.delete" -> setOf("action","from","revision")
-                else -> setOf("action","from","to","trashId")
-            }
-            require(fields.containsAll(op.keySet())) { "动作含多余字段" }
+            val operation = CardAction.lifecycle[action] ?: return null
+            operation.requireArguments(op)
             fun path(key: String) = if (op.has(key)) fullCardPath(op.getString(key)) else null
             val to = path("to")
             if (action == "card.move") require(to != null) { "移动需要目标完整卡名" }

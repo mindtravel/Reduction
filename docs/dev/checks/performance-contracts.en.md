@@ -4,6 +4,14 @@ The P1–P12 suite checks correct results and bounded work for typing, streaming
 
 ## Fixed budgets
 
+### Android cold starts and CARD table edits
+
+The API 35 emulator runs three process-cold launches for each of three diagnostic histories: empty, healthy and interrupted. Each populated history contains 78 traces, 390 segments and 1,560 events. The median budgets are 250 ms for synchronous diagnostic initialization, 6,000 ms for Android's first displayed frame and 12,000 ms from launch to a confirmed settings button interaction. Against the same run's empty-history median, the latter two may increase by at most 1,500 ms and 2,000 ms respectively. The check verifies the installed APK hash, all historical files and recovery events. Raw observations and a Markdown summary are uploaded by the Android WebView job.
+
+Run `node tests/platform/android/startup/run.mjs --serial emulator-5554 --avd ReductionUiCheck --apk <installed-debug-apk> --output <new-directory>` on a disposable test AVD. For the CARD check run `:platform:windows:cardComponentOperationsCheck`. It verifies 24 directory reads and edits with duplicate captions and row labels, zero wrong cells, and a local read-plus-write p95 of at most 250 ms. The JSON report is `card-suite/table-performance.json`.
+
+### Input, page and storage checks
+
 | Case | Workload | Required result |
 | --- | --- | --- |
 | P1 | 200 input events, including IME | Same-task synchronous bridge calls = 0; draft calls ≤ ceil(planned duration / 400ms) + 2; typing-time chatPageState calls = 0; handler p95 < 2ms |

@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.ui.activity
 
 import android.annotation.SuppressLint
+import com.mindtravel.reduction.app.startupPhase
 import android.Manifest
 import android.content.Intent
 import android.media.AudioDeviceInfo
@@ -163,7 +164,7 @@ class MainActivity : AppCompatActivity(), PermissionHost, UpdateHost, ToolApprov
             splashScreen.setOnExitAnimationListener { it.remove() }
         }
 
-        webView = WebView(this).apply {
+        webView = startupPhase("WebView") { WebView(this) }.apply {
             setBackgroundColor(Color.parseColor("#000000"))
             overScrollMode = View.OVER_SCROLL_NEVER
             settings.apply {
@@ -183,16 +184,18 @@ class MainActivity : AppCompatActivity(), PermissionHost, UpdateHost, ToolApprov
         setContentView(webView)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
 
-        graph = AppGraph(this, webView, uiScope)
+        graph = startupPhase("AppGraph") { AppGraph(this, webView, uiScope) }
         settingsRepository = graph.core.settingsRepository
         settingsRepository.upgradeWarning?.let { message ->
             android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show()
         }
         bridge = graph.bridge
-        webView.addJavascriptInterface(bridge, "Android")
-        com.mindtravel.reduction.ui.bridge.AccountWebMessages.install(this, webView, uiScope, graph.core::refreshAccountComputer)
-        PairingScanWebMessages.install(this, webView)
-        graph.onStartup()
+        startupPhase("bridge") {
+            webView.addJavascriptInterface(bridge, "Android")
+            com.mindtravel.reduction.ui.bridge.AccountWebMessages.install(this, webView, uiScope, graph.core::refreshAccountComputer)
+            PairingScanWebMessages.install(this, webView)
+        }
+        startupPhase("onStartup") { graph.onStartup() }
 
         if (settingsRepository.load().wakeWordEnabled) {
             setWakeWordEnabled(true)

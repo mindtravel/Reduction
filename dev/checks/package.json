@@ -21,6 +21,7 @@
     "test:chat-resilience": "node plugin/standard/ui/chat-resilience-contract.mjs",
     "test:chat-input-performance": "node plugin/standard/ui/chat-input-performance-contract.mjs",
     "test:performance": "node integration/performance-contracts.mjs",
+    "test:android-startup": "node ../../tests/platform/android/startup/run.mjs",
     "test:performance:unit": "node --test support/performance/evaluator.test.mjs support/performance/reference.test.mjs plugin/standard/ui/performance-probe.test.mjs",
     "freeze:performance": "node plugin/standard/ui/freeze-performance-reference.mjs"
   },

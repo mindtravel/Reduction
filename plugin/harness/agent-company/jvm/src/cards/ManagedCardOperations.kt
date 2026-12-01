@@ -81,6 +81,7 @@ internal class ManagedCardOperations(private val cards: CardRepository, private 
                 val request = ManagedCardRequest.parse(args,op)
                 if (request == null) {
                     val action = CardAction.decode(op)
+                    if (action == CardAction.HELP) return ToolExecution(tool.help(op, policy.declaration(tool.spec)))
                     val invocation = bound.get()
                     val target = invocation?.first ?: describe(args).cardTarget
                     if (target != null) {
@@ -88,7 +89,7 @@ internal class ManagedCardOperations(private val cards: CardRepository, private 
                         val reference = target.id ?: target.path
                         commit.check(reference)
                         if (action == CardAction.GITHUB_ACTIVITY) {
-                            require(op.keySet() == setOf(action.field)) { "GitHub 刷新只接收公开仓库名" }
+                            action.requireArguments(op)
                             return refreshGithub(op.getString(action.field), catalog, target, commit, delivery)
                         }
                         return ToolExecution(tool.execute(args.put("card",reference).toString(),commit,delivery))

@@ -2,6 +2,8 @@
 
 [中文](html-components.md) · English
 
+To edit a table, read `blocks:true` for the current revision, table and cell references, and exact cell text. Use `table.cell.replace` for one cell or `table.cells.replace` for an atomic batch. After `reconcile_write`, query `table.reconcile` with the returned operation ID before deciding whether to retry. [Table protocol and receipts](../../../../../plugin/standard/cards/format/component-operations.md#表格组件协议)
+
 ## The three parts of the protocol
 
 1. **Protocol content** defines the official components, fields, and syntax. The component table and examples below are shared conventions.
@@ -80,16 +82,17 @@ For acceptance, use a card containing Chinese text, a long table, charts, images
 
 ## Desktop AI entry point
 
-`card` accepts a card name and an optional `do` object. Omitting do returns a brief directory. Express only one intent at a time; it shares the ordinary card's lock and autosave conflict checks.
+`card` accepts a card ID or full name and an optional `do` object. Omitting `do` reads the full body and its revision. Use `{"blocks":true}` to read component refs and tags, and `{"help":true}` to see the fields available under the current grant. Submit one operation at a time. Writes share the card's lock and autosave conflict checks.
 
 | Intent | do example |
 | --- | --- |
-| Append heading or paragraph | `{"text":"我的判断","style":"h2"}`; style can be omitted for ordinary paragraphs |
+| Append heading or paragraph | `{"text":"My conclusion","style":"h2"}` creates a level-two heading. Use `h3` for level three. `text` preserves literal Markdown markers, and omitting `style` creates a paragraph. Read `blocks` to confirm the saved tag |
 | Quote source text | `{"quote":"逐字引文","source":"https://example.org/document"}`; displays a clickable source domain, and Markdown preserves the original text and full link |
 | Add timeline | `{"timeline":[["周五","提出想法"],["次日","完成原型"]]}`; displayed in input order, allowing multiple events at the same time |
 | Add table or chart | `{"rows":[["订阅",80],["其他",20]],"caption":"收入","view":"share"}`; columns optional |
 | Update existing content | `{"row":"订阅","text":"25"}`; for multi-column tables specify column, and for duplicate row names specify table |
 | Change text or switch chart | `{"target":"原句","text":"新句"}` or `{"target":"收入","view":"bar"}` |
+| Change an existing component's type | Read `{"source":true}`, then submit `{"replace":"full body","revision":"revision from the read"}`. Text edits using `ref` or `target` keep the original component type |
 | Insert link | `{"url":"/home/mindtravel/Reduction/docs/dev/maintenance/HANDOFF.md","text":"交接文档"}` |
 | Mount original file, insert media | `{"attach":"绝对路径"}`, or `{"media":"绝对路径或已挂文件名","caption":"图注"}` |
 | View attachments, read, export | `{"attachments":true}`, `{"read":"报告.csv"}`, `{"export":"pdf"}` |

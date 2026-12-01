@@ -117,10 +117,12 @@ class AppCore private constructor(context: Context) {
     internal val audioSessions = AndroidAudioSessionCoordinator()
     val devices = com.mindtravel.reduction.hardware.audio.AndroidDeviceProviders(context,packages,audioSessions)
     private val personalStore = context.filesDir.let { directory ->
-        com.mindtravel.reduction.core.card.openPersonalLibrary(directory) { AndroidLedger(File(directory, "personal.sqlite3")) }
+        startupPhase("personalLibrary") {
+            com.mindtravel.reduction.core.card.openPersonalLibrary(directory) { AndroidLedger(File(directory, "personal.sqlite3")) }
+        }
     }
     val librarySettings = com.mindtravel.reduction.core.settings.LibrarySettings(personalStore)
-    val settingsRepository = SettingsRepository(context, librarySettings)
+    val settingsRepository = startupPhase("settings") { SettingsRepository(context, librarySettings) }
     private val mika = MikaPhoneSettings(settingsRepository, scope)
     init { packages.bindLibrary(librarySettings) }
     val cardRepository = CardRepository(personalStore, File(context.filesDir, ".cards-render"))
@@ -151,9 +153,19 @@ class AppCore private constructor(context: Context) {
     private val pcGateway: PcGateway = accountComputer
     private val recordings = RecordingArchive(File(context.filesDir, "recordings"))
     /** The author's private log: exchanges, the audio of each, and what the app did. */
-    val diagnosticLog = com.mindtravel.reduction.diagnostics.DiagnosticLog.configure(File(context.filesDir, "diagnostics"),
-        build = javaClass.getResourceAsStream("/reduction-source-version.txt")?.bufferedReader()?.use { it.readText().trim() } ?: "unknown",
-        warning = { warning -> ui.onError("diagnostic-storage", warning.optString("message", "诊断日志空间不足或保存失败，请迁移日志目录；已有记录不会自动删除。")) })
+    val diagnosticLog = startupPhase("diagnostics") {
+        com.mindtravel.reduction.diagnostics.DiagnosticLog.configure(
+            File(context.filesDir, "diagnostics"),
+            build = javaClass.getResourceAsStream("/reduction-source-version.txt")?.bufferedReader()?.use { it.readText().trim() } ?: "unknown",
+            recoveryExecutor = java.util.concurrent.Executor { recovery ->
+                kotlin.concurrent.thread(isDaemon = true, name = "diagnostic-history") {
+                    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                    startupPhase("diagnosticHistory") { recovery.run() }
+                }
+            },
+            warning = { warning -> ui.onError("diagnostic-storage", warning.optString("message", "诊断日志空间不足或保存失败，请迁移日志目录；已有记录不会自动删除。")) }
+        )
+    }
     val personalLog = com.mindtravel.reduction.core.journal.PersonalLog(File(context.filesDir, "personal-log"))
 
     // ── models ──────────────────────────────────────────────────────────────
@@ -544,7 +556,7 @@ class AppCore private constructor(context: Context) {
             writeMemos()
             ui.onMemosChanged()
         }
-        writeMemos()
+        startupPhase("memo") { writeMemos() }
         // A change made on the card is the user's own: the to-dos are read again afterwards.
         cardRepository.onChange = { name ->
             cardOverlay.onCardChanged(name)
@@ -555,7 +567,7 @@ class AppCore private constructor(context: Context) {
         }
         audioSessions.permissionAllowed = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
-        mediaButtons.start()
+        startupPhase("mediaButtons") { mediaButtons.start() }
         appearance.onChange = {
             mainHandler.post {
                 val snapshot = appearance.export()
@@ -570,9 +582,9 @@ class AppCore private constructor(context: Context) {
         settingsRepository.onPcProfileChanged = { pc.profileChanged(); phoneSync.pcProfileChanged() }
         personalStore.observe(phoneSync::changed)
         pc.onConnectionReady = phoneSync::changed
-        phoneSync.start()
+        startupPhase("phoneSyncSchedule") { phoneSync.start() }
         WakeWordBus.clipSink = { wav, keyword -> recordings.keep("wake", wav, keyword) }
-        spokenCues.prepare()
+        startupPhase("spokenCuesSchedule") { spokenCues.prepare() }
         Logs.add("Core started")
     }
 

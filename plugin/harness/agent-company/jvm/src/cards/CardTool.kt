@@ -2,6 +2,7 @@ package com.mindtravel.reduction.desktop
 
 import com.mindtravel.reduction.card.CardComponents.revision
 import com.mindtravel.reduction.card.CardExportRoutes
+import com.mindtravel.reduction.card.cardTextStyles
 
 import com.mindtravel.reduction.personal.lifecycleRevision
 import com.mindtravel.reduction.feature.chat.data.path
@@ -10,11 +11,13 @@ import com.mindtravel.reduction.model.chat.JsonType
 import com.mindtravel.reduction.core.settings.AppSettings
 import com.mindtravel.reduction.feature.chat.data.CardRepository
 import com.mindtravel.reduction.core.tool.ChatTool
+import com.mindtravel.reduction.core.tool.ToolProblem
+import com.mindtravel.reduction.card.CardTableProblem
+import com.mindtravel.reduction.card.CardComponents
 import com.mindtravel.reduction.model.chat.ChatImage
 import com.mindtravel.reduction.model.chat.ToolParam
 import com.mindtravel.reduction.model.chat.ToolSpec
 import com.mindtravel.reduction.feature.chat.model.tools.cardOperation
-import com.mindtravel.reduction.feature.chat.model.tools.CARD_COMPONENT_GUIDE
 import com.mindtravel.reduction.desktop.CardAction.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -34,43 +37,93 @@ class CardTool(private val cards: CardRepository, private val files: CardFiles, 
 
     private val baseSpec = ToolSpec("card", "读完整 CARD 源码与版本号，按组件编辑，查看同版本渲染图。", listOf(
         ToolParam("card", "卡片 ID 或用于查找的全名；列目录时可省略", required=!libraryEditing),
-        ToolParam("do", "操作字段都放入 do 对象。省略 do 读全文。私人标注用 {\"note\":\"唯一原文\"}；看自己的卡用 {\"render\":true,\"view\":\"author\"}；看公开效果用 {\"render\":true}。长图用 page 翻页。{help:true} 查看组件写法；{blocks:true} 取编辑位置。", false, jsonType = JsonType.Object, fields=listOf(
+        ToolParam("do", "每次提交一种操作，字段都放入 do。省略 do 读取完整正文及版本。用 {\"blocks\":true} 读取组件的 ref 和 tag。用 {\"help\":true} 查看当前工具用法。", false, jsonType = JsonType.Object, fields=listOf(
             ToolParam("comment","写入新的批注正文；可用 quote 选中唯一段落，或用 pdf 与 page 标注附件原页",false),
-            ToolParam("quote","被批注的卡片原文，或 PDF 页上的摘录",false),
+            ToolParam("quote","新增引用时传原文，并在 source 中提供完整 HTTPS 链接。配合 comment 时用它定位原文或记录 PDF 页摘录。",false),
             ToolParam("pdf","本卡有多个 PDF 时，用附件名或编号指定要批注的版本",false),
+            ToolParam("page","操作指定的页码，从 1 开始。",false,jsonType=JsonType.Integer),
             ToolParam("note","要标为私人标注的现有单行原文。转换 {note:原文} 时只传括号内的原文，不带 note:。",false),
+            ToolParam("date","将唯一、尚未标注的单行原文标为日期",false),
             ToolParam("private","与当前 ref 一起设置完整组件隐私；true 包裹，false 仅解除所选私密容器",false,jsonType=JsonType.Boolean),
             ToolParam("components","新建私密组的子组件数组。每项有 type；media 使用本卡附件 id；private 可继续含 components。",false,jsonType=JsonType.Array,items=JsonType.Object),
-            ToolParam("ref","组件引用。block.move 用 ref 指定源组件，可与 note 同传以限定标注范围。先用 blocks 取当前 ref。",false),
+            ToolParam("ref","先用 blocks 取得当前组件引用。与 text、note、view 合用时定位编辑对象。block.move 用 ref 指定要移动的组件。",false),
             ToolParam("move","移动已有独立组件：先用 {blocks:true} 取当前 ref，再用 {move:源ref,at:{after:目标ref}} 或 before。新增图片才用 media。",false),
-            ToolParam("at","插入位置。先用 {blocks:true} 取得当前 ref。例：{\"media\":\"图片编号\",\"at\":{\"after\":\"当前ref\"}}。before 和 after 只选一个。",false,jsonType = JsonType.Object,fields=listOf(
+            ToolParam("at","先用 blocks 读取当前 ref。before 和 after 只选一个。新增组件可省略 at 并追加到末尾。",false,jsonType = JsonType.Object,fields=listOf(
                 ToolParam("before","插在此组件前",false), ToolParam("after","插在此组件后",false)
             )),
-            ToolParam("blocks","true 获取当前组件引用",false,jsonType = JsonType.Boolean),
-            ToolParam("render","true 查看渲染图",false,jsonType = JsonType.Boolean),
-            ToolParam("view","渲染时 author 含私人标注，public 为公开画面；编辑表格时可取 table、share、bar。",false)
+            ToolParam("blocks","修改表格时第一步传 true：返回表格专用 revision、tableRef、列名、每格 cellRef 和完整原文 text。",false,jsonType = JsonType.Boolean),
+            ToolParam("render","true 查看渲染图。可用 revision 核对正文版本，用 view 选择画面，用 page 翻页。",false,jsonType = JsonType.Boolean),
+            ToolParam("view","用于选择操作的显示方式。render 默认 public，author 含私人标注。",false)
         ) + if(libraryEditing)listOf(
-            ToolParam("export","导出卡片",false,CardExportRoutes.formats(CardExportRoutes.Host.WINDOWS)),
-            ToolParam("source","true 读取完整 CARD 正文及其版本",false,jsonType=JsonType.Boolean),
+            ToolParam("export","导出卡片。导出 PNG 时可用 page 选择一个分片。",false,CardExportRoutes.formats(CardExportRoutes.Host.WINDOWS)),
+            ToolParam("source","单独传 true 读取完整 CARD 正文及版本。与 quote 同传时是 HTTPS 来源链接。" +
+                (if (sources != null) "与 import 或 importMarkdown 同传时是挂载目录名。" else ""),false,
+                jsonType=JsonType.Boolean,otherTypes=listOf(JsonType.Text)),
             ToolParam("deliver","true 将指定现有卡片的链接与当前版本交付给 Assistant。成功写入的卡片自动列入交付。",false,jsonType=JsonType.Boolean),
             ToolParam("help","true 查看完整组件编辑方法",false,jsonType=JsonType.Boolean),
             ToolParam("attachments","true 列出这张卡的附件",false,jsonType=JsonType.Boolean),
             ToolParam("read","读取指定附件",false),ToolParam("attach","挂载工作区内的文件",false),
+            ToolParam("import","从已授权的挂载目录复制文件为附件。可用 source 选择挂载目录名。",false),
+            ToolParam("importMarkdown","从已授权的挂载目录读取 Markdown 文件并导入正文。可用 source 选择挂载目录名。",false),
             ToolParam("list","true 列出卡片名，folder 可限定目录",false,jsonType=JsonType.Boolean),
             ToolParam("folder","逻辑目录",false),
             ToolParam("create","新卡的完整 HTML 或 Markdown 正文",false),
-            ToolParam("replace","替换整卡的 HTML 或 Markdown 正文，需要当前 revision",false),
+            ToolParam("replace","替换整卡的 HTML 或 Markdown 正文，需要 source 返回的当前 revision。",false),
             ToolParam("githubActivity","公开仓库 owner/repo。须启用 github_repository；将全部 Issue 和 PR 写入命名卡或按 ID 刷新同一卡的自动区，保留手写内容。",false),
-            ToolParam("action","card.move 移动或改名，card.delete 放入回收保留区，card.restore 以删除凭据恢复；block.move 仅移动卡内组件",false,choices=listOf("card.move","card.delete","card.restore","block.move")),
+            ToolParam("action","表格先读 blocks。单格用 table.cell.replace，批量用 table.cells.replace，提交未知用 table.reconcile 查询。整卡移动或删除传 lifecycleRevision，块移动用 block.move。",false,
+                choices=cardLifecycleActions.toList()+"block.move"+CardTableProtocol.actions),
+            ToolParam("tableRef","从 blocks 的表格条目原样复制。",false),
+            ToolParam("cellRef","从该表 rows 的单元格复制，代替 row 和 column。",false),
+            ToolParam("changes","同一表格的原子批量替换。每项含 cellRef 或 row+column，以及 old 和 text。",false,jsonType=JsonType.Array,items=JsonType.Object),
+            ToolParam("operationId","写入回执或 reconcile_write 返回的操作编号；table.reconcile 只读取本卡的提交记录。",false),
             ToolParam("from","可选，源卡当前规范全名",false),
             ToolParam("to","移动的目标完整卡名（含目录）；恢复省略表示恢复原路径",false),
             ToolParam("trashId","恢复需要删除动作返回的这一份删除凭据",false),
-            ToolParam("revision","替换正文使用 source.revision，移动或删除使用 source.lifecycleRevision",false),
-            ToolParam("text","文本内容或替换内容",false),ToolParam("target","唯一的原文片段",false),
-            ToolParam("media","已有媒体编号或附件名",false),ToolParam("caption","图注",false)
-        ) else emptyList())
-    ))
+            ToolParam("revision","表格写入复制 blocks 返回的 revision；整卡内容替换复制 source 的 revision；生命周期操作使用 lifecycleRevision。",false),
+            ToolParam("text","组件文字和替换文字均按纯文本保存，包括 Markdown 井号。新增段落可省略 style。写入标题时用 style 指定级别。",false),
+            ToolParam("style","新增 text 组件的样式。二级标题用 {\"text\":\"小标题\",\"style\":\"h2\"}，三级标题用 h3。写入后用 blocks 核对 tag。routine 用于合写 API 开销、开源说明和仓库链接。ref 或 target 只改原组件内容，改变已有组件类型需读取 source 和 revision 后用 replace。",false,choices=cardTextStyles),
+            ToolParam("target","唯一匹配的原文片段或组件标签。与 text 同传修改文字，与 view 同传切换表格样式 table、share 或 bar。",false),
+            ToolParam("old","表格操作要求完整、精确的单元格当前 text，可为空字符串。其他组件的 ref + old 可替换唯一原文片段。",false),
+            ToolParam("media","本卡已有附件编号或文件名，也可传工作区内绝对路径并导入为附件。",false),
+            ToolParam("caption","媒体图注或表格标题",false),
+            ToolParam("svg","自包含的静态 SVG 源码",false),
+            ToolParam("timeline","时间轴事件数组。每项为 [时间文字, 事件文字]，按传入顺序展示。",false,
+                jsonType=JsonType.Array,items=JsonType.Array),
+            ToolParam("rows","表格数据的二维数组。各行列数一致，单元格为文字或数字。可用 view 选择 table、share 或 bar。",false,
+                jsonType=JsonType.Array,items=JsonType.Array),
+            ToolParam("columns","表头数组。元素为文字或数字，个数与 rows 的列数一致。",false,
+                jsonType=JsonType.Array,items=JsonType.Text,otherItemTypes=listOf(JsonType.Number)),
+            ToolParam("row","table.cell.replace 使用从 1 开始的表体行号。旧协议支持行标签。",false,otherTypes=listOf(JsonType.Integer)),
+            ToolParam("table","用表格标题定位要修改的行",false),
+            ToolParam("column","唯一表头名称或从 1 开始的列号。",false,otherTypes=listOf(JsonType.Integer)),
+            ToolParam("url","要插入的 HTTPS 链接或本机绝对路径。与 text 同传以指定显示文字。",false)
+        ).filterNot { sources == null && it.name in setOf(IMPORT.field, IMPORT_MARKDOWN.field) } else emptyList())
+    ).map { if (it.name=="do" && libraryEditing) CardTableProtocol.project(it,cardLifecycleActions.toList()+"block.move"+CardTableProtocol.actions) else it })
 
+    init {
+        if (libraryEditing) {
+            val available = CardAction.entries.filterNot { sources == null && it in setOf(IMPORT, IMPORT_MARKDOWN) }
+            val expected = available.flatMap { it.modelArguments() }.toSet() + MOVE.field
+            val actual = baseSpec.parameters.single { it.name == "do" }.fields.map { it.name }.toSet()
+            check(expected == actual) { "CARD 声明与操作字段不一致。缺失 ${expected - actual}，多余 ${actual - expected}" }
+        }
+    }
+
+    internal fun help(op: JSONObject, declaration: ToolSpec = spec): String {
+        HELP.requireArguments(op)
+        val schema = declaration.parameters.single { it.name == "do" }
+        return buildString {
+            appendLine(schema.description)
+            if (schema.fields.any { it.name=="changes" }) {
+                appendLine("""表格：先读 {"blocks":true}，复制 tableRef、revision、cellRef 和完整 text。例 {"action":"table.cell.replace","tableRef":"…","row":2,"column":"负责人","old":"李","text":"王","revision":"…"}。批量使用 table.cells.replace + changes。遇到 version_conflict 或 old_mismatch 先重读，勿盲试。""")
+            }
+            for (field in schema.fields) {
+                append("- ").append(field.name).append(' ').append(field.description)
+                if (field.choices.isNotEmpty()) append(" 可选值 ").append(field.choices.joinToString("、")).append('。')
+                appendLine()
+            }
+        }.trimEnd()
+    }
 
     internal fun pdfAttachment(name:String, selector:String?): PdfSource {
         require(libraryEditing && cards.document(name) != null) { "卡片不存在" }
@@ -107,8 +160,9 @@ class CardTool(private val cards: CardRepository, private val files: CardFiles, 
         } else raw
         val action = CardAction.decode(op)
         require(action !in setOf(CARD_MOVE,CARD_DELETE,CARD_RESTORE,RENAME,DELETE)) { "整卡移动、删除和恢复需要通过已授权的工作区执行" }
+        action.requireArguments(op)
         if (action == DELIVER) {
-            require(libraryEditing && delivery != null && op.keySet()==setOf("deliver") && op.getBoolean("deliver"))
+            require(libraryEditing && delivery != null && op.getBoolean("deliver"))
             val row = requireNotNull(cards.resolve(name)) { "卡片不存在" }
             val card = cards.deliverySnapshot(row.id.value)
             commit?.check(row.id.value)
@@ -116,7 +170,7 @@ class CardTool(private val cards: CardRepository, private val files: CardFiles, 
             return card.receipt.toString()
         }
         if (action == CREATE) {
-            require(libraryEditing && op.keySet() == setOf("create"))
+            require(libraryEditing)
             val path = requireNotNull(CardRepository.cleanName(name))
             cards.agentEditable(path,creatingDraft=true)
             val document = com.mindtravel.reduction.feature.chat.data.CardDocument.from(op.getString("create"))
@@ -136,10 +190,8 @@ class CardTool(private val cards: CardRepository, private val files: CardFiles, 
 
     private fun operate(name:String,op:JSONObject,action:CardAction,commit:CardCommit?):String {
         val request = JSONObject().put("card", name)
-        val keys = op.keySet()
         if(action.effect == CardEffect.EDIT)com.mindtravel.reduction.feature.chat.data.WorkflowPromptCards.requireAgentEditable(cards.pathOf(name),creatingDraft=op.has("create"))
         if(op.has("rename"))com.mindtravel.reduction.feature.chat.data.WorkflowPromptCards.requireAgentEditable(op.getString("rename"))
-        fun only(vararg fields: String) = require(fields.toSet().containsAll(keys)) { "操作含多余字段，请每次指定一种意图" }
         fun scopedFile(path:String):File {
             val source=File(path)
             if(libraryRoot==null)return source
@@ -175,7 +227,7 @@ class CardTool(private val cards: CardRepository, private val files: CardFiles, 
         }
         if(action == LIST){
             require(libraryEditing)
-            only("list","folder");require(op.getBoolean("list"))
+            require(op.getBoolean("list"))
             val folder=op.optString("folder").trimEnd('/')
             val personalCards = cards.list().filter { card ->
                 !cards.isProgramCard(card.id) && (folder.isEmpty() || card.name.startsWith("$folder/"))
@@ -185,7 +237,6 @@ class CardTool(private val cards: CardRepository, private val files: CardFiles, 
         require(name.isNotBlank()) { "请指定卡片名" }
         if (action == REPLACE) return synchronized(cards) {
             require(libraryEditing && !cards.isProgramCard(name))
-            only("replace","revision")
             val target = CardWriteTarget.read(cards,name)
             val current = requireNotNull(target.source)
             if (revision(current) != op.getString("revision")) throw com.mindtravel.reduction.core.tool.ToolProblem("version_conflict","正文已变化，请重新读取")
@@ -196,26 +247,20 @@ class CardTool(private val cards: CardRepository, private val files: CardFiles, 
         return when (action) {
             DELIVER, LIST, CREATE, REPLACE, GITHUB_ACTIVITY, RENAME, DELETE, CARD_MOVE, CARD_DELETE, CARD_RESTORE -> error("Operation already dispatched: $action")
             MOVE -> {
-                only("move","at")
                 require(op.optJSONObject("at") != null) { "移动需要 at:{after:ref} 或 at:{before:ref}" }
                 update(op)
             }
-            PRIVATE -> { only("ref","private"); require(op.has("ref")); update(op) }
+            PRIVATE -> { require(op.has("ref")); update(op) }
             COMPONENTS -> {
-                only("components","at")
                 update(JSONObject().put("type","private").put("components",op.getJSONArray("components")))
             }
-            HELP -> {
-                only("help")
-                val formats = CardExportRoutes.formats(CardExportRoutes.Host.WINDOWS).joinToString("/")
-                CARD_COMPONENT_GUIDE + " 编辑用 {target,text} 或 {ref,old,text}，插入用 at:{after:当前ref} 或 at:{before:当前ref}，省略 at 追加到末尾。移动已有组件用 {action:block.move,ref:源ref,at:{after:目标ref}}，移动整卡用 {action:card.move,to:新全名,revision:lifecycleRevision}。先读 blocks，以附件 ID 和图注辨认图片。隐私包裹或单层解除用 {ref,private:true/false}；新建私密组用 {components:[{type:text,text:私密说明},{type:media,id:本卡附件ID}]}。批注 {comment,quote?}，PDF 页批注 {pdf,page,comment,quote?}。新增私人标注 {note}；限定组件用 {ref,note}，原文须逐字匹配；修改可用 {target:私人标注内唯一原文,text:替换文字}。附件 {attachments:true}，导出 {export:$formats}。"
-            }
-            BLOCKS -> { only("blocks"); blocks.execute(request.toString()) }
+            HELP -> help(op)
+            BLOCKS -> blocks.execute(request.toString())
+            TABLE_CELL, TABLE_BATCH, TABLE_RECONCILE -> tableOperation(name,op,action,commit)
             COMMENT -> synchronized(cards) {
                 val target = CardWriteTarget.read(cards,name)
                 val source = requireNotNull(target.content)
                 val edited = if (op.has("pdf") || op.has("page")) {
-                    only("pdf","page","quote","comment")
                     val pdf = pdfAttachment(name,op.optString("pdf").ifEmpty { null })
                     val page = op.opt("page")
                     require(page is Int && page > 0)
@@ -227,7 +272,7 @@ class CardTool(private val cards: CardRepository, private val files: CardFiles, 
                 "已保存批注"
             }
             NOTE, DATE -> if (action == NOTE && op.has("ref")) {
-                only("ref","note"); update(op)
+                update(op)
             } else synchronized(cards) {
                 val target = CardWriteTarget.read(cards,name)
                 val source = requireNotNull(target.content)
@@ -235,18 +280,30 @@ class CardTool(private val cards: CardRepository, private val files: CardFiles, 
                 check(commit.save(cards,target,edited) == "saved") { "程序生成的卡片只读或正文已变化" }
                 "已保存"
             }
-            SHARE -> { only("share"); require(op.getBoolean("share")); JSONArray("["+fileAction("export","format","html")+"]").getString(0) }
+            SHARE -> { require(op.getBoolean("share")); JSONArray("["+fileAction("export","format","html")+"]").getString(0) }
             SOURCE, RENDER -> {
                 val row = cards.resolve(name)
                 val source = row?.document ?: cards.document(name) ?: throw com.mindtravel.reduction.core.tool.ToolProblem("not_found","卡片不存在")
                 val revision = revision(source)
-                if (op.has("source")) {
-                    only("source")
+                if (action == SOURCE) {
                     require(op.getBoolean("source"))
                     JSONObject().put("id",name).put("name",row?.path ?: cards.pathOf(name))
-                        .put("revision",revision).put("source",source).put("lifecycleRevision",row?.lifecycleRevision()).toString()
+                        .put("revision",revision).put("source",source).put("lifecycleRevision",row?.lifecycleRevision()).apply {
+                            if (row!=null && (source.contains("<table",ignoreCase=true) || '|' in source)) {
+                                val html=com.mindtravel.reduction.feature.chat.data.CardDocument.from(source)
+                                if (html.contains("<table",ignoreCase=true)) {
+                                    try {
+                                        val directory=blocks.directory(html,row.id.value,row.lifecycleRevision())
+                                        val tables=directory.getJSONArray("blocks").objects().filter { it.has("tableRef") }
+                                        if (tables.isNotEmpty()) put("tableDirectory",JSONObject()
+                                            .put("revision",directory.getString("revision")).put("tables",JSONArray(tables)))
+                                    } catch (_:IllegalArgumentException) {
+                                        put("tableDirectoryError","无法解析组件目录，请核对当前 HTML 结构。")
+                                    }
+                                }
+                            }
+                        }.toString()
                 } else synchronized(cards) {
-                    only("render","revision","page","view")
                     require(op.getBoolean("render") && op.optString("revision",revision) == revision && cards.document(name) == source) { "正文版本已变化，请重新读取" }
                     val page = op.optInt("page",1)
                     require(page > 0) { "page 从 1 开始" }
@@ -260,7 +317,7 @@ class CardTool(private val cards: CardRepository, private val files: CardFiles, 
             }
             EXPORT -> {
                 val format = CardExportRoutes.requireFor(op.getString("export"), CardExportRoutes.Host.WINDOWS).id
-                if (format == "png") only("export","page") else only("export")
+                require(format == "png" || !op.has("page")) { "page 只用于 PNG 导出" }
                 val page = op.optInt("page",1)
                 require(page > 0) { "page 从 1 开始" }
                 val (path, copied) = files.exportToClipboard(settings, name, format, commit)
@@ -271,9 +328,8 @@ class CardTool(private val cards: CardRepository, private val files: CardFiles, 
                     "$path（画面 $page/$count）"
                 }
             }
-            ATTACHMENTS -> { only("attachments"); require(op.getBoolean("attachments")); JSONArray(entries().keys.toList()).toString() }
+            ATTACHMENTS -> { require(op.getBoolean("attachments")); JSONArray(entries().keys.toList()).toString() }
             READ -> {
-                only("read")
                 val result = fileAction("read","id",resolve(op.getString("read")).getString("id"))
                 images = storage.pictures()
                 val meta = runCatching { JSONObject(result) }.getOrNull()
@@ -281,7 +337,6 @@ class CardTool(private val cards: CardRepository, private val files: CardFiles, 
             }
             IMPORT, IMPORT_MARKDOWN -> {
                 val key = if (op.has("importMarkdown")) "importMarkdown" else "import"
-                only(key,"source")
                 val mounts = requireNotNull(sources) { "未配置目录挂载" }
                 val folders = JSONArray(mounts.folders())
                 val folder = if (op.has("source")) op.getString("source") else
@@ -302,13 +357,11 @@ class CardTool(private val cards: CardRepository, private val files: CardFiles, 
                     "已挂载"
                 }
             }
-            ATTACH -> { only("attach"); synchronized(cards) { require(!cards.isProgramCard(name)) { "这是程序生成的只读卡片" };fileAction("import","path",op.getString("attach")) }; "已挂载" }
+            ATTACH -> { synchronized(cards) { require(!cards.isProgramCard(name)) { "这是程序生成的只读卡片" };fileAction("import","path",op.getString("attach")) }; "已挂载" }
             SVG -> {
-                only("svg","at")
                 update(JSONObject().put("type","svg").put("svg",op.getString("svg")))
             }
             MEDIA -> cards.batch {
-                only("media","caption","at")
                 val value = op.getString("media")
                 val imported = File(value).isAbsolute || Regex("""^[A-Za-z]:[\\/].*""").matches(value)
                 val id = when {
@@ -318,13 +371,47 @@ class CardTool(private val cards: CardRepository, private val files: CardFiles, 
                 }
                 update(JSONObject().put("type","media").put("id",id).put("caption",op.optString("caption")))
             }
-            ROW -> { only("row","table","column","text"); update(op) }
-            REF, TARGET -> { only(if(op.has("target")) "target" else "ref","text","view","old"); update(op) }
-            QUOTE -> { only("quote","source","at"); update(op.put("type","quote")) }
-            TIMELINE -> { only("timeline","at"); update(op.put("type","timeline")) }
-            ROWS -> { only("rows","columns","caption","view","at"); update(op.put("type","table")) }
-            URL -> { only("url","text","at"); update(op.put("type","link")) }
-            TEXT -> { only("text","style","at"); update(op.put("type","text")) }
+            ROW, REF, TARGET -> update(op)
+            QUOTE -> update(op.put("type","quote"))
+            TIMELINE -> update(op.put("type","timeline"))
+            ROWS -> update(op.put("type","table"))
+            URL -> update(op.put("type","link"))
+            TEXT -> update(op.put("type","text"))
+        }
+    }
+    private fun tableOperation(name:String, op:JSONObject, action:CardAction, commit:CardCommit?):String {
+        require(libraryEditing) { "当前入口未开放表格协议" }
+        CardTableProtocol.validate(op)
+        val card = cards.resolve(name) ?: throw ToolProblem("not_found","卡片不存在")
+        val id = card.id.value
+        if (action == TABLE_RECONCILE) {
+            val token = op.getString("operationId")
+            return cards.cardTransaction {
+                val receipt = tableEditReceipt(id,token)
+                JSONObject().put("operationId",token).put("status",if(receipt!=null) "confirmed" else "no_receipt")
+                    .put("receipt",receipt).put("next",if(receipt!=null) "已提交；需要当前值时读取 blocks。" else "先读 blocks 核对当前原值和版本；相同请求可安全重发。").toString()
+            }
+        }
+        val token = CardTableProtocol.operationId(id,op)
+        return cards.batch {
+            commit?.beforeWrite()
+            commit?.check(id)
+            val receipt = cards.cardTransaction {
+                retryableCardWrite("table:$id:$token",JSONArray().put(token)) {
+                    val target = CardWriteTarget.read(cards,id)
+                    if (target.revision != op.getString("revision")) throw ToolProblem("version_conflict","表格版本已变化，请重新读取 blocks。")
+                    val source = requireNotNull(target.content)
+                    val change = JSONObject(op.toString()).put("revision",revision(source))
+                    val result = try {
+                        CardComponents.apply(JSONObject().put("source",source).put("cardId",id).put("change",change))
+                    } catch (e:CardTableProblem) { throw ToolProblem(e.code,e.message.orEmpty()) }
+                    val output = result.remove("source") as String
+                    if (commit.save(cards,target,output) != "saved") throw ToolProblem("version_conflict","卡片变化，先重新读取 blocks。")
+                    result.put("status","saved").put("revision",cards.lifecycleRevision(id)).put("operationId",token).put("cardId",id)
+                }.first
+            }
+            commit?.check(id)
+            receipt.toString()
         }
     }
 }

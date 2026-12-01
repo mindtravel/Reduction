@@ -224,6 +224,10 @@ class PersonalTransaction internal constructor(private val sql: LedgerSql,
         db.rows("SELECT receipt FROM card_operations WHERE operation_id=?", operationId).singleOrNull()
             ?.let { JSONObject(it.single()) }?.takeUnless { it.has("status") }?.let { CardLifecycleReceipt.read(it) }
 
+    fun tableEditReceipt(cardId: String, token: String): JSONObject? =
+        db.rows("SELECT receipt FROM card_operations WHERE operation_id=?", "table:$cardId:$token")
+            .singleOrNull()?.let { JSONObject(it.single()) }?.takeIf { it.optString("cardId")==cardId && it.optString("operationId")==token }
+
     private fun recordCardOperation(operationId: String, request: JSONArray,
                                     readReceipt: (String) -> JSONObject = { JSONObject(it) },
                                     work: () -> JSONObject): Pair<JSONObject, Boolean> = mutation {

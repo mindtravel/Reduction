@@ -7,6 +7,7 @@ import {createHash} from 'node:crypto';
 
 const require = createRequire(new URL('../../package.json', import.meta.url));
 const switchFor = id => '[data-tool-plugin="'+id+'"] [role="switch"]';
+const chooseGroup = (page,group) => page.click('input[name="pluginGroup"][value="'+group+'"]');
 
 function launchBrowser() {
   return require('puppeteer-core').launch({
@@ -23,7 +24,7 @@ async function openTab(page, host) {
   if (await page.$eval('#settingsSheet', sheet => sheet.classList.contains('hidden'))) await page.click('#settingsBtn');
   try { await page.waitForSelector('#settings-page-tab-1',{visible:true,timeout:6000}); } catch(e) { throw Error(JSON.stringify({errors,details:await page.evaluate(()=>({sheet:document.getElementById('settingsSheet')?.className,tab:!!document.getElementById('settings-page-tab-1'),active:document.activeElement?.id}))}),{cause:e}); }
   await page.click('#settings-page-tab-1');
-  await page.waitForSelector('[data-tool-plugin="github"]',{visible:true});
+  await page.waitForSelector('[data-tool-plugin="github"]');
   assert(await page.$eval('[data-import-paper]', button => button.textContent.includes('导入')));
 }
 
@@ -33,6 +34,28 @@ async function checked(page,id,expected) {
     const selectedPrivacy = control?.closest('[data-tool-plugin]')?.dataset.kind === 'privacy' && value === 'true';
     return control && control.disabled === selectedPrivacy && control.getAttribute('aria-checked') === value;
   },{},switchFor(id),String(expected));
+}
+
+async function checkCatalogLayout(page, catalog) {
+  const ids = catalog.map(item => item.id);
+  const interaction = ['eyetrax','eyegestures','webgazer','pen-input','pen-annotation'];
+  const agents = ['mika-phone','opencode'];
+  assert.deepEqual(await page.$$eval('.catalog-switch label', nodes=>nodes.map(n=>n.textContent)), ['交互','工具','Agent']);
+  for (const [group,expected] of [
+    ['interaction',ids.filter(id=>interaction.includes(id))],
+    ['tools',ids.filter(id=>!interaction.includes(id) && !agents.includes(id))],
+    ['agent',ids.filter(id=>agents.includes(id))],
+  ]) {
+    await chooseGroup(page,group);
+    const layout = await page.evaluate(() => {
+      const visible = [...document.querySelectorAll('[data-catalog-group]')].filter(s=>s.getClientRects().length);
+      const rows = visible.flatMap(s=>[...s.querySelectorAll('.catalog-card')]).filter(r=>r.getClientRects().length);
+      const boxes = rows.map(r=>r.getBoundingClientRect());
+      return {groups:visible.map(s=>s.dataset.catalogGroup), plugins:rows.filter(r=>r.dataset.toolPlugin).map(r=>r.dataset.toolPlugin),
+        singleColumn:boxes.every((box,i)=>!i || box.top >= boxes[i-1].bottom && Math.abs(box.left-boxes[0].left)<1)};
+    });
+    assert.deepEqual(layout,{groups:[group],plugins:expected,singleColumn:true});
+  }
 }
 
 export async function verifyToolPlugins(firstHost, restart) {
@@ -50,14 +73,16 @@ export async function verifyToolPlugins(firstHost, restart) {
       ['alphaxiv','arxiv','card','github','mika-phone','opencode','pen-annotation','pen-input','zhihu']);
     assert(catalog.some(p=>p.id === 'card' && p.name === 'CARD' && p.builtIn && p.enabled));
     assert.equal(await page.$(switchFor('card')),null);
-    assert.deepEqual(await page.$$eval('[data-tool-plugin]', cards=>cards.map(card=>card.dataset.toolPlugin)),catalog.map(p=>p.id));
+    await checkCatalogLayout(page,catalog);
     for (const plugin of catalog.filter(p=>!p.builtIn)) await checked(page,plugin.id,plugin.enabled);
     assert.equal(await page.$eval('[data-tool-plugin="opencode"]',card=>card.dataset.kind),'harness');
     await checked(page,'opencode',false);
     const directories = JSON.parse(await host.call('loadSettings',[])).agentDirectories;
+    await chooseGroup(page,'agent');
     await page.click(switchFor('opencode'));
     await checked(page,'opencode',true);
     assert.equal(await state('opencode'),true);
+    await page.click('[data-tool-plugin="opencode"] summary');
     assert.deepEqual(JSON.parse(await host.call('loadSettings',[])).agentDirectories,directories);
     const sessionInput = await page.waitForSelector('[data-tool-plugin="opencode"] #opencodeSessionInput',{visible:true});
     await sessionInput.type('ses_uiFixture');
@@ -83,17 +108,21 @@ export async function verifyToolPlugins(firstHost, restart) {
       assert.equal(await state(id),true);
     }
     await checkAutoStart(page,false,false);
+    await page.click('[data-tool-plugin="pen-input"] summary');
     await page.click(autoStart);
     await checkAutoStart(page,true,false);
     await checked(page,'mika-phone',false);
+    await chooseGroup(page,'agent');
     assert.match(await page.$eval('[data-tool-plugin="mika-phone"] a',link=>link.href),/^https:\/\/github\.com\/wangzan101\/Mika\//);
     await page.click(switchFor('mika-phone'));
     await checked(page,'mika-phone',true);
     await checked(page,'redact-private',true);
+    await chooseGroup(page,'tools');
     await page.click(switchFor('block-private'));
     await checked(page,'block-private',true);
     await checked(page,'redact-private',false);
     for (const id of gazeIds) await checked(page,id,false);
+    await chooseGroup(page,'interaction');
     await page.evaluate(() => {
       window.addEventListener('reduction-plugins-updated', ({detail}) => {
         document.body.dataset.activeGaze = detail
@@ -116,6 +145,7 @@ export async function verifyToolPlugins(firstHost, restart) {
     await checked(page,'webgazer',false);
     await page.waitForSelector('[data-tool-plugin="webgazer"] .gaze-plugin-status',{hidden:true});
     assert.equal(await page.$$eval('#settings-page-1 #alphaXivSettings',nodes=>nodes.length),1);
+    await chooseGroup(page,'tools');
     await page.click('#alphaXivSettings summary');
     await page.waitForSelector('#alphaXivKey',{visible:true});
     await page.click(switchFor('zhihu'));
@@ -158,6 +188,7 @@ export async function verifyToolPlugins(firstHost, restart) {
     await checked(page,'arxiv',false);
     assert.equal(await state('arxiv'),false);
     mode='lost-auto';
+    await chooseGroup(page,'interaction');
     await page.click(autoStart);
     await checkAutoStart(page,false,false);
     assert.match(await page.$eval('[data-plugin-status]',node=>node.textContent),/M6 落笔自动启动已停用/);
@@ -168,6 +199,7 @@ export async function verifyToolPlugins(firstHost, restart) {
     host=await restart();
     const recovered=await browser.newPage();
     await openTab(recovered,host);
+    await chooseGroup(recovered,'agent');
     await checked(recovered,'opencode',true);
     assert.equal(await recovered.$eval('#opencodeSessionInput',input=>input.value),'ses_uiFixture');
     await recovered.click(switchFor('opencode'));
@@ -180,6 +212,7 @@ export async function verifyToolPlugins(firstHost, restart) {
     await checked(recovered,'zhihu',false);
     await checked(recovered,'arxiv',false);
     await checkAutoStart(recovered,true,false);
+    await chooseGroup(recovered,'interaction');
     for (const id of ['pen-input','pen-annotation']) {
       await checked(recovered,id,true);
       await recovered.click(switchFor(id));
@@ -191,11 +224,14 @@ export async function verifyToolPlugins(firstHost, restart) {
     await checked(recovered,'eyegestures',false);
     await checked(recovered,'webgazer',false);
     await checked(recovered,'block-private',true);
+    await chooseGroup(recovered,'tools');
     await recovered.click(switchFor('redact-private'));
     await checked(recovered,'redact-private',true);
+    await chooseGroup(recovered,'interaction');
     await recovered.click(switchFor('eyetrax'));
     for (const id of gazeIds) await checked(recovered,id,false);
     assert.equal(await state('zhihu'),false);
+    await chooseGroup(recovered,'tools');
     await recovered.click(switchFor('zhihu'));
     await checked(recovered,'zhihu',true);
     assert.equal(await state('zhihu'),true);
@@ -383,7 +419,8 @@ export async function verifyToolPlugins(firstHost, restart) {
     });
     await openTab(phone,host);
     assert(await phone.$eval('[data-phone-plugins]',note=>!note.hidden && note.textContent.includes('配对电脑')));
-    assert.deepEqual(await phone.$$eval('[data-tool-plugin]',cards=>cards.map(row=>row.dataset.toolPlugin)),catalog.map(p=>p.id));
+    await checkCatalogLayout(phone,catalog);
+    await chooseGroup(phone,'tools');
     assert.equal(await phone.$(switchFor('mika-phone')),null);
     assert.equal(await phone.$$eval('#settings-page-1 [role="switch"]',controls=>controls.length),2);
     await checked(phone,'redact-private',true);
@@ -398,7 +435,8 @@ export async function verifyToolPlugins(firstHost, restart) {
     const mikaRow = '[data-tool-plugin="mika-phone"]';
     const mikaSwitch = switchFor('mika-phone');
     await phone.waitForFunction(selector => document.querySelector(selector)?.disabled,{},mikaSwitch);
-    await phone.click(mikaRow+' summary');
+    await chooseGroup(phone,'agent');
+    await phone.click(mikaRow+' .plugin-config summary');
     assert.equal(await phone.$eval(mikaRow+' [name=baseUrl]',field=>field.value),defaultMika.baseUrl);
     const tokenInput = mikaRow+' [name=token]';
     await phone.type(tokenInput,'fixture-only-mika-token');
@@ -438,6 +476,7 @@ export async function verifyMikaJarLifecycle(profile, distributionLib, open) {
       const page = await browser.newPage();
       try {
         await openTab(page,host);
+        await chooseGroup(page,'agent');
         await test(host,page);
       } finally { await page.close(); }
     } finally { await host.close(); }

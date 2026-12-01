@@ -6,6 +6,21 @@
 
 ## 组件与保留边界
 
+Android 冷启动先打开当前记录器并锁定它的归属，随后可以立即持久化新事件。后台线程逐段检查历史。恢复期间健康回执的 `historyRecovery` 为 `pending`，完整性为 false；完成后才根据实际缺口给出结果。`findTraces` 在返回前补齐派生索引。首屏、首次设置按钮响应及分段计时从 Android 系统侧采集。
+
+```mermaid
+stateDiagram-v2
+    state "历史待核查" as Pending
+    state "历史核查结束" as Checked
+    state "已关闭" as Closed
+    [*] --> Pending
+    Pending --> Pending: DR01 新事件已落盘
+    Pending --> Checked: DR02 异常退出和损坏分段已核对
+    Pending --> Closed: DR03 待核查时关闭
+    Checked --> [*]
+    Closed --> [*]
+```
+
 `logging/diagnostics` 是 Android 与桌面共用的 Kotlin/JVM 组件，只依赖 JDK 与宿主提供的 JSON 实现。负责事件契约、显式上下文、脱敏、证据存储、读取和完整性核验。模型适配、业务事务、设备操作与 UI 回执由所属模块接入，诊断组件不批准操作、不改变业务结果。
 
 所有历史日志与证据继续保留。现有 v1 目录只读；新格式使用显式版本与独立存储代次。不得在启动、读取、修复或空间告警时改写、截断、搬走或删除历史原件。未知版本报不支持；不得猜测格式。

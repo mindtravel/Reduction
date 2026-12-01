@@ -3,8 +3,6 @@ package com.mindtravel.reduction.feature.chat.model.tools
 import org.json.JSONObject
 import org.json.JSONTokener
 
-const val CARD_COMPONENT_GUIDE = "段落 {text}，标题 {text,style:h1}，公众号标题后的 API 开销、开源说明和仓库链接合写一个 {text,style:routine}，截图或音视频 {media,caption?}，矢量图 {svg}，表格 {rows,columns?,caption?}，时间轴 {timeline}。标注唯一单行原文用 {date:原文} 或 {note:私人标注原文}。"
-
 /** Some model gateways quote the nested object again. Decode that transport layer once. */
 fun cardOperation(args: JSONObject): JSONObject? {
     val misplaced = args.keys().asSequence().filterNot { it in setOf("card","do","summary") }.toList()
