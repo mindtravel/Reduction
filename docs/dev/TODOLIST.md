@@ -25,6 +25,7 @@ DSH-01 的接入点、状态图及待验证的原生启动限制见 [DSH Harness
 - [ ] **DSH-02 确定 MCP 接法。** 核对选定版本的 DSH 是否有 MCP 配置和按会话隔离能力，记录实际实现和版本。具备能力时复用 profile 配置。确需适配时，`reduction-playwright` TS 插件只启动锁定版本的 `@playwright/mcp`、转发 stdio 工具并回收进程。DSH 提供浏览器，Kotlin SuperAgent core 保持独立。
 - [ ] **DSH-03 工具暴露与权限。** worker preset 声明 `browser_snapshot`、`browser_navigate`、`browser_click`、`browser_type`、`browser_press_key`、`browser_wait_for` 所需能力。工具名以锁定版本的 `tools/list` 为准，逐一核对。验证 main Session、Assistant、禁用工具的 Worker 均无法列出或直接调用浏览器工具。沿用工作区授权、目标地址和文件范围约束，网页内容作为外部数据处理。
 - [ ] **DSH-04 Assignment 浏览器隔离。** 每个 Assignment 拥有独立、默认临时的 browser context。两个 Ticket 和同 Ticket 的不同 Assignment 不共享 Cookie、localStorage 或登录态。重试开新上下文，Assignment 终止和 Ticket 结束回收各自资源，宿主重启或授权撤销后清理遗留进程。用真实 MCP 进程读回隔离证据，覆盖正常完成、超时、取消和崩溃。优先系统 Chrome/Edge，平台安装包不强带第二份 Chromium。
+  - `plugin/harness/dsh/browser/profile.test.mjs` 用真实 Playwright MCP 在 Windows Edge 和 WSL Chrome 各通过一轮。使用受控 Worker 与 Assignment 记录核对浏览器存储隔离、越界跳转、撤权、重试及 MCP 子进程退出。真实 DSH 派工的生命周期验收仍待完成。本机回执为 `dsh-rpc/playwright-assignment-edge-drive.log` 和 `dsh-rpc/playwright-assignment-wsl.log`。
 - [ ] **DSH-05 端到端。** 通过 DshHarness 从 Assistant 提交公开资料任务，验证 Worker 使用 MCP 查阅指定来源，产出报告回到同一对话。测试两种 harness 的选择、恢复及结果互不串写。首批范围为浏览器工具，Windows UIA 与 Android Accessibility 留待单独需求。
 
 ## 3. 模块和平台边界
@@ -40,7 +41,7 @@ DSH-01 的接入点、状态图及待验证的原生启动限制见 [DSH Harness
 ## 4. 本地开发、预览与发版
 
 - [x] **DEV-01 分支与文档。** Android debug 构建、设备选择、配对联调与交接规范已写入中英文开发说明。本地三条旧发布分支已清理，原工作树固定在原提交，远端原有分支和提交已比对。
-- [ ] **DEV-02 Android 原生本机验证。** 在独立工作树校验工具链与语音模型/AAR。在 Windows 的冻结源码快照中已跑通 `:platform:android:testDebugUnitTest`、`:platform:android:lintDebug` 和 `:platform:android:assembleDebug`。剩余设备端验证需用明确选定的测试设备安装独立 debug 应用，记录包摘要及受影响的配对、冷启动、语音和 WebView 实测。 [本地 Android 规范](DEVELOPMENT.md#本地-android-开发)
+- [x] **DEV-02 Android 原生本机验证。** Windows 冻结快照通过 debug 单测、lint 和组装，独立测试模拟器 ReductionDev02（emulator-5588）安装同一 APK（SHA-256 `c01c71e81fd7f0f93a19e5d6b597dd2da15300471573b1b7e2c3bf4bd3c52d40`）。冷启动 2276 ms，WebView 124 通过缩放和卡片编辑回读。AudioRecord 从唤醒切到会话时只使用一个录音器。加密配对、双向原件、断线补送和重启去重均已验证。测试模拟器已关闭。回执在本机验收目录 `android-dev-verification-20261202` 的 `android-verified.json` 和 `device-5588/summary.json`。 [本地 Android 规范](DEVELOPMENT.md#本地-android-开发)
 - [ ] **DEV-03 固定预览。** 沿用统一入口与 `127.0.0.1:18881`，记录源码身份。核对同一窗口的前端热刷新、原生构建后同端口更新、构建失败保留上次可用版本、保留原预览数据及工作区隔离。
 - [ ] **DEV-04 审核与推送。** 短期任务按可独立验证的提交推送。纯移动、行为修复、发版工具分别可审。同一个文件由单一负责人修改，集成候选每次刷新前像并验证并行的主树改动。原有远端分支按用户指定的范围维护。每次推送检查提交内容、目标引用和远端回读。
 - [ ] **DEV-05 异步候选与发版。** 预览验收同一源码候选后再进入集成。用现有 `internal`、`prepare`、`promote` 入口，沿用同一候选摘要、真实 Orca/并发回执及渠道规则。下一批开发在独立工作树继续。正式渠道切换按用户授权执行。 [标准发版流程](release-workflow.md)
