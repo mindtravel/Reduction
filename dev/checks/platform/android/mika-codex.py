@@ -225,7 +225,9 @@ Get-CimInstance Win32_Process -Filter "Name = '$name'" | Where-Object {
                 item = event["item"]
                 if item.get("type") == "agent_message":
                     message = item.get("text")
-                elif item.get("type") not in ("reasoning", "plan"):
+                # Codex can complete normally after reporting a WebSocket-to-HTTPS fallback.
+                # Error items report diagnostics; the final message, usage and exit status still gate success.
+                elif item.get("type") not in ("reasoning", "plan", "error"):
                     raise BackendError("Codex attempted a host action instead of returning a model decision")
             if returncode or usage is None or not message:
                 raise BackendError("Codex did not complete a structured inference turn (exit %d)" % returncode)

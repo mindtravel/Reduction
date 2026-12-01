@@ -1,5 +1,16 @@
 # Android 真机与皮肤回归
 
+## Mika 模拟器验收
+
+在 Windows 电脑上，从 WSL 的仓库根目录运行。配置文件指向已经准备好的独立 `ReductionMikaQA` AVD、Android SDK、JDK、Mika CLI、宿主 JAR 和测试产物目录。当前设备对应的本机配置位于 `/mnt/d/Reduction-review/mika-device-20261202/staged/dev/checks/platform/android/mika-qa-local.json`。
+
+```sh
+python3 dev/checks/platform/android/mika-emulator.py run --config /mnt/d/Reduction-review/mika-device-20261202/staged/dev/checks/platform/android/mika-qa-local.json
+```
+
+入口先核对独立 AVD、ADB 端口与已安装 APK 的身份和摘要。回归通过 Reduction 的工具注册表和 Mika CLI 打开 QA Notes，输入并保存文本，再重新打开并读回。它还验证设置页内返回、取消、停用插件及设备掉线。每次运行在配置指定的证据目录生成 `result.json`、任务回执和截图。用同一入口的 `status` 可读取当前设备状态。
+
+
 ## 手机与 Windows 联调
 
 在 Windows 的项目根目录执行一次命令。固定配置位于 `dev/checks/integration/pairing/joint-debug.json`，其中可改 USB 端口、目标手机、Windows 工具路径和要执行的检查。选择 `auto-usb` 时自动使用唯一一台已授权的 USB 真机。配置与调试入口放在一起，修改本机路径不会改变产品包的资源。
