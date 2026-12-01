@@ -69,16 +69,20 @@ async function measure(workspaces) {
     await until(()=>log.includes('DesktopStartup startWorkspaceNotifications '));
     assert(existsSync(db),'Workspace recovery did not open its real registry');
     const registry=new DatabaseSync(db,{readOnly:true});
+    let machines;
     try {
+      // Read both tables from one snapshot after any active writer releases its lock.
+      registry.exec('PRAGMA busy_timeout = 5000; BEGIN');
       const rows=registry.prepare('SELECT project FROM native_workspace_binding WHERE active=1 ORDER BY project').all();
       assert.deepEqual(rows.map(r=>r.project),Array.from({length:workspaces},(_,n)=>'project-'+(n+1)));
-      const machines=registry.prepare('SELECT state_directory FROM native_workspace_machine').all();
+      machines=registry.prepare('SELECT state_directory FROM native_workspace_machine').all();
       assert.equal(machines.length,workspaces);
-      for(const {state_directory} of machines){
-        const folder=path.join(data,'native-runtime','superagent-workspaces',state_directory);
-        await until(()=>['orchestrator.sqlite','sessions.sqlite'].every(file=>existsSync(path.join(folder,file))));
-      }
+      registry.exec('COMMIT');
     } finally { registry.close(); }
+    for(const {state_directory} of machines){
+      const folder=path.join(data,'native-runtime','superagent-workspaces',state_directory);
+      await until(()=>['orchestrator.sqlite','sessions.sqlite'].every(file=>existsSync(path.join(folder,file))));
+    }
     await delay(3100);
     const phases=[...log.matchAll(/DesktopStartup (\w+) startNs=(\d+) elapsedNs=(\d+)/g)].map(m=>({name:m[1],ms:Number(m[3])/1e6}));
     for(const name of ['construct','refresh','wake','createSelectedHarness','startWorkspaceNotifications'])
