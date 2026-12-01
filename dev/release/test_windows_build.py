@@ -290,13 +290,17 @@ class WindowsResourceOwnershipContract(unittest.TestCase):
             sources["config/settings.json"] = b"legacy settings"
             resources["settings.json"] = ("desktop.jar", "config/settings.json")
         else:
-            standard = layout == "standard"
+            standard = layout in ("standard", "standard-before-model-move")
             sources[("platform" if standard else "device") + "/windows/build.gradle.kts"] = b"layout"
             sources["dev/release/config/settings.json"] = b"settings of this build"
             sources["dev/release/config/model-plugins.json"] = b"catalog of this build"
             resources["release/settings.json"] = (
                 "settings.jar" if standard else "application.jar", "dev/release/config/settings.json")
-            resources["release/model-plugins.json"] = ("application.jar", "dev/release/config/model-plugins.json")
+            model_owner = "application.jar"
+            if layout == "standard":
+                sources["plugin/model/adapters/src/settings/ModelPlugins.kt"] = b"model adapter catalog reader"
+                model_owner = "adapters.jar"
+            resources["release/model-plugins.json"] = (model_owner, "dev/release/config/model-plugins.json")
             workflow = "plugin/skill/resources/workflow/" if standard else "plugin/core/src/jvmMain/resources/workflow/"
             sources[workflow + "tools.json"] = b"tools of this build"
             resources["workflow/tools.json"] = ("core-jvm.jar", workflow + "tools.json")
@@ -338,7 +342,7 @@ class WindowsResourceOwnershipContract(unittest.TestCase):
             return windows.verified_build(jar, library, root)
 
     def test_configuration_owners_follow_only_the_recorded_layout(self):
-        for layout in ("standard", "grouped", "legacy"):
+        for layout in ("standard", "standard-before-model-move", "grouped", "legacy"):
             with self.subTest(layout=layout), TemporaryDirectory() as directory:
                 root = Path(directory)
                 library, _, _ = self.classpath(root, layout)
@@ -358,7 +362,7 @@ class WindowsResourceOwnershipContract(unittest.TestCase):
                     content = jars[owner][resource]
                     if fault == "wrong-owner":
                         # The previous application.jar owner must not be accepted for settings.
-                        wrong = "application.jar" if owner == "settings.jar" else "settings.jar"
+                        wrong = "application.jar" if owner in ("settings.jar", "adapters.jar") else "settings.jar"
                         jars[owner].pop(resource)
                         jars.setdefault(wrong, {})[resource] = content
                     elif fault == "missing":
@@ -391,7 +395,7 @@ class WindowsResourceOwnershipContract(unittest.TestCase):
             manifest += b"\n" + windows.digest(b"unknown").encode() + b"  dev/release/config/other.json"
             jars["desktop.jar"]["reduction-source-manifest.txt"] = manifest
             jars["desktop.jar"]["reduction-source-version.txt"] = windows.digest(manifest).encode()
-            jars["application.jar"]["release/other.json"] = b"unknown"
+            jars.setdefault("application.jar", {})["release/other.json"] = b"unknown"
             for name, entries in jars.items():
                 self.write_jar(library / name, entries)
             with self.assertRaisesRegex(ValueError, "Unowned release configuration input"):

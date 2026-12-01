@@ -426,9 +426,10 @@ def verified_build(jar, library=None, source_root=None):
         "plugin/skill/alphaxiv-research/": ("core-jvm.jar", "workflow/skills/alphaxiv-research/"),
     }
     layout = recorded_layout(hashes)
+    model_catalog_moved = "plugin/model/adapters/src/settings/ModelPlugins.kt" in hashes
     release_owners = {
         "dev/release/config/settings.json": "settings.jar",
-        "dev/release/config/model-plugins.json": "application.jar",
+        "dev/release/config/model-plugins.json": "adapters.jar" if model_catalog_moved else "application.jar",
     }
     resources = {}
     for path, expected in hashes.items():
