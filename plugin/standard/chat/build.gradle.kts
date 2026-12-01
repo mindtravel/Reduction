@@ -31,8 +31,8 @@ dependencies {
 sourceSets.main { resources.exclude("prompts/**") }
 
 // Fixed tests remain colocated with the production module after the source-root move.
-kotlin { sourceSets.named("test") { kotlin.setSrcDirs(listOf("test")) } }
-sourceSets.test { resources.srcDir("test/resources") }
+kotlin { sourceSets.named("test") { kotlin.setSrcDirs(listOf(rootProject.file("tests/plugin/standard/chat"))) } }
+sourceSets.test { resources.srcDir(rootProject.file("tests/plugin/standard/chat/resources")) }
 dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
