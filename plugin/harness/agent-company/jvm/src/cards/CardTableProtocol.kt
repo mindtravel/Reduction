@@ -10,7 +10,8 @@ internal object CardTableProtocol {
     val single = CardAction.TABLE_CELL.field
     val batch = CardAction.TABLE_BATCH.field
     val query = CardAction.TABLE_RECONCILE.field
-    val actions = listOf(single,batch,query)
+    val describe=CardAction.TABLE_DESCRIBE.field
+    val actions = listOf(single,batch,query,describe,CardAction.TABLE_MERGE.field,CardAction.TABLE_UNMERGE.field)
     private val text = JSONObject().put("type","string")
     private val reference = JSONObject().put("type","string").put("minLength",1)
     private val index = JSONObject().put("type","integer").put("minimum",1)
@@ -28,6 +29,12 @@ internal object CardTableProtocol {
         if (action == query) return objectSchema(fields.put("operationId",JSONObject().put("type","string")
             .put("pattern","^[0-9a-f]{64}$")),"action","operationId")
         fields.put("tableRef",reference).put("revision",JSONObject().put("type","string").put("pattern","^[0-9a-f]{64}$"))
+        if(action !in listOf(single,batch)) {
+            val point=objectSchema(JSONObject().put("row",index).put("column",index).put("cellRef",reference)).put("oneOf",address)
+            fields.put("selection",objectSchema(JSONObject().put("start",point).put("end",point),"start","end"))
+            if(action==CardAction.TABLE_MERGE.field) fields.put("text",text)
+            return objectSchema(fields,"action","revision","tableRef","selection")
+        }
         if (action == single) {
             edit.keySet().forEach { fields.put(it,edit.get(it)) }
             return objectSchema(fields,"action","revision","tableRef","old","text").put("oneOf",address)
@@ -44,7 +51,7 @@ internal object CardTableProtocol {
         if (branches.isEmpty()) return param.copy(fields=fields,alternatives=emptyList())
         val explicitOnly = JSONArray().put(required("action").put("properties",JSONObject().put("action",
             JSONObject().put("enum",JSONArray(actions)))))
-        for (key in listOf("tableRef","cellRef","changes","operationId")) explicitOnly.put(required(key))
+        for (key in listOf("tableRef","cellRef","changes","operationId","selection")) explicitOnly.put(required(key))
         val legacy = JSONObject().put("not",JSONObject().put("anyOf",explicitOnly))
         return param.copy(fields=fields,alternatives=listOf(legacy.toString()) + branches)
     }

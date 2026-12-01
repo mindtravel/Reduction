@@ -56,6 +56,7 @@ internal class PhoneAssistantEndpoint(
     private val assistantTools: () -> AssistantToolBinding,
     private val taskView:(String,JSONObject)->Any,
     private val taskControl: ((String, JSONObject, PhoneWorkspaceAuthorization) -> Any)? = null,
+    private val harnessActivation: () -> String = { "" },
     private val createWorkspaceTools: (AppSettings, AssistantWorkspaceAccess, PhoneWorkspaceTurn) -> AssistantToolsBinding
 ) {
     private val digestFile = File(config, "workspace-control.sha256")
@@ -199,33 +200,38 @@ internal class PhoneAssistantEndpoint(
     }
 
     private fun questionBinding(phone: PairedPhone, scope: String) =
-        digest(JSONArray(listOf(phone.source,scope)).toString())
+        digest(JSONArray(listOf(phone.source,scope,harnessActivation())).toString())
 
     private fun authorizationScope(phone: PairedPhone, access: AssistantWorkspaceAccess, library: String) =
-        digest(JSONArray(listOf(WORKSPACE_PROTOCOL, phone.source, library, access.version())).toString())
+        digest(JSONArray(listOf(WORKSPACE_PROTOCOL, phone.source, library, access.version(), harnessActivation())).toString())
 
     private fun taskAuthorization(phone: PairedPhone, controlArgs: JSONObject? = null): PhoneWorkspaceAuthorization {
-        val (library, version) = withAuthorization(phone) {
+        val (library, version, activation) = withAuthorization(phone) {
+            val activation = harnessActivation()
             val access = AssistantWorkspaceAccess.resolve(settings(), workspaceScope)
             if (controlArgs != null) {
                 val project = controlArgs.getString("project")
                 val expected = access.bindings.singleOrNull { it.first.projectId == project }?.second
                 require(!expected.isNullOrEmpty() && controlArgs.opt("scope") == expected) { "工作区绑定或授权已变化" }
             }
-            sourceLibraryId() to access.version().toString()
+            require(activation == harnessActivation()) { "任务 Harness 已变化" }
+            Triple(sourceLibraryId(), access.version().toString(), activation)
         }
         return object : PhoneWorkspaceAuthorization {
             override fun <T> withCurrent(action: () -> T): T = withAuthorization(phone) {
                 require(sourceLibraryId() == library) { "个人库已变化" }
+                require(harnessActivation() == activation) { "任务 Harness 已变化" }
                 require(AssistantWorkspaceAccess.resolve(settings(), workspaceScope).version().toString() == version) {
                     "工作区绑定或授权已变化"
                 }
+                require(harnessActivation() == activation) { "任务 Harness 已变化" }
                 action()
             }
         }
     }
 
     private fun select(phone: PairedPhone, turn: String, origin: ChiefDispatchOrigin, notify: Boolean = false): Selection {
+        val activation = harnessActivation()
         val (current, access, library) = withAuthorization(phone) {
             val library = sourceLibraryId()
             require(origin.libraryId == library) { "原消息不属于当前个人库" }
@@ -236,9 +242,11 @@ internal class PhoneAssistantEndpoint(
         val authority = object : PhoneWorkspaceAuthorization {
             override fun <T> withCurrent(action: () -> T): T = withAuthorization(phone) {
                 require(origin.libraryId == sourceLibraryId()) { "原消息个人库已变化" }
+                require(harnessActivation() == activation) { "任务 Harness 已变化" }
                 require(AssistantWorkspaceAccess.resolve(settings(), workspaceScope).version().toString() == accessVersion) {
                     "工作区绑定或授权已变化，请重新发送这条消息"
                 }
+                require(harnessActivation() == activation) { "任务 Harness 已变化" }
                 action()
             }
         }
@@ -257,7 +265,7 @@ internal class PhoneAssistantEndpoint(
             require(schema.getJSONArray("required").let { it.length() == 1 && it.getString(0) == "project" }) { "工作区工具声明缺少项目选择" }
             declaration
         })
-        val scope = digest(JSONArray(listOf(WORKSPACE_PROTOCOL, phone.source, turn, access.version(), originJson(origin), declarations)).toString())
+        val scope = digest(JSONArray(listOf(WORKSPACE_PROTOCOL, phone.source, turn, access.version(), activation, originJson(origin), declarations)).toString())
         return authority.withCurrent { Selection(scope, authorizationScope(phone, access, library), declarations, registry, authority) }
     }
 
@@ -431,6 +439,11 @@ internal class PhoneAssistantEndpoint(
                     val authority = taskAuthorization(phone, args)
                     authority.withCurrent { Unit }
                     val value = control(action, args, authority)
+                    return authority.withCurrent { response.put("value", value) }
+                }
+                if (action == "answer" && taskControl != null) {
+                    val authority = taskAuthorization(phone)
+                    val value = taskControl(action, payload.getJSONObject("args"), authority)
                     return authority.withCurrent { response.put("value", value) }
                 }
                 return withAuthorization(phone) {

@@ -10,30 +10,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Reduction migration boundary from superagent-kotlin-plan.md section 4.
- * Exercises the real AssistantTools and ToolRegistry, without a replacement Engine.
- * The legacy provider below records calls at the direct ticket-submission port only;
- * it neither implements Source routing nor claims that a ticket was persisted.
- * SA-B01 must reject that provider. Until the production Source is connected, its
- * observed invocation is a behavior failure, not a missing-driver/setup failure.
- * These are Reduction boundary cases, not official SuperAgent oracle cases.
+ * Exercises the legacy Assistant tool registry used when the user selects Legacy.
+ * The desktop SuperAgent entry test covers rejection of these arguments at Source ingress.
  */
 class SuperAgentAssistantBoundaryTest {
-    @Test fun saB01SendRequestCannotEnterALegacyTicketSubmissionProvider() {
+    @Test fun explicitlyBoundLegacyAssistantUsesItsOwnDirectTicketProvider() {
         val fixture = Fixture()
         val result = fixture.registry.executeWithOutcome(
             "send_request",
             JSONObject().put("chief", PROJECT).put("message", "Compare the two papers").toString()
         )
 
-        assertEquals(
-            "SA-B01: Assistant Source ingress must not invoke the legacy direct-ticket provider; " +
-                "actual calls=${fixture.legacy.calls}, outcome=${result.status}, reply=${result.text}",
-            0, fixture.legacy.calls.size
-        )
-        assertEquals("SA-B01: an unsupported legacy provider must be rejected",
-            ToolExecution.Status.FAILED, result.status)
-        assertTrue("SA-B01: dispatch must not read personal cards", fixture.cardReads.isEmpty())
+        assertEquals(ToolExecution.Status.SUCCEEDED, result.status)
+        val dispatch = fixture.legacy.calls.single()
+        assertEquals(PROJECT, dispatch.getString("project"))
+        assertEquals("Compare the two papers", dispatch.getString("goal"))
+        assertTrue(fixture.cardReads.isEmpty())
     }
 
     @Test fun saB02ModelCannotSupplyAnOriginMessageIdentity() {

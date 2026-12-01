@@ -15,6 +15,7 @@ import com.mindtravel.reduction.feature.chat.ui.*
 import com.mindtravel.reduction.feature.voice.ReplyStreamer
 import com.mindtravel.reduction.feature.voice.SpeechController
 import com.mindtravel.reduction.hardware.audio.SpeechOutput
+import com.mindtravel.reduction.model.ModelGraph
 import com.mindtravel.reduction.model.chat.*
 import com.mindtravel.reduction.model.voice.TtsCache
 import com.mindtravel.reduction.model.voice.TtsSynthesizer
@@ -27,7 +28,9 @@ import org.junit.Assert.*
 import org.junit.*
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.net.URI
 import java.net.URLClassLoader
+import java.nio.file.Files
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicBoolean
@@ -41,6 +44,29 @@ class SuperAgentDesktopEntryTest {
         WorkflowPolicy.useConfig(temporary.newFolder("policy"))
     }
     @After fun restorePolicy() { policyField.set(null, originalPolicy) }
+
+    @Test fun attentionReplyIsSavedInTheOriginalConversationAndDeliveredToTheSameTicketOnce() {
+        Fixture(temporary.newFolder(), attentionTask = true).use { h ->
+            h.configureWorkers()
+            assertTrue(h.conversation.submit("请核对输入。"))
+            h.await { h.taskHarness.questions().length() == 1 }
+            val question = h.taskHarness.questions().getJSONObject(0)
+            assertEquals("请提供核对范围。", question.getString("text"))
+            val reply = JSONObject(question.toString()).put("decision", "input").put("note", "只核对首行")
+            assertTrue(h.taskHarness.answer(reply, "").getBoolean("ok"))
+            h.await { h.owner.read("demo").getJSONArray("tickets").getJSONObject(0).getString("state") == "completed" }
+            assertTrue(h.taskHarness.answer(reply, "").getBoolean("ok"))
+            assertThrows(CompletionException::class.java) {
+                h.taskHarness.answer(JSONObject(reply.toString()).put("note", "核对末行"), "")
+            }
+            val saved = h.store.messages().filter { it.role == "user" && it.content == "只核对首行" }
+            assertEquals(1, saved.size)
+            assertTrue(saved.single().id.value.startsWith("attention-answer-"))
+            assertEquals(0, h.taskHarness.questions().length())
+            assertEquals(1, h.owner.read("demo").getInt("tickets_total"))
+            assertTrue(h.requests.any { it.model == "worker" && it.messages.any { m -> m.content.orEmpty().contains("只核对首行") } })
+        }
+    }
 
     @Test fun harnessOwnerKeepsFailedCloseOwnedAndCreatesTheReplacementAfterConfirmedClose() {
         Fixture(temporary.newFolder()).use { h ->
@@ -84,9 +110,73 @@ class SuperAgentDesktopEntryTest {
                 assertEquals(listOf("create:SUPER_AGENT", "close requested", "close requested", "close confirmed",
                     "create:LEGACY", "replacement refreshed"), observations)
                 assertEquals("superagent-workspace-v1", replacement.read("demo").getString("protocol"))
+                h.snapshot("task-harness-close", JSONObject().put("observations", JSONArray(observations)))
             } finally {
                 allowClose = true
                 owner.close()
+            }
+        }
+    }
+
+    @Test fun harnessSwitchRejectsConcurrentRequestsUntilTheOldHarnessCloses() {
+        Fixture(temporary.newFolder()).use { h ->
+            val original = h.taskHarness
+            val closing = CountDownLatch(1)
+            val releaseClose = CountDownLatch(1)
+            val replacementConfirmed = AtomicBoolean(false)
+            val replacements = AtomicInteger()
+            val pool = Executors.newFixedThreadPool(6)
+            TaskHarnessOwner { kind ->
+                when (kind) {
+                    TaskHarnessKind.SUPER_AGENT -> object : TaskHarness by original {
+                        override fun close() {
+                            closing.countDown()
+                            check(releaseClose.await(10, TimeUnit.SECONDS))
+                            original.close()
+                            replacementConfirmed.set(true)
+                        }
+                    }
+                    TaskHarnessKind.LEGACY -> {
+                        check(replacementConfirmed.get()) { "TH03: created replacement before current backend closed" }
+                        replacements.incrementAndGet()
+                        h.openOwner()
+                        h.taskHarness
+                    }
+                }
+            }.use { owner ->
+                val old = owner.select(TaskHarnessKind.SUPER_AGENT)
+                val oldActivation = owner.activation()
+                try {
+                    val first = pool.submit<TaskHarness> { owner.select(TaskHarnessKind.LEGACY) }
+                    assertTrue("TH02: old backend never entered close", closing.await(10, TimeUnit.SECONDS))
+                    val competingSelection = CountDownLatch(1)
+                    val second = pool.submit<TaskHarness> {
+                        competingSelection.countDown()
+                        owner.select(TaskHarnessKind.LEGACY)
+                    }
+                    assertTrue(competingSelection.await(10, TimeUnit.SECONDS))
+                    val readers = List(4) {
+                        pool.submit {
+                            assertThrows(IllegalStateException::class.java) { owner.current() }
+                            assertThrows(IllegalStateException::class.java) {
+                                owner.start { error("TH02: attempted to start a fallback backend") }
+                            }
+                            assertFalse("TH02: old request can still use the retired backend", owner.isCurrent(old))
+                        }
+                    }
+                    readers.forEach { it.get(10, TimeUnit.SECONDS) }
+                    assertEquals("TH03: old close still pending", 0, replacements.get())
+                    releaseClose.countDown()
+                    val replacement = first.get(10, TimeUnit.SECONDS)
+                    assertSame(replacement, second.get(10, TimeUnit.SECONDS))
+                    assertSame(replacement, owner.current())
+                    assertEquals(1, replacements.get())
+                    assertNotEquals(oldActivation, owner.activation())
+                    assertFalse("TH06: an old request must remain retired after replacement", owner.isCurrent(old))
+                } finally {
+                    releaseClose.countDown()
+                    pool.shutdown()
+                }
             }
         }
     }
@@ -372,7 +462,14 @@ class SuperAgentDesktopEntryTest {
         Fixture(temporary.newFolder()).use { h ->
             val original = PersonalMessage(MessageId.new(), "user", "Original only", 123)
             h.store.transaction { put(original) }
-            val reference = h.history.dispatchOrigin(original.id.value, original.at).copy(at = 124)
+            val saved = h.history.dispatchOrigin(original.id.value, original.at)
+            val sourceTool = h.owner.assistant(saved, "turn", AssistantWorkspaceAccess.resolve(h.settings, h.owner::scope)).tools
+                .single { it.spec.name == AssistantTools.SEND_REQUEST }
+            val wrongProtocol = assertThrows(ToolProblem::class.java) {
+                sourceTool.execute(JSONObject().put("chief", "demo").put("message", "Legacy dispatch").toString())
+            }
+            assertEquals("SA-B01: SuperAgent must reject legacy direct-ticket arguments", "invalid_arguments", wrongProtocol.code)
+            val reference = saved.copy(at = 124)
             val tools = h.owner.assistant(reference, "turn", AssistantWorkspaceAccess.resolve(h.settings, h.owner::scope)).tools
             val refused = assertThrows(CompletionException::class.java) {
                 tools.single { it.spec.name == AssistantTools.SEND_REQUEST }.execute(JSONObject().put("project", "demo").toString())
@@ -380,6 +477,7 @@ class SuperAgentDesktopEntryTest {
             val actual = h.owner.read("demo")
             assertEquals(0, actual.getJSONArray("triggers").length())
             assertEquals(0, actual.getInt("waiting_total"))
+            assertEquals("opaque-old-ticket-data", h.legacy.readText())
             assertTrue(h.savedResults().isEmpty())
             h.snapshot("refused", actual)
             h.snapshot("refused-proof", JSONObject().put("failure", refused.cause?.javaClass?.simpleName)
@@ -738,7 +836,8 @@ class SuperAgentDesktopEntryTest {
     private class Fixture(val root: File, val holdForShutdown: Boolean = false, val failWorkerClose: Boolean = false,
                           val delegate: Boolean = false, val spokenSummary: Boolean = false,
                           val failSummary: Boolean = false, val liveGateway: ChatGateway? = null,
-                          val workspaceSettingsRead: (AppSettings) -> AppSettings = { it }) : AutoCloseable {
+                          val workspaceSettingsRead: (AppSettings) -> AppSettings = { it },
+                          val attentionTask: Boolean = false, val liveRoles: RoleModels? = null) : AutoCloseable {
         val data = File(root, "data").apply { mkdirs() }
         val config = File(root, "config").apply { mkdirs() }
         val workspace = File(root, "workspace").apply { mkdirs() }
@@ -754,7 +853,7 @@ class SuperAgentDesktopEntryTest {
             add(AgentDirectory(workspace.path, true, projectId = "demo"))
             if(delegate)add(AgentDirectory(other.path, true, projectId = "other"))
         },
-            roleModels = if(liveGateway==null)
+            roleModels = liveRoles ?: if(liveGateway==null)
                 RoleModels(profile("front"),RoleModelProfile("deepseek",emptyMap()),RoleModelProfile("deepseek",emptyMap()))
             else RoleModelProfile("dot-astra",emptyMap()).let { RoleModels(it,it,it) })
         val requests = CopyOnWriteArrayList<ChatRequest>()
@@ -821,6 +920,16 @@ class SuperAgentDesktopEntryTest {
                     }
                     "worker" -> {
                         workerCalls.incrementAndGet()
+                        if (attentionTask) {
+                            val answered = request.messages.any { it.content.orEmpty().contains("只核对首行") }
+                            val id = if (answered) "attention-ready" else "attention-ask"
+                            if (calls.any { it.id == id }) reply(onEvent, "Recorded.")
+                            else if (answered) tool(onEvent, id, "orchestrator_report",
+                                JSONObject().put("state", "ready").put("summary", "已按回答核对首行。"))
+                            else tool(onEvent, id, "orchestrator_report",
+                                JSONObject().put("state", "progress").put("summary", "等待核对范围").put("human_action", "请提供核对范围。"))
+                            return
+                        }
                         if (delegate) {
                             delegatedWorker(request,onEvent)
                             return
@@ -1032,11 +1141,24 @@ class SuperAgentDesktopEntryTest {
     }
 
     object LiveDelegation {
-        /** Explicitly invoked on a disposable profile with the user's configured local GPT-Dot service. */
         @JvmStatic fun main(args:Array<String>) {
+            if (args.firstOrNull() == "--deepseek") {
+                require(args.size == 2) { "Supply a report path for the DeepSeek concurrency test" }
+                val report = File(args[1]).canonicalFile
+                val key = System.getenv("DEEPSEEK_API_KEY")
+                require(!key.isNullOrBlank()) { "DEEPSEEK_API_KEY is required" }
+                val model = RoleModelProfile("deepseek", mapOf("deepseek" to
+                    ModelApi("https://api.deepseek.com", "deepseek-flash", key)))
+                val workspace = Files.createTempDirectory("reduction-deepseek-concurrency-").toFile()
+                try {
+                    run(workspace, report, DiagnosticChatGateway(ModelGraph().chatGateway), RoleModels(model, model, model))
+                } finally {
+                    workspace.deleteRecursively()
+                }
+                return
+            }
             val root=File(args.single()).canonicalFile
             check(root.isDirectory && root.listFiles().orEmpty().isEmpty()) { "Live acceptance needs an empty fixture directory" }
-            WorkflowPolicy.useConfig(File(root,"policy"))
             val http=DotResponsesHttp()
             val shell=DotResponsesShell()
             val gateway=DiagnosticChatGateway(RoutingChatGateway.builtIn(
@@ -1053,13 +1175,19 @@ class SuperAgentDesktopEntryTest {
                     else shell.post(body,signal,30,diagnostic=diagnostic)
                 }
             ))
-            Fixture(root,delegate=true,liveGateway=gateway).use { h->
+            run(root, File(root, "live-result.json"), gateway, null)
+        }
+
+        private fun run(root: File, report: File, gateway: ChatGateway, deepSeek: RoleModels?) {
+            WorkflowPolicy.useConfig(File(root,"policy"))
+            val passed = Fixture(root,delegate=true,liveGateway=gateway,liveRoles=deepSeek).use { h->
                 val prompt="请通过 Assistant 将这个需求交给 demo 工作区。demo 和 other 有同名 input.txt。只在 demo 执行。" +
-                    "请派两个子 Agent 并行核对 demo 的 input.txt 第一行。一个用工具提取第一个字段，另一个用工具核对最后一个数字字段。" +
+                    "请在同一轮发出两个 subagent 工具调用，并行核对 demo 的 input.txt 第一行。一个用工具提取第一个字段，另一个用工具核对最后一个数字字段。" +
                     "收到两人的结果后，把两个值以一个空格连接写到 demo 的 delegated.txt，并把实际核对结果带回本对话。"
                 check(h.conversation.submit(prompt)) { "Live Assistant submission was rejected" }
                 val deadline=System.nanoTime()+TimeUnit.MINUTES.toNanos(8)
                 val result=File(h.workspace,"delegated.txt")
+                fun hasFinalResult() = h.savedResults().any { it.contains("source-marker 42") && it.contains("delegated.txt") }
                 var lastState=""
                 var workspace=JSONObject()
                 while(System.nanoTime()<deadline) {
@@ -1070,14 +1198,14 @@ class SuperAgentDesktopEntryTest {
                     if(phase!=lastState) { println("Live delegation: $phase");lastState=phase }
                     val workerState=ticket?.optJSONObject("worker")?.optJSONObject("turnStatus")?.optString("state")
                     if(phase=="person/failed" || phase=="completed" && workerState=="failed")break
-                    if(phase=="completed" && workerState=="completed" && result.isFile &&
-                        h.savedResults().any { it.contains("source-marker") && it.contains("42") })break
+                    if(phase=="completed" && workerState=="completed" && result.isFile && hasFinalResult())break
                     java.lang.Thread.sleep(1500)
                 }
-                val observed=h.log.traceIds().flatMap { trace->
+                val events=h.log.traceIds().flatMap { trace->
                     val events=h.log.readTrace(trace)
                     (0 until events.length()).map(events::getJSONObject)
-                }.filter { it.optString("eventType") in setOf("workspace.tool.started","workspace.tool.completed",
+                }
+                val observed=events.filter { it.optString("eventType") in setOf("workspace.tool.started","workspace.tool.completed",
                     "workspace.model.completed_without_output","workspace.invalid_model_output") }
                 val tools=observed.filter { it.optString("eventType").startsWith("workspace.tool.") }.map { event->
                     val data=JSONObject(h.log.readEvidence(event.getJSONObject("dataRef")).toString(Charsets.UTF_8))
@@ -1090,7 +1218,14 @@ class SuperAgentDesktopEntryTest {
                 val children=tools.filter { it.getString("executionId") in launched && it.optBoolean("succeeded") }
                     .mapNotNull { runCatching { JSONObject(it.getString("result")).getString("agent_id") }.getOrNull() }.toSet()
                 val other=h.owner.read("other")
-                File(root,"live-result.json").writeText(JSONObject().put("workspace",workspace)
+                val modelCalls = if (deepSeek != null) deepSeekCalls(h.log, events) else emptyList()
+                val childCalls = modelCalls.filter { it.session in children && it.completed }
+                val overlapNs = childCalls.maxOfOrNull { left ->
+                    childCalls.filter { it.session != left.session }.maxOfOrNull { right ->
+                        minOf(left.endNs, right.endNs) - maxOf(left.startNs, right.startNs)
+                    } ?: 0L
+                }?.coerceAtLeast(0) ?: 0L
+                val resultReport = JSONObject().put("status", "failed").put("workspace",workspace)
                     .put("otherTickets",other.getInt("tickets_total")).put("results",JSONArray(h.savedResults()))
                     .put("file",if(result.isFile)result.readText() else JSONObject.NULL)
                     .put("children",JSONArray(children)).put("tools",JSONArray(tools))
@@ -1100,17 +1235,70 @@ class SuperAgentDesktopEntryTest {
                         .map { event ->
                             JSONObject(h.log.readEvidence(event.getJSONObject("dataRef")).toString(Charsets.UTF_8))
                                 .put("session",event.getJSONObject("businessRefs").optString("sessionId"))
-                        })).toString(2))
+                        })).put("modelCalls", JSONArray(modelCalls.map { it.toJson() })).put("childOverlapNs", overlapNs)
+                report.parentFile.mkdirs()
+                report.writeText(resultReport.toString(2))
                 check(lastState=="completed" && result.isFile && result.readText().trim()=="source-marker 42") { "Live task did not produce the expected file and completion" }
                 check(workspace.getJSONArray("tickets").getJSONObject(0).getJSONObject("worker").getJSONObject("turnStatus")
                     .getString("state")=="completed") { "SA05: own completed report was recorded as a failed worker turn" }
                 check(children.size>=2 && children.all { id->tools.any { it.getString("session")==id && it.optBoolean("succeeded") } }) {
                     "Live Worker did not dispatch two child sessions that executed tools"
                 }
-                check(other.getInt("tickets_total")==0 && !File(h.other,"delegated.txt").exists())
-                check(h.savedResults().any { it.contains("source-marker") && it.contains("42") }) { "Live result did not return to the original conversation" }
-                println("PASS live Assistant routing, child agents, workspace file, and original conversation")
+                check(workspace.getInt("tickets_total") == 1 && other.getInt("tickets_total")==0 &&
+                    !File(h.other,"delegated.txt").exists() && File(h.other, "input.txt").readText() == "wrong-workspace 9001\n")
+                check(hasFinalResult()) { "Live result did not return to the original conversation" }
+                if (deepSeek != null) {
+                    check(modelCalls.isNotEmpty() && modelCalls.all { it.isDeepSeek(deepSeek.assistant.model()) }) {
+                        "All model requests must use official DeepSeek with the selected model"
+                    }
+                    val completed = modelCalls.filter { it.completed }
+                    check(completed.any { it.session.isEmpty() } && completed.any { it.session.startsWith("orchestrator-") } &&
+                        completed.any { it.session.startsWith("worker-") } && childCalls.map { it.session }.toSet() == children) {
+                        "Assistant, orchestrator, Worker and every delegated agent need a completed DeepSeek stream"
+                    }
+                    check(overlapNs > 0) { "SA03: distinct child agents had no overlapping completed DeepSeek requests" }
+                    check(h.closedChildSessions.containsAll(children)) { "SA04: delegated models were not closed" }
+                    println("DeepSeek concurrency: ${children.size} child agents, ${TimeUnit.NANOSECONDS.toMillis(overlapNs)} ms HTTP overlap")
+                }
+                resultReport
             }
+            report.writeText(passed.put("status", "passed").toString(2))
+            println("PASS live Assistant routing, child agents, workspace file, and original conversation")
+        }
+
+        private data class ModelCall(
+            val requestId: String, val provider: String, val model: String, val url: String, val session: String,
+            val startNs: Long, val endNs: Long, val status: Int, val done: Boolean
+        ) {
+            val completed get() = status == 200 && done && endNs > startNs
+            fun isDeepSeek(expected: String): Boolean {
+                val endpoint = URI(url)
+                return provider == "deepseek" && model == expected && endpoint.scheme == "https" &&
+                    endpoint.host == "api.deepseek.com" && endpoint.path == "/chat/completions"
+            }
+
+            fun toJson() = JSONObject().put("requestId", requestId).put("provider", provider).put("model", model)
+                .put("url", url).put("session", session).put("startNs", startNs).put("endNs", endNs)
+                .put("httpStatus", status).put("done", done)
+        }
+
+        private fun deepSeekCalls(log: DiagnosticLog, events: List<JSONObject>): List<ModelCall> {
+            fun data(event: JSONObject) = JSONObject(log.readEvidence(event.getJSONObject("dataRef")).toString(Charsets.UTF_8))
+            val requests = events.filter { it.optString("eventType") in
+                setOf("model.request", "model.wire.request", "model.http.response", "model.http.closed") }
+                .groupBy { it.getJSONObject("businessRefs").getString("requestId") }
+            return requests.map { (id, rows) ->
+                fun event(type: String) = rows.singleOrNull { it.getString("eventType") == type }
+                val model = checkNotNull(event("model.request")) { "Missing gateway invocation for request $id" }
+                val refs = model.getJSONObject("businessRefs")
+                val start = event("model.wire.request")
+                val close = event("model.http.closed")
+                ModelCall(id, refs.getString("provider"), start?.let { data(it).getJSONObject("body").getString("model") }
+                    ?: refs.getString("model"), start?.let { data(it).getString("url") }.orEmpty(), refs.optString("sessionId"),
+                    start?.getLong("monotonicOffsetNs") ?: 0, close?.getLong("monotonicOffsetNs") ?: 0,
+                    event("model.http.response")?.let { data(it).getInt("httpStatus") } ?: 0,
+                    close?.let { data(it).getBoolean("doneObserved") } ?: false)
+            }.sortedBy { it.startNs }
         }
     }
 }

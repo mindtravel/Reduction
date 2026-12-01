@@ -47,6 +47,7 @@ internal class SuperAgentHarness(
         }
         append("", "")
         for (project in projects()) scope(project).takeIf(String::isNotEmpty)?.let { append(project, it) }
+        for (question in runtime.attentionQuestions()) put(question)
     }
 
     override fun ask(project: String, turn: String, prompt: String, choices: List<String>, subjectContext: String): JSONObject {
@@ -59,7 +60,13 @@ internal class SuperAgentHarness(
         return JSONObject().put("project", project).put("order", version).put("version", version)
     }
 
-    @Synchronized override fun answer(args: JSONObject, origin: String): JSONObject {
+    override fun answer(args: JSONObject, origin: String, authority: PhoneWorkspaceAuthorization?): JSONObject {
+        if (args.getString("version").startsWith("attention-")) return runtime.answerAttention(args, origin, authority)
+        fun perform() = answerAssistantQuestion(args, origin)
+        return if (authority == null) perform() else authority.withCurrent(::perform)
+    }
+
+    @Synchronized private fun answerAssistantQuestion(args: JSONObject, origin: String): JSONObject {
         val project = args.getString("project")
         val version = args.getString("version")
         val order = args.getString("order")

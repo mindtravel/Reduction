@@ -125,7 +125,7 @@ private fun verifyCardWriteRoleBoundary(temp: File) {
     check("edit" !in policy.cardPermissions().getJSONArray("card").toList())
     val fields = catalog.tools.single().spec.parameters.single { it.name == "do" }.fields.map { it.name }
     check(catalog.tools.single().spec.parameters.single { it.name=="do" }.fields.single { it.name=="action" }.choices ==
-        listOf("table.reconcile"))
+        listOf("table.reconcile","table.range.describe"))
     check(fields.none { field -> CardAction.entries.any { it.field == field && it.effect == CardEffect.EDIT } })
     for (action in CardAction.entries.filter { it.effect == CardEffect.EDIT }) {
         val op = if ("action" in action.arguments) JSONObject().put("action", action.field) else JSONObject().put(action.field, "fixture")

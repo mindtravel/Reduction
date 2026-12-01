@@ -7,7 +7,7 @@ description = "CARD"
 kotlin {
     jvmToolchain(17)
     sourceSets.named("main") { kotlin.setSrcDirs(listOf("src")) }
-    sourceSets.named("test") { kotlin.setSrcDirs(listOf("test/kotlin")) }
+    sourceSets.named("test") { kotlin.setSrcDirs(listOf("test/kotlin",rootProject.file("tests/plugin/standard/cards/format"))) }
 }
 sourceSets.main { resources.setSrcDirs(listOf("resources")) }
 sourceSets.test { resources.setSrcDirs(listOf("test/resources")) }

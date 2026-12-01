@@ -166,7 +166,7 @@ internal class WorkspaceCallAudit(private val store: ChiefTickets, private val t
                 denial != null -> denial
                 !validSlot -> ToolExecution("交付编号不属于本节点",status=ToolExecution.Status.FAILED,errorCode="invalid_slot")
                 managed -> execute(requireNotNull(args).toString()) // Atomic storage receipts reconcile this exact id on retry.
-                action in setOf(CardAction.TABLE_CELL,CardAction.TABLE_BATCH) && target?.id != null && decision != CallDisposition.EXECUTE -> {
+                action in setOf(CardAction.TABLE_CELL,CardAction.TABLE_BATCH,CardAction.TABLE_MERGE,CardAction.TABLE_UNMERGE) && target?.id != null && decision != CallDisposition.EXECUTE -> {
                     val token = CardTableProtocol.operationId(target.id,requireNotNull(effect.cardOperation))
                     if (decision == CallDisposition.COMMITTED ||
                         target.reference == target.id && checkedTableWrite == (target.id to token)) {

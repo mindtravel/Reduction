@@ -16,6 +16,7 @@ import com.mindtravel.reduction.feature.memo.MemoCard
 import com.mindtravel.reduction.feature.memo.data.MemoStore
 import com.mindtravel.reduction.personal.SealedPersonalExchange
 import com.mindtravel.reduction.feature.chat.model.ChatSession
+import com.mindtravel.reduction.feature.chat.ui.acceptChiefNotification
 import com.mindtravel.reduction.feature.chat.model.tools.AgentActivity
 import com.mindtravel.reduction.feature.chat.model.tools.AgentRuns
 import com.mindtravel.reduction.feature.chat.model.tools.AgentWorkflow
@@ -69,6 +70,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         val harness = workspaces
         harness.deliverQueuedAnswers()
         DesktopStartupTiming.measure("wake") { harness.wake() }
+        page.onAgentActivity(activity(5))
     }
     init {
         com.mindtravel.reduction.core.settings.WorkflowPolicy.useConfig(configDir)
@@ -166,12 +168,8 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         sampleRate = SAMPLE_RATE,
         scope = scope
     )
-    private val legacyActivity = lazy { DesktopStartupTiming.measure("legacyActivity") { DesktopLegacyActivity(data,::resourceText) } }
-    private fun hasLegacyActivity() = listOf("harness.sqlite3","agent-runs.json","agent-workflow.json").any { File(data,it).isFile }
-    private fun activity(limit: Int): String {
-        if (legacyActivity.isInitialized() || limit == Int.MAX_VALUE && hasLegacyActivity()) return legacyActivity.value.activity(limit)
-        return AgentActivity.json(emptyList(), finishedLimit=limit)
-    }
+    private fun activity(limit: Int): String = workspacesOwner.currentOrNull()?.activity(limit)
+        ?: AgentActivity.json(emptyList(), finishedLimit = limit)
     private val publicCardPrivacy = desktopPublicPrivacy(toolPlugins::publicCardPrivacy, toolPlugins.packages)
     private val integrationConfig = IntegrationConfig(File(configDir,"integrations.json"))
     /** Sets cards as articles: for the assistant's tool, and for the page's preview, which asks for the template in use. */
@@ -186,9 +184,37 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
     private val cardFiles = CardFiles(cards, File(data, "exports"), publicCardPrivacy)
     private val pdfTranslation = PdfTranslation(cardSessions, settings::load)
     private val historyRepository = HistoryRepository(personalStore, File(data, "chat_history.json.context"))
+    private val taskHarnessSettings = TaskHarnessSettings(configDir)
     private val workspacesOwner = TaskHarnessOwner { kind ->
-        check(kind == TaskHarnessKind.SUPER_AGENT) { "当前桌面尚未装配旧任务 Harness" }
-        DesktopStartupTiming.measure("createSelectedHarness", ::createSuperAgentHarness)
+        DesktopStartupTiming.measure("createSelectedHarness") {
+            when (kind) {
+                TaskHarnessKind.SUPER_AGENT -> createSuperAgentHarness()
+                TaskHarnessKind.LEGACY -> createLegacyHarness()
+            }
+        }
+    }
+
+    private fun receiveTaskAnswer(message: String, note: String, deliveryId: String, session: String): Boolean =
+        conversation.submit(message, note, emptyList(), trace = session, deliveryId = deliveryId, privateRouting = true)
+
+    private fun createLegacyHarness(): TaskHarness {
+        val activity = DesktopLegacyActivity(data, ::resourceText)
+        val root = File(data, "workspace-chiefs")
+        val orders = WorkOrders(File(root, "work-orders.sqlite3"))
+        val materials = PersonalMaterials(File(root, "materials"), com.mindtravel.reduction.chief.SelectedPersonalCards(personalStore),
+            personalLog, File(data, "turn-replay"), memos, cards::cardWriteScope)
+        val workspaceCards = WorkspaceCardTools(File(root, "card-libraries"), cardSources, publicCardPrivacy)
+        val chief = ChiefOffice(root, settings::load, workspaceGateway, orders, materials,
+            LegacyOrderEvidence(activity.agentRuns, activity.agentWorkflow), models.searchGateway, cardSources, toolPlugins, listOf(data, configDir),
+            { backend -> StaffDirectory(backend, activity.agentRuns, activity.agentWorkflow, orders) { settings.load().agentDirectories } },
+            { cfg, project, workspace, liveLibrary ->
+                if (liveLibrary) CardTool(cards, cardFiles, cfg, cardSources, libraryRoot = workspace)
+                else workspaceCards.forWorkspace(cfg, project, workspace)
+            }, cardReadTools = { check -> com.mindtravel.reduction.feature.chat.model.tools.CardReadTools(cards, check).tools() },
+            updateWorkspaceAccess = ::updateWorkspaceAccess, chatAttachments = WorkspaceChatAttachments(personalStore),
+        ) { integrationConfig.get(IntegrationConfig.ALPHAXIV_KEY) }
+        return LegacyHarness(settings::load, activity, orders, chief, personalStore, cards, cardFiles,
+            { phoneAssistant.activeSource() }, ::receiveTaskAnswer) { conversation.acceptChiefNotification(it) }
     }
 
     private fun createSuperAgentHarness(): TaskHarness =
@@ -196,9 +222,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             File(data, "native-runtime/assistant-questions.sqlite3"),
             projects = { settings.load().agentDirectories.map { it.projectId }.filter(String::isNotBlank) },
             activePhone = { phoneAssistant.activeSource() },
-            receiveAnswer = { message, note, deliveryId, session ->
-                conversation.submit(message, note, emptyList(), trace = session, deliveryId = deliveryId, privateRouting = true)
-            },
+            receiveAnswer = ::receiveTaskAnswer,
         ) {
             DesktopSuperAgent(data, configDir, settings::load, settingsEditLock, personalStore, cards, publicCardPrivacy,
                 workspaceGateway, cardSources, diagnosticLog, { conversation }, { historyRepository },
@@ -207,7 +231,21 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
                     override fun <T> withCurrent(action: (String?) -> T): T = phoneAssistant.withCurrentPeer(action)
                 }, { Logs.add(it) })
         }
-    private val workspaces: TaskHarness get() = workspacesOwner.currentOrNull() ?: workspacesOwner.select(TaskHarnessKind.SUPER_AGENT)
+    internal val workspaces: TaskHarness get() = workspacesOwner.currentOrNull() ?: workspacesOwner.start(taskHarnessSettings::load)
+
+    private fun taskHarnessSettings(args: JSONObject): JSONObject {
+        if (args.length() > 0) {
+            require(args.keySet() == setOf("kind"))
+            val kind = TaskHarnessKind.parse(args.getString("kind"))
+            val harness = workspacesOwner.select(kind, restart = true) { taskHarnessSettings.save(kind) }
+            chat.cancelUnauthorized()
+            harness.deliverQueuedAnswers()
+            harness.wake()
+            page.onAgentActivity(activity(5))
+        }
+        return JSONObject().put("kind", taskHarnessSettings.load().wire)
+            .put("active", workspacesOwner.activeKind()?.wire ?: JSONObject.NULL)
+    }
     internal fun closeWorkspaces() {
         workspaceStartup.close()
         workspacesOwner.close()
@@ -216,6 +254,8 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
     private val integrations = Integrations(cards, integrationConfig)
     private fun assistantToolBinding(exposure: AssistantToolExposure): AssistantToolBinding =
         toolPlugins.assistantTools(exposure)
+
+    private fun currentPhoneSource() = phoneAssistant.activeSource()
 
     private val phoneAssistant: PhoneAssistantEndpoint = PhoneAssistantEndpoint(configDir, settings::load,
         { workspaces.scope(it) }, libraryIdentity = { sync.desktopControlIdentity() },
@@ -227,10 +267,13 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         streamDot = { body, signal, diagnostic, delta -> sendToDot(body, signal, onDelta = delta, diagnostic = diagnostic) },
         apiGateway = routingGateway, packages = toolPlugins.packages,
         assistantTools = { assistantToolBinding(AssistantToolExposure.PAIRED_PHONE) }, taskView = ::phoneTask,
+        harnessActivation = { workspaces; workspacesOwner.activation() },
         taskControl = { action, args, authority ->
             if (action == "panel") workspaces.panel(WorkspacePanelRequest.parse(args), authority)
             else if (action in setOf("cancel", "retry", "resume"))
                 workspaces.change(args.getString("project"), args.getString("id"), action, args.getString("scope"), authority)
+            else if (action == "answer")
+                workspaces.answer(args, requireNotNull(currentPhoneSource()), authority)
             else authority.withCurrent { phoneTask(action, args) }
         },
         createWorkspaceTools = { _, access, turn ->
@@ -240,52 +283,64 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         "chief-question-scope" -> workspaces.scope(args.getString("project"))
         "chief-briefing" -> workspaces.read(args.getString("project"), args.optString("question"))
         "register-question" -> {
+            val harness = workspaces
             val turn = args.getString("turn")
-            workspaces.ask(args.getString("project"), turn, args.getString("question"), emptyList(), args.optString("subjectContext"))
+            val project = args.getString("project")
+            require(project.isEmpty() || harness.scope(project) == args.getString("scope")) { "工作区绑定已变化" }
+            harness.ask(project, turn, args.getString("question"), emptyList(), args.optString("subjectContext"))
             JSONObject().put("protocol", "workspace-question").put("received", turn)
         }
         else -> workspaceTask(action, args, pairedPhone = true) ?: error("手机未获准执行此工作区操作")
     }
     private fun workspaceTask(action: String, args: JSONObject, pairedPhone: Boolean): Any? {
+        val harness = workspaces
+        harness.taskView(action, args, pairedPhone)?.let { result ->
+            check(workspacesOwner.isCurrent(harness)) { "请求期间任务 Harness 已变化" }
+            return result
+        }
         val project = args.optString("project")
         val read = action in setOf("tasks", "list", "detail", "order", "receipt", "report", "report-page", "read-result")
         val expectedScope = if (pairedPhone && read) args.getString("scope") else null
-        if (expectedScope != null) require(expectedScope.isNotEmpty() && expectedScope == workspaces.scope(project)) { "工作区绑定已变化" }
+        if (expectedScope != null) require(expectedScope.isNotEmpty() && expectedScope == harness.scope(project)) { "工作区绑定已变化" }
         val result = when (action) {
         "topics" -> JSONObject()
-        "questions" -> workspaces.questions()
-        "answer" -> workspaces.answer(args, if (pairedPhone) requireNotNull(phoneAssistant.activeSource()) else "")
-        "workspaces", "directory" -> workspaces.workspaces()
+        "questions" -> harness.questions()
+        "answer" -> harness.answer(args, if (pairedPhone) requireNotNull(phoneAssistant.activeSource()) else "")
+        "workspaces", "directory" -> harness.workspaces()
         "tasks", "list", "detail", "order", "receipt", "report", "report-page", "read-result" ->
-            workspaces.read(args.getString("project"), args.optString("query").ifBlank {
+            harness.read(args.getString("project"), args.optString("query").ifBlank {
                 args.optString("id").ifBlank { args.optString("ticket") }
             }.takeIf(String::isNotBlank), args.optLong("offset", 0))
         "cancel", "retry", "resume" -> {
             require(!pairedPhone) { "请通过 Assistant 发送工作区控制请求" }
-            workspaces.change(args.getString("project"), args.getString("id"), action)
+            harness.change(args.getString("project"), args.getString("id"), action)
         }
-        "question" -> workspaces.ask(args.getString("project"), args.getString("turn"), args.getString("question"), emptyList())
+        "question" -> harness.ask(args.getString("project"), args.getString("turn"), args.getString("question"), emptyList())
         "open-folder" -> {
-            require(!pairedPhone); workspaces.openFolder(args.getString("project")); JSONObject().put("ok", true)
+            require(!pairedPhone); harness.openFolder(args.getString("project")); JSONObject().put("ok", true)
         }
         else -> null
         }
-        if (expectedScope != null) require(expectedScope == workspaces.scope(project)) { "查询期间工作区绑定已变化" }
+        check(workspacesOwner.isCurrent(harness)) { "请求期间任务 Harness 已变化" }
+        if (expectedScope != null) require(expectedScope == harness.scope(project)) { "查询期间工作区绑定已变化" }
         return result
     }
     private val chat = ChatController(
-        nativeWorkspaces = true,
+        useNativeWorkspaces = { (workspacesOwner.activeKind() ?: taskHarnessSettings.load()) == TaskHarnessKind.SUPER_AGENT },
         settingsRepository = settings,
         consultation = { _, project, question -> workspaces.read(project, question) },
-        onChiefQuestion = { _, project, _, turn, prompt, request ->
-            pendingQuestion = SpokenQuestion(prompt, emptyList(), workspaces.ask(project, turn, prompt, emptyList(), request))
+        onChiefQuestion = { _, project, expectedScope, turn, prompt, request ->
+            val harness = workspaces
+            require(harness.scope(project) == expectedScope) { "工作区绑定或任务 Harness 已变化" }
+            pendingQuestion = SpokenQuestion(prompt, emptyList(), harness.ask(project, turn, prompt, emptyList(), request))
         },
         capabilities = { _, turn, _, origin, signal ->
             signal.ensureActive()
-            val access = AssistantWorkspaceAccess.resolve(settings.load(), workspaces::scope)
+            val harness = workspaces
+            val access = AssistantWorkspaceAccess.resolve(settings.load(), harness::scope)
             val source = origin?.messageId?.takeIf { it.startsWith("answer-") }?.removePrefix("answer-")
-                ?.let(workspaces::answerSource) ?: SuperAgentConversationDelivery.DESKTOP
-            val native = workspaces.bindAssistant(origin, turn, access, source)
+                ?.let(harness::answerSource) ?: SuperAgentConversationDelivery.DESKTOP
+            val native = harness.bindAssistant(origin, turn, access, source)
             com.mindtravel.reduction.feature.chat.ui.AssistantTurnCapabilities(
                 extensions = assistantToolBinding(AssistantToolExposure.LOCAL).tools +
                     if (toolPlugins.permits("opencode")) openCodeHarness.tools().map(toolPlugins::guard) else emptyList(),
@@ -585,9 +640,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             settings = settings, toolPlugins = toolPlugins, appearance = appearance,
             conversation = conversation, scope = scope, cardFiles = cardFiles,
             pdfTranslation = pdfTranslation, routingGateway = routingGateway, page = page,
-            cardSources = cardSources, activity = ::activity, activityDetail = { target ->
-                if (hasLegacyActivity()) legacyActivity.value.detail(target) else "{}"
-            },
+            cardSources = cardSources, activity = ::activity, activityDetail = { target -> workspaces.activityDetail(target) },
             personalLog = personalLog, cards = cards, articles = articles, speech = speech,
             nativeAudio = { audio != null }, memos = memos, saveSettings = ::saveSettings,
             modelSettingsConflict = ::modelSettingsConflict, resourceText = ::resourceText
@@ -605,7 +658,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             cards = cards, cardFiles = cardFiles, personalStore = personalStore,
             workspaceTask = { action, args -> workspaceTask(action, args, pairedPhone = false)?.toString() },
             bridge = nativeBridge, memos = memos, appearance = appearance, pageSpeech = pageSpeech,
-            approvals = approvals, firstPaint = workspaceStartup::pageReady
+            approvals = approvals, firstPaint = workspaceStartup::pageReady, taskHarnessSettings = ::taskHarnessSettings
         )
     }
 
@@ -617,16 +670,13 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         fun save() {
             committed = settings.save(proposed, current, context, beforeCommit)
         }
+        val harness = workspacesOwner.currentOrNull()
         openCodeHarness.updatePermissions(current, proposed) {
-            if (DesktopRuntime.windows) WindowsRunGrants.update(File(data, "native-agent-runs"), current, proposed) { save() }
-            else if (hasLegacyActivity() && (current.agentDirectories != proposed.agentDirectories ||
-                current.opencodeEnabled != proposed.opencodeEnabled || current.opencodeWriteEnabled != proposed.opencodeWriteEnabled))
-                legacyActivity.value.updatePermissions(current, proposed) { save() }
-            else save()
+            if (harness == null) save() else harness.updatePermissions(current, proposed, ::save)
         }
-        workspaces.refresh()
+        harness?.refresh()
         chat.cancelUnauthorized()
-        scope.launch { workspaces.deliverQueuedAnswers() }
+        scope.launch { if (harness != null && workspacesOwner.isCurrent(harness)) harness.deliverQueuedAnswers() }
         cues.prepare()
         return checkNotNull(committed)
     }

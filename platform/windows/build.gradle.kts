@@ -82,6 +82,21 @@ tasks.register<JavaExec>("runSuperAgentLiveDelegation") {
     doFirst { args(providers.gradleProperty("superAgentLiveDirectory").get()) }
 }
 
+tasks.register<JavaExec>("runSuperAgentDeepSeekConcurrency") {
+    group = "verification"
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.mindtravel.reduction.desktop.SuperAgentDesktopEntryTest\$LiveDelegation")
+    val report = layout.buildDirectory.file("reports/superagent-deepseek-concurrency/live-result.json")
+    doFirst {
+        delete(report.get().asFile)
+        check(!System.getenv("DEEPSEEK_API_KEY").isNullOrBlank()) {
+            "Set DEEPSEEK_API_KEY in the release environment to run the real concurrency test."
+        }
+        args("--deepseek", report.get().asFile.absolutePath)
+    }
+}
+
 val verifySuperAgentWorkspaceUi by tasks.registering(Exec::class) {
     group = "verification"
     dependsOn(verifySuperAgentDesktopEntry, rootProject.tasks.named("assembleWebAssets"),

@@ -165,6 +165,12 @@ class SuperAgentConversationDelivery(
     override fun allowed(address:Map<String,String>,config:NativeData):Boolean = try {
         if(closed||host.lifetime.isCancelled)false else route(address)?.let{host.channelAllowed(scope,it)}==true
     }catch(_:Exception){false}
+    fun originalRoute(address: Map<String, String>): ConversationDeliveryRoute? {
+        ensureOpen()
+        host.lifetime.ensureActive()
+        return route(address)?.takeIf { host.channelAllowed(scope, it) }
+    }
+
     override fun link(address:Map<String,String>,links:Map<String,String>):ChannelLink {
         ensureOpen()
         val route=requireNotNull(route(address)){"Unknown original conversation"}

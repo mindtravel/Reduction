@@ -34,7 +34,8 @@ internal class WorkspaceBash(
     private val mayManageWorkspace: () -> Boolean = { false },
     private val updateWorkspaceAccess: ((Boolean) -> Unit)? = null,
     private val workingDirectory: File? = null,
-    private val environmentVariables: () -> Map<String,String> = { emptyMap() }
+    private val environmentVariables: () -> Map<String,String> = { emptyMap() },
+    private val onUnconfirmedStop: (() -> Unit)? = null,
 ) : ChatTool {
     private val nativeWorkPath:String? by lazy { workingDirectory?.let { CompanyHost.platform.shellPath(it.path) } }
     var diagnostic: com.mindtravel.reduction.diagnostics.DiagnosticContext? = null
@@ -282,8 +283,10 @@ internal class WorkspaceBash(
                 val unfinished = runCatching { fullOutput?.interrupted("output reader still running after stop"); true }.getOrDefault(false)
                 if (unfinished) trace?.event("shell.output.incomplete",JSONObject().put("reason","output thread still active"),"incomplete")
             }
-            if (!confirmed && (ready || submitted && stoppingSince.get() != null))
+            if (!confirmed && (ready || submitted && stoppingSince.get() != null)) {
+                onUnconfirmedStop?.invoke()
                 throw ToolProblem("stop_unconfirmed", "未收到受限 Bash 的完整进程退出凭据")
+            }
         }
         val collectedCancellation = managed && ready && cancellation.isCancelled
         if (!collectedCancellation) {

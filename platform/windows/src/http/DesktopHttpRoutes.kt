@@ -55,7 +55,8 @@ internal class DesktopHttpRoutes(
     private val appearance: LibraryAppearance,
     private val pageSpeech: PageSpeech,
     private val approvals: ConcurrentHashMap<String, (Boolean) -> Unit>,
-    private val firstPaint: () -> Unit
+    private val firstPaint: () -> Unit,
+    private val taskHarnessSettings: (JSONObject) -> JSONObject,
 ) {
     private val windowsAccount get() = windowsAccountProvider()
     private val codex get() = codexProvider()
@@ -94,6 +95,18 @@ internal class DesktopHttpRoutes(
         if (path == "/startup/painted" && exchange.requestMethod == "POST") {
             firstPaint()
             return replyJson(exchange,200,"{}")
+        }
+        if (path == "/task-harness") {
+            if (exchange.requestMethod != "POST") return replyJson(exchange, 405, "{}")
+            if (!exchange.remoteAddress.address.isLoopbackAddress) return replyJson(exchange, 403, "{}")
+            exchange.responseHeaders.set("Cache-Control", "no-store")
+            val bytes = exchange.requestBody.readNBytes(1025)
+            if (bytes.size > 1024) return replyJson(exchange, 413, "{}")
+            return try {
+                replyJson(exchange, 200, taskHarnessSettings(JSONObject(bytes.toString(Charsets.UTF_8))).toString())
+            } catch (error: Exception) {
+                replyJson(exchange, 400, JSONObject().put("error", error.message ?: error.javaClass.simpleName).toString())
+            }
         }
         if (path == "/pet/annotation") {
             exchange.responseHeaders.set("Cache-Control","no-store")
@@ -345,7 +358,17 @@ internal class DesktopHttpRoutes(
                     ) ?: JSONObject.NULL)
                     "open-folder" -> { activeHarness().openFolder(args.getString("project")); JSONObject().put("ok", true) }
                     "resume", "retry", "cancel" -> activeHarness().change(args.getString("project"), args.getString("id"), action,args.getString("scope"))
-                    "submit", "task-submit" -> error("请从对话发送原始需求和附件，再选择工作区")
+                    "paper-original" -> {
+                        val bytes = activeHarness().paperOriginal(args.getString("project"), args.getString("id"), args.getString("sha256"))
+                        exchange.responseHeaders.set("Content-Type", "application/pdf")
+                        exchange.responseHeaders.set("Cache-Control", "no-store")
+                        exchange.responseHeaders.set("Content-Disposition", "attachment; filename=\"original.pdf\"")
+                        exchange.sendResponseHeaders(200, bytes.size.toLong())
+                        exchange.responseBody.use { it.write(bytes) }
+                        return
+                    }
+                    "submit", "task-submit" -> activeHarness().taskView(action, args, paired = false)
+                        ?: error("请从对话发送原始需求和附件，再选择工作区")
                     else -> workspaceTask(action, args) ?: return replyJson(exchange, 404, "{}")
                 }
                 if (action == "task-original") exchange.responseHeaders.set("Cache-Control","no-store")

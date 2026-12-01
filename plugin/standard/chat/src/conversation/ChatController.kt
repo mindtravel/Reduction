@@ -66,7 +66,8 @@ class ChatController(
     private val scope: CoroutineScope,
     private val pairedApi: (AppSettings, PairedApiModel) -> ChatEngine? = { _, _ -> null },
     private val pairedModelAvailability: (AppSettings) -> org.json.JSONObject? = { null },
-    private val nativeWorkspaces: Boolean = false
+    private val nativeWorkspaces: Boolean = false,
+    private val useNativeWorkspaces: () -> Boolean = { nativeWorkspaces }
 ) {
     var observer: ReplyObserver? = null
 
@@ -84,7 +85,7 @@ class ChatController(
 
     private data class Mention(val project:String,val question:String)
     private fun mentionIn(raw:String):Mention? {
-        if (nativeWorkspaces || consultation == null) return null
+        if (useNativeWorkspaces() || consultation == null) return null
         val text=raw.trimStart()
         if(!text.startsWith('@'))return null
         if(text.startsWith("@{")){

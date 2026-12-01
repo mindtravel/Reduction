@@ -454,6 +454,102 @@ internal class DesktopSuperAgent(
             for (index in 0 until rows.length()) put(rows.getJSONObject(index))
         }
     }
+
+    private fun attentionRoute(context: Context, ticket: Ticket): ConversationDeliveryRoute? {
+        val attention = ticket.attention ?: return null
+        val triggers = context.runtime.store.triggers
+        // Match the Core's reply routing order for the current question.
+        val channel = attention.triggerId?.let(triggers::get)?.channel
+            ?: triggers.get(ticket.origin.triggerId)?.channel ?: ticket.channels.firstOrNull() ?: return null
+        if (channel.source != AssistantIngress.SOURCE) return null
+        val route = context.delivery.originalRoute(channel.address) ?: return null
+        val thread = AssistantIngress.thread(route.reference)
+        if (thread.id != channel.thread) return null
+        val subscribed = context.runtime.store.threads.get(threadKey(thread))
+        if (subscribed == null || ticket.id !in subscribed.subscriptions || ticket.id in subscribed.context.orEmpty()) return null
+        return route
+    }
+
+    private fun attentionAnswerId(runtime: WorkspaceRuntime, ticket: String, version: String) =
+        "attention-answer-" + key("attention-input", runtime.config.workspace.bindingId, ticket, version)
+
+    internal fun attentionQuestions(): List<JSONObject> =
+        settings().agentDirectories.filter { it.projectId.isNotBlank() }.map { directory ->
+            binding(directory.projectId)
+        }.flatMap { bound ->
+            val runtime = open(bound.workspace).join()
+            runtime.command {
+                val context = contexts.getValue(runtime)
+                runtime.store.tickets.open().mapNotNull { ticket ->
+                    val question = ticket.attention ?: return@mapNotNull null
+                    val version = "attention-" + question.id
+                    val id = attentionAnswerId(runtime, ticket.id, version)
+                    if (runtime.store.get("archived:$id") == true || attentionRoute(context, ticket) == null) return@mapNotNull null
+                    val ref = AssistantMessageRef(bound.libraryId, SuperAgentWorkspaceHost.CONVERSATION, id)
+                    if (runtime.store.triggers.get(AssistantIngress.triggerId(ref)) != null) return@mapNotNull null
+                    JSONObject().put("project", bound.project).put("order", ticket.id).put("version", version)
+                        .put("kind", "input").put("subject", "chief").put("title", ticket.title).put("text", question.question)
+                }
+            }.join().also { checkBinding(bound) }
+        }
+
+    internal fun answerAttention(args: JSONObject, origin: String, authority: PhoneWorkspaceAuthorization?): JSONObject {
+        val bound = binding(args.getString("project"))
+        val ticketId = args.getString("order")
+        val version = args.getString("version")
+        val note = args.optString("note").trim()
+        val decision = args.getString("decision")
+        require(decision == "archive" && note.isEmpty() || decision == "input" && note.length in 1..2000)
+        val runtime = open(bound.workspace).join()
+        val context = contexts.getValue(runtime)
+        runtime.receiveFromSource { receive ->
+            fun perform() = peer.withCurrent { phone -> synchronized(settingsLock) {
+                require(origin.isEmpty() || origin == phone) { "手机授权已变化" }
+                checkBinding(bound)
+                val id = attentionAnswerId(runtime, ticketId, version)
+                val ref = AssistantMessageRef(bound.libraryId, SuperAgentWorkspaceHost.CONVERSATION, id)
+                val previous = runtime.store.triggers.get(AssistantIngress.triggerId(ref))
+                val archived = runtime.store.get("archived:$id") == true
+                if (previous != null || archived) {
+                    require(if (archived) decision == "archive" else decision == "input" && previous?.text == note) {
+                        "这版问题已处理"
+                    }
+                    if (previous != null) require(ticketId in runtime.store.triggers.disposition(previous.id)?.fanout.orEmpty()) {
+                        "当前 Source 没有把回答送入该任务"
+                    }
+                } else {
+                    val ticket = requireNotNull(runtime.store.tickets.get(ticketId)?.takeIf(::liveTicket)) { "任务已变化" }
+                    val attention = requireNotNull(ticket.attention) { "问题已变化" }
+                    require(version == "attention-" + attention.id &&
+                        (!args.has("questionText") || args.getString("questionText") == attention.question)) { "问题已变化" }
+                    val route = requireNotNull(attentionRoute(context, ticket)) { "原 Source 或对话授权已变化" }
+                    if (decision == "archive") {
+                        runtime.store.set("archived:$id", true)
+                    } else {
+                        val saved = originals.transaction {
+                            require(libraryId.value == bound.libraryId)
+                            require(message(MessageId(route.reference.messageId))?.let { it.role == "user" && it.at == route.originAt } == true) {
+                                "原对话已清空或消息已变化"
+                            }
+                            val answer = message(MessageId(id)) ?: PersonalMessage(MessageId(id), "user", note, System.currentTimeMillis()).also { put(it) }
+                            require(answer.role == "user" && answer.content == note) { "重试的回答与已保存原文不一致" }
+                            answer
+                        }
+                        context.delivery.registerOriginal(ConversationDeliveryRoute(ref, saved.at, route.targetSource, route.turn))
+                        val receipt = AssistantIngress(bound.workspace, context.host.assistantIngress, receive).submit(ref)
+                        check(ticketId in runtime.store.triggers.disposition(receipt.triggerId)?.fanout.orEmpty()) {
+                            "当前 Source 没有把回答送入该任务"
+                        }
+                    }
+                }
+                JSONObject().put("ok", true)
+            } }
+            if (authority == null) perform() else authority.withCurrent(::perform)
+        }.join()
+        if (decision == "input") conversation().reloadPersonalMessages()
+        wake()
+        return JSONObject().put("ok", true)
+    }
     fun acknowledge(source: String, id: String, receipt: JSONObject?): Boolean =
         contexts.values.filter { it.ready && !it.runtime.lifetime.isCancelled }.any { context ->
             context.entry { context.delivery.acknowledge(source, id, receipt) }

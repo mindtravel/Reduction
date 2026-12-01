@@ -212,6 +212,10 @@
       "source": "plugin/standard/cards/ui/folder-menu.js"
     },
     {
+      "url": "js/features/cards/table-selection.js",
+      "source": "plugin/standard/cards/ui/table-selection.js"
+    },
+    {
       "url": "js/features/cards/html-fields.js",
       "source": "plugin/standard/cards/ui/html-fields.js"
     },

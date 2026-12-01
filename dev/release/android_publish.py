@@ -31,6 +31,7 @@ ACTIVE=STATE/"transaction.json"
 LAST=STATE/"last.json"
 UNIT="reduction-android-release.service"
 VERSION=re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+DEEPSEEK_CONCURRENCY_RECEIPT = "superagent-deepseek-concurrency.json"
 
 
 def save(path,data):
@@ -201,9 +202,20 @@ def prepare(channel, version, code, output, baseline=None):
         tasks = [":verifyRelease", layout.windows_task + ":installDist", f"{layout.android_task}:assemble{variant.capitalize()}"]
         if channel == "beta":
             tasks.extend([layout.android_task + ":testBetaUnitTest", layout.android_task + ":lintBeta"])
+        concurrency_report = ROOT/layout.windows/"build/reports/superagent-deepseek-concurrency/live-result.json"
+        if layout.standard:
+            require(os.environ.get("DEEPSEEK_API_KEY", "").strip(),
+                    "Set DEEPSEEK_API_KEY in the release environment for the SuperAgent concurrency test")
+            concurrency_report.unlink(missing_ok=True)
+            tasks.append(layout.windows_task + ":runSuperAgentDeepSeekConcurrency")
         stable_url = channel_manifest_url("stable")
         gradle(tasks, desired, manifest_url=stable_url)
         tests_passed()
+        if layout.standard:
+            concurrency = read(concurrency_report)
+            require(concurrency and concurrency.get("status") == "passed" and concurrency.get("childOverlapNs", 0) > 0,
+                    "Missing passing SuperAgent DeepSeek concurrency evidence")
+            shutil.copyfile(concurrency_report, stage/DEEPSEEK_CONCURRENCY_RECEIPT)
         apk = stage/f"Reduction-v{version}.apk"
         shutil.copyfile(layout.apk(ROOT, variant), apk)
         apk_identity(apk, desired, pin, channel)
@@ -227,6 +239,8 @@ def prepare(channel, version, code, output, baseline=None):
         receipt = dict(schema=1, channel=channel, manifestUrl=url, **desired, sourceVersion=source,
                        apkSha256=digest, signingCertificate=pin, manifestSha256=sha(stage/"manifest.json"),
                        baselineManifestSha256=baseline_hash)
+        if layout.standard:
+            receipt["superAgentDeepSeekConcurrencySha256"] = sha(stage/DEEPSEEK_CONCURRENCY_RECEIPT)
         save(stage/"android-receipt.json", receipt)
         stage.rename(output)
     print(f"Prepared private {channel} Android {version} ({code}) in {output}", flush=True)

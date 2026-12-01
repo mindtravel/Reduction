@@ -447,10 +447,58 @@ export function openSettings() {
   if(window.onAndroidBack!==settingsBack){priorSettingsBack=window.onAndroidBack;window.onAndroidBack=settingsBack;}
   ++formEpoch;markSettings('Reading','正在读取资料库设置…');
   ui.openSheet(ui.els.settingsSheet,ui.els.settingsBackdrop);
+  if (document.documentElement.classList.contains('desktop-client')) readTaskHarness();
   try {populateSettings(readSettingsForEdit());}
   catch {markSettings('Unavailable','共享配置暂时无法读取，草稿已保留。');renderSharedStatus();}
   scheduleStatusRefresh();
 }
+
+async function updateTaskHarness(body) {
+  const response = await fetch('/task-harness', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Reduction': '1' }, body: JSON.stringify(body) });
+  const value = await response.json();
+  if (!response.ok) throw Error(value.error || '任务 Harness 操作失败');
+  return value;
+}
+
+let taskHarnessBusy = false;
+async function readTaskHarness() {
+  if (taskHarnessBusy) return;
+  const select = field('taskHarness');
+  const apply = field('applyTaskHarness');
+  const status = field('taskHarnessStatus');
+  select.disabled = apply.disabled = true;
+  try {
+    const value = await updateTaskHarness({});
+    select.value = value.kind;
+    status.textContent = value.active ? '' : '所选 Harness 尚未就绪';
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    select.disabled = apply.disabled = false;
+  }
+}
+
+field('applyTaskHarness')?.addEventListener('click', async () => {
+  if (taskHarnessBusy) return;
+  taskHarnessBusy = true;
+  const select = field('taskHarness');
+  const apply = field('applyTaskHarness');
+  const status = field('taskHarnessStatus');
+  select.disabled = apply.disabled = true;
+  status.textContent = '正在停止当前 Harness 并启动所选实例…';
+  try {
+    const value = await updateTaskHarness({kind:select.value});
+    select.value = value.kind;
+    status.textContent = '任务 Harness 已就绪';
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    select.disabled = apply.disabled = false;
+    taskHarnessBusy = false;
+    window.dispatchEvent(new Event('reduction-task-harness-changed'));
+  }
+});
 
 function refreshAppInfo() {
   const raw = callBridge('getAppInfo');

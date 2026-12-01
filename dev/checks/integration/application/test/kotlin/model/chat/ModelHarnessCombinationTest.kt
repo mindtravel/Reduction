@@ -221,25 +221,37 @@ class ModelHarnessCombinationTest {
     }
 
     @Test fun remoteLeaseCleanupIsObservableAndRepeatedCloseCannotReleaseTwice() {
-        for (cleanupSucceeds in listOf(true, false)) {
+        for (cleanupSucceedsInitially in listOf(true, false)) {
+            var releaseSucceeds = cleanupSucceedsInitially
             Provider { packet, _ ->
-                if (packet.has("dots_release_tool_lease")) Reply("{}", if (cleanupSucceeds) 200 else 503)
+                if (packet.has("dots_release_tool_lease")) Reply("{}", if (releaseSucceeds) 200 else 503)
                 else responsePacket(packet)
             }.use { provider ->
                 val model = session(provider, "gpt-dot")
                 val result = ModelResponseCollector.collect(model, input())
                 assertEquals("lookup", result.calls.single().name)
-                var cleanupFailed = false
-                try { model.close() } catch (_: ModelFailure) { cleanupFailed = true }
+                val failedBeforeRetry = if (releaseSucceeds) {
+                    model.close()
+                    false
+                } else {
+                    val first = assertThrows(ModelFailure::class.java) { model.close() }
+                    assertEquals(ModelFailureKind.CLEANUP_FAILED, first.kind)
+                    assertEquals(1, provider.wire.count { it.has("dots_release_tool_lease") })
+                    releaseSucceeds = true
+                    model.close()
+                    true
+                }
+                val releaseCount = provider.wire.count { it.has("dots_release_tool_lease") }
                 model.close()
-                assertEquals(!cleanupSucceeds, cleanupFailed)
                 val acquired = provider.wire.first().getJSONObject("metadata").getString("dots_tool_lease")
                 val releases = provider.wire.filter { it.has("dots_release_tool_lease") }
-                assertEquals(1, releases.size)
-                assertEquals(acquired, releases.single().getString("dots_release_tool_lease"))
+                assertEquals(if (cleanupSucceedsInitially) 1 else 2, releaseCount)
+                assertEquals(releaseCount, releases.size)
+                assertTrue(releases.all { it.getString("dots_release_tool_lease") == acquired })
                 assertEquals(ModelFailureKind.CLOSED, assertThrows(ModelFailure::class.java) { model.stream(input()) {} }.kind)
-                observe(JSONObject().put("case", "lease-cleanup").put("releaseCount", releases.size)
-                    .put("acknowledged", cleanupSucceeds).put("failureObserved", cleanupFailed).put("closedRejected", true))
+                observe(JSONObject().put("case", "lease-cleanup").put("releaseCount", releaseCount)
+                    .put("acknowledgedInitially", cleanupSucceedsInitially).put("failureObserved", failedBeforeRetry)
+                    .put("releasesAfterConfirmedClose", releases.size).put("closedRejected", true))
             }
         }
     }

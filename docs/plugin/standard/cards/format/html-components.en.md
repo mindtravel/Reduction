@@ -4,6 +4,8 @@
 
 To edit a table, read `blocks:true` for the current revision, table and cell references, and exact cell text. Use `table.cell.replace` for one cell or `table.cells.replace` for an atomic batch. After `reconcile_write`, query `table.reconcile` with the returned operation ID before deciding whether to retry. [Table protocol and receipts](../../../../../plugin/standard/cards/format/component-operations.md#表格组件协议)
 
+In the editor, use the range selector to drag or extend a selection with Shift and the arrow keys, merge, unmerge, or clear cells. When merging multiple populated cells, enter the resulting text. Save the edited card normally.
+
 ## The three parts of the protocol
 
 1. **Protocol content** defines the official components, fields, and syntax. The component table and examples below are shared conventions.

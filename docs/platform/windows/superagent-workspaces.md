@@ -145,6 +145,8 @@ stateDiagram-v2
 
 集成测试使用隔离个人库、实际 Conversation、Assistant 工具、Engine、原生 Shell、设备回执和 SQLite，核对真实文件及原对话持久化。受控模型只决定工具调用；文件操作、存储和投递均使用生产实现。真实服务模型、物理语音、完整发布门禁和旧数据封存仍需另行验收，编译通过不能替代这些证据。
 
+发版准备会运行真实 DeepSeek 并发验收。Assistant、主管、Worker 和子 Agent 都使用 `deepseek-flash`。两个子 Agent 各自使用工作区工具，成功的 HTTP 流必须在时间上重叠。测试还读回所选工作区生成的文件、原对话结果和另一工作区的工单数。单独排查时设置 `DEEPSEEK_API_KEY` 并运行 `bash gradlew :platform:windows:runSuperAgentDeepSeekConcurrency`。
+
 具备已配置的本机 GPT-Dot 服务时，可运行 `./gradlew :platform:windows:runSuperAgentLiveDelegation -PsuperAgentLiveDirectory=<空目录>`。此入口使用隔离个人库和两个同名输入文件的工作区，由实际模型发起 Assistant 派工、调度子 Agent 并交回结果。目录中的 `live-result.json` 保留工作区工单状态、两个子会话实际工具回执、生成文件和原对话读回。桌面自动检查继续使用受控模型跑同一类行为，真实服务验收依赖当前本机模型服务。
 
 连续改授权再解绑时，DBI03 与 DBI04 的刷新可以遇到已经被替换的绑定。刷新只回收匹配的所有者，同时等待匹配的在途关闭。显式停止仍校验请求的绑定。测试用不同代次分别执行过期停止和刷新停止，再读回仍在使用的新 Runtime。

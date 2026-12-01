@@ -84,6 +84,8 @@ MA01–MA04 从已选模型、有效模式和实际传出字节核对；不支�
 
 提供方的推理内容、远端租约等保存在模型插件私有状态中。Harness 不识别 `reasoning_content` 或供应商租约字段。HTTP 和配对接口原样转交不透明续接对象，由相应模型插件验证提供方、模型和调用关联。更换模型或使用不属于当前调用的状态，必须在 HTTP 前拒绝。
 
+### 会话状态机
+
 ```mermaid
 %%{init: {"layout":"elk","state":{"useMaxWidth":false,"rankSpacing":80,"nodeSpacing":80}}}%%
 stateDiagram-v2

@@ -70,9 +70,10 @@ class CardTool(private val cards: CardRepository, private val files: CardFiles, 
             ToolParam("create","新卡的完整 HTML 或 Markdown 正文",false),
             ToolParam("replace","替换整卡的 HTML 或 Markdown 正文，需要 source 返回的当前 revision。",false),
             ToolParam("githubActivity","公开仓库 owner/repo。须启用 github_repository；将全部 Issue 和 PR 写入命名卡或按 ID 刷新同一卡的自动区，保留手写内容。",false),
-            ToolParam("action","表格先读 blocks。单格用 table.cell.replace，批量用 table.cells.replace，提交未知用 table.reconcile 查询。整卡移动或删除传 lifecycleRevision，块移动用 block.move。",false,
+            ToolParam("action","表格先读 blocks。选区用 table.range.describe；table.merge / table.unmerge 使用 selection.start 与 end。单格用 table.cell.replace，批量用 table.cells.replace，提交未知用 table.reconcile 查询。整卡移动或删除传 lifecycleRevision，块移动用 block.move。",false,
                 choices=cardLifecycleActions.toList()+"block.move"+CardTableProtocol.actions),
             ToolParam("tableRef","从 blocks 的表格条目原样复制。",false),
+            ToolParam("selection","表体矩形的 start/end，均使用 cellRef 或均使用从 1 开始的 row、column。",false,jsonType=JsonType.Object),
             ToolParam("cellRef","从该表 rows 的单元格复制，代替 row 和 column。",false),
             ToolParam("changes","同一表格的原子批量替换。每项含 cellRef 或 row+column，以及 old 和 text。",false,jsonType=JsonType.Array,items=JsonType.Object),
             ToolParam("operationId","写入回执或 reconcile_write 返回的操作编号；table.reconcile 只读取本卡的提交记录。",false),
@@ -115,7 +116,7 @@ class CardTool(private val cards: CardRepository, private val files: CardFiles, 
         return buildString {
             appendLine(schema.description)
             if (schema.fields.any { it.name=="changes" }) {
-                appendLine("""表格：先读 {"blocks":true}，复制 tableRef、revision、cellRef 和完整 text。例 {"action":"table.cell.replace","tableRef":"…","row":2,"column":"负责人","old":"李","text":"王","revision":"…"}。批量使用 table.cells.replace + changes。遇到 version_conflict 或 old_mismatch 先重读，勿盲试。""")
+                appendLine("""表格：先读 {"blocks":true}，复制 tableRef、revision、cellRef 和完整 text。例 {"action":"table.cell.replace","tableRef":"…","row":2,"column":"负责人","old":"李","text":"王","revision":"…"}。批量使用 table.cells.replace + changes。合并例 {"action":"table.merge","revision":"…","tableRef":"…","selection":{"start":{"row":1,"column":1},"end":{"row":2,"column":2}}}；多个非空格需显式 text。覆盖坐标不能单独改字。遇到 version_conflict 或 old_mismatch 先重读，勿盲试。""")
             }
             for (field in schema.fields) {
                 append("- ").append(field.name).append(' ').append(field.description)
@@ -256,7 +257,7 @@ class CardTool(private val cards: CardRepository, private val files: CardFiles, 
             }
             HELP -> help(op)
             BLOCKS -> blocks.execute(request.toString())
-            TABLE_CELL, TABLE_BATCH, TABLE_RECONCILE -> tableOperation(name,op,action,commit)
+            TABLE_CELL, TABLE_BATCH, TABLE_MERGE, TABLE_UNMERGE, TABLE_DESCRIBE, TABLE_RECONCILE -> tableOperation(name,op,action,commit)
             COMMENT -> synchronized(cards) {
                 val target = CardWriteTarget.read(cards,name)
                 val source = requireNotNull(target.content)
@@ -391,6 +392,15 @@ class CardTool(private val cards: CardRepository, private val files: CardFiles, 
                 JSONObject().put("operationId",token).put("status",if(receipt!=null) "confirmed" else "no_receipt")
                     .put("receipt",receipt).put("next",if(receipt!=null) "已提交；需要当前值时读取 blocks。" else "先读 blocks 核对当前原值和版本；相同请求可安全重发。").toString()
             }
+        }
+        if(action == TABLE_DESCRIBE) return cards.cardTransaction {
+            val target = CardWriteTarget.read(cards,id)
+            if(target.revision!=op.getString("revision")) throw ToolProblem("version_conflict","请重新读取 blocks。")
+            val source=requireNotNull(target.content)
+            try { CardComponents.apply(JSONObject().put("source",source).put("cardId",id)
+                .put("change",JSONObject(op.toString()).put("revision",revision(source))))
+                .put("revision",target.revision).toString() }
+            catch(e:CardTableProblem) { throw ToolProblem(e.code,e.message.orEmpty()) }
         }
         val token = CardTableProtocol.operationId(id,op)
         return cards.batch {

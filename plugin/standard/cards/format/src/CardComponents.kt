@@ -45,6 +45,8 @@ object CardComponents {
             require(body.sourceRange().authored) { "HTML 卡片缺少 body" }
         }
 
+        private val tableIndices by lazy { body.select("table").withIndex().associate { it.value to it.index } }
+
         fun directory(): JSONObject {
             val labels = items.map(::label)
             val counts = labels.groupingBy { it }.eachCount()
@@ -60,7 +62,7 @@ object CardComponents {
                     val limit = title.offsetByCodePoints(0, minOf(60, title.codePointCount(0, title.length)))
                     result.put("preview", title.substring(0, limit)).put("empty", emptyParagraph(tag))
                 }
-                if (tag.normalName() == "table") tables.describe(tag,result)
+                if (tag.normalName() == "table") tables.describe(tag,result.put("sourceTableIndex",tableIndices.getValue(tag)))
                 if (tag.normalName() == "figure") {
                     tag.selectFirst("[data-attachment]")?.let { result.put("media", it.attr("data-attachment").removePrefix("media:")) }
                     tag.selectFirst("figcaption")?.let { result.put("caption", text(it)) }
@@ -71,8 +73,8 @@ object CardComponents {
         }
 
         fun edit(change: JSONObject, request: JSONObject): JSONObject {
-            if (change.optString("action") in setOf("table.cell.replace","table.cells.replace")) {
-                return tables.edit(markup,change).also { CardPrivacy.validateHtml(it.getString("source")) }
+            if (change.optString("action") in setOf("table.cell.replace","table.cells.replace","table.merge","table.unmerge","table.range.describe")) {
+                return tables.edit(markup,change).also { if(it.has("source")) CardPrivacy.validateHtml(it.getString("source")) }
             }
             if (change.has("private")) {
                 require(change.keys().asSequence().toSet() == setOf("ref", "private")) {

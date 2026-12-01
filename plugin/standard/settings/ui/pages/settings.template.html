@@ -98,6 +98,15 @@
         <fieldset class="settings-group" data-platform="desktop">
           <legend>工作区</legend>
           <div class="settings-fields">
+            <label class="field">
+              <span>任务 Harness</span>
+              <select id="taskHarness" disabled>
+                <option value="superagent">SuperAgent</option>
+                <option value="legacy">旧版 Chief</option>
+              </select>
+            </label>
+            <button id="applyTaskHarness" class="secondary-btn" type="button" disabled>应用任务 Harness</button>
+            <p id="taskHarnessStatus" class="settings-help settings-wide" role="status"></p>
             <input id="opencodeEnabledInput" type="checkbox" hidden />
             <input id="opencodeWriteInput" type="checkbox" hidden />
             <label id="opencodeSessionSettings" class="field" hidden>

@@ -743,6 +743,10 @@ document.addEventListener('DOMContentLoaded', () => {
     last='';refresh();
   });
   registerUpdateBlocker(()=>inbox.prepareUpdateInstall());
+  if (desktop) window.addEventListener('reduction-task-harness-changed', () => {
+    space=task=undefined;topics={};orderTokens=undefined;
+    go('directory');
+  });
   if(!desktop){
     window.addEventListener('reduction-phone-workspace-access-changed',()=>{
       space=task=undefined;topics={};orderTokens=undefined;

@@ -53,11 +53,13 @@ flowchart LR
 | --- | --- | --- |
 | 开发中的具体修复 | 所属模块的定向测试 | 编辑后先定位并修好失败，不把每个定向测试当作独立发布阶段 |
 | 冻结的开发候选 | `internal` | 包含 `:verifyRelease`、内部 Android APK、桌面分发、quick UI、前端旅程及内部 Windows 包验收 |
-| 最终渠道安装包 | `prepare` | 当前实现再次调用 `:verifyRelease`，另做 beta 单测/lint、发行签名、补丁及该版 Windows 包验收 |
+| 最终渠道安装包 | `prepare` | 当前实现再次调用 `:verifyRelease`，另做真实 DeepSeek 并发验收、beta 单测/lint、发行签名、补丁及该版 Windows 包验收 |
 | 已公开的同一封存件 | `promote` | 检查授权、不可变产物、渠道切换和公网实际下载字节，不重新执行源码测试 |
 | 用户本机安装 | `install` | 安装封存 ZIP 并执行健康检查，不重新构建安装包 |
 
 独立执行 `:verifyRelease` 可用于开发排障，但**不是每次 `internal` 前固定追加的一步**。quick UI 与真实前端旅程覆盖不同观察，不能只凭名称相近删掉其中一个。
+
+渠道准备需要在发布环境提供 `DEEPSEEK_API_KEY`。冻结源码的桌面测试使用官方 DeepSeek API，把一条合成需求送到指定工作区，核对两个子 Agent 实际完成的 HTTP 请求是否重叠，并读回工作区文件和原对话。缺少凭据、执行失败或缺少通过回执都会阻止封存。成功的回执随渠道产物保存在 `superagent-deepseek-concurrency.json`。可单独运行 `bash gradlew :platform:windows:runSuperAgentDeepSeekConcurrency` 排查。
 
 目前 internal 与渠道 prepare 仍各有一次完整验证入口。这是现有构建链的边界，不表示所有 Gradle 任务都从头执行；有效缓存命中仍可使用。内部包与 beta 包的渠道、版本和字节也不同，不能把内部包回执直接当成 beta 包验收。通用验证证明的复用属于[发布性能计划](release-performance-plan.md)，在实现并验证之前不得自行加 skip、删测试或伪造回执。本规范减少入口外的重复调用，保留已有门禁。
 

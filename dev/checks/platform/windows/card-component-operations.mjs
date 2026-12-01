@@ -89,7 +89,7 @@ const tableTraces=report.tableCases.map(row=>{
   }
   return [{event:row.event,state}];
 });
-for(const shape of ['rowspan','colspan','nested']) for(const action of ['table.cell.replace','table.cells.replace','legacy-row']) {
+for(const shape of ['rowspan','colspan','nested']) for(const action of (shape==='nested'?['table.cell.replace','table.cells.replace','legacy-row']:['legacy-row'])) {
   assert(report.tableCases.some(row=>row.id===shape+'/'+action && row.event==='CT03' && row.code==='table_structure_unsupported'));
 }
 console.log(JSON.stringify({contract:report.contract,scenarios:traces.length,coverage,tableCases:tableTraces.length,

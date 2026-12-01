@@ -12,7 +12,7 @@ const model=await readDocumentedMachine(document,{section:'模型调用状态机
   MA07:'在剩余预算内纠正',MA08:'纠正预算耗尽',MA09:'流未完整结束',MA10:'取消并结束本地请求',
   MA11:'回传实际工具回执',MA12:'接受允许的最终答复',MA13:'接受已验证的终态表单',
 }});
-const session=await readDocumentedMachine(document,{section:'会话与续接',labels:{
+const session=await readDocumentedMachine(document,{section:'会话状态机',labels:{
   MS01:'建立并绑定会话',MS02:'提交完整响应的私有状态',MS03:'导入匹配的续接信息',MS04:'跨查询分页与纠正复用',
   MS05:'丢弃失败或截断的候选状态',MS06:'拒绝不匹配的续接信息',MS07:'结束失败或取消后关闭',
   MS08:'重复关闭不重复释放',MS09:'拒绝关闭后调用',
@@ -99,9 +99,13 @@ export function verifyGeneric(data) {
   at(model,'MA10',()=>{assert.equal(cancelled.httpCalls,1);assert.equal(cancelled.toolExecutions,0);assert(cancelled.requestTerminated);assert.equal(cancelled.candidateStateCommitted,false);});
   models.push([...acceptedInput(),step('MA10','Cancelled')]);
   const leases=group('lease-cleanup');assert.equal(leases.length,2);
-  assert.deepEqual(leases.map(row=>row.acknowledged).sort(),[false,true]);
+  assert.deepEqual(leases.map(row=>row.acknowledgedInitially).sort(),[false,true]);
   for(const row of leases) {
-    at(session,'MS07',()=>{assert.equal(row.releaseCount,1);assert.equal(row.failureObserved,!row.acknowledged);});
+    at(session,'MS07',()=>{
+      assert.equal(row.releaseCount,row.acknowledgedInitially?1:2);
+      assert.equal(row.failureObserved,!row.acknowledgedInitially);
+    });
+    at(session,'MS08',()=>assert.equal(row.releasesAfterConfirmedClose,row.releaseCount));
     at(session,'MS09',()=>assert(row.closedRejected));
     sessions.push([step('MS01','Active'),step('MS07','Closed'),step('MS08','Closed'),step('MS09','Closed')]);
   }

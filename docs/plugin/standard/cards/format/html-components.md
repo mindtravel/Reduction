@@ -4,6 +4,8 @@
 
 编辑表格时，先从 `blocks:true` 取得 `revision`、`tableRef` 和各格当前文本，再用 `table.cell.replace` 或 `table.cells.replace` 提交。收到 `reconcile_write` 时按返回的操作编号调用只读的 `table.reconcile`。[表格协议和回执示例](../../../../../plugin/standard/cards/format/component-operations.md#表格组件协议)
 
+编辑器的「选区」支持拖选、Shift 连选、方向键、合并、取消合并和清空。多个非空格合并时需确认结果文本，再按原编辑流程保存卡片。
+
 ## 协议的三个部分
 
 从一个附件到各格式交付物的实际路径、匹配优先级和设备支持范围见[由生产规则生成的 CARD 路径图](../../../../../plugin/standard/cards/format/routes.md)。

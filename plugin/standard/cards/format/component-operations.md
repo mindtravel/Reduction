@@ -33,7 +33,11 @@
 
 如果已经读取整卡源码，响应中的 `tableDirectory` 提供同一版表格目录。用其中的 `revision`、表与格引用直接编辑即可。源码顶层的 `revision` 用于整卡替换。
 
-先读 `blocks:true`，使用同次返回的 revision、tableRef、cellRef 和单元格原文。单格替换示例为 `{"action":"table.cell.replace","tableRef":"…","row":2,"column":"负责人","old":"小李","text":"小王","revision":"…"}`。行列从 1 开始，列也可用唯一的表头。多格用 `table.cells.replace`，传入同一张表、同一版本和 `changes:[{"cellRef":"…","old":"小李","text":"小王"}]`。所有旧值都匹配才保存。合并单元格、混排内容和重复目标均拒绝整批写入。
+先读 `blocks:true`，使用同次返回的 revision、tableRef、cellRef 和单元格原文。单格替换示例为 `{"action":"table.cell.replace","tableRef":"…","row":2,"column":"负责人","old":"小李","text":"小王","revision":"…"}`。行列从 1 开始，列也可用唯一的表头。多格用 `table.cells.replace`，传入同一张表、同一版本和 `changes:[{"cellRef":"…","old":"小李","text":"小王"}]`。所有旧值都匹配才保存。纯文本锚点可以直接编辑；写覆盖坐标返回 cell_covered。目录按表体行列列出实际锚点、rowSpan 和 colSpan，覆盖位置由跨度推导。旧的行标签和位置编辑入口仅适用于简单表。
+
+结构操作使用 tableRef、revision 和 selection。start/end 均为坐标或均为 cellRef。table.range.describe 只读返回归一化范围、锚点引用和 partialMerge。table.merge 保留左上格身份，唯一非空文本自动移入锚点；多个非空格需要显式 text。部分相交整笔拒绝。table.unmerge 可指定覆盖坐标，保留锚点并为其余空格分配新引用。结构写入沿用 operationId 和 table.reconcile。
+
+行列从表体第一个位置开始编号。多行或带跨度的表头请用列号或 cellRef。单次合并最多涉及 128 个锚点、4096 个逻辑位置，取消合并最多生成 4096 格。嵌套表、跨行组、图表结构变更以及会丢失格式或属性的合并会被拒绝。
 
 旧表首次读取使用当前版本的临时引用；第一次成功写入时持久化其表与单元格身份，此后改文字或移动行仍能按引用定位。丢失回复或收到 reconcile_write 后，用 `{"action":"table.reconcile","operationId":"…"}` 查询该卡持久回执。confirmed 表示已经提交；当前值以最新 blocks 为准。没有回执时，先核对当前版本与原值。相同请求可安全重发。
 

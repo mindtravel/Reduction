@@ -43,14 +43,19 @@ class ChiefOffice(private val dir: File, private val settings: () -> AppSettings
         hostChannel.close()
         throw failure
     }
-    private val store = ChiefTickets(dir) { ticket ->
-        val project = ticket.getString("project")
-        val bound = File(ticket.getString("root"))
-        WorkspaceArtifactAccess(bound, cardPolicy(project, bound)) {
-            check(root(project).toFile() == bound && cardGrants(project).usePersonalCards == ticket.optBoolean("usePersonalCards")) {
-                "工作区的交付读取授权已变化"
+    private val store = try {
+        ChiefTickets(dir) { ticket ->
+            val project = ticket.getString("project")
+            val bound = File(ticket.getString("root"))
+            WorkspaceArtifactAccess(bound, cardPolicy(project, bound)) {
+                check(root(project).toFile() == bound && cardGrants(project).usePersonalCards == ticket.optBoolean("usePersonalCards")) {
+                    "工作区的交付读取授权已变化"
+                }
             }
         }
+    } catch (error: Throwable) {
+        try { hostChannel.close() } catch (close: Throwable) { error.addSuppressed(close) }
+        throw error
     }
     private val inbox = WorkspaceQuestions(store,orders)
     private val managementJournal by lazy { ManagementJournal(File(dir, "management")) }
@@ -69,6 +74,7 @@ class ChiefOffice(private val dir: File, private val settings: () -> AppSettings
     private val pool = Executors.newFixedThreadPool(4) { r -> Thread(r,"workspace-chief").apply { isDaemon=true } }
     private val lanes = mutableSetOf<String>()
     private val activeExecutions = ConcurrentHashMap<String, CancelSignal>()
+    private val unconfirmedShells = ConcurrentHashMap.newKeySet<String>()
     private val closeLock = Any()
     @Volatile private var stopping = false
     @Volatile private var taskManagementHost: TaskManagementHost? = null
@@ -88,11 +94,16 @@ class ChiefOffice(private val dir: File, private val settings: () -> AppSettings
         }
     }
     init {
-        store.recover()
-        for((project,root) in store.reportScopes())refreshDocuments(project,root)
-        syncBindings()
-        installTaskManagement(TaskManagerHostAdapter(taskManager))
-        schedule()
+        try {
+            store.recover()
+            for((project,root) in store.reportScopes())refreshDocuments(project,root)
+            syncBindings()
+            installTaskManagement(TaskManagerHostAdapter(taskManager))
+            schedule()
+        } catch (error: Throwable) {
+            try { close() } catch (close: Throwable) { if (close !== error) error.addSuppressed(close) }
+            throw error
+        }
     }
 
     fun syncBindings() {
@@ -963,6 +974,7 @@ class ChiefOffice(private val dir: File, private val settings: () -> AppSettings
         }
         active.forEach(CancelSignal::cancel)
         check(pool.awaitTermination(30, TimeUnit.SECONDS)) { "旧版 Chief 的任务尚未停止" }
+        check(unconfirmedShells.isEmpty()) { "旧版 Chief 的 Shell 缺少停止回执：${unconfirmedShells.sorted().joinToString()}" }
         store.recover()
         hostLock.release()
         hostChannel.close()
@@ -1159,7 +1171,7 @@ class ChiefOffice(private val dir: File, private val settings: () -> AppSettings
             WorkspaceShellInputs(projectRoot,cardPolicy,originalInputs,ticket), cardPolicy::enabled, cli,
             { shellActor == WorkspaceActor.CHIEF }, updateWorkspaceAccess?.let { update ->
                 { writable -> checkActive(); update(project, rootName, writable); checkActive() }
-            })
+            }, onUnconfirmedStop = { unconfirmedShells.add(id) })
         // Shell can write ticket files and dispatch card commands, so a lost reply cannot replay it blindly.
         catalog.register(shell, "workspace") {
             WorkflowPolicy.workspace(project).let { it.permitsTool("shell") && it.permitsTool("bash") }

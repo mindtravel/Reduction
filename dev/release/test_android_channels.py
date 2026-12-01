@@ -40,8 +40,9 @@ class AndroidChannelsTest(unittest.TestCase):
         def build(tasks, desired, manifest_url):
             self.assertEqual(manifest_url, channel_manifest_url("stable"))
             self.assertIn(":verifyRelease", tasks)
-            variant = "beta" if ":app:assembleBeta" in tasks else "release"
-            apk = self.project/f"device/android/build/outputs/apk/{variant}/app-{variant}.apk"
+            layout = publisher.source_layout(self.project)
+            variant = "beta" if layout.android_task + ":assembleBeta" in tasks else "release"
+            apk = layout.apk(self.project, variant)
             apk.parent.mkdir(parents=True, exist_ok=True)
             apk.write_bytes(f"signed {variant} {desired['versionCode']} fixture".encode())
         setter = self.enter(patch.object(publisher, "gradle", side_effect=build))
@@ -135,6 +136,34 @@ class AndroidChannelsTest(unittest.TestCase):
         net.assert_not_called()
         self.assertFalse(output.exists())
         self.assertFalse((self.project/"dist").exists())
+
+    def test_current_prepare_requires_a_fresh_passing_deepseek_concurrency_receipt(self):
+        layout = self.project/"platform/windows/build.gradle.kts"
+        layout.parent.mkdir(parents=True)
+        layout.touch()
+        output = self.base/"candidate"
+        report = layout.parent/"build/reports/superagent-deepseek-concurrency/live-result.json"
+        publisher.save(report, dict(status="passed", childOverlapNs=250_000_000))
+        build = self.mock_build()
+        with patch.dict(os.environ, {"DEEPSEEK_API_KEY": ""}):
+            with self.assertRaisesRegex(ValueError, "DEEPSEEK_API_KEY"):
+                publisher.prepare("beta", "1.0.1", 11, output)
+        build.assert_not_called()
+        with patch.dict(os.environ, {"DEEPSEEK_API_KEY": "fixture-key"}):
+            with self.assertRaisesRegex(ValueError, "Missing passing SuperAgent"):
+                publisher.prepare("beta", "1.0.1", 11, output)
+            self.assertIn(":platform:windows:runSuperAgentDeepSeekConcurrency", build.call_args.args[0])
+            self.assertFalse(report.exists())
+            self.assertFalse(output.exists())
+            build_apk = build.side_effect
+            def build_with_live_receipt(*args, **kwargs):
+                build_apk(*args, **kwargs)
+                publisher.save(report, dict(status="passed", childOverlapNs=315_000_000))
+            build.side_effect = build_with_live_receipt
+            result = publisher.prepare("beta", "1.0.1", 11, output)
+        receipt = output/publisher.DEEPSEEK_CONCURRENCY_RECEIPT
+        self.assertEqual(receipt.read_bytes(), report.read_bytes())
+        self.assertEqual(result["superAgentDeepSeekConcurrencySha256"], publisher.sha(receipt))
 
     def test_only_beta_http_404_has_no_baseline(self):
         t = Transport("beta")

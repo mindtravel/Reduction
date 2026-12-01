@@ -17,7 +17,7 @@ import sys
 import tempfile
 import uuid
 
-from android_publish import locked, read, save
+from android_publish import DEEPSEEK_CONCURRENCY_RECEIPT, locked, read, save
 from android_transport import (ANDROID_UPDATE_KEYS, PublicReadbackContext, Transport, assets, check_windows_package,
                                parse_android_update_manifest, parse_manifest, require, sealed_windows_assets,
                                sha, windows_release_name)
@@ -208,6 +208,12 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
                     source=candidate["sourceVersion"], android=m["sha256"],
                     host=net.host, directory=net.directory, downloadProtocol=PUBLIC_DOWNLOAD_PROTOCOL,
                     publicRoot=published_root(net))
+        if source_layout(src).standard:
+            concurrency = output / DEEPSEEK_CONCURRENCY_RECEIPT
+            concurrency_digest = receipt.get("superAgentDeepSeekConcurrencySha256")
+            require(concurrency.is_file() and sha(concurrency) == concurrency_digest,
+                    "SuperAgent DeepSeek concurrency receipt is missing or changed")
+            seal["superAgentDeepSeekConcurrencySha256"] = concurrency_digest
         add_descriptor(output, seal)
         if android_only:
             seal["platforms"] = ["android"]
@@ -238,6 +244,11 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
 
 def publish_sealed(net, folder, confirm=prompt_owner):
     seal = read(folder / "seal.json")
+    concurrency_digest = seal.get("superAgentDeepSeekConcurrencySha256")
+    if concurrency_digest is not None:
+        concurrency = folder / DEEPSEEK_CONCURRENCY_RECEIPT
+        require(concurrency.is_file() and sha(concurrency) == concurrency_digest,
+                "Sealed SuperAgent DeepSeek concurrency receipt is missing or changed")
     raw = (folder / "manifest.json").read_bytes()
     m = parse_manifest(raw)
     android_only = seal.get("platforms") == ["android"]

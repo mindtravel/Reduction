@@ -28,7 +28,7 @@ internal class WorkspaceStartup(private val recover: () -> Unit, private val fal
         worker.execute {
             try { recover() } catch (e: Exception) {
                 failed(e)
-                synchronized(this) { started = false; serverReady() }
+                throw e
             }
         }
     }

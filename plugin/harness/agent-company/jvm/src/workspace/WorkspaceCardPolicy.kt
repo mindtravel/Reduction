@@ -82,12 +82,12 @@ internal class WorkspaceCardPolicy(
             .filter { it.effect.name.lowercase() in effects && !(namesLimited && it == CardAction.LIST) }
             .flatMap { it.modelArguments() }.toSet()
         val editable = "edit" in effects
-        val actions = if (editable) cardLifecycleActions.toList()+"block.move"+CardTableProtocol.actions else listOf(CardTableProtocol.query)
+        val actions = if (editable) cardLifecycleActions.toList()+"block.move"+CardTableProtocol.actions else listOf(CardTableProtocol.query,CardTableProtocol.describe)
         val doFields = spec.parameters.map { param ->
             if (param.name != "do") return@map param
             val fields = param.fields.filter { it.name in visibleFields }.map { field ->
                 when {
-                    !editable && field.name=="action" -> field.copy(description="table.reconcile 按 operationId 查询本卡表格提交回执。")
+                    !editable && field.name=="action" -> field.copy(description="table.reconcile 按 operationId 查询本卡表格提交回执；table.range.describe 核对当前选区。")
                     !editable && field.name=="source" -> field.copy(description="传 true 读取完整 CARD 正文及版本。",otherTypes=emptyList())
                     else -> field
                 }

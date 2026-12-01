@@ -9,7 +9,7 @@ const require = createRequire(new URL('../../../../../../dev/checks/package.json
 const origin = 'http://card.test';
 const editorModules = new Set([
   'js/features/cards/html-fields.js', 'js/features/cards/caret-navigation.js', 'js/features/cards/text-format.js',
-  'js/features/cards/privacy-controls.js',
+  'js/features/cards/privacy-controls.js', 'js/features/cards/table-selection.js',
   'js/features/cards/image-edit.js', 'js/features/cards/image-paste.js', 'js/features/cards/attachment-insertion.js',
   'js/components/html/source.js', 'js/core/bridge.js', 'js/core/bridge-contract.js', 'js/core/pictures.js',
   'js/components/html/copy-targets.js',
