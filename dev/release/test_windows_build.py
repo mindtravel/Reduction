@@ -280,6 +280,20 @@ class WindowsRecoverySourceContract(unittest.TestCase):
 
 
 class WindowsResourceOwnershipContract(unittest.TestCase):
+    def test_card_source_verification_allows_unrelated_generated_panel_entries(self):
+        layout = {"schemaVersion": 1, "assets": [
+            {"url": "renderer.js", "source": "platform/windows/card/renderer.js"},
+            {"url": "superagent-panel/frame.html", "source": "build/generated/superagent-panel/frame.html"},
+        ]}
+        hashes = {"platform/windows/card/renderer.js": "recorded digest",
+                  "dev/build/superagent-client/build.mjs": "recorded generator"}
+        with patch.object(windows, "source_bytes", return_value=json.dumps(layout).encode()):
+            declarations = windows.web_asset_sources(hashes)
+            self.assertEqual(declarations["renderer.js"]["source"], "platform/windows/card/renderer.js")
+            self.assertIn("superagent-panel/frame.html", declarations)
+            with self.assertRaisesRegex(ValueError, "Compiled Web source is not recorded: platform/windows/card/renderer.js"):
+                windows.web_asset_sources({"dev/build/superagent-client/build.mjs": "recorded generator"})
+
     def classpath(self, root, layout):
         library = root / "lib"
         library.mkdir()

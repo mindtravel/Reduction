@@ -396,8 +396,8 @@ def classpath_asset(library, name, owner, expected):
     return content
 
 
-def web_asset_sources(hashes):
-    data = json.loads(source_bytes(hashes, "dev/build/web-layout.json"))
+def web_asset_sources(hashes, source_root=None):
+    data = json.loads(source_bytes(hashes, "dev/build/web-layout.json", source_root))
     if data.get("schemaVersion") != 1 or not isinstance(data.get("assets"), list):
         raise ValueError("Unsupported compiled Web layout")
     result = {}
@@ -485,6 +485,13 @@ def verified_build(jar, library=None, source_root=None):
     return source_version, hashes
 
 
+def verify_windows_card_inputs(distribution, source_root):
+    library = distribution / "lib"
+    with ZipFile(library / "desktop.jar") as jar:
+        _, hashes = verified_build(jar, library, source_root)
+    web_asset_sources(hashes, source_root)
+
+
 def stage_build_inputs(bundle, jar, source):
     _, hashes = verified_build(jar, bundle / "lib")
     layout = recorded_layout(hashes)
@@ -523,10 +530,8 @@ def bundle_cards(bundle, node, source, jar):
             raise ValueError(f"Unexpected card asset {entry}")
         if layout.standard:
             declaration = asset_sources.get(name)
-            if not declaration or declaration.get("template"):
+            if not declaration or declaration.get("template") or declaration["source"] not in hashes:
                 raise ValueError(f"Renderer asset requires one recorded source: {name}")
-            if declaration["source"] not in hashes:
-                raise ValueError(f"Renderer source is not recorded: {declaration['source']}")
             content = classpath_asset(bundle / "lib", name, "ui.jar", hashes[declaration["source"]])
         else:
             content = jar.read(name)
