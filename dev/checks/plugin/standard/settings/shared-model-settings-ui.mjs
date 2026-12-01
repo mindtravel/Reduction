@@ -70,6 +70,8 @@ function installHost({settings,desktop,activity,language}) {
    const p=new URL(typeof input==='string'?input:input.url,location.href).pathname;
    if(['/chief/questions','/chief/topics','/chief/directory'].includes(p))return Promise.resolve(new Response('[]',{headers:{'Content-Type':'application/json'}}));
    if(p==='/account-client')return Promise.resolve(new Response('{"status":"signed-out"}',{headers:{'Content-Type':'application/json'}}));
+   if(p==='/task-harness' && init?.method==='POST' && init.headers['X-Reduction']==='1' && init.body==='{}')
+    return Promise.resolve(new Response('{"kind":"superagent","active":true}',{headers:{'Content-Type':'application/json'}}));
    return nativeFetch(input,init);
   };
   const mark=()=>{if(!document.documentElement)return false;document.documentElement.classList.add('desktop-client');return true;};
