@@ -141,8 +141,8 @@ class ModelSessionStateTest {
         assertEquals(ModelFailureKind.INCOMPLETE, failure.kind)
         assertEquals(1, failure.suppressed.size)
         assertEquals(1, releases)
-        dot.close()
-        assertEquals(1, releases)
+        assertEquals(ModelFailureKind.CLEANUP_FAILED, assertThrows(ModelFailure::class.java) { dot.close() }.kind)
+        assertEquals(2, releases)
     }
 
     @Test fun opaqueContinuationIsOmittedFromPairedWireDiagnostics() {
@@ -270,7 +270,7 @@ class ModelSessionStateTest {
         }
     }
 
-    @Test fun failedToolFreeLeaseReleasePreventsFurtherSamplingWithoutAnotherRelease() {
+    @Test fun failedToolFreeLeaseReleasePreventsSamplingAndOnlyExplicitCloseRetriesRelease() {
         var models = 0
         var releases = 0
         val dot = GptDotModelSession(ModelBinding("gpt-dot", "fixture", "dot-config"), { bytes, _, _ ->
@@ -291,8 +291,8 @@ class ModelSessionStateTest {
         }
         assertEquals(1, models)
         assertEquals(1, releases)
-        dot.close(); dot.close()
-        assertEquals(1, releases)
+        repeat(2) { assertEquals(ModelFailureKind.CLEANUP_FAILED, assertThrows(ModelFailure::class.java) { dot.close() }.kind) }
+        assertEquals(3, releases)
         assertEquals(ModelFailureKind.CLOSED, assertThrows(ModelFailure::class.java) { dot.negotiate(input) }.kind)
     }
 }

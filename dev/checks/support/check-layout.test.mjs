@@ -102,3 +102,16 @@ test('generated leftovers cannot hide source files or legitimize empty unowned d
   assert(report.errors.some(message => message.includes('owner directory unowned-empty')));
   assert.deepEqual(report.ignored, [], 'a rejected subtree cannot be reported as wholly ignored');
 });
+
+test('root tests mirror nested Gradle modules and reject a missing harness owner', t => {
+  const {root, file} = fixture(t);
+  file('plugin/harness/superagent/core/build.gradle.kts');
+  file('tests/plugin/harness/superagent/core/fixtures/replay.json');
+  file('tests/integration/dispatch.test.mjs');
+  file('tests/support/fixture.mjs');
+  assert.deepEqual(checkLayout(root).owners, ['plugin/harness/superagent/core']);
+  file('tests/plugin/harness/superagent/runtime/executor.test.mjs');
+  const report = checkLayout(root);
+  assert.equal(report.ok, false);
+  assert.match(report.errors[0], /tests\/plugin\/harness\/superagent\/runtime/);
+});

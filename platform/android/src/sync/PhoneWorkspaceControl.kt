@@ -13,6 +13,8 @@ import com.mindtravel.reduction.diagnostics.DiagnosticContext
 import com.mindtravel.reduction.model.chat.DiagnosticModelData
 import org.json.JSONArray
 import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.core.workflow.ASSISTANT_MAIN_CONVERSATION
+import com.mindtravel.reduction.superagent.assistant.AssistantTools
 import com.mindtravel.reduction.hardware.pc.PcGateway
 import com.mindtravel.reduction.hardware.pc.PcProfile
 import com.mindtravel.reduction.hardware.pc.PcCommandFailed
@@ -41,8 +43,10 @@ internal class PhoneWorkspaceControl(
     private val connectionGeneration: (PcProfile) -> Long = { 0L },
     private val connectionFailed: (PcProfile, Long, Throwable) -> Unit = { _, _, _ -> },
     private val closeTimeoutMs: Long = 3_000,
-    private val synchronizeAttachments: (PcProfile, String, String, ChiefDispatchOrigin, CancelSignal) -> Unit = { _, _, _, _, _ ->
-        error("当前手机未接入聊天原件同步，请更新后重试")
+    private val notificationReceipt: (JSONObject) -> JSONObject? = { null },
+    /** Re-read the full original before/after the existing sync queue; return the actually committed source identity. */
+    private val synchronizeOriginal: (PcProfile, String, String, ChiefDispatchOrigin, CancelSignal) -> ChiefDispatchOrigin = { _, _, _, _, _ ->
+        error("当前手机未接入原始消息同步，请更新后重试")
     }
 ) {
     private data class ApiCatalog(val profile: PcProfile, val hostKey: String, val peer: String, val roles: String)
@@ -62,13 +66,15 @@ internal class PhoneWorkspaceControl(
             return ComputerAccess.PAIRING_REQUIRED
         }
         val request = JSONObject().put("protocol", "workspace-control-v1").put("operation", "catalog")
-            .put("credential", pair.identity).put("turn", "connection-check")
+            .put("credential", pair.identity).put("turn", "connection-check").put("workspaceProtocol", AssistantTools.PROTOCOL)
         val reply = send(profile, request, key, cancellation, expectedPeer = pair.identity)
             ?: throw NetworkException("电脑没有返回连接检查回执")
         require(reply.optString("protocol") == "workspace-control-v1") { "电脑连接协议不兼容" }
         if (reply.has("error")) throw ApiException(reply.getString("error"))
         val value = reply.getJSONObject("value")
         if (value.length() == 0) return ComputerAccess.AUTHORIZATION_REQUIRED
+        require(value.opt("workspaceProtocol") == AssistantTools.PROTOCOL && value.optJSONArray("workspaceTools") != null &&
+            (value.opt("authorizationScope") as? String)?.isNotBlank() == true) { "工作区协议不兼容，请更新配对两端" }
         val extensionScope = value.opt("extensionScope")
         val questionScope = value.opt("assistantQuestionScope")
         require(extensionScope is String && extensionScope.isNotBlank() && value.optJSONArray("extensions") != null &&
@@ -266,10 +272,19 @@ internal class PhoneWorkspaceControl(
         apiCatalog = ApiCatalog(profile,hostKey,pair.identity,reply.optJSONObject("apiModels")?.toString() ?: "{}")
         val events = reply.optJSONArray("value") ?: return
         for (index in 0 until events.length()) {
-            if (configuredProfile() != profile || pcGateway.pairedHostKey(profile) != hostKey) return
+            if (configuredProfile() != profile || pcGateway.pairedHostKey(profile) != hostKey || library(profile, hostKey)?.identity != pair.identity) return
             val event = events.getJSONObject(index)
+            val native = event.opt("protocol") == "superagent-conversation-v1"
+            if (native) require(event.opt("libraryId") == pair.library.value && event.opt("libraryId") == localLibraryId() &&
+                event.opt("conversationId") == ASSISTANT_MAIN_CONVERSATION) { "通知不属于当前个人库或会话" }
             if (!deliver(event)) return
-            val ack = send(profile, request("ack-notification").put("id", event.getString("id")), hostKey)
+            val receipt = notificationReceipt(event)
+            if (native && receipt == null) return // Acceptance alone proves neither a persisted history line nor a committed clear cutoff.
+            val query = request("ack-notification").put("id", event.getString("id"))
+            if (receipt != null) query.put("receipt", checkedReceipt(receipt))
+            if (configuredProfile() != profile || pcGateway.pairedHostKey(profile) != hostKey || library(profile, hostKey)?.identity != pair.identity) return
+            if (native) require(event.getString("libraryId") == localLibraryId()) { "通知保存后的个人库已变化" }
+            val ack = send(profile, query, hostKey, expectedPeer = pair.identity)
             if (ack?.optBoolean("value") != true) return
         }
         if (events.length() > 0) changed()
@@ -279,18 +294,52 @@ internal class PhoneWorkspaceControl(
                                        cancellation: CancelSignal = CancelSignal(),
                                        localTools: () -> List<ChatTool>): AssistantTurnCapabilities {
         cancellation.ensureActive()
-        fun local() = AssistantTurnCapabilities(extensions = localTools())
-        fun connected() = configuredProfile() == profile && pcGateway.isConnectedTo(profile)
+        fun local() = AssistantTurnCapabilities(extensions = localTools(), workspaceTools = emptyList(), completeWorkspaceReply = { it })
+        val generation = connectionGeneration(profile)
+        fun connected() = generation >= 0 && connectionGeneration(profile) == generation && configuredProfile() == profile && pcGateway.isConnectedTo(profile)
         if (profile.host.isBlank() || profile.user.isBlank() || !connected()) return local()
         val hostKey = pcGateway.pairedHostKey(profile) ?: return local()
         val pair = library(profile,hostKey) ?: return local()
         val credential = pair.identity
         fun request(operation: String) = JSONObject().put("protocol", "workspace-control-v1")
             .put("operation", operation).put("turn", turn).put("credential", credential)
-        val catalog = send(profile, request("catalog"), hostKey, cancellation, expectedPeer=pair.identity)
-        if (catalog?.optString("protocol") != "workspace-control-v1") return local()
-        apiCatalog = ApiCatalog(profile,hostKey,pair.identity,catalog.optJSONObject("value")?.optJSONObject("apiModels")?.toString() ?: "{}")
-        val capability = catalog.optJSONObject("value")?.takeIf { it.has("extensionScope") } ?: return local()
+        fun checkPeer() {
+            cancellation.ensureActive()
+            check(connected() && pcGateway.pairedHostKey(profile) == hostKey && library(profile, hostKey)?.identity == pair.identity) { "工作区配对或连接已变化，请重新发送这条消息" }
+        }
+        fun catalog(reference: ChiefDispatchOrigin?): JSONObject {
+            checkPeer()
+            val query = request("catalog").put("workspaceProtocol", AssistantTools.PROTOCOL)
+            if (reference != null) query.put("origin", originJson(reference))
+            val response = requireNotNull(send(profile, query, hostKey, cancellation, expectedPeer = pair.identity)) { "电脑没有返回助手目录" }
+            require(response.opt("protocol") == "workspace-control-v1") { "电脑控制协议不兼容" }
+            if (response.has("error")) throw ApiException(response.getString("error"))
+            val value = response.optJSONObject("value") ?: error("电脑助手目录格式无效")
+            if (value.length() == 0) return value
+            require(value.opt("workspaceProtocol") == AssistantTools.PROTOCOL && value.optJSONArray("workspaceTools") != null &&
+                (value.opt("authorizationScope") as? String)?.isNotBlank() == true && !value.has("tool")) { "电脑返回了旧版工作区目录，请更新配对两端" }
+            checkPeer()
+            return value
+        }
+        var captured = origin?.copy(attachments = origin.attachments.toList())
+        if (captured != null) checkOrigin(captured, localLibraryId())
+        var adoptionAuthorization: String? = null
+        if (captured != null && captured.libraryId != pair.library.value) {
+            val before = catalog(null)
+            if (before.length() == 0) return local()
+            adoptionAuthorization = before.getString("authorizationScope")
+            val actual = synchronizeOriginal(profile, hostKey, pair.identity, captured, cancellation)
+            checkPeer()
+            require(sameOriginal(captured, actual) && actual.libraryId == pair.library.value) { "同步后的原消息身份已变化" }
+            checkOrigin(actual, localLibraryId())
+            captured = actual.copy(attachments = actual.attachments.toList())
+        }
+        val boundOrigin = captured
+        val capability = catalog(boundOrigin)
+        if (capability.length() == 0) return local()
+        if (adoptionAuthorization != null) require(capability.getString("authorizationScope") == adoptionAuthorization) { "同步期间电脑授权已变化，请重新发送这条消息" }
+        apiCatalog = ApiCatalog(profile,hostKey,pair.identity,capability.optJSONObject("apiModels")?.toString() ?: "{}")
+        require(capability.has("extensionScope")) { "电脑没有返回当前助手权限目录" }
         val declarations = capability.getJSONArray("extensions")
         val extensionScope = capability.getString("extensionScope")
         val extensions = (0 until declarations.length()).map { index ->
@@ -313,51 +362,76 @@ internal class PhoneWorkspaceControl(
             questions.save(credential, "", scopeForQuestion, turn, prompt, words)
             changed()
         }
-        val descriptor = capability.optJSONObject("tool") ?: return AssistantTurnCapabilities(null,extensions,recordQuestion)
+        val workspaceDeclarations = capability.getJSONArray("workspaceTools")
+        if (boundOrigin == null) {
+            require(workspaceDeclarations.length() == 0) { "工作区提交缺少原消息身份" }
+            return AssistantTurnCapabilities(extensions = extensions, recordQuestion = recordQuestion, workspaceTools = emptyList(), completeWorkspaceReply = { it })
+        }
         val scope = capability.getString("scope")
+        val authorization = capability.getString("authorizationScope")
         require(scope.isNotBlank() && connected()) { "电脑连接已变化，请重新连接" }
         val notify = capability.optBoolean("notifications")
         fun verifyScope() {
-            cancellation.ensureActive()
-            check(connected() && library(profile, hostKey)?.identity == pair.identity) { "工作区配对已变化，请重新发送这条消息" }
-            val latest = send(profile, request("catalog"), hostKey, cancellation, expectedPeer=pair.identity)
-            check(latest?.optJSONObject("value")?.optString("scope") == scope) {
-                "工作区绑定或委派权限已变化，请重新发送这条消息"
+            checkPeer(); checkOrigin(boundOrigin, localLibraryId())
+            val latest = catalog(boundOrigin)
+            check(latest.optString("scope") == scope && latest.optString("authorizationScope") == authorization) {
+                "工作区绑定或授权已变化，请重新发送这条消息"
             }
         }
-        val delegate = PhoneAssistantTool(descriptor, verifyScope = ::verifyScope) { arguments ->
-            check(connected()) { "电脑已断开，请重新连接后继续" }
-            if (arguments.has("goal") && origin?.attachments?.isNotEmpty() == true) {
-                synchronizeAttachments(profile, hostKey, pair.identity, origin, cancellation)
-                verifyScope()
-            }
-            val call = request("call").put("scope", scope).put("text", userText).put("arguments", arguments)
-            if (origin != null && arguments.has("goal")) {
-                call.put("originMessageId", origin.messageId).put("originAt", origin.at)
-                if (origin.attachments.isNotEmpty()) call.put("attachments", origin.attachmentsJson())
-                if (notify) call.put("notify", true)
-            }
-            cancellation.ensureActive()
-            val response = send(profile, call, hostKey, cancellation, expectedPeer=pair.identity)
-            check(response?.optString("protocol") == "workspace-control-v1") { "电脑没有返回交办结果" }
-            check(connected()) { "电脑连接已变化，请在原工作区查看进度" }
-            if (response!!.has("error")) error(response.getString("error"))
-            val text = response.getString("value")
-            if (call.optBoolean("notify") && response.opt("awaitingNotification") == true) {
-                val receipt = JSONObject(text)
-                val project = receipt.getString("project")
-                val projects = descriptor.getJSONObject("parameters").getJSONObject("properties")
-                    .getJSONObject("project").getJSONArray("enum")
-                val requested = arguments.optString("project").ifBlank {
-                    if (projects.length() == 1) projects.getString(0) else ""
+        val workspaceTools = (0 until workspaceDeclarations.length()).map { index ->
+            val declaration = workspaceDeclarations.getJSONObject(index)
+            val name = ToolSpec.fromDeclaration(declaration).name
+            PhoneAssistantTool(declaration, AssistantTools.PROTOCOL, verifyScope = ::verifyScope) { arguments ->
+                checkPeer()
+                if (name == AssistantTools.SEND_REQUEST) {
+                    val actual = synchronizeOriginal(profile, hostKey, pair.identity, boundOrigin, cancellation)
+                    checkPeer(); checkOrigin(actual, localLibraryId())
+                    require(actual == boundOrigin) { "同步期间原消息已变化，请重新发送" }
+                    verifyScope()
                 }
-                require(project.isNotBlank() && project == requested &&
-                    (0 until projects.length()).any { projects.getString(it) == project }) { "电脑返回了其他工作区的交付订阅" }
-                changed()
-                ToolExecution(text, awaitingNotification = true, notificationProject = project)
-            } else ToolExecution(text)
+                val call = request("call").put("workspaceProtocol", AssistantTools.PROTOCOL).put("scope", scope).put("tool", name)
+                    .put("origin", originJson(boundOrigin)).put("arguments", arguments)
+                if (notify && name == AssistantTools.SEND_REQUEST) call.put("notify", true)
+                val response = send(profile, call, hostKey, cancellation, expectedPeer = pair.identity)
+                checkPeer(); checkOrigin(boundOrigin, localLibraryId())
+                check(response?.optString("protocol") == "workspace-control-v1") { "电脑没有返回工作区回执" }
+                if (response!!.has("error")) throw ApiException(response.getString("error"))
+                val result = response.optJSONObject("value") ?: error("电脑返回了旧版工作区回执")
+                require(result.opt("workspaceProtocol") == AssistantTools.PROTOCOL) { "工作区回执协议不匹配" }
+                val status = ToolExecution.Status.valueOf(result.getString("status"))
+                val waiting = result.opt("awaitingNotification") == true
+                val project = result.opt("notificationProject") as? String
+                require(!waiting || call.optBoolean("notify") && name == AssistantTools.SEND_REQUEST && status == ToolExecution.Status.SUCCEEDED && project == arguments.getString("project")) {
+                    "电脑返回了其他工作区或未经登记的交付订阅"
+                }
+                if (waiting) changed()
+                ToolExecution(result.getString("text"), waiting, project.takeIf { waiting }, status, errorCode = result.opt("errorCode") as? String)
+            }
         }
-        return AssistantTurnCapabilities(delegate, extensions, recordQuestion)
+        require(workspaceTools.map { it.spec.name }.distinct().size == workspaceTools.size) { "电脑返回了重复工作区工具" }
+        return AssistantTurnCapabilities(extensions = extensions, recordQuestion = recordQuestion, workspaceTools = workspaceTools, completeWorkspaceReply = { it })
+    }
+
+    private fun localLibraryId() = exchange.health().getString("library")
+    private fun checkOrigin(origin: ChiefDispatchOrigin, library: String) {
+        require(origin.libraryId == library && origin.conversationId == ASSISTANT_MAIN_CONVERSATION) { "原消息不属于当前个人库或会话" }
+        com.mindtravel.reduction.personal.MessageId(origin.messageId)
+    }
+    private fun sameOriginal(before: ChiefDispatchOrigin, after: ChiefDispatchOrigin) = before.messageId == after.messageId && before.at == after.at &&
+        before.conversationId == after.conversationId && before.attachments == after.attachments
+    private fun originJson(origin: ChiefDispatchOrigin) = JSONObject().put("libraryId", origin.libraryId).put("conversationId", origin.conversationId)
+        .put("messageId", origin.messageId).put("at", origin.at).put("attachments", origin.attachmentsJson())
+    private fun checkedReceipt(value: JSONObject): JSONObject {
+        val keys = value.keys().asSequence().toSet()
+        when (value.opt("outcome")) {
+            "saved" -> require(keys == setOf("outcome", "displayed") && (value.opt("displayed") as? String)?.isNotBlank() == true) { "未取得真实保存内容" }
+            "cleared" -> {
+                val at = value.opt("clearedAt")
+                require(keys == setOf("outcome", "clearedAt") && (at is Long || at is Int) && (at as Number).toLong() > 0) { "未取得真实清空截止" }
+            }
+            else -> error("通知缺少持久化回执")
+        }
+        return JSONObject(value.toString())
     }
 
     internal fun chiefBriefing(profile:PcProfile,project:String,question:String):JSONObject {
@@ -370,7 +444,7 @@ internal class PhoneWorkspaceControl(
     fun readTasks(operation:String, args:JSONObject):Any {
         val profile = configuredProfile()
         require(pcGateway.isConnectedTo(profile)) { "请先连接电脑" }
-        require(operation in setOf("directory","topics","tasks","order","order-review-material","frozen-card-page","task-original","report-page","detail","record","questions","answer","chief-briefing"))
+        require(operation in setOf("directory","topics","tasks","order","order-review-material","frozen-card-page","task-original","report-page","detail","record","questions","answer","chief-briefing","cancel","retry","resume","panel"))
         return taskView(profile,operation,args)
     }
 
@@ -386,9 +460,14 @@ internal class PhoneWorkspaceControl(
     private fun taskView(profile: PcProfile, operation: String, args: JSONObject): Any {
         val hostKey = requireNotNull(pcGateway.pairedHostKey(profile)) { "请先核对电脑连接" }
         val credential = credential(profile,hostKey) ?: error("请先在电脑授权手机工作区控制")
+        val generation = connectionGeneration(profile)
+        val sourceLibrary = localLibraryId()
+        require(generation >= 0) { "电脑连接已停止，请重新连接" }
         val query = JSONObject().put("protocol","workspace-control-v1").put("operation","task")
-            .put("credential",credential).put("action",operation).put("args",args)
-        val response = send(profile,query,hostKey) ?: error("未收到工作区控制回执")
+            .put("credential",credential).put("action",operation).put("args",JSONObject(args.toString()))
+        val response = send(profile,query,hostKey,expectedPeer=credential) ?: error("未收到工作区控制回执")
+        require(connectionGeneration(profile) == generation && configuredProfile() == profile &&
+            localLibraryId() == sourceLibrary && library(profile,hostKey)?.identity == credential) { "工作区控制回执的连接或个人库已变化" }
         if(response.has("error")) error(response.getString("error"))
         return response.get("value")
     }

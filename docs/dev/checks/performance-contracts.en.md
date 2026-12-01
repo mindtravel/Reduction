@@ -4,6 +4,10 @@ The P1–P12 suite checks correct results and bounded work for typing, streaming
 
 ## Fixed budgets
 
+### Desktop cold starts
+
+`:platform:windows:desktopStartupPerformance` launches the packaged desktop JVM and Chromium three times each with zero and four configured workspaces. Median limits are 6 s for Desktop construction, 10 s for the first successful HTML response and 12 s for first contentful paint. Four workspaces may add at most 2 s to median paint time. The browser holds its paint acknowledgement while the check verifies that neither workspace recovery nor the legacy ledger opened. It then releases recovery and verifies the restored bindings and runtime databases. A 3.1 s idle interval catches the previous two-second polling loop. Raw measurements are saved in `platform/windows/build/reports/desktop-startup/samples.json`.
+
 ### Android cold starts and CARD table edits
 
 The API 35 emulator runs three process-cold launches for each of three diagnostic histories: empty, healthy and interrupted. Each populated history contains 78 traces, 390 segments and 1,560 events. The median budgets are 250 ms for synchronous diagnostic initialization, 6,000 ms for Android's first displayed frame and 12,000 ms from launch to a confirmed settings button interaction. Against the same run's empty-history median, the latter two may increase by at most 1,500 ms and 2,000 ms respectively. The check verifies the installed APK hash, all historical files and recovery events. Raw observations and a Markdown summary are uploaded by the Android WebView job.

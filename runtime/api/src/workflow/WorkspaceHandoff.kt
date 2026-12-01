@@ -23,11 +23,19 @@ data class ChiefAttachment(val id: String, val name: String, val mediaType: Stri
     }
 }
 
-/** The persisted user message that should receive a Chief's eventual result. */
-data class ChiefDispatchOrigin(val messageId: String, val at: Long, val attachments: List<ChiefAttachment> = emptyList()) {
+/** Current personal libraries have one synchronized Assistant conversation. Diagnostic chats are not source identity. */
+const val ASSISTANT_MAIN_CONVERSATION = "assistant-main"
+
+/** Host-captured original message identity; the optional pair keeps earlier callers readable during replacement. */
+data class ChiefDispatchOrigin(val messageId: String, val at: Long, val attachments: List<ChiefAttachment> = emptyList(),
+                               val libraryId: String? = null, val conversationId: String? = null) {
     init {
         require(attachments.size <= ChiefAttachment.MAX_FILES && attachments.map { it.id }.distinct().size == attachments.size) {
             "消息附件最多四份，且身份不能重复"
+        }
+        require((libraryId==null)==(conversationId==null)) { "原库与会话身份必须同时提供" }
+        for(identity in listOfNotNull(libraryId,conversationId))require(identity.isNotBlank()&&identity.none(Char::isISOControl)) {
+            "原消息来源身份无效"
         }
     }
     fun attachmentsJson() = JSONArray(attachments.map(ChiefAttachment::toJson))

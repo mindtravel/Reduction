@@ -1675,6 +1675,44 @@ class ConversationHistoryTest {
         for (original in originals) assertArrayEquals(byteArrayOf(1,2,3),testLibrary(dir).openOriginal(original.id).use { it.readBytes() })
     }
 
+    @Test fun superAgentDeliveryProvesActualSavedTextAndClearWithoutRepeatingAnnouncement() {
+        val dir = temp.newFolder()
+        val store = testLibrary(dir)
+        store.transaction { put(PersonalMessage(MessageId("source-original"), "user", "核对资料。", 10)) }
+        val history = HistoryRepository(store, File(dir, "context")) { null }
+        val conversation = open(dir, history = history)
+        val announcements = mutableListOf<Pair<String,String>>()
+        conversation.onChiefDelivery = { id, text -> announcements.add(id to text) }
+        val event = JSONObject().put("protocol", "superagent-conversation-v1")
+            .put("libraryId", store.libraryId.value).put("conversationId", "assistant-main")
+            .put("id", "a".repeat(64)).put("originMessageId", "source-original").put("originAt", 10L)
+            .put("targetSource", "desktop").put("recipientSource", "desktop").put("kind", "reply")
+            .put("summary", "已核对资料，金额为 42。")
+        fun receipt(reader: HistoryRepository) = reader.workspaceDeliveryReceipt(event.getString("id"), "source-original", 10L,
+            "desktop", "desktop", store.libraryId.value)
+        assertNull(receipt(history))
+        assertTrue(conversation.acceptChiefNotification(event))
+        assertEquals("已核对资料，金额为 42。", receipt(history)!!.getString("displayed"))
+        assertEquals(1, announcements.size)
+        assertFalse(store.messages().any { it.id.value.startsWith("chief-result-") })
+        val freshHistory = HistoryRepository(testLibrary(dir), File(dir, "context")) { null }
+        assertTrue(receipt(freshHistory)!!.similar(receipt(history)))
+        val reopened = open(dir, history = freshHistory)
+        reopened.onChiefDelivery = { id, text -> announcements.add(id to text) }
+        assertTrue(reopened.acceptChiefNotification(event))
+        assertEquals(1, announcements.size)
+        assertFalse(reopened.acceptChiefNotification(JSONObject(event.toString()).put("id", "b".repeat(64)).put("libraryId", "other-library")))
+        assertEquals(2, JSONArray(reopened.historyJson()).length())
+        assertTrue(reopened.clear())
+        assertEquals("cleared", receipt(freshHistory)!!.getString("outcome"))
+        assertFalse(reopened.acceptChiefNotification(JSONObject(event.toString()).put("originMessageId", "another")))
+        assertTrue(reopened.acceptChiefNotification(event))
+        assertEquals("cleared", receipt(freshHistory)!!.getString("outcome"))
+        assertTrue(receipt(freshHistory)!!.getLong("clearedAt") >= 10)
+        assertEquals(1, announcements.size)
+        assertEquals(0, JSONArray(reopened.historyJson()).length())
+    }
+
     private fun open(
         dir: File,
         events: (NativeEvent) -> Unit = {},

@@ -26,7 +26,7 @@ dependencyResolutionManagement {
 rootProject.name = "Reduction"
 
 // A production module is declared by its own build file; its Gradle identity is its path.
-val excludedModuleDirectories = setOf("build", "node_modules", "src", "test", "tests",
+val excludedModuleDirectories = setOf("build", "node_modules", "src", "test", "tests", "testFixtures",
     "resources", "contracts", "libs", "fixtures")
 fun registerModules(directory: File) {
     if (!directory.isDirectory || directory.name.startsWith(".")) return

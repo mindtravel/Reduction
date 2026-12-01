@@ -143,6 +143,7 @@ export async function checkModelRoute(phone, adb, until, mention) {
       })()`));
       const catalog=await until('phone tool catalog rendered from the APK',()=>phone(`(()=>{
         const panel=document.getElementById('settings-page-1');
+        panel.querySelector('input[value="tools"]').click();
         const rows=[...panel.querySelectorAll('[data-tool-plugin]')].filter(el=>el.getClientRects().length);
         if(rows.length<4)return false;
         const note=panel.querySelector('[data-phone-plugins]');

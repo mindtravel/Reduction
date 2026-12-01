@@ -58,6 +58,17 @@ ROOT_FILES = {
     "docs/data/storage/card-management.md",
     "docs/plugin/standard/cards/card-lookup.md", "docs/plugin/standard/cards/format/copy-selection.md",
     "docs/logging/diagnostics/README.md", "docs/plugin/harness/agent-company/card-role-access.md",
+    "docs/plugin/harness/agent-company/superagent-kotlin-core.md",
+    "docs/plugin/harness/agent-company/superagent-sessions.md",
+    "docs/plugin/harness/agent-company/superagent-runtime.md",
+    "docs/plugin/harness/agent-company/superagent-management-api.md",
+    "docs/plugin/harness/agent-company/superagent-management.md",
+    "docs/plugin/harness/agent-company/superagent-desktop-host.md",
+    "docs/plugin/harness/agent-company/superagent-conversation-delivery.md",
+    "docs/plugin/harness/agent-company/superagent-assistant-tools.md",
+    "docs/plugin/harness/agent-company/superagent-tools.md",
+    "docs/platform/windows/superagent-workspaces.md",
+    "docs/platform/android/assistant-workspaces.md",
     "docs/platform/android/update.md", "docs/platform/windows/microphone.md", "docs/platform/windows/pen-annotation.md",
     "docs/overview/task-originals.md", "docs/device/android/update.md", "docs/device/windows/pen-annotation.md",
     "docs/device/windows/microphone.md",
@@ -80,8 +91,8 @@ SOURCE_DIRS = (
     "device/android/src/", "buildSrc/src/", "gradle/wrapper/", "config/", "plugin/core/src/",
     "shared/web/", "shared/card/libs/", "device/windows/src/", "device/windows/chief/src/",
     "device/windows/card/", "device/windows/public-sync/", "plugin/prompt/", "plugin/skill/",
-    "plugin/harness/", "plugin/tool/", "dev/checks/", "dev/fixtures/", "dev/build/", "dev/release/",
-    "dev/maintenance/", "dev/docs-site/", "tests/platform/android/startup/",
+    "plugin/harness/", "plugin/tool/", "dev/checks/", "dev/fixtures/", "dev/build/", "dev/release/", "tests/",
+    "dev/maintenance/", "dev/docs-site/",
     "platform/android/", "platform/windows/", "platform/apple/",
     "runtime/", "data/", "logging/", "plugin/standard/", "plugin/model/", "plugin/device/", "plugin/skin/",
 )
@@ -104,8 +115,9 @@ def safe_name(name):
 
 def selected(name):
     require(safe_name(name), "Invalid Git input path")
-    if name == ".gitattributes":
-        return True  # Preserve checkout byte rules; all other hidden paths remain excluded.
+    if name in (".gitattributes", "dev/build/superagent-client/.gitattributes",
+                "plugin/harness/superagent/panel/ui/.gitattributes"):
+        return True  # Preserve the panel's pinned source bytes and checkout rules.
     p = PurePosixPath(name)
     # A mirrored build-tool test directory is source, while its nested build outputs are not.
     workflow = p.parent == PurePosixPath(".github/workflows") and p.suffix in {".yml", ".yaml"}
@@ -113,6 +125,10 @@ def selected(name):
         source_parts = p.parts[4:]
     elif p.parts[:3] == ("dev", "checks", "runtime"):
         source_parts = p.parts[3:]
+    elif p.parts[:4] == ("plugin", "harness", "superagent", "runtime"):
+        source_parts = p.parts[4:]
+    elif p.parts[:5] == ("tests", "plugin", "harness", "superagent", "runtime"):
+        source_parts = p.parts[5:]
     elif re.fullmatch(r"runtime/[^/]+/(?:[^/]*\.gradle\.kts|(?:src|resources|test)/.+)", name):
         # The top-level runtime namespace is production source, not a user runtime-data directory.
         source_parts = p.parts[1:]

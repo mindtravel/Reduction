@@ -54,7 +54,7 @@ Agent Company 定义多个 agent 的分工与协作方式。Assistant 理解人�
 
 ## 开发指南
 
-从开发说明找到构建和运行入口，再按要修改的模块查看设计、源码与回归用例。[开发说明](dev/DEVELOPMENT.md) · [标准测试与发版流程](dev/release-workflow.md) · [历史交接 · 2026-11-18](dev/maintenance/HANDOFF.md)
+从开发说明找到构建和运行入口，再按要修改的模块查看设计、源码与回归用例。[开发说明](dev/DEVELOPMENT.md) · [标准测试与发版流程](dev/release-workflow.md) · [技术选型与改进建议](overview/technology-review.md) · [历史交接 · 2026-11-18](dev/maintenance/HANDOFF.md)
 
 ### 流程审阅
 

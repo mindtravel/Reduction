@@ -1,0 +1,292 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import {createHash} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+import {openPreview,previewTaskActivity} from '../../../support/browser/browser-fixture.mjs';
+import {previewSettings} from '../../../support/browser/settings-fixture.mjs';
+import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
+import {repositoryRoot} from '../../../support/repository.cjs';
+
+const root=repositoryRoot(import.meta.url), argv=process.argv.slice(2);
+const sourceAssets=argv.includes('--source');
+const option=(name,fallback)=>argv.includes(name)?argv[argv.indexOf(name)+1]:fallback;
+const input=path.resolve(option('--traces',path.join(root,'platform/windows/build/reports/superagent-desktop-entry')));
+const parent=path.resolve(option('--evidence',path.join(os.tmpdir(),'superagent-workspace-ui')));
+await fs.mkdir(parent,{recursive:true});
+const evidence=await fs.mkdtemp(path.join(parent,'run-'));
+const doc='docs/plugin/standard/tasks/superagent-workspace-ui.md';
+const sources=[doc,'plugin/standard/tasks/ui/workspace/superagent-workspace.js',
+ 'plugin/standard/tasks/ui/workspace/workspace-chief.js','plugin/standard/ui/resources/js/core/workspace-client.js',
+ 'dev/checks/support/browser/browser-fixture.mjs',path.relative(root,fileURLToPath(import.meta.url))];
+const sha=v=>createHash('sha256').update(v).digest('hex');
+const hashes=async()=>Object.fromEntries(await Promise.all(sources.map(async p=>[p.replaceAll('\\','/'),sha(await fs.readFile(path.join(root,p)))])));
+const snapshots={},snapshotHashes={};
+await fs.mkdir(path.join(evidence,'inputs'));
+for(const name of ['waiting','working','delivered','reopened','stopping','stopped-reopened','refused','result-page','result-page-2']){
+ const bytes=await fs.readFile(path.join(input,name+'.json'));
+ snapshots[name]=JSON.parse(bytes);snapshotHashes[name]=sha(bytes);
+ await fs.writeFile(path.join(evidence,'inputs',name+'.json'),bytes);
+}
+let directory;
+try{const bytes=await fs.readFile(path.join(input,'directory.json'));directory=JSON.parse(bytes);snapshotHashes.directory=sha(bytes);
+ await fs.writeFile(path.join(evidence,'inputs','directory.json'),bytes);}catch(error){if(error.code!=='ENOENT')throw error;}
+const actualDirectory=Boolean(directory);
+assert(sourceAssets || actualDirectory,'Packaged UI verification requires the actual Desktop directory receipt');
+directory??={protocol:'superagent-workspace-v1',workspaces:[{project:snapshots.working.workspaceId,name:snapshots.working.workspaceId,
+ scope:snapshots.working.workspaceBinding,writable:true}]};
+const report={schema:1,startedAt:new Date().toISOString(),assetMode:sourceAssets?'current-source':'generated',input,evidence,
+ provenance:{snapshots:'Actual Desktop owner SQLite / Session outputs',directory:actualDirectory?'Actual Desktop owner workspaces output':'Synthetic envelope using actual workspace identity and binding',
+  controls:'Browser boundary accepts commands; actual execution belongs to owner tests',faults:'Explicit synthetic failed worker, long/literal text, unavailable directory, read errors and late responses'},
+ inputHashes:snapshotHashes,sourceBefore:await hashes(),cases:[],traces:{navigation:[],facts:[]},screenshots:[],process:{runner:process.pid}};
+const navigation=await readDocumentedMachine(path.join(root,doc),{section:'读取与导航',labels:{NW01:'打开工作区',NW02:'刷新列表',NW03:'查看结果',NW04:'读取下一段',NW05:'返回任务',NW06:'返回目录',NW07:'版本变化拒绝',NW08:'返回重读',NW09:'丢弃迟到回复'}});
+const facts=await readDocumentedMachine(path.join(root,doc),{section:'工单事实',labels:{NF01:'读到执行记录',NF02:'读到完成记录',NF03:'重开后仍完成',NF04:'读到退出中记录',NF05:'读到退出回执',NF06:'注入执行失败',NF07:'刷新保持失败'}});
+
+// Host data only: the loaded application owns all DOM and interaction handlers.
+function installHost({settings,desktop,directory,snapshots,activity}){
+ const copy=v=>structuredClone(v);
+ const state={calls:[],current:'working',directory,resourcePage:null,hold:false,pending:[],conflict:false,error:false,mutations:[],unexpected:[]};
+ const respond=(action,args={})=>{
+  state.calls.push({action,args:copy(args)});
+  if(action==='directory')return copy(state.directory);
+  if(action==='topics')return {};
+  if(action==='questions')return [];
+  if(action==='tasks'){
+   if(state.error)throw Error('fixture read unavailable');
+   if(args.query){
+    if(args.query===snapshots['result-page'].next_query){
+     if(state.conflict)throw Error('Resource changed; read it again from the beginning');
+     return copy(snapshots['result-page-2']);
+    }
+    if(args.query===snapshots.delivered.tickets[0].read||args.query==='ticket/'+snapshots.delivered.tickets[0].ticket_id+'/result')return copy(state.resourcePage??snapshots['result-page']);
+    throw Error('Unexpected resource query '+args.query);
+   }
+   return copy(typeof state.current==='string'?snapshots[state.current]:state.current);
+  }
+  if(['cancel','retry'].includes(action)){state.mutations.push({action,args:copy(args)});return {ok:true,ticket:args.id};}
+  state.unexpected.push(action);throw Error('Unexpected workspace operation '+action);
+ };
+ const request=(action,args)=>{
+  try{const value=respond(action,args);
+   if(action==='tasks'&&state.hold)return new Promise(resolve=>state.pending.push(()=>resolve({value})));
+   return Promise.resolve({value});
+  }catch(error){return Promise.resolve({error:error.message});}
+ };
+ const original=window.fetch.bind(window);
+ window.fetch=async(input,init)=>{
+  const url=new URL(typeof input==='string'?input:input.url,location.href);
+  if(url.pathname.startsWith('/chief/')){
+   const reply=await request(url.pathname.slice(7),JSON.parse(init?.body||'{}'));
+   return new Response(JSON.stringify(reply.error?{error:reply.error}:reply.value),{status:reply.error?409:200,headers:{'Content-Type':'application/json'}});
+  }
+  if(url.pathname==='/account-client')return new Response('{"status":"signed-out"}');
+  return original(input,init);
+ };
+ window.Android={loadSettings:()=>JSON.stringify(settings),loadAppearance:()=>'{"language":{"value":"zh"},"skin":{"value":"minimal"}}',
+  setAppearance:()=>true,loadHistory:()=> '[]',listCards:()=> '[]',installedModelProviders:()=> '[]',hasMicPermission:()=>false,
+  pcState:()=> 'connected',pcConnectionStatus:()=>JSON.stringify({state:'connected',transport:'ssh',sshConnected:true,checkedAt:Date.now(),validForMs:60000}),
+  voiceState:()=>'{"state":"IDLE"}',updateState:()=> 'idle',updateVersion:()=> '',agentActivity:()=>activity,agentActivityHistory:()=>activity,
+  publicCardPrivacy:()=> 'redact-private',mikaPhoneSettings:()=>'{"enabled":false,"configured":false,"baseUrl":""}',
+  taskRead:(id,action,raw)=>{request(action,JSON.parse(raw)).then(value=>window.Native.onTaskRead(id,JSON.stringify(value)));}};
+ localStorage.setItem('reduction.skin','minimal');localStorage.setItem('reduction.lang','zh');
+ if(desktop){const mark=()=>{if(!document.documentElement)return false;document.documentElement.classList.add('desktop-client');return true;};
+  if(!mark()){const observer=new MutationObserver(()=>{if(mark())observer.disconnect();});observer.observe(document,{childList:true});}}
+ window.workspaceFixture={configure:values=>Object.assign(state,values),release:()=>{state.hold=false;for(const resolve of state.pending.splice(0))resolve();},
+  snapshot:()=>copy({...state,pending:state.pending.length})};
+}
+
+let preview;
+const fixture=page=>page.evaluate(()=>window.workspaceFixture.snapshot());
+const configure=(page,values)=>page.evaluate(v=>window.workspaceFixture.configure(v),values);
+const content=page=>page.$eval('#runRows .chief-content',n=>n.textContent);
+async function click(page,label,container='#runRows'){
+ await page.locator(container+' button::-p-text('+label+')').click();
+}
+async function refresh(page){await click(page,'刷新');}
+async function hasText(page,text){await page.waitForFunction(text=>document.querySelector('#runRows .chief-content')?.textContent.includes(text),{},text);}
+async function taskState(page){return page.$eval('#runRows .chief-content',n=>{
+ const text=n.textContent;
+ if(text.includes('工单已结束，执行器正在退出'))return 'Exiting';
+ if(text.includes('执行器发生错误'))return 'Failed';
+ if(n.querySelector('[data-native-ticket] .chief-count')?.textContent==='已完成')return 'Completed';
+ if(n.querySelector('[data-native-ticket] .chief-count')?.textContent==='已停止')return 'Stopped';
+ if(n.querySelector('[data-native-ticket] .chief-count')?.textContent==='已派工')return 'Working';
+ if(text.includes('等待工作区模型配置'))return 'Waiting';
+ return 'Unknown';
+ });}
+async function navState(page){return page.$eval('#runRows',n=>{
+ if(n.querySelector('.chief-notice')?.textContent)return 'Error';
+ if(n.dataset.screen==='directory')return 'Directory';
+ if(n.querySelector('.chief-content .chief-detail'))return 'Result';
+ if(n.querySelector('.chief-content [data-native-session-status]'))return 'List';
+ return 'Unknown';
+ });}
+async function observe(page,kind,trace,event){const state=await (kind==='facts'?taskState(page):navState(page));trace.push({event,state});
+ (kind==='facts'?facts:navigation).machine.verifyTrace(trace);}
+async function setSnapshot(page,name){await configure(page,{current:name});await refresh(page);
+ const expected=typeof name==='string'?snapshots[name]:name;
+ await page.waitForFunction(expected=>{
+  const n=document.querySelector('#runRows .chief-content');
+  if(!expected.tickets.length)return !n.querySelector('[data-native-ticket]');
+  const ticket=expected.tickets[0],row=n.querySelector('[data-native-ticket="'+ticket.ticket_id+'"]');
+  const label=ticket.ended&&ticket.worker?.running?'工单已结束，执行器正在退出':ticket.state==='working'&&ticket.worker?.turnStatus?.state==='failed'?'执行器发生错误':({working:'已派工',completed:'已完成',stopped:'已停止'})[ticket.state];
+  return row?.querySelector('.chief-count')?.textContent===label;
+ },{},expected);
+}
+async function setup(width){
+ const page=await preview.newPage();page.setDefaultTimeout(6000);
+ await page.setViewport({width,height:width===390?844:1000,isMobile:width===390,hasTouch:width===390,deviceScaleFactor:1});
+ await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+ await page.evaluateOnNewDocument(installHost,{settings:previewSettings(),desktop:width===1440,directory,snapshots,activity:previewTaskActivity()});
+ try{
+ await page.goto(preview.origin+'/?capture=1',{waitUntil:'networkidle0'});
+ await page.waitForSelector('#splash',{hidden:true});await page.click('#openChief');
+ await page.waitForFunction(()=>document.querySelector('[data-workspace]')||document.querySelector('[data-native-ticket]'));
+ // The phone intentionally auto-opens a sole authorized workspace. Navigate back through its real breadcrumb.
+ if(await page.$('[data-native-ticket]'))await click(page,'工作区','#runRows .chief-crumbs');
+ await page.waitForSelector('[data-workspace]');return page;
+ }catch(error){error.message+=' Startup errors: '+JSON.stringify(page.previewErrors)+'; host: '+JSON.stringify(await fixture(page));
+  await shot(page,width,'startup-failure');await page.browserContext().close();throw error;}
+}
+async function openWorkspace(page){await page.locator('[data-workspace="'+snapshots.working.workspaceId+'"]').click();await hasText(page,'复制原件');}
+async function noWrites(page){const data=await fixture(page);assert.deepEqual(data.mutations,[]);assert.deepEqual(data.unexpected,[]);
+ assert(data.calls.every(c=>['directory','tasks','topics','questions'].includes(c.action)));}
+async function shot(page,width,name){
+ if(['completed','exiting','stopped','worker-error'].includes(name)){
+  const status=await page.$('[data-native-ticket] .chief-count');
+  await status.scrollIntoView();assert(await status.isIntersectingViewport(),'Status is visible after scrolling');await status.dispose();
+ }
+ const filename=width+'-'+name+'.png';await page.screenshot({path:path.join(evidence,filename),fullPage:true});report.screenshots.push(filename);
+}
+async function geometry(page){return page.$eval('#runRows',n=>({pageWidth:innerWidth,documentWidth:document.documentElement.scrollWidth,
+ panelWidth:n.clientWidth,panelScroll:n.scrollWidth,buttons:[...n.querySelectorAll('button')].filter(x=>x.getClientRects().length).map(x=>{
+ const r=x.getBoundingClientRect();return {text:x.textContent,left:r.left,right:r.right,width:r.width,height:r.height};})}));}
+async function run(name,width,action){const result={name,width,status:'RUNNING'};report.cases.push(result);let page;
+ try{page=await setup(width);await action(page,result);assert.deepEqual(page.previewErrors,[]);result.status='PASS';}
+ catch(error){result.status='FAIL';result.error=error.stack;if(page)await shot(page,width,name+'-failure').catch(()=>{});}
+ finally{if(page){result.calls=(await fixture(page).catch(()=>({calls:[]}))).calls;await page.browserContext().close();}}
+}
+
+try{
+ if(!sourceAssets){
+  report.packagedHashes={};
+  for(const [source,asset]of [[sources[1],'superagent-workspace.js'],[sources[2],'workspace-chief.js'],[sources[3],'js/core/workspace-client.js']]){
+   const digest=sha(await fs.readFile(path.join(root,'build/generated/webAssets',asset)));report.packagedHashes[asset]=digest;
+   assert.equal(digest,report.sourceBefore[source],'Generated asset is stale: '+asset);
+  }
+ }
+ preview=await openPreview({sourceAssets});report.process.browser=preview.browser.process()?.pid;report.origin=preview.origin;
+ for(const width of [390,1440]){
+  await run('navigation',width,async(page,result)=>{
+   const trace=[];report.traces.navigation.push(trace);
+   result.directory=await page.$$eval('[data-workspace]',nodes=>nodes.map(n=>({id:n.dataset.workspace,text:n.textContent})));
+   assert(result.directory.some(row=>row.id===snapshots.working.workspaceId));
+   assert(result.directory.every(row=>!/(待验收|张工单|个任务)/.test(row.text)));
+   await openWorkspace(page);await observe(page,'navigation',trace,'NW01');
+   assert.equal(await page.$('[aria-controls="chiefFilterOptions"]'),null);
+   await refresh(page);await observe(page,'navigation',trace,'NW02');
+   await setSnapshot(page,'delivered');await click(page,'查看结果');await hasText(page,snapshots['result-page'].text.slice(0,60));
+   assert.equal(await page.$eval('.chief-content .chief-detail',n=>n.textContent),snapshots['result-page'].text);
+   await observe(page,'navigation',trace,'NW03');await shot(page,width,'result-page-1');
+   await click(page,'下一段');await page.waitForFunction(text=>document.querySelector('.chief-content .chief-detail')?.textContent===text,{},snapshots['result-page-2'].text);
+   await observe(page,'navigation',trace,'NW04');
+   assert.equal(await page.$$eval('.chief-content button',nodes=>nodes.filter(n=>n.textContent==='下一段').length),0);
+   assert.equal(snapshots['result-page'].text.length,snapshots['result-page-2'].offset);
+   assert.equal(snapshots['result-page'].revision,snapshots['result-page-2'].revision);
+   assert.equal(snapshots['result-page'].text.length+snapshots['result-page-2'].text.length,snapshots['result-page'].total_chars);
+   assert((await fixture(page)).calls.some(c=>c.args.query===snapshots['result-page'].next_query));
+   await click(page,'返回任务');await hasText(page,'已完成');await observe(page,'navigation',trace,'NW05');
+   await click(page,'查看结果');await hasText(page,snapshots['result-page'].text.slice(0,60));await observe(page,'navigation',trace,'NW03');
+   await configure(page,{conflict:true});await click(page,'下一段');
+   await page.waitForFunction(()=>document.querySelector('.chief-notice').textContent.includes('Resource changed'));
+   await observe(page,'navigation',trace,'NW07');await shot(page,width,'revision-conflict');
+   await click(page,snapshots.working.workspaceId,'#runRows .chief-crumbs');await hasText(page,'已完成');await observe(page,'navigation',trace,'NW08');
+   await configure(page,{hold:true});await refresh(page);await page.waitForFunction(()=>window.workspaceFixture.snapshot().pending>0);
+   await click(page,'工作区','#runRows .chief-crumbs');await page.waitForSelector('[data-workspace]');await observe(page,'navigation',trace,'NW06');
+   await page.evaluate(()=>window.workspaceFixture.release());await new Promise(resolve=>setTimeout(resolve,100));await observe(page,'navigation',trace,'NW09');
+   await noWrites(page);result.geometry=await geometry(page);assert(result.geometry.documentWidth<=width+1);await shot(page,width,'directory');
+  });
+  await run('facts',width,async(page,result)=>{
+   await openWorkspace(page);await setSnapshot(page,'waiting');assert.equal(await taskState(page),'Waiting');
+   const done=[];report.traces.facts.push(done);
+   await setSnapshot(page,'working');await observe(page,'facts',done,'NF01');
+   await setSnapshot(page,'delivered');await observe(page,'facts',done,'NF02');await shot(page,width,'completed');
+   await setSnapshot(page,'reopened');await observe(page,'facts',done,'NF03');
+   const stop=[];report.traces.facts.push(stop);await setSnapshot(page,'waiting');
+   await setSnapshot(page,'stopping');await observe(page,'facts',stop,'NF04');await shot(page,width,'exiting');
+   await setSnapshot(page,'stopped-reopened');await observe(page,'facts',stop,'NF05');await shot(page,width,'stopped');
+   const failed=[];report.traces.facts.push(failed);await setSnapshot(page,'waiting');
+   await setSnapshot(page,'working');await observe(page,'facts',failed,'NF01');
+   const error=structuredClone(snapshots.working);error.tickets[0].worker={running:false,exists:true,turnStatus:{state:'failed'},lastError:{message:'fixture failed <script>literal</script>'}};
+   await setSnapshot(page,error);await observe(page,'facts',failed,'NF06');await refresh(page);await observe(page,'facts',failed,'NF07');
+   await shot(page,width,'worker-error');await noWrites(page);result.final=await taskState(page);
+  });
+  await run('controls',width,async(page,result)=>{
+   await openWorkspace(page);await click(page,'停止');await page.waitForFunction(()=>window.workspaceFixture.snapshot().mutations.length===1);
+   assert.equal(await taskState(page),'Working','A command acknowledgement must not invent an ended state');
+   await setSnapshot(page,'delivered');await click(page,'重试');await page.waitForFunction(()=>window.workspaceFixture.snapshot().mutations.length===2);
+   assert.equal(await taskState(page),'Completed','Retry acceptance is not a running Session');
+   const calls=(await fixture(page)).mutations,scope=directory.workspaces.find(w=>w.project===snapshots.working.workspaceId).scope;
+   for(const [i,action]of ['cancel','retry'].entries())assert.deepEqual(calls[i],{action,args:{id:snapshots.working.tickets[0].ticket_id,project:snapshots.working.workspaceId,scope}});
+   result.mutations=calls;await shot(page,width,'controls');
+  });
+  await run('literal-layout',width,async(page,result)=>{
+   await openWorkspace(page);
+   const data=structuredClone(snapshots.working),literal='<img src=x onerror="window.__executed=1"> [outside](javascript:alert(1)) '+ 'abcdef0123456789'.repeat(24);
+   data.tickets[0].title=literal;data.tickets[0].preview=literal;data.tickets[0].attention={question:literal};
+   await setSnapshot(page,data);await hasText(page,literal);
+   assert.equal(await page.$eval('[data-native-ticket] strong',n=>n.textContent),literal);
+   assert.equal(await page.$('.chief-content img,.chief-content script,.chief-content a'),null);assert.equal(await page.evaluate(()=>window.__executed),undefined);
+   result.geometry=await geometry(page);assert(result.geometry.documentWidth<=width+1,'Document overflow');assert(result.geometry.panelScroll<=result.geometry.panelWidth+1,'Task panel overflow');
+   for(const b of result.geometry.buttons.filter(b=>['查看结果','停止'].includes(b.text)))assert(b.width>=60&&b.height>=36,'Readable action '+b.text);
+   for(let i=0;i<12;i++){await page.keyboard.press('Tab');if(await page.evaluate(()=>document.activeElement?.matches('[data-native-ticket] button')))break;}
+   result.focus=await page.evaluate(()=>{const n=document.activeElement,s=getComputedStyle(n);return {inTicket:n.matches('[data-native-ticket] button'),visible:n.matches(':focus-visible'),outline:s.outlineStyle,width:s.outlineWidth,offset:s.outlineOffset};});
+   assert(result.focus.inTicket,'Keyboard can reach ticket controls');
+   assert(result.focus.visible);assert.notEqual(result.focus.outline,'none');assert(parseFloat(result.focus.width)>=2);
+   await shot(page,width,'literal-focus');
+   const resourcePage={...snapshots['result-page'],text:literal+'\n[本地卡](#card=fixture-card)\n[远程](https://example.invalid)',next_query:null};
+   await configure(page,{resourcePage});await click(page,'查看结果');
+   await page.waitForFunction(()=>document.querySelector('.chief-content .chief-detail')?.textContent.includes('本地卡'));
+   await hasText(page,literal);
+   assert.equal(await page.$('.chief-content img,.chief-content script'),null);assert.equal(await page.evaluate(()=>window.__executed),undefined);
+   assert.deepEqual(await page.$$eval('.chief-content a',nodes=>nodes.map(n=>({text:n.textContent,href:n.getAttribute('href')}))),[{text:'本地卡',href:'#card=fixture-card'}]);
+   assert((await content(page)).includes('[远程](https://example.invalid)'));await shot(page,width,'literal-result');await noWrites(page);
+  });
+  await run('directory-errors',width,async(page,result)=>{
+   const synthetic={protocol:directory.protocol,workspaces:[...directory.workspaces,
+    {project:'只读 <img src=x>',name:'ignored name',id:'spoofed-id',bound:false,scope:'fixture-readonly',writable:false},
+    {project:'目录不可用',scope:null,writable:false}]};
+   await configure(page,{directory:synthetic});
+   if(width===390)await refresh(page);else {await openWorkspace(page);await click(page,'工作区','#runRows .chief-crumbs');}
+   await page.waitForSelector('[data-workspace="只读 <img src=x>"]');
+   assert.equal(await page.$('[data-workspace="spoofed-id"]'),null);
+   assert.equal(await page.$eval('[data-workspace="只读 <img src=x>"]',n=>n.textContent),'只读 <img src=x>项目目录只读');
+   assert.equal(Boolean(await page.$('[data-workspace="目录不可用"]')),width===1440);
+   if(width===1440)assert.equal(await page.$eval('[data-workspace="目录不可用"]',n=>n.textContent),'目录不可用目录不可用');
+   await shot(page,width,'directory-readonly');await openWorkspace(page);
+   const failed=structuredClone(snapshots.working);failed.master={...failed.master,running:false,turnStatus:{state:'failed'},lastError:{message:'host failure <script>literal</script>'}};
+   failed.health={source:{state:'error',detail:'Source refused literal <img src=x>'}};
+   await setSnapshot(page,failed);await hasText(page,'主会话执行失败');await hasText(page,'Source refused literal <img src=x>');
+   assert.equal(await page.$('.chief-content img,.chief-content script'),null);await shot(page,width,'master-error');
+   await configure(page,{error:true});await refresh(page);await page.waitForFunction(()=>document.querySelector('.chief-notice').textContent.includes('fixture read unavailable'));
+   await configure(page,{error:false,current:'working'});await refresh(page);await hasText(page,'复制原件');
+   await page.waitForFunction(()=>document.querySelector('.chief-notice').textContent==='');
+   assert.equal(await page.$eval('.chief-notice',n=>n.textContent),'');await noWrites(page);
+  });
+ }
+ navigation.machine.verifyCoverage(report.traces.navigation);facts.machine.verifyCoverage(report.traces.facts);
+ const tampered=structuredClone(report.traces.navigation[0]);tampered[0].state='Result';
+ assert.throws(()=>navigation.machine.verifyTrace(tampered),/NW01/);
+ const missing=report.traces.navigation.map(trace=>trace.filter(row=>row.event!=='NW09'));
+ assert.throws(()=>navigation.machine.verifyCoverage(missing),/NW09/);
+ report.negativeChecks={tamperedState:'rejected at NW01',missingEdge:'rejected at NW09'};
+}catch(error){report.fatal=error.stack;}
+finally{
+ if(preview){await preview.close();report.process.browserClosed=preview.browser.process()?.exitCode!==null;report.process.serverClosed=true;}
+ report.sourceAfter=await hashes();report.sourceUnchanged=JSON.stringify(report.sourceBefore)===JSON.stringify(report.sourceAfter);
+ report.finishedAt=new Date().toISOString();report.status=!report.fatal&&report.sourceUnchanged&&report.cases.every(c=>c.status==='PASS')?'PASS':'FAIL';
+ await fs.writeFile(path.join(evidence,'report.json'),JSON.stringify(report,null,2)+'\n');
+ console.log(JSON.stringify({status:report.status,evidence,cases:report.cases.map(({name,width,status,error})=>({name,width,status,error:error?.split('\n')[0]})),fatal:report.fatal,process:report.process},null,2));
+ if(report.status!=='PASS')process.exitCode=1;
+}

@@ -73,9 +73,11 @@ class PhoneCodexRouteTest {
                     op.startsWith("api-") -> response.put("value",requireNotNull(apiReply)(packet))
                     op == "catalog" -> response.put("value",when (state) {
                         "ready" -> JSONObject().put("extensionScope", "fixture-extensions")
+                            .put("workspaceProtocol","superagent-assistant-v1").put("workspaceTools",org.json.JSONArray()).put("authorizationScope","fixture-authorization")
                             .put("extensions", org.json.JSONArray()).put("assistantQuestionScope", "fixture-questions")
                             .put("apiModels", JSONObject())
                         "ready-malformed" -> JSONObject().put("extensionScope", 42)
+                            .put("workspaceProtocol","superagent-assistant-v1").put("workspaceTools",org.json.JSONArray()).put("authorizationScope","fixture-authorization")
                             .put("extensions", org.json.JSONArray()).put("assistantQuestionScope", "fixture-questions")
                         "old" -> JSONObject().put("scope","fixture-bound-scope").put("tool",JSONObject().put("name","delegate_task"))
                         "disabled" -> JSONObject().put("scope","fixture-bound-scope").put("tool",JSONObject()).put("codexModels",false)

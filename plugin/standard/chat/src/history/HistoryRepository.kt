@@ -42,7 +42,26 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
         val visible: String get() = shown ?: content
         internal fun persisted() = copy(originals = emptyList(), authoredText = null, attachments = emptyList())
     }
-    data class Snapshot(val entries: List<Entry>, val clearedAt: Long, val chiefDeliveryReceipts: Set<String>) {
+    data class DeliveryIdentity(val deliveryId: String, val originMessageId: String, val originAt: Long,
+                                val targetSource: String?, val recipientSource: String?, val expectedLibraryId: String? = null) {
+        init {
+            require(deliveryId.isNotBlank() && originMessageId.isNotBlank() && originAt > 0)
+            require(expectedLibraryId == null || expectedLibraryId.isNotBlank())
+        }
+        internal val lineId get() = "chief-result-" + deliveryId
+        internal val receiptKey get() = "history.workspace.delivery.v1." +
+            com.mindtravel.reduction.model.chat.DiagnosticMaterials.digest(JSONArray(listOf(deliveryId, recipientSource)).toString())
+        internal fun matches(value: JSONObject, currentLibrary: String): Boolean =
+            value.optString("libraryId") == currentLibrary &&
+                value.optString("originMessageId") == originMessageId && value.optLong("originAt", -1) == originAt &&
+                value.optString("targetSource") == targetSource.orEmpty() &&
+                value.optString("recipientSource") == recipientSource.orEmpty()
+        internal fun value(currentLibrary: String) = JSONObject().put("libraryId", currentLibrary)
+            .put("originMessageId", originMessageId).put("originAt", originAt)
+            .put("targetSource", targetSource.orEmpty()).put("recipientSource", recipientSource.orEmpty())
+    }
+    data class Snapshot(val entries: List<Entry>, val clearedAt: Long, val chiefDeliveryReceipts: Set<String>,
+                        val delivery: DeliveryIdentity? = null) {
         init { require(entries.map { it.id }.toSet().size == entries.size) { "重复的消息 ID" } }
     }
 
@@ -175,20 +194,25 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
 
     /** Clearing is a user business decision. Read the committed cutoff again inside the receipt transaction. */
     fun recordClearedNotification(deliveryId: String, originMessageId: String, originAt: Long, targetSource: String?,
-                                  recipientSource: String?, prepare: (Long) -> List<JSONObject>): Boolean = try {
+                                  recipientSource: String?, expectedLibraryId: String? = null, prepare: (Long) -> List<JSONObject>): Boolean = try {
         val recorded = store.transaction {
+            if (expectedLibraryId != null && expectedLibraryId != libraryId.value) return@transaction false
+            val identity = DeliveryIdentity(deliveryId, originMessageId, originAt, targetSource, recipientSource, expectedLibraryId)
+            val saved = meta(identity.receiptKey)?.let(::JSONObject)
+            if (saved != null && !identity.matches(saved, libraryId.value)) return@transaction false
             val key = "diagnostics.notification.closed.v2." + com.mindtravel.reduction.model.chat.DiagnosticMaterials.digest(
                 JSONArray(listOf(deliveryId, recipientSource)).toString())
             val prior = meta(key)?.let(::JSONObject)
             if (prior != null) return@transaction prior.getString("originMessageId") == originMessageId && prior.getLong("originAt") == originAt &&
-                prior.optString("targetSource") == targetSource.orEmpty() && prior.optString("recipientSource") == recipientSource.orEmpty()
+                prior.optString("targetSource") == targetSource.orEmpty() && prior.optString("recipientSource") == recipientSource.orEmpty() &&
+                (expectedLibraryId == null || prior.optString("libraryId") == expectedLibraryId)
             val cutoff = JSONObject(meta("history.header") ?: "{}").optLong("clearedAt")
             if (originAt <= 0 || originAt > cutoff) false
             else {
                 val events = prepare(cutoff)
                 require(events.all { it.getString("eventType") == "notification.closed" })
                 queueDiagnostics(events)
-                setMeta(key, JSONObject().put("originMessageId",originMessageId).put("originAt",originAt).put("clearedAt",cutoff)
+                setMeta(key, JSONObject().put("libraryId",libraryId.value).put("originMessageId",originMessageId).put("originAt",originAt).put("clearedAt",cutoff)
                     .put("targetSource",targetSource.orEmpty()).put("recipientSource",recipientSource.orEmpty())
                     .put("eventIds",JSONArray(events.map { it.getString("eventId") })).toString())
                 true
@@ -197,6 +221,34 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
         if (recorded) drainDiagnostics()
         recorded
     } catch (_: Exception) { false }
+
+    /** Read committed device facts; never infer a save from a queued event or an in-memory line. */
+    fun workspaceDeliveryReceipt(deliveryId: String, originMessageId: String, originAt: Long, targetSource: String?,
+                                 recipientSource: String?, expectedLibraryId: String? = null): JSONObject? = store.transaction {
+        val identity = DeliveryIdentity(deliveryId, originMessageId, originAt, targetSource, recipientSource, expectedLibraryId)
+        val currentLibrary = libraryId.value
+        if (expectedLibraryId != null && expectedLibraryId != currentLibrary) return@transaction null
+        val header = JSONObject(meta("history.header") ?: "{}")
+        val closedKey = "diagnostics.notification.closed.v2." +
+            com.mindtravel.reduction.model.chat.DiagnosticMaterials.digest(JSONArray(listOf(deliveryId, recipientSource)).toString())
+        val closed = meta(closedKey)?.let(::JSONObject)
+        if (closed != null && identity.matches(closed, currentLibrary) &&
+            closed.getLong("clearedAt") >= originAt && header.optLong("clearedAt") >= closed.getLong("clearedAt"))
+            return@transaction JSONObject().put("outcome", "cleared").put("clearedAt", closed.getLong("clearedAt"))
+        val saved = meta(identity.receiptKey)?.let(::JSONObject) ?: return@transaction null
+        if (!identity.matches(saved, currentLibrary)) return@transaction null
+        // A previous exact save plus the committed user cutoff also proves closure.
+        // This lets a paired mirror observe clearing without replaying a desktop delivery.
+        if (originAt <= header.optLong("clearedAt"))
+            return@transaction JSONObject().put("outcome", "cleared").put("clearedAt", header.getLong("clearedAt"))
+        val receipts = header.optJSONArray("chiefDeliveryReceipts") ?: return@transaction null
+        if ((0 until receipts.length()).none { receipts.optString(it) == identity.lineId }) return@transaction null
+        val row = JSONObject(meta("history.results") ?: "{}").optJSONObject(identity.lineId) ?: return@transaction null
+        val text = row.opt("content") as? String ?: return@transaction null
+        if (row.optString("id") != identity.lineId || row.optString("role") != "assistant" ||
+            text.isBlank() || saved.opt("displayed") != text) return@transaction null
+        JSONObject().put("outcome", "saved").put("displayed", text)
+    }
 
     private companion object { const val DIAGNOSTIC_OUTBOX = "diagnostics.outbox.v2" }
 
@@ -276,7 +328,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
         check(saved.role == "user" && saved.at == at) { "原消息身份已变化" }
         ChiefDispatchOrigin(messageId, at, saved.attachments.map {
             ChiefAttachment(it.id.value, it.filename, it.mediaType, it.content.value)
-        })
+        },libraryId=libraryId.value,conversationId=com.mindtravel.reduction.core.workflow.ASSISTANT_MAIN_CONVERSATION)
     }
 
     /** Models see file identities; workspace agents read the originals through their own tools. */
@@ -365,6 +417,21 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
         var previous = saved.entries.associate { it.id to it.persisted() }
         return object : Writer {
             private fun PersonalTransaction.writeSnapshot(snapshot: Snapshot, clear: Boolean, byId: Map<String, Entry>) {
+                val delivery = snapshot.delivery
+                val deliveryRow = delivery?.let { identity ->
+                    check(!clear && identity.originAt > snapshot.clearedAt)
+                    val committedHeader = JSONObject(meta("history.header") ?: "{}")
+                    check(snapshot.clearedAt == committedHeader.optLong("clearedAt") &&
+                        identity.originAt > committedHeader.optLong("clearedAt")) { "Conversation was cleared during delivery" }
+                    check(identity.expectedLibraryId == null || identity.expectedLibraryId == libraryId.value) { "Delivery library changed" }
+                    requireNotNull(byId[identity.lineId]).also {
+                        check(identity.lineId in snapshot.chiefDeliveryReceipts && it.role == "assistant" && it.content.isNotBlank())
+                    }
+                }
+                val priorReceipt = delivery?.let { meta(it.receiptKey)?.let(::JSONObject) }
+                val hadResult = delivery?.let { JSONObject(meta("history.results") ?: "{}").has(it.lineId) } ?: false
+                if (priorReceipt != null) check(delivery!!.matches(priorReceipt, libraryId.value) &&
+                    priorReceipt.opt("displayed") == deliveryRow!!.content) { "Conflicting delivery identity or text" }
                 if (clear) {
                     check(snapshot.entries.isEmpty() && snapshot.chiefDeliveryReceipts.isEmpty())
                     for (id in previous.keys) {
@@ -381,6 +448,9 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                 setMeta("history.tieOrder", tieOrder(snapshot.entries).toString())
                 setMeta("history.header", JSONObject().put("clearedAt", snapshot.clearedAt)
                     .put("chiefDeliveryReceipts", JSONArray(snapshot.chiefDeliveryReceipts.sorted())).toString())
+                // Legacy rows without an identity remain readable, but cannot manufacture a new receipt.
+                if (delivery != null && (priorReceipt != null || !hadResult))
+                    setMeta(delivery.receiptKey, delivery.value(libraryId.value).put("displayed", deliveryRow!!.content).toString())
             }
 
             @Synchronized override fun save(snapshot: Snapshot, clear: Boolean, diagnosticEvents: List<JSONObject>): SaveResult = try {

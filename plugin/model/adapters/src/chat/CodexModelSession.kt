@@ -138,6 +138,8 @@ open class CodexModelSession(
         if (streamed.isNotEmpty()) validated.accept(ChatStreamEvent.Content(streamed.toString()))
         var calls = 0
         var consumed = 0
+        var confirmedCompletion = accepted.optString("status") == "completed" &&
+            accepted.isNull("error") && accepted.isNull("incomplete_details")
         for (i in 0 until output.length()) {
             val item = output.getJSONObject(i)
             when (item.optString("type")) {
@@ -152,15 +154,17 @@ open class CodexModelSession(
                             if (prefix < 0 || !text.regionMatches(0, streamed, consumed, prefix)) throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, label + " 流式文本和结束回执不一致")
                             consumed += prefix
                             if (prefix < text.length) event(ChatStreamEvent.Content(text.substring(prefix)))
-                        }
+                        } else confirmedCompletion = false
                     }
                 }
+                "reasoning" -> Unit
+                else -> confirmedCompletion = false
             }
         }
         if (consumed != streamed.length) throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, label + " 流式文本超出结束回执")
         event(ChatStreamEvent.Finished(if (calls > 0) "tool_calls" else "stop"))
         event(ChatStreamEvent.Done)
-        validated.complete(input)
+        validated.complete(input, confirmedCompletion)
         received(input, accepted, output)
         return delivered
     }

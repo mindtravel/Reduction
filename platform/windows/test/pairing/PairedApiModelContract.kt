@@ -80,9 +80,9 @@ internal fun verifyPairedApiModels(temp: File) {
                 else routing.stream(request,onEvent)
             }
         }
-        val endpoint = PhoneAssistantEndpoint(File(temp,"paired-api").apply { mkdirs() },{cfg},{""},{sender},apiGateway=gateway,
+        val endpoint = PhoneAssistantEndpoint(File(temp,"paired-api").apply { mkdirs() },{cfg},{""},{sender},{library},apiGateway=gateway,
             assistantTools={AssistantToolBinding(emptyList(), emptyList())},
-            taskView={ _,_ -> error("host management reached") }) { _,_,_,_,_,_ -> null }
+            taskView={ _,_ -> error("host management reached") }) { _,_,_ -> error("Workspace factory is unused in model forwarding") }
         fun packet(op:String,id:String) = JSONObject().put("protocol",PhoneAssistantEndpoint.PROTOCOL)
             .put("operation","api-" + op).put("id",id).put("credential",sender)
         fun send(packet:JSONObject, identity:String=sender): JSONObject {

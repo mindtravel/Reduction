@@ -36,4 +36,12 @@ sourceSets.test { resources.srcDir("test/resources") }
 dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")
+}
+
+val workspaceReceiptEvidence = layout.buildDirectory.dir("reports/workspace-delivery-receipts")
+tasks.test {
+    systemProperty("workspaceReceiptEvidence", workspaceReceiptEvidence.get().asFile.absolutePath)
+    outputs.dir(workspaceReceiptEvidence)
+    doFirst { delete(workspaceReceiptEvidence) }
 }

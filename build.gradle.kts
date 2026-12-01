@@ -19,7 +19,13 @@ tasks.register("verifyRelease") {
     group = "verification"
     description = "Run the Android, desktop and shared contracts required before publication."
     dependsOn("verifyTestLayout", "verifyPluginBoundaries", "verifyModelHarnessStates", ":platform:android:testReleaseUnitTest", ":platform:android:lintRelease",
-        ":platform:windows:check", ":plugin:standard:cards:format:modelCheck")
+        ":platform:windows:check", ":plugin:standard:cards:format:modelCheck", ":plugin:harness:superagent:core:verifyCoreBoundary",
+        ":plugin:harness:superagent:runtime:verifyNativeSessions", ":plugin:harness:superagent:runtime:verifyWorkspaceRuntimeShutdown",
+        ":plugin:harness:superagent:runtime:verifyManagementApi",
+        ":plugin:harness:agent-company:jvm:verifyConversationDelivery",
+        ":plugin:harness:agent-company:jvm:verifyFrozenMaterials",
+        ":plugin:harness:agent-company:jvm:verifyShellExit",
+        ":plugin:harness:agent-company:jvm:verifyWorkspaceManagement")
 }
 gradle.projectsEvaluated {
     tasks.named("verifyRelease") {
@@ -158,6 +164,7 @@ val webInputs = listOf("assets", "fragments").flatMap { key ->
     (webLayout[key] as List<*>).map { row -> file((row as Map<*, *>)["source"] as String) }
 }.distinct()
 val assembleWebAssets by tasks.registering(GenerateWebAssets::class) {
+    dependsOn(":plugin:harness:superagent:panel:bundle")
     inputs.files(webLayoutFile, file("dev/build/assemble-web-assets.mjs"))
     inputs.files(webInputs).withPathSensitivity(PathSensitivity.RELATIVE)
     outputDirectory.set(layout.buildDirectory.dir("generated/webAssets"))

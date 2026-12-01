@@ -25,6 +25,8 @@ class CardRenderInstrumentation : Instrumentation() {
     private var deviceTest = false
     private var audioTest = false
     private var ledgerTest = false
+    private var typedSqliteTest = false
+    private var typedSqliteReceipt = ""
     private var settingsMigrationTest = false
     private var settingsMigrationReceipt = ""
     private var relayTest = false
@@ -44,6 +46,7 @@ class CardRenderInstrumentation : Instrumentation() {
         deviceTest = arguments?.getString("case") == "capability-devices"
         audioTest = arguments?.getString("case") == "warm-audio"
         ledgerTest = arguments?.getString("case") == "ledger-store"
+        typedSqliteTest = arguments?.getString("case") == "typed-sqlite"
         settingsMigrationTest = arguments?.getString("case") == "settings-migration"
         relayTest = arguments?.getString("case") == "paired-directory"
         dockTest = arguments?.getString("case") == "pet-dock"
@@ -55,6 +58,10 @@ class CardRenderInstrumentation : Instrumentation() {
     }
     override fun onStart() {
         val test = runCatching {
+            if (typedSqliteTest) {
+                typedSqliteReceipt = verifyTypedSqlite(targetContext)
+                return@runCatching
+            }
             jointSyncArgs?.let {
                 jointSyncReceipt = checkJointDesktopSync(targetContext, it).toString()
                 return@runCatching
@@ -180,6 +187,7 @@ class CardRenderInstrumentation : Instrumentation() {
         }
         finish(if (test.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED,
             Bundle().apply { putString("result", test.exceptionOrNull()?.stackTraceToString() ?: when {
+                typedSqliteTest -> typedSqliteReceipt
                 jointSyncArgs != null -> jointSyncReceipt
                 skinPhase != null -> skinReceipt
                 webViewTest -> webViewReceipt

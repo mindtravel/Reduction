@@ -85,9 +85,13 @@ class GptDotCandidateRecoveryTest {
                 assertEquals(1, fixture.modelRequests.size)
                 assertEquals(1, fixture.releases.size)
                 assertTrue(fixture.receipts.isEmpty())
-            } finally { model.close(); model.close() }
-            assertEquals(1, fixture.releases.size)
-            assertEquals(2, fixture.wire.size)
+            } finally {
+                repeat(2) { assertEquals(ModelFailureKind.CLEANUP_FAILED, assertThrows(ModelFailure::class.java) { model.close() }.kind) }
+            }
+            assertEquals(3, fixture.releases.size)
+            assertEquals(4, fixture.wire.size)
+            assertEquals(1, fixture.releases.toSet().size)
+            assertEquals(1, fixture.pendingCount)
             assertTrue(fixture.errors.toString(), fixture.errors.isEmpty())
         }
     }

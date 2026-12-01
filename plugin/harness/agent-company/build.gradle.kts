@@ -35,3 +35,4 @@ sourceSets.test { resources.srcDir("test/resources") }
 dependencies {
     testImplementation("org.json:json:20240303")
 }
+

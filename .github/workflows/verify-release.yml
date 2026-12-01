@@ -225,6 +225,7 @@ jobs:
             plugin/standard/cards/format/build/card-suite/performance.json
             plugin/standard/cards/format/build/card-suite/component-operations-observed.json
             plugin/standard/cards/format/build/card-suite/table-performance.json
+            platform/windows/build/reports/desktop-startup/samples.json
             plugin/standard/cards/format/build/test-results/test/*.xml
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4

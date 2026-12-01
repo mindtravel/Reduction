@@ -2,6 +2,11 @@
 // it does on the phone; here those calls go to the local server, and the server's events
 // come back over one stream. Sound and microphone are this browser's.
 (() => {
+  window.reductionDesktopPaint = new Promise(resolve => {
+    document.addEventListener('DOMContentLoaded', () => {
+      requestAnimationFrame(() => requestAnimationFrame(() => post('/startup/painted','{}').then(resolve,resolve)));
+    },{once:true});
+  });
   document.addEventListener('DOMContentLoaded', () => {
     import('./js/features/settings/desktop-phone-assistant.js').then(module=>module.start());
   });

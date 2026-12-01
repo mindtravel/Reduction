@@ -15,6 +15,22 @@ class AgentRunMonitor(
 ) {
     private var lastPolledVersion = -1L
 
+    fun stopForHarnessSwitch(settings: AppSettings) = synchronized(agentRuns) {
+        val active = agentRuns.unfinished()
+        if (active.isEmpty()) return@synchronized
+        val executor = harness(settings)
+        for (run in active) {
+            check(!agentRuns.isDispatching(run)) { "旧版执行仍在派发，尚未确认停止" }
+            if (run.phase !in setOf("reserved", "not_sent")) {
+                val stopped = executor.stop(run.executionFolder, run.launcherId, run.executorRoute)
+                check(stopped || executor.progress(run.executionFolder, run.launcherId, run.executorRoute).terminationConfirmed) {
+                    "旧版执行 ${run.number} 尚未确认停止"
+                }
+                agentRuns.end(run, AgentRuns.STOPPED, "切换任务 Harness，原执行器已确认停止")
+            }
+        }
+    }
+
     fun updatePermissions(current: AppSettings, proposed: AppSettings, save: () -> Unit) = synchronized(agentRuns) {
         if (current.agentDirectories != proposed.agentDirectories || current.opencodeWriteEnabled != proposed.opencodeWriteEnabled ||
             current.opencodeEnabled != proposed.opencodeEnabled) {

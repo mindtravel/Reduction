@@ -141,11 +141,12 @@ internal class WorkspaceCardPolicy(
     fun shellBinding(): Pair<Boolean, () -> Unit> {
         val before = settings()
         requireBinding(before)
+        val access = requireNotNull(WorkspaceDirectoryAccess.read(project,before))
         val writable = before.agentDirectories.single { it.projectId == project }.writable
         return writable to {
             val current = settings()
             requireBinding(current)
-            if (current.agentDirectories != before.agentDirectories)
+            if (WorkspaceDirectoryAccess.read(project,current) != access)
                 throw ToolProblem("permission", "Shell 运行期间工作区授权已变化，命令已停止")
         }
     }

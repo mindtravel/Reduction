@@ -4,6 +4,12 @@
 
 ## 固定预算
 
+### 桌面冷启动
+
+`:platform:windows:desktopStartupPerformance` 启动真实桌面服务和 Chromium。空配置与四个已绑定工作区各冷启动三次，交替运行。进程启动到首页 HTTP 成功响应的中位数上限为 10 秒，到 Chromium 首次内容绘制的上限为 12 秒，四个工作区增加的首屏时间上限为 2 秒。
+
+测试暂扣浏览器首屏回执，核对工作区注册库和旧任务账本均未打开，再放行回执，逐项核对恢复后的工作区绑定。恢复执行一次，随后空闲 3.1 秒内的周期刷新与唤醒均为零。构造、创建 Harness、首次 refresh、wake 和通知恢复的单调时钟耗时保存在 `platform/windows/build/reports/desktop-startup/samples.json`。无可见页面时，宿主在 HTTP 启动 30 秒后恢复后台投递。
+
 ### Android 进程冷启动与 CARD 表格
 
 | 回归项目 | 固定工作量 | 失败条件 |

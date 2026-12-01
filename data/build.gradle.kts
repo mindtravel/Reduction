@@ -32,3 +32,23 @@ val verifyModelSettingsContract by tasks.registering(Exec::class) {
     commandLine("node", "dev/checks/data/sync/model-settings.mjs", modelSettingsEvidence.get().asFile.absolutePath)
 }
 tasks.check { dependsOn(verifyModelSettingsContract) }
+
+val sqliteCloseEvidence = layout.buildDirectory.dir("reports/sqlite-close")
+tasks.test {
+    systemProperty("sqliteCloseEvidence", sqliteCloseEvidence.get().asFile.absolutePath)
+    outputs.dir(sqliteCloseEvidence)
+    doFirst { delete(sqliteCloseEvidence) }
+}
+val verifySqliteClose by tasks.registering(Exec::class) {
+    group = "verification"
+    dependsOn(tasks.test)
+    workingDir(rootProject.projectDir)
+    commandLine("node", "dev/checks/data/storage/sqlite/verify-state-traces.mjs", "--close-traces",
+        sqliteCloseEvidence.get().asFile, sqliteCloseEvidence.get().file("verified.json").asFile)
+    inputs.dir(sqliteCloseEvidence)
+    inputs.files(rootProject.file("dev/checks/data/storage/sqlite/verify-state-traces.mjs"),
+        rootProject.file("docs/data/storage/sqlite-interface.md"),
+        rootProject.file("dev/checks/support/model/documented-machine.mjs"),
+        rootProject.file("dev/checks/support/model/model.mjs"))
+}
+tasks.check { dependsOn(verifySqliteClose) }

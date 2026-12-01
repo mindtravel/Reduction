@@ -10,6 +10,7 @@ import { statusClass } from './js/features/agents/activity-entries.js';
 import { dependencyGraph } from './js/features/agents/dependency-graph.js';
 import { composeOriginalTask, showTaskOriginals, taskOriginalReference } from './workspace-originals.js';
 import { openWorkspaceReport, reportReference } from './workspace-reports.js';
+import { renderSuperAgentWorkspace } from './superagent-workspace.js';
 
 // Workspace → task list → task detail. Opening the directory never submits a request.
 document.addEventListener('DOMContentLoaded', () => {
@@ -77,6 +78,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const chiefStatus={queued:'待执行',running:'执行中',paused:'待处理',done:'已交付',cancelled:'已停止'};
   const legacyTask=t=>t?.kind==='task' || t?.kind==='node';
   let screen='directory',space,task,filter='all',offset=0,revision=0,timer,last='';
+  let nativeQuery=null;
+  let managementView,managementGeneration=0;
   const { api, workspaceArgs, record } = createWorkspaceClient(desktop);
   if(desktop)bindResearchSettings(data=>api('research-settings',data));
   const defaultOverview=binding=>desktop && Boolean(binding?.bound);
@@ -135,6 +138,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   const showError=e=>notice.textContent=e.message;
   function enter(s) {
+    nativeQuery=null;
     openSingleWorkspace=false;
     phoneTasksOpen=true;
     panel.classList.remove('hidden');
@@ -148,7 +152,8 @@ document.addEventListener('DOMContentLoaded', () => {
     window.dispatchEvent(new Event('new-workspace'));
   },'add-action add-action-folder');
   window.addEventListener('workspace-bindings-saved',()=>{
-    if(screen==='directory')go('directory');
+    if(screen==='management')enter();
+    else if(screen==='directory')go('directory');
   });
   window.addEventListener('open-staff-directory',()=>enter());
   window.addEventListener('organize-open-card',e=>{
@@ -171,11 +176,15 @@ document.addEventListener('DOMContentLoaded', () => {
   }).observe(panel);
   let linkedOriginal;
   function go(next,returnTarget,original) {
+    const previousManagement=managementView;managementView=undefined;previousManagement?.dispose();managementGeneration++;
+    content.classList.remove('native-workspace');
+    panel.classList.toggle('ledger-full',['tasks','management'].includes(next) && space?.protocol==='superagent-workspace-v1');
+    if(next==='directory' || next==='tasks' && space?.protocol==='superagent-workspace-v1')nativeQuery=null;
     linkedOriginal=original;
     hideTip();screen=next;revision++;fetching='';last='';content.replaceChildren();actions.replaceChildren();crumbs.replaceChildren();notice.textContent='';
     page.removeAttribute('aria-busy');topicCounts={};
     body.querySelector('.chief-filter-options')?.remove();
-    if(next==='tasks')header.append(actions);
+    if(next==='tasks'||next==='management')header.append(actions);
     else body.insertBefore(actions,notice);
     header.hidden=next==='directory';panel.scrollTop=0;
     crumbs.append(button('工作区',()=>enter(),'text-btn chief-crumb-home'));
@@ -191,17 +200,21 @@ document.addEventListener('DOMContentLoaded', () => {
       crumbs.append(separator(),workspace);
       if(next==='tasks')workspace.setAttribute('aria-current','page');
       else {
-        const current=make('span','任务详情','chief-crumb-current');
+        const current=make('span',next==='management'?'管理':'任务详情','chief-crumb-current');
         current.setAttribute('aria-current','page');
         crumbs.append(separator(),current);
       }
     }
     title.hidden=false;
     page.dataset.screen=next;
-    title.textContent=next==='directory'?'工作区':next==='tasks'?'工作区任务':displayText(task.title);
+    title.textContent=next==='directory'?'工作区':next==='tasks'?'工作区任务':next==='management'?'工作区管理':displayText(task.title);
     if(next==='directory' && desktop)actions.append(addWorkspaceButton());
-    if(!desktop)actions.append(button('刷新',refresh,'text-btn'));
-    if(next==='tasks'){
+    if(!desktop && next!=='management' && !(next==='tasks' && space?.protocol==='superagent-workspace-v1'))actions.append(button('刷新',refresh,'text-btn'));
+    if(next==='tasks' && space?.protocol==='superagent-workspace-v1'){
+      actions.append(button('@'+display(space),()=>mentions.address(space.id),'text-btn'));
+      actions.append(button('刷新',refresh,'text-btn'));
+      const manage=button('管理',()=>go('management'),'text-btn');manage.dataset.openManagement='true';actions.append(manage);
+    }else if(next==='tasks'){
       title.hidden=true;
       const options=make('div',undefined,'chief-filter-options');
       options.hidden=true;options.id='chiefFilterOptions';
@@ -250,6 +263,17 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
     const binding=space;
+    if(next==='management'){
+      const generation=managementGeneration;
+      notice.textContent='正在读取工作区管理…';
+      import('./superagent-panel/host.js').then(module=>{
+        if(generation!==managementGeneration||screen!=='management'||space!==binding)return;
+        notice.textContent='';
+        managementView=module.mountSuperAgentPanel({binding,request:body=>api('panel',body),
+          onClose:()=>{if(!managementView)return;managementView=undefined;go('tasks');actions.querySelector('[data-open-management]')?.focus({preventScroll:true});}});
+      }).catch(error=>{if(generation===managementGeneration)showError(error);});
+      return;
+    }
     refresh().then(()=>{
       if(returnTarget && screen==='tasks' && space===binding)
         [...content.querySelectorAll('[data-task-target]')].find(row=>row.dataset.taskTarget===returnTarget)?.focus();
@@ -269,6 +293,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const title=make('strong',display(s));
     title.title=display(s);
     names.append(title);
+    if(s.protocol==='superagent-workspace-v1'){
+      row.append(names,make('span',!s.bound?'目录不可用':s.writable?'项目目录可写':'项目目录只读','chief-count'));
+      return row;
+    }
     if(!desktop){row.append(names);return row;}
     const counts=Object.entries(categories).filter(([key])=>key!=='all' && s.counts[key]);
     const metrics=make('span',undefined,'chief-metrics');
@@ -622,10 +650,11 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   let fetching='';
   async function refresh(){
+    if(screen==='management')return;
     if(document.hidden || (!desktop && !phoneTasksOpen) || !panel.getClientRects().length)return;
     const binding=space, selected=task;
     const filters={filter,offset,topic,overview};
-    const keyForRequest=JSON.stringify([screen,binding?.id,binding?.scope,selected?.id,selected?.target,filter,offset,topic,overview]);
+    const keyForRequest=JSON.stringify([screen,binding?.id,binding?.scope,selected?.id,selected?.target,filter,offset,topic,overview,nativeQuery]);
     if(fetching===keyForRequest)return;
     fetching=keyForRequest;
     const seq=++revision, view=screen;
@@ -637,7 +666,8 @@ document.addEventListener('DOMContentLoaded', () => {
       if(desktop && !Object.keys(topics).length)topics=await api('topics');
       let data;
       if(view==='directory')data=await api('directory');
-      else if(view==='tasks')data=await api('tasks',workspaceArgs(binding,filters));
+      else if(view==='tasks')data=await api('tasks',workspaceArgs(binding,binding?.protocol==='superagent-workspace-v1'
+        ? {query:nativeQuery,offset}:filters));
       else if(selected.kind==='order')data=await api('order',workspaceArgs(binding,{id:selected.id}));
       else if(selected.kind==='chief')data=await api('detail',workspaceArgs(binding,{id:selected.id}));
       else {
@@ -646,7 +676,18 @@ document.addEventListener('DOMContentLoaded', () => {
         data=await record(binding,key);
       }
       if(seq!==revision)return;
-      const bound=view==='directory' ? data.filter(s=>s.bound && (desktop || s.scope)) : [];
+      if(data?.protocol==='superagent-workspace-v1'){
+        const key=JSON.stringify(data);if(key===last)return;last=key;notice.textContent='';
+        renderSuperAgentWorkspace(content,data,{
+          read:query=>{nativeQuery=query;last='';return refresh();},
+          change:async(action,id)=>{await api(action,workspaceArgs(binding,{id}));last='';return refresh();},
+          page:next=>{offset=next;nativeQuery=null;last='';return refresh();},
+          back:()=>{nativeQuery=null;last='';return refresh();},
+          fail:showError
+        });
+        return;
+      }
+      const bound=view==='directory' ? data.filter(s=>(s.bound || s.protocol==='superagent-workspace-v1') && (desktop || s.scope)) : [];
       if(!desktop){
         notice.textContent='';
         if(view==='directory' && openSingleWorkspace){
@@ -658,7 +699,7 @@ document.addEventListener('DOMContentLoaded', () => {
       rememberLabels(data,view);
       const expanded=new Set([...content.querySelectorAll('details[open]')].map(e=>e.dataset.key));content.replaceChildren();
       if(view==='directory') {
-        const archived=desktop?data.filter(s=>!s.bound):[];
+        const archived=desktop?data.filter(s=>!s.bound && s.protocol!=='superagent-workspace-v1'):[];
         if(bound.length){
           if(!desktop)content.append(make('p','选择工作区查看电脑任务。'));
           content.append(...bound.map(spaceRow));

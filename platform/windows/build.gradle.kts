@@ -24,6 +24,7 @@ dependencies {
     implementation(project(":data"))
     implementation(project(":logging"))
     implementation(project(":plugin:standard:chat"))
+    implementation(project(":plugin:standard:agent-company"))
     implementation(project(":plugin:standard:cards"))
     implementation(project(":plugin:standard:tasks"))
     implementation(project(":plugin:standard:voice"))
@@ -46,9 +47,54 @@ dependencies {
 kotlin {
     jvmToolchain(17)
     sourceSets.named("main") { kotlin.setSrcDirs(listOf("src")) }
-    sourceSets.named("test") { kotlin.setSrcDirs(listOf("test")) }
+    sourceSets.named("test") { kotlin.setSrcDirs(listOf("test", rootProject.file("tests/platform/windows"))) }
 }
 sourceSets.test { resources.setSrcDirs(listOf("test/resources")) }
+val desktopSuperAgentEvidence = layout.buildDirectory.dir("reports/superagent-desktop-entry")
+tasks.test {
+    systemProperty("desktopSuperAgentEvidence", desktopSuperAgentEvidence.get().asFile.absolutePath)
+    outputs.dir(desktopSuperAgentEvidence)
+    doFirst { delete(desktopSuperAgentEvidence) }
+}
+
+val verifySuperAgentDesktopEntry by tasks.registering(Exec::class) {
+    group = "verification"
+    dependsOn(tasks.test)
+    workingDir(rootProject.projectDir)
+    val report = desktopSuperAgentEvidence.get().asFile
+    commandLine("node", "dev/checks/platform/windows/superagent-desktop-entry.mjs", report, report.resolve("verified.json"))
+    inputs.dir(report)
+    inputs.files(rootProject.file("dev/checks/platform/windows/superagent-desktop-entry.mjs"),
+        rootProject.file("docs/platform/windows/superagent-workspaces.md"),
+        rootProject.file("docs/plugin/harness/agent-company/superagent-assistant-tools.md"),
+        rootProject.file("docs/plugin/harness/agent-company/superagent-tools.md"),
+        rootProject.file("docs/plugin/harness/agent-company/superagent-conversation-delivery.md"),
+        rootProject.file("dev/checks/support/model/documented-machine.mjs"),
+        rootProject.file("dev/checks/support/model/model.mjs"))
+}
+tasks.check { dependsOn(verifySuperAgentDesktopEntry) }
+
+tasks.register<JavaExec>("runSuperAgentLiveDelegation") {
+    group = "verification"
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.mindtravel.reduction.desktop.SuperAgentDesktopEntryTest\$LiveDelegation")
+    doFirst { args(providers.gradleProperty("superAgentLiveDirectory").get()) }
+}
+
+val verifySuperAgentWorkspaceUi by tasks.registering(Exec::class) {
+    group = "verification"
+    dependsOn(verifySuperAgentDesktopEntry, rootProject.tasks.named("assembleWebAssets"),
+        ":plugin:standard:cards:format:prepareCardBrowserDependencies")
+    workingDir(rootProject.projectDir)
+    commandLine("node", "dev/checks/plugin/standard/ui/superagent-workspace-contract.mjs",
+        "--traces", desktopSuperAgentEvidence.get().asFile,
+        "--evidence", layout.buildDirectory.dir("reports/superagent-workspace-ui").get().asFile)
+    inputs.dir(desktopSuperAgentEvidence)
+    inputs.files(rootProject.file("dev/checks/plugin/standard/ui/superagent-workspace-contract.mjs"),
+        rootProject.file("docs/plugin/standard/tasks/superagent-workspace-ui.md"))
+}
+tasks.check { dependsOn(verifySuperAgentWorkspaceUi) }
 tasks.jar { archiveBaseName.set("desktop") }
 
 // Existing host tests retain friend access without broadening production APIs.
@@ -221,3 +267,11 @@ val assistantWorkspaceReadCheck by tasks.registering(Exec::class) {
         layout.buildDirectory.file("reports/assistant-workspace-read/observed.json").get().asFile.absolutePath)
 }
 tasks.check { dependsOn(assistantWorkspaceReadCheck) }
+
+val desktopStartupPerformance by tasks.registering(Exec::class) {
+    group = "verification"
+    dependsOn("installDist","testClasses",":plugin:standard:cards:format:prepareCardBrowserDependencies")
+    workingDir(rootProject.projectDir)
+    commandLine("node","tests/platform/windows/startup/performance.mjs")
+}
+tasks.check { dependsOn(desktopStartupPerformance) }

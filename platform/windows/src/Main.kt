@@ -26,6 +26,12 @@ internal fun prepareDesktopSockets() {
     }
 }
 
+/** The same shutdown boundary is exercised by the isolated workspace process test. */
+internal fun installDesktopShutdown(stopServing: () -> Unit, closeWorkspaces: () -> Unit): Thread =
+    Thread({ try { stopServing() } finally { closeWorkspaces() } }, "reduction-workspaces-stop").also {
+        Runtime.getRuntime().addShutdownHook(it)
+    }
+
 fun main(args: Array<String>) {
     prepareDesktopSockets()
     WindowsPackage.checkStartup()
@@ -44,8 +50,10 @@ fun main(args: Array<String>) {
         System.err.println("端口 $port 已被占用。换一个端口启动，比如：./dev/maintenance/start-wsl.sh ${port + 1}")
         return
     }
-    val desktop = Desktop(data, DesktopRuntime.configDir, port)
-    server.executor = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
+    val desktop = DesktopStartupTiming.measure("construct") { Desktop(data, DesktopRuntime.configDir, port) }
+    val requests = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
+    server.executor = requests
+    installDesktopShutdown({ server.stop(0); requests.shutdown() }, desktop::closeWorkspaces)
     server.createContext("/") { exchange ->
         runCatching { desktop.handle(exchange) }.onFailure {
             // Said in the log: a request that fails without a word leaves nothing to go on.
@@ -54,7 +62,7 @@ fun main(args: Array<String>) {
         }
     }
     server.start()
-    desktop.resumePendingTaskAnswers()
+    desktop.serverReady()
     println("Reduction 已启动：http://localhost:$port")
     println(if (desktop.usesSystemAudio) "声音和麦克风：这台电脑自己的设备" else "声音和麦克风：没找到系统音频工具，由打开页面的浏览器代劳（运行 platform/windows/install.sh 可装上）")
     println("数据在 ${data.path}，设置在 ${desktop.configDir.path}")

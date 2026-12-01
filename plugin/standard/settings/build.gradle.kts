@@ -11,6 +11,7 @@ kotlin {
 sourceSets.main { resources.setSrcDirs(listOf("resources")) }
 
 dependencies {
+    api(project(":plugin:model:adapters"))
     api(project(":runtime:api"))
     api(project(":runtime:loading"))
     api(project(":runtime:permissions"))
@@ -31,13 +32,3 @@ val bundleReleaseDefaults by tasks.registering(Sync::class) {
     into(layout.buildDirectory.dir("generated/releaseResources"))
 }
 sourceSets.main { resources.srcDir(bundleReleaseDefaults) }
-tasks.test {
-    val resolutionCheck = rootProject.file("dev/checks/plugin/standard/settings/model-resolution.mjs")
-    val resolutionFixtures = rootProject.file("dev/checks/plugin/standard/settings/fixtures/model-resolution.json")
-    systemProperty("reduction.modelResolutionCheck", resolutionCheck.absolutePath)
-    systemProperty("reduction.modelResolutionFixtures", resolutionFixtures.absolutePath)
-    systemProperty("reduction.modelResolutionTrace", layout.buildDirectory.file("model-resolution-trace.json").get().asFile.absolutePath)
-    inputs.files(resolutionCheck, resolutionFixtures, rootProject.file("docs/plugin/standard/settings/model-resolution.md"),
-        rootProject.file("dev/checks/support/model/model.mjs"), rootProject.file("dev/checks/support/model/documented-machine.mjs"))
-    outputs.file(layout.buildDirectory.file("model-resolution-trace.json"))
-}

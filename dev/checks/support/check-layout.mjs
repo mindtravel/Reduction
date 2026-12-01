@@ -19,6 +19,34 @@ function directoryExists(directory) {
   }
 }
 
+/** The root tests tree follows complete Gradle module paths, including nested harnesses. */
+function checkMirroredTests(root, report, relative = '') {
+  const directory = path.join(root, 'tests', relative);
+  if (!directoryExists(directory)) return;
+  for (const entry of fs.readdirSync(directory, {withFileTypes: true}).sort((a, b) => a.name.localeCompare(b.name))) {
+    const owner = relative ? `${relative}/${entry.name}` : entry.name;
+    const testPath = `tests/${owner}`;
+    if (entry.isFile() && ownerMetadata.has(entry.name)) continue;
+    if (entry.isDirectory() && !relative && exceptions.has(entry.name)) continue;
+    if (entry.isDirectory() && generated.has(entry.name)) {
+      report.ignored.push(testPath);
+      continue;
+    }
+    const production = path.join(root, owner);
+    if (!entry.isDirectory() || !directoryExists(production)) {
+      const residue = entry.isDirectory() && generatedResidue(path.join(root, testPath), testPath);
+      if (residue) report.ignored.push(...residue);
+      else report.errors.push(`${testPath}: no matching Gradle module or module directory ${owner}`);
+      continue;
+    }
+    if (['build.gradle.kts', 'build.gradle'].some(name => fs.existsSync(path.join(production, name)))) {
+      if (!report.owners.includes(owner)) report.owners.push(owner);
+    } else {
+      checkMirroredTests(root, report, owner);
+    }
+  }
+}
+
 // A move may leave dependency/output caches at the old path. Walk every other
 // directory and reject any file outside those explicit generated subtrees.
 // Empty unknown owners are still invalid: at least one cache must be present.
@@ -84,6 +112,7 @@ export function checkLayout(start = import.meta.url) {
       }
     }
   }
+  checkMirroredTests(root, report);
   return {...report, ok: report.errors.length === 0};
 }
 

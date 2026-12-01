@@ -45,7 +45,9 @@ internal fun usesDeepSeekCache(model: String): Boolean = model.startsWith("deeps
 
 /** One grant snapshot supplies the delegated workspaces, extension tools and confirmation destination. */
 data class AssistantTurnCapabilities(val delegation: ChatTool? = null, val extensions: List<ChatTool> = emptyList(),
-                                     val recordQuestion: ((String, String) -> Unit)? = null)
+                                     val recordQuestion: ((String, String) -> Unit)? = null,
+                                     val workspaceTools: List<ChatTool>? = null,
+                                     val completeWorkspaceReply: ((String) -> String)? = null)
 
 /**
  * Runs one reply at a time: streams the model's text to the UI and, in step,
@@ -63,7 +65,8 @@ class ChatController(
     private val emitter: EventSink,
     private val scope: CoroutineScope,
     private val pairedApi: (AppSettings, PairedApiModel) -> ChatEngine? = { _, _ -> null },
-    private val pairedModelAvailability: (AppSettings) -> org.json.JSONObject? = { null }
+    private val pairedModelAvailability: (AppSettings) -> org.json.JSONObject? = { null },
+    private val nativeWorkspaces: Boolean = false
 ) {
     var observer: ReplyObserver? = null
 
@@ -81,7 +84,7 @@ class ChatController(
 
     private data class Mention(val project:String,val question:String)
     private fun mentionIn(raw:String):Mention? {
-        if (consultation == null) return null
+        if (nativeWorkspaces || consultation == null) return null
         val text=raw.trimStart()
         if(!text.startsWith('@'))return null
         if(text.startsWith("@{")){
@@ -220,10 +223,11 @@ class ChatController(
                 observer?.onReplyStarted(requestId)
                 // A paired phone gets its tools from the computer after this turn reaches the front of the queue.
                 val available = if (recipient == null) capabilities(settings, requestId, userText, origin, reply.cancellation) else AssistantTurnCapabilities()
-                val assistantTools = available.delegation?.let {
+                val assistantTools = available.delegation?.takeIf { available.workspaceTools==null }?.let {
                     com.mindtravel.reduction.feature.chat.model.tools.AssistantTools(it, readNamedCard, mayReadCard, replyOrder)
                 }
-                val registry = ToolRegistry(assistantTools?.tools(includeCardRead = cardReadTools.isEmpty()).orEmpty() + cardReadTools + available.extensions,
+                val workspaceTools = available.workspaceTools ?: assistantTools?.tools(includeCardRead = cardReadTools.isEmpty()).orEmpty()
+                val registry = ToolRegistry(workspaceTools + cardReadTools + available.extensions,
                     diagnostic = diagnostic)
                 val tools = registry.specs()
                 reply.cancellation.ensureActive()
@@ -255,7 +259,7 @@ class ChatController(
                         receivedReply = true
                         if(recipient==null)onAccepted(prepared.snapshot)
                     },{ answer ->
-                        val delivered = assistantTools?.completeReply(answer) ?: answer
+                        val delivered = available.completeWorkspaceReply?.invoke(answer) ?: assistantTools?.completeReply(answer) ?: answer
                         confirmationInReply(delivered)?.let { prompt ->
                             if (recipient!=null && historyKey!=null) {
                                 val visibleRequest=mentionIn(visibleUserText)?.question ?: visibleUserText

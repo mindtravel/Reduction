@@ -47,6 +47,7 @@ android {
     sourceSets.getByName("test").java.setSrcDirs(listOf("test"))
     sourceSets.getByName("test").resources.setSrcDirs(listOf("test/resources"))
     sourceSets.getByName("androidTest").java.setSrcDirs(listOf("instrumentation"))
+    sourceSets.getByName("androidTest").java.srcDir(rootProject.file("data/test/sqlite"))
     sourceSets.getByName("main").assets.setSrcDirs(listOf(
         file("resources/assets"),
         rootProject.file("plugin/harness/agent-company/resources"),
@@ -135,6 +136,8 @@ android {
 
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module")
+        // The core and runtime JARs ship the same upstream license; keep one copy in the APK.
+        resources.pickFirsts += "META-INF/licenses/dsh-superagent-prototype.txt"
         // The standard voice module provides these classpath entries for Windows. Android plays the R.raw copies.
         resources.excludes += setOf(
             "/ack_done.wav", "/ack_hum.wav", "/cue_failed.wav",
@@ -195,6 +198,7 @@ dependencies {
     implementation(project(":plugin:standard:settings"))
     implementation(project(":plugin:model:adapters"))
     implementation(project(":plugin:harness:agent-company"))
+    implementation(project(":plugin:harness:superagent:adapter"))
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.webkit:webkit:1.12.1")
@@ -225,6 +229,11 @@ tasks.withType<Test>().configureEach {
     systemProperty("reduction.updateEvidenceTask", path)
     val sshEvidence = layout.buildDirectory.file("reports/ssh-transport/$name/observed.json")
     val connectionEvidence = layout.buildDirectory.file("reports/computer-connection/$name/observed.json")
+    val workspaceEvidence = layout.buildDirectory.dir("reports/phone-workspaces/$name")
+    val workspaceTraces = listOf("send","read","sync-failed-false","sync-failed-true","changed-scope","changed-peer",
+        "legacy","host-refused","saved-ack","cleared-ack","receipt-unrecorded","receipt-busy","changed-ack-peer")
+        .map { workspaceEvidence.get().file("traces/$it.json").asFile }
+    systemProperty("reduction.phoneWorkspaceEvidence", workspaceEvidence.get().dir("traces").asFile.absolutePath)
     val retryEvidence = providers.gradleProperty("phoneControlRetryEvidence").orNull?.let(::File)
         ?: layout.buildDirectory.file("reports/phone-control-retry/$name/observed.json").get().asFile
     systemProperty("reduction.sshTransportEvidence", sshEvidence.get().asFile.absolutePath)
@@ -241,6 +250,10 @@ tasks.withType<Test>().configureEach {
         rootProject.file("dev/checks/platform/android/computer-connection-contract.mjs"))
     inputs.files(rootProject.file("docs/platform/android/phone-control-retry.md"),
         rootProject.file("dev/checks/integration/phone-control-retry.mjs"))
+    inputs.files(rootProject.file("docs/platform/android/assistant-workspaces.md"),
+        rootProject.file("dev/checks/platform/android/phone-workspaces.mjs"),
+        rootProject.file("dev/checks/platform/android/phone-task-authority.mjs"))
+    outputs.dir(workspaceEvidence.get().dir("traces/task-control"))
     inputs.files(rootProject.file("docs/platform/android/update.md"),
         rootProject.file("dev/checks/platform/android/android-update-state.test.mjs"),
         rootProject.file("dev/checks/platform/android/android-update-feedback.mjs"))
@@ -248,7 +261,11 @@ tasks.withType<Test>().configureEach {
     outputs.file(sshEvidence)
     outputs.file(connectionEvidence)
     outputs.file(retryEvidence)
+    outputs.files(workspaceTraces)
     doFirst {
+        for (file in workspaceTraces) {
+            check(!file.exists() || file.isFile && file.delete()) { "Cannot replace workspace receipt: $file" }
+        }
         for (receipt in updateReceipts) {
             val file = receipt.get().asFile
             check(!file.exists() || file.isFile && file.delete()) { "Cannot replace test receipt: $file" }
@@ -283,6 +300,12 @@ tasks.register("verifyConnectionContracts") {
             workingDir(rootProject.projectDir)
             commandLine("node", rootProject.file("dev/checks/integration/phone-control-retry.mjs"),
                 "--trace", layout.buildDirectory.file("reports/phone-control-retry/testReleaseUnitTest/observed.json").get().asFile)
+        }
+        project.exec {
+            workingDir(rootProject.projectDir)
+            val evidence = layout.buildDirectory.dir("reports/phone-workspaces/testReleaseUnitTest").get().asFile
+            commandLine("node", rootProject.file("dev/checks/platform/android/phone-workspaces.mjs"),
+                evidence, File(evidence, "verified.json"), layout.buildDirectory.dir("test-results/testReleaseUnitTest").get().asFile)
         }
     }
 }

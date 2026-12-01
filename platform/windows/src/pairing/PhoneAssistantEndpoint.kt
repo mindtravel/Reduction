@@ -8,12 +8,16 @@ import com.mindtravel.reduction.core.settings.AppSettings
 import com.mindtravel.reduction.core.CancelSignal
 import com.mindtravel.reduction.core.workflow.ChiefAttachment
 import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.core.workflow.ASSISTANT_MAIN_CONVERSATION
+import com.mindtravel.reduction.core.tool.ToolExecution
+import com.mindtravel.reduction.feature.chat.model.tools.ToolRegistry
+import com.mindtravel.reduction.superagent.assistant.AssistantTools as WorkspaceAssistantTools
+import com.mindtravel.reduction.superagent.assistant.AssistantToolsBinding
 import com.mindtravel.reduction.diagnostics.DiagnosticContext
 import com.mindtravel.reduction.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.model.chat.DiagnosticModelData
 import com.mindtravel.reduction.core.settings.ModelPlugins
 import com.mindtravel.reduction.desktop.integrations.writePrivateText
-import com.mindtravel.reduction.feature.chat.model.tools.DelegateTaskTool
 import com.mindtravel.reduction.feature.chat.model.tools.CardReadTools
 import org.json.JSONArray
 import org.json.JSONException
@@ -27,14 +31,22 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.Semaphore
 
-/** The paired phone may invoke the same narrowly scoped tool as the desktop Assistant. */
+/** Held only around the actual authorized operation, never while awaiting a runtime Future. */
+internal interface PhoneWorkspaceAuthorization { fun <T> withCurrent(action: () -> T): T }
+internal data class PhoneWorkspaceTurn(val source: String, val turn: String, val origin: ChiefDispatchOrigin,
+                                      val notify: Boolean, val authorization: PhoneWorkspaceAuthorization) {
+    val requestTurn get() = "phone-control/" + source.removePrefix("phone/") + "/" + turn
+}
+
+/** The paired phone invokes the real, turn-bound Assistant workspace tool group. */
 internal class PhoneAssistantEndpoint(
     config: File,
     private val settings: () -> AppSettings,
     private val workspaceScope: (String) -> String,
     private val libraryIdentity: () -> String?,
+    private val sourceLibraryId: () -> String,
     private val pendingNotifications: (String) -> JSONArray = { JSONArray() },
-    private val acknowledgeNotification: (String, String) -> Boolean = { _, _ -> false },
+    private val acknowledgeNotification: (String, String, JSONObject?) -> Boolean = { _, _, _ -> false },
     private val queryCodex: ModelTransport? = null,
     private val queryDot: ModelTransport? = null,
     private val streamDot: ModelStreamingTransport? = null,
@@ -43,7 +55,8 @@ internal class PhoneAssistantEndpoint(
     private val diagnosticLog: () -> DiagnosticLog? = { DiagnosticLog.current },
     private val assistantTools: () -> AssistantToolBinding,
     private val taskView:(String,JSONObject)->Any,
-    private val createTool: (AppSettings, AssistantWorkspaceAccess, String, String, ChiefNotificationTarget?, ChiefDispatchOrigin?) -> DelegateTaskTool?
+    private val taskControl: ((String, JSONObject, PhoneWorkspaceAuthorization) -> Any)? = null,
+    private val createWorkspaceTools: (AppSettings, AssistantWorkspaceAccess, PhoneWorkspaceTurn) -> AssistantToolsBinding
 ) {
     private val digestFile = File(config, "workspace-control.sha256")
     private val dotSlot = Semaphore(1)
@@ -91,6 +104,10 @@ internal class PhoneAssistantEndpoint(
 
     fun activeSource(): String? = pairedPhone?.takeIf { it.identity == libraryIdentity() }?.source
 
+    /** Short authorization lease for the delivery Hub; action must not await runtime work. */
+    @Synchronized
+    internal fun <T> withCurrentPeer(action: (String?) -> T): T = action(activeSource())
+
     private fun saveGrant(phone: PairedPhone) {
         val record = listOf(phone.digest, phone.generation.toString(), requireNotNull(phone.identity))
         writePrivateText(digestFile.toPath(), record.joinToString("\n", postfix = "\n"))
@@ -129,7 +146,8 @@ internal class PhoneAssistantEndpoint(
         actual.toByteArray(Charsets.UTF_8), expected.toByteArray(Charsets.UTF_8)
     )
 
-    private data class Selection(val scope: String, val function: JSONObject, val tool: DelegateTaskTool)
+    private data class Selection(val scope: String, val authorizationScope: String, val declarations: JSONArray, val registry: ToolRegistry,
+                                 val authorization: PhoneWorkspaceAuthorization)
 
     private fun forwardContext(phone: PairedPhone, id: UUID?, provider: String, original: String): DiagnosticContext? {
         val log = diagnosticLog() ?: return null
@@ -183,23 +201,102 @@ internal class PhoneAssistantEndpoint(
     private fun questionBinding(phone: PairedPhone, scope: String) =
         digest(JSONArray(listOf(phone.source,scope)).toString())
 
-    private fun select(phone: PairedPhone, turn: String, text: String, target: ChiefNotificationTarget? = null,
-                       origin: ChiefDispatchOrigin? = null): Selection? {
-        val current = settings()
-        val access = AssistantWorkspaceAccess.resolve(current, workspaceScope)
-        val requestTurn = "phone-control/${phone.generation}/$turn"
-        val tool = createTool(current, access, requestTurn, text, target, origin)
-            ?: return null
-        val function = tool.spec.toJson().getJSONObject("function")
-        val input = JSONArray(listOf(phone.source, turn, access.version(), function.getJSONObject("parameters")))
-        val scope = digest(input.toString())
-        return Selection(scope, function, tool)
+    private fun authorizationScope(phone: PairedPhone, access: AssistantWorkspaceAccess, library: String) =
+        digest(JSONArray(listOf(WORKSPACE_PROTOCOL, phone.source, library, access.version())).toString())
+
+    private fun taskAuthorization(phone: PairedPhone, controlArgs: JSONObject? = null): PhoneWorkspaceAuthorization {
+        val (library, version) = withAuthorization(phone) {
+            val access = AssistantWorkspaceAccess.resolve(settings(), workspaceScope)
+            if (controlArgs != null) {
+                val project = controlArgs.getString("project")
+                val expected = access.bindings.singleOrNull { it.first.projectId == project }?.second
+                require(!expected.isNullOrEmpty() && controlArgs.opt("scope") == expected) { "工作区绑定或授权已变化" }
+            }
+            sourceLibraryId() to access.version().toString()
+        }
+        return object : PhoneWorkspaceAuthorization {
+            override fun <T> withCurrent(action: () -> T): T = withAuthorization(phone) {
+                require(sourceLibraryId() == library) { "个人库已变化" }
+                require(AssistantWorkspaceAccess.resolve(settings(), workspaceScope).version().toString() == version) {
+                    "工作区绑定或授权已变化"
+                }
+                action()
+            }
+        }
+    }
+
+    private fun select(phone: PairedPhone, turn: String, origin: ChiefDispatchOrigin, notify: Boolean = false): Selection {
+        val (current, access, library) = withAuthorization(phone) {
+            val library = sourceLibraryId()
+            require(origin.libraryId == library) { "原消息不属于当前个人库" }
+            val current = settings()
+            Triple(current, AssistantWorkspaceAccess.resolve(current, workspaceScope), library)
+        }
+        val accessVersion = access.version().toString()
+        val authority = object : PhoneWorkspaceAuthorization {
+            override fun <T> withCurrent(action: () -> T): T = withAuthorization(phone) {
+                require(origin.libraryId == sourceLibraryId()) { "原消息个人库已变化" }
+                require(AssistantWorkspaceAccess.resolve(settings(), workspaceScope).version().toString() == accessVersion) {
+                    "工作区绑定或授权已变化，请重新发送这条消息"
+                }
+                action()
+            }
+        }
+        // The factory only builds a binding. It must use authority inside the actual
+        // runtime read/Ingress commit; holding this monitor around execute would deadlock.
+        val binding = createWorkspaceTools(current, access, PhoneWorkspaceTurn(phone.source, turn, origin, notify, authority))
+        val registry = ToolRegistry(binding.tools, declaration = { it })
+        val declarations = JSONArray(registry.specs().map { spec ->
+            require(spec.name in setOf(WorkspaceAssistantTools.SEND_REQUEST, WorkspaceAssistantTools.READ_RESULT)) { "电脑工作区工具协议不兼容" }
+            val declaration = spec.toResponsesJson()
+            val schema = declaration.getJSONObject("parameters")
+            val fields = schema.getJSONObject("properties").keySet()
+            require(fields == if (spec.name == WorkspaceAssistantTools.SEND_REQUEST) setOf("project") else setOf("project", "query", "reference")) {
+                "工作区工具不能接收原文、来源身份或旧工单字段"
+            }
+            require(schema.getJSONArray("required").let { it.length() == 1 && it.getString(0) == "project" }) { "工作区工具声明缺少项目选择" }
+            declaration
+        })
+        val scope = digest(JSONArray(listOf(WORKSPACE_PROTOCOL, phone.source, turn, access.version(), originJson(origin), declarations)).toString())
+        return authority.withCurrent { Selection(scope, authorizationScope(phone, access, library), declarations, registry, authority) }
+    }
+
+    private fun original(value: JSONObject): ChiefDispatchOrigin {
+        require(value.keySet() == setOf("libraryId", "conversationId", "messageId", "at", "attachments")) { "原消息身份字段无效" }
+        fun text(key: String) = (value.opt(key) as? String)?.also {
+            require(it.isNotBlank() && it.length <= 256 && it.none(Char::isISOControl)) { "原消息身份无效" }
+        } ?: error("缺少原消息身份：" + key)
+        val library = text("libraryId"); val conversation = text("conversationId"); val message = text("messageId")
+        require(conversation == ASSISTANT_MAIN_CONVERSATION) { "原消息会话不匹配" }
+        require(library == sourceLibraryId()) { "原消息不属于当前个人库" }
+        val at = when (val stamp = value.opt("at")) { is Long -> stamp; is Int -> stamp.toLong(); else -> error("原消息时间必须为整数") }
+        val attachments = value.optJSONArray("attachments") ?: error("缺少原消息附件清单")
+        require(attachments.length() <= ChiefAttachment.MAX_FILES) { "消息附件最多四份" }
+        return ChiefDispatchOrigin(message, at, (0 until attachments.length()).map { ChiefAttachment.fromJson(attachments.getJSONObject(it)) }, library, conversation)
+    }
+    private fun originJson(origin: ChiefDispatchOrigin) = JSONObject().put("libraryId", origin.libraryId).put("conversationId", origin.conversationId)
+        .put("messageId", origin.messageId).put("at", origin.at).put("attachments", origin.attachmentsJson())
+    private fun checkedReceipt(receipt: JSONObject): JSONObject {
+        when (receipt.opt("outcome")) {
+            "saved" -> require(receipt.keySet() == setOf("outcome", "displayed") && (receipt.opt("displayed") as? String)?.isNotBlank() == true) { "保存回执格式无效" }
+            "cleared" -> {
+                require(receipt.keySet() == setOf("outcome", "clearedAt")) { "清空回执格式无效" }
+                val at = receipt.opt("clearedAt")
+                require((at is Long || at is Int) && (at as Number).toLong() > 0) { "清空回执时间无效" }
+            }
+            else -> error("通知确认需要真实保存或清空回执")
+        }
+        return JSONObject(receipt.toString())
     }
 
     fun handle(identity: String, payload: JSONObject, size: Int): JSONObject {
         val response = JSONObject().put("protocol", PROTOCOL)
         val operation = payload.opt("operation")
-        val limit = if (operation in setOf("dot-response", "dot-start", "codex-start", "api-start")) MAX_MODEL_BYTES else MAX_REQUEST_BYTES
+        val limit = when {
+            operation in setOf("dot-response", "dot-start", "codex-start", "api-start") -> MAX_MODEL_BYTES
+            operation == "task" && payload.optString("action") == "panel" -> WorkspacePanelRequest.MAX_CARRIER_BYTES
+            else -> MAX_REQUEST_BYTES
+        }
         if (size > limit) return response.put("error", "手机请求过长")
         return try {
             val phone = authorized(identity, payload) ?: return if (operation == "catalog") response.put("value", JSONObject())
@@ -312,8 +409,32 @@ internal class PhoneAssistantEndpoint(
             }
             if (operation == "task") {
                 require(payload.keySet() == setOf("protocol","operation","credential","action","args"))
+                val action = payload.getString("action")
+                if (action == "panel") {
+                    val control = taskControl ?: error("电脑未接入工作区控制")
+                    val args = payload.getJSONObject("args")
+                    val request = WorkspacePanelRequest.parse(args)
+                    val authority = taskAuthorization(phone, JSONObject().put("project", request.project)
+                        .put("scope", request.authorizationId))
+                    val result = control(action, args, authority)
+                    return authority.withCurrent { response.put("value", result) }
+                }
+                if (action in setOf("directory", "workspaces", "topics", "tasks", "list", "order", "receipt", "report", "read-result",
+                        "order-review-material", "frozen-card-page", "task-original", "report-page", "detail", "record", "questions", "chief-briefing")) {
+                    val authority = taskAuthorization(phone)
+                    val value = task(phone, action, payload.getJSONObject("args"))
+                    return authority.withCurrent { response.put("value", value) }
+                }
+                if (action in setOf("cancel", "retry", "resume")) {
+                    val control = taskControl ?: error("电脑未接入工作区控制")
+                    val args = payload.getJSONObject("args")
+                    val authority = taskAuthorization(phone, args)
+                    authority.withCurrent { Unit }
+                    val value = control(action, args, authority)
+                    return authority.withCurrent { response.put("value", value) }
+                }
                 return withAuthorization(phone) {
-                    response.put("value", task(phone, payload.getString("action"), payload.getJSONObject("args")))
+                    response.put("value", task(phone, action, payload.getJSONObject("args")))
                 }
             }
             if (operation == "notifications") {
@@ -323,27 +444,34 @@ internal class PhoneAssistantEndpoint(
                 }
             }
             if (operation == "ack-notification") {
-                require(payload.keySet() == setOf("protocol", "operation", "credential", "id")) { "通知确认格式无效" }
+                require(payload.keySet() == setOf("protocol", "operation", "credential", "id") ||
+                    payload.keySet() == setOf("protocol", "operation", "credential", "id", "receipt")) { "通知确认格式无效" }
                 val id = (payload.opt("id") as? String)?.takeIf(CREDENTIAL::matches) ?: error("通知标识无效")
-                return response.put("value", withAuthorization(phone) { acknowledgeNotification(phone.source, id) })
+                val receipt = if (payload.has("receipt")) checkedReceipt(payload.optJSONObject("receipt") ?: error("通知回执应为对象")) else null
+                return response.put("value", withAuthorization(phone) { acknowledgeNotification(phone.source, id, receipt) })
             }
             val turn = payload.opt("turn") as? String ?: error("缺少手机话轮标识")
             require(TURN.matches(turn)) { "手机话轮标识无效" }
-            val text = if (payload.has("text")) payload.opt("text") as? String
-                ?: error("用户原话应为文本") else ""
             when (operation) {
                 "catalog" -> {
-                    require(payload.keySet().all { it in setOf("protocol", "operation", "turn", "text", "credential") }) {
-                        "手机委派目录请求含未知字段"
+                    require(payload.opt("protocol") == PROTOCOL && payload.opt("workspaceProtocol") == WORKSPACE_PROTOCOL) { "工作区协议不兼容，请更新配对两端" }
+                    require(payload.keySet().all { it in setOf("protocol", "workspaceProtocol", "operation", "turn", "credential", "origin") }) {
+                        "手机工作区目录请求含未知字段"
                     }
-                    val selected = withAuthorization(phone) { select(phone, turn, text) }
-                    val value = if (selected == null) JSONObject() else
-                        JSONObject().put("scope", selected.scope).put("tool", selected.function).put("notifications", true)
+                    val origin = if (payload.has("origin")) withAuthorization(phone) { original(payload.optJSONObject("origin") ?: error("原消息身份应为对象")) } else null
+                    val selected = origin?.let { select(phone, turn, it) }
+                    val value = JSONObject().put("workspaceProtocol", WORKSPACE_PROTOCOL).put("workspaceTools", selected?.declarations ?: JSONArray())
+                        .put("notifications", true)
+                    if (selected != null) value.put("scope", selected.scope)
                     return withAuthorization(phone) {
+                        val currentAccess = AssistantWorkspaceAccess.resolve(settings(), workspaceScope)
+                        val currentAuthorization = authorizationScope(phone, currentAccess, sourceLibraryId())
+                        selected?.authorization?.withCurrent { }
+                        require(selected == null || selected.authorizationScope == currentAuthorization) { "工作区授权已变化，请重新读取目录" }
                         val bound = assistantTools()
                         response.put("value", value.put("codexModels", queryCodex != null).put("apiModels",apiModelCatalog())
                             .put("extensionScope", bound.scope(phone.source, turn)).put("extensions", JSONArray(bound.registry.specs().map { it.toResponsesJson() }))
-                            .put("assistantQuestionScope",questionBinding(phone, "")))
+                            .put("assistantQuestionScope",questionBinding(phone, "")).put("authorizationScope", currentAuthorization))
                     }
                 }
                 "extension-call" -> withAuthorization(phone) {
@@ -356,37 +484,28 @@ internal class PhoneAssistantEndpoint(
                     }
                 }
                 "call" -> {
-                    require(payload.keySet().all { it in setOf("protocol", "operation", "turn", "text", "scope", "arguments",
-                        "credential", "notify", "originMessageId", "originAt", "attachments") }) {
-                        "手机委派调用含未知字段"
+                    require(payload.opt("protocol") == PROTOCOL && payload.opt("workspaceProtocol") == WORKSPACE_PROTOCOL) { "工作区协议不兼容，请更新配对两端" }
+                    require(payload.keySet().all { it in setOf("protocol", "workspaceProtocol", "operation", "turn", "scope", "tool", "arguments", "credential", "notify", "origin") }) {
+                        "手机工作区调用含未知字段"
                     }
                     val scope = payload.opt("scope") as? String ?: error("缺少工作区绑定版本")
-                    val arguments = payload.optJSONObject("arguments") ?: error("手机委派参数应为对象")
+                    val tool = payload.opt("tool") as? String ?: error("缺少工作区工具名称")
+                    val arguments = payload.optJSONObject("arguments") ?: error("手机工作区参数应为对象")
                     val notify = payload.opt("notify") ?: false
                     require(notify is Boolean) { "通知选项格式无效" }
-                    val origin = if (notify || payload.has("originMessageId") || payload.has("originAt") || payload.has("attachments")) {
-                        val message = payload.opt("originMessageId") as? String ?: error("缺少原始消息标识")
-                        require(message.isNotBlank()) { "原始消息标识无效" }
-                        val at = when (val stamp = payload.opt("originAt")) {
-                            is Long -> stamp
-                            is Int -> stamp.toLong()
-                            else -> error("缺少原始消息时间")
-                        }
-                        val attachments = if (payload.has("attachments")) {
-                            val rows = payload.optJSONArray("attachments") ?: error("附件清单格式无效")
-                            require(rows.length() <= ChiefAttachment.MAX_FILES) { "消息附件最多四份" }
-                            (0 until rows.length()).map { ChiefAttachment.fromJson(rows.getJSONObject(it)) }
-                        } else emptyList()
-                        ChiefDispatchOrigin(message, at, attachments)
-                    } else null
-                    val target = if (notify) requireNotNull(origin).let { ChiefNotificationTarget(phone.source, turn, it.messageId, it.at) } else null
-                    val result = withAuthorization(phone) {
-                        val selected = select(phone, turn, text, target, origin)
-                        require(selected != null && selected.scope == scope) { "工作区绑定或委派权限已变化，请重新发送这条消息" }
-                        selected.tool.executeWithOutcome(arguments.toString())
-                    }
-                    response.put("value", result.text).apply {
-                        if (result.awaitingNotification && target != null) put("awaitingNotification", true)
+                    require(!notify || tool == WorkspaceAssistantTools.SEND_REQUEST) { "只读工具不能注册交付通知" }
+                    val origin = withAuthorization(phone) { original(payload.optJSONObject("origin") ?: error("缺少宿主原消息身份")) }
+                    val selected = select(phone, turn, origin, notify)
+                    require(matches(scope, selected.scope)) { "工作区绑定或授权已变化，请重新发送这条消息" }
+                    require(tool in selected.registry) { "工作区工具未在当前目录声明" }
+                    selected.authorization.withCurrent { }
+                    val result = selected.registry.executeWithOutcome(tool, arguments.toString())
+                    selected.authorization.withCurrent {
+                        require(!result.awaitingNotification || notify && tool == WorkspaceAssistantTools.SEND_REQUEST &&
+                            result.notificationProject == arguments.opt("project")) { "电脑没有返回本次请求的真实通知登记" }
+                        response.put("value", JSONObject().put("workspaceProtocol", WORKSPACE_PROTOCOL).put("text", result.text)
+                            .put("status", result.status.name).put("errorCode", result.errorCode)
+                            .put("awaitingNotification", result.awaitingNotification).put("notificationProject", result.notificationProject))
                     }
                 }
                 else -> response.put("error", "未知的手机委派操作")
@@ -588,6 +707,7 @@ internal class PhoneAssistantEndpoint(
 
     companion object {
         const val PROTOCOL = "workspace-control-v1"
+        const val WORKSPACE_PROTOCOL = WorkspaceAssistantTools.PROTOCOL
         private const val MAX_REQUEST_BYTES = 256 * 1024
         private const val MAX_MODEL_BYTES = 12 * 1024 * 1024
         private val IMAGE_DATA = Regex("^data:image/(png|jpeg|webp|gif);base64,")

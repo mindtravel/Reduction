@@ -7,11 +7,12 @@ import org.json.JSONObject
 abstract class BoundModelSession(final override val binding: ModelBinding) : ModelSession {
     private val lock = ReentrantLock()
     private val busy = java.util.concurrent.atomic.AtomicBoolean()
+    @Volatile private var closing = false
     @Volatile private var closed = false
     @Volatile private var cancellation: com.mindtravel.reduction.core.CancelSignal? = null
 
     protected fun requireOpen() {
-        if (closed) throw ModelFailure(ModelFailureKind.CLOSED, "模型会话已关闭")
+        if (closing || closed) throw ModelFailure(ModelFailureKind.CLOSED, "模型会话已关闭或正在关闭")
     }
     protected fun validate(input: ModelInput) {
         requireOpen()
@@ -29,6 +30,7 @@ abstract class BoundModelSession(final override val binding: ModelBinding) : Mod
         try {
             validate(input)
             cancellation = input.cancellation
+            requireOpen()
             return call()
         } finally { cancellation = null; lock.unlock(); busy.set(false) }
     }
@@ -47,10 +49,14 @@ abstract class BoundModelSession(final override val binding: ModelBinding) : Mod
     override fun exportContinuation(): ModelContinuation? = state { null }
     protected open fun release() = Unit
     final override fun close() {
-        synchronized(this) { if (closed) return; closed = true }
+        closing = true
         cancellation?.cancel()
         lock.lock()
-        try { release() } finally { lock.unlock() }
+        try {
+            if (closed) return
+            release()
+            closed = true
+        } finally { lock.unlock() }
     }
 }
 
@@ -82,7 +88,7 @@ internal class ModelOutput {
             }
         }
     }
-    fun complete(input: ModelInput): List<ToolCall> {
+    fun complete(input: ModelInput, confirmedCompletion: Boolean = false): List<ToolCall> {
         if (!done || finish !in setOf("stop", "tool_calls")) throw ModelFailure(ModelFailureKind.INCOMPLETE, "模型响应未完整结束")
         val result = calls.values.map { part ->
             val id = part.id?.takeIf(String::isNotBlank) ?: throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "工具调用缺少身份")
@@ -94,7 +100,11 @@ internal class ModelOutput {
             ToolCall(id, name, arguments)
         }
         validateModelCalls(result, input.tools, input.requirement, input.messages)
-        if (result.isEmpty() && text.isBlank()) throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, "模型未返回内容或工具调用")
+        if (result.isEmpty() && text.isBlank()) {
+            val message = "模型未返回内容或工具调用"
+            throw if (confirmedCompletion && finish == "stop") ModelFailure.confirmedEmptyOutput(message)
+            else ModelFailure(ModelFailureKind.INVALID_OUTPUT, message)
+        }
         return result
     }
 }

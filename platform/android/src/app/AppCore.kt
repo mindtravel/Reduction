@@ -328,6 +328,7 @@ class AppCore private constructor(context: Context) {
     }
 
     private val chatController:ChatController = ChatController(
+        nativeWorkspaces = true,
         capabilities = { cfg,turn,text,origin,signal ->
             val available = workspaceControl.assistantCapabilities(cfg.pcProfile(),turn,text,origin,signal) { packages.tools() }
             val local = mika.tools()
@@ -466,12 +467,21 @@ class AppCore private constructor(context: Context) {
     private val workspaceControl: PhoneWorkspaceControl = PhoneWorkspaceControl(
         sealedExchange, pcGateway, { settingsRepository.load().pcProfile() },
         File(context.filesDir,"workspace-questions"),
-        conversation::acceptChiefNotification, { phoneSync.changed() },
+        { event ->
+            if (event.optString("protocol") == "superagent-conversation-v1" &&
+                event.optString("conversationId") != com.mindtravel.reduction.core.workflow.ASSISTANT_MAIN_CONVERSATION) false
+            else conversation.acceptChiefNotification(event)
+        }, { phoneSync.changed() },
         connectionGeneration = pc::generation, connectionFailed = pc::requestFailed,
-        synchronizeAttachments = { profile, hostKey, peer, origin, signal ->
-            verifyChatAttachments(origin, signal)
-            phoneSync.synchronizeAttachments(profile, hostKey, peer, signal)
-            verifyChatAttachments(origin, signal)
+        notificationReceipt = { event ->
+            if (event.optString("protocol") != "superagent-conversation-v1") null
+            else historyRepository.workspaceDeliveryReceipt(event.getString("id"), event.getString("originMessageId"),
+                event.getLong("originAt"), event.getString("targetSource"), event.getString("recipientSource"), event.getString("libraryId"))
+        },
+        synchronizeOriginal = { profile, hostKey, peer, origin, signal ->
+            com.mindtravel.reduction.feature.chat.data.synchronizeWorkspaceOriginal(personalStore, origin, signal) {
+                phoneSync.synchronizeAttachments(profile, hostKey, peer, signal)
+            }
         }
     )
     internal val phoneSync: PhoneSync = PhoneSync(
@@ -493,36 +503,6 @@ class AppCore private constructor(context: Context) {
         accountComputer = accountComputer,
         onLibraryProgressChanged = ui::onPcLibraryState
     )
-
-    private fun verifyChatAttachments(origin: com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin,
-                                      signal: com.mindtravel.reduction.core.CancelSignal) {
-        signal.ensureActive()
-        val id = com.mindtravel.reduction.personal.MessageId(origin.messageId)
-        val message = personalStore.transaction { message(id) }
-        check(message != null && message.role == "user" && message.at == origin.at) { "聊天附件的原始消息已变化，请重新发送" }
-        val saved = message.attachments.map {
-            com.mindtravel.reduction.core.workflow.ChiefAttachment(it.id.value, it.filename, it.mediaType, it.content.value)
-        }
-        check(saved == origin.attachments) { "聊天附件清单已变化，请重新发送" }
-        var total = 0L
-        for (attachment in message.attachments) {
-            val digest = java.security.MessageDigest.getInstance("SHA-256")
-            personalStore.openOriginal(attachment.id).use { input ->
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    signal.ensureActive()
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    total += count
-                    check(total <= com.mindtravel.reduction.core.workflow.ChiefAttachment.MAX_BYTES) { "聊天附件原件合计不能超过 100 MiB" }
-                    digest.update(buffer, 0, count)
-                }
-            }
-            check(digest.digest().joinToString("") { "%02x".format(it) } == attachment.content.value) { "聊天附件原件损坏，请重新添加" }
-        }
-        signal.ensureActive()
-        check(personalStore.transaction { message(id) } == message) { "聊天附件的原始消息已变化，请重新发送" }
-    }
 
     fun refreshAccountComputer() {
         if (accountComputer.selected) {
@@ -579,6 +559,13 @@ class AppCore private constructor(context: Context) {
         }
         launcherSkinIcon.apply(installedSkins.resolve(personalStore.preferences().skin))
         conversation.onChiefDeliveryReady = phoneSync::changed
+        conversation.onChiefDelivery = { id, text ->
+            mainHandler.post {
+                if (!pushToTalk.isActive() && !conversation.isBusy() &&
+                    voice.state.phase == com.mindtravel.reduction.feature.voice.VoiceState.IDLE)
+                    speech.autoReadIfIdle(id, text, conversation.diagnosticContextForMessage(id))
+            }
+        }
         settingsRepository.onPcProfileChanged = { pc.profileChanged(); phoneSync.pcProfileChanged() }
         personalStore.observe(phoneSync::changed)
         pc.onConnectionReady = phoneSync::changed

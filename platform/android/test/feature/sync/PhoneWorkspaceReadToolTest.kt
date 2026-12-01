@@ -202,6 +202,7 @@ class PhoneWorkspaceReadToolTest {
                 when {
                     packet.getString("credential") != identity -> response.put("error", "手机授权已撤销")
                     packet.getString("operation") == "catalog" -> response.put("value", JSONObject()
+                        .put("workspaceProtocol","superagent-assistant-v1").put("workspaceTools",JSONArray()).put("authorizationScope","read-auth-generation")
                         .put("extensionScope", scope).put("extensions", JSONArray().put(declaration))
                         .put("assistantQuestionScope", "questions-scope").put("apiModels", JSONObject()))
                     extension && packet.getString("scope") != scope -> response.put("error", "桌面工具授权已变化")

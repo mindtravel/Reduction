@@ -1,0 +1,87 @@
+/* Port of pinned SuperAgent executor/dsh.ts message/execution helpers. MIT; see bundled license. */
+package com.mindtravel.reduction.superagent.executor
+
+import com.mindtravel.reduction.superagent.core.*
+import com.mindtravel.reduction.core.HttpStatusException
+import com.mindtravel.reduction.core.NetworkException
+import com.mindtravel.reduction.superagent.app.collapseJsWhitespace
+import com.mindtravel.reduction.superagent.policy.SuperAgentSettings
+import org.json.JSONObject
+import java.io.File
+
+fun workerSessionId(ticketId: String) = "worker-$ticketId"
+fun ticketOfSession(sessionId: String): String? = if (sessionId.startsWith("worker-")) sessionId.removePrefix("worker-") else null
+fun mandateInstructions(mandate: Mandate): String = if (mandate.strength == "inferred")
+    "This ticket has limited proactive authorization. Independently verify that it is a small change " +
+        "internal to one module within the accepted rule scope. If it requires public-interface or behavior changes, new interaction, product " +
+        "decisions or clarification, stop and report dropped; do not expand scope." else ""
+
+fun ticketExecution(ticket: Ticket, outcome: Outcome.Accept, settings: SuperAgentSettings, stateDir: String): Execution {
+    val shortName = outcome.name ?: ""
+    require(shortName.length <= 32 && Regex("[a-z]+(?:-[a-z0-9]+){0,3}").matches(shortName)) {
+        "Use 1–4 short English words in lowercase kebab-case, at most 32 characters"
+    }
+    val name = shortName + "-" + ticket.id.take(12)
+    val note = outcome.note?.takeIf { it.isNotEmpty() }?.let { "\nRouting note (not the source request): $it" } ?: ""
+    val ruleIds = (ticket.mandate.basis["rules"] as? List<*>)?.map { it as String }
+    val rules = settings.policy.rules.filter { ruleIds?.contains(it.id) == true }
+        .joinToString("") { "\n- ${it.name} (${it.id}): ${it.instruction}" }
+    val precedence = if (rules.isNotEmpty()) "\nMatched rules; their procedure and communication instructions take precedence over the default acknowledgement and messaging policy for this ticket:$rules" else ""
+    val assignment = if (ticket.mandate.strength == "inferred" && ruleIds != null)
+        "Proactively accepted under ${ruleIds.joinToString(", ")}. Scope: ${outcome.scope}.$precedence$note" else note.trim()
+    val root = settings.executor.directory.ifEmpty { File(stateDir, "work").path }
+    return Execution(name, File(root, name).path, assignment)
+}
+internal const val ASSIGNMENT_CHARS = 1500
+internal const val RETRIED = "A person retried this ticket. Continue the assignment from the current worktree, git history and PR state."
+private const val RESUMED = "This ticket ended earlier and the message that follows, on its thread, resumed it under the same mandate. If it asks for " +
+    "more within the original scope, inspect the worktree, git history and PR state and continue; if it asks for work beyond that scope or " +
+    "for another ticket, hand it back with orchestrator_trigger_handback and report dropped; if it needs nothing, such as thanks, " +
+    "report dropped without a message. Report ready when the follow-up is done. Do not repeat completed work."
+internal fun capped(text: String, limit: Int, read: String): JSONObject = JSONObject().put("text", if (text.length <= limit) text else text.take(limit) + "…")
+    .also { if (text.length > limit) it.put("chars", text.length).put("read", read) }
+fun triggerMessage(trigger: Trigger, link: Map<String,String> = emptyMap(), note: String? = null, repliesTo: Trigger? = null): JSONObject {
+    val value = JSONObject().put("trigger_id", trigger.id).put("from", trigger.actor.id)
+        .put("thread", threadKey(trigger.threads.first())).put("at", trigger.at)
+    val text = capped(trigger.text,600,"trigger/${trigger.id}")
+    text.keys().forEach { value.put(it,text.get(it)) }; link.forEach { (k,v) -> value.put(k,v) }
+    if (!note.isNullOrEmpty()) value.put("routing_note",note)
+    if (repliesTo != null) value.put("replies_to",JSONObject().put("trigger_id",repliesTo.id)
+        .put("preview",collapseJsWhitespace(repliesTo.text).take(160)))
+    return value
+}
+fun batchLine(trigger: Trigger): JSONObject = JSONObject().put("trigger_id",trigger.id).put("from",trigger.actor.id).put("at",trigger.at)
+    .put("preview",collapseJsWhitespace(trigger.text).take(160)).put("read","trigger/${trigger.id}")
+fun inputResource(ticketId: String,inputId: String) = "ticket/$ticketId/input/${key(inputId)}"
+private fun policyMessage(effect: NativeData?): String {
+    if (effect == null) return "Policy change: the access or admission rules changed. Check that the remaining work stays within the assignment."
+    val lines = mutableListOf("Policy change:")
+    (effect["rules"] as? List<*>).orEmpty().forEach { item ->
+        val r=item as Map<*,*>
+        lines += if (r["change"] == "disabled") "Rule ${r["name"]} (${r["id"]}), which this ticket was accepted under, no longer applies: finish only a change within it, or report dropped."
+        else "Rule ${r["name"]} (${r["id"]}), which this ticket was accepted under, changed. Keep the remaining work within it as it reads now: ${r["instruction"]}"
+    }
+    if (effect["proactive"] == false) lines += "Work inferred from a rule is no longer accepted, as the accept mode is no longer auto: finish only what is in progress within the assignment, or report dropped, and take on nothing new."
+    if (effect["requesterAllowed"] == false) {
+        val requester=effect["requester"] as? Map<*,*>
+        val who=if(requester==null) "who asked for it" else "${requester["id"]} on ${requester["source"]}"
+        lines += "The sender this ticket is for, $who, may no longer start work here: finish the assignment within its scope, and take no new requests from them on it."
+    }
+    return lines.joinToString("\n")
+}
+fun inputMessage(input: TicketInput, trigger: JSONObject? = null): String? = when(input.kind) {
+    "trigger" -> (trigger?.let { JSONObject(it.toString()) } ?: JSONObject().put("trigger_id",input.triggerId).put("read","trigger/${input.triggerId}"))
+        .also { if(input.context==true)it.put("context",true) }.let(::jsonText)
+    "policy-changed" -> policyMessage(input.effect)
+    "resumed" -> RESUMED
+    "note" -> "Note from the orchestrator, for context only: ${input.text}"
+    "text" -> input.text
+    else -> null
+}
+fun transientFailure(error: Throwable): Boolean {
+    // Consume the actual model transport's typed failures before its localized prose.
+    if(error is HttpStatusException)return error.status==408 || error.status==429 || error.status>=500
+    if(error is NetworkException)return true
+    return Regex("ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|EPIPE|UND_ERR|socket hang up|fetch failed|network error|overloaded|rate limit|\\b(?:408|429|50[0-4])\\b",RegexOption.IGNORE_CASE)
+        .containsMatchIn(error.javaClass.simpleName+" "+error.message.orEmpty())
+}

@@ -38,7 +38,7 @@ internal fun verifyPhoneControlGrant(temp:File) {
         .put("provider",JSONObject().put("tool","ext_phone_parity").put("before","[").put("after","]"))
     packages.install(manifest,false)
     packages.enable("ext-phone-parity",true)
-    fun open(onQuery: (CancelSignal) -> Unit = {}) = PhoneAssistantEndpoint(folder,{AppSettings()},{workspace},libraryIdentity = { identity },
+    fun open(onQuery: (CancelSignal) -> Unit = {}) = PhoneAssistantEndpoint(folder,{AppSettings()},{workspace},libraryIdentity = { identity },sourceLibraryId = { "fixture-library" },
         queryCodex={ bytes, _, diagnostic ->
             check(diagnostic != null && diagnostic.businessRefs.optString("source").startsWith("phone/"))
             val model=JSONObject(String(bytes,Charsets.UTF_8)).getString("model")
@@ -67,11 +67,12 @@ internal fun verifyPhoneControlGrant(temp:File) {
                 "register-question" -> JSONObject().put("ok", args.getString("scope") == workspace)
                 else -> JSONObject().put("ok",true)
             }
-        }) { _,_,_,_,_,_->null }
+        }) { _,_,_->error("Workspace factory is not used without an original") }
     val secret="a".repeat(64)
     var endpoint = open()
     fun request(op:String)=JSONObject().put("protocol",PhoneAssistantEndpoint.PROTOCOL).put("operation",op).put("credential",identity)
-        .apply { if(op in setOf("dot-start","codex-start","dot-response")) put("responseFormat",com.mindtravel.reduction.model.chat.ModelTransportResponse.FORMAT) }
+        .apply { if(op in setOf("dot-start","codex-start","dot-response")) put("responseFormat",com.mindtravel.reduction.model.chat.ModelTransportResponse.FORMAT)
+            if(op == "catalog") put("workspaceProtocol",PhoneAssistantEndpoint.WORKSPACE_PROTOCOL) }
     fun send(q:JSONObject, sender:String = identity)=endpoint.handle(sender,q,q.toString().toByteArray().size)
     val view=request("task").put("action","directory").put("args",JSONObject())
     val catalog=request("catalog").put("turn","capabilities")
@@ -239,32 +240,34 @@ internal fun verifyPhoneControlGrant(temp:File) {
 private fun verifyPhoneAttachmentOrigins(temp: File) {
     val identity="f".repeat(64)
     val captured=mutableListOf<com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin?>()
-    val targets=mutableListOf<ChiefNotificationTarget?>()
+    val targets=mutableListOf<Boolean>()
     val endpoint=PhoneAssistantEndpoint(File(temp,"phone-attachment-origin").apply { mkdirs() },
-        { AppSettings() }, { "scope" }, { identity },
+        { AppSettings() }, { "scope" }, { identity }, { "fixture-library" },
         assistantTools={AssistantToolBinding(emptyList(),emptyList())}, taskView={_,_->error("unused")}) {
-            _,_,_,_,target,origin -> captured+=origin;targets+=target;null
+            _,_,turn -> captured+=turn.origin;targets+=turn.notify
+            com.mindtravel.reduction.superagent.assistant.AssistantToolsBinding(emptyList()) { it }
         }
     endpoint.authorizeLibraryPeer(identity)
     val attachment=com.mindtravel.reduction.core.workflow.ChiefAttachment("original-id","原始.pdf","application/pdf","a".repeat(64))
     fun packet()=JSONObject().put("protocol",PhoneAssistantEndpoint.PROTOCOL).put("operation","call")
-        .put("credential",identity).put("turn","attachment-turn").put("text","Read this original")
-        .put("scope","scope").put("arguments",JSONObject().put("goal","Read original"))
-        .put("originMessageId","message-id").put("originAt",123)
+        .put("workspaceProtocol",PhoneAssistantEndpoint.WORKSPACE_PROTOCOL).put("credential",identity).put("turn","attachment-turn")
+        .put("scope","scope").put("tool","send_request").put("arguments",JSONObject().put("project","fixture"))
+        .put("origin",JSONObject().put("libraryId","fixture-library").put("conversationId","assistant-main")
+            .put("messageId","message-id").put("at",123).put("attachments",JSONArray()))
     fun send(value:JSONObject, sender:String=identity)=endpoint.handle(sender,value,value.toString().toByteArray().size)
     // This fixture supplies no delegation capability: reaching its factory is the
     // parser boundary, and the ordinary scope check must still reject execution.
-    check(send(packet().put("attachments",JSONArray().put(attachment.toJson()))).has("error"))
-    check(captured.single()?.attachments==listOf(attachment) && targets.single()==null)
+    check(send(packet().apply { getJSONObject("origin").put("attachments",JSONArray().put(attachment.toJson())) }).has("error"))
+    check(captured.single()?.attachments==listOf(attachment) && !targets.single())
     captured.clear();targets.clear()
     check(send(packet().put("notify",true)).has("error"))
-    check(captured.single()?.attachments?.isEmpty()==true && targets.single()?.originMessageId=="message-id")
+    check(captured.single()?.attachments?.isEmpty()==true && targets.single())
     captured.clear();targets.clear()
     val forged=attachment.toJson().put("base64","not allowed in control")
-    check(send(packet().put("attachments",JSONArray().put(forged))).has("error"))
-    check(send(packet().put("attachments",JSONArray().put(attachment.toJson()).put(attachment.toJson()))).has("error"))
-    check(send(packet().put("attachments",JSONArray().put(attachment.toJson())).apply { remove("originMessageId") }).has("error"))
-    check(send(packet().put("attachments",JSONArray().put(attachment.toJson())),"another-peer").has("error"))
+    check(send(packet().apply { getJSONObject("origin").put("attachments",JSONArray().put(forged)) }).has("error"))
+    check(send(packet().apply { getJSONObject("origin").put("attachments",JSONArray().put(attachment.toJson()).put(attachment.toJson())) }).has("error"))
+    check(send(packet().apply { getJSONObject("origin").remove("messageId") }).has("error"))
+    check(send(packet(),"another-peer").has("error"))
     check(captured.isEmpty())
 }
 

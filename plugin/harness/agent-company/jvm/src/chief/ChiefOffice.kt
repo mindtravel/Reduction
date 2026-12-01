@@ -31,11 +31,18 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /** Explicit desktop handoffs only. A project lane owns one ticket at a time; staff cannot dispatch. */
 class ChiefOffice(private val dir: File, private val settings: () -> AppSettings, private val gateway: ChatGateway, private val orders: WorkOrders, private val materials:PersonalMaterials, private val ledger:LegacyOrderEvidence, private val searchGateway: SearchGateway, private val cardSources: CardSources, private val toolPlugins: CompanyToolPlugins, private val protectedRoots: List<File>, directoryFactory: (ChiefOffice) -> StaffDirectory, private val cardTool:(AppSettings,String,File,Boolean)->CardTool, private val cardReadTools: ((() -> Unit) -> List<ChatTool>) = { emptyList() }, private val updateWorkspaceAccess: ((String, String, Boolean) -> Unit)? = null, private val chatAttachments: WorkspaceChatAttachments? = null, private val alphaXivKey: () -> String) {
-    private val hostLock = FileChannel.open(Files.createDirectories(dir.toPath()).resolve("host.lock"),
-        StandardOpenOption.CREATE,StandardOpenOption.WRITE).tryLock() ?: error("工作区主管已在其他进程运行")
+    private val hostChannel = FileChannel.open(Files.createDirectories(dir.toPath()).resolve("host.lock"),
+        StandardOpenOption.CREATE, StandardOpenOption.WRITE)
+    private val hostLock = try {
+        hostChannel.tryLock() ?: error("工作区主管已在其他进程运行")
+    } catch (failure: Throwable) {
+        hostChannel.close()
+        throw failure
+    }
     private val store = ChiefTickets(dir) { ticket ->
         val project = ticket.getString("project")
         val bound = File(ticket.getString("root"))
@@ -62,6 +69,8 @@ class ChiefOffice(private val dir: File, private val settings: () -> AppSettings
     private val pool = Executors.newFixedThreadPool(4) { r -> Thread(r,"workspace-chief").apply { isDaemon=true } }
     private val lanes = mutableSetOf<String>()
     private val activeExecutions = ConcurrentHashMap<String, CancelSignal>()
+    private val closeLock = Any()
+    @Volatile private var stopping = false
     @Volatile private var taskManagementHost: TaskManagementHost? = null
     @Volatile private var taskManagementAuthorization: (() -> ManagementAuthorization?)? = null
 
@@ -902,14 +911,18 @@ class ChiefOffice(private val dir: File, private val settings: () -> AppSettings
                     else UUID.randomUUID().toString())
 
     @Synchronized private fun schedule() {
+        if (stopping) return
         for (project in store.queuedProjects()) if (lanes.add(project)) pool.execute {
             try {
                 while (true) {
-                    val ticket=store.claim(project) ?: break
+                    val claimed = synchronized(this) {
+                        if (stopping) null else store.claim(project)?.let { ticket ->
+                            ticket to CancelSignal().also { activeExecutions[ticket.getString("id")] = it }
+                        }
+                    } ?: break
+                    val (ticket, cancellation) = claimed
                     val id = ticket.getString("id")
-                    val cancellation = CancelSignal()
                     val diagnostic = diagnosticFor(ticket,"task.attempt")
-                    activeExecutions[id] = cancellation
                     try {
                         if(!store.isAttemptRunning(id,ticket.getInt("epoch"))) cancellation.cancel()
                         cancellation.ensureActive()
@@ -937,6 +950,22 @@ class ChiefOffice(private val dir: File, private val settings: () -> AppSettings
                 }
             } finally { synchronized(this) { lanes.remove(project); schedule() } }
         }
+    }
+
+    /** The selected host retains the file lease until its task lanes have actually returned. */
+    fun close() = synchronized(closeLock) {
+        if (!hostChannel.isOpen) return@synchronized
+        val active = synchronized(this) {
+            stopping = true
+            onNotificationReady = null
+            pool.shutdown()
+            activeExecutions.values.toList()
+        }
+        active.forEach(CancelSignal::cancel)
+        check(pool.awaitTermination(30, TimeUnit.SECONDS)) { "旧版 Chief 的任务尚未停止" }
+        store.recover()
+        hostLock.release()
+        hostChannel.close()
     }
 
     private data class ModelEndpoint(val profile: String, val api: ModelApi?, val missing: Boolean) {

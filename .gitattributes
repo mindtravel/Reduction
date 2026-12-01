@@ -3,3 +3,5 @@ plugin/standard/cards/ui/card-write-contract.js text eol=lf
 plugin/standard/cards/src/CardWriteContract.kt text eol=lf
 *.sh text eol=lf
 /gradlew text eol=lf
+tests/plugin/harness/superagent/core/fixtures/resources/superagent/upstream-conformance.json text eol=lf
+tests/plugin/harness/superagent/runtime/resources/superagent/management-reference.json text eol=lf

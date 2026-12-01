@@ -34,7 +34,7 @@ internal class DesktopHttpRoutes(
     private val diagnosticLog: DiagnosticLog,
     private val conversation: Conversation,
     private val toolPlugins: ToolPlugins,
-    private val chiefs: ChiefOffice,
+    private val activeHarness: () -> TaskHarness,
     private val microphones: WindowsMicrophones?,
     private val captures: CaptureCoordinator,
     private val settings: DesktopSettings,
@@ -54,11 +54,11 @@ internal class DesktopHttpRoutes(
     private val memos: MemoStore,
     private val appearance: LibraryAppearance,
     private val pageSpeech: PageSpeech,
-    private val approvals: ConcurrentHashMap<String, (Boolean) -> Unit>
+    private val approvals: ConcurrentHashMap<String, (Boolean) -> Unit>,
+    private val firstPaint: () -> Unit
 ) {
     private val windowsAccount get() = windowsAccountProvider()
     private val codex get() = codexProvider()
-    private val staffDirectory get() = chiefs.directory
 
     fun handle(exchange: HttpExchange) {
         val headers=exchange.requestHeaders
@@ -91,6 +91,10 @@ internal class DesktopHttpRoutes(
         if (exchange.requestMethod == "GET") return resources.serveFile(exchange, path)
         // Only this page may give orders: a request from any other site cannot carry this header.
         if (exchange.requestHeaders.getFirst("X-Reduction") != "1") return replyJson(exchange, 403, "{}")
+        if (path == "/startup/painted" && exchange.requestMethod == "POST") {
+            firstPaint()
+            return replyJson(exchange,200,"{}")
+        }
         if (path == "/pet/annotation") {
             exchange.responseHeaders.set("Cache-Control","no-store")
             if (exchange.requestMethod != "POST") return replyJson(exchange,405,"{}")
@@ -142,7 +146,7 @@ internal class DesktopHttpRoutes(
                             val personal = conversation.diagnosticEvidence(request)
                             if (personal.optBoolean("verified")) personal
                             else if (request.optString("eventType").startsWith("plugin.configuration.")) toolPlugins.configurationEvidence(request)
-                            else chiefs.diagnosticEvidence(request)
+                            else JSONObject().put("verified", false).put("reason", "No current workspace receipt is attached to this diagnostic event")
                         }
                         if (path == "/diagnostics/report") diagnosticLog.persistVerification(report) else report
                     }
@@ -264,11 +268,28 @@ internal class DesktopHttpRoutes(
             exchange.responseBody.use { it.write(pdf) }
             return
         }
+        if (path == "/chief/panel") {
+            exchange.responseHeaders.set("Cache-Control", "no-store")
+            exchange.responseHeaders.set("X-Content-Type-Options", "nosniff")
+            if (exchange.requestMethod != "POST") return replyJson(exchange, 405, "{}")
+            if (!exchange.remoteAddress.address.isLoopbackAddress) return replyJson(exchange, 403, "{}")
+            val raw = exchange.requestBody.readNBytes(WorkspacePanelRequest.MAX_CARRIER_BYTES + 1)
+            if (raw.size > WorkspacePanelRequest.MAX_CARRIER_BYTES) return replyJson(exchange, 413, "{}")
+            return try {
+                val request = WorkspacePanelRequest.parse(JSONObject(String(raw, Charsets.UTF_8)))
+                replyJson(exchange, 200, activeHarness().panel(request).toString())
+            } catch (failure: Exception) {
+                replyJson(exchange, 400, JSONObject().put("error", failure.message ?: "工单操作失败").toString())
+            }
+        }
         if (path.startsWith("/chief/") || path.startsWith("/assistant/")) {
             val action = path.substringAfterLast('/')
-            val nativeControl = action in setOf("submit","resume","cancel","report","question","refresh-question-wording")
-            if (path != (if (nativeControl) "/assistant/$action" else "/chief/$action")) return replyJson(exchange,404,"{}")
+            val personControl = action in setOf("resume","retry","cancel")
+            val nativeOnly = action in setOf("submit","report","question","refresh-question-wording")
+            val nativeControl = path == "/assistant/$action" && (nativeOnly || personControl)
+            if (!nativeControl && (path != "/chief/$action" || nativeOnly)) return replyJson(exchange,404,"{}")
             if (nativeControl && headers.getFirst("Authorization") != assistantAuthorization) return replyJson(exchange,403,"{}")
+            if (!nativeControl && personControl && headers.getFirst("X-Reduction")!="1") return replyJson(exchange,403,"{}")
             if (exchange.requestMethod != "POST") return replyJson(exchange, 405, "{}")
             val raw = exchange.requestBody.readNBytes(65537)
             if (raw.size > 65536) return replyJson(exchange, 413, "{}")
@@ -318,47 +339,13 @@ internal class DesktopHttpRoutes(
                     } catch (_: java.io.IOException) {
                         error("无法读写本机插件配置")
                     }
-                    "refresh-question-wording" -> chiefs.refreshQuestionWording(args.getString("project"))
-                    "question" -> chiefs.askUser(args.getString("project"),args.getString("turn"),args.getString("question"),emptyList())
-                    "workspaces" -> chiefs.workspaces()
+                    "workspaces" -> activeHarness().workspaces()
                     "choose-folder" -> JSONObject().put("path", WorkspaceFolderPicker.choose(
                         args.optString("initial"), headers.getFirst("X-Reduction-Window")?.toLong()
                     ) ?: JSONObject.NULL)
-                    "open-folder" -> { chiefs.openFolder(args.getString("project")); JSONObject().put("ok",true) }
-                    "list" -> chiefs.summaries(args.getString("project"))
-                    "topic" -> {
-                        staffDirectory.setTopic(args.getString("project"),args.getString("target"),args.getString("topic"))
-                        JSONObject().put("ok",true)
-                    }
-                    "receipt" -> chiefs.receipt(args.getString("project"),args.getString("id"))
-                    "report" -> chiefs.report(args.getString("project"),args)
-                    "revise-organization" -> { chiefs.reviseOrganization(args); JSONObject().put("ok",true) }
-                    "approve-organization" -> chiefs.approveOrganization(args,cards,cardFiles::pending)
-                    "publish-card" -> chiefs.publishCard(args,personalStore)
-                    "paper-original" -> {
-                        val bytes = chiefs.paperOriginal(args.getString("project"),args.getString("id"),args.getString("sha256"))
-                        exchange.responseHeaders.set("Content-Type","application/pdf")
-                        exchange.responseHeaders.set("Cache-Control","no-store")
-                        exchange.responseHeaders.set("Content-Disposition","attachment; filename=\"original.pdf\"")
-                        exchange.sendResponseHeaders(200,bytes.size.toLong())
-                        exchange.responseBody.use { it.write(bytes) }
-                        return
-                    }
-                    "approve-paper" -> JSONObject().put("card", chiefs.approvePaper(args.getString("project"),args.getString("id"),args.getString("sha256"),cards,args.optString("arxivId")))
-                    "materials" -> chiefs.materialOptions(args)
-                    "order-review" -> { chiefs.reviewOrder(args); JSONObject().put("ok",true) }
-                    "order-evidence" -> { chiefs.recordEvidence(args); JSONObject().put("ok",true) }
-                    "submit" -> JSONObject().put("id", chiefs.submit(args))
-                    "task-submit" -> {
-                        require(args.keySet() == setOf("project","goal","files","request") && args.getJSONArray("files").length() > 0) {
-                            "请选择至少一份工作区原件"
-                        }
-                        JSONObject().put("id", chiefs.submit(args))
-                    }
-                    "resume", "cancel" -> {
-                        chiefs.change(args.getString("project"), args.getString("id"), path.substringAfterLast('/'))
-                        JSONObject().put("ok", true)
-                    }
+                    "open-folder" -> { activeHarness().openFolder(args.getString("project")); JSONObject().put("ok", true) }
+                    "resume", "retry", "cancel" -> activeHarness().change(args.getString("project"), args.getString("id"), action,args.getString("scope"))
+                    "submit", "task-submit" -> error("请从对话发送原始需求和附件，再选择工作区")
                     else -> workspaceTask(action, args) ?: return replyJson(exchange, 404, "{}")
                 }
                 if (action == "task-original") exchange.responseHeaders.set("Cache-Control","no-store")

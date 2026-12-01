@@ -602,24 +602,30 @@ class Conversation(
         val mirrored = event.optBoolean("mirrored")
         val targetSource = event.optString("targetSource").takeIf(String::isNotBlank)
         val recipientSource = event.optString("recipientSource").takeIf(String::isNotBlank)
+        val deliveryLibrary = if (event.optString("protocol") == "superagent-conversation-v1")
+            event.getString("libraryId").also { require(it.isNotBlank()) } else null
         val diagnostic = diagnostics.context(originId)?.child("notification",
             JSONObject().put("originAt", at).put("deliveryId", id)
                 .putOpt("targetSource", targetSource).putOpt("recipientSource", recipientSource).putOpt("source", recipientSource)
                 .put("ticket", event.optString("ticket")).put("revision", event.optString("revision")))
         diagnostic?.event("notification.received", event)
         if (mirrored && event.has("displayed")) {
-            return acceptChiefDelivery(id, originId, at, event.getString("displayed"), announce = false, targetSource = targetSource, recipientSource = recipientSource)
+            return acceptChiefDelivery(id, originId, at, event.getString("displayed"), announce = false, targetSource = targetSource, recipientSource = recipientSource,
+                expectedLibraryId = deliveryLibrary)
         }
         val request = synchronized(this) {
             if (!ensureHistory()) return false
             if (at <= clearedAt || CHIEF_RESULT_PREFIX + id in chiefDeliveryReceipts)
-                return acceptChiefDelivery(id, originId, at, raw, question, targetSource = targetSource, recipientSource = recipientSource)
+                return acceptChiefDelivery(id, originId, at, raw, question, targetSource = targetSource, recipientSource = recipientSource,
+                    expectedLibraryId = deliveryLibrary)
             if (activeOrigins.isNotEmpty()) return false
             lines.find { it.id == originId && it.at == at }?.let { it.shown ?: it.content }.orEmpty()
         }
         // Preserve the host's exact links and question independently of model wording.
         val reply = raw.lineSequence().filterNot { CARD_LINK.matches(it.trim()) }.joinToString("\n").trim()
-        val summary = if (mirrored || reply.isEmpty() || event.optString("kind") != "delivery") reply else try {
+        val prepared = if(deliveryLibrary!=null && event.optString("kind")=="reply")
+            event.optString("assistantSummary").takeIf(String::isNotBlank) else null
+        val summary = prepared ?: if (mirrored || reply.isEmpty() || event.optString("kind") != "delivery") reply else try {
             summarizeDelivery?.invoke(request, reply, diagnostic) ?: reply
         } catch (ex: java.util.concurrent.CancellationException) {
             throw ex
@@ -631,7 +637,11 @@ class Conversation(
             (0 until rows.length()).map(rows::getJSONObject).associate { it.getString("href") to it.getString("title") }
         }
         val markdown = com.mindtravel.reduction.core.card.CardLinkMarkdown
-        val text = if (links == null) summary else markdown.retainTargets(summary,links::containsKey)
+        val text = when {
+            links!=null -> markdown.retainTargets(summary,links::containsKey)
+            prepared!=null -> markdown.retainTargets(summary,markdown.targets(raw).toSet()::contains)
+            else -> summary
+        }
         val included = markdown.targets(text).toMutableSet()
         val missing = links?.asSequence()?.filter { included.add(it.key) }?.map { markdown.label(it.value,it.key) }
             ?: CARD_LINK.findAll(raw).filter { included.add(it.groupValues[1]) }.map { it.value }
@@ -640,27 +650,29 @@ class Conversation(
         }?.let { "[查看完整结果]($it)" }.orEmpty()
         return acceptChiefDelivery(id, originId, at,
             (sequenceOf(text) + missing + sequenceOf(report)).filter(String::isNotBlank).joinToString("\n\n"), question, announce = !mirrored,
-            targetSource = targetSource, recipientSource = recipientSource)
+            targetSource = targetSource, recipientSource = recipientSource, expectedLibraryId = deliveryLibrary)
     }
 
     /** Persists one assistant reply to an existing question before the host acknowledges delivery. */
     @Synchronized
     fun acceptChiefDelivery(deliveryId: String, originMessageId: String, originAt: Long, summary: String,
-                            question: String = "", announce: Boolean = true, targetSource: String? = null, recipientSource: String? = null): Boolean {
+                            question: String = "", announce: Boolean = true, targetSource: String? = null, recipientSource: String? = null,
+                            expectedLibraryId: String? = null): Boolean {
         if (!ensureHistory()) return false
         val identity = JSONObject().put("deliveryId",deliveryId).put("originAt",originAt)
             .putOpt("targetSource",targetSource).putOpt("recipientSource",recipientSource).putOpt("source",recipientSource)
         if (originAt <= clearedAt) {
             val context = diagnostics.context(originMessageId)?.child("notification.clear", identity)
-            return history.recordClearedNotification(deliveryId,originMessageId,originAt,targetSource,recipientSource) { cutoff ->
+            return history.recordClearedNotification(deliveryId,originMessageId,originAt,targetSource,recipientSource,expectedLibraryId) { cutoff ->
                 listOfNotNull(context?.prepare("notification.closed", JSONObject().put("reason","cleared")
                     .put("originAt",originAt).put("clearedAt",cutoff).put("deliveryId",deliveryId), "ok"))
             }
         }
         if (activeOrigins.isNotEmpty()) return false
         val lineId = CHIEF_RESULT_PREFIX + deliveryId
+        val delivery = HistoryRepository.DeliveryIdentity(deliveryId, originMessageId, originAt, targetSource, recipientSource, expectedLibraryId)
         if (lineId in chiefDeliveryReceipts) {
-            if (historyWriter?.save(historySnapshot(lines), false) != SaveResult.SAVED) return false
+            if (historyWriter?.save(historySnapshot(lines).copy(delivery = delivery), false) != SaveResult.SAVED) return false
             runCatching { emitter.onHistoryChanged() }
             return true
         }
@@ -676,7 +688,7 @@ class Conversation(
         val deliveryEvents = diagnostics.prepared(originMessageId, "conversation.delivery.persisted",
             JSONObject().put("messageId", lineId).put("content", content).put("at", at),
             identity)
-        if (historyWriter?.save(historySnapshot(updated, receipts = chiefDeliveryReceipts + lineId), false, deliveryEvents) != SaveResult.SAVED) {
+        if (historyWriter?.save(historySnapshot(updated, receipts = chiefDeliveryReceipts + lineId).copy(delivery = delivery), false, deliveryEvents) != SaveResult.SAVED) {
             diagnostics.context(originMessageId)?.child("notification.delivery",identity)?.event(
                 "conversation.delivery.failed",JSONObject().put("deliveryId",deliveryId).put("content",content).put("reason","history_save"),"failed")
             return false

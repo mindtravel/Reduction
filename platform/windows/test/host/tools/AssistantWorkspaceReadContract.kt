@@ -70,8 +70,8 @@ private class WorkspaceReadFixture(private val temp: File) {
     private var identity = "a".repeat(64)
     private var readHook: (() -> Unit)? = null
     private val endpoint = PhoneAssistantEndpoint(folder("phone"), { settings }, office::questionScope,
-        libraryIdentity = { identity }, assistantTools = { binding(AssistantToolExposure.PAIRED_PHONE) },
-        taskView = { _, _ -> error("Assistant escaped into UI task actions") }) { _, _, _, _, _, _ -> null }
+        libraryIdentity = { identity }, sourceLibraryId = { "workspace-read-library" }, assistantTools = { binding(AssistantToolExposure.PAIRED_PHONE) },
+        taskView = { _, _ -> error("Assistant escaped into UI task actions") }) { _, _, _ -> error("No original in extension-only catalog") }
     private val pendingTargets = linkedSetOf<String>()
     private val pendingQuestions = linkedSetOf<String>()
     private lateinit var paused: String
@@ -86,7 +86,7 @@ private class WorkspaceReadFixture(private val temp: File) {
         .put("operation", operation).put("credential", identity).put("turn", "workspace-read-fixture")
     private fun send(request: JSONObject, sender: String = identity) =
         endpoint.handle(sender, request, request.toString().toByteArray(Charsets.UTF_8).size)
-    private fun catalog() = send(request("catalog")).getJSONObject("value")
+    private fun catalog() = send(request("catalog").put("workspaceProtocol",PhoneAssistantEndpoint.WORKSPACE_PROTOCOL)).getJSONObject("value")
     private fun modelArgs(args: JSONObject) = JSONObject(args.toString()).put("summary", "读取隔离工作区待办")
     private fun remoteRequest(args: JSONObject, scope: String) = request("extension-call")
         .put("scope", scope).put("tool", "read_workspace").put("arguments", modelArgs(args))

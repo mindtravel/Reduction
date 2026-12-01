@@ -46,8 +46,8 @@ internal class DesktopBridge(
     private val routingGateway: ChatGateway,
     private val page: PageLink,
     private val cardSources: CardSources,
-    private val agentRuns: AgentRuns,
-    private val agentWorkflow: AgentWorkflow,
+    private val activity: (Int) -> String,
+    private val activityDetail: (ActivityTarget) -> String,
     private val personalLog: PersonalLog,
     private val cards: CardRepository,
     private val articles: ArticleBuilder,
@@ -153,9 +153,9 @@ internal class DesktopBridge(
             cardSources.save(args.getString(0), args.getString(1), args.getString(2), args.getString(3), settings.load())
         }.getOrElse { CardSources.SaveResult.FAILED }.wire
         "canShareCard" -> !cards.privateForSharing(args.getString(0))
-        "agentActivity" -> AgentActivity.json(agentRuns.all(), agentWorkflow)
-        "agentActivityHistory" -> AgentActivity.json(agentRuns.all(), agentWorkflow, Int.MAX_VALUE)
-        "agentActivityDetail" -> AgentActivity.detail(agentRuns, agentWorkflow, ActivityTarget.decode(args.getString(0)))
+        "agentActivity" -> activity(5)
+        "agentActivityHistory" -> activity(Int.MAX_VALUE)
+        "agentActivityDetail" -> activityDetail(ActivityTarget.decode(args.getString(0)))
         // The author's private log: read back by exchange id. Nothing here leaves the machine.
         "personalLog" -> personalLog.entries(args.getString(0))
         "personalLogSessions" -> personalLog.sessions()

@@ -63,7 +63,6 @@ class GptDotModelSession(
 
     private fun releaseLease() {
         if (!leasePending) return
-        leasePending = false
         val packet = JSONObject().put("dots_release_tool_lease", lease)
         val trace = lastDiagnostic?.child("model.lease", JSONObject().put("requestId", java.util.UUID.randomUUID().toString()))
         trace?.event("model.lease.release_requested", JSONObject().put("leaseId", lease))
@@ -71,6 +70,8 @@ class GptDotModelSession(
             trace?.event("model.wire.request", JSONObject().put("boundary", "dot.lease.release").put("body", packet))
             val raw = send(packet.toString().toByteArray(Charsets.UTF_8), CancelSignal(), trace)
             if (raw.statusCode !in 200..299) throw ModelFailure(ModelFailureKind.CLEANUP_FAILED, "GPT-Dot 工具会话清理未获确认")
+            leasePending = false
+            cleanupFailure = null
             trace?.event("model.lease.released", JSONObject().put("leaseId", lease).put("httpStatus", raw.statusCode), "ok")
         } catch (error: Exception) {
             cleanupFailure = error

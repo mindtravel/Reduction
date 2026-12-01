@@ -1,0 +1,72 @@
+package com.mindtravel.reduction.core.settings
+
+import com.mindtravel.reduction.model.chat.ModelPluginOptions
+import com.mindtravel.reduction.model.chat.validatedCompletionOptions
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Resolves an installed model using only the supplied role's saved configuration. */
+object ModelSelections {
+    /** This is the installed catalog and saved role configuration, not a remote model-list or login probe. */
+    fun catalog(roles:Map<String,RoleModelProfile>,provider:String?=null):JSONObject {
+        require(provider==null || provider.isNotBlank()) { "Provider must not be blank" }
+        val providers=ModelPlugins.providers
+        val requestedProfile=provider?.let(ModelPlugins::profile)
+        val known=provider==null || requestedProfile!=null || providers.any{it.id==provider}
+        val profileIds=ModelPlugins.configurable+providers.flatMap{ModelPlugins.hostedModels(it.id).keys}+
+            roles.values.flatMap{it.apis.keys+it.plugin}
+        val models=JSONArray();val unavailable=JSONArray()
+        for((role,current) in roles)for(id in profileIds.sorted()) {
+            val profile=ModelPlugins.profile(id)
+            val providerId=profile?.provider?.id ?: id
+            if(provider!=null && provider!=id && provider!=providerId)continue
+            val saved=current.apis[id]
+            val name=profile?.model ?: saved?.model.orEmpty()
+            val selection=RoleModelProfile(id,current.apis)
+            val resolution=ModelProfileResolver.resolve(selection)
+            val reason=when {
+                profile==null->"not_installed"
+                profile.model==null && saved==null->"no_role_configuration"
+                !resolution.localReady->resolution.reason
+                runCatching { select(current,id,name);ModelPlugins.checkBinding(id).invoke() }.isFailure->"invalid_local_configuration"
+                else->""
+            }
+            val row=JSONObject().put("role",role).put("provider",providerId).put("profile",id)
+                .put("localReady",reason.isEmpty()).put("reason",reason)
+                .put("roleDefault",current.plugin==id).put("source",if(profile?.model!=null)"installed_profile" else "saved_role_configuration")
+            if(name.isNotBlank())models.put(row.put("model",name)) else unavailable.put(row)
+        }
+        val ready=(0 until models.length()).any{models.getJSONObject(it).getBoolean("localReady")}
+        return JSONObject().put("scope","installed_profiles_and_saved_role_models").put("probed",false).put("exhaustive",false)
+            .put("known",known).put("available",ready).put("availabilityMeaning","local_configuration_only")
+            .put("reason",if(!known)"not_installed" else if(!ready)"no_usable_local_configuration" else "")
+            .put("requestedProvider",provider ?: JSONObject.NULL)
+            .put("providers",JSONArray(providers.filter{provider==null || it.id==provider || it.id==requestedProfile?.provider?.id}
+                .map{JSONObject().put("id",it.id).put("adapter",it.adapter)}))
+            .put("models",models).put("unavailableConfigurations",unavailable)
+    }
+    fun select(current:RoleModelProfile,provider:String,model:String,reasoningEffort:String?=null):RoleModelProfile {
+        val exact=ModelPlugins.profile(provider)
+        val profile=exact ?: ModelPlugins.hostedModels(provider).entries.singleOrNull { it.value==model }
+            ?.key?.let(ModelPlugins::profile) ?: ModelPlugins.profile(current.plugin)?.takeIf { it.provider.id==provider }
+            ?: error("Workspace model provider is not installed or has no matching profile: "+provider)
+        if(profile.model!=null) {
+            require(profile.model==model) { "Workspace model does not match the hosted profile" }
+            require(reasoningEffort==null) { "This hosted adapter does not expose a reasoning-effort option" }
+            return RoleModelProfile(profile.id,current.apis)
+        }
+        val api=requireNotNull(current.apis[profile.id]) { "No role-specific API configuration for "+profile.id }
+        val options=api.pluginOptions.fieldsFor(profile.provider.id)
+        reasoningEffort?.let { effort->
+            require(profile.provider.id in setOf("deepseek","dsh") && effort in setOf("low","high","max")) {
+                "The selected Reduction adapter does not support this reasoning effort"
+            }
+            options.put("reasoning_effort",effort)
+        }
+        return RoleModelProfile(profile.id,current.apis+(profile.id to api.copy(model=model,
+            pluginOptions=ModelPluginOptions(profile.provider.id,options)))).also {
+            check(!it.missingApi()) { "Workspace model override is not configured: "+ModelProfileResolver.resolve(it).reason }
+            if(profile.provider.adapter=="completions")validatedCompletionOptions(profile.provider.id,it.api()!!.pluginOptions)
+        }
+    }
+}

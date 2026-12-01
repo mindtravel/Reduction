@@ -1,10 +1,13 @@
 """Trusted supervisor. User text becomes a file in a fresh, disconnected Bubblewrap namespace."""
+import ctypes
 import json
 import os
 from pathlib import Path
 import resource
+import re
 import select
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -24,10 +27,43 @@ def host_directory(raw):
         raise ValueError("Sandbox directory unavailable")
     return path.resolve(strict=True)
 
+def children(pid):
+    try:
+        return [int(value) for value in Path(f"/proc/{pid}/task/{pid}/children").read_text().split()]
+    except FileNotFoundError:
+        return []
+
+def observe_tree(pid, observed):
+    for child in children(pid):
+        if len(observed) >= 128:
+            return
+        observed.add(child)
+        observe_tree(child, observed)
+
+def reap_children():
+    # Exiting Bubblewrap and PID-namespace init can orphan processes to this subreaper.
+    deadline = time.monotonic() + 8
+    while True:
+        for pid in children(os.getpid()):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        try:
+            while os.waitpid(-1, os.WNOHANG)[0]:
+                pass
+        except ChildProcessError:
+            return
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Owned shell process tree did not exit")
+        time.sleep(0.01)
+
 def run():
     initial = json.loads(sys.stdin.buffer.readline())
     if os.getuid() == 0:
         raise RuntimeError("An unprivileged Linux account is required for per-user process limits")
+    if ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), "Cannot adopt orphaned sandbox descendants")
     wrapper = "/usr/bin/bwrap"
     if not os.access(wrapper, os.X_OK):
         raise RuntimeError("Bubblewrap is unavailable")
@@ -36,12 +72,28 @@ def run():
     workspace = host_directory(initial["workspace"]) if "workspace" in initial else inputs
     writable = initial.get("workspaceWritable", False)
     timeout = initial.get("timeoutSeconds", 35)
+    managed_job = initial.get("managedJob", False)
+    native_work = initial.get("nativeWork", False)
+    if type(native_work) is not bool or type(managed_job) is not bool:
+        raise ValueError("Invalid native working-directory mode")
     if type(writable) is not bool or type(timeout) is not int or not 1 <= timeout <= 300:
         raise ValueError("Invalid workspace access or command timeout")
     if writable and workspace == inputs:
         raise ValueError("Frozen inputs cannot be writable")
-    if inputs.parent != work.parent or not inputs.name.startswith(".shell-input-") or work.name != "shell":
+    if native_work:
+        private_tools = host_directory(initial["privateTools"])
+        if inputs.parent != private_tools or not inputs.name.startswith(".shell-input-") or \
+                private_tools == work or private_tools.is_relative_to(work) or work.is_relative_to(private_tools):
+            raise ValueError("Private tool state overlaps the execution root")
+    elif inputs.parent != work.parent or not inputs.name.startswith(".shell-input-") or work.name != "shell":
         raise ValueError("Invalid ticket mount points")
+    environment = initial.get("environment", {})
+    if type(environment) is not dict or any(type(k) is not str or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k) or
+            type(v) is not str or "\0" in v for k, v in environment.items()):
+        raise ValueError("Invalid execution environment")
+    environment = {k: v for k, v in environment.items() if not re.search(r"KEY|PASSWORD|SECRET|TOKEN", k, re.I)}
+    if native_work and "DSH_SUPERAGENT_DIR" in environment and environment["DSH_SUPERAGENT_DIR"] != str(work):
+        raise ValueError("Ticket environment directory differs from the execution root")
     script = input_file("task", initial["command"])
     descriptors = [script]
     args = [wrapper, "--die-with-parent", "--new-session", "--unshare-all", "--unshare-user", "--disable-userns",
@@ -51,7 +103,33 @@ def run():
             "--size", str(32 * 1024 * 1024), "--tmpfs", "/tmp",
             "--ro-bind", str(inputs), "/input",
             "--bind" if writable else "--ro-bind", str(workspace), "/workspace",
-            "--bind", str(work), "/work", "--chdir", "/work"]
+            "--bind", str(work), "/work"]
+    native_scaffold = None
+    if native_work:
+        # /tmp remains useful scratch space. The sparse ancestor tree leading to
+        # the real execution mount is separate and read-only, so sibling host
+        # state cannot acquire misleading writable shadow files in that tree.
+        if work.is_relative_to(Path("/tmp")) and len(work.parts) > 3:
+            native_scaffold = Path("/tmp") / work.parts[2]
+        for parent in reversed(work.parents):
+            if parent != Path("/"):
+                args.extend(("--tmpfs" if parent == native_scaffold else "--dir", str(parent)))
+        args.extend(("--bind", str(work), str(work)))
+    args.extend(("--chdir", str(work) if native_work else "/work"))
+    for key, value in environment.items():
+        args.extend(("--setenv", key, value))
+    # Native SuperAgent command policy is read for each invocation. One immutable
+    # shim plus symlinks keeps this independent of the number of blocked names.
+    blocked = environment.get("DSH_SUPERAGENT_BLOCKED_COMMANDS", "").split() if native_work else []
+    if any(not re.fullmatch(r"[A-Za-z0-9._-]+", name) or name in (".", "..", "gh", "git", "lark-cli") for name in blocked):
+        raise ValueError("Invalid blocked command name")
+    if blocked:
+        shim = input_file("blocked-command", "#!/bin/sh\necho 'This command is blocked in this workspace.' >&2\nexit 1\n")
+        descriptors.append(shim)
+        args.extend(("--dir", "/run/blocked", "--perms", "0555", "--ro-bind-data", str(shim), "/run/blocked-command"))
+        for name in sorted(set(blocked)):
+            args.extend(("--symlink", "../blocked-command", "/run/blocked/" + name))
+        args.extend(("--setenv", "PATH", "/run/blocked:" + environment.get("PATH", "/run/bin:/usr/bin:/bin")))
     for entry in initial.get("excluded", []):
         relative = Path(entry["path"])
         if relative.is_absolute() or any(part in ("..", ".") for part in relative.parts) or not relative.parts:
@@ -75,6 +153,8 @@ def run():
         cli = input_file("reduction-cli", initial["cli"])
         descriptors.append(cli)
         args.extend(("--dir", "/run/bin", "--perms", "0555", "--ro-bind-data", str(cli), "/run/bin/reduction"))
+    if native_scaffold is not None:
+        args.extend(("--remount-ro", str(native_scaffold)))
     args.extend(("--perms", "0444", "--ro-bind-data", str(script), "/run/task", "--remount-ro", "/",
                  "/bin/bash", "--noprofile", "--norc", "-c",
                  "exec 3<&0 4>&1; exec </dev/null >&2; printf '%s\\n' " + shlex.quote(initial["outputMarker"]) +
@@ -101,24 +181,37 @@ def run():
     os.set_blocking(fd, False)
     deadline = time.monotonic() + timeout
     queued = bytearray()
+    observed = {proc.pid}
+    timed_out = False
+    interrupted = False
     try:
         while proc.poll() is None:
-            if time.monotonic() >= deadline:
-                print("TIMEOUT", flush=True)
-                return 124
+            observe_tree(os.getpid(), observed)
+            if not managed_job and time.monotonic() >= deadline:
+                timed_out = True
+                break
             readers, writers, _ = select.select([0], [fd] if queued else [], [], 0.15)
             if readers:
                 chunk = os.read(0, 65536)
                 if not chunk:
-                    raise EOFError("Host closed the node")
+                    interrupted = True
+                    break
                 queued += chunk
             if writers:
                 del queued[:os.write(fd, queued[:65536])]
-        return proc.returncode
     finally:
+        observe_tree(os.getpid(), observed)
         if proc.poll() is None:
             proc.kill()
         proc.wait()
+        reap_children()
+        # The token stays in the supervisor. The script also has a card-RPC
+        # descriptor and cannot be allowed to forge this terminal control frame.
+        print("EXIT " + initial["exitToken"] + " " + json.dumps({
+            "supervisorLinuxPid": os.getpid(), "observedLinuxPids": sorted(observed),
+            "timedOut": timed_out,
+        }), flush=True)
+    return 124 if timed_out else 125 if interrupted else proc.returncode
 
 try:
     sys.exit(run())

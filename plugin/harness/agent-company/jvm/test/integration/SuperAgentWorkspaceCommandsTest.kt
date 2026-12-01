@@ -1,0 +1,206 @@
+package com.mindtravel.reduction.desktop
+
+import com.mindtravel.reduction.core.CancelSignal
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.util.concurrent.*
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** Integration of the SuperAgent command port with the independent native process tool. */
+class SuperAgentWorkspaceCommandsTest {
+    @get:Rule val temporary=TemporaryFolder()
+    private class LinuxPlatform:CompanyPlatform {
+        override val windows=false
+        override val configDir get()=error("No personal config")
+        override val cardProgramDirectory get()=error("No card runtime")
+        override val powershell get()=error("No PowerShell")
+        override fun localPath(path:String)=File(path)
+        override fun python(script:String,useConfiguredReader:Boolean):Process=error("Not used")
+        override fun linuxCommand(arguments:List<String>,rootDirectory:Boolean)=arguments
+        override fun openFolder(folder:File)=error("Not used")
+        override fun copyCardExport(file:File,usePublishedFile:Boolean)=false
+    }
+    private inner class Fixture(prepareTimeoutMs:Long=600_000):AutoCloseable {
+        val root=temporary.newFolder("granted")
+        val pool=Executors.newCachedThreadPool()
+        val records=CopyOnWriteArrayList<WorkspaceCommandResult>()
+        val active=AtomicBoolean(true)
+        var expected:String?=null
+        var mounts=listOf(WorkspaceCommandMount(root,true))
+        var excluded=emptyList<File>()
+        var environment=emptyMap<String,String>()
+        val signal=CancelSignal()
+        val commands=SuperAgentWorkspaceCommands(pool,{request->
+            check(active.get()){"grant revoked"}
+            if(request is WorkspaceCommandRequest.Prepare)require(request.command==expected){"Prepare differs from saved setting"}
+            WorkspaceCommandAccess(mounts,excluded,environment){check(active.get()){"grant revoked"}}
+        },records::add,LinuxPlatform(),prepareTimeoutMs=prepareTimeoutMs)
+        fun prepare(command:String,env:Map<String,String> = emptyMap()):CompletionStage<Unit> {
+            expected=command;return commands.run(command,root.path,env,signal)
+        }
+        fun git(vararg args:String):String {
+            val process=ProcessBuilder(listOf("git")+args).directory(root).redirectErrorStream(true).apply {
+                environment()["HOME"]=root.path;environment()["GIT_CONFIG_NOSYSTEM"]="1";environment()["GIT_CONFIG_GLOBAL"]="/dev/null"
+            }.start()
+            val text=process.inputStream.bufferedReader().readText();assertTrue(process.waitFor(5,TimeUnit.SECONDS));assertEquals(text,0,process.exitValue());return text
+        }
+        fun initGit(){git("init","--quiet")}
+        override fun close(){signal.cancel();pool.shutdown();check(pool.awaitTermination(10,TimeUnit.SECONDS))}
+    }
+    private fun await(work:CompletionStage<Unit>){work.toCompletableFuture().get(15,TimeUnit.SECONDS)}
+    private fun failure(work:CompletionStage<Unit>):Throwable {
+        try{await(work);fail("Expected actual command failure")}catch(error:ExecutionException){return error.cause!!}
+        error("unreachable")
+    }
+    private fun waitStarted(file:File,work:CompletionStage<Unit>) {
+        val deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(8)
+        while(!file.exists()&&!work.toCompletableFuture().isDone&&System.nanoTime()<deadline)Thread.sleep(20)
+        assertTrue("Worker did not create the startup marker",file.isFile)
+    }
+    private fun evidence(name:String,h:Fixture,error:Throwable?=null) {
+        val folder=System.getProperty("workspaceCommandsEvidence")?.let(::File)?:return
+        check(folder.isDirectory||folder.mkdirs())
+        val records=h.records.map { r->JSONObject().put("kind",r.kind).put("exitCode",r.exitCode)
+            .put("stdout",r.stdout.take(4096)).put("stderr",r.stderr.take(4096))
+            .put("stdoutTruncated",r.stdoutTruncated).put("stderrTruncated",r.stderrTruncated)
+            .put("cancelled",r.cancelled).put("treeExited",r.processTreeExited)
+            .put("supervisorPid",r.supervisorPid).put("pids",JSONArray(r.observedPids))
+            .put("aliveAfterCompletion",JSONArray((r.observedPids+r.supervisorPid).filter {
+                ProcessHandle.of(it).map{p->p.isAlive}.orElse(false)
+            })) }
+        File(folder,name+".json").writeText(JSONObject().put("records",JSONArray(records))
+            .put("error",error?.javaClass?.name?:JSONObject.NULL).put("message",error?.message?:JSONObject.NULL)
+            .put("files",JSONArray(h.root.listFiles().orEmpty().filter{it.isFile}.map{it.name})).toString(2))
+    }
+    @Test fun prepareUsesApprovedCwdAndExactEnvironmentWhileFilteringCredentials() = Fixture().use { h->
+        val value="Unicode 🔬 ' quote \" double\nnext line"
+        await(h.prepare("printf '%s' \"\$SAFE_VALUE\" > prepared; printf '%s' \"\${API_TOKEN-unset}\" > credential; pwd",mapOf("SAFE_VALUE" to value,"API_TOKEN" to "must-not-appear")))
+        assertEquals(value,File(h.root,"prepared").readText());assertEquals("unset",File(h.root,"credential").readText())
+        val record=h.records.single();assertEquals(0,record.exitCode);assertEquals(h.root.canonicalPath,record.stdout.trim());assertTrue(record.processTreeExited)
+        evidence("success",h)
+    }
+    @Test fun prepareUsesTheSameBlockedCommandPolicyAsWorkerShells() = Fixture().use { h ->
+        val command="python3 -c 'open(\"executed\", \"w\").write(\"yes\")'"
+        val denied=failure(h.prepare(command,mapOf("DSH_SUPERAGENT_BLOCKED_COMMANDS" to "python3")))
+        assertTrue(denied is WorkspaceCommandFailed)
+        assertFalse(File(h.root,"executed").exists())
+        assertTrue(h.records.single().stderr.contains("blocked in this workspace"))
+        assertTrue(h.records.single().processTreeExited)
+        await(h.prepare(command,mapOf("DSH_SUPERAGENT_BLOCKED_COMMANDS" to "")))
+        assertEquals("yes",File(h.root,"executed").readText())
+        evidence("blocked-command",h,denied)
+    }
+    @Test fun commandFailureRetainsActualExitAndBoundedError() = Fixture().use { h->
+        val error=failure(h.prepare("printf committed > marker; printf failure >&2; exit 23"))
+        assertTrue(error.toString(),error is WorkspaceCommandFailed)
+        val result=(error as WorkspaceCommandFailed).result
+        assertEquals(23,result.exitCode);assertEquals("failure",result.stderr);assertEquals("committed",File(h.root,"marker").readText())
+        evidence("failure",h,error)
+    }
+    @Test fun noMatchingGitConfigurationExitOneIsAccepted() = Fixture().use { h->
+        h.initGit();await(h.commands.verifyDirectory(h.root.path,h.signal))
+        assertEquals(1,h.records.single().exitCode);assertEquals("",h.records.single().stdout)
+    }
+    @Test fun localCredentialAndExtraHeaderAreRejectedWithoutLeakingValuesInTheError() = Fixture().use { h->
+        h.initGit()
+        for(name in listOf("credential.helper","http.https://example.invalid/.extraHeader")){
+            h.git("config","--local",name,"PRIVATE-VALUE")
+            val error=failure(h.commands.verifyDirectory(h.root.path,h.signal))
+            assertTrue(error.message.orEmpty().contains(name.lowercase()));assertFalse(error.message.orEmpty().contains("PRIVATE-VALUE"))
+            assertTrue(h.records.last().stdout.contains("local\u0000"));h.git("config","--unset-all",name)
+        }
+    }
+    @Test fun worktreeScopeIsRejectedAndGlobalScopeFollowsUpstreamRule() = Fixture().use { h->
+        h.initGit();h.git("config","extensions.worktreeConfig","true");h.git("config","--worktree","credential.helper","worktree-secret")
+        val denied=failure(h.commands.verifyDirectory(h.root.path,h.signal));assertTrue(denied.message.orEmpty().contains("credential.helper"))
+        assertTrue(h.records.last().stdout.contains("worktree\u0000"));h.git("config","--worktree","--unset-all","credential.helper")
+        val global=File(h.root,"global.conf").apply{writeText("[credential]\n helper = global-only\n")}
+        h.environment=mapOf("GIT_CONFIG_GLOBAL" to global.path)
+        await(h.commands.verifyDirectory(h.root.path,h.signal));assertTrue(h.records.last().stdout.contains("global\u0000"))
+    }
+    @Test fun malformedRepositoryConfigDoesNotBecomeNoMatchSuccess() = Fixture().use { h->
+        h.initGit();File(h.root,".git/config").writeText("[unterminated")
+        val error=failure(h.commands.verifyDirectory(h.root.path,h.signal))
+        assertTrue(error is WorkspaceCommandFailed);assertNotEquals(1,(error as WorkspaceCommandFailed).result.exitCode)
+    }
+    @Test fun stdoutAndStderrStayBoundedWithoutDeadlockingTheChild() = Fixture().use { h->
+        await(h.prepare("python3 -c 'import sys;sys.stdout.write(\"o\"*2097152);sys.stderr.write(\"e\"*131072)'"))
+        val record=h.records.single();assertEquals(1 shl 20,record.stdout.length);assertEquals(1 shl 16,record.stderr.length)
+        assertTrue(record.stdoutTruncated);assertTrue(record.stderrTruncated);assertTrue(record.processTreeExited)
+    }
+    @Test fun truncatedGitScopeOutputCannotPassVerification() = Fixture().use { h->
+        h.initGit();File(h.root,".git/config").appendText("\n[credential]\n helper = \""+"a".repeat(1_100_000)+"\"\n")
+        val error=failure(h.commands.verifyDirectory(h.root.path,h.signal))
+        assertTrue(error.message.orEmpty().contains("verification limit"));assertTrue(h.records.single().stdoutTruncated)
+    }
+    @Test fun mountsStayReadOnlyAndUnapprovedFilesStayOutsideTheNamespace() = Fixture().use { h->
+        val secret=temporary.newFile("unapproved.txt").apply{writeText("SENTINEL")}
+        val hidden=File(h.root,"hidden.txt").apply{writeText("HIDDEN")}
+        h.excluded=listOf(hidden)
+        await(h.prepare("test ! -e '"+secret.path+"'; test ! -s hidden.txt; printf yes > checked"))
+        h.mounts=listOf(WorkspaceCommandMount(h.root,false))
+        val error=failure(h.prepare("printf changed > checked"));assertTrue(error is WorkspaceCommandFailed)
+        assertEquals("yes",File(h.root,"checked").readText());assertEquals("SENTINEL",secret.readText())
+    }
+    @Test fun changedPrepareSettingAndCancelledRequestStartNoProcess() = Fixture().use { h->
+        val command="touch never";h.expected="different saved command"
+        val denied=failure(h.commands.run(command,h.root.path,emptyMap(),h.signal))
+        assertTrue(denied is IllegalArgumentException);evidence("authorization-denied",h,denied)
+        h.signal.cancel();assertTrue(failure(h.prepare(command)) is CancellationException)
+        assertTrue(h.records.isEmpty());assertFalse(File(h.root,"never").exists())
+    }
+    @Test fun cancellationWaitsForDetachedChildrenAndPreventsLateWrites() = Fixture().use { h->
+        val work=h.prepare("setsid sh -c 'sleep 20; printf late > late' & printf started > started; wait")
+        waitStarted(File(h.root,"started"),work);h.signal.cancel()
+        val error=failure(work);assertTrue(error.toString(),error is WorkspaceCommandCancelled)
+        val result=(error as WorkspaceCommandCancelled).result
+        assertTrue(result.observedPids.isNotEmpty());assertTrue(result.processTreeExited);assertFalse(File(h.root,"late").exists())
+        assertTrue(result.observedPids.all{ProcessHandle.of(it).map{p->!p.isAlive}.orElse(true)})
+        evidence("cancelled",h,error)
+    }
+    @Test fun prepareTimeoutConfirmsPhysicalExitBeforeCompletion() = Fixture(1_000).use { h->
+        val work=h.prepare("printf started > started; sleep 20; printf late > late")
+        waitStarted(File(h.root,"started"),work)
+        val error=failure(work);assertTrue(error.toString(),error is WorkspaceCommandCancelled)
+        val result=(error as WorkspaceCommandCancelled).result
+        assertFalse(h.signal.isCancelled);assertTrue(result.cancelled);assertTrue(result.processTreeExited)
+        assertTrue(result.observedPids.isNotEmpty());assertFalse(File(h.root,"late").exists())
+        assertTrue((result.observedPids+result.supervisorPid).all{ProcessHandle.of(it).map{p->!p.isAlive}.orElse(true)})
+        evidence("timeout",h,error)
+    }
+    @Test fun cancellationGivesTermHandlerTheUpstreamGraceToFinishAndRetainsItsOutput() = Fixture().use { h->
+        val work=h.prepare("trap 'printf cleanup > cleanup; printf stopped >&2; exit 0' TERM; printf started > started; while :; do sleep 1; done")
+        waitStarted(File(h.root,"started"),work);h.signal.cancel()
+        val error=failure(work);assertTrue(error.toString(),error is WorkspaceCommandCancelled)
+        assertEquals("cleanup",File(h.root,"cleanup").readText());assertTrue(h.records.single().stderr.contains("stopped"))
+        assertTrue(h.records.single().processTreeExited);evidence("term-cleanup",h,error)
+    }
+    @Test fun commandIgnoringTermIsKilledAfterTheTwoSecondGrace() = Fixture().use { h->
+        val work=h.prepare("trap '' TERM; printf started > started; while :; do sleep 1; done")
+        waitStarted(File(h.root,"started"),work);val began=System.nanoTime();h.signal.cancel()
+        val error=failure(work);val elapsed=TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-began)
+        assertTrue(error.toString(),error is WorkspaceCommandCancelled)
+        assertTrue("TERM grace was skipped: "+elapsed,elapsed>=1_800);assertTrue("Exit was not bounded: "+elapsed,elapsed<8_000)
+        val result=h.records.single();assertTrue(result.processTreeExited)
+        assertTrue((result.observedPids+result.supervisorPid).all{ProcessHandle.of(it).map{p->!p.isAlive}.orElse(true)})
+        evidence("term-ignored",h,error)
+    }
+    @Test fun parentCommandExitAlsoReapsRedirectedDetachedChild() = Fixture().use { h->
+        await(h.prepare("setsid sh -c 'printf started > started; sleep 20; printf late > late' >/dev/null 2>&1 & while test ! -e started; do sleep 0.01; done; printf completed > completed"))
+        val result=h.records.single();assertEquals(0,result.exitCode);assertTrue(result.processTreeExited)
+        assertEquals("completed",File(h.root,"completed").readText());assertFalse(File(h.root,"late").exists())
+        assertTrue((result.observedPids+result.supervisorPid).all{ProcessHandle.of(it).map{p->!p.isAlive}.orElse(true)})
+        evidence("parent-exit",h)
+    }
+    @Test fun grantRevocationStopsAlreadyRunningWorkAndKeepsTheReason() = Fixture().use { h->
+        val work=h.prepare("printf started > started; sleep 20; printf late > late")
+        waitStarted(File(h.root,"started"),work);h.active.set(false)
+        val error=failure(work);assertEquals("grant revoked",error.message)
+        assertTrue(h.records.single().processTreeExited);assertFalse(File(h.root,"late").exists())
+    }
+}
