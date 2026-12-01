@@ -273,6 +273,7 @@ class NativeSessions(
     }
     /** Failure is observable, but it is not an acknowledgement that the resource exited. */
     private fun cleanupFailed(binding:Binding,failure:Throwable) {
+        val failedShutdown = shutdownResult.get()
         val error=ModelFailure(ModelFailureKind.CLEANUP_FAILED,"Model cleanup has not confirmed resource release",failure)
         try { inbox.atomic {
             inbox.saveState(binding.info.id,"turn-status",JSONObject().put("state","failed").put("cleanupPending",true).toString())
@@ -281,9 +282,9 @@ class NativeSessions(
             inbox.saveState(binding.info.id,"last-error",JSONObject().put("type",error.javaClass.simpleName).put("message",detail.take(1000))
                 .put("at",com.mindtravel.reduction.superagent.core.instantTime(java.time.Instant.now())).toString())
         } } catch(recording:Throwable){error.addSuppressed(recording)}
-        for(listener in listeners)try{listener.error(binding.info.id,error)}catch(notification:Throwable){error.addSuppressed(notification)}
         // Neither run nor idle is completed here. Every waiter retains the same physical barrier.
-        shutdownResult.get()?.completeExceptionally(error)
+        failedShutdown?.completeExceptionally(error)
+        for(listener in listeners)try{listener.error(binding.info.id,error)}catch(notification:Throwable){error.addSuppressed(notification)}
     }
     /** A new explicit shutdown attempt retries only retained cleanup, never the inference or tools. */
     private fun retryCleanup(binding:Binding) {

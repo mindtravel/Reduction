@@ -50,6 +50,8 @@ ModelLoop 通知即将重试时，原生会话保存实际提供方、下一次�
 
 `ensure` 只创建或重新绑定会话，不会自动执行旧历史；`resume` 由执行器在核对当前 Assignment 和授权后显式发起。同一未完成的 `shutdown` 共享异步屏障；清理失败后再次调用仅重试清理，完成前不能关闭 SessionInbox 或控制线程。`whenIdle` 包含当前轮和已经安排的后续轮次，不能在两轮切换之间误报空闲。
 
+清理失败事件发出前，先向本次关闭请求确认失败。监听者收到失败后可以立即请求重试。该请求等待同一资源真正释放，旧失败事件不能结束它。
+
 主会话没有 worker 的 Assignment 恢复记录，因此原生适配单独保存实际 turn-status：开始前提交 running，模型及工具清理返回后记录 completed、failed 或 interrupted。`needsResume(sessionId)` 仅在未完成轮次或仍有收件箱输入时返回 true。已完成历史和静默 notice 不触发自动恢复；Runtime 必须等来源和授权就绪后按此事实显式恢复主会话。
 
 工具执行期间的 notice 保留原始历史顺序。构建 ModelInput 时，仅把与未闭合工具批次并发到达的用户形式程序消息排在该批工具结果之后，以满足 provider 的工具消息连续性；每条消息仍出现一次，来源不转成人类授权。诊断来源数组与投影一起重建，索引和 assembled-message 摘要逐项对应实际请求。

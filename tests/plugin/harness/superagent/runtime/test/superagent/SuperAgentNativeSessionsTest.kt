@@ -246,6 +246,31 @@ class SuperAgentNativeSessionsTest {
             record("cleanup-cancel",trace)
         } finally {release.countDown();probe.forceClose();h.close()}
     }
+
+    @Test fun shutdownRequestedFromTheFailureNotificationWaitsForTheRetriedCleanup() {
+        val probe = LiveModelCleanupProbe("retry-from-notification")
+        val fixture = Fixture()
+        try {
+            fixture.factory = { probe }
+            val retry = CompletableFuture<CompletableFuture<Unit>>()
+            fixture.sessions.subscribe(object : NativeSessionListener {
+                override fun error(sessionId: String, failure: Throwable) {
+                    probe.allowClose.set(true)
+                    retry.complete(fixture.sessions.shutdown())
+                }
+            }).use {
+                fixture.send()
+                val shutdown = get(retry)
+                get(shutdown)
+                assertFalse(probe.resource.isAlive)
+                assertEquals(1, probe.streamCalls.get())
+                assertEquals(2, probe.closeCalls.get())
+            }
+        } finally {
+            if (probe.resource.isAlive) probe.forceClose()
+            fixture.close()
+        }
+    }
     @Test fun modelLoopWritesActualFileAndPersistsToolAndFinalMessages() = Fixture().use { f ->
         f.action={input,emit->if(input.messages.none{it.role==Role.TOOL})calls(emit)else reply(emit,"Saved")}
         f.send();f.idle()
