@@ -93,6 +93,7 @@ try {
   await page.evaluate(() => { micFixture.status = 404; });
   await tab();
   assert.equal(await page.$eval('[data-windows-microphones]', el => el.hidden), true);
+  await page.click('input[name="pluginGroup"][value="tools"]');
   assert.equal(await page.$eval('[data-import-paper]', el => el.offsetHeight > 0 && !el.disabled), true);
   const {calls,captures} = await page.evaluate(() => window.micFixture);
   assert(calls.every(call => call.method === 'POST' && call.header === '1'));

@@ -150,8 +150,10 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
     }
     async function openSkinPlugin() {
       await page.click('#settings-page-tab-1');
-      await page.waitForSelector('#settings-page-1 #skinSelect',{visible:true});
+      await page.click('input[name="pluginGroup"][value="tools"]');
       await page.waitForSelector('[data-import-paper]',{visible:true});
+      await page.click('input[name="pluginGroup"][value="interaction"]');
+      await page.waitForSelector('#settings-page-1 #skinSelect',{visible:true});
     }
     async function selectSkin(skin) {
       await openSkinPlugin();

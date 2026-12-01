@@ -109,6 +109,7 @@ async function runSurface(preview, dir, report, legacy, rejectToggle) {
     await step('Open Settings and reach Mika from the plugins tab', async () => {
       await tap('#settingsBtn');
       await tap('#settings-page-tab-1');
+      await tap('input[name="pluginGroup"][value="agent"]');
       await page.waitForSelector(row + ' h3', {visible:true});
       assert.match(await page.$eval(row + ' h3', heading => heading.innerText), /Mika/);
     });
@@ -127,7 +128,7 @@ async function runSurface(preview, dir, report, legacy, rejectToggle) {
     } else {
       const checkButton = row + ' [data-mika-check]';
       await step('Save the local connection without enabling it or exposing the bearer', async () => {
-        await tap(row + ' summary');
+        await tap(row + ' .plugin-config summary');
         const help = await page.$eval(row + ' .settings-help', node => node.innerText);
         assert.match(help, /设置\s*→\s*高级\s*→\s*连接电脑\s*→\s*Wi-Fi \/ VPN/, 'Show the path to computer access in Mika');
         assert.equal(await page.$eval(row + ' [name=baseUrl]', node => node.value), baseUrl);

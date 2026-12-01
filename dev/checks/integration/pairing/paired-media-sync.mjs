@@ -394,10 +394,10 @@ async function checkSettingsUi() {
     assert.equal(await phone('document.querySelectorAll("#skinSelect").length'), 1);
     assert.equal(await phone('Boolean(document.querySelector("#settings-page-0 #skinSelect"))'), false);
     await phone('document.getElementById("settings-page-tab-1").click()');
-    await until('Android skin picker and PaperHelper visible in Plugins', () => phone(`
-      Boolean(document.querySelector('#settings-page-1 #skinSelect')?.getClientRects().length &&
-        document.querySelector('#settings-page-1 [data-import-paper]')?.getClientRects().length)
-    `));
+    await phone('document.querySelector("#settings-page-1 input[value=tools]").click()');
+    await until('PaperHelper visible under Tools', () => phone('Boolean(document.querySelector("[data-import-paper]")?.getClientRects().length)'));
+    await phone('document.querySelector("#settings-page-1 input[value=interaction]").click()');
+    await until('Skin picker visible under Interaction', () => phone('Boolean(document.getElementById("skinSelect")?.getClientRects().length)'));
   }
   const chooseSkin = value => phone(`(() => {
     const select = document.getElementById('skinSelect');
@@ -411,12 +411,14 @@ async function checkSettingsUi() {
     missing: !document.getElementById('skinStatus').hidden
   })`);
   await openSkinPlugin();
+  await phone('document.querySelector("#settings-page-1 input[value=tools]").click()');
   await until('Android public export profiles loaded', () => phone('Boolean(document.querySelector(\'[data-tool-plugin="block-private"] [role="switch"]\'))'));
   const privateSource = '<p>公开</p><card-private>只给作者</card-private>';
   assert.equal(await phone('Android.projectPublicCard('+JSON.stringify(privateSource)+')'), '<p>公开</p>');
   await phone('document.querySelector(\'[data-tool-plugin="block-private"] [role="switch"]\').click()');
   await until('Android export policy saved', () => phone('Android.publicCardPrivacy("") === "block-private"'));
   assert(await phone('(() => {try { Android.projectPublicCard('+JSON.stringify(privateSource)+'); return false; } catch { return true; }})()'));
+  await phone('document.querySelector("#settings-page-1 input[value=interaction]").click()');
   await chooseSkin('minimal');
   await until('installed White Theme applied by Android settings', async () =>
     await rawSkin() === 'minimal' && (await appearanceView()).applied === 'minimal');
