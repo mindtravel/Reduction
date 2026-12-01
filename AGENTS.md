@@ -12,6 +12,8 @@
 
 # 容易回退的工程行为
 
+本地 Android 调试和工作树交接沿用[开发说明](docs/dev/DEVELOPMENT.md#本地-android-开发)中的 debug 构建、测试设备和证据记录方式。[分支、预览与交接](docs/dev/DEVELOPMENT.md#分支预览与交接)说明各环节的工作树职责。
+
 测试随被测模块一起演化。模块已有的 `src/test`、`androidTest` 和语言约定测试保留就近；集中脚本按主目录和模块归入 `dev/checks/<主目录>/<模块>/`。跨模块旅程放 `integration`，通用框架与隔离夹具放 `support`，样例和视觉基准随所属模块。模块移动、拆分或删除时，同步测试、聚合入口、缓存输入、源码归档规则和文档链接；历史验收记录保留原样。执行 `npm run test:layout --prefix dev/checks` 核对归属和仓库定位。参见 [测试目录约定](docs/dev/checks/test-layout.md)。
 
 改动发布、录音、同步或持久化前，先查 [工程行为约定](docs/overview/engineering-contracts.md) 里的生产入口和回归用例。遇到同一问题从另一个入口重现，把新入口加入同一组行为测试；测试同时核对返回值、持久化结果或进程是否真正退出。

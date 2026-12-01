@@ -18,6 +18,39 @@ For people reading and changing the code: feature details, code structure, build
 
 For example, the phone scanner belongs to the [Android host](../../platform/android). The pairing protocol used by both QR and manual entry belongs to the [personal library](../../data). The [role manifest](../../plugin/skill/prompt-pack.json) lists the bundled prompts. Gradle keeps the existing task prefixes, including `:platform:android`, `:platform:windows` and `:plugin:skill`. Their physical directories are mapped in [settings.gradle.kts](../../settings.gradle.kts).
 
+## Local Android development
+
+Use a dedicated worktree and the host's own toolchain, either Windows PowerShell or a Linux shell. Set `JAVA_HOME` to JDK 17 and `ANDROID_HOME` to an SDK with Platform 35, Build Tools and Platform Tools. Keep Node.js, npm and Python on the host's PATH and use the SDK's own `adb`. Windows and Linux/WSL use separate worktrees and Gradle outputs. See [Building from source](#building-from-source) for the speech models and AAR needed on a fresh checkout.
+
+From the repository root on Windows, run the commands below. On Linux, use `./gradlew` and `adb` with the same tasks and arguments.
+
+```powershell
+.\gradlew.bat :platform:android:testDebugUnitTest :platform:android:lintDebug :platform:android:assembleDebug
+& "$env:ANDROID_HOME\platform-tools\adb.exe" devices -l
+```
+
+Start with focused tests for the changed module. For Android handoff, record the unit test, lint and build results separately. The debug application ID is `com.mindtravel.deepseekassistant.debug`. The default APK is `platform/android/build/outputs/apk/debug/android-debug.apk`. Select a disposable emulator or a dedicated test phone that supports the APK's native ABI. Substitute its serial below.
+
+```powershell
+& "$env:ANDROID_HOME\platform-tools\adb.exe" -s 'test-device-serial' install -r platform/android/build/outputs/apk/debug/android-debug.apk
+```
+
+Verify the affected behavior through its normal entry point. For pairing and task delivery, use a test library and test pairing to verify submission from Android, desktop confirmation, return to the original conversation and deduplication after reconnect. Use the existing `node dev/checks/integration/pairing/joint-debug.mjs` entry point for Windows and Android integration and confirm the configured test device before running it. Test the affected entry point for speech, cold-start and WebView changes. Record the source commit or patch, APK SHA-256, device and Android version, rerun command, observations and any test still pending.
+
+Keep shared behavior in its owning module. Android device, permission and UI integration lives under `platform/android`. Android and desktop communicate through the pairing protocol. Follow the existing workflow for signing, versions and release candidates. [Release workflow](release-workflow.md)
+
+## Branches, preview and handoff
+
+| Role | Workflow |
+|---|---|
+| `main` | Integrate validated features and refactors. Use a single, identifiable source snapshot for acceptance and sealing. |
+| Feature and refactor | Use short-lived branches and separate worktrees. Assign one owner per file during overlapping work. Keep pure moves in separate commits and deliver behavior changes with their regression results. |
+| Desktop preview | Use the shared launcher and fixed address `http://127.0.0.1:18881/`. Record the current source or candidate so reviewers can reproduce it. |
+| Local Android validation | Use the debug variant in the feature worktree or an isolated build copy. Report device and artifact evidence. |
+| Release | Freeze a validated candidate and carry its digest through later stages. Use a short-lived release branch when a release-specific fix needs one. Development can continue in a separate worktree. |
+
+Before local cleanup, check that another integration branch, remote ref or tag retains the commits. Check the affected worktrees for local edits and active builds. Keep any historical release worktree needed for reproduction pinned to its original commit. Manage remote branch changes independently. [Release workflow](release-workflow.md)
+
 ## Interaction
 
 - **Hands-free mode (experimental, off by default)**: Say “Hi Reduction” to wake it, then speak directly; it sends only after you say “完毕” or tap “End”. After the answer it returns to waiting for the wake word; to speak again, first say “Hi Reduction”.

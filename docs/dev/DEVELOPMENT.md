@@ -18,6 +18,39 @@
 
 例如，修改手机扫码入口看 [Android 客户端](../../platform/android)，修改扫码和手输共同使用的配对协议看 [个人库](../../data)。内置提示词可以从 [角色清单](../../plugin/skill/prompt-pack.json) 找到。Gradle 继续使用 `:platform:android`、`:platform:windows` 和 `:plugin:skill` 等任务前缀，[settings.gradle.kts](../../settings.gradle.kts) 记录它们对应的源码目录。
 
+## 本地 Android 开发
+
+在自己的工作树运行 Android 构建，使用 Windows 原生 PowerShell 或 Linux shell 的本机工具链。通过 `JAVA_HOME` 和 `ANDROID_HOME` 指定本机的 JDK 17 和 Android SDK。SDK 需要 Platform 35、Build Tools 和 Platform Tools。将 Node.js、npm 和构建用的 Python 加入当前环境的 PATH。`adb` 使用同一 SDK 下的 Platform Tools。Windows 与 Linux/WSL 分开使用各自的工作树和 Gradle 输出目录。首次构建所需的语音模型和 AAR 见下文[从源码构建](#从源码构建)。
+
+在仓库根目录运行下面的命令。Linux 使用 `./gradlew` 和 `adb`，Gradle 任务与参数相同。
+
+```powershell
+.\gradlew.bat :platform:android:testDebugUnitTest :platform:android:lintDebug :platform:android:assembleDebug
+& "$env:ANDROID_HOME\platform-tools\adb.exe" devices -l
+```
+
+日常修复先跑所属模块的定向用例。交接涉及 Android 的改动时，记录上述单测、lint 和打包各自的结果。debug 应用 ID 为 `com.mindtravel.deepseekassistant.debug`，默认 APK 路径为 `platform/android/build/outputs/apk/debug/android-debug.apk`。选择支持 APK 原生 ABI 的隔离模拟器或专用测试手机，将下列参数替换为该设备的序列号。
+
+```powershell
+& "$env:ANDROID_HOME\platform-tools\adb.exe" -s '测试设备序列号' install -r platform/android/build/outputs/apk/debug/android-debug.apk
+```
+
+从实际入口验收受影响的行为。改配对或任务交付时，用测试库和测试配对核对手机提交、电脑确认、结果回到原对话及重连后的去重。Windows 与 Android 联调沿用 `node dev/checks/integration/pairing/joint-debug.mjs`，启动前确认配置里的测试设备。改语音、冷启动或 WebView 时，按影响范围实测对应入口。交接记录源码提交或补丁、APK SHA-256、设备型号与系统版本、复跑命令和观察结果，分别列明已执行和待实测的项目。
+
+跨端共用行为放在所属共享模块。Android 设备、权限和界面接入归 `platform/android`，手机与桌面通过配对协议协作。发布包、签名、版本与渠道候选沿用标准流程。[标准测试与发版流程](release-workflow.md)
+
+## 分支、预览与交接
+
+| 角色 | 工作方式 |
+|---|---|
+| `main` | 集成已验收的功能和重构，从同一源码身份继续验收与封存。 |
+| 功能与重构 | 每项工作用短期分支和独立工作树。每个文件在同一阶段由一个负责人改动。纯模块移动独立提交，行为调整随功能回归交接。 |
+| 桌面预览 | 使用统一预览入口和固定地址 `http://127.0.0.1:18881/`。交接记录当前源码或候选身份，供后续复验。 |
+| Android 本地验证 | 在功能工作树或独立构建副本用 debug 变体验收。完成时回报设备和产物证据。 |
+| 发版 | 从验过的源码冻结候选，后续阶段使用同一摘要。遇到发版专属修复，按需开短期发布分支。新开发可在独立工作树继续。 |
+
+本地清理前核对分支提交是否仍由集成分支、远端引用或标签保留，并核对工作树上的未提交内容及在用构建。历史发版目录需要保留时，固定在原提交供复验。远端分支管理单独处理。[标准测试与发版流程](release-workflow.md)
+
 ## 交互
 
 - **免按住模式（实验，默认关闭）**：说“Hi Reduction”唤醒，然后直接说话，说“完毕”或点“结束”才发送；回答完回到待唤醒，再说话先说“Hi Reduction”。
