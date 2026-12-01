@@ -52,11 +52,39 @@ doctor() {
     say "doctor: ok"
 }
 
-prepare_phase() {
-    local channel="$1" version="$2"
-    shift 2
+prepare_worker() {
+    promotion_args prepare "$@"
+    doctor
     say "prepare: $channel $version"
-    bash "$ROOT/dev/release/channels.sh" prepare "$channel" "$version" "$@"
+    exec bash "$ROOT/dev/release/channels.sh" prepare "$channel" "$version" "${promotion_options[@]}"
+}
+
+prepare_phase() {
+    python3 -B "$ROOT/dev/release/prepare_run.py" "$STATE" "$ROOT/dev/release/release.sh" "$@"
+}
+
+background() {
+    local phase="$1" digest unit state
+    local -a branch_env=()
+    case "$phase" in
+        internal)
+            [ "$#" -eq 1 ] || die "usage: release.sh background internal"
+            branch_env+=("--setenv=REDUCTION_INTERNAL_BRANCH=${REDUCTION_INTERNAL_BRANCH:-main}") ;;
+        prepare) promotion_args "$@" ;;
+        *) die "usage: release.sh background {internal|prepare CHANNEL VERSION --candidate SHA256}" ;;
+    esac
+    digest="$(printf '%s\0' "$ROOT" "${branch_env[@]}" "$@" | sha256sum)"
+    unit="reduction-stage-${phase}-${digest:0:64}.service"
+    state="$(systemctl --user show "$unit" -p ActiveState --value 2>/dev/null || true)"
+    case "$state" in active|activating) say "background: existing $unit"; return ;; esac
+    if ! systemd-run --user --quiet --collect --unit="$unit" --property=Type=exec \
+        --property=KillMode=control-group --property="WorkingDirectory=$ROOT" \
+        --setenv="REDUCTION_RELEASE_UNIT=$unit" "${branch_env[@]}" -- /bin/bash "$ROOT/dev/release/release.sh" "$@"; then
+        state="$(systemctl --user show "$unit" -p ActiveState --value 2>/dev/null || true)"
+        case "$state" in active|activating) say "background: existing $unit"; return ;; esac
+        die "could not submit $unit"
+    fi
+    say "background: submitted $unit"
 }
 
 promote_phase() {
@@ -137,22 +165,31 @@ PY
     ' || die "desktop backend health check failed"
 }
 
+# Source the worker functions without dispatching a second release command.
+[[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0
+
 cmd=${1:-status}
 case "$cmd" in
+    background) shift; [ "$#" -gt 0 ] || die "expected a background phase"; background "$@" ;;
     doctor) [ "$#" -eq 1 ] || die "usage: release.sh doctor"; doctor ;;
-    status) [ "$#" -le 1 ] || die "usage: release.sh status"; bash "$ROOT/dev/release/channels.sh" status ;;
+    status)
+        if [ "$#" -le 1 ]; then bash "$ROOT/dev/release/channels.sh" status
+        else
+            [ "$#" -eq 6 ] && [ "$2" = prepare ] || die "usage: release.sh status [prepare CHANNEL VERSION --candidate SHA256]"
+            shift; promotion_args "$@"
+            python3 -B "$ROOT/dev/release/prepare_run.py" status "$STATE" "$channel" "$version" "$candidate"
+        fi ;;
     internal) [ "$#" -eq 1 ] || die "usage: release.sh internal"; bash "$ROOT/dev/release/channels.sh" internal ;;
     release)
         promotion_args "$@"
         [ "$channel" = beta ] || die "this entry currently publishes beta only"
-        doctor
         say "release: $channel $version"
         prepare_phase "$channel" "$version" "${promotion_options[@]}"
         promote_phase "$channel" "$version" "${promotion_options[@]}"
         verify_phase "$channel" "$version"
         install_desktop "$channel" "$version"
         ;;
-    prepare) promotion_args "$@"; doctor; prepare_phase "$channel" "$version" "${promotion_options[@]}" ;;
+    prepare) promotion_args "$@"; prepare_phase "$channel" "$version" "${promotion_options[@]}" ;;
     promote) promotion_args "$@"; doctor; promote_phase "$channel" "$version" "${promotion_options[@]}" ;;
     verify|install)
         [ "$#" -eq 3 ] || die "usage: release.sh $cmd CHANNEL VERSION"
@@ -164,5 +201,5 @@ case "$cmd" in
             install_desktop "$channel" "$version"
         fi
         ;;
-    *) die "usage: release.sh {doctor|status|internal|release|prepare|promote|verify|install}" ;;
+    *) die "usage: release.sh {doctor|status|internal|release|prepare|promote|verify|install|background}" ;;
 esac

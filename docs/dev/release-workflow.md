@@ -19,9 +19,17 @@ flowchart LR
 执行前明确渠道、版本和平台。本页默认 **beta、Android 与 Windows 双端**。`stable` 必须是用户明确指定的渠道；其 `prepare`、`promote` 使用相同规则，桌面安装另按该渠道安装说明执行。
 
 1. 在发布机 WSL 的仓库根目录执行。先读 `git status --short`，核对当前改动都属于本次发布；保留他人的在途修改。根 README 若需同步，按仓库协作约定核对上游，不改写用户定稿。
-2. 查看 `release.sh status`。它显示本机成功记录，不证明另一个在途进程已经完成，也不代替公网回读。已有本次构建进程时继续观察原进程，不并行重开同一阶段。
+2. 查看 `release.sh status`。成功记录来自本机回执；有未完成的内部冻结时，`internalPending` 列出候选、工作树、分支、阶段、原始与本次 PID、工作进程是否仍在运行、日志及本次回执路径。公网发布须另行回读。已有本次构建进程时继续观察原进程，不并行重开同一阶段。
 3. 执行 `release.sh doctor` 核对本机工具和 beta 下载入口。环境来自 `dev/local/local.env`，不要将密钥、令牌或整份环境打印到日志。
 4. 从本次成功内部构建的结果取得完整 `candidate` 摘要，记录候选、源码身份和证据位置。后面的 `prepare` 和 `promote` 都显式传入这个摘要，不依赖可能变化的 `latest`。
+
+内部进程在冻结检查点落盘后异常中断，从相同工作树和分支再次执行内部构建会重新验算候选清单与归档，并从该冻结件重新执行构建。后续工作树改动留给下一候选。正常门禁失败仍按失败回执和退避规则处理。每次尝试的阶段、进程和 Gradle 日志保存在私有状态目录的 `internal/build-runs/<摘要>/<尝试>/`，成功候选的 `buildRun` 指向对应回执。未经观察的中断退出码保存为 `null`。
+
+后台运行直接调用同一入口。`bash dev/release/release.sh background internal` 与 `bash dev/release/release.sh background prepare beta X.Y.Z --candidate SHA256` 向发布机现有 systemd 用户管理器提交一次性服务，返回 unit 名。同一 checkout 和同一参数的活动 unit 会被复用；提交成功只表明管理器接单。服务使用固定 checkout 和其中的 `dev/local/local.env`，不会拷贝调用终端的临时密钥。一次性服务不需要启用轮询 timer。发布确认与安装继续走各自原有入口。
+
+前台和后台 prepare 使用相同的私有回执。`release.sh status` 中的 `prepareRuns` 展示各渠道最近一次 prepare；`release.sh status prepare beta X.Y.Z --candidate SHA256` 可查指定候选，即使渠道后来处理了其它版本。每次尝试在 `prepare-runs/<渠道>/<版本>/<摘要>/<runId>/` 保存 `run.json`、`phase.json` 和独立 stdout、stderr 日志。记录包含原始与本次 worker PID、启动身份、监督 PID、unit、阶段和退出码；成功时附 seal、产物和已有验收回执的摘要。
+
+中断后按相同渠道、版本、候选重新提交 prepare。若监督进程已退出而 worker 仍在运行，继续查看该 run；它仍持有准入锁。两者均消失且没有 wait 回执时退出码保留 null。新尝试从该候选的冻结归档重新准备，或在封存已原子落盘时核对现代 seal 声明的产物字节并复用。中断尝试若留下临时目录，路径记录于其阶段回执，不作新的候选输入。
 
 内部冻结包含符合源码归档规则的未提交改动。Git 已推送、工作树测试已通过，都不能单独证明某个候选包含这些改动。冻结后再修改源码不会进入原候选；需要发布新改动时重新取得候选，不改旧封存件。
 
@@ -102,6 +110,6 @@ flowchart LR
 
 入口参数、候选传递与清单复核由[入口回归](../../dev/release/test_release_entry.py)验证；冻结、签名、双端验收、路由与发布事务继续由各自现有测试负责。回归使用临时目录和受控替身，不执行真实发布或安装。
 
-改动流程时同步本页、入口和对应回归。入口的定向检查为 `python3 -m unittest discover -s dev/release -p 'test_release_entry.py'`。整套发布回归需要先按[下载隔离验证](release-downloads.md#隔离验证)设置 `REDUCTION_TEST_CADDY`，并等待其它 Windows 候选验收退出，再运行 `python3 -m unittest discover -s dev/release -p 'test_*.py'`。原生工具链用例会取得同一验收锁，不能与在途发布同时启动后又把等待误报为测试失败。
+改动流程时同步本页、入口和对应回归。入口的定向检查为 `python3 -m unittest discover -s dev/release -p 'test_release_entry.py'`。发布机用户管理器的隔离回归为 `REDUCTION_TEST_USER_SYSTEMD=1 python3 -m unittest discover -s dev/release -p 'test_prepare_run.py'`；该用例只启动临时夹具 checkout 的一次性用户服务。整套发布回归需要先按[下载隔离验证](release-downloads.md#隔离验证)设置 `REDUCTION_TEST_CADDY`，并等待其它 Windows 候选验收退出，再运行 `python3 -m unittest discover -s dev/release -p 'test_*.py'`。原生工具链用例会取得同一验收锁，不能与在途发布同时启动后又把等待误报为测试失败。
 
 缺少 Caddy、Windows 或验收锁仍被占用时，明确记录受限的检查项；不能报告整套通过。文档按[网页预览与检查](../README.md#检查文档)验证。测试应证明缺少候选、候选漂移、错误清单和阶段失败不能被报告成成功。

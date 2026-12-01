@@ -28,9 +28,12 @@ class ReleaseEntryTest(unittest.TestCase):
             (self.root / name).mkdir(parents=True)
         self.entry = self.root / "dev/release/release.sh"
         shutil.copyfile(Path(__file__).with_name("release.sh"), self.entry)
+        for name in ("prepare_run.py","release_state.py"):
+            shutil.copyfile(Path(__file__).with_name(name), self.entry.parent / name)
         (self.root / "dev/build/env.sh").write_text("# Fixture: no machine configuration.\n")
         (self.root / "dev/local/keystore.properties").write_text("fixture only\n")
         self.state = self.work / "home/.local/state/reduction/channels"
+        self.state.mkdir(parents=True,mode=0o700)
         self.calls = self.work / "calls.jsonl"
         self.public = self.work / "public-manifest.json"
         self.manifest = {"versionName": self.version, "versionCode": 123, "sha256": "b" * 64,

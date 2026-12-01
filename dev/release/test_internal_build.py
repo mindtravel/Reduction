@@ -640,6 +640,62 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
             self.assertEqual(windows_calls, windows.call_count)
             self.assertEqual(second, json.loads(current.read_text()))
 
+    def test_abrupt_exit_resumes_frozen_source_and_rejects_a_damaged_checkpoint(self):
+        # This worker exits in the real process after archive commit, without a Python finally.
+        import multiprocessing
+        context = multiprocessing.get_context("fork")
+        def interrupted():
+            with patch.object(builder, "materialize_inputs", return_value={}), \
+                    patch.object(builder, "gradle", side_effect=lambda *args: os._exit(23)):
+                builder.build_internal(self.repo, self.state)
+        worker = context.Process(target=interrupted)
+        worker.start()
+        try:
+            worker.join(15)
+            self.assertEqual(worker.exitcode, 23)
+        finally:
+            if worker.is_alive():
+                worker.kill()
+                worker.join()
+        previous, = builder.pending_internal(self.state)
+        self.assertFalse(previous["workerRunning"])
+        self.assertEqual(previous["workerPid"], worker.pid)
+        self.assertEqual(previous["phase"], "gradle")
+        self.write("shared/application/src/main/A.kt", "edited after interruption")
+        internal = self.state / "internal"
+        archive, = internal.glob(".frozen-*/source.tar")
+        original = archive.read_bytes()
+        archive.write_bytes(original + b"damaged")
+        with self.assertRaisesRegex(ValueError, "frozen source archive changed"):
+            builder.build_internal(self.repo, self.state)
+        archive.write_bytes(original)
+        manifest = archive.parent / "inputs.json"
+        manifest_bytes = manifest.read_bytes()
+        manifest.write_text("{}")
+        with self.assertRaisesRegex(ValueError, "checkpoint inventory changed"):
+            builder.build_internal(self.repo, self.state)
+        manifest.write_bytes(manifest_bytes)
+
+        def check_recovered(snapshot, *args):
+            self.assertEqual((snapshot / "shared/application/src/main/A.kt").read_text(), "before\n")
+            recovered, = builder.pending_internal(self.state)
+            self.assertEqual(recovered["candidate"], previous["candidate"])
+            self.assertEqual(recovered["firstWorkerPid"], worker.pid)
+            self.assertNotEqual(recovered["runReceipt"], previous["runReceipt"])
+            self.assertTrue(recovered["workerRunning"])
+            raise subprocess.CalledProcessError(29, "fixture")
+        with patch.object(builder, "materialize_inputs", return_value={}), \
+                patch.object(builder, "gradle", side_effect=check_recovered), \
+                self.assertRaises(subprocess.CalledProcessError):
+            builder.build_internal(self.repo, self.state)
+        self.assertEqual(builder.pending_internal(self.state), [])
+        self.assertEqual(json.loads(Path(previous["runReceipt"]).read_bytes())["outcome"], "interrupted")
+        runs = [json.loads(path.read_bytes()) for path in (internal/"build-runs"/previous["candidate"]).glob("*/run.json")]
+        failed, = [row for row in runs if row["outcome"] == "failed"]
+        self.assertEqual(failed["exitCode"], 29)
+        self.assertTrue(Path(failed["log"]).samefile(internal / "last-build.log"))
+        self.assertFalse(Path(previous["log"]).samefile(internal / "last-build.log"))
+
     def test_materialize_uses_recipe_checksums_and_isolates_unpack(self):
         import io
         import re

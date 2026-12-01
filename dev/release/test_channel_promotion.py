@@ -553,6 +553,22 @@ class ChannelPromotion(unittest.TestCase):
                 transport.assert_not_called()
                 self.assertFalse(state.exists())
 
+    def test_reuse_checks_the_bytes_of_a_modern_seal(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            host = TestHost("beta")
+            folder = candidate(root, host)
+            seal = json.loads((folder/"seal.json").read_bytes())
+            raw = (folder/"manifest.json").read_bytes()
+            manifest = json.loads(raw)
+            seal["publication"] = publication_manifest(host, folder, raw, manifest, seal)
+            save(folder / "seal.json", seal)
+            apk = folder / manifest["apk"]
+            original = apk.read_bytes()
+            apk.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+            with patch.object(channels, "STATE", root), self.assertRaisesRegex(ValueError, "Candidate bytes changed"):
+                channels.prepare_candidate(host, seal["version"], seal["candidate"])
+
     def test_existing_seal_keeps_its_version_code(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
