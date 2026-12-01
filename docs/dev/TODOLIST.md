@@ -53,6 +53,7 @@ DSH-01 的接入点、状态图及待验证的原生启动限制见 [DSH Harness
 - [x] **DEV-09 电脑上的手机模拟测试与 Mika。** 独立 Android 15 模拟器的冷启动复跑已核对设备身份与 APK 摘要。Reduction 通过实际工具注册表和 Mika 完成打开应用、输入并保存、重开读回和应用内返回。取消、停用插件与设备离线都读回了预期状态。 [模拟器入口](../../dev/checks/platform/android/android-debug.md#mika-模拟器验收)
 - [x] **DEV-10 OpenCode 与 Hermes。** 用开发版的 DeepSeek 配置分别运行真实 OpenCode 和 Hermes。用隔离目录和普通文本任务验证模型响应、获准文件读取和结果回到调用入口。每个插件分别记录版本、模型、目标服务、工具调用和终态。测试插件关闭或凭据不可用时的明确反馈，覆盖已有 OpenCode 会话的独立性。 OpenCode 1.19.5 从 Reduction 调用入口、Hermes v0.23.5 从独立开发 CLI 使用 `deepseek-flash` 完成授权文件读取、回传及会话续接。缺少凭据和停用工具的回执见 `dev10-11-20261202-025837/summary.json`。Windows 冻结源码复验确认 OpenCode 停用时终止运行，工单计数为零，回执见 `prompt-migration-20261202/opencode-entry-post-layout.log`。 [OpenCode Harness](../plugin/harness/opencode.md)
 - [ ] **DEV-11 开发版与发行版模型配置隔离。** 开发版从 OpenCode 当前使用的 DeepSeek 配置取得开发凭据，并在授权的开发进程内复用，包括模拟器联调、Mika 所用的模型和 Hermes。发行版继续使用各自已保存的设置。借助独立配置或进程内注入实现，密钥禁止进源码、提交、APK、日志及回执。使用不同的测试值验证各自读取、重开、缺失凭据时行为及不互相写入，再用真实开发凭据验证模型服务响应。
+  - Windows 三项 JVM 回归覆盖开发凭据优先级、发行身份、缺失和双库重开，见 `prompt-migration-20261202/desktop-development-credential-precedence-replay.log`。Android 实机模拟器检查用合成响应核对回环绑定、重开及解除后的保存值，见 `dev11-emulator-20261202/summary.json`。Mika 在同一隔离模拟器用真实 OpenCode 开发凭据读回 QA Notes 的标题和保存按钮，九次 `deepseek-flash` 调用均为 HTTP 200，见 `dev10-11-20261202-025837/mika-deepseek-smoke-7b5893ac/result.json`。Android Reduction 应用的真实上游响应仍待复验。
 
 ## 5. Assistant 提示词版本与体验测试
 
