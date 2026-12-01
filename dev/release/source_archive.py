@@ -69,6 +69,8 @@ ROOT_FILES = {
     "docs/plugin/harness/agent-company/superagent-tools.md",
     "docs/platform/windows/superagent-workspaces.md",
     "docs/platform/android/assistant-workspaces.md",
+    "docs/plugin/standard/tasks/superagent-workspace-ui.md",
+    "docs/plugin/standard/tasks/superagent-management.md",
     "docs/platform/android/update.md", "docs/platform/windows/microphone.md", "docs/platform/windows/pen-annotation.md",
     "docs/overview/task-originals.md", "docs/device/android/update.md", "docs/device/windows/pen-annotation.md",
     "docs/device/windows/microphone.md",
