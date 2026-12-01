@@ -406,7 +406,8 @@ def web_asset_sources(hashes):
         if (not isinstance(name, str) or name.startswith("/") or ".." in name.split("/")
                 or "\\" in name or ":" in name or name in result):
             raise ValueError("Invalid or duplicate compiled Web URL")
-        if source not in hashes:
+        panel_build = "dev/build/superagent-client/build.mjs" in hashes and name.startswith("superagent-panel/") and source == "build/generated/" + name
+        if source not in hashes and not panel_build:
             raise ValueError(f"Compiled Web source is not recorded: {source}")
         result[name] = row
     return result
@@ -524,6 +525,8 @@ def bundle_cards(bundle, node, source, jar):
             declaration = asset_sources.get(name)
             if not declaration or declaration.get("template"):
                 raise ValueError(f"Renderer asset requires one recorded source: {name}")
+            if declaration["source"] not in hashes:
+                raise ValueError(f"Renderer source is not recorded: {declaration['source']}")
             content = classpath_asset(bundle / "lib", name, "ui.jar", hashes[declaration["source"]])
         else:
             content = jar.read(name)
