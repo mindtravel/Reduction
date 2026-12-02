@@ -18,9 +18,9 @@ class TaskHarnessOwner<K : Any, H : AutoCloseable>(
 
     fun currentOrNull(): H? = ready?.harness
 
-    fun current(): H = currentOrNull() ?: throw (failure ?: IllegalStateException("任务 Harness 正在切换或尚未就绪"))
+    fun current(): H = currentOrNull() ?: throw (failure ?: IllegalStateException("任务助手正在启动，请稍等"))
     fun activeKind(): K? = ready?.kind
-    fun activation(): String = ready?.activation ?: throw (failure ?: IllegalStateException("任务 Harness 尚未就绪"))
+    fun activation(): String = ready?.activation ?: throw (failure ?: IllegalStateException("任务助手正在启动，请稍等"))
 
     fun isCurrent(harness: H): Boolean = ready?.harness === harness
 

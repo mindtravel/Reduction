@@ -171,6 +171,11 @@ const split = await page.evaluate(async () => {
   document.documentElement.classList.add('desktop-client');
   window.dispatchEvent(new Event('resize'));
   await wait(120);
+  // The phone steps above left the cards tab showing; a computer keeps one page until asked to split.
+  const opensUnsplit = document.querySelector('.app').classList.contains('panes-single')
+    && hidden('streamPage') !== hidden('cardsPage');
+  document.getElementById('paneToggle').click();
+  await wait(120);
   const draft = document.getElementById('textInput');
   const safe = (() => {
     const probe = document.createElement('div');
@@ -220,6 +225,9 @@ const split = await page.evaluate(async () => {
   draft.dispatchEvent(new Event('input', { bubbles: true }));
   document.getElementById('paneToggle').click();
   await wait(100);
+  const foldedToConversation = !hidden('streamPage') && hidden('cardsPage');
+  document.getElementById('tabCards').click();
+  await wait(100);
   const cardsOnly = measure('cards-only');
   openCard();
   await wait(150);
@@ -249,7 +257,7 @@ const split = await page.evaluate(async () => {
   window.dispatchEvent(new Event('resize'));
   await wait(120);
   const restored = measure('restored');
-  return { alone, withCard, cardsOnly, cardsCard, cardsEditing, cardsEditingShown,
+  return { opensUnsplit, foldedToConversation, alone, withCard, cardsOnly, cardsCard, cardsEditing, cardsEditingShown,
     splitAgain, sent, afterSend, editing, editingShown, keyboard, restored };
 });
 
@@ -257,9 +265,11 @@ const checks = {
   ...result,
   phoneStream: phone.stream.atBottom && phone.stream.uncovered && phone.stream.draft === '跨页草稿',
   phoneCards: phone.cards.atBottom && phone.cards.uncovered && phone.cards.draft === '跨页草稿',
+  opensUnsplit: split.opensUnsplit,
+  foldedToConversation: split.foldedToConversation,
   split: split.alone.atBottom && split.alone.uncovered && split.alone.app.includes('panes-split'),
   splitCard: split.withCard.atBottom && split.withCard.uncovered && split.withCard.draft === '跨页草稿',
-  cardsOnly: split.cardsOnly.atBottom && split.cardsOnly.uncovered && split.cardsOnly.app.includes('panes-cards'),
+  cardsOnly: split.cardsOnly.atBottom && split.cardsOnly.uncovered && split.cardsOnly.app.includes('panes-single'),
   cardsCard: split.cardsCard.atBottom && split.cardsCard.uncovered && split.cardsCard.draft === '跨页草稿',
   cardsEditing: split.cardsEditing.atBottom && split.cardsEditing.uncovered && split.cardsEditingShown && split.cardsEditing.draft === '跨页草稿',
   splitAgain: split.splitAgain.atBottom && split.splitAgain.draft === '跨页草稿',

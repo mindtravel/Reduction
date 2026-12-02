@@ -49,7 +49,7 @@ module.exports = async function verifyTableClick(host, post) {
       for (const selector of ['td','p']) {
         const page = await browser.newPage({viewport:{width,height:850}});
         try {
-          if (cardsOnly) await page.addInitScript(() => localStorage.setItem('reduction.desktopPanes','cards'));
+          if (!cardsOnly) await page.addInitScript(() => localStorage.setItem('reduction.desktopPanes','split'));
           await page.goto(host+'/?view=card&card='+encodeURIComponent(name));
           const owner=page.locator('iframe.card-html-frame:visible').first();
           const field=page.frameLocator('iframe.card-html-frame:visible').first().locator(selector+' [data-reduction-field]').first();

@@ -29,7 +29,8 @@ html.desktop-client #settingsSheet {
   padding-bottom: 0;
 }
 
-/* The session split across the window: the conversation on the left, the cards on the right.
+/* A computer opens on the conversation alone. On request the session splits across the window:
+   the conversation on the left, the cards on the right.
    Two readable columns need 900 pixels; below that the ordinary one-page layout is kept. */
 @media (min-width: 900px) {
   html.desktop-client #paneToggle { display:inline-flex; }
@@ -53,8 +54,7 @@ html.desktop-client #settingsSheet {
   html.desktop-client .app.panes-split .card-list { padding-inline: 24px; }
   html.desktop-client .app.panes-split .bubble { max-width: 82%; }
 }
-html.desktop-client .app.panes-cards { max-width: 1160px; }
-html.desktop-client .app:is(.panes-cards,.panes-single):has(#cardPage:not(.hidden)) { max-width:none; }
+html.desktop-client .app.panes-single:has(#cardPage:not(.hidden)) { max-width:none; }
 .in-panel #cardLivePreview { max-width:none; }
 /* What only a phone can do. */
 #pcBtn, #pcPill, #cardFloat { display: none !important; }

@@ -473,7 +473,7 @@ async function readTaskHarness() {
     const value = await updateTaskHarness({});
     select.replaceChildren(...value.providers.map(({id, label}) => new Option(label, id)));
     select.value = value.kind;
-    status.textContent = value.active ? '' : '所选 Harness 尚未就绪';
+    status.textContent = value.active ? '' : '所选任务助手还没启动好';
   } catch (error) {
     status.textContent = error.message;
   } finally {

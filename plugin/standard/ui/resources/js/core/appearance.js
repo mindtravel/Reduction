@@ -546,7 +546,7 @@ const EN = {
   '好的': 'OK',
   '完成': 'Done',
   '对话和卡片分屏显示': 'Show conversation and cards side by side',
-  '对话暂时收起，只看卡片队列': 'Hide the conversation and show only the card queue',
+  '收起卡片，只看对话': 'Fold the cards away and show only the conversation',
   '导出失败': 'Export failed',
   '工具失败，继续回答…': 'Tool failed; continuing…',
   '工具完成，继续回答…': 'Tool finished; continuing…',

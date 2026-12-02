@@ -130,42 +130,40 @@ export function whenPanesChanged(told) {
 
 const PANE_CHOICE_KEY = 'reduction.desktopPanes';
 const PANE_SPLIT_MIN = 900;
-let paneChoice = 'split';
+let paneChoice = 'single';
 let appliedPaneLayout = null;
 
 function isDesktopClient() {
   return document.documentElement.classList.contains('desktop-client');
 }
 
-/** 'single' is the ordinary tabs; 'split' is conversation beside cards; 'cards' is cards alone. */
+/** 'single' is the ordinary tabs, the conversation first; 'split' is the conversation beside the cards. */
 export function effectivePaneLayout() {
-  if (!isDesktopClient()) return 'single';
-  if (paneChoice === 'cards') return 'cards';
+  if (!isDesktopClient() || paneChoice !== 'split') return 'single';
   return window.matchMedia(`(min-width: ${PANE_SPLIT_MIN}px)`).matches ? 'split' : 'single';
 }
 
-/** Whether the cards page belongs on screen, either beside the conversation or on its own. */
+/** Whether the cards page belongs on screen, either beside the conversation or as the shown tab. */
 export function cardPaneActive() {
   return effectivePaneLayout() !== 'single' || state.page === 'cards';
 }
 
 function paintPaneButton() {
   if (!els.paneToggle) return;
-  const alone = effectivePaneLayout() === 'cards';
-  els.paneToggle.title = alone ? '对话和卡片分屏显示' : '对话暂时收起，只看卡片队列';
+  const split = paneChoice === 'split';
+  els.paneToggle.title = split ? '收起卡片，只看对话' : '对话和卡片分屏显示';
   els.paneToggle.setAttribute('aria-label', els.paneToggle.title);
-  els.paneToggle.setAttribute('aria-pressed', alone ? 'true' : 'false');
+  els.paneToggle.setAttribute('aria-pressed', split ? 'true' : 'false');
 }
 
 function paintPages() {
   const layout = effectivePaneLayout();
   const split = layout === 'split';
-  const cardsOnly = layout === 'cards';
   const cards = state.page === 'cards';
-  els.streamPage.classList.toggle('hidden', !split && (cards || cardsOnly));
-  if (!split && !cardsOnly) els.cardsPage.classList.toggle('hidden', !cards);
-  els.tabStream.classList.toggle('active', !cards && !cardsOnly);
-  els.tabCards.classList.toggle('active', cards || cardsOnly);
+  els.streamPage.classList.toggle('hidden', !split && cards);
+  if (!split) els.cardsPage.classList.toggle('hidden', !cards);
+  els.tabStream.classList.toggle('active', !cards);
+  els.tabCards.classList.toggle('active', cards);
 
 }
 
@@ -177,11 +175,9 @@ export function applyPanes() {
   const app = document.querySelector('.app');
   if (app) {
     app.classList.toggle('panes-split', layout === 'split');
-    app.classList.toggle('panes-cards', layout === 'cards');
     app.classList.toggle('panes-single', layout === 'single');
   }
-  if (layout === 'cards') state.page = 'cards';
-  else if (changed) state.page = localStorage.getItem('reduction.lastPage') === 'cards' ? 'cards' : 'stream';
+  if (changed) state.page = localStorage.getItem('reduction.lastPage') === 'cards' ? 'cards' : 'stream';
   paintPages();
   paintPaneButton();
   if (changed && onPanesChanged) onPanesChanged(layout, changed);
@@ -256,7 +252,7 @@ export function initViewport() {
 export function initPanes() {
   try {
     const saved = localStorage.getItem(PANE_CHOICE_KEY);
-    if (saved === 'cards' || saved === 'split') paneChoice = saved;
+    if (saved === 'split') paneChoice = saved;
   } catch (_) {}
   applyPanes();
   window.addEventListener('resize', applyPanes);
@@ -265,18 +261,20 @@ export function initPanes() {
 }
 
 export function setPaneChoice(choice) {
-  paneChoice = choice === 'cards' ? 'cards' : 'split';
+  paneChoice = choice === 'split' ? 'split' : 'single';
   try { localStorage.setItem(PANE_CHOICE_KEY, paneChoice); } catch (_) {}
   applyPanes();
 }
 
 export function togglePanes() {
-  setPaneChoice(effectivePaneLayout() === 'cards' ? 'split' : 'cards');
+  const split = paneChoice !== 'split';
+  setPaneChoice(split ? 'split' : 'single');
+  if (!split) showPage('stream');
 }
 
 /** Shows one of the two pages: 'stream', what is being said, or 'cards', what is kept. */
 export function showPage(name) {
-  state.page = effectivePaneLayout() === 'cards' || name === 'cards' ? 'cards' : 'stream';
+  state.page = name === 'cards' ? 'cards' : 'stream';
   localStorage.setItem('reduction.lastPage',state.page);
   paintPages();
   if (onPageShown) onPageShown();

@@ -123,7 +123,7 @@ export function mountHtml(target, html, ready, cardName = '', {scrollTables = tr
       bindCardTextSize(doc);
       if(target.closest('#cardPage')){
         const app=target.closest('.app');
-        const width=()=>{doc.documentElement.dataset.readerWidth=app?.classList.contains('panes-cards')?'wide':'normal';};
+        const width=()=>{doc.documentElement.dataset.readerWidth=app?.classList.contains('panes-single')&&document.documentElement.classList.contains('desktop-client')?'wide':'normal';};
         width();
         const observer=new MutationObserver(()=>{if(frame.isConnected)width();else observer.disconnect();});
         if(app)observer.observe(app,{attributes:true,attributeFilter:['class']});

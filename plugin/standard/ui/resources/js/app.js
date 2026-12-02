@@ -468,7 +468,6 @@ document.getElementById('pcPair').addEventListener('click', pc.pairHost);
 ui.els.pcCopyKey.addEventListener('click', pc.copyPublicKey);
 ui.els.pcRunCommand.addEventListener('click', pc.runPcCommand);
 ui.els.tabStream.addEventListener('click', () => {
-  if (ui.effectivePaneLayout() === 'cards') ui.setPaneChoice('split');
   ui.showPage('stream');
   ui.scrollToBottom(true, 'smooth');
 });

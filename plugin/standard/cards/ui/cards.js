@@ -31,14 +31,10 @@ import * as ui from '../../ui/ui.js';
 /** The review card for to-dos: written by the program, drawn by the page from the memo plugin. */
 const PLAN_CARD = '计划';
 
-/** The cards-alone pane's way back is the split mark alone; its name stays on the button for reading aloud. */
-
 /** What the open card page is doing: 'closed', 'read', 'edit', 'new' or 'source'. */
 let mode = 'closed';
 let sourceView = null;
 let disposeSource;
-// The computer's cards-alone view shows the queue even when a card was open in the split view.
-let queueOnly = false;
 const OPEN_CARD_KEY = 'reduction.openCard';
 const PAGE_KEY = 'reduction.lastPage';
 
@@ -295,17 +291,15 @@ function show(next) {
   const editing = mode === 'edit' || mode === 'new';
   // An open card takes the place of the list under the tabs; the tabs, and the way back to speech, stay.
   // On a computer the same card sits in its own pane while the conversation stays in the other.
-  const alone = queueOnly && ui.effectivePaneLayout() === 'cards';
   const open_ = mode !== 'closed';
   const source = mode === 'source';
   const pane = ui.cardPaneActive();
-  ui.els.cardPage.classList.toggle('hidden', alone || !open_ || !pane);
-  ui.els.cardsPage.classList.toggle('hidden', alone ? !pane : (open_ || !pane));
-  document.getElementById('cardCrumbs').classList.toggle('hidden', alone || !open_ || !pane);
-  if (alone) refreshListIfNeeded();
+  ui.els.cardPage.classList.toggle('hidden', !open_ || !pane);
+  ui.els.cardsPage.classList.toggle('hidden', open_ || !pane);
+  document.getElementById('cardCrumbs').classList.toggle('hidden', !open_ || !pane);
   if (open_) document.getElementById('cardCrumbs').scrollLeft = 1e6;
   const plan = state.cardName === PLAN_CARD && mode === 'read';
-  const ledger = mode === 'read' && state.cardName === LEDGER_CARD && !alone && pane;
+  const ledger = mode === 'read' && state.cardName === LEDGER_CARD && pane;
   const liveLedger = setLedgerView(ledger);
   ui.els.cardPlan.classList.toggle('hidden', !plan);
   ui.els.cardBody.classList.toggle('hidden', source ? false : (plan || liveLedger));
@@ -350,7 +344,7 @@ function show(next) {
 
 function renderOpenCard() {
   setTitle(state.cardName);
-  if (state.cardName === LEDGER_CARD && setLedgerView(ui.cardPaneActive() && !(queueOnly && ui.effectivePaneLayout() === 'cards'))) return;
+  if (state.cardName === LEDGER_CARD && setLedgerView(ui.cardPaneActive())) return;
   if (state.cardName === PLAN_CARD) {
     renderPlan();
     return;
@@ -835,7 +829,6 @@ export function openDocument(reference, options = {}) {
     if (!view) return false;
     sourceView = view;
     state.cardName = '';
-    queueOnly = false;
     show('source');
     renderSourceView();
     if (activatePage) ui.showPage('cards');
@@ -856,7 +849,6 @@ export function openDocument(reference, options = {}) {
     ui.toast('找不到这张卡片');
     return false;
   }
-  queueOnly = false;
   state.cardName = name;
   show('read');
   renderOpenCard();
@@ -1302,13 +1294,8 @@ export function onPage() {
   show(mode);
 }
 
-/** The computer changed between the split view and the cards-alone view. */
-export function onPanesChanged(layout, changed) {
-  if (layout === 'cards') {
-    if (changed) queueOnly = true;
-  } else {
-    queueOnly = false;
-  }
+/** The computer opened or folded the cards pane beside the conversation. */
+export function onPanesChanged() {
   show(mode);
 }
 
