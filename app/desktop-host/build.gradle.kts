@@ -42,7 +42,7 @@ dependencies {
     implementation(project(":plugin:tool:calculator"))
     implementation(project(":plugin:harness:superagent:host"))
     implementation(project(":plugin:harness:legacy:host"))
-    implementation(project(":plugin:harness:opencode"))
+    runtimeOnly(project(":plugin:harness:opencode"))
     runtimeOnly(project(":plugin:device:mika"))
     compileOnly("androidx.annotation:annotation-jvm:1.8.1")
     implementation("org.xerial:sqlite-jdbc:3.46.1.3")

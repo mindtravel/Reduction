@@ -1,6 +1,10 @@
 package com.mindtravel.reduction.desktop
 
 import com.mindtravel.reduction.runtime.platform.PlatformProcesses
+import com.mindtravel.reduction.runtime.platform.SideHarness
+import com.mindtravel.reduction.runtime.platform.SideHarnessContext
+import com.mindtravel.reduction.runtime.platform.SideHarnessFactory
+import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
 import com.mindtravel.reduction.runtime.desktop.DesktopDefaults
 import com.mindtravel.reduction.runtime.permissions.OpenCodeSettings
 import com.mindtravel.reduction.core.tool.ChatTool
@@ -22,7 +26,9 @@ class OpenCodeHarness(
     private val enabled: () -> Boolean,
     private val privateRoots: List<File> = emptyList(),
     private val platform: PlatformProcesses
-) {
+) : SideHarness {
+    override val id = "opencode"
+
     private val directories = OpenCodeDirectories(data, privateRoots, platform)
     private val root = directories.root
     private val driver by lazy {
@@ -30,7 +36,7 @@ class OpenCodeHarness(
             .bufferedReader(Charsets.UTF_8).use { it.readText() }
     }
 
-    fun tools(): List<ChatTool> = listOf(object : ChatTool {
+    override fun tools(): List<ChatTool> = listOf(object : ChatTool {
         override val spec = ToolSpec("opencode",
             "在独立 OpenCode 会话中执行任务。start 返回运行编号，status 分页读取结果，stop 停止该运行。" +
                 "OpenCode 使用自己的模型和登录。默认使用软件内部工作区，外部目录须来自宿主授权，write 默认 false。", listOf(
@@ -92,12 +98,12 @@ class OpenCodeHarness(
         if (needsSupervisor) invoke(JSONObject().put("action", "stop_all"))
     }
 
-    fun <T> updatePermissions(current: OpenCodeSettings, proposed: OpenCodeSettings, save: () -> T): T = synchronized(this) {
+    override fun <T> updatePermissions(current: WorkspaceDirectoryGrants, proposed: WorkspaceDirectoryGrants, save: () -> T): T = synchronized(this) {
         if (current.agentDirectories != proposed.agentDirectories) stopAll()
         save()
     }
 
-    fun <T> changePermissions(change: () -> T): T = synchronized(this) {
+    override fun <T> changePermissions(change: () -> T): T = synchronized(this) {
         stopAll()
         change()
     }
@@ -125,4 +131,12 @@ class OpenCodeHarness(
             if (process.isAlive) process.destroyForcibly()
         }
     }
+}
+
+/** Registered in META-INF/services so the desktop host loads OpenCode without naming it. */
+class OpenCodeHarnessFactory : SideHarnessFactory {
+    override fun create(context: SideHarnessContext): SideHarness = OpenCodeHarness(
+        context.data,
+        { context.grants() as? OpenCodeSettings ?: error("OpenCode needs host settings that carry its session") },
+        { context.enabled("opencode") }, context.privateRoots, context.platform)
 }

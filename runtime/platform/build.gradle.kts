@@ -12,6 +12,7 @@ kotlin {
 dependencies {
     api(project(":runtime:api"))
     api(project(":runtime:workspace"))
+    api(project(":runtime:loading"))
     compileOnly("org.json:json:20240303")
 }
 

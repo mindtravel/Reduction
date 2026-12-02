@@ -13,7 +13,6 @@ import com.mindtravel.reduction.card.tools.workspace.WorkspaceCardTools
 
 import com.mindtravel.reduction.card.tools.workspace.CardFiles
 
-import com.mindtravel.reduction.desktop.OpenCodeHarness
 
 
 import com.mindtravel.reduction.workspace.tools.*
@@ -251,7 +250,10 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         privacy = publicCardPrivacy
     )
     private val cardSources = CardSources(File(configDir, "card-sources.json"))
-    private val openCodeHarness = OpenCodeHarness(data, settings::load, { toolPlugins.permits("opencode") }, listOf(data, configDir), company)
+    /** Optional harnesses on the classpath. The host knows them only through the SideHarness contract. */
+    private val sideHarnesses = java.util.ServiceLoader.load(com.mindtravel.reduction.runtime.platform.SideHarnessFactory::class.java, javaClass.classLoader)
+        .map { it.create(com.mindtravel.reduction.runtime.platform.SideHarnessContext(data, listOf(data, configDir), company, settings::load, toolPlugins::permits)) }
+        .also { installed -> require(installed.map { it.id }.distinct().size == installed.size) { "重复的 Harness 插件" } }
     private val cardFiles = CardFiles(company, cards, File(data, "exports"), publicCardPrivacy)
     private val pdfTranslation = PdfTranslation(cardSessions, settings::load)
     private val historyRepository = HistoryRepository(personalStore, File(data, "chat_history.json.context"))
@@ -448,7 +450,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             val native = harness.bindAssistant(origin, turn, access, source)
             com.mindtravel.reduction.standard.chat.conversation.AssistantTurnCapabilities(
                 extensions = (if (usesSuperAgent()) emptyList() else assistantToolBinding(AssistantToolExposure.LOCAL).tools) +
-                    if (toolPlugins.permits("opencode")) openCodeHarness.tools().map(toolPlugins::guard) else emptyList(),
+                    sideHarnesses.filter { toolPlugins.permits(it.id) }.flatMap { it.tools().map(toolPlugins::guard) },
                 recordQuestion = { prompt, request ->
                     if (pendingQuestion == null) recordSpokenQuestion("", turn, prompt, emptyList(), request)
                 },
@@ -759,7 +761,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             annotationReaders = annotationReaders, annotations = annotations, diagnosticLog = diagnosticLog,
             conversation = conversation, toolPlugins = toolPlugins, activeHarness = { workspaces }, microphones = microphones,
             captures = captures, settings = settings, speech = speech, codexProvider = { codex },
-            routingGateway = routingGateway, cardSources = cardSources, openCodeHarness = openCodeHarness,
+            routingGateway = routingGateway, cardSources = cardSources, sideHarnesses = sideHarnesses,
             integrationConfig = integrationConfig, phoneAssistant = phoneAssistant, chat = chat,
             cards = cards, cardFiles = cardFiles, personalStore = personalStore,
             workspaceTask = { action, args -> workspaceTask(action, args, pairedPhone = false)?.toString() },
@@ -778,9 +780,8 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             committed = settings.save(proposed, current, context, beforeCommit)
         }
         val harness = workspacesOwner.currentOrNull()
-        openCodeHarness.updatePermissions(current, proposed) {
-            if (harness == null) save() else harness.updatePermissions(current, proposed, ::save)
-        }
+        val saveThroughHarness: () -> Unit = { if (harness == null) save() else harness.updatePermissions(current, proposed, ::save) }
+        sideHarnesses.fold(saveThroughHarness) { next, side -> { side.updatePermissions(current, proposed, next) } }()
         harness?.refresh()
         chat.cancelUnauthorized()
         scope.launch { if (harness != null && workspacesOwner.isCurrent(harness)) harness.deliverQueuedAnswers() }
