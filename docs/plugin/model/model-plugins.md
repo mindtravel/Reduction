@@ -33,4 +33,4 @@ flowchart LR
 
 1. 建 `plugin/model/<id>/`，实现 `ModelPlugin`，登记到 `META-INF/services`。
 2. 在 `dev/release/config/model-plugins.json` 加提供方和型号。
-3. 两个宿主各加一行 `runtimeOnly`。宿主源码不引用插件的类。
+3. 两个宿主各加一行 `runtimeOnly`，并在 `dev/release/config/products.json` 对应产品下登记。宿主源码不引用插件的类。

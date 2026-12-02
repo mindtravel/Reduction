@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "note": "Which plugins each product ships. dev/checks/support/check-products.mjs keeps this in step with the hosts' build files.",
+  "libraries": ["model/support", "tool/support", "harness/shared"],
+  "products": {
+    "desktop": {
+      "build": "app/desktop-host/build.gradle.kts",
+      "plugins": {
+        "harness": ["superagent", "opencode", "legacy"],
+        "model": ["deepseek", "chatgpt", "chatgpt-dot"],
+        "tool": ["calculator", "github", "search", "article", "workspace", "zhihu", "wechat", "email"],
+        "device": ["desktop-capture", "mika"],
+        "standard": ["agent-company", "cards", "chat", "settings", "tasks", "ui", "voice"],
+        "skill": ["skill"]
+      }
+    },
+    "android": {
+      "build": "platform/android/build.gradle.kts",
+      "plugins": {
+        "harness": ["legacy"],
+        "model": ["deepseek", "chatgpt", "chatgpt-dot"],
+        "standard": ["cards", "chat", "settings", "tasks", "voice"]
+      }
+    }
+  },
+  "skins": ["black_minimal", "white_minimal", "handwritten_letter"]
+}

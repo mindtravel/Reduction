@@ -15,7 +15,7 @@
     "test:frontend": "node integration/frontend-journey.mjs",
     "test:phone-connection": "node plugin/standard/ui/phone-connection-contract.mjs",
     "test:desktop-phone-qr": "node integration/desktop-phone-qr-contract.mjs",
-    "test:layout": "node support/check-layout.mjs && node --test support/repository.test.mjs support/check-layout.test.mjs",
+    "test:layout": "node support/check-layout.mjs && node support/check-products.mjs && node --test support/repository.test.mjs support/check-layout.test.mjs support/check-products.test.mjs",
     "test:shared-model-settings": "node plugin/standard/settings/shared-model-settings-ui.mjs",
     "test:plugin-pages": "node plugin/standard/ui/plugin-pages-contract.mjs",
     "test:chat-resilience": "node plugin/standard/ui/chat-resilience-contract.mjs",
