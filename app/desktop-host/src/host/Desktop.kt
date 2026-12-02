@@ -16,8 +16,8 @@ import com.mindtravel.reduction.app.desktophost.http.DesktopHttpRoutes
 import com.mindtravel.reduction.app.desktophost.http.PageLink
 import com.mindtravel.reduction.app.desktophost.main
 import com.mindtravel.reduction.app.desktophost.pairing.PhoneAssistantEndpoint
-import com.mindtravel.reduction.app.desktophost.transport.DotResponsesHttp
-import com.mindtravel.reduction.app.desktophost.transport.NativeCodexResponses
+import com.mindtravel.reduction.plugin.model.chatgptdot.DotResponsesHttp
+import com.mindtravel.reduction.plugin.model.chatgpt.codex.NativeCodexResponses
 import com.mindtravel.reduction.runtime.permissions.WorkflowRole
 
 import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
@@ -199,7 +199,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
                           diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null): com.mindtravel.reduction.runtime.api.model.ModelTransportResponse {
         return dotHttp.post(integrationConfig.localApi("dot").endpoint, body, cancellation, java.time.Duration.ofSeconds(timeoutSeconds), onDelta, diagnostic)
     }
-    private val codex by lazy { NativeCodexResponses() }
+    private val codex by lazy { NativeCodexResponses { DesktopRuntime.platform.execution.codexExecutable() } }
     private fun modelGateway(dotStreamTimeoutSeconds: Long = 180) = com.mindtravel.reduction.runtime.model.DiagnosticChatGateway(
         com.mindtravel.reduction.runtime.model.RoutingChatGateway.installed(modelPlugins,
             com.mindtravel.reduction.runtime.model.ModelTransports(

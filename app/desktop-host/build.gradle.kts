@@ -34,8 +34,9 @@ dependencies {
     implementation(project(":plugin:standard:settings"))
     implementation(project(":plugin:model:support"))
     runtimeOnly(project(":plugin:model:deepseek"))
-    runtimeOnly(project(":plugin:model:chatgpt"))
-    runtimeOnly(project(":plugin:model:chatgpt-dot"))
+    // The host owns the Codex and Dot connections these two vendors are reached through.
+    implementation(project(":plugin:model:chatgpt"))
+    implementation(project(":plugin:model:chatgpt-dot"))
     implementation(project(":plugin:standard:ui"))
     implementation(project(":plugin:tool:workspace"))
     implementation(project(":app:superagent"))

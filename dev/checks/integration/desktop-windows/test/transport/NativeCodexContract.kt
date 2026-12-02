@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.checks.desktopwindows.transport
 
-import com.mindtravel.reduction.app.desktophost.transport.NativeCodexResponses
-import com.mindtravel.reduction.app.desktophost.transport.codexSampleProcess
+import com.mindtravel.reduction.plugin.model.chatgpt.codex.NativeCodexResponses
+import com.mindtravel.reduction.plugin.model.chatgpt.codex.codexSampleProcess
 import com.mindtravel.reduction.app.desktophost.prepareDesktopSockets
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
@@ -70,7 +70,7 @@ object NativeCodexContract {
             }
             inference.start()
             val provider = NativeCodexResponses("fixture") { wd,seed ->
-                val builder=codexSampleProcess(wd,seed)
+                val builder=codexSampleProcess(wd,seed,args.single())
                 builder.command()[0]=args.single()
                 builder.command().addAll(listOf("-c","model_providers.fixture.name=\"fixture\"","-c",
                     "model_providers.fixture.base_url=\"http://127.0.0.1:"+inference.address.port+"/v1\"",

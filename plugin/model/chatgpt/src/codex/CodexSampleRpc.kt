@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktophost.transport
+package com.mindtravel.reduction.plugin.model.chatgpt.codex
 
 import com.mindtravel.reduction.runtime.api.ApiException
 import com.mindtravel.reduction.runtime.api.CancelSignal
@@ -8,7 +8,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /** One private stdio connection. No requests are sent to the user's running app-server. */
-internal class CodexSampleRpc(private val process: Process) : AutoCloseable {
+class CodexSampleRpc(private val process: Process) : AutoCloseable {
     private val writer = process.outputStream.bufferedWriter(Charsets.UTF_8)
     private val inbox = LinkedBlockingQueue<JSONObject>()
     private val end = JSONObject()

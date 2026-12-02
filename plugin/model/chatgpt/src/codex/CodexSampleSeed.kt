@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktophost.transport
+package com.mindtravel.reduction.plugin.model.chatgpt.codex
 
 import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
@@ -11,7 +11,7 @@ import java.util.UUID
 
 /** A fixed local reply creates the completed source turn required by Codex thread/sample.
  * User text is sent only to the sample. Image inputs need to be present in the source turn. */
-internal class CodexSampleSeed(val imageCount: Int) : AutoCloseable {
+class CodexSampleSeed(val imageCount: Int) : AutoCloseable {
     val capability: String = UUID.randomUUID().toString()
     private val server = HttpServer.create(InetSocketAddress(DesktopDefaults.bindAddress, 0), 0)
     val url = URI("http", null, server.address.address.hostAddress, server.address.port, "/$capability/v1", null, null).toASCIIString()

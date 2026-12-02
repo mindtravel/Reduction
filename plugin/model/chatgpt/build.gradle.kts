@@ -14,6 +14,7 @@ dependencies {
     api(project(":runtime:api"))
     api(project(":runtime:model"))
     api(project(":plugin:model:support"))
+    implementation(project(":logging:diagnostics"))
 
     compileOnly("org.json:json:20240303")
     testImplementation("junit:junit:4.13.2")

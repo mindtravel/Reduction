@@ -9,7 +9,7 @@ import com.mindtravel.reduction.app.desktophost.host.DesktopSettings
 import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 import com.mindtravel.reduction.app.desktophost.host.WorkspaceFolderPicker
 import com.mindtravel.reduction.app.desktophost.pairing.PhoneAssistantEndpoint
-import com.mindtravel.reduction.app.desktophost.transport.NativeCodexResponses
+import com.mindtravel.reduction.plugin.model.chatgpt.codex.NativeCodexResponses
 import com.mindtravel.reduction.runtime.platform.MicrophoneInput
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles

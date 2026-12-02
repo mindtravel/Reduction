@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktophost.transport
+package com.mindtravel.reduction.plugin.model.chatgptdot
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.NetworkException
@@ -17,7 +17,7 @@ import java.time.Duration
 import java.util.concurrent.TimeUnit
 
 /** Owns HTTP resources; model adapters decode the raw body fragments. */
-internal class DotResponsesHttp(private val client: OkHttpClient = OkHttpClient.Builder()
+class DotResponsesHttp(private val client: OkHttpClient = OkHttpClient.Builder()
     .protocols(listOf(Protocol.HTTP_1_1)).followRedirects(false).followSslRedirects(false).readTimeout(0, TimeUnit.SECONDS).build()) {
 
     fun post(endpoint: String, body: ByteArray, cancellation: CancelSignal, timeout: Duration = Duration.ofSeconds(180),

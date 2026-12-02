@@ -1,6 +1,5 @@
-package com.mindtravel.reduction.app.desktophost.transport
+package com.mindtravel.reduction.plugin.model.chatgpt.codex
 
-import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 import com.mindtravel.reduction.runtime.api.ApiException
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.logging.diagnostics.Logs
@@ -14,10 +13,13 @@ import java.nio.file.Files
 import java.util.UUID
 
 /** Codex handles its own login. A side sample is model inference only: its attempted native tool calls are never executed. */
-internal class NativeCodexResponses(
+class NativeCodexResponses(
     private val samplingProvider: String = "openai",
-    private val launch: (File,CodexSampleSeed) -> Process = { work,seed -> codexSampleProcess(work,seed).start() }
+    private val launch: (File,CodexSampleSeed) -> Process
 ) {
+    /** Samples through the Codex program at [executable], which the host's platform locates. */
+    constructor(executable: () -> String) : this(launch = { work,seed -> codexSampleProcess(work,seed,executable()).start() })
+
     fun post(body: ByteArray, cancellation: CancelSignal, diagnostic: DiagnosticSpan? = null): com.mindtravel.reduction.runtime.api.model.ModelTransportResponse {
         cancellation.ensureActive()
         val request = JSONObject(body.toString(Charsets.UTF_8))
@@ -160,8 +162,8 @@ internal class NativeCodexResponses(
     }
 }
 
-internal fun codexSampleProcess(work:File,seed:CodexSampleSeed):ProcessBuilder {
-    val executable = System.getenv("REDUCTION_CODEX_EXE")?.takeIf(String::isNotBlank) ?: DesktopRuntime.platform.execution.codexExecutable()
+fun codexSampleProcess(work:File,seed:CodexSampleSeed,located:String):ProcessBuilder {
+    val executable = System.getenv("REDUCTION_CODEX_EXE")?.takeIf(String::isNotBlank) ?: located
     val builder = ProcessBuilder(executable, "app-server","--stdio",
         "-c","model_provider=\"openai\"",
         "-c","model_providers.reduction_seed.name=ReductionSeed",

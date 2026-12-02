@@ -2,7 +2,7 @@ package com.mindtravel.reduction.checks.desktopwindows.transport
 
 import com.mindtravel.reduction.logging.runtimeadapter.span
 
-import com.mindtravel.reduction.app.desktophost.transport.DotResponsesHttp
+import com.mindtravel.reduction.plugin.model.chatgptdot.DotResponsesHttp
 import com.mindtravel.reduction.app.desktophost.pairing.PhoneDotStreams
 
 import com.mindtravel.reduction.runtime.api.CancelSignal

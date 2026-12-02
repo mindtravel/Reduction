@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.checks.desktopwindows.transport
 
 import com.mindtravel.reduction.checks.desktopwindows.pairing.verifyPhoneControlGrant
-import com.mindtravel.reduction.app.desktophost.transport.DotResponsesHttp
+import com.mindtravel.reduction.plugin.model.chatgptdot.DotResponsesHttp
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.NetworkException
