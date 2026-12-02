@@ -15,7 +15,8 @@ import com.mindtravel.reduction.runtime.loading.tool.CompanyToolPlugins
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceSearchBinding
 import com.mindtravel.reduction.runtime.permissions.WorkspaceOfficeSettings
 import com.mindtravel.reduction.plugin.tool.search.github.PublicRepositoryTool
-import com.mindtravel.reduction.plugin.tool.calculator.CalculatorTool
+import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
+import com.mindtravel.reduction.runtime.loading.plugin.ToolPlugin
 
 /** Business tools supplied by the desktop to any workspace execution engine. */
 internal fun CompanyToolPlugins.registerWorkspaceTools(
@@ -28,7 +29,11 @@ internal fun CompanyToolPlugins.registerWorkspaceTools(
     catalog.registerHostedTool(searchTool, search?.origin ?: "search", repeatable = true) {
         settings().webSearchEnabled && permits("web_search") && (search == null || search.available())
     }
-    catalog.registerHostedTool(CalculatorTool(), "calculator", repeatable = true) { settings().calculatorEnabled }
+    for (plugin in installedPlugins.of(ToolPlugin::class.java).filter { it.id == "calculator" }) {
+        for (tool in plugin.tools(PluginContext(signal))) {
+            catalog.registerHostedTool(tool, plugin.id, repeatable = true) { settings().calculatorEnabled }
+        }
+    }
     catalog.registerHostedTool(PublicRepositoryTool(signal), "github", repeatable = true) {
         settings().webSearchEnabled && permits("github_repository")
     }
