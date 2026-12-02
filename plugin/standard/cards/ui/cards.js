@@ -135,6 +135,10 @@ function openWorkspace(current) {
 addWindow.onclick = chooseWindow;
 document.getElementById('dockDone').onclick = () => workspaceDialog.close();
 document.getElementById('openCardWorkspace').onclick = () => openWorkspace();
+// Choosing a secondary library action closes the disclosure that held it.
+for (const item of document.querySelectorAll('.card-library-more-items button')) {
+  item.addEventListener('click', () => item.closest('details')?.removeAttribute('open'));
+}
 document.getElementById('compareCards').onclick = () => openWorkspace(state.cardName);
 const organizeCard = document.getElementById('cardOrganize');
 organizeCard.onclick = () => {

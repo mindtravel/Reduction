@@ -190,7 +190,9 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         override fun audioHandle(service:String)=audioBinding(service)?.handle.orEmpty()
         override fun previewAudioHandle(legacyDraft:String)=audioHandle("tts")
     }
-    private val models = ModelGraph(binding=::audioBinding,currentHandle=voiceSettings::audioHandle)
+    private val models = ModelGraph()
+    private val audioGateway: com.mindtravel.reduction.runtime.api.audio.AudioGateway =
+        com.mindtravel.reduction.plugin.standard.voice.model.BoundAudioGateway(::audioBinding, voiceSettings::audioHandle, models.http)
     private val dotHttp by lazy { DotResponsesHttp() }
     private fun sendToDot(body: ByteArray, cancellation: com.mindtravel.reduction.runtime.api.CancelSignal,
                           timeoutSeconds: Long = 180, onDelta: ((String) -> Unit)? = null,
@@ -216,7 +218,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
     // keepalives. Give workspace work a bounded budget that can outlast that recovery.
     private val workspaceGateway = modelGateway(dotStreamTimeoutSeconds = 600)
     private val ttsCache = TtsCache(File(data, "tts_cache"))
-    private val synthesizer = TtsSynthesizer(models.audioGateway, ttsCache)
+    private val synthesizer = TtsSynthesizer(audioGateway, ttsCache)
     private val onMain: (() -> Unit) -> Unit = { block -> scope.launch { block() } }
 
     /** The machine's own loudspeakers and microphone; null when they cannot be reached, and the page stands in. */
@@ -520,7 +522,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         transcribe = { audio ->
             val key = voiceSettings.audioHandle("asr")
             check(key.isNotBlank()) { "语音录入需要配置语音 API Key" }
-            val heard = models.audioGateway.transcribe(key, audio)
+            val heard = audioGateway.transcribe(key, audio)
             (EndWords.strip(heard) ?: heard).trim()
         },
         submit = { id, text, png, instructions, authorized ->
@@ -623,7 +625,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         scope.launch(Dispatchers.IO) {
             val cfg = settings.load()
             VoiceTrace.mark(id, "asrstart")
-            val heard = runCatching { models.audioGateway.transcribe(voiceSettings.audioHandle("asr"), bytes) }
+            val heard = runCatching { audioGateway.transcribe(voiceSettings.audioHandle("asr"), bytes) }
             val text = heard.getOrDefault("").let { (EndWords.strip(it) ?: it).trim() }
             submission.diagnostic?.event("capture.transcription", JSONObject().put("captureId", submission.captureId)
                 .put("submissionId", id).put("raw", heard.getOrDefault("")).put("text", text)

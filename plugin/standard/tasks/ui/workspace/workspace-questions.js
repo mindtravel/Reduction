@@ -107,6 +107,7 @@ export function userQuestions(api,displayText,changed) {
   function updateTrigger(){
     const total=pending().length;count.textContent=String(total);
     trigger.disabled=!total && !popover.open;
+    trigger.dataset.empty=String(!total && !popover.open);
     trigger.setAttribute('aria-label','待答 '+total);
     trigger.setAttribute('aria-expanded',String(popover.open));
   }

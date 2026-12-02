@@ -172,6 +172,8 @@ class AppCore private constructor(context: Context) {
     private fun AppSettings.pcProfile() = accountComputer.profile(PcProfile(pcHost, pcPort, pcUser))
 
     private val models = ModelGraph()
+    private val audioGateway: com.mindtravel.reduction.runtime.api.audio.AudioGateway =
+        com.mindtravel.reduction.plugin.standard.voice.model.DeepSeekAudioApi(models.http)
     private val routingGateway = com.mindtravel.reduction.plugin.model.routing.DiagnosticChatGateway(com.mindtravel.reduction.plugin.model.routing.RoutingChatGateway.builtIn(
         models.chatGateway,
         sendToCodex = { body, signal, diagnostic ->
@@ -185,7 +187,7 @@ class AppCore private constructor(context: Context) {
         }
     ))
     private val ttsCache = TtsCache(File(context.cacheDir, "tts_cache"))
-    private val ttsSynthesizer = TtsSynthesizer(models.audioGateway, ttsCache)
+    private val ttsSynthesizer = TtsSynthesizer(audioGateway, ttsCache)
 
     // ── features: voice ─────────────────────────────────────────────────────
     private val spokenCues = SpokenCues(
@@ -216,7 +218,7 @@ class AppCore private constructor(context: Context) {
     val speech = SpeechController(settingsRepository, ReplyStreamer(ttsSynthesizer, pcmPlayer, scope, com.mindtravel.reduction.platform.android.model.voice.AndroidTts(context, ttsCache)::openVoice), ttsCache, ui)
     private val pushToTalk = PushToTalkSession(
         settingsRepository = settingsRepository,
-        audioGateway = models.audioGateway,
+        audioGateway = audioGateway,
         wavRecorder = WavRecorder(microphone(AudioSessionPolicy.Owner.PUSH_TO_TALK)),
         keepRecording = ::keepAudioForLog,
         emitter = voiceEvents,
@@ -402,7 +404,7 @@ class AppCore private constructor(context: Context) {
     }
 
     private val turnListener = TurnListener(
-        audioGateway = models.audioGateway,
+        audioGateway = audioGateway,
         recorder = TurnRecorder(
             capture = microphone(AudioSessionPolicy.Owner.TURN),
             voice = VoiceDetector.create(context),
@@ -411,7 +413,7 @@ class AppCore private constructor(context: Context) {
         ),
         headsetMic = headsetMic,
         keepRecording = ::keepAudioForLog,
-        rollingAsr = RollingAsr(models.audioGateway, scope),
+        rollingAsr = RollingAsr(audioGateway, scope),
         scope = scope
     )
 
