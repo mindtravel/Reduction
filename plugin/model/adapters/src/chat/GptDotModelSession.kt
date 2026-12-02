@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.plugin.model.adapters.chat
 
+import com.mindtravel.reduction.plugin.model.support.CodexModelSession
 import com.mindtravel.reduction.runtime.api.model.ModelBinding
 import com.mindtravel.reduction.runtime.api.model.ModelFailure
 import com.mindtravel.reduction.runtime.api.model.ModelFailureKind

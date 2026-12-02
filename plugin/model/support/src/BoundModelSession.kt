@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.plugin.model.adapters.chat
+package com.mindtravel.reduction.plugin.model.support
 
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.ModelBinding
@@ -74,7 +74,7 @@ abstract class BoundModelSession(final override val binding: ModelBinding) : Mod
 }
 
 /** Validate complete provider output without dispatching any tools. */
-internal class ModelOutput {
+class ModelOutput {
     private data class Parts(var id: String? = null, var name: String? = null, val arguments: StringBuilder = StringBuilder())
     private val calls = sortedMapOf<Int, Parts>()
     private val text = StringBuilder()

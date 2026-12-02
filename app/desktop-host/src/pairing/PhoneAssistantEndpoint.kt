@@ -11,7 +11,7 @@ import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAcces
 import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAuthorization
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
-import com.mindtravel.reduction.plugin.model.routing.HarnessProtocol
+import com.mindtravel.reduction.runtime.chat.protocol.HarnessProtocol
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.PairedModelRole
 import com.mindtravel.reduction.runtime.config.AppSettings

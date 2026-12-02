@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.plugin.model.adapters.chat
+package com.mindtravel.reduction.plugin.model.support
 
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.ModelBinding

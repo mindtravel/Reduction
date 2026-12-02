@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.plugin.model.adapters.chat
+package com.mindtravel.reduction.plugin.model.support
 
 import com.mindtravel.reduction.runtime.http.DiagnosticWireCapture
 
@@ -7,7 +7,7 @@ import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import org.json.JSONObject
 
 /** Provider SSE decoding belongs to the adapter, including arbitrary transport chunk boundaries. */
-internal class ResponsesStreamDecoder(private val cancellation: CancelSignal, diagnostic: DiagnosticSpan?,
+class ResponsesStreamDecoder(private val cancellation: CancelSignal, diagnostic: DiagnosticSpan?,
     private val onEvent: (JSONObject) -> Unit = {}, private val onText: (String) -> Unit) {
     private val pending = StringBuilder()
     private val data = mutableListOf<String>()
@@ -46,7 +46,7 @@ internal class ResponsesStreamDecoder(private val cancellation: CancelSignal, di
     fun close(complete: Boolean) = capture.close(complete)
 }
 
-internal fun responsesEvents(body: String): List<JSONObject> {
+fun responsesEvents(body: String): List<JSONObject> {
     val events = mutableListOf<JSONObject>()
     val decoder = ResponsesStreamDecoder(CancelSignal(), null, { events += it }) {}
     try { decoder.accept(body); decoder.finish() } finally { decoder.close(true) }

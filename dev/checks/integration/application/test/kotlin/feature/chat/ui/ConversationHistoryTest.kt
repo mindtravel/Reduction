@@ -999,7 +999,7 @@ class ConversationHistoryTest {
                         responses.add(inference.getString("role"))
                     }
                 }
-                com.mindtravel.reduction.plugin.model.routing.HarnessProtocol.respond(inference,hostRoles,upstream,signal,emit).toString()
+                com.mindtravel.reduction.runtime.chat.protocol.HarnessProtocol.respond(inference,hostRoles,upstream,signal,emit).toString()
             },networkAttempts=1)
         }
         val chat = open(temp.newFolder(), configured=base, pairedApi=::remote, pairedAvailability={ JSONObject() },

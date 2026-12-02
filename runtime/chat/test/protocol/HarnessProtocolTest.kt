@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.plugin.model.routing
+package com.mindtravel.reduction.runtime.chat.protocol
 
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.ModelContinuation

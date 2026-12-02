@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.plugin.model.routing
 
-import com.mindtravel.reduction.plugin.model.adapters.chat.CodexModelSession
+import com.mindtravel.reduction.plugin.model.support.CodexModelSession
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.runtime.chat.model.ModelSessionGateway
 import com.mindtravel.reduction.runtime.chat.model.modelBinding

@@ -293,7 +293,7 @@ internal class DesktopHttpRoutes(
                 val signal = com.mindtravel.reduction.runtime.api.CancelSignal()
                 if (protocol) com.mindtravel.reduction.runtime.api.model.ModelTransportResponse(200,
                     mapOf("Content-Type" to listOf("application/json; charset=utf-8")),
-                    com.mindtravel.reduction.plugin.model.routing.HarnessProtocol.respond(
+                    com.mindtravel.reduction.runtime.chat.protocol.HarnessProtocol.respond(
                         JSONObject(body.toString(Charsets.UTF_8)), settings.load().roleModels, routingGateway, signal).toString())
                 else codex.post(body, signal)
             } catch (error: Exception) {

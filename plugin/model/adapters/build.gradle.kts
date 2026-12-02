@@ -14,6 +14,7 @@ dependencies {
     testImplementation(project(":logging:diagnostics"))
     api(project(":runtime:api"))
     api(project(":runtime:http"))
+    api(project(":plugin:model:support"))
     api("com.squareup.okhttp3:okhttp:4.12.0")
     compileOnly("org.json:json:20240303")
 }

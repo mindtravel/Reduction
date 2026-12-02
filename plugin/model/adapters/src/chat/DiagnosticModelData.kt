@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.plugin.model.adapters.chat
 
+import com.mindtravel.reduction.plugin.model.support.CodexModelSession
+import com.mindtravel.reduction.plugin.model.support.responsesEvents
 import org.json.JSONObject
 
 /** Preserve visible protocol data; hidden reasoning is deliberately outside the diagnostic record. */

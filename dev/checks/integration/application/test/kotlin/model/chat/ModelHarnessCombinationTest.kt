@@ -14,7 +14,7 @@ import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.api.model.ToolEnforcement
 import com.mindtravel.reduction.runtime.api.model.ToolRequirement
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
-import com.mindtravel.reduction.plugin.model.adapters.chat.CodexModelSession
+import com.mindtravel.reduction.plugin.model.support.CodexModelSession
 import com.mindtravel.reduction.plugin.model.adapters.chat.DeepSeekModelSession
 import com.mindtravel.reduction.plugin.model.adapters.chat.GptDotModelSession
 
