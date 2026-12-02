@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktophost.superagent
+package com.mindtravel.reduction.plugin.harness.superagent.desktop
 
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandRunnerFactory
 
@@ -22,7 +22,7 @@ import java.util.concurrent.CompletionStage
 import java.util.concurrent.Executor
 
 /** Binds Ticket execution paths and commands to the current workspace authorization. */
-internal class SuperAgentExecutionDirectories(
+class SuperAgentExecutionDirectories(
     private val platform: CompanyPlatform,
     private val runner: WorkspaceCommandRunnerFactory,
     private val project: String,

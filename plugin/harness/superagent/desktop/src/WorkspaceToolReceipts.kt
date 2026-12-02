@@ -1,10 +1,9 @@
-package com.mindtravel.reduction.app.desktophost.superagent
+package com.mindtravel.reduction.plugin.harness.superagent.desktop
 
 import com.mindtravel.reduction.runtime.loading.tool.CardSnapshot
 import com.mindtravel.reduction.runtime.tool.ToolCardSnapshot
 import com.mindtravel.reduction.plugin.harness.shared.WorkspaceCardExchange
 
-import com.mindtravel.reduction.plugin.harness.superagent.desktop.DesktopWorkspaceBinding
 
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
 import com.mindtravel.reduction.runtime.api.model.ChatImage
@@ -16,7 +15,7 @@ import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class WorkspaceToolReceipts(
+class WorkspaceToolReceipts(
     private val binding: DesktopWorkspaceBinding, private val root: File, private val executionFile: (String) -> File
 ) {
     fun freeze(folder: File, id: String, snapshot: CardSnapshot): ToolCardSnapshot {

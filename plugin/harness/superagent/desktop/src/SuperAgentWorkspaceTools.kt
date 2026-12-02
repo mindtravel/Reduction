@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktophost.superagent
+package com.mindtravel.reduction.plugin.harness.superagent.desktop
 
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 import com.mindtravel.reduction.runtime.api.model.ToolCall

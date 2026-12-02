@@ -94,8 +94,8 @@
 - 工作区任务页已读取 SuperAgent workspace 协议；旧任务页不再作为新事实来源。
 - Desktop 已有真实 SQLite、模型请求、卡片结果、跨工作区、撤权、取消打开等宿主测试。
 - 后台 shell jobs 和子 Agent 已有真实实现：
-  - `app/desktop-host/src/superagent/SuperAgentShellJobs.kt`
-  - `app/desktop-host/src/superagent/SuperAgentChildren.kt`
+  - `plugin/harness/superagent/desktop/src/SuperAgentShellJobs.kt`
+  - `plugin/harness/superagent/desktop/src/SuperAgentChildren.kt`
   - `DesktopSuperAgent.kt:152` 已设置 `enableShellJobs = true, enableSubagents = true`
   - `WorkspaceRuntimeHost.stopNativeWork` 已纳入 Runtime 停止屏障
 

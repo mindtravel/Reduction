@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktophost.superagent
+package com.mindtravel.reduction.plugin.harness.superagent.desktop
 
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.plugin.harness.superagent.core.key
@@ -18,11 +18,11 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
 
 /** Child sessions use the same native model loop but belong to one assignment and a direct parent. */
-internal class SuperAgentChildren(
+class SuperAgentChildren(
     private val runtime: WorkspaceRuntime,
     private val stopJobs: (String) -> CompletionStage<Unit>
 ) : WorkerChildren {
-    internal fun executeTool(intent: SessionToolIntent, info: SessionInfo, rootSessionId: String, assignment: String?,
+    fun executeTool(intent: SessionToolIntent, info: SessionInfo, rootSessionId: String, assignment: String?,
                       cancel: CancelSignal, roleGrants: () -> WorkspaceGrant, assignmentActive: () -> Unit): HarnessToolResult {
         val args=JSONObject(intent.call.arguments)
         return try {

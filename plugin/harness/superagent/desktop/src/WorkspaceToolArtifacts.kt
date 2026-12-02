@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktophost.superagent
+package com.mindtravel.reduction.plugin.harness.superagent.desktop
 
 import com.mindtravel.reduction.runtime.tool.ToolWorkRecord
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
@@ -7,7 +7,7 @@ import java.io.File
 import org.json.JSONObject
 
 /** Persist only tool artifact metadata. Identity and source text come from the running workspace. */
-internal fun workspaceToolArtifacts(runtime: WorkspaceRuntime, project: String, root: String, owner: String,
+fun workspaceToolArtifacts(runtime: WorkspaceRuntime, project: String, root: String, owner: String,
                                     goal: () -> String, checkCurrent: () -> Unit): ToolWorkRecord {
     val identity = key("work-artifacts", runtime.config.workspace.bindingId, owner)
     val record = "work-artifacts:" + identity

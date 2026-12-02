@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktophost.superagent
+package com.mindtravel.reduction.plugin.harness.superagent.desktop
 
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.api.CancelSignal
@@ -18,8 +18,8 @@ import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.TimeoutException
 
 /** One registry per workspace runtime. The verified shell runner owns the actual process. */
-internal class SuperAgentShellJobs(private val io: Executor, private val control: ScheduledExecutorService) : WorkerJobs {
-    internal fun executeTool(call: ToolCall, sessionId: String, assignment: String?, cancel: CancelSignal): HarnessToolResult {
+class SuperAgentShellJobs(private val io: Executor, private val control: ScheduledExecutorService) : WorkerJobs {
+    fun executeTool(call: ToolCall, sessionId: String, assignment: String?, cancel: CancelSignal): HarnessToolResult {
         val args = JSONObject(call.arguments)
         return try {
             val answer = when (call.name) {

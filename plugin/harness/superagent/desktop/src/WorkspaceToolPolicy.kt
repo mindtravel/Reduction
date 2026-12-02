@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktophost.superagent
+package com.mindtravel.reduction.plugin.harness.superagent.desktop
 
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.runtime.api.model.JsonType
@@ -7,7 +7,7 @@ import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 
-internal object WorkspaceToolPolicy {
+object WorkspaceToolPolicy {
     fun grants(workspace: WorkspaceGrant, main: Boolean): WorkspaceGrant =
         if (main) workspace.copy(card = workspace.card.intersect(setOf("read"))) else workspace
 

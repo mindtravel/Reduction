@@ -1,5 +1,11 @@
 package com.mindtravel.reduction.app.desktophost.superagent
 
+import com.mindtravel.reduction.plugin.harness.superagent.desktop.SuperAgentChildren
+import com.mindtravel.reduction.plugin.harness.superagent.desktop.SuperAgentExecutionDirectories
+import com.mindtravel.reduction.plugin.harness.superagent.desktop.SuperAgentShellJobs
+import com.mindtravel.reduction.plugin.harness.superagent.desktop.WorkspaceCommandRequest
+import com.mindtravel.reduction.plugin.harness.superagent.desktop.WorkspaceToolReceipts
+
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandRunnerFactory
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAttachmentCapture
 

@@ -1,5 +1,12 @@
 package com.mindtravel.reduction.app.desktophost.superagent
 
+import com.mindtravel.reduction.plugin.harness.superagent.desktop.SuperAgentChildren
+import com.mindtravel.reduction.plugin.harness.superagent.desktop.SuperAgentShellJobs
+import com.mindtravel.reduction.plugin.harness.superagent.desktop.SuperAgentWorkspaceTools
+import com.mindtravel.reduction.plugin.harness.superagent.desktop.WorkspaceToolPolicy
+import com.mindtravel.reduction.plugin.harness.superagent.desktop.WorkspaceToolReceipts
+import com.mindtravel.reduction.plugin.harness.superagent.desktop.workspaceToolArtifacts
+
 import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
 import com.mindtravel.reduction.runtime.tool.ToolFactory
 import com.mindtravel.reduction.runtime.tool.ToolBinding
