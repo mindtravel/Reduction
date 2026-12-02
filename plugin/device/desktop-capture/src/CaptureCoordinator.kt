@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktophost.capture
+package com.mindtravel.reduction.plugin.device.desktopcapture
 
 import com.mindtravel.reduction.logging.runtimeadapter.span
 
@@ -12,25 +12,25 @@ import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-internal enum class CaptureOwner { Pet, Page }
-internal enum class CaptureSource { HostMicrophone, BrowserStream, NativeStream }
-internal enum class CapturePurpose { Chat, Dictation, Annotation, Realtime }
-internal enum class CaptureState { Opening, Recording, Finalizing, Released, ReleaseFailed }
-internal sealed interface CaptureDecision {
+enum class CaptureOwner { Pet, Page }
+enum class CaptureSource { HostMicrophone, BrowserStream, NativeStream }
+enum class CapturePurpose { Chat, Dictation, Annotation, Realtime }
+enum class CaptureState { Opening, Recording, Finalizing, Released, ReleaseFailed }
+sealed interface CaptureDecision {
     data object Undecided : CaptureDecision
     data class Discarded(val reason: String) : CaptureDecision
     data class Submitted(val id: String) : CaptureDecision
 }
-internal data class CaptureSubmission(val id: String, val captureId: String, val owner: CaptureOwner,
+data class CaptureSubmission(val id: String, val captureId: String, val owner: CaptureOwner,
     val purpose: CapturePurpose, val audio: ByteArray, val diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null)
-internal interface CaptureRecording {
+interface CaptureRecording {
     fun awaitReady(): Boolean
     /** Return only after the process has exited; null means the recording was too short. */
     fun release(): ByteArray?
 }
 
 /** The only authority for desktop microphone ownership and transcription admission. */
-internal class CaptureCoordinator(
+class CaptureCoordinator(
     private val openHost: (() -> CaptureRecording)?,
     private val submit: (CaptureSubmission) -> Unit,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
@@ -396,7 +396,7 @@ internal class CaptureCoordinator(
         private fun requireKeys(body: JSONObject, allowed: Set<String>) { require(body.keySet().all { it in allowed }) { "Unknown capture field" } }
         private fun canonical(body: JSONObject): String = body.keySet().sorted().joinToString("\n") { "$it=${body.get(it)}" }
         private fun digest(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
-        internal fun validateWav(bytes: ByteArray) {
+        fun validateWav(bytes: ByteArray) {
             require(bytes.size in (44+3200)..MAX_AUDIO_BYTES && bytes.copyOfRange(0,4).toString(Charsets.US_ASCII)=="RIFF" &&
                 bytes.copyOfRange(8,12).toString(Charsets.US_ASCII)=="WAVE" &&
                 bytes.copyOfRange(12,16).toString(Charsets.US_ASCII)=="fmt " &&

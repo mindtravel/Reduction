@@ -119,7 +119,7 @@ flowchart LR
 | 观察项 | 已见证据 | 先做什么 |
 | --- | --- | --- |
 | 诊断补送逐次扫描日志 | [DiagnosticLog.kt](../../logging/diagnostics/src/DiagnosticLog.kt) 的稳定身份查重扫描该 trace 各段；[ChiefTickets.kt](../../plugin/harness/legacy/host/src/chief/ChiefTickets.kt) 在业务提交后同步 drain pending | 测长 trace 和积压恢复耗时，再考虑可重建的身份索引；保留冲突和损坏检测，不直接取消落盘保证 |
-| 录音小任务启动 JVM 子进程 | [SystemAudio.kt](../../app/desktop-host/src/capture/SystemAudio.kt) 在 Windows 采集入口启动 Java worker | 测首帧延迟与内存，再评估受控复用 worker；[WindowsPcm.kt](../../platform/windows/src/WindowsPcm.kt) 的父管道断开即退出契约必须保留 |
+| 录音小任务启动 JVM 子进程 | [SystemAudio.kt](../../plugin/device/desktop-capture/src/SystemAudio.kt) 在 Windows 采集入口启动 Java worker | 测首帧延迟与内存，再评估受控复用 worker；[WindowsPcm.kt](../../platform/windows/src/WindowsPcm.kt) 的父管道断开即退出契约必须保留 |
 | 可变 JSON 承担过多内部业务状态 | [ChiefTickets.kt](../../plugin/harness/legacy/host/src/chief/ChiefTickets.kt) 的 `update(JSONObject)` 可修改整单，`save()` 隐式触发报告和通知 | 先用明确的完成、取消、更新汇报操作收窄接口；JSON 仍用于协议和持久化快照，不必一次迁移整个 schema |
 
 ## Chief 管理入口核对

@@ -1,12 +1,12 @@
 package com.mindtravel.reduction.checks.desktopwindows.capture
 
-import com.mindtravel.reduction.app.desktophost.capture.CaptureCoordinator
-import com.mindtravel.reduction.app.desktophost.capture.CaptureOwner
-import com.mindtravel.reduction.app.desktophost.capture.CaptureRecording
-import com.mindtravel.reduction.app.desktophost.capture.CaptureSource
-import com.mindtravel.reduction.app.desktophost.capture.CaptureSubmission
+import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureCoordinator
+import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureOwner
+import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureRecording
+import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureSource
+import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureSubmission
 import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
-import com.mindtravel.reduction.app.desktophost.capture.ProcessCaptureRecording
+import com.mindtravel.reduction.plugin.device.desktopcapture.ProcessCaptureRecording
 import com.mindtravel.reduction.platform.windows.WindowsPcm
 
 import com.mindtravel.reduction.runtime.workspace.objects

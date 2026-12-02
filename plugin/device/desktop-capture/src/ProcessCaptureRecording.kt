@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.app.desktophost.capture
+package com.mindtravel.reduction.plugin.device.desktopcapture
 
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** A process handle is retained until exit is verified, including cancellation during device startup. */
-internal class ProcessCaptureRecording(private val process: Process, private val onBytes: ((ByteArray) -> Unit)? = null) : CaptureRecording {
+class ProcessCaptureRecording(private val process: Process, private val onBytes: ((ByteArray) -> Unit)? = null) : CaptureRecording {
     private val buffer = ByteArrayOutputStream()
     private val awake = CountDownLatch(1)
     @Volatile private var overflow = false

@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.app.desktophost.capture
+package com.mindtravel.reduction.plugin.device.desktopcapture
 
-import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
+import com.mindtravel.reduction.runtime.platform.BrowserRuntime
 import com.mindtravel.reduction.runtime.api.net.LoopbackHosts
 
 import com.mindtravel.reduction.runtime.api.stringOrNull
@@ -25,8 +25,11 @@ class CaptureWindowTool(
     private val baseUrl: () -> String,
     /** Where the pictures are kept; they are sent to the assistant, and the file stays too. */
     private val outputDir: File,
-    private val chrome: String? = findChrome()
+    private val chrome: String?
 ) : ChatTool {
+    /** Uses the browser [platform] finds on this machine. */
+    constructor(baseUrl: () -> String, outputDir: File, platform: BrowserRuntime) : this(baseUrl, outputDir, findChrome(platform))
+
 
     override val spec = ToolSpec(
         name = "capture_window",
@@ -173,22 +176,21 @@ class CaptureWindowTool(
         private const val MAX_BYTES = 3L * 1024 * 1024
 
         /** The browser this machine has, or null. A path given in CHROME_PATH wins. */
-        internal fun findChrome(): String? {
+        fun findChrome(platform: BrowserRuntime): String? {
             val explicit = System.getenv("CHROME_PATH")?.takeIf { it.isNotBlank() }?.let(::File)
-            if (explicit != null && isHostBrowser(explicit)) return explicit.path
+            if (explicit != null && platform.isHostBrowser(explicit)) return explicit.path
             val home = File(System.getProperty("user.home"))
-            DesktopRuntime.platform.browser.browserCandidates().firstOrNull { isHostBrowser(File(it)) }?.let { return it }
+            platform.browserCandidates().firstOrNull { platform.isHostBrowser(File(it)) }?.let { return it }
             // A browser downloaded for headless use, as this project's own preview does.
             val cache = File(home, ".cache")
             if (cache.isDirectory) {
                 cache.walkTopDown()
                     .maxDepth(6)
-                    .firstOrNull { it.name in setOf("chrome-headless-shell", "chrome") && isHostBrowser(it) }
+                    .firstOrNull { it.name in setOf("chrome-headless-shell", "chrome") && platform.isHostBrowser(it) }
                     ?.let { return it.path }
             }
             return null
         }
 
-        internal fun isHostBrowser(file: File): Boolean = DesktopRuntime.platform.browser.isHostBrowser(file)
     }
 }

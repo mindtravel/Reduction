@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktophost.capture
+package com.mindtravel.reduction.plugin.device.desktopcapture
 
 import com.mindtravel.reduction.plugin.standard.voice.realtime.RealtimePlaybackClock
 import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
@@ -10,7 +10,7 @@ import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.SourceDataLine
 
 /** Uses the mixer's frame counter for interruption and drain for completion. */
-internal class RealtimeSpeaker(private val callbacks: Executor, private val failed: () -> Unit) : SpeechOutput, RealtimePlaybackClock {
+class RealtimeSpeaker(private val callbacks: Executor, private val failed: () -> Unit) : SpeechOutput, RealtimePlaybackClock {
     private class Playback(val line: SourceDataLine) {
         val queue = ArrayBlockingQueue<ByteArray>(256)
         val bytes = AtomicInteger()

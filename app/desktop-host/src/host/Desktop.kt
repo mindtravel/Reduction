@@ -1,12 +1,12 @@
 package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.app.desktophost.capture.CaptureCoordinator
-import com.mindtravel.reduction.app.desktophost.capture.CaptureOwner
-import com.mindtravel.reduction.app.desktophost.capture.CapturePurpose
-import com.mindtravel.reduction.app.desktophost.capture.CaptureSubmission
+import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureCoordinator
+import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureOwner
+import com.mindtravel.reduction.plugin.device.desktopcapture.CapturePurpose
+import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureSubmission
 import com.mindtravel.reduction.app.desktophost.capture.PageSpeech
-import com.mindtravel.reduction.app.desktophost.capture.PenAnnotations
-import com.mindtravel.reduction.app.desktophost.capture.SystemAudio
+import com.mindtravel.reduction.plugin.device.desktopcapture.PenAnnotations
+import com.mindtravel.reduction.plugin.device.desktopcapture.SystemAudio
 import com.mindtravel.reduction.app.desktophost.capture.desktopRealtimeVoice
 import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolBinding
 import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolExposure
@@ -223,7 +223,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
     private val onMain: (() -> Unit) -> Unit = { block -> scope.launch { block() } }
 
     /** The machine's own loudspeakers and microphone; null when they cannot be reached, and the page stands in. */
-    private val audio = SystemAudio.find()
+    private val audio = SystemAudio.find(DesktopRuntime.platform.audio)
     private val microphones = DesktopRuntime.platform.audio.microphones(File(configDir, "microphone-input"))
     private val realtimeVoice by lazy {
         audio?.takeIf { DesktopRuntime.platform.audio.supportsRealtimeVoice }?.let { device ->

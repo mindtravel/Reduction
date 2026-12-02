@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.app.desktophost
+package com.mindtravel.reduction.plugin.device.desktopcapture
 
-import com.mindtravel.reduction.app.desktophost.capture.CaptureCoordinator
-import com.mindtravel.reduction.app.desktophost.capture.CaptureFrameInput
-import com.mindtravel.reduction.app.desktophost.capture.CaptureRecording
-import com.mindtravel.reduction.app.desktophost.capture.DesktopRealtimeCapture
+import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureCoordinator
+import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureFrameInput
+import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureRecording
+import com.mindtravel.reduction.plugin.device.desktopcapture.DesktopRealtimeCapture
 import com.mindtravel.reduction.runtime.api.desktop.CaptureFailure
 
 import com.mindtravel.reduction.runtime.api.audio.PcmInput

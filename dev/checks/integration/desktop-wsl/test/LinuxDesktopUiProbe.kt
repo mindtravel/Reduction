@@ -3,7 +3,7 @@ package com.mindtravel.reduction.checks.desktopwsl
 import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
 import com.mindtravel.reduction.plugin.standard.cards.testCards
-import com.mindtravel.reduction.app.desktophost.capture.CaptureWindowTool
+import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureWindowTool
 import com.mindtravel.reduction.plugin.tool.github.GitHubTool
 import com.mindtravel.reduction.app.desktophost.host.WorkspaceFolderPicker
 import com.mindtravel.reduction.app.desktophost.host.copyCardExport
@@ -68,7 +68,7 @@ object LinuxDesktopUiProbe {
         println("PASS XDG dispatched the selected folder to its registered file manager")
 
         val disguised = File(dir, "chrome").apply { writeBytes(byteArrayOf(77, 90, 0, 0)); setExecutable(true) }
-        check(!CaptureWindowTool.isHostBrowser(disguised))
+        check(!DesktopRuntime.platform.browser.isHostBrowser(disguised))
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { exchange ->
             val html = "<html><body style='background:#00ff00'>Capture fixture</body></html>".toByteArray()
@@ -78,7 +78,7 @@ object LinuxDesktopUiProbe {
         }
         server.start()
         try {
-            val capture = CaptureWindowTool({ "http://127.0.0.1:${server.address.port}" }, dir)
+            val capture = CaptureWindowTool({ "http://127.0.0.1:${server.address.port}" }, dir, DesktopRuntime.platform.browser)
             val result = capture.execute("""{"width":320,"height":240,"scale":1}""")
             val bytes = java.util.Base64.getDecoder().decode(capture.pictures().singleOrNull()?.base64 ?: error(result))
             val image = ImageIO.read(bytes.inputStream())

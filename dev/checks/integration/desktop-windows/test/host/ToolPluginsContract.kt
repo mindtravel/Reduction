@@ -6,7 +6,7 @@ import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
 import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolExposure
 import com.mindtravel.reduction.app.desktophost.host.DesktopCardLibrary
-import com.mindtravel.reduction.app.desktophost.capture.PenAnnotationAccess
+import com.mindtravel.reduction.plugin.device.desktopcapture.PenAnnotationAccess
 import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 
 import com.mindtravel.reduction.runtime.workspace.objects

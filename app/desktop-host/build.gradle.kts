@@ -33,6 +33,7 @@ dependencies {
     implementation(project(":plugin:standard:voice"))
     implementation(project(":plugin:standard:settings"))
     implementation(project(":plugin:model:support"))
+    implementation(project(":plugin:device:desktop-capture"))
     runtimeOnly(project(":plugin:model:deepseek"))
     // The host owns the Codex and Dot connections these two vendors are reached through.
     implementation(project(":plugin:model:chatgpt"))

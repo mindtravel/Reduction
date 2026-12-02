@@ -53,6 +53,7 @@ dependencies {
     testImplementation(project(":platform:windows"))
     testImplementation(project(":platform:desktop-common"))
     testImplementation(project(":app:desktop-host"))
+    testImplementation(project(":plugin:device:desktop-capture"))
     testImplementation(project(":runtime:chat"))
     testImplementation(project(":runtime:workspace"))
     testImplementation(project(":plugin:standard:cards:tools"))

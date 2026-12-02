@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.app.desktophost.capture
+package com.mindtravel.reduction.plugin.device.desktopcapture
 
-import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
+import com.mindtravel.reduction.runtime.platform.DesktopAudio
 import com.mindtravel.reduction.runtime.platform.PcmAudioProcesses
 
 import com.mindtravel.reduction.logging.diagnostics.Logs
@@ -133,7 +133,7 @@ class SystemAudio(private val playback: () -> Process, private val recording: (S
 
     // ── recording ───────────────────────────────────────────────────────────
 
-    internal fun openCapture(input: String? = null, onBytes: ((ByteArray) -> Unit)? = null): CaptureRecording = ProcessCaptureRecording(
+    fun openCapture(input: String? = null, onBytes: ((ByteArray) -> Unit)? = null): CaptureRecording = ProcessCaptureRecording(
         recording(input), onBytes)
 
     companion object {
@@ -144,6 +144,7 @@ class SystemAudio(private val playback: () -> Process, private val recording: (S
         private const val OUTPUT_LAG_MS = 150L
         private const val AHEAD_MS = 4_000L
 
-        fun find(): SystemAudio? = DesktopRuntime.platform.audio.systemAudio()?.let { SystemAudio(it.playback, it.recording) }
+        /** This machine's loudspeaker and microphone as [platform] reaches them, or null without sound. */
+        fun find(platform: DesktopAudio): SystemAudio? = platform.systemAudio()?.let { SystemAudio(it.playback, it.recording) }
     }
 }

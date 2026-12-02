@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktophost.capture
+package com.mindtravel.reduction.plugin.device.desktopcapture
 
 import com.mindtravel.reduction.runtime.api.desktop.CaptureFailure
 
@@ -14,7 +14,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.ExecutionException
 
 /** Owns the selected duplex session on the same serial executor as its provider callbacks. */
-internal class DesktopRealtimeCapture(
+class DesktopRealtimeCapture(
     private val ownerThread: ExecutorService,
     catalog: RealtimeVoiceCatalog,
     private val input: CaptureFrameInput,
@@ -108,7 +108,7 @@ internal class DesktopRealtimeCapture(
 }
 
 /** The coordinator owns the microphone process. This adapter consumes its little-endian mono frames. */
-internal class CaptureFrameInput : PcmInput {
+class CaptureFrameInput : PcmInput {
     private var sink: ((ShortArray) -> Unit)? = null
     private var pending = -1
     override fun access(route: PcmInput.Route) = MicrophoneAccess.AVAILABLE

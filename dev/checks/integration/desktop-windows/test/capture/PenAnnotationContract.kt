@@ -1,9 +1,9 @@
 package com.mindtravel.reduction.checks.desktopwindows.capture
 
-import com.mindtravel.reduction.app.desktophost.capture.CaptureCoordinator
-import com.mindtravel.reduction.app.desktophost.capture.CaptureOwner
-import com.mindtravel.reduction.app.desktophost.capture.PenAnnotationAccess
-import com.mindtravel.reduction.app.desktophost.capture.PenAnnotations
+import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureCoordinator
+import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureOwner
+import com.mindtravel.reduction.plugin.device.desktopcapture.PenAnnotationAccess
+import com.mindtravel.reduction.plugin.device.desktopcapture.PenAnnotations
 import com.mindtravel.reduction.runtime.api.desktop.CaptureFailure
 
 import org.json.JSONObject

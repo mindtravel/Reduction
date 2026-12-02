@@ -14,6 +14,7 @@ dependencies {
     testImplementation(project(":runtime:platform"))
     testImplementation(testFixtures(project(":plugin:standard:cards")))
     testImplementation(project(":app:desktop-host"))
+    testImplementation(project(":plugin:device:desktop-capture"))
     testImplementation(project(":platform:desktop-common"))
     testImplementation(project(":data"))
     testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")

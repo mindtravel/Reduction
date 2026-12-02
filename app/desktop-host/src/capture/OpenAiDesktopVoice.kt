@@ -1,5 +1,10 @@
 package com.mindtravel.reduction.app.desktophost.capture
 
+import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureRecording
+import com.mindtravel.reduction.plugin.device.desktopcapture.DesktopRealtimeCapture
+import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureFrameInput
+import com.mindtravel.reduction.plugin.device.desktopcapture.RealtimeSpeaker
+
 import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolBinding
 import com.mindtravel.reduction.logging.runtimeadapter.span
 

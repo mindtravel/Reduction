@@ -140,7 +140,7 @@ Android 从旧版覆盖升级时，首次启动会读取旧偏好文件里的 `s
 
 跨窗口操作的可达性、状态回读、实际副作用和恢复路径见 [可自动验证的 UI 交互契约](../dev/checks/ui-interaction-contracts.md)。在项目根目录运行 `node --test dev/checks/integration/ui-interactions.test.mjs`。
 
-桌宠和面板共用 capture/v2 协议，由后端协调器管理 owner 租约、采集资源和提交决定。第二个入口在设备忙时收到拒绝；旧 epoch 或过期 owner 不得重新开启采集。取消与提交只有一个决定，同一提交只派发一次识别。宿主录音进程实际退出后才能确认释放；浏览器负责停止自己的 tracks，迟到流也必须释放，后端失联时废弃其上传票据。全局快捷键策略和桌宠资料目录由启动参数明确指定。回复框尺寸、跳转和渲染失败属于生成它们的回复版本。[录音实现](../../app/desktop-host/src/capture/CaptureCoordinator.kt) · [录音契约](../../dev/checks/integration/desktop-windows/test/capture/CaptureSessionContract.kt) · [原生回复框契约](../../dev/checks/platform/windows/PetReplyCheck.cs)
+桌宠和面板共用 capture/v2 协议，由后端协调器管理 owner 租约、采集资源和提交决定。第二个入口在设备忙时收到拒绝；旧 epoch 或过期 owner 不得重新开启采集。取消与提交只有一个决定，同一提交只派发一次识别。宿主录音进程实际退出后才能确认释放；浏览器负责停止自己的 tracks，迟到流也必须释放，后端失联时废弃其上传票据。全局快捷键策略和桌宠资料目录由启动参数明确指定。回复框尺寸、跳转和渲染失败属于生成它们的回复版本。[录音实现](../../plugin/device/desktop-capture/src/CaptureCoordinator.kt) · [录音契约](../../dev/checks/integration/desktop-windows/test/capture/CaptureSessionContract.kt) · [原生回复框契约](../../dev/checks/platform/windows/PetReplyCheck.cs)
 
 Windows 桌宠的普通关窗（包括 `Window.Close`、`WM_CLOSE` 和 Alt+F4）收起到托盘，保留同一个实例和托盘图标。从托盘打开主面板或重复启动 `--panel 1` 时，同时恢复桌宠；主动退出后注销图标并结束进程。运行 `dev/checks/platform/windows/pet-tray.ps1 -ShellDirectory <已构建桌宠目录>`，在独立副本和合成服务中检查这些行为，并验证任务栏重建后图标恢复。[托盘回归](../../dev/checks/platform/windows/PetTrayCheck.cs)
 

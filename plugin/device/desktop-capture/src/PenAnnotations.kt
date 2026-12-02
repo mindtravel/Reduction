@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktophost.capture
+package com.mindtravel.reduction.plugin.device.desktopcapture
 
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -7,10 +7,10 @@ import java.util.Base64
 import java.util.UUID
 import javax.imageio.ImageIO
 
-internal data class PenAnnotationAccess(val enabled: Boolean, val autoStart: Boolean)
+data class PenAnnotationAccess(val enabled: Boolean, val autoStart: Boolean)
 
 /** Only an explicit submit enters this handler. Pointer and microphone events stay local to the overlay. */
-internal class PenAnnotations(
+class PenAnnotations(
     private val access: () -> PenAnnotationAccess,
     private val instructions: () -> String,
     private val launch: (() -> Unit) -> Unit,
@@ -31,7 +31,7 @@ internal class PenAnnotations(
     }
 
     private val drafts = linkedMapOf<String, Draft>()
-    internal class Rejected(val status: Int, message: String) : RuntimeException(message)
+    class Rejected(val status: Int, message: String) : RuntimeException(message)
 
     fun handle(request: JSONObject): JSONObject {
         val action = request.getString("action")

@@ -42,7 +42,7 @@
 | 个人库 | [PersonalStore](../../data/src/storage/library/PersonalStore.kt)、[PersonalMerge](../../data/src/sync/SyncMerge.kt) | 实体 ID、事务、原件引用与同步合并 |
 | 皮肤 | [皮肤构建器](../../dev/build/build-skins.mjs)、`plugin/skin/*/skin.json` | 皮肤 ID、资源和 controls 变量声明一次，两个宿主使用同一生成目录 |
 | 文档 | [目录构建器](../../dev/build/build-document-catalog.mjs)、[文件入口](../../plugin/standard/cards/ui/source-documents.js) | 分离存储、阅读和编辑，按目录选择处理器 |
-| 桌宠 | [PetActions](../../platform/android/src/ui/overlay/PetActions.kt)、[PetGestures](../../platform/android/src/ui/overlay/PetGestures.kt)、[采集协调器](../../app/desktop-host/src/capture/CaptureCoordinator.kt) | 手势映射为动作；采集与提交由宿主管理 |
+| 桌宠 | [PetActions](../../platform/android/src/ui/overlay/PetActions.kt)、[PetGestures](../../platform/android/src/ui/overlay/PetGestures.kt)、[采集协调器](../../plugin/device/desktop-capture/src/CaptureCoordinator.kt) | 手势映射为动作；采集与提交由宿主管理 |
 
 `ToolSpec`、`TaskSpecification` 和 `PromptResource` 分别描述工具、任务和资源，各守边界。`WorkspaceTools` 负责工作区授权绑定，`ToolRegistry` 负责模型调用目录；两者共享工具定义。
 

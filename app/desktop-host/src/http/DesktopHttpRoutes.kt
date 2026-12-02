@@ -1,8 +1,8 @@
 package com.mindtravel.reduction.app.desktophost.http
 
-import com.mindtravel.reduction.app.desktophost.capture.CaptureCoordinator
+import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureCoordinator
 import com.mindtravel.reduction.app.desktophost.capture.PageSpeech
-import com.mindtravel.reduction.app.desktophost.capture.PenAnnotations
+import com.mindtravel.reduction.plugin.device.desktopcapture.PenAnnotations
 import com.mindtravel.reduction.app.desktophost.host.AccountHandler
 import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktophost.host.DesktopSettings
