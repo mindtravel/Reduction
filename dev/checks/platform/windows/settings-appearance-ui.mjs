@@ -174,7 +174,7 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
         const channels=rgb(color);
         assert(Math.max(...channels)-Math.min(...channels)<=3,device+' tinted settings '+color);
       }
-      const light=skin==='minimal', surface=rgb(palette.surface)[0], ink=rgb(palette.ink)[0];
+      const light=skin==='white_minimal', surface=rgb(palette.surface)[0], ink=rgb(palette.ink)[0];
       assert(light?surface>=240 && ink<=50:surface<=45 && ink>=210,JSON.stringify(palette));
     }
     async function checkCircles(skin) {
@@ -199,7 +199,7 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
           assert.equal(state.fill,'rgba(0, 0, 0, 0)');
           assert(state.label>=44,id+' label');
           const channels=state.border.match(/\d+/g).slice(0,3).map(Number);
-          assert(Math.max(...channels)-Math.min(...channels)<=3 && (skin==='minimal'?channels[0]<100:channels[0]>180),id+' outline');
+          assert(Math.max(...channels)-Math.min(...channels)<=3 && (skin==='white_minimal'?channels[0]<100:channels[0]>180),id+' outline');
           if(state.checked){
             assert.equal(state.content,'""');
             assert.equal(state.diameter,state.dotHeight);
@@ -243,7 +243,7 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
         [['assistant',true],['chief',false],['staff',false]]);
       await page.select('#languageSelect','en');
       await checkLanguage('en');
-      await checkPalette('minimal');
+      await checkPalette('white_minimal');
       await capture('en-white');
       await page.select('#assistantProfile','chatgpt');
       await type('#assistantBase','https://fixture.example/v1');
@@ -253,7 +253,7 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
       await page.select('#languageSelect','zh');
       await checkLanguage('zh');
       await waitText(status,copy.zh.pending);
-      await checkPalette('classic');
+      await checkPalette('black_minimal');
       await capture('zh-black');
       await type('#assistantModel','待配置');
       await page.select('#languageSelect','en');
@@ -263,10 +263,10 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
       assert.equal(await get('#assistantName'),'保存');
       await page.click(advanced+' > summary');
       await page.waitForSelector('#promptText',{visible:true});
-      await checkCircles('classic');
-      await selectSkin('minimal');
-      await checkCircles('minimal');
-      await selectSkin('classic');
+      await checkCircles('black_minimal');
+      await selectSkin('white_minimal');
+      await checkCircles('white_minimal');
+      await selectSkin('black_minimal');
       await type('#promptText','设置 / Save');
       const speak=await page.$eval('#autoSpeakInput',e=>e.checked);
       await page.click('#autoSpeakInput');
@@ -298,7 +298,7 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
       await open();
       await checkLanguage('en');
       await openSkinPlugin();
-      assert.equal(await get('#skinSelect'),'classic');
+      assert.equal(await get('#skinSelect'),'black_minimal');
       await page.click('#settings-page-tab-0');
       assert.equal(await text(status),'待配置');
       await page.click(advanced+' > summary');

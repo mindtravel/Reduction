@@ -21,7 +21,7 @@ callBridge('loadHistory', 'old');
 const wrongResult: boolean | undefined = callBridge('submitCardWrite', '{}');
 
 // @ts-expect-error appearance accepts only an explicit key/value, never a cache seed flag
-callBridge('setAppearance', 'skin', 'classic', true);
+callBridge('setAppearance', 'skin', 'black_minimal', true);
 
 const settingsReceipt: string | undefined = callBridge('saveSettings', '{}');
 const conflictReceipt: string | undefined = callBridge('modelSettingsConflict', '{}');

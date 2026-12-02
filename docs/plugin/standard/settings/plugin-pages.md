@@ -18,7 +18,7 @@
 
 页面标题至少 16 px，状态至少 12 px。状态如「已启用」「未配置」「设备离线」「此设备不支持」，详细原因展开后仍可访问；状态不只靠颜色表达。
 
-三个正式皮肤 letter-paper、minimal、classic 都沿用[表单控件规范](../../skin/form-controls.md)：纯色背景、1 px 实线、6 px 基础圆角，键盘焦点为 2 px 单圈实线、内偏移 −2 px。按键保留可见键盘焦点，不新增装饰纹理。
+三个正式皮肤 handwritten_letter、minimal、classic 都沿用[表单控件规范](../../skin/form-controls.md)：纯色背景、1 px 实线、6 px 基础圆角，键盘焦点为 2 px 单圈实线、内偏移 −2 px。按键保留可见键盘焦点，不新增装饰纹理。
 
 ## 服务配置与草稿
 

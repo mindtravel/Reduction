@@ -355,11 +355,11 @@ The IDE's local SDK configuration remains in `local.properties` at the repositor
 
 ### Adding an interface skin
 
-Add a directory under `plugin/skin/`; its name is the stable skin ID used across devices. Declare the skin's names, opaque colors and complete `controls` values in `skin.json`, and scope `skin.css` to its skin ID. See the [Letter Paper declaration](../../plugin/skin/letter-paper/skin.json) and [skin builder](../../dev/build/build-skins.mjs) for the declaration format.
+Add a directory under `plugin/skin/`; its name is the stable skin ID used across devices. Declare the skin's names, opaque colors and complete `controls` values in `skin.json`, and scope `skin.css` to its skin ID. See the [Letter Paper declaration](../../plugin/skin/handwritten_letter/skin.json) and [skin builder](../../dev/build/build-skins.mjs) for the declaration format.
 
 Active skins follow the approved [form control visual contract](../plugin/skin/form-controls.en.md): `radius: 6`, `borderWidth: 1`, `borderStyle: "solid"` and `texture: "none"`, retaining existing bottom-composer corner exceptions. The builder rejects declarations that violate these structural values during generation; historical textures or border ranges are not current design choices. Optional `resources/` files are packaged under `skins/<ID>/`; skin CSS refers to them through `../skins/<ID>/`.
 
-The current fallback is `letter-paper`; the release catalog also includes `minimal` and `classic`. A device without a selected skin retains its saved ID while showing the fallback, so installation can restore the user's selection.
+The current fallback is `handwritten_letter`; the release catalog also includes `minimal` and `classic`. A device without a selected skin retains its saved ID while showing the fallback, so installation can restore the user's selection.
 
 ## Next steps
 

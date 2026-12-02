@@ -23,7 +23,7 @@
 // pixel — moves each pixel the way a heavy thing bends light.
 //
 //   ReductionPet.exe --url http://localhost:8780 [--panel 1]
-//   ReductionPet.exe --snapshot <png> --pose <idle|listening|thinking|speaking|asleep> [--at <seconds>] [--skin letter-paper|study-rivers] [--river-art <png>]
+//   ReductionPet.exe --snapshot <png> --pose <idle|listening|thinking|speaking|asleep> [--at <seconds>] [--skin handwritten_letter|study-rivers] [--river-art <png>]
 //       draws the pet over a made-up background into a picture and leaves: how its looks are checked.
 using System;
 using System.Collections.Generic;
@@ -1887,7 +1887,7 @@ class Pet {
     };
   }
 
-  static bool IsPaperSkin(string skin) { return skin == "letter-paper" || skin == "study-rivers"; }
+  static bool IsPaperSkin(string skin) { return skin == "handwritten_letter" || skin == "study-rivers"; }
 
   void SetSkin(string skin) {
     replySkin = skin ?? "";

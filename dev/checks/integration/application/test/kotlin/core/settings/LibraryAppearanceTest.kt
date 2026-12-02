@@ -35,7 +35,7 @@ class LibraryAppearanceTest {
         val store = testLibrary(temp.newFolder())
         val appearance = LibraryAppearance(store)
         appearance.onChange = { error("observer failed") }
-        assertTrue(appearance.set("skin","classic"))
-        assertEquals("classic",LibraryAppearance(store).export().getJSONObject("skin").getString("value"))
+        assertTrue(appearance.set("skin","black_minimal"))
+        assertEquals("black_minimal",LibraryAppearance(store).export().getJSONObject("skin").getString("value"))
     }
 }

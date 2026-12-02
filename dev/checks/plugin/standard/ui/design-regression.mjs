@@ -8,7 +8,7 @@ import { openPreview } from '../../../support/browser/browser-fixture.mjs';
 import { previewSettings } from '../../../support/browser/settings-fixture.mjs';
 
 const baselines = fileURLToPath(new URL('./design-baselines/', import.meta.url));
-const themes = ['letter-paper', 'minimal', 'classic'];
+const themes = ['handwritten_letter', 'white_minimal', 'black_minimal'];
 const viewports = [
   { name: 'wide', width: 1120, height: 900, touch: false },
   { name: 'narrow', width: 390, height: 844, touch: true }

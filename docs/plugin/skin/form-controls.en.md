@@ -27,7 +27,7 @@ Each skin declares its values in `skin.json.controls`; the [skin builder](../../
 
 ## Existing composer exceptions
 
-The base radius does not mean that every component becomes `6px`. The bottom input retains its existing component shape: `minimal` uses an `8px` `.text-input` radius; `classic`, `letter-paper` and the other skins in this acceptance use the existing `16px` composer rule. See the [minimal stylesheet](../../../plugin/skin/minimal/skin.css) and [shared application stylesheet](../../../plugin/standard/ui/resources/css/app.css).
+The base radius does not mean that every component becomes `6px`. The bottom input retains its existing component shape: `minimal` uses an `8px` `.text-input` radius; `classic`, `handwritten_letter` and the other skins in this acceptance use the existing `16px` composer rule. See the [minimal stylesheet](../../../plugin/skin/minimal/skin.css) and [shared application stylesheet](../../../plugin/standard/ui/resources/css/app.css).
 
 The approved change simplifies input interiors and the relationship between borders and focus. It does not redesign composer corners, buttons, paper backgrounds or prose layout. Check the actual styles of base selectors and specific composer components separately. Neither “every textarea is 6px” nor “every textarea is 16px” is a valid replacement for these exceptions.
 

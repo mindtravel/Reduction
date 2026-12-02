@@ -2,11 +2,11 @@ import { mountCard, updateCardBlock } from '../../../plugins/card/renderer.js';
 import { normalizeAttachmentReferences } from '../../../plugins/card/components.js';
 import { bindCardTextSize } from '../../core/text-size.js';
 import { cardMediaPath, cardMediaRoot } from '../../core/card-media.js';
-import { copyableText, sourceCopyButton, mountBlockCopies } from './source.js';
+import { sourceCopyButton, mountBlockCopies } from './source.js';
 import { createCopyTargets } from './copy-targets.js';
 import { applyCardPresentation } from '../../features/cards/card-presentation.js';
 
-const letterFont = new URL('../../../skins/letter-paper/letter-hand.woff2', import.meta.url).href;
+const letterFont = new URL('../../../skins/handwritten_letter/letter-hand.woff2', import.meta.url).href;
 const fieldStylesheet = new URL('../../../css/text-field.css', import.meta.url).href;
 const markdownStylesheet = new URL('../../../css/markdown.css', import.meta.url).href;
 const formulaStylesheet = new URL('../../../vendor/katex/katex.min.css', import.meta.url).href;
@@ -43,100 +43,6 @@ function setCardStyle(card, property, value) {
   else card.style.removeProperty(property);
 }
 
-function bindSectionIndex(doc) {
-  const frame = doc.defaultView.frameElement;
-  if (!frame?.closest('#cardPage, #cardWorkspace')) return () => {};
-  const hostDoc = frame.ownerDocument;
-  const host = hostDoc.createElement('div');
-  host.className = 'card-section-index';
-  const shadow = host.attachShadow({mode:'open'});
-  const style = hostDoc.createElement('style');
-  style.textContent =
-    ':host{position:absolute;inset:8px 14px auto auto;z-index:3;color:var(--text);font:14px/1.4 var(--font-ui)}' +
-    '@media print{:host{display:none}}' +
-    'details{max-width:min(17rem,72vw);background:var(--panel);border:1px solid var(--border);border-radius:6px}' +
-    'summary{padding:7px 10px;cursor:pointer;white-space:nowrap}' +
-    'nav{display:grid;gap:2px;max-height:40vh;overflow:auto;padding:0 4px 4px}' +
-    'button{padding:7px 8px;border:0;background:transparent;color:inherit;text-align:start;font:inherit;cursor:pointer}' +
-    'button:hover{background:var(--panel-2)}' +
-    'button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}';
-  const details = hostDoc.createElement('details');
-  const summary = hostDoc.createElement('summary');
-  summary.textContent = '章节目录';
-  const list = hostDoc.createElement('nav');
-  list.setAttribute('aria-label', summary.textContent);
-  details.append(summary, list);
-  shadow.append(style, details);
-
-  function jump(anchor) {
-    for (let p = anchor.parentElement; p; p = p.parentElement) {
-      if (p.tagName === 'DETAILS' && p.querySelector(':scope > summary') !== anchor) p.open = true;
-    }
-    const scroll = doc.scrollingElement;
-    scroll?.scrollTo({top:scroll.scrollTop + anchor.getBoundingClientRect().top - 16, behavior:'instant'});
-    details.open = false;
-    summary.focus({preventScroll:true});
-  }
-
-  let previous = [];
-  function refresh() {
-    const entries = Array.from(doc.body.querySelectorAll('h2,h3,summary,caption'), node =>
-      ({node, label:copyableText(node).trim()})).filter(entry => entry.label);
-    if (entries.length < 2 || !frame.isConnected) {
-      host.remove();
-      return;
-    }
-    if (entries.length !== previous.length || entries.some((entry,i) =>
-      entry.node !== previous[i].node || entry.label !== previous[i].label)) {
-      list.replaceChildren(...entries.map(({node,label}) => {
-        const button = hostDoc.createElement('button');
-        button.type = 'button';
-        button.textContent = label;
-        button.onclick = () => jump(node);
-        return button;
-      }));
-      previous = entries;
-    }
-    if (!host.isConnected) frame.after(host);
-  }
-
-  const observer = new MutationObserver(refresh);
-  function activate(active) {
-    observer.disconnect();
-    if (active) {
-      refresh();
-      observer.observe(doc.body,{childList:true,subtree:true,characterData:true});
-    } else host.remove();
-  }
-  doc.defaultView.addEventListener('pagehide', () => activate(false), {once:true});
-  return activate;
-}
-
-
-function watchScrollTitle(doc) {
-  const root = doc.documentElement;
-  let heading;
-  function refresh() {
-    const first = doc.body.firstElementChild;
-    const next = first?.localName === 'h1' ? first : null;
-    if (heading !== next) {
-      heading = next;
-      observer.disconnect();
-      observer.observe(doc.body, {childList: true});
-      if (heading) observer.observe(heading, {subtree: true, childList: true, characterData: true});
-    }
-    const content = heading?.cloneNode(true);
-    content?.querySelectorAll('[data-card-copy], [aria-hidden="true"]').forEach(node => node.remove());
-    root.toggleAttribute('data-vertical-title', /^\p{Script=Han}{2,7}$/u.test(content?.textContent.trim() || ''));
-  }
-  const observer = new MutationObserver(refresh);
-  refresh();
-  return () => {
-    observer.disconnect();
-    root.removeAttribute('data-vertical-title');
-  };
-}
-
 function bindCardTheme(doc) {
   const card = doc.documentElement;
   if (card.dataset.cardTemplate === 'wechat') return;
@@ -156,8 +62,6 @@ function bindCardTheme(doc) {
   const skinStylesheet = doc.createElement('style');
   skinStylesheet.setAttribute('data-card-skin-style', '');
   doc.head.append(skinStylesheet);
-  let showSectionIndex;
-  let unwatchScrollTitle;
 
   const apply = () => {
     const skin = appRoot.dataset.skin;
@@ -181,30 +85,19 @@ function bindCardTheme(doc) {
         setCardStyle(card, role, CSS.supports(property, value) ? value : '');
       }
     }
-    const texture = read('--card-paper-image') || (skin === 'letter-paper' ? letterRules : '');
+    const texture = read('--card-paper-image') || (skin === 'handwritten_letter' ? letterRules : '');
     const size = read('--card-paper-size');
     setCardStyle(card, '--card-paper-image', cardPaperImage(texture));
     setCardStyle(card, '--card-paper-size', CSS.supports('background-size', size) ? size : '');
     // Package CSS is generated alongside the catalogue. Never read CSS from CARD source.
     const css = Object.hasOwn(packageStyles, skin) ? packageStyles[skin] : '';
     if (skinStylesheet.textContent !== css) skinStylesheet.textContent = css;
-    if (skin === 'study-rivers') {
-      unwatchScrollTitle ??= watchScrollTitle(doc);
-    } else if (unwatchScrollTitle) {
-      unwatchScrollTitle();
-      unwatchScrollTitle = undefined;
-    }
-    if (skin === 'study-section') {
-      showSectionIndex ??= bindSectionIndex(doc);
-      showSectionIndex(true);
-    } else showSectionIndex?.(false);
     if (scroll) {
       scroll.scrollLeft = x;
       scroll.scrollTop = y;
     }
   };
 
-  doc.defaultView.addEventListener('pagehide', () => unwatchScrollTitle?.(), {once:true});
   apply();
   const observer = new MutationObserver(apply);
   observer.observe(appRoot, {attributes: true, attributeFilter: ['data-skin']});

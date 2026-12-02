@@ -13,8 +13,9 @@ const SKIN_KEY = 'reduction.skin';
 const LANGS = ['zh', 'en'];
 const catalog = globalThis.ReductionSkinCatalog;
 const skins = new Map(catalog.skins.map(skin => [skin.id, skin]));
-const retiredSkins = new Set(catalog.retired ?? []);
-const isSkinId = value => typeof value === 'string' && value.trim() === value && /^[a-z][a-z0-9-]{0,39}$/.test(value);
+const renamedSkins = catalog.renamed ?? {};
+const currentSkinId = skin => Object.hasOwn(renamedSkins, skin) ? renamedSkins[skin] : skin;
+const isSkinId = value => typeof value === 'string' && value.trim() === value && /^[a-z][a-z0-9_-]{0,39}$/.test(value);
 let selectedSkin = catalog.fallback;
 
 function read(key, allowed, fallback) {
@@ -37,7 +38,7 @@ export function getLanguage() {
 function getSkin() {
   try {
     const selected = localStorage.getItem(SKIN_KEY);
-    if (isSkinId(selected) && !retiredSkins.has(selected)) return selected;
+    if (isSkinId(selected)) return currentSkinId(selected);
   } catch (_) {}
   return catalog.fallback;
 }
@@ -64,7 +65,7 @@ function renderSkinOptions() {
 }
 
 function applySkin(skin) {
-  selectedSkin = retiredSkins.has(skin) ? catalog.fallback : skin;
+  selectedSkin = currentSkinId(skin);
   const current = skins.get(selectedSkin) || skins.get(catalog.fallback);
   document.documentElement.dataset.skin = current.id;
   const meta = document.querySelector('meta[name="theme-color"]');

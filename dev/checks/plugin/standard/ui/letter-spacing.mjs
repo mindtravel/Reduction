@@ -56,7 +56,7 @@ export async function verifyLetterSpacing(browser, origin, output) {
       const geometry = await page.evaluate(async view => {
         const ui = await import('/js/ui/ui.js');
         const root = document.documentElement, app = document.querySelector('.app');
-        root.dataset.skin = 'letter-paper';
+        root.dataset.skin = 'handwritten_letter';
         root.classList.toggle('desktop-client', !view.touch);
         root.classList.toggle('panel-full', !!view.full);
         if (view.share) {
@@ -101,5 +101,5 @@ export async function verifyLetterSpacing(browser, origin, output) {
     }
   } finally { if (page) await page.close(); }
   await fs.writeFile(path.join(output, 'letter-spacing.json'), JSON.stringify(results, null, 2) + '\n');
-  assert.deepEqual(results.filter(row => !row.passed).map(row => row.name), [], 'Writing crosses or crowds the letter-paper margin');
+  assert.deepEqual(results.filter(row => !row.passed).map(row => row.name), [], 'Writing crosses or crowds the handwritten_letter margin');
 }

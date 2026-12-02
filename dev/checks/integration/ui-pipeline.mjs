@@ -123,7 +123,7 @@ for (const [id, script] of [
       await fs.writeFile(path.join(dir, 'report.json'), JSON.stringify(result, null, 2) + '\n');
     }
     if (id === 'themed-controls') {
-      for (const skin of ['letter-paper', 'minimal', 'classic']) assert(result.skins.some(s => s.id === skin), skin);
+      for (const skin of ['handwritten_letter', 'white_minimal', 'black_minimal']) assert(result.skins.some(s => s.id === skin), skin);
     } else if (id === 'phone-connection') {
       assert(result.layouts.length >= 6 && result.behaviors.length >= 2, 'Missing phone layouts or behavior checks');
     } else {

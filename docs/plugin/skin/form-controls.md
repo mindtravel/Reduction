@@ -27,7 +27,7 @@
 
 ## Composer 的既有特例
 
-基础圆角不能被理解为所有组件都要改成 `6px`。底部输入框保留既有组件造型：`minimal` 的 `.text-input` 圆角为 `8px`；`classic`、`letter-paper` 以及本次验收的其余皮肤使用现有 `16px` composer 规则。来源是 [minimal 样式](../../../plugin/skin/minimal/skin.css)和[共享应用样式](../../../plugin/standard/ui/resources/css/app.css)。
+基础圆角不能被理解为所有组件都要改成 `6px`。底部输入框保留既有组件造型：`minimal` 的 `.text-input` 圆角为 `8px`；`classic`、`handwritten_letter` 以及本次验收的其余皮肤使用现有 `16px` composer 规则。来源是 [minimal 样式](../../../plugin/skin/minimal/skin.css)和[共享应用样式](../../../plugin/standard/ui/resources/css/app.css)。
 
 本次确认简化的是输入框内部纹理与描边／焦点关系，不统一重做 composer 圆角、按钮、纸张背景或正文排版。回归时分别核对基础下拉框与具体 composer 的实际样式，不用一条“所有 textarea 都是 6px”或“所有 textarea 都是 16px”的断言取代这些特例。
 

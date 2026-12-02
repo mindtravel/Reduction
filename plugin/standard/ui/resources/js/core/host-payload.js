@@ -193,7 +193,7 @@ export const decodeAppearance = fields({
     language: optional(fields({ value: choice('zh', 'en') })),
     skin: optional(fields({ value: (v, p) => {
             const id = text(v, p);
-            return id.trim() === id && /^[a-z][a-z0-9-]{0,39}$/.test(id) ? id : invalid(p, 'a skin ID');
+            return id.trim() === id && /^[a-z][a-z0-9_-]{0,39}$/.test(id) ? id : invalid(p, 'a skin ID');
         } }))
 });
 export const decodeVoice = fields({ state: choice('IDLE', 'PREPARING', 'LISTENING', 'TURN_ACK', 'REPLYING') });

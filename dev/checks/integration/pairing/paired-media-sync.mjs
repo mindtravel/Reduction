@@ -415,15 +415,15 @@ async function checkSettingsUi() {
   await until('Android export policy saved', () => phone('Android.publicCardPrivacy("") === "block-private"'));
   assert(await phone('(() => {try { Android.projectPublicCard('+JSON.stringify(privateSource)+'); return false; } catch { return true; }})()'));
   await phone('document.querySelector("#settings-page-1 input[value=interaction]").click()');
-  await chooseSkin('minimal');
+  await chooseSkin('white_minimal');
   await until('installed White Theme applied by Android settings', async () =>
-    await rawSkin() === 'minimal' && (await appearanceView()).applied === 'minimal');
+    await rawSkin() === 'white_minimal' && (await appearanceView()).applied === 'white_minimal');
   const choices = await phone('Array.from(document.getElementById("skinSelect").options,option=>option.value)');
   for (const unsupported of ['sea-salt', 'aurora', 'future-skin']) {
     assert(!choices.includes(unsupported));
     await chooseSkin(unsupported);
-    assert.equal(await rawSkin(), 'minimal', 'Android settings must not store an uninstalled theme');
-    assert.equal((await appearanceView()).applied, 'minimal');
+    assert.equal(await rawSkin(), 'white_minimal', 'Android settings must not store an uninstalled theme');
+    assert.equal((await appearanceView()).applied, 'white_minimal');
   }
 
   for (const retired of ['sea-salt', 'aurora']) {
@@ -431,7 +431,7 @@ async function checkSettingsUi() {
     assert.equal(await phone('Android.setAppearance("skin",'+JSON.stringify(retired)+')'), true);
     await until('retired preference displays Letter Paper without adding a choice', async () => {
       const view = await appearanceView();
-      return view.applied === 'letter-paper' && view.selected === 'letter-paper' && !view.missing;
+      return view.applied === 'handwritten_letter' && view.selected === 'handwritten_letter' && !view.missing;
     });
     assert.equal(await rawSkin(), retired, 'theme fallback must preserve the historical raw value');
   }
@@ -439,7 +439,7 @@ async function checkSettingsUi() {
   assert.equal(await phone('Android.setAppearance("skin", "future-skin")'), true);
   await until('unavailable paired skin keeps the selection and displays Letter Paper', async () => {
     const view = await appearanceView();
-    return view.applied === 'letter-paper' && view.selected === 'future-skin' && view.missing;
+    return view.applied === 'handwritten_letter' && view.selected === 'future-skin' && view.missing;
   });
   adb('shell', 'am', 'force-stop', packageName);
   phone = await openPhone();
@@ -447,22 +447,22 @@ async function checkSettingsUi() {
   await openSkinPlugin();
   assert.equal(await phone('Android.publicCardPrivacy("")'), 'block-private');
   assert.equal(await rawSkin(), 'future-skin');
-  assert.deepEqual(await appearanceView(), {applied:'letter-paper', selected:'future-skin', missing:true});
+  assert.deepEqual(await appearanceView(), {applied:'handwritten_letter', selected:'future-skin', missing:true});
   assert.equal(await phone('document.querySelector("#skinSelect option[value=future-skin]").disabled'), true);
   console.log('PASS Android Plugins owns the theme picker; retired history and an unavailable theme remain intact');
 }
 async function checkPairedAppearance(phone) {
-  assert.equal(await desktop('setAppearance',['skin','classic']),true);
+  assert.equal(await desktop('setAppearance',['skin','black_minimal']),true);
   await until('bundled Black Theme synced from desktop to Android',()=>phone(`(
-    JSON.parse(Android.loadAppearance()).skin?.value === 'classic' &&
-    document.documentElement.dataset.skin === 'classic'
+    JSON.parse(Android.loadAppearance()).skin?.value === 'black_minimal' &&
+    document.documentElement.dataset.skin === 'black_minimal'
   )`),90);
   assert.equal(await phone('Android.setAppearance("skin", "future-skin")'),true);
   await until('unavailable skin ID synced from Android to desktop',async()=>
     JSON.parse(await desktop('loadAppearance',[])).skin?.value === 'future-skin',90);
   await until('Android retained the unavailable skin with the Letter Paper fallback',()=>phone(`(
     JSON.parse(Android.loadAppearance()).skin?.value === 'future-skin' &&
-    document.documentElement.dataset.skin === 'letter-paper'
+    document.documentElement.dataset.skin === 'handwritten_letter'
   )`));
   console.log('PASS paired Android and desktop exchanged a bundled theme and preserved an unavailable selection');
   const before = JSON.parse(await phone('Android.loadSettings()')).roleModels.chief.dsh;
@@ -790,7 +790,7 @@ async function checkOfflineRename(phone) {
   },150);
   const phoneHash = () => phone('(async()=>{const r=await fetch('+quoted(originalUrl)+',{cache:"no-store"});if(!r.ok)return "";const a=await r.arrayBuffer();return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",a)),v=>v.toString(16).padStart(2,"0")).join("")})()');
   await until('unembedded original reaches renamed Android card',async()=>await phoneHash()===hash(bytes),100);
-  const nextSkin = JSON.parse(await desktop('loadAppearance',[])).skin?.value === 'classic' ? 'minimal' : 'classic';
+  const nextSkin = JSON.parse(await desktop('loadAppearance',[])).skin?.value === 'black_minimal' ? 'white_minimal' : 'black_minimal';
   await phone('Android.setAppearance("skin",'+quoted(nextSkin)+')');
   await until('second personal exchange',async()=>JSON.parse(await desktop('loadAppearance',[])).skin?.value===nextSkin,100);
   assert.equal(readMount(),attachmentId);

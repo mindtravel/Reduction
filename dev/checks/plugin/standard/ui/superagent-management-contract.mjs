@@ -51,7 +51,7 @@ async function trace(page,kind,rows,event,id){
  rows.push({event,state:actual});({read:readMachine,draft:draftMachine,preview:previewMachine})[kind].machine.verifyTrace(rows);
 }
 async function screenshot(page,width,skin,name){const file=width+'-'+skin+'-'+name+'.png';await page.screenshot({path:path.join(evidence,file),fullPage:true});report.screenshots.push(file);}
-async function setup(width,skin='minimal',options={}){
+async function setup(width,skin='white_minimal',options={}){
  const page=await preview.newPage();page.setDefaultTimeout(6500);
  await page.setViewport({width,height:width===390?844:1000,isMobile:width===390,hasTouch:width===390,deviceScaleFactor:1});
  await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
@@ -65,7 +65,7 @@ async function setup(width,skin='minimal',options={}){
   return page;
  }catch(error){error.message+=' Startup errors: '+JSON.stringify(page.previewErrors);await screenshot(page,width,skin,'startup-failure');await page.browserContext().close();throw error;}
 }
-async function run(name,width,action,{skin='minimal',...options}={}){
+async function run(name,width,action,{skin='white_minimal',...options}={}){
  const result={name,width,skin,status:'RUNNING'};report.cases.push(result);let page;
  try{page=await setup(width,skin,options);await action(page,result);assert.deepEqual(page.previewErrors,[]);assert.deepEqual((await fixture(page)).unexpected,[]);result.status='PASS';}
  catch(error){result.status='FAIL';result.error=error.stack;if(page)await screenshot(page,width,skin,name+'-failure').catch(()=>{});}
@@ -102,7 +102,7 @@ try{
    await completeSave(page,'executor',draft);
    const host=await fixture(page);assert.equal(host.read.settings.blocks.executor.value.maxWorkers,count);
    assert(host.calls.filter(call=>call.action==='management').every(call=>call.args.workspaceId===initial.workspaceId&&call.args.workspaceBinding===initial.workspaceBinding&&!Object.hasOwn(call.args,'origin')));
-   await screenshot(page,width,'minimal','saved-executor');
+   await screenshot(page,width,'white_minimal','saved-executor');
   });
   await run('failure-preserves-raw-input',width,async(page)=>{
    await group(page,'执行');const rows=[];report.traces.draft.push(rows);
@@ -114,14 +114,14 @@ try{
    await fill(page,field('executor','prepare'),'postcommit input');await configure(page,{saveMode:'post_commit_failure'});await click(page,'保存',box('executor'));await waitState(page,'executor','Editing');
    await page.waitForFunction(()=>document.querySelector('[data-management-block="executor"] .management-status')?.textContent.includes('部分修改可能已保存'));
    assert.equal(await page.$eval(field('executor','prepare'),node=>node.value),'postcommit input');assert.equal((await fixture(page)).read.settings.blocks.executor.value.prepare,'postcommit input');
-   await screenshot(page,width,'minimal','postcommit-failure');
+   await screenshot(page,width,'white_minimal','postcommit-failure');
   });
   await run('conflict-and-merge',width,async(page)=>{
    await group(page,'执行');const rows=[];report.traces.draft.push(rows);
    await fill(page,field('executor','prepare'),'mine');await trace(page,'draft',rows,'MD01','executor');
    await page.evaluate(()=>window.managementFixture.remote('executor',{prepare:'theirs'}));
    await submitHeld(page,'executor');await trace(page,'draft',rows,'MD02','executor');await releaseState(page,'executor','Editing');await waitNotice(page,'executor','conflict');await trace(page,'draft',rows,'MD05','executor');
-   assert.equal(await page.$eval(field('executor','prepare'),node=>node.value),'mine');await screenshot(page,width,'minimal','conflict');
+   assert.equal(await page.$eval(field('executor','prepare'),node=>node.value),'mine');await screenshot(page,width,'white_minimal','conflict');
    assert.equal(await page.$(box('executor')+' button::-p-text(保留我的修改)'),null);
    assert.equal(await page.$eval(box('executor')+' button[type="submit"]',node=>node.disabled),false);
    await submitHeld(page,'executor',true);await trace(page,'draft',rows,'MD06','executor');await completeSave(page,'executor',rows);
@@ -137,7 +137,7 @@ try{
    await configure(page,{saveMode:'foreign_scope'});await submitHeld(page,'executor');await trace(page,'draft',rows,'MD02','executor');
    await releaseState(page,'executor','Detached');await trace(page,'draft',rows,'MD09','executor');await trace(page,'read',reads,'MG05');
    assert.equal(await page.$eval(field('executor','prepare'),node=>node.value),'keep for original binding');assert.equal(await page.$eval(field('executor','prepare'),node=>node.disabled||node.closest('fieldset').disabled),true);
-   await screenshot(page,width,'minimal','scope-rejected');
+   await screenshot(page,width,'white_minimal','scope-rejected');
   });
   await run('read-failure-retry',width,async(page)=>{
    const rows=[];report.traces.read.push(rows);await trace(page,'read',rows,'MG02');assert.equal((await fixture(page)).writes.length,0);
@@ -161,7 +161,7 @@ try{
    await page.waitForFunction(()=>document.querySelector('.superagent-management')?.dataset.restartState==='unavailable');
    assert.equal(await state(page,'executor'),'AwaitingRevision');assert.equal(await page.$eval(field('executor','prepare'),node=>node.value),'restart request');
    await configure(page,{readFailure:false});await page.waitForFunction(()=>document.querySelector('.superagent-management')?.dataset.restartState==='recovered');await waitState(page,'executor','Clean');
-   await screenshot(page,width,'minimal','restart-read-recovered');
+   await screenshot(page,width,'white_minimal','restart-read-recovered');
   });
   await run('preview-save-and-history',width,async(page)=>{
    await group(page,'提示词');const originalRevision=(await fixture(page)).read.prompts.current.revision;
@@ -183,7 +183,7 @@ try{
    await page.evaluate(()=>window.managementFixture.bindPrompt());await click(page,'刷新','.management-nav');await page.waitForFunction(revision=>document.querySelector('[data-prompt-binding-status]')?.textContent.includes('最近请求采用版本 '+revision),{},saved);
    await click(page,'历史版本','.management-toolbar');const writes=(await fixture(page)).writes.length;await click(page,'载入版本 0 为草稿');await waitState(page,'prompts','Editing');
    assert.equal((await fixture(page)).writes.length,writes);assert.equal((await fixture(page)).read.prompts.current.revision,saved);
-   assert.equal(await page.$(field('prompts','promptText')),null,'Loading history stays in history; it does not activate a version');await screenshot(page,width,'minimal','history-draft');
+   assert.equal(await page.$(field('prompts','promptText')),null,'Loading history stays in history; it does not activate a version');await screenshot(page,width,'white_minimal','history-draft');
   });
   await run('draft-navigation-and-late-scope',width,async(page)=>{
    await group(page,'执行');await fill(page,field('executor','prepare'),'draft across navigation');await click(page,'返回任务','.management-header');await page.waitForSelector('[data-native-session-status]');await click(page,'管理','#runRows');
@@ -194,7 +194,7 @@ try{
    assert.equal(await state(page,'executor'),'Clean');assert.notEqual(await page.$eval(field('executor','prepare'),node=>node.value),'draft across navigation');
   });
  }
- const skins=args.includes('--quick')?['minimal']:JSON.parse(skinAssets()['skin-catalog.json']).skins.map(skin=>skin.id);
+ const skins=args.includes('--quick')?['white_minimal']:JSON.parse(skinAssets()['skin-catalog.json']).skins.map(skin=>skin.id);
  for(const skin of skins)for(const width of [390,1440])await run('form-controls',width,async(page,result)=>{
   await group(page,'执行');const prepare=field('executor','prepare');await fill(page,prepare,'布局检查');
   await page.keyboard.press('Tab');await page.keyboard.down('Shift');try{await page.keyboard.press('Tab');}finally{await page.keyboard.up('Shift');}

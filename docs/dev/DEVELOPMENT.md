@@ -372,11 +372,11 @@ IDE 使用的 SDK 本机配置仍保留在根目录的 `local.properties`。发�
 
 ### 添加界面皮肤
 
-在 `plugin/skin/` 下新增一个目录。目录名是跨端同步使用的稳定 ID，以小写字母开头，最多 40 个字符，可包含小写字母、数字和连字符。`skin.json` 声明中英文名 `zh`、`en` 和六位十六进制窗口颜色 `themeColor`，也可用 `order` 指定排序。必须完整声明 `controls`：`surface`、`ink`、`border`、`focus`、`arrow`、`hover`、`muted`、`disabledSurface`、`disabledInk`、`disabledBorder`、`highlight`、`highlightInk`、`radius`、`borderWidth`、`borderStyle`、`texture`。颜色须为不透明六位十六进制值；构建器校验文字、边框和焦点的对比度。active 皮肤的表单控件遵守用户确认的[视觉约定](../plugin/skin/form-controls.md)：`radius: 6`、`borderWidth: 1`、`borderStyle: "solid"`、`texture: "none"`，保留底部 composer 的既有圆角特例。构建器在生成时拒绝违背这些结构值的声明；旧的纹理或边框范围不是当前设计选择。以 [Letter Paper 声明](../../plugin/skin/letter-paper/skin.json)和[构建校验器](../../dev/build/build-skins.mjs)为完整参考。把界面样式写在 `skin.css`，用 `html[data-skin="<ID>"]` 限定作用范围。
+在 `plugin/skin/` 下新增一个目录。目录名是跨端同步使用的稳定 ID，以小写字母开头，最多 40 个字符，可包含小写字母、数字和连字符。`skin.json` 声明中英文名 `zh`、`en` 和六位十六进制窗口颜色 `themeColor`，也可用 `order` 指定排序。必须完整声明 `controls`：`surface`、`ink`、`border`、`focus`、`arrow`、`hover`、`muted`、`disabledSurface`、`disabledInk`、`disabledBorder`、`highlight`、`highlightInk`、`radius`、`borderWidth`、`borderStyle`、`texture`。颜色须为不透明六位十六进制值；构建器校验文字、边框和焦点的对比度。active 皮肤的表单控件遵守用户确认的[视觉约定](../plugin/skin/form-controls.md)：`radius: 6`、`borderWidth: 1`、`borderStyle: "solid"`、`texture: "none"`，保留底部 composer 的既有圆角特例。构建器在生成时拒绝违背这些结构值的声明；旧的纹理或边框范围不是当前设计选择。以 [Letter Paper 声明](../../plugin/skin/handwritten_letter/skin.json)和[构建校验器](../../dev/build/build-skins.mjs)为完整参考。把界面样式写在 `skin.css`，用 `html[data-skin="<ID>"]` 限定作用范围。
 
 可选的 `resources/` 整体打包到 `skins/<ID>/`。皮肤 CSS 以 `../skins/<ID>/` 为相对路径引用其中的文件。Android 和桌面构建都会从这些目录生成皮肤目录与样式，设置页和首次绘制使用同一份目录。
 
-当前默认皮肤为 `letter-paper`，正式渠道还包含 `minimal` 和 `classic`。设备未安装所选皮肤时，设置仍保存同步来的 ID，界面临时使用默认皮肤并显示提示。安装该皮肤后，原来的选择自动生效。
+当前默认皮肤为 `handwritten_letter`，正式渠道还包含 `minimal` 和 `classic`。设备未安装所选皮肤时，设置仍保存同步来的 ID，界面临时使用默认皮肤并显示提示。安装该皮肤后，原来的选择自动生效。
 
 ## 下一步
 

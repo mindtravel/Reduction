@@ -83,7 +83,7 @@ async function reply(page,error){await page.evaluate(error=>{
   window.dispatchEvent(new CustomEvent('reduction-task-read',{detail:{id:request.id,payload:JSON.stringify(error?{error}:{value:{}})}}));
 },error);}
 try {
-  for(const mode of apkAssets?['apk','current']:['current'])for(const skin of ['letter-paper','minimal','classic'])for(const [width,height] of [[390,844],[360,360]]){
+  for(const mode of apkAssets?['apk','current']:['current'])for(const skin of ['handwritten_letter','white_minimal','black_minimal'])for(const [width,height] of [[390,844],[360,360]]){
     const page=await open(mode,skin,width,height,false);
     await page.focus('#libraryInvitationCode');await page.type('#libraryInvitationCode','a'.repeat(32));
     const measured=await geometry(page);
@@ -105,12 +105,12 @@ try {
   }
   // Test additional small viewports against the frozen APK without asserting a hypothetical IME configuration.
   if(apkAssets)for(const height of [280,220]){
-    const page=await open('apk','letter-paper',360,height);
+    const page=await open('apk','handwritten_letter',360,height);
     await page.focus('#libraryInvitationCode');await page.type('#libraryInvitationCode','b'.repeat(32));
-    report.layouts.push({mode:'apk',skin:'letter-paper',width:360,height,...await geometry(page)});
-    await page.screenshot({path:path.join(output,'apk-letter-paper-360x'+height+'.png')});await page.close();
+    report.layouts.push({mode:'apk',skin:'handwritten_letter',width:360,height,...await geometry(page)});
+    await page.screenshot({path:path.join(output,'apk-handwritten_letter-360x'+height+'.png')});await page.close();
   }
-  const page=await open('current','letter-paper',360,360);
+  const page=await open('current','handwritten_letter',360,360);
   const syncText=(id='pcLibraryStatus')=>page.$eval('#'+id,node=>node.textContent);
   const libraryState=(state,progress={})=>page.evaluate(async (state,progress)=>{
     window.phoneFixture.libraryState=state;

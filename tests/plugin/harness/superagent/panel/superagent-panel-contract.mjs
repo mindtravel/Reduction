@@ -30,7 +30,7 @@ const replies={
  settings,models:{default:{orchestrator:{provider:'native',model:'chief-default'},worker:{provider:'native',model:'staff-default'},probed:false,exhaustive:false},
   groups:[{id:'native',name:'Native fixture',models:[{id:'chief-default',name:'Chief default'},{id:'staff-default',name:'Staff default'}]}]},
  tickets:{items:[],total:0,next_offset:null},'policy/history':{items:[],total:0},sources:[]};
-const html=`<!doctype html><html lang="zh-CN" data-skin="minimal"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/css/app.css"><link rel="stylesheet" href="/css/skins.css"></head><body><button id="open">打开工作区</button>
+const html=`<!doctype html><html lang="zh-CN" data-skin="white_minimal"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/css/app.css"><link rel="stylesheet" href="/css/skins.css"></head><body><button id="open">打开工作区</button>
 <script type="module">
 import{mountSuperAgentPanel}from'/panel/host.js';
 const data=${JSON.stringify(replies).replaceAll('<','\\u003c')};

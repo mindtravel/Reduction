@@ -21,7 +21,7 @@ const sourceFiles=[doc,'plugin/standard/settings/ui/settings-pages.js','plugin/s
  'plugin/standard/settings/ui/settings-pages.css','plugin/standard/ui/resources/css/text-field.css',
  'plugin/standard/ui/resources/js/core/appearance.js','plugin/standard/ui/resources/js/core/bridge-contract.js',
  'dev/build/web-layout.json','dev/checks/support/browser/browser-fixture.mjs',path.relative(root,fileURLToPath(import.meta.url)),
- ...['letter-paper','minimal','classic'].flatMap(s=>['plugin/skin/'+s+'/skin.json','plugin/skin/'+s+'/skin.css'])];
+ ...['handwritten_letter','white_minimal','black_minimal'].flatMap(s=>['plugin/skin/'+s+'/skin.json','plugin/skin/'+s+'/skin.css'])];
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const hashes=async()=>Object.fromEntries(await Promise.all(sourceFiles.map(async f=>[f.replaceAll('\\','/'),sha(await fs.readFile(path.join(root,f)))])));
 const args=process.argv.slice(2);
@@ -311,7 +311,7 @@ async function credentials(page,result){
 try{
  preview=await openPreview({sourceAssets:true});report.browser=await preview.browser.version();report.environment={platform:process.platform,node:process.version};
  let allPages=true;
- for(const skin of ['letter-paper','minimal','classic'])for(const width of [390,1280]){
+ for(const skin of ['handwritten_letter','white_minimal','black_minimal'])for(const width of [390,1280]){
   let page;const name=skin+'-'+width;
   const pass=await runCase('pages-layout-focus-'+name,async result=>{
    page=await setup(width,skin);assert.equal(await page.$eval('html',el=>el.dataset.skin),skin);
@@ -326,7 +326,7 @@ try{
   ['service-read-failure-retry',readFailure],['credential-keep-clear',credentials],['catalog-empty-failure-device-reconnect',emptyFailureDevice]];
  for(const [name,run]of behavior){
   if(!allPages){report.cases.push({name,status:'BLOCKED',reason:'Three-page/layout prerequisite is RED; no behavior coverage claimed'});continue;}
-  let page;await runCase(name,async result=>{page=await setup(1280,'minimal');await threePages(page,result);await run(page,result);});
+  let page;await runCase(name,async result=>{page=await setup(1280,'white_minimal');await threePages(page,result);await run(page,result);});
   if(page)await page.browserContext().close();
  }
 }catch(error){report.cases.push({name:'browser-framework',status:'HARNESS_ERROR',error:error.stack});}

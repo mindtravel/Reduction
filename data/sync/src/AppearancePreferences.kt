@@ -47,7 +47,7 @@ class AppearancePreferences(private val file: File, private val now: () -> Long 
 
     companion object {
         val fields: Set<String> = setOf("language", "skin")
-        private val skinId = Regex("[a-z][a-z0-9-]{0,39}")
+        private val skinId = Regex("[a-z][a-z0-9_-]{0,39}")
 
         fun validValue(key: String, value: String): Boolean = when (key) {
             "skin" -> skinId.matches(value)

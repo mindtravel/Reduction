@@ -54,7 +54,7 @@ data class PersonalPreferences(val language: String? = null, val skin: String? =
                                val portable: Map<String, String> = emptyMap()) {
     init {
         require(language == null || language == "zh" || language == "en")
-        require(skin == null || Regex("[a-z][a-z0-9-]{0,39}").matches(skin))
+        require(skin == null || Regex("[a-z][a-z0-9_-]{0,39}").matches(skin))
         for ((key, value) in portable) {
             require(when {
                 key == "assistant.name" || key == "wake.phrase" -> true

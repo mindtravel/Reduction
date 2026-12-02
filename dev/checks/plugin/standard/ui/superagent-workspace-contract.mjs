@@ -84,13 +84,13 @@ function installHost({settings,desktop,directory,snapshots,activity}){
   if(url.pathname==='/account-client')return new Response('{"status":"signed-out"}');
   return original(input,init);
  };
- window.Android={loadSettings:()=>JSON.stringify(settings),loadAppearance:()=>'{"language":{"value":"zh"},"skin":{"value":"minimal"}}',
+ window.Android={loadSettings:()=>JSON.stringify(settings),loadAppearance:()=>'{"language":{"value":"zh"},"skin":{"value":"white_minimal"}}',
   setAppearance:()=>true,loadHistory:()=> '[]',listCards:()=> '[]',installedModelProviders:()=> '[]',hasMicPermission:()=>false,
   pcState:()=> 'connected',pcConnectionStatus:()=>JSON.stringify({state:'connected',transport:'ssh',sshConnected:true,checkedAt:Date.now(),validForMs:60000}),
   voiceState:()=>'{"state":"IDLE"}',updateState:()=> 'idle',updateVersion:()=> '',agentActivity:()=>activity,agentActivityHistory:()=>activity,
   publicCardPrivacy:()=> 'redact-private',mikaPhoneSettings:()=>'{"enabled":false,"configured":false,"baseUrl":""}',
   taskRead:(id,action,raw)=>{request(action,JSON.parse(raw)).then(value=>window.Native.onTaskRead(id,JSON.stringify(value)));}};
- localStorage.setItem('reduction.skin','minimal');localStorage.setItem('reduction.lang','zh');
+ localStorage.setItem('reduction.skin','white_minimal');localStorage.setItem('reduction.lang','zh');
  if(desktop){const mark=()=>{if(!document.documentElement)return false;document.documentElement.classList.add('desktop-client');return true;};
   if(!mark()){const observer=new MutationObserver(()=>{if(mark())observer.disconnect();});observer.observe(document,{childList:true});}}
  window.workspaceFixture={configure:values=>Object.assign(state,values),release:()=>{state.hold=false;for(const resolve of state.pending.splice(0))resolve();},

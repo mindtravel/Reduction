@@ -37,7 +37,7 @@ class CaptureWindowTool(
             ToolParam("width", "宽度像素，默认 412，用于窄屏；范围 200 到 2000", required = false),
             ToolParam("height", "高度像素，默认 915；范围 200 到 2000", required = false),
             ToolParam("scale", "像素密度，默认 2；范围 1 到 3", required = false),
-            ToolParam("skin", "界面皮肤：letter-paper 是手写信笺，classic 是黑色，minimal 是白色。省略时使用页面保存的皮肤", required = false, choices = listOf("letter-paper", "classic", "minimal"))
+            ToolParam("skin", "界面皮肤：handwritten_letter 是手写信笺，classic 是黑色，minimal 是白色。省略时使用页面保存的皮肤", required = false, choices = listOf("handwritten_letter", "black_minimal", "white_minimal"))
         )
     )
 
@@ -61,7 +61,7 @@ class CaptureWindowTool(
         val skin = args.stringOrNull("skin")?.trim().orEmpty()
         if (width !in 200..2000 || height !in 200..2000) return "截不了：宽高要在 200 到 2000 之间"
         if (scale !in 1..3) return "截不了：scale 要在 1 到 3 之间"
-        if (skin.isNotEmpty() && skin !in setOf("letter-paper", "classic", "minimal")) return "截不了：skin 只能是 letter-paper、classic 或 minimal"
+        if (skin.isNotEmpty() && skin !in setOf("handwritten_letter", "black_minimal", "white_minimal")) return "截不了：skin 只能是 handwritten_letter、classic 或 minimal"
         val browser = chrome ?: return "截不了：这台电脑上找不到 Chrome 或 Edge。" +
             "可用 CHROME_PATH 指定浏览器，或安装 Chrome 后重试。"
         if (!File(browser).canExecute()) return "截不了：浏览器不可执行：$browser"

@@ -214,7 +214,7 @@ async function exerciseStandaloneActivity() {
     const panel=page.locator('#runProgress.ledger-full');
     const disclosure=task.locator('details.run-record');
     const toggle=disclosure.locator(':scope > summary');
-    for(const skin of ['minimal','original']){
+    for(const skin of ['white_minimal','original']){
       await page.evaluate(skin=>{document.documentElement.dataset.skin=skin;},skin);
       if(await disclosure.evaluate(d=>d.open))await toggle.click();
       assert.equal(await disclosure.evaluate(d=>d.open),false);

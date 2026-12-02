@@ -12,7 +12,7 @@ def check_skin_samples(first, second, pull_png):
     if first["pid"] == second["pid"]:
         raise ValueError("The restart phase reused the first app process")
     rows = first["samples"] + second["samples"]
-    labels = ["paper", "minimal", "classic", "restart-classic", "restored-paper"]
+    labels = ["paper", "white_minimal", "black_minimal", "restart-classic", "restored-paper"]
     if [row["label"] for row in rows] != labels:
         raise ValueError("The two skin phases did not return the expected samples")
     if len({row["launcher"] for row in rows[:3]}) != 3:

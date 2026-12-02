@@ -31,7 +31,7 @@ def difference(left, right):
 
 def main(android, windows, dest):
     phone_rows, desktop_rows = read_samples(android), read_samples(windows)
-    order = {"paper": ("letter-paper", "手写信笺"), "minimal": ("minimal", "白色主题"), "classic": ("classic", "黑色主题")}
+    order = {"paper": ("handwritten_letter", "手写信笺"), "white_minimal": ("white_minimal", "白色主题"), "black_minimal": ("black_minimal", "黑色主题")}
     sheet = Image.new("RGB", (820, 545), "#f4f5f7")
     draw = ImageDraw.Draw(sheet)
     font_path = Path(os.environ["WINDIR"]) / "Fonts" / "msyh.ttc"

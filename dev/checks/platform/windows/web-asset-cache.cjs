@@ -84,7 +84,7 @@ async function main() {
   const overlay = path.join(directory, 'overlay');
   const jar = path.join(path.dirname(java), process.platform === 'win32' ? 'jar.exe' : 'jar');
   const file = 'packaged-cache-fixture.js';
-  const font = '/skins/letter-paper/letter-hand.woff2';
+  const font = '/skins/handwritten_letter/letter-hand.woff2';
   let previousTag = '"absent"', fontTag;
   try {
     await fs.mkdir(overlay);

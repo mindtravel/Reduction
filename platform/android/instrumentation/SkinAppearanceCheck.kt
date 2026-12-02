@@ -153,8 +153,8 @@ internal fun verifySkinAppearance(test: Instrumentation, afterRestart: Boolean):
             }
             check(evaluate("document.querySelector('.topbar .logo').getAttribute('aria-label')") == "\"Reduction\"")
             val artwork = evaluate("getComputedStyle(document.querySelector('.topbar .logo .logo-art')).backgroundImage")
-            if (skin == "letter-paper") {
-                check(artwork.contains("/assets/skin-logos/letter-paper.svg")) { "The top bar omitted the packaged letter artwork" }
+            if (skin == "handwritten_letter") {
+                check(artwork.contains("/assets/skin-logos/handwritten_letter.svg")) { "The top bar omitted the packaged letter artwork" }
             } else {
                 check(artwork == "\"none\"") { "Unexpected artwork for the circular mark in $skin" }
             }
@@ -202,7 +202,7 @@ internal fun verifySkinAppearance(test: Instrumentation, afterRestart: Boolean):
         for ((kind, bitmap) in listOf("logo" to launcherMark.third, "icon" to launcherMark.second, "pet" to petMark)) {
             val pixels = IntArray(bitmap.width * bitmap.height)
             bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-            if (skin == "letter-paper") {
+            if (skin == "handwritten_letter") {
                 check(pixels.count { it == Color.rgb(255, 249, 233) } > 12) {
                     "The $kind does not show the native letter paper fill"
                 }
@@ -223,13 +223,13 @@ internal fun verifySkinAppearance(test: Instrumentation, afterRestart: Boolean):
         rows.put(row)
     }
     if (afterRestart) {
-        capture("classic", "restart-classic", false)
-        capture("letter-paper", "restored-paper", true)
+        capture("black_minimal", "restart-classic", false)
+        capture("handwritten_letter", "restored-paper", true)
         writeSkinComparison(context.cacheDir)
     } else {
-        capture("letter-paper", "paper", true)
-        capture("minimal", "minimal", true)
-        capture("classic", "classic", true)
+        capture("handwritten_letter", "paper", true)
+        capture("white_minimal", "white_minimal", true)
+        capture("black_minimal", "black_minimal", true)
     }
     return JSONObject().put("status", "passed").put("pid", Process.myPid()).put("samples", rows).toString()
 }
@@ -245,7 +245,7 @@ private fun writeSkinComparison(cache: File) {
     canvas.drawText("手机顶栏", 190f, 40f, text)
     canvas.drawText("桌面图标", 365f, 40f, text)
     canvas.drawText("悬浮桌宠", 540f, 40f, text)
-    val samples = listOf("paper" to "手写信笺", "minimal" to "白色主题", "classic" to "黑色主题")
+    val samples = listOf("paper" to "手写信笺", "white_minimal" to "白色主题", "black_minimal" to "黑色主题")
     samples.forEachIndexed { row, (name, title) ->
         val top = 64f + 160f * row
         canvas.drawText(title, 20f, top + 75f, text)

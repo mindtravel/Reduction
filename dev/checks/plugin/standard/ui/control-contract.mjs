@@ -37,7 +37,7 @@ const page=await browser.newPage();
 await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
 const errors=[];page.on('pageerror',error=>errors.push(error.message));
 const report={nativePopupVerified:false,skins:[],screenshots:[],negativeControls:[]};
-const captureIds=new Set(['letter-paper','minimal','classic','study-spring','study-rivers','study-sashiko','study-darkroom']);
+const captureIds=new Set(['handwritten_letter','white_minimal','black_minimal']);
 function rgb(hex){return 'rgb('+[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)).join(', ')+')';}
 // Compare rendered control semantics, not the spelling of CSS declarations.
 function imageLayers(value) {
@@ -114,7 +114,7 @@ function assertPlainControl(field, controls, label, composer=false) {
   assert.equal(field.shadow,'none',label+' no additional decorative frame');
   assert.equal(field.texture,'none',label+' no control texture token');
   // The existing composer is a larger writing surface with its own 8/16px corners.
-  if(composer)assert.equal(field.radius,field.skin==='minimal'?'8px':'16px',label+' skin-specific composer corners');
+  if(composer)assert.equal(field.radius,field.skin==='white_minimal'?'8px':'16px',label+' skin-specific composer corners');
   else assert.equal(field.radius,'6px',label+' base control corners');
   const images=imageLayers(field.arrow),sizes=imageLayers(field.backgroundSize),repeats=imageLayers(field.backgroundRepeat);
   const positionsX=imageLayers(field.backgroundPositionX),positionsY=imageLayers(field.backgroundPositionY);
@@ -169,9 +169,9 @@ async function verifyComputedRejections(controls, inspectFocus) {
     {name:'filled-select-triangle',selector:'#gazeDebugDevice',
       css:'background-image:linear-gradient(45deg,transparent 50%,var(--field-arrow) 50%),linear-gradient(135deg,var(--field-arrow) 50%,transparent 50%),none!important',
       reason:/hollow chevron has transparent space/},
-    {name:'minimal-composer-wrong-radius',selector:'#textInput',skin:'minimal',composer:true,css:'border-radius:16px!important',
+    {name:'minimal-composer-wrong-radius',selector:'#textInput',skin:'white_minimal',composer:true,css:'border-radius:16px!important',
       reason:/skin-specific composer corners/},
-    {name:'classic-composer-wrong-radius',selector:'#textInput',skin:'classic',composer:true,css:'border-radius:8px!important',
+    {name:'classic-composer-wrong-radius',selector:'#textInput',skin:'black_minimal',composer:true,css:'border-radius:8px!important',
       reason:/skin-specific composer corners/},
     {name:'real-composer-missing-focus',selector:'#textInput',cssSelector:'#textInput:focus-visible',composer:true,
       css:'outline-width:0!important',focus:true,reason:/visible focus width/}
@@ -280,7 +280,7 @@ async function verifyControls() {
     if(captureIds.has(skin.id)){
       const file=skin.id+'.png';await (await page.$('#cameraDebugSettings')).screenshot({path:path.join(output,file)});
       report.screenshots.push({skin:skin.id,title:skin.zh,file});
-      if(['letter-paper','classic','minimal'].includes(skin.id)) {
+      if(['handwritten_letter','black_minimal','white_minimal'].includes(skin.id)) {
         const field=await page.$('#cameraDebugSettings .gaze-debug-fields');
         const box=await field.boundingBox();
         await page.screenshot({path:path.join(output,skin.id+'-device-closeup.png'),clip:{x:box.x-4,y:box.y-4,width:box.width+8,height:box.height+8}});
@@ -302,7 +302,7 @@ async function verifyControls() {
     report.skins.push({id:skin.id,...sample,focus,fieldFocus,composerFocus});
   }
   await verifyComputedRejections(JSON.parse(fs.readFileSync(path.join(root,'plugin/skin',catalog.skins.at(-1).id,'skin.json'),'utf8')).controls,inspectFocus);
-  for(const id of ['letter-paper','minimal','classic']){
+  for(const id of ['handwritten_letter','white_minimal','black_minimal']){
     await page.setViewport({width:390,height:844,deviceScaleFactor:1.5});
     await page.evaluate(id=>{document.documentElement.dataset.skin=id;document.querySelector('#settingsSheet .sheet-body').scrollTop=0;},id);
     const size=await page.$eval('#gazeDebugDevice',n=>({width:n.getBoundingClientRect().width,parent:n.parentElement.clientWidth}));
