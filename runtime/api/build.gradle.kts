@@ -39,3 +39,14 @@ val bundleModelCatalog by tasks.registering(Sync::class) {
 }
 sourceSets.main { resources.srcDir(bundleModelCatalog) }
 
+
+tasks.test {
+    val resolutionCheck = rootProject.file("dev/checks/plugin/model/model-resolution.mjs")
+    val resolutionFixtures = rootProject.file("dev/checks/plugin/standard/settings/fixtures/model-resolution.json")
+    systemProperty("reduction.modelResolutionCheck", resolutionCheck.absolutePath)
+    systemProperty("reduction.modelResolutionFixtures", resolutionFixtures.absolutePath)
+    systemProperty("reduction.modelResolutionTrace", layout.buildDirectory.file("model-resolution-trace.json").get().asFile.absolutePath)
+    inputs.files(resolutionCheck, resolutionFixtures, rootProject.file("docs/plugin/standard/settings/model-resolution.md"),
+        rootProject.file("dev/checks/support/model/model.mjs"), rootProject.file("dev/checks/support/model/documented-machine.mjs"))
+    outputs.file(layout.buildDirectory.file("model-resolution-trace.json"))
+}

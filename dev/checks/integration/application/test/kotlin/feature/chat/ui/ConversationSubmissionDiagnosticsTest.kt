@@ -18,7 +18,7 @@ import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.plugin.standard.voice.ReplyStreamer
 import com.mindtravel.reduction.plugin.standard.voice.SpeechController
 import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.plugin.standard.voice.model.TtsCache
 import com.mindtravel.reduction.plugin.standard.voice.model.TtsSynthesizer
 import com.mindtravel.reduction.data.storage.library.PersonalStore

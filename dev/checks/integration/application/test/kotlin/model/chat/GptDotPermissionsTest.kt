@@ -7,12 +7,12 @@ import com.mindtravel.reduction.runtime.api.model.ModelTransportResponse
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
-import com.mindtravel.reduction.runtime.chat.model.ToolLifetime
-import com.mindtravel.reduction.runtime.chat.model.toModelInput
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ToolLifetime
+import com.mindtravel.reduction.runtime.model.toModelInput
 
-import com.mindtravel.reduction.plugin.model.routing.RoutingChatGateway
+import com.mindtravel.reduction.runtime.model.RoutingChatGateway
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
@@ -89,9 +89,7 @@ class GptDotPermissionsTest {
             streamedRequests++
             reply(body)
         } else null
-        val gateway = RoutingChatGateway.builtIn(object : ChatGateway {
-            override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit): Unit = error("GPT-Dot reached a different model adapter")
-        }, sendToCodex = { _, _, _ -> error("GPT-Dot reached the Native Codex adapter") }, streamDot = streaming,
+        val gateway = RoutingChatGateway.installed(sendToCodex = { _, _, _ -> error("GPT-Dot reached the Native Codex adapter") }, streamDot = streaming,
             sendToDot = { body, _, _ ->
                 if (!JSONObject(body.toString(Charsets.UTF_8)).has("dots_release_tool_lease")) bufferedRequests++
                 reply(body)

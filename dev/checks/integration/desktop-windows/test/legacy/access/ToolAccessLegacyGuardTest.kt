@@ -7,8 +7,8 @@ import com.mindtravel.reduction.plugin.harness.legacy.host.management.Management
 import com.mindtravel.reduction.plugin.harness.legacy.host.management.TaskManagementHost
 import com.mindtravel.reduction.plugin.harness.legacy.host.management.TaskManagementTools
 import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatRequest
 
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceTools
 

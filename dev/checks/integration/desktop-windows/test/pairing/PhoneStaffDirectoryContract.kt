@@ -32,8 +32,8 @@ import com.mindtravel.reduction.plugin.harness.legacy.core.AgentActivity
 import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRuns
 import com.mindtravel.reduction.plugin.harness.legacy.core.AgentWorkflow
 import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.SearchGateway
 import com.mindtravel.reduction.runtime.api.model.SearchResult

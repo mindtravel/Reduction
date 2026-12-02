@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.plugin.standard.chat.model
 
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatRequest
 
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.api.model.ChatMessage

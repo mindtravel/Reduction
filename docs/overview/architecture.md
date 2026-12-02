@@ -10,7 +10,7 @@
 
 沿用模块化单体设计：模块声明一次，构建自动登记，宿主按用户选择、设备能力和实时授权装配。Android、Windows 和 WSL 共享业务实现，平台差异由适配器处理。
 
-主树生产模块 `app/assembly` 集中 `ChatSession`、兼容 `ChatGateway`、模型路由和工具生命周期装配。纯接口位于 `runtime/api`，通用模型循环位于 `runtime/lifecycle`，具体提供方会话位于 `plugin/model/adapters`；这些下层模块保持独立编译和依赖边界。各标准插件与宿主通过实际 Gradle 依赖接入装配模块。`dev/checks/integration/application` 保存跨模块测试和夹具，生产模块不依赖该测试工程。接口与边界验收见[模型与 Harness 边界](../plugin/model/model-harness-boundary.md)。
+主树生产模块 `app/assembly` 集中 `ChatSession`、兼容 `ChatGateway`、模型路由和工具生命周期装配。纯接口位于 `runtime/api`，通用模型循环位于 `runtime/lifecycle`，具体提供方会话位于 `plugin/model/support`；这些下层模块保持独立编译和依赖边界。各标准插件与宿主通过实际 Gradle 依赖接入装配模块。`dev/checks/integration/application` 保存跨模块测试和夹具，生产模块不依赖该测试工程。接口与边界验收见[模型与 Harness 边界](../plugin/model/model-harness-boundary.md)。
 
 后续整合须同时迁移调用方、删除旧实现、通过验收。用户原始资料和历史执行证据继续保留。
 

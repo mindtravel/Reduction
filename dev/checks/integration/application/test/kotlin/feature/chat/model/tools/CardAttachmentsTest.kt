@@ -8,9 +8,9 @@ import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatSession
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.Role
 import org.json.JSONObject

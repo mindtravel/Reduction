@@ -4,8 +4,8 @@ import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.model.ToolCall
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatRequest
 
 import com.mindtravel.reduction.runtime.api.ApiException
 import com.mindtravel.reduction.runtime.api.CancelSignal
@@ -16,7 +16,7 @@ import com.mindtravel.reduction.runtime.lifecycle.loop.ToolCallAccumulator
 import com.mindtravel.reduction.plugin.tool.calculator.CalculatorTool
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.plugin.model.adapters.chat.ChatStreamParser
+import com.mindtravel.reduction.plugin.model.support.ChatStreamParser
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import java.util.concurrent.CancellationException
 import org.junit.Assert.assertEquals

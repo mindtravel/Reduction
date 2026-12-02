@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.platform.android.sync
 
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.runtime.chat.model.PairedApiModel
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.PairedApiModel
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities

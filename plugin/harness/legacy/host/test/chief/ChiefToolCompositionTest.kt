@@ -1,8 +1,8 @@
 package com.mindtravel.reduction.plugin.harness.legacy.host.chief
 
 import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatRequest
 
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry

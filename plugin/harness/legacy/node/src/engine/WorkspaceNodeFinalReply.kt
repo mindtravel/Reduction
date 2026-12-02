@@ -8,16 +8,16 @@ import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessHooks
 
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.Role
-import com.mindtravel.reduction.runtime.chat.model.ToolLifetime
+import com.mindtravel.reduction.runtime.model.ToolLifetime
 import com.mindtravel.reduction.runtime.api.model.ModelFailure
 import com.mindtravel.reduction.runtime.api.model.ModelSession
-import com.mindtravel.reduction.runtime.chat.model.openModelSession
-import com.mindtravel.reduction.runtime.chat.model.toModelInput
+import com.mindtravel.reduction.runtime.model.openModelSession
+import com.mindtravel.reduction.runtime.model.toModelInput
 import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener

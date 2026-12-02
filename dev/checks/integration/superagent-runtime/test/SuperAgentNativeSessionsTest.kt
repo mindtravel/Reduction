@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.checks.superagentruntime
 
-import com.mindtravel.reduction.plugin.model.adapters.chat.DeepSeekModelSession
-import com.mindtravel.reduction.plugin.model.adapters.chat.GptDotModelSession
+import com.mindtravel.reduction.plugin.model.support.CompletionsModelSession
+import com.mindtravel.reduction.plugin.model.chatgptdot.GptDotModelSession
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.NetworkException
@@ -504,7 +504,7 @@ class SuperAgentNativeSessionsTest {
         }
         server.start()
         try {
-            f.factory={DeepSeekModelSession(ModelBinding("deepseek","fixture","local-only"),
+            f.factory={CompletionsModelSession(ModelBinding("deepseek","fixture","local-only"),
                 DeepSeekHttp(baseUrl="http://127.0.0.1:${server.address.port}",optionalKey=true),"")}
             f.send();f.idle()
             assertTrue(f.errors.toString(),f.errors.isEmpty());assertEquals(2,requests.size)

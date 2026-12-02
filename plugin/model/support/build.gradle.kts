@@ -13,8 +13,18 @@ kotlin {
 dependencies {
     api(project(":runtime:api"))
     api(project(":runtime:http"))
+    api(project(":runtime:model"))
+    implementation(project(":logging:diagnostics"))
     compileOnly("org.json:json:20240303")
     testImplementation("junit:junit:4.13.2")
+    // Tests drive real turns through the chat session; production code depends on runtime/model only.
+    testImplementation(project(":runtime:chat"))
     testImplementation("org.json:json:20240303")
+    testImplementation("com.squareup.okhttp3:okhttp:4.12.0")
+    testImplementation(project(":logging:runtime-adapter"))
+    // The router and its diagnostics are exercised across every vendor plugin.
+    testImplementation(project(":plugin:model:deepseek"))
+    testImplementation(project(":plugin:model:chatgpt"))
+    testImplementation(project(":plugin:model:chatgpt-dot"))
 }
 tasks.jar { archiveBaseName.set("model-support") }

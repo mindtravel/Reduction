@@ -10,7 +10,7 @@
 
 角色声明和执行入口也没有统一覆盖：`WorkflowRole.CHIEF` 与默认 `tools.json` 没有 `web_search`；Chief 的阶段循环主要接入查卡、材料和管理工具；节点工具目录按 Staff 的基础工具策略创建。`actor=CHIEF` 的执行节点仍可能从这个目录获得搜索，实际检查的却是 Staff 权限。因此，不能说所有 Chief 回合都完全没有搜索，也不能只把字段替换成 `cfg.staffApi.key`。解析上下文必须包含真实 actor、phase、workspace 和执行代次。
 
-参见 [WorkflowPolicy](../../../runtime/permissions/src/WorkflowPolicy.kt)、[默认工具策略](../../../runtime/permissions/resources/workflow/tools.json)、[ChiefOffice](../../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt)、[ChiefResponseTools](../../../plugin/harness/legacy/host/src/chief/ChiefResponseTools.kt)、[ModelGraph](../../../plugin/model/routing/src/ModelGraph.kt)、[WebSearchTool](../../../plugin/tool/search/src/WebSearchTool.kt)。
+参见 [WorkflowPolicy](../../../runtime/permissions/src/WorkflowPolicy.kt)、[默认工具策略](../../../runtime/permissions/resources/workflow/tools.json)、[ChiefOffice](../../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt)、[ChiefResponseTools](../../../plugin/harness/legacy/host/src/chief/ChiefResponseTools.kt)、[ModelGraph](../../../runtime/model/src/ModelGraph.kt)、[WebSearchTool](../../../plugin/tool/search/src/WebSearchTool.kt)。
 
 **搜索提供方不必等于聊天模型提供方。** 使用 ChatGPT 规划、使用独立搜索服务检索，是有效组合。只有适配器实际支持且用户明确绑定的搜索服务才能执行。聊天兼容接口或模型自带联网功能，不自动等于本应用的 `web_search` 接口；不能凭模型名称推断支持，更不能把其密钥传给另一个提供方。
 
@@ -41,11 +41,11 @@ flowchart TD
 | `plugin/standard/settings` | 搜索绑定的编辑、校验、版本、保存及读回；借用现有受保护的设置存储 | 把原始密钥交给模型或由页面重写可用性逻辑 |
 | `app/assembly` | 合并配置、插件与权限事实，得到有效能力，连接已绑定端口和工具实例 | 为每个角色复制一套搜索注册条件；隐藏地选择其他账户 |
 | `plugin/tool/search` | 搜索参数、结果规范化及工具协议 | 读取顶层语音 key、选择 Chief／Staff 的聊天模型、修改工单流程 |
-| `plugin/model/adapters` 的搜索适配器 | 搜索提供方协议、认证及 HTTP 调用；实现通用搜索端口 | 读取 AppSettings、判断业务角色权限、从聊天模型选择猜测搜索提供方 |
+| `plugin/model/support` 的搜索适配器 | 搜索提供方协议、认证及 HTTP 调用；实现通用搜索端口 | 读取 AppSettings、判断业务角色权限、从聊天模型选择猜测搜索提供方 |
 | `plugin/harness/agent-company` | 为真实角色及阶段请求工具目录，执行工具循环并传递实际回执 | 硬编码搜索提供方、手工取 key、绕过阶段策略 |
 | 平台与 UI | 配对鉴权、传输、展示宿主解析结果及设置保存回执 | 根据“key 非空”自行判定可搜索；向手机分发主机密钥 |
 
-第一版沿用现有适配器模块，把搜索协议实现归到 `plugin/model/adapters/src/search/`，通过独立工厂接口交给装配层。聊天、搜索和语音分别构造绑定，不能再由一个默认 `ModelGraph` 暗中决定三者的提供方。现有 `SearchGateway` 的通用值类型可保留兼容迁移；不为文件归类新增 Gradle 模块、反向依赖或重复源码根。`loading` 和 `permissions` 不得反向引用 settings 中的解析器或 assembly 中的 ToolRegistry；它们只处理通用类型与自身事实。
+第一版沿用现有适配器模块，把搜索协议实现归到 `plugin/model/deepseek/src/search/`，通过独立工厂接口交给装配层。聊天、搜索和语音分别构造绑定，不能再由一个默认 `ModelGraph` 暗中决定三者的提供方。现有 `SearchGateway` 的通用值类型可保留兼容迁移；不为文件归类新增 Gradle 模块、反向依赖或重复源码根。`loading` 和 `permissions` 不得反向引用 settings 中的解析器或 assembly 中的 ToolRegistry；它们只处理通用类型与自身事实。
 
 ## 显式配置与绑定
 
@@ -160,8 +160,8 @@ app/assembly/test/capability/CapabilityResolverTest.kt
 plugin/standard/settings/src/SearchSettings.kt
 plugin/standard/settings/test/SearchSettingsTest.kt
 plugin/tool/search/src/WebSearchTool.kt
-plugin/model/adapters/src/search/DeepSeekSearchProvider.kt
-plugin/model/adapters/test/search/DeepSeekSearchProviderTest.kt
+plugin/model/deepseek/src/search/DeepSeekSearchProvider.kt
+plugin/model/deepseek/test/search/DeepSeekSearchProviderTest.kt
 plugin/harness/legacy/host/test/chief/ChiefSearchCapabilityTest.kt
 dev/checks/plugin/tool/search/search-contract.mjs
 dev/checks/integration/search-capability/
@@ -213,7 +213,7 @@ SE01、SE03 应从 `office.submit` 开始，由脚本化 ChatGateway 提交单�
 
 ## 已运行的协议回归
 
-新增 [DeepSeekSearchProtocolTest](../../../plugin/model/adapters/test/search/DeepSeekSearchProtocolTest.kt)，使用真实 `DeepSeekSearchApi`、`DeepSeekHttp` 与本地 HTTP 服务。独立编译当前适配器模块后运行 5 项，3 项通过、2 项失败、0 跳过，5 次请求均核对了实际方法、端点、认证哨兵和响应发送。
+新增 [DeepSeekSearchProtocolTest](../../../plugin/model/deepseek/test/search/DeepSeekSearchProtocolTest.kt)，使用真实 `DeepSeekSearchApi`、`DeepSeekHttp` 与本地 HTTP 服务。独立编译当前适配器模块后运行 5 项，3 项通过、2 项失败、0 跳过，5 次请求均核对了实际方法、端点、认证哨兵和响应发送。
 
 | 场景 | 当前结果 |
 | --- | --- |

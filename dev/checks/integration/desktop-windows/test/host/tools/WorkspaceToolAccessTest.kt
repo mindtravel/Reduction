@@ -5,8 +5,8 @@ import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 import com.mindtravel.reduction.runtime.api.settings.ModelApi
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy

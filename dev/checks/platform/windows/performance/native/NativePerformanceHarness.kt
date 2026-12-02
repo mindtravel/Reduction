@@ -19,7 +19,7 @@ import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.plugin.standard.voice.ReplyStreamer
 import com.mindtravel.reduction.plugin.standard.voice.SpeechController
 import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials
 import com.mindtravel.reduction.plugin.standard.voice.model.TtsCache
 import com.mindtravel.reduction.plugin.standard.voice.model.TtsSynthesizer

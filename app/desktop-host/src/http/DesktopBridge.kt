@@ -33,10 +33,10 @@ import com.mindtravel.reduction.plugin.standard.settings.LibraryAppearance
 import com.mindtravel.reduction.plugin.standard.cards.model.CardModelSessionFactory
 import com.mindtravel.reduction.plugin.standard.cards.model.PdfTranslation
 import com.mindtravel.reduction.plugin.standard.cards.model.reviewCardConflict
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
-import com.mindtravel.reduction.runtime.chat.model.openModelSession
+import com.mindtravel.reduction.runtime.model.openModelSession
 
 private class UnknownBridgeMethod : Exception()
 

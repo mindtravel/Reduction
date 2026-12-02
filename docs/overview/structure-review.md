@@ -100,7 +100,7 @@ dev/verification/README.md  # 本轮已新增索引，历史材料原位保留
 - `data/{storage,files,sync}/src` 是三个逻辑分组，由同一个 `:data` 模块编译；其中 storage 与 sync 共享 `PersonalStore` 事务及 `internal` 类型，files 提供文件、文本和录音基础能力。当前没有拆成三个构建模块的证据。目录分组与构建模块应分别说明。
 - `dev/checks/integration/application` 是依赖多个生产模块的跨模块测试工程，不是生产应用的副本。测试夹具和聚合职责合理。
 - `dev/maintenance/start-wsl.sh` 与 `platform/wsl/start.sh` 分别处理环境／服务维护和平台启动，是分层调用，不是重复入口。
-- `plugin/model/routing` 供 Android 与桌面装配会话、模型路由和诊断；各提供方的协议实现归 `plugin/model/adapters`。
+- `runtime/model` 供 Android 与桌面装配会话、模型路由和诊断；各提供方的协议实现归 `plugin/model/support`。
 - `.gradle`、`.kotlin`、`build`、依赖缓存及历史验收不因“看起来不整齐”而清空。目录是否还被运行、回滚或文档引用，需要另行核对。
 
 ## 后续实施与本轮验收

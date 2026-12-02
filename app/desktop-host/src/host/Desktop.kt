@@ -80,9 +80,8 @@ import com.mindtravel.reduction.plugin.standard.voice.SpokenCues
 import com.mindtravel.reduction.data.files.media.WavPcm
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import com.mindtravel.reduction.runtime.http.DeepSeekHttp
-import com.mindtravel.reduction.plugin.model.routing.ModelGraph
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.plugin.standard.voice.model.TtsCache
@@ -107,7 +106,7 @@ import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.plugin.standard.cards.model.CardModelSessionFactory
 import com.mindtravel.reduction.plugin.standard.cards.model.PdfTranslation
 import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
-import com.mindtravel.reduction.runtime.chat.model.openModelSession
+import com.mindtravel.reduction.runtime.model.openModelSession
 import java.util.concurrent.Semaphore
 
 class Desktop(private val data: File, val configDir: File, private val port: Int = DesktopDefaults.port) : ToolApprovalHost {
@@ -190,9 +189,10 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         override fun audioHandle(service:String)=audioBinding(service)?.handle.orEmpty()
         override fun previewAudioHandle(legacyDraft:String)=audioHandle("tts")
     }
-    private val models = ModelGraph()
+    private val modelHttp = DeepSeekHttp(log = com.mindtravel.reduction.logging.diagnostics.Logs::add)
+    private val modelPlugins get() = installedModelPlugins
     private val audioGateway: com.mindtravel.reduction.runtime.api.audio.AudioGateway =
-        com.mindtravel.reduction.plugin.standard.voice.model.BoundAudioGateway(::audioBinding, voiceSettings::audioHandle, models.http)
+        com.mindtravel.reduction.plugin.standard.voice.model.BoundAudioGateway(::audioBinding, voiceSettings::audioHandle, modelHttp)
     private val dotHttp by lazy { DotResponsesHttp() }
     private fun sendToDot(body: ByteArray, cancellation: com.mindtravel.reduction.runtime.api.CancelSignal,
                           timeoutSeconds: Long = 180, onDelta: ((String) -> Unit)? = null,
@@ -200,11 +200,12 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         return dotHttp.post(integrationConfig.localApi("dot").endpoint, body, cancellation, java.time.Duration.ofSeconds(timeoutSeconds), onDelta, diagnostic)
     }
     private val codex by lazy { NativeCodexResponses() }
-    private fun modelGateway(dotStreamTimeoutSeconds: Long = 180) = com.mindtravel.reduction.plugin.model.routing.DiagnosticChatGateway(
-        com.mindtravel.reduction.plugin.model.routing.RoutingChatGateway.builtIn(
-            models.chatGateway, sendToCodex = { body, signal, diagnostic -> codex.post(body, signal, diagnostic) },
-            streamDot = { body, signal, diagnostic, delta -> sendToDot(body, signal, dotStreamTimeoutSeconds, delta, diagnostic) },
-            sendToDot = { body, signal, diagnostic -> sendToDot(body,signal,diagnostic=diagnostic) }
+    private fun modelGateway(dotStreamTimeoutSeconds: Long = 180) = com.mindtravel.reduction.runtime.model.DiagnosticChatGateway(
+        com.mindtravel.reduction.runtime.model.RoutingChatGateway.installed(modelPlugins,
+            com.mindtravel.reduction.runtime.model.ModelTransports(
+                codex = { body, signal, diagnostic -> codex.post(body, signal, diagnostic) },
+                dotStream = { body, signal, diagnostic, delta -> sendToDot(body, signal, dotStreamTimeoutSeconds, delta, diagnostic) },
+                dot = { body, signal, diagnostic -> sendToDot(body,signal,diagnostic=diagnostic) }), modelHttp
         )
     )
     private val routingGateway = modelGateway()
@@ -282,8 +283,9 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             signal.ensureActive()
             val saved = integrationConfig.localApi("search")
             if (saved.credential.isBlank()) throw com.mindtravel.reduction.runtime.loading.tool.ToolProblem("not_configured", "请在设置中配置网页搜索服务凭据")
-            val results = com.mindtravel.reduction.plugin.model.adapters.chat.DeepSeekSearchApi(DeepSeekHttp(baseUrl=saved.endpoint))
-                .search(saved.credential, query)
+            val search = modelPlugins.firstNotNullOfOrNull { it.search(saved.endpoint) }
+                ?: throw com.mindtravel.reduction.runtime.loading.tool.ToolProblem("not_configured", "此设备未安装提供网页搜索的模型插件")
+            val results = search.search(saved.credential, query)
             signal.ensureActive()
             check(integrationConfig.localApi("search").revision == saved.revision) { "搜索服务设置已改变" }
             results

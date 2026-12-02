@@ -1,9 +1,9 @@
 package com.mindtravel.reduction.runtime.chat.protocol
 
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
-import com.mindtravel.reduction.runtime.chat.model.openModelSession
-import com.mindtravel.reduction.runtime.chat.model.toModelInput
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.openModelSession
+import com.mindtravel.reduction.runtime.model.toModelInput
 
 import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ChatMessage

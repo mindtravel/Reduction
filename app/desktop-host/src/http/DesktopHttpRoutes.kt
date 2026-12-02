@@ -43,7 +43,7 @@ import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import com.mindtravel.reduction.plugin.standard.settings.LibraryAppearance
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import java.util.concurrent.Semaphore
 import java.util.concurrent.CompletionException

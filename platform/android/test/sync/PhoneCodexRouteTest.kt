@@ -312,7 +312,7 @@ class PhoneCodexRouteTest {
     }
 
     @Test fun sealedApiRouteResumesDroppedPollsWithoutForwardingPhoneSettings() {
-        val model = com.mindtravel.reduction.runtime.chat.model.PairedApiModel(com.mindtravel.reduction.runtime.chat.model.PairedModelRole.ASSISTANT,"dsh","fixture")
+        val model = com.mindtravel.reduction.runtime.model.PairedApiModel(com.mindtravel.reduction.runtime.model.PairedModelRole.ASSISTANT,"dsh","fixture")
         val f = Fixture(temporary.newFolder(),"reduction-sync")
         val offsets = mutableListOf<Int>()
         var started = ""
@@ -347,7 +347,7 @@ class PhoneCodexRouteTest {
         }
         assertEquals(beforeUi,f.sealedCalls.size)
         f.loseApiRead = true
-        val request = com.mindtravel.reduction.runtime.chat.model.ChatRequest("phone-secret","fixture",listOf(
+        val request = com.mindtravel.reduction.runtime.model.ChatRequest("phone-secret","fixture",listOf(
             com.mindtravel.reduction.runtime.api.model.ChatMessage(com.mindtravel.reduction.runtime.api.model.Role.USER,"普通问句")),emptyList(),
             modelPlugin="dsh",apiBase="https://phone.invalid")
         val text = StringBuilder()

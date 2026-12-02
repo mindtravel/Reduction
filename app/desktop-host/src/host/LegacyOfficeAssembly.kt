@@ -51,7 +51,7 @@ import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefOffice
 import com.mindtravel.reduction.plugin.harness.legacy.host.staff.LegacyOrderEvidence as OrderEvidence
 import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.PersonalMaterials
 import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDirectory
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatGateway
 import java.io.File
 
 /** Desktop composition of one legacy office. Each ticket receives its own tool instances. */

@@ -22,7 +22,7 @@ internal fun verifyPhoneControlGrant(temp:File) {
         JSONObject().put("type","input_text").put("text","fixture"))))
     val lease="2".repeat(32)
     fun dot(leaseId:String) = JSONObject().put("model","gpt-6.2-astra-dot").put("stream",true).put("input",input)
-        .put("instructions", com.mindtravel.reduction.plugin.model.adapters.chat.GptDotHostPermissions.instructions)
+        .put("instructions", com.mindtravel.reduction.plugin.model.chatgptdot.GptDotHostPermissions.instructions)
         .put("metadata",JSONObject().put("dots_tool_lease",leaseId))
         .put("tools",JSONArray().put(JSONObject().put("type","function").put("name","send_request")
             .put("description","fixture").put("strict",false).put("parameters",JSONObject())))
@@ -135,7 +135,7 @@ internal fun verifyPhoneControlGrant(temp:File) {
         check(send(request("dot-response").put("request",invalid)).has("error") && calls.isEmpty())
     val generated=send(request("dot-response").put("request",dot(lease)))
     check(!generated.has("error") && generated.getString("value").contains(lease))
-    check(calls.single().getString("instructions") == com.mindtravel.reduction.plugin.model.adapters.chat.GptDotHostPermissions.instructions)
+    check(calls.single().getString("instructions") == com.mindtravel.reduction.plugin.model.chatgptdot.GptDotHostPermissions.instructions)
     val mapped=calls.single().getJSONObject("metadata").getString("dots_tool_lease")
     val generatedContext=callContexts.single()
     check(mapped!=lease)
@@ -158,7 +158,7 @@ internal fun verifyPhoneControlGrant(temp:File) {
             if (frame.has("error")) terminal = frame
         }
     }
-    check(com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticModelData.responseText(observedText.toString())=="PHONE_PARTIAL_TEXT_83" && terminal?.getBoolean("retryable") == true)
+    check(com.mindtravel.reduction.plugin.model.support.responsesText(observedText.toString())=="PHONE_PARTIAL_TEXT_83" && terminal?.getBoolean("retryable") == true)
     check(observedText.startsWith("data: ") && observedText.endsWith("\n\n"))
     check(!send(request("dot-close").put("id",partialId)).has("error"))
     val events = diagnostics.traceIds().flatMap { trace ->

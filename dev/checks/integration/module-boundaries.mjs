@@ -6,7 +6,7 @@ import {kotlinCode,sourceOwnershipProblems} from './module-inventory.mjs';
 
 const modules = {
   ':runtime:api': {directory:'runtime/api', projects:[':logging:diagnostics'], http:false},
-  ':plugin:model:adapters': {directory:'plugin/model/adapters', projects:[':runtime:api', ':logging:diagnostics'], http:true},
+  ':plugin:model:support': {directory:'plugin/model/support', projects:[':runtime:api', ':runtime:http', ':runtime:model', ':runtime:loading', ':logging:diagnostics', ':logging:runtime-adapter'], http:true},
   ':runtime:lifecycle': {directory:'runtime/lifecycle', projects:[':runtime:api', ':logging:diagnostics'], http:false},
 };
 const portable = value => value.replaceAll('\\', '/');
@@ -30,7 +30,7 @@ function forbiddenProject(from, to) {
   }
   if (from.startsWith(':plugin:standard:')) return /^:(?:plugin:harness|app):/.test(to);
   if (from === ':app:superagent' &&
-      [':plugin:tool:workspace', ':plugin:standard:chat', ':plugin:model:adapters'].includes(to)) return true;
+      [':plugin:tool:workspace', ':plugin:standard:chat', ':plugin:model:support'].includes(to)) return true;
   return to.startsWith(':plugin:harness:legacy:') && (from === ':app:superagent' || from === ':app:workspace-tools');
 }
 export function forbiddenDependencyEdges(report) {
@@ -51,7 +51,7 @@ export function forbiddenDependencyEdges(report) {
         if (forbiddenProject(module.id, target))
           edges.push({from:module.id, configuration:configuration.name, to:target});
       }
-      if (module.id === ':runtime:api' || module.id === ':runtime:lifecycle' || module.id === ':plugin:model:adapters') {
+      if (module.id === ':runtime:api' || module.id === ':runtime:lifecycle' || module.id === ':plugin:model:support') {
         // These low-level modules also constrain their complete resolved classpaths.
         const allowed = modules[module.id].projects;
         for (const target of configuration.projects ?? []) {
@@ -275,7 +275,7 @@ export function verifyReport(report) {
       const code=fs.readFileSync(source,'utf8');
       if(/Class\s*\.\s*forName\s*\(|\.\s*loadClass\s*\(|getDeclared(?:Method|Constructor|Field)\s*\(|java\.lang\.reflect|kotlin\.reflect/.test(code))
         fail('BM04',id+' uses reflective dependency access: '+portable(path.relative(root,source)));
-      if(id!==':plugin:model:adapters' && /reasoning_content|dots_tool_lease|dots_release_tool_lease|thinking[^\n]{0,60}disabled/.test(code))
+      if(!id.startsWith(':plugin:model:') && /reasoning_content|dots_tool_lease|dots_release_tool_lease|thinking[^\n]{0,60}disabled/.test(code))
         fail('BM04',id+' contains provider wire protocol: '+portable(path.relative(root,source)));
     }
   }

@@ -15,10 +15,10 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandAccess
 import com.mindtravel.reduction.runtime.api.settings.ModelApi
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
-import com.mindtravel.reduction.runtime.chat.model.ModelSessionGateway
-import com.mindtravel.reduction.runtime.chat.model.openModelSession
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ModelSessionGateway
+import com.mindtravel.reduction.runtime.model.openModelSession
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
 
@@ -29,7 +29,7 @@ import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 
-import com.mindtravel.reduction.plugin.model.routing.DiagnosticChatGateway
+import com.mindtravel.reduction.runtime.model.DiagnosticChatGateway
 
 import com.mindtravel.reduction.app.desktophost.host.Desktop
 import com.mindtravel.reduction.app.desktophost.host.DesktopPeerAuthority
@@ -72,7 +72,7 @@ import com.mindtravel.reduction.plugin.standard.voice.SpeechController
 import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
 
 import com.mindtravel.reduction.runtime.http.DeepSeekHttp
-import com.mindtravel.reduction.plugin.model.routing.ModelGraph
+import com.mindtravel.reduction.plugin.model.support.CompletionsGateway
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.ModelFailure
 import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
@@ -1443,7 +1443,7 @@ class SuperAgentDesktopEntryTest {
             val key = DeepSeekLiveCredential.fromEnvironment()
             val model = RoleModelProfile("deepseek", mapOf("deepseek" to
                 ModelApi(DeepSeekHttp.DEFAULT_BASE_URL, "deepseek-flash", key)))
-            val gateway = DiagnosticChatGateway(ModelGraph(DeepSeekHttp().withoutRedirects()).chatGateway)
+            val gateway = DiagnosticChatGateway(CompletionsGateway(DeepSeekHttp().withoutRedirects()))
             val workspace = Files.createTempDirectory("reduction-deepseek-concurrency-").toFile()
             try {
                 run(workspace, report, gateway, RoleModels(model, model, model))

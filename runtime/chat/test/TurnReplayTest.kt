@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.runtime.chat
 
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ChatRequest
 
 import com.mindtravel.reduction.runtime.chat.diagnostics.TurnReplay
 

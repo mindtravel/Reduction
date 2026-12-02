@@ -22,11 +22,11 @@ flowchart TD
 | Location | Responsibility and dependencies |
 | --- | --- |
 | `runtime/api` | Messages, declarations, semantic requirements, sessions, capability decisions, errors and observation ports. No application, host, HTTP-client or provider implementation dependency. |
-| `plugin/model/adapters` | Provider constraints, wire formats, stream parsing, private continuation and remote cleanup. Depends on shared contracts and declared foundational libraries, never on application or Harness implementations. |
+| `plugin/model/support` | Provider constraints, wire formats, stream parsing, private continuation and remote cleanup. Depends on shared contracts and declared foundational libraries, never on application or Harness implementations. |
 | `runtime/lifecycle` | Tool loops, complete-response checks, result validation and bounded semantic correction. Uses model sessions and tool ports without interpreting settings or provider fields. |
 | `app/assembly` and platform composition | Binds role configuration to models and connects tools, storage and diagnostics through module APIs. Owns task and node-attempt lifetimes. |
 
-`:plugin:model:adapters` and `:runtime:lifecycle` are separate compiled modules and do not depend on each other; their shared contracts belong to `:runtime:api`. Host-specific glue belongs in `:app:assembly` or platform composition. Additional source directories, duplicate implementations, reflection and host class loaders cannot bypass these boundaries. Existing public entry points may retain thin adapters; request compatibility and loop behavior have one implementation.
+`:plugin:model:support` and `:runtime:lifecycle` are separate compiled modules and do not depend on each other; their shared contracts belong to `:runtime:api`. Host-specific glue belongs in `:app:assembly` or platform composition. Additional source directories, duplicate implementations, reflection and host class loaders cannot bypass these boundaries. Existing public entry points may retain thin adapters; request compatibility and loop behavior have one implementation.
 
 ## Requirements and capability decisions
 
@@ -117,7 +117,7 @@ Use isolated data and synthetic markers. The original HTTP 400 identifies the mi
 
 ### Compiled module checks
 
-Run `:verifyPluginBoundaries`. Gradle exports resolved production dependencies, compiler source roots and independent class outputs. The checker reads bytecode references without loading application classes. Tool implementations with build files under `plugin/tool` compile in their own modules and enter composition through public capabilities; there is no exception permitting their sources to be compiled in the application. Here core, model and harness mean `:runtime:api`, `:plugin:model:adapters` and `:runtime:lifecycle`.
+Run `:verifyPluginBoundaries`. Gradle exports resolved production dependencies, compiler source roots and independent class outputs. The checker reads bytecode references without loading application classes. Tool implementations with build files under `plugin/tool` compile in their own modules and enter composition through public capabilities; there is no exception permitting their sources to be compiled in the application. Here core, model and harness mean `:runtime:api`, `:plugin:model:support` and `:runtime:lifecycle`.
 
 The `sourceOwners` report lists `id`, `directory`, `sourceRoots` and `sourceFiles` for registered production modules. Gradle derives these from production Kotlin and Java source sets and `JavaCompile` inputs. Compiled classes establish ownership first; source ownership fills in the remaining types. An unresolved reference in the project namespace `com/mindtravel/reduction/` fails BM03 instead of being treated as an external dependency. Missing, duplicate or invalid owner entries reject the report before reference checks.
 

@@ -4,10 +4,10 @@ import com.mindtravel.reduction.plugin.harness.legacy.host.management.TaskManage
 import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDeliveries
 import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
 import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.TicketContext
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
-import com.mindtravel.reduction.runtime.chat.model.ToolLifetime
-import com.mindtravel.reduction.runtime.chat.model.toModelInput
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ToolLifetime
+import com.mindtravel.reduction.runtime.model.toModelInput
 
 import com.mindtravel.reduction.runtime.workspace.objects
 

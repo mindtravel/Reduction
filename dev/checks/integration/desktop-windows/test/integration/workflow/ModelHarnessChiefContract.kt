@@ -1,13 +1,13 @@
 package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
 import com.mindtravel.reduction.plugin.standard.cards.testCards
-import com.mindtravel.reduction.plugin.model.adapters.chat.GptDotModelSession
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
-import com.mindtravel.reduction.runtime.chat.model.ModelSessionGateway
-import com.mindtravel.reduction.runtime.chat.model.modelBinding
-import com.mindtravel.reduction.runtime.chat.model.openModelSession
+import com.mindtravel.reduction.plugin.model.chatgptdot.GptDotModelSession
+import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ModelSessionGateway
+import com.mindtravel.reduction.runtime.model.modelBinding
+import com.mindtravel.reduction.runtime.model.openModelSession
 
-import com.mindtravel.reduction.plugin.model.routing.DeepSeekChatGateway
+import com.mindtravel.reduction.plugin.model.support.CompletionsGateway
 
 import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefResponseTools
 import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.TicketContext
@@ -161,7 +161,7 @@ object ModelHarnessChiefContract {
                     check(chain.request().url.host == "127.0.0.1") { "Fixture must never leave loopback" }
                     chain.proceed(chain.request())
                 }.build()
-            val deepSeek = DeepSeekChatGateway(DeepSeekHttp(client, fixture.url))
+            val deepSeek = CompletionsGateway(DeepSeekHttp(client, fixture.url))
             val gateway = object : ModelSessionGateway {
                 override fun openModelSession(request: ChatRequest): ModelSession {
                     sessionsOpened.incrementAndGet()

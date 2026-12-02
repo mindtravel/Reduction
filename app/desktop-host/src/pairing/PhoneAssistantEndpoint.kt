@@ -12,8 +12,8 @@ import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAuthorization
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.chat.protocol.HarnessProtocol
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.runtime.chat.model.PairedModelRole
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.PairedModelRole
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment
@@ -193,7 +193,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
             .put("body", DiagnosticModelData.packet(context, body)).put("serializedBytes", body.toByteArray(Charsets.UTF_8).size))
         val started = System.nanoTime()
         val partial = StringBuilder()
-        fun publicPartial() = if (provider in setOf("gpt-dot", "codex")) com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticModelData.responseText(partial.toString()) else partial.toString()
+        fun publicPartial() = if (provider in setOf("gpt-dot", "codex")) com.mindtravel.reduction.plugin.model.support.responsesText(partial.toString()) else partial.toString()
         try {
             val result = query(context) { text -> partial.append(text); delta(text) }
             val transport = runCatching { ModelTransportResponse.fromJson(JSONObject(result)) }.getOrNull()
@@ -603,7 +603,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
                 try {
                     forwardModel(phone, id, requireNotNull(provider).id, request.toString(), inference.toString(), delta, trace) { context, received ->
                         val forwarding = object : ChatGateway {
-                            override fun stream(request: com.mindtravel.reduction.runtime.chat.model.ChatRequest,
+                            override fun stream(request: com.mindtravel.reduction.runtime.model.ChatRequest,
                                                 onEvent: (com.mindtravel.reduction.runtime.api.model.ChatStreamEvent) -> Unit) =
                                 gateway.stream(request.copy(diagnostic = context), onEvent)
                         }
@@ -681,7 +681,8 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
         require(request.keySet().all { it in allowedFields } &&
             request.opt("stream") == true && model != null &&
             model in ModelPlugins.hostedModels(provider).values) { "手机只可请求所选插件已安装的模型" }
-        if (provider == "gpt-dot") require(request.opt("instructions") == com.mindtravel.reduction.plugin.model.adapters.chat.GptDotHostPermissions.instructions) {
+        val instructions = com.mindtravel.reduction.app.desktophost.host.installedModelPlugins.firstOrNull { provider in it.providers }?.hostInstructions
+        if (instructions != null) require(request.opt("instructions") == instructions) {
             "手机 GPT-Dot 请求缺少当前宿主权限说明"
         }
         if (request.has("metadata")) request.getJSONObject("metadata")

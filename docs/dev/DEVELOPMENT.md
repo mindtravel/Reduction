@@ -214,7 +214,7 @@ platform/desktop-common/src/       桌面 HTTP、进程、窗口与本机执行�
 runtime/api/src/            消息、工具、模型会话与宿主端口
 app/assembly/src/       ChatSession、模型路由与工具生命周期装配
 runtime/lifecycle/src/      公共 ModelLoop、工具调用收集与校验
-plugin/model/adapters/src/  提供方请求、流解析和私有续接会话
+plugin/model/support/src/  提供方请求、流解析和私有续接会话
 plugin/standard/chat/src/   Conversation、历史与 SystemPrompt
 plugin/standard/cards/src/  CardRepository、正文修改与卡片工具
 plugin/standard/tasks/src/  待办卡片、提醒与存储

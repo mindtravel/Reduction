@@ -3,12 +3,12 @@ package com.mindtravel.reduction.checks.desktopwindows.pairing
 import com.mindtravel.reduction.runtime.api.settings.ModelApi
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
-import com.mindtravel.reduction.runtime.chat.model.PairedApiModel
-import com.mindtravel.reduction.runtime.chat.model.PairedModelRole
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.PairedApiModel
+import com.mindtravel.reduction.runtime.model.PairedModelRole
 
-import com.mindtravel.reduction.plugin.model.routing.RoutingChatGateway
+import com.mindtravel.reduction.runtime.model.RoutingChatGateway
 
 import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolBinding
 import com.mindtravel.reduction.app.desktophost.pairing.PhoneAssistantEndpoint
@@ -92,9 +92,7 @@ internal fun verifyPairedApiModels(temp: File) {
         val invitation = desk.pairDirect(JSONObject().put("phone",publicKeyHash).put("library",library))
         val pair = phone.saveDirectPairing(invitation,com.mindtravel.reduction.data.storage.library.LibraryId(library),publicKeyHash) { true }
         val sender = pair.identity
-        val routing = RoutingChatGateway.builtIn(object : ChatGateway {
-            override fun stream(request: ChatRequest,onEvent: (ChatStreamEvent) -> Unit) = error("wrong upstream")
-        },sendToDot={ _,_,_ -> error("wrong upstream") })
+        val routing = RoutingChatGateway.installed(sendToDot={ _,_,_ -> error("wrong upstream") })
         val gateway = object : ChatGateway {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
                 if (request.messages.last().content == "hold")

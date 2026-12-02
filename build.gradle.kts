@@ -179,7 +179,7 @@ val verifyAgentToolIndependence by tasks.registering(Exec::class) {
 val writePluginBoundaryReport by tasks.registering {
     group = "verification"
     description = "Export resolved production dependencies and compiler source roots for plugin isolation."
-    dependsOn(":runtime:api:classes", ":plugin:model:adapters:classes", ":runtime:lifecycle:classes", ":app:assembly:classes")
+    dependsOn(":runtime:api:classes", ":plugin:model:support:classes", ":runtime:lifecycle:classes", ":app:assembly:classes")
     subprojects.filter { !it.path.startsWith(":dev:checks:") }.forEach { module ->
         listOf("classes", "jvmMainClasses", "jvmJar", "compileReleaseKotlin", "compileReleaseJavaWithJavac").forEach { name ->
             module.tasks.findByName(name)?.let { dependsOn(it) }

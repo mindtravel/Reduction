@@ -28,8 +28,8 @@ import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.plugin.standard.voice.ReplyStreamer
 import com.mindtravel.reduction.plugin.standard.voice.SpeechController
 import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.model.ToolParam
@@ -981,7 +981,7 @@ class ConversationHistoryTest {
             com.mindtravel.reduction.runtime.api.settings.ModelApi(model="shared")))
         val base = AppSettings(autoSpeak=false).let { it.copy(roleModels=it.roleModels.copy(assistant=profile,chief=profile)) }
         val responses = LinkedBlockingQueue<String>()
-        fun remote(cfg: AppSettings, model: com.mindtravel.reduction.runtime.chat.model.PairedApiModel): ChatEngine? {
+        fun remote(cfg: AppSettings, model: com.mindtravel.reduction.runtime.model.PairedApiModel): ChatEngine? {
             check(model.model == "shared")
             val hostProfile = profile.copy(apis=mapOf("dsh" to com.mindtravel.reduction.runtime.api.settings.ModelApi(
                 "http://fixture.invalid/v1","shared","desktop-only")))
@@ -990,7 +990,7 @@ class ConversationHistoryTest {
                 val body = JSONObject(String(bytes,Charsets.UTF_8))
                 check(!body.toString().contains("desktop-only") && !body.toString().contains("fixture.invalid"))
                 val inference = body.getJSONObject("inference")
-                val upstream = object : com.mindtravel.reduction.runtime.chat.model.ChatGateway {
+                val upstream = object : com.mindtravel.reduction.runtime.model.ChatGateway {
                     override fun stream(request: ChatRequest, onEvent: (com.mindtravel.reduction.runtime.api.model.ChatStreamEvent) -> Unit) {
                         check(request.apiKey == "desktop-only" && request.model == "shared")
                         onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.Content("收到。"))
@@ -1735,7 +1735,7 @@ class ConversationHistoryTest {
         engineOverride: ChatEngine? = null,
         answerAuthorization: (String) -> (() -> Boolean) = { { true } },
         configured: AppSettings? = null,
-        pairedApi: (AppSettings, com.mindtravel.reduction.runtime.chat.model.PairedApiModel) -> ChatEngine? = { _,_ -> null },
+        pairedApi: (AppSettings, com.mindtravel.reduction.runtime.model.PairedApiModel) -> ChatEngine? = { _,_ -> null },
         pairedAvailability: (AppSettings) -> JSONObject? = { null },
         observeOrigin: (com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin) -> Unit = {},
         consult: (AppSettings,String,String) -> JSONObject = { _,_,_ -> error("Unexpected consultation") },

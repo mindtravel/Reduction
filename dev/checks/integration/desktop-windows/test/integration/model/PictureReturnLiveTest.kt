@@ -4,9 +4,9 @@ import com.mindtravel.reduction.runtime.api.workflow.StaffExecutionReceipt
 import com.mindtravel.reduction.runtime.http.DeepSeekHttp
 import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.DeepSeekLiveCredential
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
-import com.mindtravel.reduction.plugin.model.routing.DeepSeekChatGateway
+import com.mindtravel.reduction.plugin.model.support.CompletionsGateway
 import com.mindtravel.reduction.runtime.api.model.Role
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -34,7 +34,7 @@ class PictureReturnLiveTest {
             images = progress.images
         )
         val said = StringBuilder()
-        DeepSeekChatGateway(DeepSeekHttp().withoutRedirects()).stream(
+        CompletionsGateway(DeepSeekHttp().withoutRedirects()).stream(
             ChatRequest(key, "deepseek-flash", listOf(message), emptyList(), temperature = 0.0)
         ) { event ->
             when (event) {

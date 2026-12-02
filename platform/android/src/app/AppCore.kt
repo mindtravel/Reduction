@@ -26,7 +26,7 @@ import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
-import com.mindtravel.reduction.runtime.chat.model.openModelSession
+import com.mindtravel.reduction.runtime.model.openModelSession
 import com.mindtravel.reduction.platform.android.mika.MikaPhoneSettings
 import com.mindtravel.reduction.plugin.standard.tasks.MemoCard
 import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
@@ -61,7 +61,6 @@ import com.mindtravel.reduction.runtime.api.audio.PcmInput
 import com.mindtravel.reduction.platform.android.audio.WavRecorder
 import com.mindtravel.reduction.runtime.api.pc.PcGateway
 import com.mindtravel.reduction.platform.android.pc.SshPcClient
-import com.mindtravel.reduction.plugin.model.routing.ModelGraph
 import com.mindtravel.reduction.platform.android.model.voice.RollingAsr
 import com.mindtravel.reduction.plugin.standard.voice.model.TtsCache
 import com.mindtravel.reduction.plugin.standard.voice.model.TtsSynthesizer
@@ -171,11 +170,11 @@ class AppCore private constructor(context: Context) {
     // ── models ──────────────────────────────────────────────────────────────
     private fun AppSettings.pcProfile() = accountComputer.profile(PcProfile(pcHost, pcPort, pcUser))
 
-    private val models = ModelGraph()
+    private val modelHttp = com.mindtravel.reduction.runtime.http.DeepSeekHttp(log = com.mindtravel.reduction.logging.diagnostics.Logs::add)
     private val audioGateway: com.mindtravel.reduction.runtime.api.audio.AudioGateway =
-        com.mindtravel.reduction.plugin.standard.voice.model.DeepSeekAudioApi(models.http)
-    private val routingGateway = com.mindtravel.reduction.plugin.model.routing.DiagnosticChatGateway(com.mindtravel.reduction.plugin.model.routing.RoutingChatGateway.builtIn(
-        models.chatGateway,
+        com.mindtravel.reduction.plugin.standard.voice.model.DeepSeekAudioApi(modelHttp)
+    private val routingGateway = com.mindtravel.reduction.runtime.model.DiagnosticChatGateway(com.mindtravel.reduction.runtime.model.RoutingChatGateway.installed(
+        modelHttp,
         sendToCodex = { body, signal, diagnostic ->
             workspaceControl.codexResponse(settingsRepository.load().pcProfile(), body, signal, diagnostic)
         },
@@ -228,7 +227,7 @@ class AppCore private constructor(context: Context) {
 
     // ── features: chat ──────────────────────────────────────────────────────
     private val cardSessions = com.mindtravel.reduction.plugin.standard.cards.model.CardModelSessionFactory { cfg ->
-        routingGateway.openModelSession(com.mindtravel.reduction.runtime.chat.model.ChatRequest(
+        routingGateway.openModelSession(com.mindtravel.reduction.runtime.model.ChatRequest(
             apiKey = cfg.assistantApi?.key.orEmpty(), model = cfg.assistantModel, messages = emptyList(), tools = emptyList(),
             modelPlugin = cfg.assistantProfile, apiBase = cfg.assistantApi?.baseUrl.orEmpty(),
             pluginOptions = cfg.assistantApi?.pluginOptions ?: com.mindtravel.reduction.runtime.api.model.ModelPluginOptions()))
@@ -342,7 +341,7 @@ class AppCore private constructor(context: Context) {
             workspaceControl.rememberChiefQuestion(cfg.pcProfile(),workspace,binding,turn,question,request)
         },
         settingsRepository = settingsRepository,
-        pairedApi = { cfg, model -> workspaceControl.apiGateway(cfg.pcProfile(),model)?.let { ChatSession(com.mindtravel.reduction.plugin.model.routing.DiagnosticChatGateway(it)) } },
+        pairedApi = { cfg, model -> workspaceControl.apiGateway(cfg.pcProfile(),model)?.let { ChatSession(com.mindtravel.reduction.runtime.model.DiagnosticChatGateway(it)) } },
         pairedModelAvailability = { workspaceControl.modelAvailability() },
         chatEngine = chatEngine,
         speech = speech,

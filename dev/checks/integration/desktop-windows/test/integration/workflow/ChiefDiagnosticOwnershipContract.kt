@@ -2,10 +2,10 @@ package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
 import com.mindtravel.reduction.logging.runtimeadapter.span
 
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatRequest
 
-import com.mindtravel.reduction.plugin.model.routing.DiagnosticChatGateway
+import com.mindtravel.reduction.runtime.model.DiagnosticChatGateway
 
 import com.mindtravel.reduction.runtime.workspace.objects
 

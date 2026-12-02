@@ -39,7 +39,7 @@ MR01 核对提供方目录、基础地址、模型和凭据要求；私有兼容
 | 内容 | 唯一所有者 |
 | --- | --- |
 | AppSettings、ReleaseSettings、SettingsEdit、SettingsGateway、LibrarySettings、SettingsCipher | plugin/standard/settings |
-| 角色模型、解析器、模型选择、模型安装目录和提供方绑定 | plugin/model/adapters |
+| 角色模型、解析器、模型选择、模型安装目录和提供方绑定 | plugin/model/support |
 | 包安装事实及包选择存储接口 | runtime/loading |
 | AgentDirectory 目录授权值与目录范围计算 | runtime/permissions |
 | release/settings.json | settings 的 bundleReleaseDefaults |

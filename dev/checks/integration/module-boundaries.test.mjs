@@ -17,7 +17,7 @@ function bytecode(name,references=[]) {
 }
 function fixture(t) {
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'module-boundary-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
-  const declarations=[[':runtime:api','runtime/api','core/Contract'],[':plugin:model:adapters','plugin/model/adapters','model/Adapter'],[':runtime:lifecycle','runtime/lifecycle','harness/Loop']];
+  const declarations=[[':runtime:api','runtime/api','core/Contract'],[':plugin:model:support','plugin/model/support','model/Adapter'],[':runtime:lifecycle','runtime/lifecycle','harness/Loop']];
   const modules=declarations.map(([id,directory,type])=>{
     const source=path.join(root,directory,'src/main/kotlin'),classes=path.join(root,directory,'build/classes/main');
     fs.mkdirSync(source,{recursive:true});fs.mkdirSync(classes,{recursive:true});
@@ -54,7 +54,7 @@ test('independent core, model and harness outputs satisfy the declared productio
   assert.equal(observed.pluginClasses,3);assert.equal(observed.applicationClasses,1);
 });
 test('resolved reverse project and HTTP library dependencies fail before class inspection',t=>{
-  for(const owner of [':plugin:model:adapters',':runtime:lifecycle',':runtime:api']) {
+  for(const owner of [':plugin:model:support',':runtime:lifecycle',':runtime:api']) {
     const report=fixture(t);report.modules.find(row=>row.id===owner).configurations[0].projects.push(':app:assembly');
     assert.throws(()=>verifyReport(report),/BM01.*forbidden project/);
   }
@@ -62,7 +62,7 @@ test('resolved reverse project and HTTP library dependencies fail before class i
   assert.throws(()=>verifyReport(report),/BM01.*forbidden library/);
 });
 test('model and harness cannot depend on one another through a transitive configuration',t=>{
-  for(const [from,to] of [[1,':runtime:lifecycle'],[2,':plugin:model:adapters']]) {
+  for(const [from,to] of [[1,':runtime:lifecycle'],[2,':plugin:model:support']]) {
     const report=fixture(t);report.modules[from].configurations.push({name:'runtimeClasspath',projects:[to],libraries:[]});
     assert.throws(()=>verifyReport(report),/BM01/);
   }
@@ -78,7 +78,7 @@ test('compiler source injection cannot disguise module ownership',t=>{
 test('Java source roots and task source files obey the same ownership boundary',t=>{
   const model=fixture(t);model.modules[1].sourceRoots.push(path.join(model.repository,'app/assembly/src/main/java'));
   assert.throws(()=>verifyReport(model),/BM02.*source root/);
-  const sourceFile=fixture(t);sourceFile.modules[2].sourceFiles=[path.join(sourceFile.repository,'plugin/model/adapters/src/main/java/Adapter.java')];
+  const sourceFile=fixture(t);sourceFile.modules[2].sourceFiles=[path.join(sourceFile.repository,'plugin/model/support/src/main/java/Adapter.java')];
   assert.throws(()=>verifyReport(sourceFile),/BM02.*file owned outside/);
   const application=fixture(t);application.modules[3].sourceRoots.push(path.join(application.repository,'runtime/api/src/jvmMain/java'));
   assert.throws(()=>verifyReport(application),/BM02.*mixes plugin/);
@@ -316,7 +316,7 @@ for (const [owner, dependency] of [
   [':plugin:harness:superagent:host', ':plugin:standard:agent-company'],
   [':plugin:harness:legacy:host', ':plugin:tool:calculator'],
   [':app:superagent', ':plugin:harness:legacy:host'],
-  [':app:superagent', ':plugin:model:adapters'],
+  [':app:superagent', ':plugin:model:support'],
   [':app:workspace-tools', ':plugin:harness:legacy:node'],
   [':platform:desktop-common', ':app:assembly'],
   [':platform:desktop-common', ':data'],
@@ -372,7 +372,7 @@ test('a compiler cannot borrow another module test directory', t => {
   report.testOwners=[{
     id:runtime.id,
     directory:runtime.directory,
-    sourceFiles:[path.join(report.repository,'tests/plugin/model/adapters/AdapterTest.kt')],
+    sourceFiles:[path.join(report.repository,'tests/plugin/model/support/AdapterTest.kt')],
   }];
   assert.throws(() => verifyReport(report), /BM08.*compiles tests from another owner/);
   report.testOwners[0].sourceFiles=[path.join(report.repository,'runtime/api/test/ContractTest.kt')];
@@ -417,7 +417,7 @@ test('retired source roots and compatibility links are rejected', t => {
 
 test('unregistered desktop host sources and omitted files inside registered projects fail the ownership gate', t => {
   for (const name of ['app/desktop-host/src/host/ChiefOffice.kt',
-    'plugin/model/adapters/secondary/Excluded.java']) {
+    'plugin/model/support/secondary/Excluded.java']) {
     const report = fixture(t);
     const source = path.join(report.repository, name);
     fs.mkdirSync(path.dirname(source), {recursive:true});

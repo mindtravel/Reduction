@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.runtime.chat
 
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ChatRequest
 
 interface ChatEngine {
     fun run(

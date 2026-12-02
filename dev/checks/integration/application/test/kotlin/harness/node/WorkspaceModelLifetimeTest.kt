@@ -2,12 +2,12 @@ package com.mindtravel.reduction.checks.application.harness.node
 
 import com.mindtravel.reduction.plugin.harness.legacy.node.engine.NodeReview
 import com.mindtravel.reduction.plugin.harness.legacy.node.engine.WorkspaceNodeAttempt
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
-import com.mindtravel.reduction.runtime.chat.model.ModelSessionGateway
-import com.mindtravel.reduction.runtime.chat.model.openModelSession
-import com.mindtravel.reduction.runtime.chat.model.streamBound
+import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ModelSessionGateway
+import com.mindtravel.reduction.runtime.model.openModelSession
+import com.mindtravel.reduction.runtime.model.streamBound
 
-import com.mindtravel.reduction.plugin.model.routing.DeepSeekChatGateway
+import com.mindtravel.reduction.plugin.model.support.CompletionsGateway
 
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
@@ -87,7 +87,7 @@ class WorkspaceModelLifetimeTest {
             assertEquals("127.0.0.1", chain.request().url.host)
             chain.proceed(chain.request())
         }.build()
-        val actual = DeepSeekChatGateway(DeepSeekHttp(client, address))
+        val actual = CompletionsGateway(DeepSeekHttp(client, address))
         var opened = 0
         var closed = 0
         val gateway = object : ModelSessionGateway {

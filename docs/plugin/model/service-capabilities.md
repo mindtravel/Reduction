@@ -12,7 +12,7 @@
 
 | 能力 | 官方提供 | 本仓已用 | 待接入或调整 |
 | --- | --- | --- | --- |
-| 模型推理与 function calls | DeepSeek 提供 Chat Completions 及客户端工具调用协议。[官方工具调用](https://api-docs.deepseek.com/guides/tool_calls/) | `DeepSeekModelSession` 调用 `/chat/completions`；角色模型已有独立配置。 | 工具声明和执行统一到 Manifest、Registry 与授权上下文。 |
+| 模型推理与 function calls | DeepSeek 提供 Chat Completions 及客户端工具调用协议。[官方工具调用](https://api-docs.deepseek.com/guides/tool_calls/) | `CompletionsModelSession` 调用 `/chat/completions`；角色模型已有独立配置。 | 工具声明和执行统一到 Manifest、Registry 与授权上下文。 |
 | 独立网页搜索 | `POST /v1/tools/search` 返回结构化结果；query 为 1–128 个 Unicode 字符，count 为 1–50，默认 10。[Search](https://api-docs.deepseek.com/api/search/) | `DeepSeekSearchApi` 已调用该路径，当前网关默认 count=5、`need_content=false`，仍取旧 `apiKey`。 | 改为显式搜索绑定，统一参数校验、取消和搜索回执。 |
 | 网页读取 | `POST /v1/tools/fetch` 返回标题及 Markdown 正文。[Fetch](https://api-docs.deepseek.com/api/fetch/) | 未见这个 DeepSeek 端点的生产适配；现有网页工具不等于此服务已接线。 | 有需求时另行声明能力、资源限制和授权。 |
 | OCR | `POST /v1/tools/ocr` 接收文档或图片，按页返回识别结果。[OCR](https://api-docs.deepseek.com/api/ocr/) | 未见这个 DeepSeek 端点的生产适配。 | 不自动替换现有文件读取；须核对页序、截断状态和原件身份。 |
@@ -187,7 +187,7 @@ DeepSeek TTS WebSocket 只解决分段文本合成音频，不能替代 Realtime
 | --- | --- |
 | 能力、上下文与回执类型 | [runtime/api](../../../runtime/api/build.gradle.kts) 的纯类型；平台、协议 JSON 和秘密存储不进入通用接口。 |
 | 配置编辑与加密迁移 | [settings](../../../plugin/standard/settings/src/LibrarySettings.kt)、`SettingsEdit`；沿用事务、原修订和读回回执。 |
-| 服务协议适配 | [model adapters](../../../plugin/model/adapters/build.gradle.kts)、[voice](../../../plugin/standard/voice/build.gradle.kts)；按实际能力装配，不以服务商名字推断通用端口。 |
+| 服务协议适配 | [model adapters](../../../plugin/model/support/build.gradle.kts)、[voice](../../../plugin/standard/voice/build.gradle.kts)；按实际能力装配，不以服务商名字推断通用端口。 |
 | 搜索工具与授权 | [WebSearchTool](../../../plugin/tool/search/src/WebSearchTool.kt)、统一 Registry 与 Harness；provider 只接收已授权请求。 |
 | 宿主装配与资源所有权 | [app/assembly](../../../app/assembly/build.gradle.kts)、Android/Windows 宿主；解析凭据引用、绑定 context、取消并确认退出。 |
 | 验收 | 纯类型/模块测试就近；跨授权、配置、语音和历史旅程归 `dev/checks/integration/application`。 |

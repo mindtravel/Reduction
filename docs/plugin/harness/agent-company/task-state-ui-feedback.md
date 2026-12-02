@@ -194,7 +194,7 @@ WorkOrder 状态：
 - `plugin/harness/legacy/host/src/staff/StaffDirectory.kt:215-226` directory 计数
 - `plugin/harness/legacy/host/src/chief/ChiefOffice.kt:901-940` schedule 异常才暂停
 - `plugin/harness/legacy/host/src/chief/ChiefTickets.kt:1240-1247` recover 只处理重启
-- `plugin/model/adapters/src/DeepSeekHttp.kt:41-44` 180s read timeout
+- `runtime/http/src/DeepSeekHttp.kt:41-44` 180s read timeout
 - `runtime/lifecycle/src/loop/ModelLoop.kt:23-...` 轮次/修正循环
 
 ## 8. 交接要求

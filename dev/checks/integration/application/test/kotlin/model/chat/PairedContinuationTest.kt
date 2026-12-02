@@ -11,11 +11,11 @@ import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.model.readModelContinuation
 import com.mindtravel.reduction.runtime.api.model.writeModelContinuation
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
-import com.mindtravel.reduction.runtime.chat.model.PairedApiModel
-import com.mindtravel.reduction.runtime.chat.model.PairedModelRole
-import com.mindtravel.reduction.runtime.chat.model.openModelSession
-import com.mindtravel.reduction.runtime.chat.model.toModelInput
+import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.PairedApiModel
+import com.mindtravel.reduction.runtime.model.PairedModelRole
+import com.mindtravel.reduction.runtime.model.openModelSession
+import com.mindtravel.reduction.runtime.model.toModelInput
 
 import org.json.JSONArray
 import org.json.JSONObject

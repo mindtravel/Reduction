@@ -3,8 +3,8 @@ package com.mindtravel.reduction.checks.desktopwindows.host.tools
 import com.mindtravel.reduction.checks.desktopwindows.support.testAgentRuns
 import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatRequest
 
 import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolBinding
 import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolExposure

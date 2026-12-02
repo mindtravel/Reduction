@@ -132,7 +132,7 @@ export function inspectModuleLayout(root) {
   for (const [file, symbol] of [['PdfTranslation.kt', 'PdfTranslation'], ['CardConflictReview.kt', 'reviewCardConflict']]) {
     const owner = 'plugin/standard/cards/src/model/' + file, row = byPath.get(owner);
     if (!hasImplementation(row, symbol)) { fail('ML03', owner + ' must retain its card implementation'); continue; }
-    for (const forbidden of rows.filter(value => value.relative.startsWith('runtime/chat/src/') || value.relative.startsWith('app/assembly/src/')))
+    for (const forbidden of rows.filter(value => value.relative.startsWith('runtime/chat/src/') || value.relative.startsWith('runtime/model/src/') || value.relative.startsWith('app/assembly/src/')))
       for (const name of forbidden.names.filter(name => ['ChatGateway', 'ChatRequest'].includes(name)))
         if (uses(row, forbidden.package + '.' + name)) fail('ML03', owner + ' references assembly-owned ' + forbidden.package + '.' + name);
   }

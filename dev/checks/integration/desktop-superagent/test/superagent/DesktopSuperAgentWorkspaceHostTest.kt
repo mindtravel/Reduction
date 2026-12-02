@@ -19,13 +19,13 @@ import com.mindtravel.reduction.runtime.api.settings.ModelApi
 import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
-import com.mindtravel.reduction.plugin.model.adapters.chat.GptDotModelSession
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
-import com.mindtravel.reduction.runtime.chat.model.ModelSessionGateway
-import com.mindtravel.reduction.runtime.chat.model.ToolLifetime
-import com.mindtravel.reduction.runtime.chat.model.modelBinding
-import com.mindtravel.reduction.runtime.chat.model.openModelSession
+import com.mindtravel.reduction.plugin.model.chatgptdot.GptDotModelSession
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ModelSessionGateway
+import com.mindtravel.reduction.runtime.model.ToolLifetime
+import com.mindtravel.reduction.runtime.model.modelBinding
+import com.mindtravel.reduction.runtime.model.openModelSession
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 

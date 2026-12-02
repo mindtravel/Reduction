@@ -22,11 +22,11 @@ flowchart TD
 | 位置 | 职责与依赖 |
 | --- | --- |
 | `runtime/api` | 消息、工具声明、语义要求、模型会话、能力决策、错误和观察端口。不得依赖应用、设备、HTTP 客户端或具体模型实现。 |
-| `plugin/model/adapters` | 各提供方的参数组合检查、请求编解码、流解析、私有续接状态和远端资源释放。依赖通用契约及明确的底层基础库；不依赖应用或 Harness 实现。 |
+| `plugin/model/support` | 各提供方的参数组合检查、请求编解码、流解析、私有续接状态和远端资源释放。依赖通用契约及明确的底层基础库；不依赖应用或 Harness 实现。 |
 | `runtime/lifecycle` | 工具循环、完整响应检查、结果校验和有限语义纠正。通过模型会话与工具端口工作，不读取角色配置或厂商字段。 |
 | `app/assembly` 与平台组装层 | 将角色设置绑定到具体模型，通过模块接口连接真实工具、存储和诊断观察器，并确定一次任务或节点尝试的生命周期。 |
 
-`:plugin:model:adapters` 和 `:runtime:lifecycle` 是独立编译模块，互不依赖；公共契约归 `:runtime:api`。宿主配置、权限和存储胶水归 `:app:assembly` 或平台组装层。不得通过额外 `srcDirs`、重复实现、反射或宿主类加载器绕过这些边界。现有对外入口可以保留薄适配，但真正的模型参数处理和循环只有一份实现。
+`:plugin:model:support` 和 `:runtime:lifecycle` 是独立编译模块，互不依赖；公共契约归 `:runtime:api`。宿主配置、权限和存储胶水归 `:app:assembly` 或平台组装层。不得通过额外 `srcDirs`、重复实现、反射或宿主类加载器绕过这些边界。现有对外入口可以保留薄适配，但真正的模型参数处理和循环只有一份实现。
 
 ## 调用要求与能力决策
 
@@ -142,7 +142,7 @@ stateDiagram-v2
 
 ### 编译边界检查
 
-运行 `:verifyPluginBoundaries`。Gradle 从实际生产编译和运行配置导出已解析依赖、编译源码根与独立模块的 class 目录；检查器读取字节码类型引用，不加载业务类。`plugin/tool` 下有构建声明的工具实现由各自模块独立编译，通过公开能力参与组装，不保留混编回应用的例外。本表 core、model、harness 分别指 `:runtime:api`、`:plugin:model:adapters`、`:runtime:lifecycle`。
+运行 `:verifyPluginBoundaries`。Gradle 从实际生产编译和运行配置导出已解析依赖、编译源码根与独立模块的 class 目录；检查器读取字节码类型引用，不加载业务类。`plugin/tool` 下有构建声明的工具实现由各自模块独立编译，通过公开能力参与组装，不保留混编回应用的例外。本表 core、model、harness 分别指 `:runtime:api`、`:plugin:model:support`、`:runtime:lifecycle`。
 
 报告中的 `sourceOwners` 为实际注册的生产模块列出 `id`、`directory`、`sourceRoots` 和 `sourceFiles`，由 Gradle 从生产 Kotlin、Java 源集及 `JavaCompile` 输入导出。已编译 class 优先确定类型归属，源码归属补齐其余类型；`com/mindtravel/reduction/` 自有命名空间中无法确定归属的引用按 BM03 拒绝，不能当作外部依赖跳过。owner 条目缺失、重复或无效时，先拒绝该报告。
 

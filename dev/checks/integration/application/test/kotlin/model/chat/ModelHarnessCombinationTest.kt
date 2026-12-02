@@ -15,8 +15,8 @@ import com.mindtravel.reduction.runtime.api.model.ToolEnforcement
 import com.mindtravel.reduction.runtime.api.model.ToolRequirement
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.plugin.model.support.CodexModelSession
-import com.mindtravel.reduction.plugin.model.adapters.chat.DeepSeekModelSession
-import com.mindtravel.reduction.plugin.model.adapters.chat.GptDotModelSession
+import com.mindtravel.reduction.plugin.model.support.CompletionsModelSession
+import com.mindtravel.reduction.plugin.model.chatgptdot.GptDotModelSession
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessHooks
@@ -124,7 +124,7 @@ class ModelHarnessCombinationTest {
         val fields = JSONObject()
         if (mode != null) fields.put("thinking", JSONObject().put("type", mode))
         val http = DeepSeekHttp(OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build(), provider.url)
-        return DeepSeekModelSession(ModelBinding(identity, model, "fixture-config-$mode"), http, "synthetic-key", ModelPluginOptions(identity, fields))
+        return CompletionsModelSession(ModelBinding(identity, model, "fixture-config-$mode"), http, "synthetic-key", ModelPluginOptions(identity, fields))
     }
 
     private fun responsePacket(packet: JSONObject, answer: String? = null): Reply {
@@ -408,7 +408,7 @@ class ModelHarnessCombinationTest {
     @Test fun unsupportedOptionsAndPreCancelledCallsNeverOpenHttp() {
         Provider { _, _ -> completion() }.use { provider ->
             for (options in listOf(JSONObject().put("unknown_option", true), JSONObject().put("reasoning_effort", "medium"))) {
-                val invalid = DeepSeekModelSession(ModelBinding("deepseek", "fixture-flash", "invalid"),
+                val invalid = CompletionsModelSession(ModelBinding("deepseek", "fixture-flash", "invalid"),
                     DeepSeekHttp(baseUrl = provider.url), "synthetic-key", ModelPluginOptions("deepseek", options))
                 invalid.use { assertEquals(ModelFailureKind.UNSUPPORTED, assertThrows(ModelFailure::class.java) { it.stream(input()) {} }.kind) }
             }

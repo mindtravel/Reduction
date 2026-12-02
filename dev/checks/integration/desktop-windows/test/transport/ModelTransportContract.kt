@@ -5,14 +5,14 @@ import com.mindtravel.reduction.app.desktophost.transport.DotResponsesHttp
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.NetworkException
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.ModelStreamingTransport
 import com.mindtravel.reduction.runtime.api.model.ModelTransport
 import com.mindtravel.reduction.runtime.api.model.Role
-import com.mindtravel.reduction.plugin.model.routing.RoutingChatGateway
+import com.mindtravel.reduction.runtime.model.RoutingChatGateway
 import com.sun.net.httpserver.HttpServer
 import okhttp3.Call
 import okhttp3.Connection
@@ -155,9 +155,7 @@ private fun verifyModelContentTiming(streaming: Boolean): Boolean {
     val raw: ModelStreamingTransport = { bytes, cancellation, diagnostic, fragment ->
         http.post(endpoint, bytes, cancellation, onDelta = fragment, diagnostic = diagnostic)
     }
-    val gateway = RoutingChatGateway.builtIn(object : ChatGateway {
-        override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = error("wrong model route")
-    }, streamDot = if (streaming) raw else null, sendToDot = buffered)
+    val gateway = RoutingChatGateway.installed(streamDot = if (streaming) raw else null, sendToDot = buffered)
     val worker = Thread {
         try {
             gateway.stream(ChatRequest("", "fixture", listOf(ChatMessage(Role.USER, "timing fixture")), emptyList(),

@@ -2,8 +2,8 @@ package com.mindtravel.reduction.plugin.standard.chat.conversation
 
 import com.mindtravel.reduction.logging.runtimeadapter.span
 
-import com.mindtravel.reduction.runtime.chat.model.PairedApiModel
-import com.mindtravel.reduction.runtime.chat.model.PairedModelRole
+import com.mindtravel.reduction.runtime.model.PairedApiModel
+import com.mindtravel.reduction.runtime.model.PairedModelRole
 import com.mindtravel.reduction.logging.audit.VoiceTrace
 
 import com.mindtravel.reduction.runtime.api.ApiException
@@ -28,7 +28,7 @@ import com.mindtravel.reduction.plugin.standard.voice.Cue
 import com.mindtravel.reduction.plugin.standard.voice.SpeechController
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope

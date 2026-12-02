@@ -3,7 +3,7 @@ package com.mindtravel.reduction.checks.phonecontrol;
 import com.mindtravel.reduction.runtime.config.AppSettings;
 import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolBinding;
 import com.mindtravel.reduction.app.desktophost.pairing.PhoneAssistantEndpoint;
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway;
+import com.mindtravel.reduction.runtime.model.ChatGateway;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.InputStreamReader;

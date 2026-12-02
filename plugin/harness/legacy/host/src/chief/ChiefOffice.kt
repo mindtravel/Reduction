@@ -27,9 +27,9 @@ import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.TicketTopic
 import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.WorkspaceArtifactAccess
 import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.WorkspaceQuestions
 import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.WorkspaceTicketProtocol
-import com.mindtravel.reduction.runtime.chat.model.toModelInput
+import com.mindtravel.reduction.runtime.model.toModelInput
 
-import com.mindtravel.reduction.runtime.chat.model.ToolLifetime
+import com.mindtravel.reduction.runtime.model.ToolLifetime
 
 import com.mindtravel.reduction.runtime.lifecycle.loop.ModelLoop
 
@@ -65,8 +65,8 @@ import com.mindtravel.reduction.runtime.workspace.PaperOriginal
 import com.mindtravel.reduction.runtime.workspace.TicketPaperArtifacts
 
 
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatRequest
 
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSourcePages

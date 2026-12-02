@@ -52,3 +52,8 @@ fun responsesEvents(body: String): List<JSONObject> {
     try { decoder.accept(body); decoder.finish() } finally { decoder.close(true) }
     return events
 }
+
+/** Safe text projection for a host observer of raw Responses fragments. Incomplete JSON is withheld. */
+fun responsesText(raw: String): String = responsesEvents(raw).filter {
+    it.optString("type") == "response.output_text.delta"
+}.joinToString("") { it.optString("delta") }

@@ -10,12 +10,12 @@ import com.mindtravel.reduction.runtime.api.NetworkException
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.runtime.chat.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.Role
-import com.mindtravel.reduction.plugin.model.routing.RoutingChatGateway
+import com.mindtravel.reduction.runtime.model.RoutingChatGateway
 import com.sun.net.httpserver.HttpServer
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -34,7 +34,7 @@ internal fun verifyDotResponsesReconnect() {
     val otherGateway = object : ChatGateway {
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = error("Unexpected model route")
     }
-    val gateway = RoutingChatGateway.builtIn(otherGateway) { body, signal, diagnostic -> http.post(endpoint, body, signal, diagnostic=diagnostic) }
+    val gateway = RoutingChatGateway.installed() { body, signal, diagnostic -> http.post(endpoint, body, signal, diagnostic=diagnostic) }
     val session = ChatSession(gateway, pause = {})
     val request = ChatRequest("", "gpt-6.2-astra-dot", listOf(ChatMessage(Role.USER, "已保存的回答")), emptyList(),
         modelPlugin = "dot-astra")
@@ -92,9 +92,7 @@ private fun verifyDotDiagnosticPartialStream() {
     } }
     server.start()
     try {
-        val gateway = com.mindtravel.reduction.plugin.model.routing.DiagnosticChatGateway(RoutingChatGateway.builtIn(object : ChatGateway {
-            override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = error("wrong route")
-        }, streamDot = { bytes, signal, diagnostic, delta -> DotResponsesHttp().post(
+        val gateway = com.mindtravel.reduction.runtime.model.DiagnosticChatGateway(RoutingChatGateway.installed(streamDot = { bytes, signal, diagnostic, delta -> DotResponsesHttp().post(
             "http://127.0.0.1:${server.address.port}/v1/responses", bytes, signal, onDelta=delta, diagnostic=diagnostic) },
             sendToDot = { _, _, _ -> error("unexpected buffered request") }))
         val request = ChatRequest("", "fixture", listOf(ChatMessage(Role.USER, "partial stream")), emptyList(),

@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.runtime.chat.diagnostics
 
-import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.api.workflow.TaskRunAllocation
 import java.io.File
 import java.security.MessageDigest

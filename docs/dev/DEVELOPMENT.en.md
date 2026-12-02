@@ -207,7 +207,7 @@ platform/desktop-common/src/       Desktop HTTP, processes, windows and local ex
 runtime/api/src/            Messages, tools, model sessions and host ports
 app/assembly/src/       ChatSession, model routing and tool-lifetime composition
 runtime/lifecycle/src/      Shared ModelLoop, tool-call accumulation and validation
-plugin/model/adapters/src/  Provider requests, streams and private continuation
+plugin/model/support/src/  Provider requests, streams and private continuation
 plugin/standard/chat/src/   Conversation, history and SystemPrompt
 plugin/standard/cards/src/  CardRepository, body editing and card tools
 plugin/standard/tasks/src/  To-do cards, reminders and storage
