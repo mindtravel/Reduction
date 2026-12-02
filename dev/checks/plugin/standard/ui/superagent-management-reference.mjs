@@ -16,7 +16,7 @@ await fs.mkdir(out,{recursive:false});
 const sha=value=>createHash('sha256').update(value).digest('hex'),lock=JSON.parse(await fs.readFile(path.join(root,'tests/plugin/harness/superagent/core/reference-lock.json'),'utf8'));
 assert.equal(sha(await fs.readFile(path.join(upstream,'src/core/index.ts'))),lock.files.find(file=>file.path==='src/core/index.ts').sha256,'Pinned archive core entry differs');
 const filename=path.join(upstream,'src/client/draft.tsx'),source=await fs.readFile(filename,'utf8');
-const require=createRequire(path.join(root,'dev/docs-site/package.json')),babel=require('@babel/core');
+const require=createRequire(path.join(root,'dev/checks/package.json')),babel=require('@babel/core');
 const ast=babel.parseSync(source,{filename,configFile:false,babelrc:false,parserOpts:{plugins:['typescript','jsx']}});
 const selected=new Set(['same','isRecord','LIST_KEYS','named','FAILURES','merge3','mergeList','draftReducer']);
 // Evaluate the actual pinned pure declarations. No rewritten expected reducer or DOM replacement.

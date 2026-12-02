@@ -162,6 +162,8 @@ android {
 
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module")
+        // Apache jars reached through runtime:workspace each carry the same notice files.
+        resources.excludes += setOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*")
         // The standard voice module provides these classpath entries for Windows. Android plays the R.raw copies.
         resources.excludes += setOf(
             "/ack_done.wav", "/ack_hum.wav", "/cue_failed.wav",

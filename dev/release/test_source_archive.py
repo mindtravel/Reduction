@@ -272,60 +272,6 @@ class SourceArchiveTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Incomplete Reduction sources"):
             inventory(self.repo)
 
-    def test_docs_site_owner_sources_survive_archive_and_gitless_layout_check(self):
-        if shutil.which("node") is None:
-            self.skipTest("The production layout checker requires Node.js")
-        current = Path(__file__).resolve().parents[2]
-        production = {
-            "dev/docs-site/package.json": b'{"private":true,"type":"module"}',
-            "dev/docs-site/package-lock.json": b'{"lockfileVersion":3}',
-            "dev/docs-site/docusaurus.config.mjs": b'export default {title: "fixture"};\n',
-            "dev/docs-site/prepare.mjs": b'export const fixture = true;\n',
-            "dev/docs-site/localization.mjs": b'export const locales = ["zh","en"];\n',
-            "dev/docs-site/theme.css": b':root { color: black; }\n',
-            "dev/docs-site/translations.json": b'{"translations":[]}',
-            "dev/docs-site/src/theme/MDXComponents/A/index.jsx": b'export default function A() { return null; }\n',
-            "dev/checks/dev/docs-site/docs-site-contract.mjs": b'// Checks belong to the actual docs-site source module.\n',
-        }
-        for name, data in production.items():
-            self.write(name, data)
-        for name in ("dev/checks/support/check-layout.mjs", "dev/checks/support/repository.cjs"):
-            self.write(name, (current / name).read_bytes())
-        excluded = (
-            "dev/docs-site/build/index.html",
-            "dev/docs-site/node_modules/vendor/index.js",
-            "dev/docs-site/.docusaurus/generated.json",
-            "dev/docs-site/.cache/compiled.js",
-            "dev/docs-site/secrets/password.txt",
-            "dev/docs-site/auth.json",
-            "dev/docs-site/local.env",
-            "dev/docs-site/client.key",
-            "dev/docs-site/output.log",
-        )
-        for name in excluded:
-            self.write(name, b'fixture excluded data')
-        self.commit()  # Even force-indexed generated files and credentials remain excluded.
-        records = inventory(self.repo)
-        archive = self.root / "docs-owner-source.tar"
-        write_source_archive(self.repo, archive, records)
-        restored = self.root / "without-git"
-        unpack_source(archive, restored, hashlib.sha256(archive.read_bytes()).hexdigest())
-        self.assertFalse((restored / ".git").exists())
-        for name, data in production.items():
-            self.assertEqual((restored / name).read_bytes(), data)
-        for name in excluded:
-            self.assertNotIn(name, records)
-            self.assertFalse((restored / name).exists())
-        checker = restored / "dev/checks/support/check-layout.mjs"
-        result = subprocess.run(["node", str(checker)], cwd=self.root, text=True, capture_output=True)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("PASS test layout", result.stdout)
-        # The real gate must still reject a missing owner; no placeholder or weakened rule hides it.
-        shutil.rmtree(restored / "dev/docs-site")
-        missing = subprocess.run(["node", str(checker)], cwd=self.root, text=True, capture_output=True)
-        self.assertNotEqual(missing.returncode, 0)
-        self.assertIn("no matching repository module dev/docs-site", missing.stderr)
-
     def test_trace_cannot_add_excluded_files(self):
         self.write(".gitignore", b"ignored-fixture.cjs\n")
         cases = {

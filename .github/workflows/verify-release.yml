@@ -20,24 +20,6 @@ jobs:
       - run: node --test dev/checks/support/repository.test.mjs dev/checks/support/check-layout.test.mjs
       - run: node --test dev/checks/integration/module-boundaries.test.mjs
       - run: npm run test:components --prefix dev/checks
-  docs:
-    name: Documentation build and navigation
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: |
-            dev/docs-site/package-lock.json
-            dev/checks/package-lock.json
-      - run: npm ci --prefix dev/docs-site --ignore-scripts --no-audit --no-fund
-      - run: npm ci --prefix dev/checks --ignore-scripts --no-audit --no-fund
-      - run: npm --prefix dev/docs-site test
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
   ui-interactions:
     name: UI interaction contracts
     runs-on: windows-latest
@@ -539,7 +521,7 @@ jobs:
           name: windows-interactive-evidence
           path: evidence/interactive.json
   verified:
-    needs: [model-testing, docs, ui-interactions, ui, build-freeze, linux, android-webview, android-update, windows-build, windows-package, windows-interactive]
+    needs: [model-testing, ui-interactions, ui, build-freeze, linux, android-webview, android-update, windows-build, windows-package, windows-interactive]
     if: always()
     runs-on: ubuntu-latest
     steps:
