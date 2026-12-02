@@ -35,6 +35,7 @@ dependencies {
     testImplementation(project(":plugin:tool:workspace"))
     testImplementation(project(":app:superagent"))
     testImplementation(project(":plugin:tool:search"))
+    testImplementation(project(":plugin:tool:github"))
     testImplementation(project(":plugin:harness:superagent:host"))
     testImplementation(project(":plugin:harness:legacy:host"))
     testImplementation(project(":plugin:harness:opencode"))

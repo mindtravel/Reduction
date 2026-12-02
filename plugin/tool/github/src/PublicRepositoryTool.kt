@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.plugin.tool.search.github
+package com.mindtravel.reduction.plugin.tool.github
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool

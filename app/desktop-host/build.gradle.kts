@@ -40,6 +40,7 @@ dependencies {
     implementation(project(":plugin:tool:search"))
     implementation(project(":plugin:tool:article"))
     runtimeOnly(project(":plugin:tool:calculator"))
+    runtimeOnly(project(":plugin:tool:github"))
     implementation(project(":plugin:harness:superagent:host"))
     implementation(project(":plugin:harness:legacy:host"))
     runtimeOnly(project(":plugin:harness:opencode"))

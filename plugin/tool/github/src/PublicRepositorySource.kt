@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.plugin.tool.search.github
+package com.mindtravel.reduction.plugin.tool.github
 
 import com.mindtravel.reduction.runtime.api.text.TextPages
 

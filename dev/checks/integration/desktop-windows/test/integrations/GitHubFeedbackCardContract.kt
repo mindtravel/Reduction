@@ -12,7 +12,7 @@ import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceTools
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardTool
 
-import com.mindtravel.reduction.plugin.tool.search.github.PublicRepositoryTool
+import com.mindtravel.reduction.plugin.tool.github.PublicRepositoryTool
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory

@@ -17,7 +17,6 @@ import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
 import com.mindtravel.reduction.runtime.permissions.WorkflowRole
-import com.mindtravel.reduction.plugin.tool.search.github.PublicRepositoryTool
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ChatToolProvider
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution

@@ -14,7 +14,6 @@ import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
 import com.mindtravel.reduction.runtime.loading.tool.CompanyToolPlugins
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceSearchBinding
 import com.mindtravel.reduction.runtime.permissions.WorkspaceOfficeSettings
-import com.mindtravel.reduction.plugin.tool.search.github.PublicRepositoryTool
 import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
 import com.mindtravel.reduction.runtime.loading.plugin.ToolPlugin
 
@@ -34,8 +33,10 @@ internal fun CompanyToolPlugins.registerWorkspaceTools(
             catalog.registerHostedTool(tool, plugin.id, repeatable = true) { settings().calculatorEnabled }
         }
     }
-    catalog.registerHostedTool(PublicRepositoryTool(signal), "github", repeatable = true) {
-        settings().webSearchEnabled && permits("github_repository")
+    for (plugin in installedPlugins.of(ToolPlugin::class.java).filter { it.id == "github" }) {
+        for (tool in plugin.tools(PluginContext(signal))) {
+            catalog.registerHostedTool(tool, plugin.id, repeatable = true) { settings().webSearchEnabled && permits(tool.spec.name) }
+        }
     }
     registerNativeTools(catalog)
     for (entry in packages.installed().filter { it.kind == "tool" }) {

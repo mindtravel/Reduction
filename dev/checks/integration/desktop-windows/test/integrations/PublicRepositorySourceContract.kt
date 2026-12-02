@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.checks.desktopwindows.integrations
 
-import com.mindtravel.reduction.plugin.tool.search.github.PublicRepositoryTool
+import com.mindtravel.reduction.plugin.tool.github.PublicRepositoryTool
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import okhttp3.OkHttpClient
