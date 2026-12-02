@@ -65,7 +65,7 @@ Source 的 refreshLabels 回调读取真实名称；服务在成功后保存 sou
 
 ## 接线与验证
 
-[RuntimeSettings.kt](../../../../plugin/harness/superagent/runtime/src/superagent/app/RuntimeSettings.kt) 提供同步只读 current/view/block/syncable，以及异步 save/pause/sync/refreshLabels。所有修改调用显式传入 SettingsInvocation(signal, authorize)。工具桥绑定本次 Session scope；管理与内部调用绑定 runtime 生命周期和当前工作区。Origin 不授予调用权限。
+[RuntimeSettings.kt](../../../../plugin/harness/superagent/runtime/src/app/RuntimeSettings.kt) 提供同步只读 current/view/block/syncable，以及异步 save/pause/sync/refreshLabels。所有修改调用显式传入 SettingsInvocation(signal, authorize)。工具桥绑定本次 Session scope；管理与内部调用绑定 runtime 生命周期和当前工作区。Origin 不授予调用权限。
 
 RuntimeSettingsHost 必须实现模型预检、setup 状态、账户检查、命令包装更新、延后重启和名称比较。SourceKind 末尾的 policySync、refreshLabels、setup 声明能力；没有实现的能力返回明确错误。pauseSettings 桥返回 CompletionStage，暂停完成前等待真实 notice 投递，不返回伪造的同步成功。
 

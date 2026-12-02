@@ -32,7 +32,7 @@ PP01/PP07 的依据是实际 SQLite 回读、版本 0、历史分页和 changed 
 
 ## 组装与宿主接口
 
-[RuntimePrompts.kt](../../../../plugin/harness/superagent/runtime/src/superagent/app/RuntimePrompts.kt) 接收 Store、配置长度上限、当前环境变量和 Feishu 是否启用的回调。公开 current、version、validate、compose、skills、defaultChanged、preview、save、history；配置与回执类型均可转换为有序 NativeData 或 JSON。
+[RuntimePrompts.kt](../../../../plugin/harness/superagent/runtime/src/app/RuntimePrompts.kt) 接收 Store、配置长度上限、当前环境变量和 Feishu 是否启用的回调。公开 current、version、validate、compose、skills、defaultChanged、preview、save、history；配置与回执类型均可转换为有序 NativeData 或 JSON。
 
 两个角色先读取 shared 和各自角色段，再读取团队段、订阅、回复、派发或工作规则及 handoff。空团队段省略。环境变量在这些段落之后；主会话最后追加当前 Policy，后面不再增加别的段落。模板只替换一次，因此规则或环境值里的 `{mode}` 等文本不会被二次解释。段落长度和分页沿用 JavaScript 的 UTF-16 单位。
 

@@ -30,7 +30,7 @@ Agent Company 定义多个 agent 的分工与协作方式。Assistant 理解人�
 
 ### 数据与同步
 
-个人库统一保存卡片、会话、待办、建议、原件和可同步设置，为这些功能提供事务、版本与同步能力。CARD 通过这一层保存内容和附件，设备配对后交换个人资料。本机密钥、硬件选择和实际执行授权由对应设备管理。[个人库同步与卡片保存](overview/architecture.md#个人库同步与卡片保存) · [身份、版本和回执](data/storage/card-management.md#身份版本和回执) · [个人库数据模型](../data/storage/src/library/PersonalTypes.kt)
+个人库统一保存卡片、会话、待办、建议、原件和可同步设置，为这些功能提供事务、版本与同步能力。CARD 通过这一层保存内容和附件，设备配对后交换个人资料。本机密钥、硬件选择和实际执行授权由对应设备管理。[个人库同步与卡片保存](overview/architecture.md#个人库同步与卡片保存) · [身份、版本和回执](data/storage/card-management.md#身份版本和回执) · [个人库数据模型](../data/src/storage/library/PersonalTypes.kt)
 
 ## 支持平台与设备
 

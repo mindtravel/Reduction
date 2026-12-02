@@ -117,7 +117,7 @@ test('report coverage: resource-only build owners do not require fake JVM output
 });
 test('report coverage: JVM fixtures stay out of production and native platform sources require a compiler owner',t=>{
   const f=fixture(t);
-  const fixtures=path.join(f.root,'data/src/testFixtures/kotlin');
+  const fixtures=path.join(f.root,'data/testFixtures');
   fs.mkdirSync(fixtures,{recursive:true});
   fs.writeFileSync(path.join(fixtures,'SqlCases.kt'),'package fixture.tests\nobject SqlCases\n');
   const id=f.module('platform/windows',['platform-src/Platform.kt']);

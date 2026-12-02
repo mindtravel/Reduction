@@ -28,7 +28,7 @@ Saving, moving, and recovering cards uses stable identities and commit receipts 
 
 ### Data and synchronization
 
-The personal library stores cards, conversations, tasks, suggestions, originals, and synchronizable settings with transactions and versions. Paired devices exchange this data. Local credentials, hardware choices, and execution grants remain under the relevant device's control. [Synchronization and saving](overview/architecture.md#个人库同步与卡片保存) · [Identity, versions, and receipts](data/storage/card-management.md#身份版本和回执) · [Data model](../data/storage/src/library/PersonalTypes.kt)
+The personal library stores cards, conversations, tasks, suggestions, originals, and synchronizable settings with transactions and versions. Paired devices exchange this data. Local credentials, hardware choices, and execution grants remain under the relevant device's control. [Synchronization and saving](overview/architecture.md#个人库同步与卡片保存) · [Identity, versions, and receipts](data/storage/card-management.md#身份版本和回执) · [Data model](../data/src/storage/library/PersonalTypes.kt)
 
 ## Supported platforms and devices
 

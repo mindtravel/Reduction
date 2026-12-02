@@ -37,7 +37,7 @@ AT01/AT02 的证据是宿主收到的确切参数。AT03 的证据是错误与�
 
 ## 平台接线
 
-[AssistantTools.kt](../../../../plugin/harness/superagent/host/src/superagent/assistant/AssistantTools.kt) 提供两个 `ChatTool` 和 `AssistantToolsBinding`。构造时必须传入 `AssistantMessageRef`、当前允许的 `AssistantWorkspaceChoice` 列表及 `AssistantToolsHost`。
+[AssistantTools.kt](../../../../plugin/harness/superagent/host/src/assistant/AssistantTools.kt) 提供两个 `ChatTool` 和 `AssistantToolsBinding`。构造时必须传入 `AssistantMessageRef`、当前允许的 `AssistantWorkspaceChoice` 列表及 `AssistantToolsHost`。
 
 - `send_request(project)` 选择工作区。桌面可省略项目，由宿主使用有提交权限的 `personal`。配对手机由模型传入 `personal` 或用户指定的项目。原消息身份与附件由宿主核对，`AssistantIngressReceipt` 记录接收事实。只有实际登记通知后才等待结果交付。
 - `read_result(project, query?, reference?)` 查询实际运行、决定、报告或出站回执。搜索用 `query`，指定结果用 `reference`，两者只能传一种。引用携带 `harnessId`、`workspaceId`、`workspaceIdentity` 和执行器生成的 `resource`。查询以当前工作区为入口，引用由原执行器处理。

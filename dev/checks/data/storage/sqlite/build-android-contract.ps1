@@ -25,9 +25,9 @@ $sources=@(
     Get-ChildItem (Join-Path $root $selection.coreFixtures) -Filter '*.kt'
     foreach ($directory in $selection.directories) { Get-ChildItem (Join-Path $root $directory) -Filter '*.kt' }
     foreach ($source in $selection.production) { Get-Item (Join-Path $root $source) }
-    Get-Item (Join-Path $root 'data/storage/src/sqlite/SqliteDatabase.kt')
+    Get-Item (Join-Path $root 'data/src/storage/sqlite/SqliteDatabase.kt')
     Get-Item (Join-Path $root 'runtime/api/src/Cancellation.kt')
-    Get-Item (Join-Path $root 'data/src/testFixtures/kotlin/sqlite/SqliteContractCases.kt')
+    Get-Item (Join-Path $root 'data/testFixtures/sqlite/SqliteContractCases.kt')
     Get-Item (Join-Path $root 'platform/android/src/app/AndroidSqliteDatabase.kt')
     Get-Item (Join-Path $PSScriptRoot 'SqliteContractInstrumentation.kt')
 )

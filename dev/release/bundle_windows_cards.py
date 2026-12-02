@@ -613,7 +613,7 @@ def seal_bundle(bundle, channel="stable"):
                 raise ValueError("Desktop JAR lacks the matching personal SQLite recovery helper")
             common = bundle / "lib/desktop-common.jar"
             if common.exists():
-                common_helper = "platform/desktop-common/src/host/LibraryRecovery.kt"
+                common_helper = "platform/desktop-common/src/LibraryRecovery.kt"
                 source_bytes(hashes, common_helper, REPO)
                 with ZipFile(common) as common_jar:
                     if "com/mindtravel/reduction/desktop/LibraryRecovery.class" not in common_jar.namelist():

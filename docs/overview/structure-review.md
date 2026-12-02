@@ -35,7 +35,7 @@ Windows 生产源码按 `host/`、`http/`、`capture/`、`pairing/`、`transport
 
 Company JVM 的 57 个平铺源文件归入 `chief/`、`workspace/`、`cards/`、`staff/`、`host/` 和现有 `integrations/`。原有 7 个 `integrations` 文件保留；64 个生产 Kotlin 文件的内容、包名及文件名均保持。六个外部服务适配只是在同一模块内归组，尚未实施 F04 的插件提取。
 
-[ChiefOffice](../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt) 归主管，[WorkspaceTools](../../plugin/tool/workspace/src/workspace/WorkspaceTools.kt) 归工作区，[CardCommit](../../plugin/standard/cards/tools/src/CardCommit.kt) 归卡片提交，[CompanyPlatform](../../runtime/platform/src/CompanyPlatform.kt) 归宿主端口。
+[ChiefOffice](../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt) 归主管，[WorkspaceTools](../../plugin/tool/workspace/src/WorkspaceTools.kt) 归工作区，[CardCommit](../../plugin/standard/cards/tools/src/CardCommit.kt) 归卡片提交，[CompanyPlatform](../../runtime/platform/src/CompanyPlatform.kt) 归宿主端口。
 
 模块仍为 `:app:workspace-tools`，共享 Company 核心边界不变。该 JVM 子模块此前没有本地测试目录，跨模块测试继续在原所有者运行；没有为目录整齐复制工具循环、注册表或扩大 `internal` 可见性。
 
@@ -43,7 +43,7 @@ Company JVM 的 57 个平铺源文件归入 `chief/`、`workspace/`、`cards/`�
 
 Company JVM 中还包含 GitHub 和 `integrations/` 下的外部服务适配，与 `plugin/tool` 的职责有交叉。建议先整理组内依赖，再决定哪些能力可以独立成工具插件。
 
-这不是直接搬文件即可完成的调整。[GitHubWrites](../../plugin/tool/workspace/src/integrations/GitHubWrites.kt) 依赖卡片、公开导出回调和写入审批；[ManagedCardOperations](../../plugin/tool/workspace/src/host/cards/ManagedCardOperations.kt) 还直接调用 `GitHubFeedbackCard`。需要先明确宿主端口、可见性、授权和回调所有者，再迁移服务适配。Company 保留编排职责，工具插件承接外部服务能力。
+这不是直接搬文件即可完成的调整。[GitHubWrites](../../plugin/tool/workspace/src/integrations/GitHubWrites.kt) 依赖卡片、公开导出回调和写入审批；[ManagedCardOperations](../../plugin/tool/workspace/src/cards/ManagedCardOperations.kt) 还直接调用 `GitHubFeedbackCard`。需要先明确宿主端口、可见性、授权和回调所有者，再迁移服务适配。Company 保留编排职责，工具插件承接外部服务能力。
 
 提取后必须从真实注册目录核对工具声明、参数校验、审批与执行回执，验证取消、撤权、失败与重试。不能通过放宽 `internal`、增加反向依赖或删除原反例来换取编译通过。
 

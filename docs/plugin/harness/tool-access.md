@@ -14,7 +14,7 @@
 
 ## 已核实的问题与保留的保护
 
-2026-11-30 核对当前工作树：[WorkspaceTools](../../../plugin/tool/workspace/src/workspace/WorkspaceTools.kt) 没有执行 actor，授权依赖工作区和 enabled 闭包；[ChiefOffice](../../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt) 的基础工具注册固定使用 STAFF 策略，节点 actor 主要用于模型端点、审计和部分专属守卫。同一个 catalog 被用于 Chief 与 Staff 节点，角色策略没有贯穿通用执行入口。
+2026-11-30 核对当前工作树：[WorkspaceTools](../../../plugin/tool/workspace/src/WorkspaceTools.kt) 没有执行 actor，授权依赖工作区和 enabled 闭包；[ChiefOffice](../../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt) 的基础工具注册固定使用 STAFF 策略，节点 actor 主要用于模型端点、审计和部分专属守卫。同一个 catalog 被用于 Chief 与 Staff 节点，角色策略没有贯穿通用执行入口。
 
 现有工作区实时撤权、卡片资源授权、账本 actor 和 shell 专属检查仍然存在，不能把这一缺口描述成“全部工作区权限均可绕过”。迁移必须保留这些保护，并把它们纳入统一决策。
 

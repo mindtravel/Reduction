@@ -254,7 +254,7 @@ test('MODULE-LAYOUT controls: documentation, strings, nested comments and string
 });
 test('MODULE-LAYOUT controls: child data module and lost production root fail', t => {
   fails(t, 'ML05', (_root, put) => put('data/storage/build.gradle.kts', 'plugins { kotlin("jvm") }'));
-  fails(t, 'ML05', root => fs.unlinkSync(path.join(root, 'data/sync/src/Entry.kt')));
+  fails(t, 'ML05', root => fs.unlinkSync(path.join(root, 'data/src/sync/Entry.kt')));
 });
 test('MODULE-LAYOUT controls: equivalent Gradle source-root spellings preserve data ownership', t => {
   for (const body of [
@@ -274,9 +274,9 @@ test('MODULE-LAYOUT controls: runtime chat files may move or be renamed within t
 });
 test('MODULE-LAYOUT controls: assembly copy, missing implementation and reverse dependencies fail', t => {
   fails(t, 'ML06', (_root, put) => put(chatRoot + 'hidden/Engine.kt', 'package fixture.hidden\nclass ChatSession { fun run() = Unit }'));
-  fails(t, 'ML06', (root) => fs.unlinkSync(path.join(root, 'runtime/chat/src/chat/ChatSession.kt')));
+  fails(t, 'ML06', (root) => fs.unlinkSync(path.join(root, 'runtime/chat/src/ChatSession.kt')));
   fails(t, 'ML06', (root, put) => {
-    const source = path.join(root, 'runtime/chat/src/chat/ChatSession.kt');
+    const source = path.join(root, 'runtime/chat/src/ChatSession.kt');
     put(chatRoot + 'hidden/Engine.kt', fs.readFileSync(source, 'utf8'));
     fs.unlinkSync(source);
   });

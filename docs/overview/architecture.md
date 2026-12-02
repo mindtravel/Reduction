@@ -36,10 +36,10 @@
 | --- | --- | --- |
 | 模型 | [HarnessProtocol](../../plugin/model/routing/src/HarnessProtocol.kt)、[模型协议](../plugin/harness/model-harness-protocol.md) | 推理请求、工具声明、结果关联与取消 |
 | 工具 | [ToolSpec](../../runtime/api/src/model/ChatValues.kt)、[ToolRegistry](../../app/assembly/src/tools/ToolRegistry.kt) | 同一注册实例产生声明并承担调用；完整 JSON Schema 不经降级重建 |
-| 工作区 | [WorkspaceTools](../../plugin/tool/workspace/src/workspace/WorkspaceTools.kt)、[角色协议](agent-workflow.md) | 工具来源、启用条件、参数授权和副作用规则 |
+| 工作区 | [WorkspaceTools](../../plugin/tool/workspace/src/WorkspaceTools.kt)、[角色协议](agent-workflow.md) | 工具来源、启用条件、参数授权和副作用规则 |
 | 执行 | [TaskSpecification](../../runtime/api/src/tasks/Dispatch.kt)、[ExecutorRequirements](../../runtime/api/src/tasks/ExecutorRequirements.kt)、[Lifecycle](../../runtime/api/src/tasks/Lifecycle.kt) | 交付要求、执行条件与状态转移；执行器适配运行环境 |
 | 提示词 | [PromptPack](../../plugin/skill/src/common/PromptPack.kt)、[包声明](../../plugin/skill/prompt-pack.json)、[构建器](../../dev/build/prompts/build-prompt-pack.mjs) | 资源 ID、正文摘要、组合顺序与技能 |
-| 个人库 | [PersonalStore](../../data/storage/src/library/PersonalStore.kt)、[PersonalMerge](../../data/sync/src/SyncMerge.kt) | 实体 ID、事务、原件引用与同步合并 |
+| 个人库 | [PersonalStore](../../data/src/storage/library/PersonalStore.kt)、[PersonalMerge](../../data/src/sync/SyncMerge.kt) | 实体 ID、事务、原件引用与同步合并 |
 | 皮肤 | [皮肤构建器](../../dev/build/build-skins.mjs)、`plugin/skin/*/skin.json` | 皮肤 ID、资源和 controls 变量声明一次，两个宿主使用同一生成目录 |
 | 文档 | [目录构建器](../../dev/build/build-document-catalog.mjs)、[文件入口](../../plugin/standard/cards/ui/source-documents.js) | 分离存储、阅读和编辑，按目录选择处理器 |
 | 桌宠 | [PetActions](../../platform/android/src/ui/overlay/PetActions.kt)、[PetGestures](../../platform/android/src/ui/overlay/PetGestures.kt)、[采集协调器](../../app/desktop-host/src/capture/CaptureCoordinator.kt) | 手势映射为动作；采集与提交由宿主管理 |
@@ -92,7 +92,7 @@ HTML 解码器只转换内容，不选择生效卡片。渲染副本、历史版
 
 正文和引用完整后，绑定才能随事务生效。改名、移动不改绑定；删除已选来源须保留任务证据并标记待处理。交换前检查协议能力，禁止旧客户端丢弃新绑定。
 
-旧版导入时用正文等内容计算卡片 ID。两份 `plan` 正文不同，导入后就有了两个 ID。同步保留两张卡，工单却只知道去同一个目录找 `plan`，拿到两份就停住。规划、执行、汇报等五组提示词都查到了这种情况。隔离测试还复现了另一条路径。即使两端起初用的是同一张卡，离线改成不同正文后，同步为保住两份编辑而留下同名副本，工单仍会卡住。 [共享合并](../../data/sync/src/SyncMerge.kt#L84) · [当前解析](../../plugin/standard/cards/src/WorkflowPromptCards.kt#L10)
+旧版导入时用正文等内容计算卡片 ID。两份 `plan` 正文不同，导入后就有了两个 ID。同步保留两张卡，工单却只知道去同一个目录找 `plan`，拿到两份就停住。规划、执行、汇报等五组提示词都查到了这种情况。隔离测试还复现了另一条路径。即使两端起初用的是同一张卡，离线改成不同正文后，同步为保住两份编辑而留下同名副本，工单仍会卡住。 [共享合并](../../data/src/sync/SyncMerge.kt#L84) · [当前解析](../../plugin/standard/cards/src/WorkflowPromptCards.kt#L10)
 
 ### 提示词身份修复计划
 
@@ -108,7 +108,7 @@ HTML 解码器只转换内容，不选择生效卡片。渲染副本、历史版
 
 | 现在可能遇到什么 | 改完应该怎样 |
 | --- | --- |
-| 手机在同步期间保存了新稿，旧实现可能把手机选择带入合并。 [同步合并](../../data/sync/src/SyncMerge.kt#L50) | 分块同步的桌面接收与手机合并回执都采用电脑端的 Assistant 补充提示词选择，手机新增正文仍可作为候选。正式工作流绑定按上面的步骤切换。 |
+| 手机在同步期间保存了新稿，旧实现可能把手机选择带入合并。 [同步合并](../../data/src/sync/SyncMerge.kt#L50) | 分块同步的桌面接收与手机合并回执都采用电脑端的 Assistant 补充提示词选择，手机新增正文仍可作为候选。正式工作流绑定按上面的步骤切换。 |
 | 目前按目录限制 Agent 编辑正式提示词。正式卡若移出这个目录，原有保护可能失效。 [写入限制](../../plugin/standard/cards/src/WorkflowPromptCards.kt#L41) | 保护跟随正式卡片。用编辑、移动或补丁入口操作，都会检查是否指向这张卡。 |
 | 工单各阶段重新读取提示词，有的提示词还会写进工具说明。只固定规划那一份，后面的请求仍可能用到新内容。 [Chief 执行](../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt#L814) · [卡片工具](../../plugin/standard/cards/tools/src/CardTool.kt#L28) | 本次一起保存规划、执行、汇报、工具说明中用到的提示词和所选技能。模型、执行器和完整工具版本的记录列入「任务执行」后续步骤。 |
 | 工单已经受理，但回执可能丢失。重发时仍需按原请求身份找回现有工单。 [接单回执](../../plugin/harness/legacy/host/src/chief/ChiefTickets.kt#L290) | 确认是同一个请求后先交回原回执。只有真正开始一次新尝试时才读取新版设置。 |
@@ -182,7 +182,7 @@ HTML 解码器只转换内容，不选择生效卡片。渲染副本、历史版
 | 皮肤、文件处理器现有生成目录 | 重复 ID 白名单、按皮肤或文件类型在无关模块加分支 |
 | 桌宠动作接口与采集协调器 | 动画/手势层直接写聊天库、直接拥有另一套录音状态 |
 
-旧版 Windows 执行器仍可读取历史执行回执和停止任务。新任务通过工作区工单交办。核查旧任务的产物预检时，须同时查看探针退出码和成功标记。统一绑定验收还要对比同一角色和任务在 Windows 与 WSL/SSH 发出的提示词正文及摘要，并核对续做产物的引用。[历史执行回执](../../platform/windows/platform-src/WindowsAgentLauncher.kt#L87) · [探针结果标记](../../platform/windows/platform-resources/artifact-probe.ps1#L50)
+旧版 Windows 执行器仍可读取历史执行回执和停止任务。新任务通过工作区工单交办。核查旧任务的产物预检时，须同时查看探针退出码和成功标记。统一绑定验收还要对比同一角色和任务在 Windows 与 WSL/SSH 发出的提示词正文及摘要，并核对续做产物的引用。[历史执行回执](../../platform/windows/src/WindowsAgentLauncher.kt#L87) · [探针结果标记](../../platform/windows/resources/artifact-probe.ps1#L50)
 
 每项业务规则只由一个模块决定；平台适配器、只读投影和生成文件可以保留。代码量计入新增模块，分列生产代码和测试，移动文件不算删减。
 
@@ -204,7 +204,7 @@ HTML 解码器只转换内容，不选择生效卡片。渲染副本、历史版
 
 | 位置 | 精简方式及验收 |
 | --- | --- |
-| 个人库同步 | 手机和桌面都走目录与分块传输，整包交换入口已删除。配对、邀请及加密继续走现有协议。卡片版本归档保留现用的完整数据读取。断线、重发和大附件从实际分块接口验证。 [分块传输](../../data/sync/src/LibraryTransfer.kt) · [卡片归档](../../plugin/standard/cards/src/history/CardVersionStore.kt#L91) |
+| 个人库同步 | 手机和桌面都走目录与分块传输，整包交换入口已删除。配对、邀请及加密继续走现有协议。卡片版本归档保留现用的完整数据读取。断线、重发和大附件从实际分块接口验证。 [分块传输](../../data/src/sync/LibraryTransfer.kt) · [卡片归档](../../plugin/standard/cards/src/history/CardVersionStore.kt#L91) |
 | 卡片编辑与导入 | 手机和桌面共用一条卡片编辑保存命令。改名遇到占用时，回执明确告知正文已存。单独移动通过卡片版本校验。PaperHelper 从创建回执获取新卡 ID，按该 ID 打开结果。 [卡片仓库](../../plugin/standard/cards/src/CardRepository.kt) · [PaperHelper 导入](../../plugin/standard/cards/ui/import/paperhelper-import.js#L51) |
 
 在内测候选 1.0.136 的隔离卡库中，重启后重发同一创建请求会生成第二张卡。旧编辑窗口保存并改名时，也能覆盖别处刚完成的移动。创建重试应复用同一操作身份和回执，保存并移动应核对编辑时取得的卡片修订。 [共享保存入口](../../plugin/standard/cards/src/CardRepository.kt#L151)

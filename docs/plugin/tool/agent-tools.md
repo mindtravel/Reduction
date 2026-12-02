@@ -17,7 +17,7 @@ Assistant、Chief 和 Staff 共用 `search_cards(query, offset)` 与 `read_card(
 
 桌面主进程在启动时读取本机策略。Windows Staff 子进程沿用宿主绑定的配置；原生知乎 MCP 在服务启动时再次核对工具授权。Linux 与 WSL 的既有执行器按各自的沙箱和技能配置启动。需要检索论文时，用户或 Assistant 在交办时选择个人工作区的研究技能。
 
-旧版 Windows Staff 按工单绑定的工作区、子目录权限、任务输入和结果目录生成权限配置。启动前的 PowerShell 预检要求工单控制目录同时拒绝读取和写入。无法验证隔离时，旧任务记录的失败原因可为 `WORKSPACE_ISOLATION_UNAVAILABLE`。旧执行器现在负责查询和停止历史任务，新任务通过工作区工单交办。更改目录授权时，宿主按新的目录绑定和读写权限复核仍在运行的旧任务，先向失去授权的任务发出停止请求，再保存设置。[旧执行器入口](../../../platform/windows/platform-src/WindowsAgentLauncher.kt#L50) · [授权变更处理](../../../platform/windows/platform-src/WindowsRunGrants.kt#L19) · [Codex 权限文档](https://developers.openai.com/codex/permissions)
+旧版 Windows Staff 按工单绑定的工作区、子目录权限、任务输入和结果目录生成权限配置。启动前的 PowerShell 预检要求工单控制目录同时拒绝读取和写入。无法验证隔离时，旧任务记录的失败原因可为 `WORKSPACE_ISOLATION_UNAVAILABLE`。旧执行器现在负责查询和停止历史任务，新任务通过工作区工单交办。更改目录授权时，宿主按新的目录绑定和读写权限复核仍在运行的旧任务，先向失去授权的任务发出停止请求，再保存设置。[旧执行器入口](../../../platform/windows/src/WindowsAgentLauncher.kt#L50) · [授权变更处理](../../../platform/windows/src/WindowsRunGrants.kt#L19) · [Codex 权限文档](https://developers.openai.com/codex/permissions)
 
 知乎 CLI 的 `status` 检查本机版本。查询时可读热榜、站内或全网搜索结果、直答及问题下的回答摘要，引用时保留原始链接。读取本人创作、关注或收藏需要账户授权，且应由用户明确提出。
 

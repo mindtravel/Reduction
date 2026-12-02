@@ -4,7 +4,7 @@
 
 ## 接口
 
-共享代码位于 `data/storage/src/sqlite`。`SqliteDatabase` 提供 `withSession`、`transaction`、`afterCommit` 和 `close`；`SqlSession` 提供带参数的 `execute`、`query` 和流式 `scan`。SQL 模板由宿主源码定义，模型工具不接收数据库会话或任意 SQL 能力。
+共享代码位于 `data/src/storage/sqlite`。`SqliteDatabase` 提供 `withSession`、`transaction`、`afterCommit` 和 `close`；`SqlSession` 提供带参数的 `execute`、`query` 和流式 `scan`。SQL 模板由宿主源码定义，模型工具不接收数据库会话或任意 SQL 能力。
 
 `execute` 用于不返回结果行的语句。SELECT、返回结果的 PRAGMA 等必须用 `query/scan`，两端均拒绝静默丢弃查询结果。提交后回调在连接访问顺序内同步执行；耗时工作由回调入队，不能在其中等待另一个访问同一连接的线程。
 
@@ -79,7 +79,7 @@ stateDiagram-v2
 
 DB01–DB06 从实际数据库和回调顺序核验；DB07–DB08 核验资源关闭和后续访问失败。SuperAgent 的完整重放同时在内存仓储与 SQLite 上运行。运行回执必须列出实际编译的源码、加载类的位置和输入摘要，不能用工作树文件摘要替代编译输入证明。
 
-共享的 [SQL01–SQL15 场景](../../../data/src/testFixtures/kotlin/sqlite/SqliteContractCases.kt)由 [JDBC 测试](../../../data/test/JdbcSqliteInterfaceTest.kt)及 [Android 仪器入口](../../../platform/android/instrumentation/TypedSqliteCheck.kt)调用。数据库本身的 15 项与 SuperAgent 的重放分别计数。
+共享的 [SQL01–SQL15 场景](../../../data/testFixtures/sqlite/SqliteContractCases.kt)由 [JDBC 测试](../../../data/test/JdbcSqliteInterfaceTest.kt)及 [Android 仪器入口](../../../platform/android/instrumentation/TypedSqliteCheck.kt)调用。数据库本身的 15 项与 SuperAgent 的重放分别计数。
 
 常规工程入口：
 

@@ -36,7 +36,7 @@ PowerShell 适合调用 Windows 安装、快捷方式、计划任务、进程与
 
 **实例：点“导出 PDF”后，页面必须等导出完成才能结束这次调用。**
 
-[desktop.js](../../app/desktop-host/resources/desktop.js) 第 13 行使用同步 XHR：`request.open('POST', ..., false)`。[DesktopBridge.kt](../../app/desktop-host/src/http/DesktopBridge.kt) 的 `exportCard` 分支同步调用 `exportToClipboard`；[CardScript.kt](../../plugin/tool/workspace/src/host/cards/CardScript.kt) 再启动子进程并等待。由这条调用链可以确定，该次导出会占住网页线程。
+[desktop.js](../../app/desktop-host/resources/desktop.js) 第 13 行使用同步 XHR：`request.open('POST', ..., false)`。[DesktopBridge.kt](../../app/desktop-host/src/http/DesktopBridge.kt) 的 `exportCard` 分支同步调用 `exportToClipboard`；[CardScript.kt](../../plugin/tool/workspace/src/cards/CardScript.kt) 再启动子进程并等待。由这条调用链可以确定，该次导出会占住网页线程。
 
 建议保留现有 HTML、WebView 和 Kotlin，只改变长操作的调用契约：提交后立即返回任务身份，通过已有事件通道报告进度、成功、失败与取消。先迁移导出和外部文档读取，短状态查询保持现状。
 
@@ -87,7 +87,7 @@ Pandoc 解压后占用最大；在该 ZIP 内的压缩大小约 **39.0 MiB**。
 
 ## 6. 数据库接口丢失了类型与读写意图
 
-[RunLedgerDatabase.kt](../../data/storage/src/RunLedgerDatabase.kt) 的 SQL 参数及结果统一为字符串。[JdbcLedger.kt](../../data/storage/src/JdbcLedger.kt) 第 12 行统一执行 `BEGIN IMMEDIATE`，参数统一使用 `setString()`。部分纯读也经过同一事务入口。
+[RunLedgerDatabase.kt](../../data/src/storage/RunLedgerDatabase.kt) 的 SQL 参数及结果统一为字符串。[JdbcLedger.kt](../../data/src/storage/JdbcLedger.kt) 第 12 行统一执行 `BEGIN IMMEDIATE`，参数统一使用 `setString()`。部分纯读也经过同一事务入口。
 
 [ChiefTickets.kt](../../plugin/harness/legacy/host/src/chief/ChiefTickets.kt) 的 epoch 查询因此需要显式 `CAST(? AS INTEGER)` 与 JSON 整数比较。这是接口已经要求调用方补偿的具体例子。纯读申请写事务会增加并发写入的等待可能；是否已成为用户端瓶颈仍需测量。
 
@@ -108,7 +108,7 @@ flowchart LR
   Node ==> Browser[系统 Edge 或 Chrome]
 ```
 
-入口见 [CardScript.kt](../../plugin/tool/workspace/src/host/cards/CardScript.kt)、[files.py](../../app/desktop-host/card/files.py)、[card_privacy.py](../../app/desktop-host/card/card_privacy.py) 和 [export.mjs](../../app/desktop-host/card/render/export.mjs)。这条链增加了进程启动，以及参数、超时、失败和取消的传递边界。
+入口见 [CardScript.kt](../../plugin/tool/workspace/src/cards/CardScript.kt)、[files.py](../../app/desktop-host/card/files.py)、[card_privacy.py](../../app/desktop-host/card/card_privacy.py) 和 [export.mjs](../../app/desktop-host/card/render/export.mjs)。这条链增加了进程启动，以及参数、超时、失败和取消的传递边界。
 
 建议按现有 pipeline 分流，让纯视觉导出直接进入 Node，将需要相同 JS 解析器的隐私检查与渲染放在同一受控 worker。Python 继续承担需要其库的文档解析与图片拼接。当前渲染器使用系统浏览器，并非安装包另带一份 Chromium。
 
@@ -119,7 +119,7 @@ flowchart LR
 | 观察项 | 已见证据 | 先做什么 |
 | --- | --- | --- |
 | 诊断补送逐次扫描日志 | [DiagnosticLog.kt](../../logging/diagnostics/src/DiagnosticLog.kt) 的稳定身份查重扫描该 trace 各段；[ChiefTickets.kt](../../plugin/harness/legacy/host/src/chief/ChiefTickets.kt) 在业务提交后同步 drain pending | 测长 trace 和积压恢复耗时，再考虑可重建的身份索引；保留冲突和损坏检测，不直接取消落盘保证 |
-| 录音小任务启动 JVM 子进程 | [SystemAudio.kt](../../app/desktop-host/src/capture/SystemAudio.kt) 在 Windows 采集入口启动 Java worker | 测首帧延迟与内存，再评估受控复用 worker；[WindowsPcm.kt](../../platform/windows/platform-src/WindowsPcm.kt) 的父管道断开即退出契约必须保留 |
+| 录音小任务启动 JVM 子进程 | [SystemAudio.kt](../../app/desktop-host/src/capture/SystemAudio.kt) 在 Windows 采集入口启动 Java worker | 测首帧延迟与内存，再评估受控复用 worker；[WindowsPcm.kt](../../platform/windows/src/WindowsPcm.kt) 的父管道断开即退出契约必须保留 |
 | 可变 JSON 承担过多内部业务状态 | [ChiefTickets.kt](../../plugin/harness/legacy/host/src/chief/ChiefTickets.kt) 的 `update(JSONObject)` 可修改整单，`save()` 隐式触发报告和通知 | 先用明确的完成、取消、更新汇报操作收窄接口；JSON 仍用于协议和持久化快照，不必一次迁移整个 schema |
 
 ## Chief 管理入口核对

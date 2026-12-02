@@ -46,7 +46,7 @@ val verifyCoreBoundary by tasks.registering {
         val sources = kotlin.sourceSets.main.get().kotlin.files.sortedBy { it.path }
         check(sources.isNotEmpty() && sources.all { it.canonicalFile.toPath().startsWith(projectDir.canonicalFile.toPath()) })
         val previousSources = listOf("plugin/harness/agent-company/src/superagent/core",
-            "plugin/harness/superagent-core/src", "plugin/harness/superagent/runtime/src/superagent/core")
+            "plugin/harness/superagent-core/src", "plugin/harness/superagent/runtime/src/core")
         check(previousSources.none { dir ->
             rootProject.file(dir).walkTopDown().any { it.isFile && it.extension == "kt" }
         }) {

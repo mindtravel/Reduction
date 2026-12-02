@@ -173,7 +173,7 @@ class WindowsBuildContract(unittest.TestCase):
 
 class WindowsRecoverySourceContract(unittest.TestCase):
     SOURCES = (
-        ("platform/windows/platform-src/WindowsLibraryRecovery.kt", "platform/windows"),
+        ("platform/windows/src/WindowsLibraryRecovery.kt", "platform/windows"),
         ("device/windows/src/main/kotlin/com/mindtravel/reduction/desktop/WindowsLibraryRecovery.kt",
          "device/windows"),
         ("desktop/src/main/kotlin/com/mindtravel/reduction/desktop/WindowsLibraryRecovery.kt",

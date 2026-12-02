@@ -25,11 +25,11 @@ $sources = @(
     foreach ($source in $selection.production) { Get-Item (Join-Path $root $source) }
     foreach ($source in $selection.tests) { Get-Item (Join-Path $root ('tests/plugin/harness/superagent/runtime/test/superagent/'+$source)) }
     foreach ($source in $selection.adapterTests) { Get-Item (Join-Path $root $source) }
-    Get-ChildItem (Join-Path $root 'data/storage/src/sqlite') -Filter '*.kt'
+    Get-ChildItem (Join-Path $root 'data/src/storage/sqlite') -Filter '*.kt'
     Get-ChildItem (Join-Path $root 'data/test/sqlite') -Filter '*.kt'
     Get-Item (Join-Path $root 'data/test/JdbcSqliteInterfaceTest.kt')
-    Get-Item (Join-Path $root 'data/storage/src/RunLedgerDatabase.kt')
-    Get-Item (Join-Path $root 'data/storage/src/JdbcLedger.kt')
+    Get-Item (Join-Path $root 'data/src/storage/RunLedgerDatabase.kt')
+    Get-Item (Join-Path $root 'data/src/storage/JdbcLedger.kt')
     Get-Item (Join-Path $root 'runtime/api/src/Cancellation.kt')
 )
 if (($sources | Group-Object Name | Where-Object Count -gt 1)) { throw 'Duplicate frozen source filenames' }

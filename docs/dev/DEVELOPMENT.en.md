@@ -215,9 +215,9 @@ plugin/standard/voice/src/  Voice interfaces, cues, loudness and speech segmenta
 plugin/standard/settings/src/ Settings transactions, role profiles and appearance
 plugin/harness/             Company and OpenCode orchestration and execution
 plugin/tool/                Independent tool modules and capability declarations
-data/storage/src/           Personal-library transactions and entities
-data/files/src/             File replacement, WAV and original-file primitives
-data/sync/src/              Paired exchange, merging and model-settings sync
+data/src/storage/           Personal-library transactions and entities
+data/src/files/             File replacement, WAV and original-file primitives
+data/src/sync/              Paired exchange, merging and model-settings sync
 logging/                   Diagnostics, auditing and correlation
 ```
 
@@ -379,8 +379,8 @@ Verify that the staff can read the file and that its `models` array contains exa
 
 ### Checking the Windows staff preflight
 
-In 1.0.122 the Windows launcher runs the preflight with the attempt’s working directory and permission profile before starting the staff process. Open `output-probe.log` in the directory for that attempt ID. The script checks host-file isolation and the declared tools. It creates and removes a probe file at each declared `result/` output path. An empty output list skips the output writes while the other checks still run. The write result covers only the paths tested. [Launcher](../../platform/windows/platform-src/WindowsAgentLauncher.kt) · [Probe script](../../platform/windows/platform-resources/artifact-probe.ps1)
+In 1.0.122 the Windows launcher runs the preflight with the attempt’s working directory and permission profile before starting the staff process. Open `output-probe.log` in the directory for that attempt ID. The script checks host-file isolation and the declared tools. It creates and removes a probe file at each declared `result/` output path. An empty output list skips the output writes while the other checks still run. The write result covers only the paths tested. [Launcher](../../platform/windows/src/WindowsAgentLauncher.kt) · [Probe script](../../platform/windows/resources/artifact-probe.ps1)
 
-The launcher requires both exit code `0` and a line containing only `OUTPUT_PROBE_OK`. It reads the exit code from the process and keeps the process output in `output-probe.log`. For `OUTPUT_PROBE_DENIED`, check the attempt’s `blockReason` and dispatch error. Also consult the dispatch error after a timeout or a missing success marker. An empty log or an exit code alone leaves the write unverified. [Probe result markers](../../platform/windows/platform-resources/artifact-probe.ps1#L50)
+The launcher requires both exit code `0` and a line containing only `OUTPUT_PROBE_OK`. It reads the exit code from the process and keeps the process output in `output-probe.log`. For `OUTPUT_PROBE_DENIED`, check the attempt’s `blockReason` and dispatch error. Also consult the dispatch error after a timeout or a missing success marker. An empty log or an exit code alone leaves the write unverified. [Probe result markers](../../platform/windows/resources/artifact-probe.ps1#L50)
 
 Older attempts used `workspace-check.json` and `workspace-check.log`. In that JSON, `cwd` is the historical working directory. `passed` means the probe created and removed a file there, `failed` means it failed to start or the check failed, and `skipped` means the check did not run for that attempt. Only a probe that exited has an `exitCode`. A missing record leaves the result unknown. Check the same attempt’s `prompt` for the marker the host appended after a successful preflight. A model-reported `BLOCKED` appears in `final-reply.md`. To establish that a particular write was denied, match the tool call with its error in that attempt’s `events`.

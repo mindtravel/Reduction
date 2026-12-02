@@ -32,7 +32,7 @@ AI01 的依据是宿主的原消息与当前授权回读；AI02 不调用核心�
 
 ## 生产适配接口
 
-[AssistantIngress.kt](../../../../plugin/harness/superagent/host/src/superagent/assistant/AssistantIngress.kt)是每工作区一个的通信适配类。它接收固定 `AssistantWorkspaceRef(id, bindingId)`、可信宿主端口及该工作区的 receive 函数；运行时可传 `Passes.receive`，只需核心调用时可传 `EngineForSources`。
+[AssistantIngress.kt](../../../../plugin/harness/superagent/host/src/assistant/AssistantIngress.kt)是每工作区一个的通信适配类。它接收固定 `AssistantWorkspaceRef(id, bindingId)`、可信宿主端口及该工作区的 receive 函数；运行时可传 `Passes.receive`，只需核心调用时可传 `EngineForSources`。
 
 `submit` 只收 `AssistantMessageRef(libraryId, conversationId, messageId)`。这些引用由聊天宿主的当前话轮绑定，不能作为模型可填写的工具字段。它不接受模型改写正文、actor、human、临时 turnId、Ticket ID 或拆单数。
 

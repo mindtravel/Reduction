@@ -38,7 +38,7 @@ OT01/OT02 核对真实 SessionInbox 中的 SessionInfo、主会话 ID、worker s
 
 ## 必填宿主服务
 
-[OrchestrationServices](../../../../plugin/harness/superagent/runtime/src/superagent/tools/OrchestrationServices.kt) 接收宿主绑定的 `OrchestrationScope`，包含实际 SessionInfo、可空 ticketId 和 assignmentId。宿主必须提供资源读取、设置保存与同步、提示词预览/保存/缓存、PR 读取与原子认领、会话授权检查、日志和精确中文分词。没有默认空实现或成功回执。
+[OrchestrationServices](../../../../plugin/harness/superagent/runtime/src/tools/OrchestrationServices.kt) 接收宿主绑定的 `OrchestrationScope`，包含实际 SessionInfo、可空 ticketId 和 assignmentId。宿主必须提供资源读取、设置保存与同步、提示词预览/保存/缓存、PR 读取与原子认领、会话授权检查、日志和精确中文分词。没有默认空实现或成功回执。
 
 `wordCount` 必须与上游 `Intl.Segmenter('zh', {granularity:'word'})` 的 `isWordLike` 计数一致；IM/确认上限是 100 词，路由备注 30 词。不能替换成汉字数量或空格分词。设置 `value` 和提示词 `config` 从 PolicyJson 读取有序原始值，避免 JSONObject 重排改变 policyVersion。
 

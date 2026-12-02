@@ -6,8 +6,9 @@ plugins {
 
 kotlin {
     jvmToolchain(17)
-    sourceSets.named("main") { kotlin.setSrcDirs(listOf("storage/src", "files/src", "sync/src")) }
+    sourceSets.named("main") { kotlin.setSrcDirs(listOf("src")) }
     sourceSets.named("test") { kotlin.setSrcDirs(listOf("test")) }
+    sourceSets.named("testFixtures") { kotlin.setSrcDirs(listOf("testFixtures")) }
 }
 sourceSets.main { resources.setSrcDirs(listOf("resources")) }
 sourceSets.test { resources.setSrcDirs(listOf("test/resources")) }

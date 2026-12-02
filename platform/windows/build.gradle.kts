@@ -16,8 +16,8 @@ dependencies {
 kotlin {
     jvmToolchain(17)
     sourceSets.named("main") {
-        kotlin.setSrcDirs(listOf("platform-src"))
-        resources.setSrcDirs(listOf("platform-resources"))
+        kotlin.setSrcDirs(listOf("src"))
+        resources.setSrcDirs(listOf("resources"))
     }
     sourceSets.named("test") { kotlin.setSrcDirs(listOf("test")) }
 }

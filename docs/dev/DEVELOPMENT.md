@@ -222,9 +222,9 @@ plugin/standard/voice/src/  语音接口、提示音、音量与朗读分段
 plugin/standard/settings/src/ 设置事务、角色配置和外观
 plugin/harness/             Company、OpenCode 编排与执行接入
 plugin/tool/                独立工具模块及公开能力声明
-data/storage/src/           个人库事务与实体
-data/files/src/             文件替换、WAV 与原件基础能力
-data/sync/src/              配对交换、合并与模型配置同步
+data/src/storage/           个人库事务与实体
+data/src/files/             文件替换、WAV 与原件基础能力
+data/src/sync/              配对交换、合并与模型配置同步
 logging/                   诊断、审计与关联证据
 ```
 
@@ -402,8 +402,8 @@ Windows staff 使用 Reduction 专用的 CodexHome，从各次派发生成的 pr
 
 ### 核对 Windows 子任务预检
 
-1.0.122 的 Windows 启动器在启动 Staff 前，用本次任务的工作目录和权限配置执行预检。按执行编号查看同一目录的 `output-probe.log`。脚本检查宿主文件隔离和任务声明的工具，并在每个声明的 `result/` 产物路径创建、删除一个探针文件。没有声明产物时跳过产物试写，其余检查照常运行。试写结论只覆盖本次检查的产物路径。[启动器](../../platform/windows/platform-src/WindowsAgentLauncher.kt) · [探针脚本](../../platform/windows/platform-resources/artifact-probe.ps1)
+1.0.122 的 Windows 启动器在启动 Staff 前，用本次任务的工作目录和权限配置执行预检。按执行编号查看同一目录的 `output-probe.log`。脚本检查宿主文件隔离和任务声明的工具，并在每个声明的 `result/` 产物路径创建、删除一个探针文件。没有声明产物时跳过产物试写，其余检查照常运行。试写结论只覆盖本次检查的产物路径。[启动器](../../platform/windows/src/WindowsAgentLauncher.kt) · [探针脚本](../../platform/windows/resources/artifact-probe.ps1)
 
-只有探针进程退出码为 `0`，且输出中有独占一行的 `OUTPUT_PROBE_OK`，启动器才判为通过。启动器即时读取退出码，`output-probe.log` 保存进程输出。遇到 `OUTPUT_PROBE_DENIED`，核对该单的 `blockReason` 和派发错误。超时或缺少成功标记时也查看派发错误。空日志或仅有退出码时，试写结果仍待核实。[探针结果标记](../../platform/windows/platform-resources/artifact-probe.ps1#L50)
+只有探针进程退出码为 `0`，且输出中有独占一行的 `OUTPUT_PROBE_OK`，启动器才判为通过。启动器即时读取退出码，`output-probe.log` 保存进程输出。遇到 `OUTPUT_PROBE_DENIED`，核对该单的 `blockReason` 和派发错误。超时或缺少成功标记时也查看派发错误。空日志或仅有退出码时，试写结果仍待核实。[探针结果标记](../../platform/windows/resources/artifact-probe.ps1#L50)
 
 历史执行使用过 `workspace-check.json` 和 `workspace-check.log`。JSON 的 `cwd` 是当时的工作目录，`passed` 表示已在那里创建并删除探针文件，`failed` 表示探针启动或检查失败，`skipped` 表示该次执行未运行此项检查。只有已退出的探针才有 `exitCode`。旧记录缺失时状态为未知，可再核对同次 `prompt` 中宿主在成功预检后附加的标记。模型自述的 `BLOCKED` 见 `final-reply.md`。确认某次具体写入被拒绝，需要在同次 `events` 中找到对应工具调用和错误。

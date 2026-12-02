@@ -63,13 +63,13 @@ flowchart TB
 | --- | --- | --- |
 | `src/core/*` | Trigger、Thread、Ticket、Assignment、Mandate、Decision、TicketInput、Follow 及领域规则 | `src/superagent/core/*` 已有移植和参考重放；保留正确部分，继续逐规则对照。 |
 | `src/policy.ts` | 策略解析、请求者和规则判定、策略版本影响 | `src/superagent/policy/*`；不得塞入桌面目录权限或设备认证。 |
-| `src/app/store.ts`、`store-*` | 领域事实、Receipt、版本与效果的事务提交 | [Store.kt](../../../../plugin/harness/superagent/runtime/src/superagent/app/Store.kt)及拆分文件；核对 schema、原子性和读回，不另建任务真值。 |
-| `src/app/runtime.ts` | 装配、setup、初始化、恢复、停止、Store 与锁的所有权 | [WorkspaceRuntime.kt](../../../../plugin/harness/superagent/runtime/src/superagent/app/WorkspaceRuntime.kt)；原生资源确认属于接口差异，不能改变 Ticket 业务状态。 |
-| `src/app/settings.ts` | 完整块保存、版本冲突、策略通知、暂停、生效步骤 | [RuntimeSettings.kt](../../../../plugin/harness/superagent/runtime/src/superagent/app/RuntimeSettings.kt)；HTTP 入口直接调用它。 |
-| `src/app/prompts.ts` | 提示词版本、历史、预览、默认值基线 | [RuntimePrompts.kt](../../../../plugin/harness/superagent/runtime/src/superagent/app/RuntimePrompts.kt)；保存与实际采用版本分开。 |
+| `src/app/store.ts`、`store-*` | 领域事实、Receipt、版本与效果的事务提交 | [Store.kt](../../../../plugin/harness/superagent/runtime/src/app/Store.kt)及拆分文件；核对 schema、原子性和读回，不另建任务真值。 |
+| `src/app/runtime.ts` | 装配、setup、初始化、恢复、停止、Store 与锁的所有权 | [WorkspaceRuntime.kt](../../../../plugin/harness/superagent/runtime/src/app/WorkspaceRuntime.kt)；原生资源确认属于接口差异，不能改变 Ticket 业务状态。 |
+| `src/app/settings.ts` | 完整块保存、版本冲突、策略通知、暂停、生效步骤 | [RuntimeSettings.kt](../../../../plugin/harness/superagent/runtime/src/app/RuntimeSettings.kt)；HTTP 入口直接调用它。 |
+| `src/app/prompts.ts` | 提示词版本、历史、预览、默认值基线 | [RuntimePrompts.kt](../../../../plugin/harness/superagent/runtime/src/app/RuntimePrompts.kt)；保存与实际采用版本分开。 |
 | `src/app/effects.ts`、`outbox.ts`、`passes.ts` | 持久效果、投递和调度推进 | 同名 Kotlin 文件；保持排序、重试和暂停语义，不增加第二个 scheduler。 |
-| `src/app/sessions.ts`、`executor/dsh.ts` | 使用 DSH Agent/Session、投递输入、派工与资源回收 | [NativeSessions.kt](../../../../plugin/harness/superagent/runtime/src/superagent/session/NativeSessions.kt)、[WorkspaceExecutor.kt](../../../../plugin/harness/superagent/runtime/src/superagent/executor/WorkspaceExecutor.kt)已有原生实现；这是重点待核接口，不能仅凭类名相似认定等价。 |
-| `src/sources/registry.ts`、SourceHost | Source 的身份、上下文、策略和通道 | [SourceRegistry.kt](../../../../plugin/harness/superagent/runtime/src/superagent/sources/SourceRegistry.kt)及 Assistant Source；未安装 Source 不假装可用。 |
+| `src/app/sessions.ts`、`executor/dsh.ts` | 使用 DSH Agent/Session、投递输入、派工与资源回收 | [NativeSessions.kt](../../../../plugin/harness/superagent/runtime/src/session/NativeSessions.kt)、[WorkspaceExecutor.kt](../../../../plugin/harness/superagent/runtime/src/executor/WorkspaceExecutor.kt)已有原生实现；这是重点待核接口，不能仅凭类名相似认定等价。 |
+| `src/sources/registry.ts`、SourceHost | Source 的身份、上下文、策略和通道 | [SourceRegistry.kt](../../../../plugin/harness/superagent/runtime/src/sources/SourceRegistry.kt)及 Assistant Source；未安装 Source 不假装可用。 |
 | `src/app/http.ts`、`app/views/*` | 纯查询投影，以及转交已有服务的操作 | 当前 Kotlin 查询投影不完整，候选管理入口只有部分操作；应列完整路由覆盖后按原结构移植。 |
 | `src/client/*` | 展示、草稿、冲突合并、预览和操作反馈 | 优先复用原源码；现有手写管理 UI 是候选稿，不是目标架构或等价证明。 |
 
