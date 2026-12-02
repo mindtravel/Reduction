@@ -116,7 +116,7 @@ flowchart LR
 
 ### 2. Driver：跨平台同一份合同，适配器保持薄
 
-沿用 [ServiceBindingContractDriver](../../../tests/app/assembly/services/ServiceBindingContractDriver.kt) 模式，而不是让 Kotlin 测试全部迁到 Node。合同数据可共享，JUnit、Node、Python 各自保留成熟执行器；adapter 只负责 `open / act / observe / close` 的类型映射。
+沿用 [ServiceBindingContractDriver](../../../app/assembly/test/services/ServiceBindingContractDriver.kt) 模式，而不是让 Kotlin 测试全部迁到 Node。合同数据可共享，JUnit、Node、Python 各自保留成熟执行器；adapter 只负责 `open / act / observe / close` 的类型映射。
 
 Driver 不得根据预期状态合成实际回执；不自行授权、选 provider、重试或清洗失败。现有 `FixtureServiceBindingContractDriver` 虽名为 Fixture，实际映射至生产 `ProductionServiceBindings`；不能只看名字就判定是假实现。
 

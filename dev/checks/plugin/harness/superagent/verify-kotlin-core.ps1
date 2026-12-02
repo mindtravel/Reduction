@@ -23,7 +23,7 @@ $sources = @(
     Get-ChildItem (Join-Path $root $selection.coreTests) -Filter '*.kt'
     foreach ($directory in $selection.directories) { Get-ChildItem (Join-Path $root $directory) -Filter '*.kt' }
     foreach ($source in $selection.production) { Get-Item (Join-Path $root $source) }
-    foreach ($source in $selection.tests) { Get-Item (Join-Path $root ('tests/plugin/harness/superagent/runtime/test/superagent/'+$source)) }
+    foreach ($source in $selection.tests) { Get-Item (Join-Path $root ('plugin/harness/superagent/runtime/test/'+$source)) }
     foreach ($source in $selection.adapterTests) { Get-Item (Join-Path $root $source) }
     Get-ChildItem (Join-Path $root 'data/src/storage/sqlite') -Filter '*.kt'
     Get-ChildItem (Join-Path $root 'data/test/sqlite') -Filter '*.kt'
@@ -56,7 +56,7 @@ foreach ($jar in $compiler) {
 }
 New-Item -ItemType Directory -Path ($evidence+'/classes/superagent') -Force | Out-Null
 foreach ($name in @('upstream-conformance.json','policy-conformance.json')) {
-    $resource = if ($name -eq 'upstream-conformance.json') { Join-Path $root $selection.coreGolden } else { Join-Path $root ('tests/plugin/harness/superagent/runtime/resources/superagent/'+$name) }
+    $resource = if ($name -eq 'upstream-conformance.json') { Join-Path $root $selection.coreGolden } else { Join-Path $root ('plugin/harness/superagent/runtime/test/resources/superagent/'+$name) }
     $frozenResource = $evidence+'/classes/superagent/'+$name
     Copy-Item -LiteralPath $resource -Destination $frozenResource
     $manifest += @{kind='resource';path=$resource;frozen=$frozenResource;sha256=(Get-FileHash -LiteralPath $frozenResource).Hash.ToLowerInvariant()}

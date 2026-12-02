@@ -69,4 +69,4 @@ Source 的 refreshLabels 回调读取真实名称；服务在成功后保存 sou
 
 RuntimeSettingsHost 必须实现模型预检、setup 状态、账户检查、命令包装更新、延后重启和名称比较。SourceKind 末尾的 policySync、refreshLabels、setup 声明能力；没有实现的能力返回明确错误。pauseSettings 桥返回 CompletionStage，暂停完成前等待真实 notice 投递，不返回伪造的同步成功。
 
-[服务测试](../../../../tests/plugin/harness/superagent/runtime/test/superagent/SuperAgentSettingsServiceTest.kt) 使用真实 SQLite、Engine、SourceRegistry、Effects 和 NativeSessions，外部模型与 Source 端口为明确夹具。验证同块/跨块并发、无变化保存、提交前撤权、原子策略影响、暂停与通知、保存后失败、同步退避和名称持久化。
+[服务测试](../../../../plugin/harness/superagent/runtime/test/SuperAgentSettingsServiceTest.kt) 使用真实 SQLite、Engine、SourceRegistry、Effects 和 NativeSessions，外部模型与 Source 端口为明确夹具。验证同块/跨块并发、无变化保存、提交前撤权、原子策略影响、暂停与通知、保存后失败、同步退避和名称持久化。

@@ -238,7 +238,7 @@ HTML 解码器只转换内容，不选择生效卡片。渲染副本、历史版
 | 新增皮肤、阅读器、工具或执行器 | 只改所属模块、声明和测试，无需修改手机/桌面各一份业务名单 |
 | 删除旧路径 | 静态扫描与包验收确认设备专用提示词、本机文件覆盖、名称查找、旧正文库、随传输方向变更正式版本的分支和端侧权限副本退出生产。权限与环境用执行器测试核对 |
 
-复用 [ToolDeclarationTest](../../dev/checks/integration/application/test/kotlin/model/chat/ToolDeclarationTest.kt)、[HarnessProtocolTest](../../plugin/model/routing/test/HarnessProtocolTest.kt)、[ToolRegistryTest](../../tests/app/assembly/ToolRegistryTest.kt)、[PromptPackTest](../../plugin/skill/test/kotlin/harness/prompts/PromptPackTest.kt)，以及工程行为约定中现有的同步、撤权、工作区提交和同包安装回归。补测应从生产入口断言数据库、实际模型请求、真实工具回执和重启后的结果。
+复用 [ToolDeclarationTest](../../dev/checks/integration/application/test/kotlin/model/chat/ToolDeclarationTest.kt)、[HarnessProtocolTest](../../plugin/model/routing/test/HarnessProtocolTest.kt)、[ToolRegistryTest](../../app/assembly/test/ToolRegistryTest.kt)、[PromptPackTest](../../plugin/skill/test/kotlin/harness/prompts/PromptPackTest.kt)，以及工程行为约定中现有的同步、撤权、工作区提交和同包安装回归。补测应从生产入口断言数据库、实际模型请求、真实工具回执和重启后的结果。
 
 完成标准：同一角色只有一个提示词解析入口和一个宿主工具装配入口；旧实现已删除，双端行为通过验收。
 

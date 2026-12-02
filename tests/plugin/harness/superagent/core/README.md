@@ -10,7 +10,7 @@
 
 check 运行原有内存重放 20 项、领域/编码 3 项和 Core 边界 13 项；重放仍为固定的 20 场景、160 步骤。verifyCoreBoundary 在真实 classes 任务后读取生产 compileClasspath，拒绝应用项目依赖、非标准库/JSON 依赖、跨模块生产源码和生产 friend 参数。回执位于 module 的 build/reports/core-boundary.json。构建或迁移本身不构成通过，结果以实际 JUnit 和该回执为准。
 
-[ReplayContract](../../../../../tests/plugin/harness/superagent/core/fixtures/superagent/SuperAgentCoreReplayContract.kt)、[KotlinReplaySession](../../../../../tests/plugin/harness/superagent/core/fixtures/superagent/KotlinReplaySession.kt)及 [golden](../../../../../tests/plugin/harness/superagent/core/fixtures/resources/superagent/upstream-conformance.json)只进入 test-fixtures 制品。SQL/application 测试通过 testFixtures(project(...)) 使用同一驱动和语料；没有把它们编入 Core 生产 JAR，也没有复制 golden。
+[ReplayContract](../../../../../plugin/harness/superagent/core/testFixtures/SuperAgentCoreReplayContract.kt)、[KotlinReplaySession](../../../../../plugin/harness/superagent/core/testFixtures/KotlinReplaySession.kt)及 [golden](../../../../../plugin/harness/superagent/core/testFixtures/resources/superagent/upstream-conformance.json)只进入 test-fixtures 制品。SQL/application 测试通过 testFixtures(project(...)) 使用同一驱动和语料；没有把它们编入 Core 生产 JAR，也没有复制 golden。
 
 SQLite 重放由 SuperAgent runtime 的 SuperAgentPersistentConformanceTest 执行。两个重放入口都核对每个场景的步骤数。验证该消费边界可单独运行：
 

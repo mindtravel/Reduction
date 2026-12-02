@@ -26,7 +26,7 @@ dependencies {
 
 // Fixed tests remain colocated with the production module after the source-root move.
 kotlin { sourceSets.named("test") {
-    kotlin.setSrcDirs(listOf("test", rootProject.file("tests/plugin/standard/voice")))
+    kotlin.setSrcDirs(listOf("test"))
 } }
 sourceSets.test { resources.srcDir("test/resources") }
 dependencies {

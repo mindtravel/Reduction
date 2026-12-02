@@ -18,7 +18,7 @@ Core 的生产依赖只有 Kotlin 标准库、JDK 17 和 JSON 编码接口。Sup
 
 nullable JSON 读取留在使用它的应用记录解码处；页面预览的 JS 空白折叠留在应用 RuntimeMessages。它们不因拆分而变成 Core 的新业务 API。
 
-纯 Core 测试和重放夹具位于根 `tests/plugin/harness/superagent/core`，SQLite 集成测试由 runtime 执行并使用同一份 test-fixtures。正式检查为 `:plugin:harness:superagent:core:check`，实际生产 classpath 和 sourceSet 记录在 `build/reports/core-boundary.json`。
+纯 Core 测试和重放夹具位于模块 `plugin/harness/superagent/core/test` 和 `testFixtures`，SQLite 集成测试由 runtime 执行并使用同一份 test-fixtures。正式检查为 `:plugin:harness:superagent:core:check`，实际生产 classpath 和 sourceSet 记录在 `build/reports/core-boundary.json`。
 
 ## Ticket 生命周期
 

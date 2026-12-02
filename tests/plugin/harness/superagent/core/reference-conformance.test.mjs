@@ -26,7 +26,7 @@ const CORE_NAMES = ['assignments', 'engine', 'errors', 'evals', 'ids', 'index', 
 const CLOCK = '2026-11-30T00:00:00.000Z';
 const root = repositoryRoot(import.meta.url);
 const lockFile = fileURLToPath(new URL('./reference-lock.json', import.meta.url));
-const goldenFile = path.join(root, 'tests/plugin/harness/superagent/core/fixtures/resources/superagent/upstream-conformance.json');
+const goldenFile = path.join(root, 'plugin/harness/superagent/core/testFixtures/resources/superagent/upstream-conformance.json');
 const reportDirectory = process.env.SUPERAGENT_REPORT_DIR && path.resolve(process.env.SUPERAGENT_REPORT_DIR);
 const updateGolden = process.env.SUPERAGENT_UPDATE_GOLDEN === '1';
 const sha256 = value => createHash('sha256').update(value).digest('hex');

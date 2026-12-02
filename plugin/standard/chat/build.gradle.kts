@@ -32,7 +32,7 @@ sourceSets.main { resources.exclude("prompts/**") }
 
 kotlin {
     sourceSets.named("test") {
-        kotlin.setSrcDirs(listOf("test", rootProject.file("tests/plugin/standard/chat")))
+        kotlin.setSrcDirs(listOf("test"))
     }
 }
 sourceSets.test { resources.srcDir("test/resources") }

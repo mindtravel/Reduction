@@ -48,4 +48,4 @@ OT01/OT02 核对真实 SessionInbox 中的 SessionInfo、主会话 ID、worker s
 
 ## 验证
 
-[工具测试](../../../../tests/plugin/harness/superagent/runtime/test/superagent/SuperAgentOrchestrationToolsTest.kt) 通过真实 WorkspaceRuntime、Engine、Store、SessionInbox 和 Effects 回读事实；外部模型、资源及 PR I/O 使用显式替身。覆盖混合成功/失败的路由批次、批次重复决定、角色越权、旧派工异步回调、原子失败回滚、attention 保留/清除、实际出站状态及有序设置值。平台服务生产接线需要单独验收。
+[工具测试](../../../../plugin/harness/superagent/runtime/test/SuperAgentOrchestrationToolsTest.kt) 通过真实 WorkspaceRuntime、Engine、Store、SessionInbox 和 Effects 回读事实；外部模型、资源及 PR I/O 使用显式替身。覆盖混合成功/失败的路由批次、批次重复决定、角色越权、旧派工异步回调、原子失败回滚、attention 保留/清除、实际出站状态及有序设置值。平台服务生产接线需要单独验收。

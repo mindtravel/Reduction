@@ -11,11 +11,11 @@ kotlin {
     jvmToolchain(17)
     compilerOptions.moduleName.set("superagent-core")
     sourceSets.main { kotlin.srcDir("src") }
-    sourceSets.test { kotlin.srcDir(rootProject.file("tests/plugin/harness/superagent/core/test")) }
-    sourceSets.named("testFixtures") { kotlin.srcDir(rootProject.file("tests/plugin/harness/superagent/core/fixtures/superagent")) }
+    sourceSets.test { kotlin.srcDir("test") }
+    sourceSets.named("testFixtures") { kotlin.srcDir("testFixtures") }
 }
 sourceSets.main { resources.srcDir("resources") }
-sourceSets.named("testFixtures") { resources.srcDir(rootProject.file("tests/plugin/harness/superagent/core/fixtures/resources")) }
+sourceSets.named("testFixtures") { resources.srcDir("testFixtures/resources") }
 
 dependencies {
     // JSONObject is part of the native record codec's public signature.

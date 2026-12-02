@@ -156,13 +156,13 @@ runtime/api/src/capability/Capability.kt
 runtime/api/src/search/Search.kt
 runtime/permissions/src/CapabilityAccess.kt
 app/assembly/src/tools/CapabilityResolver.kt
-tests/app/assembly/tools/CapabilityResolverTest.kt
+app/assembly/test/capability/CapabilityResolverTest.kt
 plugin/standard/settings/src/SearchSettings.kt
 plugin/standard/settings/test/SearchSettingsTest.kt
 plugin/tool/search/src/WebSearchTool.kt
 plugin/model/adapters/src/search/DeepSeekSearchProvider.kt
 plugin/model/adapters/test/search/DeepSeekSearchProviderTest.kt
-tests/plugin/harness/legacy/host/chief/ChiefSearchCapabilityTest.kt
+plugin/harness/legacy/host/test/chief/ChiefSearchCapabilityTest.kt
 dev/checks/plugin/tool/search/search-contract.mjs
 dev/checks/integration/search-capability/
 docs/plugin/tool/search.md

@@ -10,13 +10,13 @@
 
 | 行为与上游依据 | 正式回归入口 | 会使回归失败的行为 | 常规执行入口 |
 | --- | --- | --- | --- |
-| HTTP 状态优先于错误文本；本机 NetworkException 表达网络失败。[runtime-concurrency](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/tests/runtime-concurrency.spec.ts#L791) | [SuperAgentExecutorTest](../../../../tests/plugin/harness/superagent/runtime/test/superagent/SuperAgentExecutorTest.kt)：realModelTransportExceptionsUseStatusAndTimeoutCauseBeforeMessageText | 恢复只识别未被实际模型使用的异常接口，会把普通正文的 503/429 判为永久失败；让关键词盖过状态会错重试 401/400；只读英文文本会漏掉中文网络超时 | :plugin:harness:superagent:runtime:test；:verifyRelease 已包含该 JUnit |
-| Engine 接收后保存统一时间格式，再更新线程最新时间。[model.isoTime](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/src/core/model.ts#L17) | [SuperAgentCoreEdgesTest](../../../../tests/plugin/harness/superagent/core/test/superagent/SuperAgentCoreEdgesTest.kt)：threadLastAtTracksTheNewestInstantAcrossCompactOffsets | 恢复紧凑时区原串，会让 12:30+0800 排在实际更晚的 05:00Z 后面；测试读回两条真实 Trigger 和 Thread.lastAt | :plugin:harness:superagent:core:check；:verifyRelease 已包含该 JUnit |
-| 模型可见的路由字段说明包含约束。[tools.spec](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/tests/tools.spec.ts#L211) | [SuperAgentOrchestrationToolsTest](../../../../tests/plugin/harness/superagent/runtime/test/superagent/SuperAgentOrchestrationToolsTest.kt)：registeredRouteFieldsExplainEveryPinnedLimitToTheModel | 删除五个字段的任一必需说明即失败；测试检查实际注册的 ToolSpec JSON，不只调用超限拒绝逻辑 | :plugin:harness:superagent:runtime:test；:verifyRelease 已包含该 JUnit |
+| HTTP 状态优先于错误文本；本机 NetworkException 表达网络失败。[runtime-concurrency](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/tests/runtime-concurrency.spec.ts#L791) | [SuperAgentExecutorTest](../../../../plugin/harness/superagent/runtime/test/SuperAgentExecutorTest.kt)：realModelTransportExceptionsUseStatusAndTimeoutCauseBeforeMessageText | 恢复只识别未被实际模型使用的异常接口，会把普通正文的 503/429 判为永久失败；让关键词盖过状态会错重试 401/400；只读英文文本会漏掉中文网络超时 | :plugin:harness:superagent:runtime:test；:verifyRelease 已包含该 JUnit |
+| Engine 接收后保存统一时间格式，再更新线程最新时间。[model.isoTime](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/src/core/model.ts#L17) | [SuperAgentCoreEdgesTest](../../../../plugin/harness/superagent/core/test/SuperAgentCoreEdgesTest.kt)：threadLastAtTracksTheNewestInstantAcrossCompactOffsets | 恢复紧凑时区原串，会让 12:30+0800 排在实际更晚的 05:00Z 后面；测试读回两条真实 Trigger 和 Thread.lastAt | :plugin:harness:superagent:core:check；:verifyRelease 已包含该 JUnit |
+| 模型可见的路由字段说明包含约束。[tools.spec](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/tests/tools.spec.ts#L211) | [SuperAgentOrchestrationToolsTest](../../../../plugin/harness/superagent/runtime/test/SuperAgentOrchestrationToolsTest.kt)：registeredRouteFieldsExplainEveryPinnedLimitToTheModel | 删除五个字段的任一必需说明即失败；测试检查实际注册的 ToolSpec JSON，不只调用超限拒绝逻辑 | :plugin:harness:superagent:runtime:test；:verifyRelease 已包含该 JUnit |
 
 ## 设置中的空白处理
 
-固定上游的设置解析保留 U+001C 至 U+001F，账号名两端的这些字符会影响成员匹配和策略版本。[策略回归](../../../../tests/plugin/harness/superagent/runtime/test/superagent/SuperAgentPolicyTest.kt)以固定上游的实际摘要和准入结果为期望，同时覆盖应移除的空白字符。
+固定上游的设置解析保留 U+001C 至 U+001F，账号名两端的这些字符会影响成员匹配和策略版本。[策略回归](../../../../plugin/harness/superagent/runtime/test/SuperAgentPolicyTest.kt)以固定上游的实际摘要和准入结果为期望，同时覆盖应移除的空白字符。
 
 ## 已确认仍需补齐的检查
 

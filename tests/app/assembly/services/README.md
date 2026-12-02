@@ -23,7 +23,7 @@ Both endpoint alternatives in the endpoint ABA and stale-save fixtures are provi
 Register exactly one test-only implementation of ServiceBindingContractDriver.Factory using ServiceLoader:
 
 ~~~text
-tests/app/assembly/resources/META-INF/services/com.mindtravel.reduction.app.assembly.services.ServiceBindingContractDriver$Factory
+app/assembly/test/resources/META-INF/services/com.mindtravel.reduction.app.assembly.services.ServiceBindingContractDriver$Factory
 ~~~
 
 Put the implementation class's binary name in that file. No implementation or registration is supplied before the real SUT exists. Missing factory is an assertion failure prefixed UNIMPLEMENTED_DRIVER, not a skip. Multiple factories or mapping/dependency problems are HARNESS_ERROR; a compile error is a build blocker, not a failed behavior assertion.

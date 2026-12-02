@@ -42,7 +42,7 @@ META-INF/services/com.mindtravel.reduction.platform.android.app.assembly.toolacc
 
 ## 上下文与现有 Search/服务任务对齐
 
-`AccessHostIdentity` 与[服务测试 SPI](../../../../../../tests/app/assembly/services/ServiceBindingContractDriver.kt)的 HostIdentity 使用相同概念：actor、executionProfile、resourceScope、libraryId、workspaceId、stage、attemptId、generation、grantRevision、catalogRevision。这里额外保留 ticketId/nodeId，以便核对 Office 与账本归属。`AccessContext.configuration` 只包含相关绑定/凭据版本和非秘密配置值，不含 key。
+`AccessHostIdentity` 与[服务测试 SPI](../../../../app/assembly/test/services/ServiceBindingContractDriver.kt)的 HostIdentity 使用相同概念：actor、executionProfile、resourceScope、libraryId、workspaceId、stage、attemptId、generation、grantRevision、catalogRevision。这里额外保留 ticketId/nodeId，以便核对 Office 与账本归属。`AccessContext.configuration` 只包含相关绑定/凭据版本和非秘密配置值，不含 key。
 
 两组 DTO 必须映射到同一生产 ToolAccessContext、Authority 和 Registry。不能复制两份权限真值。`PERSONAL` 是资源范围，`windowsApiStaff` 等旧值需要迁移为执行 profile 与 actor 两个字段；它们不能作为 actor 绑定。测试中用字符串故意送入这些旧值，要求真实边界拒绝。
 

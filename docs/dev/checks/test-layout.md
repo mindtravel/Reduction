@@ -17,7 +17,7 @@
 
 这张表用于说明归属方法，不是固定模块名单。新 owner 必须在主目录已有对应的根目录及一级模块；后续增加或搬迁模块时，同步调整测试目录。`dev/release`、`dev/maintenance`、服务和构建工具已有的就近测试继续与工具一起维护。
 
-SuperAgent 重构的测试按确认的根目录结构迁移。独立 Core 的 Kotlin 测试、重放夹具和上游对照入口放在 `tests/plugin/harness/superagent/core`，由对应的 Gradle 模块执行。根 `tests` 下的模块测试目录跟随完整 Gradle 路径，`tests/integration` 和 `tests/support` 用于跨模块流程和共享夹具。两套目录都由 `test:layout` 核验，源码归档也包含新测试位置。
+SuperAgent 重构的测试按确认的根目录结构迁移。独立 Core 的 Kotlin 测试、重放夹具和上游对照入口放在 `plugin/harness/superagent/core/test`，由对应的 Gradle 模块执行。根 `tests` 下的模块测试目录跟随完整 Gradle 路径，`tests/integration` 和 `tests/support` 用于跨模块流程和共享夹具。两套目录都由 `test:layout` 核验，源码归档也包含新测试位置。
 
 ## 按实际行为确定归属
 

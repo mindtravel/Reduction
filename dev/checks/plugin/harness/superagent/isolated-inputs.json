@@ -36,7 +36,7 @@
     "tests/plugin/harness/superagent/host/superagent/SuperAgentAssistantIngressTest.kt"
   ],
   "coreProduction": "plugin/harness/superagent/core/src",
-  "coreFixtures": "tests/plugin/harness/superagent/core/fixtures/superagent",
-  "coreTests": "tests/plugin/harness/superagent/core/test/superagent",
-  "coreGolden": "tests/plugin/harness/superagent/core/fixtures/resources/superagent/upstream-conformance.json"
+  "coreFixtures": "plugin/harness/superagent/core/testFixtures",
+  "coreTests": "plugin/harness/superagent/core/test",
+  "coreGolden": "plugin/harness/superagent/core/testFixtures/resources/superagent/upstream-conformance.json"
 }

@@ -7,7 +7,7 @@ import {readDocumentedMachine} from '../../../support/model/documented-machine.m
 const [directory,output]=process.argv.slice(2);
 assert(directory&&output,'Use <management evidence directory> <report.json>');
 const read=async name=>JSON.parse(await readFile(path.join(directory,name),'utf8'));
-const referenceUrl=new URL('../../../../../tests/plugin/harness/superagent/runtime/resources/superagent/management-reference.json',import.meta.url);
+const referenceUrl=new URL('../../../../../plugin/harness/superagent/runtime/test/resources/superagent/management-reference.json',import.meta.url);
 const referenceText=await readFile(referenceUrl,'utf8');
 const reference=JSON.parse(referenceText);
 const lock=JSON.parse(await readFile(new URL('./management-reference-lock.json',import.meta.url),'utf8'));

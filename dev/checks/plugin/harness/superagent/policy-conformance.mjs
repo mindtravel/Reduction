@@ -91,7 +91,7 @@ for(const change of ['none','other-sender','remove-sender','disable-rule','delet
  effectCases.push({id:change,old,now,oldScope,newScope,mandate,expected});
 }
 const result={schemaVersion:1,commit:provenance.commit,sourceFiles:provenance.sourceFiles,scope:'actual-pinned-upstream-policy',gates,mandates,schemas,assessments,effects:effectCases};
-const destination=path.join(repository,'tests/plugin/harness/superagent/runtime/resources/superagent/policy-conformance.json');
+const destination=path.join(repository,'plugin/harness/superagent/runtime/test/resources/superagent/policy-conformance.json');
 verify();
 const update=process.env.SUPERAGENT_UPDATE_GOLDEN==='1';
 if(update)fs.writeFileSync(destination,JSON.stringify(result,null,2)+'\n');

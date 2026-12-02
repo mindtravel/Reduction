@@ -97,7 +97,7 @@
 | L59 | 待验 | 回放可记录消息和工具正文，长卡或附件含用户资料。定位“没收到”不应要求在普通遥测里再留一份全文 | 用非敏感哨兵和仿真凭据检查索引、普通日志与受控调试材料；比较范围、修订和摘要即可定位的场景采用最少留存 |
 | L60 | 守约 | 源执行事件允许重送但有连续序号；终态后追加的事件、同序号改文或重复显示可能让宿主和消费者对执行阶段意见不同 | 重放相同帧、缺号帧和内容冲突帧。相同帧只计一次，其他情况给出异常，消费者确认与用户收到通知分别记录 |
 
-定位：[当前卡片读取](../../../plugin/standard/chat/src/tools/AssistantTools.kt) · [批处理与附加材料](../../../app/assembly/src/chat/ChatSession.kt) · [节点恢复与提示装载](../../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt) · [终审修订工具](../../../plugin/harness/legacy/host/src/chief/ChiefResponseTools.kt) · [自动通知](../../../plugin/harness/legacy/host/src/chief/ChiefNotifications.kt) · [插件结果策略](../../../plugin/harness/legacy/node/src/engine/PackagedNodeHarness.kt) · [事件日志](../../../plugin/harness/legacy/core/src/AgentEventJournal.kt) · [回放脱敏测试](../../../tests/app/assembly/TurnReplayTest.kt)
+定位：[当前卡片读取](../../../plugin/standard/chat/src/tools/AssistantTools.kt) · [批处理与附加材料](../../../app/assembly/src/chat/ChatSession.kt) · [节点恢复与提示装载](../../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt) · [终审修订工具](../../../plugin/harness/legacy/host/src/chief/ChiefResponseTools.kt) · [自动通知](../../../plugin/harness/legacy/host/src/chief/ChiefNotifications.kt) · [插件结果策略](../../../plugin/harness/legacy/node/src/engine/PackagedNodeHarness.kt) · [事件日志](../../../plugin/harness/legacy/core/src/AgentEventJournal.kt) · [回放脱敏测试](../../../app/assembly/test/TurnReplayTest.kt)
 
 ## 首轮实施顺序
 

@@ -6,10 +6,10 @@ plugins {
 kotlin {
     jvmToolchain(17)
     sourceSets.main { kotlin.srcDir("src") }
-    sourceSets.test { kotlin.srcDir(rootProject.file("tests/plugin/harness/superagent/runtime/test")) }
+    sourceSets.test { kotlin.srcDir("test") }
 }
 sourceSets.main { resources.srcDir("resources") }
-sourceSets.test { resources.srcDir(rootProject.file("tests/plugin/harness/superagent/runtime/resources")) }
+sourceSets.test { resources.srcDir("test/resources") }
 
 dependencies {
     api(project(":plugin:harness:superagent:core"))

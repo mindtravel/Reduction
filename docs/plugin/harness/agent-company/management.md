@@ -209,7 +209,7 @@ CN01、CN04、CN12 必须读回取消请求及相应证据；CN02、CN03、CN08 
 
 ## 已执行的通知回归
 
-新增 [ChiefCancellationNotificationTest.kt](../../../../tests/plugin/harness/legacy/host/chief/ChiefCancellationNotificationTest.kt)，隔离编译当前 JVM 模块 65 份生产源码及这一份测试，使用 Java 17、52 份依赖和同源运行资源。独立 JUnit 首次业务运行 5 项：3 项通过、2 项失败、0 跳过。
+新增 [ChiefCancellationNotificationTest.kt](../../../../plugin/harness/legacy/host/test/chief/ChiefCancellationNotificationTest.kt)，隔离编译当前 JVM 模块 65 份生产源码及这一份测试，使用 Java 17、52 份依赖和同源运行资源。独立 JUnit 首次业务运行 5 项：3 项通过、2 项失败、0 跳过。
 
 | 用例 | 观察结果 |
 | --- | --- |

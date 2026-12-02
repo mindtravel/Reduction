@@ -5,10 +5,10 @@ plugins {
 kotlin {
     jvmToolchain(17)
     sourceSets.main { kotlin.srcDir("src") }
-    sourceSets.test { kotlin.srcDir(rootProject.file("tests/plugin/harness/legacy/host")) }
+    sourceSets.test { kotlin.srcDir("test") }
 }
 sourceSets.main { resources.srcDir("resources") }
-sourceSets.test { resources.srcDir(rootProject.file("tests/plugin/harness/legacy/host/resources")) }
+sourceSets.test { resources.srcDir("test/resources") }
 dependencies {
     api(project(":runtime:api"))
     api(project(":runtime:tool"))

@@ -6,7 +6,7 @@ plugins {
 kotlin {
     jvmToolchain(17)
     sourceSets.main { kotlin.srcDir("src") }
-    sourceSets.test { kotlin.srcDir(rootProject.file("tests/plugin/standard/agent-company")) }
+    sourceSets.test { kotlin.srcDir("test") }
 }
 
 dependencies {

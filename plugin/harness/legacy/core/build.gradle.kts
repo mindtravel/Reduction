@@ -7,7 +7,7 @@ kotlin {
     jvmToolchain(17)
     compilerOptions.moduleName.set("legacy-core")
     sourceSets.main { kotlin.srcDir("src") }
-    sourceSets.test { kotlin.srcDir(rootProject.file("tests/plugin/harness/legacy/core")) }
+    sourceSets.test { kotlin.srcDir("test") }
 }
 
 dependencies {

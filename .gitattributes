@@ -23,5 +23,5 @@ plugin/standard/cards/src/CardWriteContract.kt text eol=lf
 *.sh text eol=lf
 plugin/tool/workspace/resources/card-cli/reduction text eol=lf
 /gradlew text eol=lf
-tests/plugin/harness/superagent/core/fixtures/resources/superagent/upstream-conformance.json text eol=lf
-tests/plugin/harness/superagent/runtime/resources/superagent/management-reference.json text eol=lf
+plugin/harness/superagent/core/testFixtures/resources/superagent/upstream-conformance.json text eol=lf
+plugin/harness/superagent/runtime/test/resources/superagent/management-reference.json text eol=lf
