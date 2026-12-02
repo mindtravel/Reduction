@@ -1,5 +1,9 @@
 package com.mindtravel.reduction.personal
 
+import com.mindtravel.reduction.runtime.materials.Card
+import com.mindtravel.reduction.runtime.materials.AttachmentRef
+import com.mindtravel.reduction.runtime.materials.CardId
+
 import org.json.JSONArray
 import org.json.JSONObject
 

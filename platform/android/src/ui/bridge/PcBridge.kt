@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.ui.bridge
 
-import com.mindtravel.reduction.core.journal.PersonalLog
+import com.mindtravel.reduction.logging.audit.PersonalLog
 import com.mindtravel.reduction.feature.pc.ui.PcController
 
 class PcBridge(

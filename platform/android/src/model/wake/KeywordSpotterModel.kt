@@ -7,7 +7,7 @@ import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineStream
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.diagnostics.Logs
 import com.mindtravel.reduction.model.NativeModels
 
 /**

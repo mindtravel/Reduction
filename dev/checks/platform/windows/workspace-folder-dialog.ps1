@@ -76,7 +76,7 @@ function New-FixtureProcessInfo([string]$Script) {
     return $info
 }
 
-$scriptFile = Join-Path $PSScriptRoot '../../../../platform/windows/resources/choose-workspace-folder.ps1'
+$scriptFile = Join-Path $PSScriptRoot '../../../../platform/windows/platform-resources/choose-workspace-folder.ps1'
 $pickerScript = [IO.File]::ReadAllText((Resolve-Path $scriptFile))
 $ownerScript = @'
 $ErrorActionPreference = "Stop"

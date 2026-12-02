@@ -1,10 +1,17 @@
 package com.mindtravel.reduction.feature.voice
 
+import com.mindtravel.reduction.logging.adapter.span
+
+import com.mindtravel.reduction.standard.voice.ReplyStreamer
+import com.mindtravel.reduction.standard.voice.SpeechController
+
+import com.mindtravel.reduction.runtime.audio.SpeechPlaybackFact
+import com.mindtravel.reduction.runtime.audio.SpeechPlaybackFacts
 import com.mindtravel.reduction.core.audio.AudioGateway
 import com.mindtravel.reduction.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.hardware.audio.SpeechOutput
-import com.mindtravel.reduction.model.voice.TtsCache
-import com.mindtravel.reduction.model.voice.TtsSynthesizer
+import com.mindtravel.reduction.core.audio.SpeechOutput
+import com.mindtravel.reduction.standard.voice.model.TtsCache
+import com.mindtravel.reduction.standard.voice.model.TtsSynthesizer
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -50,7 +57,7 @@ class SpeechDiagnosticsTest {
         val controller=SpeechController(settings,streamer,cache,object:com.mindtravel.reduction.core.events.EventSink {
             override fun emit(event:com.mindtravel.reduction.core.events.NativeEvent) {}
         })
-        val origin=log.context("actual-user-trace","notification",JSONObject().put("conversationId","actual-conversation")
+        val origin=log.span("actual-user-trace","notification",JSONObject().put("conversationId","actual-conversation")
             .put("originMessageId","actual-user-message").put("deliveryId","actual-delivery"))
         try {
             origin.event("trace.started",JSONObject().put("profile","system").put("profileVersion",2)

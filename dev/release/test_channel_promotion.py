@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.request import ProxyHandler, Request, build_opener
 
 import channels
@@ -95,6 +95,9 @@ def candidate(parent, host, *, android_only=False, legacy=False, patch_bytes=Non
                 channel=host.channel, version=version, code=code, url=host.manifest_url, source=origin["sourceVersion"],
                 android=m["sha256"], host=host.host, directory=host.directory,
                 baseline=fingerprint(host.live) if host.live is not None else None)
+    concurrency = folder / channels.DEEPSEEK_CONCURRENCY_RECEIPT
+    save(concurrency, dict(status="passed", childOverlapNs=250_000_000))
+    seal["superAgentDeepSeekConcurrencySha256"] = fingerprint(concurrency.read_bytes())
     if android_only:
         seal["platforms"] = ["android"]
     else:
@@ -111,6 +114,36 @@ def candidate(parent, host, *, android_only=False, legacy=False, patch_bytes=Non
 
 
 class ChannelPromotion(unittest.TestCase):
+    def test_standard_publisher_cannot_switch_to_an_old_seal_without_deepseek_evidence(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            save(root / "platform/windows/build.gradle.kts", b"standard layout")
+            host = TestHost("beta")
+            folder = candidate(root, host)
+            seal = json.loads((folder / "seal.json").read_bytes())
+            seal.pop("superAgentDeepSeekConcurrencySha256")
+            save(folder / "seal.json", seal)
+            confirm = Mock()
+            with patch.object(channels, "ROOT", root), \
+                    self.assertRaisesRegex(ValueError, "predates the SuperAgent DeepSeek gate"):
+                channels.publish_sealed(host, folder, confirm)
+            confirm.assert_not_called()
+
+    def test_promotion_rejects_a_changed_deepseek_receipt_before_approval(self):
+        with tempfile.TemporaryDirectory() as temp:
+            host = TestHost("beta")
+            folder = candidate(Path(temp), host)
+            receipt = folder / channels.DEEPSEEK_CONCURRENCY_RECEIPT
+            save(receipt, dict(status="passed", childOverlapNs=250_000_000))
+            seal = json.loads((folder / "seal.json").read_bytes())
+            seal["superAgentDeepSeekConcurrencySha256"] = fingerprint(receipt.read_bytes())
+            save(folder / "seal.json", seal)
+            save(receipt, dict(status="passed", childOverlapNs=1))
+            confirm = Mock()
+            with self.assertRaisesRegex(ValueError, "Sealed SuperAgent DeepSeek concurrency receipt"):
+                channels.publish_sealed(host, folder, confirm)
+            confirm.assert_not_called()
+
     def check_public_reads_before_cutover(self, *, corrupt=False, unavailable=False, android_failure=None, windows_corrupt=False):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -452,9 +485,12 @@ class ChannelPromotion(unittest.TestCase):
                      channel="beta", manifestUrl=host.manifest_url, sourceVersion=source,
                      patch=dict(fromVersionCode=157, apk=delta.name, sha256=fingerprint(delta.read_bytes())))
             save(output / "manifest.json", m)
+            concurrency = output / channels.DEEPSEEK_CONCURRENCY_RECEIPT
+            save(concurrency, dict(status="passed", childOverlapNs=250_000_000))
             save(output / "android-receipt.json", dict(channel="beta", manifestUrl=host.manifest_url,
                  sourceVersion=source, apkSha256=m["sha256"],
                  manifestSha256=fingerprint((output / "manifest.json").read_bytes()),
+                 superAgentDeepSeekConcurrencySha256=fingerprint(concurrency.read_bytes()),
                  baselineManifestSha256=fingerprint(host.live)))
 
         def prepare_windows(frozen, distribution, output, version, channel, source_version):
@@ -553,6 +589,22 @@ class ChannelPromotion(unittest.TestCase):
                 transport.assert_not_called()
                 self.assertFalse(state.exists())
 
+    def test_reuse_checks_the_bytes_of_a_modern_seal(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            host = TestHost("beta")
+            folder = candidate(root, host)
+            seal = json.loads((folder/"seal.json").read_bytes())
+            raw = (folder/"manifest.json").read_bytes()
+            manifest = json.loads(raw)
+            seal["publication"] = publication_manifest(host, folder, raw, manifest, seal)
+            save(folder / "seal.json", seal)
+            apk = folder / manifest["apk"]
+            original = apk.read_bytes()
+            apk.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+            with patch.object(channels, "STATE", root), self.assertRaisesRegex(ValueError, "Candidate bytes changed"):
+                channels.prepare_candidate(host, seal["version"], seal["candidate"])
+
     def test_existing_seal_keeps_its_version_code(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -610,8 +662,11 @@ class ChannelPromotion(unittest.TestCase):
                              patch=dict(fromVersionCode=18, apk=delta.name, sha256=fingerprint(delta.read_bytes())))
                     private = output / "manifest.json"
                     save(private, m)
+                    concurrency = output / channels.DEEPSEEK_CONCURRENCY_RECEIPT
+                    save(concurrency, dict(status="passed", childOverlapNs=250_000_000))
                     save(output / "android-receipt.json", dict(channel=channel, manifestUrl=host.manifest_url,
                          sourceVersion=source, apkSha256=m["sha256"], manifestSha256=fingerprint(private.read_bytes()),
+                         superAgentDeepSeekConcurrencySha256=fingerprint(concurrency.read_bytes()),
                          baselineManifestSha256=fingerprint(host.live)))
 
                 def prepare_windows(frozen, distribution, output, version, channel, source_version):
@@ -639,6 +694,8 @@ class ChannelPromotion(unittest.TestCase):
                 self.assertEqual(wire["patch"]["fromVersionCode"], 18)
                 seal = json.loads((folder / "seal.json").read_bytes())
                 self.assertEqual(seal["source"], source)
+                self.assertEqual(seal["superAgentDeepSeekConcurrencySha256"],
+                                 fingerprint((folder / channels.DEEPSEEK_CONCURRENCY_RECEIPT).read_bytes()))
                 self.assertEqual(seal["downloadProtocol"], "reduction-public-downloads-v1")
                 self.assertEqual(seal["manifest"], fingerprint(raw))
                 metadata = folder / windows_release_name(wire)

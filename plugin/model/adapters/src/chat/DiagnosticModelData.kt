@@ -1,7 +1,8 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.model.adapters.chat
 
-import com.mindtravel.reduction.diagnostics.DiagnosticContext
+import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
 import org.json.JSONArray
+import com.mindtravel.reduction.core.CanonicalJson
 import org.json.JSONObject
 import java.util.Base64
 
@@ -27,28 +28,18 @@ object DiagnosticModelData {
         else JSONObject().put("version", "unknown").put("scope", "adapter_class").put("status", "not_observed")
     }
     /** Stable across Android's insertion-ordered JSONObject and the JVM implementation. */
-    fun requestDigest(value: Any): String {
-        fun canonical(item: Any?): String = when (item) {
-            null, JSONObject.NULL -> "null"
-            is JSONObject -> item.keys().asSequence().toList().sorted().joinToString(",", "{", "}") {
-                JSONObject.quote(it) + ":" + canonical(item.get(it))
-            }
-            is JSONArray -> (0 until item.length()).joinToString(",", "[", "]") { canonical(item.get(it)) }
-            is String -> JSONObject.quote(item)
-            else -> item.toString()
-        }
-        return java.security.MessageDigest.getInstance("SHA-256").digest(canonical(value).toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
-    }
+    fun requestDigest(value: Any): String =
+        CanonicalJson.digest(CanonicalJson.canonical(value).toByteArray(Charsets.UTF_8))
+
     private val excluded = setOf("reasoning_content", "encrypted_content", "reasoning_text", "continuation")
-    fun image(context: DiagnosticContext, base64: String, mediaType: String, name: String): JSONObject = try {
+    fun image(context: DiagnosticSpan, base64: String, mediaType: String, name: String): JSONObject = try {
         context.blob(Base64.getDecoder().decode(base64), mediaType, name)
     } catch (error: IllegalArgumentException) {
         context.failure("model.invalid_image", error, JSONObject().put("name", name))
         context.text(base64, "text/plain", name + ".invalid-base64")
     }
 
-    fun visible(context: DiagnosticContext, value: Any): Any = when (value) {
+    fun visible(context: DiagnosticSpan, value: Any): Any = when (value) {
         is JSONObject -> if (value.optString("type") == "reasoning" || value.optString("type").startsWith("response.reasoning")) {
             JSONObject().put("type", value.optString("type")).put("diagnosticOmission", "hidden_reasoning")
         } else JSONObject().apply {
@@ -62,7 +53,7 @@ object DiagnosticModelData {
         else -> value
     }
 
-    fun packet(context: DiagnosticContext, packet: String): Any {
+    fun packet(context: DiagnosticSpan, packet: String): Any {
         val trimmed = packet.trim()
         return when {
             trimmed.startsWith("{") -> runCatching { visible(context, JSONObject(trimmed)) }.getOrElse { packet }
@@ -71,7 +62,7 @@ object DiagnosticModelData {
         }
     }
 
-    fun response(context: DiagnosticContext, raw: String): JSONArray = JSONArray().apply {
+    fun response(context: DiagnosticSpan, raw: String): JSONArray = JSONArray().apply {
         for (line in raw.lineSequence()) {
             if (line.startsWith("data:")) put(JSONObject().put("data", packet(context, line.substringAfter(':').trim())))
             else if (line.isNotEmpty()) put(JSONObject().put("line", packet(context, line)))
@@ -80,7 +71,7 @@ object DiagnosticModelData {
 }
 
 /** Batches disk work while flushing every received public frame on transport failure or closure. */
-class DiagnosticWireCapture(private val context: DiagnosticContext?, private val boundary: String) {
+class DiagnosticWireCapture(private val context: DiagnosticSpan?, private val boundary: String) {
     private val start = System.nanoTime()
     private var frames = JSONArray()
     private var size = 0

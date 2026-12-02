@@ -1,0 +1,522 @@
+package com.mindtravel.reduction.app.desktop
+
+import com.mindtravel.reduction.runtime.platform.MicrophoneInput
+
+import com.mindtravel.reduction.card.tools.workspace.CardFiles
+
+import com.mindtravel.reduction.desktop.OpenCodeHarness
+
+import com.mindtravel.reduction.runtime.desktop.CaptureFailure
+
+
+import com.mindtravel.reduction.runtime.desktop.*
+
+import com.mindtravel.reduction.workspace.tools.*
+
+import com.mindtravel.reduction.card.tools.CardSources
+
+import com.mindtravel.reduction.core.workflow.TaskHarness
+import com.mindtravel.reduction.core.workflow.WorkspacePanelRequest
+import com.mindtravel.reduction.diagnostics.Logs
+import com.mindtravel.reduction.app.desktop.integrations.IntegrationConfig
+import com.mindtravel.reduction.cards.library.CardRepository
+import com.mindtravel.reduction.standard.tasks.MemoStore
+import com.mindtravel.reduction.personal.SealedPersonalExchange
+import com.mindtravel.reduction.standard.chat.conversation.ChatController
+import com.mindtravel.reduction.standard.chat.conversation.Conversation
+import com.mindtravel.reduction.standard.voice.SpeechController
+import com.sun.net.httpserver.HttpExchange
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.OutputStream
+import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
+import com.mindtravel.reduction.settings.storage.LibraryAppearance
+import com.mindtravel.reduction.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.runtime.chat.model.ChatGateway
+import com.mindtravel.reduction.personal.PersonalStore
+import java.util.concurrent.Semaphore
+import java.util.concurrent.CompletionException
+import java.util.concurrent.ExecutionException
+
+private fun workspaceErrorMessage(error: Throwable): String {
+    val cause = error.cause
+    if (cause != null && (error is CompletionException || error is ExecutionException)) return workspaceErrorMessage(cause)
+    return error.message ?: "工单操作失败"
+}
+
+/** Local HTTP authorization, endpoint selection and request limits. */
+internal class DesktopHttpRoutes(
+    private val port: Int,
+    private val accountProvider: () -> AccountHandler,
+    private val sync: SealedPersonalExchange,
+    private val page: PageLink,
+    private val petState: () -> String,
+    private val resources: DesktopHttpResources,
+    private val assistantAuthorization: String,
+    private val annotationReaders: Semaphore,
+    private val annotations: PenAnnotations,
+    private val diagnosticLog: DiagnosticLog,
+    private val conversation: Conversation,
+    private val toolPlugins: ToolPlugins,
+    private val activeHarness: () -> TaskHarness,
+    private val microphones: MicrophoneInput?,
+    private val captures: CaptureCoordinator,
+    private val settings: DesktopSettings,
+    private val speech: SpeechController,
+    private val codexProvider: () -> NativeCodexResponses,
+    private val routingGateway: ChatGateway,
+    private val cardSources: CardSources,
+    private val openCodeHarness: OpenCodeHarness,
+    private val integrationConfig: IntegrationConfig,
+    private val phoneAssistant: PhoneAssistantEndpoint,
+    private val chat: ChatController,
+    private val cards: CardRepository,
+    private val cardFiles: CardFiles,
+    private val personalStore: PersonalStore,
+    private val workspaceTask: (String, JSONObject) -> String?,
+    private val bridge: DesktopBridge,
+    private val memos: MemoStore,
+    private val appearance: LibraryAppearance,
+    private val pageSpeech: PageSpeech,
+    private val approvals: ConcurrentHashMap<String, (Boolean) -> Unit>,
+    private val firstPaint: () -> Unit,
+    private val taskHarnessSettings: (JSONObject) -> JSONObject,
+    private val asrReady: ()->Boolean = { settings.load().apiKey.isNotBlank() },
+) {
+    private val accountHandler get() = accountProvider()
+    private val codex get() = codexProvider()
+    private val phonePaths = setOf("/personal/health", "/personal/pair", "/personal/join",
+        "/personal/exchange", "/personal/parts", "/control/exchange")
+
+    fun handlePhone(exchange: HttpExchange) {
+        if (!exchange.remoteAddress.address.isLoopbackAddress || exchange.requestURI.rawQuery != null ||
+            exchange.requestURI.rawPath !in phonePaths) return replyJson(exchange, 404, "{}")
+        val method = if (exchange.requestURI.rawPath == "/personal/health") "GET" else "POST"
+        if (exchange.requestMethod != method) return replyJson(exchange, 405, "{}")
+        handle(exchange, exchange.localAddress.port)
+    }
+
+    fun handle(exchange: HttpExchange, listenerPort: Int = port) {
+        val headers=exchange.requestHeaders
+        val path = exchange.requestURI.path
+        val origin = headers.getFirst("Origin")
+        val opaqueGazeAsset = origin == "null" && exchange.requestMethod == "GET" &&
+            path.startsWith("/gaze-webgazer/vendor/") && ".." !in path
+        if (headers["Host"]?.size!=1 || (headers["Origin"]?.size ?: 0)>1 ||
+            !LocalOrigin.allows(listenerPort,headers.getFirst("Host"),if (opaqueGazeAsset) null else origin)) {
+            return replyJson(exchange,403,"{}")
+        }
+        if (path == "/account-client") {
+            val (status, body) = accountHandler.respond(exchange)
+            return replyJson(exchange, status, body)
+        }
+        if (path == "/personal/health") {
+            if (exchange.requestMethod != "GET") return replyJson(exchange, 405, "{}")
+            if (headers.getFirst("X-Reduction") != "1") return replyJson(exchange, 403, "{}")
+            exchange.responseHeaders.set("Cache-Control", "no-store")
+            return replyJson(exchange, 200, sync.health().toString())
+        }
+        if (exchange.requestMethod == "GET" && path == "/events") return page.serve(exchange)
+        if (exchange.requestMethod == "GET" && path == "/pet") return replyJson(exchange, 200, petState())
+        if (exchange.requestMethod == "GET" && path == "/runtime-identity.json") {
+            val identity = DesktopRuntime.platform.ui.packageIdentity() ?: return replyJson(exchange, 404, "{}")
+            exchange.responseHeaders.set("Content-Type", "application/json; charset=utf-8")
+            exchange.responseHeaders.set("Cache-Control", "no-store")
+            return replyJson(exchange, 200, identity.toString())
+        }
+        if (exchange.requestMethod == "GET") return resources.serveFile(exchange, path)
+        // Only this page may give orders: a request from any other site cannot carry this header.
+        if (exchange.requestHeaders.getFirst("X-Reduction") != "1") return replyJson(exchange, 403, "{}")
+        if (path == "/startup/painted" && exchange.requestMethod == "POST") {
+            firstPaint()
+            return replyJson(exchange,200,"{}")
+        }
+        if (path == "/task-harness") {
+            if (exchange.requestMethod != "POST") return replyJson(exchange, 405, "{}")
+            if (!exchange.remoteAddress.address.isLoopbackAddress) return replyJson(exchange, 403, "{}")
+            exchange.responseHeaders.set("Cache-Control", "no-store")
+            val bytes = exchange.requestBody.readNBytes(1025)
+            if (bytes.size > 1024) return replyJson(exchange, 413, "{}")
+            return try {
+                replyJson(exchange, 200, taskHarnessSettings(JSONObject(bytes.toString(Charsets.UTF_8))).toString())
+            } catch (error: Exception) {
+                replyJson(exchange, 400, JSONObject().put("error", error.message ?: error.javaClass.simpleName).toString())
+            }
+        }
+        if (path == "/pet/annotation") {
+            exchange.responseHeaders.set("Cache-Control","no-store")
+            if (exchange.requestMethod != "POST") return replyJson(exchange,405,"{}")
+            if (origin != null || !exchange.remoteAddress.address.isLoopbackAddress) return replyJson(exchange,403,"{}")
+            if (!headers.getFirst("Content-Type").orEmpty().substringBefore(';').trim().equals("application/json",true))
+                return replyJson(exchange,415,"{}")
+            if (!annotationReaders.tryAcquire()) return replyJson(exchange,429,"{}")
+            try {
+                val raw = exchange.requestBody.readNBytes(PenAnnotations.MAX_BODY + 1)
+                if (raw.size > PenAnnotations.MAX_BODY) return replyJson(exchange,413,"{}")
+                val input = org.json.JSONTokener(raw.toString(Charsets.UTF_8))
+                val request = input.nextValue()
+                require(request is JSONObject && input.nextClean() == 0.toChar())
+                return replyJson(exchange,200,annotations.handle(request).toString())
+            } catch (e: PenAnnotations.Rejected) {
+                return replyJson(exchange,e.status,JSONObject().put("error",e.message).toString())
+            } catch (e: IllegalArgumentException) {
+                return replyJson(exchange,400,"{\"error\":\"圈画请求无效\"}")
+            } catch (e: org.json.JSONException) {
+                return replyJson(exchange,400,"{\"error\":\"圈画请求无效\"}")
+            } finally {
+                annotationReaders.release()
+            }
+        }
+        if (path.startsWith("/diagnostics/")) {
+            if (exchange.requestMethod != "POST") return replyJson(exchange,405,"{}")
+            if (!exchange.remoteAddress.address.isLoopbackAddress || headers.getFirst("Authorization") != assistantAuthorization)
+                return replyJson(exchange,403,"{}")
+            exchange.responseHeaders.set("Cache-Control","no-store")
+            val raw = exchange.requestBody.readNBytes(16385)
+            if (raw.size > 16384) return replyJson(exchange,413,"{}")
+            return try {
+                val args = JSONObject(raw.toString(Charsets.UTF_8))
+                if (path == "/diagnostics/evidence-bytes") {
+                    val reference = args.getJSONObject("ref")
+                    diagnosticLog.copyEvidence(reference, java.io.OutputStream.nullOutputStream())
+                    exchange.responseHeaders.set("Content-Type", "application/octet-stream")
+                    exchange.sendResponseHeaders(200, reference.getLong("bytes"))
+                    exchange.responseBody.use { diagnosticLog.copyEvidence(reference, it) }
+                    return
+                }
+                val result = when(path) {
+                    "/diagnostics/status" -> diagnosticLog.status()
+                    "/diagnostics/catalog" -> JSONObject().put("version", com.mindtravel.reduction.diagnostics.DiagnosticContract.VERSION)
+                        .put("profiles", JSONArray(com.mindtravel.reduction.diagnostics.DiagnosticContract.profiles.toList()))
+                        .put("events", com.mindtravel.reduction.diagnostics.DiagnosticContract.catalog())
+                    "/diagnostics/verify", "/diagnostics/report" -> {
+                        val report = diagnosticLog.verifyTrace(args.getString("traceId")) { request ->
+                            val personal = conversation.diagnosticEvidence(request)
+                            if (personal.optBoolean("verified")) personal
+                            else if (request.optString("eventType").startsWith("plugin.configuration.")) toolPlugins.configurationEvidence(request)
+                            else JSONObject().put("verified", false).put("reason", "No current workspace receipt is attached to this diagnostic event")
+                        }
+                        if (path == "/diagnostics/report") diagnosticLog.persistVerification(report) else report
+                    }
+                    "/diagnostics/legacy-trace" -> diagnosticLog.readLegacyTraceReport(args.getString("traceId"))
+                    "/diagnostics/traces" -> JSONObject().put("traces",JSONArray(diagnosticLog.traceIds()))
+                    "/diagnostics/trace" -> diagnosticLog.readTraceReport(args.getString("traceId"))
+                    "/diagnostics/evidence" -> JSONObject().put("base64",Base64.getEncoder().encodeToString(diagnosticLog.readEvidence(args.getJSONObject("ref"))))
+                    else -> return replyJson(exchange,404,"{}")
+                }
+                replyJson(exchange,200,result.toString())
+            } catch (_: IllegalArgumentException) { replyJson(exchange,400,"{}") }
+              catch (_: org.json.JSONException) { replyJson(exchange,400,"{}") }
+              catch (_: java.io.IOException) { replyJson(exchange,503,"{\"error\":\"evidence_unavailable\"}") }
+        }
+        if (path == "/capture/v2/microphones") {
+            val settings = microphones ?: return replyJson(exchange, 404, "{}")
+            if (exchange.requestMethod != "POST") return replyJson(exchange, 405, "{}")
+            if (!exchange.remoteAddress.address.isLoopbackAddress) return replyJson(exchange, 403, "{}")
+            exchange.responseHeaders.set("Cache-Control", "no-store")
+            val bytes = exchange.requestBody.readNBytes(1025)
+            if (bytes.size > 1024) return replyJson(exchange, 413, "{}")
+            return try {
+                replyJson(exchange, 200, settings.settings(JSONObject(bytes.toString(Charsets.UTF_8))).toString())
+            } catch (error: CaptureFailure) {
+                replyJson(exchange, error.status, JSONObject().put("error", error.code).toString())
+            } catch (_: IllegalArgumentException) {
+                replyJson(exchange, 400, "{}")
+            } catch (_: org.json.JSONException) {
+                replyJson(exchange, 400, "{}")
+            } catch (_: Exception) {
+                replyJson(exchange, 503, "{}")
+            }
+        }
+        if (path.startsWith("/capture/v2/")) {
+            try {
+                val result = if (path.startsWith("/capture/v2/audio/")) {
+                    require(exchange.requestMethod == "PUT")
+                    val bytes = exchange.requestBody.readNBytes(CaptureCoordinator.MAX_AUDIO_BYTES+1)
+                    require(bytes.size <= CaptureCoordinator.MAX_AUDIO_BYTES)
+                    captures.upload(path.removePrefix("/capture/v2/audio/"),
+                        headers.getFirst("X-Capture-Owner").orEmpty(),headers.getFirst("X-Capture-Epoch").orEmpty(),
+                        headers.getFirst("X-Capture-Token").orEmpty(),bytes)
+                } else {
+                    require(exchange.requestMethod == "POST")
+                    val bytes = exchange.requestBody.readNBytes(16_385)
+                    require(bytes.size <= 16_384)
+                    val request = JSONObject(bytes.toString(Charsets.UTF_8))
+                    when {
+                        path == "/capture/v2/realtime/models" -> JSONObject().put("models",captures.realtimeModels())
+                        path == "/capture/v2/realtime/session" -> captures.realtimeCommand(request)
+                        path == "/capture/v2/owners" -> captures.register(request)
+                        path.matches(Regex("/capture/v2/owners/[a-f0-9-]{36}/renew")) -> captures.renew(path.split('/')[4],request)
+                        path == "/capture/v2/commands" -> {
+                            if (request.optString("action") == "Begin") {
+                                if (request.optString("purpose") == "Annotation" && !toolPlugins.annotationAvailable()) throw CaptureFailure("PluginDisabled",403)
+                                if (request.optString("purpose") != "Realtime" && !asrReady()) throw CaptureFailure("NotConfigured")
+                                speech.stop(notify=false)
+                            }
+                            captures.command(request)
+                        }
+                        else -> throw CaptureFailure("UnknownCaptureRoute",404)
+                    }
+                }
+                return replyJson(exchange,200,result.toString())
+            } catch (error: CaptureFailure) {
+                return replyJson(exchange,error.status,JSONObject().put("error",error.code).toString())
+            } catch (error: IllegalArgumentException) {
+                return replyJson(exchange,400,JSONObject().put("error","InvalidCaptureRequest").toString())
+            } catch (error: org.json.JSONException) {
+                return replyJson(exchange,400,JSONObject().put("error","InvalidCaptureRequest").toString())
+            }
+        }
+        if (path == "/model/codex/responses" || path == "/model/v1/responses") {
+            if (exchange.requestMethod != "POST") return replyJson(exchange, 405, "{}")
+            if (headers.getFirst("Authorization") == null) {
+                exchange.responseHeaders.set("WWW-Authenticate", "Bearer realm=\"Reduction\"")
+                return replyJson(exchange, 401, "{}")
+            }
+            if (headers.getFirst("Authorization") != assistantAuthorization) return replyJson(exchange, 403, "{}")
+            val limit = 48 * 1024 * 1024
+            val body = exchange.requestBody.readNBytes(limit + 1)
+            if (body.size > limit) return replyJson(exchange, 413, "{}")
+            val protocol = path == "/model/v1/responses"
+            val result = try {
+                val signal = com.mindtravel.reduction.core.CancelSignal()
+                if (protocol) com.mindtravel.reduction.model.chat.ModelTransportResponse(200,
+                    mapOf("Content-Type" to listOf("application/json; charset=utf-8")),
+                    com.mindtravel.reduction.model.routing.HarnessProtocol.respond(
+                        JSONObject(body.toString(Charsets.UTF_8)), settings.load().roleModels, routingGateway, signal).toString())
+                else codex.post(body, signal)
+            } catch (error: Exception) {
+                val status = when (error) {
+                    is IllegalArgumentException, is org.json.JSONException -> 400
+                    is com.mindtravel.reduction.core.HttpStatusException -> error.status
+                    is com.mindtravel.reduction.core.NetworkException -> 503
+                    else -> 502
+                }
+                return replyJson(exchange, status, JSONObject().put("error", JSONObject()
+                    .put("code", if (status == 400) "invalid_request" else "model_error")
+                    .put("message", error.message?.take(180) ?: "模型请求失败")).toString())
+            }
+            val bytes = result.body.toByteArray(Charsets.UTF_8)
+            result.headers.forEach { (name, values) -> exchange.responseHeaders[name] = values }
+            exchange.responseHeaders.set("Cache-Control", "no-store")
+            exchange.sendResponseHeaders(result.statusCode, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+            return
+        }
+        if (path == "/card-source/pdf") {
+            if (exchange.requestMethod != "POST") return replyJson(exchange, 405, "{}")
+            val raw = exchange.requestBody.readNBytes(16385)
+            if (raw.size > 16384) return replyJson(exchange, 413, "{}")
+            val pdf = runCatching {
+                val args = bridgeArguments(raw)
+                cardSources.readPdf(args.getString(0), args.getString(1), settings.load())
+            }.getOrElse { return replyJson(exchange, 400, """{"error":"pdf_unavailable"}""") }
+            exchange.responseHeaders.set("Content-Type", "application/pdf")
+            exchange.responseHeaders.set("Content-Disposition", "attachment")
+            exchange.responseHeaders.set("Cache-Control", "no-store")
+            exchange.sendResponseHeaders(200, pdf.size.toLong())
+            exchange.responseBody.use { it.write(pdf) }
+            return
+        }
+        if (path == "/chief/panel") {
+            exchange.responseHeaders.set("Cache-Control", "no-store")
+            exchange.responseHeaders.set("X-Content-Type-Options", "nosniff")
+            if (exchange.requestMethod != "POST") return replyJson(exchange, 405, "{}")
+            if (!exchange.remoteAddress.address.isLoopbackAddress) return replyJson(exchange, 403, "{}")
+            val raw = exchange.requestBody.readNBytes(WorkspacePanelRequest.MAX_CARRIER_BYTES + 1)
+            if (raw.size > WorkspacePanelRequest.MAX_CARRIER_BYTES) return replyJson(exchange, 413, "{}")
+            return try {
+                val request = WorkspacePanelRequest.parse(JSONObject(String(raw, Charsets.UTF_8)))
+                replyJson(exchange, 200, activeHarness().panel(request).toString())
+            } catch (failure: Exception) {
+                replyJson(exchange, 400, JSONObject().put("error", workspaceErrorMessage(failure)).toString())
+            }
+        }
+        if (path.startsWith("/chief/") || path.startsWith("/assistant/")) {
+            val action = path.substringAfterLast('/')
+            val personControl = action in setOf("resume","retry","cancel")
+            val nativeOnly = action in setOf("submit","report","question","refresh-question-wording")
+            val nativeControl = path == "/assistant/$action" && (nativeOnly || personControl)
+            if (!nativeControl && (path != "/chief/$action" || nativeOnly)) return replyJson(exchange,404,"{}")
+            if (nativeControl && headers.getFirst("Authorization") != assistantAuthorization) return replyJson(exchange,403,"{}")
+            if (!nativeControl && personControl && headers.getFirst("X-Reduction")!="1") return replyJson(exchange,403,"{}")
+            if (exchange.requestMethod != "POST") return replyJson(exchange, 405, "{}")
+            val raw = exchange.requestBody.readNBytes(65537)
+            if (raw.size > 65536) return replyJson(exchange, 413, "{}")
+            return try {
+                val args = JSONObject(String(raw, Charsets.UTF_8))
+                val result: Any = when (action) {
+                    "tool-plugins" -> synchronized(toolPlugins) {
+                        if (args.optString("action") == "gaze-module") {
+                            val entry = toolPlugins.packages.active("gaze")
+                            require(entry != null && entry.id == args.getString("id") && entry.epoch == args.getString("epoch"))
+                            JSONObject().put("wasm",entry.provider.getString("wasm"))
+                        } else (if (args.optString("id") == "opencode" && args.opt("enabled") == false)
+                            openCodeHarness.changePermissions { toolPlugins.settings(args) }
+                        else toolPlugins.settings(args)).also {
+                            if (args.length() > 0) {
+                                if (!toolPlugins.annotationAvailable()) {
+                                    annotations.revokeIfDisabled()
+                                    captures.revokeAnnotation()
+                                }
+                                page.gazeSelection(toolPlugins.gazeBinding())
+                            }
+                        }
+                    }
+                    "phone-invitation" -> {
+                        exchange.responseHeaders.set("Cache-Control", "no-store")
+                        val action = args.getString("action")
+                        require(args.keySet() == if (action == "replace") setOf("action", "peer") else setOf("action"))
+                        when (action) {
+                            "create" -> JSONObject().put("code",sync.issueInvitation())
+                            "replace" -> JSONObject().put("code",sync.issueInvitation(args.getString("peer")))
+                            "cancel" -> { sync.cancelInvitation(); JSONObject().put("ok",true) }
+                            else -> error("未知的连接码操作")
+                        }
+                    }
+                    "phone-assistant-settings" -> {
+                        exchange.responseHeaders.set("Cache-Control", "no-store")
+                        val operation = args.getString("action")
+                        require(args.keySet() == if (operation == "grant") setOf("action","peer") else setOf("action"))
+                        if (operation == "revoke") sync.cancelInvitation()
+                        phoneAssistant.manage(operation,args.optString("peer").ifBlank { null }).also {
+                            it.put("invitationPending", sync.hasPendingInvitation())
+                            if (operation == "revoke") chat.cancelUnauthorized()
+                        }
+                    }
+                    "integration-api-settings" -> integrationConfig.integrationSettings(args)
+                    "local-api-settings" -> integrationConfig.localApiSettings(args)
+                    "research-settings" -> try {
+                        integrationConfig.alphaXivSettings(args)
+                    } catch (_: java.io.IOException) {
+                        error("无法读写本机插件配置")
+                    }
+                    "workspaces" -> activeHarness().workspaces()
+                    "choose-folder" -> JSONObject().put("path", WorkspaceFolderPicker.choose(
+                        args.optString("initial"), headers.getFirst("X-Reduction-Window")?.toLong()
+                    ) ?: JSONObject.NULL)
+                    "open-folder" -> { activeHarness().openFolder(args.getString("project")); JSONObject().put("ok", true) }
+                    "resume", "retry", "cancel" -> activeHarness().change(args.getString("project"), args.getString("id"), action,args.getString("scope"))
+                    "paper-original" -> {
+                        val bytes = activeHarness().paperOriginal(args.getString("project"), args.getString("id"), args.getString("sha256"))
+                        exchange.responseHeaders.set("Content-Type", "application/pdf")
+                        exchange.responseHeaders.set("Cache-Control", "no-store")
+                        exchange.responseHeaders.set("Content-Disposition", "attachment; filename=\"original.pdf\"")
+                        exchange.sendResponseHeaders(200, bytes.size.toLong())
+                        exchange.responseBody.use { it.write(bytes) }
+                        return
+                    }
+                    "submit", "task-submit" -> activeHarness().taskView(action, args, paired = false)
+                        ?: error("请从对话发送原始需求和附件，再选择工作区")
+                    else -> workspaceTask(action, args) ?: return replyJson(exchange, 404, "{}")
+                }
+                if (action == "task-original") exchange.responseHeaders.set("Cache-Control","no-store")
+                replyJson(exchange, 200, result.toString())
+            } catch (e: Exception) {
+                if (e.message == null) {
+                    System.err.println("Chief $action failed: ${e.javaClass.simpleName}, ${e.stackTrace.take(4).joinToString()}")
+                }
+                replyJson(exchange, 400, JSONObject().put("error", workspaceErrorMessage(e)).toString())
+            }
+        }
+        val body = if (path == "/bridge/submitPictures" || path == "/bridge/submitVoice") {
+            if (exchange.requestMethod != "POST") return replyJson(exchange,405,"{}")
+            // Base64 expands original bytes; leave bounded room for the JSON envelope and text.
+            val limit = (((com.mindtravel.reduction.core.workflow.ChiefAttachment.MAX_BYTES + 2) / 3) * 4 + 1024 * 1024).toInt()
+            exchange.requestBody.readNBytes(limit + 1).also { if (it.size > limit) return replyJson(exchange,413,"{}") }
+        } else if (path == "/personal/join") {
+            if (exchange.requestMethod != "POST") return replyJson(exchange,405,"{}")
+            exchange.requestBody.readNBytes(4097).also { if (it.size>4096) return replyJson(exchange,413,"{}") }
+        } else if (path == "/personal/parts") {
+            if (exchange.requestMethod != "POST") return replyJson(exchange,405,"{}")
+            val limit = SealedPersonalExchange.MAX_PART_PACKET
+            exchange.requestBody.readNBytes(limit+1).also { if (it.size>limit) return replyJson(exchange,413,"{}") }
+        } else if (path == "/control/exchange") {
+            if (exchange.requestMethod != "POST") return replyJson(exchange,405,"{}")
+            val limit=17*1024*1024
+            exchange.requestBody.readNBytes(limit+1).also { if (it.size>limit) return replyJson(exchange,413,"{}") }
+        } else if (path == "/bridge/saveCardSource") {
+            if (exchange.requestMethod != "POST") return replyJson(exchange, 405, "{}")
+            val limit = 6 * 1_048_576 + 16384
+            exchange.requestBody.readNBytes(limit + 1).also {
+                if (it.size > limit) return replyJson(exchange, 413, "{}")
+            }
+        } else exchange.requestBody.readBytes()
+        val query = exchange.requestURI.query.orEmpty()
+        when {
+            path.startsWith("/bridge/") -> bridge.handle(exchange, body)
+            path == "/pet/interrupt" -> {
+                val saved = conversation.interrupt()
+                speech.stop(notify = true)
+                if (saved) replyJson(exchange, 200, petState())
+                else replyJson(exchange, 503, """{"error":"处理已中断，取消状态未能保存，请重试"}""")
+            }
+            path == "/personal/join" -> {
+                val response = runCatching {
+                    sync.acceptInvitation(JSONObject(String(body,Charsets.UTF_8)),phoneAssistant::authorizeLibraryPeer)
+                }.getOrElse { return replyJson(exchange,400,"{}") }
+                exchange.responseHeaders.set("Cache-Control","no-store")
+                replyJson(exchange,200,response.toString())
+            }
+            path == "/control/exchange" -> {
+                val response=try {
+                    sync.acceptControl(JSONObject(String(body,Charsets.UTF_8))) { identity, clear ->
+                        require(clear.optString("protocol")==PhoneAssistantEndpoint.PROTOCOL)
+                        phoneAssistant.handle(identity,clear,clear.toString().toByteArray(Charsets.UTF_8).size)
+                    }
+                } catch (_:Exception) { return replyJson(exchange,403,"{}") }
+                exchange.responseHeaders.set("Cache-Control","no-store")
+                replyJson(exchange,200,response.toString())
+            }
+            path == "/sync" -> replyJson(exchange, 426, """{"error":"请升级两端 Reduction"}""")
+            path == "/personal/pair" -> {
+                if (exchange.requestMethod != "POST") return replyJson(exchange, 405, "{}")
+                val paired = runCatching { sync.pairDirect(JSONObject(String(body, Charsets.UTF_8))) }.getOrNull()
+                    ?: return replyJson(exchange, 403, """{"error":"手机配对未通过"}""")
+                exchange.responseHeaders.set("Cache-Control", "no-store")
+                return replyJson(exchange, 200, paired.toString())
+            }
+            path == "/personal/exchange" || path == "/personal/parts" -> {
+                if (exchange.requestMethod != "POST") return replyJson(exchange, 405, "{}")
+                val result = try {
+                    sync.acceptTransfer(JSONObject(String(body, Charsets.UTF_8)), path == "/personal/parts")
+                } catch (error: Exception) {
+                    Logs.add("Personal exchange rejected: " + error.javaClass.simpleName)
+                    return replyJson(exchange, 400, """{"error":"个人库快照或配对无效"}""")
+                }
+                if (result.changed) {
+                    page.gazeSelection(toolPlugins.broadcastGazeBinding())
+                    conversation.reloadPersonalMessages()
+                    memos.onChange()
+                    appearance.onChange()
+                    cards.onChange("")
+                    if (result.conflicts.isNotEmpty()) page.onPersonalConflict(result.conflicts.size)
+                }
+                exchange.responseHeaders.set("Cache-Control", "no-store")
+                return replyJson(exchange, 200, result.payload.toString())
+            }
+            path == "/audio-done" -> {
+                val session = query.takeIf { it.startsWith("session=") }?.substringAfter("=")?.toLongOrNull()?.takeIf { it > 0 } ?: return replyJson(exchange, 400, "Invalid playback session")
+                pageSpeech.played(session)
+                replyJson(exchange, 200, "{}")
+            }
+            path == "/audio-observed" -> {
+                if (body.size > 4096) return replyJson(exchange, 413, "{}")
+                val observed = runCatching { pageSpeech.observed(JSONObject(String(body, Charsets.UTF_8))) }.getOrDefault(false)
+                replyJson(exchange, if (observed) 200 else 409, JSONObject().put("accepted", observed).toString())
+            }
+            path == "/approve" -> {
+                val answer = runCatching { JSONObject(String(body, Charsets.UTF_8)) }.getOrElse { return replyJson(exchange, 400, "Invalid approval") }
+                val id = answer.opt("id") as? String
+                val allowed = answer.opt("allowed") as? Boolean
+                if (id.isNullOrBlank() || allowed == null || answer.length() != 2) return replyJson(exchange, 400, "Invalid approval")
+                val callback = approvals.remove(id) ?: return replyJson(exchange, 409, "Unknown approval")
+                callback(allowed)
+                replyJson(exchange, 200, "{}")
+            }
+            else -> replyJson(exchange, 404, "{}")
+        }
+    }
+
+}

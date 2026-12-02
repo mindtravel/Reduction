@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.personal
 
+import com.mindtravel.reduction.runtime.materials.BlobHash
+
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID

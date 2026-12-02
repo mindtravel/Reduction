@@ -253,6 +253,17 @@ class WorkflowStructureTest(unittest.TestCase):
         self.assertIn("debug.apk", webview_text)
         self.assertIn("androidTest.apk", webview_text)
 
+    def test_android_and_card_performance_are_gated_and_archived(self):
+        android = self.jobs["android-webview"]["steps"]
+        emulator = next(step for step in android if "android-emulator-runner@" in step.get("uses", ""))
+        self.assertIn("tests/platform/android/startup/run.mjs", emulator["with"]["script"])
+        self.assertIn("tests/platform/android/startup/budgets.test.mjs", self.runs(self.jobs["android-webview"]))
+        uploads = [step for step in android if step.get("with", {}).get("name") == "android-ui-evidence"]
+        self.assertEqual(uploads[0].get("if"), "always()")
+        card = next(step for step in self.jobs["linux"]["steps"] if step.get("with", {}).get("name") == "card-contracts")
+        self.assertIn("card-suite/table-performance.json", card["with"]["path"])
+        self.assertEqual(card.get("if"), "always()")
+
     def test_windows_package_and_interactive_are_siblings_on_the_same_zip(self):
         self.assertIn("windows-build", self.needs(self.jobs["windows-package"]))
         self.assertIn("windows-build", self.needs(self.jobs["windows-interactive"]))

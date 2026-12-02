@@ -1,8 +1,12 @@
 package com.mindtravel.reduction.personal
 
+import com.mindtravel.reduction.runtime.materials.Card
+import com.mindtravel.reduction.runtime.materials.BlobHash
+import com.mindtravel.reduction.runtime.materials.CardId
+
 import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.core.settings.PromptLibrary
-import com.mindtravel.reduction.core.settings.PromptVersion
+import com.mindtravel.reduction.personal.prompt.PromptLibrary
+import com.mindtravel.reduction.personal.prompt.PromptVersion
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule

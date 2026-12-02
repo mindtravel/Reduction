@@ -34,6 +34,7 @@ try {
     '../../checks/dev/build/skin-catalog.test.mjs', '../../checks/plugin/standard/ui/appearance-cache.test.mjs', '../../checks/dev/build/document-catalog.test.mjs',
     '../../checks/support/desktop/settings-fixture.test.cjs', '../../checks/platform/windows/desktop-capture.test.mjs', '../../checks/plugin/standard/ui/capture-attachments.test.mjs', '../../checks/platform/windows/gaze-package.test.mjs',
     '../../checks/plugin/standard/cards/card-write-retry.test.mjs', '../../checks/plugin/standard/ui/composer-diagnostics.test.mjs',
+    '../../checks/plugin/standard/ui/chat-attachments.test.mjs',
     '../../checks/platform/windows/desktop-audio-observation.test.mjs', '../../checks/platform/windows/desktop-chat-stream.test.mjs',
     '../../checks/plugin/standard/ui/chat-stream-recovery.test.mjs'], { cwd, stdio: 'inherit' });
 } finally {

@@ -1,3 +1,4 @@
+const savedApi = require('../../support/desktop/saved-api-fixture.cjs');
 const { postCards } = require('../../support/card-write-fixture.cjs');
 const {seedMemos} = require('../../support/desktop/personal-fixture.cjs');
 const {saveSettings} = require('../../support/desktop/settings-fixture.cjs');
@@ -458,12 +459,13 @@ async function main() {
   }
   async function start(researchKey='',profile=temp){
     stderr='';
-    service=spawn(java,['-Duser.home='+path.join(profile,'state'),'-cp',path.join(library,'*'),'com.mindtravel.reduction.desktop.MainKt',String(port)],{cwd:repo,windowsHide:true,stdio:['ignore','ignore','pipe'],env:{...process.env,REDUCTION_ALPHAXIV_API_KEY:researchKey,DEEPSEEK_API_KEY:'',REDUCTION_DOT_RESPONSES_URL:'http://127.0.0.1:'+api.address().port+'/v1/responses',REDUCTION_ROOT:repo,REDUCTION_CONFIG_DIR:path.join(profile,'config'),REDUCTION_DATA_DIR:path.join(profile,'data')}});
+    service=spawn(java,['-Duser.home='+path.join(profile,'state'),'-cp',path.join(library,'*'),'com.mindtravel.reduction.app.desktop.DesktopEntryKt',String(port)],{cwd:repo,windowsHide:true,stdio:['ignore','ignore','pipe'],env:{...process.env,REDUCTION_ALPHAXIV_API_KEY:researchKey,DEEPSEEK_API_KEY:'',REDUCTION_ROOT:repo,REDUCTION_CONFIG_DIR:path.join(profile,'config'),REDUCTION_DATA_DIR:path.join(profile,'data')}});
     service.stderr.setEncoding('utf8').on('data',chunk=>{stderr=(stderr+chunk).slice(-4000);});
     await wait(async()=>{
       if(service.exitCode!==null || service.signalCode!==null)throw Error('Desktop exited during startup: '+(service.exitCode ?? service.signalCode)+'\n'+stderr);
       try{return (await fetch(host,{headers:{Connection:'close'}})).ok;}catch{return false;}
     });
+    await savedApi.saveLocalApi(savedApi.postTo(host),'dot','http://127.0.0.1:'+api.address().port+'/v1/responses');
   }
   async function stop(){if(service && service.exitCode===null && service.signalCode===null){const end=once(service,'exit');service.kill();await end;}}
   async function post(url,data,code=200){
@@ -631,13 +633,13 @@ async function main() {
     }
     assert(!(await post('/bridge/loadSettings',[])).result.includes(placeholder));
     await stop();await start('environment-fixture');
-    assert.deepEqual(await research({action:'status'}),{source:'environment'});
-    await post('/chief/research-settings',{action:'save',key:'ignored-fixture'},400);
+    assert.deepEqual(await research({action:'status'}),{source:'file'});
+    assert.deepEqual(await research({action:'save',key:'second-private-fixture'}),{source:'file'});
     await stop();await start();
     assert.deepEqual(await research({action:'status'}),{source:'file'});
     assert.deepEqual(await research({action:'clear'}),{source:'none'});
-    assert.deepEqual(JSON.parse(fs.readFileSync(configFile,'utf8')),{other:'retained-fixture'});
-    console.log('PASS private research credential save, restart, environment override, write-only UI response and isolated sync route');
+    assert.equal(JSON.parse(fs.readFileSync(configFile,'utf8')).other,'retained-fixture');
+    console.log('PASS private research credential save, restart, ignored environment credential, write-only UI response and isolated sync route');
     seedMemos(path.join(temp,'data','personal.sqlite3'),[selectedMemo,otherMemo]);
     const cfg=JSON.parse((await post('/bridge/loadSettings',[])).result);
     configureStaffExpectations(cfg);

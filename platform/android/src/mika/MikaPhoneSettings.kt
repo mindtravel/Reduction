@@ -34,16 +34,18 @@ internal class MikaPhoneSettings(private val repository: SettingsRepository, pri
 
     private fun toPort(raw: String): Int {
         val url = runCatching { URI(raw.trim()) }.getOrNull()
-        require(url != null && url.scheme.equals("http", true) && url.host?.lowercase() in setOf("127.0.0.1", "localhost") &&
+        require(url != null && url.scheme.equals("http", true) && MikaPhonePlugin.isLocalHost(url.host) &&
             url.rawUserInfo == null && url.rawQuery == null && url.rawFragment == null &&
-            url.rawPath in listOf("", "/", "/api/v1", "/api/v1/")) { "请输入本机 Mika 地址，例如 http://127.0.0.1:8765" }
+            url.rawPath in listOf("", "/", "/api/v1", "/api/v1/")) {
+            "请输入本机 Mika 地址，例如 " + MikaPhonePlugin.endpoint(MikaPhonePlugin.DEFAULT_PORT)
+        }
         return MikaPhonePlugin.validatePort(if (url.port == -1) MikaPhonePlugin.DEFAULT_PORT else url.port)
     }
 
     private fun state(connection: Connection?) = JSONObject()
         .put("enabled", connection?.enabled == true)
         .put("configured", connection != null)
-        .put("baseUrl", "http://127.0.0.1:" + (connection?.port ?: MikaPhonePlugin.DEFAULT_PORT))
+        .put("baseUrl", MikaPhonePlugin.endpoint(connection?.port ?: MikaPhonePlugin.DEFAULT_PORT))
         .put("checking", checking)
         .apply {
             message?.let { put("message", it) }

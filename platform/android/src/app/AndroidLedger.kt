@@ -1,11 +1,11 @@
 package com.mindtravel.reduction.app
 
 import android.database.sqlite.SQLiteDatabase
-import com.mindtravel.reduction.core.journal.LedgerConnection
-import com.mindtravel.reduction.core.journal.LedgerSql
+import com.mindtravel.reduction.runtime.storage.LedgerConnection
+import com.mindtravel.reduction.runtime.storage.LedgerSql
 import java.io.File
 import com.mindtravel.reduction.core.journal.RunLedgerDatabase
-import com.mindtravel.reduction.feature.chat.model.tools.AgentRuns
+import com.mindtravel.reduction.legacy.core.tools.AgentRuns
 
 internal fun openAndroidAgentLedger(directory: File): AgentRuns {
     val database = File(directory, "harness.sqlite3")

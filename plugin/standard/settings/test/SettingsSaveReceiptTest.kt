@@ -1,5 +1,8 @@
 package com.mindtravel.reduction.core.settings
 
+import com.mindtravel.reduction.settings.storage.SettingsEdit
+import com.mindtravel.reduction.settings.storage.SettingsSaveReceipt
+
 import com.mindtravel.reduction.personal.ModelSettingsException
 import org.json.JSONObject
 import org.junit.Assert.*

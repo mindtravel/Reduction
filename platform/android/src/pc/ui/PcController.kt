@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.feature.pc.ui
 
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.diagnostics.Logs
 import com.mindtravel.reduction.core.CancelSignal
 import com.mindtravel.reduction.core.events.EventSink
 import com.mindtravel.reduction.core.settings.SettingsGateway

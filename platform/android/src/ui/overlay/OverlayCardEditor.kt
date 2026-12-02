@@ -1,9 +1,9 @@
 package com.mindtravel.reduction.ui.overlay
 
-import com.mindtravel.reduction.feature.chat.data.CardDocument
-import com.mindtravel.reduction.feature.chat.data.CardRepository
-import com.mindtravel.reduction.personal.BlobHash
-import com.mindtravel.reduction.personal.CardId
+import com.mindtravel.reduction.card.CardDocument
+import com.mindtravel.reduction.cards.library.CardRepository
+import com.mindtravel.reduction.runtime.materials.BlobHash
+import com.mindtravel.reduction.runtime.materials.CardId
 import org.json.JSONObject
 import java.util.UUID
 

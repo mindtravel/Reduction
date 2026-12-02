@@ -1,9 +1,23 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.model.adapters.chat
+
+import com.mindtravel.reduction.model.chat.ChatStreamEvent
+import com.mindtravel.reduction.model.chat.ModelBinding
+import com.mindtravel.reduction.model.chat.ModelFailure
+import com.mindtravel.reduction.model.chat.ModelFailureKind
+import com.mindtravel.reduction.model.chat.ModelInput
+import com.mindtravel.reduction.model.chat.ModelPlan
+import com.mindtravel.reduction.model.chat.ModelPluginOptions
+import com.mindtravel.reduction.model.chat.ModelTransport
+import com.mindtravel.reduction.model.chat.ModelTransportResponse
+import com.mindtravel.reduction.model.chat.Role
+import com.mindtravel.reduction.model.chat.ToolEnforcement
+import com.mindtravel.reduction.model.chat.ToolRequirement
+import com.mindtravel.reduction.model.chat.ToolSpec
 
 import com.mindtravel.reduction.core.ApiException
 import com.mindtravel.reduction.core.CancelSignal
 import com.mindtravel.reduction.core.NetworkException
-import com.mindtravel.reduction.diagnostics.DiagnosticContext
+import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -31,7 +45,7 @@ open class CodexModelSession(
     }
     protected open fun received(input: ModelInput, response: JSONObject, output: JSONArray) = Unit
     protected open fun rejectedCandidate() = Unit
-    protected open fun sendRequest(body: ByteArray, signal: CancelSignal, diagnostic: DiagnosticContext?, delta: (String) -> Unit): ModelTransportResponse = send(body, signal, diagnostic)
+    protected open fun sendRequest(body: ByteArray, signal: CancelSignal, diagnostic: DiagnosticSpan?, delta: (String) -> Unit): ModelTransportResponse = send(body, signal, diagnostic)
     protected open fun busy(code: String?, message: String?) = code == "rate_limit_exceeded"
     protected open fun transient(code: String, message: String) = code in setOf("server_error", "overloaded")
 
@@ -138,6 +152,8 @@ open class CodexModelSession(
         if (streamed.isNotEmpty()) validated.accept(ChatStreamEvent.Content(streamed.toString()))
         var calls = 0
         var consumed = 0
+        var confirmedCompletion = accepted.optString("status") == "completed" &&
+            accepted.isNull("error") && accepted.isNull("incomplete_details")
         for (i in 0 until output.length()) {
             val item = output.getJSONObject(i)
             when (item.optString("type")) {
@@ -152,15 +168,17 @@ open class CodexModelSession(
                             if (prefix < 0 || !text.regionMatches(0, streamed, consumed, prefix)) throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, label + " 流式文本和结束回执不一致")
                             consumed += prefix
                             if (prefix < text.length) event(ChatStreamEvent.Content(text.substring(prefix)))
-                        }
+                        } else confirmedCompletion = false
                     }
                 }
+                "reasoning" -> Unit
+                else -> confirmedCompletion = false
             }
         }
         if (consumed != streamed.length) throw ModelFailure(ModelFailureKind.INVALID_OUTPUT, label + " 流式文本超出结束回执")
         event(ChatStreamEvent.Finished(if (calls > 0) "tool_calls" else "stop"))
         event(ChatStreamEvent.Done)
-        validated.complete(input)
+        validated.complete(input, confirmedCompletion)
         received(input, accepted, output)
         return delivered
     }

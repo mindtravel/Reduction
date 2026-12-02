@@ -16,15 +16,18 @@ sourceSets.test {
 }
 
 val productionModules = listOf(
-    ":runtime:api", ":runtime:lifecycle", ":runtime:loading", ":runtime:permissions", ":runtime:privacy", ":runtime:assembly",
+    ":runtime:api", ":runtime:lifecycle", ":runtime:loading", ":runtime:permissions", ":plugin:standard:cards:privacy", ":app:assembly",
     ":data", ":logging:diagnostics", ":logging:audit",
     ":plugin:standard:cards:format", ":plugin:standard:cards", ":plugin:standard:chat",
     ":plugin:standard:tasks", ":plugin:standard:voice", ":plugin:standard:settings",
-    ":plugin:model:adapters", ":plugin:tool:calculator", ":plugin:tool:search", ":plugin:tool:article",
-    ":plugin:harness:agent-company", ":plugin:skill"
+    ":plugin:model:adapters", ":plugin:model:routing", ":plugin:tool:calculator", ":plugin:tool:search", ":plugin:tool:article",
+    ":plugin:harness:legacy:node", ":plugin:skill"
 )
 dependencies {
+    testImplementation(project(":logging:runtime-adapter"))
     productionModules.forEach { testImplementation(project(it)) }
+    testImplementation(project(":plugin:harness:legacy:core"))
+    testImplementation(project(":app:desktop-host"))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")

@@ -1,10 +1,13 @@
 package com.mindtravel.reduction.feature.chat.data
 
+import com.mindtravel.reduction.cards.library.CardRepository
+import com.mindtravel.reduction.cards.library.path
+
 import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.core.journal.LedgerConnection
-import com.mindtravel.reduction.core.journal.LedgerSql
-import com.mindtravel.reduction.personal.Card
-import com.mindtravel.reduction.personal.CardId
+import com.mindtravel.reduction.runtime.storage.LedgerConnection
+import com.mindtravel.reduction.runtime.storage.LedgerSql
+import com.mindtravel.reduction.runtime.materials.Card
+import com.mindtravel.reduction.runtime.materials.CardId
 import com.mindtravel.reduction.personal.PersonalStore
 import org.junit.Assert.*
 import org.junit.Rule

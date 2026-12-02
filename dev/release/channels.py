@@ -16,8 +16,9 @@ import subprocess
 import sys
 import tempfile
 import uuid
+from release_state import sync_directory
 
-from android_publish import locked, read, save
+from android_publish import DEEPSEEK_CONCURRENCY_RECEIPT, locked, read, save
 from android_transport import (ANDROID_UPDATE_KEYS, PublicReadbackContext, Transport, assets, check_windows_package,
                                parse_android_update_manifest, parse_manifest, require, sealed_windows_assets,
                                sha, windows_release_name)
@@ -126,12 +127,13 @@ def next_version_code(net, minimum):
     return code
 
 
-def prepare_candidate(net, version, candidate_id, android_only=False, migration_request=None, minimum_version_code=None):
+def prepare_candidate(net, version, candidate_id, android_only=False, migration_request=None, minimum_version_code=None, progress=lambda phase, staging=None: None):
     if minimum_version_code is not None:
         check_minimum_version_code(minimum_version_code)
     require(VERSION.fullmatch(version), "Expected version X.Y.Z")
     require(not android_only or net.channel == "stable", "Android-only publication requires the stable phone channel")
     folder = STATE / net.channel / version
+    progress("candidate")
     existing = read(folder / "seal.json")
     if existing:
         require(migration_request is None or existing.get("migration", {}).get("requestSha256") == sha(migration_request),
@@ -145,6 +147,17 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
                     "Invalid sealed version code")
             require(existing["code"] >= minimum_version_code,
                     "Existing sealed version code is below requested minimum; use a new version")
+        if "publication" in existing:
+            progress("verify-seal")
+            raw = (folder / "manifest.json").read_bytes()
+            require(fingerprint(raw) == existing["manifest"], "Sealed manifest changed")
+            validated_publication(net, folder, raw, parse_manifest(raw), existing)
+            verify_route_tools(folder, existing)
+            if "superAgentDeepSeekConcurrencySha256" in existing:
+                proof = folder / DEEPSEEK_CONCURRENCY_RECEIPT
+                require(proof.is_file() and not proof.is_symlink()
+                        and sha(proof) == existing["superAgentDeepSeekConcurrencySha256"],
+                        "Sealed SuperAgent DeepSeek concurrency receipt is missing or changed")
         return folder
     latest = read(STATE / "internal/latest.json")
     if candidate_id is None:
@@ -154,6 +167,7 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
     internal = STATE / "internal" / candidate_id
     candidate = read(internal / "candidate.json")
     require(candidate and candidate.get("candidate") == candidate_id, "Unknown internal candidate")
+    progress("baseline")
     raw, old = baseline(net)
     if android_only:
         require(old is not None and net.windows_release(raw, old) is None,
@@ -171,6 +185,7 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
         temp = Path(name)
         src = temp / "source"
         src.mkdir()
+        progress("unpack", temp)
         unpack_source(internal / "source.tar", src, candidate["sourceTarSha256"])
         required = ["dev/release/android_publish.py"] + ([] if android_only else ["dev/release/run-windows-candidate.ps1"])
         require(all((src / name).is_file() and not (src / name).is_symlink() for name in required),
@@ -187,6 +202,7 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
             save(base / "manifest.json", raw)
             prepare_baseline_apk(net, old, base_hash, base / old["apk"])
             command.extend(["--baseline", str(base)])
+        progress("android")
         subprocess.run(command, cwd=src, check=True)
         receipt = read(output / "android-receipt.json")
         require(receipt["baselineManifestSha256"] == base_hash and receipt["sourceVersion"] == candidate["sourceVersion"]
@@ -208,10 +224,17 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
                     source=candidate["sourceVersion"], android=m["sha256"],
                     host=net.host, directory=net.directory, downloadProtocol=PUBLIC_DOWNLOAD_PROTOCOL,
                     publicRoot=published_root(net))
+        if source_layout(src).standard:
+            concurrency = output / DEEPSEEK_CONCURRENCY_RECEIPT
+            concurrency_digest = receipt.get("superAgentDeepSeekConcurrencySha256")
+            require(concurrency.is_file() and sha(concurrency) == concurrency_digest,
+                    "SuperAgent DeepSeek concurrency receipt is missing or changed")
+            seal["superAgentDeepSeekConcurrencySha256"] = concurrency_digest
         add_descriptor(output, seal)
         if android_only:
             seal["platforms"] = ["android"]
         else:
+            progress("windows")
             from windows_candidate import build_windows
             distribution = source_layout(src).distribution(src)
             package = build_windows(src, distribution, output, version, net.channel,
@@ -231,13 +254,31 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
             require(route is not None, "Migration requires this seal's frozen route program and configuration baseline")
             from public_migration import prepare_plan
             seal["migration"] = prepare_plan(migration_request, seal)
+        progress("seal")
         save(output / "seal.json", seal)
+        # All receipts and artifacts reach stable storage before the final name is exposed.
+        for base, directories, names in os.walk(output, topdown=False):
+            for name in directories + names:
+                require(not (Path(base) / name).is_symlink(), "Linked prepare output")
+            for name in names:
+                artifact = Path(base) / name
+                require(artifact.is_file(), "Unexpected special prepare output")
+                with artifact.open("rb") as stream:
+                    os.fsync(stream.fileno())
+            sync_directory(base)
         output.rename(folder)
+        sync_directory(temp)
+        sync_directory(folder.parent)
     return folder
 
 
 def publish_sealed(net, folder, confirm=prompt_owner):
     seal = read(folder / "seal.json")
+    concurrency_digest = seal.get("superAgentDeepSeekConcurrencySha256")
+    if concurrency_digest is not None:
+        concurrency = folder / DEEPSEEK_CONCURRENCY_RECEIPT
+        require(concurrency.is_file() and sha(concurrency) == concurrency_digest,
+                "Sealed SuperAgent DeepSeek concurrency receipt is missing or changed")
     raw = (folder / "manifest.json").read_bytes()
     m = parse_manifest(raw)
     android_only = seal.get("platforms") == ["android"]
@@ -275,6 +316,9 @@ def publish_sealed(net, folder, confirm=prompt_owner):
     for name, digest in files:
         require(sha(folder / name) == digest, f"Candidate bytes changed: {name}")
     prior, previous = baseline(net)
+    if prior != raw and source_layout(ROOT).standard:
+        require(concurrency_digest is not None,
+                "This candidate predates the SuperAgent DeepSeek gate; prepare and seal a fresh candidate")
     historical_route_program = False
     if "routeUpdate" in seal:
         from release_protocol import ROUTE_TOOL_SOURCES
@@ -364,6 +408,14 @@ def main():
     require(STATE.stat().st_uid == os.getuid() and not STATE.stat().st_mode & 0o077, "Release state must be user-private")
     if args.command in (None, "status"):
         records = {ch: read(STATE / ch / "latest.json") for ch in ("internal", "beta", "stable")}
+        from internal_build import pending_internal
+        pending = pending_internal(STATE)
+        if pending:
+            records["internalPending"] = pending
+        from prepare_run import latest
+        preparations = {ch: record for ch in ("beta","stable") if (record := latest(STATE,ch))}
+        if preparations:
+            records["prepareRuns"] = preparations
         failure = read(STATE / "internal/last-failure.json")
         if failure:
             records["internalLastFailure"] = failure
@@ -383,8 +435,12 @@ def main():
     # Separate channels can prepare independently. The same channel serializes staging, consent and publication.
     with locked(STATE / (args.channel + ".lock")):
         net = Transport(args.channel)
+        options = {"minimum_version_code":args.minimum_version_code}
+        if args.command == "prepare" and os.environ.get("REDUCTION_PREPARE_RUN_ID"):
+            from prepare_run import phase_writer
+            options["progress"] = phase_writer(STATE,args.channel,args.version,args.candidate)
         folder = prepare_candidate(net, args.version, args.candidate, args.android_only, args.migrate_downloads,
-                                   minimum_version_code=args.minimum_version_code)
+                                   **options)
         if args.command == "prepare":
             print(folder)
         else:

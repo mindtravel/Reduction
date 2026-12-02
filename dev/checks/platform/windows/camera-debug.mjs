@@ -57,7 +57,7 @@ const server = createServer(async (request, response) => {
     return response.writeHead(404).end();
   }
   const assetRoot = pathname.startsWith('/gaze/') || pathname === '/desktop.css'
-    ? 'platform/windows/resources' : 'build/generated/webAssets';
+    ? 'app/desktop-host/resources' : 'build/generated/webAssets';
   const source = roots.map(root => join(root, assetRoot, pathname)).find(path => existsSync(path));
   if (!source) return response.writeHead(404).end();
   response.writeHead(200, {'Content-Type':stylesheet ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8'})

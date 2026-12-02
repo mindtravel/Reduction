@@ -46,6 +46,20 @@ using System.Windows.Shapes;
 using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
+static class PetConnectionDefaults {
+  private static readonly Lazy<Dictionary<string, object>> values = new Lazy<Dictionary<string, object>>(delegate {
+    using (var stream = typeof(PetConnectionDefaults).Assembly.GetManifestResourceStream("Reduction.desktop-defaults.json")) {
+      if (stream == null) throw new InvalidOperationException("Missing packaged desktop defaults");
+      using (var reader = new StreamReader(stream))
+        return new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string, object>>(reader.ReadToEnd());
+    }
+  });
+  public static string Host { get { return (string)values.Value["pcHost"]; } }
+  public static string BindHost { get { return (string)values.Value["bindHost"]; } }
+  public static string Url { get { return new UriBuilder(Uri.UriSchemeHttp, Host, (int)values.Value["port"]).Uri.GetLeftPart(UriPartial.Authority); } }
+  public static string ProxyBypass { get { return "--proxy-bypass-list=" + Host + ";" + BindHost; } }
+}
+
 sealed class PetTray : IDisposable {
   readonly Forms.NotifyIcon icon;
   readonly Forms.ContextMenuStrip menu;
@@ -653,7 +667,7 @@ class ReplyBox {
     Grid content = new Grid(); content.Children.Add(text); content.Children.Add(preview);
     cardView.DefaultBackgroundColor = System.Drawing.Color.Black;
     cardView.CreationProperties = new Microsoft.Web.WebView2.Wpf.CoreWebView2CreationProperties {
-      UserDataFolder = profile, AdditionalBrowserArguments = "--proxy-bypass-list=localhost;127.0.0.1"
+      UserDataFolder = profile, AdditionalBrowserArguments = PetConnectionDefaults.ProxyBypass
     };
     cardView.Width = 420; cardView.Height = 1; cardView.Visibility = Visibility.Collapsed;
     cardView.NavigationStarting += delegate(object sender, Microsoft.Web.WebView2.Core.CoreWebView2NavigationStartingEventArgs e) {
@@ -1306,7 +1320,7 @@ class Panel {
       Microsoft.Web.WebView2.Wpf.CoreWebView2CreationProperties how = new Microsoft.Web.WebView2.Wpf.CoreWebView2CreationProperties();
       how.UserDataFolder = dataFolder;
       // The service is on this machine: no proxy stands between the page and it.
-      how.AdditionalBrowserArguments = "--proxy-bypass-list=localhost;127.0.0.1";
+      how.AdditionalBrowserArguments = PetConnectionDefaults.ProxyBypass;
       view.CreationProperties = how;
       var service = new Uri(url);
       view.CoreWebView2InitializationCompleted += delegate(object sender, Microsoft.Web.WebView2.Core.CoreWebView2InitializationCompletedEventArgs e) {
@@ -1335,7 +1349,7 @@ class Panel {
           if (!Current(builtView)) { asked.State = Microsoft.Web.WebView2.Core.CoreWebView2PermissionState.Deny; return; }
           try {
             Uri origin = new Uri(asked.Uri);
-            bool local = origin.Host == "localhost" || origin.Host == "127.0.0.1";
+            bool local = origin.Host == PetConnectionDefaults.Host || origin.Host == PetConnectionDefaults.BindHost;
             bool media = asked.PermissionKind == Microsoft.Web.WebView2.Core.CoreWebView2PermissionKind.Camera ||
               asked.PermissionKind == Microsoft.Web.WebView2.Core.CoreWebView2PermissionKind.Microphone;
             if (local && media) asked.State = Microsoft.Web.WebView2.Core.CoreWebView2PermissionState.Allow;
@@ -1717,7 +1731,7 @@ class Pet {
   volatile string state = "asleep"; string showing = "asleep";
   double t, blend, spinFrom = -10;
 
-  string url = "http://localhost:8780", api, placeFile, panelData;
+  string url, api, placeFile, panelData;
   long lineId = -1;
   bool waitingForPet; PetCaptureClient capture;
   PetAnnotation annotation;
@@ -2071,7 +2085,8 @@ class Pet {
       else if (args[i] == "--pet-data") home = args[i + 1];
     }
     // Asked by number: under the name "localhost" Windows first tries an address the service does not listen on, and waits.
-    api = url.Replace("localhost", "127.0.0.1");
+    if (url == null) url = PetConnectionDefaults.Url;
+    api = url.Replace(PetConnectionDefaults.Host, PetConnectionDefaults.BindHost);
     if (String.IsNullOrWhiteSpace(home) || !System.IO.Path.IsPathRooted(home) || (keysOption != "0" && keysOption != "1"))
       throw new ArgumentException("Supply --pet-data and --global-keys explicitly.");
     home = System.IO.Path.GetFullPath(home);

@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.core.settings
 
+import com.mindtravel.reduction.settings.storage.LibraryAppearance
+
 import com.mindtravel.reduction.testLibrary
 import com.mindtravel.reduction.blockPersonalWrites
 import org.junit.Assert.*

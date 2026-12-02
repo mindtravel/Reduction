@@ -32,8 +32,8 @@ const contracts = {
   ],
 };
 const testOwners = {
-  [pkg + '.AgentEventJournalTest']: ':plugin:harness:agent-company',
-  'com.mindtravel.reduction.core.journal.TurnReplayTest': ':runtime:assembly',
+  [pkg + '.AgentEventJournalTest']: ':plugin:harness:legacy:node',
+  'com.mindtravel.reduction.core.journal.TurnReplayTest': ':app:assembly',
 };
 
 const results = new Map();
@@ -70,7 +70,7 @@ before(() => {
     '  }',
     '}',
     'GROOVY',
-    '"$GRADLE" --console=plain --init-script "$hook" :platform:windows:runLedgerStorageContract "$@"',
+    '"$GRADLE" --console=plain --init-script "$hook" :dev:checks:integration:desktop-windows:runLedgerStorageContract "$@"',
     '',
   ].join('\n');
   const filters = [...suites].flatMap(([owner, names]) => [owner + ':test', '--rerun',

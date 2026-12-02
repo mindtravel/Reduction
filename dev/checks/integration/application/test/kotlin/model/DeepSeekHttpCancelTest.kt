@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.model
 
+import com.mindtravel.reduction.model.adapters.DeepSeekHttp
+
 import com.mindtravel.reduction.core.CancelSignal
 import org.json.JSONObject
 import org.junit.After

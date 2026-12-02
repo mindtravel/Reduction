@@ -30,8 +30,8 @@ import android.widget.Button
 import android.widget.Toast
 import android.view.inputmethod.InputMethodManager
 import android.widget.TextView
-import com.mindtravel.reduction.core.Logs
-import com.mindtravel.reduction.feature.chat.data.CardRepository
+import com.mindtravel.reduction.diagnostics.Logs
+import com.mindtravel.reduction.cards.library.CardRepository
 import kotlin.math.abs
 
 /**

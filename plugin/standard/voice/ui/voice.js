@@ -111,7 +111,12 @@ export function startRecording() {
     ui.toast('请等待当前回复完成');
     return;
   }
-  if (!state.settings.apiKey.trim()) {
+  const realtime = document.documentElement.dataset.realtimeVoice === 'true';
+  if (realtime && state.pictures?.length) {
+    ui.toast('请切换到普通语音发送所选附件');
+    return;
+  }
+  if (!realtime && !state.settings.apiKey.trim()) {
     ui.toast('语音录入需要配置语音 API Key');
     return;
   }
@@ -136,7 +141,7 @@ export function endRecording(event) {
   if (event) event.preventDefault();
   if (!state.recording) return;
   ui.hideRecordingBar();
-  ui.setStatus('识别中…');
+  ui.setStatus(document.documentElement.dataset.realtimeVoice === 'true' ? '等待语音回答' : '识别中…');
   callBridge('submitCapture', state.recId);
 }
 

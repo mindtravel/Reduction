@@ -14,7 +14,7 @@
 | 6 | 提示词和 Skill 怎样按角色装配 | [资源装配](harness/harness.md#阶段一资源和状态) · [包声明](../../plugin/skill/prompt-pack.json) | 随包资源；不是可安装 JSON 扩展包 |
 | 7 | 界面皮肤怎样声明完整控件样式并跨端打包 | [表单控件视觉约定](skin/form-controls.md) · [皮肤接入](../dev/DEVELOPMENT.md#添加界面皮肤) · [校验器](../../dev/build/build-skins.mjs) | 构建期接口 |
 
-查看 `runtime/api` 的公共契约、`runtime/assembly` 的装配或 `runtime/lifecycle` 的通用循环时，从[代码归属与会话边界](model/model-harness-boundary.md#代码归属)进入。
+查看 `runtime/api` 的公共契约、`app/assembly` 的装配或 `runtime/lifecycle` 的通用循环时，从[代码归属与会话边界](model/model-harness-boundary.md#代码归属)进入。
 
 ## 每份协议要审什么
 

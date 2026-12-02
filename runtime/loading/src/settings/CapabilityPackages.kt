@@ -1,7 +1,11 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.runtime.loading.settings
 
-import com.mindtravel.reduction.core.io.installFrom
-import com.mindtravel.reduction.core.io.readTextIfPresent
+import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
+
+import com.mindtravel.reduction.core.model.settings.InstalledModelPackages
+
+import com.mindtravel.reduction.runtime.io.installFrom
+import com.mindtravel.reduction.runtime.io.readTextIfPresent
 import com.mindtravel.reduction.core.tool.ChatTool
 import com.mindtravel.reduction.model.chat.ToolSpec
 import org.json.JSONArray
@@ -12,7 +16,7 @@ import java.util.UUID
 
 /** Version-one packages contain data, interpreted only by their declared host capability. */
 class CapabilityPackages(private val directory: File,
-    private val diagnosticLog: () -> com.mindtravel.reduction.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.diagnostics.DiagnosticLog.current }) {
+    private val diagnosticLog: () -> com.mindtravel.reduction.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.diagnostics.DiagnosticLog.current }) : InstalledModelPackages {
     data class Entry(val manifest: JSONObject, val enabled: Boolean, val epoch: String) {
         val id get() = manifest.getString("id")
         val kind get() = manifest.getString("kind")
@@ -52,6 +56,13 @@ class CapabilityPackages(private val directory: File,
     private fun state() = file.readTextIfPresent()?.let(::JSONObject) ?: JSONObject()
     private fun entry(item: JSONObject) = Entry(item.getJSONObject("manifest"),item.getBoolean("enabled"),item.getString("epoch"))
     private fun entries(state: JSONObject) = state.keys().asSequence().map { entry(state.getJSONObject(it)) }.toList()
+    override fun installedModels() = installed().filter { it.kind == "model" }.map {
+        InstalledModelPackages.Model(it.id, it.provider.getString("adapter"), it.enabled, it.epoch)
+    }
+    override fun currentModel(model: InstalledModelPackages.Model): Boolean = installed().singleOrNull {
+        it.kind == "model" && it.id == model.id && it.epoch == model.epoch
+    }?.let(::isCurrent) == true
+
     fun installed() = entries(state())
     @Volatile var preferences: CapabilityPackagePreferences? = null
         private set
@@ -216,17 +227,21 @@ class CapabilityPackages(private val directory: File,
         }
     }
 
-    fun tools(entries: List<Entry> = installed()): List<ChatTool> = entries.filter { it.kind == "tool" && it.enabled }.map { e ->
+    /** Record one call against the generation captured in this package binding. */
+    fun observeInvocation(entry: Entry, input: String, parent: DiagnosticSpan?, scope: String = "synchronous_tool_invocation") =
+        PluginDiagnostics.runtime(diagnosticLog(), entry.id, entry.epoch, input, parent, scope)
+
+    fun tools(entries: List<Entry> = installed().filter { it.enabled }): List<ChatTool> = entries.filter { it.kind == "tool" }.map { e ->
         object : com.mindtravel.reduction.core.tool.DiagnosticChatTool {
             override val diagnosticPluginId=e.id
             override val spec = ToolSpec(e.provider.getString("tool"),e.manifest.getString("description"),"text","输入文本")
             override fun execute(argumentsJson: String): String = perform(argumentsJson,null)
-            override fun executeWithDiagnostic(argumentsJson: String, diagnostic: com.mindtravel.reduction.diagnostics.DiagnosticContext) =
+            override fun executeWithDiagnostic(argumentsJson: String, diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan) =
                 com.mindtravel.reduction.core.tool.ToolExecution(perform(argumentsJson,diagnostic))
-            private fun perform(argumentsJson: String, diagnostic: com.mindtravel.reduction.diagnostics.DiagnosticContext?): String {
-                val observed=PluginDiagnostics.runtime(diagnosticLog(),e.id,e.epoch,argumentsJson,parent=diagnostic)
+            private fun perform(argumentsJson: String, diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan?): String {
+                val observed=observeInvocation(e, argumentsJson, diagnostic)
                 try {
-                check(isCurrent(e)) { "工具包已停用或更换" }
+                if (!isCurrent(e)) throw com.mindtravel.reduction.core.tool.ToolProblem("permission", "工具包已停用或更换")
                 val input = JSONObject(argumentsJson).getString("text")
                 require(input.length <= 64000)
                 val text = e.provider.optJSONArray("operations")?.let { transform(input,it) } ?: input
@@ -238,7 +253,7 @@ class CapabilityPackages(private val directory: File,
 
     companion object {
         private val lock = Any()
-        val idPattern = Regex("ext-[a-z][a-z0-9-]{0,40}")
+        val idPattern = InstalledModelPackages.idPattern
         private fun JSONObject.exact(vararg names: String) = require(keys().asSequence().toSet() == names.toSet()) { "扩展包字段不匹配" }
         private fun JSONObject.string(key: String,max: Int) = (get(key) as? String)?.takeIf { it.length <= max } ?: error("扩展包文本字段无效")
         private fun JSONObject.number(key: String,range: IntRange) { val n=get(key); require(n is Int && n in range) { "扩展包数值字段无效" } }

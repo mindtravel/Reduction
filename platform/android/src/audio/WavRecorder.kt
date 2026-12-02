@@ -1,6 +1,8 @@
 package com.mindtravel.reduction.hardware.audio
 
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.data.audio.WavEncoder
+
+import com.mindtravel.reduction.diagnostics.Logs
 import com.mindtravel.reduction.core.audio.PcmInput
 import com.mindtravel.reduction.core.audio.WavCapture
 import java.io.ByteArrayOutputStream

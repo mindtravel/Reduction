@@ -1,24 +1,26 @@
 plugins {
+    `java-test-fixtures`
     kotlin("jvm")
     `java-library`
 }
 
 kotlin {
     jvmToolchain(17)
+    sourceSets.named("testFixtures") { kotlin.setSrcDirs(listOf("testFixtures")) }
     sourceSets.named("main") { kotlin.setSrcDirs(listOf("src")) }
 }
 sourceSets.main { resources.setSrcDirs(listOf("resources")) }
 
 dependencies {
-    api(project(":plugin:standard:settings"))
+    testFixturesImplementation(project(":data"))
+    api(project(":runtime:config"))
+    implementation(project(":plugin:skill"))
     api(project(":runtime:api"))
-    api(project(":runtime:lifecycle"))
+    implementation(project(":runtime:lifecycle"))
     api(project(":runtime:loading"))
-    api(project(":runtime:permissions"))
-    api(project(":runtime:privacy"))
-    api(project(":plugin:standard:cards:format"))
+    api(project(":plugin:standard:cards:privacy"))
+    implementation(project(":plugin:standard:cards:format"))
     api(project(":data"))
-    api(project(":logging:audit"))
 
     implementation("com.google.code.gson:gson:2.10.1")
     compileOnly("org.json:json:20240303")

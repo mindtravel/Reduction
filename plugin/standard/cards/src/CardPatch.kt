@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.feature.chat.data
+package com.mindtravel.reduction.cards.library
 
 /**
  * A patch over memo cards, written the way a git patch is: which card, then lines to

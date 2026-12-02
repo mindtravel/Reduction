@@ -163,7 +163,7 @@ const java = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin', pro
 let app, exited, logs='';
 function startApp() {
 app = spawn(java, ['-Dfile.encoding=UTF-8', '-Duser.home=' + home, '-cp', path.join(process.env.REDUCTION_TEST_LIBRARY || path.join(root,'platform/windows/build/install/reduction/lib'),'*'),
-  'com.mindtravel.reduction.desktop.MainKt', String(port)], {
+  'com.mindtravel.reduction.app.desktop.DesktopEntryKt', String(port)], {
   cwd: root, windowsHide: true, env: { ...process.env, REDUCTION_ROOT: root, REDUCTION_CONFIG_DIR:config, REDUCTION_DATA_DIR:data },
   stdio: ['ignore', 'pipe', 'pipe']
 });

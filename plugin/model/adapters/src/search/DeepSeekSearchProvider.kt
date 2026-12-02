@@ -1,9 +1,11 @@
 package com.mindtravel.reduction.model.search
 
+import com.mindtravel.reduction.core.net.LoopbackHosts
+
 import com.mindtravel.reduction.core.ApiException
 import com.mindtravel.reduction.core.HttpStatusException
 import com.mindtravel.reduction.core.NetworkException
-import com.mindtravel.reduction.model.DeepSeekHttp
+import com.mindtravel.reduction.model.adapters.DeepSeekHttp
 import com.mindtravel.reduction.search.SearchFailureCode
 import com.mindtravel.reduction.search.SearchProvider
 import com.mindtravel.reduction.search.SearchProviderBinding
@@ -132,7 +134,7 @@ private class DeepSeekSearchProvider(
 
     private fun isLoopback(host: String?): Boolean {
         val normalized = host?.trim('[', ']')?.lowercase() ?: return false
-        return normalized == "localhost" || normalized == "127.0.0.1" || normalized == "::1"
+        return normalized in LoopbackHosts.plain
     }
 
     private fun safe(message: String, secret: String?): String {

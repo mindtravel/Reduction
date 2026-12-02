@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.feature.article
 
+import com.mindtravel.reduction.cards.privacy.PublicCardPrivacy
+
 import com.sun.net.httpserver.HttpServer
 import org.junit.Assert.*
 import org.junit.Test

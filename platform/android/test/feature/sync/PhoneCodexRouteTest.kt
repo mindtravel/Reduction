@@ -1,12 +1,14 @@
 package com.mindtravel.reduction.feature.sync
 
+import com.mindtravel.reduction.logging.adapter.span
+
 import com.mindtravel.reduction.core.ApiException
 import com.mindtravel.reduction.core.CancelSignal
 import com.mindtravel.reduction.core.journal.JdbcLedger
 import com.mindtravel.reduction.hardware.pc.PcGateway
 import com.mindtravel.reduction.hardware.pc.PcInfo
 import com.mindtravel.reduction.hardware.pc.PcProfile
-import com.mindtravel.reduction.personal.BlobHash
+import com.mindtravel.reduction.runtime.materials.BlobHash
 import com.mindtravel.reduction.personal.PersonalStore
 import com.mindtravel.reduction.personal.SealedPersonalExchange
 import com.mindtravel.reduction.model.chat.ModelTransportResponse
@@ -51,12 +53,13 @@ class PhoneCodexRouteTest {
             beforeTransport?.invoke(command, cancellation)
             check(this.profile == profile && hostKey == "fixture-pinned")
             cancellation?.ensureActive()
-            if (command.contains("installation.json")) {
-                check(input.isEmpty());probes += "configured-port";return "9537"
-            }
             if (command.endsWith("/personal/health")) {
                 check(input.isEmpty());probes += command
-                val match = if (command.contains("127.0.0.1:9537/")) windowsMatches else directMatches
+                val match = if (command == windowsEndpoint.command(PhoneBackendRoute.HEALTH)) windowsMatches
+                else {
+                    check(command == PhoneBackendEndpoint.configured.command(PhoneBackendRoute.HEALTH))
+                    directMatches
+                }
                 return if (match) health.toString() else JSONObject(health.toString()).put("library","different-library").toString()
             }
             if (command.contains("/model/codex/responses")) {
@@ -73,9 +76,11 @@ class PhoneCodexRouteTest {
                     op.startsWith("api-") -> response.put("value",requireNotNull(apiReply)(packet))
                     op == "catalog" -> response.put("value",when (state) {
                         "ready" -> JSONObject().put("extensionScope", "fixture-extensions")
+                            .put("workspaceProtocol","superagent-assistant-v1").put("workspaceTools",org.json.JSONArray()).put("authorizationScope","fixture-authorization")
                             .put("extensions", org.json.JSONArray()).put("assistantQuestionScope", "fixture-questions")
                             .put("apiModels", JSONObject())
                         "ready-malformed" -> JSONObject().put("extensionScope", 42)
+                            .put("workspaceProtocol","superagent-assistant-v1").put("workspaceTools",org.json.JSONArray()).put("authorizationScope","fixture-authorization")
                             .put("extensions", org.json.JSONArray()).put("assistantQuestionScope", "fixture-questions")
                         "old" -> JSONObject().put("scope","fixture-bound-scope").put("tool",JSONObject().put("name","delegate_task"))
                         "disabled" -> JSONObject().put("scope","fixture-bound-scope").put("tool",JSONObject()).put("codexModels",false)
@@ -111,6 +116,10 @@ class PhoneCodexRouteTest {
         override fun send(profile: PcProfile,command: String,input: ByteArray): String = error("Unpinned")
         override fun watchUpdates(profile: PcProfile,manifestUrl: String,onLine: (String)->Unit): AutoCloseable = error("No network")
         override fun close() = Unit
+    }
+
+    private companion object {
+        val windowsEndpoint = PhoneBackendEndpoint(PhoneBackendEndpoint.configured.port, windows = true)
     }
 
     @Test fun connectionReadinessComesFromTheAuthenticatedCurrentCatalog() {
@@ -237,18 +246,21 @@ class PhoneCodexRouteTest {
     @Test fun onlyTheConfiguredDesktopWithThePairedLibraryGetsControlPackets() {
         val f = Fixture(temporary.newFolder()).apply { directMatches=false;windowsMatches=true }
         assertEquals("sealed-response",f.call())
-        assertEquals(3,f.probes.size)
-        assertTrue(f.sealedCalls.all { it.second.contains("curl.exe") && it.second.contains("127.0.0.1:9537/") })
+        val fixedPortProbes = listOf(PhoneBackendEndpoint.configured, windowsEndpoint).map { it.command(PhoneBackendRoute.HEALTH) }
+        assertEquals(fixedPortProbes, f.probes)
+        assertTrue(f.sealedCalls.all { it.second == windowsEndpoint.command(PhoneBackendRoute.CONTROL) })
         assertTrue(f.legacyCalls.isEmpty())
         val wrong = Fixture(temporary.newFolder()).apply { directMatches=false;windowsMatches=false }
         assertThrows(ApiException::class.java){ wrong.call() }
+        // The existing reconnect retry rechecks the same fixed entry before rejecting the other library.
+        assertEquals(fixedPortProbes + fixedPortProbes, wrong.probes)
         assertTrue(wrong.sealedCalls.isEmpty() && wrong.legacyCalls.isEmpty())
     }
 
     @Test fun phoneDiagnosticsLinkTheExactAuthenticatedTransportWithoutForwardingDiagnosticFields() {
         val f = Fixture(temporary.newFolder())
         val log = com.mindtravel.reduction.diagnostics.DiagnosticLog(temporary.newFolder())
-        val origin = log.context("phone-origin","conversation",JSONObject().put("conversationId","conversation-fixture")
+        val origin = log.span("phone-origin","conversation",JSONObject().put("conversationId","conversation-fixture")
             .put("originMessageId","phone-origin").put("requestId","local-model"))
         val request = JSONObject().put("model","gpt-6.2-astra")
         assertEquals("sealed-response",f.controller.codexResponse(f.profile,request.toString().toByteArray(),CancelSignal(),origin).body)
@@ -260,7 +272,7 @@ class PhoneCodexRouteTest {
         assertEquals("phone-origin",event.getJSONObject("businessRefs").getString("originMessageId"))
         val link = event.getJSONArray("links").getJSONObject(0)
         assertEquals(start.getString("id"),link.getString("transportRequestId"))
-        assertEquals(com.mindtravel.reduction.model.chat.DiagnosticModelData.requestDigest(request),link.getString("requestDigest"))
+        assertEquals(com.mindtravel.reduction.model.adapters.chat.DiagnosticModelData.requestDigest(request),link.getString("requestDigest"))
         assertEquals(setOf("protocol","operation","credential","id","request","responseFormat"),start.keys().asSequence().toSet())
         assertEquals(com.mindtravel.reduction.model.chat.ModelTransportResponse.FORMAT,start.getString("responseFormat"))
         val ended = events.single { it.getString("eventType")=="phone.transport.closed" }
@@ -297,7 +309,7 @@ class PhoneCodexRouteTest {
     }
 
     @Test fun sealedApiRouteResumesDroppedPollsWithoutForwardingPhoneSettings() {
-        val model = com.mindtravel.reduction.model.chat.PairedApiModel(com.mindtravel.reduction.model.chat.PairedModelRole.ASSISTANT,"dsh","fixture")
+        val model = com.mindtravel.reduction.runtime.chat.model.PairedApiModel(com.mindtravel.reduction.runtime.chat.model.PairedModelRole.ASSISTANT,"dsh","fixture")
         val f = Fixture(temporary.newFolder(),"reduction-sync")
         val offsets = mutableListOf<Int>()
         var started = ""
@@ -332,7 +344,7 @@ class PhoneCodexRouteTest {
         }
         assertEquals(beforeUi,f.sealedCalls.size)
         f.loseApiRead = true
-        val request = com.mindtravel.reduction.model.chat.ChatRequest("phone-secret","fixture",listOf(
+        val request = com.mindtravel.reduction.runtime.chat.model.ChatRequest("phone-secret","fixture",listOf(
             com.mindtravel.reduction.model.chat.ChatMessage(com.mindtravel.reduction.model.chat.Role.USER,"普通问句")),emptyList(),
             modelPlugin="dsh",apiBase="https://phone.invalid")
         val text = StringBuilder()

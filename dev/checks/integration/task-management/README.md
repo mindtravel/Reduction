@@ -23,13 +23,13 @@ node dev/checks/plugin/harness/agent-company/management.mjs --evidence <evidence
 
 ## JUnit 观察生产者
 
-新增测试位于 `plugin/harness/agent-company/jvm/test/management/`，使用真实临时 SQLite；
+新增测试位于 `tests/plugin/harness/legacy/host/management/`，使用真实临时 SQLite；
 `ManagementEvidenceExportTest` 把 CN 观察写到
 `-Dreduction.managementEvidence=<目录>/evidence.json`（未指定时写到系统临时目录并保留库文件）。
 它们尚未接入 Gradle 运行（主线程负责 Gradle）：
 
 ```sh
-./gradlew :plugin:harness:agent-company:jvm:test \
+./gradlew :plugin:harness:legacy:host:test \
   --tests '*ManagementQuestionBatchTest' \
   --tests '*ManagementCancellationFactsTest' \
   --tests '*ManagementCrashRecoveryTest' \

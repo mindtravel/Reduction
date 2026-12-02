@@ -1,0 +1,21 @@
+package com.mindtravel.reduction.desktop
+
+import com.mindtravel.reduction.platform.windows.WindowsWorkspaceCommandSupervisorFactory
+import com.mindtravel.reduction.platform.windows.WindowsDesktopPlatform
+import com.mindtravel.reduction.runtime.platform.DesktopPlatform
+
+import com.mindtravel.reduction.runtime.platform.WorkspaceSupervisorFactory
+import java.util.ServiceLoader
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WindowsPlatformDiscoveryTest {
+    @Test fun loadsOnlyWindowsProviders() {
+        val platform = ServiceLoader.load(DesktopPlatform::class.java).single()
+        assertEquals(WindowsDesktopPlatform::class.java, platform.javaClass)
+        assertTrue(platform.execution.nativeWorkspacePaths)
+        val supervisor = ServiceLoader.load(WorkspaceSupervisorFactory::class.java).single()
+        assertEquals(WindowsWorkspaceCommandSupervisorFactory::class.java, supervisor.javaClass)
+    }
+}

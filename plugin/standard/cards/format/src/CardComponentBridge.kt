@@ -19,6 +19,8 @@ object CardComponentBridge {
             }
             else -> CardComponents.apply(request).toString()
         }
+    } catch (error: CardTableProblem) {
+        JSONObject().put("error",error.message).put("errorCode",error.code).toString()
     } catch (error: IllegalArgumentException) {
         JSONObject().put("error", error.message ?: "CARD 组件无效").toString()
     } catch (error: JSONException) {

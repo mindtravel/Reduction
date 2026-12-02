@@ -1,6 +1,8 @@
 package com.mindtravel.reduction.feature.chat.model.tools
 
-import com.mindtravel.reduction.feature.chat.data.CardRepository
+import com.mindtravel.reduction.cards.library.tools.SearchCardsTool
+
+import com.mindtravel.reduction.cards.library.CardRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

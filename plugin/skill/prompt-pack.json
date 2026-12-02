@@ -31,13 +31,13 @@
     ]
   },
   "promptSources": {
-    "shared": "plugin/harness/agent-company/resources/prompts/shared.md",
-    "team/delivery": "plugin/harness/agent-company/resources/prompts/team/delivery.md",
-    "roles/staff": "plugin/harness/agent-company/resources/prompts/roles/staff.md",
-    "roles/reviewer": "plugin/harness/agent-company/resources/prompts/roles/reviewer.md",
-    "handoff/dispatch": "plugin/harness/agent-company/resources/prompts/handoff/dispatch.md",
-    "handoff/review": "plugin/harness/agent-company/resources/prompts/handoff/review.md",
-    "handoff/background": "plugin/harness/agent-company/resources/prompts/handoff/background.md"
+    "shared": "plugin/harness/legacy/node/resources/prompts/shared.md",
+    "team/delivery": "plugin/harness/legacy/node/resources/prompts/team/delivery.md",
+    "roles/staff": "plugin/harness/legacy/node/resources/prompts/roles/staff.md",
+    "roles/reviewer": "plugin/harness/legacy/node/resources/prompts/roles/reviewer.md",
+    "handoff/dispatch": "plugin/harness/legacy/node/resources/prompts/handoff/dispatch.md",
+    "handoff/review": "plugin/harness/legacy/node/resources/prompts/handoff/review.md",
+    "handoff/background": "plugin/harness/legacy/node/resources/prompts/handoff/background.md"
   },
   "workflowPrompts": [
     {
@@ -62,7 +62,7 @@
     },
     {
       "name": "delegate",
-      "source": "plugin/harness/agent-company/resources/prompts/workflow/delegate.txt"
+      "source": "plugin/harness/legacy/node/resources/prompts/workflow/delegate.txt"
     },
     {
       "name": "dictation",
@@ -70,39 +70,39 @@
     },
     {
       "name": "handoff",
-      "source": "plugin/harness/agent-company/resources/prompts/workflow/handoff.txt"
+      "source": "plugin/harness/legacy/node/resources/prompts/workflow/handoff.txt"
     },
     {
       "name": "organize",
-      "source": "plugin/harness/agent-company/resources/prompts/workflow/organize.txt"
+      "source": "plugin/harness/legacy/node/resources/prompts/workflow/organize.txt"
     },
     {
       "name": "personal-card",
-      "source": "plugin/harness/agent-company/resources/prompts/workflow/personal-card.txt"
+      "source": "plugin/harness/legacy/node/resources/prompts/workflow/personal-card.txt"
     },
     {
       "name": "plan",
-      "source": "plugin/harness/agent-company/resources/prompts/workflow/plan.txt"
+      "source": "plugin/harness/legacy/node/resources/prompts/workflow/plan.txt"
     },
     {
       "name": "question-wording",
-      "source": "plugin/harness/agent-company/resources/prompts/workflow/question-wording.txt"
+      "source": "plugin/harness/legacy/node/resources/prompts/workflow/question-wording.txt"
     },
     {
       "name": "read",
-      "source": "plugin/harness/agent-company/resources/prompts/workflow/read.txt"
+      "source": "plugin/harness/legacy/node/resources/prompts/workflow/read.txt"
     },
     {
       "name": "report",
-      "source": "plugin/harness/agent-company/resources/prompts/workflow/report.txt"
+      "source": "plugin/harness/legacy/node/resources/prompts/workflow/report.txt"
     },
     {
       "name": "staff-skills",
-      "source": "plugin/harness/agent-company/resources/prompts/workflow/staff-skills.txt"
+      "source": "plugin/harness/legacy/node/resources/prompts/workflow/staff-skills.txt"
     },
     {
       "name": "work",
-      "source": "plugin/harness/agent-company/resources/prompts/workflow/work.txt"
+      "source": "plugin/harness/legacy/node/resources/prompts/workflow/work.txt"
     }
   ]
 }

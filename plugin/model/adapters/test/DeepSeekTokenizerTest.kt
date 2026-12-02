@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.model.chat
 
+import com.mindtravel.reduction.model.adapters.chat.DeepSeekTokenizer
+
 import org.junit.Assert.assertArrayEquals
 import org.junit.Test
 

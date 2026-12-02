@@ -12,19 +12,22 @@ sourceSets.main { resources.setSrcDirs(listOf("resources/android/raw")) }
 base { archivesName.set("media") }
 
 dependencies {
-    api(project(":plugin:standard:settings"))
+    implementation(project(":logging:diagnostics"))
+    implementation(project(":logging:runtime-adapter"))
+    api(project(":runtime:config"))
     api(project(":runtime:api"))
-    api(project(":runtime:loading"))
     api(project(":plugin:model:adapters"))
-    api(project(":data"))
-    api(project(":logging:audit"))
+    implementation(project(":data"))
+    implementation(project(":logging:audit"))
     api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
     compileOnly("org.json:json:20240303")
     compileOnly("androidx.annotation:annotation-jvm:1.8.1")
 }
 
 // Fixed tests remain colocated with the production module after the source-root move.
-kotlin { sourceSets.named("test") { kotlin.setSrcDirs(listOf("test")) } }
+kotlin { sourceSets.named("test") {
+    kotlin.setSrcDirs(listOf("test", rootProject.file("tests/plugin/standard/voice")))
+} }
 sourceSets.test { resources.srcDir("test/resources") }
 dependencies {
     testImplementation("junit:junit:4.13.2")

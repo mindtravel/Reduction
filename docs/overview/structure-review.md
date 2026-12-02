@@ -27,7 +27,7 @@
 
 Windows 生产源码按 `host/`、`http/`、`capture/`、`pairing/`、`transport/` 归组，原有 `integrations/` 与 `replay/` 保持归属。对应测试仍在 `platform/windows/test` 下，按同类职责及跨模块合同分组。
 
-[Main.kt](../../platform/windows/src/Main.kt) 保留启动和装配入口，包括 `main` 与 `prepareDesktopSockets`。桌面对象装配、Shell、SSE 事件流、语音输出及 HTTP 路由、资源和桥接分发分别由职责文件承担。[桥接分发](../../platform/windows/src/http/DesktopBridge.kt) 仍接受同一组原生方法，检查器继续逐项核对方法名和参数类型。
+[Main.kt](../../app/desktop-host/src/DesktopEntry.kt) 保留启动和装配入口，包括 `main` 与 `prepareDesktopSockets`。桌面对象装配、Shell、SSE 事件流、语音输出及 HTTP 路由、资源和桥接分发分别由职责文件承担。[桥接分发](../../app/desktop-host/src/http/DesktopBridge.kt) 仍接受同一组原生方法，检查器继续逐项核对方法名和参数类型。
 
 `:platform:windows`、Kotlin 包名及 `MainKt` 启动身份保持；资源 URL、权限、取消和回调所有者继续由既有行为契约约束。目录归组不增加 Gradle 模块，也不把原生 `native/` 文件机械重排。
 
@@ -35,15 +35,15 @@ Windows 生产源码按 `host/`、`http/`、`capture/`、`pairing/`、`transport
 
 Company JVM 的 57 个平铺源文件归入 `chief/`、`workspace/`、`cards/`、`staff/`、`host/` 和现有 `integrations/`。原有 7 个 `integrations` 文件保留；64 个生产 Kotlin 文件的内容、包名及文件名均保持。六个外部服务适配只是在同一模块内归组，尚未实施 F04 的插件提取。
 
-[ChiefOffice](../../plugin/harness/agent-company/jvm/src/chief/ChiefOffice.kt) 归主管，[WorkspaceTools](../../plugin/harness/agent-company/jvm/src/workspace/WorkspaceTools.kt) 归工作区，[CardCommit](../../plugin/harness/agent-company/jvm/src/cards/CardCommit.kt) 归卡片提交，[CompanyPlatform](../../plugin/harness/agent-company/jvm/src/host/CompanyPlatform.kt) 归宿主端口。
+[ChiefOffice](../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt) 归主管，[WorkspaceTools](../../plugin/tool/workspace/src/workspace/WorkspaceTools.kt) 归工作区，[CardCommit](../../plugin/standard/cards/tools/src/CardCommit.kt) 归卡片提交，[CompanyPlatform](../../runtime/platform/src/CompanyPlatform.kt) 归宿主端口。
 
-模块仍为 `:plugin:harness:agent-company:jvm`，共享 Company 核心边界不变。该 JVM 子模块此前没有本地测试目录，跨模块测试继续在原所有者运行；没有为目录整齐复制工具循环、注册表或扩大 `internal` 可见性。
+模块仍为 `:app:workspace-tools`，共享 Company 核心边界不变。该 JVM 子模块此前没有本地测试目录，跨模块测试继续在原所有者运行；没有为目录整齐复制工具循环、注册表或扩大 `internal` 可见性。
 
 ### F04 · 边界明确后再做：外部服务适配逐步移入工具插件
 
 Company JVM 中还包含 GitHub 和 `integrations/` 下的外部服务适配，与 `plugin/tool` 的职责有交叉。建议先整理组内依赖，再决定哪些能力可以独立成工具插件。
 
-这不是直接搬文件即可完成的调整。[GitHubWrites](../../plugin/harness/agent-company/jvm/src/integrations/GitHubWrites.kt) 依赖卡片、公开导出回调和写入审批；[ManagedCardOperations](../../plugin/harness/agent-company/jvm/src/cards/ManagedCardOperations.kt) 还直接调用 `GitHubFeedbackCard`。需要先明确宿主端口、可见性、授权和回调所有者，再迁移服务适配。Company 保留编排职责，工具插件承接外部服务能力。
+这不是直接搬文件即可完成的调整。[GitHubWrites](../../plugin/tool/workspace/src/integrations/GitHubWrites.kt) 依赖卡片、公开导出回调和写入审批；[ManagedCardOperations](../../plugin/tool/workspace/src/host/cards/ManagedCardOperations.kt) 还直接调用 `GitHubFeedbackCard`。需要先明确宿主端口、可见性、授权和回调所有者，再迁移服务适配。Company 保留编排职责，工具插件承接外部服务能力。
 
 提取后必须从真实注册目录核对工具声明、参数校验、审批与执行回执，验证取消、撤权、失败与重试。不能通过放宽 `internal`、增加反向依赖或删除原反例来换取编译通过。
 
@@ -68,7 +68,7 @@ Company JVM 中还包含 GitHub 和 `integrations/` 下的外部服务适配，�
 下面展开 F01–F03 的目标目录与尚未实施的 F05；主入口和 Gradle 模块身份保持不变。
 
 ```text
-platform/windows/src/
+platform/desktop-common/src/
 ├─ Main.kt                  # 启动与装配
 ├─ host/
 ├─ http/
@@ -76,7 +76,7 @@ platform/windows/src/
 ├─ pairing/
 └─ transport/
 
-plugin/harness/agent-company/jvm/src/
+plugin/tool/workspace/src/
 ├─ chief/
 ├─ workspace/
 ├─ cards/
@@ -99,8 +99,8 @@ dev/verification/README.md  # 本轮已新增索引，历史材料原位保留
 - 根目录的 Gradle 配置、Wrapper 入口和 Android `local.properties` 有明确工具约定。`dev/build/gradle` 已集中构建逻辑与 Wrapper 文件，无需再次搬动这些入口。
 - `data/{storage,files,sync}/src` 是三个逻辑分组，由同一个 `:data` 模块编译；其中 storage 与 sync 共享 `PersonalStore` 事务及 `internal` 类型，files 提供文件、文本和录音基础能力。当前没有拆成三个构建模块的证据。目录分组与构建模块应分别说明。
 - `dev/checks/integration/application` 是依赖多个生产模块的跨模块测试工程，不是生产应用的副本。测试夹具和聚合职责合理。
-- `dev/maintenance/start-wsl.sh` 与 `platform/windows/start.sh` 分别处理环境／服务维护和平台启动，是分层调用，不是重复入口。
-- `runtime/assembly/src/model/chat` 承担网关与角色装配；真正的模型实现位于 `plugin/model/adapters`。以后可随相关改动改名为 `gateways`，属于低优先级导航优化。
+- `dev/maintenance/start-wsl.sh` 与 `platform/wsl/start.sh` 分别处理环境／服务维护和平台启动，是分层调用，不是重复入口。
+- `plugin/model/routing` 供 Android 与桌面装配会话、模型路由和诊断；各提供方的协议实现归 `plugin/model/adapters`。
 - `.gradle`、`.kotlin`、`build`、依赖缓存及历史验收不因“看起来不整齐”而清空。目录是否还被运行、回滚或文档引用，需要另行核对。
 
 ## 后续实施与本轮验收

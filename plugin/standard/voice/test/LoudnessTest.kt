@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.hardware.audio
 
+import com.mindtravel.reduction.standard.voice.audio.Loudness
+
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

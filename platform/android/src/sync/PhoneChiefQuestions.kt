@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.feature.sync
 
-import com.mindtravel.reduction.core.io.installFrom
-import com.mindtravel.reduction.personal.BlobHash
+import com.mindtravel.reduction.runtime.io.installFrom
+import com.mindtravel.reduction.runtime.materials.BlobHash
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

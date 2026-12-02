@@ -4,7 +4,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.diagnostics.Logs
 
 /**
  * The phone's audio output as a single 24 kHz stereo stream. Mono sound is sent to both

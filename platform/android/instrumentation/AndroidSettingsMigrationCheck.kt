@@ -7,8 +7,8 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.mindtravel.reduction.app.AndroidLedger
 import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.core.settings.LibrarySettings
-import com.mindtravel.reduction.feature.chat.data.CardRepository
+import com.mindtravel.reduction.settings.storage.LibrarySettings
+import com.mindtravel.reduction.cards.library.CardRepository
 import com.mindtravel.reduction.feature.settings.data.SettingsRepository
 import com.mindtravel.reduction.personal.PersonalStore
 import org.json.JSONArray

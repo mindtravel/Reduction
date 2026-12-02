@@ -23,35 +23,40 @@ export function writeLayoutControl(root) {
     'diagnostics/ConversationDiagnostics.kt': 'class ConversationDiagnostics { fun inspect(id: String) = id.isNotBlank() }',
   };
   for (const [name, body] of Object.entries(sources)) put(chat + name, 'package fixture.chat\n' + body);
-  put('plugin/harness/agent-company/jvm/src/delivery/TaskAnswerDelivery.kt',
+  put('plugin/harness/shared/src/TaskAnswerDelivery.kt',
     'package fixture.company\nclass TaskAnswerDelivery(private val orders: Orders) {\n' +
     ' fun resume() { orders.pendingDeliveries().forEach { deliver(it) } }\n' +
     ' fun deliver(answer: Answer) { if (answer.submit()) orders.finishDelivery(answer.version) }\n}');
-  put('platform/windows/src/host/Desktop.kt',
+  put('app/desktop-host/src/host/Desktop.kt',
     'package fixture.host\nimport fixture.company.TaskAnswerDelivery as Delivery\n' +
     'class Desktop(orders: Orders) { private val answers = Delivery(orders)\n fun resume() = answers.resume()\n}');
   put('plugin/standard/cards/src/model/PdfTranslation.kt',
-    'package com.mindtravel.reduction.feature.chat.model\nclass PdfTranslation { fun translate(text: String) = text.trim() }');
+    'package com.mindtravel.reduction.feature.cards.model\nclass PdfTranslation { fun translate(text: String) = text.trim() }');
   put('plugin/standard/cards/src/model/CardConflictReview.kt',
-    'package com.mindtravel.reduction.feature.chat.model\nfun reviewCardConflict(text: String) = text.trim()');
-  const assembly = {
+    'package com.mindtravel.reduction.feature.cards.model\nfun reviewCardConflict(text: String) = text.trim()');
+  const runtimeChat = {
     'chat/ChatSession.kt': 'class ChatSession { fun run() = Unit }',
     'chat/ChatEngine.kt': 'interface ChatEngine { fun run() }',
     'chat/ChatCallbacks.kt': 'interface ChatCallbacks { fun onToken(text: String) }',
-    'chat/ToolCallAccumulator.kt': 'class ToolCallAccumulator { fun append(text: String) = text }',
     'tools/ToolRegistry.kt': 'class ToolRegistry { fun names() = emptyList<String>() }',
     'tools/LongResults.kt': 'object LongResults { fun keep(text: String) = text }',
     'model/chat/ChatGateway.kt': 'interface ChatGateway { fun stream(request: ChatRequest) }',
     'model/chat/ChatModel.kt': 'data class ChatRequest(val text: String)',
   };
-  for (const [name, body] of Object.entries(assembly)) put('runtime/assembly/src/' + name,
-    'package com.mindtravel.reduction.model.chat\n' + body);
-  put('runtime/assembly/build.gradle.kts', 'plugins { kotlin("jvm") }\ndependencies { api(project(":runtime:api")) }');
+  for (const [name, body] of Object.entries(runtimeChat)) {
+    const scope = name.startsWith('model/') ? '.model' : name.startsWith('tools/') ? '.tools' : '';
+    put('runtime/chat/src/' + name, 'package com.mindtravel.reduction.runtime.chat' + scope + '\n' + body);
+  }
+  put('runtime/lifecycle/src/loop/ToolCallAccumulator.kt',
+    'package com.mindtravel.reduction.harness.loop\nclass ToolCallAccumulator { fun append(text: String) = text }');
+  put('runtime/chat/build.gradle.kts', 'plugins { kotlin("jvm") }\ndependencies { api(project(":runtime:api")) }');
+  put('plugin/harness/legacy/host/build.gradle.kts', 'plugins { kotlin("jvm") }\ndependencies { api(project(":runtime:api")) }');
+  put('app/assembly/build.gradle.kts', 'plugins { kotlin("jvm") }\ndependencies { api(project(":runtime:api")) }');
   put('data/build.gradle.kts', 'plugins { kotlin("jvm") }\nkotlin {\n' +
     ' sourceSets.named("main") { kotlin.setSrcDirs(listOf("storage/src", "files/src", "sync/src")) }\n}');
   for (const name of ['storage', 'files', 'sync']) put('data/' + name + '/src/Entry.kt',
     'package fixture.' + name + '\nclass Entry { fun value() = 1 }');
-  put('plugin/standard/voice/src/Speech.kt', 'package com.mindtravel.reduction.feature.voice\nclass SpeechController { fun speak(text: String) = Unit }');
+  put('plugin/standard/voice/src/Speech.kt', 'package com.mindtravel.reduction.standard.voice\nclass SpeechController { fun speak(text: String) = Unit }');
   put('plugin/standard/ui/src/View.kt', 'package fixture.ui\nclass View { fun show() = Unit }');
   return root;
 }

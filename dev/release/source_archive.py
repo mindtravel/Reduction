@@ -44,6 +44,7 @@ ROOT_FILES = {
     "docs/shared/diagnostics/README.md",
     "docs/shared/personal/card-role-access.md", "docs/overview/task-result-delivery.md", "docs/plugin/harness/opencode.md",
     "docs/plugin/standard/chat/chat-composer.md", "docs/plugin/standard/chat/chat-stream-recovery.md",
+    "docs/plugin/standard/chat/attachments.md",
     "docs/plugin/standard/chat/chat-input-performance.md",
     "docs/plugin/standard/voice/gpt-realtime.md",
     "docs/plugin/harness/tool-access.md",
@@ -57,6 +58,19 @@ ROOT_FILES = {
     "docs/data/storage/card-management.md",
     "docs/plugin/standard/cards/card-lookup.md", "docs/plugin/standard/cards/format/copy-selection.md",
     "docs/logging/diagnostics/README.md", "docs/plugin/harness/agent-company/card-role-access.md",
+    "docs/plugin/harness/agent-company/superagent-kotlin-core.md",
+    "docs/plugin/harness/agent-company/superagent-sessions.md",
+    "docs/plugin/harness/agent-company/superagent-runtime.md",
+    "docs/plugin/harness/agent-company/superagent-management-api.md",
+    "docs/plugin/harness/agent-company/superagent-management.md",
+    "docs/plugin/standard/tasks/superagent-management.md",
+    "docs/plugin/standard/tasks/superagent-workspace-ui.md",
+    "docs/plugin/harness/agent-company/superagent-desktop-host.md",
+    "docs/plugin/harness/agent-company/superagent-conversation-delivery.md",
+    "docs/plugin/harness/agent-company/superagent-assistant-tools.md",
+    "docs/plugin/harness/agent-company/superagent-tools.md",
+    "docs/platform/windows/superagent-workspaces.md",
+    "docs/platform/android/assistant-workspaces.md",
     "docs/platform/android/update.md", "docs/platform/windows/microphone.md", "docs/platform/windows/pen-annotation.md",
     "docs/overview/task-originals.md", "docs/device/android/update.md", "docs/device/windows/pen-annotation.md",
     "docs/device/windows/microphone.md",
@@ -75,13 +89,14 @@ ROOT_FILES = {
     "device/android/build.gradle.kts", "device/android/lint-baseline.xml", "device/windows/build.gradle.kts", "device/windows/chief/build.gradle.kts",
     "dev/checks/package.json", "dev/checks/package-lock.json",
 }
-SOURCE_DIRS = (
+APP_MODULE_DIRS = ("app/assembly/", "app/desktop-host/", "app/superagent/")
+SOURCE_DIRS = APP_MODULE_DIRS + (
     "device/android/src/", "buildSrc/src/", "gradle/wrapper/", "config/", "plugin/core/src/",
     "shared/web/", "shared/card/libs/", "device/windows/src/", "device/windows/chief/src/",
     "device/windows/card/", "device/windows/public-sync/", "plugin/prompt/", "plugin/skill/",
-    "plugin/harness/", "plugin/tool/", "dev/checks/", "dev/fixtures/", "dev/build/", "dev/release/",
+    "plugin/harness/", "plugin/tool/", "dev/checks/", "dev/fixtures/", "dev/build/", "dev/release/", "tests/",
     "dev/maintenance/", "dev/docs-site/",
-    "platform/android/", "platform/windows/", "platform/apple/",
+    "platform/android/", "platform/windows/", "platform/wsl/", "platform/desktop-common/", "platform/apple/",
     "runtime/", "data/", "logging/", "plugin/standard/", "plugin/model/", "plugin/device/", "plugin/skin/",
 )
 SKIP_DIRS = {
@@ -103,6 +118,9 @@ def safe_name(name):
 
 def selected(name):
     require(safe_name(name), "Invalid Git input path")
+    if name in (".gitattributes", "dev/build/superagent-client/.gitattributes",
+                "plugin/harness/superagent/panel/ui/.gitattributes"):
+        return True  # Preserve the panel's pinned source bytes and checkout rules.
     p = PurePosixPath(name)
     # A mirrored build-tool test directory is source, while its nested build outputs are not.
     workflow = p.parent == PurePosixPath(".github/workflows") and p.suffix in {".yml", ".yaml"}
@@ -110,6 +128,10 @@ def selected(name):
         source_parts = p.parts[4:]
     elif p.parts[:3] == ("dev", "checks", "runtime"):
         source_parts = p.parts[3:]
+    elif p.parts[:4] == ("plugin", "harness", "superagent", "runtime"):
+        source_parts = p.parts[4:]
+    elif p.parts[:5] == ("tests", "plugin", "harness", "superagent", "runtime"):
+        source_parts = p.parts[5:]
     elif re.fullmatch(r"runtime/[^/]+/(?:[^/]*\.gradle\.kts|(?:src|resources|test)/.+)", name):
         # The top-level runtime namespace is production source, not a user runtime-data directory.
         source_parts = p.parts[1:]
@@ -137,6 +159,9 @@ def selected(name):
         return True
     if p.parts[:2] == ("device", "windows") and len(p.parts) == 3:
         return p.suffix in {".ps1", ".sh", ".cmd", ".cs", ".py", ".ico", ".lock", ".json"}
+    # settings.gradle.kts discovers app modules by their build files.
+    if re.fullmatch(r"app/[^/]+/(?:(?:build\.gradle(?:\.kts)?)|(?:src|resources|test)/.+)", name):
+        return True
     return name.startswith(SOURCE_DIRS)
 
 
@@ -202,7 +227,7 @@ def inventory(repo):
                 continue
             item = read(name)
             if item is not None:
-                require(not standard or not name.startswith(retired_roots),
+                require(not standard or name.startswith(APP_MODULE_DIRS) or not name.startswith(retired_roots),
                         f"Retired production source still exists beside the standard layout: {name}")
                 data, mode = item
                 records[name] = [hashlib.sha256(data).hexdigest(), mode]

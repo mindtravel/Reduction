@@ -11,19 +11,11 @@ sourceSets.main { resources.setSrcDirs(listOf("resources")) }
 base { archivesName.set("application") }
 
 dependencies {
+    implementation(project(":logging:diagnostics"))
+    implementation(project(":logging:runtime-adapter"))
     api(project(":runtime:api"))
-    api(project(":runtime:lifecycle"))
-    api(project(":data"))
 
     compileOnly("org.json:json:20240303")
     compileOnly("androidx.annotation:annotation-jvm:1.8.1")
 }
 
-val bundleModelCatalog by tasks.registering(Sync::class) {
-    from(rootProject.layout.projectDirectory.dir("dev/release/config")) {
-        include("model-plugins.json")
-        into("release")
-    }
-    into(layout.buildDirectory.dir("generated/releaseResources"))
-}
-sourceSets.main { resources.srcDir(bundleModelCatalog) }

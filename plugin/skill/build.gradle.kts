@@ -12,6 +12,11 @@ kotlin {
             kotlin.srcDir(tasks.named("generatePromptPack"))
         }
         jvmMain {
+            dependencies {
+                implementation(project(":runtime:api"))
+                implementation(project(":runtime:permissions"))
+                compileOnly("org.json:json:20240303")
+            }
             kotlin.setSrcDirs(listOf("src/jvm"))
             resources.setSrcDirs(listOf("resources"))
             resources.srcDir(tasks.named("bundleWorkflowDefaults"))

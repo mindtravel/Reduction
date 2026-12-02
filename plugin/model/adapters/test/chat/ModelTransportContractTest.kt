@@ -1,5 +1,8 @@
 package com.mindtravel.reduction.model.chat
 
+import com.mindtravel.reduction.model.adapters.chat.CodexModelSession
+import com.mindtravel.reduction.model.adapters.chat.GptDotModelSession
+
 import com.mindtravel.reduction.core.CancelSignal
 import com.mindtravel.reduction.core.HttpStatusException
 import com.mindtravel.reduction.core.NetworkException

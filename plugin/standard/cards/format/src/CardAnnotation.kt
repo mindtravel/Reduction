@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.feature.chat.data
+package com.mindtravel.reduction.card
 
 import org.jsoup.parser.Parser
 import org.jsoup.nodes.TextNode

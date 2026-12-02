@@ -9,7 +9,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import com.mindtravel.reduction.BuildConfig
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.diagnostics.Logs
 import com.mindtravel.reduction.feature.settings.data.SettingsRepository
 import com.mindtravel.reduction.ui.activity.MainActivity
 import org.json.JSONObject

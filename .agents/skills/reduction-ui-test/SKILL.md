@@ -79,4 +79,4 @@ npm run test:frontend --prefix dev/checks
 
 修改这条回归时，可另选空目录执行 `npm run test:frontend --prefix dev/checks -- --reject-move`。这个负向用例应返回非零，并留下 `rejectedMoves` 大于零的失败报告和现场截图。
 
-扩展场景时，在 [卡片交互用例](../../../dev/checks/platform/windows/card-lifecycle-ui.mjs) 或同目录的相关用例里写用户动作与断言。借助宿主接口准备合成数据和读回结果，点击、触摸、输入及导航在页面上执行。复用 [运行器](../../../dev/checks/integration/frontend-journey.mjs) 记录步骤、隔离数据并关闭宿主。CI 和内部构建调用同一 npm 命令。
+扩展场景时，在 [卡片交互用例](../../../dev/checks/platform/desktop-common/card-lifecycle-ui.mjs) 或同目录的相关用例里写用户动作与断言。借助宿主接口准备合成数据和读回结果，点击、触摸、输入及导航在页面上执行。复用 [运行器](../../../dev/checks/integration/frontend-journey.mjs) 记录步骤、隔离数据并关闭宿主。CI 和内部构建调用同一 npm 命令。

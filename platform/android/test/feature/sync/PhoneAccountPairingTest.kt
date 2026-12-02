@@ -1,11 +1,15 @@
 package com.mindtravel.reduction.feature.sync
 
+import com.mindtravel.reduction.runtime.materials.Card
+import com.mindtravel.reduction.runtime.materials.BlobHash
+import com.mindtravel.reduction.runtime.materials.CardId
+
 import android.content.SharedPreferences
 import com.mindtravel.reduction.core.CancelSignal
 import com.mindtravel.reduction.core.account.*
 import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.core.journal.LedgerConnection
-import com.mindtravel.reduction.core.journal.LedgerSql
+import com.mindtravel.reduction.runtime.storage.LedgerConnection
+import com.mindtravel.reduction.runtime.storage.LedgerSql
 import com.mindtravel.reduction.core.settings.AppSettings
 import com.mindtravel.reduction.core.settings.SettingsGateway
 import com.mindtravel.reduction.hardware.pc.*

@@ -1,0 +1,271 @@
+package com.mindtravel.reduction.app.desktop
+
+import com.mindtravel.reduction.logging.adapter.span
+
+import com.mindtravel.reduction.core.tool.CompanyToolCatalog
+
+import com.mindtravel.reduction.core.tool.CompanyToolPlugins
+
+import com.mindtravel.reduction.runtime.workspace.objects
+
+import com.mindtravel.reduction.workspace.tools.*
+
+import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.core.settings.AppSettings
+import com.mindtravel.reduction.runtime.permissions.grants.WorkflowPolicy
+import com.mindtravel.reduction.runtime.permissions.grants.WorkflowRole
+import com.mindtravel.reduction.search.github.PublicRepositoryTool
+import com.mindtravel.reduction.core.tool.ChatTool
+import com.mindtravel.reduction.core.tool.ChatToolProvider
+import com.mindtravel.reduction.core.tool.ToolExecution
+import com.mindtravel.reduction.core.tool.ToolProblem
+import com.mindtravel.reduction.app.desktop.integrations.writePrivateText
+import com.mindtravel.reduction.harness.prompts.PromptPack
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.nio.file.Files
+import java.util.ServiceLoader
+
+/** Install-wide tool switches and selections for exclusive plugin groups. */
+internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> com.mindtravel.reduction.core.tool.ToolEndpoint =
+    { com.mindtravel.reduction.core.tool.ToolEndpoint("", "") }) : CompanyToolPlugins {
+    override val packages = com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages(configDir)
+    private val file = File(configDir, "tool-plugins.json")
+    private val configurationReceipts=com.mindtravel.reduction.runtime.loading.settings.PluginConfigurationReceipts(configDir,"native-plugin-overrides")
+    init { if(File(configDir,"plugin-configuration-receipts/v1/native-plugin-overrides").isDirectory) nativeConfigurationLock {
+        configurationReceipts.recover { if(file.isFile)file.readBytes() else null }
+    } }
+
+    /** One assembly path; the paired transport does not expose local classpath tools. */
+    fun assistantTools(exposure: AssistantToolExposure): AssistantToolBinding {
+        val installed = packages.installed().filter { it.kind == "tool" }
+        val entries = if (exposure == AssistantToolExposure.PAIRED_PHONE) installed.sortedBy { it.id } else installed
+        val tools = packages.tools(entries) + if (exposure == AssistantToolExposure.LOCAL) nativeTools() else emptyList()
+        return AssistantToolBinding(tools, entries.map { it.id to it.epoch })
+    }
+
+    /** Stores switches changed from their defaults. All plugins in older installations defaulted on. */
+    private fun overrides(): Set<String> {
+        if (Files.notExists(file.toPath())) return emptySet()
+        val values = JSONArray(file.readText())
+        return (0 until values.length()).map { values.getString(it) }.toSet()
+    }
+
+    fun bindLibrary(settings: com.mindtravel.reduction.settings.storage.LibrarySettings) {
+        packages.bindLibrary(settings)
+        settings.drainConfigurationDiagnostics()
+    }
+    fun configurationEvidence(request: JSONObject): JSONObject {
+        val local=com.mindtravel.reduction.runtime.loading.settings.PluginConfigurationReceipts.businessEvidence(file.parentFile,request)
+        return if(local.optBoolean("verified"))local else packages.preferences?.configurationEvidence(request) ?: local
+    }
+    @Synchronized fun publicCardPrivacy(): String = checkNotNull(packages.selected("public-card",defaults["public-card"]))
+
+    fun broadcastGazeBinding(): Pair<String,String> = runCatching { gazeBinding() }.getOrElse {
+        com.mindtravel.reduction.diagnostics.Logs.add("无法核对眼动提供方，已停止采集")
+        "" to ""
+    }
+    fun gazeBinding(): Pair<String,String> {
+        val provider = packages.active("gaze")
+        if (provider != null) return provider.id to provider.epoch
+        val selected = packages.selected("gaze",defaults["gaze"])
+        return selected.orEmpty().takeIf { plugins[it]?.optString("exclusiveGroup") == "gaze" }.orEmpty() to ""
+    }
+
+    private fun enabled(id: String, overrides: Set<String>): Boolean {
+        if (!installed(id)) return false
+        if (plugins.getValue(id).optBoolean("builtIn")) return true
+        val defaultOn = !plugins.getValue(id).optBoolean("optIn")
+        return if (id in overrides) !defaultOn else defaultOn
+    }
+
+    override fun permits(tool: String): Boolean = owner[tool]?.let { enabled(it, overrides()) } ?: true
+
+    private fun annotationEnabled(switches: Set<String>) = enabled("pen-input", switches) && enabled("pen-annotation", switches)
+
+    fun annotationAccess(): PenAnnotationAccess {
+        val switches = overrides()
+        val enabled = annotationEnabled(switches)
+        return PenAnnotationAccess(enabled, enabled && PEN_AUTO_START in switches)
+    }
+
+    fun annotationAvailable(): Boolean = annotationEnabled(overrides())
+
+    private fun saveOverrides(switches: Set<String>) = nativeConfigurationLock {
+        val state=JSONObject().put("overrides",JSONArray(switches.sorted()))
+        val observed=com.mindtravel.reduction.runtime.loading.settings.PluginDiagnostics.configuration(
+            com.mindtravel.reduction.diagnostics.DiagnosticLog.current,"native-plugin-overrides","native_overrides",state)
+        val text=state.getJSONArray("overrides").toString()
+        try { configurationReceipts.write(observed,"native_overrides",text.toByteArray(Charsets.UTF_8),state,
+            read={if(file.isFile)file.readBytes() else null}) { writePrivateText(file.toPath(),text) } }
+        catch(failure:Throwable) { if(!observed.pendingRegistered)observed.configurationFailed("native_overrides",failure);throw failure }
+    }
+    private fun <T> nativeConfigurationLock(work: () -> T): T = synchronized(nativeReceiptLock) {
+        file.parentFile.mkdirs()
+        java.io.RandomAccessFile(File(file.parentFile,"native-plugin-settings.lock"),"rw").use { owner -> owner.channel.lock().use { work() } }
+    }
+
+    fun annotationInstructions(): String {
+        check(annotationAvailable()) { "请在设置 → 插件中启用「屏幕圈画输入」和「圈画批注」" }
+        return PromptPack.resource(plugins.getValue("pen-annotation").getString("resource")).body.also {
+            check(it.isNotBlank()) { "圈画批注技能的指令为空" }
+        }
+    }
+
+    fun nativeTools(): List<ChatTool> {
+        return providers.values.filter { plugins[it.id]?.optBoolean("classpathProvider") == true }.flatMap { provider ->
+            val tools = if (provider.id == "mika-phone" && provider is com.mindtravel.reduction.core.tool.EndpointToolProvider)
+                provider.toolsWithEndpoint(readMikaEndpoint) else provider.tools()
+            val declared = plugins.getValue(provider.id).getJSONArray("tools")
+            require(tools.map { it.spec.name }.sorted() == (0 until declared.length()).map(declared::getString).sorted()) {
+                "插件工具声明与目录不一致：" + provider.id
+            }
+            tools.map(::guard)
+        }
+    }
+
+    override fun registerNativeTools(catalog: CompanyToolCatalog) {
+        for (tool in nativeTools()) {
+            val name = tool.spec.name
+            val provider = providers.getValue(owner.getValue(name))
+            catalog.registerHostedTool(tool, provider.id, provider.repeatable(name)) { permits(name) }
+        }
+    }
+
+    /** Native workers retain their tool list for a turn. Honour a switch changed during that turn. */
+    fun guard(tool: ChatTool): ChatTool {
+        val name = tool.spec.name
+        require(name in owner)
+        fun checkEnabled() {
+            if (!permits(name)) throw ToolProblem("permission", "插件已停用：" + owner.getValue(name))
+        }
+        return object : ChatTool by tool, com.mindtravel.reduction.core.tool.DiagnosticChatTool {
+            override val diagnosticPluginId=owner.getValue(name)
+            override fun execute(argumentsJson: String) = executeWithOutcome(argumentsJson).text
+            override fun executeWithOutcome(argumentsJson: String): ToolExecution = perform(argumentsJson,null)
+            override fun executeWithDiagnostic(argumentsJson: String, diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan): ToolExecution = perform(argumentsJson,diagnostic)
+            private fun perform(argumentsJson: String, diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan?): ToolExecution {
+                val pluginId=owner.getValue(name)
+                val generation=com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages.digest(plugins.getValue(pluginId))
+                val observed=com.mindtravel.reduction.runtime.loading.settings.PluginDiagnostics.runtime(
+                    com.mindtravel.reduction.diagnostics.DiagnosticLog.current,pluginId,generation,argumentsJson,parent=diagnostic)
+                try {
+                checkEnabled()
+                return tool.executeWithOutcome(argumentsJson).also { checkEnabled(); observed.runtimeReturned(it.text,it.status.name.lowercase()) }
+                } catch(failure: Throwable) { observed.runtimeFailed(failure); throw failure }
+            }
+        }
+    }
+
+    @Synchronized fun settings(input: JSONObject): JSONObject {
+        val observed=if(input.length()>0) com.mindtravel.reduction.diagnostics.DiagnosticLog.current?.span(
+            "plugin-settings-"+java.util.UUID.randomUUID(),"plugin.settings.route") else null
+        observed?.event("trace.started",JSONObject().put("profile","system").put("profileVersion",2)
+            .put("conditions",JSONObject().put("uiSubscribed",false).put("remoteExpected",false)))
+        observed?.event("plugin.settings.requested",JSONObject().put("input",input))
+        return try {
+            val result=settingsState(input)
+            observed?.event("plugin.settings.returned",JSONObject().put("result",result),"returned")
+            result
+        } catch(failure: Throwable) { observed?.failure("plugin.settings.failed",failure); throw failure }
+    }
+
+    private fun settingsState(input: JSONObject): JSONObject {
+        val overrides = overrides().toMutableSet()
+        if (input.has("autoStart")) {
+            require(input.keySet() == setOf("id","autoStart") && input.get("id") == "pen-input" && input.get("autoStart") is Boolean)
+            if (input.getBoolean("autoStart")) {
+                require(annotationEnabled(overrides)) { "请先启用「屏幕圈画输入」和「圈画批注」" }
+                overrides.add(PEN_AUTO_START)
+            } else overrides.remove(PEN_AUTO_START)
+            saveOverrides(overrides)
+        } else if (input.optString("id") == "builtin-harness") {
+            require(input.keySet() == setOf("id","enabled") && input.get("enabled") == true)
+            packages.preferences?.select("harness","builtin")
+            packages.clearGroup("harness")
+        } else if (input.has("action") || input.optString("id").startsWith("ext-")) {
+            packages.manage(input,::supports)
+        } else if (input.length() > 0) {
+            require(input.keySet() == setOf("id", "enabled") && input.get("enabled") is Boolean)
+            val id = input.getString("id")
+            val plugin = requireNotNull(plugins[id]) { "未知插件" }
+            require(!plugin.optBoolean("builtIn")) { "基础插件随应用启用" }
+            require(installed(id)) { "插件包尚未安装：$id" }
+            val group = plugin.optString("exclusiveGroup")
+            val enabled = input.getBoolean("enabled")
+            if (group.isNotEmpty()) {
+                require(enabled || group !in defaults) { "请选择一项公开导出隐私规则" }
+                val current = packages.selected(group,defaults[group])
+                if (enabled && packages.active(group) != null) packages.clearGroup(group)
+                if (enabled || current == id) packages.preferences?.select(group,if (enabled) id else null)
+            } else {
+                val defaultOn = !plugin.optBoolean("optIn")
+                if (enabled == defaultOn) overrides.remove(id) else overrides.add(id)
+                if (!enabled && (id == "pen-input" || id == "pen-annotation")) overrides.remove(PEN_AUTO_START)
+                saveOverrides(overrides)
+            }
+        }
+        val installedPackages = packages.summaries(::supports)
+        return JSONObject().put("plugins", JSONArray(plugins.filterKeys(::installed).map { (id, item) ->
+            val group = item.optString("exclusiveGroup")
+            val enabled = if (group.isEmpty()) enabled(id, overrides) else packages.selected(group,defaults[group]) == id
+            JSONObject(item.toString()).put("enabled", enabled).apply {
+                if (id == "pen-input") put("autoStart", PEN_AUTO_START in overrides && annotationEnabled(overrides))
+            }
+        } + installedPackages + if (installedPackages.any { it.optString("kind") == "harness" } || packages.preferences?.selection("harness")?.startsWith("ext-") == true) {
+            listOf(JSONObject().put("id","builtin-harness").put("kind","harness").put("name","内置 Harness")
+                .put("mark","H").put("description","使用内置模型与工具循环执行工作区节点。")
+                .put("exclusiveGroup","harness").put("tools",JSONArray()).put("requiredSelection",true)
+                .put("enabled", packages.selected("harness","builtin") == "builtin"))
+        } else emptyList()))
+    }
+
+    private fun supports(manifest: JSONObject) = manifest.getJSONObject("provider").optString("type") !in setOf("microphone","reminder")
+
+    companion object {
+        private val nativeReceiptLock=Any()
+        // A local opt-in stored atomically with the two plugin switches. Older settings have no entry.
+        private const val PEN_AUTO_START = "pen-input:m6-auto-start"
+
+        private fun installed(id: String) = !plugins.getValue(id).optBoolean("classpathProvider") || id in providers
+        private val providers by lazy {
+            buildMap {
+                for (provider in ServiceLoader.load(ChatToolProvider::class.java, ToolPlugins::class.java.classLoader)) {
+                    require(put(provider.id, provider) == null) { "重复的工具提供方：" + provider.id }
+                }
+            }
+        }
+        private val plugins by lazy {
+            buildMap {
+                for (kind in listOf("tool", "device", "skill", "privacy", "harness")) {
+                    val catalog = JSONArray(checkNotNull(ToolPlugins::class.java.getResourceAsStream("/plugins/$kind-catalog.json"))
+                        .bufferedReader(Charsets.UTF_8).use { it.readText() })
+                    for (item in catalog.objects()) {
+                        val id = item.getString("id")
+                        require(put(id, item.put("kind",kind).put("tools",item.optJSONArray("tools") ?: JSONArray())) == null) {
+                            "重复插件：$id"
+                        }
+                    }
+                }
+            }
+        }
+        private val defaults by lazy {
+            buildMap {
+                for ((id, plugin) in plugins) {
+                    if (!plugin.optBoolean("default")) continue
+                    val group = plugin.getString("exclusiveGroup")
+                    require(group.isNotBlank() && put(group, id) == null) { "插件默认组选项无效：$group" }
+                }
+            }
+        }
+        private val owner by lazy {
+            buildMap<String, String> {
+                for ((id, plugin) in plugins) {
+                    val tools = plugin.getJSONArray("tools")
+                    for (index in 0 until tools.length()) require(put(tools.getString(index), id) == null)
+                }
+            }
+        }
+    }
+}

@@ -6,9 +6,9 @@ import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
-import com.mindtravel.reduction.core.card.CardExportSource
-import com.mindtravel.reduction.core.card.PublicExportSnapshot
-import com.mindtravel.reduction.feature.chat.data.CardRepository
+import com.mindtravel.reduction.cards.privacy.CardExportSource
+import com.mindtravel.reduction.cards.privacy.PublicExportSnapshot
+import com.mindtravel.reduction.cards.library.CardRepository
 import com.mindtravel.reduction.hardware.web.CardExport
 import org.json.JSONArray
 import org.json.JSONObject

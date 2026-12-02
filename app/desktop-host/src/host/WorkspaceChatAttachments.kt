@@ -1,0 +1,56 @@
+package com.mindtravel.reduction.app.desktop
+
+import com.mindtravel.reduction.runtime.workspace.TaskOriginals
+
+import com.mindtravel.reduction.core.workflow.ChiefAttachment
+import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.core.workflow.WorkspaceAttachmentCapture
+import com.mindtravel.reduction.personal.MessageId
+import com.mindtravel.reduction.personal.PersonalStore
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.OutputStream
+import java.nio.file.Files
+
+/** The host binds the whole saved message, never a model-selected attachment or library path. */
+class WorkspaceChatAttachments(private val store: PersonalStore) : WorkspaceAttachmentCapture {
+    override fun capture(origin: ChiefDispatchOrigin, objects: File, checkAccess: () -> Unit): JSONArray {
+        fun current() = requireNotNull(store.transaction { message(MessageId(origin.messageId)) }) {
+            "消息原件尚未同步或已经删除，请同步后重试"
+        }.also { message ->
+            require(message.role == "user" && message.at == origin.at) { "附件来源不是本次用户消息" }
+            val actual = message.attachments.map { ChiefAttachment(it.id.value,it.filename,it.mediaType,it.content.value) }
+            require(actual == origin.attachments) { "消息附件清单已变化，请重新交办" }
+        }
+        checkAccess()
+        val message = current()
+        Files.createDirectories(objects.toPath())
+        var total = 0L
+        val frozen = JSONArray()
+        for ((index, ref) in message.attachments.withIndex()) {
+            checkAccess()
+            val descriptor = origin.attachments[index]
+            val temp = Files.createTempFile(objects.toPath(),".chat-attachment-",".tmp")
+            try {
+                Files.newOutputStream(temp).use { file ->
+                    val limited = object : OutputStream() {
+                        override fun write(value: Int) { write(byteArrayOf(value.toByte()),0,1) }
+                        override fun write(bytes: ByteArray, offset: Int, length: Int) {
+                            checkAccess()
+                            require(length.toLong() <= ChiefAttachment.MAX_BYTES - total) { "消息原件合计最多 100 MiB" }
+                            file.write(bytes,offset,length)
+                            total += length
+                        }
+                    }
+                    store.copyOriginal(ref.content,limited)
+                }
+                checkAccess()
+                frozen.put(TaskOriginals.captureAttachment(objects,origin,descriptor,temp.toFile()))
+            } finally { Files.deleteIfExists(temp) }
+        }
+        current()
+        checkAccess()
+        return frozen
+    }
+}

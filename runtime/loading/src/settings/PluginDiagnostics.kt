@@ -1,13 +1,15 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.runtime.loading.settings
 
-import com.mindtravel.reduction.diagnostics.DiagnosticContext
+import com.mindtravel.reduction.logging.adapter.span
+
+import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.diagnostics.DiagnosticLog
 import org.json.JSONObject
 import org.json.JSONArray
 import java.util.UUID
 
 /** Configuration commits and actual invocation results are different observations. */
-class PluginDiagnostics private constructor(val context: DiagnosticContext?, private val identity: String, private val generation: String,
+class PluginDiagnostics private constructor(val context: DiagnosticSpan?, private val identity: String, private val generation: String,
     private val runtimeScope: String = "synchronous_tool_invocation") {
     val operationId get()=generation
     var pendingRegistered=false
@@ -37,7 +39,7 @@ class PluginDiagnostics private constructor(val context: DiagnosticContext?, pri
     companion object {
         fun configuration(log: DiagnosticLog?, identity: String, action: String, input: JSONObject): PluginDiagnostics {
             val id=UUID.randomUUID().toString()
-            val trace=log?.context("plugin-config-$id","plugin.configuration",JSONObject().put("pluginId",identity).put("operationId",id))
+            val trace=log?.span("plugin-config-$id","plugin.configuration",JSONObject().put("pluginId",identity).put("operationId",id))
             val observer=PluginDiagnostics(trace,identity,id)
             if(trace!=null && log!=null) {
                 observer.requests.put(trace.prepare("trace.started",JSONObject().put("profile","plugin_configuration").put("profileVersion",2)
@@ -49,15 +51,15 @@ class PluginDiagnostics private constructor(val context: DiagnosticContext?, pri
         }
         internal fun restore(log: DiagnosticLog, metadata: JSONObject): PluginDiagnostics {
             val id=metadata.getString("operationId")
-            val trace=log.context(metadata.getString("traceId"),"plugin.configuration",JSONObject().put("pluginId",metadata.getString("identity"))
+            val trace=log.span(metadata.getString("traceId"),"plugin.configuration",JSONObject().put("pluginId",metadata.getString("identity"))
                 .put("operationId",id),spanId=metadata.getString("spanId"))
             return PluginDiagnostics(trace,metadata.getString("identity"),id).also { it.requests=metadata.getJSONArray("requests") }
         }
         fun runtime(log: DiagnosticLog?, identity: String, generation: String, input: String,
-                    parent: DiagnosticContext? = null, scope: String = "synchronous_tool_invocation"): PluginDiagnostics {
+                    parent: DiagnosticSpan? = null, scope: String = "synchronous_tool_invocation"): PluginDiagnostics {
             val refs=JSONObject().put("pluginId",identity).put("generation",generation)
             val trace=parent?.relatedTrace(component="plugin.runtime",refs=refs,relation="plugin_invocation")
-                ?: log?.context("plugin-run-"+UUID.randomUUID(),"plugin.runtime",refs.put("originKnown",false))
+                ?: log?.span("plugin-run-"+UUID.randomUUID(),"plugin.runtime",refs.put("originKnown",false))
             val observer=PluginDiagnostics(trace,identity,generation,scope)
             trace?.event("trace.started",JSONObject().put("profile","plugin").put("profileVersion",2)
                 .put("conditions",JSONObject().put("uiSubscribed",false).put("remoteExpected",false)))

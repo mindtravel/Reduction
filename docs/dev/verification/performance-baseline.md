@@ -30,7 +30,7 @@ WSL2、Linux x64、Intel Core Ultra X7 358H、16 逻辑核、Chrome 151。样卡
 | JPG | 5.54 s | 5.42 s | 7.36 s | 8.01 s |
 | PDF | 8.76 s | 7.85 s | 9.02 s | 9.47 s |
 
-先量 PDF 和其他视觉导出的浏览器启动、正文与原件加载、截图或打印、提交文件四段。它们每次都启动浏览器。这个基线记录的是总耗时，具体慢在哪一段还需要计时。当前数字来自 WSL 上运行的桌面分发库和系统 Chromium，小样卡结果仅用于对照同一场景。[复跑脚本](../../../dev/checks/platform/windows/performance/card-exports.mjs) · [逐次样本](../../../dev/verification/performance-20261128/card-exports.json) · [视觉导出入口](../../../platform/windows/card/render/export.mjs#L29)
+先量 PDF 和其他视觉导出的浏览器启动、正文与原件加载、截图或打印、提交文件四段。它们每次都启动浏览器。这个基线记录的是总耗时，具体慢在哪一段还需要计时。当前数字来自 WSL 上运行的桌面分发库和系统 Chromium，小样卡结果仅用于对照同一场景。[复跑脚本](../../../dev/checks/platform/windows/performance/card-exports.mjs) · [逐次样本](../../../dev/verification/performance-20261128/card-exports.json) · [视觉导出入口](../../../platform/desktop-common/card/render/export.mjs#L29)
 
 ### 优化后对照
 
@@ -43,7 +43,7 @@ WSL2、Linux x64、Intel Core Ultra X7 358H、16 逻辑核、Chrome 151。样卡
 | JPG | 4.99 s | 1.13 s |
 | PDF | 5.33 s | 1.25 s |
 
-另用 16 MiB 未被正文引用的随附原件对照静态 PNG，提前读取时总耗时为 **1.75–2.21 秒**，改为按引用读取后为 **0.87–0.92 秒**，四份 PNG 的 SHA-256 一致。最终渲染器通过六种导出格式和独立 Markdown 验收。另用同等大小的文件核对，PNG 与 PDF 无需读取正文未引用的原件，PDF 仍显示文件名，HTML 可完整下载原件。已有 Linux 安装可以执行安装脚本的 CARD 依赖命令生成单文件。[安装入口](../../../platform/windows/install.sh) · [主流程前后数据](../../../dev/verification/performance-20261128/visual-stages/before-desktop.json) · [单文件后数据](../../../dev/verification/performance-20261128/visual-stages/after-desktop.json) · [大随附原件对照](../../../dev/verification/performance-20261128/visual-stages/static-sidecar-probe.json)
+另用 16 MiB 未被正文引用的随附原件对照静态 PNG，提前读取时总耗时为 **1.75–2.21 秒**，改为按引用读取后为 **0.87–0.92 秒**，四份 PNG 的 SHA-256 一致。最终渲染器通过六种导出格式和独立 Markdown 验收。另用同等大小的文件核对，PNG 与 PDF 无需读取正文未引用的原件，PDF 仍显示文件名，HTML 可完整下载原件。已有 Linux 安装可以执行安装脚本的 CARD 依赖命令生成单文件。[安装入口](../../../platform/wsl/install.sh) · [主流程前后数据](../../../dev/verification/performance-20261128/visual-stages/before-desktop.json) · [单文件后数据](../../../dev/verification/performance-20261128/visual-stages/after-desktop.json) · [大随附原件对照](../../../dev/verification/performance-20261128/visual-stages/static-sidecar-probe.json)
 
 ## 桌面工单
 

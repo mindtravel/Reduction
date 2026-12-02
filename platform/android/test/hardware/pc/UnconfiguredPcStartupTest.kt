@@ -1,5 +1,9 @@
 package com.mindtravel.reduction.hardware.pc
 
+import com.mindtravel.reduction.platform.android.pc.HostPins
+import com.mindtravel.reduction.platform.android.pc.PinnedHostKeyRepository
+import com.mindtravel.reduction.platform.android.pc.SshPcClient
+
 import android.content.SharedPreferences
 import com.mindtravel.reduction.core.account.AccountDeviceClient
 import com.mindtravel.reduction.core.account.AccountSessionStore

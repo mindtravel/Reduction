@@ -11,7 +11,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.mindtravel.reduction.core.account.AccountDeviceClient
 import com.mindtravel.reduction.core.account.EncryptedAccountSession
-import com.mindtravel.reduction.core.settings.SettingsCipher
+import com.mindtravel.reduction.settings.storage.SettingsCipher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

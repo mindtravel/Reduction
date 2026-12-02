@@ -1,10 +1,12 @@
 package com.mindtravel.reduction.feature.chat.model
 
+import com.mindtravel.reduction.standard.chat.model.SystemPrompt
+
 import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.core.settings.PromptSources
+import com.mindtravel.reduction.harness.prompts.PromptSources
 import com.mindtravel.reduction.harness.prompts.PromptPack
-import com.mindtravel.reduction.feature.chat.data.CardRepository
-import com.mindtravel.reduction.feature.chat.data.WorkflowPromptCards
+import com.mindtravel.reduction.cards.library.CardRepository
+import com.mindtravel.reduction.cards.library.WorkflowPromptCards
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -106,8 +108,8 @@ class SystemPromptTest {
     @Test fun resourceCompositionPreservesBaseOptionalSupplementAndDialogueOrder() {
         PromptSources.clear()
         val text = "补充第一段\n---\n补充第二段\n"
-        val version = com.mindtravel.reduction.core.settings.PromptVersion("literal","unchanged-label",text)
-        val settings = AppSettings(promptLibrary=com.mindtravel.reduction.core.settings.PromptLibrary(listOf(version),version.id))
+        val version = com.mindtravel.reduction.personal.prompt.PromptVersion("literal","unchanged-label",text)
+        val settings = AppSettings(promptLibrary=com.mindtravel.reduction.personal.prompt.PromptLibrary(listOf(version),version.id))
         val date = "2026-01-02"
         val base = PromptPack.resource("workflow/assistant").body.replace("{{name}}",settings.assistantName.ifBlank { "Reduction" })
             .replace("{{place}}","电脑").replace("{{date}}",date)

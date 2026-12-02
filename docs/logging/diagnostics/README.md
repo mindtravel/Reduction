@@ -6,6 +6,21 @@
 
 ## 组件与保留边界
 
+Android 冷启动先打开当前记录器并锁定它的归属，随后可以立即持久化新事件。后台线程逐段检查历史。恢复期间健康回执的 `historyRecovery` 为 `pending`，完整性为 false；完成后才根据实际缺口给出结果。`findTraces` 在返回前补齐派生索引。首屏、首次设置按钮响应及分段计时从 Android 系统侧采集。
+
+```mermaid
+stateDiagram-v2
+    state "历史待核查" as Pending
+    state "历史核查结束" as Checked
+    state "已关闭" as Closed
+    [*] --> Pending
+    Pending --> Pending: DR01 新事件已落盘
+    Pending --> Checked: DR02 异常退出和损坏分段已核对
+    Pending --> Closed: DR03 待核查时关闭
+    Checked --> [*]
+    Closed --> [*]
+```
+
 `logging/diagnostics` 是 Android 与桌面共用的 Kotlin/JVM 组件，只依赖 JDK 与宿主提供的 JSON 实现。负责事件契约、显式上下文、脱敏、证据存储、读取和完整性核验。模型适配、业务事务、设备操作与 UI 回执由所属模块接入，诊断组件不批准操作、不改变业务结果。
 
 所有历史日志与证据继续保留。现有 v1 目录只读；新格式使用显式版本与独立存储代次。不得在启动、读取、修复或空间告警时改写、截断、搬走或删除历史原件。未知版本报不支持；不得猜测格式。
@@ -329,7 +344,7 @@ Windows 路径回归使用实际 Java 17 写入新段并重启续写，再由 Po
 
 文档以同一冻结源码运行双语构建、链接和章节校验，以及 1440/390 宽度的浏览器验收。candidate-07 文档回执保存在 `D:/Reduction-review/diagnostics-component-20261128/docs-candidate-07/`，包括语言切换、CARD 与诊断状态图的渲染、字号和横向滚动观察；此前 docs-final、docs-release-final 等回执保留。最终 Windows 包与内测发布流程仍需独立完成，验收及封存本身不表示已发布内测版或切换日常版本。
 
-隔离对话脚本要求全新空资料目录。`REDUCTION_TEST_LIBRARY` 指向同一封存候选的 lib，`REDUCTION_TEST_PROFILE` 指定保留的测试资料目录；`--real` 使用配置的真实 GPT-Dot 模型，默认运行合成失败恢复对照。脚本记录实际 JAR 摘要，并保存两轮完整报告、重启回读和损坏副本负对照。DL03/DL04/DL06 来自对新建损坏副本的实际核验，不代表每种运行时崩溃都在真实设备上复现；原证据逐文件校验保持不变。
+隔离对话脚本要求全新空资料目录。`REDUCTION_TEST_LIBRARY` 指向同一封存候选的 lib，`REDUCTION_TEST_PROFILE` 指定保留的测试资料目录；`--real` 模式向官方 DeepSeek 发送合成任务，使用 `deepseek-flash`。用 `REDUCTION_TEST_DEEPSEEK_AUTH_FILE` 显式指定已授权的 OpenCode 认证文件，或在验收进程提供 `DEEPSEEK_API_KEY`；隔离应用仅持有本次运行的本地令牌。默认模式运行合成失败恢复对照。脚本记录实际 JAR 摘要，并保存两轮完整报告、重启回读和损坏副本负对照。DL03/DL04/DL06 来自对新建损坏副本的实际核验，不代表每种运行时崩溃都在真实设备上复现；原证据逐文件校验保持不变。
 
 前端现有验证已加入同步摘要与 Node crypto 独立比对、原子草稿/outbox 保存、宿主拒收后的实际渲染进程崩溃恢复、原 eventId 重送、确认后元数据压缩及不覆盖其他窗口正文。DR01–DR06 从实际 localStorage 和桥接观察核对。播放 VM 对照明确证明时长定时器到期、仅发 stop 请求、旧宿主代次、仅收到一部分 onended 都不能宣称完成；这些对照不代替声卡硬件验收。
 

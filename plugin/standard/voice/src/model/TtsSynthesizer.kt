@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.model.voice
+package com.mindtravel.reduction.standard.voice.model
 
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.diagnostics.Logs
 import com.mindtravel.reduction.core.audio.AudioGateway
 
 class TtsSynthesizer(
@@ -8,7 +8,9 @@ class TtsSynthesizer(
     private val cache: TtsCache
 ) {
     fun synthesize(apiKey: String, voice: String, text: String, observedSource: (String) -> Unit = {}): ByteArray {
-        val cached = cache.get(voice, text)
+        val scope = audioApi.cacheScope(apiKey)
+        val cacheVoice = if (scope.isEmpty()) voice else "$scope/$voice"
+        val cached = cache.get(cacheVoice, text)
         if (cached != null) {
             observedSource("cache")
             Logs.add("TTS cache hit chars=${text.length} bytes=${cached.size}")
@@ -17,7 +19,7 @@ class TtsSynthesizer(
 
         val pcm = audioApi.synthesize(apiKey, text, voice)
         observedSource("audio_provider")
-        cache.put(voice, text, pcm)
+        cache.put(cacheVoice, text, pcm)
         Logs.add("TTS cache miss chars=${text.length} bytes=${pcm.size}")
         return pcm
     }

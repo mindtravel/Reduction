@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.core.card
 
+import com.mindtravel.reduction.cards.privacy.publicExportSnapshot
+
 import com.mindtravel.reduction.feature.chat.data.testCards
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

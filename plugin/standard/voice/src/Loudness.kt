@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.hardware.audio
+package com.mindtravel.reduction.standard.voice.audio
 
 import kotlin.math.abs
 import kotlin.math.sqrt

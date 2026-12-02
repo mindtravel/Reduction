@@ -29,7 +29,7 @@ assert.deepEqual(androidSignatures,
   Object.fromEntries(Object.entries(bridgeMethods).filter(([name]) => !desktopOnlyMethods.includes(name))),
   'Android JavascriptInterface signatures must match the web contract');
 
-const desktop = read('platform/windows/src/http/DesktopBridge.kt')
+const desktop = read('app/desktop-host/src/http/DesktopBridge.kt')
   .split('private fun bridge(method: String, args: JSONArray): Any? = when (method) {')[1]?.split('else -> throw UnknownBridgeMethod()')[0];
 assert.ok(desktop, 'Desktop bridge dispatch must have named cases');
 const desktopCases = new Map();
@@ -42,7 +42,7 @@ for (const [i, branch] of branches.entries()) {
       .map(([, type, index]) => [Number(index), kotlinFields[type]]));
   }
 }
-const proxy = read('platform/windows/resources/desktop.js');
+const proxy = read('app/desktop-host/resources/desktop.js');
 const localMethods = new Set([...proxy.split('const here = {')[1].split('window.Android =')[0]
   .matchAll(/^\s+(\w+):\s*\([^)]*\)\s*=>/gm)].map(match => match[1]));
 const internalMethods = ['voiceStart', 'voiceRelease', 'voiceAsrFailed', 'nativeAudio', 'inspectReductionPanel'];

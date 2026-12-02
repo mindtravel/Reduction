@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.feature.chat.model
+package com.mindtravel.reduction.standard.chat.model
 
 import com.mindtravel.reduction.core.settings.AppSettings
 import com.mindtravel.reduction.harness.prompts.PromptPack

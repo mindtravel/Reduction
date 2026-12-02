@@ -1,10 +1,13 @@
-package com.mindtravel.reduction.feature.voice
+package com.mindtravel.reduction.standard.voice
 
-import com.mindtravel.reduction.core.Logs
-import com.mindtravel.reduction.hardware.audio.Loudness
-import com.mindtravel.reduction.hardware.audio.SpeechOutput
+import com.mindtravel.reduction.runtime.audio.SpeechPlaybackFact
+import com.mindtravel.reduction.runtime.audio.SpeechPlaybackFacts
+
+import com.mindtravel.reduction.diagnostics.Logs
+import com.mindtravel.reduction.standard.voice.audio.Loudness
+import com.mindtravel.reduction.core.audio.SpeechOutput
 import com.mindtravel.reduction.model.voice.SpeechVoice
-import com.mindtravel.reduction.model.voice.TtsSynthesizer
+import com.mindtravel.reduction.standard.voice.model.TtsSynthesizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +46,7 @@ class ReplyStreamer(
 
     @Synchronized
     fun start(apiKey: String, voice: String, events: Events, speechId: String? = null,
-              diagnosticContext: com.mindtravel.reduction.diagnostics.DiagnosticContext? = null) {
+              diagnosticContext: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? = null) {
         stop()
         val observed=SpeechDiagnostics(diagnosticLog(),speechId,voice,apiKey,diagnosticContext).also { diagnostic=it }
         val current = ++session

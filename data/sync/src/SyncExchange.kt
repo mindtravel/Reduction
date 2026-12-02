@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.personal
 
+import com.mindtravel.reduction.runtime.materials.BlobHash
+
 import org.json.JSONObject
 
 /** Pairing data, sequence numbers and content baselines live in the local transaction, outside the snapshot. */

@@ -1,6 +1,8 @@
 package com.mindtravel.reduction.feature.voice
 
-import com.mindtravel.reduction.diagnostics.DiagnosticContext
+import com.mindtravel.reduction.logging.adapter.span
+
+import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.diagnostics.DiagnosticLog
 import org.json.JSONObject
 import java.util.UUID
@@ -9,8 +11,8 @@ import java.util.UUID
 internal class VoiceDiagnostics(private val source: String, private val log: DiagnosticLog? = DiagnosticLog.current) {
     val captureId = UUID.randomUUID().toString()
     private val generation = UUID.randomUUID().toString()
-    private val device = log?.context("audio-$captureId", "voice.device", JSONObject().put("captureId",captureId).put("generation",generation))
-    var context: DiagnosticContext? = device
+    private val device = log?.span("audio-$captureId", "voice.device", JSONObject().put("captureId",captureId).put("generation",generation))
+    var context: DiagnosticSpan? = device
         private set
     private var terminal = false
     private var cancellationId: String? = null

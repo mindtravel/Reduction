@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.feature.voice
 
+import com.mindtravel.reduction.standard.voice.EndWords
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

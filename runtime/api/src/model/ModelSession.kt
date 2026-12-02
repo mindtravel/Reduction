@@ -2,7 +2,7 @@ package com.mindtravel.reduction.model.chat
 
 import com.mindtravel.reduction.core.ApiException
 import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.diagnostics.DiagnosticContext
+import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
 import org.json.JSONArray
 
 /** The host's output requirement, independent of a provider's wire-level tool selector. */
@@ -22,7 +22,7 @@ data class ModelInput(
     val temperature: Double = 0.7,
     val requirement: ToolRequirement = ToolRequirement.AUTO,
     val cancellation: CancelSignal = CancelSignal(),
-    val diagnostic: DiagnosticContext? = null,
+    val diagnostic: DiagnosticSpan? = null,
     val diagnosticSources: JSONArray = JSONArray(),
     val diagnosticRequestId: String? = null
 )
@@ -43,4 +43,17 @@ interface ModelSession : AutoCloseable {
 
 enum class ModelFailureKind { UNSUPPORTED, INVALID_INPUT, INVALID_OUTPUT, MISSING_REQUIRED_TOOL, INCOMPLETE, PROVIDER_FAILURE, CONTINUATION_MISMATCH, CLEANUP_FAILED, CLOSED }
 
-class ModelFailure(val kind: ModelFailureKind, message: String, cause: Throwable? = null) : ApiException(message, cause)
+class ModelFailure private constructor(
+    val kind: ModelFailureKind,
+    message: String,
+    cause: Throwable?,
+    /** The provider confirmed completion and supplied neither visible content nor a tool call. */
+    val completedWithoutOutput: Boolean
+) : ApiException(message, cause) {
+    constructor(kind: ModelFailureKind, message: String, cause: Throwable? = null) : this(kind, message, cause, false)
+
+    companion object {
+        fun confirmedEmptyOutput(message: String): ModelFailure =
+            ModelFailure(ModelFailureKind.INVALID_OUTPUT, message, null, true)
+    }
+}

@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.feature.chat.data
+package com.mindtravel.reduction.card
 
 import com.mindtravel.reduction.card.CardAttachmentRoutes
 import org.commonmark.ext.gfm.tables.TablesExtension

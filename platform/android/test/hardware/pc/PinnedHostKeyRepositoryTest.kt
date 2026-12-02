@@ -1,5 +1,9 @@
 package com.mindtravel.reduction.hardware.pc
 
+import com.mindtravel.reduction.platform.android.pc.HostPins
+import com.mindtravel.reduction.platform.android.pc.PinnedHostKeyRepository
+import com.mindtravel.reduction.platform.android.pc.verifySshSession
+
 import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.ControlledSession
 import com.jcraft.jsch.ChannelExec

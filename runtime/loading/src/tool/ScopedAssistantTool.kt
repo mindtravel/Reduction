@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.feature.chat.model.tools
+package com.mindtravel.reduction.runtime.loading.tool
 
 import com.mindtravel.reduction.core.tool.ChatTool
 

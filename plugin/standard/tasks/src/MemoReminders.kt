@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.feature.memo
 
-import com.mindtravel.reduction.core.Logs
-import com.mindtravel.reduction.feature.memo.data.MemoStore
+import com.mindtravel.reduction.diagnostics.Logs
+import com.mindtravel.reduction.standard.tasks.MemoStore
 
 interface MemoReminders {
     data class Capabilities(val exact: Boolean, val notify: Boolean)

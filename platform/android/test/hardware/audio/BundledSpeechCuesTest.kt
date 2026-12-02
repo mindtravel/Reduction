@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.hardware.audio
 
+import com.mindtravel.reduction.data.audio.WavPcm
+
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.io.File

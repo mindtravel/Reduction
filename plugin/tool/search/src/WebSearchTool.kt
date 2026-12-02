@@ -1,15 +1,14 @@
-package com.mindtravel.reduction.feature.chat.model.tools
+package com.mindtravel.reduction.tool.search
 
 import com.mindtravel.reduction.core.tool.ChatTool
+import com.mindtravel.reduction.core.tool.WorkspaceSearchBinding
 import com.mindtravel.reduction.core.stringOrNull
 import com.mindtravel.reduction.model.chat.SearchGateway
 import com.mindtravel.reduction.model.chat.ToolSpec
 import org.json.JSONObject
 
-class WebSearchTool(
-    private val searchApi: SearchGateway,
-    private val apiKey: String
-) : ChatTool {
+class WebSearchTool(private val search: (String)->List<com.mindtravel.reduction.search.SearchResult>) : ChatTool {
+    constructor(searchApi: SearchGateway, apiKey: String) : this({query->searchApi.search(apiKey,query)})
     override val spec = ToolSpec(
         name = "web_search",
         description = "查找公开网页，返回标题、网址和搜索服务提供的摘要。需要逐项核对或引用原文时，请读取可用的原始资料。",
@@ -24,7 +23,7 @@ class WebSearchTool(
     override fun executeWithOutcome(argumentsJson: String): com.mindtravel.reduction.core.tool.ToolExecution {
         val query = JSONObject(argumentsJson).stringOrNull("query")?.trim().orEmpty()
         require(query.isNotBlank()) { "query 为空" }
-        val results = searchApi.search(apiKey, query)
+        val results = search(query)
         if (results.isEmpty()) return com.mindtravel.reduction.core.tool.ToolExecution("没有找到相关结果", errorCode = "no_results")
         val text = buildString {
             appendLine("网页搜索摘要")
@@ -38,3 +37,10 @@ class WebSearchTool(
         return com.mindtravel.reduction.core.tool.ToolExecution(text, receipts = results.map { com.mindtravel.reduction.core.tool.ToolReceipt("search",it.url) })
     }
 }
+
+/** A declaration and its admission check must refer to the same saved binding. */
+data class BoundWorkspaceSearchTool(
+    override val tool: WebSearchTool,
+    override val origin: String,
+    override val available: () -> Boolean,
+) : WorkspaceSearchBinding

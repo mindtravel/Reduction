@@ -73,7 +73,7 @@ async function main(){
     const reserve=http.createServer();reserve.listen(0,'127.0.0.1');await once(reserve,'listening');
     const port=reserve.address().port;await new Promise(resolve=>reserve.close(resolve));
     const host='http://127.0.0.1:'+port;
-    java=spawn(config.Java,['-Duser.home='+path.join(temp,'home'),'-cp',path.join(config.Library,'*'),'com.mindtravel.reduction.desktop.MainKt',String(port)],{env,cwd:temp,stdio:['ignore','ignore','pipe'],windowsHide:true});
+    java=spawn(config.Java,['-Duser.home='+path.join(temp,'home'),'-cp',path.join(config.Library,'*'),'com.mindtravel.reduction.app.desktop.DesktopEntryKt',String(port)],{env,cwd:temp,stdio:['ignore','ignore','pipe'],windowsHide:true});
     java.stderr.on('data',b=>javaError=(javaError+b).slice(-1200));
     async function wait(check){for(let i=0;i<180;i++){if(java.exitCode!==null)throw Error('Isolated Java exited '+javaError);try{const value=await check();if(value)return value;}catch{}await pause(100);}throw Error('Timeout waiting for isolated host');}
     await wait(async()=>(await fetch(host+'/personal/health',{headers:{'X-Reduction':'1'}})).ok);

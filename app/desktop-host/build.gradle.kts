@@ -1,0 +1,86 @@
+import java.nio.file.Files
+plugins {
+    id("org.jetbrains.kotlin.jvm")
+    `java-library`
+}
+
+sourceSets.main {
+    kotlin.setSrcDirs(listOf("src"))
+    resources.setSrcDirs(listOf("resources"))
+}
+
+
+
+sourceSets.test { kotlin.setSrcDirs(listOf("test")) }
+
+dependencies {
+    api(project(":runtime:platform"))
+    implementation(project(":logging:runtime-adapter"))
+    testImplementation("junit:junit:4.13.2")
+    implementation(project(":runtime:api"))
+    implementation(project(":runtime:tool"))
+    implementation(project(":app:assembly"))
+    implementation(project(":runtime:lifecycle"))
+    implementation(project(":runtime:loading"))
+    implementation(project(":runtime:permissions"))
+    implementation(project(":plugin:standard:cards:privacy"))
+    implementation(project(":data"))
+    implementation(project(":logging"))
+    implementation(project(":plugin:standard:chat"))
+    implementation(project(":plugin:standard:agent-company"))
+    implementation(project(":plugin:standard:cards"))
+    implementation(project(":plugin:standard:tasks"))
+    implementation(project(":plugin:standard:voice"))
+    implementation(project(":plugin:standard:settings"))
+    implementation(project(":plugin:model:adapters"))
+    implementation(project(":plugin:model:routing"))
+    implementation(project(":plugin:standard:ui"))
+    implementation(project(":plugin:tool:workspace"))
+    implementation(project(":app:superagent"))
+    implementation(project(":plugin:tool:search"))
+    implementation(project(":plugin:tool:article"))
+    implementation(project(":plugin:tool:calculator"))
+    implementation(project(":plugin:harness:superagent:host"))
+    implementation(project(":plugin:harness:legacy:host"))
+    implementation(project(":plugin:harness:opencode"))
+    runtimeOnly(project(":plugin:device:mika"))
+    compileOnly("androidx.annotation:annotation-jvm:1.8.1")
+    implementation("org.xerial:sqlite-jdbc:3.46.1.3")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
+    implementation("org.json:json:20240303")
+    implementation("org.apache.pdfbox:pdfbox:3.0.8")
+    implementation("com.google.code.gson:gson:2.10.1")
+    implementation(project(":logging:audit"))
+    implementation(project(":plugin:skill"))
+    implementation(project(":runtime:workspace"))
+    implementation(project(":runtime:chat"))
+    implementation(project(":plugin:standard:cards:tools"))
+    implementation(project(":plugin:harness:shared"))
+    implementation(project(":plugin:harness:legacy:core"))
+    implementation(project(":plugin:harness:legacy:node"))
+}
+
+kotlin {
+    jvmToolchain(17)
+}
+
+tasks.processResources {
+    filePermissions { unix("rw-r--r--") }
+    from(rootProject.tasks.named("buildReleaseSkins"))
+    from(rootProject.tasks.named("buildDocumentCatalog"))
+}
+
+tasks.jar { archiveBaseName.set("desktop-host") }
+
+
+tasks.withType<Test>().configureEach {
+    doFirst {
+        val profile = Files.createTempDirectory(temporaryDir.toPath(), "profile-").toFile()
+        for ((key, child) in mapOf("REDUCTION_CONFIG_DIR" to "config", "REDUCTION_DATA_DIR" to "data",
+                "REDUCTION_TOOLS_DIR" to "tools")) {
+            environment(key, profile.resolve(child).apply { mkdirs() }.absolutePath)
+        }
+        systemProperty("user.home", profile.resolve("home").apply { mkdirs() }.absolutePath)
+    }
+}

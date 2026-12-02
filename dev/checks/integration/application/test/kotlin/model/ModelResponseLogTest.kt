@@ -1,7 +1,9 @@
 package com.mindtravel.reduction.model
 
+import com.mindtravel.reduction.model.adapters.DeepSeekHttp
+
 import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.diagnostics.Logs
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test

@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.feature.chat.data
 
+import com.mindtravel.reduction.card.CardAnnotation
+
 import org.json.JSONObject
 import org.jsoup.Jsoup
 import org.junit.Assert.*

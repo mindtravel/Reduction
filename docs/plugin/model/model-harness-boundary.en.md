@@ -24,9 +24,9 @@ flowchart TD
 | `runtime/api` | Messages, declarations, semantic requirements, sessions, capability decisions, errors and observation ports. No application, host, HTTP-client or provider implementation dependency. |
 | `plugin/model/adapters` | Provider constraints, wire formats, stream parsing, private continuation and remote cleanup. Depends on shared contracts and declared foundational libraries, never on application or Harness implementations. |
 | `runtime/lifecycle` | Tool loops, complete-response checks, result validation and bounded semantic correction. Uses model sessions and tool ports without interpreting settings or provider fields. |
-| `runtime/assembly` and platform composition | Binds role configuration to models and connects tools, storage and diagnostics through module APIs. Owns task and node-attempt lifetimes. |
+| `app/assembly` and platform composition | Binds role configuration to models and connects tools, storage and diagnostics through module APIs. Owns task and node-attempt lifetimes. |
 
-`:plugin:model:adapters` and `:runtime:lifecycle` are separate compiled modules and do not depend on each other; their shared contracts belong to `:runtime:api`. Host-specific glue belongs in `:runtime:assembly` or platform composition. Additional source directories, duplicate implementations, reflection and host class loaders cannot bypass these boundaries. Existing public entry points may retain thin adapters; request compatibility and loop behavior have one implementation.
+`:plugin:model:adapters` and `:runtime:lifecycle` are separate compiled modules and do not depend on each other; their shared contracts belong to `:runtime:api`. Host-specific glue belongs in `:app:assembly` or platform composition. Additional source directories, duplicate implementations, reflection and host class loaders cannot bypass these boundaries. Existing public entry points may retain thin adapters; request compatibility and loop behavior have one implementation.
 
 ## Requirements and capability decisions
 

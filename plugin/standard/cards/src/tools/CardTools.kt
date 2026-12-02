@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.feature.chat.model.tools
+package com.mindtravel.reduction.cards.library.tools
 
 import com.mindtravel.reduction.core.tool.ChatTool
 import com.mindtravel.reduction.core.events.EventSink
 import com.mindtravel.reduction.core.stringOrNull
-import com.mindtravel.reduction.feature.chat.data.textAttachments
-import com.mindtravel.reduction.feature.chat.data.CardRepository
+import com.mindtravel.reduction.cards.library.textAttachments
+import com.mindtravel.reduction.cards.library.CardRepository
 import com.mindtravel.reduction.model.chat.ChatImage
 import com.mindtravel.reduction.model.chat.ToolParam
 import com.mindtravel.reduction.model.chat.ToolSpec

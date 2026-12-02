@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.feature.voice
 
+import com.mindtravel.reduction.standard.voice.SentenceSplitter
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

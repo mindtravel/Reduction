@@ -1,5 +1,8 @@
 package com.mindtravel.reduction.personal
 
+import com.mindtravel.reduction.runtime.materials.Card
+import com.mindtravel.reduction.runtime.materials.CardId
+
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -12,28 +15,3 @@ class CardLifecycleException(val code: String, message: String) : IllegalStateEx
 
 data class TrashedCard(val trashId: String, val card: Card, val deletedAt: Long)
 data class TrashedCardInfo(val trashId: String, val cardId: CardId, val path: String, val deletedAt: Long)
-
-data class CardLifecycleReceipt(
-    val operationId: String,
-    val action: String,
-    val cardId: CardId,
-    val fromPath: String?,
-    val toPath: String?,
-    val beforeRevision: String?,
-    val afterRevision: String?,
-    val trashId: String?,
-    val originalPath: String? = null
-) {
-    fun toJson(): JSONObject = JSONObject()
-        .put("operationId", operationId).put("action", action).put("cardId", cardId.value)
-        .put("fromPath", fromPath).put("toPath", toPath)
-        .put("beforeRevision", beforeRevision).put("afterRevision", afterRevision).put("trashId", trashId).put("originalPath", originalPath)
-
-    internal companion object {
-        fun read(json: JSONObject): CardLifecycleReceipt {
-            fun optional(key: String) = if (json.has(key)) json.getString(key) else null
-            return CardLifecycleReceipt(json.getString("operationId"), json.getString("action"), CardId(json.getString("cardId")),
-                optional("fromPath"), optional("toPath"), optional("beforeRevision"), optional("afterRevision"), optional("trashId"), optional("originalPath"))
-        }
-    }
-}

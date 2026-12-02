@@ -6,6 +6,7 @@ import com.mindtravel.reduction.model.chat.ModelInput
 import com.mindtravel.reduction.model.chat.ToolCall
 import com.mindtravel.reduction.model.chat.ToolSpec
 import org.json.JSONObject
+import org.json.JSONArray
 
 data class ToolPresentation(val summary: String, val announce: Boolean = false)
 
@@ -32,6 +33,7 @@ interface HarnessTools {
 interface HarnessPolicy {
     val correctionLimit: Int get() = 0
     val propagateFailures: Boolean get() = false
+    fun acceptEmptyCompletion(): Boolean = false
     fun correction(failure: Exception): String? = null
     fun onCorrection(failure: Exception) = Unit
 }
@@ -47,6 +49,12 @@ data class ToolBatchControl(val shouldYield: Boolean = false, val instruction: S
 
 /** Host observations are injected; the loop knows no UI, settings, ledger or provider. */
 interface HarnessHooks {
+    /** Optional durable session snapshot for the next step; null keeps the loop's current history. */
+    fun beforeStep(): List<ChatMessage>? = null
+    /** Source indices for a replaced step snapshot; null clears stale indices after replacement. */
+    fun diagnosticSourcesForStep(messages: List<ChatMessage>): JSONArray? = null
+    /** Called before a validated message is exposed to later steps or tool execution. */
+    fun messageAppended(message: ChatMessage, kind: String, id: String, callId: String? = null) = Unit
     fun beforeModelRequest() = Unit
     fun onInitialInputAccepted() = Unit
     fun beforeToolExecution(): Boolean = true

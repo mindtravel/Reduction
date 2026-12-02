@@ -1,6 +1,8 @@
 package com.mindtravel.reduction.desktop
 
-import com.mindtravel.reduction.core.settings.AppSettings
+import com.mindtravel.reduction.runtime.platform.PlatformProcesses
+import com.mindtravel.reduction.runtime.desktop.DesktopDefaults
+import com.mindtravel.reduction.runtime.permissions.OpenCodeSettings
 import com.mindtravel.reduction.core.tool.ChatTool
 import com.mindtravel.reduction.core.tool.ToolExecution
 import com.mindtravel.reduction.core.tool.ToolProblem
@@ -16,10 +18,10 @@ import java.util.concurrent.TimeUnit
 /** OpenCode owns its sessions and subprocesses independently of Company work orders. */
 class OpenCodeHarness(
     data: File,
-    private val settings: () -> AppSettings,
+    private val settings: () -> OpenCodeSettings,
     private val enabled: () -> Boolean,
     private val privateRoots: List<File> = emptyList(),
-    private val platform: OpenCodePlatform = OpenCodePlatform.installed()
+    private val platform: PlatformProcesses
 ) {
     private val directories = OpenCodeDirectories(data, privateRoots, platform)
     private val root = directories.root
@@ -90,7 +92,7 @@ class OpenCodeHarness(
         if (needsSupervisor) invoke(JSONObject().put("action", "stop_all"))
     }
 
-    fun <T> updatePermissions(current: AppSettings, proposed: AppSettings, save: () -> T): T = synchronized(this) {
+    fun <T> updatePermissions(current: OpenCodeSettings, proposed: OpenCodeSettings, save: () -> T): T = synchronized(this) {
         if (current.agentDirectories != proposed.agentDirectories) stopAll()
         save()
     }
@@ -103,7 +105,7 @@ class OpenCodeHarness(
     @Synchronized private fun invoke(request: JSONObject): JSONObject {
         directories.prepareRoot()
         request.put("root", root.absolutePath)
-        val python = listOf("/usr/bin/python3", "-I", "-c", driver)
+        val python = listOf(DesktopDefaults.linuxTool("python"), "-I", "-c", driver)
         val command = platform.linuxCommand(python, rootDirectory = false)
         val process = try { ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start() }
             catch (error: Exception) { throw ToolProblem("executor_unavailable", "OpenCode 执行端不可用：" + error.message) }

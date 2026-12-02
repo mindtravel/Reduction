@@ -17,13 +17,13 @@ Assistant、Chief 和 Staff 共用 `search_cards(query, offset)` 与 `read_card(
 
 桌面主进程在启动时读取本机策略。Windows Staff 子进程沿用宿主绑定的配置；原生知乎 MCP 在服务启动时再次核对工具授权。Linux 与 WSL 的既有执行器按各自的沙箱和技能配置启动。需要检索论文时，用户或 Assistant 在交办时选择个人工作区的研究技能。
 
-旧版 Windows Staff 按工单绑定的工作区、子目录权限、任务输入和结果目录生成权限配置。启动前的 PowerShell 预检要求工单控制目录同时拒绝读取和写入。无法验证隔离时，旧任务记录的失败原因可为 `WORKSPACE_ISOLATION_UNAVAILABLE`。旧执行器现在负责查询和停止历史任务，新任务通过工作区工单交办。更改目录授权时，宿主按新的目录绑定和读写权限复核仍在运行的旧任务，先向失去授权的任务发出停止请求，再保存设置。[旧执行器入口](../../../platform/windows/src/host/execution/WindowsAgentLauncher.kt#L50) · [授权变更处理](../../../platform/windows/src/host/execution/WindowsRunGrants.kt#L19) · [Codex 权限文档](https://developers.openai.com/codex/permissions)
+旧版 Windows Staff 按工单绑定的工作区、子目录权限、任务输入和结果目录生成权限配置。启动前的 PowerShell 预检要求工单控制目录同时拒绝读取和写入。无法验证隔离时，旧任务记录的失败原因可为 `WORKSPACE_ISOLATION_UNAVAILABLE`。旧执行器现在负责查询和停止历史任务，新任务通过工作区工单交办。更改目录授权时，宿主按新的目录绑定和读写权限复核仍在运行的旧任务，先向失去授权的任务发出停止请求，再保存设置。[旧执行器入口](../../../platform/windows/platform-src/WindowsAgentLauncher.kt#L50) · [授权变更处理](../../../platform/windows/platform-src/WindowsRunGrants.kt#L19) · [Codex 权限文档](https://developers.openai.com/codex/permissions)
 
 知乎 CLI 的 `status` 检查本机版本。查询时可读热榜、站内或全网搜索结果、直答及问题下的回答摘要，引用时保留原始链接。读取本人创作、关注或收藏需要账户授权，且应由用户明确提出。
 
 在设置中绑定项目目录，再在宿主的 `workflow/workspaces.json` 配置该项目。例如 `{"personal":{"profile":"personal","card":["read","deliver","export","edit"]},"research":{"card":["read"],"cardNames":["论文/资料"],"denyTools":["web_search"]}}`。项目目录的读写和卡库动作独立授权。`cardNames` 填卡片全名时只开放点名对象，省略表示授权覆盖整库。`denyTools` 可关闭本工作区的普通工具和插件。每个已绑定项目都可读自己的任务索引。发行模板默认为空对象。在对话里把 arXiv 编号告诉 Assistant，并说明需要原文 PDF。Assistant 将请求交给个人工作区。不带版次的编号先查官方摘要页的提交历史，冻结版次后再下载。在桌面打开原工单即可查看论文的官方来源、下载经 SHA-256 核对的本地原件，或确认保存为卡片。手机任务页可查看来源与保存状态，卡片附件沿用双向同步。历史回执缺失版次时保留原记录。
 
-在桌面「设置 → 研究插件 → alphaXiv」保存 API Key 后即可使用，已暂停的检索可继续原工单。密钥保存在本机配置目录的 `integrations.json`。管理员也可在启动环境配置 `REDUCTION_ALPHAXIV_API_KEY`，环境值优先。设置页仅回显配置状态。在对话中向 Assistant 提供可对外检索的问题，并指定使用 alphaXiv。Chief 使用 `workflow/skills/alphaxiv-research/SKILL.md` 准备检索词，Staff 交回候选论文。服务端按工作区和角色清单检查权限。认证失败的工单可在配置完成后原单继续。[alphaXiv 官方 MCP 文档](https://www.alphaxiv.org/docs/mcp)
+在桌面「设置 → 研究插件 → alphaXiv」保存 API Key 后即可使用，已暂停的检索可继续原工单。密钥保存在本机配置目录的 `integrations.json`。邮件 API、SMTP、微信 Webhook 与知乎内容源在「设置 → 高级设置 → 本机 API 连接」编辑；已保存凭据只显示有无，更换目的地址或账户时须重新指定对应凭据。Mika 桌面网络模式在此保存地址和令牌文件路径，清除后恢复 USB。保存、替换或清除凭据后，工具读取同一份本机设置。设置页仅回显配置状态。在对话中向 Assistant 提供可对外检索的问题，并指定使用 alphaXiv。Chief 使用 `workflow/skills/alphaxiv-research/SKILL.md` 准备检索词，Staff 交回候选论文。服务端按工作区和角色清单检查权限。认证失败的工单可在配置完成后原单继续。[alphaXiv 官方 MCP 文档](https://www.alphaxiv.org/docs/mcp)
 
 个人工作区可处理已授权的卡片正文、单条待办事项、单次会话日志或该会话的模型回放。待办使用跨设备稳定标识选取，交办时保存正文、到期日和完成状态。回放目录直接按会话归集已保存的模型轮次，按开始时间读取。回放包含当时发给模型的上下文。重复提交同一目标和相同版本的资料可复用原回执。更改待办正文或附件内容后重新交办，会按新的资料快照执行。宿主在交办时冻结选区，将文本快照存入用户数据目录，用 SHA-256 核对，在角色请求原文时按字符分页。Assistant 可转交用户点名的卡片或本轮日志，不能借此浏览私人资料目录。学术检索和原文下载使用独立的入参。
 
@@ -82,7 +82,7 @@ Staff 工具以稳定名称、说明和参数结构声明 `ToolSpec`，通过 `W
 
 在「设置 → 角色模型」分别选择 助手、工作区 Chief 和 Staff（员工）的插件、API 地址、模型 ID 和密钥。同一插件和同一地址也可以为每个角色保存不同模型或密钥。升级会用原有选择和已保存的 API 参数初始化各角色。Assistant 的补充提示词选中版本随角色保存，切换模型会继续使用同一版本。
 
-安装时从 `plugin/skill/resources/workflow/` 的工具与工作区规则、`plugin/skill/prompt-pack.json/` 的内置提示词初始化用户配置目录下的 `workflow/`。角色工具清单在 `tools.json`，角色提示词在 `prompts/`。本机与远程执行器共用角色提示词及 `staff-skills.txt` 的技能目录说明，宿主将 `{{catalog}}` 替换为本次目录位置。Windows 执行器按任务声明检查工具、设备和产物目录的访问权限。重启加载配置。修改工具清单可以收窄代码允许的能力。越权工具名、重复项和未知角色在加载时被拒绝。模型 API 设置和工作区绑定使用设备的设置存储。卡片、原件、工单、日志归数据目录。
+安装时从 `runtime/permissions/resources/workflow/` 的工具与工作区规则、`plugin/skill/prompt-pack.json/` 的内置提示词初始化用户配置目录下的 `workflow/`。角色工具清单在 `tools.json`，角色提示词在 `prompts/`。本机与远程执行器共用角色提示词及 `staff-skills.txt` 的技能目录说明，宿主将 `{{catalog}}` 替换为本次目录位置。Windows 执行器按任务声明检查工具、设备和产物目录的访问权限。重启加载配置。修改工具清单可以收窄代码允许的能力。越权工具名、重复项和未知角色在加载时被拒绝。模型 API 设置和工作区绑定使用设备的设置存储。卡片、原件、工单、日志归数据目录。
 
 ## 对照上游的安全回归
 

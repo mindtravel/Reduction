@@ -38,4 +38,4 @@ stateDiagram-v2
 
 `WorkspaceCardPolicy` 从宿主构造参数取得工作区 ID。只有值为 `personal` 的执行上下文可通过 EDIT 动作检查。执行节点的身份由工单审计取得，Assistant 没有卡片写工具，模型参数不能替换宿主身份。卡片工具、Shell 内 CLI、导入和生命周期操作共用这一策略，在实际提交时再次核对授权。
 
-运行 `node dev/checks/platform/windows/card-role-contract.cjs` 核对正常提问入口及角色边界。执行层的原子写入、具体卡名限制和撤权回归继续由 `:platform:windows:runLedgerStorageContract` 覆盖。
+运行 `node dev/checks/platform/desktop-common/card-role-contract.cjs` 核对正常提问入口及角色边界。执行层的原子写入、具体卡名限制和撤权回归继续由 `:platform:windows:runLedgerStorageContract` 覆盖。

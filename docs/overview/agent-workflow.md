@@ -131,11 +131,11 @@ sequenceDiagram
 
 | 交接 | 由模型决定 | 由程序提供 | 代码入口 |
 | --- | --- | --- | --- |
-| Assistant → Chief | 目标工作区、任务内容、实质性限制 | 交办编号、原消息定位、绑定目录、通知订阅 | [AssistantTools](../../plugin/standard/chat/src/tools/AssistantTools.kt)、[DelegateTaskTool](../../plugin/harness/agent-company/src/engine/DelegateTaskTool.kt) |
-| Chief → 调度器 | 节点职责、依赖、交付形式和对象 | 节点与交付项的编号、图校验、执行队列和尝试次数 | [ChiefResponseTools](../../plugin/harness/agent-company/jvm/src/chief/ChiefResponseTools.kt)、[ChiefOffice](../../plugin/harness/agent-company/jvm/src/chief/ChiefOffice.kt) |
-| 宿主 → Staff | 选择相关资料与执行方法 | 项目标识、受限的引用目录、直接依赖输出、工具声明、待交付项 | [ChiefContext](../../plugin/harness/agent-company/jvm/src/chief/ChiefContext.kt)、[TicketContext](../../plugin/harness/agent-company/jvm/src/workspace/TicketContext.kt) |
-| Staff → Chief | 成果正文、证据、尚缺什么 | 调用编号、节点归属、可推导的交付目标、快照及摘要哈希 | [StaffCallAudit](../../plugin/harness/agent-company/jvm/src/staff/StaffCallAudit.kt)、[StaffDeliveries](../../plugin/harness/agent-company/jvm/src/staff/StaffDeliveries.kt) |
-| Chief → Assistant → Human | 对原需求的结论、需要人决定的问题 | 最终交付版本、卡片链接、通知目标、去重标识 | [ChiefReports](../../plugin/harness/agent-company/jvm/src/chief/ChiefReports.kt)、[ChiefNotifications](../../plugin/harness/agent-company/jvm/src/chief/ChiefNotifications.kt) |
+| Assistant → Chief | 目标工作区、任务内容、实质性限制 | 交办编号、原消息定位、绑定目录、通知订阅 | [AssistantTools](../../plugin/standard/chat/src/tools/AssistantTools.kt)、[DelegateTaskTool](../../plugin/harness/legacy/node/src/engine/DelegateTaskTool.kt) |
+| Chief → 调度器 | 节点职责、依赖、交付形式和对象 | 节点与交付项的编号、图校验、执行队列和尝试次数 | [ChiefResponseTools](../../plugin/harness/legacy/host/src/chief/ChiefResponseTools.kt)、[ChiefOffice](../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt) |
+| 宿主 → Staff | 选择相关资料与执行方法 | 项目标识、受限的引用目录、直接依赖输出、工具声明、待交付项 | [ChiefContext](../../plugin/harness/legacy/host/src/chief/ChiefContext.kt)、[TicketContext](../../plugin/harness/legacy/host/src/workspace/TicketContext.kt) |
+| Staff → Chief | 成果正文、证据、尚缺什么 | 调用编号、节点归属、可推导的交付目标、快照及摘要哈希 | [StaffCallAudit](../../plugin/harness/legacy/host/src/staff/StaffCallAudit.kt)、[StaffDeliveries](../../plugin/harness/legacy/host/src/staff/StaffDeliveries.kt) |
+| Chief → Assistant → Human | 对原需求的结论、需要人决定的问题 | 最终交付版本、卡片链接、通知目标、去重标识 | [ChiefReports](../../plugin/harness/legacy/host/src/chief/ChiefReports.kt)、[ChiefNotifications](../../plugin/harness/legacy/host/src/chief/ChiefNotifications.kt) |
 
 同一轮向两个 Chief 交办，会得到两份独立回执。接续原回执时，宿主从中提取父任务编号，向新节点提供原需求、汇报和卡片。Assistant 无需复述原任务。要在另一个工作区引用结论，接收方必须拿到有来源、绑定和版本的汇报。通知订阅只说明结果应送回哪条对话。跨项目制卡时，Assistant 在 send_request 的 use_reply 中选择一份汇报。宿主解析引用、校验源工作区和目标工作区权限，冻结汇报版本和正文，再写入接收任务的 sources。
 
@@ -150,6 +150,6 @@ sequenceDiagram
 
 同一条用户消息产生两条订阅。Reduction 工作区核对项目设计，个人工作区负责调研并制卡。第一次交付后，助手选择了 Reduction 的专项回复，把它交给个人工作区继续修订。两张工单分别保留自己的状态；接收方的资料记录含源工作区、源工单和汇报 SHA-256，哈希前八位为 `7a34c233`。上一份报告里使用的 Super 和 Worker 是当时的称呼，当前界面与协议分别称为 Assistant 和 Staff。
 
-实际出现过一次错配。第 04 张卡讲状态图恢复，首次入账的回执却指向研究时用过的一张旧卡。修正后重新核对已保存的快照，首轮六项的目标卡名与回执卡名全部相符。Windows 隔离测试另覆盖两项交付中的零项、一项、重启续做和两项完成，并核对了交付后用户再次修改卡片时的历史版本。[回执回归测试](../../platform/windows/test/integration/workflow/StaffDeliveryContract.kt) · [桌面对话测试](../../dev/checks/platform/windows/desktop-assistant-smoke.mjs)
+实际出现过一次错配。第 04 张卡讲状态图恢复，首次入账的回执却指向研究时用过的一张旧卡。修正后重新核对已保存的快照，首轮六项的目标卡名与回执卡名全部相符。Windows 隔离测试另覆盖两项交付中的零项、一项、重启续做和两项完成，并核对了交付后用户再次修改卡片时的历史版本。[回执回归测试](../../dev/checks/integration/desktop-windows/test/integration/workflow/StaffDeliveryContract.kt) · [桌面对话测试](../../dev/checks/platform/windows/desktop-assistant-smoke.mjs)
 
-下载论文与阅读内页有不同的证据。下载记录保存 arXiv 版次与 PDF 哈希；读取非空正文还会保存带 `#page=` 的来源。原文核读及接续反馈两轮合计向 Staff 返回九篇固定版本论文的 50 个不同页面。例如，MetaGPT 的实验设置与 SoftwareDev 结果分别见固定版的第 7、8 页。页码回执说明该页文本送到了模型，作者的实验是否支持卡片结论仍要逐项核对原文。[原页读取](../../plugin/harness/agent-company/jvm/src/staff/StaffResearchTools.kt)
+下载论文与阅读内页有不同的证据。下载记录保存 arXiv 版次与 PDF 哈希；读取非空正文还会保存带 `#page=` 的来源。原文核读及接续反馈两轮合计向 Staff 返回九篇固定版本论文的 50 个不同页面。例如，MetaGPT 的实验设置与 SoftwareDev 结果分别见固定版的第 7、8 页。页码回执说明该页文本送到了模型，作者的实验是否支持卡片结论仍要逐项核对原文。[原页读取](../../plugin/tool/search/src/research/WorkspaceResearchTools.kt)

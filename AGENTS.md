@@ -10,6 +10,8 @@
 
 测试与发版统一遵循[标准测试与发版流程](docs/dev/release-workflow.md)。执行 Agent 复用 `dev/release/release.sh` 的固定阶段入口，准备和发布必须显式指定同一候选摘要；日常执行不另写发布包装脚本。验证、封存、公网发布和本机安装按各自实际回执汇报，失败恢复沿用原候选与阶段，不临时跳过门禁。
 
+真实联网模型验收统一使用官方 DeepSeek 的 `deepseek-flash`。验收进程优先读取 `REDUCTION_TEST_DEEPSEEK_AUTH_FILE` 显式指定的 OpenCode 文件中 `deepseek` 的 `api` 凭据，也可接受进程环境的 `DEEPSEEK_API_KEY`。仅向 `https://api.deepseek.com/chat/completions` 发送真实请求。缺少凭据时记录阻塞。离线回归用隔离夹具验证各提供方的协议、失败处理和资源释放。正式任务与回执见[测试与发版流程](docs/dev/release-workflow.md)。
+
 # 容易回退的工程行为
 
 测试随被测模块一起演化。模块已有的 `src/test`、`androidTest` 和语言约定测试保留就近；集中脚本按主目录和模块归入 `dev/checks/<主目录>/<模块>/`。跨模块旅程放 `integration`，通用框架与隔离夹具放 `support`，样例和视觉基准随所属模块。模块移动、拆分或删除时，同步测试、聚合入口、缓存输入、源码归档规则和文档链接；历史验收记录保留原样。执行 `npm run test:layout --prefix dev/checks` 核对归属和仓库定位。参见 [测试目录约定](docs/dev/checks/test-layout.md)。

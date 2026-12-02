@@ -203,9 +203,9 @@ Platform entry points compose shared modules through public interfaces. Contract
 
 ```text
 platform/android/src/       Android composition, UI bridges, hands-free voice and devices
-platform/windows/src/       Desktop HTTP, processes, windows and local execution
+platform/desktop-common/src/       Desktop HTTP, processes, windows and local execution
 runtime/api/src/            Messages, tools, model sessions and host ports
-runtime/assembly/src/       ChatSession, model routing and tool-lifetime composition
+app/assembly/src/       ChatSession, model routing and tool-lifetime composition
 runtime/lifecycle/src/      Shared ModelLoop, tool-call accumulation and validation
 plugin/model/adapters/src/  Provider requests, streams and private continuation
 plugin/standard/chat/src/   Conversation, history and SystemPrompt
@@ -290,13 +290,17 @@ Unit tests cover SSE null, tool-call fragmentation, the tool loop, message seria
 
 ## Desktop
 
-Android and desktop share production modules through Gradle dependencies, including `:runtime:assembly` and the standard plugins. Each module compiles its own sources. Loudness, speech segmentation and voice interfaces belong to `:plugin:standard:voice`; WAV/file primitives belong to `:data`. Run `./gradlew :plugin:standard:voice:test :data:test` for those checks. The desktop service listens only on `127.0.0.1` and serves the shared pages through the pet panel; `http://localhost:8780` opens the same interface in a browser.
+Android and desktop share production modules through Gradle dependencies, including `:app:assembly` and the standard plugins. Each module compiles its own sources. Loudness, speech segmentation and voice interfaces belong to `:plugin:standard:voice`; WAV/file primitives belong to `:data`. Run `./gradlew :plugin:standard:voice:test :data:test` for those checks. The desktop service listens only on `127.0.0.1` and serves the shared pages through the pet panel; `http://localhost:8780` opens the same interface in a browser.
 
 ```bash
-bash platform/windows/install.sh    # Prepare CARD, build/start the Linux/WSL user service, and install audio tools and readers
+bash platform/wsl/install.sh    # Prepare CARD, build/start the Linux/WSL user service, and install audio tools and readers
 bash dev/maintenance/start-wsl.sh          # Rebuild and restart the user service on port 8780
 bash dev/maintenance/start-wsl.sh 8799     # Build and run the specified port in this terminal
 ```
+
+In a Linux or WSLg graphical session, the workspace picker uses a graphical JDK and `xdg-open` opens directories in the registered file manager. Paste a card export as a file, or paste a PNG or JPEG as an image. Window capture uses Linux Chrome or Chromium. Set `CHROME_PATH` to select a Linux executable, including one on a mounted drive.
+
+The launcher respects the session’s `DISPLAY` and `PULSE_SERVER`. PulseAudio and PipeWire can discover the local user audio service. A WSLg user service can also discover the WSLg X11 and audio sockets when they are present. Run `python3 tests/platform/windows/host/linux-launcher.py` to check four launch environments with Bubblewrap. After building `:platform:windows:testClasses :platform:windows:installDist`, run `bash tests/platform/windows/host/linux-desktop-ui.sh` to exercise the desktop operations with a private display, D-Bus session and clipboard. This check requires Xvfb, D-Bus, xdg-utils, GIO and Linux Chrome or Chromium.
 
 For native Windows, build the packaged ZIP and run `install-package.ps1` from its extracted directory. See the [Windows build and installation steps](../plugin/harness/harness.md#从原生-windows-构建桌面版).
 
@@ -314,7 +318,7 @@ For native Windows, build the packaged ZIP and run `install-package.ps1` from it
   - To-dos are compared one by one, and the later change wins; deletions are propagated; when both sides have emitted the same number, the computer's number prevails and the other one gets a new number. Reminder records belong to each device.
   - Complete Assistant, Chief and Staff model profiles and API credentials are encrypted in the personal library and synchronized over the paired channel. Conflicts select one complete role configuration. Computer connections, directory grants, separate voice credentials, CLI login caches and local encryption keys remain device-specific. [Shared model settings](../plugin/standard/settings/shared-model-settings.md)
 - **Sound and microphone belong to the computer**: read-aloud comes out of the system speaker, and holding the microphone button records from the system default microphone, both directly connected to the audio system (`pacat`) by the service, not through a window. Inside WSL, these are Windows' default playback and recording devices.
-- On first launch, enter the DeepSeek API Key in Settings; `DEEPSEEK_API_KEY` can supply a local runtime value. Current settings use encrypted records in `personal.sqlite3`. Legacy `~/.config/reduction/settings.json` is retained for explicit upgrades and rollback, not normal writes.
+- On first launch, save the API key for the selected model in Settings. The next request uses the saved settings, including changes or a cleared key. Current settings use encrypted records in `personal.sqlite3`. Legacy `~/.config/reduction/settings.json` is retained for explicit upgrades and rollback, not normal writes.
 - Type a question, or hold the microphone button to speak and release to send.
 - Cards, conversation history, and task records are stored in `~/.local/share/reduction/`, separate from those on the phone; Linux service logs are under `logs/desktop.log` in the data directory. Windows uses `logs/backend` and migrates only legacy log pairs whose startup record matches the current data and settings locations. Migrated logs stay in their data directory across launcher or runtime rollbacks. Linux installs optional audio tools and Office readers in `~/.local/lib/reduction` or `REDUCTION_TOOLS_DIR`. Explicit directory overrides persist for the user service.
 - Staff run on the selected desktop backend. The native Windows backend uses a per-attempt Codex profile. Linux and WSL use `run-agent.sh`.
@@ -375,8 +379,8 @@ Verify that the staff can read the file and that its `models` array contains exa
 
 ### Checking the Windows staff preflight
 
-In 1.0.122 the Windows launcher runs the preflight with the attempt’s working directory and permission profile before starting the staff process. Open `output-probe.log` in the directory for that attempt ID. The script checks host-file isolation and the declared tools. It creates and removes a probe file at each declared `result/` output path. An empty output list skips the output writes while the other checks still run. The write result covers only the paths tested. [Launcher](../../platform/windows/src/host/execution/WindowsAgentLauncher.kt) · [Probe script](../../platform/windows/resources/artifact-probe.ps1)
+In 1.0.122 the Windows launcher runs the preflight with the attempt’s working directory and permission profile before starting the staff process. Open `output-probe.log` in the directory for that attempt ID. The script checks host-file isolation and the declared tools. It creates and removes a probe file at each declared `result/` output path. An empty output list skips the output writes while the other checks still run. The write result covers only the paths tested. [Launcher](../../platform/windows/platform-src/WindowsAgentLauncher.kt) · [Probe script](../../platform/windows/platform-resources/artifact-probe.ps1)
 
-The launcher requires both exit code `0` and a line containing only `OUTPUT_PROBE_OK`. It reads the exit code from the process and keeps the process output in `output-probe.log`. For `OUTPUT_PROBE_DENIED`, check the attempt’s `blockReason` and dispatch error. Also consult the dispatch error after a timeout or a missing success marker. An empty log or an exit code alone leaves the write unverified. [Probe result markers](../../platform/windows/resources/artifact-probe.ps1#L50)
+The launcher requires both exit code `0` and a line containing only `OUTPUT_PROBE_OK`. It reads the exit code from the process and keeps the process output in `output-probe.log`. For `OUTPUT_PROBE_DENIED`, check the attempt’s `blockReason` and dispatch error. Also consult the dispatch error after a timeout or a missing success marker. An empty log or an exit code alone leaves the write unverified. [Probe result markers](../../platform/windows/platform-resources/artifact-probe.ps1#L50)
 
 Older attempts used `workspace-check.json` and `workspace-check.log`. In that JSON, `cwd` is the historical working directory. `passed` means the probe created and removed a file there, `failed` means it failed to start or the check failed, and `skipped` means the check did not run for that attempt. Only a probe that exited has an `exitCode`. A missing record leaves the result unknown. Check the same attempt’s `prompt` for the marker the host appended after a successful preflight. A model-reported `BLOCKED` appears in `final-reply.md`. To establish that a particular write was denied, match the tool call with its error in that attempt’s `events`.

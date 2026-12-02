@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.feature.article
 
+import com.mindtravel.reduction.cards.privacy.PublicCardPrivacy
+
 import org.json.JSONObject
 import org.jsoup.nodes.Element
 import org.junit.Assert.assertEquals

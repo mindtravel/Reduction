@@ -21,7 +21,7 @@
 
 手机和桌面都通过 Gradle 依赖 `:dev:checks:integration:application`。该模块实现共用的会话、模型路由、卡片和待办用例。两端分别接入操作系统能力，桌面通过本机 HTTP 服务提供界面所需操作。
 
-界面也是**同一套网页**（`plugin/standard/ui/assets`）。手机用 WebView 显示，电脑用桌宠里的 WebView2 显示。页面通过 `window.Android` 调原生；电脑端由 `platform/windows/resources/desktop.js` 冒充这个对象，把调用转成对本机服务的请求。
+界面也是**同一套网页**（`plugin/standard/ui/assets`）。手机用 WebView 显示，电脑用桌宠里的 WebView2 显示。页面通过 `window.Android` 调原生；电脑端由 `app/desktop-host/resources/desktop.js` 冒充这个对象，把调用转成对本机服务的请求。
 
 由此得出三条规矩：
 
@@ -71,7 +71,7 @@ docs/                       本文、DEVELOPMENT.md、THIRD_PARTY.md
 ```bash
 dev/build/models/fetch-models.sh   # 第一次：取本地语音模型，核对校验值
 ./dev/build/build-android.sh         # 手机安装包：dist/Reduction-v<版本>.apk
-platform/windows/install.sh          # 电脑端：构建、编译桌宠、装图标、重启服务和桌宠
+platform/wsl/install.sh          # 电脑端：构建、编译桌宠、装图标、重启服务和桌宠
 ```
 
 电脑端跑在 WSL 里，桌宠是 Windows 程序。`install.sh` 用 Windows 自带的 C# 编译器编译 `pet.cs`，从 NuGet 取 WebView2 的库，编译失败会报错停下。改了电脑端任何东西都重跑它。
@@ -111,7 +111,7 @@ dev/release/publish.sh major    # 大版本号加一
 - 更新服务器的地址在 `dev/local/local.env` 里，三个 `REDUCTION_UPDATE_*`。
 - 它需要 `dist/` 里有上一版的安装包来生成补丁。`dist/` 不入库。
 - 发完要把版本号文件的改动提交掉（`dev/release/version.properties`、`docs/dev/DEVELOPMENT.md`）。这一步脚本不做。
-- 电脑端没有版本，改完跑 `platform/windows/install.sh` 就是发了。
+- 电脑端没有版本，改完跑 `platform/wsl/install.sh` 就是发了。
 
 ## 八、数据和日志在哪
 

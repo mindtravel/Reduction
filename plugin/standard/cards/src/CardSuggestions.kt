@@ -1,4 +1,6 @@
-package com.mindtravel.reduction.feature.chat.data
+package com.mindtravel.reduction.cards.library
+
+import com.mindtravel.reduction.runtime.materials.CardId
 
 import com.mindtravel.reduction.personal.*
 import org.json.JSONArray

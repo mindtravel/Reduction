@@ -4,7 +4,7 @@
 
 要核对某一阶段的模型实际拿到了哪些资料、能执行哪些操作，以及信息从哪一次交接开始丢失，见[阶段输入与权限规范](harness-loop-contract.md)和[问题与验收清单](harness-loop-cases.md)。
 
-Android、原生 Windows 和 WSL 共用任务状态和对话逻辑。手机经配对通道使用已授权的电脑工作区。Chief 和 Staff 通过宿主工具目录执行节点；Codex 提供推理，不额外开放原生执行权限。节点的 shell 使用 Linux 或 WSL 的 Bash 与 Bubblewrap，桌面页面可以在浏览器中打开。安装 Linux 或 WSL 后端时，在仓库根目录运行 `bash platform/windows/install.sh`。脚本准备 CARD 渲染依赖、构建桌面分发、启动用户服务，并安装本机音频工具和文件读取器。
+Android、原生 Windows 和 WSL 共用任务状态和对话逻辑。手机经配对通道使用已授权的电脑工作区。Chief 和 Staff 通过宿主工具目录执行节点；Codex 提供推理，不额外开放原生执行权限。节点的 shell 使用 Linux 或 WSL 的 Bash 与 Bubblewrap，桌面页面可以在浏览器中打开。安装 Linux 或 WSL 后端时，在仓库根目录运行 `bash platform/wsl/install.sh`。脚本准备 CARD 渲染依赖、构建桌面分发、启动用户服务，并安装本机音频工具和文件读取器。
 
 ## 从原生 Windows 构建桌面版
 
@@ -57,9 +57,9 @@ Assistant 接收用户意图，通过 `send_request` 向工作区 Chief 交办�
 
 | 谁读这段话 | 写入的位置 | 内容 |
 |---|---|---|
-| 负责交付的 staff | `plugin/harness/agent-company/resources/prompts/handoff/dispatch.md` | 交付目标、可操作范围、需要核对的材料，以及完成或受阻时该把什么证据交回 |
-| 复核者 | `plugin/harness/agent-company/resources/prompts/handoff/review.md` | 交付版本、原始标准、证据引用和缺口的接收方 |
-| 汇总节点交付的 Chief | `plugin/harness/agent-company/resources/prompts/workflow/report.txt` | 汇总证据、交付结果和需要用户回答的问题 |
+| 负责交付的 staff | `plugin/harness/legacy/node/resources/prompts/handoff/dispatch.md` | 交付目标、可操作范围、需要核对的材料，以及完成或受阻时该把什么证据交回 |
+| 复核者 | `plugin/harness/legacy/node/resources/prompts/handoff/review.md` | 交付版本、原始标准、证据引用和缺口的接收方 |
+| 汇总节点交付的 Chief | `plugin/harness/legacy/node/resources/prompts/workflow/report.txt` | 汇总证据、交付结果和需要用户回答的问题 |
 | 面向用户的 Assistant | `plugin/standard/chat/resources/prompts/workflow/assistant-dialogue.txt` | 总结交付、保留链接；已有资料可查时继续核对，只有答案会改变下一步时提问 |
 
 DeepSeek 将 staff 的人工决策请求交回 orchestrator，再由 orchestrator 回到原会话联系用户。Reduction 采用相同的沟通边界，另用已展示的话轮和交付版本核验用户答复。[Staff 交接](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/prompts/handoff-worker.md) · [团队沟通规则](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/prompts/team/communication.md)

@@ -1,8 +1,8 @@
 package com.mindtravel.reduction.feature.voice.wake
 
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.diagnostics.Logs
 import com.mindtravel.reduction.core.audio.PcmInput
-import com.mindtravel.reduction.hardware.audio.WavEncoder
+import com.mindtravel.reduction.data.audio.WavEncoder
 import com.mindtravel.reduction.model.wake.KeywordSpotterModel
 
 /**

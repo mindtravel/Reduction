@@ -102,7 +102,7 @@ stateDiagram-v2
 
 `NC01` captures the actual CLI request to a local synthetic provider. It checks complete source instructions in separate developer messages, source system instructions first, tool declarations, and native read-only constraints. User and tool data must not become trusted instructions. `NC02` checks the host's received function name and arguments. `NC03` checks rejection of undeclared calls. `NC04` and `NC05` independently read back file bytes or confirm no file was created, then inspect the next round's call ID, receipt, and scope. `NC06` checks the answer against that receipt. Negative controls demote either instruction block into user content or remove a denial receipt; the check must locate the first affected edge.
 
-Run `:platform:windows:runNativeCodexContract -PcodexExecutable=<Codex CLI path>`. The test uses a temporary Codex home, local synthetic provider, and isolated files. It does not query a real model or read the personal card library. [State-machine adapter](../../../dev/checks/platform/windows/native-codex-permissions.mjs) · [Native contract](../../../platform/windows/test/transport/NativeCodexContract.kt)
+Run `:platform:windows:runNativeCodexContract -PcodexExecutable=<Codex CLI path>`. The test uses a temporary Codex home, local synthetic provider, and isolated files. It does not query a real model or read the personal card library. [State-machine adapter](../../../dev/checks/platform/windows/native-codex-permissions.mjs) · [Native contract](../../../dev/checks/integration/desktop-windows/test/transport/NativeCodexContract.kt)
 
 ## GPT-Dot host-tool permission states
 

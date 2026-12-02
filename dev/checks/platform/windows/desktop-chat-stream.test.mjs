@@ -4,7 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
 import vm from 'node:vm';
 
-const source=readFileSync(new URL('../../../../platform/windows/resources/desktop.js',import.meta.url),'utf8');
+const source=readFileSync(new URL('../../../../app/desktop-host/resources/desktop.js',import.meta.url),'utf8');
 const filename=fileURLToPath(new URL('../../../../build/generated/webAssets/desktop.js',import.meta.url));
 const settle=async()=>{for(let i=0;i<12;i++)await new Promise(resolve=>setImmediate(resolve));};
 const snapshot=(epoch='host-a',sequence=0)=>({signal:'chatSnapshot',epoch,sequence,history:[],active:null,speaking:false});

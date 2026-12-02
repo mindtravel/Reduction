@@ -1,9 +1,9 @@
 package com.mindtravel.reduction.feature.voice
 
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.diagnostics.Logs
 import com.mindtravel.reduction.core.audio.PcmInput
-import com.mindtravel.reduction.hardware.audio.WavEncoder
-import com.mindtravel.reduction.model.voice.VoiceDetector
+import com.mindtravel.reduction.data.audio.WavEncoder
+import com.mindtravel.reduction.platform.android.voice.VoiceDetector
 import com.mindtravel.reduction.model.wake.KeywordSpotterModel
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch

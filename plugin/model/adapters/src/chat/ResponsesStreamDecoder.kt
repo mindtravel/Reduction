@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.model.adapters.chat
 
 import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.diagnostics.DiagnosticContext
+import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
 import org.json.JSONObject
 
 /** Provider SSE decoding belongs to the adapter, including arbitrary transport chunk boundaries. */
-internal class ResponsesStreamDecoder(private val cancellation: CancelSignal, diagnostic: DiagnosticContext?,
+internal class ResponsesStreamDecoder(private val cancellation: CancelSignal, diagnostic: DiagnosticSpan?,
     private val onEvent: (JSONObject) -> Unit = {}, private val onText: (String) -> Unit) {
     private val pending = StringBuilder()
     private val data = mutableListOf<String>()

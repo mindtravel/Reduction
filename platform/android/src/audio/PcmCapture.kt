@@ -13,7 +13,7 @@ import android.media.MediaRecorder
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.diagnostics.Logs
 import com.mindtravel.reduction.core.audio.MicrophoneAccess
 import com.mindtravel.reduction.core.audio.PcmInput
 import com.mindtravel.reduction.core.audio.PcmInput.Route

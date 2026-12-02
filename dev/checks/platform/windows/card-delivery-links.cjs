@@ -106,7 +106,7 @@ async function main() {
     const java=process.env.REDUCTION_TEST_JAVA || 'java';
     const cp=[process.env.REDUCTION_TEST_CLASSES,path.join(library,'*')].filter(Boolean).join(path.delimiter);
     const cleanEnv=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('REDUCTION_')&&k!=='DEEPSEEK_API_KEY'));
-    const startDesktop=()=>spawn(java,['-Duser.home='+path.join(temp,'home'),'-cp',cp,'com.mindtravel.reduction.desktop.MainKt',String(port)],{
+    const startDesktop=()=>spawn(java,['-Duser.home='+path.join(temp,'home'),'-cp',cp,'com.mindtravel.reduction.app.desktop.DesktopEntryKt',String(port)],{
       cwd:repo,windowsHide:true,stdio:'ignore',env:{...cleanEnv,REDUCTION_ROOT:repo,REDUCTION_CONFIG_DIR:config,REDUCTION_DATA_DIR:data,REDUCTION_TOOLS_DIR:path.join(temp,'tools')}
     });
     async function start() {

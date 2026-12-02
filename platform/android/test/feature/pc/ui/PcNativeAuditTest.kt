@@ -5,8 +5,8 @@ import com.mindtravel.reduction.core.events.EventSink
 import com.mindtravel.reduction.core.events.NativeEvent
 import com.mindtravel.reduction.core.journal.JdbcLedger
 import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.core.settings.LibrarySettings
-import com.mindtravel.reduction.core.settings.SettingsCipher
+import com.mindtravel.reduction.settings.storage.LibrarySettings
+import com.mindtravel.reduction.settings.storage.SettingsCipher
 import com.mindtravel.reduction.core.settings.SettingsGateway
 import com.mindtravel.reduction.feature.update.ui.UpdateControllerTest
 import com.mindtravel.reduction.hardware.pc.PcGateway

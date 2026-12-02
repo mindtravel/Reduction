@@ -1,6 +1,10 @@
 package com.mindtravel.reduction.personal
 
-import com.mindtravel.reduction.core.settings.PromptLibrary
+import com.mindtravel.reduction.runtime.materials.Card
+import com.mindtravel.reduction.runtime.materials.BlobHash
+import com.mindtravel.reduction.runtime.materials.CardId
+
+import com.mindtravel.reduction.personal.prompt.PromptLibrary
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID

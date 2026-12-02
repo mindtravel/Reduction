@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.perftest
 
+import com.mindtravel.reduction.logging.adapter.span
+
 import com.mindtravel.reduction.core.audio.AudioGateway
 import com.mindtravel.reduction.core.events.EventSink
 import com.mindtravel.reduction.core.events.NativeEvent
@@ -7,20 +9,20 @@ import com.mindtravel.reduction.core.journal.JdbcLedger
 import com.mindtravel.reduction.core.settings.AppSettings
 import com.mindtravel.reduction.core.settings.SettingsGateway
 import com.mindtravel.reduction.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.feature.chat.data.CardRepository
-import com.mindtravel.reduction.feature.chat.data.HistoryRepository
-import com.mindtravel.reduction.feature.chat.model.ChatCallbacks
-import com.mindtravel.reduction.feature.chat.model.ChatEngine
-import com.mindtravel.reduction.feature.chat.model.tools.ToolRegistry
-import com.mindtravel.reduction.feature.chat.ui.ChatController
-import com.mindtravel.reduction.feature.chat.ui.Conversation
-import com.mindtravel.reduction.feature.voice.ReplyStreamer
-import com.mindtravel.reduction.feature.voice.SpeechController
-import com.mindtravel.reduction.hardware.audio.SpeechOutput
-import com.mindtravel.reduction.model.chat.ChatRequest
+import com.mindtravel.reduction.cards.library.CardRepository
+import com.mindtravel.reduction.standard.chat.history.HistoryRepository
+import com.mindtravel.reduction.runtime.chat.ChatCallbacks
+import com.mindtravel.reduction.runtime.chat.ChatEngine
+import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
+import com.mindtravel.reduction.standard.chat.conversation.ChatController
+import com.mindtravel.reduction.standard.chat.conversation.Conversation
+import com.mindtravel.reduction.standard.voice.ReplyStreamer
+import com.mindtravel.reduction.standard.voice.SpeechController
+import com.mindtravel.reduction.core.audio.SpeechOutput
+import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.model.chat.DiagnosticMaterials
-import com.mindtravel.reduction.model.voice.TtsCache
-import com.mindtravel.reduction.model.voice.TtsSynthesizer
+import com.mindtravel.reduction.standard.voice.model.TtsCache
+import com.mindtravel.reduction.standard.voice.model.TtsSynthesizer
 import com.mindtravel.reduction.personal.PersonalStore
 import kotlinx.coroutines.*
 import org.json.JSONArray
@@ -97,7 +99,7 @@ object NativePerformanceHarness {
             if(seed>0) {
                 val rows=(0 until seed).map {HistoryRepository.Entry("message-$it","assistant",body,it.toLong()+1)}
                 val facts=rows.map { row->
-                    log.context("origin","conversation",JSONObject().put("conversationId",conversationId)
+                    log.span("origin","conversation",JSONObject().put("conversationId",conversationId)
                         .put("originMessageId","origin").put("messageId",row.id))
                         .prepare("conversation.reply.persisted",JSONObject().put("messageId",row.id).put("content",row.content).put("at",row.at),
                             "ok",eventId="seed-"+row.id)
@@ -150,7 +152,7 @@ object NativePerformanceHarness {
             for(count in if(repetition%2==0)listOf(100,10000) else listOf(10000,100)) {
                 val label="p7-scale-$count-$repetition";val root=dataRoot.resolve(label);Files.createDirectories(root)
                 val log=DiagnosticLog(root.resolve("diagnostics").toFile(),"event-scale",lowSpaceBytes=0)
-                val context=log.context("fixed-trace","conversation",JSONObject().put("conversationId","fixed-conversation").put("originMessageId","fixed-origin"))
+                val context=log.span("fixed-trace","conversation",JSONObject().put("conversationId","fixed-conversation").put("originMessageId","fixed-origin"))
                 val payload=JSONObject().put("messageId","fixed-message").put("contentDigest","f".repeat(64)).put("pageInstanceId","fixed-page")
                 val payloadBefore=payload.toString();val samples=JSONArray();var total=0L
                 window(label,root){
@@ -198,7 +200,7 @@ object NativePerformanceHarness {
         Fixture(root).use {fixture->
             val batches=(0 until 3).map {index->
                 val id="outbox-$index"
-                val context=fixture.log.context(id,"browser.draft",JSONObject().put("draftId","draft-$index").put("pageInstanceId","native-page"))
+                val context=fixture.log.span(id,"browser.draft",JSONObject().put("draftId","draft-$index").put("pageInstanceId","native-page"))
                 listOf(context.prepare("trace.started",JSONObject().put("profile","draft").put("profileVersion",2)
                         .put("conditions",JSONObject().put("uiSubscribed",false).put("remoteExpected",false)),eventId="$id-start"),
                     context.prepare("draft.saved",draftFact(id).put("draftId","draft-$index").put("observationScope","browser.localStorage"),"ok",eventId=id),

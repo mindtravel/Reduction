@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.card
 
-import com.mindtravel.reduction.feature.chat.data.CardDocument
+import com.mindtravel.reduction.card.CardDocument
 import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.Jsoup
@@ -173,6 +173,18 @@ class CardComponentsTest {
         assertThrows(IllegalArgumentException::class.java) { apply(source, value.put("text", "无数字")) }
         assertThrows(IllegalArgumentException::class.java) {
             apply(source.replace("<td>86", "<td colspan='2'>86"), value.put("text", "68"))
+        }
+    }
+
+    @Test fun positionalBridgeEditsRefuseComplexTablesWithoutProducingReplacementSource() {
+        for (table in listOf("<tr><td rowspan='2'>a</td></tr><tr><td>b</td></tr>",
+            "<tr><td colspan='2'>a</td></tr>", "<tr><td>a</td><td><table><tr><td>b</td></tr></table></td></tr>")) {
+            val source=card("<table>$table</table>")
+            val change=JSONObject().put("ref",directory(source).getJSONObject(0).getString("ref"))
+                .put("cell",JSONArray(listOf(1,1))).put("text","replacement")
+            val reply=JSONObject(CardComponentBridge.prepare(request(source,change).toString()))
+            assertEquals("table_structure_unsupported",reply.getString("errorCode"))
+            assertFalse(reply.has("source"))
         }
     }
 

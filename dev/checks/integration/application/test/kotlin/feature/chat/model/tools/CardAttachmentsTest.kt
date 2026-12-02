@@ -1,13 +1,16 @@
 package com.mindtravel.reduction.feature.chat.model.tools
 
+import com.mindtravel.reduction.cards.library.tools.ReadCardTool
+
+import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.core.events.NativeEvent
 
-import com.mindtravel.reduction.feature.chat.data.CardRepository
-import com.mindtravel.reduction.feature.chat.model.ChatCallbacks
-import com.mindtravel.reduction.feature.chat.model.ChatSession
-import com.mindtravel.reduction.model.chat.ChatGateway
+import com.mindtravel.reduction.cards.library.CardRepository
+import com.mindtravel.reduction.runtime.chat.ChatCallbacks
+import com.mindtravel.reduction.runtime.chat.ChatSession
+import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.model.chat.ChatMessage
-import com.mindtravel.reduction.model.chat.ChatRequest
+import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.model.chat.ChatStreamEvent
 import com.mindtravel.reduction.model.chat.Role
 import org.json.JSONObject

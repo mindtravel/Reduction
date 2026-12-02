@@ -21,7 +21,7 @@ Models and speech all go through DeepSeek's interfaces (conversation, ASR, TTS, 
 
 Android and desktop both depend on `:dev:checks:integration:application` through Gradle. This module owns conversation, model routing, and the card and to-do use cases. Each host connects its system services. The desktop serves its UI operations over local HTTP.
 
-The interface is also the **same set of web pages** (`plugin/standard/ui/assets`). The phone displays them with WebView, and the computer displays them with WebView2 inside the desktop pet. The page calls native through `window.Android`; on the computer, `platform/windows/resources/desktop.js` impersonates this object and turns calls into requests to the local service.
+The interface is also the **same set of web pages** (`plugin/standard/ui/assets`). The phone displays them with WebView, and the computer displays them with WebView2 inside the desktop pet. The page calls native through `window.Android`; on the computer, `app/desktop-host/resources/desktop.js` impersonates this object and turns calls into requests to the local service.
 
 From this come three rules:
 
@@ -71,7 +71,7 @@ Requires JDK 17 and Android SDK (compileSdk 35). Machine-specific paths are writ
 ```bash
 dev/build/models/fetch-models.sh   # 第一次：取本地语音模型，核对校验值
 ./dev/build/build-android.sh         # 手机安装包：dist/Reduction-v<版本>.apk
-platform/windows/install.sh          # 电脑端：构建、编译桌宠、装图标、重启服务和桌宠
+platform/wsl/install.sh          # 电脑端：构建、编译桌宠、装图标、重启服务和桌宠
 ```
 
 The computer runs in WSL, and the desktop pet is a Windows program. `install.sh` compiles `pet.cs` with the C# compiler built into Windows, fetches the WebView2 libraries from NuGet, and stops with an error if compilation fails. After changing anything on the computer side, rerun it.
@@ -111,7 +111,7 @@ It changes the version number, runs tests and lint, builds, generates a patch fr
 - The update server address is in `dev/local/local.env`, the three `REDUCTION_UPDATE_*`.
 - It needs the previous version's installation package in `dist/` to generate a patch. `dist/` is not in version control.
 - After releasing, commit the changes to the version number files (`dev/release/version.properties`, `docs/dev/DEVELOPMENT.md`). The script does not do this step.
-- The desktop has no version; after changing it, running `platform/windows/install.sh` is releasing it.
+- The desktop has no version; after changing it, running `platform/wsl/install.sh` is releasing it.
 
 ## 8. Where data and logs are
 

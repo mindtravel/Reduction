@@ -1,9 +1,13 @@
 package com.mindtravel.reduction.personal
 
+import com.mindtravel.reduction.runtime.materials.Card
+import com.mindtravel.reduction.runtime.materials.AttachmentRef
+import com.mindtravel.reduction.runtime.materials.BlobHash
+import com.mindtravel.reduction.runtime.materials.AttachmentId
+import com.mindtravel.reduction.runtime.materials.CardId
+
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
-import java.io.DataOutputStream
 import java.util.Base64
 
 /** The wire schema contains only library-owned values. Row order and JSON rendering are not identities. */
@@ -108,28 +112,5 @@ object PersonalWire {
         ).also { it.validateRecords() }
     }
 
-    /** Stable across android.org.json and JSON-java, including slash/Unicode escaping. */
-    internal fun digest(value: Any?): String {
-        val bytes = ByteArrayOutputStream()
-        fun DataOutputStream.writeValue(item: Any?) {
-            when (item) {
-                null, JSONObject.NULL -> writeByte(0)
-                is Boolean -> { writeByte(1); writeBoolean(item) }
-                is Int, is Long -> { writeByte(2); writeLong((item as Number).toLong()) }
-                is String -> {
-                    writeByte(3)
-                    val utf = item.toByteArray(Charsets.UTF_8)
-                    writeInt(utf.size)
-                    write(utf)
-                }
-                is JSONArray -> {
-                    writeByte(4); writeInt(item.length())
-                    for (i in 0 until item.length()) writeValue(item.get(i))
-                }
-                else -> throw IllegalArgumentException("Unexpected personal record value")
-            }
-        }
-        DataOutputStream(bytes).use { it.writeValue(value) }
-        return BlobHash.of(bytes.toByteArray()).value
-    }
+    internal fun digest(value: Any?): String = com.mindtravel.reduction.core.CanonicalJson.typedDigest(value)
 }

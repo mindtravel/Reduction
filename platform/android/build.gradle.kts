@@ -23,6 +23,27 @@ val releaseVersion = Properties().apply { rootProject.file("dev/release/version.
 val appVersionCode = (project.findProperty("appVersionCode") as String?)?.toInt() ?: releaseVersion.getProperty("versionCode").toInt()
 val appVersionName = (project.findProperty("appVersionName") as String?) ?: releaseVersion.getProperty("versionName")
 
+// The SSH port lives in PcProfile. The HTTP endpoint is loopback on the paired computer.
+val desktopDefaultsFile = rootProject.layout.projectDirectory.file("runtime/api/resources/desktop-defaults.json")
+val desktopDefaults = groovy.json.JsonSlurper().parseText(providers.fileContents(desktopDefaultsFile).asText.get()) as Map<*, *>
+val phoneBackendPort = (providers.gradleProperty("phoneBackendPort").orNull ?: desktopDefaults["port"].toString()).toIntOrNull()
+require(phoneBackendPort != null && phoneBackendPort in 1..65535) { "phoneBackendPort must be an integer in 1..65535" }
+val phoneBackendHost = when (desktopDefaults["bindHost"]) {
+    "127.0.0.1", "localhost" -> "127.0.0.1"
+    "::1" -> "[::1]"
+    else -> error("The phone must address the paired backend on loopback")
+}
+val relayAlternatePort = desktopDefaults["relayAlternatePort"].toString().toInt()
+require(relayAlternatePort in 1..65535)
+val remoteCommands = desktopDefaults["remoteCommands"] as Map<*, *>
+fun remoteCommand(name: String): String {
+    val command = remoteCommands[name] as? String ?: error("Missing remote command $name")
+    require(command.matches(Regex("[A-Za-z0-9][A-Za-z0-9_.-]*"))) { "Invalid remote command $name" }
+    return groovy.json.JsonOutput.toJson(command)
+}
+val mikaPhonePort = desktopDefaults["mikaPhonePort"].toString().toInt()
+require(mikaPhonePort in 1024..65535) { "Mika's local port must be in 1024..65535" }
+
 // Both packages consume the root-owned source identity and complete input manifest.
 val writeTraceVersion = rootProject.tasks.named("writeTraceVersion")
 tasks.matching { it.name.startsWith("process") && it.name.endsWith("JavaRes") }.configureEach {
@@ -49,7 +70,7 @@ android {
     sourceSets.getByName("androidTest").java.setSrcDirs(listOf("instrumentation"))
     sourceSets.getByName("main").assets.setSrcDirs(listOf(
         file("resources/assets"),
-        rootProject.file("plugin/harness/agent-company/resources"),
+        rootProject.file("plugin/harness/legacy/node/resources"),
         rootProject.file("plugin/tool/article/resources"),
     ))
     sourceSets.getByName("main").res.srcDir(rootProject.file("plugin/standard/voice/resources/android"))
@@ -67,6 +88,12 @@ android {
         versionCode = appVersionCode
         versionName = appVersionName
         buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")
+        buildConfigField("String", "PHONE_BACKEND_HOST", "\"$phoneBackendHost\"")
+        buildConfigField("int", "PHONE_BACKEND_PORT", phoneBackendPort.toString())
+        buildConfigField("int", "RELAY_ALTERNATE_PORT", relayAlternatePort.toString())
+        buildConfigField("String", "REMOTE_WINDOWS_CURL", remoteCommand("windowsCurl"))
+        buildConfigField("String", "REMOTE_POSIX_CURL", remoteCommand("posixCurl"))
+        buildConfigField("int", "MIKA_PHONE_PORT", mikaPhonePort.toString())
         ndk {
             abiFilters += "arm64-v8a"
         }
@@ -180,13 +207,15 @@ androidComponents.onVariants { variant ->
 }
 
 dependencies {
+    implementation(project(":logging:runtime-adapter"))
     implementation(project(":runtime:api"))
-    implementation(project(":runtime:assembly"))
+    implementation(project(":plugin:model:routing"))
     implementation(project(":runtime:lifecycle"))
     implementation(project(":runtime:loading"))
     implementation(project(":runtime:permissions"))
-    implementation(project(":runtime:privacy"))
+    implementation(project(":plugin:standard:cards:privacy"))
     implementation(project(":data"))
+    androidTestImplementation(testFixtures(project(":data")))
     implementation(project(":logging"))
     implementation(project(":plugin:standard:chat"))
     implementation(project(":plugin:standard:cards"))
@@ -194,7 +223,8 @@ dependencies {
     implementation(project(":plugin:standard:voice"))
     implementation(project(":plugin:standard:settings"))
     implementation(project(":plugin:model:adapters"))
-    implementation(project(":plugin:harness:agent-company"))
+    implementation(project(":plugin:harness:legacy:core"))
+    testImplementation(project(":plugin:harness:superagent:host"))
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.webkit:webkit:1.12.1")
@@ -212,8 +242,8 @@ dependencies {
     testImplementation("org.ow2.asm:asm-tree:9.6")
     testImplementation("org.json:json:20240303")
     // Unit-test desktop subprocesses exercise the production sealed-control receiver.
-    testImplementation(project(":platform:windows"))
-    testImplementation(project(":plugin:harness:agent-company:jvm"))
+    testImplementation(testFixtures(project(":dev:checks:integration:phone-control")))
+    testImplementation(project(":plugin:harness:superagent:runtime"))
 }
 
 tasks.withType<Test>().configureEach {
@@ -225,6 +255,11 @@ tasks.withType<Test>().configureEach {
     systemProperty("reduction.updateEvidenceTask", path)
     val sshEvidence = layout.buildDirectory.file("reports/ssh-transport/$name/observed.json")
     val connectionEvidence = layout.buildDirectory.file("reports/computer-connection/$name/observed.json")
+    val workspaceEvidence = layout.buildDirectory.dir("reports/phone-workspaces/$name")
+    val workspaceTraces = listOf("send","read","sync-failed-false","sync-failed-true","changed-scope","changed-peer",
+        "legacy","host-refused","saved-ack","cleared-ack","receipt-unrecorded","receipt-busy","changed-ack-peer")
+        .map { workspaceEvidence.get().file("traces/$it.json").asFile }
+    systemProperty("reduction.phoneWorkspaceEvidence", workspaceEvidence.get().dir("traces").asFile.absolutePath)
     val retryEvidence = providers.gradleProperty("phoneControlRetryEvidence").orNull?.let(::File)
         ?: layout.buildDirectory.file("reports/phone-control-retry/$name/observed.json").get().asFile
     systemProperty("reduction.sshTransportEvidence", sshEvidence.get().asFile.absolutePath)
@@ -241,6 +276,10 @@ tasks.withType<Test>().configureEach {
         rootProject.file("dev/checks/platform/android/computer-connection-contract.mjs"))
     inputs.files(rootProject.file("docs/platform/android/phone-control-retry.md"),
         rootProject.file("dev/checks/integration/phone-control-retry.mjs"))
+    inputs.files(rootProject.file("docs/platform/android/assistant-workspaces.md"),
+        rootProject.file("dev/checks/platform/android/phone-workspaces.mjs"),
+        rootProject.file("dev/checks/platform/android/phone-task-authority.mjs"))
+    outputs.dir(workspaceEvidence.get().dir("traces/task-control"))
     inputs.files(rootProject.file("docs/platform/android/update.md"),
         rootProject.file("dev/checks/platform/android/android-update-state.test.mjs"),
         rootProject.file("dev/checks/platform/android/android-update-feedback.mjs"))
@@ -248,7 +287,11 @@ tasks.withType<Test>().configureEach {
     outputs.file(sshEvidence)
     outputs.file(connectionEvidence)
     outputs.file(retryEvidence)
+    outputs.files(workspaceTraces)
     doFirst {
+        for (file in workspaceTraces) {
+            check(!file.exists() || file.isFile && file.delete()) { "Cannot replace workspace receipt: $file" }
+        }
         for (receipt in updateReceipts) {
             val file = receipt.get().asFile
             check(!file.exists() || file.isFile && file.delete()) { "Cannot replace test receipt: $file" }
@@ -284,6 +327,12 @@ tasks.register("verifyConnectionContracts") {
             commandLine("node", rootProject.file("dev/checks/integration/phone-control-retry.mjs"),
                 "--trace", layout.buildDirectory.file("reports/phone-control-retry/testReleaseUnitTest/observed.json").get().asFile)
         }
+        project.exec {
+            workingDir(rootProject.projectDir)
+            val evidence = layout.buildDirectory.dir("reports/phone-workspaces/testReleaseUnitTest").get().asFile
+            commandLine("node", rootProject.file("dev/checks/platform/android/phone-workspaces.mjs"),
+                evidence, File(evidence, "verified.json"), layout.buildDirectory.dir("test-results/testReleaseUnitTest").get().asFile)
+        }
     }
 }
 
@@ -297,3 +346,22 @@ tasks.register<Exec>("verifyUpdateContracts") {
     environment("REDUCTION_UPDATE_TEST_TASK", "${project.path}:testReleaseUnitTest")
     commandLine("node", "--test", rootProject.file("dev/checks/platform/android/android-update-state.test.mjs"))
 }
+
+
+val checkPairedHarnessDependencies by tasks.registering {
+    group = "verification"
+    for (variant in listOf("debug", "release")) {
+        val runtime = configurations.named(variant + "RuntimeClasspath")
+        val projects = runtime.map { configuration ->
+            configuration.incoming.resolutionResult.allComponents.mapNotNull {
+                (it.id as? org.gradle.api.artifacts.component.ProjectComponentIdentifier)?.projectPath
+            }
+        }
+        inputs.property(variant + "Projects", projects)
+        doLast {
+            val bundled = projects.get().filter { it.startsWith(":plugin:harness:superagent:") }
+            check(bundled.isEmpty()) { "Paired Android client bundles desktop SuperAgent modules: $bundled" }
+        }
+    }
+}
+tasks.named("check") { dependsOn(checkPairedHarnessDependencies) }

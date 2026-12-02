@@ -1,5 +1,10 @@
 package com.mindtravel.reduction.feature.chat.model.tools
 
+import com.mindtravel.reduction.legacy.core.tools.ActivityTarget
+import com.mindtravel.reduction.legacy.core.tools.AgentActivity
+import com.mindtravel.reduction.legacy.core.tools.AgentRuns
+import com.mindtravel.reduction.legacy.core.tools.AgentWorkflow
+
 import com.mindtravel.reduction.model.chat.ChatImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

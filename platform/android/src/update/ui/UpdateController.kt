@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.feature.update.ui
 
 import com.mindtravel.reduction.BuildConfig
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.diagnostics.Logs
 import com.mindtravel.reduction.core.events.EventSink
 import com.mindtravel.reduction.core.host.UpdateHost
 import com.mindtravel.reduction.hardware.update.BsPatch

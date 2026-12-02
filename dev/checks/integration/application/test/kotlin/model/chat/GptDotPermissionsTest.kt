@@ -1,11 +1,18 @@
 package com.mindtravel.reduction.model.chat
 
+import com.mindtravel.reduction.runtime.chat.model.ChatGateway
+import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.chat.model.ToolLifetime
+import com.mindtravel.reduction.runtime.chat.model.toModelInput
+
+import com.mindtravel.reduction.model.routing.RoutingChatGateway
+
 import com.mindtravel.reduction.core.CancelSignal
 import com.mindtravel.reduction.core.tool.ChatTool
 import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.feature.chat.model.ChatCallbacks
-import com.mindtravel.reduction.feature.chat.model.ChatSession
-import com.mindtravel.reduction.feature.chat.model.tools.ToolRegistry
+import com.mindtravel.reduction.runtime.chat.ChatCallbacks
+import com.mindtravel.reduction.runtime.chat.ChatSession
+import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*

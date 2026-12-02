@@ -10,7 +10,9 @@
 
 还有一个独立的通知缺陷：`ChiefTickets.executionReturned` 更新停止证据后，工单仍为 `cancelled`；`save` 的通知发布受 `previous != status` 限制，新的停止结果没有进入通知队列。新增回归已复现该问题。实际清理工单还涉及 Shell 工作负载及未知效果，不能用无 Shell 回归推断它的全部工作负载已经停止。
 
-相关实现：[ChiefOffice](../../../../plugin/harness/agent-company/jvm/src/chief/ChiefOffice.kt)、[ChiefTickets](../../../../plugin/harness/agent-company/jvm/src/chief/ChiefTickets.kt)、[ChiefNotifications](../../../../plugin/harness/agent-company/jvm/src/chief/ChiefNotifications.kt)、[WorkOrders](../../../../plugin/harness/agent-company/src/domain/WorkOrders.kt)。
+相关实现：[ChiefOffice](../../../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt)、[ChiefTickets](../../../../plugin/harness/legacy/host/src/chief/ChiefTickets.kt)、[ChiefNotifications](../../../../plugin/harness/legacy/host/src/chief/ChiefNotifications.kt)、[WorkOrders](../../../../plugin/harness/legacy/node/src/tasks/WorkOrders.kt)。
+
+Legacy 的工单、成员、证据和复核记录由 WorkOrders 管理。Legacy 与 SuperAgent 共用 QuestionStore 和 TaskAnswerDelivery。回答与待投递记录同事务保存，按原问题版本重试，收到会话持久化确认后完成投递。两个 Harness 分别使用自己已配置的问题库。 [问题存储](../../../../plugin/harness/shared/src/QuestionStore.kt) · [回答投递](../../../../plugin/harness/shared/src/TaskAnswerDelivery.kt)
 
 ## 统一管理入口
 
@@ -203,11 +205,11 @@ CN01、CN04、CN12 必须读回取消请求及相应证据；CN02、CN03、CN08 
 
 负对照至少包括：故意只读第一页、按标题选目标、重试重新查询、忽略版本检查、忽略撤权、请求提交即报停止，以及移除真实 owner 回执。校验器必须明确拒绝它们，并定位文档与边号。修改测试数量、skip、fixture 或断言强度需要独立说明，不能靠弱化门禁发版。
 
-新 JUnit 位于既有 `jvm/test` 源码根。按当前构建配置，调用链为 `verifyRelease → :plugin:harness:agent-company:jvm:test → ChiefCancellationNotificationTest`，无需额外注册。此结论来自构建文件检查，尚未运行完整 Gradle 任务图或发布验收。完整管理实现完成后，还应将新增管理契约及真实跨端入口接入 `verifyRelease`；发布验收核对实际结果，不能只跑文档或 synthetic mock。
+新 JUnit 位于既有 `jvm/test` 源码根。按当前构建配置，调用链为 `verifyRelease → :plugin:harness:legacy:host:test → ChiefCancellationNotificationTest`，无需额外注册。此结论来自构建文件检查，尚未运行完整 Gradle 任务图或发布验收。完整管理实现完成后，还应将新增管理契约及真实跨端入口接入 `verifyRelease`；发布验收核对实际结果，不能只跑文档或 synthetic mock。
 
 ## 已执行的通知回归
 
-新增 [ChiefCancellationNotificationTest.kt](../../../../plugin/harness/agent-company/jvm/test/chief/ChiefCancellationNotificationTest.kt)，隔离编译当前 JVM 模块 65 份生产源码及这一份测试，使用 Java 17、52 份依赖和同源运行资源。独立 JUnit 首次业务运行 5 项：3 项通过、2 项失败、0 跳过。
+新增 [ChiefCancellationNotificationTest.kt](../../../../tests/plugin/harness/legacy/host/chief/ChiefCancellationNotificationTest.kt)，隔离编译当前 JVM 模块 65 份生产源码及这一份测试，使用 Java 17、52 份依赖和同源运行资源。独立 JUnit 首次业务运行 5 项：3 项通过、2 项失败、0 跳过。
 
 | 用例 | 观察结果 |
 | --- | --- |

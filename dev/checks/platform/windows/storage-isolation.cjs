@@ -144,7 +144,7 @@ async function main(){
       const host=await open(path.join(temp,'desktop'));
       hosts.push(host);
       const library=process.env.REDUCTION_TEST_LIBRARY || path.join(repo,'platform/windows/build/install/reduction/lib');
-      const classpath=[path.join(repo,'platform/windows/build/classes/kotlin/test'),process.env.REDUCTION_TEST_CLASSES,path.join(library,'*')]
+      const classpath=[path.join(repo,'dev/checks/integration/desktop-windows/build/classes/kotlin/test'),process.env.REDUCTION_TEST_CLASSES,path.join(library,'*')]
         .filter(Boolean).join(path.delimiter);
       const {verifySyncedProviders}=await import('./synced-providers.mjs');
       await verifySyncedProviders(host,path.join(temp,'peer'),java,classpath);
@@ -246,7 +246,7 @@ async function main(){
     await closeHosts();
     for(const name of names){
       const workflow=path.join(temp,name,'config','workflow');
-      const policy=path.join(repo,'plugin/skill/resources/workflow');
+      const policy=path.join(repo,'runtime/permissions/resources/workflow');
       const prompts=JSON.parse(await fs.readFile(path.join(repo,'plugin/skill/prompt-pack.json'),'utf8')).workflowPrompts;
       const files=[
         ...['tools.json','workspaces.json'].map(file=>[file,path.join(policy,file)]),

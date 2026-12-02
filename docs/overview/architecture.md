@@ -10,7 +10,7 @@
 
 沿用模块化单体设计：模块声明一次，构建自动登记，宿主按用户选择、设备能力和实时授权装配。Android、Windows 和 WSL 共享业务实现，平台差异由适配器处理。
 
-主树生产模块 `runtime/assembly` 集中 `ChatSession`、兼容 `ChatGateway`、模型路由和工具生命周期装配。纯接口位于 `runtime/api`，通用模型循环位于 `runtime/lifecycle`，具体提供方会话位于 `plugin/model/adapters`；这些下层模块保持独立编译和依赖边界。各标准插件与宿主通过实际 Gradle 依赖接入装配模块。`dev/checks/integration/application` 保存跨模块测试和夹具，生产模块不依赖该测试工程。接口与边界验收见[模型与 Harness 边界](../plugin/model/model-harness-boundary.md)。
+主树生产模块 `app/assembly` 集中 `ChatSession`、兼容 `ChatGateway`、模型路由和工具生命周期装配。纯接口位于 `runtime/api`，通用模型循环位于 `runtime/lifecycle`，具体提供方会话位于 `plugin/model/adapters`；这些下层模块保持独立编译和依赖边界。各标准插件与宿主通过实际 Gradle 依赖接入装配模块。`dev/checks/integration/application` 保存跨模块测试和夹具，生产模块不依赖该测试工程。接口与边界验收见[模型与 Harness 边界](../plugin/model/model-harness-boundary.md)。
 
 后续整合须同时迁移调用方、删除旧实现、通过验收。用户原始资料和历史执行证据继续保留。
 
@@ -34,15 +34,15 @@
 
 | 模块 | 保留实现 | 职责 |
 | --- | --- | --- |
-| 模型 | [HarnessProtocol](../../runtime/assembly/src/model/chat/HarnessProtocol.kt)、[模型协议](../plugin/harness/model-harness-protocol.md) | 推理请求、工具声明、结果关联与取消 |
-| 工具 | [ToolSpec](../../runtime/api/src/model/ChatValues.kt)、[ToolRegistry](../../runtime/assembly/src/tools/ToolRegistry.kt) | 同一注册实例产生声明并承担调用；完整 JSON Schema 不经降级重建 |
-| 工作区 | [WorkspaceTools](../../plugin/harness/agent-company/jvm/src/workspace/WorkspaceTools.kt)、[角色协议](agent-workflow.md) | 工具来源、启用条件、参数授权和副作用规则 |
+| 模型 | [HarnessProtocol](../../plugin/model/routing/src/HarnessProtocol.kt)、[模型协议](../plugin/harness/model-harness-protocol.md) | 推理请求、工具声明、结果关联与取消 |
+| 工具 | [ToolSpec](../../runtime/api/src/model/ChatValues.kt)、[ToolRegistry](../../app/assembly/src/tools/ToolRegistry.kt) | 同一注册实例产生声明并承担调用；完整 JSON Schema 不经降级重建 |
+| 工作区 | [WorkspaceTools](../../plugin/tool/workspace/src/workspace/WorkspaceTools.kt)、[角色协议](agent-workflow.md) | 工具来源、启用条件、参数授权和副作用规则 |
 | 执行 | [TaskSpecification](../../runtime/api/src/tasks/Dispatch.kt)、[ExecutorRequirements](../../runtime/api/src/tasks/ExecutorRequirements.kt)、[Lifecycle](../../runtime/api/src/tasks/Lifecycle.kt) | 交付要求、执行条件与状态转移；执行器适配运行环境 |
 | 提示词 | [PromptPack](../../plugin/skill/src/common/PromptPack.kt)、[包声明](../../plugin/skill/prompt-pack.json)、[构建器](../../dev/build/prompts/build-prompt-pack.mjs) | 资源 ID、正文摘要、组合顺序与技能 |
 | 个人库 | [PersonalStore](../../data/storage/src/library/PersonalStore.kt)、[PersonalMerge](../../data/sync/src/SyncMerge.kt) | 实体 ID、事务、原件引用与同步合并 |
 | 皮肤 | [皮肤构建器](../../dev/build/build-skins.mjs)、`plugin/skin/*/skin.json` | 皮肤 ID、资源和 controls 变量声明一次，两个宿主使用同一生成目录 |
 | 文档 | [目录构建器](../../dev/build/build-document-catalog.mjs)、[文件入口](../../plugin/standard/cards/ui/source-documents.js) | 分离存储、阅读和编辑，按目录选择处理器 |
-| 桌宠 | [PetActions](../../platform/android/src/ui/overlay/PetActions.kt)、[PetGestures](../../platform/android/src/ui/overlay/PetGestures.kt)、[采集协调器](../../platform/windows/src/capture/CaptureCoordinator.kt) | 手势映射为动作；采集与提交由宿主管理 |
+| 桌宠 | [PetActions](../../platform/android/src/ui/overlay/PetActions.kt)、[PetGestures](../../platform/android/src/ui/overlay/PetGestures.kt)、[采集协调器](../../app/desktop-host/src/capture/CaptureCoordinator.kt) | 手势映射为动作；采集与提交由宿主管理 |
 
 `ToolSpec`、`TaskSpecification` 和 `PromptResource` 分别描述工具、任务和资源，各守边界。`WorkspaceTools` 负责工作区授权绑定，`ToolRegistry` 负责模型调用目录；两者共享工具定义。
 
@@ -110,15 +110,15 @@ HTML 解码器只转换内容，不选择生效卡片。渲染副本、历史版
 | --- | --- |
 | 手机在同步期间保存了新稿，旧实现可能把手机选择带入合并。 [同步合并](../../data/sync/src/SyncMerge.kt#L50) | 分块同步的桌面接收与手机合并回执都采用电脑端的 Assistant 补充提示词选择，手机新增正文仍可作为候选。正式工作流绑定按上面的步骤切换。 |
 | 目前按目录限制 Agent 编辑正式提示词。正式卡若移出这个目录，原有保护可能失效。 [写入限制](../../plugin/standard/cards/src/WorkflowPromptCards.kt#L41) | 保护跟随正式卡片。用编辑、移动或补丁入口操作，都会检查是否指向这张卡。 |
-| 工单各阶段重新读取提示词，有的提示词还会写进工具说明。只固定规划那一份，后面的请求仍可能用到新内容。 [Chief 执行](../../plugin/harness/agent-company/jvm/src/chief/ChiefOffice.kt#L814) · [卡片工具](../../plugin/harness/agent-company/jvm/src/cards/CardTool.kt#L28) | 本次一起保存规划、执行、汇报、工具说明中用到的提示词和所选技能。模型、执行器和完整工具版本的记录列入「任务执行」后续步骤。 |
-| 工单已经受理，但回执可能丢失。重发时仍需按原请求身份找回现有工单。 [接单回执](../../plugin/harness/agent-company/jvm/src/chief/ChiefTickets.kt#L290) | 确认是同一个请求后先交回原回执。只有真正开始一次新尝试时才读取新版设置。 |
+| 工单各阶段重新读取提示词，有的提示词还会写进工具说明。只固定规划那一份，后面的请求仍可能用到新内容。 [Chief 执行](../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt#L814) · [卡片工具](../../plugin/standard/cards/tools/src/CardTool.kt#L28) | 本次一起保存规划、执行、汇报、工具说明中用到的提示词和所选技能。模型、执行器和完整工具版本的记录列入「任务执行」后续步骤。 |
+| 工单已经受理，但回执可能丢失。重发时仍需按原请求身份找回现有工单。 [接单回执](../../plugin/harness/legacy/host/src/chief/ChiefTickets.kt#L290) | 确认是同一个请求后先交回原回执。只有真正开始一次新尝试时才读取新版设置。 |
 
 ### 本计划验收
 
 | 怎么试 | 看到什么算通过 |
 | --- | --- |
 | 同一个库在手机和电脑上使用同一个工作流。再试两端装了带不同默认正文的包，或者一端留着旧的本机文件。 | 两端实际取到的版本和正文摘要相同。新包提供的正文等启用后两端才用。缺少已选正文时页面显示待同步或不可用。 |
-| 从旧文件和旧库升级，再把手机与电脑连起来。分别放入已知正式版本、同一正文的两份原件、两台设备各留一版的旧提示词，以及同名普通卡。 | 已有正式选择能继续用。无法确定选哪一版时，页面列出候选。逐项读回原卡 ID、正文、附件和旧工单链接。同名普通卡仍能分别打开。 [现有同步回归](../../platform/windows/test/integration/workflow/WorkflowPromptCardContract.kt#L108) |
+| 从旧文件和旧库升级，再把手机与电脑连起来。分别放入已知正式版本、同一正文的两份原件、两台设备各留一版的旧提示词，以及同名普通卡。 | 已有正式选择能继续用。无法确定选哪一版时，页面列出候选。逐项读回原卡 ID、正文、附件和旧工单链接。同名普通卡仍能分别打开。 [现有同步回归](../../dev/checks/integration/desktop-windows/test/integration/workflow/WorkflowPromptCardContract.kt#L108) |
 | 先用 A 版，保存 B 草稿，再移走 A 的来源卡。随后用 Agent 尝试编辑它，最后用用户操作删除它。 | 保存草稿与移动后，实际请求仍用 A，Agent 编辑被拒绝。删除后提示来源已删，历史工单仍能打开当时用过的正文。 |
 | 电脑启用一版，手机离线保存另一版，再同步并重发旧消息。另试同步途中手机保存草稿，以及电脑关闭补充提示词。 | 两端都用电脑确认的版本，手机稿仍可打开。电脑关闭时两端都关闭。缺正文或页面过期时，页面说明原因，已保存的选择可恢复。 [同步测试](../../data/test/personal/SyncExchangeTest.kt) · [设置回归](../../dev/checks/integration/application/test/kotlin/core/settings/LibrarySettingsTest.kt) |
 | 在提示词待选时，从手机和桌面交办。选定 A 后继续原工单，规划完成后启用 B 并重启。再明确要求用新版开一次新尝试。 | 等待选择时模型日志里没有规划请求。选定后继续的是原工单。重启后原尝试继续发 A，新尝试才发 B。以模型实际收到的正文和保存的工单记录为准。 [Chief 端到端测试](../../dev/checks/platform/windows/chief-dag.cjs) |
@@ -145,7 +145,7 @@ HTML 解码器只转换内容，不选择生效卡片。渲染副本、历史版
 
 统一使用 `ToolSpec → ChatTool → ToolRegistry`。工作区工具经 `WorkspaceTools` 绑定授权与副作用规则。桌面 Assistant 和手机代理从同一宿主入口取得声明与执行实例；手机保留认证、传输、取消和回执适配。
 
-`Main` 与 `PhoneAssistantEndpoint.extensions` 从同一绑定目录装配能力。`startApi` 也使用该目录核对工具名，并经 `HarnessProtocol.respond` 转发推理。模型仍接收手机提交的完整工具声明，按宿主登记的 Schema 核对声明的工作待完成。 [手机推理转发](../../platform/windows/src/pairing/PhoneAssistantEndpoint.kt#L343)
+`Main` 与 `PhoneAssistantEndpoint.extensions` 从同一绑定目录装配能力。`startApi` 也使用该目录核对工具名，并经 `HarnessProtocol.respond` 转发推理。模型仍接收手机提交的完整工具声明，按宿主登记的 Schema 核对声明的工作待完成。 [手机推理转发](../../app/desktop-host/src/pairing/PhoneAssistantEndpoint.kt#L343)
 
 有效权限取角色、工作区、工具、手机委派和系统授权的交集。同宿主同工作区使用同一判断；各设备的系统权限独立。缓存只供展示，调用时重新核对授权。
 
@@ -165,7 +165,7 @@ HTML 解码器只转换内容，不选择生效卡片。渲染副本、历史版
 
 先一致读取个人库，再用工单库事务提交完整快照和接单回执。队列只读取已提交的工单，不依赖跨库原子性。启动、调用和副作用提交时继续检查授权。
 
-撤权立即拒绝新调用和宿主提交；外部进程须取得退出证据后才能确认停止，否则保持阻断。沿用 [WindowsPermissionSaveContract](../../platform/windows/test/host/WindowsPermissionSaveContract.kt)。
+撤权立即拒绝新调用和宿主提交；外部进程须取得退出证据后才能确认停止，否则保持阻断。沿用 [WindowsPermissionSaveContract](../../dev/checks/integration/desktop-windows/test/host/WindowsPermissionSaveContract.kt)。
 
 ## 删除清单
 
@@ -182,7 +182,7 @@ HTML 解码器只转换内容，不选择生效卡片。渲染副本、历史版
 | 皮肤、文件处理器现有生成目录 | 重复 ID 白名单、按皮肤或文件类型在无关模块加分支 |
 | 桌宠动作接口与采集协调器 | 动画/手势层直接写聊天库、直接拥有另一套录音状态 |
 
-旧版 Windows 执行器仍可读取历史执行回执和停止任务。新任务通过工作区工单交办。核查旧任务的产物预检时，须同时查看探针退出码和成功标记。统一绑定验收还要对比同一角色和任务在 Windows 与 WSL/SSH 发出的提示词正文及摘要，并核对续做产物的引用。[历史执行回执](../../platform/windows/src/host/execution/WindowsAgentLauncher.kt#L87) · [探针结果标记](../../platform/windows/resources/artifact-probe.ps1#L50)
+旧版 Windows 执行器仍可读取历史执行回执和停止任务。新任务通过工作区工单交办。核查旧任务的产物预检时，须同时查看探针退出码和成功标记。统一绑定验收还要对比同一角色和任务在 Windows 与 WSL/SSH 发出的提示词正文及摘要，并核对续做产物的引用。[历史执行回执](../../platform/windows/platform-src/WindowsAgentLauncher.kt#L87) · [探针结果标记](../../platform/windows/platform-resources/artifact-probe.ps1#L50)
 
 每项业务规则只由一个模块决定；平台适配器、只读投影和生成文件可以保留。代码量计入新增模块，分列生产代码和测试，移动文件不算删减。
 
@@ -192,11 +192,11 @@ HTML 解码器只转换内容，不选择生效卡片。渲染副本、历史版
 
 ### 旧的派发入口已退役
 
-新任务通过 Assistant 的 `delegate_task` 交给 Chief。旧 `RunAgentTool`、派发参数解析和只在测试中使用的旧账本渲染器均已删除。 `AgentRunMonitor` 直接负责旧任务的收尾，读取原执行器状态并保存退出、回执、产物和复核记录。 [当前委派](../plugin/tool/agent-tools.md) · [生产监控入口](../../plugin/harness/agent-company/src/legacy/AgentRunMonitor.kt)
+新任务通过 Assistant 的 `delegate_task` 交给 Chief。旧 `RunAgentTool`、派发参数解析和只在测试中使用的旧账本渲染器均已删除。 `AgentRunMonitor` 直接负责旧任务的收尾，读取原执行器状态并保存退出、回执、产物和复核记录。 [当前委派](../plugin/tool/agent-tools.md) · [生产监控入口](../../plugin/harness/legacy/core/src/AgentRunMonitor.kt)
 
 随包发送的技能只包含现有执行入口。旧账本技能已退出打包，原文留档。旧任务仍可查看执行时保存的提示词与回执。 [旧账本技能原文](../plugin/prompt/versions/reduction-ledger.md)
 
-手机和桌面任务目录共用旧记录的编号、重试次数和状态字段拼装。手机仍在读取前后检查工作区绑定。Chief 验收仍查询旧任务证据，旧账本和监控会继续承接在途任务。所有旧执行取得终态证据并完成归档后，可以关闭旧账本轮询。Chief 的任务依赖图仍由原有规则校验。 [任务目录](../../plugin/harness/agent-company/jvm/src/staff/StaffDirectory.kt) · [历史证据](../../plugin/harness/agent-company/jvm/src/staff/LegacyOrderEvidence.kt) · [监控回归](../../dev/checks/integration/application/test/kotlin/feature/chat/model/tools/AgentRunMonitorTest.kt)
+手机和桌面任务目录共用旧记录的编号、重试次数和状态字段拼装。手机仍在读取前后检查工作区绑定。Chief 验收仍查询旧任务证据，旧账本和监控会继续承接在途任务。所有旧执行取得终态证据并完成归档后，可以关闭旧账本轮询。Chief 的任务依赖图仍由原有规则校验。 [任务目录](../../plugin/harness/legacy/host/src/staff/StaffDirectory.kt) · [历史证据](../../plugin/harness/legacy/host/src/staff/LegacyOrderEvidence.kt) · [监控回归](../../dev/checks/integration/application/test/kotlin/feature/chat/model/tools/AgentRunMonitorTest.kt)
 
 验收时用新入口交办一次，再开一份含旧在途任务的隔离库。核对新任务走 Chief，旧任务在重启或撤权后能给出真实的停止和交付记录，旧链接还能打开。发布前核对实际加载包，确认旧工具执行入口已移除，并实报生产代码净减。
 
@@ -204,7 +204,7 @@ HTML 解码器只转换内容，不选择生效卡片。渲染副本、历史版
 
 | 位置 | 精简方式及验收 |
 | --- | --- |
-| 个人库同步 | 手机和桌面都走目录与分块传输，整包交换入口已删除。配对、邀请及加密继续走现有协议。卡片版本归档保留现用的完整数据读取。断线、重发和大附件从实际分块接口验证。 [分块传输](../../data/sync/src/LibraryTransfer.kt) · [卡片归档](../../plugin/harness/agent-company/jvm/src/cards/CardVersionStore.kt#L91) |
+| 个人库同步 | 手机和桌面都走目录与分块传输，整包交换入口已删除。配对、邀请及加密继续走现有协议。卡片版本归档保留现用的完整数据读取。断线、重发和大附件从实际分块接口验证。 [分块传输](../../data/sync/src/LibraryTransfer.kt) · [卡片归档](../../plugin/standard/cards/src/history/CardVersionStore.kt#L91) |
 | 卡片编辑与导入 | 手机和桌面共用一条卡片编辑保存命令。改名遇到占用时，回执明确告知正文已存。单独移动通过卡片版本校验。PaperHelper 从创建回执获取新卡 ID，按该 ID 打开结果。 [卡片仓库](../../plugin/standard/cards/src/CardRepository.kt) · [PaperHelper 导入](../../plugin/standard/cards/ui/import/paperhelper-import.js#L51) |
 
 在内测候选 1.0.136 的隔离卡库中，重启后重发同一创建请求会生成第二张卡。旧编辑窗口保存并改名时，也能覆盖别处刚完成的移动。创建重试应复用同一操作身份和回执，保存并移动应核对编辑时取得的卡片修订。 [共享保存入口](../../plugin/standard/cards/src/CardRepository.kt#L151)
@@ -238,7 +238,7 @@ HTML 解码器只转换内容，不选择生效卡片。渲染副本、历史版
 | 新增皮肤、阅读器、工具或执行器 | 只改所属模块、声明和测试，无需修改手机/桌面各一份业务名单 |
 | 删除旧路径 | 静态扫描与包验收确认设备专用提示词、本机文件覆盖、名称查找、旧正文库、随传输方向变更正式版本的分支和端侧权限副本退出生产。权限与环境用执行器测试核对 |
 
-复用 [ToolDeclarationTest](../../dev/checks/integration/application/test/kotlin/model/chat/ToolDeclarationTest.kt)、[HarnessProtocolTest](../../dev/checks/integration/application/test/kotlin/model/chat/HarnessProtocolTest.kt)、[ToolRegistryTest](../../runtime/assembly/test/ToolRegistryTest.kt)、[PromptPackTest](../../plugin/skill/test/kotlin/harness/prompts/PromptPackTest.kt)，以及工程行为约定中现有的同步、撤权、工作区提交和同包安装回归。补测应从生产入口断言数据库、实际模型请求、真实工具回执和重启后的结果。
+复用 [ToolDeclarationTest](../../dev/checks/integration/application/test/kotlin/model/chat/ToolDeclarationTest.kt)、[HarnessProtocolTest](../../plugin/model/routing/test/HarnessProtocolTest.kt)、[ToolRegistryTest](../../tests/app/assembly/ToolRegistryTest.kt)、[PromptPackTest](../../plugin/skill/test/kotlin/harness/prompts/PromptPackTest.kt)，以及工程行为约定中现有的同步、撤权、工作区提交和同包安装回归。补测应从生产入口断言数据库、实际模型请求、真实工具回执和重启后的结果。
 
 完成标准：同一角色只有一个提示词解析入口和一个宿主工具装配入口；旧实现已删除，双端行为通过验收。
 

@@ -34,6 +34,18 @@ test('new owner modules follow actual source directories without a registry upda
   assert.deepEqual(report.owners, ['dev/build', 'device/windows', 'plugin/new-provider', 'services/new-service', 'shared/card']);
 });
 
+test('a standalone Node harness package owns mirrored browser tests', t => {
+  const {root, file} = fixture(t);
+  const owner = 'plugin/harness/example/browser';
+  file(owner + '/package.json');
+  file('tests/' + owner + '/session.test.mjs');
+  const report = checkLayout(root);
+  assert.equal(report.ok, true, report.errors.join('\n'));
+  assert(report.owners.includes(owner));
+  renameSync(path.join(root, owner, 'package.json'), path.join(root, owner, 'README.md'));
+  assert.equal(checkLayout(root).ok, false);
+});
+
 test('unowned top-level buckets, missing modules and loose scripts are rejected together', t => {
   const {root, directory, file} = fixture(t);
   directory('shared');
@@ -101,4 +113,17 @@ test('generated leftovers cannot hide source files or legitimize empty unowned d
   assert(report.errors.some(message => message.includes('owner directory tests')));
   assert(report.errors.some(message => message.includes('owner directory unowned-empty')));
   assert.deepEqual(report.ignored, [], 'a rejected subtree cannot be reported as wholly ignored');
+});
+
+test('root tests mirror nested Gradle modules and reject a missing harness owner', t => {
+  const {root, file} = fixture(t);
+  file('plugin/harness/superagent/core/build.gradle.kts');
+  file('tests/plugin/harness/superagent/core/fixtures/replay.json');
+  file('tests/integration/dispatch.test.mjs');
+  file('tests/support/fixture.mjs');
+  assert.deepEqual(checkLayout(root).owners, ['plugin/harness/superagent/core']);
+  file('tests/plugin/harness/superagent/runtime/executor.test.mjs');
+  const report = checkLayout(root);
+  assert.equal(report.ok, false);
+  assert.match(report.errors[0], /tests\/plugin\/harness\/superagent\/runtime/);
 });

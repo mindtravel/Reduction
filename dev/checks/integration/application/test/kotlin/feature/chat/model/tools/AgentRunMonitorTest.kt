@@ -1,9 +1,13 @@
 package com.mindtravel.reduction.feature.chat.model.tools
 
+import com.mindtravel.reduction.legacy.core.tools.AgentRunMonitor
+import com.mindtravel.reduction.legacy.core.tools.AgentRuns
+import com.mindtravel.reduction.legacy.core.tools.AgentWorkflow
+
+import com.mindtravel.reduction.runtime.execution.StaffExecutionReceipt
 import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.core.tool.AgentHarness
-import com.mindtravel.reduction.core.tool.StaffExecutor
-import com.mindtravel.reduction.core.tool.StaffExecutorRoute
+import com.mindtravel.reduction.runtime.execution.StaffExecutor
+import com.mindtravel.reduction.runtime.execution.StaffExecutorRoute
 import com.mindtravel.reduction.harness.DispatchPhase
 import com.mindtravel.reduction.model.chat.ChatImage
 import org.junit.Assert.assertEquals
@@ -40,8 +44,8 @@ class AgentRunMonitorTest {
         assertEquals(0L, run.deliveryRevision)
 
         val image = ChatImage("proof.png", "image/png", "QUJD")
-        launcher.next = AgentHarness.Progress(
-            state = AgentHarness.State.DONE,
+        launcher.next = StaffExecutionReceipt.Progress(
+            state = StaffExecutionReceipt.State.DONE,
             exitCode = 0,
             said = "",
             steps = emptyList(),
@@ -76,7 +80,7 @@ class AgentRunMonitorTest {
 
     @Test fun workspaceChangesWaitForTheOriginalExecutorAndLeaveOtherWorkRunning() {
         val ledger = testAgentRuns(temporary.root.resolve("leases.json"))
-        val first = com.mindtravel.reduction.core.settings.AgentDirectory("/work/first", true, projectId = "first")
+        val first = com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory("/work/first", true, projectId = "first")
         val other = first.copy(path = "/work/other", projectId = "other")
         val current = AppSettings(agentDirectories = listOf(first, other), opencodeEnabled = true)
         val proposed = current.copy(agentDirectories = listOf(first.copy(path = "/work/rebound"), other))
@@ -97,7 +101,7 @@ class AgentRunMonitorTest {
 
     @Test fun workspaceChangesRequireTerminalStatusWhenTheOriginalExecutorDidNotStopTheRun() {
         val ledger = testAgentRuns(temporary.root.resolve("leases.json"))
-        val directory = com.mindtravel.reduction.core.settings.AgentDirectory("/work/first", true, projectId = "first")
+        val directory = com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory("/work/first", true, projectId = "first")
         val current = AppSettings(agentDirectories = listOf(directory), opencodeEnabled = true)
         val proposed = current.copy(opencodeEnabled = false)
         val launcher = FixtureLauncher("first-run")
@@ -111,15 +115,15 @@ class AgentRunMonitorTest {
         val monitor = AgentRunMonitor({ launcher }, { error("Unexpected workspace operation") }, ledger, AgentWorkflow())
         var saves = 0
 
-        for (state in listOf(AgentHarness.State.RUNNING, AgentHarness.State.LOST)) {
-            launcher.next = AgentHarness.Progress(state, null, "", emptyList(), emptyList())
+        for (state in listOf(StaffExecutionReceipt.State.RUNNING, StaffExecutionReceipt.State.LOST)) {
+            launcher.next = StaffExecutionReceipt.Progress(state, null, "", emptyList(), emptyList())
             val failure = runCatching { monitor.updatePermissions(current, proposed) { saves++ } }.exceptionOrNull()
             assertEquals("原执行器尚未确认任务已结束，无法保存工作区授权", failure?.message)
             assertEquals(0, saves)
             assertFalse(run.finished)
         }
 
-        launcher.next = AgentHarness.Progress(AgentHarness.State.DONE, 0, "", emptyList(), emptyList(), resultFile = "Original result")
+        launcher.next = StaffExecutionReceipt.Progress(StaffExecutionReceipt.State.DONE, 0, "", emptyList(), emptyList(), resultFile = "Original result")
         monitor.updatePermissions(current, proposed) { saves++ }
         assertEquals(1, saves)
         assertEquals(3, launcher.polls)
@@ -130,26 +134,26 @@ class AgentRunMonitorTest {
     }
 
     @Test fun interruptionWithoutAnExitReceiptCannotConfirmTermination() {
-        assertFalse(AgentHarness.parse("STATE interrupted").terminationConfirmed)
-        val signalled = AgentHarness.parse("STATE interrupted 143")
-        assertEquals(AgentHarness.State.LOST, signalled.state)
+        assertFalse(StaffExecutionReceipt.parse("STATE interrupted").terminationConfirmed)
+        val signalled = StaffExecutionReceipt.parse("STATE interrupted 143")
+        assertEquals(StaffExecutionReceipt.State.LOST, signalled.state)
         assertEquals(143, signalled.exitCode)
         assertTrue(signalled.terminationConfirmed)
-        assertTrue(AgentHarness.parse("STATE cancelled").terminationConfirmed)
+        assertTrue(StaffExecutionReceipt.parse("STATE cancelled").terminationConfirmed)
     }
 
     private class FixtureLauncher(private val expectedId: String = "existing-run") : StaffExecutor {
         var confirm: (String, String) -> Boolean = { _, _ -> error("Stop has not been confirmed") }
         override val route = StaffExecutorRoute.bind("fixture", "native")
         var polls = 0
-        var next = AgentHarness.Progress(AgentHarness.State.RUNNING, null, "", emptyList(), emptyList(),
+        var next = StaffExecutionReceipt.Progress(StaffExecutionReceipt.State.RUNNING, null, "", emptyList(), emptyList(),
             sourceEvents = listOf("started"))
 
 
         override fun projectWorkspace(script: String, request: org.json.JSONObject): String =
             error("Unexpected workspace operation")
 
-        override fun progress(folder: String, id: String): AgentHarness.Progress {
+        override fun progress(folder: String, id: String): StaffExecutionReceipt.Progress {
             assertEquals(expectedId, id)
             polls++
             return next

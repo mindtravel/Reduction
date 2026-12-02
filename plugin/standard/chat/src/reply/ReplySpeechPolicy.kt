@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.feature.chat.model
+package com.mindtravel.reduction.standard.chat.model
 
 object ReplySpeechPolicy {
     const val CONTRACT_FAILED = "chat.speech.contract_failed"

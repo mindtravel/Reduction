@@ -1,5 +1,9 @@
 package com.mindtravel.reduction.feature.sync
 
+import com.mindtravel.reduction.runtime.materials.Card
+import com.mindtravel.reduction.runtime.materials.BlobHash
+import com.mindtravel.reduction.runtime.materials.CardId
+
 import com.mindtravel.reduction.core.CancelSignal
 import com.mindtravel.reduction.core.journal.JdbcLedger
 import com.mindtravel.reduction.core.settings.AppSettings
@@ -111,5 +115,30 @@ class PhoneSyncQueueCancellationTest {
             assertEquals(1,f.maximum.get());assertEquals(1,f.routes.count{it=="join"})
             assertEquals(f.card.document,f.phone.card(f.card.id)?.document)
         }finally{f.release.countDown();executor.shutdownNow();assertTrue(executor.awaitTermination(3,TimeUnit.SECONDS))}
+    }
+
+    @Test fun cancelledAttachmentBarrierDoesNotWaitForOrInterruptAnotherExchange() {
+        val f=Fixture(temporary.newFolder());val executor=Executors.newFixedThreadPool(2)
+        val background=executor.submit<Boolean>{f.sync.exchangeWith(f.profile)}
+        try {
+            assertTrue(f.entered.await(2,TimeUnit.SECONDS))
+            val before=f.routes.toList();val signal=CancelSignal();val started=CountDownLatch(1)
+            val phoneId=BlobHash.of(f.gateway.publicKey().toByteArray()).value
+            val peer=requireNotNull(f.client.controlPairing(phoneId)).identity
+            val barrier=executor.submit {
+                started.countDown()
+                f.sync.synchronizeAttachments(f.profile,"fixture-pin",peer,signal)
+            }
+            assertTrue(started.await(1,TimeUnit.SECONDS));assertFalse(barrier.isDone)
+            signal.cancel()
+            val failure=assertThrows(ExecutionException::class.java){barrier.get(1,TimeUnit.SECONDS)}
+            assertTrue(failure.cause is CancellationException)
+            assertFalse(background.isDone)
+            assertEquals(before,f.routes.toList())
+        } finally {
+            f.release.countDown();assertFalse(background.get(3,TimeUnit.SECONDS))
+            executor.shutdownNow();assertTrue(executor.awaitTermination(3,TimeUnit.SECONDS))
+            assertEquals(f.card.document,f.phone.card(f.card.id)?.document)
+        }
     }
 }

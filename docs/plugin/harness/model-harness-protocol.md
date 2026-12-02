@@ -102,7 +102,7 @@ stateDiagram-v2
 
 `NC01` 从真实 Codex CLI 发给本机合成提供方的请求核对两份完整指令各在独立开发者消息中且原始系统指令在前，以及工具声明和原生只读约束；用户文本或工具结果中的指令样式文字不能进入受信指令消息。`NC02` 核对宿主实际收到的函数名和参数。`NC03` 核对未声明调用被拒绝。`NC04`、`NC05` 分别读回隔离目录中的文件字节或确认未创建文件，并在下一轮请求核对原调用 ID、回执和权限范围。`NC06` 核对答复确实使用该回执。反例把捕获请求中的任一份权限指令降为用户内容，或删掉下一轮的拒绝回执，须定位到第一条偏离的边。
 
-运行 `:platform:windows:runNativeCodexContract -PcodexExecutable=<Codex CLI 路径>`。测试使用临时 Codex 目录、本机合成提供方和隔离文件，不请求真实模型、不读取个人卡库；接收证据由[通用状态机适配器](../../../dev/checks/platform/windows/native-codex-permissions.mjs)核对。[原生采样契约](../../../platform/windows/test/transport/NativeCodexContract.kt)
+运行 `:platform:windows:runNativeCodexContract -PcodexExecutable=<Codex CLI 路径>`。测试使用临时 Codex 目录、本机合成提供方和隔离文件，不请求真实模型、不读取个人卡库；接收证据由[通用状态机适配器](../../../dev/checks/platform/windows/native-codex-permissions.mjs)核对。[原生采样契约](../../../dev/checks/integration/desktop-windows/test/transport/NativeCodexContract.kt)
 
 ## GPT-Dot 宿主工具权限状态机
 

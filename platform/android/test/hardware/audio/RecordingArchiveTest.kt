@@ -35,7 +35,7 @@ class RecordingArchiveTest {
     }
 
     @Test fun oneCaptureKeepsOneNameAcrossIndependentLifetimes() {
-        val log = com.mindtravel.reduction.core.journal.PersonalLog(File(dir,"log"))
+        val log = com.mindtravel.reduction.logging.audit.PersonalLog(File(dir,"log"))
         val archive = archive()
         val recording = com.mindtravel.reduction.core.journal.RecordingFiles.allocate(clock,"turn")
         val wav = byteArrayOf(1,2,3)

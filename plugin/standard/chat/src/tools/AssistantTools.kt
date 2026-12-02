@@ -1,5 +1,6 @@
-package com.mindtravel.reduction.feature.chat.model.tools
+package com.mindtravel.reduction.standard.chat.tools
 
+import com.mindtravel.reduction.runtime.loading.tool.ScopedAssistantTool
 import com.mindtravel.reduction.core.tool.ChatTool
 import com.mindtravel.reduction.core.tool.ToolExecution
 import com.mindtravel.reduction.model.chat.ToolParam
@@ -124,7 +125,7 @@ class AssistantTools(
     /** Preserve the model's wording and append each omitted target from this turn's actual receipts once. */
     fun completeReply(answer: String): String {
         if (delivered.isEmpty() && referenced.isEmpty()) return answer
-        val markdown = com.mindtravel.reduction.core.card.CardLinkMarkdown
+        val markdown = com.mindtravel.reduction.runtime.chat.cards.CardLinkMarkdown
         val text = if (referenced.isEmpty()) answer else markdown.retainTargets(answer) { href ->
             href in delivered || href in referenced || runCatching { mayReadCard(URLDecoder.decode(href.removePrefix("#card="),"UTF-8")) }.getOrDefault(false)
         }
@@ -133,7 +134,7 @@ class AssistantTools(
         val missing = (delivered + referenced).filterKeys { it !in included }
         if (missing.isEmpty()) return text
         val links = missing.entries.joinToString("\n\n") { (href,title) ->
-            com.mindtravel.reduction.core.card.CardLinkMarkdown.label(title,href)
+            com.mindtravel.reduction.core.card.CardLinks.label(title,href)
         }
         val detail = text.removePrefix(visible)
         return listOf(visible.trimEnd(), links, detail).filter(String::isNotBlank).joinToString("\n\n")

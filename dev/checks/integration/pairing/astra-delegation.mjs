@@ -1,3 +1,4 @@
+import savedApi from '../../support/desktop/saved-api-fixture.cjs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs/promises';
@@ -65,13 +66,13 @@ export async function createAstraFixture(lab,env){
   });
   server.listen(0,'127.0.0.1');await once(server,'listening');
   const endpoint='http://127.0.0.1:'+server.address().port;
-  env.REDUCTION_DOT_RESPONSES_URL=endpoint+'/v1/responses';
   env.REDUCTION_ASTRA_FIXTURE_URL=endpoint+'/codex';
   env.REDUCTION_CODEX_EXE=path.join(lab,'fixture-codex.mjs');
   await fs.copyFile(new URL('../../support/pairing/astra-codex-fixture.mjs',import.meta.url),env.REDUCTION_CODEX_EXE);
   await fs.chmod(env.REDUCTION_CODEX_EXE,0o700);
 
   async function verify({phone,until,host,desktop,user,restartDesktop}){
+    await savedApi.saveLocalApi(savedApi.postTo(host),'dot',endpoint+'/v1/responses');
     async function post(route,input){
       const response=await fetch(host+'/chief/'+route,{method:'POST',headers:{'X-Reduction':'1','Content-Type':'application/json'},body:JSON.stringify(input)});
       assert.equal(response.status,200);return response.json();

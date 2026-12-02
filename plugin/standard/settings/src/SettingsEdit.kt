@@ -1,4 +1,6 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.settings.storage
+
+import com.mindtravel.reduction.core.settings.AppSettings
 
 import org.json.JSONArray
 import org.json.JSONObject

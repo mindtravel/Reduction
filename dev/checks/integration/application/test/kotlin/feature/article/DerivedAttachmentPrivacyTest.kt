@@ -1,11 +1,13 @@
 package com.mindtravel.reduction.feature.article
 
+import com.mindtravel.reduction.cards.privacy.PublicCardPrivacy
+
 import com.mindtravel.reduction.card.CardArchive
 import com.mindtravel.reduction.card.CardComponentBridge
-import com.mindtravel.reduction.core.card.attachmentsForExport
-import com.mindtravel.reduction.personal.AttachmentId
-import com.mindtravel.reduction.personal.AttachmentRef
-import com.mindtravel.reduction.personal.BlobHash
+import com.mindtravel.reduction.cards.privacy.attachmentsForExport
+import com.mindtravel.reduction.runtime.materials.AttachmentId
+import com.mindtravel.reduction.runtime.materials.AttachmentRef
+import com.mindtravel.reduction.runtime.materials.BlobHash
 import org.json.JSONObject
 import org.jsoup.Jsoup
 import org.junit.Assert.*

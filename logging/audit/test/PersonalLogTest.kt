@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.core.journal
 
+import com.mindtravel.reduction.logging.audit.PersonalLog
+
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals

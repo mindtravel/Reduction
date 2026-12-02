@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.runtime.loading.settings
 
 import org.json.JSONObject
 

@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.model.voice
 
+import com.mindtravel.reduction.platform.android.voice.EnergyVoiceDetector
+
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

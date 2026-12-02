@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.card
 
-import com.mindtravel.reduction.feature.chat.data.CardAnnotation
+import com.mindtravel.reduction.card.CardAnnotation
 import com.mindtravel.reduction.card.privacy.CardPrivacy
 import org.json.JSONObject
 import org.jsoup.nodes.Element

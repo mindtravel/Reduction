@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.feature.voice
 
-import com.mindtravel.reduction.core.VoiceTrace
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.logging.audit.VoiceTrace
+import com.mindtravel.reduction.diagnostics.Logs
 import com.mindtravel.reduction.core.events.EventSink
 import com.mindtravel.reduction.core.events.ReplyObserver
 import com.mindtravel.reduction.core.host.PermissionHost

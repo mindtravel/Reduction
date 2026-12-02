@@ -378,6 +378,18 @@ const EN = {
   '界面语言': 'Interface language',
   '中文': 'Chinese',
   '界面皮肤': 'Theme',
+  '交互': 'Interaction',
+  '插件分类': 'Plugin categories',
+  '未接入': 'Not integrated',
+  '已运行': 'Running',
+  '已选用，尚未启动': 'Selected, awaiting startup',
+  '可选用': 'Available',
+  '规划中的任务 Harness。': 'Planned task harness.',
+  '按工作区编排任务、派工，并把结果送回原对话。': 'Runs and delegates work per workspace, then returns results to the original conversation.',
+  '处理旧版 Chief 工单、待答和交付。': 'Handles legacy Chief orders, questions and deliverables.',
+  '通过任务 Harness 设置选用。': 'Select in the task harness settings.',
+  '桌面工具由配对电脑管理。': 'Desktop tools are managed on the paired computer.',
+  '安装扩展包': 'Install extension',
   '助手名字': 'Assistant name',
   '安卓唤醒词（英文）': 'Android wake word (English)',
   '主助手': 'Main assistant',
@@ -468,6 +480,9 @@ const EN = {
   '下载中': 'Downloading',
   '下载中 ${progress}%': 'Downloading ${progress}%',
   '进行中': 'In progress',
+  '成功': 'Succeeded',
+  '任务数未知': 'Task counts unavailable',
+  '目录不可用': 'Directory unavailable',
   '失败': 'Failed',
   '工具': 'Tool',
   '输入': 'Input',
@@ -767,6 +782,8 @@ const fieldsWithInterfaceLabels = '#textInput, :is(#settingsSheet, #pcSheet, #mo
 function skipped(node) {
   const element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
   if (!element) return true;
+  // Directory permissions and counts are interface labels alongside a user-defined workspace name.
+  if (element.closest('#runRows .chief-native-space :is(.chief-row-name small, .chief-counts)')) return false;
   try { return !!element.closest(SKIP); } catch (_) { return false; }
 }
 

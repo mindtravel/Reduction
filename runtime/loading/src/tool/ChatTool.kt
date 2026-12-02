@@ -4,7 +4,7 @@ import com.mindtravel.reduction.model.chat.ChatImage
 import com.mindtravel.reduction.model.chat.ToolSpec
 
 /** The host conveys a successful notification registration independently of model-visible text. */
-data class CardOperationProof(val record: com.mindtravel.reduction.personal.CardLifecycleReceipt, val sourcePath: String)
+data class CardOperationProof(val record: com.mindtravel.reduction.runtime.materials.CardLifecycleReceipt, val sourcePath: String)
 
 data class ToolReceipt(val kind: String, val ref: String, val revision: String = "", val cardAction: CardOperationProof? = null,
                        val cardTitle: String? = null)

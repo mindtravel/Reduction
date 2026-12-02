@@ -1,7 +1,20 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.settings.storage
+
+import com.mindtravel.reduction.core.settings.AppSettings
+
+import com.mindtravel.reduction.personal.prompt.PromptLibrary
+
+import com.mindtravel.reduction.core.model.settings.ModelApi
+import com.mindtravel.reduction.core.model.settings.RoleModelProfile
+import com.mindtravel.reduction.core.model.settings.RoleModels
+import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackagePreferences
+import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
+import com.mindtravel.reduction.runtime.loading.settings.PluginConfigurationReceipts
+import com.mindtravel.reduction.runtime.loading.settings.PluginDiagnostics
 
 import com.mindtravel.reduction.personal.PersonalStore
 import com.mindtravel.reduction.personal.PersonalTransaction
+import com.mindtravel.reduction.core.requiredText
 import org.json.JSONObject
 
 /** Model profiles belong to the encrypted personal library; device bindings stay local. */

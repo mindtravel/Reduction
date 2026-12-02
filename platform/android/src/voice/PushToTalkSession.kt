@@ -1,8 +1,10 @@
 package com.mindtravel.reduction.feature.voice
 
-import com.mindtravel.reduction.core.VoiceTrace
+import com.mindtravel.reduction.standard.voice.EndWords
 
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.logging.audit.VoiceTrace
+
+import com.mindtravel.reduction.diagnostics.Logs
 import com.mindtravel.reduction.core.audio.AudioGateway
 import com.mindtravel.reduction.core.audio.MicrophoneAccess
 import com.mindtravel.reduction.core.audio.WavCapture

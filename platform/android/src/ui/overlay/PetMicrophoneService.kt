@@ -13,7 +13,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.ResultReceiver
 import com.mindtravel.reduction.app.AppCore
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.diagnostics.Logs
 
 class PetMicrophoneService : Service() {
     companion object {

@@ -4,8 +4,8 @@ import com.mindtravel.reduction.core.events.NativeEvent
 
 import com.mindtravel.reduction.core.events.EventSink
 import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.feature.memo.data.DueParser
-import com.mindtravel.reduction.feature.memo.data.MemoStore
+import com.mindtravel.reduction.standard.tasks.DueParser
+import com.mindtravel.reduction.standard.tasks.MemoStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

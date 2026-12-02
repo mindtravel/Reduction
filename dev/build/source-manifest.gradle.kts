@@ -6,11 +6,14 @@ val traceSources = rootProject.fileTree(".") {
     include(
         "platform/android/src/**", "platform/android/resources/**", "platform/android/libs/*.aar",
         "platform/android/*.gradle.kts", "platform/android/*.xml",
-        "platform/windows/src/**", "platform/windows/resources/**", "platform/windows/native/**",
+        "platform/desktop-common/src/**", "platform/desktop-common/resources/**", "platform/desktop-common/card/**", "platform/desktop-common/*.gradle.kts",
+        "platform/wsl/platform-src/**", "platform/wsl/platform-resources/**", "platform/wsl/*.gradle.kts", "platform/wsl/*.sh",
+        "platform/windows/platform-src/**", "platform/windows/platform-resources/**", "platform/windows/native/**",
         "platform/windows/card/**", "platform/windows/public-sync/**", "platform/windows/*.gradle.kts",
         "platform/windows/*.ps1", "platform/windows/*.sh", "platform/windows/*.cmd",
         "platform/windows/*.cs", "platform/windows/*.py", "platform/windows/*.ico",
         "platform/windows/*.lock", "platform/windows/*.json",
+        "app/desktop-host/card/**", "app/**/src/**", "app/**/resources/**", "app/**/*.gradle.kts",
         "runtime/**/src/**", "runtime/**/resources/**", "runtime/**/*.gradle.kts",
         "data/*/src/**", "data/*/resources/**", "data/resources/**", "data/**/*.gradle.kts",
         "logging/**/src/**", "logging/**/resources/**", "logging/**/*.gradle.kts",
@@ -26,7 +29,7 @@ val traceSources = rootProject.fileTree(".") {
     )
     exclude(
         "**/node_modules/**", "**/.gradle/**", "**/.kotlin/**", "**/__pycache__/**",
-        "platform/**/build/**", "runtime/**/build/**", "data/**/build/**", "logging/**/build/**",
+        "app/**/build/**", "platform/**/build/**", "runtime/**/build/**", "data/**/build/**", "logging/**/build/**",
         "plugin/**/build/**", "dev/build/**/build/**",
         "**/test/**", "**/tests/**", "**/instrumentation/**", "platform/android/src/androidTest/**",
         "**/*.test.*", "**/*.type-test.*",

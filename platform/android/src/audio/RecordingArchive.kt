@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.hardware.audio
 
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.diagnostics.Logs
 import java.io.File
 import com.mindtravel.reduction.core.journal.RecordingFiles
 

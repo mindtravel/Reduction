@@ -1,5 +1,8 @@
 package com.mindtravel.reduction.core.settings
 
+import com.mindtravel.reduction.runtime.permissions.grants.WorkspaceGrant
+import com.mindtravel.reduction.runtime.permissions.grants.WorkspaceGrantSource
+
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertFalse

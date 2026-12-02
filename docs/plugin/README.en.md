@@ -14,7 +14,7 @@ Review how each plugin connects to the host, obtains permissions, and handles fa
 | 6 | How prompts and Skills are assembled for each role | [Resource assembly](harness/harness.md#阶段一资源和状态) · [Package declaration](../../plugin/skill/prompt-pack.json) | Bundled resources, not installable JSON capability packages |
 | 7 | Complete control styling and cross-platform skin packaging | [Form control visual contract](skin/form-controls.en.md) · [Adding a skin](../dev/DEVELOPMENT.en.md#adding-an-interface-skin) · [Validator](../../dev/build/build-skins.mjs) | Build-time interface |
 
-For shared contracts in `runtime/api`, composition in `runtime/assembly`, and the generic loop in `runtime/lifecycle`, start with [source ownership and session boundaries](model/model-harness-boundary.en.md#source-ownership).
+For shared contracts in `runtime/api`, composition in `app/assembly`, and the generic loop in `runtime/lifecycle`, start with [source ownership and session boundaries](model/model-harness-boundary.en.md#source-ownership).
 
 ## What to check in every protocol
 

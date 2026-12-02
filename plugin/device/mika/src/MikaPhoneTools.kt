@@ -1,7 +1,6 @@
 package com.mindtravel.reduction.desktop.integrations
 
 import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ChatToolProvider
 import com.mindtravel.reduction.core.tool.ToolExecution
 import com.mindtravel.reduction.model.chat.JsonType
 import com.mindtravel.reduction.model.chat.ToolParam
@@ -14,7 +13,11 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /** The official CLI handles USB device selection, authentication, temporary forwards and redaction. */
-class MikaPhoneTools : ChatToolProvider {
+class MikaPhoneTools(private val readEndpoint: () -> com.mindtravel.reduction.core.tool.ToolEndpoint =
+    { com.mindtravel.reduction.core.tool.ToolEndpoint("", "") }) : com.mindtravel.reduction.core.tool.EndpointToolProvider {
+    override fun toolsWithEndpoint(readEndpoint: () -> com.mindtravel.reduction.core.tool.ToolEndpoint) =
+        MikaPhoneTools(readEndpoint).tools()
+
     override val id = "mika-phone"
     override fun repeatable(tool: String) = tool == "mika_phone_status"
 
@@ -94,19 +97,15 @@ class MikaPhoneTools : ChatToolProvider {
 
     private fun invoke(command: Command): ToolExecution {
         val executable = System.getenv("REDUCTION_MIKA_CLI")?.takeIf(String::isNotBlank) ?: "mika"
-        val address = System.getenv("REDUCTION_MIKA_URL")?.takeIf(String::isNotBlank)
-        val tokenFile = System.getenv("REDUCTION_MIKA_TOKEN_FILE")?.takeIf(String::isNotBlank)
-        if ((address == null) != (tokenFile == null)) {
-            return failure("configuration", "网络连接需同时配置 REDUCTION_MIKA_URL 和 REDUCTION_MIKA_TOKEN_FILE", command.id)
-        }
+        val (address, tokenFile) = readEndpoint()
         val args = buildList {
             add(executable)
             add("--json")
-            if (address != null && tokenFile != null) addAll(listOf("--url", address, "--token-file", tokenFile))
+            if (address.isNotBlank() && tokenFile.isNotBlank()) addAll(listOf("--url", address, "--token-file", tokenFile))
             addAll(command.args)
         }
         val builder = ProcessBuilder(args).redirectError(ProcessBuilder.Redirect.DISCARD)
-        builder.environment().remove("REDUCTION_TASK_MODEL_API")
+        builder.environment().keys.removeAll(setOf("REDUCTION_TASK_MODEL_API","REDUCTION_MIKA_URL","REDUCTION_MIKA_TOKEN_FILE"))
         val process = try {
             builder.start()
         } catch (_: IOException) {

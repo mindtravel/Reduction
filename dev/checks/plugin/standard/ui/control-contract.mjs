@@ -22,7 +22,7 @@ const mime={'.css':'text/css','.js':'text/javascript','.woff2':'font/woff2','.wo
 const server=http.createServer((req,res)=>{
   const key=decodeURIComponent(new URL(req.url,'http://localhost').pathname).slice(1);
   if(!key){res.setHeader('Content-Type','text/html; charset=utf-8');res.end(html);return;}
-  if(key==='desktop.css'){res.setHeader('Content-Type','text/css');res.end(fs.readFileSync(path.join(root,'platform/windows/resources/desktop.css')));return;}
+  if(key==='desktop.css'){res.setHeader('Content-Type','text/css');res.end(fs.readFileSync(path.join(root,'app/desktop-host/resources/desktop.css')));return;}
   const file=path.resolve(assetsRoot,key);
   if(!file.startsWith(assetsRoot+path.sep)){res.writeHead(403).end();return;}
   const bytes=Object.hasOwn(generated,key)?generated[key]:fs.existsSync(file)&&fs.statSync(file).isFile()?fs.readFileSync(file):null;

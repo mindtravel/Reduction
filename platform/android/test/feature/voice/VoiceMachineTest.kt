@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.feature.voice
 
+import com.mindtravel.reduction.standard.voice.Cue
+
 import com.mindtravel.reduction.feature.voice.VoiceMachine.Effect
 import com.mindtravel.reduction.feature.voice.VoiceMachine.Event
 import com.mindtravel.reduction.feature.voice.VoiceMachine.Pending

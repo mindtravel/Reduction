@@ -1,7 +1,10 @@
 package com.mindtravel.reduction.feature.chat.data
 
-import com.mindtravel.reduction.core.card.CardExportSource
-import com.mindtravel.reduction.core.card.publicExportSnapshot
+import com.mindtravel.reduction.cards.library.CardRepository
+import com.mindtravel.reduction.cards.library.path
+
+import com.mindtravel.reduction.cards.privacy.CardExportSource
+import com.mindtravel.reduction.cards.privacy.publicExportSnapshot
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*

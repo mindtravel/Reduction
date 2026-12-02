@@ -89,7 +89,8 @@ class MigrationFixture:
             (folder/"verified.json").write_text(json.dumps(verified,indent=2)+"\n")
             destination=server.public/"Reduction"/("beta" if channel=="beta" else "") if projected else legacy
             for file in folder.iterdir():
-                if file.name in ("seal.json","approved.json","verified.json","manifest.json"):continue
+                if file.name in ("seal.json","approved.json","verified.json","manifest.json",
+                                  channels.DEEPSEEK_CONCURRENCY_RECEIPT):continue
                 shutil.copyfile(file,destination/file.name)
                 self.expected["/Reduction/"+("beta/" if channel=="beta" else "")+file.name]=file.read_bytes()
             shutil.copyfile(folder/"manifest.json",legacy/"manifest.json")
@@ -272,9 +273,12 @@ class PublicMigrationTest(unittest.TestCase):
             manifest=dict(versionName=version,versionCode=code,apk=apk.name,sha256=digest(apk.read_bytes()),
                           channel="beta",manifestUrl=f.publication.transport.manifest_url,sourceVersion=source)
             raw=json.dumps(manifest).encode();(output/"manifest.json").write_bytes(raw)
+            concurrency = output/channels.DEEPSEEK_CONCURRENCY_RECEIPT
+            concurrency.write_text(json.dumps(dict(status="passed", childOverlapNs=250_000_000)))
             (output/"android-receipt.json").write_text(json.dumps(dict(
                 channel="beta",manifestUrl=manifest["manifestUrl"],sourceVersion=source,
                 apkSha256=manifest["sha256"],manifestSha256=digest(raw),
+                superAgentDeepSeekConcurrencySha256=digest(concurrency.read_bytes()),
                 baselineManifestSha256=digest(f.publication.baseline))))
         def windows(frozen,distribution,output,version,channel,source_version):
             self.assertEqual(distribution,frozen/"platform/windows/build/install/reduction")

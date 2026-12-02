@@ -33,16 +33,16 @@
 Windows 安装包和 WSL 安装流程都生成 `render/build/puppeteer.cjs`。桌面宿主从自己的 JAR 读取渲染资源，按清单交给编码器。本地源码验收也通过桌面宿主，安装或更新渲染依赖时在仓库根目录运行以下命令。构建依赖安装在临时目录。
 
 ```sh
-python3 -B dev/release/bundle_windows_cards.py install-renderer platform/windows/card/render
+python3 -B dev/release/bundle_windows_cards.py install-renderer platform/desktop-common/card/render
 ```
 
-安装包用包内解释器和浏览器依赖验收六种格式。压缩包里的浏览器渲染器可以独立挂载组件。两种验收读取各自交付产物的实际内容。[桌面安装脚本](../../../../platform/windows/install.sh) · [Windows 包内验收](../../../../dev/checks/platform/windows/card-export-matrix.ps1)
+安装包用包内解释器和浏览器依赖验收六种格式。压缩包里的浏览器渲染器可以独立挂载组件。两种验收读取各自交付产物的实际内容。[桌面安装脚本](../../../../platform/wsl/install.sh) · [Windows 包内验收](../../../../dev/checks/platform/desktop-common/card-export-matrix.ps1)
 
-旧的 `platform/windows/card/check.py`、`check_privacy.py` 已并入正式验收并移除。断言按实际入口归档：
+旧的 `platform/desktop-common/card/check.py`、`check_privacy.py` 已并入正式验收并移除。断言按实际入口归档：
 
 | 内容 | 正式入口 |
 | --- | --- |
-| CSV 的 UTF-8 BOM、前导零、带引号的换行、空列；DOCX 读取；同名原件按 ID 读取；缺原件和重复 ID 拒绝 | 包内矩阵调用 [card-original-paths.py](../../../../dev/checks/platform/windows/card-original-paths.py)，使用包内 Python 隔离模式及包内文档转换器 |
+| CSV 的 UTF-8 BOM、前导零、带引号的换行、空列；DOCX 读取；同名原件按 ID 读取；缺原件和重复 ID 拒绝 | 包内矩阵调用 [card-original-paths.py](../../../../dev/checks/platform/desktop-common/card-original-paths.py)，使用包内 Python 隔离模式及包内文档转换器 |
 | HTML／Markdown 原件与图表；PDF 可读取正文；PNG／JPG 媒体；同名附件清单与字节 | [CardPackageCheck](../../../../dev/checks/platform/windows/CardPackageCheck.java) 的六格式实际产物矩阵 |
 | 私密正文在 HTML／Markdown／PDF 中消失；公开 PNG 与独立公开基线逐像素相同；超过 8000px 的长图保留最后一个组件 | 同一包内矩阵的隐私投影与长图场景，使用既有 Java ImageIO／PDFBox，无额外 Python 图像或 PDF 依赖 |
 | 标记语法、损坏输入无产物、作者审计行号、各运行时一致性 | [隐私运行时测试](test/js/privacy-runtime.test.mjs)、[隐私组件协议](privacy.md) |

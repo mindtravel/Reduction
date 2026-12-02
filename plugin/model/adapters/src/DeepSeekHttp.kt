@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.model
+package com.mindtravel.reduction.model.adapters
 
 import com.mindtravel.reduction.core.ApiException
 import com.mindtravel.reduction.core.CancelSignal
 import com.mindtravel.reduction.core.NetworkException
-import com.mindtravel.reduction.diagnostics.DiagnosticContext
-import com.mindtravel.reduction.model.chat.DiagnosticModelData
-import com.mindtravel.reduction.model.chat.DiagnosticWireCapture
+import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.model.adapters.chat.DiagnosticModelData
+import com.mindtravel.reduction.model.adapters.chat.DiagnosticWireCapture
 import com.mindtravel.reduction.core.objectOrNull
 import com.mindtravel.reduction.core.stringOrNull
 import com.mindtravel.reduction.search.SearchSendProgress
@@ -45,6 +45,9 @@ class DeepSeekHttp(
             .writeTimeout(120, TimeUnit.SECONDS)
             .build()
     }
+
+    fun withoutRedirects(): DeepSeekHttp = DeepSeekHttp(httpClient.newBuilder().followRedirects(false)
+        .followSslRedirects(false).build(), baseUrl, optionalKey, log)
 
     fun postJson(path: String, apiKey: String, body: JSONObject): JSONObject {
         val request = request(path, apiKey)
@@ -212,7 +215,7 @@ class DeepSeekHttp(
         apiKey: String,
         body: JSONObject,
         cancellation: CancelSignal? = null,
-        diagnostic: DiagnosticContext? = null,
+        diagnostic: DiagnosticSpan? = null,
         onLine: (String) -> Unit
     ) {
         val request = request(path, apiKey)

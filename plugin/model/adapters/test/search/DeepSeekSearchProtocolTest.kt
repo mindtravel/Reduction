@@ -1,8 +1,10 @@
 package com.mindtravel.reduction.model.chat
 
+import com.mindtravel.reduction.model.adapters.chat.DeepSeekSearchApi
+
 import com.mindtravel.reduction.core.ApiException
 import com.mindtravel.reduction.core.HttpStatusException
-import com.mindtravel.reduction.model.DeepSeekHttp
+import com.mindtravel.reduction.model.adapters.DeepSeekHttp
 import com.sun.net.httpserver.HttpServer
 import okhttp3.OkHttpClient
 import org.json.JSONObject

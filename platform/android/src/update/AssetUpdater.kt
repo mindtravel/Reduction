@@ -4,7 +4,7 @@ import android.content.Context
 import com.mindtravel.reduction.BuildConfig
 import com.mindtravel.reduction.hardware.update.UpdateClient
 import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.diagnostics.Logs
 import com.mindtravel.reduction.core.events.EventSink
 import com.mindtravel.reduction.hardware.update.UpdateManifest
 import java.io.File

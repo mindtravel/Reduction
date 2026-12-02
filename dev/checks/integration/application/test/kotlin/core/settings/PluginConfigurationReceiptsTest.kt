@@ -1,5 +1,10 @@
 package com.mindtravel.reduction.core.settings
 
+import com.mindtravel.reduction.settings.storage.LibrarySettings
+
+import com.mindtravel.reduction.runtime.loading.settings.PluginConfigurationReceipts
+import com.mindtravel.reduction.runtime.loading.settings.PluginDiagnostics
+
 import com.mindtravel.reduction.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.core.journal.JdbcLedger
 import com.mindtravel.reduction.personal.PersonalStore

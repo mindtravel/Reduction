@@ -5,7 +5,7 @@ import android.content.Intent
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.view.KeyEvent
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.diagnostics.Logs
 
 /**
  * Hears the play/pause button of a headset — on most earbuds, a single tap.

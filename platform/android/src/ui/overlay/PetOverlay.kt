@@ -41,9 +41,9 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.diagnostics.Logs
 import com.mindtravel.reduction.core.events.EventSink
-import com.mindtravel.reduction.core.settings.InstalledSkins.PetAppearance
+import com.mindtravel.reduction.settings.storage.InstalledSkins.PetAppearance
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin

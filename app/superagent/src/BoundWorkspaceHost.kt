@@ -1,0 +1,32 @@
+package com.mindtravel.reduction.app.superagent
+
+import com.mindtravel.reduction.superagent.app.PromptVariable
+import com.mindtravel.reduction.superagent.app.SessionRole
+import com.mindtravel.reduction.superagent.app.WorkspaceRuntime
+import com.mindtravel.reduction.superagent.app.WorkspaceRuntimeHost
+import com.mindtravel.reduction.superagent.assistant.AssistantIngressHost
+import com.mindtravel.reduction.superagent.assistant.AssistantWorkspaceRef
+import com.mindtravel.reduction.superagent.core.Ticket
+import com.mindtravel.reduction.superagent.core.key
+import com.mindtravel.reduction.superagent.policy.RoleModel
+import java.io.File
+import org.json.JSONObject
+
+/** A Desktop-owned mount identity, including the original conversation's library. */
+data class DesktopWorkspaceBinding(val project:String,val workspace:AssistantWorkspaceRef,val root:File,val libraryId:String,
+    val authorizationId:String=workspace.bindingId,
+    val stateDirectoryName:String=key("desktop-superagent",libraryId,workspace.id,workspace.bindingId)) {
+    init {
+        require(project.isNotBlank() && libraryId.isNotBlank() && authorizationId.isNotBlank());require(root.isAbsolute)
+        require(Regex("[a-f0-9]{32}").matches(stateDirectoryName)) { "Invalid workspace state directory identity" }
+    }
+}
+
+/** Capabilities of the authenticated workspace opened by the desktop runtime manager. */
+interface BoundWorkspaceHost : WorkspaceRuntimeHost {
+    val binding: DesktopWorkspaceBinding
+    val assistantIngress: AssistantIngressHost
+    fun publicEnvironment(runtime: WorkspaceRuntime, ticket: Ticket? = null): List<PromptVariable>
+    fun modelsView(provider: String? = null): JSONObject
+    fun validateRoleModel(runtime: WorkspaceRuntime, role: SessionRole, candidate: RoleModel)
+}

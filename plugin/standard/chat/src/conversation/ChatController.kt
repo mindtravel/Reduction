@@ -1,31 +1,34 @@
-package com.mindtravel.reduction.feature.chat.ui
+package com.mindtravel.reduction.standard.chat.conversation
 
-import com.mindtravel.reduction.model.chat.PairedApiModel
-import com.mindtravel.reduction.model.chat.PairedModelRole
-import com.mindtravel.reduction.core.VoiceTrace
+import com.mindtravel.reduction.logging.adapter.span
+
+import com.mindtravel.reduction.runtime.chat.model.PairedApiModel
+import com.mindtravel.reduction.runtime.chat.model.PairedModelRole
+import com.mindtravel.reduction.logging.audit.VoiceTrace
 
 import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.diagnostics.Logs
 import com.mindtravel.reduction.core.events.EventSink
 import com.mindtravel.reduction.core.settings.AppSettings
 import com.mindtravel.reduction.core.settings.SettingsGateway
 import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
-import com.mindtravel.reduction.feature.chat.model.ChatCallbacks
-import com.mindtravel.reduction.feature.chat.model.ReplyContent
-import com.mindtravel.reduction.feature.chat.model.ReplySpeechPolicy
-import com.mindtravel.reduction.feature.chat.model.SpeechResponseSplitter
-import com.mindtravel.reduction.feature.chat.model.ChatEngine
-import com.mindtravel.reduction.feature.chat.model.ChatSession
-import com.mindtravel.reduction.feature.chat.model.ContextBudget
+import com.mindtravel.reduction.runtime.chat.ChatCallbacks
+import com.mindtravel.reduction.standard.chat.model.ReplyContent
+import com.mindtravel.reduction.standard.chat.model.ReplySpeechPolicy
+import com.mindtravel.reduction.standard.chat.model.SpeechResponseSplitter
+import com.mindtravel.reduction.runtime.chat.ChatEngine
+import com.mindtravel.reduction.runtime.chat.ChatSession
+import com.mindtravel.reduction.standard.chat.model.ContextBudget
+import com.mindtravel.reduction.standard.chat.model.InlineImageBudget
 import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.feature.chat.model.tools.ToolRegistry
+import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.core.NetworkException
 import com.mindtravel.reduction.core.events.ReplyObserver
-import com.mindtravel.reduction.feature.voice.Cue
-import com.mindtravel.reduction.feature.voice.SpeechController
+import com.mindtravel.reduction.standard.voice.Cue
+import com.mindtravel.reduction.standard.voice.SpeechController
 import com.mindtravel.reduction.model.chat.Role
 import com.mindtravel.reduction.model.chat.ChatMessage
-import com.mindtravel.reduction.model.chat.ChatRequest
+import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.model.chat.ToolSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -44,7 +47,10 @@ internal fun usesDeepSeekCache(model: String): Boolean = model.startsWith("deeps
 
 /** One grant snapshot supplies the delegated workspaces, extension tools and confirmation destination. */
 data class AssistantTurnCapabilities(val delegation: ChatTool? = null, val extensions: List<ChatTool> = emptyList(),
-                                     val recordQuestion: ((String, String) -> Unit)? = null)
+                                     val recordQuestion: ((String, String) -> Unit)? = null,
+                                     val workspaceTools: List<ChatTool>? = null,
+                                     val completeWorkspaceReply: ((String) -> String)? = null,
+                                     val cardsThroughWorkspace: Boolean = false)
 
 /**
  * Runs one reply at a time: streams the model's text to the UI and, in step,
@@ -62,7 +68,9 @@ class ChatController(
     private val emitter: EventSink,
     private val scope: CoroutineScope,
     private val pairedApi: (AppSettings, PairedApiModel) -> ChatEngine? = { _, _ -> null },
-    private val pairedModelAvailability: (AppSettings) -> org.json.JSONObject? = { null }
+    private val pairedModelAvailability: (AppSettings) -> org.json.JSONObject? = { null },
+    private val nativeWorkspaces: Boolean = false,
+    private val useNativeWorkspaces: () -> Boolean = { nativeWorkspaces }
 ) {
     var observer: ReplyObserver? = null
 
@@ -80,7 +88,7 @@ class ChatController(
 
     private data class Mention(val project:String,val question:String)
     private fun mentionIn(raw:String):Mention? {
-        if (consultation == null) return null
+        if (useNativeWorkspaces() || consultation == null) return null
         val text=raw.trimStart()
         if(!text.startsWith('@'))return null
         if(text.startsWith("@{")){
@@ -94,7 +102,7 @@ class ChatController(
     private fun selectedEngine(settings: AppSettings, role: PairedModelRole): ChatEngine? {
         val selected = role.select(settings.roleModels)
         val facts = try { pairedModelAvailability(settings) } catch (_: Exception) { null }
-        val resolution = com.mindtravel.reduction.core.settings.ModelProfileResolver.resolve(selected, role.wire, facts)
+        val resolution = com.mindtravel.reduction.core.model.settings.ModelProfileResolver.resolve(selected, role.wire, facts)
         if (resolution.localReady) return chatEngine
         if (resolution.route !in setOf("desktop", "check")) return null
         return pairedApi(settings, PairedApiModel(role, selected.plugin, resolution.model))
@@ -153,9 +161,9 @@ class ChatController(
         settings: AppSettings,
         userText: String,
         origin: ChiefDispatchOrigin,
-        diagnosticContext: com.mindtravel.reduction.diagnostics.DiagnosticContext? = null,
+        diagnosticContext: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? = null,
         images:List<com.mindtravel.reduction.model.chat.ChatImage> = emptyList(),
-        markdownFiles: Lazy<String>? = null,
+        attachmentManifest: Lazy<String>? = null,
         visibleUserText: String = userText,
         replyOrder: Pair<String, String>? = null,
         readNamedCard: (String) -> String? = { null },
@@ -182,7 +190,7 @@ class ChatController(
         val model = selected.model().ifBlank { selected.apis[profile]?.model.orEmpty() }
         val engine = selectedEngine(settings,role)
         val diagnostic = diagnosticContext?.child("conversation.turn", org.json.JSONObject().put("turnId", requestId))
-            ?: com.mindtravel.reduction.diagnostics.DiagnosticLog.current?.context(origin.messageId, "conversation.turn",
+            ?: com.mindtravel.reduction.diagnostics.DiagnosticLog.current?.span(origin.messageId, "conversation.turn",
             org.json.JSONObject().put("turnId", requestId).put("originMessageId", origin.messageId).put("originAt", origin.at))
         diagnostic?.event("chat.queued", org.json.JSONObject().put("text", userText).put("shown", visibleUserText).put("role", role.name))
         var toolInFlight = false
@@ -219,10 +227,12 @@ class ChatController(
                 observer?.onReplyStarted(requestId)
                 // A paired phone gets its tools from the computer after this turn reaches the front of the queue.
                 val available = if (recipient == null) capabilities(settings, requestId, userText, origin, reply.cancellation) else AssistantTurnCapabilities()
-                val assistantTools = available.delegation?.let {
-                    com.mindtravel.reduction.feature.chat.model.tools.AssistantTools(it, readNamedCard, mayReadCard, replyOrder)
+                val assistantTools = available.delegation?.takeIf { available.workspaceTools==null }?.let {
+                    com.mindtravel.reduction.standard.chat.tools.AssistantTools(it, readNamedCard, mayReadCard, replyOrder)
                 }
-                val registry = ToolRegistry(assistantTools?.tools(includeCardRead = cardReadTools.isEmpty()).orEmpty() + cardReadTools + available.extensions,
+                val workspaceTools = available.workspaceTools ?: assistantTools?.tools(includeCardRead = cardReadTools.isEmpty()).orEmpty()
+                val directCardReads = if (available.cardsThroughWorkspace) emptyList() else cardReadTools
+                val registry = ToolRegistry(workspaceTools + directCardReads + available.extensions,
                     diagnostic = diagnostic)
                 val tools = registry.specs()
                 reply.cancellation.ensureActive()
@@ -238,10 +248,10 @@ class ChatController(
                     briefing.remove("scope")
                     val history=synchronized(chiefHistory) { chiefHistory[key].orEmpty() }
                     val system=com.mindtravel.reduction.harness.prompts.PromptPack.resource("workflow/consult").body
-                    val messages = listOf(ChatMessage(Role.SYSTEM,system))+history+
+                    val messages = InlineImageBudget.messages(listOf(ChatMessage(Role.SYSTEM,system))+history+
                         ChatMessage(Role.USER,briefing.put("question",question).apply {
-                            markdownFiles?.let { put("attachedFileMaterial", it.value) }
-                        }.toString(),images=images)
+                            attachmentManifest?.let { put("attachmentManifest", it.value) }
+                        }.toString(),images=images))
                     PreparedChat(messages, diagnosticSources = com.mindtravel.reduction.model.chat.DiagnosticMaterials
                         .snapshot(messages, "consultation_snapshot", "$key/$requestId"))
                 }
@@ -254,7 +264,7 @@ class ChatController(
                         receivedReply = true
                         if(recipient==null)onAccepted(prepared.snapshot)
                     },{ answer ->
-                        val delivered = assistantTools?.completeReply(answer) ?: answer
+                        val delivered = available.completeWorkspaceReply?.invoke(answer) ?: assistantTools?.completeReply(answer) ?: answer
                         confirmationInReply(delivered)?.let { prompt ->
                             if (recipient!=null && historyKey!=null) {
                                 val visibleRequest=mentionIn(visibleUserText)?.question ?: visibleUserText

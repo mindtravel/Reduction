@@ -1,9 +1,9 @@
 package com.mindtravel.reduction.ui.bridge
 
-import com.mindtravel.reduction.core.journal.PersonalLog
-import com.mindtravel.reduction.feature.chat.data.attachFile
-import com.mindtravel.reduction.feature.article.ArticleBuilder
-import com.mindtravel.reduction.feature.chat.data.CardRepository
+import com.mindtravel.reduction.logging.audit.PersonalLog
+import com.mindtravel.reduction.cards.library.attachFile
+import com.mindtravel.reduction.cards.export.ArticleBuilder
+import com.mindtravel.reduction.cards.library.CardRepository
 import com.mindtravel.reduction.ui.overlay.CardOverlay
 
 class CardBridge(

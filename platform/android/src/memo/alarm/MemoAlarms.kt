@@ -9,10 +9,10 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.mindtravel.reduction.R
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.diagnostics.Logs
 import com.mindtravel.reduction.feature.memo.MemoReminders
-import com.mindtravel.reduction.feature.memo.data.DueParser
-import com.mindtravel.reduction.feature.memo.data.MemoStore
+import com.mindtravel.reduction.standard.tasks.DueParser
+import com.mindtravel.reduction.standard.tasks.MemoStore
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId

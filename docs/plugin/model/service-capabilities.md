@@ -189,7 +189,7 @@ DeepSeek TTS WebSocket 只解决分段文本合成音频，不能替代 Realtime
 | 配置编辑与加密迁移 | [settings](../../../plugin/standard/settings/src/LibrarySettings.kt)、`SettingsEdit`；沿用事务、原修订和读回回执。 |
 | 服务协议适配 | [model adapters](../../../plugin/model/adapters/build.gradle.kts)、[voice](../../../plugin/standard/voice/build.gradle.kts)；按实际能力装配，不以服务商名字推断通用端口。 |
 | 搜索工具与授权 | [WebSearchTool](../../../plugin/tool/search/src/WebSearchTool.kt)、统一 Registry 与 Harness；provider 只接收已授权请求。 |
-| 宿主装配与资源所有权 | [runtime/assembly](../../../runtime/assembly/build.gradle.kts)、Android/Windows 宿主；解析凭据引用、绑定 context、取消并确认退出。 |
+| 宿主装配与资源所有权 | [app/assembly](../../../app/assembly/build.gradle.kts)、Android/Windows 宿主；解析凭据引用、绑定 context、取消并确认退出。 |
 | 验收 | 纯类型/模块测试就近；跨授权、配置、语音和历史旅程归 `dev/checks/integration/application`。 |
 
 上述类型是本轮实现目标，不能仅凭文件名或 UI 显示“已配置”就宣称端点可用。模块移动时同步测试归属、冻结源码输入、生成目录和文档链接。

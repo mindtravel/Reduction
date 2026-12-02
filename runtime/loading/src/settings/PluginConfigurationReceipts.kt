@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.runtime.loading.settings
 
 import com.mindtravel.reduction.diagnostics.DiagnosticLog
 import org.json.JSONObject

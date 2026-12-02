@@ -3,8 +3,8 @@ package com.mindtravel.reduction
 import android.content.Context
 import android.os.Bundle
 import com.mindtravel.reduction.app.AndroidLedger
-import com.mindtravel.reduction.feature.chat.data.CardRepository
-import com.mindtravel.reduction.personal.BlobHash
+import com.mindtravel.reduction.cards.library.CardRepository
+import com.mindtravel.reduction.runtime.materials.BlobHash
 import com.mindtravel.reduction.personal.LibraryId
 import com.mindtravel.reduction.personal.PersonalStore
 import com.mindtravel.reduction.personal.PersonalWire

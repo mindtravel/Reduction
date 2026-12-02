@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.feature.chat.data
+package com.mindtravel.reduction.cards.library
 
 import org.jsoup.Jsoup
-import com.mindtravel.reduction.core.settings.PromptSources
+import com.mindtravel.reduction.harness.prompts.PromptSources
 import com.mindtravel.reduction.harness.prompts.PromptKind
 
 /** Prompt cards are edited by the user. Read them at request time, after ordinary autosave or device sync. */

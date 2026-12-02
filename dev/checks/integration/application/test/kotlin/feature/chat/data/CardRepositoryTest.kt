@@ -1,5 +1,9 @@
 package com.mindtravel.reduction.feature.chat.data
 
+import com.mindtravel.reduction.cards.library.CardPatch
+import com.mindtravel.reduction.cards.library.CardRepository
+import com.mindtravel.reduction.cards.library.path
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

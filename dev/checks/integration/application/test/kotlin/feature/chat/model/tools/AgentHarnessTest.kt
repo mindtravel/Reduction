@@ -1,15 +1,22 @@
 package com.mindtravel.reduction.feature.chat.model.tools
 
+import com.mindtravel.reduction.legacy.core.tools.AgentRunMonitor
+import com.mindtravel.reduction.legacy.core.tools.AgentRuns
+import com.mindtravel.reduction.legacy.core.tools.AgentScope
+import com.mindtravel.reduction.legacy.core.tools.AgentStateSpec
+import com.mindtravel.reduction.legacy.core.tools.AgentWorkflow
+
+import com.mindtravel.reduction.runtime.execution.StaffExecutionReceipt
 import com.mindtravel.reduction.harness.DispatchEvent
 import com.mindtravel.reduction.harness.DispatchPhase
 import com.mindtravel.reduction.harness.WorkflowEvent
 import com.mindtravel.reduction.harness.WorkflowState
-import com.mindtravel.reduction.core.tool.AgentHarness
-import com.mindtravel.reduction.core.tool.SshStaffExecutor
+import com.mindtravel.reduction.legacy.core.AgentHarness
+import com.mindtravel.reduction.legacy.core.SshStaffExecutor
 import com.mindtravel.reduction.model.chat.Role
 import com.mindtravel.reduction.model.chat.ChatMessage
 import com.mindtravel.reduction.model.chat.ChatImage
-import com.mindtravel.reduction.core.settings.AgentDirectory
+import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
 import com.mindtravel.reduction.hardware.pc.PcGateway
 import com.mindtravel.reduction.hardware.pc.PcInfo
 import com.mindtravel.reduction.hardware.pc.PcProfile
@@ -34,7 +41,7 @@ class AgentHarnessTest {
         val personal = AgentDirectory("/projects/personal", false, projectId = "personal")
         val grants = listOf(personal, protected, project)
         fun selected(root: String, rules: List<AgentDirectory> = grants) =
-            com.mindtravel.reduction.core.tool.workspaceDirectories(root, rules)
+            com.mindtravel.reduction.runtime.permissions.workspaceDirectories(root, rules)
         assertEquals(listOf(project, protected), selected(project.path))
         assertEquals(listOf(personal), selected(personal.path))
         assertTrue(selected("~/reduction-agents/scratch").isEmpty())
@@ -77,12 +84,12 @@ class AgentHarnessTest {
         poll(launcher)
         assertEquals(AgentRuns.REVIEW,runs.find(1)!!.outcome)
         assertTrue(runs.find(1)!!.result.startsWith("盘点报告"))
-        assertTrue(AgentHarness.parse(events).diagnostics.contains(failure))
-        val limitedRead = AgentHarness.parse("STATE done 0\n${eventFrames(success, failure, report)}")
+        assertTrue(StaffExecutionReceipt.parse(events).diagnostics.contains(failure))
+        val limitedRead = StaffExecutionReceipt.parse("STATE done 0\n${eventFrames(success, failure, report)}")
         assertTrue(limitedRead.succeededFor(false))
         assertFalse(limitedRead.succeededFor(true))
-        assertFalse(AgentHarness.parse("STATE done 0\n${eventFrames(failure, report)}").succeededFor(false))
-        assertFalse(AgentHarness.parse("STATE done 0\n${eventFrames(report, failure, success)}").succeeded)
+        assertFalse(StaffExecutionReceipt.parse("STATE done 0\n${eventFrames(failure, report)}").succeededFor(false))
+        assertFalse(StaffExecutionReceipt.parse("STATE done 0\n${eventFrames(report, failure, success)}").succeeded)
         runs.add("r2","research","/tmp/research","修改",write=true, phase = DispatchPhase.Observed)
         poll(launcher)
         assertEquals(AgentRuns.FAILED,runs.find(2)!!.outcome)
@@ -152,13 +159,13 @@ class AgentHarnessTest {
         val start = """{"type":"item.started","item":{"type":"command_execution","id":"item_5","command":"cmp a b"}}"""
         val done = """{"type":"item.completed","item":{"type":"command_execution","id":"item_5","command":"cmp a b","status":"completed","exit_code":0,"aggregated_output":""}}"""
         val reply = """{"type":"item.completed","item":{"type":"agent_message","text":"compared"}}"""
-        val result = AgentHarness.parse("STATE done 0\n${eventFrames(start, done, reply)}")
+        val result = StaffExecutionReceipt.parse("STATE done 0\n${eventFrames(start, done, reply)}")
         assertTrue(result.succeeded)
         assertEquals(done, result.toolEvidence["tool/item_5"])
         assertEquals("compared", result.said)
-        assertFalse(AgentHarness.parse("STATE done 0\n${eventFrames(start)}").succeeded)
+        assertFalse(StaffExecutionReceipt.parse("STATE done 0\n${eventFrames(start)}").succeeded)
         val failed = done.replace("exit_code\":0", "exit_code\":1")
-        assertFalse(AgentHarness.parse("STATE done 0\n${eventFrames(start, failed)}").succeeded)
+        assertFalse(StaffExecutionReceipt.parse("STATE done 0\n${eventFrames(start, failed)}").succeeded)
     }
 
     @Test
@@ -238,7 +245,7 @@ class AgentHarnessTest {
         AgentHarness(SshStaffExecutor(LocalShell(), PcProfile("host", 22, "user")) { script })
 
     private fun eventFrames(vararg events: String): String =
-        AgentHarness.eventFrames(events.joinToString("\n").toByteArray(), terminal = true).trimEnd('\n')
+        StaffExecutionReceipt.eventFrames(events.joinToString("\n").toByteArray(), terminal = true).trimEnd('\n')
 
     /** Runs the status and stop protocol against pre-existing fixture records. */
     private inner class FakeLauncher {
@@ -267,7 +274,7 @@ class AgentHarnessTest {
     @Test
     fun abortedToolReturnsTheEntireEventEvenWithZeroProcessExit() {
         val event = """{"type":"tool_use","part":{"type":"tool","tool":"bash","callID":"call1","state":{"status":"error","input":{},"error":"Tool execution aborted","metadata":{"interrupted":true}}}}"""
-        val result = AgentHarness.parse("STATE done 0\n${eventFrames(event)}\n")
+        val result = StaffExecutionReceipt.parse("STATE done 0\n${eventFrames(event)}\n")
         assertEquals(listOf(event), result.errors)
         assertFalse(result.succeeded)
     }
@@ -333,8 +340,8 @@ class AgentHarnessTest {
 
     @Test
     fun progressIsReadFromTheEvents() {
-        val progress = AgentHarness.parse("STATE running\n${eventFrames(toolEvent, textEvent)}\n")
-        assertEquals(AgentHarness.State.RUNNING, progress.state)
+        val progress = StaffExecutionReceipt.parse("STATE running\n${eventFrames(toolEvent, textEvent)}\n")
+        assertEquals(StaffExecutionReceipt.State.RUNNING, progress.state)
         assertEquals(listOf("bash: ls -la（completed）"), progress.steps)
         assertEquals("做完了。", progress.said)
     }
@@ -342,7 +349,7 @@ class AgentHarnessTest {
     @Test
     fun aModelErrorIsReportedNotSwallowed() {
         val error = """{"type":"error","error":{"name":"APIError","data":{"message":"Insufficient Balance (request_id: x)","statusCode":402}}}"""
-        val progress = AgentHarness.parse("STATE done 1\n${eventFrames(error)}\n")
+        val progress = StaffExecutionReceipt.parse("STATE done 1\n${eventFrames(error)}\n")
         assertFalse(progress.succeeded)
         assertEquals(listOf(error), progress.errors)
     }
@@ -422,8 +429,8 @@ class AgentHarnessTest {
     @Test
     fun picturesLeftBesideTheResultComeBackAsPicturesAndTheWordsAreAsBefore() {
         val plain = "STATE done 0\n${eventFrames(textEvent)}\n\n=====RESULT FILE=====\n结果文件"
-        val before = AgentHarness.parse(plain)
-        val after = AgentHarness.parse(
+        val before = StaffExecutionReceipt.parse(plain)
+        val after = StaffExecutionReceipt.parse(
             plain + "\n=====IMAGE chart.png image/png=====\nQUJD\nREVG\n=====IMAGE SKIPPED huge.png=====\n" +
                 "\n=====IMAGE photo.jpg image/jpeg=====\nR0hJ"
         )

@@ -1,0 +1,371 @@
+"""Trusted dispatcher for the Windows AppContainer workspace command."""
+import base64
+import contextlib
+import ctypes
+from ctypes import wintypes
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import string
+import subprocess
+import sys
+import tempfile
+import threading
+import uuid
+
+# -I omits the script directory. Load only our sealed sibling module.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from workspace_stage import GitMetadataMount, Mount, publish_all
+
+SYSTEM = Path(os.environ["SystemRoot"], "System32")
+HERE = Path(__file__).resolve().parent
+NO_WINDOW = subprocess.CREATE_NO_WINDOW
+
+
+class InvalidGitMetadata(ValueError):
+    pass
+
+
+def local(raw):
+    p = Path(raw)
+    if not re.fullmatch("[A-Za-z]:", p.drive) or not p.is_absolute() or ".." in p.parts:
+        raise ValueError("Expected an absolute local Windows path")
+    return p
+
+
+@contextlib.contextmanager
+def staging_drive(path):
+    # A transient drive allows Git to stat its parent directories without exposing host ancestors.
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.DefineDosDeviceW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR]
+    target = "\\??\\" + str(path)
+    name = None
+    mutex = kernel.CreateMutexW
+    mutex.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
+    mutex.restype = wintypes.HANDLE
+    handle = mutex(None, False, "Local\\ReductionWorkspaceDrive")
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.ReleaseMutex.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    try:
+        if kernel.WaitForSingleObject(handle, 15000) not in (0, 0x80):
+            raise TimeoutError("Temporary workspace drive is busy")
+        try:
+            used = kernel.GetLogicalDrives()
+            for i in range(25, 2, -1):
+                if used & (1 << i):
+                    continue
+                candidate = string.ascii_uppercase[i] + ":"
+                if kernel.DefineDosDeviceW(9, candidate, target):
+                    name = candidate
+                    break
+        finally:
+            kernel.ReleaseMutex(handle)
+        if name is None:
+            raise OSError("No temporary Windows drive is available")
+        yield Path(name + "\\")
+    finally:
+        kernel.CloseHandle(handle)
+        if name and not kernel.DefineDosDeviceW(15, name, target):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+
+def acl(path, *arguments):
+    subprocess.run([SYSTEM / "icacls.exe", path, *arguments], check=True,
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, creationflags=NO_WINDOW)
+
+
+def git_runtime():
+    configured = os.environ.get("REDUCTION_GIT")
+    if configured:
+        exe = local(configured).resolve(strict=True)
+    else:
+        directories = (Path(part.strip('"')) for part in os.get_exec_path())
+        candidates = (shutil.which(str(folder / "git")) for folder in directories
+                      if folder.is_absolute() and ".." not in folder.parts)
+        exe = next((Path(candidate) for candidate in candidates
+                    if candidate and Path(candidate).suffix.lower() == ".exe"), None)
+        if exe is None:
+            raise FileNotFoundError("Git for Windows is required; set REDUCTION_GIT to its executable")
+        exe = local(str(exe)).resolve(strict=True)
+    root = exe.parent.parent
+    for folder in (root / "mingw64" / "bin", root / "ucrt64" / "bin", exe.parent):
+        binary = folder / exe.name
+        if binary.is_file() and any(folder.glob("*.dll")):
+            return binary
+    raise FileNotFoundError("The configured Windows Git runtime lacks its native DLLs")
+
+
+def verify_git(argv, cwd, roots, mounts, mapped, execute):
+    if len(argv) != 3 or argv[2] not in ("write", "read"):
+        raise ValueError("Invalid native Git verification request")
+    targets = []
+    if argv[1]:
+        root = local(argv[1])
+        if root not in roots or (argv[2] == "write" and not roots[root]):
+            raise PermissionError("Git root is outside the current grant")
+        if argv[2] == "write":
+            targets.append(root)
+
+    def owner(path):
+        parents = [root for root in mounts if path.is_relative_to(root)]
+        if not parents:
+            raise PermissionError("Git metadata is outside the current grant")
+        return mounts[max(parents, key=lambda p: len(p.parts))]
+
+    def capture(path):
+        return owner(path).capture(path)
+
+    def reference(raw, directory):
+        value = Path(raw)
+        if (value.drive and not value.is_absolute()) or (value.root and not value.drive):
+            raise ValueError("Ambiguous Git metadata path")
+        result = local(os.path.normpath(directory / value))
+        if any(":" in part or part.endswith((" ", ".")) or Path(part).is_reserved() for part in result.parts[1:]):
+            raise ValueError("Invalid Git metadata path")
+        return result
+
+    def directory_pointer(marker, data, prefix):
+        try:
+            text = data.decode("utf-8").rstrip("\r\n")
+        except UnicodeDecodeError as error:
+            raise InvalidGitMetadata("Git directory reference is not UTF-8") from error
+        if not text.startswith(prefix) or not text[len(prefix):] or "\n" in text or "\r" in text:
+            raise InvalidGitMetadata("Invalid Git directory reference")
+        target = reference(text[len(prefix):], marker.parent)
+        if capture(target) is not None:
+            raise ValueError("Git metadata directory is missing")
+        relative = os.path.relpath(mapped(str(target)), mapped(str(marker.parent))).replace("\\", "/")
+        owner(marker).set_file(marker, (prefix + relative + "\n").encode("utf-8"))
+        return target
+
+    def intermediate_error(rec):
+        # Only the final config query may use exit 1 to mean "no credentials".
+        if rec["exitCode"] == 1:
+            rec["exitCode"] = 2
+        return rec
+
+    configs = []
+    for at in dict.fromkeys([*targets, cwd]):
+        if capture(at) is not None:
+            raise ValueError("Git verification root is not a directory")
+        marker = at / ".git"
+        value = capture(marker)
+        if value is False:
+            mount = owner(marker)
+            if not mount.writable:
+                raise PermissionError("Git initialization requires write access to this directory")
+            mount.new_markers.add(marker)
+            rec = execute(Path(mapped(str(at))), "init", "--quiet", "--template=", ".")
+            if rec["cancelled"] or rec["exitCode"]:
+                return intermediate_error(rec)
+            continue
+        gitdir = marker if value is None else directory_pointer(marker, value, "gitdir: ")
+        if not isinstance(capture(gitdir / "HEAD"), bytes):
+            raise ValueError("Invalid Git HEAD in the workspace")
+        if at != cwd:
+            continue
+        common = gitdir
+        pointer = gitdir / "commondir"
+        data = capture(pointer)
+        if data is not False:
+            if not isinstance(data, bytes):
+                raise ValueError("Invalid Git common directory reference")
+            common = directory_pointer(pointer, data, "")
+        for name in ("objects", "refs"):
+            if capture(common / name) is not None:
+                raise ValueError("Invalid Git repository metadata")
+        for source in (common / "config", gitdir / "config.worktree"):
+            value = capture(source)
+            if value is None:
+                raise ValueError("Git configuration is not a file")
+            if value is not False:
+                configs.append(source)
+
+    work = Path(mapped(str(cwd)))
+    # Ask Git's own parser for include directives. Never silently omit an included credential.
+    scanned = set()
+    while configs:
+        source = configs.pop()
+        if source in scanned:
+            continue
+        scanned.add(source)
+        rec = execute(work, "config", "--file", mapped(str(source)), "--no-includes", "-z", "--get-regexp",
+                      r"^(include\.path|includeif\..*\.path)$")
+        if rec["cancelled"] or rec["exitCode"] not in (0, 1):
+            return intermediate_error(rec)
+        if rec["stdoutTruncated"]:
+            raise ValueError("Git include declarations exceed the verification limit")
+        for row in base64.b64decode(rec["stdout"]).split(b"\0")[:-1]:
+            key, value = row.decode("utf-8").split("\n", 1)
+            path = Path(value)
+            if key.lower().startswith("includeif.gitdir") or path.anchor or value.startswith(("~", "%(")):
+                raise ValueError("This Git include requires a host-specific path and cannot be verified in isolation")
+            included = reference(value, source.parent)
+            if Path(os.path.normpath(Path(mapped(str(source.parent))) / path)) != Path(mapped(str(included))):
+                raise ValueError("Git include crosses an isolated mount boundary")
+            contents = capture(included)
+            if contents is None:
+                raise ValueError("Git include is not a file")
+            if contents is not False:
+                configs.append(included)
+    rec = execute(work, "rev-parse", "--show-toplevel")
+    if rec["cancelled"] or rec["exitCode"]:
+        return intermediate_error(rec)
+    if Path(base64.b64decode(rec["stdout"]).decode("utf-8").strip()) != work:
+        raise ValueError("Git working tree must match the Ticket directory")
+    return execute(work, "config", "-z", "--show-scope", "--get-regexp", r"^(credential\..*|http\..*extraheader)$")
+
+
+def run(data):
+    closed = threading.Event()
+    def watch():
+        os.read(0, 1)
+        closed.set()
+    threading.Thread(target=watch, daemon=True).start()
+    def check():
+        if closed.is_set():
+            raise InterruptedError("Workspace command authorization ended")
+
+    roots = {local(m["path"]): m["writable"] for m in data["mounts"]}
+    if len(roots) != len(data["mounts"]) or not roots or any(type(w) is not bool for w in roots.values()):
+        raise ValueError("Invalid workspace mounts")
+    cwd = local(data["cwd"])
+    holes = {local(path) for path in data["excluded"]}
+    if not any(cwd.is_relative_to(p) for p in roots) or any(cwd.is_relative_to(p) for p in holes):
+        raise ValueError("Command directory is outside the current grant")
+    if any(not any(p.is_relative_to(m) for m in roots) for p in holes):
+        raise ValueError("Excluded path is outside the current grant")
+    env = data["environment"]
+    # BusyBox standalone applets take precedence over PATH shims.
+    if data["argv"][:1] == ["/bin/sh"] and env.get("DSH_SUPERAGENT_BLOCKED_COMMANDS", "").strip():
+        raise PermissionError("Windows command execution with blocked applets requires a policy-aware shell")
+    if not isinstance(data["timeoutMs"], int) or not 1 <= data["timeoutMs"] <= 600000:
+        raise ValueError("Invalid workspace command deadline")
+    argv = data["argv"]
+    if not argv or argv[0] not in ("/bin/sh", "git", "reduction-verify-git"):
+        raise ValueError("Unsupported Windows workspace executable")
+
+    with tempfile.TemporaryDirectory(prefix="reduction-command-") as folder:
+        base = Path(folder).resolve()
+        if any(base.is_relative_to(m) for m in roots):
+            raise ValueError("Workspace mount overlaps private staging")
+        tree = base / "worker"
+        tree.mkdir()
+        uid = str(uuid.uuid4())
+        helper = HERE / "ReductionWorkspace.exe"
+        sid = subprocess.check_output([helper, "--sid", uid], text=True, creationflags=NO_WINDOW).strip()
+        if not re.fullmatch(r"S-1-15-2-(?:\d+-){6}\d+", sid):
+            raise RuntimeError("Invalid AppContainer identity")
+        acl(tree, "/grant", "*" + sid + ":RX")
+        tools = tree / "bin"
+        tools.mkdir()
+        if argv[0] == "/bin/sh":
+            shutil.copyfile(HERE / "busybox.exe", tools / "busybox.exe")
+        git = git_runtime()
+        for src in [git, *git.parent.glob("*.dll")]:
+            check()
+            shutil.copyfile(src, tools / src.name)
+        acl(tools, "/grant", "*" + sid + ":(OI)(CI)RX")
+        mounts = {}
+        verifying = argv[0] == "reduction-verify-git"
+        mount_type = GitMetadataMount if verifying else Mount
+        for index, (host, writable) in enumerate(roots.items()):
+            excluded = {p for p in roots.keys() | holes if p != host and p.is_relative_to(host)}
+            if any(host.is_relative_to(p) for p in holes):
+                raise PermissionError("Mount overlaps an excluded subtree")
+            stage = tree / ("mount-" + str(index))
+            mounts[host] = mount_type(host, stage, writable, excluded, check)
+            acl(stage, "/grant", "*" + sid + ":(OI)(CI)" + ("M" if writable else "RX"))
+            if writable:
+                acl(stage, "/setintegritylevel", "(OI)(CI)L", "/T")
+        scratch = tree / "tmp"
+        scratch.mkdir()
+        acl(scratch, "/grant", "*" + sid + ":(OI)(CI)M")
+        acl(scratch, "/setintegritylevel", "(OI)(CI)L")
+        with staging_drive(tree) as drive:
+            def mapped(value):
+                p = Path(value)
+                matches = [host for host in mounts if p.is_relative_to(host)]
+                if not matches:
+                    return value
+                host = max(matches, key=lambda root: len(root.parts))
+                return (drive / mounts[host].stage.name / p.relative_to(host)).as_posix()
+            command_env = {} if verifying else env
+            public = {name: mapped(value) for name, value in command_env.items()
+                      if re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", name) and
+                      not re.search("KEY|PASSWORD|SECRET|TOKEN", name, re.I)}
+            public.update(PATH=str(drive / "bin"), HOME=str(drive / "tmp"), TMP=str(drive / "tmp"),
+                          TEMP=str(drive / "tmp"), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="NUL")
+            def invoke(command, at):
+                request = base / "request.json"
+                request.write_text(json.dumps(dict(cwd=str(at), argv=command,
+                                                   environment=public, timeoutMs=data["timeoutMs"])), encoding="utf-8")
+                check()
+                proc = subprocess.Popen([helper, "run-spec", uid, request], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE, creationflags=NO_WINDOW)
+                # Native receipt bounds are larger than the platform pipe capacity. Drain both while waiting.
+                result = []
+                def drain():
+                    result.append((proc.stdout.read(), proc.stderr.read()))
+                reader = threading.Thread(target=drain)
+                reader.start()
+                try:
+                    while proc.poll() is None:
+                        if closed.wait(0.05):
+                            proc.stdin.close()
+                            proc.wait(10)
+                            break
+                finally:
+                    proc.stdin.close()
+                    if proc.poll() is None:
+                        proc.kill()
+                        proc.wait()
+                    reader.join()
+                stdout, stderr = result[0]
+                if proc.returncode:
+                    raise RuntimeError(stderr.decode("utf-8", "replace").strip() or "Native workspace launch failed")
+                record = json.loads(stdout)
+                if record.get("treeExited") is not True:
+                    raise RuntimeError("Native process tree exit was not confirmed")
+                return record
+
+            work = Path(mapped(str(cwd)))
+            git_exe = str(drive / "bin" / git.name)
+            if verifying:
+                observed = set()
+                def execute_git(at, *args):
+                    rec = invoke([git_exe, *args], at)
+                    observed.update(rec["pids"])
+                    rec["pids"] = sorted(observed)
+                    return rec
+                try:
+                    record = verify_git(argv, cwd, roots, mounts, mapped, execute_git)
+                except InvalidGitMetadata as error:
+                    # Every recorded Git invocation already confirmed that its job exited.
+                    detail = ("Invalid Git metadata: " + str(error) + "\n").encode("utf-8")
+                    return dict(exitCode=2, cancelled=closed.is_set(), treeExited=True,
+                                pid=os.getpid(), pids=sorted(observed), stdout="",
+                                stderr=base64.b64encode(detail).decode("ascii"),
+                                stdoutTruncated=False, stderrTruncated=False)
+            else:
+                program = [str(drive / "bin/busybox.exe"), "sh"] if argv[0] == "/bin/sh" else [git_exe]
+                arguments = [mapped(value) if Path(value).drive else value for value in argv[1:]]
+                record = invoke(program + arguments, work)
+            if not record["cancelled"] and not closed.is_set() and (not verifying or record["exitCode"] in (0, 1)):
+                plans = [(mount, *mount.changes()) for mount in mounts.values()]
+                publish_all(plans, base / "rollback")
+            return record
+
+
+if __name__ == "__main__":
+    try:
+        print(json.dumps(run(json.loads(sys.stdin.buffer.readline().decode("utf-8")))))
+    except Exception as error:
+        sys.stderr.buffer.write(("Windows workspace command: " + str(error) + "\n").encode("utf-8"))
+        sys.exit(125)
+

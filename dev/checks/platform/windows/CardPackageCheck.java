@@ -1,8 +1,8 @@
 import com.mindtravel.reduction.card.CardComponentBridge;
 import com.mindtravel.reduction.card.CardExportRoutes;
 import com.mindtravel.reduction.core.settings.AppSettings;
-import com.mindtravel.reduction.desktop.CardBlocksTool;
-import com.mindtravel.reduction.desktop.CardFiles;
+import com.mindtravel.reduction.card.tools.CardBlocksTool;
+import com.mindtravel.reduction.card.tools.workspace.CardFiles;
 import com.mindtravel.reduction.desktop.DesktopCardLibrary;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.rendering.PDFRenderer;
@@ -116,7 +116,7 @@ public class CardPackageCheck {
         }
     }
 
-    private static void checkArchives(Path work, CardFiles files, com.mindtravel.reduction.feature.chat.data.CardRepository cards) throws Exception {
+    private static void checkArchives(Path work, CardFiles files, com.mindtravel.reduction.cards.library.CardRepository cards) throws Exception {
         var name = "Archive attachments";
         var source = "<!doctype html><html><body><p>Attachment package</p></body></html>";
         require(cards.save(name, source, null), "Could not create archive card");
@@ -167,7 +167,7 @@ public class CardPackageCheck {
     }
 
     private static void checkUnattachedMarkdown(Path work, CardFiles files,
-            com.mindtravel.reduction.feature.chat.data.CardRepository cards) throws Exception {
+            com.mindtravel.reduction.cards.library.CardRepository cards) throws Exception {
         var name = "Unattached Markdown";
         var text = "This card carries no original files.";
         require(cards.save(name, "<html><body><p>" + text + "</p></body></html>", null),
@@ -185,7 +185,7 @@ public class CardPackageCheck {
 
     /** The public file must match a separately authored public baseline, including image pixels. */
     private static void checkPrivacyProjection(CardFiles files,
-            com.mindtravel.reduction.feature.chat.data.CardRepository cards) throws Exception {
+            com.mindtravel.reduction.cards.library.CardRepository cards) throws Exception {
         var beginning = "<!doctype html><html><body><p>PUBLIC_PRIVACY_START</p><pre>data-card-privacy &lt;card-private&gt;example&lt;/card-private&gt;</pre>";
         var end = "<p>PUBLIC_PRIVACY_END</p></body></html>";
         var secret = "<card-private><p>PRIVATE_CANARY_743</p><table><tr><td>PRIVATE_TABLE_743</td></tr></table>"
@@ -217,7 +217,7 @@ public class CardPackageCheck {
 
     /** A marker on the final segment proves that joining tall PNG tiles retained the tail. */
     private static void checkTallPng(CardFiles files,
-            com.mindtravel.reduction.feature.chat.data.CardRepository cards) throws Exception {
+            com.mindtravel.reduction.cards.library.CardRepository cards) throws Exception {
         var tail = "<figure><svg width=\"64\" height=\"64\" viewBox=\"0 0 64 64\"><rect width=\"64\" height=\"64\" fill=\"#13d65b\"/></svg></figure>";
         var body = "<!doctype html><html><body>" + "<p>TALL_CARD_LINE</p>".repeat(320) + tail + "</body></html>";
         require(cards.save("Tall public card", body, null), "Could not create tall CARD");
@@ -254,7 +254,7 @@ public class CardPackageCheck {
 
     private static void verifyPackage(Path work, Path report, int repetitions) throws Exception {
         var cards = DesktopCardLibrary.open(work.toFile());
-        var files = new CardFiles(cards, work.resolve("exports").toFile());
+        var files = new CardFiles(com.mindtravel.reduction.app.desktop.DesktopRuntime.INSTANCE.getCompany(), cards, work.resolve("exports").toFile());
         var name = "Package check";
         var png = samplePng();
         var wave = Base64.getDecoder().decode("UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==");

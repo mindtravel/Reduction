@@ -1,5 +1,11 @@
 package com.mindtravel.reduction.model.chat
 
+import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.chat.model.PairedApiModel
+import com.mindtravel.reduction.runtime.chat.model.PairedModelRole
+import com.mindtravel.reduction.runtime.chat.model.openModelSession
+import com.mindtravel.reduction.runtime.chat.model.toModelInput
+
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*

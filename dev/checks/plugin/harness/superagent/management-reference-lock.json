@@ -1,0 +1,18 @@
+{
+  "files": {
+    "app/http.ts": "5da39830429559975cae7ae6d39416acb2322ac8e31cfb4da3436df602cb7ec4",
+    "app/api.ts": "ceb0c76cb2d8680e2be4edf0f6ac42c90e6a4ff78e0e14ce4aa277357606ff04",
+    "app/views/records.ts": "5ed48ab5dfaaa729f0520c1dfc30d962f6a716d11d71088fd43ce9bedaa3cd39",
+    "app/views/tickets.ts": "7345a63859a81e525ba4341d8a7091053b8825f73215a028e144cd0dc8da5ccc",
+    "app/views/threads.ts": "e0a0caa5364754a7d45426cafaacf315bda5124e39171f90fe67a26849931b5f",
+    "app/views/sources.ts": "d81bbdba84c2a7bc49a53c95b0b96a340cc2231135f065eff59da648d0ec6798",
+    "app/views/settings.ts": "5740ad427457aa501fa6cc706573ce5b6882c53d4cdc646f1ac6f02787cd25a3",
+    "app/views/overview.ts": "c8eb087eb5e3586e924ff5df659aa1535d64e6723f2f5ffa8e721f4abbfabef8",
+    "app/views/text.ts": "aa577b5171ae15dc3905207ed7dbe36c6c1a3567d07599a81bc8b0bb28413aa6",
+    "app/settings-history.ts": "a20acbb1e121b41f355970c738047b3b89a75979d216079657f40bdbd2366023",
+    "app/store.ts": "c124de893fbe260571b18b0ac4875bc7647e44e72062ba38b02c809e0012d583",
+    "app/store-read.ts": "610916ed23ce62bd60c6ebdfa4f59510b1f8f842399fff0dac6aeed96a9c93ef"
+  },
+  "upstream": "8c32a9dc5d72c033816c6a8110b37f40cf94fba4",
+  "fixtureSha256": "6c604e1e2a06d6607f25e6012d63747e3301e97b2f2edd8da6da3b7c26955bed"
+}

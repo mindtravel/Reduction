@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.model.voice
+package com.mindtravel.reduction.platform.android.voice
 
 import android.content.Context
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.diagnostics.Logs
 import com.mindtravel.reduction.model.NativeModels
 import kotlin.math.max
 import kotlin.math.sqrt

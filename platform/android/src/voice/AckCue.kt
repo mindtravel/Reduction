@@ -1,6 +1,8 @@
 package com.mindtravel.reduction.feature.voice
 
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.standard.voice.Cue
+
+import com.mindtravel.reduction.diagnostics.Logs
 import com.mindtravel.reduction.hardware.audio.AudioQueue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job

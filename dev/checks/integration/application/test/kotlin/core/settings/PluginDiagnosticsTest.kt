@@ -1,5 +1,10 @@
 package com.mindtravel.reduction.core.settings
 
+import com.mindtravel.reduction.logging.adapter.span
+
+import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
+import com.mindtravel.reduction.runtime.loading.settings.PluginConfigurationReceipts
+
 import com.mindtravel.reduction.diagnostics.DiagnosticLog
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -18,10 +23,10 @@ class PluginDiagnosticsTest {
                 .put("version",1).put("name","Linked").put("description","fixture")
                 .put("provider",JSONObject().put("tool","ext_linked").put("before","[").put("after","]"))
             packages.install(manifest,false);packages.enable("ext-linked",true)
-            val parent=log.context("plugin-parent","tool-fixture",JSONObject().put("conversationId","conversation-real-fixture").put("originMessageId","message-real-fixture"))
+            val parent=log.span("plugin-parent","tool-fixture",JSONObject().put("conversationId","conversation-real-fixture").put("originMessageId","message-real-fixture"))
             parent.event("trace.started",JSONObject().put("profile","system").put("profileVersion",2)
                 .put("conditions",JSONObject().put("uiSubscribed",false).put("remoteExpected",false)))
-            val registry=com.mindtravel.reduction.feature.chat.model.tools.ToolRegistry(packages.tools(),diagnostic=parent)
+            val registry=com.mindtravel.reduction.runtime.tool.registry.ToolRegistry(packages.tools(),diagnostic=parent)
             assertEquals("[linked]",registry.executeWithOutcome("ext_linked","{\"text\":\"linked\"}",modelCallId="actual-model-call").text)
             val parentRows=log.readTrace(parent.traceId).let { rows -> (0 until rows.length()).map(rows::getJSONObject) }
             val linked=parentRows.single { it.getString("eventType")=="tool.plugin.linked" }

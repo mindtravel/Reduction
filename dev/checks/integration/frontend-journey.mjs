@@ -221,7 +221,7 @@ async function main() {
   let browser, home;
   console.log('Frontend evidence: ' + dir);
   try {
-    const {runCardJourney} = await import('../platform/windows/card-lifecycle-ui.mjs');
+    const {runCardJourney} = await import('../app/desktop-host/card-lifecycle-ui.mjs');
     report.desktopJarSha256 = sha(await fs.readFile(path.join(library, 'desktop.jar')));
     // Windows' Java selector binds an AF_UNIX socket under USERPROFILE. Keep that path short
     // and outside the virtualized AppData temp directory used by some desktop launchers.

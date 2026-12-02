@@ -68,6 +68,7 @@ function Read-ReleaseManifest([string]$Bundle, [switch]$VerifyFiles, [switch]$Le
         releaseId = $releaseId
         sourceVersion = $manifest.sourceVersion
         desktopJarSha256 = $manifest.files.'lib/desktop.jar'
+        desktopHostJarSha256 = if ($manifest.files.PSObject.Properties['lib/desktop-host.jar']) { $manifest.files.'lib/desktop-host.jar' }
         manifestSha256 = Get-FileSha256 $path
     }
 }
@@ -88,7 +89,7 @@ function Get-ActivationBackends($Runtime) {
     $homeArg = '(?:^|\s)"?' + [regex]::Escape('-Duser.home=' + $Runtime.DataHome) + '"?(?=\s|$)'
     $libArg = '\s(?:-cp|-classpath)\s+"?' + [regex]::Escape(([string]$Runtime.Library).TrimEnd('\') + '\*') + '"?(?=\s|$)'
     $port = [int]$Runtime.BackendPort
-    $mainArg = '\scom\.mindtravel\.reduction\.desktop\.MainKt\s+' + $port + '(?=\s|$)'
+    $mainArg = '\scom\.mindtravel\.reduction\.(?:desktop\.MainKt|app\.desktop\.DesktopEntryKt)\s+' + $port + '(?=\s|$)'
     $listenerOwners = $null
     foreach ($seen in @(Get-CimInstance Win32_Process -Filter "Name='$name'" -ErrorAction Stop)) {
         $row = $seen

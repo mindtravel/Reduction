@@ -6,7 +6,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.diagnostics.Logs
 import com.mindtravel.reduction.core.events.EventSink
 import com.mindtravel.reduction.core.host.PermissionHost
 import com.mindtravel.reduction.core.host.ToolApprovalHost

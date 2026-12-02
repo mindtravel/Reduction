@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.desktop
 
-import com.mindtravel.reduction.core.settings.AppSettings
+import com.mindtravel.reduction.runtime.platform.PlatformPaths
+import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
 import com.mindtravel.reduction.core.tool.ToolProblem
 import org.json.JSONObject
 import org.json.JSONArray
@@ -9,7 +10,7 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 
 /** The implicit workspace is a single private child, never a grant to the application data root. */
-internal class OpenCodeDirectories(data: File, privateRoots: List<File>, private val platform: OpenCodePlatform) {
+internal class OpenCodeDirectories(data: File, privateRoots: List<File>, private val platform: PlatformPaths) {
     private val data = data.canonicalFile
     val root = File(this.data, "opencode")
     private val workspace = File(root, "workspace")
@@ -17,7 +18,7 @@ internal class OpenCodeDirectories(data: File, privateRoots: List<File>, private
 
     data class Selection(val directory: File, val managed: Boolean, val excluded: List<File>)
 
-    fun select(requested: String?, settings: AppSettings, write: Boolean): Selection {
+    fun select(requested: String?, settings: WorkspaceDirectoryGrants, write: Boolean): Selection {
         if (requested.isNullOrBlank()) return Selection(managedDirectory(create = true), true, emptyList())
         val directory = platform.localPath(requested).canonicalFile
         denyPrivate(directory)
@@ -30,7 +31,7 @@ internal class OpenCodeDirectories(data: File, privateRoots: List<File>, private
         return Selection(directory, false, excluded)
     }
 
-    fun checkStored(path: String, managed: Boolean, settings: AppSettings): File {
+    fun checkStored(path: String, managed: Boolean, settings: WorkspaceDirectoryGrants): File {
         val directory = platform.localPath(path).canonicalFile
         if (managed) {
             if (directory != managedDirectory(create = false))
@@ -48,7 +49,7 @@ internal class OpenCodeDirectories(data: File, privateRoots: List<File>, private
         checkDirectory(root, create = true)
     }
 
-    fun visibleResult(result: JSONObject, settings: AppSettings, stopping: Boolean): JSONObject {
+    fun visibleResult(result: JSONObject, settings: WorkspaceDirectoryGrants, stopping: Boolean): JSONObject {
         val managed = result.opt("managedWorkspace") == true
         if (!stopping || managed) checkStored(result.getString("directory"), managed, settings)
         val reportedPath = result.optString("directory")

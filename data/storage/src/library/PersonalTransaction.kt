@@ -1,6 +1,14 @@
 package com.mindtravel.reduction.personal
 
-import com.mindtravel.reduction.core.journal.LedgerSql
+import com.mindtravel.reduction.runtime.materials.CardPublishTransaction
+import com.mindtravel.reduction.runtime.materials.CardLifecycleReceipt
+import com.mindtravel.reduction.runtime.materials.Card
+import com.mindtravel.reduction.runtime.materials.AttachmentRef
+import com.mindtravel.reduction.runtime.materials.BlobHash
+import com.mindtravel.reduction.runtime.materials.AttachmentId
+import com.mindtravel.reduction.runtime.materials.CardId
+
+import com.mindtravel.reduction.runtime.storage.LedgerSql
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -8,7 +16,7 @@ import java.io.InputStream
 import java.util.Base64
 
 class PersonalTransaction internal constructor(private val sql: LedgerSql,
-    modelCipher: () -> PersonalModelSettingsCipher? = { null }) {
+    modelCipher: () -> PersonalModelSettingsCipher? = { null }) : CardPublishTransaction {
     val modelSettings = PersonalModelSettings(this, modelCipher)
     private var active = true
     private val db: LedgerSql get() { check(active) { "Personal transaction has ended" }; return sql }
@@ -62,8 +70,8 @@ class PersonalTransaction internal constructor(private val sql: LedgerSql,
     }
 
     /** Device-local numbering, pairing, the last agreed baseline and cutover receipts stay on this device. */
-    fun meta(key: String): String? = text("device", key)
-    fun setMeta(key: String, value: String?) = mutation { setText("device", key, value) }
+    override fun meta(key: String): String? = text("device", key)
+    override fun setMeta(key: String, value: String?) = mutation { setText("device", key, value) }
 
     private fun <K,T> records(kind: String, key: (String) -> K, decode: (K, JSONArray) -> T): Map<K, Record<T>> =
         db.rows("SELECT id,deleted FROM records WHERE kind=? ORDER BY id", kind).associate { (raw, deleted) ->
@@ -111,7 +119,7 @@ class PersonalTransaction internal constructor(private val sql: LedgerSql,
     internal val transferParts get() = TransferParts(db)
     internal fun copyOriginal(hash: BlobHash, output: java.io.OutputStream) = db.copyOriginal(hash,output)
 
-    fun putBlob(input: InputStream): BlobHash = mutation { db.storeOriginal(input) }
+    override fun putBlob(input: InputStream): BlobHash = mutation { db.storeOriginal(input) }
     internal fun originalPart(hash: BlobHash, part: Int): ByteArray? = db.rows(
         "SELECT encoded FROM original_parts WHERE hash=? AND part=?", hash.value, part.toString()
     ).singleOrNull()?.single()?.let(Base64.getDecoder()::decode)
@@ -153,7 +161,7 @@ class PersonalTransaction internal constructor(private val sql: LedgerSql,
 
     fun findByTitle(title: String): List<Card> =
         db.rows("SELECT id FROM card_names WHERE title=? ORDER BY folder,id", title).map { checkNotNull(card(CardId(it.single()))) }
-    fun card(id: CardId): Card? = text("card", id.value)?.let { readCard(id, JSONArray(it)) }
+    override fun card(id: CardId): Card? = text("card", id.value)?.let { readCard(id, JSONArray(it)) }
     /** A deleted card still owns its ID. A title matching that ID cannot take its place. */
     fun hasCardId(id: CardId): Boolean =
         db.rows("SELECT 1 FROM records WHERE kind='card' AND id=?", id.value).isNotEmpty()
@@ -164,7 +172,7 @@ class PersonalTransaction internal constructor(private val sql: LedgerSql,
     fun message(id: MessageId): PersonalMessage? = text("message", id.value)?.let { readMessage(id, JSONArray(it)) }
     fun suggestion(id: SuggestionId): CardSuggestion? = text("suggestion", id.value)?.let { PersonalRows.suggestion(id, JSONArray(it)) }
 
-    fun put(row: Card) = mutation {
+    override fun put(row: Card) = mutation {
         val previous = card(row.id)
         if (previous != row) {
             // A synchronized resurrection also invalidates the previous local deletion generation.
@@ -223,6 +231,10 @@ class PersonalTransaction internal constructor(private val sql: LedgerSql,
     fun lifecycleReceipt(operationId: String): CardLifecycleReceipt? =
         db.rows("SELECT receipt FROM card_operations WHERE operation_id=?", operationId).singleOrNull()
             ?.let { JSONObject(it.single()) }?.takeUnless { it.has("status") }?.let { CardLifecycleReceipt.read(it) }
+
+    fun tableEditReceipt(cardId: String, token: String): JSONObject? =
+        db.rows("SELECT receipt FROM card_operations WHERE operation_id=?", "table:$cardId:$token")
+            .singleOrNull()?.let { JSONObject(it.single()) }?.takeIf { it.optString("cardId")==cardId && it.optString("operationId")==token }
 
     private fun recordCardOperation(operationId: String, request: JSONArray,
                                     readReceipt: (String) -> JSONObject = { JSONObject(it) },

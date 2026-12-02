@@ -1,6 +1,20 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.model.adapters.chat
 
-import com.mindtravel.reduction.model.DeepSeekHttp
+import com.mindtravel.reduction.model.chat.ChatStreamEvent
+import com.mindtravel.reduction.model.chat.ModelBinding
+import com.mindtravel.reduction.model.chat.ModelContinuation
+import com.mindtravel.reduction.model.chat.ModelFailure
+import com.mindtravel.reduction.model.chat.ModelFailureKind
+import com.mindtravel.reduction.model.chat.ModelInput
+import com.mindtravel.reduction.model.chat.ModelPlan
+import com.mindtravel.reduction.model.chat.ModelPluginOptions
+import com.mindtravel.reduction.model.chat.Role
+import com.mindtravel.reduction.model.chat.ToolCall
+import com.mindtravel.reduction.model.chat.ToolEnforcement
+import com.mindtravel.reduction.model.chat.ToolRequirement
+import com.mindtravel.reduction.model.chat.ToolSpec
+
+import com.mindtravel.reduction.model.adapters.DeepSeekHttp
 import org.json.JSONArray
 import org.json.JSONObject
 

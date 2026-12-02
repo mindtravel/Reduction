@@ -140,6 +140,10 @@ window.Native = bindNativeEvents({
     agentActivity.update(payload);
   },
 
+  onTasksChanged() {
+    window.dispatchEvent(new Event('reduction-tasks-changed'));
+  },
+
   onOpenCard(name) {
     cards.openLinkedCard(name);
   },

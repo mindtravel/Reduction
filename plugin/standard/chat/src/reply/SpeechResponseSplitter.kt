@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.feature.chat.model
+package com.mindtravel.reduction.standard.chat.model
 
 class SpeechResponseSplitter {
     data class Chunk(val speech: String, val response: String)

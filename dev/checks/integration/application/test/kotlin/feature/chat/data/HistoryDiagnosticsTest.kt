@@ -1,5 +1,9 @@
 package com.mindtravel.reduction.feature.chat.data
 
+import com.mindtravel.reduction.logging.adapter.span
+
+import com.mindtravel.reduction.standard.chat.history.HistoryRepository
+
 import com.mindtravel.reduction.blockPersonalWrites
 import com.mindtravel.reduction.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.personal.MessageId
@@ -25,7 +29,7 @@ class HistoryDiagnosticsTest {
         val repository = HistoryRepository(store, File(root, "checkpoint")) { available }
         DiagnosticLog(File(root, "diagnostics"), build = "fixture").use { log ->
             val conversationId = repository.diagnosticConversationId()
-            val context = log.context("origin", "conversation", JSONObject().put("conversationId", conversationId)
+            val context = log.span("origin", "conversation", JSONObject().put("conversationId", conversationId)
                 .put("originMessageId", "origin").put("messageId", "origin").put("inputAttemptId", "stored-input-attempt"))
             val prepared = context.prepare("conversation.input.persisted", JSONObject().put("messageId", "origin")
                 .put("text", "保存后不能重做").put("attachments", JSONArray()), "ok")
@@ -60,7 +64,7 @@ class HistoryDiagnosticsTest {
         val store = testLibrary(root)
         val repository = HistoryRepository(store, File(root, "checkpoint")) { null }
         DiagnosticLog(File(root, "diagnostics")).use { log ->
-            val context = log.context("rejected", "conversation", JSONObject().put("conversationId", repository.diagnosticConversationId())
+            val context = log.span("rejected", "conversation", JSONObject().put("conversationId", repository.diagnosticConversationId())
                 .put("originMessageId", "rejected").put("messageId", "rejected").put("inputAttemptId", "rejected-input-attempt"))
             val prepared = context.prepare("conversation.input.persisted", JSONObject().put("messageId", "rejected")
                 .put("text", "must not commit").put("attachments", JSONArray()), "ok")

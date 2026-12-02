@@ -1,6 +1,8 @@
 package com.mindtravel.reduction.feature.chat.data
 
-import com.mindtravel.reduction.personal.BlobHash
+import com.mindtravel.reduction.cards.library.CardPatch
+
+import com.mindtravel.reduction.runtime.materials.BlobHash
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule

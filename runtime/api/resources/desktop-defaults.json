@@ -1,0 +1,48 @@
+{
+  "port": 8780,
+  "bindHost": "127.0.0.1",
+  "relayAlternatePort": 8781,
+  "remoteCommands": {
+    "windowsCurl": "curl.exe",
+    "posixCurl": "curl"
+  },
+  "mikaPhonePort": 8765,
+  "taskHarness": "superagent",
+  "pcHost": "localhost",
+  "wakeWordEnabled": false,
+  "localApi": {
+    "dot": "http://127.0.0.1:8788/v1/responses",
+    "mika": "",
+    "realtime": "wss://api.openai.com/v1/realtime",
+    "asr": "https://api.deepseek.com",
+    "tts": "https://api.deepseek.com",
+    "search": "https://api.deepseek.com",
+    "alphaXiv": "https://api.alphaxiv.org/mcp/v1",
+    "github": "https://api.github.com"
+  },
+  "linuxTools": {
+    "python": "/usr/bin/python3",
+    "wslpath": "/usr/bin/wslpath",
+    "bubblewrap": "/usr/bin/bwrap",
+    "systemdRun": "/usr/bin/systemd-run"
+  },
+  "windowsBrowsers": [
+    {
+      "base": "native",
+      "path": "Google/Chrome/Application/chrome.exe"
+    },
+    {
+      "base": "x86",
+      "path": "Google/Chrome/Application/chrome.exe"
+    },
+    {
+      "base": "x86",
+      "path": "Microsoft/Edge/Application/msedge.exe"
+    },
+    {
+      "base": "native",
+      "path": "Microsoft/Edge/Application/msedge.exe"
+    }
+  ],
+  "githubHost": "github.com"
+}

@@ -59,7 +59,7 @@ Principle: black background supports deep gray panels; white is only for primary
 - The font stack follows system fonts: `-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans CJK SC", sans-serif`. Source: `platform/android/src/main/assets/css/app.css:21`.
 - Monospace is only for code, time, and numbers: `ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`. Source: `platform/android/src/main/assets/css/app.css:136`, `:223`.
 - Phone body is about `15px`, line-height `1.65`; bubbles `15px`; tabs `15px`; settings headings `18px`, weight `700`; auxiliary text `11–13px`. Source: `platform/android/src/main/assets/css/app.css:1039–1045`, `:492`, `:981`, `:704`, `:131`.
-- Only short-window desktop panels are more compact than phones: under `@media (max-height: 600px)` tabs become `14px` and top-bar padding is smaller; regular desktop tabs still use `15px`. Source: `platform/windows/resources/desktop.css:60–68`, `platform/android/src/main/assets/css/app.css:981`.
+- Only short-window desktop panels are more compact than phones: under `@media (max-height: 600px)` tabs become `14px` and top-bar padding is smaller; regular desktop tabs still use `15px`. Source: `app/desktop-host/resources/desktop.css:60–68`, `platform/android/src/main/assets/css/app.css:981`.
 - Do not use all-caps Chinese for large headings; English eyebrow text may use `letter-spacing: 0.08–0.12em`, but only as a label.
 
 ## 3. Radii and spacing (classic theme)
@@ -122,7 +122,7 @@ The outline preserves the component radius and aligns with its edge as one ring.
 - Whitespace over decoration. The existing interface heavily uses `20px` page margins, `15–18px` row padding, and `8–12px` component spacing.
 - Shadows only for floating layers: menu `0 16px 40px rgba(0,0,0,.45)`, Toast `0 12px 32px rgba(0,0,0,.4)`. Source: `platform/android/src/main/assets/css/app.css:944`, `:818`.
 - Do not use large-area gradients or glow on the page body. The project homepage may add very low-opacity radial light to the background, while the body remains on a black background.
-- Desktop split view: conversation and cards side by side, cards can fill on their own; phone keeps two tabs. Source: `platform/android/src/main/assets/css/app.css:985–986`, `platform/windows/resources/desktop.css:46–51`.
+- Desktop split view: conversation and cards side by side, cards can fill on their own; phone keeps two tabs. Source: `platform/android/src/main/assets/css/app.css:985–986`, `app/desktop-host/resources/desktop.css:46–51`.
 - The white theme (minimal) reverses the hierarchy: white background `#FFFFFF`, hover `#F4F4F4`, border `rgba(0,0,0,.18)`; whitespace and font weight still take priority over decoration.
 
 ## 7. Status and feedback
@@ -192,8 +192,8 @@ A page that fits Reduction usually follows this order:
 | Card rows and new card | `platform/android/src/main/assets/css/app.css:997–1026` |
 | Current form edges and focus | `plugin/standard/ui/resources/css/text-field.css` |
 | Reduced motion | `platform/android/src/main/assets/css/app.css:1121–1123` |
-| Desktop layout | `platform/windows/resources/desktop.css:1–58` |
-| Short-window desktop (tabs 14px) | `platform/windows/resources/desktop.css:60–68`, condition `max-height: 600px` |
+| Desktop layout | `app/desktop-host/resources/desktop.css:1–58` |
+| Short-window desktop (tabs 14px) | `app/desktop-host/resources/desktop.css:60–68`, condition `max-height: 600px` |
 | Project homepage | `docs/site/index.html`, `docs/site/styles.css` |
 | Current skin catalog and fallback | `dev/build/build-skins.mjs`, `plugin/standard/ui/resources/js/core/appearance.js`, `plugin/standard/ui/resources/index.template.html` |
 | Empty-state icon | `platform/android/src/main/assets/css/app.css:392–402`, `platform/android/src/main/assets/index.html:96–100` |

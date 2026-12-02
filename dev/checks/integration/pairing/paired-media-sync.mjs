@@ -1,3 +1,4 @@
+import savedApi from '../../support/desktop/saved-api-fixture.cjs';
 import {repositoryRoot} from '../../support/repository.cjs';
 import { DatabaseSync } from 'node:sqlite';
 import { fixtureCards, phoneCards } from '../../support/card-write-fixture.cjs';
@@ -21,11 +22,10 @@ const largeLibrary=process.argv.includes('--large-library');
 const astraDelegation=process.argv.includes('--astra-delegation');
 const ordinaryAstra=process.argv.includes('--astra-ordinary-ssh');
 if(ordinaryAstra)assert(astraDelegation,'--astra-ordinary-ssh requires --astra-delegation');
-const liveDot=process.argv.includes('--live-dot');
+assert(!process.argv.includes('--live-dot'), 'Live model acceptance uses :dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency');
 const windowsDesktop=process.argv.includes('--windows-desktop');
-if(astraDelegation)assert(!liveDot && !dotOnly && !windowsDesktop,'--astra-delegation uses only synthetic upstreams and its isolated desktop');
-if (windowsDesktop) assert(largeLibrary || (liveDot && dotOnly), '--windows-desktop needs the live Dot or large library check');
-if (liveDot) assert(dotOnly, '--live-dot needs an isolated --dot-only session');
+if(astraDelegation)assert(!dotOnly && !windowsDesktop,'--astra-delegation uses only synthetic upstreams and its isolated desktop');
+if (windowsDesktop) assert(largeLibrary && !dotOnly, '--windows-desktop runs the large library check');
 const controlOnly=dotOnly || astraDelegation || process.argv.includes('--control-only');
 const checkControl = controlOnly || process.argv.includes('--check-control');
 const upgradeOnly = process.argv.includes('--upgrade-only');
@@ -35,7 +35,7 @@ const sdk = process.env.ANDROID_SDK_ROOT;
 assert(sdk && process.env.JAVA_HOME, 'Set ANDROID_SDK_ROOT and JAVA_HOME');
 const cache = await fs.realpath(path.join(os.homedir(), '.cache'));
 const lab = await fs.mkdtemp(path.join(cache, 'reduction-sync-test-'));
-const env = {...process.env, ANDROID_AVD_HOME:path.join(lab,'avds'), REDUCTION_CONFIG_DIR:path.join(lab,'config'),
+const env = {...process.env, DEEPSEEK_API_KEY:'', ANDROID_AVD_HOME:path.join(lab,'avds'), REDUCTION_CONFIG_DIR:path.join(lab,'config'),
   REDUCTION_DATA_DIR:path.join(lab,'data'), REDUCTION_ROOT:root};
 const astraFixture=astraDelegation ? await (await import('./astra-delegation.mjs')).createAstraFixture(lab,env) : null;
 const owned = new Set();
@@ -95,7 +95,7 @@ let sshRelay, windowsFixture;
 const dotRequests = [];
 const answerAttempts = [];
 let finishDotReply;
-const dotFixture = checkControl && !liveDot && !astraDelegation ? http.createServer(async (req, res) => {
+const dotFixture = checkControl && !astraDelegation ? http.createServer(async (req, res) => {
   try {
     assert.equal(req.url, '/v1/responses');
     assert.equal(req.method, 'POST');
@@ -150,7 +150,6 @@ const dotFixture = checkControl && !liveDot && !astraDelegation ? http.createSer
 }) : null;
 if (dotFixture) {
   await new Promise(resolve => dotFixture.listen(0, '127.0.0.1', resolve));
-  env.REDUCTION_DOT_RESPONSES_URL = 'http://127.0.0.1:' + dotFixture.address().port + '/v1/responses';
 }
 async function openSshRelay() {
   let online = true;
@@ -199,12 +198,8 @@ async function desktop(method,args) {
 }
 async function startDesktop(library=path.join(lab,'lib')) {
   if (windowsDesktop) {
-    const {windowsDotDesktop}=await import('../../support/pairing/windows-dot-desktop.mjs');
-    windowsFixture=await windowsDotDesktop({lab,root,hubPort,libraryOnly:largeLibrary});
-    if(!largeLibrary) {
-      await until('isolated Windows desktop listening',async()=> (await fetch(host,{signal:AbortSignal.timeout(3000)})).ok);
-      return;
-    }
+    const {windowsLibraryDesktop}=await import('../../support/pairing/windows-library-desktop.mjs');
+    windowsFixture=await windowsLibraryDesktop({lab,root,hubPort});
     const ready=async()=>(await fetch(host+'/personal/health',{headers:{'X-Reduction':'1'},signal:AbortSignal.timeout(3000)})).ok;
     try {
       await until('isolated Windows desktop listening',ready,45);
@@ -215,8 +210,9 @@ async function startDesktop(library=path.join(lab,'lib')) {
     return;
   }
   const jvm = await start(path.join(env.JAVA_HOME,'bin/java'),[...(largeLibrary?['-Xmx256m']:[]),'-Duser.home='+lab,'-cp',path.join(library,'*'),
-    'com.mindtravel.reduction.desktop.MainKt',String(hubPort)],'desktop');
+    'com.mindtravel.reduction.app.desktop.DesktopEntryKt',String(hubPort)],'desktop');
   await until('desktop listening',async()=> (await fetch(host)).ok);
+  if(dotFixture)await savedApi.saveLocalApi(savedApi.postTo(host),'dot','http://127.0.0.1:'+dotFixture.address().port+'/v1/responses');
   return jvm;
 }
 // A one-page PDF with padding before xref. All offsets are ASCII byte offsets.
@@ -394,10 +390,10 @@ async function checkSettingsUi() {
     assert.equal(await phone('document.querySelectorAll("#skinSelect").length'), 1);
     assert.equal(await phone('Boolean(document.querySelector("#settings-page-0 #skinSelect"))'), false);
     await phone('document.getElementById("settings-page-tab-1").click()');
-    await until('Android skin picker and PaperHelper visible in Plugins', () => phone(`
-      Boolean(document.querySelector('#settings-page-1 #skinSelect')?.getClientRects().length &&
-        document.querySelector('#settings-page-1 [data-import-paper]')?.getClientRects().length)
-    `));
+    await phone('document.querySelector("#settings-page-1 input[value=tools]").click()');
+    await until('PaperHelper visible under Tools', () => phone('Boolean(document.querySelector("[data-import-paper]")?.getClientRects().length)'));
+    await phone('document.querySelector("#settings-page-1 input[value=interaction]").click()');
+    await until('Skin picker visible under Interaction', () => phone('Boolean(document.getElementById("skinSelect")?.getClientRects().length)'));
   }
   const chooseSkin = value => phone(`(() => {
     const select = document.getElementById('skinSelect');
@@ -411,12 +407,14 @@ async function checkSettingsUi() {
     missing: !document.getElementById('skinStatus').hidden
   })`);
   await openSkinPlugin();
+  await phone('document.querySelector("#settings-page-1 input[value=tools]").click()');
   await until('Android public export profiles loaded', () => phone('Boolean(document.querySelector(\'[data-tool-plugin="block-private"] [role="switch"]\'))'));
   const privateSource = '<p>公开</p><card-private>只给作者</card-private>';
   assert.equal(await phone('Android.projectPublicCard('+JSON.stringify(privateSource)+')'), '<p>公开</p>');
   await phone('document.querySelector(\'[data-tool-plugin="block-private"] [role="switch"]\').click()');
   await until('Android export policy saved', () => phone('Android.publicCardPrivacy("") === "block-private"'));
   assert(await phone('(() => {try { Android.projectPublicCard('+JSON.stringify(privateSource)+'); return false; } catch { return true; }})()'));
+  await phone('document.querySelector("#settings-page-1 input[value=interaction]").click()');
   await chooseSkin('minimal');
   await until('installed White Theme applied by Android settings', async () =>
     await rawSkin() === 'minimal' && (await appearanceView()).applied === 'minimal');
@@ -602,33 +600,28 @@ async function checkSync() {
     await checkTaskProbe();
     if (dotOnly) {
       const {checkPhoneDot} = await import('./phone-dot.mjs');
-      await checkPhoneDot({phone, until, host, liveDot, sshRelay, dotRequests, liveEvidence:windowsFixture, finishDotReply:()=>finishDotReply(),
+      await checkPhoneDot({phone, until, host, sshRelay, dotRequests, finishDotReply:()=>finishDotReply(),
         async answerAfterRestart(send) {
-          if(!liveDot) {
-            async function packageAction(input) {
-              const response = await fetch(host+'/chief/tool-plugins',{method:'POST',headers:{'X-Reduction':'1'},body:JSON.stringify(input)});
-              assert.equal(response.status,200);
-            }
-            await packageAction({action:'install',manifest:{apiVersion:1,id:'ext-phone-parity',version:1,kind:'tool',name:'Parity',
-              description:'Synthetic tool',provider:{tool:'ext_phone_parity',before:'[',after:']'}}});
-            await packageAction({id:'ext-phone-parity',enabled:true});
-            const extensionReply=await send('手机扩展验收');
-            assert.equal(extensionReply.text,'扩展已返回。是否记录验收？',extensionReply.error);
+          async function packageAction(input) {
+            const response = await fetch(host+'/chief/tool-plugins',{method:'POST',headers:{'X-Reduction':'1'},body:JSON.stringify(input)});
+            assert.equal(response.status,200);
           }
+          await packageAction({action:'install',manifest:{apiVersion:1,id:'ext-phone-parity',version:1,kind:'tool',name:'Parity',
+            description:'Synthetic tool',provider:{tool:'ext_phone_parity',before:'[',after:']'}}});
+          await packageAction({id:'ext-phone-parity',enabled:true});
+          const extensionReply=await send('手机扩展验收');
+          assert.equal(extensionReply.text,'扩展已返回。是否记录验收？',extensionReply.error);
           const project = 'dot-fixture';
-          const workspace = windowsFixture ? await windowsFixture.createWorkspace(project) : path.join(lab, project);
-          if(!windowsFixture) await fs.mkdir(workspace);
+          const workspace = path.join(lab,project);
+          await fs.mkdir(workspace);
           const settings = JSON.parse(await desktop('loadSettings', []));
           settings.agentDirectories = [{projectId:project, path:workspace, writable:false}];
           settings.roleModels.chief.plugin = 'dot-sol';
           settings.autoSpeak = false;
           assert(await desktop('saveSettings', [JSON.stringify(settings)]));
           assert(await phone('(() => {const s=JSON.parse(Android.loadSettings());s.roleModels.chief.plugin="dot-sol";return Android.saveSettings(JSON.stringify(s));})()'));
-          const request = liveDot
-            ? '核对隔离验收样本。你需要我来选样本，现在请只问“使用哪份验收样本？”。等我回答后，请只用一句话确认样本名称。'
-            : '核对隔离验收样本';
-          const asked = await send('@' + project + ' ' + request);
-          assert.match(asked.text||'',liveDot ? /样本[^。]*[？?]/ : /^使用哪份验收样本？$/,asked.error);
+          const asked = await send('@' + project + ' 核对隔离验收样本');
+          assert.match(asked.text||'',/^使用哪份验收样本？$/,asked.error);
           const questions = async () => {
             const response = await fetch(host+'/chief/questions',{method:'POST',headers:{'X-Reduction':'1'},body:'{}'});
             assert.equal(response.status,200);
@@ -636,27 +629,17 @@ async function checkSync() {
           };
           const q = await until('phone question reached the desktop', async () =>
             (await questions()).find(row => row.project === project && row.subject === 'mention' && row.text.includes('样本')));
-          if(!liveDot) {
-            await until('ordinary phone Assistant recorded its question under the shared grant', async () =>
-              (await questions()).some(row => row.project === '' && row.subject === 'chat' && row.text === '是否记录验收？'));
-            console.log('PASS paired phone used the desktop-authorized extension and saved its Assistant question through the sealed connection');
-          }
+          await until('ordinary phone Assistant recorded its question under the shared grant', async () =>
+            (await questions()).some(row => row.project === '' && row.subject === 'chat' && row.text === '是否记录验收？'));
+          console.log('PASS paired phone used the desktop-authorized extension and saved its Assistant question through the sealed connection');
           const answer = {project,order:q.order,version:q.version,decision:'input',note:'采用样本乙'};
           const submit = () => phone('new Promise(resolve=>{const id=crypto.randomUUID();const receive=e=>{if(e.detail.id===id){window.removeEventListener("reduction-task-read",receive);resolve(JSON.parse(e.detail.payload));}};window.addEventListener("reduction-task-read",receive);Android.taskRead(id,"answer",'+JSON.stringify(JSON.stringify(answer))+');})');
           const existing = new Set(JSON.parse(await desktop('loadHistory',[])).map(row=>row.id));
-          if(windowsFixture) await windowsFixture.armAnswerCut();
           assert((await submit()).value.ok);
-          if(windowsFixture) {
-            await until('live Dot accepted the persisted answer before restart',()=>windowsFixture.answerHeld(),210);
-            await windowsFixture.restart();
-            await until('restarted isolated Windows desktop',async()=>(await fetch(host+'/personal/health',{headers:{'X-Reduction':'1'},signal:AbortSignal.timeout(3000)})).ok,100);
-          } else {
-            await until('desktop started the saved answer', () => answerAttempts.length === 1);
-            await stop(jvm);
-            jvm = await startDesktop();
-          }
-          const isReply = row => !existing.has(row.id) && row.role==='assistant' &&
-            (liveDot ? row.content.includes('样本乙') : row.content==='已记录样本乙。');
+          await until('desktop started the saved answer', () => answerAttempts.length === 1);
+          await stop(jvm);
+          jvm = await startDesktop();
+          const isReply = row => !existing.has(row.id) && row.role==='assistant' && row.content==='已记录样本乙。';
           const history = await until('same answer completed after desktop restart', async () => {
             const rows = JSON.parse(await desktop('loadHistory', []));
             return rows.some(isReply) && rows;
@@ -665,13 +648,7 @@ async function checkSync() {
           assert.equal(history.filter(isReply).length,1);
           assert(!(await questions()).some(row => row.version === q.version && !row.answered));
           assert((await submit()).value.ok);
-          if(windowsFixture) {
-            const audited=await windowsFixture.events();
-            const attempts=audited.filter(e=>e.phase==='answer' && e.event==='upstream' && e.status===200);
-            assert.deepEqual(attempts.map(e=>e.model),['gpt-6.2-sol-dot','gpt-6.2-sol-dot']);
-            assert(audited.some(e=>e.phase==='question' && e.event==='upstream' && e.status===200));
-            assert.equal(JSON.parse(await desktop('loadHistory',[])).filter(isReply).length,1);
-          } else assert.deepEqual(answerAttempts,['gpt-6.2-sol-dot','gpt-6.2-sol-dot']);
+          assert.deepEqual(answerAttempts,['gpt-6.2-sol-dot','gpt-6.2-sol-dot']);
           console.log('PASS paired Android answered the GPT-Dot question once; desktop recovered the interrupted reply under the same question after restart');
         }
       });
@@ -773,7 +750,7 @@ async function checkSync() {
     settings.agentDirectories=[{projectId:'desktop-witness',path:workspace,writable:false}];
     assert(await desktop('saveSettings',[JSON.stringify(settings)]));
     const {checkModelRoute}=await import('./model-route.mjs');
-    await checkModelRoute(phone,adb,until,{project:'desktop-witness',host,lab,desktop,sshRelay,dotRequests,checkLiveDot:false,
+    await checkModelRoute(phone,adb,until,{project:'desktop-witness',host,lab,desktop,sshRelay,dotRequests,
       changeRoute:async()=>{await pairPhone(await port());await until('alternate SSH route connected',()=>phone('Android.pcConnected()'));},
       seedOrder:async render=>{const {checkOrderMaterials}=await import('./order-materials.mjs');await checkOrderMaterials(render,until,lab,workspace);},
       restartPhone:async()=>{adb('shell','am','force-stop',packageName);return openPhone();}});

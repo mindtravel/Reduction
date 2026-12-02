@@ -10,7 +10,7 @@
 
 角色声明和执行入口也没有统一覆盖：`WorkflowRole.CHIEF` 与默认 `tools.json` 没有 `web_search`；Chief 的阶段循环主要接入查卡、材料和管理工具；节点工具目录按 Staff 的基础工具策略创建。`actor=CHIEF` 的执行节点仍可能从这个目录获得搜索，实际检查的却是 Staff 权限。因此，不能说所有 Chief 回合都完全没有搜索，也不能只把字段替换成 `cfg.staffApi.key`。解析上下文必须包含真实 actor、phase、workspace 和执行代次。
 
-参见 [WorkflowPolicy](../../../runtime/permissions/src/WorkflowPolicy.kt)、[默认工具策略](../../../plugin/skill/resources/workflow/tools.json)、[ChiefOffice](../../../plugin/harness/agent-company/jvm/src/chief/ChiefOffice.kt)、[ChiefResponseTools](../../../plugin/harness/agent-company/jvm/src/chief/ChiefResponseTools.kt)、[ModelGraph](../../../runtime/assembly/src/model/ModelGraph.kt)、[WebSearchTool](../../../plugin/tool/search/src/WebSearchTool.kt)。
+参见 [WorkflowPolicy](../../../runtime/permissions/src/WorkflowPolicy.kt)、[默认工具策略](../../../runtime/permissions/resources/workflow/tools.json)、[ChiefOffice](../../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt)、[ChiefResponseTools](../../../plugin/harness/legacy/host/src/chief/ChiefResponseTools.kt)、[ModelGraph](../../../plugin/model/routing/src/ModelGraph.kt)、[WebSearchTool](../../../plugin/tool/search/src/WebSearchTool.kt)。
 
 **搜索提供方不必等于聊天模型提供方。** 使用 ChatGPT 规划、使用独立搜索服务检索，是有效组合。只有适配器实际支持且用户明确绑定的搜索服务才能执行。聊天兼容接口或模型自带联网功能，不自动等于本应用的 `web_search` 接口；不能凭模型名称推断支持，更不能把其密钥传给另一个提供方。
 
@@ -39,7 +39,7 @@ flowchart TD
 | `runtime/api` | 能力 ID、角色上下文、可用性结果和搜索请求／结果端口；只包含通用契约 | HTTP、具体厂商、完整 AppSettings、界面规则 |
 | `runtime/permissions` | 编译时角色上限、阶段与工作区授权的判定 | 猜测服务凭据、创建 HTTP 客户端 |
 | `plugin/standard/settings` | 搜索绑定的编辑、校验、版本、保存及读回；借用现有受保护的设置存储 | 把原始密钥交给模型或由页面重写可用性逻辑 |
-| `runtime/assembly` | 合并配置、插件与权限事实，得到有效能力，连接已绑定端口和工具实例 | 为每个角色复制一套搜索注册条件；隐藏地选择其他账户 |
+| `app/assembly` | 合并配置、插件与权限事实，得到有效能力，连接已绑定端口和工具实例 | 为每个角色复制一套搜索注册条件；隐藏地选择其他账户 |
 | `plugin/tool/search` | 搜索参数、结果规范化及工具协议 | 读取顶层语音 key、选择 Chief／Staff 的聊天模型、修改工单流程 |
 | `plugin/model/adapters` 的搜索适配器 | 搜索提供方协议、认证及 HTTP 调用；实现通用搜索端口 | 读取 AppSettings、判断业务角色权限、从聊天模型选择猜测搜索提供方 |
 | `plugin/harness/agent-company` | 为真实角色及阶段请求工具目录，执行工具循环并传递实际回执 | 硬编码搜索提供方、手工取 key、绕过阶段策略 |
@@ -84,7 +84,7 @@ Chief 的规划、监督、汇报、执行节点和直接咨询必须逐项有�
 
 已保存的工具引用在执行前仍要复核当前工作区、角色、阶段、插件版本和搜索绑定。配置在声明后变化时，旧调用返回 `binding_changed`；权限撤销返回 `permission_denied`；不会改用新的密钥或另一个服务继续旧请求。重新解析后才能进行下一次有效调用。
 
-直接咨询还有两条必须显式接入的路径：[ChatController](../../../plugin/standard/chat/src/conversation/ChatController.kt) 当前在 `recipient != null` 时清空通用 capabilities；[PhoneAssistantEndpoint](../../../platform/windows/src/pairing/PhoneAssistantEndpoint.kt) 又把配对 Chief 的模型工具限制为 `CardReadTools.names`。两处都要绑定宿主确认的 `role=chief、phase=consult、workspace、设备授权代次`，从同一能力结果生成目录、核对模型代理请求并授权远程执行。不能只放宽名称白名单，也不能借 Assistant 的扩展 scope 绕过 Chief 咨询的目标绑定。
+直接咨询还有两条必须显式接入的路径：[ChatController](../../../plugin/standard/chat/src/conversation/ChatController.kt) 当前在 `recipient != null` 时清空通用 capabilities；[PhoneAssistantEndpoint](../../../app/desktop-host/src/pairing/PhoneAssistantEndpoint.kt) 又把配对 Chief 的模型工具限制为 `CardReadTools.names`。两处都要绑定宿主确认的 `role=chief、phase=consult、workspace、设备授权代次`，从同一能力结果生成目录、核对模型代理请求并授权远程执行。不能只放宽名称白名单，也不能借 Assistant 的扩展 scope 绕过 Chief 咨询的目标绑定。
 
 ## 可解释的不可用状态
 
@@ -155,14 +155,14 @@ stateDiagram-v2
 runtime/api/src/capability/Capability.kt
 runtime/api/src/search/Search.kt
 runtime/permissions/src/CapabilityAccess.kt
-runtime/assembly/src/tools/CapabilityResolver.kt
-runtime/assembly/test/tools/CapabilityResolverTest.kt
+app/assembly/src/tools/CapabilityResolver.kt
+tests/app/assembly/tools/CapabilityResolverTest.kt
 plugin/standard/settings/src/SearchSettings.kt
 plugin/standard/settings/test/SearchSettingsTest.kt
 plugin/tool/search/src/WebSearchTool.kt
 plugin/model/adapters/src/search/DeepSeekSearchProvider.kt
 plugin/model/adapters/test/search/DeepSeekSearchProviderTest.kt
-plugin/harness/agent-company/jvm/test/chief/ChiefSearchCapabilityTest.kt
+tests/plugin/harness/legacy/host/chief/ChiefSearchCapabilityTest.kt
 dev/checks/plugin/tool/search/search-contract.mjs
 dev/checks/integration/search-capability/
 docs/plugin/tool/search.md

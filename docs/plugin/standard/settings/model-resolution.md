@@ -25,7 +25,7 @@ MR01 核对提供方目录、基础地址、模型和凭据要求；私有兼容
 
 ## 唯一归属与证据
 
-共享设置的 ModelProfileResolver 拥有这些规则。平台只提供当前安装目录和配对事实；网页通过 resolveModelProfile 查询草稿，返回值不含 API 密钥。RoleModelProfile、PairedApiModel、电脑提供方目录使用同一解析结果。页面的缓存或提示不能代替请求开始及每轮推理的授权检查。
+模型模块的 ModelProfileResolver 拥有这些规则。平台只提供当前安装目录和配对事实；网页通过 resolveModelProfile 查询草稿，返回值不含 API 密钥。RoleModelProfile、PairedApiModel、电脑提供方目录使用同一解析结果。页面的缓存或提示不能代替请求开始及每轮推理的授权检查。
 
 回归从解析器的实际返回和桥接请求观察 MR 边，覆盖正常配置、缺凭据、畸形 URL、未知插件、配对撤销、目录迟到和草稿变化。UI 不能在宿主不可达时自行复制就绪规则。
 
@@ -34,15 +34,16 @@ MR01 核对提供方目录、基础地址、模型和凭据要求；私有兼容
 
 ## 模块与资源归属
 
-用户保存设置、同步个人偏好和重新打开页面时，仍走同一份设置解码、合并与事务代码。本次拆分只改变源码和构建归属，不改变 JSON 字段、加密上下文或提交点；MR01–MR08 的判断仍由本模块的 ModelProfileResolver 决定。
+用户保存设置、同步个人偏好和重新打开页面时，仍走同一份设置解码、合并与事务代码。本次拆分只改变源码和构建归属，不改变 JSON 字段、加密上下文或提交点；MR01–MR08 的判断仍由模型模块的 ModelProfileResolver 决定。
 
 | 内容 | 唯一所有者 |
 | --- | --- |
-| AppSettings、ReleaseSettings、SettingsEdit、SettingsGateway、LibrarySettings、SettingsCipher、角色模型和解析器 | plugin/standard/settings |
-| 模型安装目录、提供方绑定、包安装事实及包选择存储接口 | runtime/loading |
+| AppSettings、ReleaseSettings、SettingsEdit、SettingsGateway、LibrarySettings、SettingsCipher | plugin/standard/settings |
+| 角色模型、解析器、模型选择、模型安装目录和提供方绑定 | plugin/model/adapters |
+| 包安装事实及包选择存储接口 | runtime/loading |
 | AgentDirectory 目录授权值与目录范围计算 | runtime/permissions |
 | release/settings.json | settings 的 bundleReleaseDefaults |
-| release/model-plugins.json | loading 的 bundleModelCatalog |
+| release/model-plugins.json | model/adapters 的 bundleModelCatalog |
 
 CapabilityPackages 只依赖 CapabilityPackagePreferences 的包声明、选择读写与配置回执核验接口。LibrarySettings 实现这个接口并保留原个人库事务；加载器不再引用完整设置对象。插件配置回执的摘要与诊断事件仍由 loading 的共同实现生成，设置模块仅提供自己的提交和回读证据。
 

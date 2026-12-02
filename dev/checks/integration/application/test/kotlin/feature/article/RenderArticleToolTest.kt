@@ -1,7 +1,11 @@
 package com.mindtravel.reduction.feature.article
 
-import com.mindtravel.reduction.feature.chat.data.CardRepository
-import com.mindtravel.reduction.core.tool.SshStaffExecutor
+import com.mindtravel.reduction.cards.export.ArticleBuilder
+import com.mindtravel.reduction.cards.privacy.PublicCardPrivacy
+import com.mindtravel.reduction.tool.article.RenderArticleTool
+
+import com.mindtravel.reduction.cards.library.CardRepository
+import com.mindtravel.reduction.legacy.core.SshStaffExecutor
 import com.mindtravel.reduction.hardware.pc.PcGateway
 import com.mindtravel.reduction.hardware.pc.PcInfo
 import com.mindtravel.reduction.hardware.pc.PcProfile

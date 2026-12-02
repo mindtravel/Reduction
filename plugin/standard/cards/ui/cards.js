@@ -982,7 +982,17 @@ function createCardEditor(text) {
       renderedDraft = null;
       refreshDraftPreview(pictureIndex);
     }
-  }, undoEdit);
+  }, undoEdit, {
+    source: () => sourcePane.value,
+    version: () => JSON.stringify([editor.id,editor.base.revision,editor.base.scope]),
+    apply: (source,change) => JSON.parse(callBridge('cardComponents',JSON.stringify({source,change})) || '{}'),
+    commit: value => {
+      sourcePane.value=value;
+      renderedDraft=null;
+      recordInput();
+      refreshDraftPreview();
+    }
+  });
 }
 // A saved document may already contain the entire draft plus newly inserted figures.
 function includesDraftWithFigures(saved, draft) {

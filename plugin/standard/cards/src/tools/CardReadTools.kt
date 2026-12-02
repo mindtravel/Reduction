@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.feature.chat.model.tools
+package com.mindtravel.reduction.cards.library.tools
 
 import com.mindtravel.reduction.card.CardComponents
 import com.mindtravel.reduction.core.tool.ChatTool
 import com.mindtravel.reduction.core.tool.ToolExecution
 import com.mindtravel.reduction.core.tool.ToolProblem
 import com.mindtravel.reduction.core.tool.ToolReceipt
-import com.mindtravel.reduction.feature.chat.data.CardRepository
+import com.mindtravel.reduction.cards.library.CardRepository
 import com.mindtravel.reduction.model.chat.JsonType
 import com.mindtravel.reduction.model.chat.ToolParam
 import com.mindtravel.reduction.model.chat.ToolSpec
@@ -17,26 +17,30 @@ import java.security.MessageDigest
 
 /** Shared read surface. The host supplies the library and checks its current scope. */
 class CardReadTools(
-    private val cards: CardRepository,
+    openCards: () -> CardRepository,
     private val checkAccess: () -> Unit = {},
     private val mayRead: (String) -> Boolean = { true }
 ) {
+    private val cards by lazy(openCards)
+
     companion object {
-        val names = setOf("search_cards", "read_card")
+        val searchSpec = ToolSpec("search_cards", "按卡片 ID、名称或关键词查询卡片元数据。多个候选各有独立 ID，随后用 read_card 读取。", listOf(
+            ToolParam("query", "卡片 ID、完整名称或标题、路径、用途中的关键词；空字符串列出可读卡片"),
+            ToolParam("offset", "候选续页位置，首次为 0，后续使用 nextOffset", false, jsonType = JsonType.Integer)
+        ))
+        val readSpec = ToolSpec("read_card", "读取卡片正文。优先使用查询返回的 ID；名称或关键词有多个候选时返回选择列表。", listOf(
+            ToolParam("card_ref", "卡片 ID、#card 链接、名称或关键词")
+        ))
+        val names = setOf(searchSpec.name, readSpec.name)
         private const val PAGE_SIZE = 40
     }
 
     fun tools(): List<ChatTool> = listOf(
-        tool(ToolSpec("search_cards", "按卡片 ID、名称或关键词查询卡片元数据。多个候选各有独立 ID，随后用 read_card 读取。", listOf(
-            ToolParam("query", "卡片 ID、完整名称或标题、路径、用途中的关键词；空字符串列出可读卡片"),
-            ToolParam("offset", "候选续页位置，首次为 0，后续使用 nextOffset", false, jsonType = JsonType.Integer)
-        ))) { args ->
+        tool(searchSpec) { args ->
             val matches = candidates(args.getString("query"))
             ToolExecution(candidatePage(matches, offset(args), if (matches.isEmpty()) "not_found" else "matches").toString())
         },
-        tool(ToolSpec("read_card", "读取卡片正文。优先使用查询返回的 ID；名称或关键词有多个候选时返回选择列表。", listOf(
-            ToolParam("card_ref", "卡片 ID、#card 链接、名称或关键词")
-        ))) { args ->
+        tool(readSpec) { args ->
             val reference = args.getString("card_ref").trim()
             require(reference.isNotEmpty()) { "请提供卡片 ID、名称或关键词" }
             val matches = candidates(reference)

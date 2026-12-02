@@ -1,5 +1,8 @@
 package com.mindtravel.reduction.feature.sync
 
+import com.mindtravel.reduction.runtime.materials.Card
+import com.mindtravel.reduction.runtime.materials.CardId
+
 import com.mindtravel.reduction.core.CancelSignal
 import com.mindtravel.reduction.core.journal.JdbcLedger
 import com.mindtravel.reduction.core.settings.AppSettings

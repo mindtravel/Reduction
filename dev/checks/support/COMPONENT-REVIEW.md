@@ -44,7 +44,7 @@
 
 ### EC03 / P1：非 JSON 对象经过 toString 后变成有效工具参数
 
-位置：[ToolAccessRegistry.kt](../../../runtime/assembly/src/tools/ToolAccessRegistry.kt) 的 `deepCopy`：未知对象走 `else -> value.toString()`。
+位置：[ToolAccessRegistry.kt](../../../app/assembly/src/tools/ToolAccessRegistry.kt) 的 `deepCopy`：未知对象走 `else -> value.toString()`。
 
 新增 `ToolAccessCoreRegressionTest.tc02NonJsonObjectsCannotBecomeValidArgumentsByStringification`。先执行合法字符串正例，再给同一 `query:string` 参数传入自定义对象。当前返回没有 `INVALID_ARGUMENTS` 原因，违反 [TC02 参数拒绝约定](../../../docs/plugin/harness/tool-access.md)。这是模块 API 的输入约束缺口；不能据此宣称外部模型已经能直接构造任意 JVM 对象。
 
@@ -116,7 +116,7 @@ flowchart LR
 
 ### 2. Driver：跨平台同一份合同，适配器保持薄
 
-沿用 [ServiceBindingContractDriver](../../../runtime/assembly/test/services/ServiceBindingContractDriver.kt) 模式，而不是让 Kotlin 测试全部迁到 Node。合同数据可共享，JUnit、Node、Python 各自保留成熟执行器；adapter 只负责 `open / act / observe / close` 的类型映射。
+沿用 [ServiceBindingContractDriver](../../../tests/app/assembly/services/ServiceBindingContractDriver.kt) 模式，而不是让 Kotlin 测试全部迁到 Node。合同数据可共享，JUnit、Node、Python 各自保留成熟执行器；adapter 只负责 `open / act / observe / close` 的类型映射。
 
 Driver 不得根据预期状态合成实际回执；不自行授权、选 provider、重试或清洗失败。现有 `FixtureServiceBindingContractDriver` 虽名为 Fixture，实际映射至生产 `ProductionServiceBindings`；不能只看名字就判定是假实现。
 
@@ -174,7 +174,7 @@ node --test dev/checks/integration/module-boundaries.test.mjs dev/checks/integra
 
 # WSL/JDK 环境遵循仓库配置，不能直接使用机器默认 Java 25
 source dev/build/env.sh
-bash gradlew :runtime:assembly:test --tests com.mindtravel.reduction.toolaccess.ToolAccessCoreRegressionTest
+bash gradlew :app:assembly:test --tests com.mindtravel.reduction.toolaccess.ToolAccessCoreRegressionTest
 bash gradlew :data:test --tests com.mindtravel.reduction.personal.PersonalMergeLawsTest
 bash gradlew :runtime:api:test --tests com.mindtravel.reduction.core.CancelSignalTest
 ```

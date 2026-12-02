@@ -7,7 +7,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import com.mindtravel.reduction.R
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.diagnostics.Logs
 
 /** Updates the one launcher entry using aliases generated from this APK's skin catalogue. */
 internal class LauncherSkinIcon(context: Context) {

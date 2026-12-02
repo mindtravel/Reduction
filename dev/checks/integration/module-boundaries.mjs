@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {forbiddenImplementation} from './agent-tool-independence.mjs';
+import {kotlinCode,sourceOwnershipProblems} from './module-inventory.mjs';
 
 const modules = {
   ':runtime:api': {directory:'runtime/api', projects:[':logging:diagnostics'], http:false},
@@ -11,9 +13,167 @@ const portable = value => value.replaceAll('\\', '/');
 const under = (child, parent) => child === parent || child.startsWith(parent + '/');
 const fail = (code, message) => { throw new Error(code + ': ' + message); };
 const pluginOwners = new Set(['core','device','harness','model','skill','skin','standard','tool']);
+function forbiddenProject(from, to) {
+  if (forbiddenImplementation(from, to)) return true;
+  const runtime = to.startsWith(':runtime:');
+  if (from === ':platform:windows' || from === ':platform:wsl')
+    return to !== ':platform:desktop-common' && to !== ':app:desktop-host' && !runtime;
+  if (from === ':platform:desktop-common')
+    return !runtime;
+  if (from.startsWith(':platform:')) return to.startsWith(':app:');
+  if (to.startsWith(':platform:')) return true;
+  if (from.startsWith(':runtime:')) return !runtime && !to.startsWith(':logging:') && to !== ':data:contracts';
+  if (from.startsWith(':plugin:tool:')) return !runtime && !to.startsWith(from + ':');
+  if (from.startsWith(':plugin:harness:')) {
+    const family = from.split(':').slice(0, 4).join(':');
+    return !runtime && to !== family && !to.startsWith(family + ':') && to !== ':plugin:harness:shared';
+  }
+  if (from.startsWith(':plugin:standard:')) return /^:(?:plugin:harness|app):/.test(to);
+  if (from === ':app:superagent' &&
+      [':plugin:tool:workspace', ':plugin:standard:chat', ':plugin:model:adapters'].includes(to)) return true;
+  return to.startsWith(':plugin:harness:legacy:') && (from === ':app:superagent' || from === ':app:workspace-tools');
+}
+export function forbiddenDependencyEdges(report) {
+  const edges = [];
+  // A resources-only project can still declare forbidden dependencies.
+  const modulesById = new Map((report.sourceOwners ?? []).map(row => [row?.id, row]));
+  for (const row of report.modules) modulesById.set(row.id, row);
+  for (const module of modulesById.values()) {
+    if (!module) continue;
+    for (const configuration of module.declaredProjects ?? []) {
+      for (const target of configuration.projects) {
+        if (forbiddenProject(module.id, target) || /compileonly$/i.test(configuration.name))
+          edges.push({from:module.id, configuration:configuration.name, to:target});
+      }
+    }
+    for (const configuration of module.configurations ?? []) {
+      for (const target of configuration.directProjects ?? configuration.projects ?? []) {
+        if (forbiddenProject(module.id, target))
+          edges.push({from:module.id, configuration:configuration.name, to:target});
+      }
+      if (module.id === ':runtime:api' || module.id === ':runtime:lifecycle' || module.id === ':plugin:model:adapters') {
+        // These low-level modules also constrain their complete resolved classpaths.
+        const allowed = modules[module.id].projects;
+        for (const target of configuration.projects ?? []) {
+          if (!allowed.includes(target) && !edges.some(edge => edge.from === module.id &&
+              edge.configuration === configuration.name && edge.to === target))
+            edges.push({from:module.id, configuration:configuration.name, to:target});
+        }
+      }
+    }
+  }
+  return edges;
+}
+
+export function hardcodedSettings(report) {
+  // Inspect authored inputs. Generated BuildConfig fields contain values from the distribution config.
+  const paths = new Set(report.sourceOwners.flatMap(owner => owner.sourceFiles.filter(
+    source => !under(portable(source), portable(owner.directory) + '/build'))));
+  for (const platform of ['windows', 'wsl']) {
+    const directory = path.join(report.repository, 'platform', platform);
+    if (fs.existsSync(directory)) {
+      for (const entry of fs.readdirSync(directory, {withFileTypes:true})) {
+        if (entry.isFile() && /^(?:start|open-panel).*?\.(?:sh|ps1)$/i.test(entry.name))
+          paths.add(path.join(directory, entry.name));
+      }
+    }
+    for (const extension of ['.py', '.ps1', '.cs', '.sh']) {
+      for (const source of files(path.join(directory,'native'), extension)) paths.add(source);
+    }
+  }
+  const rules = [
+    ['port', /\b8780\b|\b(?:[\w]*[Pp]ort)\b["']?\s*(?::\s*(?:Int|Integer|Long)\s*)?(?:=|:|,)\s*["']?[1-9]\d{1,4}\b/],
+    ['loopback address', /\b127\.0\.0\.1\b|["'](?:https?:\/\/)?(?:localhost|\[::1\]|::1)(?=[:/"'])/i],
+    ['Windows installation path', /\bC:(?:\\|\/)/i],
+    ['Unix executable path', /\/usr\/bin\//],
+    ['fixed host', /\b(?:host(?:name)?|serverHost|bindHost|serverAddress)["']?\s*(?::\s*String\s*)?(?:=|:|,)\s*["'](?:[a-z\d-]+\.)+[a-z\d-]+["']/i],
+    ['Git executable name', /\bgit\.exe\b/i],
+    ['user directory', /(?:[A-Z]:[\\/]+Users[\\/]+[^$%"']|["']\/(?:home|Users)\/[\w.-]+\/)/i],
+    ['browser executable', /[\\/](?:chrome|msedge|firefox)\.exe\b/i],
+    ['fixed API endpoint', /(?:baseUrl|endpoint|endpointUrl|serverUrl|apiUrl)["']?\s*(?:=|:|,)\s*["']https?:\/\//i],
+  ];
+  const androidSources = path.join(report.repository, 'platform', 'android', 'src');
+  const powershell = /\b(?:powershell|pwsh)\.exe\b|["'`](?:powershell|pwsh)(?=["'`]|\s+-)/i;
+  const androidRules = [
+    ['PowerShell path', powershell],
+    ['Windows installation receipt', /[\w.-]+[\\/]+installation\.json\b/i],
+  ];
+  return [...paths].sort().flatMap(source => {
+    const raw = fs.readFileSync(source, 'utf8');
+    const code = /\.(kt|java|cs)$/.test(source) ? kotlinCode(raw, true) : raw;
+    return code.split(/\r?\n/)
+    .flatMap((line, index) => /^\s*(?:\/\/|\*|#)/.test(line) ? [] : rules
+      .concat(under(portable(source), portable(androidSources)) ? androidRules : [])
+      .filter(([, pattern]) => pattern.test(line))
+      .map(([setting]) => ({file:portable(path.relative(report.repository, source)), line:index+1, setting})));
+  });
+}
+
+export function packageOwnershipProblems(report) {
+  const owners = new Map(), issues = new Set();
+  for (const row of report.sourceOwners) for (const source of row.sourceFiles) {
+    const name = /^package\s+([\w.]+)/m.exec(fs.readFileSync(source, 'utf8'))?.[1];
+    if (!name) continue;
+    const platformContract = row.id === ':runtime:platform' && name === 'com.mindtravel.reduction.runtime.platform';
+    if (row.id.startsWith(':runtime:') && !platformContract && /(?:^|\.)(?:feature|plugin|platform)(?:\.|$)/.test(name))
+      issues.add(row.id+' declares an implementation package '+name);
+    const previous = owners.get(name);
+    if (previous && previous !== row.id) issues.add('package '+name+' is compiled by '+previous+' and '+row.id);
+    else owners.set(name,row.id);
+  }
+  return [...issues];
+}
+
+export function verifyTestOwners(report) {
+  const root=portable(fs.realpathSync(report.repository));
+  const owns=new Map();
+  const production=new Map(report.sourceOwners.map(row=>[row.id, portable(row.directory)]));
+  const testProjects = new Set();
+  for (const row of report.testOwners ?? []) {
+    if (testProjects.has(row.id)) fail('BM08', 'duplicate test owner '+row.id);
+    testProjects.add(row.id);
+    const integration = row.id.startsWith(':dev:checks:integration:');
+    const directory=integration ? root + '/' + row.id.slice(1).replaceAll(':','/') : production.get(row.id);
+    if (directory !== portable(row.directory)) fail('BM08', row.id+' has no matching production compiler owner');
+    const mirrored=root+'/tests/'+portable(path.relative(root,directory));
+    for (const file of [...(row.sourceRoots ?? []), ...row.sourceFiles]) {
+      const source=portable(file);
+      if (!under(source,directory) && !under(source,mirrored))
+        fail('BM08', row.id+' compiles tests from another owner: '+source);
+      const previous=owns.get(source);
+      if (previous && previous !== row.id)
+        fail('BM08', source+' is a test input of '+previous+' and '+row.id);
+      owns.set(source,row.id);
+    }
+  }
+}
+
+export function verifySourceLayout(report) {
+  const retired = ['runtime/chat/src/app', 'platform/windows/src', 'platform/wsl/src', 'platform/windows/resources'];
+  for (const directory of retired) {
+    const target=path.join(report.repository,directory);
+    const entry=fs.lstatSync(target,{throwIfNoEntry:false});
+    if (entry?.isSymbolicLink() || ['.kt','.java','.py','.js','.json'].some(extension=>files(target,extension).length))
+      fail('BM09', 'retired source root '+directory);
+  }
+
+  const generated = new Set(['build','.gradle','.git','.kotlin','node_modules','dist','__pycache__']);
+  const visited = new Set();
+  function rejectLinks(directory) {
+    if (visited.has(directory) || !fs.existsSync(directory)) return;
+    visited.add(directory);
+    for (const entry of fs.readdirSync(directory,{withFileTypes:true})) {
+      if (generated.has(entry.name)) continue;
+      const current=path.join(directory,entry.name);
+      if (entry.isSymbolicLink()) fail('BM09','symbolic link in module sources '+portable(path.relative(report.repository,current)));
+      if (entry.isDirectory()) rejectLinks(current);
+    }
+  }
+  for (const owner of report.sourceOwners) rejectLinks(owner.directory);
+}
 function classified(directory) {
   const [first, second] = directory.split('/');
-  if (['platform','runtime','data','logging','services'].includes(first)) return true;
+  if (['app','platform','runtime','data','logging','services'].includes(first)) return true;
   return first === 'plugin' && pluginOwners.has(second);
 }
 function files(directory, extension) {
@@ -56,9 +216,14 @@ export function verifyReport(report) {
   const root=portable(fs.realpathSync(report.repository));
   const records=new Map(report.modules.map(row=>[row.id,row]));
   if(records.size!==report.modules.length) fail('BM00','duplicate module record');
+  const forbidden = forbiddenDependencyEdges(report);
+  if (forbidden.length) {
+    const {from, configuration, to} = forbidden[0];
+    fail('BM01',from+' '+configuration+' resolves forbidden project '+to);
+  }
   const genericRows=[];
   for(const row of report.modules) {
-    if(Object.hasOwn(modules,row.id) || row.id===':runtime:assembly') continue;
+    if(Object.hasOwn(modules,row.id) || row.id===':app:assembly') continue;
     genericRows.push(row);
     const rowDirectory=portable(row.directory??'');
     const relative=portable(path.relative(root,rowDirectory));
@@ -72,12 +237,6 @@ export function verifyReport(report) {
         fail('BM02',row.id+' compiles outside its module '+resolved);
     }
     if(!row.classDirectories?.length) fail('BM00',row.id+' has no independently compiled production classes');
-    if(!relative.startsWith('platform/')) {
-      for(const configuration of row.configurations) {
-        for(const target of configuration.projects??[])
-          if(target.startsWith(':platform:')) fail('BM01',row.id+' '+configuration.name+' resolves forbidden project '+target);
-      }
-    }
   }
   const owners=new Map(), classFiles=[];
   for(const [id,rule] of Object.entries(modules)) {
@@ -120,13 +279,13 @@ export function verifyReport(report) {
         fail('BM04',id+' contains provider wire protocol: '+portable(path.relative(root,source)));
     }
   }
-  const app=records.get(':runtime:assembly');
+  const app=records.get(':app:assembly');
   if(!app) fail('BM00','missing application compiler source roots');
-  if(portable(app.directory)!==root+'/runtime/assembly') fail('BM02','application compiles from another module directory');
+  if(portable(app.directory)!==root+'/app/assembly') fail('BM02','application compiles from another module directory');
   for(const source of [...app.sourceRoots,...(app.sourceFiles??[])]) {
     const resolved=portable(source);
-    if(!under(resolved,root+'/runtime/assembly/src') && !under(resolved,root+'/runtime/assembly/build/generated') &&
-       !under(resolved,root+'/runtime/assembly/src')) fail('BM02','application mixes plugin implementation sources: '+resolved);
+    if(!under(resolved,root+'/app/assembly/src') && !under(resolved,root+'/app/assembly/build/generated') &&
+       !under(resolved,root+'/app/assembly/src')) fail('BM02','application mixes plugin implementation sources: '+resolved);
   }
   const applicationClasses=app.classDirectories.flatMap(directory=>files(directory,'.class'));
   if(!applicationClasses.length) fail('BM00','application has no independently compiled production classes');
@@ -156,7 +315,12 @@ export function verifyReport(report) {
       const prior=sourceOwners.get(resolved);
       if(prior && prior!==row.id) fail('BM05','compiler source belongs to two modules: '+resolved);
       sourceOwners.set(resolved,row.id);
-      const code=fs.readFileSync(source,'utf8'), pkg=/^package\s+([\w.]+)/m.exec(code)?.[1];
+      const code=fs.readFileSync(source,'utf8');
+      if (/Class\s*\.\s*forName\s*\(|\.\s*loadClass\s*\(/.test(code))
+        fail('BM04', row.id+' uses reflective dependency access: '+portable(path.relative(root,source)));
+      if (/\bServiceLoader\.load\([^;{}]{0,500}?\.(?:firstOrNull|singleOrNull)\(\)[^;{}]{0,180}?\?:\s*(?!(?:error|throw|return|TODO)\b)[\w.]+\s*\(/.test(code))
+        fail('BM04', row.id+' uses a silent service fallback in '+portable(path.relative(root,source)));
+      const pkg=/^package\s+([\w.]+)/m.exec(code)?.[1];
       if(!pkg) continue;
       const prefix=pkg.replaceAll('.','/')+'/';
       const types=[...code.matchAll(/\b(?:class|interface|object|typealias)\s+([A-Za-z_][\w]*)/g)]
@@ -170,6 +334,9 @@ export function verifyReport(report) {
   }
   for(const row of records.values()) if(!sourceOwnerIds.has(row.id))
     fail('BM00','missing compiler source owner for '+row.id);
+  verifyTestOwners(report);
+  verifySourceLayout(report);
+  const genericClasses = [];
   for(const row of genericRows) {
     const compiled=(row.classDirectories??[]).flatMap(directory=>files(directory,'.class'));
     if(!compiled.length) fail('BM00',row.id+' has no independently compiled production bytecode');
@@ -178,13 +345,18 @@ export function verifyReport(report) {
       const prior=owners.get(entry.name);
       if(prior && prior!==row.id) fail('BM05','production class compiled by two modules: '+entry.name);
       owners.set(entry.name,row.id);
-      for(const target of entry.references) {
-        const owner=owners.get(target) ?? owners.get(target.split('$')[0]);
-        if(owner && owner!==row.id && owner.startsWith(':platform:'))
-          fail('BM03',row.id+' bytecode '+entry.name+' references '+owner+' '+target);
-      }
+      genericClasses.push({...entry, id:row.id});
     }
   }
+  for (const entry of genericClasses) {
+    for (const target of entry.references) {
+      const owner = owners.get(target) ?? owners.get(target.split('$')[0]);
+      if (owner && owner !== entry.id && forbiddenProject(entry.id, owner))
+        fail('BM03',entry.id+' bytecode '+entry.name+' references '+owner+' '+target);
+    }
+  }
+  const packageIssues = packageOwnershipProblems(report);
+  if (packageIssues.length) fail('BM06',packageIssues[0]);
   let references=0;
   for(const entry of classFiles) {
     // The application is the composition root and may use both model and Harness.
@@ -201,16 +373,52 @@ export function verifyReport(report) {
       fail('BM03',entry.id+' contains HTTP implementation reference '+target);
     }
   }
+  const issues = sourceOwnershipProblems(report);
+  if (issues.length) fail('BM10', issues[0].reason + ': ' + issues[0].file);
   return {status:'passed',modules:Object.keys(modules),compiledClasses:classFiles.length,
     pluginClasses:classFiles.length-applicationClasses.length,applicationClasses:applicationClasses.length,checkedReferences:references,
-    boundaries:['BM01','BM02','BM03','BM04','BM05']};
+    boundaries:['BM01','BM02','BM03','BM04','BM05','BM06','BM08','BM09','BM10']};
+}
+
+export function writeBoundaryDiagnostics(report, directory) {
+  const forbidden = forbiddenDependencyEdges(report);
+  const settings = hardcodedSettings(report);
+  const ownership = sourceOwnershipProblems(report);
+  const packages = packageOwnershipProblems(report);
+  const graphModules = new Map(report.sourceOwners.map(row => [row.id, row]));
+  for (const module of report.modules) graphModules.set(module.id, module);
+  const graph = [...graphModules.values()].map(({id, declaredProjects = [], configurations = []}) => ({
+    project:id, declared:declaredProjects, resolved:configurations.map(({name, directProjects, projects}) =>
+      ({configuration:name, directProjects:directProjects ?? [], projects}))
+  }));
+  for (const [name, value] of Object.entries({'forbidden-dependencies':forbidden, 'hardcoded-settings':settings,
+    'source-ownership-problems':ownership, 'package-ownership-problems':packages, 'module-dependency-graph':graph}))
+    fs.writeFileSync(path.join(directory, name+'.json'), JSON.stringify(value,null,2)+'\n');
+  const markdown = ['# Gradle module dependencies', '', '| Project | Direct project declarations |', '| --- | --- |'];
+  for (const row of graph) {
+    const dependencies = row.declared.map(c => c.name+' → '+c.projects.join(', '));
+    markdown.push('| '+row.project+' | '+dependencies.join('<br>')+' |');
+  }
+  fs.writeFileSync(path.join(directory, 'module-dependency-graph.md'), markdown.join('\n')+'\n');
+  return {forbidden, settings, ownership, packages};
 }
 
 if(process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href===import.meta.url) {
-  const at=process.argv.indexOf('--report');
-  if(at<0 || !process.argv[at+1]) throw Error('Usage: node module-boundaries.mjs --report <Gradle report.json>');
-  const reportPath=path.resolve(process.argv[at+1]);
-  const observed=verifyReport(JSON.parse(fs.readFileSync(reportPath,'utf8')));
-  fs.writeFileSync(path.join(path.dirname(reportPath),'verification.json'),JSON.stringify(observed,null,2)+'\n');
+  const declaredOnly = process.argv[2] === '--declarations';
+  if ((!declaredOnly && process.argv[2] !== '--report') || !process.argv[3])
+    throw Error('Usage: node module-boundaries.mjs (--report|--declarations) <Gradle report.json>');
+  const reportPath = path.resolve(process.argv[3]);
+  const directory = path.dirname(reportPath);
+  const verification = path.join(directory, declaredOnly ? 'declarations-verification.json' : 'verification.json');
+  fs.rmSync(verification,{force:true});
+  const report=JSON.parse(fs.readFileSync(reportPath,'utf8'));
+  const {forbidden,settings,ownership,packages}=writeBoundaryDiagnostics(report,directory);
+  if (forbidden.length) { const e=forbidden[0]; fail('BM01',e.from+' '+e.configuration+' resolves forbidden project '+e.to); }
+  if (settings.length) { const e=settings[0]; fail('BM07',e.file+':'+e.line+' contains a hardcoded '+e.setting); }
+  if (ownership.length) { const e=ownership[0]; fail('BM10',e.reason+': '+e.file); }
+  if (packages.length) fail('BM06',packages[0]);
+  verifyTestOwners(report);
+  const observed=declaredOnly ? {status:'passed', scope:'declarations', projects:report.modules.length} : verifyReport(report);
+  fs.writeFileSync(verification,JSON.stringify(observed,null,2)+'\n');
   console.log(JSON.stringify(observed));
 }

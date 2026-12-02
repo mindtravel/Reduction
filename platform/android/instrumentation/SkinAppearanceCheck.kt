@@ -19,7 +19,7 @@ import android.view.ViewGroup
 import android.view.inspector.WindowInspector
 import android.webkit.WebView
 import com.mindtravel.reduction.app.AppCore
-import com.mindtravel.reduction.core.settings.InstalledSkins
+import com.mindtravel.reduction.settings.storage.InstalledSkins
 import com.mindtravel.reduction.ui.activity.EXTRA_OPEN_FULL_APP
 import com.mindtravel.reduction.ui.activity.MainActivity
 import org.json.JSONArray

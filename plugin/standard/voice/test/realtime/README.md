@@ -1,8 +1,8 @@
 # GPT Realtime 会话契约测试
 
-本目录交给 DeepSeek 实现。Windows 首版由 GPT Realtime 直接承担实时语音对话，工具进入现有宿主授权与记账边界。当前只有测试与合成事件，没有生产 GptRealtimeSession，也没有接通服务的声明。预期的首次结果是 compileTestKotlin 因缺类而 RED；禁止补测试内同名实现、反射绕行、Ignore、Assume 或假成功来改绿。
+本目录直接测试 OpenAI 会话实现及其协议事件。提供方无关的模型选择测试位于 `tests/plugin/standard/voice`，Windows 采集租约与提交测试位于 `tests/platform/windows/capture`。合成音频和协议事件覆盖本地执行路径；公网模型鉴权和实际听感另行验收。
 
-需求和 canonical RT 状态图见[实现需求](../../../../../docs/plugin/standard/voice/gpt-realtime.md)。本目录采用已存在的 PcmInput（16 kHz mono ShortArray）与 SpeechOutput（24 kHz mono PCM16LE）；只补协议会话所需的窄端口。Windows 装配层从外部注入现有工具授权、历史记录和原生设备适配器，voice 不依赖 runtime/assembly、ChatController、旧 Assistant 或第二条 TTS 管线。
+需求和 canonical RT 状态图见[实现需求](../../../../../docs/plugin/standard/voice/gpt-realtime.md)。本目录采用已存在的 PcmInput（16 kHz mono ShortArray）与 SpeechOutput（24 kHz mono PCM16LE）；只补协议会话所需的窄端口。Windows 装配层从外部注入现有工具授权、历史记录和原生设备适配器，voice 不依赖 app/assembly、ChatController、旧 Assistant 或第二条 TTS 管线。
 
 ## 待生产实现的明确接口
 

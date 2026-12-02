@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.app
 
-import com.mindtravel.reduction.core.VoiceTrace
+import com.mindtravel.reduction.logging.audit.VoiceTrace
 
 import android.app.Application
 
@@ -13,6 +13,6 @@ class ReductionApp : Application() {
     override fun onCreate() {
         super.onCreate()
         VoiceTrace.directory = filesDir
-        AppCore.get(this)
+        startupPhase("AppCore") { AppCore.get(this) }
     }
 }

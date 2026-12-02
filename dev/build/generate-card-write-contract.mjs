@@ -19,7 +19,7 @@ const fields=Object.entries(contract.fields).map(([name,f])=>
  '        '+string(name)+' to FieldRule('+[string(f.type),f.required===true,f.nullable===true,set(f.requiredForKinds)].join(', ')+')').join(',\n');
 const results=Object.entries(contract.results).map(([name,r])=>
  '        '+string(name)+' to ResultRule('+[string(r.kind),r.actions?set(r.actions):'null',r.retainDraft===true].join(', ')+')').join(',\n');
-const kotlin=header+"package com.mindtravel.reduction.feature.chat.data\n\nimport com.google.gson.stream.JsonReader\nimport com.google.gson.stream.JsonToken\nimport org.json.JSONArray\nimport org.json.JSONObject\nimport java.io.StringReader\nimport com.google.gson.JsonPrimitive\n\ninternal object CardWriteContract {\n    private data class FieldRule(val type: String, val required: Boolean, val nullable: Boolean, val requiredKinds: Set<String>)\n    private data class ResultRule(val kind: String, val actions: Set<String>?, val retainDraft: Boolean)\n"+
+const kotlin=header+"package com.mindtravel.reduction.cards.library\n\nimport com.google.gson.stream.JsonReader\nimport com.google.gson.stream.JsonToken\nimport org.json.JSONArray\nimport org.json.JSONObject\nimport java.io.StringReader\nimport com.google.gson.JsonPrimitive\n\ninternal object CardWriteContract {\n    private data class FieldRule(val type: String, val required: Boolean, val nullable: Boolean, val requiredKinds: Set<String>)\n    private data class ResultRule(val kind: String, val actions: Set<String>?, val retainDraft: Boolean)\n"+
 '    private val actions = '+set(contract.actions)+'\n'+
 '    private const val discriminator = '+string(contract.discriminator)+'\n'+
 '    private const val invalid = '+string(contract.parse.invalid)+'\n'+

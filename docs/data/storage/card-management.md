@@ -199,8 +199,8 @@ Android 和桌面桥接、PaperHelper、工作区工具及整理写回都调用 
 ### 恢复和权限
 
 - 双端同步交换卡片状态、删除标记和允许共享的原件。操作回执和回收快照由各库实例保存。接收端已有原卡时沿用现有规则生成自己的回收快照。按旧路径进入历史链接时继续使用已登记的 ID，写入操作按明确选定的 ID 和修订提交。 [双端同步约定](../../overview/engineering-contracts.md#个人库双端同步与桌面工作区)
-- 附件挂载的变化与卡片引用一起提交。回收、版本档案和交付引用各自保留所需原件。已交付版本按宿主保存的 ID、冻结正文及摘要读取，源卡改名或删除后仍按原回执核对。作者预览和公开投影沿用各自的范围。 [交付约定](../../overview/engineering-contracts.md#chief-交付已有卡片) · [版本档案](../../../plugin/harness/agent-company/jvm/src/cards/CardVersionStore.kt)
-- 工作区沿用已登记的读、编辑、交付权限，导入核对源文件归属，移动核对源卡和目标路径。宿主在提案应用和副作用提交时重新检查授权、锁定与程序卡保护。正式提示词仍由用户确认，其身份保护依照提示词绑定设计实施。 [工作区卡片授权](../../../plugin/harness/agent-company/jvm/src/workspace/WorkspaceCardPolicy.kt) · [提示词身份计划](../../overview/architecture.md#提示词身份修复计划)
+- 附件挂载的变化与卡片引用一起提交。回收、版本档案和交付引用各自保留所需原件。已交付版本按宿主保存的 ID、冻结正文及摘要读取，源卡改名或删除后仍按原回执核对。作者预览和公开投影沿用各自的范围。 [交付约定](../../overview/engineering-contracts.md#chief-交付已有卡片) · [版本档案](../../../plugin/standard/cards/src/history/CardVersionStore.kt)
+- 工作区沿用已登记的读、编辑、交付权限，导入核对源文件归属，移动核对源卡和目标路径。宿主在提案应用和副作用提交时重新检查授权、锁定与程序卡保护。正式提示词仍由用户确认，其身份保护依照提示词绑定设计实施。 [工作区卡片授权](../../../plugin/tool/workspace/src/workspace/WorkspaceCardPolicy.kt) · [提示词身份计划](../../overview/architecture.md#提示词身份修复计划)
 
 ## 实施顺序
 
@@ -224,7 +224,7 @@ Android 和桌面桥接、PaperHelper、工作区工具及整理写回都调用 
 | 确认整理前修改一张卡，或撤掉工作区授权 | 其余获准修改有独立回执，变化的卡片保留用户新内容。撤权后的写入和旧回执查询按当前授权处理。 |
 | 导入和交付后改名、删除或重启 | 导入结果按回执 ID 打开。冻结交付依据原回执核对正文和原件。普通工具与公开投影仍遵守隐私范围。 |
 
-回归复用 [卡片仓库测试](../../../dev/checks/integration/application/test/kotlin/feature/chat/data/CardRepositoryTest.kt)、[生命周期测试](../../../data/test/personal/CardLifecycleTest.kt)、[同步测试](../../../data/test/personal/SyncExchangeTest.kt) 和 [真实桥接保存回归](../../../dev/checks/platform/windows/card-save-journal.cjs)。以实际界面回执及重启后的库状态一起判断。
+回归复用 [卡片仓库测试](../../../dev/checks/integration/application/test/kotlin/feature/chat/data/CardRepositoryTest.kt)、[生命周期测试](../../../data/test/personal/CardLifecycleTest.kt)、[同步测试](../../../data/test/personal/SyncExchangeTest.kt) 和 [真实桥接保存回归](../../../dev/checks/platform/desktop-common/card-save-journal.cjs)。以实际界面回执及重启后的库状态一起判断。
 
 ### 网页卡片编辑会话
 

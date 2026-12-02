@@ -1,6 +1,9 @@
 package com.mindtravel.reduction.feature.chat.data
 
-import com.mindtravel.reduction.core.settings.PromptSources
+import com.mindtravel.reduction.cards.library.WorkflowPromptCards
+import com.mindtravel.reduction.cards.library.path
+
+import com.mindtravel.reduction.harness.prompts.PromptSources
 import com.mindtravel.reduction.harness.prompts.PromptPack
 import org.junit.After
 import org.junit.Assert.*

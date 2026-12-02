@@ -35,6 +35,30 @@ class WindowsBuildContract(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Invalid compiled Windows shell"):
                 windows.seal_bundle(bundle)
 
+    def test_native_workspace_seal_requires_compiled_helper_and_pinned_dependencies(self):
+        with TemporaryDirectory() as directory:
+            bundle = Path(directory)
+            relay_payload(bundle)
+            (bundle / "lib").mkdir()
+            with ZipFile(bundle / "lib/desktop.jar", "w"):
+                pass
+            files = {"platform/windows/native/workspace-command.cs": "recorded"}
+            for name in ("workspace_command.py", "workspace_stage.py"):
+                payload = name.encode()
+                files["platform/windows/native/" + name] = windows.digest(payload)
+                (bundle / "shell" / name).write_bytes(payload)
+            lock = [{"name": name, "sha256": windows.digest(name.encode())}
+                    for name in ("busybox.exe", "busybox-source.tgz")]
+            with patch.object(windows, "verified_build", return_value=("version", files)), \
+                    patch.object(windows, "source_bytes", return_value=json.dumps(lock).encode()):
+                with self.assertRaisesRegex(ValueError, "compiled Windows workspace supervisor"):
+                    windows.seal_bundle(bundle)
+                (bundle / "shell/ReductionWorkspace.exe").write_bytes(b"MZfixture")
+                (bundle / "shell/busybox.exe").write_bytes(b"busybox.exe")
+                (bundle / "shell/busybox-source.tgz").write_bytes(b"wrong source archive")
+                with self.assertRaisesRegex(ValueError, "pinned digest: busybox-source.tgz"):
+                    windows.seal_bundle(bundle)
+
     def test_relay_recovery_marker_requires_matching_deployment_files(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -149,8 +173,7 @@ class WindowsBuildContract(unittest.TestCase):
 
 class WindowsRecoverySourceContract(unittest.TestCase):
     SOURCES = (
-        ("platform/windows/src/host/WindowsLibraryRecovery.kt", "platform/windows"),
-        ("platform/windows/src/WindowsLibraryRecovery.kt", "platform/windows"),
+        ("platform/windows/platform-src/WindowsLibraryRecovery.kt", "platform/windows"),
         ("device/windows/src/main/kotlin/com/mindtravel/reduction/desktop/WindowsLibraryRecovery.kt",
          "device/windows"),
         ("desktop/src/main/kotlin/com/mindtravel/reduction/desktop/WindowsLibraryRecovery.kt",
@@ -183,6 +206,23 @@ class WindowsRecoverySourceContract(unittest.TestCase):
             jar.writestr("reduction-source-version.txt", windows.digest(manifest))
             if compiled:
                 jar.writestr(cls.CLASS_ENTRY, b"synthetic compiled helper")
+
+    def test_separated_desktop_host_owns_the_recorded_recovery_implementation(self):
+        source = "app/desktop-host/src/host/LibraryRecovery.kt"
+        entry = "com/mindtravel/reduction/app/desktop/LibraryRecovery.class"
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / source).parent.mkdir(parents=True)
+            bundle, _, hashes = self.fixture(root, source, "platform/windows")
+            with patch.object(windows, "REPO", root):
+                with self.assertRaisesRegex(ValueError, "matching personal SQLite recovery helper"):
+                    windows.seal_bundle(bundle)
+                with ZipFile(bundle / "lib/desktop-host.jar", "w") as host:
+                    host.writestr(entry, b"compiled recovery")
+                windows.seal_bundle(bundle)
+                receipt = json.loads((bundle / "release-manifest.json").read_text())
+                self.assertEqual(windows.digest((bundle / "lib/desktop-host.jar").read_bytes()),
+                                 receipt["files"]["lib/desktop-host.jar"])
 
     def test_host_flat_grouped_and_legacy_helpers_follow_the_jar_manifest(self):
         for source, prefix in self.SOURCES:
@@ -280,6 +320,19 @@ class WindowsRecoverySourceContract(unittest.TestCase):
 
 
 class WindowsResourceOwnershipContract(unittest.TestCase):
+    def test_generated_panel_is_allowed_without_relaxing_renderer_source_ownership(self):
+        renderer = "platform/desktop-common/card/renderer.js"
+        panel = "superagent-panel/frame.html"
+        layout = {"schemaVersion": 1, "assets": [
+            {"url": "renderer.js", "source": renderer},
+            {"url": panel, "source": "build/generated/" + panel},
+        ]}
+        generator = "dev/build/superagent-client/build.mjs"
+        with patch.object(windows, "source_bytes", return_value=json.dumps(layout).encode()):
+            self.assertIn(panel, windows.web_asset_sources({renderer: "digest", generator: "digest"}))
+            with self.assertRaisesRegex(ValueError, "Compiled Web source is not recorded"):
+                windows.web_asset_sources({generator: "digest"})
+
     def classpath(self, root, layout):
         library = root / "lib"
         library.mkdir()
@@ -290,16 +343,19 @@ class WindowsResourceOwnershipContract(unittest.TestCase):
             sources["config/settings.json"] = b"legacy settings"
             resources["settings.json"] = ("desktop.jar", "config/settings.json")
         else:
-            standard = layout == "standard"
+            standard = layout in ("standard", "permissions")
             sources[("platform" if standard else "device") + "/windows/build.gradle.kts"] = b"layout"
             sources["dev/release/config/settings.json"] = b"settings of this build"
             sources["dev/release/config/model-plugins.json"] = b"catalog of this build"
             resources["release/settings.json"] = (
                 "settings.jar" if standard else "application.jar", "dev/release/config/settings.json")
-            resources["release/model-plugins.json"] = ("application.jar", "dev/release/config/model-plugins.json")
+            resources["release/model-plugins.json"] = (
+                "api.jar" if standard else "application.jar", "dev/release/config/model-plugins.json")
             workflow = "plugin/skill/resources/workflow/" if standard else "plugin/core/src/jvmMain/resources/workflow/"
+            if layout == "permissions":
+                workflow = "runtime/permissions/resources/workflow/"
             sources[workflow + "tools.json"] = b"tools of this build"
-            resources["workflow/tools.json"] = ("core-jvm.jar", workflow + "tools.json")
+            resources["workflow/tools.json"] = ("permissions.jar" if layout == "permissions" else "core-jvm.jar", workflow + "tools.json")
             skill = "plugin/skill/alphaxiv-research/SKILL.md"
             sources[skill] = b"research skill of this build"
             resources["workflow/skills/alphaxiv-research/SKILL.md"] = ("core-jvm.jar", skill)
@@ -338,7 +394,7 @@ class WindowsResourceOwnershipContract(unittest.TestCase):
             return windows.verified_build(jar, library, root)
 
     def test_configuration_owners_follow_only_the_recorded_layout(self):
-        for layout in ("standard", "grouped", "legacy"):
+        for layout in ("permissions", "standard", "grouped", "legacy"):
             with self.subTest(layout=layout), TemporaryDirectory() as directory:
                 root = Path(directory)
                 library, _, _ = self.classpath(root, layout)
@@ -391,7 +447,7 @@ class WindowsResourceOwnershipContract(unittest.TestCase):
             manifest += b"\n" + windows.digest(b"unknown").encode() + b"  dev/release/config/other.json"
             jars["desktop.jar"]["reduction-source-manifest.txt"] = manifest
             jars["desktop.jar"]["reduction-source-version.txt"] = windows.digest(manifest).encode()
-            jars["application.jar"]["release/other.json"] = b"unknown"
+            jars["api.jar"]["release/other.json"] = b"unknown"
             for name, entries in jars.items():
                 self.write_jar(library / name, entries)
             with self.assertRaisesRegex(ValueError, "Unowned release configuration input"):

@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.core.card
+package com.mindtravel.reduction.cards.library
 
-import com.mindtravel.reduction.core.journal.LedgerConnection
+import com.mindtravel.reduction.runtime.storage.LedgerConnection
 import com.mindtravel.reduction.personal.PersonalStore
 import java.io.File
 import java.nio.file.Files

@@ -1,3 +1,4 @@
+const savedApi = require('../../support/desktop/saved-api-fixture.cjs');
 // Exercise card lookup and role boundaries through real isolated conversation and workspace hosts.
 const assert = require('node:assert/strict');
 const {createHash, randomUUID} = require('node:crypto');
@@ -306,8 +307,8 @@ async function main() {
     }));
     model.listen(0,'127.0.0.1');
     await once(model,'listening');
-    const env = {...process.env,REDUCTION_DOT_RESPONSES_URL:'http://127.0.0.1:' + model.address().port + '/v1/responses'};
-    host = await open(profile,library,env);
+    host = await open(profile,library);
+    await savedApi.saveLocalApi(host.post.bind(host),'dot','http://127.0.0.1:'+model.address().port+'/v1/responses');
     let settings = JSON.parse(await host.call('loadSettings',[]));
     settings.autoSpeak = false;
     settings.agentDirectories = [];

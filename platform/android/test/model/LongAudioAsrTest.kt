@@ -1,8 +1,10 @@
 package com.mindtravel.reduction.model
 
-import com.mindtravel.reduction.hardware.audio.WavEncoder
-import com.mindtravel.reduction.hardware.audio.WavPcm
-import com.mindtravel.reduction.model.voice.DeepSeekAudioApi
+import com.mindtravel.reduction.model.adapters.DeepSeekHttp
+
+import com.mindtravel.reduction.data.audio.WavEncoder
+import com.mindtravel.reduction.data.audio.WavPcm
+import com.mindtravel.reduction.standard.voice.model.DeepSeekAudioApi
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Protocol

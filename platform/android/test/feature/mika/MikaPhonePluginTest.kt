@@ -2,7 +2,7 @@ package com.mindtravel.reduction.feature.mika
 
 import com.mindtravel.reduction.core.tool.ToolExecution
 import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.feature.chat.model.tools.ToolRegistry
+import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals

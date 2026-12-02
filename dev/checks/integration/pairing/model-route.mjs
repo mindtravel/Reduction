@@ -143,6 +143,7 @@ export async function checkModelRoute(phone, adb, until, mention) {
       })()`));
       const catalog=await until('phone tool catalog rendered from the APK',()=>phone(`(()=>{
         const panel=document.getElementById('settings-page-1');
+        panel.querySelector('input[value="tools"]').click();
         const rows=[...panel.querySelectorAll('[data-tool-plugin]')].filter(el=>el.getClientRects().length);
         if(rows.length<4)return false;
         const note=panel.querySelector('[data-phone-plugins]');
@@ -168,20 +169,15 @@ export async function checkModelRoute(phone, adb, until, mention) {
     if(mention){assert(systemText.includes('synced-user-prompt 安卓手机'));console.log('PASS paired Android used desktop-edited prompt CARD text in its next model request');}
     assert.deepEqual(declaredTools,[[],[],['send_request','read_result','read_card']]);
     if(mention){
-      const {host,project,lab,desktop,sshRelay,dotRequests,checkLiveDot}=mention;
+      const {host,project,lab,desktop,sshRelay,dotRequests}=mention;
       await mention.changeRoute();
       for (const family of ['astra', 'sol']) {
         await configure('dot-' + family, pairedUser);
-        if (checkLiveDot) {
-          const answer = await send('Reply with exactly: Reduction relay OK');
-          assert.match(answer.reply ?? '', /Reduction relay OK/i, answer.error);
-        } else {
-          assert.deepEqual(await send(), {reply:'relayed gpt-6.2-' + family + '-dot'});
-        }
+        assert.deepEqual(await send(), {reply:'relayed gpt-6.2-' + family + '-dot'});
       }
-      if (!checkLiveDot) assert.deepEqual(dotRequests, ['gpt-6.2-astra-dot', 'gpt-6.2-sol-dot']);
+      assert.deepEqual(dotRequests, ['gpt-6.2-astra-dot', 'gpt-6.2-sol-dot']);
       await configure('dsh', pairedUser);
-      console.log('PASS paired Android received both '+(checkLiveDot?'live ':'fixture ')+'GPT-Dot model replies through the desktop Responses relay');
+      console.log('PASS paired Android received both simulated GPT-Dot replies through the desktop Responses relay');
       const desktopSettings=JSON.parse(await desktop('loadSettings',[]));
       const personalRoot=path.join(lab,'personal');
       await fs.mkdir(personalRoot);

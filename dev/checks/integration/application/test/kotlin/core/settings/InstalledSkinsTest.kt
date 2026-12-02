@@ -1,5 +1,8 @@
 package com.mindtravel.reduction.core.settings
 
+import com.mindtravel.reduction.settings.storage.InstalledSkins
+import com.mindtravel.reduction.settings.storage.LibraryAppearance
+
 import com.mindtravel.reduction.testLibrary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

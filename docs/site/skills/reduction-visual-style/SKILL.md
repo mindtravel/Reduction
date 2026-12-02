@@ -59,7 +59,7 @@ description: 提炼 Reduction 当前皮肤、表单控件与页面布局的视�
 - 字体栈沿用系统字体：`-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans CJK SC", sans-serif`。源码：`platform/android/src/main/assets/css/app.css:21`。
 - 等宽字体只给代码、时间、编号：`ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`。源码：`platform/android/src/main/assets/css/app.css:136`、`:223`。
 - 手机正文约 `15px`，行高 `1.65`；气泡 `15px`；页签 `15px`；设置标题 `18px`、字重 `700`；辅助文字 `11–13px`。源码：`platform/android/src/main/assets/css/app.css:1039–1045`、`:492`、`:981`、`:704`、`:131`。
-- 短窗口桌面面板才比手机更紧凑：在 `@media (max-height: 600px)` 下页签变 `14px`，顶栏内边距更小；常规桌面页签仍沿用 `15px`。源码：`platform/windows/resources/desktop.css:60–68`、`platform/android/src/main/assets/css/app.css:981`。
+- 短窗口桌面面板才比手机更紧凑：在 `@media (max-height: 600px)` 下页签变 `14px`，顶栏内边距更小；常规桌面页签仍沿用 `15px`。源码：`app/desktop-host/resources/desktop.css:60–68`、`platform/android/src/main/assets/css/app.css:981`。
 - 大标题不要用全大写中文；英文 eyebrow 可以用 `letter-spacing: 0.08–0.12em`，但只作标签。
 
 ## 3. 圆角与间距（原主题）
@@ -122,7 +122,7 @@ description: 提炼 Reduction 当前皮肤、表单控件与页面布局的视�
 - 留白优先于装饰。现有界面大量使用 `20px` 页边距、`15–18px` 行内边距和 `8–12px` 组件间距。
 - 阴影只给浮层：菜单 `0 16px 40px rgba(0,0,0,.45)`，Toast `0 12px 32px rgba(0,0,0,.4)`。源码：`platform/android/src/main/assets/css/app.css:944`、`:818`。
 - 页面主体不要用大面积渐变或发光。项目主页可在背景加极低透明度的径向光，正文仍保持黑底。
-- 桌面分屏：对话与卡片并排，卡片可单独占满；手机保留两个页签。源码：`platform/android/src/main/assets/css/app.css:985–986`、`platform/windows/resources/desktop.css:46–51`。
+- 桌面分屏：对话与卡片并排，卡片可单独占满；手机保留两个页签。源码：`platform/android/src/main/assets/css/app.css:985–986`、`app/desktop-host/resources/desktop.css:46–51`。
 - 白色主题（minimal）把层级反过来：白底 `#FFFFFF`、悬停 `#F4F4F4`、边框 `rgba(0,0,0,.18)`；留白与字重仍然优先于装饰。
 
 ## 7. 状态与反馈
@@ -192,8 +192,8 @@ description: 提炼 Reduction 当前皮肤、表单控件与页面布局的视�
 | 卡片行与新建 | `platform/android/src/main/assets/css/app.css:997–1026` |
 | 当前表单描边与焦点 | `plugin/standard/ui/resources/css/text-field.css` |
 | 减少动效 | `platform/android/src/main/assets/css/app.css:1121–1123` |
-| 桌面布局 | `platform/windows/resources/desktop.css:1–58` |
-| 短窗口桌面（页签 14px） | `platform/windows/resources/desktop.css:60–68`，条件 `max-height: 600px` |
+| 桌面布局 | `app/desktop-host/resources/desktop.css:1–58` |
+| 短窗口桌面（页签 14px） | `app/desktop-host/resources/desktop.css:60–68`，条件 `max-height: 600px` |
 | 项目主页 | `docs/site/index.html`、`docs/site/styles.css` |
 | 当前皮肤目录与回退 | `dev/build/build-skins.mjs`、`plugin/standard/ui/resources/js/core/appearance.js`、`plugin/standard/ui/resources/index.template.html` |
 | 空状态图标 | `platform/android/src/main/assets/css/app.css:392–402`、`platform/android/src/main/assets/index.html:96–100` |

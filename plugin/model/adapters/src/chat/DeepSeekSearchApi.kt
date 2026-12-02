@@ -1,6 +1,9 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.model.adapters.chat
 
-import com.mindtravel.reduction.model.DeepSeekHttp
+import com.mindtravel.reduction.model.chat.SearchGateway
+import com.mindtravel.reduction.model.chat.SearchResult
+
+import com.mindtravel.reduction.model.adapters.DeepSeekHttp
 import com.mindtravel.reduction.model.search.decodeDeepSeekSearchResults
 import com.mindtravel.reduction.search.SearchRequest
 import org.json.JSONObject

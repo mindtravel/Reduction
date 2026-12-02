@@ -1,0 +1,115 @@
+/* The phone's page on a wide screen: one comfortable column, the rest left dark. */
+.card-list button[data-gaze-selected] {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+@media (min-width: 720px) {
+  body { background: #050505; }
+  .app {
+    max-width: 820px;
+    margin: 0 auto;
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    background: var(--bg);
+  }
+  .sheet { max-width: 620px; margin: 0 auto; border: 1px solid var(--border); }
+  .bubble { max-width: 76%; }
+  .toast { bottom: 110px; }
+}
+
+html.desktop-client #settingsSheet {
+  inset: 0;
+  margin: auto;
+  width: min(620px, calc(100% - 32px));
+  height: fit-content;
+  max-height: calc(100dvh - 32px);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding-bottom: 0;
+}
+
+/* The session split across the window: the conversation on the left, the cards on the right.
+   Two readable columns need 900 pixels; below that the ordinary one-page layout is kept. */
+@media (min-width: 900px) {
+  html.desktop-client #paneToggle { display:inline-flex; }
+
+  html.desktop-client .app.panes-split {
+    display: grid;
+    max-width: 1400px;
+    grid-template-columns: minmax(0, var(--stream-share, 1.15fr)) minmax(0, var(--card-share, 0.85fr));
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "top top"
+      "conversation cards"
+      "composer composer";
+  }
+  html.desktop-client .app.panes-split .topbar { grid-area: top; }
+  html.desktop-client .app.panes-split #streamPage { grid-area: conversation; border-right: 1px solid var(--border); }
+  html.desktop-client .app.panes-split #cardsPage,
+  html.desktop-client .app.panes-split #cardPage { grid-area: cards; }
+  html.desktop-client .app.panes-split .composer { grid-area: composer; }
+  html.desktop-client .app.panes-split #streamPage .messages { padding-inline: var(--message-inset-start, 24px) 24px; }
+  html.desktop-client .app.panes-split .card-list { padding-inline: 24px; }
+  html.desktop-client .app.panes-split .bubble { max-width: 82%; }
+}
+html.desktop-client .app.panes-cards { max-width: 1160px; }
+html.desktop-client .app:is(.panes-cards,.panes-single):has(#cardPage:not(.hidden)) { max-width:none; }
+.in-panel #cardLivePreview { max-width:none; }
+/* What only a phone can do. */
+#pcBtn, #pcPill, #cardFloat { display: none !important; }
+/* A short panel is a small card: the page's own header gives its room to the conversation. */
+@media (max-height: 600px) {
+  .topbar { padding: 8px 14px 4px; }
+  .logo { width: 28px; height: 28px; border-radius: 8px; }
+  .logo .glyph { width: 19px; height: 12.9px; }
+  .tabs { gap: 18px; }
+  .tab { padding: 4px 0; font-size: 14px; }
+  .crumbs { font-size: 13px; }
+  .crumb { padding: 4px 0; }
+  .composer { padding: 4px 12px 8px; }
+  .mic-btn.big { width: 52px; height: 52px; flex: 0 0 52px; }
+  .toast { bottom: 84px; }
+}
+/* On a card the scroll bars would be most of what there is to see: it scrolls without them. */
+::-webkit-scrollbar { width: 0; height: 0; }
+
+/* The panel's own edges: pressed and dragged, they give the window another size. They lie over the page's
+   rim, thin enough not to be in the way of what is under them. */
+.window-grip { position: fixed; z-index: 2000; touch-action: none; }
+.grip-n, .grip-s { left: 14px; right: 14px; height: 5px; cursor: ns-resize; }
+.grip-e, .grip-w { top: 14px; bottom: 14px; width: 5px; cursor: ew-resize; }
+.grip-n { top: 0; } .grip-s { bottom: 0; } .grip-e { right: 0; } .grip-w { left: 0; }
+.grip-ne, .grip-nw, .grip-se, .grip-sw { width: 14px; height: 14px; }
+.grip-ne { top: 0; right: 0; cursor: nesw-resize; } .grip-sw { bottom: 0; left: 0; cursor: nesw-resize; }
+.grip-nw { top: 0; left: 0; cursor: nwse-resize; } .grip-se { bottom: 0; right: 0; cursor: nwse-resize; }
+/* With the whole screen there is no edge to drag. */
+.panel-full .window-grip { display: none; }
+/* In a window made wide, what is read keeps a line length that can be read. */
+.in-panel .card-read > *, .in-panel .card-plan > * { max-width: 760px; margin-left: auto; margin-right: auto; }
+
+#cardList .card-row:focus-visible {
+  outline: none;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+html.desktop-client .app #runProgress:not(.ledger-full) { margin-bottom:0; height:var(--tasks-height,auto); max-height:var(--tasks-height,62vh); }
+
+/* Transparent hit areas straddle the pane edges without allocating a divider track. */
+.split-boundary { display:none; touch-action:none; user-select:none; z-index:2; }
+@media (min-width:900px) {
+  .panes-split > .split-boundary.columns {
+    display:block; grid-area:conversation; justify-self:end; width:10px;
+    transform:translateX(50%); cursor:col-resize;
+  }
+}
+#runProgress:not(.hidden):not(.ledger-full) + .split-boundary.rows {
+  display:block; position:relative; flex:0 0 10px; margin-block:-5px; cursor:row-resize;
+}
+#runProgress:not(.hidden):not(.ledger-full) + .split-boundary.rows::before {
+  content:""; position:absolute; inset-inline:0; top:50%; height:1px;
+  background:var(--muted); pointer-events:none;
+}
+.resizing-panes iframe { pointer-events:none; }
+.resizing-panes, .resizing-panes * { user-select:none !important; }

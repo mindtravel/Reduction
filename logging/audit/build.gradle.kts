@@ -12,7 +12,6 @@ sourceSets.test { resources.setSrcDirs(listOf("test/resources")) }
 dependencies {
     api(project(":data"))
     api(project(":runtime:api"))
-    api(project(":logging:diagnostics"))
     compileOnly("org.json:json:20240303")
     testImplementation("org.json:json:20240303")
     testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")

@@ -1,0 +1,238 @@
+package com.mindtravel.reduction.app.desktop.superagent
+
+import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
+import com.mindtravel.reduction.runtime.tool.ToolFactory
+import com.mindtravel.reduction.runtime.tool.ToolBinding
+import com.mindtravel.reduction.runtime.tool.ToolInvocation
+import com.mindtravel.reduction.runtime.tool.ToolCardSnapshot
+import com.mindtravel.reduction.runtime.tool.ToolMaterials
+
+import com.mindtravel.reduction.app.superagent.DesktopWorkspaceBinding
+
+import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.runtime.permissions.grants.WorkspaceGrant
+import com.mindtravel.reduction.core.tool.ToolExecution
+import com.mindtravel.reduction.core.tool.ToolProblem
+import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.harness.loop.HarnessToolResult
+import com.mindtravel.reduction.harness.loop.HarnessTools
+import com.mindtravel.reduction.harness.loop.ToolPresentation
+import com.mindtravel.reduction.model.chat.ChatImage
+import com.mindtravel.reduction.model.chat.ToolCall
+import com.mindtravel.reduction.model.chat.ToolRequirement
+import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.model.chat.validateModelCalls
+import com.mindtravel.reduction.personal.MessageId
+import com.mindtravel.reduction.personal.PersonalStore
+import com.mindtravel.reduction.superagent.app.DeliveryMode
+import com.mindtravel.reduction.superagent.app.SessionInfo
+import com.mindtravel.reduction.superagent.app.SessionRole
+import com.mindtravel.reduction.superagent.app.WorkspaceRuntime
+import com.mindtravel.reduction.superagent.assistant.AssistantIngress
+import com.mindtravel.reduction.superagent.core.Ticket
+import com.mindtravel.reduction.superagent.core.Trigger
+import com.mindtravel.reduction.superagent.core.key
+import com.mindtravel.reduction.superagent.core.latestAssignment
+import com.mindtravel.reduction.superagent.core.liveTicket
+import com.mindtravel.reduction.superagent.session.SessionToolIntent
+import java.io.File
+import java.nio.file.Files
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal class WorkspaceToolBindings(
+    private val binding: DesktopWorkspaceBinding,
+    private val workspace: () -> WorkspaceAccess,
+    private val factory: ToolFactory,
+    private val grants: () -> WorkspaceGrant,
+    private val originalStore: PersonalStore,
+    private val protectedRoots: List<File>,
+    private val source: WorkspaceConversationSource,
+    private val receipts: WorkspaceToolReceipts,
+    private val ticket: (WorkspaceRuntime, SessionInfo) -> Ticket?,
+    private val executionFile: (String) -> File,
+    private val environmentVariables: (WorkspaceRuntime, Ticket?) -> Map<String,String>,
+    private val orchestrationTools: (WorkspaceRuntime, SessionInfo, CancelSignal) -> HarnessTools,
+    private val diagnostic: (SessionInfo) -> DiagnosticSpan,
+) {
+    fun bind(runtime:WorkspaceRuntime, info:SessionInfo, cancel:CancelSignal,
+            shellJobs:SuperAgentShellJobs?, subagents:SuperAgentChildren?):HarnessTools {
+        val initial=ticket(runtime,info);val assignment=initial?.let(::latestAssignment)?.id
+        val main=info.role==SessionRole.orchestrator
+        val child=subagents?.binding(info.id)
+        val childService=if(main) null else subagents
+        val managedJobs = shellJobs
+        fun roleGrants() = WorkspaceToolPolicy.grants(grants(), main)
+        fun assignmentActive() {
+            runtime.lifetime.ensureActive()
+            val current=ticket(runtime,info)
+            check(current==null || liveTicket(current) && latestAssignment(current)?.id==assignment) { "Assignment ended or was replaced" }
+        }
+        fun active() { cancel.ensureActive(); assignmentActive() }
+        val core=if(child==null)orchestrationTools(runtime,info,cancel) else object:HarnessTools {
+            override fun declarations()=emptyList<ToolSpec>()
+            override fun execute(call:ToolCall,executionId:String,requestId:String):HarnessToolResult = error("Subagents have no orchestration tools")
+        }
+        var native:SuperAgentWorkspaceTools?=null
+        var materials:ToolMaterials?=null
+        var materialKey:String?=null
+        val currentCall=ThreadLocal<SessionToolIntent>()
+        fun nativeTools(snapshot: ToolMaterials, signal: CancelSignal, check: () -> Unit, folder: File,
+                        started: (() -> Unit)? = null, trace: DiagnosticSpan? = null,
+                        outcome: (ToolInvocation, ToolExecution, List<ToolCardSnapshot>, List<ChatImage>) -> Unit): SuperAgentWorkspaceTools {
+            val execution = if (main) File(runtime.config.stateDirectory, "orchestrator-work") else executionFile(info.directory)
+            Files.createDirectories(execution.toPath())
+            val access = workspace()
+            val artifactOwner = initial?.id ?: info.id
+            val artifacts = workspaceToolArtifacts(runtime, binding.project, access.root, artifactOwner, goal = {
+                // The worker's source is an explicit Ticket binding. A master needs an unambiguous original.
+                val triggers = materialTriggers(runtime, info)
+                if (initial == null) triggers.singleOrNull()?.text.orEmpty()
+                else triggers.joinToString("\n") { it.text }.ifBlank { initial.title }
+            }, checkCurrent = check)
+            return SuperAgentWorkspaceTools(factory.create(ToolBinding(
+                project = binding.project, workspace = access, executionDirectory = execution,
+                stateDirectory = folder, materials = snapshot, signal = signal, grants = ::roleGrants, checkActive = check,
+                authorize = { name, _ -> if (!roleGrants().permitsTool(name)) throw ToolProblem("permission", "当前工作区未授权 $name") },
+                nestedExecutionId = { parent, ordinal -> key("nested-card", parent.executionId, ordinal.toString()) },
+                operationId = { invocation, _ -> key("superagent-card-operation", invocation.executionId) },
+                freezeCard = { id, card -> receipts.freeze(folder, id, card) },
+                recordOutcome = { invocation, result -> outcome(invocation, result.execution, result.snapshots, result.pictures) },
+                protectedRoots = protectedRoots + runtime.config.stateDirectory,
+                environment = { environmentVariables(runtime, ticket(runtime, info)) }, processStarted = started, diagnostic = trace, workRecord = artifacts
+            )))
+        }
+        fun recordNative(caller: SessionToolIntent, invocation: ToolInvocation, result: ToolExecution,
+                         snapshots: List<ToolCardSnapshot>, pictures: List<ChatImage>, folder: File) {
+            val exact=if(caller.executionId==invocation.executionId)caller else SessionToolIntent(invocation.executionId,invocation.requestId,
+                ToolCall(invocation.callId,invocation.tool,JSONObject().put("nestedIn",caller.executionId).toString()))
+            receipts.persist(runtime,info,exact,HarnessToolResult(result.text,result.status==ToolExecution.Status.SUCCEEDED,
+                result.errorCode,pictures,result.notificationProject),JSONArray(snapshots.map { JSONObject().put("id",it.id).put("title",it.title).put("sha256",it.sha256).put("packageRevision",it.packageRevision) }),
+                JSONArray(result.receipts.map { JSONObject().put("kind",it.kind).put("ref",it.ref).put("revision",it.revision).put("cardTitle",it.cardTitle) }),folder)
+        }
+        fun native():SuperAgentWorkspaceTools {
+            active()
+            val triggers=materialTriggers(runtime,info)
+            val sourceVersions=originalStore.transaction {
+                check(libraryId.value==binding.libraryId) { "Original conversation library changed" }
+                triggers.map { trigger->
+                    val saved=(trigger.meta["originMessageId"] as? String)?.let{message(MessageId(it))}
+                    if(saved==null)"absent" else key(saved.role,saved.at.toString(),saved.content,
+                        JSONArray(saved.attachments.map{listOf(it.id.value,it.filename,it.mediaType,it.content.value)}).toString())
+                }
+            }
+            val snapshotKey=key(*(triggers.map{it.toJson().toString()}+sourceVersions).toTypedArray())
+            if(native==null || materialKey!=snapshotKey) {
+                val objects=File(runtime.config.stateDirectory,"originals")
+                val snapshot=JSONArray()
+                for(trigger in triggers) {
+                    source.captureOriginal(runtime,trigger,objects,::active,required=!main).forEach { snapshot.put(it) }
+                }
+                val frozen = ToolMaterials(objects,JSONObject().put("chatAttachments",snapshot))
+                val folder = receipts.toolDirectory(runtime,info)
+                native=nativeTools(frozen,cancel,::active,folder) { invocation,result,snapshots,pictures ->
+                    recordNative(requireNotNull(currentCall.get()),invocation,result,snapshots,pictures,folder)
+                }
+                materials=frozen
+                materialKey=snapshotKey
+            }
+            return requireNotNull(native)
+        }
+        fun extraSpecs(): List<ToolSpec> =
+            (if (managedJobs==null) emptyList() else WorkspaceToolPolicy.JOB_TOOLS).plus(if (childService==null) emptyList() else WorkspaceToolPolicy.CHILD_TOOLS)
+                .filter { roleGrants().permitsTool(it.name) }
+        fun record(intent: SessionToolIntent, answer: HarnessToolResult) =
+            receipts.persist(runtime,info,intent,answer,JSONArray(),JSONArray())
+        fun runShell(intent: SessionToolIntent): HarnessToolResult {
+            val args = JSONObject(intent.call.arguments)
+            require(args.keySet().all { it in setOf("command","summary","timeoutSeconds","run_in_background") })
+            val explicit = args.opt("run_in_background") ?: false
+            val foregroundLimit = if(child==null) 5 else 60
+            val duration = args.opt("timeoutSeconds") ?: foregroundLimit
+            require(explicit is Boolean && duration is Int && duration in 1..(if(child==null)30 else 60))
+            val command = args.getString("command")
+            require(command.isNotBlank() && command.length <= 32768)
+            native()
+            val frozen = requireNotNull(materials)
+            val startingGrant = roleGrants()
+            fun authorized() {
+                assignmentActive()
+                if (roleGrants() != startingGrant || !startingGrant.permitsTool("shell") || !startingGrant.permitsTool("bash"))
+                    throw ToolProblem("permission","Shell job authorization changed")
+            }
+            val id = key("native-shell-job",intent.executionId)
+            val jobTrace = diagnostic(info).child("shell.job", JSONObject()
+                .put("executionCallId", intent.executionId).put("jobId", id).put("sessionId", info.id)
+                .putOpt("ticketId", initial?.id).putOpt("assignmentId", assignment))
+            val folder = File(receipts.toolDirectory(runtime,info),"jobs/$id")
+            val nativeCall = intent.call.copy(arguments=JSONObject().put("command",command).toString())
+            return checkNotNull(managedJobs).start(id,info.id,assignment,args.optString("summary").ifBlank { command.lineSequence().first().take(120) },
+                if (explicit) 0L else minOf(duration,foregroundLimit)*1000L,cancel,::authorized,{ record(intent,it) },
+                { view -> runtime.sessions.prompt(info.id,"shell-job:$id","Shell job $id ended.\n$view",DeliveryMode.Steer,authorize=::authorized) },
+                trace = { type, facts -> jobTrace.event(type, facts.put("command", command.take(4096))) }
+            ) { signal, started ->
+                val adapter = nativeTools(frozen,signal,::authorized,folder,started,jobTrace) { invocation,result,snapshots,pictures ->
+                    if (invocation.executionId != intent.executionId) recordNative(intent,invocation,result,snapshots,pictures,folder)
+                }
+                adapter.execute(nativeCall,intent.executionId,intent.requestId)
+            }
+        }
+        return object:HarnessTools {
+            private fun parts()=listOf(core,native()).also { all->
+                val names=all.flatMap{it.declarations()}.map{it.name}
+                require(names.size==names.distinct().size) { "Core and native tool declarations collide" }
+            }
+            override fun declarations():List<ToolSpec> {
+                active()
+                return parts().flatMap { it.declarations() } + extraSpecs()
+            }
+            override fun prepare(calls:List<ToolCall>) {
+                validateModelCalls(calls,declarations(),ToolRequirement.AUTO)
+                for(owner in parts()) {
+                    val names=owner.declarations().map{it.name}.toSet()
+                    owner.prepare(calls.filter{it.name in names && !(managedJobs!=null && it.name=="shell")})
+                }
+            }
+            override fun presentation(call:ToolCall)=if(extraSpecs().any{it.name==call.name}) ToolPresentation(call.name,false)
+                else parts().single { owner->owner.declarations().any{it.name==call.name} }.presentation(call)
+            override fun execute(call:ToolCall,executionId:String,requestId:String):HarnessToolResult {
+                active();val intent=SessionToolIntent(executionId,requestId,call)
+                check(!receipts.stored(runtime, executionId)) { "Tool execution already has a durable receipt; recover it instead" }
+                if(extraSpecs().any{it.name==call.name}) {
+                    val blocked=if(main)WorkspaceToolPolicy.mainRefusal(call,managed=true) else null
+                    return (when {
+                        blocked!=null -> HarnessToolResult(blocked,false,"permission")
+                        WorkspaceToolPolicy.JOB_TOOLS.any { it.name==call.name } -> checkNotNull(managedJobs).executeTool(call, info.id, assignment, cancel)
+                        else -> checkNotNull(childService).executeTool(intent, info, child?.root ?: info.id, assignment, cancel, ::roleGrants, ::assignmentActive)
+                    }).also { record(intent,it) }
+                }
+                val target=parts().single { owner->owner.declarations().any{it.name==call.name} }
+                if(main && target!==core)WorkspaceToolPolicy.mainRefusal(call,managedJobs!=null)?.let { reason->
+                    val denied=HarnessToolResult(reason,false,"permission")
+                    receipts.persist(runtime,info,intent,denied,JSONArray(),JSONArray())
+                    return denied
+                }
+                if (managedJobs != null && call.name == "shell" && target !== core && !JSONObject(call.arguments).has("workspaceWritable")) {
+                    try {
+                        native().authorize(call)
+                    } catch (denied: ToolProblem) {
+                        return HarnessToolResult(denied.message.orEmpty(), false, denied.code).also { record(intent, it) }
+                    }
+                    return runShell(intent)
+                }
+                currentCall.set(intent)
+                try {
+                    val result=target.execute(call,executionId,requestId)
+                    if(target===core)receipts.persist(runtime,info,intent,result,JSONArray(),JSONArray())
+                    return result
+                } finally { currentCall.remove() }
+            }
+        }
+    }
+    private fun materialTriggers(runtime:WorkspaceRuntime,info:SessionInfo):List<Trigger> {
+        val ticket=ticket(runtime,info)
+        return if(ticket==null)runtime.store.read.recentTriggers(limit=50).filter{it.source==AssistantIngress.SOURCE}
+        else (ticket.origin.triggerIds+ticket.inputs.mapNotNull{it.triggerId}).distinct().mapNotNull(runtime.store.triggers::get)
+            .filter{it.source==AssistantIngress.SOURCE}
+    }
+}

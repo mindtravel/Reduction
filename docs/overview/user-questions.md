@@ -12,15 +12,15 @@
 
 ## 当前能定位的问题
 
-1. 普通对话会从答复里提取确认问句，部分桌面或手机入口传入空选项。现有展示测试允许“请为十一月盘点选用财务报表”配“选哪一份？”，没有要求显示候选对象及差异。[对话完成回调](../../plugin/standard/chat/src/conversation/ChatController.kt) · [桌面入口](../../platform/windows/src/host/Desktop.kt) · [现有测试样例](../../plugin/harness/agent-company/test/QuestionPresentationTest.kt)
-2. 旧工单改写按原类型接收结果。新版提示要求 input 只给有依据的问题，review 只给已交付的成果名；类型不合适时给 skip。宿主只在部分 input 项上保存 skip，因此不能依靠改写把所有过时条目收起。普通新对话使用自己的提问规则。[改写要求](../../plugin/harness/agent-company/resources/prompts/workflow/question-wording.txt) · [接收与存储](../../plugin/harness/agent-company/jvm/src/chief/ChiefOffice.kt) · [问题汇集](../../plugin/harness/agent-company/jvm/src/workspace/WorkspaceQuestions.kt)
-3. 在缺独立审核签署的特定场景中，展示文案改为请用户补结论，类型仍是 review。前端隐藏“符合要求”，唯一的审核提交动作是“需要修改”。用户即使拿到了结论，也缺少语义正确的提交入口。[展示逻辑](../../plugin/harness/agent-company/src/domain/QuestionPresentation.kt) · [前端按钮](../../plugin/standard/tasks/ui/workspace/workspace-questions.js)
+1. 普通对话会从答复里提取确认问句，部分桌面或手机入口传入空选项。现有展示测试允许“请为十一月盘点选用财务报表”配“选哪一份？”，没有要求显示候选对象及差异。[对话完成回调](../../plugin/standard/chat/src/conversation/ChatController.kt) · [桌面入口](../../app/desktop-host/src/host/Desktop.kt) · [现有测试样例](../../plugin/harness/legacy/node/test/QuestionPresentationTest.kt)
+2. 旧工单改写按原类型接收结果。新版提示要求 input 只给有依据的问题，review 只给已交付的成果名；类型不合适时给 skip。宿主只在部分 input 项上保存 skip，因此不能依靠改写把所有过时条目收起。普通新对话使用自己的提问规则。[改写要求](../../plugin/harness/legacy/node/resources/prompts/workflow/question-wording.txt) · [接收与存储](../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt) · [问题汇集](../../plugin/harness/legacy/host/src/workspace/WorkspaceQuestions.kt)
+3. 在缺独立审核签署的特定场景中，展示文案改为请用户补结论，类型仍是 review。前端隐藏“符合要求”，唯一的审核提交动作是“需要修改”。用户即使拿到了结论，也缺少语义正确的提交入口。[展示逻辑](../../plugin/harness/shared/src/QuestionPresentation.kt) · [前端按钮](../../plugin/standard/tasks/ui/workspace/workspace-questions.js)
 
 这些结论来自当前代码和合成测试样例；用户实际收件箱里各类问题的占比仍待测量。
 
 ## 建议的提问状态机
 
-Q01–Q04 的提问原则已写入普通对话、可委派对话、主管咨询与汇报的随包提示词。下图同时描述宿主展示、收回答案和收起旧项的目标行为；这些运行时行为仍需各自验收。[纯聊天](../../plugin/standard/chat/resources/prompts/workflow/chat.txt) · [Assistant](../../plugin/standard/chat/resources/prompts/workflow/assistant-dialogue.txt) · [主管咨询](../../plugin/standard/chat/resources/prompts/workflow/consult.txt) · [主管汇报](../../plugin/harness/agent-company/resources/prompts/workflow/report.txt)
+Q01–Q04 的提问原则已写入普通对话、可委派对话、主管咨询与汇报的随包提示词。下图同时描述宿主展示、收回答案和收起旧项的目标行为；这些运行时行为仍需各自验收。[纯聊天](../../plugin/standard/chat/resources/prompts/workflow/chat.txt) · [Assistant](../../plugin/standard/chat/resources/prompts/workflow/assistant-dialogue.txt) · [主管咨询](../../plugin/standard/chat/resources/prompts/workflow/consult.txt) · [主管汇报](../../plugin/harness/legacy/node/resources/prompts/workflow/report.txt)
 
 ```mermaid
 stateDiagram-v2

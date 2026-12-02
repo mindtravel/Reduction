@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.feature.chat.data
+package com.mindtravel.reduction.cards.library
 
 import java.io.File
 import java.net.URLConnection

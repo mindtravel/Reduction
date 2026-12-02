@@ -1,6 +1,7 @@
-import com.mindtravel.reduction.core.settings.AgentDirectory;
-import com.mindtravel.reduction.core.tool.AgentHarness;
-import com.mindtravel.reduction.desktop.WindowsAgentLauncher;
+import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory;
+import com.mindtravel.reduction.legacy.core.AgentHarness;
+import com.mindtravel.reduction.platform.windows.WindowsAgentLauncher;
+import com.mindtravel.reduction.platform.windows.WindowsDesktopPlatform;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -16,7 +17,8 @@ public class StaffSkillSmoke {
         Path project = Files.createDirectories(root.resolve("project with spaces"));
         Path records = root.resolve("records");
         String id = "attempt-" + UUID.randomUUID();
-        var launcher = new WindowsAgentLauncher(records.toFile());
+        var platform = new WindowsDesktopPlatform();
+        var launcher = new WindowsAgentLauncher(records.toFile(), platform);
         var grant = new AgentDirectory(project.toString(), false, true, "fixture");
         String attempt = launcher.start(AgentHarness.Agent.PLAN, project.toString(),
             "Read the packaged ledger skill", List.of(grant), id);
@@ -27,7 +29,7 @@ public class StaffSkillSmoke {
             if (System.nanoTime() >= until) throw new AssertionError("Staff timeout " + run);
             Thread.sleep(100);
         }
-        var restored = new WindowsAgentLauncher(records.toFile()).progress(project.toString(), id);
+        var restored = new WindowsAgentLauncher(records.toFile(), platform).progress(project.toString(), id);
         if (!restored.getCapturedReceipt() || !restored.getContent().startsWith("DONE\nfixture skill/") ||
                 !Integer.valueOf(0).equals(restored.getExitCode())) {
             throw new AssertionError("Staff receipt " + restored.getContent() + ": " + restored.getDiagnostics());

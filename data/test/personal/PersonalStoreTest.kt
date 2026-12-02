@@ -1,5 +1,8 @@
 package com.mindtravel.reduction.personal
 
+import com.mindtravel.reduction.runtime.materials.Card
+import com.mindtravel.reduction.runtime.materials.CardId
+
 import com.mindtravel.reduction.core.journal.JdbcLedger
 import org.junit.Assert.*
 import org.junit.Rule

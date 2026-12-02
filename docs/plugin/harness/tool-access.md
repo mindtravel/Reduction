@@ -4,13 +4,21 @@
 
 本页是用户要求的目标设计，供测试和 DeepSeek 实施共同使用，尚不表示生产迁移已经完成。优先完成角色检查和凭据隔离，再迁移全部入口、拆分 ChiefOffice、整理插件页面和接入 GPT Realtime。服务能力见[服务与凭据](../model/service-capabilities.md)，三页界面见[插件页面](../standard/settings/plugin-pages.md)，实时语音沿用 [Windows 首版方案](../standard/voice/gpt-realtime.md)。
 
+## 工作区工具与执行架构
+
+桌面从同一份已安装工具清单为 SuperAgent 和 Legacy 创建工作区目录。每个角色的每轮模型请求都带有业务工具的完整参数。派工、等待和结束任务使用各自的编排工具。工具调用时，宿主重新核对当前工作区授权、配置、凭据和参数。模型能看到工具名，也能从拒绝回执得知调用失败的原因。
+
+运行 `bash gradlew :verifyAgentToolIndependence` 可检查生产源码及每个模块实际解析的编译和运行依赖。`:verifyPluginBoundaries` 还会扫描编译后的类。`:dev:checks:integration:desktop-windows:runWorkspacePreviewParity` 启动桌面分发包，在隔离的两套预览资料中通过聊天输入框提交同一条 Orca 调查，读取官方 DeepSeek 的逐轮 HTTP 工具声明，并比对原对话交付和工作区文件。联网凭据及模型选择沿用[真实模型验收配置](../../dev/release-workflow.md)。
+
+同一工作区切换执行架构后，每次模型请求都从当前工具目录生成声明。TW01 建立工作区授权和工具上下文，TW02 生成模型请求并核对完整工具名与参数，TW03 执行调用时复核工作区权限、设置和工单是否仍有效，TW04 保存输出与执行回执。调用失败时保留错误和原工单标识。论文版本、选中资料快照、卡片写入与 Shell 路径检查由各工具持有；工单传入本轮资源和回执接口。
+
 ## 已核实的问题与保留的保护
 
-2026-11-30 核对当前工作树：[WorkspaceTools](../../../plugin/harness/agent-company/jvm/src/workspace/WorkspaceTools.kt) 没有执行 actor，授权依赖工作区和 enabled 闭包；[ChiefOffice](../../../plugin/harness/agent-company/jvm/src/chief/ChiefOffice.kt) 的基础工具注册固定使用 STAFF 策略，节点 actor 主要用于模型端点、审计和部分专属守卫。同一个 catalog 被用于 Chief 与 Staff 节点，角色策略没有贯穿通用执行入口。
+2026-11-30 核对当前工作树：[WorkspaceTools](../../../plugin/tool/workspace/src/workspace/WorkspaceTools.kt) 没有执行 actor，授权依赖工作区和 enabled 闭包；[ChiefOffice](../../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt) 的基础工具注册固定使用 STAFF 策略，节点 actor 主要用于模型端点、审计和部分专属守卫。同一个 catalog 被用于 Chief 与 Staff 节点，角色策略没有贯穿通用执行入口。
 
 现有工作区实时撤权、卡片资源授权、账本 actor 和 shell 专属检查仍然存在，不能把这一缺口描述成“全部工作区权限均可绕过”。迁移必须保留这些保护，并把它们纳入统一决策。
 
-另一项需要纠正：[ChiefResponseTools](../../../plugin/harness/agent-company/jvm/src/chief/ChiefResponseTools.kt) 虽然拼接多组声明，模型响应收集器和 [ToolCallValidation](../../../runtime/api/src/model/ToolCallValidation.kt) 已在模型入口检查重名、未声明调用等问题。这里要前置并统一组合校验，不能把已存在的保护写成缺失，也不能删除原来“整批 schema 合法后才执行”的回归。
+另一项需要纠正：[ChiefResponseTools](../../../plugin/harness/legacy/host/src/chief/ChiefResponseTools.kt) 虽然拼接多组声明，模型响应收集器和 [ToolCallValidation](../../../runtime/api/src/model/ToolCallValidation.kt) 已在模型入口检查重名、未声明调用等问题。这里要前置并统一组合校验，不能把已存在的保护写成缺失，也不能删除原来“整批 schema 合法后才执行”的回归。
 
 已确认的配置问题是 WebSearchTool 捕获旧 apiKey；注册时快照与执行时 settings() 比较密钥，配置变化表现为工具消失或通用 permission 拒绝。ModelGraph 固定组装 DeepSeek 搜索与语音网关，GitHub 工具还共用 webSearchEnabled。空搜索结果在 ToolExecution 与 Staff 审计中的成功/失败判断也不一致。
 
@@ -32,7 +40,7 @@ flowchart TB
   Authorize -. 拒绝且无副作用 .-> Receipt
 ```
 
-沿用并改造 [ToolRegistry](../../../runtime/assembly/src/tools/ToolRegistry.kt)，不另建长期并存的第六套运行时权限表。ToolSpec 继续承担模型声明和 schema 投影；工具定义模块拥有一份规范元数据，其他配置、声明和界面都是派生消费者。
+沿用并改造 [ToolRegistry](../../../app/assembly/src/tools/ToolRegistry.kt)，不另建长期并存的第六套运行时权限表。ToolSpec 继续承担模型声明和 schema 投影；工具定义模块拥有一份规范元数据，其他配置、声明和界面都是派生消费者。
 
 已有[搜索分层设计](../tool/search.md)及其协议回归是本方案的先行子集，应复用其绑定、租约和真实请求测试。搜索解析器中的角色/阶段上限最终也必须由统一 Manifest 派生，不能在旧支持表之外再长期维护一份 DEFAULT_PHASES。短状态编号须连同文档、状态机和版本引用，避免不同文档中的 SC 编号被误认为同一条边。
 
@@ -107,6 +115,19 @@ stateDiagram-v2
 
 TA05 不能回滚已经发生的外部动作，也不能在重建 catalog 时自动重做写操作。已有真实成功回执继续归原操作；执行结果未知时沿既有账本和 reconciliation 流程处理。关闭未确认时，不把同一资源交给后继尝试。
 
+### Legacy 工单中的模型轮次
+
+规划、监督和汇报使用与节点相同的业务工具目录。主管在首轮规划时尚无 DAG 节点，宿主在同一工单数据库的 `workspace_tool_turn` 表记录阶段、角色、工单 epoch 和尝试次数。每次实际调用继续进入 `workspace_call`。节点调用仍以正在运行的真实节点和尝试为准。
+
+| 边 | 起点和事件 | 结果与证据 |
+| --- | --- | --- |
+| LT01 | 运行中的工单进入模型阶段 | 在事务中取得本阶段尝试，模型收到完整业务参数和本阶段编排表单。 |
+| LT02 | 模型请求业务工具 | 对照当前工作区、设置、凭据及调用者授权。拒绝写入失败回执，实际业务端口调用次数为零。 |
+| LT03 | 已授权的工具准备提交 | 同一事务复核工单 epoch、阶段或节点、尝试和角色。已确认的写入使用已有回执，未知结果继续要求核对。 |
+| LT04 | 阶段返回、失败或取消 | 以本次 epoch 与尝试释放阶段。迟到的提交不能占用下一次尝试。 |
+
+`WorkspaceToolAccessTest` 读取真实模型请求中的函数名与参数，并核对持久回执和下一轮模型收到的计算结果。`ChiefToolCompositionTest` 在模型调用前验证编排名称冲突。
+
 ## 每次工具调用状态机
 
 ```mermaid
@@ -159,10 +180,10 @@ DeepSeek 的服务端 deepseek_web_search/deepseek_read_url 由其服务器执�
 | runtime/api | 宿主无关的 Manifest/身份/绑定/修订/决策与服务端口；复用 ToolSpec。不得反向依赖 settings、permissions 或 Android/Windows |
 | runtime/permissions | 规范 actor/profile/resource 策略、授权快照和权威修订读取边界；纯决策输入明确，不能将任意 enabled 闭包当能力判断 |
 | runtime/loading | 验证并组合内置、扩展和硬件来源；提供完整规范集合与来源身份，保留插件卸载和生命周期约束 |
-| runtime/assembly | 改造现有 ToolRegistry、同源声明投影、调用守卫、审计及服务装配；不再固定一个 DeepSeekHttp 包办各能力 |
+| app/assembly | 改造现有 ToolRegistry、同源声明投影、调用守卫、审计及服务装配；不再固定一个 DeepSeekHttp 包办各能力 |
 | plugin/tool/search 与 model adapters | WebSearchTool 消费 SearchService/受限凭据 port，不持有 key；提供方 adapter 实现具体 HTTP 协议和错误映射 |
 | plugin/standard/settings | 独立服务绑定、凭据引用和配置修订的原子保存、迁移与冲突回执；三个插件页面消费同一宿主 catalog |
-| plugin/harness/agent-company/jvm | ChiefOffice 保留兼容门面；抽出 ChiefPlanner、ChiefExecutor、ChiefToolFactory、ChiefNotifier；已有 Notifications/Reports/Tickets 等能力优先复用 |
+| plugin/tool/workspace | ChiefOffice 保留兼容门面；抽出 ChiefPlanner、ChiefExecutor、ChiefToolFactory、ChiefNotifier；已有 Notifications/Reports/Tickets 等能力优先复用 |
 | Windows 与 Android 宿主 | 从真实用户/配对/工作区入口创建可信上下文，注入服务和硬件；Realtime 工具桥与普通文字工具使用同一 Registry |
 
 registerBaseTools 拆成研究、工作区、卡片、插件及阶段控制定义/工厂。每个工厂明确输入和输出，不用“9 个参数并返回可空卡片操作”承载无关职责。拆分必须伴随实际调用者迁移；不能只搬文件、复制一份策略或保留旧执行旁路。
@@ -179,7 +200,7 @@ registerBaseTools 拆成研究、工作区、卡片、插件及阶段控制定�
 
 测试必须覆盖 actor 允许/拒绝、Staff 管理拒绝、声明后撤权、旧/新尝试、配置 ABA、库切换、provider/key 不混合、无凭据和无能力、完整组合重名、schema 零副作用、真实空结果、失败重试分类、审计脱敏、Realtime 旧 epoch 及插件三页。使用真实生产入口配隔离服务/存储；断言 provider 调用、文件变化、提交次数和持久回执，不能只比较状态名。
 
-测试按[目录约定](../../dev/checks/test-layout.md)放在所属模块。基础入口包括 `:runtime:assembly:test`、所属 settings/adapter/harness 测试与真实 Windows 契约；浏览器用实际装配资源和受控宿主 fixture。新测试尚无实现时保留真实失败，编译或环境阻塞单独报告，不能用 mock 授权器、跳过断言或改测试阈值造绿。
+测试按[目录约定](../../dev/checks/test-layout.md)放在所属模块。基础入口包括 `:app:assembly:test`、所属 settings/adapter/harness 测试与真实 Windows 契约；浏览器用实际装配资源和受控宿主 fixture。新测试尚无实现时保留真实失败，编译或环境阻塞单独报告，不能用 mock 授权器、跳过断言或改测试阈值造绿。
 
 交接包包含源码基线、详细模块清单、固定测试与命令、首轮失败原因、迁移/旧格式兼容、逐阶段完成回执及未验证设备/provider 场景。并发开发使用明确文件所有权；发布只消费独立封存候选，不把本轮尚未完成的权限重构混入已在执行的发布。
 

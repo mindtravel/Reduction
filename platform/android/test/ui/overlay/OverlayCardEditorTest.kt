@@ -1,9 +1,9 @@
 package com.mindtravel.reduction.ui.overlay
 
 import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.feature.chat.data.CardDocument
-import com.mindtravel.reduction.feature.chat.data.CardRepository
-import com.mindtravel.reduction.feature.chat.data.CardWriteGeneration
+import com.mindtravel.reduction.card.CardDocument
+import com.mindtravel.reduction.cards.library.CardRepository
+import com.mindtravel.reduction.cards.library.CardWriteGeneration
 import com.mindtravel.reduction.personal.PersonalStore
 import org.json.JSONArray
 import org.json.JSONObject

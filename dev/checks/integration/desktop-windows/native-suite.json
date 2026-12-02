@@ -1,0 +1,110 @@
+[
+  {
+    "name": "com.mindtravel.reduction.desktop.DesktopPreviewDeepSeekTest",
+    "owner": ":dev:checks:integration:desktop-windows",
+    "tests": 1,
+    "methods": [
+      "runtimeFollowsSavedAssistantConfigurationAfterEditingClearingAndReopening"
+    ]
+  },
+  {
+    "name": "com.mindtravel.reduction.desktop.DesktopRealtimeCaptureTest",
+    "owner": ":app:desktop-host",
+    "tests": 1,
+    "methods": [
+      "aLeasedNativeRecordingStreamsBeforeCommitAndNeverEntersAsr"
+    ]
+  },
+  {
+    "name": "com.mindtravel.reduction.desktop.PhoneWorkspaceProtocolTest",
+    "owner": ":dev:checks:integration:desktop-windows",
+    "tests": 10,
+    "methods": [
+      "actualSubmissionUsesStoredTextAndStableMessageIdentity",
+      "catalogBindsOriginalAndExposesOnlyTheNewRegisteredToolGroup",
+      "legacyProtocolDescriptorAndInjectedMetadataAreRejected",
+      "messageIdentityMayUseTheFullPersonalIdRangeWithoutUuidParsing",
+      "readDoesNotCreateAnOriginalAndDropsItsReplyAfterRevocation",
+      "resultReferencePassesThroughTheSealedToolCall",
+      "revocationDoesNotDeadlockAQueuedRuntimeOperation",
+      "typedAcksAreValidatedAndPassedToTheAuthenticatedReceiptStore",
+      "workspaceChangesInvalidateBothCatalogScopeAndAdoptionAuthorization",
+      "wrongLibraryConversationAndNonUserOriginalNeverEnterTheCore"
+    ]
+  },
+  {
+    "name": "com.mindtravel.reduction.desktop.SuperAgentDesktopEntryTest",
+    "owner": ":dev:checks:integration:desktop-windows",
+    "tests": 21,
+    "methods": [
+      "aSlowOldSettingsReadCannotOverwriteANewerWorkspaceAuthorization",
+      "aVoiceOriginalGetsAnAssistantSummaryAndPlaysItOnce",
+      "assistantOriginalWaitsForConfigurationThenCreatesARealFileAndReturnsToTheOriginalConversation",
+      "assistantQuestionUsesTheHarnessAndRejectsAQuestionFromAnOldWorkspaceScope",
+      "assistantRoutesAComplexTaskAndTwoNativeSubagentsReturnVerifiedResults",
+      "attentionReplyIsSavedInTheOriginalConversationAndDeliveredToTheSameTicketOnce",
+      "backendShutdownWaitsForActualModelExitBeforeReturningAndRejectsLateTools",
+      "changedOriginIsRejectedBeforeAnyTriggerOrNotificationIsRegistered",
+      "failedOwnerCloseCanRetryTheRetainedRuntimeWithoutRepeatingWork",
+      "failedRetirementCannotBeHiddenByOpeningAndReadingAReplacementBinding",
+      "harnessOwnerKeepsFailedCloseOwnedAndCreatesTheReplacementAfterConfirmedClose",
+      "harnessSwitchRejectsConcurrentRequestsUntilTheOldHarnessCloses",
+      "harnessVerifiesExistingGitAndInitializesOnlyAuthorizedDirectories",
+      "manualStopFencesTheStillRunningModelBeforeItsToolCanWrite",
+      "newLibraryRoutesUnspecifiedCardWorkToPersonalAndKeepsExplicitTargets",
+      "panelReturnsOriginalConflictAndReopensTheSameSettingsAfterScopeRotates",
+      "permissionChangeKeepsTheSameTasksSessionsSourceAndDeliveryHistory",
+      "releaseTrialResearchesOrcaInsideTheKnowledgeWorkspace",
+      "unavailableSummaryStillDeliversTheOriginalResult",
+      "unbindingAndRebindingChangesTheGenerationWhileOrdinaryReopenKeepsIt",
+      "workspaceAuthorizationCanBeReadDuringAPersonalLibraryTransaction"
+    ]
+  },
+  {
+    "name": "com.mindtravel.reduction.desktop.TaskHarnessSwitchTest",
+    "owner": ":dev:checks:integration:desktop-windows",
+    "tests": 1,
+    "methods": [
+      "realDesktopSelectionIsExclusiveAndLegacyStartupErrorNeverStartsSuperAgent"
+    ]
+  },
+  {
+    "name": "com.mindtravel.reduction.desktop.WindowsPlatformDiscoveryTest",
+    "owner": ":platform:windows",
+    "tests": 1,
+    "methods": [
+      "loadsOnlyWindowsProviders"
+    ]
+  },
+  {
+    "name": "com.mindtravel.reduction.desktop.WorkspaceResearchToolsTest",
+    "owner": ":dev:checks:integration:desktop-windows",
+    "tests": 1,
+    "methods": [
+      "workerCanReadPublicRepositoriesWithoutShellAndHonorsRevocation"
+    ]
+  },
+  {
+    "name": "com.mindtravel.reduction.desktop.WorkspaceStartupTest",
+    "owner": ":app:desktop-host",
+    "tests": 3,
+    "methods": [
+      "closedHostCannotReopenAWorkspace",
+      "headlessRecoveryRunsOnceEvenAfterPagePaint",
+      "startupReportsRecoveryFailureWithoutRestartingOnPagePaint"
+    ]
+  },
+  {
+    "name": "com.mindtravel.reduction.desktop.WorkspaceToolAccessTest",
+    "owner": ":dev:checks:integration:desktop-windows",
+    "tests": 6,
+    "methods": [
+      "aVoiceCredentialAloneNeverAuthorizesStaffSearch",
+      "chiefCannotExecuteStaffCalculatorThroughTheSharedOfficeCatalog",
+      "chiefCannotExecuteStaffSearchThroughTheSharedOfficeCatalog",
+      "disabledSearchRejectsARealNodeCallBeforeTheSearchPort",
+      "staffCalculatorReallyExecutesAndReturnsItsDurableReceipt",
+      "workspaceDeniedSearchRejectsARealNodeCallBeforeTheSearchPort"
+    ]
+  }
+]

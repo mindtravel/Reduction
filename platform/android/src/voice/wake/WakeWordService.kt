@@ -24,7 +24,7 @@ import com.mindtravel.reduction.hardware.audio.WarmHeadsetInput
 import java.util.concurrent.Executors
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.diagnostics.Logs
 import com.mindtravel.reduction.model.wake.KeywordSpotterModel
 import com.mindtravel.reduction.ui.activity.EXTRA_OPEN_FULL_APP
 

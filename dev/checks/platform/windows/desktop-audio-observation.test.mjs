@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import vm from 'node:vm';
 
-const source=readFileSync(new URL('../../../../platform/windows/resources/desktop.js',import.meta.url),'utf8');
+const source=readFileSync(new URL('../../../../app/desktop-host/resources/desktop.js',import.meta.url),'utf8');
 const filename=fileURLToPath(new URL('../../../../build/generated/webAssets/desktop.js',import.meta.url));
 const settled=async()=>{for(let i=0;i<8;i++)await new Promise(resolve=>setImmediate(resolve));};
 async function player({rejectFirst=false}={}) {

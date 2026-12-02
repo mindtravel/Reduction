@@ -2,7 +2,7 @@ package com.mindtravel.reduction.card.privacy
 
 import com.mindtravel.reduction.card.CardArchive
 import com.mindtravel.reduction.card.CardResourceAddress
-import com.mindtravel.reduction.feature.chat.data.CardDocument
+import com.mindtravel.reduction.card.CardDocument
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node

@@ -210,9 +210,9 @@ python3 dev/checks/platform/android/pet-microphone.py --adb "$ANDROID_SDK_ROOT/p
 
 ```text
 platform/android/src/       Android 装配、界面桥接、免按住语音与设备适配
-platform/windows/src/       桌面 HTTP、进程、窗口与本机执行适配
+platform/desktop-common/src/       桌面 HTTP、进程、窗口与本机执行适配
 runtime/api/src/            消息、工具、模型会话与宿主端口
-runtime/assembly/src/       ChatSession、模型路由与工具生命周期装配
+app/assembly/src/       ChatSession、模型路由与工具生命周期装配
 runtime/lifecycle/src/      公共 ModelLoop、工具调用收集与校验
 plugin/model/adapters/src/  提供方请求、流解析和私有续接会话
 plugin/standard/chat/src/   Conversation、历史与 SystemPrompt
@@ -305,13 +305,17 @@ Android 和桌面的音量处理、朗读分段和语音接口归 `:plugin:stand
 
 清空聊天和合并设备历史共用同一次原子替换，清空时间与聊天行一起写入。已有安装首次读取旧文件时仍兼容 `chat_history.json.cleared`。下一次保存会将该时间写入历史文件。同步协议中的 `clearedAt` 和 `lines` 字段沿用原格式。
 
-桌面通过 Gradle 依赖 `:runtime:assembly`、实际使用的标准插件及其他生产模块，各模块独立编译自己的源码。桌面服务只监听 `127.0.0.1`，由桌宠面板显示共享网页。在浏览器里打开 `http://localhost:8780` 也能使用同一界面。
+桌面通过 Gradle 依赖 `:app:assembly`、实际使用的标准插件及其他生产模块，各模块独立编译自己的源码。桌面服务只监听 `127.0.0.1`，由桌宠面板显示共享网页。在浏览器里打开 `http://localhost:8780` 也能使用同一界面。
 
 ```bash
-bash platform/windows/install.sh    # 准备 CARD 依赖、构建并启动 Linux/WSL 用户服务，安装音频工具和文件读取器
+bash platform/wsl/install.sh    # 准备 CARD 依赖、构建并启动 Linux/WSL 用户服务，安装音频工具和文件读取器
 bash dev/maintenance/start-wsl.sh          # 重新构建，并重启默认端口 8780 的用户服务
 bash dev/maintenance/start-wsl.sh 8799     # 构建后在当前终端启动指定端口
 ```
+
+在 Linux 或 WSLg 图形会话中，工作区选择器使用带图形支持的 JDK，打开目录交给 `xdg-open` 注册的文件管理器。卡片导出可以粘贴为文件，PNG 和 JPEG 也可以粘贴为图片。窗口截图使用 Linux Chrome 或 Chromium，可用 `CHROME_PATH` 指定 Linux 可执行文件，包括已挂载磁盘上的文件。
+
+启动器沿用会话的 `DISPLAY` 和 `PULSE_SERVER`。本机 PulseAudio 或 PipeWire 可自行发现用户音频服务。WSLg 用户服务缺少环境时，启动器按实际存在的 X11 和音频套接字补全。可运行 `python3 tests/platform/windows/host/linux-launcher.py` 验证四种启动环境。构建 `:platform:windows:testClasses :platform:windows:installDist` 后，运行 `bash tests/platform/windows/host/linux-desktop-ui.sh` 可在独立 Xvfb、D-Bus 会话和测试剪贴板中复验桌面操作。前者需要 Bubblewrap，后者需要 Xvfb、D-Bus、xdg-utils、GIO 和 Linux Chrome 或 Chromium。
 
 原生 Windows 先构建封装 ZIP，再运行解压目录中的 `install-package.ps1`。构建与安装步骤见 [Windows 桌面安装](../plugin/harness/harness.md#从原生-windows-构建桌面版)。
 
@@ -331,7 +335,7 @@ bash dev/maintenance/start-wsl.sh 8799     # 构建后在当前终端启动指�
   - 待办逐条比较，后改的为准；删除会传过去；两边各自发出过同一个编号时以电脑的编号为准，另一条换新编号。提醒记录是各设备自己的。
   - Assistant、Chief、Staff 的完整模型配置和 API 凭据在个人库中加密保存，经配对通道同步；冲突时选择整份角色配置。电脑连接、目录授权、独立语音凭据、CLI 登录缓存和本机加密密钥仍归设备。[共享模型设置](../plugin/standard/settings/shared-model-settings.md)
 - **声音和麦克风是电脑自己的**：朗读从系统扬声器出来，按住麦克风按钮时录的是系统默认麦克风，都由服务直接接音频系统（`pacat`），不经过窗口。在 WSL 里，这就是 Windows 的默认播放和录音设备。
-- 第一次打开在设置里填 DeepSeek API Key；也可以用环境变量 `DEEPSEEK_API_KEY` 提供本机运行值。当前配置由 `personal.sqlite3` 中的加密记录保存；旧 `~/.config/reduction/settings.json` 只为显式升级及回退保留，不是日常写入入口。
+- 第一次打开时，在设置页为所选模型保存 API Key。修改或清除后，下次请求读取新设置。当前配置由 `personal.sqlite3` 中的加密记录保存；旧 `~/.config/reduction/settings.json` 只为显式升级及回退保留，不是日常写入入口。
 - 打字提问，或按住麦克风按钮说话，松开发送。
 - 卡片、对话历史、任务记录存在 `~/.local/share/reduction/`，和手机上的是两份；Linux 运行日志写入数据目录的 `logs/desktop.log`，Windows 写入 `logs/backend`。Windows 升级时按启动记录里的数据目录和设置文件识别旧日志，仅迁移与当前配置相符的文件对。回退启动器或程序库后，可以继续在原数据目录查阅已迁移的日志。
 - 子任务在所选桌面后端运行。Windows 原生后端使用每次任务独立的 Codex 配置，Linux 和 WSL 后端使用 `run-agent.sh`。
@@ -398,8 +402,8 @@ Windows staff 使用 Reduction 专用的 CodexHome，从各次派发生成的 pr
 
 ### 核对 Windows 子任务预检
 
-1.0.122 的 Windows 启动器在启动 Staff 前，用本次任务的工作目录和权限配置执行预检。按执行编号查看同一目录的 `output-probe.log`。脚本检查宿主文件隔离和任务声明的工具，并在每个声明的 `result/` 产物路径创建、删除一个探针文件。没有声明产物时跳过产物试写，其余检查照常运行。试写结论只覆盖本次检查的产物路径。[启动器](../../platform/windows/src/host/execution/WindowsAgentLauncher.kt) · [探针脚本](../../platform/windows/resources/artifact-probe.ps1)
+1.0.122 的 Windows 启动器在启动 Staff 前，用本次任务的工作目录和权限配置执行预检。按执行编号查看同一目录的 `output-probe.log`。脚本检查宿主文件隔离和任务声明的工具，并在每个声明的 `result/` 产物路径创建、删除一个探针文件。没有声明产物时跳过产物试写，其余检查照常运行。试写结论只覆盖本次检查的产物路径。[启动器](../../platform/windows/platform-src/WindowsAgentLauncher.kt) · [探针脚本](../../platform/windows/platform-resources/artifact-probe.ps1)
 
-只有探针进程退出码为 `0`，且输出中有独占一行的 `OUTPUT_PROBE_OK`，启动器才判为通过。启动器即时读取退出码，`output-probe.log` 保存进程输出。遇到 `OUTPUT_PROBE_DENIED`，核对该单的 `blockReason` 和派发错误。超时或缺少成功标记时也查看派发错误。空日志或仅有退出码时，试写结果仍待核实。[探针结果标记](../../platform/windows/resources/artifact-probe.ps1#L50)
+只有探针进程退出码为 `0`，且输出中有独占一行的 `OUTPUT_PROBE_OK`，启动器才判为通过。启动器即时读取退出码，`output-probe.log` 保存进程输出。遇到 `OUTPUT_PROBE_DENIED`，核对该单的 `blockReason` 和派发错误。超时或缺少成功标记时也查看派发错误。空日志或仅有退出码时，试写结果仍待核实。[探针结果标记](../../platform/windows/platform-resources/artifact-probe.ps1#L50)
 
 历史执行使用过 `workspace-check.json` 和 `workspace-check.log`。JSON 的 `cwd` 是当时的工作目录，`passed` 表示已在那里创建并删除探针文件，`failed` 表示探针启动或检查失败，`skipped` 表示该次执行未运行此项检查。只有已退出的探针才有 `exitCode`。旧记录缺失时状态为未知，可再核对同次 `prompt` 中宿主在成功预检后附加的标记。模型自述的 `BLOCKED` 见 `final-reply.md`。确认某次具体写入被拒绝，需要在同次 `events` 中找到对应工具调用和错误。

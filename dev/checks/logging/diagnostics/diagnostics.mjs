@@ -54,6 +54,19 @@ export async function verifyPhoneClaims(evidence) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const recovery=process.argv.indexOf('--history-recovery');
+  if(recovery>=0){
+    const evidence=JSON.parse(await readFile(process.argv[recovery+1],'utf8'));
+    assert.equal(evidence.pending.historyRecovery,'pending');assert.equal(evidence.pending.complete,false);
+    assert.equal(evidence.newEvents,1);assert.equal(evidence.checked.historyRecovery,'complete');assert.equal(evidence.checked.complete,false);
+    assert.deepEqual(evidence.reasons.sort(),['recorder_interrupted','segment_damaged']);
+    assert.equal(evidence.originalIntact,true);assert.equal(evidence.closed.initialized,false);assert.equal(evidence.noLateWrites,true);
+    const {machine}=await readDocumentedMachine(new URL('../../../../docs/logging/diagnostics/README.md',import.meta.url),{
+      section:'组件与保留边界',labels:{DR01:'新事件已落盘',DR02:'异常退出和损坏分段已核对',DR03:'待核查时关闭'}
+    });
+    machine.verifyCoverage([[{event:'DR01',state:'Pending'},{event:'DR02',state:'Checked'}],[{event:'DR03',state:'Closed'}]]);
+    console.log('PASS Android diagnostic recovery DR01–DR03');
+  } else {
   const phone = process.argv.indexOf('--phone-claims');
   if (phone >= 0) {
     assert(process.argv[phone + 1], 'Expected the production phone-claims evidence path');
@@ -63,5 +76,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   assert(at >= 0 && process.argv[at + 1], 'Usage: node diagnostics.mjs --reports <production-reports.json>');
   const reports = JSON.parse(await readFile(process.argv[at + 1], 'utf8'));
   console.log(JSON.stringify(await verifyDiagnosticReports(reports)));
+  }
   }
 }

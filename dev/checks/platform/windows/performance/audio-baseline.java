@@ -1,8 +1,8 @@
 import com.mindtravel.reduction.desktop.ProcessCaptureRecording;
-import com.mindtravel.reduction.hardware.audio.WavEncoder;
-import com.mindtravel.reduction.hardware.audio.WavPcm;
-import com.mindtravel.reduction.model.DeepSeekHttp;
-import com.mindtravel.reduction.model.voice.DeepSeekAudioApi;
+import com.mindtravel.reduction.data.audio.WavEncoder;
+import com.mindtravel.reduction.data.audio.WavPcm;
+import com.mindtravel.reduction.model.adapters.DeepSeekHttp;
+import com.mindtravel.reduction.standard.voice.model.DeepSeekAudioApi;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;

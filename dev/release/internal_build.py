@@ -18,6 +18,7 @@ import dependency_preparation
 from verify_frontend_report import verify as verify_frontend_report
 from source_layout import source_path, source_layout, recorded_layout, version_file
 import source_archive
+from release_state import atomic_json, sync_directory, worker_identity
 
 MODELS = {
     "sherpa-onnx-2.0.1.aar": "device/android/libs/sherpa-onnx-arm64.aar",
@@ -108,8 +109,10 @@ def version_properties(snapshot):
 
 
 def build_environment(work, internal):
+    # The Linux workspace supervisor starts a resource-limited scope on the current user bus.
     keys = ("PATH", "HOME", "LANG", "LC_ALL", "JAVA_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT", "GRADLE_USER_HOME",
-            "TMPDIR", "WSL_INTEROP", "WSL_DISTRO_NAME", "SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA")
+            "TMPDIR", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "WSL_INTEROP", "WSL_DISTRO_NAME", "SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+            "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
     env = {k: os.environ[k] for k in keys if k in os.environ}
     env.update(REDUCTION_DATA_DIR=str(work / "data"), REDUCTION_CONFIG_DIR=str(work / "config"),
                REDUCTION_ROOT=str(work / "source"), ANDROID_USER_HOME=str(internal / ".android-user"),
@@ -247,28 +250,6 @@ def verify_zip(archive, source, jar_hash, version):
                     "Windows package contains a different desktop JAR")
 
 
-def sync_directory(path):
-    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-
-
-def atomic_json(path, value):
-    fd, tmp = tempfile.mkstemp(prefix=".receipt-", dir=path.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(value, f, ensure_ascii=False, indent=2)
-            f.write("\n")
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
-        sync_directory(path.parent)
-    finally:
-        Path(tmp).unlink(missing_ok=True)
-
-
 def receipt(path):
     return json.loads(path.read_bytes()) if path.is_file() else None
 
@@ -304,6 +285,19 @@ def verify_stored(folder, entry):
                     "Stored quick UI report digest differs")
 
 
+def pending_internal(state):
+    result = []
+    for folder in sorted((state / "internal").glob(".frozen-*")):
+        try:
+            item = receipt(folder / "stage.json")
+        except FileNotFoundError:  # The sealed pointer won the race with this status query.
+            continue
+        if item:
+            token = item.get("workerIdentity")
+            result.append({**item, "workerRunning": bool(token and worker_identity(item.get("workerPid")) == token)})
+    return result
+
+
 def build_internal(repo: Path, state: Path, timing=None):
     repo, state = Path(repo).resolve(), Path(state).resolve()
     branch = trusted_branch(repo)
@@ -318,10 +312,37 @@ def build_internal(repo: Path, state: Path, timing=None):
     with os.fdopen(os.open(internal/".build.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600),"r+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         work = internal/".work"
+        checkout = hashlib.sha256(os.fsencode(repo) + bytes([0]) + branch.encode()).hexdigest()
+        checkpoint = internal / (".frozen-" + checkout)
+        retired = internal / ".retired-freeze"
+        if retired.exists():
+            require(retired.is_dir() and not retired.is_symlink(), "Invalid retired internal checkpoint")
+            shutil.rmtree(retired)
+
+        def forget_checkpoint():
+            if checkpoint.exists():
+                checkpoint.rename(retired)
+                sync_directory(internal)
+                shutil.rmtree(retired)
+
+        recovering = checkpoint.exists() or checkpoint.is_symlink()
+        if recovering:
+            require(checkpoint.is_dir() and not checkpoint.is_symlink(), "Invalid internal checkpoint")
+            require(all((checkpoint / name).is_file() and not (checkpoint / name).is_symlink()
+                        for name in ("stage.json", "inputs.json", "source.tar")), "Invalid internal checkpoint files")
+            stage = receipt(checkpoint / "stage.json")
+            require(stage and stage.get("checkout") == str(repo) and stage.get("branch") == branch,
+                    "Internal checkpoint belongs to a different checkout")
+            inputs = receipt(checkpoint / "inputs.json")
+            require(isinstance(inputs, dict) and source_id(inputs) == stage["candidate"],
+                    "Internal checkpoint inventory changed")
+            require(sha(checkpoint / "source.tar") == stage["sourceTarSha256"],
+                    "Interrupted internal candidate's frozen source archive changed")
+        else:
+            inputs = source_archive.inventory(repo)
         if work.exists():
             require(work.is_dir() and not work.is_symlink(), "Invalid abandoned internal build directory")
             shutil.rmtree(work)
-        inputs = source_archive.inventory(repo)
         candidate = source_id(inputs)
         folder = internal/candidate
         latest_path, failure_path = internal/"latest.json", internal/"last-failure.json"
@@ -335,38 +356,89 @@ def build_internal(repo: Path, state: Path, timing=None):
                 latest_folder = internal / latest["candidate"]
                 require(receipt(latest_folder / "candidate.json") == latest, "Latest internal receipt differs")
                 verify_stored(latest_folder, latest)
+                forget_checkpoint()
                 return latest  # reverting the working tree cannot downgrade the internal Android channel
             if latest != existing:
                 atomic_json(latest_path, existing)  # resume an interrupted pointer switch
+            forget_checkpoint()
             return existing
         failure = receipt(failure_path) or {}
         if failure.get("candidate") == candidate and time.time() < failure.get("retryAt", 0):
             return {"status":"retry-later", "candidate":candidate, "retryAt":failure["retryAt"]}
         work.mkdir(mode=0o700)
         frontend_evidence = None
+        run_receipt = None
+        entered_build = False
         try:
             publish = work/"publish"
             publish.mkdir(mode=0o700)
             snapshot = work/"source"
             archive = publish/"source.tar"
             with (timing.phase("source.archive", parent="internal") if timing else nullcontext()):
-                source_archive.write_source_archive(repo, archive, inputs)
+                if recovering:
+                    shutil.copyfile(checkpoint / "source.tar", archive)
+                    source_hash = stage["sourceTarSha256"]
+                else:
+                    source_archive.write_source_archive(repo, archive, inputs)
+                    source_hash = sha(archive)
+                    staged = work / "checkpoint"
+                    staged.mkdir(mode=0o700)
+                    shutil.copyfile(archive, staged / "source.tar")
+                    with (staged / "source.tar").open("rb") as frozen:
+                        os.fsync(frozen.fileno())
+                    atomic_json(staged / "inputs.json", inputs)
+                    stage = {"candidate":candidate, "sourceTarSha256":source_hash, "checkout":str(repo),
+                             "branch":branch, "firstWorkerPid":os.getpid(), "attempt":0}
                 trusted_branch(repo)
-            source_hash = sha(archive)
+                runs = internal / "build-runs" / candidate
+                runs.mkdir(mode=0o700, parents=True, exist_ok=True)
+                if recovering and stage.get("runId"):
+                    previous = stage["runId"]
+                    require(re.fullmatch(r"[0-9]+-[0-9]+", previous), "Invalid checkpoint run ID")
+                    atomic_json(runs / previous / "run.json",
+                                {**stage, "outcome":"interrupted", "exitCode":None,
+                                 "interruptionObservedAt":int(time.time())})
+                run_id = f"{time.time_ns()}-{os.getpid()}"
+                run_dir = runs / run_id
+                run_dir.mkdir(mode=0o700)
+                run_receipt = run_dir / "run.json"
+                log_path = run_dir / "gradle.log"
+                log_path.touch(mode=0o600)
+                # Old callers can still tail last-build.log; each attempt keeps its own inode.
+                os.link(log_path, work / "log-link")
+                os.replace(work / "log-link", internal / "last-build.log")
+                stage.update(workerPid=os.getpid(), workerIdentity=worker_identity(os.getpid()),
+                             attempt=stage["attempt"]+1, phase="unpack", startedAt=int(time.time()),
+                             outcome="running", exitCode=None, runId=run_id, log=str(log_path),
+                             unit=os.environ.get("REDUCTION_RELEASE_UNIT"), host=os.uname().nodename,
+                             runReceipt=str(run_receipt))
+                atomic_json(run_receipt, stage)
+                atomic_json((checkpoint if recovering else staged) / "stage.json", stage)
+                if not recovering:
+                    staged.rename(checkpoint)
+                    sync_directory(internal)
+
+            def phase(name):
+                stage["phase"] = name
+                atomic_json(checkpoint / "stage.json", stage)
+                atomic_json(run_receipt, stage)
+
             snapshot.mkdir()
             with (timing.phase("source.unpack", parent="internal") if timing else nullcontext()):
                 source_archive.unpack_source(archive, snapshot, source_hash)
             version, base_code = version_properties(snapshot)
+            entered_build = True
             previous_code = max((receipt(p/"candidate.json")["versionCode"] for p in internal.iterdir()
                                  if HASH.fullmatch(p.name) and p.is_dir()), default=0)
             code = max(base_code, previous_code + 1)
             require(0 < code <= 2_100_000_000, "Android internal versionCode exhausted")
             sealed_inputs = {name: record[0] for name, record in inputs.items()}
+            phase("materialize")
             with (timing.phase("source.materialize", parent="internal") if timing else nullcontext()):
                 sealed_inputs.update(materialize_inputs(snapshot, repo))
             env = build_environment(work, internal)
             with (timing.phase("gradle", parent="internal") if timing else nullcontext()):
-                log_path = internal/"last-build.log"
+                phase("gradle")
                 if timing is None:
                     with log_path.open("w", encoding="utf-8") as log:
                         gradle(snapshot, version, code, env, log)
@@ -375,8 +447,10 @@ def build_internal(repo: Path, state: Path, timing=None):
             apk = source_layout(snapshot).apk(snapshot, "internal")
             distribution = source_layout(snapshot).distribution(snapshot)
             jar = distribution/"lib/desktop.jar"
+            phase("platformVerification")
             with (timing.phase("android.desktop.verify", parent="internal") if timing else nullcontext()):
                 source = verify_android_desktop(snapshot, apk, jar, version, code, env, sealed_inputs)
+            phase("frontend")
             attempts_dir = internal / "frontend-evidence" / candidate
             attempts_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
             attempt = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%dT%H%M%SZ-", time.gmtime()), dir=attempts_dir))
@@ -387,6 +461,7 @@ def build_internal(repo: Path, state: Path, timing=None):
                     frontend_report_sha, quick_report_sha = verify_frontend(snapshot, distribution, frontend_evidence, env)
                 else:
                     frontend_report_sha, quick_report_sha = verify_frontend(snapshot, distribution, frontend_evidence, env, timing=timing)
+            phase("windows")
             from windows_candidate import build_windows
             output = work/"windows"
             output.mkdir()
@@ -413,6 +488,9 @@ def build_internal(repo: Path, state: Path, timing=None):
             shutil.move(apk, publish/result["android"]["name"])
             shutil.move(windows, publish/result["windows"]["name"])
             shutil.move(proof, publish/"windows-receipt.json")
+            require(result["sourceTarSha256"] == source_hash, "Frozen archive changed during internal build")
+            phase("seal")
+            result["buildRun"] = run_receipt.relative_to(internal).as_posix()
             atomic_json(publish/"candidate.json", result)
             for entry in publish.iterdir():
                 entry.chmod(0o400)
@@ -423,6 +501,9 @@ def build_internal(repo: Path, state: Path, timing=None):
             sync_directory(internal)
             atomic_json(latest_path, result)
             failure_path.unlink(missing_ok=True)
+            atomic_json(run_receipt, {**stage, "outcome":"completed", "exitCode":0,
+                                      "completedAt":int(time.time()), "candidateReceipt":str(folder / "candidate.json")})
+            forget_checkpoint()
             return result
         except Exception as error:
             attempts = failure.get("attempts", 0) + 1 if failure.get("candidate") == candidate else 1
@@ -438,6 +519,11 @@ def build_internal(repo: Path, state: Path, timing=None):
                 if (attempt / "npm.log").is_file():
                     failure_record["frontendLog"] = (attempt / "npm.log").relative_to(internal).as_posix()
             atomic_json(failure_path, failure_record)
+            if run_receipt is not None:
+                atomic_json(run_receipt, {**stage, "outcome":"failed", "exitCode":getattr(error,"returncode",None),
+                                          "completedAt":int(time.time()), "failureReceipt":str(failure_path)})
+            if not folder.exists() and (not recovering or entered_build):
+                forget_checkpoint()  # Preserve a recovered checkpoint if rebuilding hasn't begun.
             raise
         finally:
             shutil.rmtree(work)

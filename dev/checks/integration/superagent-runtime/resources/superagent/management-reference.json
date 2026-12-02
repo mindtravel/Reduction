@@ -1,0 +1,5603 @@
+{
+  "upstream": "8c32a9dc5d72c033816c6a8110b37f40cf94fba4",
+  "files": {
+    "app/http.ts": "5da39830429559975cae7ae6d39416acb2322ac8e31cfb4da3436df602cb7ec4",
+    "app/api.ts": "ceb0c76cb2d8680e2be4edf0f6ac42c90e6a4ff78e0e14ce4aa277357606ff04",
+    "app/views/records.ts": "5ed48ab5dfaaa729f0520c1dfc30d962f6a716d11d71088fd43ce9bedaa3cd39",
+    "app/views/tickets.ts": "7345a63859a81e525ba4341d8a7091053b8825f73215a028e144cd0dc8da5ccc",
+    "app/views/threads.ts": "e0a0caa5364754a7d45426cafaacf315bda5124e39171f90fe67a26849931b5f",
+    "app/views/sources.ts": "d81bbdba84c2a7bc49a53c95b0b96a340cc2231135f065eff59da648d0ec6798",
+    "app/views/settings.ts": "5740ad427457aa501fa6cc706573ce5b6882c53d4cdc646f1ac6f02787cd25a3",
+    "app/views/overview.ts": "c8eb087eb5e3586e924ff5df659aa1535d64e6723f2f5ffa8e721f4abbfabef8",
+    "app/views/text.ts": "aa577b5171ae15dc3905207ed7dbe36c6c1a3567d07599a81bc8b0bb28413aa6",
+    "app/settings-history.ts": "a20acbb1e121b41f355970c738047b3b89a75979d216079657f40bdbd2366023",
+    "app/store.ts": "c124de893fbe260571b18b0ac4875bc7647e44e72062ba38b02c809e0012d583",
+    "app/store-read.ts": "610916ed23ce62bd60c6ebdfa4f59510b1f8f842399fff0dac6aeed96a9c93ef"
+  },
+  "seed": {
+    "at": "2026-09-23T12:00:00.000Z",
+    "descriptor": {
+      "kind": "chat",
+      "title": {
+        "zh": "聊天",
+        "en": "Chat"
+      },
+      "description": {
+        "zh": "隔离来源",
+        "en": "Isolated source"
+      },
+      "health": [
+        "chat",
+        "history"
+      ],
+      "fields": [
+        {
+          "key": "room",
+          "label": {
+            "zh": "会话",
+            "en": "Room"
+          },
+          "type": "text"
+        }
+      ],
+      "policy": {
+        "fields": [
+          {
+            "key": "allowed",
+            "label": {
+              "zh": "成员",
+              "en": "Members"
+            },
+            "type": "rows",
+            "columns": [
+              {
+                "key": "id",
+                "type": "text",
+                "label": {
+                  "zh": "标识",
+                  "en": "ID"
+                }
+              },
+              {
+                "key": "name",
+                "type": "text",
+                "label": {
+                  "zh": "名字",
+                  "en": "Name"
+                },
+                "optional": true
+              }
+            ]
+          }
+        ],
+        "explicit": {
+          "zh": "提及",
+          "en": "Mention"
+        },
+        "unnamed": {
+          "person": {
+            "zh": "未列出用户",
+            "en": "Unlisted person"
+          },
+          "bot": {
+            "zh": "未列出机器人",
+            "en": "Unlisted bot"
+          }
+        }
+      }
+    },
+    "kv": [
+      [
+        "settings-version:1",
+        {
+          "source": "internal",
+          "policyVersion": "",
+          "policyChanged": false,
+          "notified": [],
+          "revision": 1,
+          "savedAt": "2026-09-23T12:00:00.000Z",
+          "settings": {
+            "paused": false,
+            "sources": {
+              "chat": {
+                "enabled": true,
+                "config": {
+                  "room": "main"
+                }
+              },
+              "ghost": {
+                "enabled": true,
+                "config": {
+                  "kept": "original"
+                }
+              }
+            },
+            "policy": {
+              "rules": [
+                {
+                  "id": "copy",
+                  "name": "Copy fixes",
+                  "enabled": true,
+                  "instruction": "Fix copy"
+                }
+              ],
+              "sources": {
+                "chat": {
+                  "allowed": [
+                    {
+                      "id": "alice",
+                      "name": "Alice"
+                    }
+                  ],
+                  "admission": {},
+                  "bots": [
+                    {
+                      "id": "bot",
+                      "name": "Bot"
+                    }
+                  ]
+                }
+              }
+            },
+            "eval": {
+              "mode": "observe",
+              "timeoutSeconds": 120,
+              "model": null
+            },
+            "executor": {
+              "model": null,
+              "maxWorkers": 3,
+              "directory": "",
+              "prepare": "",
+              "blockedCommands": []
+            }
+          }
+        }
+      ],
+      [
+        "settings-revision",
+        3
+      ],
+      [
+        "settings-version:2",
+        {
+          "source": "internal",
+          "policyVersion": "",
+          "policyChanged": false,
+          "notified": [],
+          "revision": 2,
+          "savedAt": "2026-09-23T12:00:00.000Z",
+          "settings": {
+            "paused": true,
+            "sources": {
+              "chat": {
+                "enabled": false,
+                "config": {
+                  "room": "new"
+                }
+              },
+              "ghost": {
+                "enabled": true,
+                "config": {
+                  "kept": "original"
+                }
+              }
+            },
+            "policy": {
+              "rules": [
+                {
+                  "id": "copy",
+                  "name": "Copy fixes",
+                  "enabled": true,
+                  "instruction": "Fix copy"
+                }
+              ],
+              "sources": {
+                "chat": {
+                  "allowed": [
+                    {
+                      "id": "alice",
+                      "name": "Alice Liu"
+                    },
+                    {
+                      "id": "bob",
+                      "name": "Bob"
+                    },
+                    {
+                      "id": "carol"
+                    }
+                  ],
+                  "admission": {},
+                  "bots": [
+                    {
+                      "id": "bot",
+                      "name": "Bot"
+                    }
+                  ]
+                }
+              }
+            },
+            "eval": {
+              "mode": "observe",
+              "timeoutSeconds": 120,
+              "model": null
+            },
+            "executor": {
+              "model": null,
+              "maxWorkers": 3,
+              "directory": "/srv/work",
+              "prepare": "npm ci",
+              "blockedCommands": [
+                "rm",
+                "curl"
+              ]
+            }
+          }
+        }
+      ],
+      [
+        "settings-version:3",
+        {
+          "source": "internal",
+          "policyVersion": "",
+          "policyChanged": false,
+          "notified": [],
+          "revision": 3,
+          "savedAt": "2026-09-23T12:00:00.000Z",
+          "settings": {
+            "paused": false,
+            "sources": {
+              "chat": {
+                "enabled": true,
+                "config": {
+                  "room": "new"
+                }
+              },
+              "ghost": {
+                "enabled": true,
+                "config": {
+                  "kept": "original"
+                }
+              }
+            },
+            "policy": {
+              "rules": [
+                {
+                  "id": "copy",
+                  "name": "Copy fixes",
+                  "enabled": true,
+                  "instruction": "Fix copy"
+                }
+              ],
+              "sources": {
+                "chat": {
+                  "allowed": [
+                    {
+                      "id": "alice",
+                      "name": "Alice Liu"
+                    },
+                    {
+                      "id": "carol"
+                    }
+                  ],
+                  "admission": {},
+                  "bots": [
+                    {
+                      "id": "bot",
+                      "name": "Bot"
+                    }
+                  ]
+                }
+              }
+            },
+            "eval": {
+              "mode": "observe",
+              "timeoutSeconds": 120,
+              "model": null
+            },
+            "executor": {
+              "model": null,
+              "maxWorkers": 3,
+              "directory": "/srv/work",
+              "prepare": "npm ci",
+              "blockedCommands": [
+                "rm",
+                "curl"
+              ]
+            }
+          }
+        }
+      ],
+      [
+        "source-labels:chat",
+        {
+          "room": "Team"
+        }
+      ]
+    ],
+    "trigger": [
+      {
+        "key": "e0",
+        "value": {
+          "id": "e0",
+          "source": "chat",
+          "threads": [
+            {
+              "source": "chat",
+              "id": "room"
+            }
+          ],
+          "actor": {
+            "source": "chat",
+            "id": "alice"
+          },
+          "human": true,
+          "at": "2026-09-23T10:00:00.000Z",
+          "text": "<b>Root</b> ![shot](https://example.invalid/x.png)",
+          "meta": {}
+        }
+      },
+      {
+        "key": "e1",
+        "value": {
+          "id": "e1",
+          "source": "chat",
+          "threads": [
+            {
+              "source": "chat",
+              "id": "room"
+            }
+          ],
+          "actor": {
+            "source": "chat",
+            "id": "alice"
+          },
+          "human": true,
+          "at": "2026-09-23T10:00:00.000Z",
+          "text": "needle e1",
+          "meta": {}
+        }
+      },
+      {
+        "key": "e2",
+        "value": {
+          "id": "e2",
+          "source": "chat",
+          "threads": [
+            {
+              "source": "chat",
+              "id": "room"
+            }
+          ],
+          "actor": {
+            "source": "chat",
+            "id": "stranger"
+          },
+          "human": true,
+          "at": "2026-09-23T10:00:00.000Z",
+          "text": "needle e2",
+          "meta": {}
+        }
+      },
+      {
+        "key": "e3",
+        "value": {
+          "id": "e3",
+          "source": "chat",
+          "threads": [
+            {
+              "source": "chat",
+              "id": "room"
+            }
+          ],
+          "actor": {
+            "source": "chat",
+            "id": "alice"
+          },
+          "human": true,
+          "at": "2026-09-23T10:00:00.000Z",
+          "text": "needle e3",
+          "meta": {}
+        }
+      },
+      {
+        "key": "e4",
+        "value": {
+          "id": "e4",
+          "source": "chat",
+          "threads": [
+            {
+              "source": "chat",
+              "id": "eval"
+            }
+          ],
+          "actor": {
+            "source": "chat",
+            "id": "alice"
+          },
+          "human": true,
+          "at": "2026-09-23T10:00:00.000Z",
+          "text": "needle e4",
+          "meta": {}
+        }
+      },
+      {
+        "key": "f1",
+        "value": {
+          "id": "f1",
+          "source": "chat",
+          "threads": [
+            {
+              "source": "chat",
+              "id": "room"
+            }
+          ],
+          "actor": {
+            "source": "chat",
+            "id": "alice"
+          },
+          "human": true,
+          "at": "2026-09-23T10:00:00.000Z",
+          "text": "needle f1",
+          "meta": {},
+          "url": "https://example.invalid/message/f1"
+        }
+      },
+      {
+        "key": "f2",
+        "value": {
+          "id": "f2",
+          "source": "chat",
+          "threads": [
+            {
+              "source": "chat",
+              "id": "room"
+            }
+          ],
+          "actor": {
+            "source": "chat",
+            "id": "alice"
+          },
+          "human": true,
+          "at": "2026-09-23T10:00:00.000Z",
+          "text": "needle f2",
+          "meta": {}
+        }
+      },
+      {
+        "key": "bot",
+        "value": {
+          "id": "bot",
+          "source": "chat",
+          "threads": [
+            {
+              "source": "chat",
+              "id": "room"
+            }
+          ],
+          "actor": {
+            "source": "chat",
+            "id": "bot"
+          },
+          "human": false,
+          "at": "2026-09-23T10:00:00.000Z",
+          "text": "needle bot",
+          "meta": {}
+        }
+      },
+      {
+        "key": "filtered",
+        "value": {
+          "id": "filtered",
+          "source": "chat",
+          "threads": [
+            {
+              "source": "chat",
+              "id": "absent"
+            }
+          ],
+          "actor": {
+            "source": "chat",
+            "id": "alice"
+          },
+          "human": true,
+          "at": "2026-09-23T10:00:00.000Z",
+          "text": "needle filtered",
+          "meta": {}
+        }
+      }
+    ],
+    "disposition": [
+      {
+        "key": "e1",
+        "value": {
+          "fanout": [],
+          "at": "2026-09-23T10:00:00.000Z",
+          "filtered": {
+            "code": "not_a_member"
+          }
+        }
+      },
+      {
+        "key": "filtered",
+        "value": {
+          "fanout": [],
+          "at": "2026-09-23T10:00:00.000Z",
+          "filtered": {
+            "code": "source_disabled"
+          }
+        }
+      },
+      {
+        "key": "f1",
+        "value": {
+          "fanout": [
+            "t1"
+          ],
+          "at": "2026-09-23T10:00:00.000Z"
+        }
+      },
+      {
+        "key": "f2",
+        "value": {
+          "fanout": [
+            "t1"
+          ],
+          "requeued": true,
+          "handbacks": [
+            {
+              "ticketId": "t1",
+              "reason": "New feature",
+              "at": "2026-09-23T10:00:00.000Z"
+            }
+          ],
+          "at": "2026-09-23T10:00:00.000Z"
+        }
+      }
+    ],
+    "thread": [
+      {
+        "key": "chat:room",
+        "value": {
+          "key": "chat:room",
+          "ref": {
+            "source": "chat",
+            "id": "room"
+          },
+          "createdAt": "2026-09-23T10:00:00.000Z",
+          "lastAt": "2026-09-23T10:00:00.000Z",
+          "subscriptions": [
+            "t1",
+            "missing"
+          ],
+          "correlated": [
+            "chat:context",
+            "chat:gone"
+          ],
+          "pending": [
+            "f1",
+            "e3"
+          ],
+          "meta": {
+            "label": "Room <title>",
+            "facts": {
+              "room": {
+                "value": "Team"
+              }
+            }
+          }
+        }
+      },
+      {
+        "key": "chat:context",
+        "value": {
+          "key": "chat:context",
+          "ref": {
+            "source": "chat",
+            "id": "context"
+          },
+          "createdAt": "2026-09-23T10:00:00.000Z",
+          "lastAt": "2026-09-23T10:00:00.000Z",
+          "subscriptions": [
+            "t1"
+          ],
+          "correlated": [],
+          "pending": [],
+          "meta": {},
+          "context": [
+            "t1"
+          ]
+        }
+      },
+      {
+        "key": "chat:dormant",
+        "value": {
+          "key": "chat:dormant",
+          "ref": {
+            "source": "chat",
+            "id": "dormant"
+          },
+          "createdAt": "2026-09-23T10:00:00.000Z",
+          "lastAt": "2026-09-23T10:00:00.000Z",
+          "subscriptions": [
+            "t2"
+          ],
+          "correlated": [],
+          "pending": [],
+          "meta": {}
+        }
+      },
+      {
+        "key": "chat:eval",
+        "value": {
+          "key": "chat:eval",
+          "ref": {
+            "source": "chat",
+            "id": "eval"
+          },
+          "createdAt": "2026-09-23T10:00:00.000Z",
+          "lastAt": "2026-09-23T10:00:00.000Z",
+          "subscriptions": [],
+          "correlated": [],
+          "pending": [],
+          "meta": {},
+          "evaluating": {
+            "id": "ev1",
+            "threadKey": "chat:eval",
+            "triggerIds": [
+              "e4"
+            ],
+            "strength": "explicit",
+            "actor": {
+              "source": "chat",
+              "id": "alice"
+            },
+            "basis": {
+              "via": "listed"
+            },
+            "policyVersion": "v1",
+            "startedAt": "2026-09-23T10:00:00.000Z",
+            "deadline": "2026-09-23T10:02:00.000Z"
+          }
+        }
+      },
+      {
+        "key": "chat:error",
+        "value": {
+          "key": "chat:error",
+          "ref": {
+            "source": "chat",
+            "id": "error"
+          },
+          "createdAt": "2026-09-23T10:00:00.000Z",
+          "lastAt": "2026-09-23T10:00:00.000Z",
+          "subscriptions": [],
+          "correlated": [],
+          "pending": [],
+          "meta": {
+            "pollError": "read failed"
+          }
+        }
+      }
+    ],
+    "ticket": [
+      {
+        "key": "t1",
+        "value": {
+          "id": "t1",
+          "title": "Fix needle",
+          "decisionId": "accept",
+          "channels": [
+            {
+              "source": "chat",
+              "thread": "chat:room",
+              "address": {
+                "trigger": "f1"
+              }
+            }
+          ],
+          "undelivered": [],
+          "createdAt": "2026-09-23T10:00:00.000Z",
+          "updatedAt": "2026-09-23T10:00:00.000Z",
+          "mandate": {
+            "strength": "explicit",
+            "policyVersion": "v1",
+            "basis": {
+              "via": "listed",
+              "sender": "Alice"
+            },
+            "actor": {
+              "source": "chat",
+              "id": "alice"
+            },
+            "scope": "Fix copy"
+          },
+          "origin": {
+            "triggerId": "e0",
+            "triggerIds": [
+              "e0"
+            ]
+          },
+          "assignments": [
+            {
+              "id": "a1",
+              "state": "running",
+              "createdAt": "2026-09-23T10:00:00.000Z",
+              "startedAt": "2026-09-23T10:00:00.000Z",
+              "report": {
+                "state": "blocked",
+                "summary": "Needs **design**\nMore",
+                "at": "2026-09-23T10:01:00.000Z"
+              }
+            }
+          ],
+          "inputs": [
+            {
+              "id": "i1",
+              "kind": "trigger",
+              "triggerId": "f1",
+              "at": "2026-09-23T10:00:00.000Z"
+            },
+            {
+              "id": "i2",
+              "kind": "trigger",
+              "triggerId": "f2",
+              "at": "2026-09-23T10:00:00.000Z"
+            },
+            {
+              "id": "note",
+              "kind": "note",
+              "text": "<p>**Note**</p>",
+              "at": "2026-09-23T10:00:00.000Z"
+            }
+          ],
+          "execution": {
+            "name": "fix",
+            "directory": "/srv/work/t1",
+            "assignment": "a1"
+          }
+        }
+      },
+      {
+        "key": "t2",
+        "value": {
+          "id": "t2",
+          "title": "t2",
+          "decisionId": "accept",
+          "channels": [
+            {
+              "source": "chat",
+              "thread": "chat:room",
+              "address": {
+                "trigger": "f1"
+              }
+            }
+          ],
+          "undelivered": [],
+          "createdAt": "2026-09-23T10:00:00.000Z",
+          "updatedAt": "2026-09-23T10:00:00.000Z",
+          "mandate": {
+            "strength": "explicit",
+            "policyVersion": "v1",
+            "basis": {
+              "via": "listed",
+              "sender": "Alice"
+            },
+            "actor": {
+              "source": "chat",
+              "id": "alice"
+            },
+            "scope": "Fix copy"
+          },
+          "origin": {
+            "triggerId": "e0",
+            "triggerIds": [
+              "e0"
+            ]
+          },
+          "assignments": [],
+          "inputs": [],
+          "ended": {
+            "at": "2026-09-23T10:00:00.000Z",
+            "by": "human",
+            "outcome": "stopped",
+            "reason": "stopped"
+          }
+        }
+      },
+      {
+        "key": "t3",
+        "value": {
+          "id": "t3",
+          "title": "t3",
+          "decisionId": "accept",
+          "channels": [
+            {
+              "source": "chat",
+              "thread": "chat:room",
+              "address": {
+                "trigger": "f1"
+              }
+            }
+          ],
+          "undelivered": [],
+          "createdAt": "2026-09-23T10:00:00.000Z",
+          "updatedAt": "2026-09-23T10:00:00.000Z",
+          "mandate": {
+            "strength": "explicit",
+            "policyVersion": "v1",
+            "basis": {
+              "via": "listed",
+              "sender": "Alice"
+            },
+            "actor": {
+              "source": "chat",
+              "id": "alice"
+            },
+            "scope": "Fix copy"
+          },
+          "origin": {
+            "triggerId": "e0",
+            "triggerIds": [
+              "e0"
+            ]
+          },
+          "assignments": [
+            {
+              "id": "a3",
+              "state": "pending",
+              "createdAt": "2026-09-23T10:00:00.000Z"
+            }
+          ],
+          "inputs": []
+        }
+      },
+      {
+        "key": "t4",
+        "value": {
+          "id": "t4",
+          "title": "t4",
+          "decisionId": "accept",
+          "channels": [
+            {
+              "source": "chat",
+              "thread": "chat:room",
+              "address": {
+                "trigger": "f1"
+              }
+            }
+          ],
+          "undelivered": [],
+          "createdAt": "2026-09-23T10:00:00.000Z",
+          "updatedAt": "2026-09-23T10:00:00.000Z",
+          "mandate": {
+            "strength": "explicit",
+            "policyVersion": "v1",
+            "basis": {
+              "via": "listed",
+              "sender": "Alice"
+            },
+            "actor": {
+              "source": "chat",
+              "id": "alice"
+            },
+            "scope": "Fix copy"
+          },
+          "origin": {
+            "triggerId": "e0",
+            "triggerIds": [
+              "e0"
+            ]
+          },
+          "assignments": [],
+          "inputs": []
+        }
+      }
+    ],
+    "decision": [
+      {
+        "key": "accept",
+        "value": {
+          "id": "accept",
+          "evalId": "ev",
+          "threadKey": "chat:room",
+          "triggerIds": [
+            "e0"
+          ],
+          "policyVersion": "v1",
+          "at": "2026-09-23T10:00:00.000Z",
+          "kind": "accept",
+          "reason": [
+            {
+              "code": "explicitRouted"
+            }
+          ],
+          "strength": "explicit",
+          "ticketId": "t1"
+        }
+      },
+      {
+        "key": "would",
+        "value": {
+          "id": "would",
+          "evalId": "ev",
+          "threadKey": "chat:room",
+          "triggerIds": [
+            "e1"
+          ],
+          "policyVersion": "v1",
+          "at": "2026-09-23T10:00:00.000Z",
+          "kind": "ignore",
+          "reason": [
+            {
+              "code": "explicitRouted"
+            }
+          ],
+          "strength": "explicit",
+          "audit": {
+            "would_accept": true,
+            "matches": [
+              {
+                "rule_id": "copy",
+                "reason": "Fits"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "key": "invalid-audit",
+        "value": {
+          "id": "invalid-audit",
+          "evalId": "ev",
+          "threadKey": "chat:room",
+          "triggerIds": [
+            "e2"
+          ],
+          "policyVersion": "v1",
+          "at": "2026-09-23T10:00:00.000Z",
+          "kind": "ignore",
+          "reason": [
+            {
+              "code": "explicitRouted"
+            }
+          ],
+          "strength": "explicit",
+          "audit": {
+            "would_accept": "bad",
+            "rule_assessments": [
+              {
+                "rule_id": 7,
+                "reason": "bad",
+                "matched": true
+              }
+            ],
+            "direction": {
+              "implementation_requested": true,
+              "target_basis": "given",
+              "requires_design_decision": false,
+              "evidence": "text"
+            }
+          }
+        }
+      },
+      {
+        "key": "unavailable",
+        "value": {
+          "id": "unavailable",
+          "evalId": "ev",
+          "threadKey": "chat:eval",
+          "triggerIds": [
+            "e4"
+          ],
+          "policyVersion": "v1",
+          "at": "2026-09-23T10:00:00.000Z",
+          "kind": "unavailable",
+          "reason": [
+            {
+              "code": "timeout"
+            }
+          ],
+          "strength": "explicit",
+          "dismissed": false
+        }
+      },
+      {
+        "key": "dismissed",
+        "value": {
+          "id": "dismissed",
+          "evalId": "ev",
+          "threadKey": "chat:room",
+          "triggerIds": [
+            "e2"
+          ],
+          "policyVersion": "v1",
+          "at": "2026-09-23T10:00:00.000Z",
+          "kind": "unavailable",
+          "reason": [
+            {
+              "code": "timeout"
+            }
+          ],
+          "strength": "explicit",
+          "dismissed": true
+        }
+      }
+    ],
+    "outbox": [
+      {
+        "key": "drop",
+        "value": {
+          "id": "drop",
+          "channel": {
+            "source": "chat",
+            "thread": "chat:room",
+            "address": {
+              "trigger": "f1"
+            }
+          },
+          "text": "<b>Dropped</b>",
+          "kind": "reply",
+          "ticketId": "t1",
+          "status": "dropped",
+          "dropped": {
+            "at": "2026-09-23T12:00:00.000Z",
+            "reason": "channelGone"
+          }
+        }
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "trigger",
+      "args": [
+        "e0"
+      ],
+      "expected": {
+        "id": "e0",
+        "source": "chat",
+        "actor": {
+          "source": "chat",
+          "id": "alice",
+          "name": {
+            "zh": "Alice Liu",
+            "en": "Alice Liu"
+          }
+        },
+        "human": true,
+        "at": "2026-09-23T10:00:00.000Z",
+        "text": "Root [image]",
+        "preview": "Root [image]",
+        "threads": [
+          "chat:room"
+        ],
+        "actions": {
+          "requeue": false
+        },
+        "disposition": {
+          "queued": false,
+          "evaluating": false,
+          "delivered": false,
+          "fanout": [],
+          "handbacks": [],
+          "decision": {
+            "id": "accept",
+            "outcome": "accept",
+            "reason": [
+              {
+                "code": "explicitRouted"
+              }
+            ],
+            "ticketId": "t1"
+          }
+        }
+      }
+    },
+    {
+      "name": "trigger",
+      "args": [
+        "e1"
+      ],
+      "expected": {
+        "id": "e1",
+        "source": "chat",
+        "actor": {
+          "source": "chat",
+          "id": "alice",
+          "name": {
+            "zh": "Alice Liu",
+            "en": "Alice Liu"
+          }
+        },
+        "human": true,
+        "at": "2026-09-23T10:00:00.000Z",
+        "text": "needle e1",
+        "preview": "needle e1",
+        "threads": [
+          "chat:room"
+        ],
+        "actions": {
+          "requeue": true
+        },
+        "disposition": {
+          "queued": false,
+          "evaluating": false,
+          "delivered": false,
+          "filtered": {
+            "code": "not_a_member"
+          },
+          "fanout": [],
+          "handbacks": [],
+          "decision": {
+            "id": "would",
+            "outcome": "wouldAccept",
+            "reason": [
+              {
+                "code": "explicitRouted"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "trigger",
+      "args": [
+        "e3"
+      ],
+      "expected": {
+        "id": "e3",
+        "source": "chat",
+        "actor": {
+          "source": "chat",
+          "id": "alice",
+          "name": {
+            "zh": "Alice Liu",
+            "en": "Alice Liu"
+          }
+        },
+        "human": true,
+        "at": "2026-09-23T10:00:00.000Z",
+        "text": "needle e3",
+        "preview": "needle e3",
+        "threads": [
+          "chat:room"
+        ],
+        "actions": {
+          "requeue": false
+        },
+        "disposition": {
+          "queued": true,
+          "evaluating": false,
+          "delivered": false,
+          "fanout": [],
+          "handbacks": []
+        }
+      }
+    },
+    {
+      "name": "trigger",
+      "args": [
+        "f1"
+      ],
+      "expected": {
+        "id": "f1",
+        "source": "chat",
+        "actor": {
+          "source": "chat",
+          "id": "alice",
+          "name": {
+            "zh": "Alice Liu",
+            "en": "Alice Liu"
+          }
+        },
+        "human": true,
+        "at": "2026-09-23T10:00:00.000Z",
+        "text": "needle f1",
+        "preview": "needle f1",
+        "url": "https://example.invalid/message/f1",
+        "threads": [
+          "chat:room"
+        ],
+        "actions": {
+          "requeue": true
+        },
+        "disposition": {
+          "queued": false,
+          "evaluating": false,
+          "delivered": true,
+          "fanout": [
+            "t1"
+          ],
+          "handbacks": []
+        }
+      }
+    },
+    {
+      "name": "trigger",
+      "args": [
+        "f2"
+      ],
+      "expected": {
+        "id": "f2",
+        "source": "chat",
+        "actor": {
+          "source": "chat",
+          "id": "alice",
+          "name": {
+            "zh": "Alice Liu",
+            "en": "Alice Liu"
+          }
+        },
+        "human": true,
+        "at": "2026-09-23T10:00:00.000Z",
+        "text": "needle f2",
+        "preview": "needle f2",
+        "threads": [
+          "chat:room"
+        ],
+        "actions": {
+          "requeue": true
+        },
+        "disposition": {
+          "queued": false,
+          "evaluating": false,
+          "delivered": false,
+          "fanout": [
+            "t1"
+          ],
+          "handbacks": [
+            {
+              "ticketId": "t1",
+              "reason": "New feature",
+              "at": "2026-09-23T10:00:00.000Z",
+              "title": "Fix needle"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "trigger",
+      "args": [
+        "bot"
+      ],
+      "expected": {
+        "id": "bot",
+        "source": "chat",
+        "actor": {
+          "source": "chat",
+          "id": "bot",
+          "name": {
+            "zh": "Bot",
+            "en": "Bot"
+          }
+        },
+        "human": false,
+        "at": "2026-09-23T10:00:00.000Z",
+        "text": "needle bot",
+        "preview": "needle bot",
+        "threads": [
+          "chat:room"
+        ],
+        "actions": {
+          "requeue": false
+        },
+        "disposition": {
+          "queued": false,
+          "evaluating": false,
+          "delivered": false,
+          "fanout": [],
+          "handbacks": []
+        }
+      }
+    },
+    {
+      "name": "trigger",
+      "args": [
+        "filtered"
+      ],
+      "expected": {
+        "id": "filtered",
+        "source": "chat",
+        "actor": {
+          "source": "chat",
+          "id": "alice",
+          "name": {
+            "zh": "Alice Liu",
+            "en": "Alice Liu"
+          }
+        },
+        "human": true,
+        "at": "2026-09-23T10:00:00.000Z",
+        "text": "needle filtered",
+        "preview": "needle filtered",
+        "threads": [
+          "chat:absent"
+        ],
+        "actions": {
+          "requeue": true
+        },
+        "disposition": {
+          "queued": false,
+          "evaluating": false,
+          "delivered": false,
+          "filtered": {
+            "code": "source_disabled"
+          },
+          "fanout": [],
+          "handbacks": []
+        }
+      }
+    },
+    {
+      "name": "ticket",
+      "args": [
+        "t1"
+      ],
+      "expected": {
+        "id": "t1",
+        "title": "Fix needle",
+        "state": "open",
+        "stage": "person",
+        "action": "blocked",
+        "note": {
+          "text": "Needs design",
+          "error": false
+        },
+        "actions": {
+          "retry": true,
+          "stop": true
+        },
+        "strength": "explicit",
+        "assignments": [
+          {
+            "id": "a1",
+            "state": "running",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "startedAt": "2026-09-23T10:00:00.000Z",
+            "report": {
+              "state": "blocked",
+              "summary": "Needs **design**\nMore",
+              "at": "2026-09-23T10:01:00.000Z"
+            },
+            "ref": "worker-t1",
+            "turnEndedAt": "2026-09-23T10:01:00.000Z"
+          }
+        ],
+        "inputs": [
+          {
+            "id": "note",
+            "kind": "note",
+            "text": "**Note**",
+            "at": "2026-09-23T10:00:00.000Z",
+            "delivered": true
+          },
+          {
+            "id": "i2",
+            "kind": "trigger",
+            "triggerId": "f2",
+            "at": "2026-09-23T10:00:00.000Z",
+            "delivered": true,
+            "trigger": {
+              "id": "f2",
+              "actor": {
+                "source": "chat",
+                "id": "alice",
+                "name": {
+                  "zh": "Alice Liu",
+                  "en": "Alice Liu"
+                }
+              },
+              "human": true,
+              "preview": "needle f2",
+              "thread": "chat:room",
+              "handback": {
+                "reason": "New feature",
+                "at": "2026-09-23T10:00:00.000Z"
+              }
+            }
+          },
+          {
+            "id": "i1",
+            "kind": "trigger",
+            "triggerId": "f1",
+            "at": "2026-09-23T10:00:00.000Z",
+            "delivered": true,
+            "trigger": {
+              "id": "f1",
+              "actor": {
+                "source": "chat",
+                "id": "alice",
+                "name": {
+                  "zh": "Alice Liu",
+                  "en": "Alice Liu"
+                }
+              },
+              "human": true,
+              "preview": "needle f1",
+              "thread": "chat:room"
+            }
+          }
+        ],
+        "undelivered": 0,
+        "sessionId": "worker-t1",
+        "directory": "/srv/work/t1",
+        "summary": "Needs **design**\nMore",
+        "createdAt": "2026-09-23T10:00:00.000Z",
+        "updatedAt": "2026-09-23T10:00:00.000Z",
+        "threads": [
+          {
+            "key": "chat:room",
+            "source": "chat",
+            "title": "Room <title>",
+            "stage": "queued",
+            "latest": {
+              "actor": {
+                "source": "chat",
+                "id": "alice",
+                "name": {
+                  "zh": "Alice Liu",
+                  "en": "Alice Liu"
+                }
+              },
+              "human": true,
+              "at": "2026-09-23T10:00:00.000Z",
+              "preview": "needle f2"
+            },
+            "lastAt": "2026-09-23T10:00:00.000Z",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "subscriptions": 2,
+            "tickets": [
+              {
+                "id": "t1",
+                "title": "Fix needle",
+                "state": "open"
+              },
+              {
+                "id": "missing",
+                "title": "missing",
+                "state": "unknown"
+              }
+            ],
+            "pending": 1,
+            "facts": {
+              "room": {
+                "value": "Team"
+              }
+            }
+          },
+          {
+            "key": "chat:context",
+            "source": "chat",
+            "title": "chat:context",
+            "stage": "subscribed",
+            "lastAt": "2026-09-23T10:00:00.000Z",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "subscriptions": 1,
+            "tickets": [
+              {
+                "id": "t1",
+                "title": "Fix needle",
+                "state": "open"
+              }
+            ],
+            "pending": 0,
+            "facts": {},
+            "context": true
+          }
+        ],
+        "mandate": {
+          "strength": "explicit",
+          "policyVersion": "v1",
+          "basis": {
+            "via": "listed",
+            "sender": "Alice"
+          },
+          "actor": {
+            "source": "chat",
+            "id": "alice",
+            "name": {
+              "zh": "Alice Liu",
+              "en": "Alice Liu"
+            }
+          },
+          "scope": "Fix copy"
+        },
+        "basis": {
+          "facts": [
+            {
+              "name": "sender",
+              "value": "Alice"
+            }
+          ],
+          "legacy": false
+        },
+        "paused": false,
+        "channels": [
+          {
+            "source": "chat",
+            "url": "https://example.invalid/message/f1",
+            "label": {
+              "zh": "对话",
+              "en": "Conversation"
+            }
+          }
+        ],
+        "decision": {
+          "id": "accept",
+          "kind": "accept",
+          "outcome": "accept",
+          "reason": [
+            {
+              "code": "explicitRouted"
+            }
+          ],
+          "at": "2026-09-23T10:00:00.000Z",
+          "strength": "explicit",
+          "ticketId": "t1",
+          "triggerIds": [
+            "e0"
+          ],
+          "thread": "chat:room",
+          "rules": [],
+          "threadTitle": "Room <title>",
+          "preview": "Root [image]",
+          "ticketTitle": "Fix needle"
+        }
+      }
+    },
+    {
+      "name": "ticket",
+      "args": [
+        "t2"
+      ],
+      "expected": {
+        "id": "t2",
+        "title": "t2",
+        "state": "ended",
+        "stage": "ended",
+        "actions": {
+          "retry": false,
+          "stop": false
+        },
+        "strength": "explicit",
+        "ended": {
+          "at": "2026-09-23T10:00:00.000Z",
+          "by": "human",
+          "outcome": "stopped",
+          "reason": "stopped"
+        },
+        "assignments": [],
+        "inputs": [],
+        "undelivered": 0,
+        "sessionId": "",
+        "summary": "",
+        "createdAt": "2026-09-23T10:00:00.000Z",
+        "updatedAt": "2026-09-23T10:00:00.000Z",
+        "threads": [
+          {
+            "key": "chat:dormant",
+            "source": "chat",
+            "title": "chat:dormant",
+            "stage": "dormant",
+            "lastAt": "2026-09-23T10:00:00.000Z",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "subscriptions": 1,
+            "tickets": [
+              {
+                "id": "t2",
+                "title": "t2",
+                "state": "ended"
+              }
+            ],
+            "pending": 0,
+            "facts": {}
+          }
+        ],
+        "mandate": {
+          "strength": "explicit",
+          "policyVersion": "v1",
+          "basis": {
+            "via": "listed",
+            "sender": "Alice"
+          },
+          "actor": {
+            "source": "chat",
+            "id": "alice",
+            "name": {
+              "zh": "Alice Liu",
+              "en": "Alice Liu"
+            }
+          },
+          "scope": "Fix copy"
+        },
+        "basis": {
+          "facts": [
+            {
+              "name": "sender",
+              "value": "Alice"
+            }
+          ],
+          "legacy": false
+        },
+        "paused": false,
+        "channels": [
+          {
+            "source": "chat",
+            "url": "https://example.invalid/message/f1",
+            "label": {
+              "zh": "对话",
+              "en": "Conversation"
+            }
+          }
+        ],
+        "decision": {
+          "id": "accept",
+          "kind": "accept",
+          "outcome": "accept",
+          "reason": [
+            {
+              "code": "explicitRouted"
+            }
+          ],
+          "at": "2026-09-23T10:00:00.000Z",
+          "strength": "explicit",
+          "ticketId": "t1",
+          "triggerIds": [
+            "e0"
+          ],
+          "thread": "chat:room",
+          "rules": [],
+          "threadTitle": "Room <title>",
+          "preview": "Root [image]",
+          "ticketTitle": "Fix needle"
+        }
+      }
+    },
+    {
+      "name": "ticket",
+      "args": [
+        "t3"
+      ],
+      "expected": {
+        "id": "t3",
+        "title": "t3",
+        "state": "open",
+        "stage": "working",
+        "action": "queued",
+        "actions": {
+          "retry": false,
+          "stop": true
+        },
+        "strength": "explicit",
+        "assignments": [
+          {
+            "id": "a3",
+            "state": "pending",
+            "createdAt": "2026-09-23T10:00:00.000Z"
+          }
+        ],
+        "inputs": [],
+        "undelivered": 0,
+        "sessionId": "",
+        "summary": "",
+        "createdAt": "2026-09-23T10:00:00.000Z",
+        "updatedAt": "2026-09-23T10:00:00.000Z",
+        "threads": [],
+        "mandate": {
+          "strength": "explicit",
+          "policyVersion": "v1",
+          "basis": {
+            "via": "listed",
+            "sender": "Alice"
+          },
+          "actor": {
+            "source": "chat",
+            "id": "alice",
+            "name": {
+              "zh": "Alice Liu",
+              "en": "Alice Liu"
+            }
+          },
+          "scope": "Fix copy"
+        },
+        "basis": {
+          "facts": [
+            {
+              "name": "sender",
+              "value": "Alice"
+            }
+          ],
+          "legacy": false
+        },
+        "paused": false,
+        "channels": [
+          {
+            "source": "chat",
+            "url": "https://example.invalid/message/f1",
+            "label": {
+              "zh": "对话",
+              "en": "Conversation"
+            }
+          }
+        ],
+        "decision": {
+          "id": "accept",
+          "kind": "accept",
+          "outcome": "accept",
+          "reason": [
+            {
+              "code": "explicitRouted"
+            }
+          ],
+          "at": "2026-09-23T10:00:00.000Z",
+          "strength": "explicit",
+          "ticketId": "t1",
+          "triggerIds": [
+            "e0"
+          ],
+          "thread": "chat:room",
+          "rules": [],
+          "threadTitle": "Room <title>",
+          "preview": "Root [image]",
+          "ticketTitle": "Fix needle"
+        }
+      }
+    },
+    {
+      "name": "ticket",
+      "args": [
+        "t4"
+      ],
+      "expected": {
+        "id": "t4",
+        "title": "t4",
+        "state": "open",
+        "stage": "working",
+        "action": "queued",
+        "actions": {
+          "retry": false,
+          "stop": true
+        },
+        "strength": "explicit",
+        "assignments": [],
+        "inputs": [],
+        "undelivered": 0,
+        "sessionId": "",
+        "summary": "",
+        "createdAt": "2026-09-23T10:00:00.000Z",
+        "updatedAt": "2026-09-23T10:00:00.000Z",
+        "threads": [],
+        "mandate": {
+          "strength": "explicit",
+          "policyVersion": "v1",
+          "basis": {
+            "via": "listed",
+            "sender": "Alice"
+          },
+          "actor": {
+            "source": "chat",
+            "id": "alice",
+            "name": {
+              "zh": "Alice Liu",
+              "en": "Alice Liu"
+            }
+          },
+          "scope": "Fix copy"
+        },
+        "basis": {
+          "facts": [
+            {
+              "name": "sender",
+              "value": "Alice"
+            }
+          ],
+          "legacy": false
+        },
+        "paused": false,
+        "channels": [
+          {
+            "source": "chat",
+            "url": "https://example.invalid/message/f1",
+            "label": {
+              "zh": "对话",
+              "en": "Conversation"
+            }
+          }
+        ],
+        "decision": {
+          "id": "accept",
+          "kind": "accept",
+          "outcome": "accept",
+          "reason": [
+            {
+              "code": "explicitRouted"
+            }
+          ],
+          "at": "2026-09-23T10:00:00.000Z",
+          "strength": "explicit",
+          "ticketId": "t1",
+          "triggerIds": [
+            "e0"
+          ],
+          "thread": "chat:room",
+          "rules": [],
+          "threadTitle": "Room <title>",
+          "preview": "Root [image]",
+          "ticketTitle": "Fix needle"
+        }
+      }
+    },
+    {
+      "name": "tickets",
+      "args": [
+        "open",
+        0,
+        2
+      ],
+      "expected": {
+        "items": [
+          {
+            "id": "t4",
+            "title": "t4",
+            "state": "open",
+            "stage": "working",
+            "action": "queued",
+            "actions": {
+              "retry": false,
+              "stop": true
+            },
+            "strength": "explicit",
+            "assignments": 0,
+            "inputs": 0,
+            "undelivered": 0,
+            "sessionId": "",
+            "summary": "",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "updatedAt": "2026-09-23T10:00:00.000Z",
+            "threads": []
+          },
+          {
+            "id": "t3",
+            "title": "t3",
+            "state": "open",
+            "stage": "working",
+            "action": "queued",
+            "actions": {
+              "retry": false,
+              "stop": true
+            },
+            "strength": "explicit",
+            "assignments": 1,
+            "inputs": 0,
+            "undelivered": 0,
+            "sessionId": "",
+            "summary": "",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "updatedAt": "2026-09-23T10:00:00.000Z",
+            "threads": []
+          }
+        ],
+        "total": 3,
+        "next_offset": 2
+      }
+    },
+    {
+      "name": "tickets",
+      "args": [
+        "person",
+        0,
+        2
+      ],
+      "expected": {
+        "items": [
+          {
+            "id": "t1",
+            "title": "Fix needle",
+            "state": "open",
+            "stage": "person",
+            "action": "blocked",
+            "note": {
+              "text": "Needs design",
+              "error": false
+            },
+            "actions": {
+              "retry": true,
+              "stop": true
+            },
+            "strength": "explicit",
+            "assignments": 1,
+            "inputs": 3,
+            "undelivered": 0,
+            "sessionId": "worker-t1",
+            "directory": "/srv/work/t1",
+            "summary": "Needs **design**\nMore",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "updatedAt": "2026-09-23T10:00:00.000Z",
+            "threads": [
+              {
+                "key": "chat:room",
+                "source": "chat",
+                "title": "Room <title>",
+                "facts": {
+                  "room": {
+                    "value": "Team"
+                  }
+                }
+              },
+              {
+                "key": "chat:context",
+                "source": "chat",
+                "title": "chat:context",
+                "facts": {}
+              }
+            ],
+            "reply": {
+              "source": "chat",
+              "url": "https://example.invalid/message/f1",
+              "label": {
+                "zh": "对话",
+                "en": "Conversation"
+              }
+            }
+          }
+        ],
+        "total": 1,
+        "next_offset": null
+      }
+    },
+    {
+      "name": "tickets",
+      "args": [
+        "working",
+        0,
+        2
+      ],
+      "expected": {
+        "items": [
+          {
+            "id": "t4",
+            "title": "t4",
+            "state": "open",
+            "stage": "working",
+            "action": "queued",
+            "actions": {
+              "retry": false,
+              "stop": true
+            },
+            "strength": "explicit",
+            "assignments": 0,
+            "inputs": 0,
+            "undelivered": 0,
+            "sessionId": "",
+            "summary": "",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "updatedAt": "2026-09-23T10:00:00.000Z",
+            "threads": []
+          },
+          {
+            "id": "t3",
+            "title": "t3",
+            "state": "open",
+            "stage": "working",
+            "action": "queued",
+            "actions": {
+              "retry": false,
+              "stop": true
+            },
+            "strength": "explicit",
+            "assignments": 1,
+            "inputs": 0,
+            "undelivered": 0,
+            "sessionId": "",
+            "summary": "",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "updatedAt": "2026-09-23T10:00:00.000Z",
+            "threads": []
+          }
+        ],
+        "total": 2,
+        "next_offset": null
+      }
+    },
+    {
+      "name": "tickets",
+      "args": [
+        "idle",
+        0,
+        2
+      ],
+      "expected": {
+        "items": [],
+        "total": 0,
+        "next_offset": null
+      }
+    },
+    {
+      "name": "tickets",
+      "args": [
+        "ended",
+        0,
+        2
+      ],
+      "expected": {
+        "items": [
+          {
+            "id": "t2",
+            "title": "t2",
+            "state": "ended",
+            "stage": "ended",
+            "actions": {
+              "retry": false,
+              "stop": false
+            },
+            "strength": "explicit",
+            "ended": {
+              "at": "2026-09-23T10:00:00.000Z",
+              "by": "human",
+              "outcome": "stopped",
+              "reason": "stopped"
+            },
+            "assignments": 0,
+            "inputs": 0,
+            "undelivered": 0,
+            "sessionId": "",
+            "summary": "",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "updatedAt": "2026-09-23T10:00:00.000Z",
+            "threads": [
+              {
+                "key": "chat:dormant",
+                "source": "chat",
+                "title": "chat:dormant",
+                "facts": {}
+              }
+            ]
+          }
+        ],
+        "total": 1,
+        "next_offset": null
+      }
+    },
+    {
+      "name": "threads",
+      "args": [
+        "all",
+        0,
+        2
+      ],
+      "expected": {
+        "items": [
+          {
+            "key": "chat:room",
+            "source": "chat",
+            "title": "Room <title>",
+            "stage": "queued",
+            "latest": {
+              "actor": {
+                "source": "chat",
+                "id": "alice",
+                "name": {
+                  "zh": "Alice Liu",
+                  "en": "Alice Liu"
+                }
+              },
+              "human": true,
+              "at": "2026-09-23T10:00:00.000Z",
+              "preview": "needle f2"
+            },
+            "lastAt": "2026-09-23T10:00:00.000Z",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "subscriptions": 2,
+            "tickets": [
+              {
+                "id": "t1",
+                "title": "Fix needle",
+                "state": "open"
+              },
+              {
+                "id": "missing",
+                "title": "missing",
+                "state": "unknown"
+              }
+            ],
+            "pending": 1,
+            "facts": {
+              "room": {
+                "value": "Team"
+              }
+            }
+          },
+          {
+            "key": "chat:context",
+            "source": "chat",
+            "title": "chat:context",
+            "stage": "subscribed",
+            "lastAt": "2026-09-23T10:00:00.000Z",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "subscriptions": 1,
+            "tickets": [
+              {
+                "id": "t1",
+                "title": "Fix needle",
+                "state": "open"
+              }
+            ],
+            "pending": 0,
+            "facts": {}
+          }
+        ],
+        "total": 5,
+        "next_offset": 2
+      }
+    },
+    {
+      "name": "threads",
+      "args": [
+        "recent",
+        0,
+        2
+      ],
+      "expected": {
+        "items": [
+          {
+            "key": "chat:room",
+            "source": "chat",
+            "title": "Room <title>",
+            "stage": "queued",
+            "latest": {
+              "actor": {
+                "source": "chat",
+                "id": "alice",
+                "name": {
+                  "zh": "Alice Liu",
+                  "en": "Alice Liu"
+                }
+              },
+              "human": true,
+              "at": "2026-09-23T10:00:00.000Z",
+              "preview": "needle f2"
+            },
+            "lastAt": "2026-09-23T10:00:00.000Z",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "subscriptions": 2,
+            "tickets": [
+              {
+                "id": "t1",
+                "title": "Fix needle",
+                "state": "open"
+              },
+              {
+                "id": "missing",
+                "title": "missing",
+                "state": "unknown"
+              }
+            ],
+            "pending": 1,
+            "facts": {
+              "room": {
+                "value": "Team"
+              }
+            }
+          },
+          {
+            "key": "chat:context",
+            "source": "chat",
+            "title": "chat:context",
+            "stage": "subscribed",
+            "lastAt": "2026-09-23T10:00:00.000Z",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "subscriptions": 1,
+            "tickets": [
+              {
+                "id": "t1",
+                "title": "Fix needle",
+                "state": "open"
+              }
+            ],
+            "pending": 0,
+            "facts": {}
+          }
+        ],
+        "total": 5,
+        "next_offset": 2
+      }
+    },
+    {
+      "name": "threads",
+      "args": [
+        "subscribed",
+        0,
+        2
+      ],
+      "expected": {
+        "items": [
+          {
+            "key": "chat:room",
+            "source": "chat",
+            "title": "Room <title>",
+            "stage": "queued",
+            "latest": {
+              "actor": {
+                "source": "chat",
+                "id": "alice",
+                "name": {
+                  "zh": "Alice Liu",
+                  "en": "Alice Liu"
+                }
+              },
+              "human": true,
+              "at": "2026-09-23T10:00:00.000Z",
+              "preview": "needle f2"
+            },
+            "lastAt": "2026-09-23T10:00:00.000Z",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "subscriptions": 2,
+            "tickets": [
+              {
+                "id": "t1",
+                "title": "Fix needle",
+                "state": "open"
+              },
+              {
+                "id": "missing",
+                "title": "missing",
+                "state": "unknown"
+              }
+            ],
+            "pending": 1,
+            "facts": {
+              "room": {
+                "value": "Team"
+              }
+            }
+          },
+          {
+            "key": "chat:context",
+            "source": "chat",
+            "title": "chat:context",
+            "stage": "subscribed",
+            "lastAt": "2026-09-23T10:00:00.000Z",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "subscriptions": 1,
+            "tickets": [
+              {
+                "id": "t1",
+                "title": "Fix needle",
+                "state": "open"
+              }
+            ],
+            "pending": 0,
+            "facts": {}
+          }
+        ],
+        "total": 2,
+        "next_offset": null
+      }
+    },
+    {
+      "name": "threads",
+      "args": [
+        "evaluating",
+        0,
+        2
+      ],
+      "expected": {
+        "items": [
+          {
+            "key": "chat:room",
+            "source": "chat",
+            "title": "Room <title>",
+            "stage": "queued",
+            "latest": {
+              "actor": {
+                "source": "chat",
+                "id": "alice",
+                "name": {
+                  "zh": "Alice Liu",
+                  "en": "Alice Liu"
+                }
+              },
+              "human": true,
+              "at": "2026-09-23T10:00:00.000Z",
+              "preview": "needle f2"
+            },
+            "lastAt": "2026-09-23T10:00:00.000Z",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "subscriptions": 2,
+            "tickets": [
+              {
+                "id": "t1",
+                "title": "Fix needle",
+                "state": "open"
+              },
+              {
+                "id": "missing",
+                "title": "missing",
+                "state": "unknown"
+              }
+            ],
+            "pending": 1,
+            "facts": {
+              "room": {
+                "value": "Team"
+              }
+            }
+          },
+          {
+            "key": "chat:eval",
+            "source": "chat",
+            "title": "needle e4",
+            "stage": "evaluating",
+            "latest": {
+              "actor": {
+                "source": "chat",
+                "id": "alice",
+                "name": {
+                  "zh": "Alice Liu",
+                  "en": "Alice Liu"
+                }
+              },
+              "human": true,
+              "at": "2026-09-23T10:00:00.000Z",
+              "preview": "needle e4"
+            },
+            "lastAt": "2026-09-23T10:00:00.000Z",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "subscriptions": 0,
+            "tickets": [],
+            "evaluating": {
+              "id": "ev1",
+              "strength": "explicit",
+              "triggers": 1,
+              "startedAt": "2026-09-23T10:00:00.000Z",
+              "deadline": "2026-09-23T10:02:00.000Z"
+            },
+            "pending": 0,
+            "facts": {}
+          }
+        ],
+        "total": 2,
+        "next_offset": null
+      }
+    },
+    {
+      "name": "thread",
+      "args": [
+        "chat:room",
+        null,
+        3,
+        null
+      ],
+      "expected": {
+        "key": "chat:room",
+        "source": "chat",
+        "title": "Room <title>",
+        "stage": "queued",
+        "latest": {
+          "actor": {
+            "source": "chat",
+            "id": "alice",
+            "name": {
+              "zh": "Alice Liu",
+              "en": "Alice Liu"
+            }
+          },
+          "human": true,
+          "at": "2026-09-23T10:00:00.000Z",
+          "preview": "needle f2"
+        },
+        "lastAt": "2026-09-23T10:00:00.000Z",
+        "createdAt": "2026-09-23T10:00:00.000Z",
+        "subscriptions": 2,
+        "tickets": [
+          {
+            "id": "t1",
+            "title": "Fix needle",
+            "state": "open",
+            "stage": "person",
+            "action": "blocked",
+            "note": {
+              "text": "Needs design",
+              "error": false
+            },
+            "actions": {
+              "retry": true,
+              "stop": true
+            },
+            "strength": "explicit",
+            "assignments": 1,
+            "inputs": 3,
+            "undelivered": 0,
+            "sessionId": "worker-t1",
+            "directory": "/srv/work/t1",
+            "summary": "Needs **design**\nMore",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "updatedAt": "2026-09-23T10:00:00.000Z",
+            "threads": [
+              {
+                "key": "chat:room",
+                "source": "chat",
+                "title": "Room <title>",
+                "facts": {
+                  "room": {
+                    "value": "Team"
+                  }
+                }
+              },
+              {
+                "key": "chat:context",
+                "source": "chat",
+                "title": "chat:context",
+                "facts": {}
+              }
+            ]
+          }
+        ],
+        "pending": 1,
+        "facts": {
+          "room": {
+            "value": "Team"
+          }
+        },
+        "context": [],
+        "correlated": [
+          {
+            "key": "chat:context",
+            "title": "chat:context"
+          },
+          {
+            "key": "chat:gone",
+            "title": "chat:gone"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "dismissed",
+            "kind": "unavailable",
+            "outcome": "unavailable",
+            "reason": [
+              {
+                "code": "timeout"
+              }
+            ],
+            "at": "2026-09-23T10:00:00.000Z",
+            "strength": "explicit",
+            "triggerIds": [
+              "e2"
+            ],
+            "thread": "chat:room",
+            "rules": [],
+            "threadTitle": "Room <title>",
+            "preview": "needle e2"
+          },
+          {
+            "id": "invalid-audit",
+            "kind": "ignore",
+            "outcome": "ignore",
+            "reason": [
+              {
+                "code": "explicitRouted"
+              }
+            ],
+            "at": "2026-09-23T10:00:00.000Z",
+            "strength": "explicit",
+            "triggerIds": [
+              "e2"
+            ],
+            "thread": "chat:room",
+            "rules": [],
+            "direction": {
+              "implementation_requested": true,
+              "target_basis": "given",
+              "requires_design_decision": false,
+              "evidence": "text"
+            },
+            "threadTitle": "Room <title>",
+            "preview": "needle e2"
+          },
+          {
+            "id": "would",
+            "kind": "ignore",
+            "outcome": "wouldAccept",
+            "reason": [
+              {
+                "code": "explicitRouted"
+              }
+            ],
+            "at": "2026-09-23T10:00:00.000Z",
+            "strength": "explicit",
+            "triggerIds": [
+              "e1"
+            ],
+            "thread": "chat:room",
+            "rules": [
+              {
+                "id": "copy",
+                "name": "Copy fixes",
+                "matched": true,
+                "reason": "Fits"
+              }
+            ],
+            "threadTitle": "Room <title>",
+            "preview": "needle e1"
+          },
+          {
+            "id": "accept",
+            "kind": "accept",
+            "outcome": "accept",
+            "reason": [
+              {
+                "code": "explicitRouted"
+              }
+            ],
+            "at": "2026-09-23T10:00:00.000Z",
+            "strength": "explicit",
+            "ticketId": "t1",
+            "triggerIds": [
+              "e0"
+            ],
+            "thread": "chat:room",
+            "rules": [],
+            "threadTitle": "Room <title>",
+            "preview": "Root [image]",
+            "ticketTitle": "Fix needle"
+          }
+        ],
+        "timeline": [
+          {
+            "id": "e3",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "alice",
+              "name": {
+                "zh": "Alice Liu",
+                "en": "Alice Liu"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "text": "needle e3",
+            "preview": "needle e3",
+            "threads": [
+              "chat:room"
+            ],
+            "actions": {
+              "requeue": false
+            },
+            "disposition": {
+              "queued": true,
+              "evaluating": false,
+              "delivered": false,
+              "fanout": [],
+              "handbacks": []
+            }
+          },
+          {
+            "id": "f1",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "alice",
+              "name": {
+                "zh": "Alice Liu",
+                "en": "Alice Liu"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "text": "needle f1",
+            "preview": "needle f1",
+            "url": "https://example.invalid/message/f1",
+            "threads": [
+              "chat:room"
+            ],
+            "actions": {
+              "requeue": true
+            },
+            "disposition": {
+              "queued": false,
+              "evaluating": false,
+              "delivered": true,
+              "fanout": [
+                "t1"
+              ],
+              "handbacks": []
+            }
+          },
+          {
+            "id": "f2",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "alice",
+              "name": {
+                "zh": "Alice Liu",
+                "en": "Alice Liu"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "text": "needle f2",
+            "preview": "needle f2",
+            "threads": [
+              "chat:room"
+            ],
+            "actions": {
+              "requeue": true
+            },
+            "disposition": {
+              "queued": false,
+              "evaluating": false,
+              "delivered": false,
+              "fanout": [
+                "t1"
+              ],
+              "handbacks": [
+                {
+                  "ticketId": "t1",
+                  "reason": "New feature",
+                  "at": "2026-09-23T10:00:00.000Z",
+                  "title": "Fix needle"
+                }
+              ]
+            }
+          }
+        ],
+        "earlier": "2026-09-23T10:00:00.000Z|e3"
+      }
+    },
+    {
+      "name": "thread",
+      "args": [
+        "chat:room",
+        "2026-09-23T10:00:00.000Z|e3",
+        3,
+        null
+      ],
+      "expected": {
+        "key": "chat:room",
+        "source": "chat",
+        "title": "Room <title>",
+        "stage": "queued",
+        "latest": {
+          "actor": {
+            "source": "chat",
+            "id": "alice",
+            "name": {
+              "zh": "Alice Liu",
+              "en": "Alice Liu"
+            }
+          },
+          "human": true,
+          "at": "2026-09-23T10:00:00.000Z",
+          "preview": "needle f2"
+        },
+        "lastAt": "2026-09-23T10:00:00.000Z",
+        "createdAt": "2026-09-23T10:00:00.000Z",
+        "subscriptions": 2,
+        "tickets": [
+          {
+            "id": "t1",
+            "title": "Fix needle",
+            "state": "open",
+            "stage": "person",
+            "action": "blocked",
+            "note": {
+              "text": "Needs design",
+              "error": false
+            },
+            "actions": {
+              "retry": true,
+              "stop": true
+            },
+            "strength": "explicit",
+            "assignments": 1,
+            "inputs": 3,
+            "undelivered": 0,
+            "sessionId": "worker-t1",
+            "directory": "/srv/work/t1",
+            "summary": "Needs **design**\nMore",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "updatedAt": "2026-09-23T10:00:00.000Z",
+            "threads": [
+              {
+                "key": "chat:room",
+                "source": "chat",
+                "title": "Room <title>",
+                "facts": {
+                  "room": {
+                    "value": "Team"
+                  }
+                }
+              },
+              {
+                "key": "chat:context",
+                "source": "chat",
+                "title": "chat:context",
+                "facts": {}
+              }
+            ]
+          }
+        ],
+        "pending": 1,
+        "facts": {
+          "room": {
+            "value": "Team"
+          }
+        },
+        "context": [],
+        "correlated": [
+          {
+            "key": "chat:context",
+            "title": "chat:context"
+          },
+          {
+            "key": "chat:gone",
+            "title": "chat:gone"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "dismissed",
+            "kind": "unavailable",
+            "outcome": "unavailable",
+            "reason": [
+              {
+                "code": "timeout"
+              }
+            ],
+            "at": "2026-09-23T10:00:00.000Z",
+            "strength": "explicit",
+            "triggerIds": [
+              "e2"
+            ],
+            "thread": "chat:room",
+            "rules": [],
+            "threadTitle": "Room <title>",
+            "preview": "needle e2"
+          },
+          {
+            "id": "invalid-audit",
+            "kind": "ignore",
+            "outcome": "ignore",
+            "reason": [
+              {
+                "code": "explicitRouted"
+              }
+            ],
+            "at": "2026-09-23T10:00:00.000Z",
+            "strength": "explicit",
+            "triggerIds": [
+              "e2"
+            ],
+            "thread": "chat:room",
+            "rules": [],
+            "direction": {
+              "implementation_requested": true,
+              "target_basis": "given",
+              "requires_design_decision": false,
+              "evidence": "text"
+            },
+            "threadTitle": "Room <title>",
+            "preview": "needle e2"
+          },
+          {
+            "id": "would",
+            "kind": "ignore",
+            "outcome": "wouldAccept",
+            "reason": [
+              {
+                "code": "explicitRouted"
+              }
+            ],
+            "at": "2026-09-23T10:00:00.000Z",
+            "strength": "explicit",
+            "triggerIds": [
+              "e1"
+            ],
+            "thread": "chat:room",
+            "rules": [
+              {
+                "id": "copy",
+                "name": "Copy fixes",
+                "matched": true,
+                "reason": "Fits"
+              }
+            ],
+            "threadTitle": "Room <title>",
+            "preview": "needle e1"
+          },
+          {
+            "id": "accept",
+            "kind": "accept",
+            "outcome": "accept",
+            "reason": [
+              {
+                "code": "explicitRouted"
+              }
+            ],
+            "at": "2026-09-23T10:00:00.000Z",
+            "strength": "explicit",
+            "ticketId": "t1",
+            "triggerIds": [
+              "e0"
+            ],
+            "thread": "chat:room",
+            "rules": [],
+            "threadTitle": "Room <title>",
+            "preview": "Root [image]",
+            "ticketTitle": "Fix needle"
+          }
+        ],
+        "timeline": [
+          {
+            "id": "e0",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "alice",
+              "name": {
+                "zh": "Alice Liu",
+                "en": "Alice Liu"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "text": "Root [image]",
+            "preview": "Root [image]",
+            "threads": [
+              "chat:room"
+            ],
+            "actions": {
+              "requeue": false
+            },
+            "disposition": {
+              "queued": false,
+              "evaluating": false,
+              "delivered": false,
+              "fanout": [],
+              "handbacks": [],
+              "decision": {
+                "id": "accept",
+                "outcome": "accept",
+                "reason": [
+                  {
+                    "code": "explicitRouted"
+                  }
+                ],
+                "ticketId": "t1"
+              }
+            }
+          },
+          {
+            "id": "e1",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "alice",
+              "name": {
+                "zh": "Alice Liu",
+                "en": "Alice Liu"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "text": "needle e1",
+            "preview": "needle e1",
+            "threads": [
+              "chat:room"
+            ],
+            "actions": {
+              "requeue": true
+            },
+            "disposition": {
+              "queued": false,
+              "evaluating": false,
+              "delivered": false,
+              "filtered": {
+                "code": "not_a_member"
+              },
+              "fanout": [],
+              "handbacks": [],
+              "decision": {
+                "id": "would",
+                "outcome": "wouldAccept",
+                "reason": [
+                  {
+                    "code": "explicitRouted"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "e2",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "stranger",
+              "name": {
+                "zh": "未列出用户",
+                "en": "Unlisted person"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "text": "needle e2",
+            "preview": "needle e2",
+            "threads": [
+              "chat:room"
+            ],
+            "actions": {
+              "requeue": true
+            },
+            "disposition": {
+              "queued": false,
+              "evaluating": false,
+              "delivered": false,
+              "fanout": [],
+              "handbacks": [],
+              "decision": {
+                "id": "dismissed",
+                "outcome": "unavailable",
+                "reason": [
+                  {
+                    "code": "timeout"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "earlier": "2026-09-23T10:00:00.000Z|e0"
+      }
+    },
+    {
+      "name": "thread",
+      "args": [
+        "chat:room",
+        null,
+        3,
+        "f1"
+      ],
+      "expected": {
+        "key": "chat:room",
+        "source": "chat",
+        "title": "Room <title>",
+        "stage": "queued",
+        "latest": {
+          "actor": {
+            "source": "chat",
+            "id": "alice",
+            "name": {
+              "zh": "Alice Liu",
+              "en": "Alice Liu"
+            }
+          },
+          "human": true,
+          "at": "2026-09-23T10:00:00.000Z",
+          "preview": "needle f2"
+        },
+        "lastAt": "2026-09-23T10:00:00.000Z",
+        "createdAt": "2026-09-23T10:00:00.000Z",
+        "subscriptions": 2,
+        "tickets": [
+          {
+            "id": "t1",
+            "title": "Fix needle",
+            "state": "open",
+            "stage": "person",
+            "action": "blocked",
+            "note": {
+              "text": "Needs design",
+              "error": false
+            },
+            "actions": {
+              "retry": true,
+              "stop": true
+            },
+            "strength": "explicit",
+            "assignments": 1,
+            "inputs": 3,
+            "undelivered": 0,
+            "sessionId": "worker-t1",
+            "directory": "/srv/work/t1",
+            "summary": "Needs **design**\nMore",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "updatedAt": "2026-09-23T10:00:00.000Z",
+            "threads": [
+              {
+                "key": "chat:room",
+                "source": "chat",
+                "title": "Room <title>",
+                "facts": {
+                  "room": {
+                    "value": "Team"
+                  }
+                }
+              },
+              {
+                "key": "chat:context",
+                "source": "chat",
+                "title": "chat:context",
+                "facts": {}
+              }
+            ]
+          }
+        ],
+        "pending": 1,
+        "facts": {
+          "room": {
+            "value": "Team"
+          }
+        },
+        "context": [],
+        "correlated": [
+          {
+            "key": "chat:context",
+            "title": "chat:context"
+          },
+          {
+            "key": "chat:gone",
+            "title": "chat:gone"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "dismissed",
+            "kind": "unavailable",
+            "outcome": "unavailable",
+            "reason": [
+              {
+                "code": "timeout"
+              }
+            ],
+            "at": "2026-09-23T10:00:00.000Z",
+            "strength": "explicit",
+            "triggerIds": [
+              "e2"
+            ],
+            "thread": "chat:room",
+            "rules": [],
+            "threadTitle": "Room <title>",
+            "preview": "needle e2"
+          },
+          {
+            "id": "invalid-audit",
+            "kind": "ignore",
+            "outcome": "ignore",
+            "reason": [
+              {
+                "code": "explicitRouted"
+              }
+            ],
+            "at": "2026-09-23T10:00:00.000Z",
+            "strength": "explicit",
+            "triggerIds": [
+              "e2"
+            ],
+            "thread": "chat:room",
+            "rules": [],
+            "direction": {
+              "implementation_requested": true,
+              "target_basis": "given",
+              "requires_design_decision": false,
+              "evidence": "text"
+            },
+            "threadTitle": "Room <title>",
+            "preview": "needle e2"
+          },
+          {
+            "id": "would",
+            "kind": "ignore",
+            "outcome": "wouldAccept",
+            "reason": [
+              {
+                "code": "explicitRouted"
+              }
+            ],
+            "at": "2026-09-23T10:00:00.000Z",
+            "strength": "explicit",
+            "triggerIds": [
+              "e1"
+            ],
+            "thread": "chat:room",
+            "rules": [
+              {
+                "id": "copy",
+                "name": "Copy fixes",
+                "matched": true,
+                "reason": "Fits"
+              }
+            ],
+            "threadTitle": "Room <title>",
+            "preview": "needle e1"
+          },
+          {
+            "id": "accept",
+            "kind": "accept",
+            "outcome": "accept",
+            "reason": [
+              {
+                "code": "explicitRouted"
+              }
+            ],
+            "at": "2026-09-23T10:00:00.000Z",
+            "strength": "explicit",
+            "ticketId": "t1",
+            "triggerIds": [
+              "e0"
+            ],
+            "thread": "chat:room",
+            "rules": [],
+            "threadTitle": "Room <title>",
+            "preview": "Root [image]",
+            "ticketTitle": "Fix needle"
+          }
+        ],
+        "timeline": [
+          {
+            "id": "e2",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "stranger",
+              "name": {
+                "zh": "未列出用户",
+                "en": "Unlisted person"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "text": "needle e2",
+            "preview": "needle e2",
+            "threads": [
+              "chat:room"
+            ],
+            "actions": {
+              "requeue": true
+            },
+            "disposition": {
+              "queued": false,
+              "evaluating": false,
+              "delivered": false,
+              "fanout": [],
+              "handbacks": [],
+              "decision": {
+                "id": "dismissed",
+                "outcome": "unavailable",
+                "reason": [
+                  {
+                    "code": "timeout"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "e3",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "alice",
+              "name": {
+                "zh": "Alice Liu",
+                "en": "Alice Liu"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "text": "needle e3",
+            "preview": "needle e3",
+            "threads": [
+              "chat:room"
+            ],
+            "actions": {
+              "requeue": false
+            },
+            "disposition": {
+              "queued": true,
+              "evaluating": false,
+              "delivered": false,
+              "fanout": [],
+              "handbacks": []
+            }
+          },
+          {
+            "id": "f1",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "alice",
+              "name": {
+                "zh": "Alice Liu",
+                "en": "Alice Liu"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "text": "needle f1",
+            "preview": "needle f1",
+            "url": "https://example.invalid/message/f1",
+            "threads": [
+              "chat:room"
+            ],
+            "actions": {
+              "requeue": true
+            },
+            "disposition": {
+              "queued": false,
+              "evaluating": false,
+              "delivered": true,
+              "fanout": [
+                "t1"
+              ],
+              "handbacks": []
+            }
+          }
+        ],
+        "earlier": "2026-09-23T10:00:00.000Z|e2"
+      }
+    },
+    {
+      "name": "thread",
+      "args": [
+        "chat:room",
+        null,
+        3,
+        "not-present"
+      ],
+      "expected": {
+        "key": "chat:room",
+        "source": "chat",
+        "title": "Room <title>",
+        "stage": "queued",
+        "latest": {
+          "actor": {
+            "source": "chat",
+            "id": "alice",
+            "name": {
+              "zh": "Alice Liu",
+              "en": "Alice Liu"
+            }
+          },
+          "human": true,
+          "at": "2026-09-23T10:00:00.000Z",
+          "preview": "needle f2"
+        },
+        "lastAt": "2026-09-23T10:00:00.000Z",
+        "createdAt": "2026-09-23T10:00:00.000Z",
+        "subscriptions": 2,
+        "tickets": [
+          {
+            "id": "t1",
+            "title": "Fix needle",
+            "state": "open",
+            "stage": "person",
+            "action": "blocked",
+            "note": {
+              "text": "Needs design",
+              "error": false
+            },
+            "actions": {
+              "retry": true,
+              "stop": true
+            },
+            "strength": "explicit",
+            "assignments": 1,
+            "inputs": 3,
+            "undelivered": 0,
+            "sessionId": "worker-t1",
+            "directory": "/srv/work/t1",
+            "summary": "Needs **design**\nMore",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "updatedAt": "2026-09-23T10:00:00.000Z",
+            "threads": [
+              {
+                "key": "chat:room",
+                "source": "chat",
+                "title": "Room <title>",
+                "facts": {
+                  "room": {
+                    "value": "Team"
+                  }
+                }
+              },
+              {
+                "key": "chat:context",
+                "source": "chat",
+                "title": "chat:context",
+                "facts": {}
+              }
+            ]
+          }
+        ],
+        "pending": 1,
+        "facts": {
+          "room": {
+            "value": "Team"
+          }
+        },
+        "context": [],
+        "correlated": [
+          {
+            "key": "chat:context",
+            "title": "chat:context"
+          },
+          {
+            "key": "chat:gone",
+            "title": "chat:gone"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "dismissed",
+            "kind": "unavailable",
+            "outcome": "unavailable",
+            "reason": [
+              {
+                "code": "timeout"
+              }
+            ],
+            "at": "2026-09-23T10:00:00.000Z",
+            "strength": "explicit",
+            "triggerIds": [
+              "e2"
+            ],
+            "thread": "chat:room",
+            "rules": [],
+            "threadTitle": "Room <title>",
+            "preview": "needle e2"
+          },
+          {
+            "id": "invalid-audit",
+            "kind": "ignore",
+            "outcome": "ignore",
+            "reason": [
+              {
+                "code": "explicitRouted"
+              }
+            ],
+            "at": "2026-09-23T10:00:00.000Z",
+            "strength": "explicit",
+            "triggerIds": [
+              "e2"
+            ],
+            "thread": "chat:room",
+            "rules": [],
+            "direction": {
+              "implementation_requested": true,
+              "target_basis": "given",
+              "requires_design_decision": false,
+              "evidence": "text"
+            },
+            "threadTitle": "Room <title>",
+            "preview": "needle e2"
+          },
+          {
+            "id": "would",
+            "kind": "ignore",
+            "outcome": "wouldAccept",
+            "reason": [
+              {
+                "code": "explicitRouted"
+              }
+            ],
+            "at": "2026-09-23T10:00:00.000Z",
+            "strength": "explicit",
+            "triggerIds": [
+              "e1"
+            ],
+            "thread": "chat:room",
+            "rules": [
+              {
+                "id": "copy",
+                "name": "Copy fixes",
+                "matched": true,
+                "reason": "Fits"
+              }
+            ],
+            "threadTitle": "Room <title>",
+            "preview": "needle e1"
+          },
+          {
+            "id": "accept",
+            "kind": "accept",
+            "outcome": "accept",
+            "reason": [
+              {
+                "code": "explicitRouted"
+              }
+            ],
+            "at": "2026-09-23T10:00:00.000Z",
+            "strength": "explicit",
+            "ticketId": "t1",
+            "triggerIds": [
+              "e0"
+            ],
+            "thread": "chat:room",
+            "rules": [],
+            "threadTitle": "Room <title>",
+            "preview": "Root [image]",
+            "ticketTitle": "Fix needle"
+          }
+        ],
+        "timeline": [
+          {
+            "id": "e3",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "alice",
+              "name": {
+                "zh": "Alice Liu",
+                "en": "Alice Liu"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "text": "needle e3",
+            "preview": "needle e3",
+            "threads": [
+              "chat:room"
+            ],
+            "actions": {
+              "requeue": false
+            },
+            "disposition": {
+              "queued": true,
+              "evaluating": false,
+              "delivered": false,
+              "fanout": [],
+              "handbacks": []
+            }
+          },
+          {
+            "id": "f1",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "alice",
+              "name": {
+                "zh": "Alice Liu",
+                "en": "Alice Liu"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "text": "needle f1",
+            "preview": "needle f1",
+            "url": "https://example.invalid/message/f1",
+            "threads": [
+              "chat:room"
+            ],
+            "actions": {
+              "requeue": true
+            },
+            "disposition": {
+              "queued": false,
+              "evaluating": false,
+              "delivered": true,
+              "fanout": [
+                "t1"
+              ],
+              "handbacks": []
+            }
+          },
+          {
+            "id": "f2",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "alice",
+              "name": {
+                "zh": "Alice Liu",
+                "en": "Alice Liu"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "text": "needle f2",
+            "preview": "needle f2",
+            "threads": [
+              "chat:room"
+            ],
+            "actions": {
+              "requeue": true
+            },
+            "disposition": {
+              "queued": false,
+              "evaluating": false,
+              "delivered": false,
+              "fanout": [
+                "t1"
+              ],
+              "handbacks": [
+                {
+                  "ticketId": "t1",
+                  "reason": "New feature",
+                  "at": "2026-09-23T10:00:00.000Z",
+                  "title": "Fix needle"
+                }
+              ]
+            }
+          }
+        ],
+        "earlier": "2026-09-23T10:00:00.000Z|e3"
+      }
+    },
+    {
+      "name": "thread",
+      "args": [
+        "chat:context",
+        null,
+        50,
+        null
+      ],
+      "expected": {
+        "key": "chat:context",
+        "source": "chat",
+        "title": "chat:context",
+        "stage": "subscribed",
+        "lastAt": "2026-09-23T10:00:00.000Z",
+        "createdAt": "2026-09-23T10:00:00.000Z",
+        "subscriptions": 1,
+        "tickets": [
+          {
+            "id": "t1",
+            "title": "Fix needle",
+            "state": "open",
+            "stage": "person",
+            "action": "blocked",
+            "note": {
+              "text": "Needs design",
+              "error": false
+            },
+            "actions": {
+              "retry": true,
+              "stop": true
+            },
+            "strength": "explicit",
+            "assignments": 1,
+            "inputs": 3,
+            "undelivered": 0,
+            "sessionId": "worker-t1",
+            "directory": "/srv/work/t1",
+            "summary": "Needs **design**\nMore",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "updatedAt": "2026-09-23T10:00:00.000Z",
+            "threads": [
+              {
+                "key": "chat:room",
+                "source": "chat",
+                "title": "Room <title>",
+                "facts": {
+                  "room": {
+                    "value": "Team"
+                  }
+                }
+              },
+              {
+                "key": "chat:context",
+                "source": "chat",
+                "title": "chat:context",
+                "facts": {}
+              }
+            ]
+          }
+        ],
+        "pending": 0,
+        "facts": {},
+        "context": [
+          "t1"
+        ],
+        "correlated": [],
+        "decisions": [],
+        "timeline": [],
+        "earlier": null
+      }
+    },
+    {
+      "name": "search",
+      "args": [
+        "needle"
+      ],
+      "expected": {
+        "tickets": [
+          {
+            "id": "t1",
+            "title": "Fix needle",
+            "state": "open",
+            "stage": "person",
+            "action": "blocked",
+            "note": {
+              "text": "Needs design",
+              "error": false
+            },
+            "actions": {
+              "retry": true,
+              "stop": true
+            },
+            "strength": "explicit",
+            "assignments": 1,
+            "inputs": 3,
+            "undelivered": 0,
+            "sessionId": "worker-t1",
+            "directory": "/srv/work/t1",
+            "summary": "Needs **design**\nMore",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "updatedAt": "2026-09-23T10:00:00.000Z"
+          }
+        ],
+        "items": [
+          {
+            "id": "filtered",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "alice",
+              "name": {
+                "zh": "Alice Liu",
+                "en": "Alice Liu"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "preview": "needle filtered",
+            "threads": [
+              "chat:absent"
+            ],
+            "actions": {
+              "requeue": true
+            },
+            "disposition": {
+              "queued": false,
+              "evaluating": false,
+              "delivered": false,
+              "filtered": {
+                "code": "source_disabled"
+              },
+              "fanout": [],
+              "handbacks": []
+            },
+            "filtered": {
+              "code": "source_disabled"
+            }
+          },
+          {
+            "id": "bot",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "bot",
+              "name": {
+                "zh": "Bot",
+                "en": "Bot"
+              }
+            },
+            "human": false,
+            "at": "2026-09-23T10:00:00.000Z",
+            "preview": "needle bot",
+            "threads": [
+              "chat:room"
+            ],
+            "actions": {
+              "requeue": false
+            },
+            "disposition": {
+              "queued": false,
+              "evaluating": false,
+              "delivered": false,
+              "fanout": [],
+              "handbacks": []
+            },
+            "threadTitle": "Room <title>"
+          },
+          {
+            "id": "f2",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "alice",
+              "name": {
+                "zh": "Alice Liu",
+                "en": "Alice Liu"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "preview": "needle f2",
+            "threads": [
+              "chat:room"
+            ],
+            "actions": {
+              "requeue": true
+            },
+            "disposition": {
+              "queued": false,
+              "evaluating": false,
+              "delivered": false,
+              "fanout": [
+                "t1"
+              ],
+              "handbacks": [
+                {
+                  "ticketId": "t1",
+                  "reason": "New feature",
+                  "at": "2026-09-23T10:00:00.000Z",
+                  "title": "Fix needle"
+                }
+              ]
+            },
+            "threadTitle": "Room <title>"
+          },
+          {
+            "id": "f1",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "alice",
+              "name": {
+                "zh": "Alice Liu",
+                "en": "Alice Liu"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "preview": "needle f1",
+            "url": "https://example.invalid/message/f1",
+            "threads": [
+              "chat:room"
+            ],
+            "actions": {
+              "requeue": true
+            },
+            "disposition": {
+              "queued": false,
+              "evaluating": false,
+              "delivered": true,
+              "fanout": [
+                "t1"
+              ],
+              "handbacks": []
+            },
+            "threadTitle": "Room <title>"
+          },
+          {
+            "id": "e4",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "alice",
+              "name": {
+                "zh": "Alice Liu",
+                "en": "Alice Liu"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "preview": "needle e4",
+            "threads": [
+              "chat:eval"
+            ],
+            "actions": {
+              "requeue": false
+            },
+            "disposition": {
+              "queued": false,
+              "evaluating": true,
+              "delivered": false,
+              "fanout": [],
+              "handbacks": [],
+              "decision": {
+                "id": "unavailable",
+                "outcome": "unavailable",
+                "reason": [
+                  {
+                    "code": "timeout"
+                  }
+                ]
+              }
+            },
+            "threadTitle": "needle e4"
+          },
+          {
+            "id": "e3",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "alice",
+              "name": {
+                "zh": "Alice Liu",
+                "en": "Alice Liu"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "preview": "needle e3",
+            "threads": [
+              "chat:room"
+            ],
+            "actions": {
+              "requeue": false
+            },
+            "disposition": {
+              "queued": true,
+              "evaluating": false,
+              "delivered": false,
+              "fanout": [],
+              "handbacks": []
+            },
+            "threadTitle": "Room <title>"
+          },
+          {
+            "id": "e2",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "stranger",
+              "name": {
+                "zh": "未列出用户",
+                "en": "Unlisted person"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "preview": "needle e2",
+            "threads": [
+              "chat:room"
+            ],
+            "actions": {
+              "requeue": true
+            },
+            "disposition": {
+              "queued": false,
+              "evaluating": false,
+              "delivered": false,
+              "fanout": [],
+              "handbacks": [],
+              "decision": {
+                "id": "dismissed",
+                "outcome": "unavailable",
+                "reason": [
+                  {
+                    "code": "timeout"
+                  }
+                ]
+              }
+            },
+            "threadTitle": "Room <title>"
+          },
+          {
+            "id": "e1",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "alice",
+              "name": {
+                "zh": "Alice Liu",
+                "en": "Alice Liu"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "preview": "needle e1",
+            "threads": [
+              "chat:room"
+            ],
+            "actions": {
+              "requeue": true
+            },
+            "disposition": {
+              "queued": false,
+              "evaluating": false,
+              "delivered": false,
+              "filtered": {
+                "code": "not_a_member"
+              },
+              "fanout": [],
+              "handbacks": [],
+              "decision": {
+                "id": "would",
+                "outcome": "wouldAccept",
+                "reason": [
+                  {
+                    "code": "explicitRouted"
+                  }
+                ]
+              }
+            },
+            "threadTitle": "Room <title>"
+          }
+        ],
+        "threads": []
+      }
+    },
+    {
+      "name": "search",
+      "args": [
+        "#room"
+      ],
+      "expected": {
+        "tickets": [
+          {
+            "id": "t1",
+            "title": "Fix needle",
+            "state": "open",
+            "stage": "person",
+            "action": "blocked",
+            "note": {
+              "text": "Needs design",
+              "error": false
+            },
+            "actions": {
+              "retry": true,
+              "stop": true
+            },
+            "strength": "explicit",
+            "assignments": 1,
+            "inputs": 3,
+            "undelivered": 0,
+            "sessionId": "worker-t1",
+            "directory": "/srv/work/t1",
+            "summary": "Needs **design**\nMore",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "updatedAt": "2026-09-23T10:00:00.000Z"
+          }
+        ],
+        "items": [
+          {
+            "id": "filtered",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "alice",
+              "name": {
+                "zh": "Alice Liu",
+                "en": "Alice Liu"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "preview": "needle filtered",
+            "threads": [
+              "chat:absent"
+            ],
+            "actions": {
+              "requeue": true
+            },
+            "disposition": {
+              "queued": false,
+              "evaluating": false,
+              "delivered": false,
+              "filtered": {
+                "code": "source_disabled"
+              },
+              "fanout": [],
+              "handbacks": []
+            },
+            "filtered": {
+              "code": "source_disabled"
+            }
+          },
+          {
+            "id": "f2",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "alice",
+              "name": {
+                "zh": "Alice Liu",
+                "en": "Alice Liu"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "preview": "needle f2",
+            "threads": [
+              "chat:room"
+            ],
+            "actions": {
+              "requeue": true
+            },
+            "disposition": {
+              "queued": false,
+              "evaluating": false,
+              "delivered": false,
+              "fanout": [
+                "t1"
+              ],
+              "handbacks": [
+                {
+                  "ticketId": "t1",
+                  "reason": "New feature",
+                  "at": "2026-09-23T10:00:00.000Z",
+                  "title": "Fix needle"
+                }
+              ]
+            },
+            "threadTitle": "Room <title>"
+          },
+          {
+            "id": "f1",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "alice",
+              "name": {
+                "zh": "Alice Liu",
+                "en": "Alice Liu"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "preview": "needle f1",
+            "url": "https://example.invalid/message/f1",
+            "threads": [
+              "chat:room"
+            ],
+            "actions": {
+              "requeue": true
+            },
+            "disposition": {
+              "queued": false,
+              "evaluating": false,
+              "delivered": true,
+              "fanout": [
+                "t1"
+              ],
+              "handbacks": []
+            },
+            "threadTitle": "Room <title>"
+          },
+          {
+            "id": "e4",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "alice",
+              "name": {
+                "zh": "Alice Liu",
+                "en": "Alice Liu"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "preview": "needle e4",
+            "threads": [
+              "chat:eval"
+            ],
+            "actions": {
+              "requeue": false
+            },
+            "disposition": {
+              "queued": false,
+              "evaluating": true,
+              "delivered": false,
+              "fanout": [],
+              "handbacks": [],
+              "decision": {
+                "id": "unavailable",
+                "outcome": "unavailable",
+                "reason": [
+                  {
+                    "code": "timeout"
+                  }
+                ]
+              }
+            },
+            "threadTitle": "needle e4"
+          },
+          {
+            "id": "e3",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "alice",
+              "name": {
+                "zh": "Alice Liu",
+                "en": "Alice Liu"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "preview": "needle e3",
+            "threads": [
+              "chat:room"
+            ],
+            "actions": {
+              "requeue": false
+            },
+            "disposition": {
+              "queued": true,
+              "evaluating": false,
+              "delivered": false,
+              "fanout": [],
+              "handbacks": []
+            },
+            "threadTitle": "Room <title>"
+          },
+          {
+            "id": "e2",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "stranger",
+              "name": {
+                "zh": "未列出用户",
+                "en": "Unlisted person"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "preview": "needle e2",
+            "threads": [
+              "chat:room"
+            ],
+            "actions": {
+              "requeue": true
+            },
+            "disposition": {
+              "queued": false,
+              "evaluating": false,
+              "delivered": false,
+              "fanout": [],
+              "handbacks": [],
+              "decision": {
+                "id": "dismissed",
+                "outcome": "unavailable",
+                "reason": [
+                  {
+                    "code": "timeout"
+                  }
+                ]
+              }
+            },
+            "threadTitle": "Room <title>"
+          },
+          {
+            "id": "e1",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "alice",
+              "name": {
+                "zh": "Alice Liu",
+                "en": "Alice Liu"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "preview": "needle e1",
+            "threads": [
+              "chat:room"
+            ],
+            "actions": {
+              "requeue": true
+            },
+            "disposition": {
+              "queued": false,
+              "evaluating": false,
+              "delivered": false,
+              "filtered": {
+                "code": "not_a_member"
+              },
+              "fanout": [],
+              "handbacks": [],
+              "decision": {
+                "id": "would",
+                "outcome": "wouldAccept",
+                "reason": [
+                  {
+                    "code": "explicitRouted"
+                  }
+                ]
+              }
+            },
+            "threadTitle": "Room <title>"
+          }
+        ],
+        "threads": [
+          {
+            "key": "chat:room",
+            "source": "chat",
+            "title": "Room <title>",
+            "stage": "queued",
+            "latest": {
+              "actor": {
+                "source": "chat",
+                "id": "alice",
+                "name": {
+                  "zh": "Alice Liu",
+                  "en": "Alice Liu"
+                }
+              },
+              "human": true,
+              "at": "2026-09-23T10:00:00.000Z",
+              "preview": "needle f2"
+            },
+            "lastAt": "2026-09-23T10:00:00.000Z",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "subscriptions": 2,
+            "tickets": [
+              {
+                "id": "t1",
+                "title": "Fix needle",
+                "state": "open"
+              },
+              {
+                "id": "missing",
+                "title": "missing",
+                "state": "unknown"
+              }
+            ],
+            "pending": 1,
+            "facts": {
+              "room": {
+                "value": "Team"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "search",
+      "args": [
+        "https://example.invalid/link/f1"
+      ],
+      "expected": {
+        "tickets": [],
+        "items": [
+          {
+            "id": "f1",
+            "source": "chat",
+            "actor": {
+              "source": "chat",
+              "id": "alice",
+              "name": {
+                "zh": "Alice Liu",
+                "en": "Alice Liu"
+              }
+            },
+            "human": true,
+            "at": "2026-09-23T10:00:00.000Z",
+            "preview": "needle f1",
+            "url": "https://example.invalid/message/f1",
+            "threads": [
+              "chat:room"
+            ],
+            "actions": {
+              "requeue": true
+            },
+            "disposition": {
+              "queued": false,
+              "evaluating": false,
+              "delivered": true,
+              "fanout": [
+                "t1"
+              ],
+              "handbacks": []
+            },
+            "threadTitle": "Room <title>"
+          }
+        ],
+        "threads": []
+      }
+    },
+    {
+      "name": "search",
+      "args": [
+        "﻿   "
+      ],
+      "expected": {
+        "tickets": [],
+        "items": [],
+        "threads": []
+      }
+    },
+    {
+      "name": "search",
+      "args": [
+        "FIX"
+      ],
+      "expected": {
+        "tickets": [
+          {
+            "id": "t1",
+            "title": "Fix needle",
+            "state": "open",
+            "stage": "person",
+            "action": "blocked",
+            "note": {
+              "text": "Needs design",
+              "error": false
+            },
+            "actions": {
+              "retry": true,
+              "stop": true
+            },
+            "strength": "explicit",
+            "assignments": 1,
+            "inputs": 3,
+            "undelivered": 0,
+            "sessionId": "worker-t1",
+            "directory": "/srv/work/t1",
+            "summary": "Needs **design**\nMore",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "updatedAt": "2026-09-23T10:00:00.000Z"
+          }
+        ],
+        "items": [],
+        "threads": []
+      }
+    },
+    {
+      "name": "decisions",
+      "args": [
+        [],
+        0,
+        3,
+        ""
+      ],
+      "expected": {
+        "items": [
+          {
+            "id": "dismissed",
+            "kind": "unavailable",
+            "outcome": "unavailable",
+            "reason": [
+              {
+                "code": "timeout"
+              }
+            ],
+            "at": "2026-09-23T10:00:00.000Z",
+            "strength": "explicit",
+            "triggerIds": [
+              "e2"
+            ],
+            "thread": "chat:room",
+            "rules": [],
+            "threadTitle": "Room <title>",
+            "preview": "needle e2"
+          },
+          {
+            "id": "unavailable",
+            "kind": "unavailable",
+            "outcome": "unavailable",
+            "reason": [
+              {
+                "code": "timeout"
+              }
+            ],
+            "at": "2026-09-23T10:00:00.000Z",
+            "strength": "explicit",
+            "triggerIds": [
+              "e4"
+            ],
+            "thread": "chat:eval",
+            "rules": [],
+            "threadTitle": "needle e4",
+            "preview": "needle e4"
+          },
+          {
+            "id": "invalid-audit",
+            "kind": "ignore",
+            "outcome": "ignore",
+            "reason": [
+              {
+                "code": "explicitRouted"
+              }
+            ],
+            "at": "2026-09-23T10:00:00.000Z",
+            "strength": "explicit",
+            "triggerIds": [
+              "e2"
+            ],
+            "thread": "chat:room",
+            "rules": [],
+            "direction": {
+              "implementation_requested": true,
+              "target_basis": "given",
+              "requires_design_decision": false,
+              "evidence": "text"
+            },
+            "threadTitle": "Room <title>",
+            "preview": "needle e2"
+          }
+        ],
+        "next_offset": 3
+      }
+    },
+    {
+      "name": "decisions",
+      "args": [
+        [
+          "ignore"
+        ],
+        1,
+        2,
+        ""
+      ],
+      "expected": {
+        "items": [
+          {
+            "id": "would",
+            "kind": "ignore",
+            "outcome": "wouldAccept",
+            "reason": [
+              {
+                "code": "explicitRouted"
+              }
+            ],
+            "at": "2026-09-23T10:00:00.000Z",
+            "strength": "explicit",
+            "triggerIds": [
+              "e1"
+            ],
+            "thread": "chat:room",
+            "rules": [
+              {
+                "id": "copy",
+                "name": "Copy fixes",
+                "matched": true,
+                "reason": "Fits"
+              }
+            ],
+            "threadTitle": "Room <title>",
+            "preview": "needle e1"
+          }
+        ],
+        "next_offset": null
+      }
+    },
+    {
+      "name": "sources",
+      "args": [
+        {},
+        {}
+      ],
+      "expected": [
+        {
+          "id": "chat",
+          "title": {
+            "zh": "聊天",
+            "en": "Chat"
+          },
+          "installed": true,
+          "enabled": true,
+          "state": "starting",
+          "health": [
+            {
+              "name": "chat",
+              "state": "starting",
+              "detail": ""
+            },
+            {
+              "name": "history",
+              "state": "starting",
+              "detail": ""
+            }
+          ],
+          "stats": {
+            "received": 9,
+            "filtered": 2,
+            "lastAt": "2026-09-23T10:00:00.000Z"
+          },
+          "filtered": [
+            {
+              "id": "filtered",
+              "at": "2026-09-23T10:00:00.000Z",
+              "actor": {
+                "source": "chat",
+                "id": "alice",
+                "name": {
+                  "zh": "Alice Liu",
+                  "en": "Alice Liu"
+                }
+              },
+              "preview": "needle filtered",
+              "reason": {
+                "code": "source_disabled"
+              }
+            },
+            {
+              "id": "e1",
+              "at": "2026-09-23T10:00:00.000Z",
+              "actor": {
+                "source": "chat",
+                "id": "alice",
+                "name": {
+                  "zh": "Alice Liu",
+                  "en": "Alice Liu"
+                }
+              },
+              "preview": "needle e1",
+              "reason": {
+                "code": "not_a_member"
+              }
+            }
+          ],
+          "dropped": [
+            {
+              "id": "drop",
+              "kind": "reply",
+              "channel": {
+                "source": "chat",
+                "thread": "chat:room",
+                "address": {
+                  "trigger": "f1"
+                }
+              },
+              "preview": "Dropped",
+              "dropped": {
+                "at": "2026-09-23T12:00:00.000Z",
+                "reason": "channelGone"
+              },
+              "ticket": {
+                "id": "t1",
+                "title": "Fix needle"
+              },
+              "thread": "chat:room"
+            }
+          ]
+        },
+        {
+          "id": "ghost",
+          "title": {
+            "zh": "ghost",
+            "en": "ghost"
+          },
+          "installed": false,
+          "enabled": true,
+          "state": "missing",
+          "health": [],
+          "stats": {
+            "received": 0,
+            "filtered": 0,
+            "lastAt": ""
+          },
+          "filtered": [],
+          "dropped": []
+        }
+      ]
+    },
+    {
+      "name": "sources",
+      "args": [
+        {
+          "chat": {
+            "state": "ready",
+            "detail": ""
+          },
+          "history": {
+            "state": "error",
+            "detail": "read failed"
+          },
+          "relay": {
+            "state": "error",
+            "detail": "relay failed"
+          },
+          "sync:chat": {
+            "state": "error",
+            "detail": "sync failed"
+          },
+          "evals": {
+            "state": "error",
+            "detail": "unavailable"
+          }
+        },
+        {}
+      ],
+      "expected": [
+        {
+          "id": "chat",
+          "title": {
+            "zh": "聊天",
+            "en": "Chat"
+          },
+          "installed": true,
+          "enabled": true,
+          "state": "error",
+          "health": [
+            {
+              "name": "chat",
+              "state": "ready",
+              "detail": ""
+            },
+            {
+              "name": "history",
+              "state": "error",
+              "detail": "read failed"
+            }
+          ],
+          "stats": {
+            "received": 9,
+            "filtered": 2,
+            "lastAt": "2026-09-23T10:00:00.000Z"
+          },
+          "filtered": [
+            {
+              "id": "filtered",
+              "at": "2026-09-23T10:00:00.000Z",
+              "actor": {
+                "source": "chat",
+                "id": "alice",
+                "name": {
+                  "zh": "Alice Liu",
+                  "en": "Alice Liu"
+                }
+              },
+              "preview": "needle filtered",
+              "reason": {
+                "code": "source_disabled"
+              }
+            },
+            {
+              "id": "e1",
+              "at": "2026-09-23T10:00:00.000Z",
+              "actor": {
+                "source": "chat",
+                "id": "alice",
+                "name": {
+                  "zh": "Alice Liu",
+                  "en": "Alice Liu"
+                }
+              },
+              "preview": "needle e1",
+              "reason": {
+                "code": "not_a_member"
+              }
+            }
+          ],
+          "dropped": [
+            {
+              "id": "drop",
+              "kind": "reply",
+              "channel": {
+                "source": "chat",
+                "thread": "chat:room",
+                "address": {
+                  "trigger": "f1"
+                }
+              },
+              "preview": "Dropped",
+              "dropped": {
+                "at": "2026-09-23T12:00:00.000Z",
+                "reason": "channelGone"
+              },
+              "ticket": {
+                "id": "t1",
+                "title": "Fix needle"
+              },
+              "thread": "chat:room"
+            }
+          ]
+        },
+        {
+          "id": "ghost",
+          "title": {
+            "zh": "ghost",
+            "en": "ghost"
+          },
+          "installed": false,
+          "enabled": true,
+          "state": "missing",
+          "health": [],
+          "stats": {
+            "received": 0,
+            "filtered": 0,
+            "lastAt": ""
+          },
+          "filtered": [],
+          "dropped": []
+        }
+      ]
+    },
+    {
+      "name": "sources",
+      "args": [
+        {
+          "chat": {
+            "state": "paused",
+            "detail": "off",
+            "code": "sourceOff"
+          }
+        },
+        {}
+      ],
+      "expected": [
+        {
+          "id": "chat",
+          "title": {
+            "zh": "聊天",
+            "en": "Chat"
+          },
+          "installed": true,
+          "enabled": true,
+          "state": "starting",
+          "health": [
+            {
+              "name": "chat",
+              "state": "starting",
+              "detail": ""
+            },
+            {
+              "name": "history",
+              "state": "starting",
+              "detail": ""
+            }
+          ],
+          "stats": {
+            "received": 9,
+            "filtered": 2,
+            "lastAt": "2026-09-23T10:00:00.000Z"
+          },
+          "filtered": [
+            {
+              "id": "filtered",
+              "at": "2026-09-23T10:00:00.000Z",
+              "actor": {
+                "source": "chat",
+                "id": "alice",
+                "name": {
+                  "zh": "Alice Liu",
+                  "en": "Alice Liu"
+                }
+              },
+              "preview": "needle filtered",
+              "reason": {
+                "code": "source_disabled"
+              }
+            },
+            {
+              "id": "e1",
+              "at": "2026-09-23T10:00:00.000Z",
+              "actor": {
+                "source": "chat",
+                "id": "alice",
+                "name": {
+                  "zh": "Alice Liu",
+                  "en": "Alice Liu"
+                }
+              },
+              "preview": "needle e1",
+              "reason": {
+                "code": "not_a_member"
+              }
+            }
+          ],
+          "dropped": [
+            {
+              "id": "drop",
+              "kind": "reply",
+              "channel": {
+                "source": "chat",
+                "thread": "chat:room",
+                "address": {
+                  "trigger": "f1"
+                }
+              },
+              "preview": "Dropped",
+              "dropped": {
+                "at": "2026-09-23T12:00:00.000Z",
+                "reason": "channelGone"
+              },
+              "ticket": {
+                "id": "t1",
+                "title": "Fix needle"
+              },
+              "thread": "chat:room"
+            }
+          ]
+        },
+        {
+          "id": "ghost",
+          "title": {
+            "zh": "ghost",
+            "en": "ghost"
+          },
+          "installed": false,
+          "enabled": true,
+          "state": "missing",
+          "health": [],
+          "stats": {
+            "received": 0,
+            "filtered": 0,
+            "lastAt": ""
+          },
+          "filtered": [],
+          "dropped": []
+        }
+      ]
+    },
+    {
+      "name": "sources",
+      "args": [
+        {},
+        {
+          "problem": {
+            "place": "deployment",
+            "code": "stateDirUnset",
+            "values": {},
+            "detail": "not set"
+          }
+        }
+      ],
+      "expected": [
+        {
+          "id": "chat",
+          "title": {
+            "zh": "聊天",
+            "en": "Chat"
+          },
+          "installed": true,
+          "enabled": true,
+          "state": "setup",
+          "health": [
+            {
+              "name": "chat",
+              "state": "starting",
+              "detail": ""
+            },
+            {
+              "name": "history",
+              "state": "starting",
+              "detail": ""
+            }
+          ],
+          "stats": {
+            "received": 9,
+            "filtered": 2,
+            "lastAt": "2026-09-23T10:00:00.000Z"
+          },
+          "filtered": [
+            {
+              "id": "filtered",
+              "at": "2026-09-23T10:00:00.000Z",
+              "actor": {
+                "source": "chat",
+                "id": "alice",
+                "name": {
+                  "zh": "Alice Liu",
+                  "en": "Alice Liu"
+                }
+              },
+              "preview": "needle filtered",
+              "reason": {
+                "code": "source_disabled"
+              }
+            },
+            {
+              "id": "e1",
+              "at": "2026-09-23T10:00:00.000Z",
+              "actor": {
+                "source": "chat",
+                "id": "alice",
+                "name": {
+                  "zh": "Alice Liu",
+                  "en": "Alice Liu"
+                }
+              },
+              "preview": "needle e1",
+              "reason": {
+                "code": "not_a_member"
+              }
+            }
+          ],
+          "dropped": [
+            {
+              "id": "drop",
+              "kind": "reply",
+              "channel": {
+                "source": "chat",
+                "thread": "chat:room",
+                "address": {
+                  "trigger": "f1"
+                }
+              },
+              "preview": "Dropped",
+              "dropped": {
+                "at": "2026-09-23T12:00:00.000Z",
+                "reason": "channelGone"
+              },
+              "ticket": {
+                "id": "t1",
+                "title": "Fix needle"
+              },
+              "thread": "chat:room"
+            }
+          ]
+        },
+        {
+          "id": "ghost",
+          "title": {
+            "zh": "ghost",
+            "en": "ghost"
+          },
+          "installed": false,
+          "enabled": true,
+          "state": "missing",
+          "health": [],
+          "stats": {
+            "received": 0,
+            "filtered": 0,
+            "lastAt": ""
+          },
+          "filtered": [],
+          "dropped": []
+        }
+      ]
+    },
+    {
+      "name": "overview",
+      "args": [
+        {
+          "chat": {
+            "state": "ready",
+            "detail": ""
+          },
+          "history": {
+            "state": "error",
+            "detail": "read failed"
+          },
+          "relay": {
+            "state": "error",
+            "detail": "relay failed"
+          },
+          "sync:chat": {
+            "state": "error",
+            "detail": "sync failed"
+          },
+          "evals": {
+            "state": "error",
+            "detail": "unavailable"
+          }
+        },
+        "v1",
+        {
+          "running": 1,
+          "queued": 1
+        }
+      ],
+      "expected": {
+        "problems": [
+          {
+            "kind": "source-error",
+            "source": {
+              "id": "chat",
+              "title": {
+                "zh": "聊天",
+                "en": "Chat"
+              },
+              "health": {
+                "name": "history",
+                "state": "error",
+                "detail": "read failed"
+              }
+            }
+          },
+          {
+            "kind": "runtime-error",
+            "name": "relay",
+            "detail": "relay failed"
+          },
+          {
+            "kind": "eval-overdue",
+            "thread": {
+              "key": "chat:eval",
+              "source": "chat",
+              "title": "needle e4",
+              "stage": "evaluating",
+              "latest": {
+                "actor": {
+                  "source": "chat",
+                  "id": "alice",
+                  "name": {
+                    "zh": "Alice Liu",
+                    "en": "Alice Liu"
+                  }
+                },
+                "human": true,
+                "at": "2026-09-23T10:00:00.000Z",
+                "preview": "needle e4"
+              },
+              "lastAt": "2026-09-23T10:00:00.000Z",
+              "createdAt": "2026-09-23T10:00:00.000Z",
+              "subscriptions": 0,
+              "tickets": [],
+              "evaluating": {
+                "id": "ev1",
+                "strength": "explicit",
+                "triggers": 1,
+                "startedAt": "2026-09-23T10:00:00.000Z",
+                "deadline": "2026-09-23T10:02:00.000Z"
+              },
+              "pending": 0,
+              "facts": {}
+            }
+          }
+        ],
+        "person": [
+          {
+            "id": "t1",
+            "title": "Fix needle",
+            "state": "open",
+            "stage": "person",
+            "action": "blocked",
+            "note": {
+              "text": "Needs design",
+              "error": false
+            },
+            "actions": {
+              "retry": true,
+              "stop": true
+            },
+            "strength": "explicit",
+            "assignments": 1,
+            "inputs": 3,
+            "undelivered": 0,
+            "sessionId": "worker-t1",
+            "directory": "/srv/work/t1",
+            "summary": "Needs **design**\nMore",
+            "createdAt": "2026-09-23T10:00:00.000Z",
+            "updatedAt": "2026-09-23T10:00:00.000Z",
+            "threads": [
+              {
+                "key": "chat:room",
+                "source": "chat",
+                "title": "Room <title>",
+                "facts": {
+                  "room": {
+                    "value": "Team"
+                  }
+                }
+              },
+              {
+                "key": "chat:context",
+                "source": "chat",
+                "title": "chat:context",
+                "facts": {}
+              }
+            ],
+            "reply": {
+              "source": "chat",
+              "url": "https://example.invalid/message/f1",
+              "label": {
+                "zh": "对话",
+                "en": "Conversation"
+              }
+            }
+          }
+        ],
+        "executor": {
+          "running": 1,
+          "queued": 1,
+          "maxWorkers": 3,
+          "idle": 0
+        },
+        "flow": {
+          "received": 9,
+          "filtered": 2,
+          "triggers": 7,
+          "judged": 3,
+          "accepted": 1,
+          "evaluating": 1,
+          "dropped": 1
+        },
+        "policyVersion": "v1"
+      }
+    },
+    {
+      "name": "settings",
+      "args": [
+        {
+          "chat": {
+            "state": "ready",
+            "detail": ""
+          },
+          "history": {
+            "state": "error",
+            "detail": "read failed"
+          },
+          "relay": {
+            "state": "error",
+            "detail": "relay failed"
+          },
+          "sync:chat": {
+            "state": "error",
+            "detail": "sync failed"
+          },
+          "evals": {
+            "state": "error",
+            "detail": "unavailable"
+          }
+        },
+        {},
+        "/srv/state"
+      ],
+      "expected": {
+        "policyVersion": "d58d24c7afaa609a828406115bf7ee2b",
+        "blocks": {
+          "policy": {
+            "value": {
+              "rules": [
+                {
+                  "id": "copy",
+                  "name": "Copy fixes",
+                  "enabled": true,
+                  "instruction": "Fix copy"
+                }
+              ],
+              "sources": {
+                "chat": {
+                  "allowed": [
+                    {
+                      "id": "alice",
+                      "name": "Alice Liu"
+                    },
+                    {
+                      "id": "carol"
+                    }
+                  ],
+                  "admission": {},
+                  "bots": [
+                    {
+                      "id": "bot",
+                      "name": "Bot"
+                    }
+                  ]
+                }
+              }
+            },
+            "revision": 0
+          },
+          "eval": {
+            "value": {
+              "mode": "observe",
+              "timeoutSeconds": 120,
+              "model": null
+            },
+            "revision": 0
+          },
+          "executor": {
+            "value": {
+              "model": null,
+              "maxWorkers": 3,
+              "directory": "/srv/work",
+              "prepare": "npm ci",
+              "blockedCommands": [
+                "rm",
+                "curl"
+              ]
+            },
+            "revision": 0
+          }
+        },
+        "sources": [
+          {
+            "id": "chat",
+            "kind": "chat",
+            "title": {
+              "zh": "聊天",
+              "en": "Chat"
+            },
+            "description": {
+              "zh": "隔离来源",
+              "en": "Isolated source"
+            },
+            "installed": true,
+            "value": {
+              "enabled": true,
+              "config": {
+                "room": "new"
+              }
+            },
+            "revision": 0,
+            "restarts": [],
+            "fields": [
+              {
+                "key": "room",
+                "label": {
+                  "zh": "会话",
+                  "en": "Room"
+                },
+                "type": "text"
+              }
+            ],
+            "facts": {},
+            "labels": {
+              "room": "Team"
+            },
+            "policy": {
+              "fields": [
+                {
+                  "key": "allowed",
+                  "label": {
+                    "zh": "成员",
+                    "en": "Members"
+                  },
+                  "type": "rows",
+                  "columns": [
+                    {
+                      "key": "id",
+                      "type": "text",
+                      "label": {
+                        "zh": "标识",
+                        "en": "ID"
+                      }
+                    },
+                    {
+                      "key": "name",
+                      "type": "text",
+                      "label": {
+                        "zh": "名字",
+                        "en": "Name"
+                      },
+                      "optional": true
+                    }
+                  ]
+                }
+              ],
+              "explicit": {
+                "zh": "提及",
+                "en": "Mention"
+              }
+            }
+          },
+          {
+            "id": "ghost",
+            "kind": "ghost",
+            "title": {
+              "zh": "ghost",
+              "en": "ghost"
+            },
+            "description": {
+              "zh": "",
+              "en": ""
+            },
+            "installed": false,
+            "value": {
+              "enabled": true,
+              "config": {
+                "kept": "original"
+              }
+            },
+            "revision": 0,
+            "restarts": [],
+            "fields": [],
+            "facts": {},
+            "labels": {}
+          }
+        ],
+        "environment": {
+          "root": "/srv/work",
+          "variables": [
+            {
+              "owner": "executor",
+              "enabled": true,
+              "variables": [
+                {
+                  "key": "DSH_SUPERAGENT_DIR",
+                  "ticket": true,
+                  "description": {
+                    "zh": "这个工单的执行目录；执行器 Session 在其中工作",
+                    "en": "This ticket's directory; the executor Session works in it"
+                  }
+                },
+                {
+                  "key": "DSH_SUPERAGENT_NAME",
+                  "ticket": true,
+                  "description": {
+                    "zh": "工单的短名，也是执行目录的名字",
+                    "en": "The ticket's short name, also its directory's name"
+                  }
+                },
+                {
+                  "key": "DSH_SUPERAGENT_TICKET",
+                  "ticket": true,
+                  "description": {
+                    "zh": "工单 id",
+                    "en": "The ticket id"
+                  }
+                },
+                {
+                  "key": "DSH_SUPERAGENT_BLOCKED_COMMANDS",
+                  "description": {
+                    "zh": "这个执行环境禁止调用的命令，以空格分隔；不要运行它们",
+                    "en": "Commands blocked in this execution environment, separated by spaces; never run them"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "history",
+      "args": [],
+      "expected": {
+        "current": 3,
+        "policyVersion": "v1",
+        "items": [
+          {
+            "revision": 3,
+            "savedAt": "2026-09-23T12:00:00.000Z",
+            "source": "internal",
+            "policyVersion": "",
+            "policyChanged": false,
+            "notified": [],
+            "changes": [
+              {
+                "code": "sourceRowsRemoved",
+                "source": "chat",
+                "part": true,
+                "field": "allowed",
+                "items": [
+                  "Bob"
+                ]
+              },
+              {
+                "code": "resumed"
+              },
+              {
+                "code": "sourceEnabled",
+                "source": "chat"
+              }
+            ]
+          },
+          {
+            "revision": 2,
+            "savedAt": "2026-09-23T12:00:00.000Z",
+            "source": "internal",
+            "policyVersion": "",
+            "policyChanged": false,
+            "notified": [],
+            "changes": [
+              {
+                "code": "sourceRowsAdded",
+                "source": "chat",
+                "part": true,
+                "field": "allowed",
+                "items": [
+                  "Bob",
+                  "carol"
+                ]
+              },
+              {
+                "code": "sourceRowsChanged",
+                "source": "chat",
+                "part": true,
+                "field": "allowed",
+                "items": [
+                  "Alice Liu"
+                ]
+              },
+              {
+                "code": "paused"
+              },
+              {
+                "code": "executionDirectory",
+                "from": "",
+                "to": "/srv/work"
+              },
+              {
+                "code": "prepareCommand"
+              },
+              {
+                "code": "blockedCommands",
+                "from": "",
+                "to": "rm curl"
+              },
+              {
+                "code": "sourceDisabled",
+                "source": "chat"
+              },
+              {
+                "code": "sourceField",
+                "source": "chat",
+                "field": "room",
+                "from": "main",
+                "to": "new"
+              }
+            ]
+          },
+          {
+            "revision": 1,
+            "savedAt": "2026-09-23T12:00:00.000Z",
+            "source": "internal",
+            "policyVersion": "",
+            "policyChanged": false,
+            "notified": [],
+            "changes": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "dropped",
+      "args": [],
+      "expected": [
+        {
+          "id": "drop",
+          "kind": "reply",
+          "channel": {
+            "source": "chat",
+            "thread": "chat:room",
+            "address": {
+              "trigger": "f1"
+            }
+          },
+          "preview": "Dropped",
+          "dropped": {
+            "at": "2026-09-23T12:00:00.000Z",
+            "reason": "channelGone"
+          },
+          "ticket": {
+            "id": "t1",
+            "title": "Fix needle"
+          },
+          "thread": "chat:room"
+        }
+      ]
+    },
+    {
+      "name": "text",
+      "args": [
+        "<div>Hello <b>there</b></div> &lt;script&gt;alert(1)&lt;/script&gt; <!-- note --> ![shot](https://x/y.png) [Image: diagram]"
+      ],
+      "expected": {
+        "plain": "Hello there alert(1) [image] [image]",
+        "lines": "Hello there alert(1) [image] [image]",
+        "markdown": "Hello there alert(1)  [image] [image]",
+        "readable": "<div>Hello <b>there</b></div> &lt;script&gt;alert(1)&lt;/script&gt; <!-- note --> ![shot](https://x/y.png) [Image: diagram]",
+        "preview": "Hello there alert(1) [image] [image]"
+      }
+    },
+    {
+      "name": "text",
+      "args": [
+        "[the docs](https://example.com) and `code` &amp; more"
+      ],
+      "expected": {
+        "plain": "the docs and code & more",
+        "lines": "the docs and code & more",
+        "markdown": "[the docs](https://example.com) and `code` & more",
+        "readable": "[the docs](https://example.com) and `code` &amp; more",
+        "preview": "the docs and code & more"
+      }
+    },
+    {
+      "name": "text",
+      "args": [
+        "﻿# Heading\n\n- one\n* two\n\n\nlast "
+      ],
+      "expected": {
+        "plain": "# Heading one two last",
+        "lines": "# Heading\n• one\n• two\n\nlast",
+        "markdown": "# Heading\n\n- one\n* two\n\n\nlast",
+        "readable": "﻿# Heading\n\n- one\n* two\n\n\nlast ",
+        "preview": "# Heading one two last"
+      }
+    },
+    {
+      "name": "text",
+      "args": [
+        "Stats: {\"a\":3,\"items\":[{\"x\":\"yes\"},{\"x\":null}],\"ok\":true}"
+      ],
+      "expected": {
+        "plain": "Stats: {\"a\":3,\"items\":[{\"x\":\"yes\"},{\"x\":null}],\"ok\":true}",
+        "lines": "Stats: {\"a\":3,\"items\":[{\"x\":\"yes\"},{\"x\":null}],\"ok\":true}",
+        "markdown": "Stats: {\"a\":3,\"items\":[{\"x\":\"yes\"},{\"x\":null}],\"ok\":true}",
+        "readable": "Stats\na: 3\nitems:\n- yes\n- \nok: true",
+        "preview": "Stats a: 3 items: yes ok: true"
+      }
+    },
+    {
+      "name": "basis",
+      "args": [
+        {
+          "via": "bot",
+          "sender": "Bot",
+          "addressed": "mention",
+          "observation": {
+            "mode": "auto"
+          }
+        }
+      ],
+      "expected": {
+        "facts": [
+          {
+            "name": "sender",
+            "value": "Bot"
+          },
+          {
+            "name": "bot"
+          },
+          {
+            "name": "addressed",
+            "value": "mention"
+          },
+          {
+            "name": "mode",
+            "value": "auto"
+          }
+        ],
+        "legacy": false
+      }
+    },
+    {
+      "name": "basis",
+      "args": [
+        {
+          "via": "followup",
+          "authority": "legacy",
+          "rules": [
+            "copy",
+            "missing"
+          ]
+        }
+      ],
+      "expected": {
+        "facts": [
+          {
+            "name": "rules",
+            "value": [
+              {
+                "id": "copy",
+                "name": "Copy fixes"
+              },
+              {
+                "id": "missing",
+                "name": "missing"
+              }
+            ]
+          },
+          {
+            "name": "legacyAuthority",
+            "value": "legacy"
+          }
+        ],
+        "legacy": true
+      }
+    },
+    {
+      "name": "basis",
+      "args": [
+        {
+          "via": "admission",
+          "cell": "listedUnaddressed",
+          "observation": {
+            "mode": "suggest"
+          },
+          "addressed": "direct"
+        }
+      ],
+      "expected": {
+        "facts": [
+          {
+            "name": "addressed",
+            "value": "direct"
+          },
+          {
+            "name": "admission",
+            "value": "listedUnaddressed"
+          },
+          {
+            "name": "observation"
+          },
+          {
+            "name": "mode",
+            "value": "suggest"
+          }
+        ],
+        "legacy": false
+      }
+    }
+  ]
+}

@@ -47,17 +47,29 @@ class SourceLayout:
             "com/mindtravel/reduction/card/export-routes.json"
 
     @property
+    def card_source(self):
+        return "app/desktop-host/card" if self.standard else self.windows + "/card"
+
+    @property
     def recovery_source(self):
-        return self.windows + ("/src/host/WindowsLibraryRecovery.kt" if self.standard else
+        return self.windows + ("/platform-src/WindowsLibraryRecovery.kt" if self.standard else
                                "/src/main/kotlin/com/mindtravel/reduction/desktop/WindowsLibraryRecovery.kt")
 
     def recorded_recovery_source(self, records):
         """Choose the exact helper named by the JAR, never by checkout file existence."""
         allowed = {self.recovery_source}
         if self.standard:
-            allowed.add(self.windows + "/src/WindowsLibraryRecovery.kt")
+            allowed.update({
+                "app/desktop-host/src/host/LibraryRecovery.kt",
+                self.windows + "/src/host/WindowsLibraryRecovery.kt",
+                self.windows + "/src/WindowsLibraryRecovery.kt",
+            })
         supported = {layout.recovery_source for layout in (STANDARD, GROUPED, LEGACY)}
-        supported.add(STANDARD.windows + "/src/WindowsLibraryRecovery.kt")
+        supported.update({
+            "app/desktop-host/src/host/LibraryRecovery.kt",
+            STANDARD.windows + "/src/host/WindowsLibraryRecovery.kt",
+            STANDARD.windows + "/src/WindowsLibraryRecovery.kt",
+        })
         helpers = [name for name in records if name in supported]
         if len(helpers) != 1 or helpers[0] not in allowed:
             raise ValueError("Desktop manifest must identify exactly one recovery helper for " + self.name)

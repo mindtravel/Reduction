@@ -27,8 +27,8 @@ export function createWorkspaceClient(desktop) {
     }
   });
 
-  function api(action, args = {}) {
-    if (desktop) return post('/chief/' + action, args);
+  function request(action, args = {}) {
+    if (desktop) return Promise.resolve(window.reductionDesktopPaint).then(() => post('/chief/' + action, args));
     return new Promise((resolve, reject) => {
       const id = crypto.randomUUID();
       const timer = setTimeout(() => {
@@ -46,8 +46,17 @@ export function createWorkspaceClient(desktop) {
     });
   }
 
+  async function api(action, args = {}) {
+    const result = await request(action, args);
+    if (action === 'directory' && result?.protocol === 'superagent-workspace-v1') {
+      return result.workspaces.map(row => ({...row, id:row.project, bound:Boolean(row.scope), protocol:result.protocol}));
+    }
+    return result;
+  }
+
   function workspaceArgs(binding, args = {}) {
-    return desktop ? { ...args, project: binding.id } : { ...args, project: binding.id, scope: binding.scope };
+    return desktop && binding.protocol !== 'superagent-workspace-v1' ? { ...args, project: binding.id } :
+      { ...args, project: binding.id, scope: binding.scope };
   }
 
   async function record(binding, key) {

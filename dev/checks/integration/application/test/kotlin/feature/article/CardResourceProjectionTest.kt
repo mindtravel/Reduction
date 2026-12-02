@@ -1,9 +1,11 @@
 package com.mindtravel.reduction.feature.article
 
+import com.mindtravel.reduction.cards.privacy.PublicCardPrivacy
+
 import com.mindtravel.reduction.card.CardArchive
 import com.mindtravel.reduction.card.CardComponentBridge
-import com.mindtravel.reduction.core.card.publicExportSnapshot
-import com.mindtravel.reduction.feature.chat.data.CardRepository
+import com.mindtravel.reduction.cards.privacy.publicExportSnapshot
+import com.mindtravel.reduction.cards.library.CardRepository
 import com.mindtravel.reduction.feature.chat.data.testCards
 import org.json.JSONObject
 import org.jsoup.Jsoup

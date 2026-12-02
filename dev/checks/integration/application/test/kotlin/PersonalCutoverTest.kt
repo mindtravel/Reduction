@@ -1,6 +1,6 @@
 package com.mindtravel.reduction
 
-import com.mindtravel.reduction.core.card.openPersonalLibrary
+import com.mindtravel.reduction.cards.library.openPersonalLibrary
 import com.mindtravel.reduction.core.journal.JdbcLedger
 import com.mindtravel.reduction.personal.*
 import java.io.File

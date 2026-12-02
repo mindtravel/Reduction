@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.model.adapters.chat
 
 import com.mindtravel.reduction.core.arrayOrEmpty
 import com.mindtravel.reduction.core.objectOrNull

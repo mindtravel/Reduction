@@ -1,7 +1,13 @@
 package com.mindtravel.reduction.model.chat
 
+import com.mindtravel.reduction.logging.adapter.span
+
+import com.mindtravel.reduction.model.adapters.chat.DeepSeekModelSession
+import com.mindtravel.reduction.model.adapters.chat.DiagnosticModelData
+import com.mindtravel.reduction.model.adapters.chat.GptDotModelSession
+
 import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.model.DeepSeekHttp
+import com.mindtravel.reduction.model.adapters.DeepSeekHttp
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -141,8 +147,8 @@ class ModelSessionStateTest {
         assertEquals(ModelFailureKind.INCOMPLETE, failure.kind)
         assertEquals(1, failure.suppressed.size)
         assertEquals(1, releases)
-        dot.close()
-        assertEquals(1, releases)
+        assertEquals(ModelFailureKind.CLEANUP_FAILED, assertThrows(ModelFailure::class.java) { dot.close() }.kind)
+        assertEquals(2, releases)
     }
 
     @Test fun opaqueContinuationIsOmittedFromPairedWireDiagnostics() {
@@ -151,7 +157,7 @@ class ModelSessionStateTest {
             .put("continuation", JSONObject().put("provider", value.binding.provider)
                 .put("model", value.binding.model).put("payload", value.payload)))
         com.mindtravel.reduction.diagnostics.DiagnosticLog(temporary.newFolder()).use { log ->
-            val safe = DiagnosticModelData.visible(log.context("fixture", "model"), packet) as JSONObject
+            val safe = DiagnosticModelData.visible(log.span("fixture", "model"), packet) as JSONObject
             assertEquals("visible answer", safe.getJSONObject("message").getString("content"))
             assertFalse(safe.toString().contains("private-state"))
             assertEquals("hidden_reasoning", safe.getJSONObject("message").getJSONObject("continuation").getString("diagnosticOmission"))
@@ -270,7 +276,7 @@ class ModelSessionStateTest {
         }
     }
 
-    @Test fun failedToolFreeLeaseReleasePreventsFurtherSamplingWithoutAnotherRelease() {
+    @Test fun failedToolFreeLeaseReleasePreventsSamplingAndOnlyExplicitCloseRetriesRelease() {
         var models = 0
         var releases = 0
         val dot = GptDotModelSession(ModelBinding("gpt-dot", "fixture", "dot-config"), { bytes, _, _ ->
@@ -291,8 +297,8 @@ class ModelSessionStateTest {
         }
         assertEquals(1, models)
         assertEquals(1, releases)
-        dot.close(); dot.close()
-        assertEquals(1, releases)
+        repeat(2) { assertEquals(ModelFailureKind.CLEANUP_FAILED, assertThrows(ModelFailure::class.java) { dot.close() }.kind) }
+        assertEquals(3, releases)
         assertEquals(ModelFailureKind.CLOSED, assertThrows(ModelFailure::class.java) { dot.negotiate(input) }.kind)
     }
 }

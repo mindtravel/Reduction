@@ -2,6 +2,10 @@
 
 中文 · [English](html-components.en.md)
 
+编辑表格时，先从 `blocks:true` 取得 `revision`、`tableRef` 和各格当前文本，再用 `table.cell.replace` 或 `table.cells.replace` 提交。收到 `reconcile_write` 时按返回的操作编号调用只读的 `table.reconcile`。[表格协议和回执示例](../../../../../plugin/standard/cards/format/component-operations.md#表格组件协议)
+
+编辑器的「选区」支持拖选、Shift 连选、方向键、合并、取消合并和清空。多个非空格合并时需确认结果文本，再按原编辑流程保存卡片。
+
 ## 协议的三个部分
 
 从一个附件到各格式交付物的实际路径、匹配优先级和设备支持范围见[由生产规则生成的 CARD 路径图](../../../../../plugin/standard/cards/format/routes.md)。
@@ -86,16 +90,17 @@ Markdown 仅用于导入和导出。旧正文经共享 CardDocument 转成 CARD 
 
 ## 桌面 AI 入口
 
-`card` 接收卡名和可选的 `do` 对象。省略 do 返回简短目录。每次只表达一个意图，共用普通卡片的锁和自动保存冲突检查。
+`card` 接收卡片 ID 或完整卡名，以及可选的 `do` 对象。省略 `do` 返回完整正文及版本。用 `{"blocks":true}` 读取组件的 `ref` 和 `tag`，用 `{"help":true}` 查看当前授权下的参数说明。一次提交一种操作，共用普通卡片的锁和自动保存冲突检查。
 
 | 意图 | do 示例 |
 | --- | --- |
-| 追加标题或段落 | `{"text":"我的判断","style":"h2"}`，普通段落可省略 style |
+| 追加标题或段落 | `{"text":"我的判断","style":"h2"}` 写成二级标题，三级标题用 `h3`。`text` 是纯文本，井号按原样保存，省略 `style` 写成段落。写入后用 `blocks` 核对 `tag` |
 | 引用原文 | `{"quote":"逐字引文","source":"https://example.org/document"}`，显示可点击的来源域名，Markdown 保留原文和完整链接 |
 | 添加时间轴 | `{"timeline":[["周五","提出想法"],["次日","完成原型"]]}`；按输入顺序显示，允许同一时间多个事件 |
 | 添加表格或图 | `{"rows":[["订阅",80],["其他",20]],"caption":"收入","view":"share"}`，可选 columns |
 | 更新已有内容 | `{"row":"订阅","text":"25"}`；多列表格指定 column，重名行可指定 table |
 | 改文字或切图 | `{"target":"原句","text":"新句"}` 或 `{"target":"收入","view":"bar"}` |
+| 改变已有组件类型 | 读取 `{"source":true}`，再用 `{"replace":"完整正文","revision":"读到的版本"}` 提交。使用 `ref` 或 `target` 改字时会保留原有组件类型 |
 | 插入链接 | `{"url":"/home/mindtravel/Reduction/docs/dev/maintenance/HANDOFF.md","text":"交接文档"}` |
 | 挂原件、插入媒体 | `{"attach":"绝对路径"}`，或 `{"media":"绝对路径或已挂文件名","caption":"图注"}` |
 | 查看附件、读取、导出 | `{"attachments":true}`、`{"read":"报告.csv"}`、`{"export":"pdf"}` |
@@ -106,9 +111,9 @@ Markdown 仅用于导入和导出。旧正文经共享 CardDocument 转成 CARD 
 
 独立浏览器渲染器位于 `plugin/standard/ui/assets/plugins/card/`。它接收 CARD 正文和附件解析函数，在隔离页面中渲染正文、源码块、表格、图表与媒体。应用适配器 `plugin/standard/cards/ui/render/components/index.js` 接入当前皮肤、字号和复制操作。编辑表格时只更新受影响的组件；卡片导航、草稿和保存由宿主处理。构建与独立调用方式见[渲染器说明](../../../../../plugin/standard/cards/format/renderer.md)。
 
-在报销卡上把「打车」从 86 改为 68，手机和电脑调用同一个内置基础插件 CARD。[`:plugin:standard:cards:format`](../../../../../plugin/standard/cards/format) 负责正文导入、组件目录、按行列或引用修改正文，以及标注。操作接收正文并返回结果，宿主按原有权限和修订提交。工作区 AI 仍通过桌面的受权工具调用插件。桌面附件读取和格式转换使用 `platform/windows/card/files.py`，浏览器渲染使用 `platform/windows/card/render/export.mjs`。
+在报销卡上把「打车」从 86 改为 68，手机和电脑调用同一个内置基础插件 CARD。[`:plugin:standard:cards:format`](../../../../../plugin/standard/cards/format) 负责正文导入、组件目录、按行列或引用修改正文，以及标注。操作接收正文并返回结果，宿主按原有权限和修订提交。工作区 AI 仍通过桌面的受权工具调用插件。桌面附件读取和格式转换使用 `app/desktop-host/card/files.py`，浏览器渲染使用 `app/desktop-host/card/render/export.mjs`。
 
-Markdown 的组件转换层位于 `platform/windows/card/markdown_export.py`。时间轴输出有序列表，图表输出标题和数据表，音视频输出文件链接和图注，附件按清单打包。该路径无需启动浏览器。
+Markdown 的组件转换层位于 `app/desktop-host/card/markdown_export.py`。时间轴输出有序列表，图表输出标题和数据表，音视频输出文件链接和图注，附件按清单打包。该路径无需启动浏览器。
 
 ## 桌面目录挂载与导入
 
@@ -124,7 +129,7 @@ Markdown 的组件转换层位于 `platform/windows/card/markdown_export.py`。�
 <p>今天完成了首轮测试。<span data-card-privacy="note">下次记得换耳机。</span></p>
 ```
 
-给 Reduction 的 staff 只需传 `{"card":"卡片全名","do":{"note":"下次记得换耳机。"}}`。选择原卡里唯一的一段单行文字，保留原文和标点。使用 `{"share":true}` 生成只读 HTML 分享页。独立运行 `python3 platform/windows/card/privacy.py 日报.md 分享稿.md 作者复核.json` 也使用同一规则，清单只交给作者。发布由作者手动触发。
+给 Reduction 的 staff 只需传 `{"card":"卡片全名","do":{"note":"下次记得换耳机。"}}`。选择原卡里唯一的一段单行文字，保留原文和标点。使用 `{"share":true}` 生成只读 HTML 分享页。独立运行 `python3 app/desktop-host/card/privacy.py 日报.md 分享稿.md 作者复核.json` 也使用同一规则，清单只交给作者。发布由作者手动触发。
 
 导入 Markdown 文件正文使用 `{"card":"目录/新卡","do":{"importMarkdown":"报告.md"}}`。宿主检查挂载目录权限并拒绝覆盖同名卡。
 

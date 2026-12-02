@@ -1,22 +1,28 @@
 package com.mindtravel.reduction.feature.sync
 
+import com.mindtravel.reduction.model.adapters.chat.DiagnosticModelData
+import com.mindtravel.reduction.runtime.chat.model.ChatGateway
+import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.chat.model.PairedApiModel
+import com.mindtravel.reduction.runtime.chat.model.PairedModelRole
+
 import com.mindtravel.reduction.core.ApiException
 import com.mindtravel.reduction.core.CancelSignal
 import com.mindtravel.reduction.core.journal.JdbcLedger
 import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.core.settings.ModelApi
-import com.mindtravel.reduction.core.settings.RoleModelProfile
-import com.mindtravel.reduction.core.settings.RoleModels
-import com.mindtravel.reduction.feature.chat.model.ChatCallbacks
-import com.mindtravel.reduction.feature.chat.model.ChatSession
-import com.mindtravel.reduction.feature.chat.model.tools.ToolRegistry
+import com.mindtravel.reduction.core.model.settings.ModelApi
+import com.mindtravel.reduction.core.model.settings.RoleModelProfile
+import com.mindtravel.reduction.core.model.settings.RoleModels
+import com.mindtravel.reduction.runtime.chat.ChatCallbacks
+import com.mindtravel.reduction.runtime.chat.ChatSession
+import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.hardware.pc.PcGateway
 import com.mindtravel.reduction.hardware.pc.PcInfo
 import com.mindtravel.reduction.hardware.pc.PcProfile
 import com.mindtravel.reduction.hardware.pc.PcTransportException
 import com.mindtravel.reduction.hardware.pc.PcTransportPhase
 import com.mindtravel.reduction.model.chat.*
-import com.mindtravel.reduction.personal.BlobHash
+import com.mindtravel.reduction.runtime.materials.BlobHash
 import com.mindtravel.reduction.personal.LibraryId
 import com.mindtravel.reduction.personal.PersonalStore
 import com.mindtravel.reduction.personal.SealedPersonalExchange

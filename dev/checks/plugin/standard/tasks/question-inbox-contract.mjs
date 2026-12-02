@@ -102,7 +102,7 @@ async function setup(id,{desktop=false,width=390,height=844,skin='letter-paper',
   await page.goto(preview.origin+'/?capture=1',{waitUntil:'networkidle0'});
   if(desktop) {
     // The Windows HTTP resource handler adds this production stylesheet to the assembled page on the desktop host.
-    const css=await fs.readFile(new URL('../../../../../platform/windows/resources/desktop.css',import.meta.url));
+    const css=await fs.readFile(new URL('../../../../../app/desktop-host/resources/desktop.css',import.meta.url));
     await page.addStyleTag({content:css.toString('utf8')});
     report.assets['desktop.css']=createHash('sha256').update(css).digest('hex');
   }

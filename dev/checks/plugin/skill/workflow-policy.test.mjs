@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-const policy=new URL('../../../../plugin/skill/resources/workflow/',import.meta.url);
+const policy=new URL('../../../../runtime/permissions/resources/workflow/',import.meta.url);
 const repository=new URL('../../../../',import.meta.url);
 const sourceManifest=JSON.parse(readFileSync(new URL('plugin/skill/prompt-pack.json',repository),'utf8'));
 const prompts=new Map(sourceManifest.workflowPrompts.map(entry=>[entry.name,new URL(entry.source,repository)]));
@@ -10,7 +10,7 @@ const skills=new URL('../../../../plugin/skill/',import.meta.url);
 test('packaged role capabilities match the intended trust boundaries',()=>{
   const roles=JSON.parse(readFileSync(new URL('tools.json',policy),'utf8'));
   assert.deepEqual(roles.assistant,['delegate_task']);
-  assert.deepEqual(roles.chief,[]);
+  assert.deepEqual(roles.chief,['web_search']);
   assert.deepEqual(roles.staff,['web_search','github_repository','calculator','arxiv_pdf','alphaxiv_discover']);
   assert.deepEqual(roles.windowsCodexStaff,['zhihu_cli']);
   assert.deepEqual(roles.windowsApiStaff,['powershell','zhihu_cli']);

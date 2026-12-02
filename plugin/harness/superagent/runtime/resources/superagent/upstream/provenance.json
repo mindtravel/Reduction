@@ -1,0 +1,158 @@
+{
+  "upstream": "deepseek-ai/dsh-superagent-prototype",
+  "commit": "8c32a9dc5d72c033816c6a8110b37f40cf94fba4",
+  "archiveSha256": "86b85ab27de52998833b38e5cbe9489cf2dd5e43cdd610a60547edf5ea9fc4d1",
+  "license": "MIT",
+  "files": [
+    {
+      "path": "prompts/worker.md",
+      "sha256": "3c6e02fbd2050bb17d4adf644909acc9903b603bfc7248d46df5ef0aa9ef846e",
+      "bytes": 996,
+      "resource": true
+    },
+    {
+      "path": "prompts/work.md",
+      "sha256": "b36fbc7ed4cf2d6f91ef2981a31fd5a70e11e2f3304afb921ab94ba135c69a2e",
+      "bytes": 5885,
+      "resource": true
+    },
+    {
+      "path": "skills/dsh-superagent-github/SKILL.md",
+      "sha256": "5081401e53813652f0afa3d73651147e0e7620577360f57cc43dd1c74fb41507",
+      "bytes": 2949,
+      "resource": true
+    },
+    {
+      "path": "prompts/team/scope.md",
+      "sha256": "46cb796cabdb960373cf213c43b5e35bd8954ec3072e20350c4904a4dc231425",
+      "bytes": 2289,
+      "resource": true
+    },
+    {
+      "path": "prompts/team/delivery.md",
+      "sha256": "aff7c953ce8dfc6e6838f843a5980b4d7c844a517e2d05f89560e8984a9bf55d",
+      "bytes": 4104,
+      "resource": true
+    },
+    {
+      "path": "prompts/team/communication.md",
+      "sha256": "af77247e0c757bc136f77fae23be79a887b4d250bbf86579bb9a1a44da833653",
+      "bytes": 9629,
+      "resource": true
+    },
+    {
+      "path": "prompts/subscriptions.md",
+      "sha256": "9e5bc9920a508eabc29bba4d2d63b3d46bccf70562389a2ff694b1b9feb578b1",
+      "bytes": 1930,
+      "resource": true
+    },
+    {
+      "path": "prompts/shared.md",
+      "sha256": "c14dbc2c8176271e7165a4c0dca14dd608134c0e5a5c6eb7274d71db571e4d02",
+      "bytes": 840,
+      "resource": true
+    },
+    {
+      "path": "prompts/replies.md",
+      "sha256": "d570755d3959d061b13223441c4ce8a5c23ffefccf3427ab852bf3c5267b33e4",
+      "bytes": 4071,
+      "resource": true
+    },
+    {
+      "path": "prompts/orchestrator.md",
+      "sha256": "0d3a2eda1156ebbc841987f22cd930a16934defef96e8a6eff5210b8eee0edf9",
+      "bytes": 1021,
+      "resource": true
+    },
+    {
+      "path": "prompts/handoff.md",
+      "sha256": "19af7408d146d5a03ff81f155a5582acccd008f608692bcdd4babe8ffb3b6a41",
+      "bytes": 767,
+      "resource": true
+    },
+    {
+      "path": "prompts/handoff-worker.md",
+      "sha256": "ff68068b528ae8f0140965d73f24af6be8e3462506aae40efbc4e054becf7f94",
+      "bytes": 1019,
+      "resource": true
+    },
+    {
+      "path": "prompts/handoff-orchestrator.md",
+      "sha256": "6b283162d4fbc7274a8b17815fdc62ed57eff314d35a60031e90561805ca3282",
+      "bytes": 439,
+      "resource": true
+    },
+    {
+      "path": "prompts/dispatch.md",
+      "sha256": "c34fce83efd114cb5bb725673f1249f092b4e57205cac7cdc45d51160d94ec2a",
+      "bytes": 6814,
+      "resource": true
+    },
+    {
+      "path": "prompts/cli.md",
+      "sha256": "a47ab1126c241ede5383de358d1421279791d582c722547f1b542154ad3fd51e",
+      "bytes": 1597,
+      "resource": true
+    },
+    {
+      "path": "prompts/admission.md",
+      "sha256": "cdd96f7626a89d5709377c178aa732cf6c247f5b371a07539975a4713c4c52b0",
+      "bytes": 8452,
+      "resource": true
+    },
+    {
+      "path": "skills/dsh-superagent-feishu/SKILL.md",
+      "sha256": "5cd538eef17f39d3a7c8beb0ff12ab2fff6e405139e59e8667009fd16ebd23c8",
+      "bytes": 2376,
+      "resource": true
+    },
+    {
+      "path": "LICENSE",
+      "sha256": "6d66f91815b720e18cfb2b3552043a0359236aec9a1a6917787900546f6ce550",
+      "bytes": 1078,
+      "resource": true
+    },
+    {
+      "path": "src/app/prompts.ts",
+      "sha256": "fd22f1b1e7c1571f2eae4299995a13cc0b04cb212e18ef23e9b27ed28a1a1de6",
+      "bytes": 19438,
+      "resource": false
+    },
+    {
+      "path": "src/app/context.ts",
+      "sha256": "7442ebc5acc1267fc801665e36351e13a91d0bb97c2674b045330b5b8bb6d2cd",
+      "bytes": 2285,
+      "resource": false
+    },
+    {
+      "path": "src/app/skill-files.ts",
+      "sha256": "c95a1bb606bb9c7d932c807c4a9597ed7e0f8a02dbb1e16adb4133c0f1bfccf1",
+      "bytes": 1724,
+      "resource": false
+    },
+    {
+      "path": "src/app/versions.ts",
+      "sha256": "9ed9929bc48fff940457f4494f266c1e5b8f83dc8f993e9c2ba622c0eb89a32f",
+      "bytes": 1900,
+      "resource": false
+    },
+    {
+      "path": "src/app/execution-environment.ts",
+      "sha256": "82aae39bd65141df80f6a85991e35d05c9f0dfc748be88f78b7520ce97883b3f",
+      "bytes": 3935,
+      "resource": false
+    },
+    {
+      "path": "src/kv.ts",
+      "sha256": "c6dd38e1ef7b19ae5a0440e11c4a713103a318e0df3fc2fc3b12cbd9a8f4eea7",
+      "bytes": 4413,
+      "resource": false
+    },
+    {
+      "path": "tests/prompts.spec.ts",
+      "sha256": "5c9e26761d1fde35f7153a3fb95e89f72ab69e5eb97c52413f53838210ef4f40",
+      "bytes": 18045,
+      "resource": false
+    }
+  ]
+}

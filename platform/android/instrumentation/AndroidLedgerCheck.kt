@@ -2,7 +2,7 @@ package com.mindtravel.reduction
 
 import android.content.Context
 import com.mindtravel.reduction.app.openAndroidAgentLedger
-import com.mindtravel.reduction.feature.chat.model.tools.AgentRuns
+import com.mindtravel.reduction.legacy.core.tools.AgentRuns
 import java.io.File
 import java.nio.file.Files
 

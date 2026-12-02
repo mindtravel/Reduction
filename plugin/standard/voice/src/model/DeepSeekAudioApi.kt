@@ -1,13 +1,13 @@
-package com.mindtravel.reduction.model.voice
+package com.mindtravel.reduction.standard.voice.model
 
 import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.diagnostics.Logs
 import com.mindtravel.reduction.core.audio.AudioGateway
-import com.mindtravel.reduction.model.DeepSeekHttp
-import com.mindtravel.reduction.hardware.audio.asrWavParts
+import com.mindtravel.reduction.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.standard.voice.audio.asrWavParts
 import org.json.JSONObject
 
-class DeepSeekAudioApi(private val http: DeepSeekHttp) : AudioGateway {
+class DeepSeekAudioApi(private val http: DeepSeekHttp, private val beforeSend: () -> Unit = {}) : AudioGateway {
 
     override fun transcribe(apiKey: String, wav: ByteArray): String {
         val transcript = StringBuilder()
@@ -22,6 +22,7 @@ class DeepSeekAudioApi(private val http: DeepSeekHttp) : AudioGateway {
     }
 
     private fun recognize(apiKey: String, wav: ByteArray): String {
+        beforeSend()
         val response = http.postMultipart(
             path = "/v1/tools/asr",
             apiKey = apiKey,
@@ -44,6 +45,7 @@ class DeepSeekAudioApi(private val http: DeepSeekHttp) : AudioGateway {
             put("filter_markdown", true)
         }
         Logs.add("TTS request chars=${text.length} voice=$voice")
+        beforeSend()
         val bytes = http.postBytes("/v1/tools/tts", apiKey, body)
         Logs.add("TTS response bytes=${bytes.size}")
         return bytes

@@ -1,5 +1,8 @@
 package com.mindtravel.reduction.feature.chat.model.tools
 
+import com.mindtravel.reduction.standard.chat.tools.AssistantTools
+
+import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.core.tool.ChatTool
 import com.mindtravel.reduction.core.tool.ToolExecution
 import com.mindtravel.reduction.model.chat.ToolParam

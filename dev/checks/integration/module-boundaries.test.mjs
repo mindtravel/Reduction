@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {classReferences,verifyReport} from './module-boundaries.mjs';
+import {classReferences,hardcodedSettings,verifyReport,verifySourceLayout} from './module-boundaries.mjs';
 
 function bytecode(name,references=[]) {
   const pool=[], entries=[];
@@ -21,21 +21,23 @@ function fixture(t) {
   const modules=declarations.map(([id,directory,type])=>{
     const source=path.join(root,directory,'src/main/kotlin'),classes=path.join(root,directory,'build/classes/main');
     fs.mkdirSync(source,{recursive:true});fs.mkdirSync(classes,{recursive:true});
-    fs.writeFileSync(path.join(source,'Entry.kt'),'package fixture\nclass Entry\n');
+    fs.writeFileSync(path.join(source,'Entry.kt'),'package '+type.split('/')[0]+'\nclass Entry\n');
     fs.writeFileSync(path.join(classes,'Entry.class'),bytecode(type));
     return {id,directory:path.join(root,directory),sourceRoots:[source],classDirectories:[classes],
       configurations:[{name:'compileClasspath',projects:id===':runtime:api'?[':logging:diagnostics']:[':runtime:api',':logging:diagnostics'],libraries:['org.jetbrains.kotlin:kotlin-stdlib','org.json:json']}]};
   });
-  const applicationClasses=path.join(root,'runtime/assembly/build/classes/main');
+  const applicationClasses=path.join(root,'app/assembly/build/classes/main');
   fs.mkdirSync(applicationClasses,{recursive:true});
   fs.writeFileSync(path.join(applicationClasses,'Composition.class'),bytecode('app/Composition',['core/Contract','model/Adapter','harness/Loop']));
-  modules.push({id:':runtime:assembly',directory:path.join(root,'runtime/assembly'),sourceRoots:[path.join(root,'runtime/assembly/src/main/kotlin'),path.join(root,'runtime/assembly/src/main/kotlin')],classDirectories:[applicationClasses],configurations:[]});
+  modules.push({id:':app:assembly',directory:path.join(root,'app/assembly'),sourceRoots:[path.join(root,'app/assembly/src/main/kotlin'),path.join(root,'app/assembly/src/main/kotlin')],classDirectories:[applicationClasses],configurations:[]});
   const sourceOwners=modules.map(row=>({id:row.id,directory:row.directory,
-    sourceFiles:row.id===':runtime:assembly'?[]:[path.join(row.sourceRoots[0],'Entry.kt')]}));
+    sourceFiles:row.id===':app:assembly'?[]:[path.join(row.sourceRoots[0],'Entry.kt')]}));
   return {schema:1,repository:root,modules,sourceOwners};
 }
 
-function sourceOwner(report,id,directory,name='Contract',pkg='com.mindtravel.reduction.boundaryfixture',relative='src/Contract.kt') {
+function sourceOwner(report,id,directory,name='Contract',
+    pkg='com.mindtravel.reduction.boundaryfixture.'+id.slice(1).replaceAll(':','.').replaceAll('-','_'),
+    relative=[':platform:windows',':platform:wsl'].includes(id) ? 'platform-src/Contract.kt' : 'src/Contract.kt') {
   const ownerDirectory=path.join(report.repository,directory),source=path.join(ownerDirectory,relative);
   fs.mkdirSync(path.dirname(source),{recursive:true});
   fs.writeFileSync(source,'package '+pkg+'\nclass '+name+'\n');
@@ -53,7 +55,7 @@ test('independent core, model and harness outputs satisfy the declared productio
 });
 test('resolved reverse project and HTTP library dependencies fail before class inspection',t=>{
   for(const owner of [':plugin:model:adapters',':runtime:lifecycle',':runtime:api']) {
-    const report=fixture(t);report.modules.find(row=>row.id===owner).configurations[0].projects.push(':runtime:assembly');
+    const report=fixture(t);report.modules.find(row=>row.id===owner).configurations[0].projects.push(':app:assembly');
     assert.throws(()=>verifyReport(report),/BM01.*forbidden project/);
   }
   const report=fixture(t);report.modules[2].configurations[0].libraries.push('com.squareup.okhttp3:okhttp');
@@ -66,15 +68,15 @@ test('model and harness cannot depend on one another through a transitive config
   }
 });
 test('compiler source injection cannot disguise module ownership',t=>{
-  const report=fixture(t);report.modules[1].sourceRoots.push(path.join(report.repository,'runtime/assembly/src/main/kotlin'));
+  const report=fixture(t);report.modules[1].sourceRoots.push(path.join(report.repository,'app/assembly/src/main/kotlin'));
   assert.throws(()=>verifyReport(report),/BM02.*source root/);
   const mixed=fixture(t);mixed.modules[3].sourceRoots.push(path.join(mixed.repository,'runtime/lifecycle/src/main/kotlin'));
   assert.throws(()=>verifyReport(mixed),/BM02.*mixes plugin/);
-  const linked=fixture(t);linked.modules[1].sourceFiles=[path.join(linked.repository,'runtime/assembly/src/main/kotlin/Host.kt')];
+  const linked=fixture(t);linked.modules[1].sourceFiles=[path.join(linked.repository,'app/assembly/src/main/kotlin/Host.kt')];
   assert.throws(()=>verifyReport(linked),/BM02.*file owned outside/);
 });
 test('Java source roots and task source files obey the same ownership boundary',t=>{
-  const model=fixture(t);model.modules[1].sourceRoots.push(path.join(model.repository,'runtime/assembly/src/main/java'));
+  const model=fixture(t);model.modules[1].sourceRoots.push(path.join(model.repository,'app/assembly/src/main/java'));
   assert.throws(()=>verifyReport(model),/BM02.*source root/);
   const sourceFile=fixture(t);sourceFile.modules[2].sourceFiles=[path.join(sourceFile.repository,'plugin/model/adapters/src/main/java/Adapter.java')];
   assert.throws(()=>verifyReport(sourceFile),/BM02.*file owned outside/);
@@ -181,8 +183,7 @@ test('compiler owner identity must match its directory before granting allowed d
 });
 
 function additionalProductionModule(report, id, directory, projects = []) {
-  const type=sourceOwner(report,id,directory,'OwnedBoundaryType'+report.modules.length,
-    'com.mindtravel.reduction.boundaryfixture');
+  const type=sourceOwner(report,id,directory,'OwnedBoundaryType'+report.modules.length);
   const classes=path.join(report.repository,directory,'build/classes/main');
   fs.mkdirSync(classes,{recursive:true});
   fs.writeFileSync(path.join(classes,'Owned.class'),bytecode(type));
@@ -265,10 +266,13 @@ test('refactor-boundary: generic modules require real class files at their decla
   }
 });
 
-test('refactor-boundary: generic bytecode cannot hide a platform dependency from the declared classpath',async t=>{
+test('forbidden implementation references in bytecode fail even with an empty declared classpath',async t=>{
   for(const [id,directory,platformId,platformDirectory] of [
     [':data','data',':platform:windows','platform/windows'],
     [':plugin:standard:cards','plugin/standard/cards',':platform:android','platform/android'],
+    [':app:superagent','app/superagent',':plugin:tool:search','plugin/tool/search'],
+    [':plugin:standard:cards:tools','plugin/standard/cards/tools',':app:superagent','app/superagent'],
+    [':plugin:tool:workspace','plugin/tool/workspace',':plugin:standard:cards:tools','plugin/standard/cards/tools'],
   ]) {
     await t.test(id+' references '+platformId,child=>{
       const report=fixture(child),module=additionalProductionModule(report,id,directory);
@@ -303,3 +307,183 @@ test('refactor-boundary: two generic production modules cannot compile the same 
 
 // The agreed physical owners and pure reply boundary are part of module verification.
 import './module-layout.test.mjs';
+
+for (const [owner, dependency] of [
+  [':runtime:permissions', ':plugin:skill'],
+  [':runtime:chat', ':app:assembly'],
+  [':plugin:tool:article', ':plugin:harness:legacy:node'],
+  [':plugin:tool:workspace', ':plugin:standard:settings'],
+  [':plugin:harness:superagent:host', ':plugin:standard:agent-company'],
+  [':plugin:harness:legacy:host', ':plugin:tool:calculator'],
+  [':app:superagent', ':plugin:harness:legacy:host'],
+  [':app:superagent', ':plugin:model:adapters'],
+  [':app:workspace-tools', ':plugin:harness:legacy:node'],
+  [':platform:desktop-common', ':app:assembly'],
+  [':platform:desktop-common', ':data'],
+  [':platform:windows', ':platform:wsl'],
+  [':platform:wsl', ':plugin:standard:chat'],
+]) {
+  test(owner+' rejects '+dependency+' in its resolved runtime dependencies', t => {
+    const report = fixture(t);
+    const module = additionalProductionModule(report, owner, owner.slice(1).replaceAll(':','/'));
+    module.configurations.push({name:'runtimeClasspath', projects:[dependency], libraries:[]});
+    assert.throws(() => verifyReport(report), {message:'BM01: '+owner+' runtimeClasspath resolves forbidden project '+dependency});
+  });
+}
+
+test('distinct compiled types cannot use the same package from two production owners', t => {
+  const report=fixture(t);
+  const pkg='com.mindtravel.reduction.sharedfixture';
+  sourceOwner(report,':data','data','Storage',pkg);
+  sourceOwner(report,':platform:windows','platform/windows','Desktop',pkg);
+  assert.throws(() => verifyReport(report), /BM06.*compiled by :data and :platform:windows/);
+});
+
+test('runtime sources cannot declare a feature implementation package', t => {
+  const report=fixture(t);
+  sourceOwner(report,':runtime:chat','runtime/chat','Entry','com.mindtravel.reduction.feature.chat');
+  assert.throws(() => verifyReport(report), /BM06.*declares an implementation package/);
+});
+
+test('runtime platform contracts have one owner and either launcher can load the desktop host', t => {
+  for (const platform of ['windows', 'wsl']) {
+    const report = fixture(t);
+    sourceOwner(report, ':runtime:platform', 'runtime/platform', 'PlatformPaths',
+      'com.mindtravel.reduction.runtime.platform');
+    const launcher = additionalProductionModule(report, ':platform:' + platform, 'platform/' + platform);
+    launcher.configurations.push({name: 'runtimeClasspath', projects: [':app:desktop-host'], libraries: []});
+    assert.equal(verifyReport(report).status, 'passed');
+  }
+  const wrong = fixture(t);
+  sourceOwner(wrong, ':runtime:chat', 'runtime/chat', 'PlatformPaths', 'com.mindtravel.reduction.runtime.platform');
+  assert.throws(() => verifyReport(wrong), /BM06.*implementation package/);
+});
+
+test('testImplementation cannot hide a forbidden production module edge', t => {
+  const report=fixture(t);
+  const workspace=additionalProductionModule(report,':plugin:tool:workspace','plugin/tool/workspace');
+  workspace.declaredProjects=[{name:'testImplementation',projects:[':plugin:standard:settings']}];
+  assert.throws(() => verifyReport(report), /BM01.*testImplementation.*standard:settings/);
+});
+
+test('a compiler cannot borrow another module test directory', t => {
+  const report=fixture(t);
+  const runtime=report.modules[0];
+  report.testOwners=[{
+    id:runtime.id,
+    directory:runtime.directory,
+    sourceFiles:[path.join(report.repository,'tests/plugin/model/adapters/AdapterTest.kt')],
+  }];
+  assert.throws(() => verifyReport(report), /BM08.*compiles tests from another owner/);
+  report.testOwners[0].sourceFiles=[path.join(report.repository,'runtime/api/test/ContractTest.kt')];
+  assert.equal(verifyReport(report).status,'passed');
+});
+
+test('compiled source and packaged native scripts are scanned for fixed settings', t => {
+  const report=fixture(t);
+  const source=report.sourceOwners[0].sourceFiles[0];
+  fs.writeFileSync(source, 'package core\nval port = 8780\nval endpoint = "http://127.0.0.1"\n');
+  const native=path.join(report.repository,'platform/windows/native');
+  fs.mkdirSync(native,{recursive:true});
+  fs.writeFileSync(path.join(native,'command.py'), 'program = "git.exe"\n');
+  assert.deepEqual(hardcodedSettings(report).map(row=>row.setting).sort(),
+    ['Git executable name','fixed API endpoint','loopback address','port'].sort());
+});
+
+test('Android can neither embed a desktop endpoint nor an installed PowerShell path', t => {
+  const report=fixture(t);
+  sourceOwner(report,':platform:android','platform/android');
+  const source=report.sourceOwners.at(-1).sourceFiles[0];
+  fs.writeFileSync(source, String.raw`val endpoint = "http://127.0.0.1:8788"
+val executable = "System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+`);
+  assert(hardcodedSettings(report).some(row=>row.setting==='PowerShell path'));
+  assert(hardcodedSettings(report).some(row=>row.setting==='loopback address'));
+});
+
+test('retired source roots and compatibility links are rejected', t => {
+  const report=fixture(t);
+  const retired=path.join(report.repository,'runtime/chat/src/app');
+  fs.mkdirSync(retired,{recursive:true});
+  fs.writeFileSync(path.join(retired,'OldEntry.kt'),'package retired\nclass OldEntry\n');
+  assert.throws(()=>verifySourceLayout(report),/BM09.*retired source root/);
+  fs.unlinkSync(path.join(retired,'OldEntry.kt'));
+
+  const sources=report.modules[0].sourceRoots[0];
+  fs.symlinkSync(sources,path.join(path.dirname(sources),'compat'), 'junction');
+  assert.throws(()=>verifySourceLayout(report),/BM09.*symbolic link/);
+});
+
+
+test('unregistered desktop host sources and omitted files inside registered projects fail the ownership gate', t => {
+  for (const name of ['app/desktop-host/src/host/ChiefOffice.kt',
+    'plugin/model/adapters/secondary/Excluded.java']) {
+    const report = fixture(t);
+    const source = path.join(report.repository, name);
+    fs.mkdirSync(path.dirname(source), {recursive:true});
+    fs.writeFileSync(source, 'package missing;\n');
+    assert.throws(() => verifyReport(report), error => error.message.includes('BM10') && error.message.includes(name));
+  }
+});
+
+test('mirrored test files must be compiled by their own test project', t => {
+  const report = fixture(t);
+  const file = path.join(report.repository,'tests','runtime','api','RoundTrip.kt');
+  fs.mkdirSync(path.dirname(file),{recursive:true});
+  fs.writeFileSync(file,'package fixture\n');
+  assert.throws(() => verifyReport(report),/BM10.*test source has no compiler owner/);
+  report.testOwners = [{id:':runtime:api',directory:report.modules[0].directory,sourceFiles:[file]}];
+  assert.equal(verifyReport(report).status,'passed');
+});
+
+test('compiled output is excluded while authored source in a package named build is covered', t => {
+  const report = fixture(t), module = report.modules[0];
+  const generated = path.join(module.directory, 'build', 'generated', 'Bindings.kt');
+  fs.mkdirSync(path.dirname(generated), {recursive:true});
+  fs.writeFileSync(generated, 'package generated\n');
+  assert.equal(verifyReport(report).status,'passed');
+  const authored = path.join(module.sourceRoots[0], 'build', 'Missing.kt');
+  fs.mkdirSync(path.dirname(authored),{recursive:true});
+  fs.writeFileSync(authored, 'package build\n');
+  assert.throws(() => verifyReport(report),/BM10.*Missing\.kt/);
+});
+
+test('resource-only projects and Android cannot hide forbidden application dependencies', t => {
+  for (const id of [':plugin:standard:ui', ':platform:android']) {
+    const report = fixture(t), name=id.slice(1).replaceAll(':','/');
+    report.sourceOwners.push({id,directory:path.join(report.repository,name),sourceFiles:[],
+      declaredProjects:[{name:'implementation',projects:[':app:assembly']}]});
+    assert.throws(() => verifyReport(report),/BM01.*implementation.*:app:assembly/);
+  }
+});
+
+test('Android command strings cannot bake in an unqualified PowerShell executable or port', t => {
+  const report = fixture(t);
+  sourceOwner(report,':platform:android','platform/android','Phone');
+  const file = report.sourceOwners.at(-1).sourceFiles[0];
+  fs.writeFileSync(file, 'val command = "powershell.exe -NoProfile -Command " + escaped\n' +
+    'val modern = "pwsh -NoProfile"\nval servicePort: Int = 9443\nval resolved = configured.shellCommand\n');
+  assert.deepEqual(hardcodedSettings(report).map(({line,setting})=>[line,setting]),
+    [[1,'PowerShell path'],[2,'PowerShell path'],[3,'port']]);
+});
+
+test('Android reads the Windows installation receipt path from configuration', t => {
+  const report = fixture(t);
+  sourceOwner(report, ':platform:android', 'platform/android', 'Receipt');
+  const file = report.sourceOwners.at(-1).sourceFiles[0];
+  fs.writeFileSync(file, 'val receipt = "Reduction-beta/installation.json"\nval configured = BuildConfig.WINDOWS_INSTALLATION_RECEIPT\n');
+  assert.deepEqual(hardcodedSettings(report).map(({line,setting}) => [line,setting]), [[1,'Windows installation receipt']]);
+});
+
+test('ordinary modules cannot use reflection or silently replace an absent platform provider', t => {
+  const report = fixture(t);
+  const module = additionalProductionModule(report,':plugin:tool:workspace','plugin/tool/workspace');
+  const source = report.sourceOwners.find(row => row.id === module.id).sourceFiles[0];
+  const write = expression => fs.writeFileSync(source,'package fixture\nval value = '+expression+'\n');
+  write('Class.forName("fixture.Hidden")');
+  assert.throws(() => verifyReport(report), /BM04.*reflective/);
+  write('ServiceLoader.load(Host::class.java).singleOrNull() ?: DefaultHost()');
+  assert.throws(() => verifyReport(report), /BM04.*silent service fallback/);
+  write('ServiceLoader.load(Host::class.java).singleOrNull() ?: error("A host is required")');
+  assert.equal(verifyReport(report).status,'passed');
+});

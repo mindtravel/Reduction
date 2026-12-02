@@ -1,7 +1,17 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.model.adapters.chat
+
+import com.mindtravel.reduction.model.chat.ModelBinding
+import com.mindtravel.reduction.model.chat.ModelFailure
+import com.mindtravel.reduction.model.chat.ModelFailureKind
+import com.mindtravel.reduction.model.chat.ModelInput
+import com.mindtravel.reduction.model.chat.ModelPlan
+import com.mindtravel.reduction.model.chat.ModelPluginOptions
+import com.mindtravel.reduction.model.chat.ModelStreamingTransport
+import com.mindtravel.reduction.model.chat.ModelTransport
+import com.mindtravel.reduction.model.chat.ModelTransportResponse
 
 import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.diagnostics.DiagnosticContext
+import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -15,7 +25,7 @@ class GptDotModelSession(
 ) : CodexModelSession(binding, send, options, "GPT-Dot") {
     private var lease = newLease()
     private var leasePending = false
-    private var lastDiagnostic: DiagnosticContext? = null
+    private var lastDiagnostic: DiagnosticSpan? = null
     private var cleanupFailure: Throwable? = null
 
     override fun negotiate(input: ModelInput): ModelPlan {
@@ -24,7 +34,7 @@ class GptDotModelSession(
         return super.negotiate(input)
     }
 
-    override fun sendRequest(body: ByteArray, signal: CancelSignal, diagnostic: DiagnosticContext?, delta: (String) -> Unit): ModelTransportResponse =
+    override fun sendRequest(body: ByteArray, signal: CancelSignal, diagnostic: DiagnosticSpan?, delta: (String) -> Unit): ModelTransportResponse =
         streamResponse?.invoke(body, signal, diagnostic, delta) ?: send(body, signal, diagnostic)
 
     override fun prepare(body: JSONObject, input: ModelInput) {
@@ -51,7 +61,9 @@ class GptDotModelSession(
         lease = newLease()
     }
 
-    override fun busy(code: String?, message: String?) = super.busy(code, message) || message == "Too many active Codex tool sessions"
+    override fun busy(code: String?, message: String?) = super.busy(code, message) ||
+        message == "Too many active Codex tool sessions" ||
+        (code == "dot_upstream_error" && message == "Concurrent model requests for the same Codex turn")
     override fun transient(code: String, message: String): Boolean = super.transient(code, message) ||
         message.equals("Upstream WebSocket closed", ignoreCase = true) || code in setOf("ECONNRESET", "ECONNABORTED") ||
         code == "UPSTREAM_RPC_TIMEOUT" && message == "Upstream RPC timeout: thread/start" ||
@@ -63,7 +75,6 @@ class GptDotModelSession(
 
     private fun releaseLease() {
         if (!leasePending) return
-        leasePending = false
         val packet = JSONObject().put("dots_release_tool_lease", lease)
         val trace = lastDiagnostic?.child("model.lease", JSONObject().put("requestId", java.util.UUID.randomUUID().toString()))
         trace?.event("model.lease.release_requested", JSONObject().put("leaseId", lease))
@@ -71,6 +82,8 @@ class GptDotModelSession(
             trace?.event("model.wire.request", JSONObject().put("boundary", "dot.lease.release").put("body", packet))
             val raw = send(packet.toString().toByteArray(Charsets.UTF_8), CancelSignal(), trace)
             if (raw.statusCode !in 200..299) throw ModelFailure(ModelFailureKind.CLEANUP_FAILED, "GPT-Dot 工具会话清理未获确认")
+            leasePending = false
+            cleanupFailure = null
             trace?.event("model.lease.released", JSONObject().put("leaseId", lease).put("httpStatus", raw.statusCode), "ok")
         } catch (error: Exception) {
             cleanupFailure = error

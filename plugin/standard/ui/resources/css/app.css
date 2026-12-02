@@ -227,6 +227,8 @@
   .icon-btn:active { background: var(--panel-2); }
 
   .topbar-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  #voiceModelPicker { max-width: clamp(76px, 16vw, 156px); font: inherit; font-size: .82em; }
+  #voiceCredentialDialog { max-width: min(90vw, 24rem); color: var(--text); background: var(--panel); }
 
   .header-actions { display: flex; align-items: center; gap: 2px; }
 
@@ -1272,6 +1274,7 @@ html.desktop-client .app #runProgress:not(.ledger-full) {
 .chief-tooltip {position:fixed;z-index:9999;padding:3px 7px;border-radius:4px;background:var(--text);color:var(--bg);font-size:12px;pointer-events:none}
 .chief-counts,.chief-count {display:inline-flex;align-items:center;gap:5px}
 .chief-counts {gap:9px;justify-content:end;font-size:12px}
+.chief-count > .run-dot.running {animation:none}
 .chief-pane .chief-meta .run-dot {display:inline-block}
 .chief-pane .run-dot {width:9px;height:9px;flex:none;cursor:help}
 .chief-body h2 {margin:6px 0 18px;font-size:1rem;overflow-wrap:anywhere}
@@ -1333,6 +1336,8 @@ html.desktop-client .app #runProgress:not(.ledger-full) {
 .chief-row-name small,.chief-meta,.chief-notice,.chief-metrics small,.chief-chevron {color:var(--muted);font-size:.85em;overflow-wrap:anywhere}
 .chief-metrics {display:flex;align-items:center;justify-content:end;gap:9px;flex:none;white-space:nowrap;font-variant-numeric:tabular-nums}
 .chief-space-row .chief-row-name strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chief-native-space .chief-row-name {display:flex;align-items:baseline;gap:6px}
+.chief-native-space :is(.chief-row-name small,.chief-counts) {flex:none;white-space:nowrap}
 .chief-state {font-size:.85em;white-space:nowrap}
 .chief-archive {margin-top:20px}
 .chief-body summary {cursor:pointer;padding-block:8px}

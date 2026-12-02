@@ -22,7 +22,7 @@ REDUCTION_LINK_EVIDENCE=/tmp/reduction-three-card-links.json \
 node dev/checks/device/windows/card-delivery-links.cjs
 ```
 
-脚本自行启动仅监听回环地址的桌面服务和模型替身，使用临时项目、配置、个人库与 Chief 工单库。本地模型替身提供可重复的规划、工具调用和回复，真实的卡片创建、冻结与发布、回执投影、消息保存和浏览器点击均由生产代码执行。测试只向这个临时服务提交工单和模拟发布。普通排查已有工单时，先读取收据，正式发布由有权人员决定。测试还会重启临时桌面进程并按消息 ID 重新读取正文，以检查链接是否真正落盘。[回归脚本](../../../dev/checks/platform/windows/card-delivery-links.cjs)
+脚本自行启动仅监听回环地址的桌面服务和模型替身，使用临时项目、配置、个人库与 Chief 工单库。本地模型替身提供可重复的规划、工具调用和回复，真实的卡片创建、冻结与发布、回执投影、消息保存和浏览器点击均由生产代码执行。测试只向这个临时服务提交工单和模拟发布。普通排查已有工单时，先读取收据，正式发布由有权人员决定。测试还会重启临时桌面进程并按消息 ID 重新读取正文，以检查链接是否真正落盘。[回归脚本](../../../dev/checks/platform/desktop-common/card-delivery-links.cjs)
 
 ### 二、沿同一工单找出第一个断点
 
@@ -52,7 +52,7 @@ node dev/checks/device/windows/card-delivery-links.cjs
 1. 检查每次宿主读卡调用是否以 `ok` 返回，核对卡 ID、当时标题和正文 SHA-256。只读回执的种类为 `card_reference`。目录枚举、未获准返回的调用以及工作区专属卡不产生个人卡查询引用。
 2. 读取固定修订的 `cardReferences[]`。其中每个目标同时有宿主读卡证据和主管报告或已完成节点中对同一稳定 ID 的 Markdown 引用。仅出现在代码示例中的链接、模型填写的其他卡地址、未引用的旁证都不进入这一集合。`cardDeliveries[]` 继续单独记录交付。
    同一 ID 有多个成功读取版本时，该行的标题和 SHA-256 取报告生成前最后一次成功读取的版本。逐次版本可回到各次工具调用核对。
-3. 对照普通聊天的 `read_result.cardReferences[]`、持久消息、气泡实际 href 与打开后的 ID。点击权由用户行使。Assistant 调用 `read_card` 仍须用户点名或本轮取得正式交付凭据。历史票据如果只剩调用次数、指纹或模型报告，继续记录“历史身份待核对”；须保留其原有修订。[只读查询回归](../../../dev/checks/platform/windows/card-read-references.cjs)
+3. 对照普通聊天的 `read_result.cardReferences[]`、持久消息、气泡实际 href 与打开后的 ID。点击权由用户行使。Assistant 调用 `read_card` 仍须用户点名或本轮取得正式交付凭据。历史票据如果只剩调用次数、指纹或模型报告，继续记录“历史身份待核对”；须保留其原有修订。[只读查询回归](../../../dev/checks/platform/desktop-common/card-read-references.cjs)
 4. 通知摘要另查当次通知的 `cardLinks[]`。核对摘要生成前后、提早订阅和工单完成后补订的结果。新通知遇到未经证实的卡片地址时保留标签文字，仅为有凭证的卡生成可点击目标。旧报告的原始 Markdown 始终可以按修订回读。[历史报告和通知契约](../../../platform/windows/test/CardReadReferenceContract.kt)
 
 只读查询的独立 Edge 实测逐张记录了 DOM 链接、打开后的卡片 ID 和可见正文标记。重启后，同一条消息的摘要与三个目标也逐项相同。[只读查询逐卡证据](../../../dev/verification/three-card-delivery-links/read-only-query.json)

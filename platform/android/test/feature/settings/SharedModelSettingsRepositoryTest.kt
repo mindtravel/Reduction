@@ -1,9 +1,9 @@
 package com.mindtravel.reduction.feature.settings.data
 
 import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.core.settings.LibrarySettings
-import com.mindtravel.reduction.core.settings.SettingsCipher
-import com.mindtravel.reduction.personal.BlobHash
+import com.mindtravel.reduction.settings.storage.LibrarySettings
+import com.mindtravel.reduction.settings.storage.SettingsCipher
+import com.mindtravel.reduction.runtime.materials.BlobHash
 import com.mindtravel.reduction.personal.LibraryId
 import com.mindtravel.reduction.personal.PersonalStore
 import com.mindtravel.reduction.personal.PersonalWire

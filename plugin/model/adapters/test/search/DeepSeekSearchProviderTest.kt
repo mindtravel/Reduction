@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.model.search
 
 import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.model.DeepSeekHttp
+import com.mindtravel.reduction.model.adapters.DeepSeekHttp
 import com.mindtravel.reduction.search.SearchFailureCode
 import com.mindtravel.reduction.search.SearchProviderBinding
 import com.mindtravel.reduction.search.SearchProviderDescriptor

@@ -179,7 +179,7 @@ sealed class PenLocalAudio : IPenAudio {
     var receipt=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"installation.json");
     var settings=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(File.ReadAllText(receipt));
     string java=(string)settings["Java"],lib=(string)settings["Library"];
-    var start=new ProcessStartInfo(java, "-cp \""+Path.Combine(lib,"*")+"\" com.mindtravel.reduction.desktop.WindowsPcm record") {
+    var start=new ProcessStartInfo(java, "-cp \""+Path.Combine(lib,"*")+"\" com.mindtravel.reduction.platform.windows.WindowsPcm record") {
       UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true
     };
     return Process.Start(start);

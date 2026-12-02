@@ -1,0 +1,31 @@
+package com.mindtravel.reduction.desktop
+
+import com.mindtravel.reduction.app.desktop.DesktopCardLibrary
+
+import com.mindtravel.reduction.cards.library.CardVersionStore
+
+import com.mindtravel.reduction.personal.*
+import java.io.File
+
+internal fun verifyPersonalCardHistory(temp: File) {
+    val directory = File(temp,"card-history-contract").apply { mkdirs() }
+    val source = File(directory,"source")
+    val store = DesktopCardLibrary.openStore(source)
+    val cards = com.mindtravel.reduction.cards.library.CardRepository(store, File(source, "cards"))
+    val history = CardVersionStore(directory,store)
+    val id = cards.create("title","before")
+    val data = byteArrayOf(0,10,13,-1,37)
+    val ref = cards.attach(id.value,"file.dat","application/octet-stream",data.inputStream())
+    store.transaction { put(PersonalMessage(MessageId.new(),"user","private conversation",1)) }
+    val first = history.checkpoint("initial")
+    check(!File(directory,"cards").exists())
+    check(cards.rename(id.value,"new title"))
+    check(cards.delete(id.value))
+    val final = history.checkpoint("after deletion")
+    check(first != final && history.checkpoint("repeat") == final)
+    val old = history.readCheckpoint(first)
+    check(old.messages.isEmpty())
+    check((old.cards[id] as Record.Present).value.title == "title")
+    check(old.blobs.getValue(ref.content).bytes().contentEquals(data))
+    check(history.readCheckpoint(final).cards[id] == Record.Deleted)
+}

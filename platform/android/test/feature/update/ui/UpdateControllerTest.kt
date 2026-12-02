@@ -191,9 +191,9 @@ class UpdateControllerTest {
         val patch = "BSDIFF40".toByteArray() + integer(control.size.toLong()) + integer(difference.size.toLong()) +
             integer(120_000) + control + difference + extra + ByteArray(1_100)
         Fixture(patch).use { f ->
-            val before = com.mindtravel.reduction.core.Logs.since(0).second
+            val before = com.mindtravel.reduction.diagnostics.Logs.since(0).second
             val controller = f.controller(); controller.check()
-            assertTrue(com.mindtravel.reduction.core.Logs.since(before).first.any { it.contains("Update patch rejected: 补丁结果校验失败") })
+            assertTrue(com.mindtravel.reduction.diagnostics.Logs.since(before).first.any { it.contains("Update patch rejected: 补丁结果校验失败") })
             assertEquals("ready", controller.state())
             val resources = f.requests.filterNot { it.endsWith("manifest.json") }
             assertEquals(2, resources.size)

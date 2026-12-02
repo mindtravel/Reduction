@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.feature.memo.data
 
+import com.mindtravel.reduction.standard.tasks.MemoStore
+
 import android.content.Context
 
 object MemoStoreProvider {

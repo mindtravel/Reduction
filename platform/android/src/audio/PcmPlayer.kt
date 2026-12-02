@@ -1,12 +1,14 @@
 package com.mindtravel.reduction.hardware.audio
 
+import com.mindtravel.reduction.core.audio.SpeechOutput
+
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
-import com.mindtravel.reduction.core.Logs
-import com.mindtravel.reduction.feature.voice.SpeechPlaybackFacts
-import com.mindtravel.reduction.feature.voice.SpeechPlaybackFact
+import com.mindtravel.reduction.diagnostics.Logs
+import com.mindtravel.reduction.runtime.audio.SpeechPlaybackFacts
+import com.mindtravel.reduction.runtime.audio.SpeechPlaybackFact
 import org.json.JSONObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope

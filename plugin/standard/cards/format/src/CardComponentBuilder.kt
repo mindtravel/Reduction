@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.card
 
-import com.mindtravel.reduction.feature.chat.model.tools.cardSvg
+import com.mindtravel.reduction.card.cardSvg
 import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.nodes.Element
@@ -38,9 +38,12 @@ internal fun compactCardComponent(element: Element): Element {
 
 private fun element(name: String, text: String): Element = Element(name).appendText(text)
 
+val cardTextStyles: List<String> = listOf("p", "h1", "h2", "h3", "blockquote", "routine")
+
 private fun buildText(change: JSONObject): Element {
     val name = change.cardStringOr("style", "p")
     val text = change.cardString("text")
+    require(name in cardTextStyles) { "不支持的文字样式" }
     if (name == "routine") {
         val aside = Element("aside").attr("data-card-routine", "")
         text.split(reductionRepository).forEachIndexed { index, part ->
@@ -49,7 +52,6 @@ private fun buildText(change: JSONObject): Element {
         }
         return aside
     }
-    require(name in setOf("p", "h1", "h2", "h3", "blockquote")) { "不支持的文字样式" }
     return element(name, text)
 }
 
@@ -93,6 +95,7 @@ private fun buildTable(change: JSONObject): Element {
     val body = table.appendElement("tbody")
     for (index in 0 until rows.length()) body.appendChild(tableRow(rows.optJSONArray(index), width, "td"))
     setCardChart(table, change.cardStringOr("view", "table"))
+    CardTableEdits.identifyNew(table)
     return table
 }
 
@@ -188,7 +191,7 @@ internal fun namedCardCell(items: List<Element>, change: JSONObject): Pair<Int, 
             val cells = cardCells(row)
             val first = cells.firstOrNull() ?: continue
             if (CardComponents.text(first, "") != label) continue
-            require(table.selectFirst("[rowspan],[colspan],table table") == null) { "复杂表格需要按原文核对" }
+            requireEditableCardTable(table)
             val col = if (column == null) {
                 require(cells.size == 2) { "请指定列名" }
                 1

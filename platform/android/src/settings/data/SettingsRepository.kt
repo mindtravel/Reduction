@@ -1,9 +1,13 @@
 package com.mindtravel.reduction.feature.settings.data
 
+import com.mindtravel.reduction.settings.storage.LibrarySettings
+import com.mindtravel.reduction.settings.storage.SettingsCipher
+import com.mindtravel.reduction.settings.storage.SettingsSaveReceipt
+
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.diagnostics.Logs
 import com.mindtravel.reduction.core.settings.*
 import java.security.KeyStore
 import java.util.concurrent.atomic.AtomicLong
@@ -62,6 +66,7 @@ class SettingsRepository private constructor(
         }
     }
 
+    override fun previewAudioHandle(legacyDraft: String): String = load().apiKey
     override fun load(): AppSettings = library.load(cipher)
     fun loadForUi(): String = library.loadForUi(cipher)
     fun pcProfileRevision(): Long = pcProfileRevision.get()

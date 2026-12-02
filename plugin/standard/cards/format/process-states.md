@@ -226,7 +226,7 @@ flowchart TD
   linkStyle 3,4,5,6 stroke:#849191,stroke-width:1.3px
 ```
 
-草稿未处理或版本读不到时，界面不会提交移动。关闭选择器或选回原目录也不会提交移动。移动成功后卡片 ID 保持不变，原先有效的历史路径仍指向同一张卡。宿主重放已有回执时不会再移动一次。[目录选择与待核对操作](../ui/card-lifecycle.js) · [真实移动用例](../../../../dev/checks/platform/windows/card-lifecycle-ui.mjs)
+草稿未处理或版本读不到时，界面不会提交移动。关闭选择器或选回原目录也不会提交移动。移动成功后卡片 ID 保持不变，原先有效的历史路径仍指向同一张卡。宿主重放已有回执时不会再移动一次。[目录选择与待核对操作](../ui/card-lifecycle.js) · [真实移动用例](../../../../dev/checks/platform/desktop-common/card-lifecycle-ui.mjs)
 
 ## 09 · 删除、回收站与恢复
 
@@ -276,7 +276,7 @@ flowchart TD
 
 **确认时查什么？** 系统核对当前批次、权限、卡片保护、未保存的草稿和正文。库中正文仍与提案原文一致才写入修改。已经是建议结果时，登记确认即可。正文另有变化时，保留作者当前版本。要求重新拟定后，旧批次的建议失效。
 
-**同批有好几张卡呢？** 一次只确认一张，其余卡片仍可单独审阅。重复确认同一项会读取已有回执，重启后也能核对原确认结果。[桌面审批](../../../harness/agent-company/jvm/src/chief/ChiefOffice.kt) · [审批与重放用例](../../../../dev/checks/platform/windows/card-organization-approval.cjs)
+**同批有好几张卡呢？** 一次只确认一张，其余卡片仍可单独审阅。重复确认同一项会读取已有回执，重启后也能核对原确认结果。[桌面审批](../../../harness/agent-company/jvm/src/chief/ChiefOffice.kt) · [审批与重放用例](../../../../dev/checks/platform/desktop-common/card-organization-approval.cjs)
 
 ## 11 · 从作者视图取得公开快照
 
@@ -301,7 +301,7 @@ flowchart TD
 
 **草稿算哪一份？** 在界面点导出，先尝试保存。草稿还需要处理时，停在编辑器。桌面工具可以读取当前草稿，并记下它用到的暂存原件，留到交付前再核对。
 
-**哪些原件会随卡交付？** 正文无需删减时，快照保留允许随卡交付的原件。隐私规则删减了正文时，只保留公开部分仍引用的原件。例如，只公开 PDF 里的一段摘录时，还要检查原 PDF 本身能否随摘录交付。[公开快照](../../../../runtime/privacy/src/CardExportSource.kt) · [隐私投影](../../../../runtime/privacy/src/PublicCardPrivacy.kt)
+**哪些原件会随卡交付？** 正文无需删减时，快照保留允许随卡交付的原件。隐私规则删减了正文时，只保留公开部分仍引用的原件。例如，只公开 PDF 里的一段摘录时，还要检查原 PDF 本身能否随摘录交付。[公开快照](../../../../plugin/standard/cards/privacy/src/CardExportSource.kt) · [隐私投影](../../../../plugin/standard/cards/privacy/src/PublicCardPrivacy.kt)
 
 ## 12 · 选定格式后怎样编码
 

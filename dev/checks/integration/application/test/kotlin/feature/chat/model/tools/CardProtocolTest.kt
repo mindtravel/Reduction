@@ -1,6 +1,8 @@
 package com.mindtravel.reduction.feature.chat.model.tools
 
-import com.mindtravel.reduction.feature.chat.data.CardDocument
+import com.mindtravel.reduction.core.card.cardOperation
+
+import com.mindtravel.reduction.card.CardDocument
 import org.jsoup.Jsoup
 import org.junit.Assert.*
 import org.junit.Test

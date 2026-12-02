@@ -406,7 +406,12 @@ def web_asset_sources(hashes):
         if (not isinstance(name, str) or name.startswith("/") or ".." in name.split("/")
                 or "\\" in name or ":" in name or name in result):
             raise ValueError("Invalid or duplicate compiled Web URL")
-        if source not in hashes:
+        generated_panel = (
+            "dev/build/superagent-client/build.mjs" in hashes
+            and name.startswith("superagent-panel/")
+            and source == "build/generated/" + name
+        )
+        if source not in hashes and not generated_panel:
             raise ValueError(f"Compiled Web source is not recorded: {source}")
         result[name] = row
     return result
@@ -422,13 +427,14 @@ def verified_build(jar, library=None, source_root=None):
         "dev/release/config/": ("application.jar", "release/"),
         "plugin/core/src/jvmMain/resources/workflow/": ("core-jvm.jar", "workflow/"),
         "plugin/skill/resources/workflow/": ("core-jvm.jar", "workflow/"),
+        "runtime/permissions/resources/workflow/": ("permissions.jar", "workflow/"),
         "plugin/prompt/workflow/": ("core-jvm.jar", "workflow/prompts/"),
         "plugin/skill/alphaxiv-research/": ("core-jvm.jar", "workflow/skills/alphaxiv-research/"),
     }
     layout = recorded_layout(hashes)
     release_owners = {
         "dev/release/config/settings.json": "settings.jar",
-        "dev/release/config/model-plugins.json": "application.jar",
+        "dev/release/config/model-plugins.json": "api.jar",
     }
     resources = {}
     for path, expected in hashes.items():
@@ -448,6 +454,11 @@ def verified_build(jar, library=None, source_root=None):
                     raise ValueError(f"More than one configuration input maps to {resource}")
                 resources[resource] = (owner, expected, path)
                 break
+
+    desktop_defaults = "runtime/api/resources/desktop-defaults.json"
+    if desktop_defaults in hashes:
+        source_bytes(hashes, desktop_defaults, source_root)
+        resources["desktop-defaults.json"] = ("api.jar", hashes[desktop_defaults], desktop_defaults)
 
     prompt_manifest = "plugin/skill/prompt-pack.json"
     if prompt_manifest in hashes:
@@ -486,16 +497,30 @@ def verified_build(jar, library=None, source_root=None):
 def stage_build_inputs(bundle, jar, source):
     _, hashes = verified_build(jar, bundle / "lib")
     layout = recorded_layout(hashes)
+    card_source = layout.card_source
+    if layout.standard and "app/desktop-host/build.gradle.kts" not in hashes:
+        card_source = "platform/desktop-common/card"
     targets = {
         # Installed CARD workers retain their stable internal runtime layout.
         layout.export_routes: bundle / "card-runtime" / EXPORT_ROUTES,
         **{f"{layout.windows}/{name}": bundle / name for name in SHELL_FILES},
         layout.windows + "/install-package.ps1": bundle.parent / "install-package.ps1",
-        **{f"{layout.windows}/card/{name}": bundle / "card-runtime/desktop/card" / name for name in CARD_FILES},
-        **{f"{layout.windows}/card/render/{name}": source / "render" / name for name in RENDER_INPUTS},
+        **{f"{card_source}/{name}": bundle / "card-runtime/desktop/card" / name for name in CARD_FILES},
+        **{f"{card_source}/render/{name}": source / "render" / name for name in RENDER_INPUTS},
         **{layout.native_source(name): source / layout.native_source(name) for name in NATIVE_INPUTS},
         **{name: source / name for name in PACKAGING_INPUTS},
     }
+    desktop_defaults = "runtime/api/resources/desktop-defaults.json"
+    if desktop_defaults in hashes:
+        targets[desktop_defaults] = source / desktop_defaults
+    supervisor = layout.native_source("workspace-command.cs")
+    if supervisor in hashes:
+        targets[supervisor] = source / supervisor
+        lock = layout.windows + "/workspace-shell.lock"
+        targets[lock] = source / lock
+        for name in ("workspace_command.py", "workspace_stage.py"):
+            helper = Path(supervisor).parent.as_posix() + "/" + name
+            targets[helper] = source / helper
     # Copy only the exact bytes bound by the compiled manifest.
     for name, target in targets.items():
         data = source_bytes(hashes, name)
@@ -523,6 +548,8 @@ def bundle_cards(bundle, node, source, jar):
             declaration = asset_sources.get(name)
             if not declaration or declaration.get("template"):
                 raise ValueError(f"Renderer asset requires one recorded source: {name}")
+            if declaration["source"] not in hashes:
+                raise ValueError(f"Renderer source is not recorded: {declaration['source']}")
             content = classpath_asset(bundle / "lib", name, "ui.jar", hashes[declaration["source"]])
         else:
             content = jar.read(name)
@@ -556,10 +583,41 @@ def seal_bundle(bundle, channel="stable"):
     with ZipFile(bundle / "lib/desktop.jar") as jar:
         source_version, hashes = verified_build(jar, bundle / "lib")
         layout = recorded_layout(hashes)
+        if layout.native_source("workspace-command.cs") in hashes:
+            supervisor = bundle / "shell/ReductionWorkspace.exe"
+            if not supervisor.is_file() or supervisor.read_bytes()[:2] != b"MZ":
+                raise ValueError("Missing compiled Windows workspace supervisor")
+            for name in ("workspace_command.py", "workspace_stage.py"):
+                owner = layout.windows + "/native/" + name
+                if digest((bundle / "shell" / name).read_bytes()) != hashes.get(owner):
+                    raise ValueError(f"Windows workspace helper and recorded source disagree: {name}")
+            lock = json.loads(source_bytes(hashes, layout.windows + "/workspace-shell.lock"))
+            if {row["name"] for row in lock} != {"busybox.exe", "busybox-source.tgz"}:
+                raise ValueError("Invalid Windows workspace shell dependencies")
+            for row in lock:
+                dependency = bundle / "shell" / row["name"]
+                if not dependency.is_file() or digest(dependency.read_bytes()) != row["sha256"]:
+                    raise ValueError(f"Windows workspace dependency differs from its pinned digest: {row['name']}")
         helper = layout.recorded_recovery_source(hashes)
-        entry = "com/mindtravel/reduction/desktop/WindowsLibraryRecovery.class"
-        if hashes.get(helper) != digest((REPO / helper).read_bytes()) or entry not in jar.namelist():
-            raise ValueError("Desktop JAR lacks the matching personal SQLite recovery helper")
+        if helper == "app/desktop-host/src/host/LibraryRecovery.kt":
+            source_bytes(hashes, helper, REPO)
+            host = bundle / "lib/desktop-host.jar"
+            if not host.is_file():
+                raise ValueError("Desktop JAR lacks the matching personal SQLite recovery helper")
+            with ZipFile(host) as host_jar:
+                if "com/mindtravel/reduction/app/desktop/LibraryRecovery.class" not in host_jar.namelist():
+                    raise ValueError("Desktop JAR lacks the matching personal SQLite recovery helper")
+        else:
+            entry = "com/mindtravel/reduction/desktop/WindowsLibraryRecovery.class"
+            if hashes.get(helper) != digest((REPO / helper).read_bytes()) or entry not in jar.namelist():
+                raise ValueError("Desktop JAR lacks the matching personal SQLite recovery helper")
+            common = bundle / "lib/desktop-common.jar"
+            if common.exists():
+                common_helper = "platform/desktop-common/src/host/LibraryRecovery.kt"
+                source_bytes(hashes, common_helper, REPO)
+                with ZipFile(common) as common_jar:
+                    if "com/mindtravel/reduction/desktop/LibraryRecovery.class" not in common_jar.namelist():
+                        raise ValueError("Desktop common JAR lacks the personal SQLite recovery implementation")
     files = {}
     for path in sorted(bundle.rglob("*")):
         if path.is_file() and path != bundle / "release-manifest.json":

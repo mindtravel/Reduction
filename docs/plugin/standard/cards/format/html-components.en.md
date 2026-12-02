@@ -2,6 +2,10 @@
 
 [中文](html-components.md) · English
 
+To edit a table, read `blocks:true` for the current revision, table and cell references, and exact cell text. Use `table.cell.replace` for one cell or `table.cells.replace` for an atomic batch. After `reconcile_write`, query `table.reconcile` with the returned operation ID before deciding whether to retry. [Table protocol and receipts](../../../../../plugin/standard/cards/format/component-operations.md#表格组件协议)
+
+In the editor, use the range selector to drag or extend a selection with Shift and the arrow keys, merge, unmerge, or clear cells. When merging multiple populated cells, enter the resulting text. Save the edited card normally.
+
 ## The three parts of the protocol
 
 1. **Protocol content** defines the official components, fields, and syntax. The component table and examples below are shared conventions.
@@ -80,16 +84,17 @@ For acceptance, use a card containing Chinese text, a long table, charts, images
 
 ## Desktop AI entry point
 
-`card` accepts a card name and an optional `do` object. Omitting do returns a brief directory. Express only one intent at a time; it shares the ordinary card's lock and autosave conflict checks.
+`card` accepts a card ID or full name and an optional `do` object. Omitting `do` reads the full body and its revision. Use `{"blocks":true}` to read component refs and tags, and `{"help":true}` to see the fields available under the current grant. Submit one operation at a time. Writes share the card's lock and autosave conflict checks.
 
 | Intent | do example |
 | --- | --- |
-| Append heading or paragraph | `{"text":"我的判断","style":"h2"}`; style can be omitted for ordinary paragraphs |
+| Append heading or paragraph | `{"text":"My conclusion","style":"h2"}` creates a level-two heading. Use `h3` for level three. `text` preserves literal Markdown markers, and omitting `style` creates a paragraph. Read `blocks` to confirm the saved tag |
 | Quote source text | `{"quote":"逐字引文","source":"https://example.org/document"}`; displays a clickable source domain, and Markdown preserves the original text and full link |
 | Add timeline | `{"timeline":[["周五","提出想法"],["次日","完成原型"]]}`; displayed in input order, allowing multiple events at the same time |
 | Add table or chart | `{"rows":[["订阅",80],["其他",20]],"caption":"收入","view":"share"}`; columns optional |
 | Update existing content | `{"row":"订阅","text":"25"}`; for multi-column tables specify column, and for duplicate row names specify table |
 | Change text or switch chart | `{"target":"原句","text":"新句"}` or `{"target":"收入","view":"bar"}` |
+| Change an existing component's type | Read `{"source":true}`, then submit `{"replace":"full body","revision":"revision from the read"}`. Text edits using `ref` or `target` keep the original component type |
 | Insert link | `{"url":"/home/mindtravel/Reduction/docs/dev/maintenance/HANDOFF.md","text":"交接文档"}` |
 | Mount original file, insert media | `{"attach":"绝对路径"}`, or `{"media":"绝对路径或已挂文件名","caption":"图注"}` |
 | View attachments, read, export | `{"attachments":true}`, `{"read":"报告.csv"}`, `{"export":"pdf"}` |
@@ -100,9 +105,9 @@ Attachments with the same name get distinguishable names from the directory. Whe
 
 The standalone browser renderer lives in `plugin/standard/ui/assets/plugins/card/`. It accepts the CARD body and an attachment resolver and renders source blocks, tables, charts, and media in a sandboxed frame. The application adapter in `plugin/standard/cards/ui/render/components/index.js` supplies the active skin, text size, and copy controls. Editing a table redraws the affected component. The host handles navigation, drafts, and saving. Build the distributable ZIP with `:plugin:standard:cards:format:rendererZip`. [Standalone usage](../../../../../plugin/standard/cards/format/renderer.md)
 
-Changing a taxi expense from 86 to 68 uses the same built-in CARD plugin on Android and Windows. [`:plugin:standard:cards:format`](../../../../../plugin/standard/cards/format) handles document import, the component directory, edits by row, column or component reference, and annotations. Each operation takes a document and returns its result. The host checks permissions and revisions when committing. Workspace AI tasks use the desktop's authorized tool. Desktop attachment reading and format conversion use `platform/windows/card/files.py`, and browser rendering uses `platform/windows/card/render/export.mjs`.
+Changing a taxi expense from 86 to 68 uses the same built-in CARD plugin on Android and Windows. [`:plugin:standard:cards:format`](../../../../../plugin/standard/cards/format) handles document import, the component directory, edits by row, column or component reference, and annotations. Each operation takes a document and returns its result. The host checks permissions and revisions when committing. Workspace AI tasks use the desktop's authorized tool. Desktop attachment reading and format conversion use `app/desktop-host/card/files.py`, and browser rendering uses `app/desktop-host/card/render/export.mjs`.
 
-The Markdown component conversion layer is at `platform/windows/card/markdown_export.py`. Timelines output as ordered lists, charts output as a caption and data table, audio/video output as file links and captions, and attachments are packaged according to the manifest. This path does not need to start a browser.
+The Markdown component conversion layer is at `app/desktop-host/card/markdown_export.py`. Timelines output as ordered lists, charts output as a caption and data table, audio/video output as file links and captions, and attachments are packaged according to the manifest. This path does not need to start a browser.
 
 ## Desktop directory mounting and import
 
@@ -118,7 +123,7 @@ Authors can see annotations in the original card; annotation text has a gray bac
 <p>今天完成了首轮测试。<span data-card-privacy="note">下次记得换耳机。</span></p>
 ```
 
-To give a staff member for Reduction, just pass `{"card":"卡片全名","do":{"note":"下次记得换耳机。"}}`. Choose a unique single line of text in the original card, preserving the original text and punctuation. Use `{"share":true}` to generate a read-only HTML share page. Running `python3 platform/windows/card/privacy.py 日报.md 分享稿.md 作者复核.json` independently also uses the same rules, and the manifest is given only to the author. Publishing is triggered manually by the author.
+To give a staff member for Reduction, just pass `{"card":"卡片全名","do":{"note":"下次记得换耳机。"}}`. Choose a unique single line of text in the original card, preserving the original text and punctuation. Use `{"share":true}` to generate a read-only HTML share page. Running `python3 app/desktop-host/card/privacy.py 日报.md 分享稿.md 作者复核.json` independently also uses the same rules, and the manifest is given only to the author. Publishing is triggered manually by the author.
 
 To import the body of a Markdown file, use `{"card":"目录/新卡","do":{"importMarkdown":"报告.md"}}`. The host checks mounting directory permissions and refuses to overwrite a card with the same name.
 

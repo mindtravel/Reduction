@@ -1,0 +1,123 @@
+package com.mindtravel.reduction.runtime.tool
+
+import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.core.tool.CardSnapshot
+import com.mindtravel.reduction.core.tool.ChatTool
+import com.mindtravel.reduction.core.tool.ToolExecution
+import com.mindtravel.reduction.core.tool.ToolProblem
+import com.mindtravel.reduction.core.tool.ToolReceipt
+import com.mindtravel.reduction.core.tool.WorkspaceToolAuthority
+import com.mindtravel.reduction.core.tool.WorkspaceToolEffect
+import com.mindtravel.reduction.model.chat.ChatImage
+import com.mindtravel.reduction.model.chat.ToolCall
+import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.permissions.grants.WorkspaceGrant
+import com.mindtravel.reduction.runtime.platform.PlatformProcesses
+import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
+import java.io.File
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class ToolFactoryContractTest {
+    private val platform = object : PlatformProcesses {
+        override fun localPath(path: String) = File(path)
+        override fun linuxCommand(arguments: List<String>, rootDirectory: Boolean): List<String> =
+            error("The in-memory provider cannot start a process")
+    }
+    private val authority = object : WorkspaceToolAuthority {
+        override fun requireEnabled(name: String) {}
+        override fun authorize(name: String, arguments: JSONObject) {}
+        override fun effect(name: String, arguments: JSONObject) = WorkspaceToolEffect.REPEATABLE
+        override fun origins() = JSONObject()
+    }
+    private fun binding(record: (ToolInvocation, ToolResult) -> Unit): ToolBinding {
+        val root = File("fixture").absoluteFile
+        return ToolBinding(
+            project = "example", workspace = WorkspaceAccess(root.path, false, emptyList()),
+            executionDirectory = File(root, "work"), stateDirectory = File(root, "state"),
+            materials = ToolMaterials(File(root, "objects"), JSONObject()), signal = CancelSignal(),
+            grants = { WorkspaceGrant() }, checkActive = {}, authorize = { _, _ -> },
+            nestedExecutionId = { owner, n -> "${owner.executionId}-$n" },
+            operationId = { owner, _ -> owner.executionId },
+            freezeCard = { id, card -> ToolCardSnapshot(id, card.title, card.hash, "frozen-revision") },
+            recordOutcome = record
+        )
+    }
+
+    @Test fun replacingTheProviderKeepsTheCallerAndItsDeclarationAndUsesLiveAuthorization() {
+        val sampleSpec = ToolSpec("read_sample", "Read a sample", emptyList())
+        val observed = mutableListOf<Pair<ToolInvocation, ToolResult>>()
+        var allowed = true
+        var executions = 0
+        fun factory(label: String) = ToolFactory { bound ->
+            ProviderToolCatalog(ToolContext(bound, platform), listOf(ToolProvider {
+                listOf(object : ChatTool {
+                    override val spec = sampleSpec
+                    override fun execute(argumentsJson: String): String { executions++; return label }
+                })
+            }), authority)
+        }
+        val bound = binding { invocation, result -> observed += invocation to result }.copy(
+            authorize = { _, _ -> if (!allowed) throw ToolProblem("permission", "revoked") }
+        )
+        fun invoke(catalog: ToolCatalog, id: String) = catalog.execute(ToolCall("call", sampleSpec.name, "{}"), id, "request")
+        val first = factory("first").create(bound)
+        val replacement = factory("second").create(bound)
+        assertEquals(first.specs(), replacement.specs())
+        assertEquals("first", invoke(first, "one").execution.text)
+        assertEquals("second", invoke(replacement, "two").execution.text)
+        allowed = false
+        assertEquals(listOf(sampleSpec), replacement.specs())
+        val rejected = invoke(replacement, "three")
+        assertEquals(ToolExecution.Status.FAILED, rejected.execution.status)
+        assertEquals("permission", rejected.execution.errorCode)
+        assertEquals(2, executions)
+        assertEquals(ToolInvocation("three", "request", "call", "read_sample") to rejected, observed.last())
+    }
+
+    @Test fun nestedCallsKeepTheirIdentitiesImagesReceiptsAndAuditEvenWhenAccessIsRevoked() {
+        val recorded = mutableListOf<Pair<ToolInvocation, ToolResult>>()
+        val audited = mutableListOf<String>()
+        val image = ChatImage("sample.png", "image/png", "AA==")
+        val proof = ToolReceipt("source", "sample", "revision")
+        var allowed = true
+        var sideEffects = 0
+        val bound = binding { invocation, result -> recorded += invocation to result }.copy(
+            authorize = { name, _ -> if (!allowed && name == "sample") throw ToolProblem("permission", "revoked") },
+            aroundCall = { call, args, _, run -> audited += call.executionId; run(args) }
+        )
+        val provider = ToolProvider { context ->
+            listOf(object : ChatTool {
+                override val spec = ToolSpec("delegate_read", "Read using the sample tool", emptyList())
+                override fun execute(argumentsJson: String) = executeWithOutcome(argumentsJson).text
+                override fun executeWithOutcome(argumentsJson: String) = context.nested("sample", JSONObject(), null).execution
+            }, object : ChatTool {
+                override val spec = ToolSpec("sample", "Read an in-memory sample", emptyList())
+                override fun execute(argumentsJson: String) = executeWithOutcome(argumentsJson).text
+                override fun executeWithOutcome(argumentsJson: String): ToolExecution {
+                    sideEffects++
+                    assertEquals("parent-1", context.operationId(JSONObject()))
+                    context.delivered("card", CardSnapshot("Example", "body", "card", "report", emptyList()) { error("No originals") })
+                    return ToolExecution("sample", receipts = listOf(proof))
+                }
+                override fun pictures() = listOf(image)
+            })
+        }
+        val catalog = ProviderToolCatalog(ToolContext(bound, platform), listOf(provider), authority)
+        val call = ToolCall("caller", "delegate_read", "{}")
+        catalog.execute(call, "parent", "inference")
+        val (owner, result) = recorded.first()
+        assertEquals(ToolInvocation("parent-1", "inference", "caller", "sample"), owner)
+        assertEquals(listOf(image), result.pictures)
+        assertEquals(listOf(proof), result.execution.receipts)
+        assertEquals("frozen-revision", result.snapshots.single().packageRevision)
+        assertEquals(listOf("parent-1", "parent"), recorded.map { it.first.executionId })
+        allowed = false
+        assertEquals("permission", catalog.execute(call, "revoked", "retry").execution.errorCode)
+        assertEquals(emptyList<ChatImage>(), recorded[2].second.pictures)
+        assertTrue(recorded[2].second.snapshots.isEmpty())
+        assertEquals(listOf("parent", "parent-1", "revoked", "revoked-1"), audited)
+        assertEquals(1, sideEffects)
+    }
+}

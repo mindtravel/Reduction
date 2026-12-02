@@ -2,7 +2,7 @@ package com.mindtravel.reduction.feature.voice.realtime
 
 import com.mindtravel.reduction.core.audio.MicrophoneAccess
 import com.mindtravel.reduction.core.audio.PcmInput
-import com.mindtravel.reduction.hardware.audio.SpeechOutput
+import com.mindtravel.reduction.core.audio.SpeechOutput
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

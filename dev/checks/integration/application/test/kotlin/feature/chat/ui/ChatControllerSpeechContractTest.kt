@@ -1,5 +1,8 @@
 package com.mindtravel.reduction.feature.chat.ui
 
+import com.mindtravel.reduction.standard.chat.conversation.ChatController
+import com.mindtravel.reduction.standard.chat.conversation.PreparedChat
+
 import com.mindtravel.reduction.core.audio.AudioGateway
 import com.mindtravel.reduction.core.events.EventSink
 import com.mindtravel.reduction.core.events.NativeEvent
@@ -7,20 +10,20 @@ import com.mindtravel.reduction.core.events.ReplyObserver
 import com.mindtravel.reduction.core.settings.AppSettings
 import com.mindtravel.reduction.core.settings.SettingsGateway
 import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
-import com.mindtravel.reduction.feature.chat.model.ChatCallbacks
-import com.mindtravel.reduction.feature.chat.model.ChatEngine
-import com.mindtravel.reduction.feature.chat.model.ChatSession
-import com.mindtravel.reduction.feature.chat.model.tools.ToolRegistry
-import com.mindtravel.reduction.feature.voice.ReplyStreamer
-import com.mindtravel.reduction.feature.voice.SpeechController
-import com.mindtravel.reduction.hardware.audio.SpeechOutput
+import com.mindtravel.reduction.runtime.chat.ChatCallbacks
+import com.mindtravel.reduction.runtime.chat.ChatEngine
+import com.mindtravel.reduction.runtime.chat.ChatSession
+import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
+import com.mindtravel.reduction.standard.voice.ReplyStreamer
+import com.mindtravel.reduction.standard.voice.SpeechController
+import com.mindtravel.reduction.core.audio.SpeechOutput
 import com.mindtravel.reduction.model.chat.ChatMessage
-import com.mindtravel.reduction.model.chat.ChatGateway
-import com.mindtravel.reduction.model.chat.ChatRequest
+import com.mindtravel.reduction.runtime.chat.model.ChatGateway
+import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.model.chat.ChatStreamEvent
 import com.mindtravel.reduction.model.chat.Role
-import com.mindtravel.reduction.model.voice.TtsCache
-import com.mindtravel.reduction.model.voice.TtsSynthesizer
+import com.mindtravel.reduction.standard.voice.model.TtsCache
+import com.mindtravel.reduction.standard.voice.model.TtsSynthesizer
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import org.junit.Assert.*

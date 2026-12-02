@@ -10,7 +10,6 @@ kotlin {
 sourceSets.main { resources.setSrcDirs(listOf("resources")) }
 
 dependencies {
-    api(project(":logging:diagnostics"))
 
     compileOnly("org.json:json:20240303")
 }
@@ -22,3 +21,21 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
+
+val bundleModelCatalog by tasks.registering(Sync::class) {
+    from(rootProject.layout.projectDirectory.dir("dev/release/config")) {
+        include("model-plugins.json")
+        into("release")
+    }
+    val defaults = rootProject.file("dev/release/config/settings.json")
+    inputs.file(defaults)
+    into(layout.buildDirectory.dir("generated/releaseResources"))
+    doLast {
+        val settings = groovy.json.JsonSlurper().parse(defaults) as Map<*, *>
+        val port = settings["pcPort"] as Int
+        require(port in 1..65535)
+        destinationDir.resolve("release/ssh-port.txt").writeText(port.toString())
+    }
+}
+sourceSets.main { resources.srcDir(bundleModelCatalog) }
+

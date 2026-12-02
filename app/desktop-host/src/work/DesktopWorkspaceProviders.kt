@@ -1,0 +1,101 @@
+package com.mindtravel.reduction.app.desktop.work
+
+import com.mindtravel.reduction.card.tools.CardFileAccess
+import com.mindtravel.reduction.card.tools.CardSources
+import com.mindtravel.reduction.card.tools.CardTool
+import com.mindtravel.reduction.card.tools.workspace.ManagedCardToolProvider
+import com.mindtravel.reduction.card.tools.workspace.WorkspaceCardPolicy
+import com.mindtravel.reduction.cards.library.CardRepository
+import com.mindtravel.reduction.cards.library.tools.CardReadTools
+import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.core.ToolOperationRetry
+import com.mindtravel.reduction.search.research.WorkspaceResearchTools
+import com.mindtravel.reduction.workspace.tools.FrozenMaterialReader
+import com.mindtravel.reduction.core.settings.AppSettings
+import com.mindtravel.reduction.core.tool.CompanyToolCatalog
+import com.mindtravel.reduction.core.tool.ToolProblem
+import com.mindtravel.reduction.runtime.platform.CompanyPlatform
+import com.mindtravel.reduction.runtime.tool.ToolFactory
+import com.mindtravel.reduction.runtime.workspace.TaskOriginals
+import com.mindtravel.reduction.runtime.workspace.WorkspaceSourcePages
+import com.mindtravel.reduction.workspace.tools.WorkspaceFileToolProvider
+import com.mindtravel.reduction.workspace.tools.WorkspaceReadTool
+import com.mindtravel.reduction.workspace.tools.WorkspaceShellInputs
+import java.io.File
+import org.json.JSONObject
+
+class WorkspaceResearchSettings(val permits: (String, String) -> Boolean, val alphaKey: () -> String)
+
+fun workspaceToolFactory(
+    platform: CompanyPlatform,
+    settings: () -> AppSettings,
+    cards: CardRepository,
+    files: CardFileAccess,
+    sources: CardSources,
+    researchSettings: WorkspaceResearchSettings? = null,
+    registerBusiness: (CompanyToolCatalog, CancelSignal) -> Unit
+): ToolFactory = DesktopWorkspaceToolFactory(platform) { context, catalog ->
+    val binding = context.binding
+    val root = File(context.workspace.root).canonicalFile
+    val work = binding.executionDirectory.canonicalFile
+    val state = binding.stateDirectory.canonicalFile
+    val objects = binding.materials.objectDirectory.canonicalFile
+    require(!state.toPath().startsWith(work.toPath()) && !work.toPath().startsWith(state.toPath())) {
+        "Tool state and execution root must be separate"
+    }
+    require(!objects.toPath().startsWith(work.toPath())) { "Frozen original objects cannot be inside the execution root" }
+    val protectedDirectories = binding.protectedRoots + state + objects
+    val policy = WorkspaceCardPolicy(platform, binding.project, root, settings, sources, protectedDirectories, binding.grants)
+    val check = { context.signal.ensureActive(); binding.checkActive(); policy.requireBinding() }
+    val atStart = binding.grants()
+    val tool by lazy { CardTool(cards, files, settings(), sources, libraryRoot = root) }
+    val card = ManagedCardToolProvider(catalog, { tool }, policy, context::operationId, context::delivered, { _, _ -> }, check)
+    val originals = TaskOriginals(objects, state)
+    val selection = binding.materials.snapshot()
+    val record = binding.workRecord
+    val research = record?.let { workState ->
+        WorkspaceResearchTools(workState.current, workState.update, workState.directory, context.signal,
+            object : ToolOperationRetry {
+                override fun <T> run(operation: () -> T): T { check(); return operation().also { check() } }
+            }, { researchSettings?.alphaKey?.invoke().orEmpty() }) {
+                throw ToolProblem("invalid_arguments", "请为所选公开主题提供实际检索词和检索深度")
+            }
+    }
+    fun allowed(name: String) = binding.grants().permitsTool(name) &&
+        (researchSettings?.permits?.invoke(binding.project, name) != false)
+    val shell = WorkspaceFileToolProvider.shell(platform, context.signal, {
+        check()
+        catalog.authorize("shell", JSONObject())
+        if (binding.grants() != atStart) throw ToolProblem("permission", "本次 Shell 的工作区授权已变化")
+    }, protectedDirectories + root, state, WorkspaceShellInputs(root, policy, originals, selection),
+        policy::enabled, { args, diagnostic -> context.nested("card", args, diagnostic).execution },
+        workingDirectory = work, environmentVariables = binding.environment).also {
+        it.processStarted = binding.processStarted
+        it.diagnostic = binding.diagnostic
+    }
+    val pages = WorkspaceSourcePages(root, policy::requireFile, check)
+    val read = WorkspaceReadTool(
+        workspacePage = { ref, offset -> pages.page(ref, offset) },
+        paper = { id ->
+            if (!allowed("arxiv_pdf")) throw ToolProblem("permission", "工作区没有论文读取授权")
+            val bound = research ?: throw ToolProblem("unavailable", "当前调用缺少论文存档上下文")
+            bound.paperSource({ allowed("arxiv_pdf") }, id)
+        },
+        attachment = { name, selector -> policy.requireRead(name); tool.pdfAttachment(name, selector) },
+        filePdf = { ref, inspect -> pages.inspectPdf(ref, inspect) }
+    )
+    val cardReads = CardReadTools({ cards }, {
+        check()
+        if (!policy.enabled()) throw ToolProblem("permission", "当前工作区没有卡片读取授权")
+    }) { name ->
+        try { policy.requireRead(name); true } catch (denial: ToolProblem) {
+            if (denial.code != "permission") throw denial
+            false
+        }
+    }.tools()
+    DesktopWorkspaceProviders(card, WorkspaceFileToolProvider(catalog, shell, read),
+        WorkspaceBusinessResources(cardReads, research = research, paperEnabled = { allowed("arxiv_pdf") },
+            discoveryEnabled = { allowed("alphaxiv_discover") }, materialsEnabled = { allowed("read_selected_materials") },
+            organizeEnabled = { allowed("organize_cards") }, originals = FrozenMaterialReader(originals, selection, check))
+    ) { registerBusiness(it, context.signal) }
+}

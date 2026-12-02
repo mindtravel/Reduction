@@ -8,7 +8,7 @@ import { openPreview, previewTaskActivity } from '../../../support/browser/brows
 import { installTaskPreviewFixture } from '../tasks/task-preview-fixture.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const desktopCss = path.resolve(here, '../../../../../platform/windows/resources/desktop.css');
+const desktopCss = path.resolve(here, '../../../../../app/desktop-host/resources/desktop.css');
 const preview = await openPreview();
 try {
 const page = await preview.newPage();

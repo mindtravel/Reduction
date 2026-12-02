@@ -1,12 +1,14 @@
-package com.mindtravel.reduction.feature.voice
+package com.mindtravel.reduction.standard.voice
 
-import com.mindtravel.reduction.core.VoiceTrace
+import com.mindtravel.reduction.runtime.audio.SpeechPlaybackFact
 
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.logging.audit.VoiceTrace
+
+import com.mindtravel.reduction.diagnostics.Logs
 import com.mindtravel.reduction.core.events.EventSink
 import com.mindtravel.reduction.core.settings.AppSettings
 import com.mindtravel.reduction.core.settings.SettingsGateway
-import com.mindtravel.reduction.model.voice.TtsCache
+import com.mindtravel.reduction.standard.voice.model.TtsCache
 
 /**
  * Owns what is being spoken. One utterance at a time, identified by an id that the
@@ -24,14 +26,14 @@ class SpeechController(
     private var streaming = false
     private var openedAt = 0L
     private var firstAudioAt = 0L
-    private var diagnosticContext: com.mindtravel.reduction.diagnostics.DiagnosticContext? = null
+    private var diagnosticContext: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? = null
     private var eligibilityRecorded = false
 
     /**
      * Reserves speech for a streamed reply. Text follows through [push]; [close] marks the end.
      * [onEnd] runs once when this reply has nothing more to say, whether it was spoken or not.
      */
-    fun open(id: String, diagnostic: com.mindtravel.reduction.diagnostics.DiagnosticContext? = null, onEnd: () -> Unit) {
+    fun open(id: String, diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? = null, onEnd: () -> Unit) {
         stop(notify = false)
         synchronized(lock) {
             activeId = id
@@ -49,13 +51,14 @@ class SpeechController(
             if (id != activeId) return
             if (!streaming) {
                 val settings = settingsRepository.load()
-                if (!settings.autoSpeak || (settings.voice != "android-system" && settings.apiKey.isBlank())) {
+                val ttsHandle = settingsRepository.audioHandle("tts")
+                if (!settings.autoSpeak || (settings.voice != "android-system" && ttsHandle.isBlank())) {
                     if (!eligibilityRecorded) diagnosticContext?.event("speech.skipped", org.json.JSONObject()
                         .put("speechOwnerId", id).put("reason", if (!settings.autoSpeak) "disabled" else "missing_api_key"))
                     eligibilityRecorded = true
                     return
                 }
-                begin(id, settings.apiKey, settings.voice)
+                begin(id, ttsHandle, settings.voice)
             }
             streamer.push(text)
         }
@@ -83,11 +86,12 @@ class SpeechController(
     /** Reads [text] aloud regardless of the auto-speak setting. */
     fun speak(id: String, text: String) {
         val settings = settingsRepository.load()
-        speak(id, text, settings.apiKey, settings.voice)
+        val ttsHandle = settingsRepository.audioHandle("tts")
+        speak(id, text, ttsHandle, settings.voice)
     }
 
     fun previewVoice(id: String, apiKey: String, voice: String) {
-        speak(id, "你好，我是 Reduction，现在正在测试朗读。", apiKey, voice)
+        speak(id, "你好，我是 Reduction，现在正在测试朗读。", settingsRepository.previewAudioHandle(apiKey), voice)
     }
 
     private fun speak(id: String, text: String, apiKey: String, voice: String) {
@@ -113,20 +117,21 @@ class SpeechController(
     }
 
     /** A background delivery can speak when automatic reading is on and the user is between replies. */
-    fun autoReadIfIdle(id: String, text: String, diagnosticContext: com.mindtravel.reduction.diagnostics.DiagnosticContext? = null) {
+    fun autoReadIfIdle(id: String, text: String, diagnosticContext: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? = null) {
         val settings = settingsRepository.load()
-        if (!settings.autoSpeak || (settings.voice != "android-system" && settings.apiKey.isBlank())) {
+        val ttsHandle = settingsRepository.audioHandle("tts")
+        if (!settings.autoSpeak || (settings.voice != "android-system" && ttsHandle.isBlank())) {
             diagnosticContext?.event("speech.skipped",org.json.JSONObject().put("speechOwnerId",id)
                 .put("reason",if(!settings.autoSpeak) "disabled" else "missing_api_key"))
             return
         }
         synchronized(lock) {
-            if (activeId == null) read(id, text, settings.apiKey, settings.voice,diagnosticContext)
+            if (activeId == null) read(id, text, ttsHandle, settings.voice,diagnosticContext)
             else diagnosticContext?.event("speech.skipped",org.json.JSONObject().put("speechOwnerId",id).put("reason","speech_busy"))
         }
     }
 
-    private fun read(id: String, text: String, apiKey: String, voice: String, diagnostic: com.mindtravel.reduction.diagnostics.DiagnosticContext? = null) {
+    private fun read(id: String, text: String, apiKey: String, voice: String, diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? = null) {
         activeId = id
         diagnosticContext = diagnostic
         onEnd = null
@@ -170,7 +175,7 @@ class SpeechController(
 
     fun dispose() = stop(notify = false)
 
-    private fun begin(id: String, apiKey: String, voice: String, diagnostic: com.mindtravel.reduction.diagnostics.DiagnosticContext? = diagnosticContext) {
+    private fun begin(id: String, apiKey: String, voice: String, diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? = diagnosticContext) {
         Logs.add("TTS stream start voice=$voice")
         streaming = true
         streamer.start(apiKey, voice, object : ReplyStreamer.Events {

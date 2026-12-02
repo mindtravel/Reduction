@@ -1,4 +1,6 @@
-package com.mindtravel.reduction.hardware.pc
+package com.mindtravel.reduction.platform.android.pc
+
+import com.mindtravel.reduction.hardware.pc.PcProfile
 
 import com.jcraft.jsch.HostKey
 import com.jcraft.jsch.JSch
@@ -8,7 +10,7 @@ import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.UserInfo
 import com.mindtravel.reduction.core.ApiException
 import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.io.installFrom
+import com.mindtravel.reduction.runtime.io.installFrom
 import java.io.File
 import java.security.MessageDigest
 import java.util.Base64

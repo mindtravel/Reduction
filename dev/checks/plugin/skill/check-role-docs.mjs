@@ -26,7 +26,7 @@ export function checkRoleTable(markdown, defaults) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const doc = readFileSync(new URL('../../../../docs/plugin/tool/agent-tools.md',import.meta.url),'utf8');
-  const policy = JSON.parse(readFileSync(new URL('../../../../plugin/skill/resources/workflow/tools.json',import.meta.url),'utf8'));
+  const policy = JSON.parse(readFileSync(new URL('../../../../runtime/permissions/resources/workflow/tools.json',import.meta.url),'utf8'));
   checkRoleTable(doc,policy);
   console.log('PASS role/tool documentation matches all ' + Object.keys(policy).length + ' release roles');
 }

@@ -1,8 +1,15 @@
 package com.mindtravel.reduction.harness.node
 
+import com.mindtravel.reduction.runtime.chat.model.ChatRequest
+import com.mindtravel.reduction.runtime.chat.model.ModelSessionGateway
+import com.mindtravel.reduction.runtime.chat.model.openModelSession
+import com.mindtravel.reduction.runtime.chat.model.streamBound
+
+import com.mindtravel.reduction.model.routing.DeepSeekChatGateway
+
 import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.feature.chat.model.tools.ToolRegistry
-import com.mindtravel.reduction.model.DeepSeekHttp
+import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
+import com.mindtravel.reduction.model.adapters.DeepSeekHttp
 import com.mindtravel.reduction.model.chat.*
 import com.sun.net.httpserver.HttpServer
 import okhttp3.OkHttpClient

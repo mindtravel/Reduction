@@ -12,9 +12,9 @@
 | 事件和字段契约 | [DiagnosticContract.kt](../../../logging/diagnostics/src/DiagnosticContract.kt)，未知或非法事实保留并产生缺口 |
 | 存储、脱敏、分段采集 | [DiagnosticLog.kt](../../../logging/diagnostics/src/DiagnosticLog.kt)、[DiagnosticTextCapture.kt](../../../logging/diagnostics/src/DiagnosticTextCapture.kt) |
 | 完整性核验 | [DiagnosticVerifier.kt](../../../logging/diagnostics/src/DiagnosticVerifier.kt)，核验器只读业务所有者返回的独立证据 |
-| 模型入口 | [DiagnosticChatGateway.kt](../../../runtime/assembly/src/model/chat/DiagnosticChatGateway.kt)，保存实际装配结果和传输观察 |
+| 模型入口 | [DiagnosticChatGateway.kt](../../../plugin/model/routing/src/DiagnosticChatGateway.kt)，保存实际装配结果和传输观察 |
 | 会话入口 | [Conversation.kt](../../../plugin/standard/chat/src/conversation/Conversation.kt)，原消息、附件、回复和交付关联 |
-| 工具与副作用 | [ToolRegistry.kt](../../../runtime/assembly/src/tools/ToolRegistry.kt)、[StaffCallAudit.kt](../../../plugin/harness/agent-company/jvm/src/staff/StaffCallAudit.kt)；派发与目标授权分别记录 |
+| 工具与副作用 | [ToolRegistry.kt](../../../app/assembly/src/tools/ToolRegistry.kt)、[StaffCallAudit.kt](../../../plugin/harness/legacy/host/src/staff/StaffCallAudit.kt)；派发与目标授权分别记录 |
 
 个人日志、工单账本和现有历史回放各自保留职责。新会话使用诊断组件，历史 TurnReplay 文件继续可查；不能为统一组件而删除个人资料或历史执行证据。
 

@@ -1,0 +1,76 @@
+package com.mindtravel.reduction.app.desktop
+
+import com.mindtravel.reduction.app.desktop.work.WorkspaceBusinessResources
+import com.mindtravel.reduction.cards.library.tools.CardReadTools
+import com.mindtravel.reduction.core.tool.ToolProblem
+import com.mindtravel.reduction.core.tool.WorkspaceToolCatalog
+import com.mindtravel.reduction.core.tool.WorkspaceToolEffect
+import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.tool.search.WebSearchTool
+import com.mindtravel.reduction.search.research.WorkspaceResearchTools
+import com.mindtravel.reduction.workspace.tools.WorkspaceMaterialTools
+import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.core.tool.CompanyToolCatalog
+import com.mindtravel.reduction.core.tool.CompanyToolPlugins
+import com.mindtravel.reduction.core.tool.WorkspaceSearchBinding
+import com.mindtravel.reduction.runtime.permissions.WorkspaceOfficeSettings
+import com.mindtravel.reduction.search.github.PublicRepositoryTool
+import com.mindtravel.reduction.tool.calculator.CalculatorTool
+
+/** Business tools supplied by the desktop to any workspace execution engine. */
+internal fun CompanyToolPlugins.registerWorkspaceTools(
+    catalog: CompanyToolCatalog,
+    signal: CancelSignal,
+    search: WorkspaceSearchBinding?,
+    settings: () -> WorkspaceOfficeSettings,
+) {
+    val searchTool = search?.tool ?: WebSearchTool { throw ToolProblem("not_configured", "请配置网页搜索服务") }
+    catalog.registerHostedTool(searchTool, search?.origin ?: "search", repeatable = true) {
+        settings().webSearchEnabled && permits("web_search") && (search == null || search.available())
+    }
+    catalog.registerHostedTool(CalculatorTool(), "calculator", repeatable = true) { settings().calculatorEnabled }
+    catalog.registerHostedTool(PublicRepositoryTool(signal), "github", repeatable = true) {
+        settings().webSearchEnabled && permits("github_repository")
+    }
+    registerNativeTools(catalog)
+    for (entry in packages.installed().filter { it.kind == "tool" }) {
+        for (tool in packages.tools(listOf(entry))) {
+            catalog.registerHostedTool(tool, entry.id, repeatable = true) { packages.isCurrent(entry) }
+        }
+    }
+}
+
+/** Both desktop engines install the same business declarations. Missing inputs are reported only when called. */
+internal fun registerWorkspaceBusiness(
+    catalog: WorkspaceToolCatalog, resources: WorkspaceBusinessResources, registerPlugins: (WorkspaceToolCatalog) -> Unit
+) {
+    fun unbound(spec: ToolSpec, origin: String, enabled: () -> Boolean, reason: String) {
+        catalog.register(spec, origin, enabled, effect = { WorkspaceToolEffect.REPEATABLE }) {
+            throw ToolProblem("unavailable", reason)
+        }
+    }
+    val reads = resources.cardReads.associateBy { it.spec.name }
+    require(reads.size == resources.cardReads.size && reads.keys.all { it in CardReadTools.names })
+    for (spec in listOf(CardReadTools.searchSpec, CardReadTools.readSpec)) {
+        val tool = reads[spec.name]
+        if (tool == null) unbound(spec, "cards", { true }, "本次工作区没有绑定卡库")
+        else catalog.register(tool, "cards", effect = { WorkspaceToolEffect.REPEATABLE })
+    }
+
+    val research = resources.research
+    if (research != null) research.register(catalog, resources.paperEnabled, resources.discoveryEnabled)
+    else {
+        unbound(WorkspaceResearchTools.paperSpec, "arxiv", resources.paperEnabled, "当前调用缺少论文存档上下文")
+        unbound(WorkspaceResearchTools.discoverySpec, "alphaxiv", resources.discoveryEnabled, "当前调用缺少研究主题上下文")
+    }
+    val materials = resources.materials
+    if (materials != null) materials.register(catalog, resources.materialsEnabled, resources.organizeEnabled)
+    else {
+        val originals = resources.originals
+        if (originals == null) unbound(WorkspaceMaterialTools.readSpec, "builtin", resources.materialsEnabled, "当前调用缺少选定资料")
+        else catalog.register(WorkspaceMaterialTools.readSpec, "builtin", resources.materialsEnabled,
+            effect = { WorkspaceToolEffect.REPEATABLE }, call = originals::read)
+        unbound(WorkspaceMaterialTools.organizeSpec, "builtin", resources.organizeEnabled, "当前调用缺少卡片整理上下文")
+    }
+    registerPlugins(catalog)
+}

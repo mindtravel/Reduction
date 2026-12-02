@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.core.account
 
 import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.settings.SettingsCipher
+import com.mindtravel.reduction.settings.storage.SettingsCipher
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

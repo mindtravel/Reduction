@@ -212,6 +212,10 @@
       "source": "plugin/standard/cards/ui/folder-menu.js"
     },
     {
+      "url": "js/features/cards/table-selection.js",
+      "source": "plugin/standard/cards/ui/table-selection.js"
+    },
+    {
       "url": "js/features/cards/html-fields.js",
       "source": "plugin/standard/cards/ui/html-fields.js"
     },
@@ -386,6 +390,10 @@
     {
       "url": "js/features/settings/settings-store.js",
       "source": "plugin/standard/settings/ui/settings-store.js"
+    },
+    {
+      "url": "js/features/settings/local-api-settings.js",
+      "source": "plugin/standard/settings/ui/local-api-settings.js"
     },
     {
       "url": "js/features/settings/settings.js",
@@ -1600,6 +1608,54 @@
       "source": "plugin/standard/tasks/ui/workspace/workspace-chief.js"
     },
     {
+      "url": "superagent-workspace.js",
+      "source": "plugin/standard/tasks/ui/workspace/superagent-workspace.js"
+    },
+    {
+      "url": "superagent-panel/frame.html",
+      "source": "build/generated/superagent-panel/frame.html"
+    },
+    {
+      "url": "superagent-panel/host.js",
+      "source": "build/generated/superagent-panel/host.js"
+    },
+    {
+      "url": "superagent-panel/protocol.js",
+      "source": "build/generated/superagent-panel/protocol.js"
+    },
+    {
+      "url": "superagent-panel/host.css",
+      "source": "build/generated/superagent-panel/host.css"
+    },
+    {
+      "url": "superagent-panel/theme.css",
+      "source": "build/generated/superagent-panel/theme.css"
+    },
+    {
+      "url": "superagent-panel/panel.js",
+      "source": "build/generated/superagent-panel/panel.js"
+    },
+    {
+      "url": "superagent-panel/LICENSES.txt",
+      "source": "build/generated/superagent-panel/LICENSES.txt"
+    },
+    {
+      "url": "superagent-management.js",
+      "source": "plugin/standard/tasks/ui/workspace/superagent-management.js"
+    },
+    {
+      "url": "superagent-management-draft.js",
+      "source": "plugin/standard/tasks/ui/workspace/superagent-management-draft.js"
+    },
+    {
+      "url": "superagent-management-fields.js",
+      "source": "plugin/standard/tasks/ui/workspace/superagent-management-fields.js"
+    },
+    {
+      "url": "css/superagent-management.css",
+      "source": "plugin/standard/tasks/ui/workspace/superagent-management.css"
+    },
+    {
       "url": "workspace-material-picker.js",
       "source": "plugin/standard/tasks/ui/workspace/workspace-material-picker.js"
     },
@@ -1668,10 +1724,6 @@
     {
       "id": "chat.message-menu",
       "source": "plugin/standard/chat/ui/pages/message-menu.html"
-    },
-    {
-      "id": "cards.pdf-pages",
-      "source": "plugin/standard/cards/ui/pages/pdf-pages.html"
     }
   ],
   "contractSources": [

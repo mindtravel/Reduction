@@ -21,3 +21,8 @@ fun JSONObject.intOrNull(key: String): Int? =
 
 fun JSONArray.objects(): List<JSONObject> =
     (0 until length()).mapNotNull { optJSONObject(it) }
+
+fun JSONObject.requiredText(key: String): String =
+    get(key) as? String ?: throw IllegalArgumentException("字段 " + key + " 需要字符串")
+fun JSONObject.requiredFlag(key: String): Boolean =
+    get(key) as? Boolean ?: throw IllegalArgumentException("字段 " + key + " 需要布尔值")

@@ -1,0 +1,42 @@
+{
+  "scope": "Independent Core production compilation, then application/policy/SQLite fixtures; model sessions, full executor and workspace composition run through Gradle.",
+  "directories": [
+    "plugin/harness/superagent/runtime/src/superagent/policy"
+  ],
+  "production": [
+    "plugin/harness/superagent/runtime/src/superagent/infra/Health.kt",
+    "plugin/harness/superagent/runtime/src/superagent/app/Effects.kt",
+    "plugin/harness/superagent/runtime/src/superagent/app/Outbox.kt",
+    "plugin/harness/superagent/runtime/src/superagent/app/Passes.kt",
+    "plugin/harness/superagent/runtime/src/superagent/app/Store.kt",
+    "plugin/harness/superagent/runtime/src/superagent/app/StoreRead.kt",
+    "plugin/harness/superagent/runtime/src/superagent/app/StoreSettings.kt",
+    "plugin/harness/superagent/runtime/src/superagent/app/SessionInbox.kt",
+    "plugin/harness/superagent/runtime/src/superagent/app/MasterAssessor.kt",
+    "plugin/harness/superagent/runtime/src/superagent/executor/WorkerSlots.kt",
+    "plugin/harness/superagent/host/src/superagent/assistant/AssistantIngress.kt",
+    "runtime/api/src/workflow/OriginalMessageVerifier.kt",
+    "runtime/api/src/workflow/WorkspaceSource.kt"
+  ],
+  "tests": [
+    "SuperAgentPersistentConformanceTest.kt",
+    "SuperAgentStoreTest.kt",
+    "SuperAgentEffectsTest.kt",
+    "SuperAgentOutboxTest.kt",
+    "SuperAgentHealthTest.kt",
+    "SuperAgentStoreReadTest.kt",
+    "SuperAgentPassesTest.kt",
+    "SuperAgentWorkerSlotsTest.kt",
+    "SuperAgentSessionInboxTest.kt",
+    "SuperAgentAssessorTest.kt",
+    "SuperAgentPolicyTest.kt",
+    "SuperAgentStoreSettingsTest.kt"
+  ],
+  "adapterTests": [
+    "tests/plugin/harness/superagent/host/superagent/SuperAgentAssistantIngressTest.kt"
+  ],
+  "coreProduction": "plugin/harness/superagent/core/src",
+  "coreFixtures": "tests/plugin/harness/superagent/core/fixtures/superagent",
+  "coreTests": "tests/plugin/harness/superagent/core/test/superagent",
+  "coreGolden": "tests/plugin/harness/superagent/core/fixtures/resources/superagent/upstream-conformance.json"
+}

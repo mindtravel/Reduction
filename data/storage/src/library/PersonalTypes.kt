@@ -1,53 +1,31 @@
 package com.mindtravel.reduction.personal
 
-import java.security.MessageDigest
+import com.mindtravel.reduction.runtime.materials.Card
+import com.mindtravel.reduction.runtime.materials.AttachmentRef
+import com.mindtravel.reduction.runtime.materials.BlobHash
+import com.mindtravel.reduction.runtime.materials.AttachmentId
+import com.mindtravel.reduction.runtime.materials.CardId
+
 import java.util.UUID
 
 private fun newId(): String = UUID.randomUUID().toString()
-private fun validateId(value: String) {
-    require(value.isNotBlank() && value.length <= 256 && value.none(Char::isISOControl)) { "Invalid personal record ID" }
-}
 
 @JvmInline value class LibraryId(val value: String) {
-    init { validateId(value) }
+    init { com.mindtravel.reduction.runtime.materials.validatePersonalId(value) }
     companion object { fun new() = LibraryId(newId()) }
 }
-@JvmInline value class CardId(val value: String) {
-    init { validateId(value) }
-    companion object { fun new() = CardId(newId()) }
-}
-@JvmInline value class AttachmentId(val value: String) {
-    init { validateId(value) }
-    companion object { fun new() = AttachmentId(newId().replace("-", "")) }
-}
 @JvmInline value class MemoId(val value: String) {
-    init { validateId(value) }
+    init { com.mindtravel.reduction.runtime.materials.validatePersonalId(value) }
     companion object { fun new() = MemoId(newId()) }
 }
 @JvmInline value class MessageId(val value: String) {
-    init { validateId(value) }
+    init { com.mindtravel.reduction.runtime.materials.validatePersonalId(value) }
     companion object { fun new() = MessageId(newId()) }
 }
 @JvmInline value class SuggestionId(val value: String) {
-    init { validateId(value) }
+    init { com.mindtravel.reduction.runtime.materials.validatePersonalId(value) }
     companion object { fun new() = SuggestionId(newId()) }
 }
-@JvmInline value class BlobHash(val value: String) {
-    init { require(value.length == 64 && value.all { it in '0'..'9' || it in 'a'..'f' }) { "Invalid SHA-256 digest" } }
-    companion object {
-        fun of(bytes: ByteArray): BlobHash = fromDigest(MessageDigest.getInstance("SHA-256").digest(bytes))
-        internal fun fromDigest(digest: ByteArray): BlobHash {
-            val digits = "0123456789abcdef"
-            return BlobHash(buildString(64) {
-                for (byte in digest) {
-                    append(digits[(byte.toInt() and 255) ushr 4])
-                    append(digits[byte.toInt() and 15])
-                }
-            })
-        }
-    }
-}
-
 /** Snapshot contents cannot be changed by mutating the input or returned byte array. */
 class Blob(bytes: ByteArray) {
     private val content = bytes.copyOf()
@@ -56,26 +34,6 @@ class Blob(bytes: ByteArray) {
     fun open() = content.inputStream()
     override fun equals(other: Any?): Boolean = other is Blob && content.contentEquals(other.content)
     override fun hashCode(): Int = content.contentHashCode()
-}
-
-data class AttachmentRef(val id: AttachmentId, val filename: String, val mediaType: String, val content: BlobHash) {
-    init {
-        require(filename.isNotBlank() && filename !in setOf(".", "..") && filename.none {
-            it == '/' || it == '\\' || it.isISOControl()
-        }) { "An attachment needs a filename without directory components" }
-        require(mediaType.isNotBlank() && mediaType.none(Char::isISOControl))
-    }
-}
-
-data class Card(val id: CardId, val title: String, val folder: String = "", val document: String = "",
-                val purpose: String = "", val attachments: List<AttachmentRef> = emptyList(), val updatedAt: Long = 0) {
-    init {
-        require(title.isNotBlank() && title.none { it == '/' || it == '\\' || it.isISOControl() })
-        require(folder.isEmpty() || folder.split('/').all { part ->
-            part.isNotBlank() && part != "." && part != ".." && part.none { it == '\\' || it.isISOControl() }
-        })
-        require(attachments.map { it.id }.distinct().size == attachments.size)
-    }
 }
 
 data class PersonalMemo(val id: MemoId, val text: String, val due: String? = null, val part: String? = null,
@@ -105,7 +63,7 @@ data class PersonalPreferences(val language: String? = null, val skin: String? =
                 key in roleKeys -> pluginId.matches(value)
                 key in providerKeys -> value.isEmpty() || pluginId.matches(value)
                 modelName.matches(key) -> true
-                key == "prompt.library" -> { com.mindtravel.reduction.core.settings.PromptLibrary.fromPortable(value); true }
+                key == "prompt.library" -> { com.mindtravel.reduction.personal.prompt.PromptLibrary.fromPortable(value); true }
                 key.startsWith("package.") -> {
                     val id = key.removePrefix("package.")
                     require(id.matches(Regex("ext-[a-z][a-z0-9-]{0,40}")) && value.toByteArray().size <= 48 * 1024)

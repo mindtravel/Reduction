@@ -1,8 +1,8 @@
 package com.mindtravel.reduction.ui.bridge
 
-import com.mindtravel.reduction.core.journal.PersonalLog
+import com.mindtravel.reduction.logging.audit.PersonalLog
 import com.mindtravel.reduction.feature.voice.RecordingController
-import com.mindtravel.reduction.feature.voice.SpeechController
+import com.mindtravel.reduction.standard.voice.SpeechController
 import com.mindtravel.reduction.feature.voice.VoiceRuntime
 
 class VoiceBridge(

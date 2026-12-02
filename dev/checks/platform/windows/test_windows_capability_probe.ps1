@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 
-$templatePath = Join-Path $PSScriptRoot '../../../../platform/windows/resources/artifact-probe.ps1'
+$templatePath = Join-Path $PSScriptRoot '../../../../platform/windows/platform-resources/artifact-probe.ps1'
 $template = Get-Content -LiteralPath $templatePath -Raw
 $powershell = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
 

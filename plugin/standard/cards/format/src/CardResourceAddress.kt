@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.card
 
+import com.mindtravel.reduction.core.net.LoopbackHosts
+
 import java.net.URI
 import java.net.URLDecoder
 import java.net.Inet6Address
@@ -10,8 +12,8 @@ import java.util.Locale
 object CardResourceAddress {
     private val id = Regex("[0-9a-f]{32}|m[0-9a-f]{12}\\.[a-z0-9]{2,5}")
     private val scheme = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*):")
-    private val hosts = setOf("localhost", "127.0.0.1", "[::1]", "appassets.androidplatform.net")
-    private val base = URI("http://localhost/")
+    private val hosts = LoopbackHosts.uriHosts + "appassets.androidplatform.net"
+    private val base = URI("http", LoopbackHosts.name, "/", null)
 
     fun attachmentId(address: String): String? {
         val cleaned = address.trim { it.code <= 0x20 }.filterNot { it in "\t\r\n" }
@@ -62,7 +64,7 @@ object CardResourceAddress {
         if (host.startsWith('[') && host.endsWith(']')) {
             // Numeric IPv6 literals never perform DNS; only the loopback host belongs to CARD.
             val parsed = runCatching { InetAddress.getByName(host.removeSurrounding("[", "]")) }.getOrNull()
-            return if (parsed is Inet6Address && parsed.isLoopbackAddress) "[::1]" else host
+            return if (parsed is Inet6Address && parsed.isLoopbackAddress) LoopbackHosts.bracketedIpv6 else host
         }
         val parts = host.removeSuffix(".").split('.')
         if (parts.size !in 1..4) return host

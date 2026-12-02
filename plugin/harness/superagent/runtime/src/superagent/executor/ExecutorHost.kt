@@ -1,0 +1,46 @@
+package com.mindtravel.reduction.superagent.executor
+
+import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.superagent.app.Effects
+import com.mindtravel.reduction.superagent.app.Store
+import com.mindtravel.reduction.superagent.core.*
+import com.mindtravel.reduction.superagent.infra.HealthEntry
+import com.mindtravel.reduction.superagent.policy.SuperAgentSettings
+import com.mindtravel.reduction.superagent.session.WorkerSessions
+import java.util.concurrent.CompletionStage
+import java.util.concurrent.ScheduledExecutorService
+
+class PrepareFailed(message: String, cause: Throwable? = null) : RuntimeException(message,cause)
+data class WorkerRelay(val id: String,val text: String)
+data class ExecutorTiming(val prepareTimeoutMs:Long=600_000,val transientBackoffMs:Long=15_000,
+    val backgroundLimitMs:Long=1_800_000,val shutdownStopMs:Long=10_000,val slotWaitMs:Long=5_000)
+
+/** Adapter executes the configured prepare command, creates/verifies the worker directory, and removes only an empty failed preparation. */
+interface WorkspaceDirectories {
+    fun exists(directory: String): CompletionStage<Boolean>
+    fun verifyExisting(directory: String, signal: CancelSignal): CompletionStage<Unit> = completedExecutor(Unit)
+    fun prepare(directory: String,command: String,environment: Map<String,String>,signal: CancelSignal,timeoutMs:Long): CompletionStage<Unit>
+}
+
+/** All callbacks and domain commands run on the same serialized workspace control executor. */
+interface WorkspaceExecutorHost {
+    val store: Store
+    val effects: Effects
+    val engine: EngineForExecutor
+    val sessions: WorkerSessions
+    val background: WorkerBackground
+    val directories: WorkspaceDirectories
+    val control: ScheduledExecutorService
+    val lifetime: CancelSignal
+    val health: HealthEntry
+    val stateDirectory: String
+    fun settings(): SuperAgentSettings
+    fun closing(): Boolean
+    fun paused(): Boolean
+    fun environment(ticket: Ticket): Map<String,String>
+    fun sourceLink(trigger: Trigger): CompletionStage<Map<String,String>>
+    fun repliedTo(trigger: Trigger): Trigger?
+    /** Uses the main Session's real, durable relay queue and the upstream report projection. */
+    fun resultRelay(ticket: Ticket,state: String,text: String,replyTo: String? = null): WorkerRelay
+    fun relay(value: WorkerRelay)
+}

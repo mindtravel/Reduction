@@ -1,5 +1,15 @@
 package com.mindtravel.reduction.core.settings
 
+import com.mindtravel.reduction.settings.storage.ProtectedSearchStorage
+import com.mindtravel.reduction.settings.storage.ProtectedSearchTransaction
+import com.mindtravel.reduction.settings.storage.SearchCredentialMetadata
+import com.mindtravel.reduction.settings.storage.SearchCredentialRecord
+import com.mindtravel.reduction.settings.storage.SearchEndpointRecord
+import com.mindtravel.reduction.settings.storage.SearchSettings
+import com.mindtravel.reduction.settings.storage.SearchSettingsException
+import com.mindtravel.reduction.settings.storage.SearchSettingsSnapshot
+import com.mindtravel.reduction.settings.storage.SettingsCipher
+
 import com.mindtravel.reduction.capability.CapabilityActor
 import com.mindtravel.reduction.capability.CapabilityReason
 import com.mindtravel.reduction.search.SearchBinding

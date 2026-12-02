@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.model.chat
 
 import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.diagnostics.DiagnosticContext
+import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Collections
@@ -38,7 +38,7 @@ class ModelTransportResponse(val statusCode: Int, headers: Map<String, List<Stri
 }
 
 /** Addresses, HTTP clients, process commands and credentials stay with the host adapter. */
-typealias ModelTransport = (ByteArray, CancelSignal, DiagnosticContext?) -> ModelTransportResponse
+typealias ModelTransport = (ByteArray, CancelSignal, DiagnosticSpan?) -> ModelTransportResponse
 /**
  * Synchronous response-body streaming: callbacks run during the host read and before this call returns.
  * Fragments are raw text, never decoded provider tokens; frame/chunk boundaries are not guaranteed.
@@ -47,4 +47,4 @@ typealias ModelTransport = (ByteArray, CancelSignal, DiagnosticContext?) -> Mode
  * Returning a complete response confirms transport completion, not provider-terminal validity.
  * Buffered ModelTransport adapters retain their original behavior: no content is delivered before return.
  */
-typealias ModelStreamingTransport = (ByteArray, CancelSignal, DiagnosticContext?, (String) -> Unit) -> ModelTransportResponse
+typealias ModelStreamingTransport = (ByteArray, CancelSignal, DiagnosticSpan?, (String) -> Unit) -> ModelTransportResponse

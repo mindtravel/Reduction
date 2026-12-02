@@ -1,6 +1,8 @@
 package com.mindtravel.reduction.personal
 
-import com.mindtravel.reduction.core.journal.LedgerSql
+import com.mindtravel.reduction.runtime.materials.BlobHash
+
+import com.mindtravel.reduction.runtime.storage.LedgerSql
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest

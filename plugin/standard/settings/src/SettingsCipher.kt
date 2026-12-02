@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.settings.storage
 
 import java.util.Base64
 import javax.crypto.Cipher

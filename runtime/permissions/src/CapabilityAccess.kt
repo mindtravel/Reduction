@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.runtime.permissions.grants
 
 import com.mindtravel.reduction.capability.CapabilityActor
 import com.mindtravel.reduction.capability.CapabilityContext

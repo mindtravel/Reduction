@@ -1,26 +1,15 @@
 package com.mindtravel.reduction.core.journal
 
+import com.mindtravel.reduction.runtime.storage.*
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
 import java.util.UUID
 
-/** All work in a block runs against one SQLite transaction, including its commit or rollback. */
-interface LedgerSql {
-    fun execute(sql: String, vararg values: String)
-    fun scan(sql: String, vararg values: String, visit: (List<String>) -> Unit)
-    fun rows(sql: String, vararg values: String): List<List<String>> =
-        buildList { scan(sql, *values) { add(it) } }
-}
-interface LedgerConnection { fun <T> transaction(work: (LedgerSql) -> T): T }
-
-data class EvidenceWake(val proof: Int, val source: Int, val revision: Long, val item: Int)
-data class UserReviewReceipt(val id: String, val request: String, val result: String)
-
 /** The installation owns one authoritative SQLite ledger. */
-class RunLedgerDatabase(private val connection: LedgerConnection) {
+class RunLedgerDatabase(private val connection: LedgerConnection) : RunLedger {
     private var generation = 0L
-    val authority: String
+    override val authority: String
     init {
         authority = connection.transaction { db ->
             val version = db.rows("PRAGMA user_version").single().single().toInt()
@@ -38,7 +27,7 @@ class RunLedgerDatabase(private val connection: LedgerConnection) {
         }
     }
 
-    fun load(): JSONObject? = connection.transaction { db ->
+    override fun load(): JSONObject? = connection.transaction { db ->
         val meta = db.rows("SELECT generation,length(metadata) FROM ledger WHERE id=1").single()
         generation = meta[0].toLong()
         if (generation == 0L) return@transaction null
@@ -60,7 +49,7 @@ class RunLedgerDatabase(private val connection: LedgerConnection) {
     }
 
     /** A stale second host process must reopen the ledger before it may write. */
-    fun commit(snapshot: JSONObject, wakes: List<EvidenceWake>, handled: List<Int>, receipt: UserReviewReceipt?) {
+    override fun commit(snapshot: JSONObject, wakes: List<EvidenceWake>, handled: List<Int>, receipt: UserReviewReceipt?) {
         connection.transaction { db ->
             val current = db.rows("SELECT generation FROM ledger WHERE id=1").single().single().toLong()
             check(current == generation) { "Harness ledger changed in another process. Reopen this host." }
@@ -99,13 +88,13 @@ class RunLedgerDatabase(private val connection: LedgerConnection) {
         generation++
     }
 
-    fun pending(): List<EvidenceWake> = connection.transaction { db ->
+    override fun pending(): List<EvidenceWake> = connection.transaction { db ->
         db.rows("SELECT proof,source,revision,item FROM evidence_wakes WHERE handled=0 ORDER BY proof").map {
             EvidenceWake(it[0].toInt(), it[1].toInt(), it[2].toLong(), it[3].toInt())
         }
     }
 
-    fun receipt(id: String): UserReviewReceipt? = connection.transaction { db ->
+    override fun receipt(id: String): UserReviewReceipt? = connection.transaction { db ->
         db.rows("SELECT request,result FROM user_reviews WHERE id=?", id).singleOrNull()?.let { UserReviewReceipt(id, it[0], it[1]) }
     }
 }

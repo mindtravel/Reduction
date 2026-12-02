@@ -1,3 +1,4 @@
+const savedApi = require('../../support/desktop/saved-api-fixture.cjs');
 const {saveSettings} = require('../../support/desktop/settings-fixture.cjs');
 const assert = require('node:assert/strict');
 const {randomUUID} = require('node:crypto');
@@ -62,8 +63,6 @@ module.exports = async function verifyWorkspaceDotBudget(open, profile) {
   });
   fixture.listen(0, '127.0.0.1');
   await once(fixture, 'listening');
-  const previous = process.env.REDUCTION_DOT_RESPONSES_URL;
-  process.env.REDUCTION_DOT_RESPONSES_URL = 'http://127.0.0.1:' + fixture.address().port + '/v1/responses';
   async function waitFor(label, budget, check) {
     const until = performance.now() + budget;
     while (performance.now() < until) {
@@ -76,6 +75,7 @@ module.exports = async function verifyWorkspaceDotBudget(open, profile) {
   }
   try {
     const host = await open();
+    await savedApi.saveLocalApi(host.post.bind(host),'dot','http://127.0.0.1:'+fixture.address().port+'/v1/responses');
     const workspace = path.join(profile, 'workspace');
     await fs.mkdir(workspace, {recursive: true});
     const project = 'dot-budget-fixture';
@@ -114,8 +114,6 @@ module.exports = async function verifyWorkspaceDotBudget(open, profile) {
     assert.equal(history.cancelledWork.delivered, false);
     history.cancelledWork.afterCancelMs = performance.now() - cancelling;
   } finally {
-    if (previous === undefined) delete process.env.REDUCTION_DOT_RESPONSES_URL;
-    else process.env.REDUCTION_DOT_RESPONSES_URL = previous;
     fixture.closeAllConnections();
     await new Promise(resolve => fixture.close(resolve));
     if (process.env.REDUCTION_DOT_BUDGET_EVIDENCE)

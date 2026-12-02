@@ -21,7 +21,7 @@
 | L11 | 代码 | @Chief 是无工具咨询，简介的报告数量、摘要长度及历史轮数均受限，完整问题同义改写或答案在长报告尾部时可能看不到 | 同一问题分别用工单 ID、短标题和改写提问，检查实际注入的版本与片段；证据不足时答明缺口 |
 | L12 | 待验 | 配对授权界面强调模型和工作区，实际经配对目录还可能有已启用的文本扩展。用户看到的说明与执行能力需逐项对应 | 对比配对前后弹窗、注册目录及宿主执行位置。撤销后再次执行应失败 |
 
-定位：[对话入口与路由](../../../plugin/standard/chat/src/conversation/ChatController.kt) · [用户来源与历史窗口](../../../plugin/standard/chat/src/conversation/Conversation.kt) · [卡片仓库](../../../plugin/standard/cards/src/CardRepository.kt) · [Assistant 工具](../../../plugin/standard/chat/src/tools/AssistantTools.kt) · [提示选择](../../../plugin/skill/src/common/PromptPack.kt) · [手机入口](../../../platform/android/src/app/AppCore.kt) · [电脑代理](../../../platform/windows/src/pairing/PhoneAssistantEndpoint.kt) · [工具绑定](../../../platform/windows/src/host/ToolPlugins.kt) · [工作区授权](../../../runtime/permissions/src/WorkspaceGrant.kt) · [配对说明](../../../plugin/standard/settings/ui/desktop-phone-assistant.js) · [真实对话读卡测试](../../../dev/checks/integration/application/test/kotlin/feature/chat/ui/ConversationHistoryTest.kt)
+定位：[对话入口与路由](../../../plugin/standard/chat/src/conversation/ChatController.kt) · [用户来源与历史窗口](../../../plugin/standard/chat/src/conversation/Conversation.kt) · [卡片仓库](../../../plugin/standard/cards/src/CardRepository.kt) · [Assistant 工具](../../../plugin/standard/chat/src/tools/AssistantTools.kt) · [提示选择](../../../plugin/skill/src/common/PromptPack.kt) · [手机入口](../../../platform/android/src/app/AppCore.kt) · [电脑代理](../../../app/desktop-host/src/pairing/PhoneAssistantEndpoint.kt) · [工具绑定](../../../app/desktop-host/src/host/ToolPlugins.kt) · [工作区授权](../../../runtime/permissions/src/WorkspaceGrant.kt) · [配对说明](../../../plugin/standard/settings/ui/desktop-phone-assistant.js) · [真实对话读卡测试](../../../dev/checks/integration/application/test/kotlin/feature/chat/ui/ConversationHistoryTest.kt)
 
 ## D → P → N　委派、规划和资料交接
 
@@ -36,7 +36,7 @@
 | L19 | 代码 | 规划、补计划和终审使用的上下文与执行节点的实时项目源不同；终审者未必可以打开未随单冻结的文件 | 产物结构正确但内容缺一条要求。逐阶段记录谁能取得正文或独立检测结果，区分结构通过与内容通过 |
 | L20 | 守约 | 单节点计划由 Chief 自己执行，多节点才走 Staff。只检查一个入口会漏掉角色和工具差异 | 相同交付拆成一节点与多节点，捕获实际执行角色、工具集和最终验收证据 |
 
-定位：[公开委派接口](../../../plugin/standard/chat/src/tools/AssistantTools.kt) · [底层派单](../../../plugin/harness/agent-company/src/engine/DelegateTaskTool.kt) · [交接字段](../../../runtime/api/src/workflow/WorkspaceHandoff.kt) · [硬验收提取入口](../../../plugin/harness/agent-company/jvm/src/workspace/WorkspaceTicketProtocol.kt) · [角色投影](../../../plugin/harness/agent-company/jvm/src/chief/ChiefContext.kt) · [计划、执行和终审](../../../plugin/harness/agent-company/jvm/src/chief/ChiefOffice.kt) · [桌面角色冒烟用例](../../../dev/checks/platform/windows/desktop-assistant-smoke.mjs)
+定位：[公开委派接口](../../../plugin/standard/chat/src/tools/AssistantTools.kt) · [底层派单](../../../plugin/harness/legacy/node/src/engine/DelegateTaskTool.kt) · [交接字段](../../../runtime/api/src/workflow/WorkspaceHandoff.kt) · [硬验收提取入口](../../../plugin/harness/legacy/host/src/workspace/WorkspaceTicketProtocol.kt) · [角色投影](../../../plugin/harness/legacy/host/src/chief/ChiefContext.kt) · [计划、执行和终审](../../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt) · [桌面角色冒烟用例](../../../dev/checks/platform/windows/desktop-assistant-smoke.mjs)
 
 ## N / T　分页、工具循环、模型实际收到的内容
 
@@ -57,7 +57,7 @@
 | L33 | 契约 | 重复失败只通知 Chief，由结构化监督决定继续、调整、暂停或停止 | 核对真实失败回执、Chief 输入输出、决定后执行和账本状态；通知复位不清除既有操作去重与不确定副作用保护 |
 | L34 | 历史 | 旧版 Windows API Staff 曾把 PowerShell 非零退出记为工具成功。当前工作区 Bash 将非零退出记为失败 | 核对旧执行的进程与工具回执。在工作区用固定非零退出码验证失败是否传到下一轮请求和节点状态 |
 
-定位：[通用循环](../../../runtime/lifecycle/src/loop/ModelLoop.kt) · [流式调用组装](../../../runtime/lifecycle/src/loop/ToolCallAccumulator.kt) · [公开协议](../../../runtime/assembly/src/model/chat/HarnessProtocol.kt) · [节点尝试](../../../plugin/harness/agent-company/src/engine/WorkspaceNodeAttempt.kt) · [节点收尾](../../../plugin/harness/agent-company/src/engine/WorkspaceNodeFinalReply.kt) · [资料分页](../../../plugin/harness/agent-company/jvm/src/workspace/TicketContext.kt) · [连续调用测试](../../../dev/checks/integration/application/test/kotlin/model/chat/ToolContinuationTest.kt) · [节点调用账本](../../../plugin/harness/agent-company/jvm/src/staff/StaffCallAudit.kt) · [旧版 Windows 执行回执](../../../platform/windows/src/host/execution/WindowsAgentLauncher.kt#L87) · [工作区 Bash 的退出状态](../../../plugin/harness/agent-company/jvm/src/workspace/WorkspaceBash.kt#L117)
+定位：[通用循环](../../../runtime/lifecycle/src/loop/ModelLoop.kt) · [流式调用组装](../../../runtime/lifecycle/src/loop/ToolCallAccumulator.kt) · [公开协议](../../../plugin/model/routing/src/HarnessProtocol.kt) · [节点尝试](../../../plugin/harness/legacy/node/src/engine/WorkspaceNodeAttempt.kt) · [节点收尾](../../../plugin/harness/legacy/node/src/engine/WorkspaceNodeFinalReply.kt) · [资料分页](../../../plugin/harness/legacy/host/src/workspace/TicketContext.kt) · [连续调用测试](../../../dev/checks/integration/application/test/kotlin/model/chat/ToolContinuationTest.kt) · [节点调用账本](../../../plugin/harness/legacy/host/src/staff/StaffCallAudit.kt) · [旧版 Windows 执行回执](../../../platform/windows/platform-src/WindowsAgentLauncher.kt#L87) · [工作区 Bash 的退出状态](../../../plugin/tool/workspace/src/workspace/WorkspaceBash.kt#L117)
 
 ## V / H / R　验收、通知、取消与恢复
 
@@ -78,7 +78,7 @@
 | L47 | 守约 | 网络在尚未展示正文和已经展示正文时需不同处理，否则会重复输出，或把旧工具片段拼进下一次 | 在工具流未完成和首段正文已显示两处分别中断；核对重试次数、残留片段、工具执行次数和最终请求关联 |
 | L48 | 待验 | 模型能给出正确答案也可能只因答案常见或重复出现在提示里。仅比对最终一句结论会产生假阳性 | 使用每次运行不同的卡片标记；第一轮检查未泄露，第二轮核对 TOOL 角色、call ID、来源正文以及无关标记缺席 |
 
-定位：[部分交付与提问](../../../plugin/harness/agent-company/jvm/src/chief/ChiefOffice.kt) · [暂停和持久化](../../../plugin/harness/agent-company/jvm/src/chief/ChiefTickets.kt) · [发布正文](../../../plugin/harness/agent-company/jvm/src/chief/ChiefReports.kt) · [通知](../../../plugin/harness/agent-company/jvm/src/chief/ChiefNotifications.kt) · [对话完成事件](../../../plugin/standard/chat/src/conversation/ChatController.kt) · [历史保存](../../../plugin/standard/chat/src/conversation/Conversation.kt) · [回放结构](../../../runtime/assembly/src/diagnostics/TurnReplay.kt) · [实际旧卡错配](../../overview/agent-workflow.md) · [既有故障记录](../../dev/maintenance/failure-ledger.md) · [写入回执回归](../../../platform/windows/test/integration/workflow/StaffDeliveryContract.kt)
+定位：[部分交付与提问](../../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt) · [暂停和持久化](../../../plugin/harness/legacy/host/src/chief/ChiefTickets.kt) · [发布正文](../../../plugin/harness/legacy/host/src/chief/ChiefReports.kt) · [通知](../../../plugin/harness/legacy/host/src/chief/ChiefNotifications.kt) · [对话完成事件](../../../plugin/standard/chat/src/conversation/ChatController.kt) · [历史保存](../../../plugin/standard/chat/src/conversation/Conversation.kt) · [回放结构](../../../app/assembly/src/diagnostics/TurnReplay.kt) · [实际旧卡错配](../../overview/agent-workflow.md) · [既有故障记录](../../dev/maintenance/failure-ledger.md) · [写入回执回归](../../../dev/checks/integration/desktop-windows/test/integration/workflow/StaffDeliveryContract.kt)
 
 ## 跨阶段核对　一次通过之后还要验证什么
 
@@ -97,7 +97,7 @@
 | L59 | 待验 | 回放可记录消息和工具正文，长卡或附件含用户资料。定位“没收到”不应要求在普通遥测里再留一份全文 | 用非敏感哨兵和仿真凭据检查索引、普通日志与受控调试材料；比较范围、修订和摘要即可定位的场景采用最少留存 |
 | L60 | 守约 | 源执行事件允许重送但有连续序号；终态后追加的事件、同序号改文或重复显示可能让宿主和消费者对执行阶段意见不同 | 重放相同帧、缺号帧和内容冲突帧。相同帧只计一次，其他情况给出异常，消费者确认与用户收到通知分别记录 |
 
-定位：[当前卡片读取](../../../plugin/standard/chat/src/tools/AssistantTools.kt) · [批处理与附加材料](../../../runtime/assembly/src/chat/ChatSession.kt) · [节点恢复与提示装载](../../../plugin/harness/agent-company/jvm/src/chief/ChiefOffice.kt) · [终审修订工具](../../../plugin/harness/agent-company/jvm/src/chief/ChiefResponseTools.kt) · [自动通知](../../../plugin/harness/agent-company/jvm/src/chief/ChiefNotifications.kt) · [插件结果策略](../../../plugin/harness/agent-company/src/engine/PackagedNodeHarness.kt) · [事件日志](../../../plugin/harness/agent-company/src/legacy/AgentEventJournal.kt) · [回放脱敏测试](../../../runtime/assembly/test/TurnReplayTest.kt)
+定位：[当前卡片读取](../../../plugin/standard/chat/src/tools/AssistantTools.kt) · [批处理与附加材料](../../../app/assembly/src/chat/ChatSession.kt) · [节点恢复与提示装载](../../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt) · [终审修订工具](../../../plugin/harness/legacy/host/src/chief/ChiefResponseTools.kt) · [自动通知](../../../plugin/harness/legacy/host/src/chief/ChiefNotifications.kt) · [插件结果策略](../../../plugin/harness/legacy/node/src/engine/PackagedNodeHarness.kt) · [事件日志](../../../plugin/harness/legacy/core/src/AgentEventJournal.kt) · [回放脱敏测试](../../../tests/app/assembly/TurnReplayTest.kt)
 
 ## 首轮实施顺序
 

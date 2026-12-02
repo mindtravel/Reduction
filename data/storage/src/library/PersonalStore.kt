@@ -1,11 +1,19 @@
 package com.mindtravel.reduction.personal
 
-import com.mindtravel.reduction.core.journal.LedgerConnection
+import com.mindtravel.reduction.runtime.materials.Card
+import com.mindtravel.reduction.runtime.materials.AttachmentRef
+import com.mindtravel.reduction.runtime.materials.BlobHash
+import com.mindtravel.reduction.runtime.materials.AttachmentId
+import com.mindtravel.reduction.runtime.materials.CardId
+
+import com.mindtravel.reduction.runtime.storage.LedgerConnection
 import java.io.InputStream
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** All personal writes, including installation of a verified exchange, use a single SQLite transaction. */
-class PersonalStore(private val connection: LedgerConnection, initialLibraryId: LibraryId = LibraryId.new()) {
+class PersonalStore(private val connection: LedgerConnection, initialLibraryId: LibraryId = LibraryId.new()) : com.mindtravel.reduction.runtime.materials.WorkspaceCardStore {
+    override fun lifecycleRevision(card: Card) = card.lifecycleRevision()
+    override fun <T> withCardTransaction(action: com.mindtravel.reduction.runtime.materials.CardPublishTransaction.() -> T): T = transaction { action(this) }
     companion object { const val CURRENT_SCHEMA_VERSION = 3 }
 
     private val active = ThreadLocal<PersonalTransaction>()
@@ -96,7 +104,7 @@ class PersonalStore(private val connection: LedgerConnection, initialLibraryId: 
 
     val libraryId: LibraryId get() = transaction { libraryId }
     fun snapshot(): PersonalSnapshot = transaction { snapshot() }
-    fun cards(): List<Card> = transaction { cards() }
+    override fun cards(): List<Card> = transaction { cards() }
     fun cardDirectory(): List<CardDirectoryEntry> = transaction { cardDirectory(hasSqlJson) }
     fun card(id: CardId): Card? = transaction { card(id) }
     fun findByTitle(title: String): List<Card> = transaction { findByTitle(title) }
@@ -118,7 +126,7 @@ class PersonalStore(private val connection: LedgerConnection, initialLibraryId: 
         transaction { restoreCard(trashId, operationId, toFolder, toTitle) }
 
     /** Originals are content-addressed. Each read loads at most one bounded SQLite row. */
-    fun openOriginal(id: AttachmentId): InputStream {
+    override fun openOriginal(id: AttachmentId): InputStream {
         val ref = requireNotNull(attachment(id)) { "Unknown attachment" }
         return OriginalInputStream(ref.content) { part -> transaction { originalPart(ref.content, part) } }
     }

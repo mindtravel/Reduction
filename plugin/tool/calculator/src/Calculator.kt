@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.feature.chat.model.tools
+package com.mindtravel.reduction.tool.calculator
 
 import com.mindtravel.reduction.core.ApiException
 import java.math.BigDecimal

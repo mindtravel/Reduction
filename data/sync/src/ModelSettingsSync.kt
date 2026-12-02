@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.personal
 
+import com.mindtravel.reduction.runtime.materials.BlobHash
+
 import org.json.JSONObject
 
 /** Only the authenticated exchange calls this; provider JSON never enters PersonalSnapshot or public exports. */

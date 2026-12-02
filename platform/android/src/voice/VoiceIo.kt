@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.feature.voice
 
+import com.mindtravel.reduction.standard.voice.Cue
+
 /** Where the recording state's sounds go. */
 interface CueOutput {
     /** The microphone is delivering audio: keep the recording hum going. */

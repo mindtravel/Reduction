@@ -1,52 +1,72 @@
 package com.mindtravel.reduction.feature.sync
 
-import com.mindtravel.reduction.feature.chat.model.tools.ScopedAssistantTool
+import com.mindtravel.reduction.runtime.loading.tool.ScopedAssistantTool
 import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.feature.chat.model.tools.DelegateTaskTool
-import com.mindtravel.reduction.model.chat.JsonType
-import com.mindtravel.reduction.model.chat.ToolParam
+import com.mindtravel.reduction.core.workflow.WorkspaceResultRef
 import com.mindtravel.reduction.model.chat.ToolSpec
-import org.json.JSONArray
+import com.mindtravel.reduction.core.workflow.WorkspaceAssistantProtocol
 import org.json.JSONObject
+import org.json.JSONTokener
 
-/** The paired desktop declares this capability and checks its scope again on every invocation. */
+/** Executes only the authenticated desktop's new conversation tool declarations. */
 internal class PhoneAssistantTool(
-    function: JSONObject,
+    declaration: JSONObject,
+    workspaceProtocol: String,
     private val verifyScope: () -> Unit,
     private val invokeOnDesktop: (JSONObject) -> ToolExecution
 ) : ScopedAssistantTool {
     override val spec: ToolSpec
-
+    private val projects: Set<String>
+    private val argumentsAllowed: Set<String>
     init {
-        require(function.getString("name") == DelegateTaskTool.NAME)
-        spec = ToolSpec(DelegateTaskTool.NAME, function.getString("description"),
-            fields(function.getJSONObject("parameters"), 0))
+        require(workspaceProtocol == WorkspaceAssistantProtocol.PROTOCOL) { "工作区协议不兼容，请更新配对两端" }
+        spec = ToolSpec.fromDeclaration(declaration)
+        require(spec.name in setOf(WorkspaceAssistantProtocol.SEND_REQUEST, WorkspaceAssistantProtocol.READ_RESULT)) { "电脑返回了旧版或未知工作区工具" }
+        val schema = spec.toResponsesJson().getJSONObject("parameters")
+        require(schema.opt("type") == "object") { "工作区工具参数格式无效" }
+        val fields = schema.getJSONObject("properties")
+        argumentsAllowed = when {
+            spec.name == WorkspaceAssistantProtocol.SEND_REQUEST -> setOf("project")
+            fields.has("reference") -> setOf("project", "query", "reference")
+            else -> setOf("project", "query")
+        }
+        require(fields.keys().asSequence().toSet() == argumentsAllowed) { "工作区工具不能接收原文、来源身份或旧工单字段" }
+        val required = schema.getJSONArray("required")
+        require(required.length() == 1 && required.getString(0) == "project") { "工作区工具必须明确选择项目" }
+        val project = fields.getJSONObject("project")
+        require(project.opt("type") == "string")
+        val choices = project.getJSONArray("enum")
+        val values = (0 until choices.length()).map { index -> (choices.opt(index) as? String)?.takeIf(String::isNotBlank) ?: error("项目目录格式无效") }
+        require(values.isNotEmpty() && values.distinct().size == values.size) { "项目目录为空或重复" }
+        projects = values.toSet()
+        if (spec.name == WorkspaceAssistantProtocol.READ_RESULT) require(fields.getJSONObject("query").opt("type") == "string")
+        if ("reference" in argumentsAllowed) {
+            val reference = fields.getJSONObject("reference")
+            val properties = reference.getJSONObject("properties")
+            val requiredFields = reference.getJSONArray("required")
+            require(reference.opt("type") == "object" && properties.keys().asSequence().toSet() == WorkspaceResultRef.wireFields &&
+                properties.keys().asSequence().all { properties.getJSONObject(it).opt("type") == "string" } &&
+                requiredFields.length() == WorkspaceResultRef.wireFields.size &&
+                (0 until requiredFields.length()).map(requiredFields::getString).toSet() == WorkspaceResultRef.wireFields) {
+                "工作区结果引用参数格式无效"
+            }
+        }
     }
-
     override fun execute(argumentsJson: String) = executeWithOutcome(argumentsJson).text
     override fun checkAccess() = verifyScope()
-    override fun executeWithOutcome(argumentsJson: String) = invokeOnDesktop(JSONObject(argumentsJson))
-
-    private fun fields(schema: JSONObject, depth: Int): List<ToolParam> {
-        require(depth <= 4 && schema.getString("type") == JsonType.Object.wire)
-        val properties = schema.optJSONObject("properties") ?: return emptyList()
-        val required = strings(schema.optJSONArray("required")).toSet()
-        require(properties.length() <= 64 && required.all(properties::has))
-        return properties.keys().asSequence().map { name ->
-            val property = properties.getJSONObject(name)
-            val type = jsonType(property)
-            val items = if (type == JsonType.Array) property.getJSONObject("items") else null
-            val itemType = items?.let(::jsonType)
-            val nested = when {
-                type == JsonType.Object -> fields(property, depth + 1)
-                itemType == JsonType.Object -> fields(requireNotNull(items), depth + 1)
-                else -> emptyList()
-            }
-            ToolParam(name, property.getString("description"), name in required,
-                strings(property.optJSONArray("enum")), type, nested, itemType)
-        }.toList()
+    override fun executeWithOutcome(argumentsJson: String): ToolExecution {
+        val parser = JSONTokener(argumentsJson)
+        val arguments = parser.nextValue()
+        require(arguments is JSONObject && parser.nextClean() == '\u0000') { "工作区工具参数应为一个对象" }
+        require(arguments.keys().asSequence().all { it in argumentsAllowed }) { "工作区工具含未知参数" }
+        require(arguments.opt("project") is String && arguments.getString("project") in projects) { "请选择当前目录中的工作区" }
+        if (arguments.has("query")) require((arguments.opt("query") as? String)?.isNotBlank() == true) { "查询条件应为文本" }
+        if (arguments.has("reference")) {
+            require(!arguments.has("query")) { "请使用查询或结果引用" }
+            WorkspaceResultRef.fromJson(arguments.getJSONObject("reference"))
+        }
+        checkAccess()
+        return invokeOnDesktop(arguments)
     }
-
-    private fun jsonType(schema: JSONObject) = JsonType.entries.single { it.wire == schema.getString("type") }
-    private fun strings(array: JSONArray?) = if (array == null) emptyList() else (0 until array.length()).map(array::getString)
+    override fun describe(argumentsJson: String) = if (spec.name == WorkspaceAssistantProtocol.SEND_REQUEST) "提交原消息到工作区" else "查看工作区结果"
 }

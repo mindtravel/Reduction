@@ -4,8 +4,8 @@ import com.mindtravel.reduction.core.events.EventSink
 import com.mindtravel.reduction.core.stringOrNull
 import com.mindtravel.reduction.core.tool.ChatTool
 import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.feature.memo.data.DueParser
-import com.mindtravel.reduction.feature.memo.data.MemoStore
+import com.mindtravel.reduction.standard.tasks.DueParser
+import com.mindtravel.reduction.standard.tasks.MemoStore
 import com.mindtravel.reduction.model.chat.ToolParam
 import com.mindtravel.reduction.model.chat.ToolSpec
 import org.json.JSONObject

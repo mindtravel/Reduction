@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.card
 
-import com.mindtravel.reduction.feature.chat.data.CardDocument
+import com.mindtravel.reduction.card.CardDocument
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException

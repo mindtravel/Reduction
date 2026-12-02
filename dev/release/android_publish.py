@@ -31,6 +31,9 @@ ACTIVE=STATE/"transaction.json"
 LAST=STATE/"last.json"
 UNIT="reduction-android-release.service"
 VERSION=re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+DEEPSEEK_CONCURRENCY_RECEIPT = "superagent-deepseek-concurrency.json"
+DEEPSEEK_LIVE_TASK = ":dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency"
+DEEPSEEK_AUTH_FILE = "REDUCTION_TEST_DEEPSEEK_AUTH_FILE"
 
 
 def save(path,data):
@@ -66,10 +69,16 @@ def locked(path):
 
 def gradle(args,m,extra_env=None,manifest_url=None):
     command=shlex.split(os.environ["GRADLE"])
+    env = {**os.environ, **(extra_env or {})}
+    if args != [DEEPSEEK_LIVE_TASK]:
+        env.pop("DEEPSEEK_API_KEY", None)
+        env.pop(DEEPSEEK_AUTH_FILE, None)
+    elif env.get(DEEPSEEK_AUTH_FILE, "").strip():
+        env.pop("DEEPSEEK_API_KEY", None)
     subprocess.run([*command,"--console=plain","-PappVersionName="+m["versionName"],
                     "-PappVersionCode="+str(m["versionCode"]),
                     "-PupdateManifestUrl="+(manifest_url if manifest_url is not None else os.environ["REDUCTION_UPDATE_MANIFEST"]),*args],
-                   cwd=ROOT,env={**os.environ,**(extra_env or {})},check=True)
+                   cwd=ROOT,env=env,check=True)
 
 
 def tests_passed():
@@ -201,9 +210,30 @@ def prepare(channel, version, code, output, baseline=None):
         tasks = [":verifyRelease", layout.windows_task + ":installDist", f"{layout.android_task}:assemble{variant.capitalize()}"]
         if channel == "beta":
             tasks.extend([layout.android_task + ":testBetaUnitTest", layout.android_task + ":lintBeta"])
+        if layout.standard:
+            concurrency_report = ROOT/"dev/checks/integration/desktop-windows/build/reports/superagent-deepseek-concurrency/live-result.json"
+            auth_file = os.environ.get(DEEPSEEK_AUTH_FILE, "")
+            if auth_file.strip():
+                require(Path(auth_file).is_absolute() and Path(auth_file).is_file() and os.access(auth_file, os.R_OK),
+                        "Supply a readable absolute REDUCTION_TEST_DEEPSEEK_AUTH_FILE for live acceptance")
+            else:
+                require(os.environ.get("DEEPSEEK_API_KEY", "").strip(),
+                        "DeepSeek live acceptance requires REDUCTION_TEST_DEEPSEEK_AUTH_FILE or DEEPSEEK_API_KEY")
+            concurrency_report.unlink(missing_ok=True)
         stable_url = channel_manifest_url("stable")
         gradle(tasks, desired, manifest_url=stable_url)
         tests_passed()
+        if layout.standard:
+            # Only this task gets the credential source. Its JVM checks the OpenCode provider and authentication type.
+            gradle([DEEPSEEK_LIVE_TASK], desired, manifest_url=stable_url)
+            concurrency = read(concurrency_report)
+            require(concurrency and concurrency.get("status") == "passed" and concurrency.get("childOverlapNs", 0) > 0
+                    and concurrency.get("modelCalls") and all(
+                        row.get("provider") == "deepseek" and row.get("model") == "deepseek-flash"
+                        and row.get("url") == "https://api.deepseek.com/chat/completions"
+                        for row in concurrency["modelCalls"]),
+                    "Missing passing SuperAgent DeepSeek concurrency evidence")
+            shutil.copyfile(concurrency_report, stage/DEEPSEEK_CONCURRENCY_RECEIPT)
         apk = stage/f"Reduction-v{version}.apk"
         shutil.copyfile(layout.apk(ROOT, variant), apk)
         apk_identity(apk, desired, pin, channel)
@@ -227,6 +257,8 @@ def prepare(channel, version, code, output, baseline=None):
         receipt = dict(schema=1, channel=channel, manifestUrl=url, **desired, sourceVersion=source,
                        apkSha256=digest, signingCertificate=pin, manifestSha256=sha(stage/"manifest.json"),
                        baselineManifestSha256=baseline_hash)
+        if layout.standard:
+            receipt["superAgentDeepSeekConcurrencySha256"] = sha(stage/DEEPSEEK_CONCURRENCY_RECEIPT)
         save(stage/"android-receipt.json", receipt)
         stage.rename(output)
     print(f"Prepared private {channel} Android {version} ({code}) in {output}", flush=True)

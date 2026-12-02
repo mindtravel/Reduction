@@ -1,0 +1,49 @@
+package com.mindtravel.reduction.app.desktop.work
+
+import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandRunner
+import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandRunnerFactory
+import com.mindtravel.reduction.workspace.tools.WorkspaceProcessRunner
+
+import com.mindtravel.reduction.app.desktop.registerWorkspaceBusiness
+import com.mindtravel.reduction.core.tool.WorkspaceToolCatalog
+import com.mindtravel.reduction.runtime.platform.CompanyPlatform
+import com.mindtravel.reduction.runtime.tool.ProviderToolCatalog
+import com.mindtravel.reduction.runtime.tool.ToolBinding
+import com.mindtravel.reduction.runtime.tool.ToolCatalog
+import com.mindtravel.reduction.runtime.tool.ToolContext
+import com.mindtravel.reduction.runtime.tool.ToolFactory
+import com.mindtravel.reduction.runtime.tool.ToolProvider
+import com.mindtravel.reduction.workspace.tools.WorkspaceTools
+
+class DesktopWorkspaceProviders(
+    val card: ToolProvider,
+    val files: ToolProvider,
+    val resources: WorkspaceBusinessResources,
+    val registerBusiness: (WorkspaceToolCatalog) -> Unit
+)
+
+/** Each binding gets fresh implementations and one authority for model, nested and retained tool calls. */
+class DesktopWorkspaceToolFactory(
+    private val platform: CompanyPlatform,
+    private val install: (ToolContext, WorkspaceToolCatalog) -> DesktopWorkspaceProviders
+) : ToolFactory {
+    override fun create(binding: ToolBinding): ToolCatalog {
+        val context = ToolContext(binding, platform)
+        val catalog = WorkspaceTools(binding.grants) {
+            binding.signal.ensureActive()
+            binding.checkActive()
+        }
+        val installed = install(context, catalog)
+        val business = ToolProvider {
+            val previous = catalog.tools.map { it.spec.name }.toSet()
+            registerWorkspaceBusiness(catalog, installed.resources, installed.registerBusiness)
+            catalog.tools.filter { it.spec.name !in previous }
+        }
+        return ProviderToolCatalog(context, listOf(installed.card, installed.files, business), catalog)
+    }
+}
+
+fun workspaceCommandRunner(platform: CompanyPlatform) = WorkspaceCommandRunnerFactory { result, transport ->
+    val runner = WorkspaceProcessRunner(platform, result, platform.workspaceSupervisor(), transport)
+    WorkspaceCommandRunner(runner::execute)
+}

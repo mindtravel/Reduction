@@ -2,9 +2,9 @@ package com.mindtravel.reduction.ui.bridge
 
 import android.webkit.JavascriptInterface
 import com.mindtravel.reduction.card.CardExportRoutes
-import com.mindtravel.reduction.core.journal.PersonalLog
+import com.mindtravel.reduction.logging.audit.PersonalLog
 import com.mindtravel.reduction.feature.memo.MemoView
-import com.mindtravel.reduction.feature.memo.data.MemoStore
+import com.mindtravel.reduction.standard.tasks.MemoStore
 
 class AndroidBridge(
     private val onTaskRead: (String,String,String) -> Unit,
@@ -131,7 +131,7 @@ class AndroidBridge(
     fun listCards(): String = cards.list()
 
     @JavascriptInterface
-    fun importCard(source: String): String = com.mindtravel.reduction.feature.chat.data.CardDocument.from(source)
+    fun importCard(source: String): String = com.mindtravel.reduction.card.CardDocument.from(source)
 
     @JavascriptInterface
     fun cardComponents(request: String): String = com.mindtravel.reduction.card.CardComponentBridge.prepare(request)

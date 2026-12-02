@@ -4,7 +4,7 @@ import {runInNewContext} from 'node:vm';
 import {test} from 'node:test';
 import {gazeModule as fixture, section} from '../../../fixtures/gaze-module.mjs';
 
-const source = readFileSync(new URL('../../../../platform/windows/resources/gaze/wasm-gaze-worker.js',import.meta.url),'utf8');
+const source = readFileSync(new URL('../../../../app/desktop-host/resources/gaze/wasm-gaze-worker.js',import.meta.url),'utf8');
 function worker() {
   const self = {};
   let output;

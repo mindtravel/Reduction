@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.hardware.audio
 
+import com.mindtravel.reduction.logging.adapter.span
+
 import android.content.Context
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -8,10 +10,10 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import com.mindtravel.reduction.core.audio.PcmInput
-import com.mindtravel.reduction.core.settings.CapabilityPackages
+import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
 import com.mindtravel.reduction.feature.memo.MemoReminders
 import com.mindtravel.reduction.feature.memo.alarm.MemoAlarms
-import com.mindtravel.reduction.feature.memo.data.MemoStore
+import com.mindtravel.reduction.standard.tasks.MemoStore
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -157,7 +159,7 @@ class AndroidDeviceProviders(
                 failed = onFailure
                 val effective = preferred ?: route
                 val generation=stamp.second ?: java.util.UUID.randomUUID().toString()
-                val trace=com.mindtravel.reduction.diagnostics.DiagnosticLog.current?.context("plugin-device-"+java.util.UUID.randomUUID(),
+                val trace=com.mindtravel.reduction.diagnostics.DiagnosticLog.current?.span("plugin-device-"+java.util.UUID.randomUUID(),
                     "plugin.microphone",org.json.JSONObject().put("pluginId",stamp.first).put("generation",generation))
                 fun detail()=org.json.JSONObject().put("identity",stamp.first).put("generation",generation).put("scope","microphone_resource_owner")
                 trace?.event("trace.started",org.json.JSONObject().put("profile","plugin").put("profileVersion",2)
@@ -240,7 +242,7 @@ class AndroidDeviceProviders(
                 sessions.mapNotNull { it.obsoleteBinding(force=true) }
             }
             close.forEach { runCatching(it) }
-            com.mindtravel.reduction.core.Logs.add("无法复核同步后的设备提供方：" + error.javaClass.simpleName)
+            com.mindtravel.reduction.diagnostics.Logs.add("无法复核同步后的设备提供方：" + error.javaClass.simpleName)
         }
     }
     private val unavailableReminders = object : MemoReminders {

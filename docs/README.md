@@ -54,7 +54,7 @@ Agent Company 定义多个 agent 的分工与协作方式。Assistant 理解人�
 
 ## 开发指南
 
-从开发说明找到构建和运行入口，再按要修改的模块查看设计、源码与回归用例。[开发说明](dev/DEVELOPMENT.md) · [标准测试与发版流程](dev/release-workflow.md) · [历史交接 · 2026-11-18](dev/maintenance/HANDOFF.md)
+从开发说明找到构建和运行入口，再按要修改的模块查看设计、源码与回归用例。[开发说明](dev/DEVELOPMENT.md) · [标准测试与发版流程](dev/release-workflow.md) · [技术选型与改进建议](overview/technology-review.md) · [历史交接 · 2026-11-18](dev/maintenance/HANDOFF.md)
 
 ### 流程审阅
 
@@ -92,7 +92,7 @@ npm --prefix dev/docs-site test
 | `plugin/tool`、`plugin/harness` | [每个角色能用哪些工具](plugin/tool/agent-tools.md) · [模型怎样调用工具](plugin/harness/model-harness-protocol.md) · [一项任务怎样执行](plugin/harness/harness.md) · [每一步应当发生什么](plugin/harness/harness-loop-contract.md) · [已有用例和待解决的问题](plugin/harness/harness-loop-cases.md) |
 | `plugin/standard/cards/format` | [一张卡的正文和附件怎么写](plugin/standard/cards/format/html-components.md) · [怎样运行渲染和导出测试](../plugin/standard/cards/format/renderer.md) |
 | `data` | [卡片怎么保存、移动和找回](data/storage/card-management.md) |
-| `runtime/api`、`runtime/assembly`、`runtime/lifecycle` | [模型、会话与模块边界](plugin/model/model-harness-boundary.md) · [助手读完卡，下一轮怎样拿到正文](plugin/harness/harness-loop-contract.md#assistant-工具轮次状态机) · [读卡代码](../runtime/assembly/src/chat/ChatSession.kt) · [对话测试](../dev/checks/integration/application/test/kotlin/feature/chat/ui/ConversationHistoryTest.kt) · [检查模型实际收到的内容](../dev/checks/integration/application/assistant-card-round.mjs) · [什么时候该问用户](overview/user-questions.md) |
+| `runtime/api`、`app/assembly`、`runtime/lifecycle` | [模型、会话与模块边界](plugin/model/model-harness-boundary.md) · [助手读完卡，下一轮怎样拿到正文](plugin/harness/harness-loop-contract.md#assistant-工具轮次状态机) · [读卡代码](../app/assembly/src/chat/ChatSession.kt) · [对话测试](../dev/checks/integration/application/test/kotlin/feature/chat/ui/ConversationHistoryTest.kt) · [检查模型实际收到的内容](../dev/checks/integration/application/assistant-card-round.mjs) · [什么时候该问用户](overview/user-questions.md) |
 | `plugin/standard/ui` | [输入框怎么找回草稿、编辑历史消息](plugin/standard/chat/chat-composer.md) |
 | `logging/diagnostics` | [事件目录、必填字段与完整性判定](logging/diagnostics/README.md) · [查看、保留与恢复](logging/diagnostics/maintenance.md) |
 | `platform/windows` | [电脑上的工作区怎样执行任务](platform/windows/chief/workspace-chief.md) · [怎样逐张确认卡片整理建议](platform/windows/chief/card-organizer-staff.md) · [怎样启动和恢复编程会话](platform/windows/programming-sessions.md) |

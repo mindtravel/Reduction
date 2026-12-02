@@ -25,9 +25,9 @@ const collected=await collectWebAssets();
 const skinFiles=skinAssets();
 const catalog=JSON.parse(skinFiles['skin-catalog.json']);
 const assets=new Map([...collected.assets,...Object.entries(skinFiles),...Object.entries(documentCatalog())]);
-for(const name of ['pet-reply.html','pet-reply.js']) assets.set(name,await readFile(path.join(root,'platform/windows/resources',name)));
-const inputs=['platform/windows/resources/pet-reply.html','platform/windows/resources/pet-reply.js',
-  'platform/windows/src/host/Desktop.kt','platform/windows/src/http/DesktopHttpRoutes.kt',
+for(const name of ['pet-reply.html','pet-reply.js']) assets.set(name,await readFile(path.join(root,'app/desktop-host/resources',name)));
+const inputs=['app/desktop-host/resources/pet-reply.html','app/desktop-host/resources/pet-reply.js',
+  'app/desktop-host/src/host/Desktop.kt','app/desktop-host/src/http/DesktopHttpRoutes.kt',
   'plugin/standard/settings/src/InstalledSkins.kt','plugin/standard/cards/ui/render/components/index.js',
   'docs/platform/windows/pet-reply.md','dev/build/build-skins.mjs','dev/build/web-layout.json',
   'dev/checks/platform/windows/pet-reply-theme.mjs'];

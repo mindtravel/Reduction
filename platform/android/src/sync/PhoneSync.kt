@@ -1,12 +1,12 @@
 package com.mindtravel.reduction.feature.sync
 
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.diagnostics.Logs
 import com.mindtravel.reduction.core.CancelSignal
 import com.mindtravel.reduction.core.settings.SettingsGateway
 import com.mindtravel.reduction.hardware.pc.PcGateway
 import com.mindtravel.reduction.hardware.pc.PcProfile
 import com.mindtravel.reduction.hardware.pc.RelayCheck
-import com.mindtravel.reduction.personal.BlobHash
+import com.mindtravel.reduction.runtime.materials.BlobHash
 import com.mindtravel.reduction.personal.LibraryId
 import com.mindtravel.reduction.personal.PersonalExchange
 import com.mindtravel.reduction.personal.SealedPersonalExchange
@@ -153,8 +153,8 @@ class PhoneSync(
     private fun sshProfile(): PcProfile = settings.load().let { PcProfile(it.pcHost,it.pcPort,it.pcUser) }
     private fun configuredProfile(): PcProfile = sshProfile().let { accountComputer?.profile(it) ?: it }
 
-    private fun healthyLibrary(profile: PcProfile, hostKey: String): LibraryId {
-        val json = send(profile, hostKey, HEALTH, byteArrayOf())
+    private fun healthyLibrary(profile: PcProfile, hostKey: String, cancellation: CancelSignal? = null): LibraryId {
+        val json = send(profile, hostKey, PhoneBackendRoute.HEALTH, byteArrayOf(), cancellation)
         return libraryFromHealth(json)
     }
 
@@ -196,7 +196,7 @@ class PhoneSync(
             check(connected()) { "请先连接电脑" }
             val bootstrap = if (useAccount) requireNotNull(accountComputer).pairing(key,cancellation,::connected) else null
             try {
-                val health = bootstrap?.health()?.let(::parseReply) ?: send(profile,key,HEALTH,byteArrayOf(),cancellation)
+                val health = bootstrap?.health()?.let(::parseReply) ?: send(profile,key,PhoneBackendRoute.HEALTH,byteArrayOf(),cancellation)
                 cancellation.ensureActive(); check(connected()) { "配对连接已变化" }
                 val library = libraryFromHealth(health)
                 val phone = BlobHash.of(pcGateway.publicKey().trim().toByteArray(Charsets.UTF_8)).value
@@ -206,7 +206,7 @@ class PhoneSync(
                 retryJoin = attempt to request
                 cancellation.ensureActive(); check(connected()) { "配对连接已变化" }
                 val reply = bootstrap?.join(request.packet)?.let(::parseReply)
-                    ?: send(profile,key,JOIN,request.packet.toString().toByteArray(Charsets.UTF_8),cancellation)
+                    ?: send(profile,key,PhoneBackendRoute.JOIN,request.packet.toString().toByteArray(Charsets.UTF_8),cancellation)
                 if (bootstrap != null) bootstrap.commit { select -> sync.finishInvitation(request,reply,select,::connected) }
                 else {
                     sync.finishInvitation(request,reply,::connected)
@@ -227,24 +227,43 @@ class PhoneSync(
         } finally { exchangeLock.unlock() }
     }
 
-    internal fun exchangeWith(profile: PcProfile): Boolean {
-        exchangeLock.lock()
+    /** AF04/AF05: a returned transfer committed originals; `more` is not a success flag. */
+    internal fun synchronizeAttachments(profile: PcProfile, hostKey: String, peer: String, cancellation: CancelSignal) {
+        exchangeWith(profile, cancellation, hostKey, peer)
+        cancellation.ensureActive()
+    }
+
+    internal fun exchangeWith(profile: PcProfile, cancellation: CancelSignal? = null,
+                              expectedHostKey: String? = null, expectedPeer: String? = null): Boolean {
+        val queuedRevision = profileRevision()
+        if (cancellation == null) exchangeLock.lock() else awaitJoinTurn(cancellation) {
+            profileRevision() == queuedRevision && configuredProfile() == profile && pcGateway.isConnectedTo(profile) &&
+                pcGateway.pairedHostKey(profile) == expectedHostKey
+        }
         try {
+            cancellation?.ensureActive()
             val revision = profileRevision()
-            val hostKey = pcGateway.pairedHostKey(profile) ?: return false
-            fun stillPaired() = profileRevision() == revision && configuredProfile() == profile && pcGateway.isConnectedTo(profile) &&
-                pcGateway.pairedHostKey(profile) == hostKey
-            if (!stillPaired()) return false
+            val hostKey = pcGateway.pairedHostKey(profile)
+            if (expectedPeer != null) check(hostKey != null && hostKey == expectedHostKey) { "附件同步的配对电脑已变化" }
+            if (hostKey == null) return false
+            val phone = BlobHash.of(pcGateway.publicKey().trim().toByteArray(Charsets.UTF_8)).value
+            fun stillPaired() = cancellation?.isCancelled != true && profileRevision() == revision && configuredProfile() == profile &&
+                pcGateway.isConnectedTo(profile) && pcGateway.pairedHostKey(profile) == hostKey &&
+                (expectedPeer == null || sync.controlPairing(phone)?.identity == expectedPeer)
+            if (!stillPaired()) {
+                check(expectedPeer == null) { "附件同步的个人库配对已变化" }
+                return false
+            }
             return try {
-                val library = healthyLibrary(profile, hostKey)
-                val phone = BlobHash.of(pcGateway.publicKey().trim().toByteArray(Charsets.UTF_8)).value
+                val library = healthyLibrary(profile, hostKey, cancellation)
                 val pairing = sync.pairing(library, phone) ?: run {
+                    check(expectedPeer == null) { "附件同步需要原来的个人库配对" }
                     if (profile.syncOnly) {
                         setLibraryState(revision, LibraryState.PAIRING_REQUIRED)
                         return false
                     }
                     val request = JSONObject().put("library", library.value).put("phone", phone)
-                    val response = send(profile, hostKey, PAIR, request.toString().toByteArray(Charsets.UTF_8))
+                    val response = send(profile, hostKey, PhoneBackendRoute.PAIR, request.toString().toByteArray(Charsets.UTF_8), cancellation)
                     sync.saveDirectPairing(response, library, phone, ::stillPaired)
                 }
                 check(stillPaired()) { "配对电脑已变化" }
@@ -253,8 +272,11 @@ class PhoneSync(
                 val applied = sync.transfer(pairing, ::stillPaired, onProgress = { progress ->
                     if (stillPaired()) setLibraryState(revision, LibraryState.SYNCING, progress)
                 }) { packet, part ->
-                    send(profile, hostKey, if (part) PARTS else EXCHANGE, packet.toString().toByteArray(Charsets.UTF_8))
+                    val route = if (part) PhoneBackendRoute.PARTS else PhoneBackendRoute.EXCHANGE
+                    send(profile, hostKey, route, packet.toString().toByteArray(Charsets.UTF_8), cancellation)
                 }
+                cancellation?.ensureActive()
+                check(stillPaired()) { "附件同步完成前配对已变化" }
                 if (applied.changed) runCatching { onApplied(applied) }.onFailure {
                     if (it is CancellationException) throw it
                     Logs.add("Committed personal library refresh failed: ${it.javaClass.simpleName}")
@@ -277,8 +299,11 @@ class PhoneSync(
         return RelayCheck()
     }
 
-    private fun send(profile: PcProfile, hostKey: String, command: String, input: ByteArray, cancellation: CancelSignal? = null): JSONObject {
+    private fun send(profile: PcProfile, hostKey: String, route: PhoneBackendRoute, input: ByteArray, cancellation: CancelSignal? = null): JSONObject {
+        cancellation?.ensureActive()
+        val command = PhoneBackendEndpoint.configured.command(route)
         val output = pcGateway.sendToPinnedHost(profile, hostKey, command, input, cancellation)
+        cancellation?.ensureActive()
         return parseReply(output)
     }
 
@@ -290,15 +315,6 @@ class PhoneSync(
     }
 
     private companion object {
-        const val HEALTH = "curl -s -m 60 --noproxy '*' -H 'X-Reduction: 1' http://127.0.0.1:8780/personal/health"
-        const val PAIR = "curl -s -m 60 --noproxy '*' -H 'X-Reduction: 1' -H 'Content-Type: application/json' " +
-            "--data-binary @- http://127.0.0.1:8780/personal/pair"
-        const val JOIN = "curl -s -m 60 --noproxy '*' -H 'X-Reduction: 1' -H 'Content-Type: application/json' " +
-            "--data-binary @- http://127.0.0.1:8780/personal/join"
-        const val EXCHANGE = "curl -s -m 60 --noproxy '*' -H 'X-Reduction: 1' -H 'Content-Type: application/json' " +
-            "--data-binary @- http://127.0.0.1:8780/personal/exchange"
-        const val PARTS = "curl -s -m 60 --noproxy '*' -H 'X-Reduction: 1' -H 'Content-Type: application/json' " +
-            "--data-binary @- http://127.0.0.1:8780/personal/parts"
         const val SETTLE_MS = 2_500L
         const val RECONNECT_MS = 15_000L
         const val EVERY_MS = 60_000L

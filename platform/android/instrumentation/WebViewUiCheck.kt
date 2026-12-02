@@ -8,7 +8,7 @@ import android.view.MotionEvent
 import android.view.ViewGroup
 import android.webkit.WebView
 import com.mindtravel.reduction.app.AndroidLedger
-import com.mindtravel.reduction.feature.chat.data.CardRepository
+import com.mindtravel.reduction.cards.library.CardRepository
 import com.mindtravel.reduction.personal.PersonalStore
 import com.mindtravel.reduction.ui.activity.EXTRA_OPEN_FULL_APP
 import com.mindtravel.reduction.ui.activity.MainActivity

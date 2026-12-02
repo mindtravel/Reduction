@@ -9,32 +9,32 @@ const moves = [
   [
     "docs/dev/verification/card-delivery-links.md",
     "platform/windows/test/CardReadReferenceContract.kt",
-    "platform/windows/test/integration/cards/CardReadReferenceContract.kt"
+    "dev/checks/integration/desktop-windows/test/integration/cards/CardReadReferenceContract.kt"
   ],
   [
     "docs/dev/verification/card-delivery-links.md",
     "plugin/harness/agent-company/jvm/src/CardDeliveries.kt",
-    "plugin/harness/agent-company/jvm/src/cards/CardDeliveries.kt"
+    "plugin/harness/legacy/host/src/cards/CardDeliveries.kt"
   ],
   [
     "docs/dev/verification/card-delivery-links.md",
     "plugin/harness/agent-company/jvm/src/ChiefOffice.kt",
-    "plugin/harness/agent-company/jvm/src/chief/ChiefOffice.kt"
+    "plugin/harness/legacy/host/src/chief/ChiefOffice.kt"
   ],
   [
     "docs/dev/verification/card-delivery-links.md",
     "plugin/harness/agent-company/jvm/src/ChiefTickets.kt",
-    "plugin/harness/agent-company/jvm/src/chief/ChiefTickets.kt"
+    "plugin/harness/legacy/host/src/chief/ChiefTickets.kt"
   ],
   [
     "docs/dev/verification/card-state-review.md",
     "plugin/harness/agent-company/jvm/src/CardTool.kt",
-    "plugin/harness/agent-company/jvm/src/cards/CardTool.kt"
+    "plugin/standard/cards/tools/src/CardTool.kt"
   ],
   [
     "docs/dev/verification/card-state-review.md",
     "plugin/harness/agent-company/jvm/src/ChiefOffice.kt",
-    "plugin/harness/agent-company/jvm/src/chief/ChiefOffice.kt"
+    "plugin/harness/legacy/host/src/chief/ChiefOffice.kt"
   ]
 ];
 async function fixture(t) {

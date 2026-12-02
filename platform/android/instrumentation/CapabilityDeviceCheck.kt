@@ -4,9 +4,9 @@ import android.content.Context
 import android.content.ContextWrapper
 import com.mindtravel.reduction.core.audio.MicrophoneAccess
 import com.mindtravel.reduction.core.audio.PcmInput
-import com.mindtravel.reduction.core.settings.CapabilityPackages
+import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
 import com.mindtravel.reduction.feature.memo.MemoReminders
-import com.mindtravel.reduction.feature.memo.data.MemoStore
+import com.mindtravel.reduction.standard.tasks.MemoStore
 import com.mindtravel.reduction.hardware.audio.AndroidDeviceProviders
 import java.nio.file.Files
 
@@ -20,16 +20,16 @@ internal fun verifyDeviceProviders(context: Context) {
     try {
         val packages = CapabilityPackages(directory)
         val store = com.mindtravel.reduction.personal.PersonalStore(com.mindtravel.reduction.app.AndroidLedger(java.io.File(directory,"library.sqlite3")))
-        val library = com.mindtravel.reduction.core.settings.LibrarySettings(store)
+        val library = com.mindtravel.reduction.settings.storage.LibrarySettings(store)
         val memos = MemoStore(store)
         val remote = com.mindtravel.reduction.personal.PersonalStore(com.mindtravel.reduction.app.AndroidLedger(java.io.File(directory,"desktop.sqlite3")))
         val peer = com.mindtravel.reduction.personal.SealedPersonalExchange(remote)
         val client = com.mindtravel.reduction.personal.SealedPersonalExchange(store)
-        val identity = com.mindtravel.reduction.personal.BlobHash.of("test phone".toByteArray()).value
+        val identity = com.mindtravel.reduction.runtime.materials.BlobHash.of("test phone".toByteArray()).value
         val reply = peer.pairDirect(org.json.JSONObject().put("library",remote.libraryId.value).put("phone",identity))
         val pair = client.saveDirectPairing(reply,remote.libraryId,identity) { true }
         fun receive() = client.transfer(pair,{true}) { packet, part -> peer.acceptTransfer(packet,part).payload }
-        val remoteSettings = com.mindtravel.reduction.core.settings.LibrarySettings(remote)
+        val remoteSettings = com.mindtravel.reduction.settings.storage.LibrarySettings(remote)
         packages.bindLibrary(library)
         val devices = AndroidDeviceProviders(scoped,packages)
         var remindersCancelled = 0
@@ -88,7 +88,7 @@ internal fun verifyDeviceProviders(context: Context) {
         reopened.registerReminder("host-notify","Test", { reminder })
         val enabled = reopened.rows().filter { it.getBoolean("enabled") }.map { it.getString("id") }.toSet()
         check(enabled == setOf("host-second","host-notify"))
-        val privacy = com.mindtravel.reduction.feature.article.PublicCardPrivacy.builtIn(
+        val privacy = com.mindtravel.reduction.cards.privacy.PublicCardPrivacy.builtIn(
             { path -> scoped.assets.open(path).bufferedReader().use { it.readText() } }, { packages.selected("public-card",null) }, packages)
         check(runCatching { privacy.project("<card-private>secret</card-private>") }.isFailure)
         check(privacy.project("public") == "public")

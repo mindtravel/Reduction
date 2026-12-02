@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.feature.voice
 
+import com.mindtravel.reduction.standard.voice.Cue
+
 /**
  * The hands-free conversation as a pure state machine.
  *

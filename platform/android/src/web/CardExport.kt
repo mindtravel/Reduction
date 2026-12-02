@@ -11,9 +11,9 @@ import android.os.Environment
 import android.provider.MediaStore
 import com.mindtravel.reduction.card.CardArchive
 import com.mindtravel.reduction.card.CardExportRoutes
-import com.mindtravel.reduction.core.card.CardExportSource
-import com.mindtravel.reduction.core.card.PublicExportSnapshot
-import com.mindtravel.reduction.core.card.publicExportSnapshot
+import com.mindtravel.reduction.cards.privacy.CardExportSource
+import com.mindtravel.reduction.cards.privacy.PublicExportSnapshot
+import com.mindtravel.reduction.cards.privacy.publicExportSnapshot
 import java.io.File
 import java.io.OutputStream
 import java.util.Base64

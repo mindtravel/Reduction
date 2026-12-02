@@ -5,14 +5,14 @@ import path from 'node:path';
 // document/target pairs follow the reviewed source moves in generated pages.
 const historicalTargets = new Map([
   ["docs/dev/verification/card-delivery-links.md", new Map([
-    ["platform/windows/test/CardReadReferenceContract.kt", "platform/windows/test/integration/cards/CardReadReferenceContract.kt"],
-    ["plugin/harness/agent-company/jvm/src/CardDeliveries.kt", "plugin/harness/agent-company/jvm/src/cards/CardDeliveries.kt"],
-    ["plugin/harness/agent-company/jvm/src/ChiefOffice.kt", "plugin/harness/agent-company/jvm/src/chief/ChiefOffice.kt"],
-    ["plugin/harness/agent-company/jvm/src/ChiefTickets.kt", "plugin/harness/agent-company/jvm/src/chief/ChiefTickets.kt"]
+    ["platform/windows/test/CardReadReferenceContract.kt", "dev/checks/integration/desktop-windows/test/integration/cards/CardReadReferenceContract.kt"],
+    ["plugin/harness/agent-company/jvm/src/CardDeliveries.kt", "plugin/harness/legacy/host/src/cards/CardDeliveries.kt"],
+    ["plugin/harness/agent-company/jvm/src/ChiefOffice.kt", "plugin/harness/legacy/host/src/chief/ChiefOffice.kt"],
+    ["plugin/harness/agent-company/jvm/src/ChiefTickets.kt", "plugin/harness/legacy/host/src/chief/ChiefTickets.kt"]
   ])],
   ["docs/dev/verification/card-state-review.md", new Map([
-    ["plugin/harness/agent-company/jvm/src/CardTool.kt", "plugin/harness/agent-company/jvm/src/cards/CardTool.kt"],
-    ["plugin/harness/agent-company/jvm/src/ChiefOffice.kt", "plugin/harness/agent-company/jvm/src/chief/ChiefOffice.kt"]
+    ["plugin/harness/agent-company/jvm/src/CardTool.kt", "plugin/standard/cards/tools/src/CardTool.kt"],
+    ["plugin/harness/agent-company/jvm/src/ChiefOffice.kt", "plugin/harness/legacy/host/src/chief/ChiefOffice.kt"]
   ])]
 ]);
 const slash=value=>value.split(path.sep).join('/');

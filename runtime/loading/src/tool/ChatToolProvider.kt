@@ -6,3 +6,9 @@ interface ChatToolProvider {
     fun tools(): List<ChatTool>
     fun repeatable(tool: String): Boolean = false
 }
+
+/** Network-capable CLI tools receive only their own host-selected address and token-file reference. */
+data class ToolEndpoint(val address: String, val tokenFile: String)
+interface EndpointToolProvider : ChatToolProvider {
+    fun toolsWithEndpoint(readEndpoint: () -> ToolEndpoint): List<ChatTool>
+}

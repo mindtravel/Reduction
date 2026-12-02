@@ -4,9 +4,10 @@ import path from 'node:path';
 import os from 'node:os';
 import test from 'node:test';
 import {repositoryRoot} from '../support/repository.cjs';
+import {isTestSourcePath} from './module-inventory.mjs';
 
 const excluded = new Set(['build','dist','node_modules','.git','.gradle','.kotlin','test','tests','androidTest','instrumentation','fixtures']);
-const moduleRoots = ['platform','runtime','data','logging','plugin'];
+const moduleRoots = ['app','platform','runtime','data','logging','plugin','services'];
 function filesBelow(directory, predicate) {
   if (!fs.existsSync(directory)) return [];
   return fs.readdirSync(directory, {withFileTypes:true}).flatMap(entry => {
@@ -26,8 +27,11 @@ function productionInventory(root) {
     file => ['build.gradle.kts','build.gradle'].includes(path.basename(file))));
   const modules = [...new Set(builds.map(path.dirname))].map(directory => ({directory:canonical(directory),
     id:':' + path.relative(root,directory).split(path.sep).join(':'), sources:[]}));
-  const sources = moduleRoots.flatMap(name => filesBelow(path.join(root,name),
-    file => /\.(kt|java)$/.test(file) && path.relative(root,file).split(path.sep).includes('src')));
+  const sources = moduleRoots.flatMap(name => filesBelow(path.join(root,name), file => {
+    const relative = path.relative(root, file).split(path.sep).join('/');
+    return /\.(kt|java)$/.test(file) && !isTestSourcePath(relative) &&
+      relative.split('/').some(part => part === 'src' || part === 'platform-src');
+  }));
   for (const file of sources) {
     const actual = canonical(file);
     const owner = modules.filter(row => below(actual,row.directory)).sort((a,b) => b.directory.length-a.directory.length)[0];
@@ -99,7 +103,7 @@ function fixture(t) {
   module('platform/android',['src/Android.kt']);
   module('plugin/skill',['src/common/Prompt.kt','src/jvm/Digest.kt']);
   module('plugin/harness/agent-company',['src/domain/Order.kt']);
-  module('plugin/harness/agent-company/jvm',['src/delivery/Delivery.kt']);
+  module('plugin/tool/workspace',['src/delivery/Delivery.kt']);
   return {root,report,module};
 }
 
@@ -110,6 +114,17 @@ test('report coverage: resource-only build owners do not require fake JVM output
   const f=fixture(t);const id=f.module('plugin/standard/ui',[],false);
   f.report.modules=f.report.modules.filter(row=>row.id!==id);
   assert.equal(verifyCoverage(f.root,f.report).covered,5);
+});
+test('report coverage: JVM fixtures stay out of production and native platform sources require a compiler owner',t=>{
+  const f=fixture(t);
+  const fixtures=path.join(f.root,'data/src/testFixtures/kotlin');
+  fs.mkdirSync(fixtures,{recursive:true});
+  fs.writeFileSync(path.join(fixtures,'SqlCases.kt'),'package fixture.tests\nobject SqlCases\n');
+  const id=f.module('platform/windows',['platform-src/Platform.kt']);
+  assert.equal(verifyCoverage(f.root,f.report).covered,6);
+  f.report.modules=f.report.modules.filter(row=>row.id!==id);
+  f.report.sourceOwners=f.report.sourceOwners.filter(row=>row.id!==id);
+  assert.throws(()=>verifyCoverage(f.root,f.report),/MC01.*omitted/);
 });
 test('report coverage: an Android or KMP owner cannot be silently omitted from resolved modules',t=>{
   for(const id of [':platform:android',':plugin:skill']){

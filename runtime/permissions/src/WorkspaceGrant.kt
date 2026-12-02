@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.runtime.permissions.grants
 
 import com.mindtravel.reduction.core.card.CardNames
 import org.json.JSONArray
@@ -58,11 +58,11 @@ data class WorkspaceGrant(
 
 /** Reload from the host's config for each decision. A missing or invalid policy fails closed. */
 internal class WorkspaceGrantSource(private val file: File?, private val bundled: Map<String, WorkspaceGrant>) {
-    fun forProject(project: String): WorkspaceGrant {
+    fun forProject(project: String, default: WorkspaceGrant = WorkspaceGrant()): WorkspaceGrant {
         val assignments = if (file == null) bundled else {
             require(file.isFile && file.length() in 1..100000) { "工作区授权文件不可读" }
             WorkspaceGrant.parse(JSONObject(file.readText()))
         }
-        return assignments[project] ?: WorkspaceGrant()
+        return assignments[project] ?: default
     }
 }

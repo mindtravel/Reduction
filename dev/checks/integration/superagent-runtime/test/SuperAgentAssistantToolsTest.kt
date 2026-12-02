@@ -1,0 +1,294 @@
+package com.mindtravel.reduction.superagent.contract
+
+import com.mindtravel.reduction.core.tool.ChatTool
+import com.mindtravel.reduction.core.tool.ToolProblem
+import com.mindtravel.reduction.core.workflow.WorkspaceResultRef
+import com.mindtravel.reduction.data.sqlite.JdbcSqliteDatabase
+import com.mindtravel.reduction.superagent.app.Store
+import com.mindtravel.reduction.superagent.assistant.*
+import com.mindtravel.reduction.superagent.core.*
+import com.mindtravel.reduction.superagent.core.Thread as AgentThread
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+/** Real tools, AssistantIngress, Engine and SQLite; only authenticated platform I/O is controlled. */
+class SuperAgentAssistantToolsTest {
+    @get:Rule val directory = TemporaryFolder()
+
+    @Test fun declarationsExposeOnlyWorkspaceSelectionAndReadQuery() = fixture().use { h ->
+        val tools = h.adapter.tools
+        assertEquals(listOf("send_request", "read_result"), tools.map { it.spec.name })
+        assertEquals(listOf("project"), tools[0].spec.parameters.map { it.name })
+        assertEquals(listOf("project", "query", "reference"), tools[1].spec.parameters.map { it.name })
+        assertEquals(listOf("实验室"), tools[0].spec.parameters.single().choices)
+        assertSame(tools, h.adapter.binding.tools)
+        val answer = "Finished. [A real link](card://original)"
+        assertEquals(answer, h.adapter.binding.completeReply(answer))
+        assertEquals(0, h.submitCalls)
+    }
+
+    @Test fun at01And04SubmitOnlyTheBoundOriginalAndReturnReceiptNotAcceptance() = fixture().use { h ->
+        h.notifications = true
+        val outcome = h.send.executeWithOutcome(ARGS)
+        val result = JSONObject(outcome.text)
+        val saved = h.store.triggers.get(result.getString("triggerId"))!!
+        assertEquals(AssistantTools.PROTOCOL, result.getString("protocol"))
+        assertEquals("stored", result.getString("received"))
+        assertEquals("实验室", result.getString("project"))
+        assertEquals(h.reference, h.submittedReference)
+        assertEquals(ORIGINAL, saved.text)
+        assertEquals(ActorRef("assistant", "persisted-owner"), saved.actor)
+        assertEquals(h.reference.messageId, saved.channel!!.address.getValue("originMessageId"))
+        assertEquals(AssistantIngress.thread(h.reference).id, result.getJSONObject("thread").getString("id"))
+        assertEquals(h.choices.single().workspace.superAgentResultRef("trigger/" + saved.id),
+            WorkspaceResultRef.fromJson(result.getJSONObject("requestReference")))
+        assertFalse(result.has("ticket"))
+        assertFalse(result.has("accepted"))
+        assertFalse(result.has("completed"))
+        assertTrue(h.store.tickets.list().isEmpty())
+        assertTrue(outcome.awaitingNotification)
+        assertEquals("实验室", outcome.notificationProject)
+        trace("stored", "AT01" to "Submitting", "AT04" to "Stored", proof = result
+            .put("persisted", saved.toJson()).put("ticketCount", h.store.tickets.list().size))
+    }
+
+    @Test fun at05ASecondDeviceToolReplaysTheSameOriginal() = fixture().use { h ->
+        val first = JSONObject(h.send.execute(ARGS))
+        val second = AssistantTools(h.reference, h.choices, h.host).tools.first()
+        val retry = JSONObject(second.execute(ARGS))
+        assertEquals("duplicate", retry.getString("received"))
+        assertEquals(first.getString("triggerId"), retry.getString("triggerId"))
+        assertEquals(1, h.store.read.recentTriggers().size)
+        assertEquals(ORIGINAL, h.store.read.recentTriggers().single().text)
+        assertTrue(h.store.tickets.list().isEmpty())
+        trace("duplicate", "AT01" to "Submitting", "AT05" to "Duplicate", proof = retry
+            .put("storedCount", h.store.read.recentTriggers().size))
+    }
+
+    @Test fun at06FilteredIsNotReportedAsWaitingOrAccepted() = fixture().use { h ->
+        h.listened = false
+        val outcome = h.send.executeWithOutcome(ARGS)
+        val result = JSONObject(outcome.text)
+        assertEquals("filtered", result.getString("received"))
+        assertFalse(outcome.awaitingNotification)
+        assertNull(outcome.notificationProject)
+        val disposition = h.store.triggers.disposition(result.getString("triggerId"))!!
+        assertEquals(Reason("source-disabled"), disposition.filtered)
+        assertTrue(h.store.threads.list().isEmpty())
+        trace("filtered", "AT01" to "Submitting", "AT06" to "Filtered", proof = result
+            .put("disposition", disposition.toJson()).put("awaitingNotification", outcome.awaitingNotification))
+    }
+
+    @Test fun at02And08ReadReturnsActualSnapshotWithoutSubmissionOrUuidParsing() = fixture().use { h ->
+        val submitted = JSONObject(h.send.execute(ARGS))
+        val triggerId = submitted.getString("triggerId")
+        assertFalse(triggerId.contains("-"))
+        val read = JSONObject(h.read.execute(JSONObject().put("project", "实验室").put("query", triggerId).toString()))
+        assertEquals(AssistantTools.PROTOCOL, read.getString("protocol"))
+        assertEquals(triggerId, h.lastQuery)
+        assertEquals(ORIGINAL, read.getJSONObject("result").getJSONArray("triggers").getJSONObject(0).getString("text"))
+        assertEquals(1, h.submitCalls)
+        assertEquals(1, h.store.read.recentTriggers().size)
+        assertFalse(read.has("received"))
+        assertFalse(read.has("ticket"))
+        h.read.execute(JSONObject().put("project", "实验室").put("query", "raw/ref:非UUID 查询").toString())
+        assertEquals("raw/ref:非UUID 查询", h.lastQuery)
+        h.read.execute(ARGS)
+        assertNull(h.lastQuery)
+        trace("read", "AT02" to "Reading", "AT08" to "Read", proof = read
+            .put("submitCalls", h.submitCalls).put("storedCount", h.store.read.recentTriggers().size))
+    }
+
+    @Test fun at03UnknownLegacyAndSourceFieldsFailBeforeHostCall() = fixture().use { h ->
+        val sourceOrLegacy = listOf("message", "text", "actor", "human", "libraryId", "conversationId",
+            "messageId", "goal", "parentTicket", "orderTitle", "reportPage", "ticket", "reply_ref", "use_reply", "query")
+        for (field in sourceOrLegacy) {
+            val failure = rejects<ToolProblem> { h.send.execute(JSONObject().put("project", "实验室").put(field, "injected").toString()) }
+            assertEquals("invalid_arguments", failure.code)
+        }
+        for (arguments in listOf("{}", "[]", "null", "{} {}", "{\"project\":42}",
+            "{\"project\":\"missing\"}", "{\"project\":null}")) {
+            rejects<ToolProblem> { h.send.execute(arguments) }
+        }
+        rejects<ToolProblem> { h.read.execute(JSONObject().put("project", "实验室").put("query", JSONObject.NULL).toString()) }
+        rejects<ToolProblem> { h.read.execute(JSONObject().put("project", "实验室").put("query", true).toString()) }
+        rejects<ToolProblem> { h.read.execute(JSONObject().put("project", "实验室").put("messageId", "foreign").toString()) }
+        val workspace = h.choices.single().workspace
+        val reference = workspace.superAgentResultRef("trigger/example").toJson()
+        rejects<ToolProblem> { h.read.execute(JSONObject(ARGS).put("query", "also search").put("reference", reference).toString()) }
+        rejects<ToolProblem> { h.read.execute(JSONObject(ARGS).put("reference", reference.put("workspaceIdentity", "other")).toString()) }
+        assertEquals(0, h.submitCalls)
+        assertEquals(0, h.readCalls)
+        assertTrue(h.store.read.recentTriggers().isEmpty())
+        trace("invalid", "AT03" to "Rejected", proof = JSONObject().put("submitCalls", h.submitCalls)
+            .put("readCalls", h.readCalls).put("storedCount", h.store.read.recentTriggers().size))
+    }
+
+    @Test fun at07RevocationAfterCatalogRejectsSubmissionBeforeCommit() = fixture().use { h ->
+        h.allowed = false
+        val failure = rejects<SecurityException> { h.send.execute(ARGS) }
+        assertTrue(h.store.read.recentTriggers().isEmpty())
+        assertEquals(1, h.submitCalls)
+        trace("submit-revoked", "AT01" to "Submitting", "AT07" to "Rejected", proof = JSONObject()
+            .put("error", failure.message).put("storedCount", h.store.read.recentTriggers().size))
+    }
+
+    @Test fun at09RevocationAfterCatalogRefusesReadingExistingData() = fixture().use { h ->
+        h.send.execute(ARGS)
+        h.allowed = false
+        val failure = rejects<SecurityException> { h.read.execute(ARGS) }
+        assertEquals(1, h.readCalls)
+        assertEquals(0, h.completedReads)
+        assertEquals(1, h.store.read.recentTriggers().size)
+        trace("read-revoked", "AT02" to "Reading", "AT09" to "Rejected", proof = JSONObject()
+            .put("error", failure.message).put("completedReads", h.completedReads))
+    }
+
+    @Test fun at07WrongWorkspaceTriggerOrThreadReceiptCannotBecomeToolSuccess() = fixture().use { h ->
+        val actual = h.ingress.submit(h.reference)
+        val bad = listOf(actual.copy(workspace = actual.workspace.copy(bindingId = "new-mount")),
+            actual.copy(triggerId = "other-event"), actual.copy(thread = ThreadRef("assistant", "other-conversation")))
+        for (receipt in bad) {
+            val host = object : AssistantToolsHost {
+                override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef) = AssistantSubmission(receipt, false)
+                override fun read(workspace: AssistantWorkspaceRef, query: String?, reference: WorkspaceResultRef?): JSONObject =
+                    error("Unexpected read")
+            }
+            val tool = AssistantTools(h.reference, h.choices, host).tools.first()
+            assertEquals("invalid_host_receipt", rejects<ToolProblem> { tool.execute(ARGS) }.code)
+        }
+        assertEquals(1, h.store.read.recentTriggers().size)
+    }
+
+    @Test fun notificationWaitingRequiresExplicitHostRegistration(): Unit = fixture().use { h ->
+        assertFalse(h.send.executeWithOutcome(ARGS).awaitingNotification)
+        h.notifications = true
+        assertTrue(h.send.executeWithOutcome(ARGS).awaitingNotification)
+        val receipt = h.ingress.submit(h.reference).copy(received = AssistantReceiveResult.filtered)
+        rejects<IllegalArgumentException> { AssistantSubmission(receipt, true) }
+    }
+
+    @Test fun emptyCatalogHasNoToolsAndAmbiguousBindingsAreRejected(): Unit = fixture().use { h ->
+        assertTrue(AssistantTools(h.reference, emptyList(), h.host).tools.isEmpty())
+        rejects<IllegalArgumentException> { AssistantTools(h.reference, h.choices + h.choices, h.host) }
+        rejects<IllegalArgumentException> { AssistantTools(h.reference, h.choices + h.choices.single().copy(project = "alias"), h.host) }
+    }
+    @Test fun resultPagesRetainUtf16FragmentsAndLongValuesThroughUtf8(): Unit = fixture().use { h ->
+        val receipt = h.ingress.submit(h.reference)
+        val source = h.store.triggers.get(receipt.triggerId)!!.text
+        val index = source.indexOf("🔬")
+        val host = object : AssistantToolsHost {
+            override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef) = h.host.submit(workspace, reference)
+            override fun read(workspace: AssistantWorkspaceRef, query: String?, reference: WorkspaceResultRef?): JSONObject {
+                require(workspace == h.choices.single().workspace)
+                return JSONObject().put("first", source.substring(index, index + 1)).put("second", source.substring(index + 1, index + 2)).put("number", Long.MAX_VALUE)
+            }
+        }
+        val read = AssistantTools(h.reference, h.choices, host).tools.single { it.spec.name == AssistantTools.READ_RESULT }
+        val result = JSONObject(String(read.execute(ARGS).toByteArray(Charsets.UTF_8), Charsets.UTF_8)).getJSONObject("result")
+        assertEquals("🔬", result.getString("first") + result.getString("second")); assertEquals(Long.MAX_VALUE, result.getLong("number"))
+    }
+
+    private fun fixture() = Fixture(directory.newFolder())
+    private fun trace(name: String, vararg edges: Pair<String, String>, proof: JSONObject) {
+        System.getProperty("assistantToolsEvidence")?.let { directory ->
+            File(directory).mkdirs()
+            File(directory, "$name.json").writeText(JSONObject().put("scenario", name).put("trace", JSONArray(
+                edges.map { (event, state) -> JSONObject().put("event", event).put("state", state).put("proof", proof) }
+            )).toString(2))
+        }
+    }
+    private inline fun <reified T : Throwable> rejects(action: () -> Unit): T {
+        try { action() } catch (failure: Throwable) {
+            if (failure is T) return failure
+            throw AssertionError("Expected " + T::class.java.name + ", got " + failure, failure)
+        }
+        throw AssertionError("Expected " + T::class.java.name)
+    }
+
+    private class Fixture(root: File) : AutoCloseable {
+        val store = Store(JdbcSqliteDatabase(File(root, "superagent.sqlite")))
+        private val messages = JdbcSqliteDatabase(File(root, "source.sqlite"))
+        val reference = AssistantMessageRef("library-a", "assistant-main", "original-message-id")
+        private val workspace = AssistantWorkspaceRef("research", "binding-1")
+        val choices = listOf(AssistantWorkspaceChoice("实验室", workspace))
+        var allowed = true
+        var listened = true
+        var notifications = false
+        var submitCalls = 0
+        var readCalls = 0
+        var completedReads = 0
+        var submittedReference: AssistantMessageRef? = null
+        var lastQuery: String? = null
+        init { messages.transaction { db ->
+            db.execute("CREATE TABLE message(id TEXT PRIMARY KEY,body TEXT,actor TEXT,at INTEGER)")
+            db.execute("INSERT INTO message VALUES(?,?,?,?)", reference.messageId, ORIGINAL, "persisted-owner", 1_796_083_200_000L)
+        } }
+        private val engine = Engine(EngineOptions(store, policy = { object : Policy {
+            override val version = "test"
+            override val paused = false
+            override val evalTimeoutMs = 60_000L
+            override fun gate(trigger: Trigger, thread: AgentThread, tickets: List<Ticket>) = GateResult(true, "explicit")
+            override fun revalidate(mandate: Mandate) = true
+            override fun admitsInferred(rules: List<String>) = false
+        } }, scope = SourceScope { _, _ -> ScopeResult(listened, reason = "source-disabled") },
+            assessor = object : Assessor { override fun request(candidate: Candidate) { error("Tools must not evaluate inline") } },
+            executor = object : Executor {
+                override fun start(ticket: Ticket, assignment: Assignment) { error("Tools must not create a worker") }
+                override fun deliver(ticket: Ticket, assignment: Assignment) { error("Unexpected worker delivery") }
+                override fun stop(ticket: Ticket, assignment: Assignment, reason: String) { error("Unexpected stop") }
+            }, outbox = object : Outbox {
+                override fun send(message: OutboundMessage) { error("Unexpected outbound message") }
+                override fun status(id: String): String? = null
+                override fun withdraw(id: String) { error("Unexpected withdraw") }
+            }, now = { "2026-12-01T00:00:00.000Z" }))
+        private fun checkAccess(selected: AssistantWorkspaceRef) {
+            if (!allowed || selected != workspace) throw SecurityException("Current workspace grant refused")
+        }
+        val ingress = AssistantIngress(workspace, object : AssistantIngressHost {
+            override fun <T> withAuthorizedMessage(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef,
+                                                   accept: (PersistedAssistantMessage) -> T): T {
+                checkAccess(workspace)
+                if (reference != this@Fixture.reference) throw SecurityException("Wrong original identity")
+                return messages.withSession { db ->
+                    val saved = db.query("SELECT body,actor,at FROM message WHERE id=?", reference.messageId).single()
+                    accept(PersistedAssistantMessage(reference, AssistantMessageRole.USER, saved.text(1), saved.long(2), saved.text(0)))
+                }
+            }
+        }, engine)
+        val host = object : AssistantToolsHost {
+            override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef): AssistantSubmission {
+                submitCalls++
+                checkAccess(workspace)
+                submittedReference = reference
+                val receipt = ingress.submit(reference)
+                return AssistantSubmission(receipt, notifications && receipt.received != AssistantReceiveResult.filtered)
+            }
+            override fun read(workspace: AssistantWorkspaceRef, query: String?, reference: WorkspaceResultRef?): JSONObject {
+                readCalls++
+                checkAccess(workspace)
+                lastQuery = query
+                val selection = reference?.resource?.removePrefix("trigger/") ?: query
+                val rows = if (selection == null) store.read.recentTriggers() else listOfNotNull(store.triggers.get(selection))
+                val result = JSONObject().put("triggers", JSONArray(rows.map { it.toJson() }))
+                    .put("tickets", JSONArray(store.tickets.list().map { it.toJson() }))
+                completedReads++
+                return result
+            }
+        }
+        val adapter = AssistantTools(reference, choices, host)
+        val send: ChatTool get() = adapter.tools[0]
+        val read: ChatTool get() = adapter.tools[1]
+        override fun close() { messages.close(); store.close() }
+    }
+
+    private companion object {
+        const val ORIGINAL = "  比较论文 A 和 B。\n保留用户原文 🔬  "
+        const val ARGS = "{\"project\":\"实验室\"}"
+    }
+}

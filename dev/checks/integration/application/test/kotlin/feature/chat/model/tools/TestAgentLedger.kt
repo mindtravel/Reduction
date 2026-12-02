@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.feature.chat.model.tools
 
+import com.mindtravel.reduction.legacy.core.tools.AgentRuns
+
 import com.mindtravel.reduction.core.journal.JdbcLedger
 import com.mindtravel.reduction.core.journal.RunLedgerDatabase
 import java.io.File

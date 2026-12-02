@@ -1,3 +1,4 @@
+const savedApi = require('../../support/desktop/saved-api-fixture.cjs');
 // Real model HTTP, desktop host, tool effects and ticket ledger; no cumulative quota fixture.
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -299,9 +300,9 @@ async function run() {
     await fs.mkdir(workspace);await fs.writeFile(path.join(workspace,'sample.md'),'x'.repeat(4670)+pageMarker+'y'.repeat(4200));
     api.listen(0,'127.0.0.1');await once(api,'listening');
     const env=Object.fromEntries(Object.entries(process.env).filter(([name])=>!name.startsWith('REDUCTION_')));
-    env.REDUCTION_DOT_RESPONSES_URL='http://127.0.0.1:'+api.address().port+'/v1/responses';
     env.REDUCTION_TOOLS_DIR=path.join(profile,'tools');
     host=await open(profile,undefined,env);
+    await savedApi.saveLocalApi(host.post.bind(host),'dot','http://127.0.0.1:'+api.address().port+'/v1/responses');
     settings=JSON.parse(await host.call('loadSettings',[]));
     settings.autoSpeak=false;settings.calculatorEnabled=true;settings.opencodeEnabled=true;
     settings.agentDirectories=[{projectId:'alpha',path:workspace,writable:false}];
