@@ -441,18 +441,26 @@ const folders = await page.evaluate(async () => {
   window.__cards['科研/评测'] = { purpose: '评测', text: '指标' };
   window.Native.onCardsChanged('');
   await new Promise(resolve => setTimeout(resolve, 80));
+  // Folders start collapsed; coming back from the card just opened has unfolded this one (card-directory.md CD03).
   const rows = () => Array.from(document.querySelectorAll('#cardList > *')).map((el) => (el.classList.contains('card-folder') ? '[' + el.firstChild.textContent + ' ' + el.lastChild.textContent + ']' : (el.classList.contains('inside') ? '  ' : '') + el.textContent));
   const open = rows();
-  document.querySelector('#cardList .card-folder').click();
+  document.querySelector('#cardList .card-folder[data-folder="科研"]').click();
   await new Promise(resolve => setTimeout(resolve, 40));
   const closed = rows();
-  document.querySelector('#cardList .card-folder').click();
+  // Open again for the nested folders below.
+  document.querySelector('#cardList .card-folder[data-folder="科研"]').click();
   await new Promise(resolve => setTimeout(resolve, 40));
+  if (document.querySelector('#cardList .card-folder[data-folder="科研"]').getAttribute('aria-expanded') !== 'true')
+    throw new Error('the folder under test should be open here');
   // Every "/" is a folder: a folder inside a folder is drawn inside it, and closes on its own.
   window.__cards['科研/基准/代码/SWE'] = { purpose: '', text: '' };
   window.__cards['科研/基准/综述'] = { purpose: '', text: '' };
   window.Native.onCardsChanged('');
   await new Promise(resolve => setTimeout(resolve, 80));
+  for (const folder of ['科研/基准', '科研/基准/代码']) {
+    document.querySelector('#cardList .card-folder[data-folder="' + folder + '"]').click();
+    await new Promise(resolve => setTimeout(resolve, 40));
+  }
   const tree = () => Array.from(document.querySelectorAll('#cardList > *')).map((el) => {
     const pad = Math.round((parseFloat(getComputedStyle(el).paddingLeft) || 0) / 18);
     return '>'.repeat(pad) + (el.classList.contains('card-folder') ? '[' + el.firstChild.textContent + ' ' + el.lastChild.textContent + ']' : el.textContent);
@@ -476,7 +484,7 @@ const folders = await page.evaluate(async () => {
   choices.find(button => button.textContent === '评测').click();
   const crumbPicker = siblings && document.getElementById('cardCrumbs').title === '科研/评测';
   cards.openDocument({kind:'card',name:movedId});
-  localStorage.setItem('reduction_closed_folders', JSON.stringify(['科研']));
+  localStorage.setItem('reduction.openCardFolders', '[]');
   window.Native.onCardsChanged('');
   document.getElementById('cardBackToDirectory').click();
   const crumbBack = document.getElementById('cardPage').classList.contains('hidden') && !document.getElementById('cardsPage').classList.contains('hidden') &&

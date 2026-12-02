@@ -67,7 +67,8 @@ function cardPath(id = state.cardName) {
   return state.cards.find(card => card.id === id)?.name || '';
 }
 
-const CLOSED_KEY = 'reduction_closed_folders';
+// Folders start collapsed; only the ones the user opened are remembered. See docs/plugin/standard/cards/card-directory.md.
+const OPEN_KEY = 'reduction.openCardFolders';
 
 let cardWorkspace;
 const workspaceDialog = document.getElementById('cardWorkspace');
@@ -142,8 +143,8 @@ organizeCard.onclick = () => {
   if (state.cardName) window.dispatchEvent(new CustomEvent('organize-open-card', {detail:{name:state.cardName}}));
 };
 
-function closedFolders() {
-  try { return new Set(decodeClosedFolders(JSON.parse(localStorage.getItem(CLOSED_KEY) ?? '[]'), 'closedFolders')); } catch (_) { return new Set(); }
+function openFolders() {
+  try { return new Set(decodeClosedFolders(JSON.parse(localStorage.getItem(OPEN_KEY) ?? '[]'), 'openFolders')); } catch (_) { return new Set(); }
 }
 
 /** A card's name is a path: every "/" in it is a folder, to any depth; a card with none is at the top. */
@@ -233,13 +234,13 @@ function setTitle(reference, instead = '') {
 /** Back to the list, with [folder] and the folders it lies in open and in view; a blank [folder] is the list as it stands. */
 function backToFolder(folder) {
   if (!canLeaveDocument(true)) return;
-  const closed = closedFolders();
+  const opened = openFolders();
   let path = '';
   for (const part of folder.split('/').filter(Boolean)) {
     path = path ? path + '/' + part : part;
-    closed.delete(path);
+    opened.add(path);
   }
-  localStorage.setItem(CLOSED_KEY, JSON.stringify(Array.from(closed)));
+  localStorage.setItem(OPEN_KEY, JSON.stringify(Array.from(opened)));
   show('closed');
   renderList();
   const head = Array.from(document.querySelectorAll('#cardList .card-folder')).find((el) => el.dataset.folder === folder);
@@ -257,14 +258,14 @@ function refreshListIfNeeded() {
 
 function renderList() {
   listDirty = false;
-  const closed=closedFolders();
+  const opened=openFolders();
   let openedSources;
   try { openedSources=new Set(decodeClosedFolders(JSON.parse(localStorage.getItem(SOURCE_OPEN_KEY) || '[]'),'sourceFolders')); }
   catch { openedSources=new Set(); }
   renderCardList(ui.els.cardList, state.cards, decodeShortcuts(JSON.parse(callBridge('cardSourceShortcuts') ?? '[]'), 'shortcuts'),
-    closed, { openDocument: reference => openDocument(reference, { saveDraft: true, activatePage: false }),
+    opened, { openDocument: reference => openDocument(reference, { saveDraft: true, activatePage: false }),
       readDirectory: readSourceDirectory, openedSources, rememberFolders() {
-      localStorage.setItem(CLOSED_KEY,JSON.stringify([...closed]));
+      localStorage.setItem(OPEN_KEY,JSON.stringify([...opened]));
       localStorage.setItem(SOURCE_OPEN_KEY,JSON.stringify([...openedSources]));
     } });
   ui.refreshCardLibrarySync();

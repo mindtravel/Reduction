@@ -9,6 +9,7 @@
 | 流程 | 图上的操作与观察点 | 在仓库根目录运行 |
 | --- | --- | --- |
 | [对话输入框](../../../../docs/plugin/standard/chat/chat-composer.md) | E 系列。浏览器执行输入、翻历史、刷新和发送，回读正文、草稿和宿主记录 | `node dev/checks/plugin/standard/ui/chat-composer-contract.mjs` |
+| [卡片目录折叠](../../../../docs/plugin/standard/cards/card-directory.md#目录折叠状态) | CD 系列。浏览器点开、收起、重载和从卡片返回，回读各文件夹的 `aria-expanded` 与画出的行 | `node dev/checks/plugin/standard/ui/card-directory-folding.mjs` |
 | [诊断完整性](../../../../docs/logging/diagnostics/README.md#完整性状态机) | DL01–DL06。真实存储核验报告、必需事件与递归证据负对照；禁止将 partial 伪封存为 complete | `node dev/checks/logging/diagnostics/diagnostics.mjs --reports <核验报告数组.json>`；报告由组件测试或隔离对话入口产生 |
 | [配对模型执行登记](../../../../docs/logging/diagnostics/README.md#跨设备) | PX01–PX04。独占执行身份、实际返回、重启缺回执与重复调用拒绝 | `node dev/checks/logging/diagnostics/diagnostics.mjs --phone-claims <执行登记回执.json>`；回执由桌面 PhoneModelRequestClaimsContract 产生 |
 | [草稿诊断提交](../../../../docs/logging/diagnostics/README.md#浏览器草稿提交) | DR01–DR06。原子正文与待投递保存、失败保留、实际渲染进程崩溃后重送及确认清理 | `node dev/checks/plugin/standard/ui/chat-diagnostics-contract.mjs <隔离回执目录>` |
