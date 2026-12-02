@@ -21,7 +21,16 @@ plugins {
     id("org.jetbrains.kotlin.multiplatform") version "2.0.21" apply false
 }
 
+// The everyday gate: the SuperAgent suites and both hosts still package. Everything else waits for verifyRelease.
+tasks.register("verifyDaily") {
+    group = "verification"
+    description = "Run the SuperAgent suites and package the desktop and Android debug builds."
+    dependsOn(":plugin:harness:superagent:core:test", ":plugin:harness:superagent:runtime:test", ":app:superagent:test",
+        ":dev:checks:integration:superagent-runtime:test", ":platform:windows:installDist", ":platform:android:assembleDebug")
+}
+
 tasks.register("verifyRelease") {
+    dependsOn("verifyActivityView")
     dependsOn(":platform:android:checkPairedHarnessDependencies", ":platform:android:verifyConnectionContracts", ":platform:android:verifyUpdateContracts", ":data:verifyModelSettingsContract")
     group = "verification"
     description = "Run the Android, desktop and shared contracts required before publication."
@@ -364,5 +373,4 @@ val buildDocumentCatalog by tasks.registering(GenerateWebAssets::class) {
     commandLine("node", "dev/build/build-document-catalog.mjs")
     argumentProviders.add(CommandLineArgumentProvider { listOf(outputDirectory.get().asFile.absolutePath) })
 }
-project(":platform:android").tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(verifyActivityView) }
-project(":platform:windows").tasks.matching { it.name == "processResources" }.configureEach { dependsOn(verifyActivityView) }
+// Compiling does not run checks. verifyActivityView runs with verifyRelease.
