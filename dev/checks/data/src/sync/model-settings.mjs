@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {readDocumentedMachine} from '../../support/model/documented-machine.mjs';
+import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
 
 const directory = process.argv[2];
 assert.ok(directory, 'Expected real ModelSettingsSyncTest evidence directory');
@@ -11,7 +11,7 @@ const ids = {
   SM07: '撤销配对或密文失败', SM08: '重复交换不重复写入', SM09: '本机保存新角色配置',
   SM10: '同密钥重新绑定', SM11: '拒绝不同密钥绑定', SM12: '用户解决完整角色冲突', SM13: '拒绝过期冲突选择',
 };
-const {machine} = await readDocumentedMachine(new URL('../../../../docs/data/sync/model-settings.md', import.meta.url),
+const {machine} = await readDocumentedMachine(new URL('../../../../../docs/data/sync/model-settings.md', import.meta.url),
   {section: '同步状态', labels: ids});
 const names = (await fs.readdir(directory)).filter(n => n.endsWith('.json')).sort();
 const traces = await Promise.all(names.map(async name => JSON.parse(await fs.readFile(path.join(directory, name), 'utf8'))));

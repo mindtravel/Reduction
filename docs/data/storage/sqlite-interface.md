@@ -91,16 +91,16 @@ DB01–DB06 从实际数据库和回调顺序核验；DB07–DB08 核验资源�
 
 开发中也可用 [隔离 Kotlin/JDBC 检查](../../../dev/checks/plugin/harness/superagent/verify-kotlin-core.ps1)，显式传入 JDK、Kotlin 编译器、依赖目录与新的证据目录。它直接编译当前源码并检查加载类的来源，不代表全仓 Gradle 构建。
 
-Android 独立验证使用 [构建脚本](../../../dev/checks/data/storage/sqlite/build-android-contract.ps1)和 [运行脚本](../../../dev/checks/data/storage/sqlite/run-android-contract.py)：指定已启动的独立模拟器，使用专用测试包，安装后回读 APK 比较摘要，运行同一批源码并导出 JSON，最后卸载该测试包。完整应用中的仪器入口参数为 `case=typed-sqlite`；该入口与独立测试包的验收范围要分开报告。
+Android 独立验证使用 [构建脚本](../../../dev/checks/data/src/storage/sqlite/build-android-contract.ps1)和 [运行脚本](../../../dev/checks/data/src/storage/sqlite/run-android-contract.py)：指定已启动的独立模拟器，使用专用测试包，安装后回读 APK 比较摘要，运行同一批源码并导出 JSON，最后卸载该测试包。完整应用中的仪器入口参数为 `case=typed-sqlite`；该入口与独立测试包的验收范围要分开报告。
 
 2026-12-01 的验证：JDBC 侧 77 项全部通过；Android API 35、SQLite 3.44.3 的独立 APK 通过 55 项（15 个数据库契约和两套各 20 个核心重放）。证据分别位于 `D:/Reduction-review/superagent-implementation-20261130/typed-sql-5` 和 `D:/Reduction-review/superagent-implementation-20261130/android-native-2/run`。完整应用和其它 Android 版本尚未由这两份回执验证。
 
-SQL07、SQL09、SQL11 还输出查询结果、提交后回调和关闭拒绝的实际轨迹。[状态图校验器](../../../dev/checks/data/storage/sqlite/verify-state-traces.mjs)读取本文的 DB01–DB08，用通用状态机套件检查两端全部边的覆盖，并验证篡改回滚状态会失败：
+SQL07、SQL09、SQL11 还输出查询结果、提交后回调和关闭拒绝的实际轨迹。[状态图校验器](../../../dev/checks/data/src/storage/sqlite/verify-state-traces.mjs)读取本文的 DB01–DB08，用通用状态机套件检查两端全部边的覆盖，并验证篡改回滚状态会失败：
 
 ```sh
-node dev/checks/data/storage/sqlite/verify-state-traces.mjs --jvm JVM_EVIDENCE_DIRECTORY JVM_REPORT.json
-node dev/checks/data/storage/sqlite/verify-state-traces.mjs --android NATIVE_RESULT.json ANDROID_REPORT.json
-node dev/checks/data/storage/sqlite/verify-state-traces.mjs --close JVM_CLOSE_EVIDENCE_DIRECTORY JVM_CLOSE_REPORT.json
+node dev/checks/data/src/storage/sqlite/verify-state-traces.mjs --jvm JVM_EVIDENCE_DIRECTORY JVM_REPORT.json
+node dev/checks/data/src/storage/sqlite/verify-state-traces.mjs --android NATIVE_RESULT.json ANDROID_REPORT.json
+node dev/checks/data/src/storage/sqlite/verify-state-traces.mjs --close JVM_CLOSE_EVIDENCE_DIRECTORY JVM_CLOSE_REPORT.json
 ```
 
 本次发现并修复了三个跨端问题：全字符串绑定导致数值比较错误；Android 对有结果 PRAGMA 的调用方式不同；Android 默认本地化配置会给空库添加元数据表。对应契约为 SQL02、SQL14、SQL15。

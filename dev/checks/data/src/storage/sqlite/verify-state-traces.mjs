@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile, writeFile} from 'node:fs/promises';
 import path from 'node:path';
-import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
+import {readDocumentedMachine} from '../../../../support/model/documented-machine.mjs';
 
 const [kind, location, output] = process.argv.slice(2);
 if (kind === '--close' || kind === '--close-traces') {
@@ -12,7 +12,7 @@ if (kind === '--close' || kind === '--close-traces') {
   const traceDirectory = kind === '--close' ? path.join(location,'close-traces') : location;
   const labels={DC01:'开始关闭',DC02:'驱动关闭失败',DC03:'拒绝新访问',DC04:'显式重试关闭',
     DC05:'原连接确认关闭',DC06:'重复关闭已完成',DC07:'并发关闭共同等待',DC08:'关闭期间拒绝访问'};
-  const {machine}=await readDocumentedMachine(new URL('../../../../../docs/data/storage/sqlite-interface.md',import.meta.url),
+  const {machine}=await readDocumentedMachine(new URL('../../../../../../docs/data/storage/sqlite-interface.md',import.meta.url),
     {section:'资源关闭与重试',labels});
   const cases=['retry','concurrent-success','concurrent-failure'];
   const records=await Promise.all(cases.map(async name=>{
@@ -69,7 +69,7 @@ const labels = {
   DB04: '回滚保存点', DB05: '提交事务',
   DB06: '回滚事务', DB07: '关闭连接', DB08: '拒绝访问',
 };
-const {machine} = await readDocumentedMachine(new URL('../../../../../docs/data/storage/sqlite-interface.md', import.meta.url),
+const {machine} = await readDocumentedMachine(new URL('../../../../../../docs/data/storage/sqlite-interface.md', import.meta.url),
   {section: '事务状态', labels});
 const cases = ['SQL07', 'SQL09', 'SQL11'];
 let traces;

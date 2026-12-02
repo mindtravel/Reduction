@@ -32,7 +32,7 @@ tasks.test {
 val verifyModelSettingsContract by tasks.registering(Exec::class) {
     dependsOn(tasks.test)
     workingDir(rootProject.projectDir)
-    commandLine("node", "dev/checks/data/sync/model-settings.mjs", modelSettingsEvidence.get().asFile.absolutePath)
+    commandLine("node", "dev/checks/data/src/sync/model-settings.mjs", modelSettingsEvidence.get().asFile.absolutePath)
 }
 tasks.check { dependsOn(verifyModelSettingsContract) }
 
@@ -46,10 +46,10 @@ val verifySqliteClose by tasks.registering(Exec::class) {
     group = "verification"
     dependsOn(tasks.test)
     workingDir(rootProject.projectDir)
-    commandLine("node", "dev/checks/data/storage/sqlite/verify-state-traces.mjs", "--close-traces",
+    commandLine("node", "dev/checks/data/src/storage/sqlite/verify-state-traces.mjs", "--close-traces",
         sqliteCloseEvidence.get().asFile, sqliteCloseEvidence.get().file("verified.json").asFile)
     inputs.dir(sqliteCloseEvidence)
-    inputs.files(rootProject.file("dev/checks/data/storage/sqlite/verify-state-traces.mjs"),
+    inputs.files(rootProject.file("dev/checks/data/src/storage/sqlite/verify-state-traces.mjs"),
         rootProject.file("docs/data/storage/sqlite-interface.md"),
         rootProject.file("dev/checks/support/model/documented-machine.mjs"),
         rootProject.file("dev/checks/support/model/model.mjs"))

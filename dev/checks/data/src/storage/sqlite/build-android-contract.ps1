@@ -11,7 +11,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 if ($Package -notmatch '^com\.mindtravel\.reduction\.sqlcontract\.[a-z][a-z0-9]*$') { throw 'Use a unique test-only package' }
-$root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../../../..'))
+$root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../../../../..'))
 $evidence=[IO.Path]::GetFullPath($EvidenceDirectory)
 if (Test-Path -LiteralPath $evidence) { throw 'Use a new isolated build directory' }
 New-Item -ItemType Directory -Path ($evidence+'/source'),($evidence+'/classes'),($evidence+'/dex') -Force | Out-Null
