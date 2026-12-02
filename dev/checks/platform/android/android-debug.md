@@ -1,5 +1,7 @@
 # Android 真机与皮肤回归
 
+连手机之前先运行 `node dev/device/phone.mjs doctor`；它诊断并修复连接，后续 adb 操作都经它进行。说明见[连接手机调试](../../../../docs/platform/android/phone-link.md)。
+
 ## 手机与 Windows 联调
 
 在 Windows 的项目根目录执行一次命令。固定配置位于 `dev/checks/integration/pairing/joint-debug.json`，其中可改 USB 端口、目标手机、Windows 工具路径和要执行的检查。选择 `auto-usb` 时自动使用唯一一台已授权的 USB 真机。配置与调试入口放在一起，修改本机路径不会改变产品包的资源。

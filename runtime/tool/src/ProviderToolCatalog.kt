@@ -50,6 +50,10 @@ class ProviderToolCatalog(
             ToolExecution(denied.message.orEmpty(), status = ToolExecution.Status.FAILED, errorCode = "permission")
         } catch (invalid: org.json.JSONException) {
             ToolExecution(invalid.message.orEmpty(), status = ToolExecution.Status.FAILED, errorCode = "invalid_arguments")
+        } catch (invalid: IllegalArgumentException) {
+            // Arguments a tool rejects while they are being authorized are the model's to correct (L27), as they
+            // are when the tool rejects them during execution. They must not end the turn.
+            ToolExecution(invalid.message.orEmpty(), status = ToolExecution.Status.FAILED, errorCode = "invalid_arguments")
         }
     }
 

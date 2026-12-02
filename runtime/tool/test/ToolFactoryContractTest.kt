@@ -45,6 +45,37 @@ class ToolFactoryContractTest {
         )
     }
 
+    /**
+     * L27: a tool that rejects its arguments while they are being authorized answers the model with a
+     * failed result it can act on. The turn must not end, and the tool must not run.
+     */
+    @Test fun argumentsRejectedDuringAuthorizationComeBackAsAFailedResultTheModelCanCorrect() {
+        val observed = mutableListOf<ToolResult>()
+        var executions = 0
+        val correction = "字段 create 属于 do。示例：{\"card\":\"卡名\",\"do\":{\"note\":\"单行原文\"}}"
+        val rejecting = object : WorkspaceToolAuthority {
+            override fun requireEnabled(name: String) {}
+            override fun authorize(name: String, arguments: JSONObject) { require(!arguments.has("create")) { correction } }
+            override fun effect(name: String, arguments: JSONObject) = WorkspaceToolEffect.REPEATABLE
+            override fun origins() = JSONObject()
+        }
+        val catalog = ProviderToolCatalog(ToolContext(binding { _, result -> observed += result }, platform), listOf(ToolProvider {
+            listOf(object : ChatTool {
+                override val spec = ToolSpec("card", "Write a card", emptyList())
+                override fun execute(argumentsJson: String): String { executions++; return "saved" }
+            })
+        }), rejecting)
+        val refused = catalog.execute(ToolCall("call-1", "card", """{"card":"调研/Orca","create":"# Orca"}"""), "execution-1", "request-1")
+        assertEquals(ToolExecution.Status.FAILED, refused.execution.status)
+        assertEquals("invalid_arguments", refused.execution.errorCode)
+        assertTrue(refused.execution.text.contains(correction))
+        assertEquals(0, executions)
+        val corrected = catalog.execute(ToolCall("call-2", "card", """{"card":"调研/Orca","do":{"create":"# Orca"}}"""), "execution-2", "request-2")
+        assertEquals(ToolExecution.Status.SUCCEEDED, corrected.execution.status)
+        assertEquals(1, executions)
+        assertEquals(listOf(ToolExecution.Status.FAILED, ToolExecution.Status.SUCCEEDED), observed.map { it.execution.status })
+    }
+
     @Test fun replacingTheProviderKeepsTheCallerAndItsDeclarationAndUsesLiveAuthorization() {
         val sampleSpec = ToolSpec("read_sample", "Read a sample", emptyList())
         val observed = mutableListOf<Pair<ToolInvocation, ToolResult>>()
