@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktophost.integrations
+package com.mindtravel.reduction.plugin.tool.support
 
 import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository

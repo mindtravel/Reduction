@@ -8,7 +8,7 @@ import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
-import com.mindtravel.reduction.app.desktophost.integrations.writePrivateText
+import com.mindtravel.reduction.plugin.tool.support.writePrivateText
 import java.io.File
 import java.nio.channels.FileChannel
 import java.nio.file.Files

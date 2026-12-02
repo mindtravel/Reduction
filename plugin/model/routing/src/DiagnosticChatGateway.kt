@@ -2,7 +2,7 @@ package com.mindtravel.reduction.plugin.model.routing
 
 import com.mindtravel.reduction.logging.runtimeadapter.span
 
-import com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticModelData
+import com.mindtravel.reduction.runtime.http.DiagnosticModelData
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.runtime.chat.model.ModelSessionGateway
@@ -62,7 +62,7 @@ class DiagnosticChatGateway(private val delegate: ChatGateway) : ModelSessionGat
         val content = StringBuilder()
         val context = try {
             request.cancellation.ensureActive()
-            val adapter = DiagnosticModelData.adapterIdentity(runCatching { com.mindtravel.reduction.runtime.api.settings.ModelPlugins.profile(request.modelPlugin)?.provider?.adapter }.getOrNull(), delegate.javaClass)
+            val adapter = com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticModelData.adapterIdentity(runCatching { com.mindtravel.reduction.runtime.api.settings.ModelPlugins.profile(request.modelPlugin)?.provider?.adapter }.getOrNull(), delegate.javaClass)
             val preparedContext = parent.child("model", JSONObject(identity.toString())
                 .put("providerVersion", "unknown").put("versionStatus", "not_observed")
                 .put("adapterVersion", adapter.getString("version")).put("adapterVersionScope", adapter.getString("scope"))

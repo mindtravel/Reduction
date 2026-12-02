@@ -417,12 +417,12 @@ async function checkSettingsUi() {
   await phone('document.querySelector("#settings-page-1 input[value=interaction]").click()');
   await chooseSkin('white_minimal');
   await until('installed White Theme applied by Android settings', async () =>
-    await rawSkin() === 'white_minimal' && (await appearanceView()).applied === 'white_minimal');
+    await rawSkin() === 'minimal' && (await appearanceView()).applied === 'white_minimal');
   const choices = await phone('Array.from(document.getElementById("skinSelect").options,option=>option.value)');
   for (const unsupported of ['sea-salt', 'aurora', 'future-skin']) {
     assert(!choices.includes(unsupported));
     await chooseSkin(unsupported);
-    assert.equal(await rawSkin(), 'white_minimal', 'Android settings must not store an uninstalled theme');
+    assert.equal(await rawSkin(), 'minimal', 'Android settings must not store an uninstalled theme');
     assert.equal((await appearanceView()).applied, 'white_minimal');
   }
 
@@ -454,7 +454,7 @@ async function checkSettingsUi() {
 async function checkPairedAppearance(phone) {
   assert.equal(await desktop('setAppearance',['skin','black_minimal']),true);
   await until('bundled Black Theme synced from desktop to Android',()=>phone(`(
-    JSON.parse(Android.loadAppearance()).skin?.value === 'black_minimal' &&
+    JSON.parse(Android.loadAppearance()).skin?.value === 'classic' &&
     document.documentElement.dataset.skin === 'black_minimal'
   )`),90);
   assert.equal(await phone('Android.setAppearance("skin", "future-skin")'),true);

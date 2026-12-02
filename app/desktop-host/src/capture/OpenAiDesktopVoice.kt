@@ -23,7 +23,7 @@ internal fun desktopRealtimeVoice(
     tools: () -> AssistantToolBinding,
     diagnostics: DiagnosticLog,
     releaseFailedCapture: (String,String) -> Unit,
-    config: com.mindtravel.reduction.app.desktophost.integrations.IntegrationConfig,
+    config: com.mindtravel.reduction.plugin.tool.support.IntegrationConfig,
     status: (String) -> Unit
 ): DesktopRealtimeCapture {
     val executor = Executors.newSingleThreadExecutor { Thread(it,"realtime-voice").apply { isDaemon=true } }

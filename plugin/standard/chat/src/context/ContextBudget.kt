@@ -5,9 +5,9 @@ import com.mindtravel.reduction.runtime.api.ApiException
 import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
-import com.mindtravel.reduction.plugin.model.adapters.chat.DeepSeekTokenizer
+import com.mindtravel.reduction.runtime.tokenizer.DeepSeekTokenizer
 import com.mindtravel.reduction.runtime.api.model.Role
-import com.mindtravel.reduction.plugin.model.adapters.chat.TokenBuffer
+import com.mindtravel.reduction.runtime.tokenizer.TokenBuffer
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import java.security.MessageDigest
 import java.util.Locale

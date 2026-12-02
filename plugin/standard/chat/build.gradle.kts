@@ -19,7 +19,7 @@ dependencies {
     api(project(":runtime:loading"))
     api(project(":plugin:standard:cards"))
     api(project(":plugin:standard:voice"))
-    implementation(project(":plugin:model:adapters"))
+    implementation(project(":runtime:tokenizer"))
     api(project(":plugin:skill"))
     api(project(":logging:audit"))
     api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")

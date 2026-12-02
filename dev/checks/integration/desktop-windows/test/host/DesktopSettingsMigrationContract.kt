@@ -9,7 +9,7 @@ import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
 import com.mindtravel.reduction.runtime.api.settings.ModelApi
-import com.mindtravel.reduction.app.desktophost.integrations.writePrivateText
+import com.mindtravel.reduction.plugin.tool.support.writePrivateText
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import org.json.JSONObject
 import java.io.File

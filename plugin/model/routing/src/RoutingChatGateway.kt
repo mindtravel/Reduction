@@ -76,8 +76,8 @@ class RoutingChatGateway(adapters: Map<String, ChatGateway>) : ModelSessionGatew
 private class ChatCompletionsModelPlugin(private val defaultGateway: ChatGateway) : ModelSessionGateway {
     override fun openModelSession(request: ChatRequest): ModelSession {
         val gateway = if (request.modelPlugin == "deepseek" &&
-            request.apiBase == com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp.DEFAULT_BASE_URL) defaultGateway
-        else DeepSeekChatGateway(com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp(baseUrl = request.apiBase, optionalKey = true, log = com.mindtravel.reduction.logging.diagnostics.Logs::add))
+            request.apiBase == com.mindtravel.reduction.runtime.http.DeepSeekHttp.DEFAULT_BASE_URL) defaultGateway
+        else DeepSeekChatGateway(com.mindtravel.reduction.runtime.http.DeepSeekHttp(baseUrl = request.apiBase, optionalKey = true, log = com.mindtravel.reduction.logging.diagnostics.Logs::add))
         return gateway.openModelSession(request)
     }
     override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = streamBound(request, onEvent)

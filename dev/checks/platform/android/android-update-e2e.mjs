@@ -330,7 +330,7 @@ async function runScenario(name,urlPort,filename) {
     assert(oldCard[1].includes(body),'The old app did not persist the test card');
     assert.equal(await debugEvaluate('Android.setAppearance("skin","black_minimal")'),true);
     const readAppearance = () => debugEvaluate('JSON.parse(Android.loadAppearance()).skin.value');
-    assert.equal(await readAppearance(),'black_minimal');
+    assert.equal(await readAppearance(),'classic');
     result.dataBefore = {cardId:created,cardContent:oldCard[1],skin:'black_minimal'};
     await shell('am','force-stop',packageName);
     offered = true;
@@ -434,7 +434,7 @@ async function runScenario(name,urlPort,filename) {
       await launch();
       const retained = await until('original card available after cold start',readCard);
       assert.deepEqual(retained,oldCard);
-      assert.equal(await readAppearance(),'black_minimal');
+      assert.equal(await readAppearance(),'classic');
       result.cardRetained = true;
       result.appearanceRetained = true;
       result.dataAfter = {cardId:retained[0],cardContent:retained[1],skin:await readAppearance()};

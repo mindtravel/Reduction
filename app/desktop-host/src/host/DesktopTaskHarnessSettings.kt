@@ -3,7 +3,7 @@ package com.mindtravel.reduction.app.desktophost.host
 import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
 import com.mindtravel.reduction.runtime.api.workflow.TaskHarnessSettings
-import com.mindtravel.reduction.app.desktophost.integrations.writePrivateText
+import com.mindtravel.reduction.plugin.tool.support.writePrivateText
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException

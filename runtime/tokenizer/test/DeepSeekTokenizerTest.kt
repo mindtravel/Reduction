@@ -1,6 +1,4 @@
-package com.mindtravel.reduction.plugin.model.adapters
-
-import com.mindtravel.reduction.plugin.model.adapters.chat.DeepSeekTokenizer
+package com.mindtravel.reduction.runtime.tokenizer
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Test

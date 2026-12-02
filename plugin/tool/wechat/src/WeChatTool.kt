@@ -1,9 +1,16 @@
-package com.mindtravel.reduction.app.desktophost.integrations
+package com.mindtravel.reduction.plugin.tool.wechat
 
 import com.mindtravel.reduction.runtime.api.model.JsonType
 
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.tool.support.IntegrationCard
+import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
+import com.mindtravel.reduction.plugin.tool.support.IntegrationHttp
+import com.mindtravel.reduction.plugin.tool.support.flag
+import com.mindtravel.reduction.plugin.tool.support.parseEndpoint
+import com.mindtravel.reduction.plugin.tool.support.probeTcp
+import com.mindtravel.reduction.plugin.tool.support.safeFailure
 import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject

@@ -21,7 +21,7 @@ import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ChatToolProvider
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
-import com.mindtravel.reduction.app.desktophost.integrations.writePrivateText
+import com.mindtravel.reduction.plugin.tool.support.writePrivateText
 import com.mindtravel.reduction.plugin.skill.PromptPack
 import org.json.JSONArray
 import org.json.JSONObject

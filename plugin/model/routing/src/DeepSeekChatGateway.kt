@@ -13,7 +13,7 @@ import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
 import com.mindtravel.reduction.runtime.api.model.ModelSession
 
-import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.DeepSeekHttp
 import org.json.JSONObject
 
 /** Binds a chat request to the DeepSeek wire session. */

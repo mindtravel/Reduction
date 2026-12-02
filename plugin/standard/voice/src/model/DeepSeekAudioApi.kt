@@ -3,7 +3,7 @@ package com.mindtravel.reduction.plugin.standard.voice.model
 import com.mindtravel.reduction.runtime.api.ApiException
 import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.runtime.api.audio.AudioGateway
-import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.DeepSeekHttp
 
 import org.json.JSONObject
 

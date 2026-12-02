@@ -2,7 +2,7 @@ package com.mindtravel.reduction.platform.android.sync
 
 import com.mindtravel.reduction.checks.phonecontrol.PhoneControlRetryDesktop
 import com.mindtravel.reduction.platform.android.sync.PhoneWorkspaceControl
-import com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticModelData
+import com.mindtravel.reduction.runtime.http.DiagnosticModelData
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.runtime.chat.model.PairedApiModel

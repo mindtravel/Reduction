@@ -4,7 +4,7 @@ import com.mindtravel.reduction.app.desktophost.main
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
-import com.mindtravel.reduction.app.desktophost.integrations.writePrivateText
+import com.mindtravel.reduction.plugin.tool.support.writePrivateText
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import org.json.JSONObject
 import org.json.JSONTokener

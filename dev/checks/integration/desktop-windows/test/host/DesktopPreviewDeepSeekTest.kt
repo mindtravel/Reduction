@@ -8,12 +8,18 @@ import com.mindtravel.reduction.runtime.api.settings.ModelApi
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class DesktopPreviewDeepSeekTest {
     @get:Rule val temporary = TemporaryFolder()
+
+    @Before fun requireWindowsHost() {
+        assumeTrue("needs a Windows host: DPAPI settings key", File.separatorChar == '\\')
+    }
 
     @Test fun runtimeFollowsSavedAssistantConfigurationAfterEditingClearingAndReopening() {
         val data = temporary.newFolder("data")

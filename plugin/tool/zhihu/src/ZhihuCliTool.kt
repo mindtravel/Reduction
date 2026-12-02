@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktophost.integrations
+package com.mindtravel.reduction.plugin.tool.zhihu
 
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.api.model.ToolSpec

@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.checks.application.model
 
-import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.DeepSeekHttp
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import org.json.JSONObject

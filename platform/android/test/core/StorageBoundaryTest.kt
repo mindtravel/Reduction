@@ -9,7 +9,7 @@ import org.objectweb.asm.tree.*
 /** Check compiled production code, including Kotlin inline runCatching and extension calls. */
 class StorageBoundaryTest {
     private val root = "com/mindtravel/reduction/"
-    private val recordings = root + "core/journal/RecordingFiles"
+    private val recordings = root + "data/files/RecordingFiles"
     private fun methods(path: String): List<MethodNode> {
         val node = ClassNode()
         checkNotNull(javaClass.classLoader!!.getResourceAsStream(root + path + ".class")).use {
@@ -19,11 +19,15 @@ class StorageBoundaryTest {
     }
 
     @Test fun historyReadErrorsCannotReturnAnEmptySnapshot() {
-        val repository = methods("feature/chat/data/HistoryRepository")
+        val repository = methods("plugin/standard/chat/history/HistoryRepository")
         assertTrue(repository.single { it.name == "writeEntry" }.access and Opcodes.ACC_PRIVATE != 0)
-        val readPaths = repository.filter { it.name in setOf("load") } +
-            methods("core/io/TextFilesKt").filter { it.name == "readTextIfPresent" } +
-            methods("feature/chat/data/CardRepository").filter { it.name in setOf("read","purpose") }
+        val loadPaths = repository.filter { it.name in setOf("load") }
+        val textPaths = methods("runtime/api/io/TextFilesKt").filter { it.name == "readTextIfPresent" }
+        val cardPaths = methods("plugin/standard/cards/CardRepository").filter { it.name in setOf("read","purpose") }
+        assertTrue("HistoryRepository must still define load", loadPaths.isNotEmpty())
+        assertTrue("TextFilesKt must still define readTextIfPresent", textPaths.isNotEmpty())
+        assertTrue("CardRepository must still define read and purpose", cardPaths.isNotEmpty())
+        val readPaths = loadPaths + textPaths + cardPaths
         for (method in readPaths) {
             for (handler in method.tryCatchBlocks) {
                 if (handler.type == "java/nio/file/NoSuchFileException") continue
@@ -54,7 +58,7 @@ class StorageBoundaryTest {
     }
 
     @Test fun microphoneWritersUseTheSharedAllocator() {
-        val routes = mapOf("core/journal/PersonalLog" to "audio","hardware/audio/RecordingArchive" to "keep")
+        val routes = mapOf("logging/audit/PersonalLog" to "audio","platform/android/audio/RecordingArchive" to "keep")
         for ((owner, entry) in routes) {
             val calls = methods(owner).filter { it.name == entry }.flatMap { it.calls() }
             assertTrue("$owner must publish through RecordingFiles",calls.any {
@@ -62,7 +66,7 @@ class StorageBoundaryTest {
             })
             assertFalse("$owner writes a recording directly",calls.any(::writesFile))
         }
-        val capture = methods("app/AppCore").single { it.name == "keepAudioForLog" }.calls()
+        val capture = methods("platform/android/app/AppCore").single { it.name == "keepAudioForLog" }.calls()
         assertEquals(1,capture.count { it.owner == recordings && it.name == "allocate" })
         for ((owner,entry) in routes) {
             val call = capture.single { it.owner == root + owner && it.name == entry }

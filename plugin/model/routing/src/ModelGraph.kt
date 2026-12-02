@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.plugin.model.routing
 
-import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.DeepSeekHttp
 
 import com.mindtravel.reduction.runtime.api.audio.AudioGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway

@@ -4,6 +4,7 @@ import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
 import com.mindtravel.reduction.runtime.permissions.WorkflowRole
 import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
+import com.mindtravel.reduction.plugin.tool.zhihu.ZhihuCliTool
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

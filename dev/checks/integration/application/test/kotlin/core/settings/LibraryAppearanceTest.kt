@@ -36,6 +36,18 @@ class LibraryAppearanceTest {
         val appearance = LibraryAppearance(store)
         appearance.onChange = { error("observer failed") }
         assertTrue(appearance.set("skin","black_minimal"))
-        assertEquals("black_minimal",LibraryAppearance(store).export().getJSONObject("skin").getString("value"))
+        assertEquals("classic",LibraryAppearance(store).export().getJSONObject("skin").getString("value"))
+    }
+
+    /** Versions before the skin rename reject an underscore, and they share this library through sync and reinstall. */
+    @Test fun renamedSkinsAreStoredUnderTheIdentifiersOlderVersionsAccept() {
+        val olderVersions = Regex("[a-z][a-z0-9-]{0,39}")
+        for ((chosen, stored) in listOf("handwritten_letter" to "letter-paper", "black_minimal" to "classic",
+            "white_minimal" to "minimal", "custom-jade" to "custom-jade")) {
+            val store = testLibrary(temp.newFolder())
+            assertTrue(LibraryAppearance(store).set("skin", chosen))
+            assertEquals(stored, store.preferences().skin)
+            assertTrue(stored, olderVersions.matches(store.preferences().skin!!))
+        }
     }
 }

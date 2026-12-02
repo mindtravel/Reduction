@@ -18,7 +18,7 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.CardReadTools
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessHooks
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
-import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.DeepSeekHttp
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.ModelFailure

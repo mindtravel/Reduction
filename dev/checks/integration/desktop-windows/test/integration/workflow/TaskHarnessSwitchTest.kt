@@ -23,6 +23,8 @@ import com.sun.net.httpserver.HttpServer
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -38,6 +40,10 @@ import java.time.Duration
 
 class TaskHarnessSwitchTest {
     @get:Rule val temporary = TemporaryFolder()
+
+    @Before fun requireWindowsHost() {
+        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
+    }
 
     @Test fun realDesktopSelectionIsExclusiveAndLegacyStartupErrorNeverStartsSuperAgent() {
         prepareDesktopSockets()

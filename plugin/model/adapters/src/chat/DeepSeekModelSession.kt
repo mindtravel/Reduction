@@ -14,7 +14,7 @@ import com.mindtravel.reduction.runtime.api.model.ToolEnforcement
 import com.mindtravel.reduction.runtime.api.model.ToolRequirement
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 
-import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.DeepSeekHttp
 import org.json.JSONArray
 import org.json.JSONObject
 

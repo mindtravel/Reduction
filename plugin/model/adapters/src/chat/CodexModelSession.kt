@@ -85,7 +85,7 @@ open class CodexModelSession(
         input.diagnostic?.let { diagnostic ->
             diagnostic.event("model.wire.request", JSONObject().put("boundary", "responses.transport.send").put("provider", binding.provider)
                 .put("serializedBytes", wire.size).put("representation", "json_with_binary_evidence_and_hidden_reasoning_excluded")
-                .put("body", DiagnosticModelData.visible(diagnostic, body)))
+                .put("body", com.mindtravel.reduction.runtime.http.DiagnosticModelData.visible(diagnostic, body)))
         }
         val decoder = ResponsesStreamDecoder(input.cancellation, input.diagnostic) { text ->
             streamed.append(text)
@@ -107,7 +107,7 @@ open class CodexModelSession(
         input.diagnostic?.let { diagnostic ->
             diagnostic.event("model.wire.response", JSONObject().put("boundary", "responses.transport.return")
                 .putOpt("httpStatus", status).put("serializedBytes", raw.toByteArray(Charsets.UTF_8).size)
-                .put("representation", "sse_public_fields").put("packets", DiagnosticModelData.response(diagnostic, raw)))
+                .put("representation", "sse_public_fields").put("packets", com.mindtravel.reduction.runtime.http.DiagnosticModelData.response(diagnostic, raw)))
         }
         val payload = raw.trim()
         if (status !in 200..299) {

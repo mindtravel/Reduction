@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.checks.desktopwindows.integration.model
 
 import com.mindtravel.reduction.runtime.api.workflow.StaffExecutionReceipt
-import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.DeepSeekHttp
 import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.DeepSeekLiveCredential
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest

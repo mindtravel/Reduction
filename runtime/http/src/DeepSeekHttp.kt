@@ -1,11 +1,9 @@
-package com.mindtravel.reduction.plugin.model.adapters
+package com.mindtravel.reduction.runtime.http
 
 import com.mindtravel.reduction.runtime.api.ApiException
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.NetworkException
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
-import com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticModelData
-import com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticWireCapture
 import com.mindtravel.reduction.runtime.api.objectOrNull
 import com.mindtravel.reduction.runtime.api.stringOrNull
 import com.mindtravel.reduction.runtime.api.search.SearchSendProgress
@@ -76,7 +74,7 @@ class DeepSeekHttp(
         onProgress: (SearchSendProgress) -> Unit = {}
     ): JSONObject = postJsonObservedWithHook(path, apiKey, body, cancellation, onProgress, null)
 
-    internal fun postJsonObservedWithHook(
+    fun postJsonObservedWithHook(
         path: String,
         apiKey: String,
         body: JSONObject,

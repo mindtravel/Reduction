@@ -164,7 +164,7 @@ internal fun verifyToolPlugins(temp: File) {
     } finally {
         updates.shutdown()
     }
-    val zhihu = plugins.guard(com.mindtravel.reduction.app.desktophost.integrations.ZhihuCliTool())
+    val zhihu = plugins.guard(com.mindtravel.reduction.plugin.tool.zhihu.ZhihuCliTool())
     val advertised = com.mindtravel.reduction.runtime.tool.registry.ToolRegistry(listOf(zhihu)).specs().single()
     val shipped = requireNotNull(ToolPlugins::class.java.getResourceAsStream("/plugins/zhihu-cli-tool.json"))
         .bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) }

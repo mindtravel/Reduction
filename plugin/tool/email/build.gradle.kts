@@ -13,6 +13,9 @@ sourceSets.main { resources.setSrcDirs(listOf("resources")) }
 dependencies {
     api(project(":runtime:loading"))
     api(project(":runtime:api"))
+    api(project(":plugin:standard:cards"))
+    implementation(project(":plugin:tool:support"))
+    implementation("org.json:json:20240303")
 
     testImplementation("junit:junit:4.13.2")
 }

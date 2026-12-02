@@ -20,7 +20,7 @@ import com.mindtravel.reduction.logging.runtimeadapter.span
 
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
-import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.DeepSeekHttp
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -170,7 +170,7 @@ class ModelSessionStateTest {
             .put("continuation", JSONObject().put("provider", value.binding.provider)
                 .put("model", value.binding.model).put("payload", value.payload)))
         com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(temporary.newFolder()).use { log ->
-            val safe = DiagnosticModelData.visible(log.span("fixture", "model"), packet) as JSONObject
+            val safe = com.mindtravel.reduction.runtime.http.DiagnosticModelData.visible(log.span("fixture", "model"), packet) as JSONObject
             assertEquals("visible answer", safe.getJSONObject("message").getString("content"))
             assertFalse(safe.toString().contains("private-state"))
             assertEquals("hidden_reasoning", safe.getJSONObject("message").getJSONObject("continuation").getString("diagnosticOmission"))

@@ -3,7 +3,7 @@ package com.mindtravel.reduction.plugin.model.adapters.chat
 import com.mindtravel.reduction.runtime.api.model.SearchGateway
 import com.mindtravel.reduction.runtime.api.model.SearchResult
 
-import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.DeepSeekHttp
 import com.mindtravel.reduction.plugin.model.adapters.search.decodeDeepSeekSearchResults
 import com.mindtravel.reduction.runtime.api.search.SearchRequest
 import org.json.JSONObject

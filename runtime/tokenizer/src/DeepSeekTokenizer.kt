@@ -1,11 +1,14 @@
-package com.mindtravel.reduction.plugin.model.adapters.chat
+package com.mindtravel.reduction.runtime.tokenizer
 
 import java.io.DataInputStream
 import java.util.PriorityQueue
 import java.util.regex.Pattern
 import java.util.zip.GZIPInputStream
 
-/** The byte-level BPE and ordered pre-tokenization rules from DeepSeek's official V4 tokenizer. */
+/**
+ * The byte-level BPE and ordered pre-tokenization rules from DeepSeek's official V4 tokenizer.
+ * This is DeepSeek's BPE vocabulary, used as an approximate token count for all models.
+ */
 object DeepSeekTokenizer {
     private val bytes = IntArray(256)
     private val splits: List<Pattern>

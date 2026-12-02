@@ -16,7 +16,7 @@ dependencies {
     implementation(project(":logging:runtime-adapter"))
     api(project(":runtime:config"))
     api(project(":runtime:api"))
-    api(project(":plugin:model:adapters"))
+    api(project(":runtime:http"))
     implementation(project(":data"))
     implementation(project(":logging:audit"))
     api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")

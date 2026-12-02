@@ -25,9 +25,9 @@ import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
 import com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticModelData
+import com.mindtravel.reduction.runtime.http.DiagnosticModelData
 import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
-import com.mindtravel.reduction.app.desktophost.integrations.writePrivateText
+import com.mindtravel.reduction.plugin.tool.support.writePrivateText
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardReadTools
 import org.json.JSONArray
 import org.json.JSONException
@@ -193,7 +193,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
             .put("body", DiagnosticModelData.packet(context, body)).put("serializedBytes", body.toByteArray(Charsets.UTF_8).size))
         val started = System.nanoTime()
         val partial = StringBuilder()
-        fun publicPartial() = if (provider in setOf("gpt-dot", "codex")) DiagnosticModelData.responseText(partial.toString()) else partial.toString()
+        fun publicPartial() = if (provider in setOf("gpt-dot", "codex")) com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticModelData.responseText(partial.toString()) else partial.toString()
         try {
             val result = query(context) { text -> partial.append(text); delta(text) }
             val transport = runCatching { ModelTransportResponse.fromJson(JSONObject(result)) }.getOrNull()

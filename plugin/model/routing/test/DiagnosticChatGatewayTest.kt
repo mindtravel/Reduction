@@ -8,7 +8,7 @@ import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.logging.runtimeadapter.span
 
-import com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticModelData
+import com.mindtravel.reduction.runtime.http.DiagnosticModelData
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 
@@ -19,7 +19,7 @@ import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.runtime.api.NetworkException
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticVerifier
-import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.DeepSeekHttp
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*

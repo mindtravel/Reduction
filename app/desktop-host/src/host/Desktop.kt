@@ -58,7 +58,7 @@ import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.runtime.api.host.ToolApprovalHost
 import com.mindtravel.reduction.logging.audit.PersonalLog
 import com.mindtravel.reduction.runtime.config.AppSettings
-import com.mindtravel.reduction.app.desktophost.integrations.IntegrationConfig
+import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
 import com.mindtravel.reduction.app.desktophost.integrations.Integrations
 import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
@@ -79,7 +79,7 @@ import com.mindtravel.reduction.plugin.standard.voice.SpeechController
 import com.mindtravel.reduction.plugin.standard.voice.SpokenCues
 import com.mindtravel.reduction.data.files.media.WavPcm
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
-import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.DeepSeekHttp
 import com.mindtravel.reduction.plugin.model.routing.ModelGraph
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
@@ -148,7 +148,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         }, warning = { warning -> page.onError("diagnostic-storage", warning.optString("message", "诊断日志空间不足或保存失败，请迁移日志目录；已有记录不会自动删除。")) })
     private val assistantAuthorization = "Bearer " + java.util.UUID.randomUUID().toString()
     init {
-        com.mindtravel.reduction.app.desktophost.integrations.writePrivateText(
+        com.mindtravel.reduction.plugin.tool.support.writePrivateText(
             File(configDir,"assistant-$port.header").toPath(),"Authorization: $assistantAuthorization\n")
         java.nio.file.Files.deleteIfExists(File(configDir, "secretary-$port.header").toPath())
     }

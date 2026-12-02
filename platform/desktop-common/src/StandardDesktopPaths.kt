@@ -5,8 +5,10 @@ import java.io.File
 
 abstract class StandardDesktopPaths : DesktopPaths {
     final override val root = File(System.getenv("REDUCTION_ROOT") ?: System.getProperty("user.dir"))
-    final override val configDir = userDirectory("REDUCTION_CONFIG_DIR", ".config/reduction")
-    final override val dataDir = userDirectory("REDUCTION_DATA_DIR", ".local/share/reduction")
+    val defaultConfigDir = defaultDirectory(".config/reduction")
+    val defaultDataDir = defaultDirectory(".local/share/reduction")
+    final override val configDir = configuredDirectory("REDUCTION_CONFIG_DIR") ?: defaultConfigDir
+    final override val dataDir = configuredDirectory("REDUCTION_DATA_DIR") ?: defaultDataDir
     final override val toolsDir by lazy { userDirectory("REDUCTION_TOOLS_DIR", ".local/lib/reduction") }
 
     final override fun toolDirectory(variable: String, name: String): File =
@@ -18,6 +20,9 @@ abstract class StandardDesktopPaths : DesktopPaths {
         }?.canonicalFile
 
     private fun userDirectory(variable: String, fallback: String): File =
-        configuredDirectory(variable) ?: File(System.getProperty("user.home"), fallback).canonicalFile
+        configuredDirectory(variable) ?: defaultDirectory(fallback)
+
+    private fun defaultDirectory(fallback: String): File =
+        File(System.getProperty("user.home"), fallback).canonicalFile
 }
 

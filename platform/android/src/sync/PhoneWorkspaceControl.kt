@@ -10,7 +10,7 @@ import com.mindtravel.reduction.runtime.api.ApiException
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.NetworkException
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
-import com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticModelData
+import com.mindtravel.reduction.runtime.http.DiagnosticModelData
 import org.json.JSONArray
 import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
 import com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION

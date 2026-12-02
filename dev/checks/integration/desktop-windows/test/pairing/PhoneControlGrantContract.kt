@@ -58,7 +58,7 @@ internal fun verifyPhoneControlGrant(temp:File) {
             "data: "+JSONObject().put("response",JSONObject().put("metadata",request.optJSONObject("metadata")))+ "\n" withStatus 200
         },streamDot={ _, _, diagnostic, delta ->
             check(diagnostic != null)
-            val lines = com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticWireCapture(diagnostic,"fixture.phone.upstream")
+            val lines = com.mindtravel.reduction.runtime.http.DiagnosticWireCapture(diagnostic,"fixture.phone.upstream")
             try {
                 val visible = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"PHONE_PARTIAL_TEXT_83\"}"
                 lines.accept(visible); delta(visible + "\n\n")
@@ -174,7 +174,7 @@ internal fun verifyPhoneControlGrant(temp:File) {
     check(linked.getJSONObject("businessRefs").getString("pairingGenerationScope") == "sealed_pair_identity_sha256")
     check(linked.getJSONArray("links").getJSONObject(0).getString("transportRequestId") == run)
     check(linked.getJSONArray("links").getJSONObject(0).getString("requestDigest") ==
-        com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticModelData.requestDigest(nativeRequest))
+        com.mindtravel.reduction.runtime.http.DiagnosticModelData.requestDigest(nativeRequest))
     check(events.filter { it.first.getString("eventType")=="phone.model.request" }.all { (row,_) ->
         row.getJSONObject("businessRefs").getString("source")==source && !row.getJSONObject("businessRefs").getBoolean("originKnown")
     })

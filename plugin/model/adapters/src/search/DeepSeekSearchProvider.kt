@@ -5,7 +5,7 @@ import com.mindtravel.reduction.runtime.api.net.LoopbackHosts
 import com.mindtravel.reduction.runtime.api.ApiException
 import com.mindtravel.reduction.runtime.api.HttpStatusException
 import com.mindtravel.reduction.runtime.api.NetworkException
-import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.DeepSeekHttp
 import com.mindtravel.reduction.runtime.api.search.SearchFailureCode
 import com.mindtravel.reduction.runtime.api.search.SearchProvider
 import com.mindtravel.reduction.runtime.api.search.SearchProviderBinding

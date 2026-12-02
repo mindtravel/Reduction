@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.platform.android.model
 
-import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.runtime.http.DeepSeekHttp
 
 import com.mindtravel.reduction.data.files.media.WavEncoder
 import com.mindtravel.reduction.data.files.media.WavPcm

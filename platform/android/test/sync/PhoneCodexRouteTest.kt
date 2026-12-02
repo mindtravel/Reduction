@@ -275,7 +275,7 @@ class PhoneCodexRouteTest {
         assertEquals("phone-origin",event.getJSONObject("businessRefs").getString("originMessageId"))
         val link = event.getJSONArray("links").getJSONObject(0)
         assertEquals(start.getString("id"),link.getString("transportRequestId"))
-        assertEquals(com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticModelData.requestDigest(request),link.getString("requestDigest"))
+        assertEquals(com.mindtravel.reduction.runtime.http.DiagnosticModelData.requestDigest(request),link.getString("requestDigest"))
         assertEquals(setOf("protocol","operation","credential","id","request","responseFormat"),start.keys().asSequence().toSet())
         assertEquals(com.mindtravel.reduction.runtime.api.model.ModelTransportResponse.FORMAT,start.getString("responseFormat"))
         val ended = events.single { it.getString("eventType")=="phone.transport.closed" }

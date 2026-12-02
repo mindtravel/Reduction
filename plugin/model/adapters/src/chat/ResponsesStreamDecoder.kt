@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.plugin.model.adapters.chat
 
+import com.mindtravel.reduction.runtime.http.DiagnosticWireCapture
+
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import org.json.JSONObject

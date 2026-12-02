@@ -13,6 +13,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -23,6 +25,10 @@ import java.sql.DriverManager
 
 class DesktopPreviewProfileTest {
     @Rule @JvmField val temp = TemporaryFolder()
+
+    @Before fun requireWindowsHost() {
+        assumeTrue("needs a Windows host: DPAPI settings key and LOCALAPPDATA preview path", File.separatorChar == '\\')
+    }
 
     @Test fun copiesCommittedWalCardsAndResealsSettingsIntoIndependentProfile() {
         val sourceData = temp.newFolder("source-data")

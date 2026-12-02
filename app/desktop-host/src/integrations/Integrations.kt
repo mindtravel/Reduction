@@ -1,6 +1,10 @@
 package com.mindtravel.reduction.app.desktophost.integrations
 
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.tool.email.EmailTool
+import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
+import com.mindtravel.reduction.plugin.tool.wechat.WeChatTool
+import com.mindtravel.reduction.plugin.tool.zhihu.ZhihuTool
 
 /**
  * The three optional integrations together. Each has its own tool and its own card;
