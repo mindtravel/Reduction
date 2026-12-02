@@ -276,7 +276,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         TaskHarnessProvider("legacy", "旧版 Chief", ::createLegacyHarness),
     ))
     private fun workspaceSearchTool(signal: com.mindtravel.reduction.runtime.api.CancelSignal) =
-        com.mindtravel.reduction.plugin.tool.search.WebSearchTool { query ->
+        com.mindtravel.reduction.runtime.loading.tool.SearchToolService { query ->
             signal.ensureActive()
             val saved = integrationConfig.localApi("search")
             if (saved.credential.isBlank()) throw com.mindtravel.reduction.runtime.loading.tool.ToolProblem("not_configured", "请在设置中配置网页搜索服务凭据")
@@ -287,10 +287,23 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             results
         }
 
-    private fun workspaceSearchBinding(signal: com.mindtravel.reduction.runtime.api.CancelSignal) =
-        com.mindtravel.reduction.plugin.tool.search.BoundWorkspaceSearchTool(workspaceSearchTool(signal), "deepseek") {
-            !signal.isCancelled
+    private fun workspaceSearchBinding(signal: com.mindtravel.reduction.runtime.api.CancelSignal):
+        com.mindtravel.reduction.runtime.loading.tool.WorkspaceSearchBinding {
+        val service = workspaceSearchTool(signal)
+        val plugin = checkNotNull(installedPlugins.find(com.mindtravel.reduction.runtime.loading.plugin.PluginKind.TOOL, "search")
+            as? com.mindtravel.reduction.runtime.loading.plugin.ToolPlugin) { "搜索工具插件未安装" }
+        val tool = plugin.tools(
+            com.mindtravel.reduction.runtime.loading.plugin.PluginContext(
+                signal,
+                mapOf(com.mindtravel.reduction.runtime.loading.tool.SearchToolService::class.java to service),
+            ),
+        ).single()
+        return object : com.mindtravel.reduction.runtime.loading.tool.WorkspaceSearchBinding {
+            override val tool = tool
+            override val origin = "deepseek"
+            override val available = { !signal.isCancelled }
         }
+    }
 
     private val taskHarnessSettings = desktopTaskHarnessSettings(configDir)
     private val workspacesOwner = TaskHarnessOwner<String, DesktopTaskHarness>(

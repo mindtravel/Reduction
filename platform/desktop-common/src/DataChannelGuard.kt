@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.platform.desktopcommon
 
+import com.mindtravel.reduction.runtime.platform.DesktopPaths
 import java.io.File
 import java.io.IOException
 import java.nio.file.Path
@@ -35,6 +36,42 @@ fun verifyDataDirectories(
     if (channel == DataChannel.PERSONAL) return true
     requireOutsideDefault(DATA_DIRECTORY_VARIABLE, dataDir, defaultDataDir)
     requireOutsideDefault(CONFIG_DIRECTORY_VARIABLE, configDir, defaultConfigDir)
+    return true
+}
+
+/**
+ * Verifies the data channel of an already-resolved platform.
+ *
+ * A host that only sees [DesktopPaths] can call this without depending on the
+ * concrete [StandardDesktopPaths] type. When the concrete type is unavailable
+ * the only safe answer for a preview build is to refuse: an unknown platform
+ * cannot prove that its data directories are isolated from the real ones.
+ */
+fun verifyDesktopDataChannel(paths: DesktopPaths): Boolean =
+    verifyDesktopDataChannel(paths, System.getenv(CHANNEL_ENVIRONMENT_VARIABLE))
+
+/**
+ * Same as [verifyDesktopDataChannel], with [channelValue] standing in for the
+ * `REDUCTION_CHANNEL` environment variable. `null` means the channel is unset.
+ */
+fun verifyDesktopDataChannel(paths: DesktopPaths, channelValue: String?): Boolean {
+    val channel = dataChannelFromEnvironment { channelValue }
+    if (paths is StandardDesktopPaths) {
+        return verifyDataDirectories(
+            channel = channel,
+            dataDir = paths.dataDir,
+            configDir = paths.configDir,
+            defaultDataDir = paths.defaultDataDir,
+            defaultConfigDir = paths.defaultConfigDir,
+        )
+    }
+    if (channel == DataChannel.PREVIEW) {
+        throw IllegalStateException(
+            "Preview builds must not run on a platform that cannot confirm its data directories are isolated. " +
+                "Rejected data path: ${paths.dataDir.absolutePath}. " +
+                "Run the preview build on a platform that reports its default data location.",
+        )
+    }
     return true
 }
 

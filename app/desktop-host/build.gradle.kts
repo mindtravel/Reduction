@@ -17,6 +17,7 @@ dependencies {
     api(project(":runtime:platform"))
     implementation(project(":logging:runtime-adapter"))
     testImplementation("junit:junit:4.13.2")
+    testImplementation(project(":platform:desktop-common"))
     implementation(project(":runtime:api"))
     implementation(project(":runtime:tool"))
     implementation(project(":app:assembly"))

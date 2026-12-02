@@ -10,6 +10,7 @@ import java.io.File
 import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.util.concurrent.Executors
+import kotlin.system.exitProcess
 import com.mindtravel.reduction.logging.audit.VoiceTrace
 
 /**
@@ -33,13 +34,26 @@ fun main(args: Array<String>) {
     prepareDesktopSockets()
     DesktopRuntime.platform.ui.checkStartup()
     val port = args.firstOrNull()?.toIntOrNull() ?: DesktopDefaults.port
-    val data = DesktopRuntime.platform.paths.dataDir
-    val locations = listOf(data, DesktopRuntime.platform.paths.configDir, DesktopRuntime.platform.paths.root.canonicalFile).map(File::toPath)
+    val paths = DesktopRuntime.platform.paths
+    val data = paths.dataDir
+    val locations = listOf(data, paths.configDir, paths.root.canonicalFile).map(File::toPath)
     require(locations.indices.all { i -> locations.indices.all { j -> i == j || !locations[i].startsWith(locations[j]) } }) {
         "程序资源、配置和用户数据需要使用独立目录"
     }
+    try {
+        verifyDesktopChannel(paths)
+    } catch (e: Exception) {
+        System.err.println("预览数据防护校验失败：${e.message ?: e}")
+        exitProcess(1)
+    }
     check(data.isDirectory || data.mkdirs()) { "无法打开个人数据目录：$data" }
     VoiceTrace.directory = data
+    try {
+        snapshotPersonalLibraryBeforeOpen(data, desktopBuildVersion())
+    } catch (e: Exception) {
+        System.err.println("资料库升级快照失败，已停止启动：${e.message ?: e}")
+        exitProcess(1)
+    }
 
     val server = try {
         HttpServer.create(InetSocketAddress(DesktopDefaults.bindAddress, port), 0)

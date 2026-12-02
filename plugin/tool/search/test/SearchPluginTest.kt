@@ -6,6 +6,7 @@ import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
 import com.mindtravel.reduction.runtime.loading.plugin.PluginKind
 import com.mindtravel.reduction.runtime.loading.plugin.Plugins
 import com.mindtravel.reduction.runtime.loading.plugin.ToolPlugin
+import com.mindtravel.reduction.runtime.loading.tool.SearchToolService
 import com.mindtravel.reduction.runtime.loading.tool.ToolReceipt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -91,5 +92,37 @@ class SearchPluginTest {
     fun describeTrimsTheQuery() {
         val tool = WebSearchTool { emptyList() }
         assertEquals("搜索：abc", tool.describe("{\"query\":\"  abc  \"}"))
+    }
+
+    @Test
+    fun itContributesWebSearchWhenASearchServiceIsPresent() {
+        val plugin = SearchPlugin()
+        val tools = plugin.tools(
+            PluginContext(
+                CancelSignal(),
+                mapOf(SearchToolService::class.java to SearchToolService { emptyList() }),
+            ),
+        )
+        assertEquals(listOf("web_search"), tools.map { it.spec.name })
+    }
+
+    @Test
+    fun theContributedToolSearchesThroughTheServiceExactlyLikeTheDirectTool() {
+        val queries = mutableListOf<String>()
+        val results = listOf(
+            SearchResult("标题一", "https://a.example/1", "摘要一"),
+            SearchResult("标题二", "https://b.example/2", "摘要二"),
+        )
+        val service = SearchToolService { query ->
+            queries += query
+            results
+        }
+        val tool = SearchPlugin().tools(
+            PluginContext(CancelSignal(), mapOf(SearchToolService::class.java to service)),
+        ).single()
+        val outcome = tool.executeWithOutcome("{\"query\":\"  reduction  \"}")
+        assertEquals(listOf("reduction"), queries)
+        val direct = WebSearchTool { results }.executeWithOutcome("{\"query\":\"  reduction  \"}")
+        assertEquals(direct.text, outcome.text)
     }
 }

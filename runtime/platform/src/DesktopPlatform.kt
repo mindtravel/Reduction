@@ -24,6 +24,17 @@ interface DesktopPaths : PlatformPaths {
     val toolsDir: File
     fun toolDirectory(variable: String, name: String): File
     val cardProgramDirectory: File
+
+    /**
+     * Refuses to continue when [channel] is a preview and these directories are the user's real data.
+     * [channel] is the value of REDUCTION_CHANNEL, or null when it is unset. A platform that cannot tell
+     * where the real data lives must refuse every preview.
+     */
+    fun verifyDataChannel(channel: String?) {
+        check(channel?.trim()?.lowercase() != "preview") {
+            "Preview builds cannot run on a platform that cannot confirm its data directories are isolated: " + dataDir.absolutePath
+        }
+    }
 }
 
 interface DesktopFiles {

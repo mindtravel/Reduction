@@ -11,6 +11,10 @@ abstract class StandardDesktopPaths : DesktopPaths {
     final override val dataDir = configuredDirectory("REDUCTION_DATA_DIR") ?: defaultDataDir
     final override val toolsDir by lazy { userDirectory("REDUCTION_TOOLS_DIR", ".local/lib/reduction") }
 
+    final override fun verifyDataChannel(channel: String?) {
+        verifyDesktopDataChannel(this, channel)
+    }
+
     final override fun toolDirectory(variable: String, name: String): File =
         configuredDirectory(variable) ?: File(toolsDir, name)
 

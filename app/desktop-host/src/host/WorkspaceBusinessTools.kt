@@ -6,7 +6,7 @@ import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolCatalog
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolEffect
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
-import com.mindtravel.reduction.plugin.tool.search.WebSearchTool
+import com.mindtravel.reduction.runtime.loading.tool.SearchToolService
 import com.mindtravel.reduction.plugin.tool.search.research.WorkspaceResearchTools
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceMaterialTools
 import com.mindtravel.reduction.runtime.api.CancelSignal
@@ -24,9 +24,19 @@ internal fun CompanyToolPlugins.registerWorkspaceTools(
     search: WorkspaceSearchBinding?,
     settings: () -> WorkspaceOfficeSettings,
 ) {
-    val searchTool = search?.tool ?: WebSearchTool { throw ToolProblem("not_configured", "请配置网页搜索服务") }
-    catalog.registerHostedTool(searchTool, search?.origin ?: "search", repeatable = true) {
-        settings().webSearchEnabled && permits("web_search") && (search == null || search.available())
+    if (search != null) {
+        catalog.registerHostedTool(search.tool, search.origin, repeatable = true) {
+            settings().webSearchEnabled && permits("web_search") && search.available()
+        }
+    } else {
+        val service = SearchToolService { throw ToolProblem("not_configured", "请配置网页搜索服务") }
+        for (plugin in installedPlugins.of(ToolPlugin::class.java).filter { it.id == "search" }) {
+            for (tool in plugin.tools(PluginContext(signal, mapOf(SearchToolService::class.java to service)))) {
+                catalog.registerHostedTool(tool, "search", repeatable = true) {
+                    settings().webSearchEnabled && permits("web_search")
+                }
+            }
+        }
     }
     for (plugin in installedPlugins.of(ToolPlugin::class.java).filter { it.id == "calculator" }) {
         for (tool in plugin.tools(PluginContext(signal))) {
