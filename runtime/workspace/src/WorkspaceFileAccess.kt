@@ -1,10 +1,10 @@
 package com.mindtravel.reduction.runtime.workspace
 
-import com.mindtravel.reduction.core.workflow.WorkspaceFilePolicy
-import com.mindtravel.reduction.core.workflow.WorkspaceShellBinding
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceFilePolicy
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceShellBinding
 
 import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
-import com.mindtravel.reduction.core.tool.ToolProblem
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import java.io.File
 
 /** Resolves and rechecks the bound project directory before a workspace tool can open a file. */

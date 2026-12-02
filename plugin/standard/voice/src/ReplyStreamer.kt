@@ -1,13 +1,13 @@
-package com.mindtravel.reduction.standard.voice
+package com.mindtravel.reduction.plugin.standard.voice
 
-import com.mindtravel.reduction.runtime.audio.SpeechPlaybackFact
-import com.mindtravel.reduction.runtime.audio.SpeechPlaybackFacts
+import com.mindtravel.reduction.runtime.api.audio.SpeechPlaybackFact
+import com.mindtravel.reduction.runtime.api.audio.SpeechPlaybackFacts
 
-import com.mindtravel.reduction.diagnostics.Logs
-import com.mindtravel.reduction.standard.voice.audio.Loudness
-import com.mindtravel.reduction.core.audio.SpeechOutput
-import com.mindtravel.reduction.model.voice.SpeechVoice
-import com.mindtravel.reduction.standard.voice.model.TtsSynthesizer
+import com.mindtravel.reduction.logging.diagnostics.Logs
+
+import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
+import com.mindtravel.reduction.runtime.api.audio.SpeechVoice
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsSynthesizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +26,7 @@ class ReplyStreamer(
     private val player: SpeechOutput,
     private val scope: CoroutineScope,
     private val openNativeVoice: (suspend () -> SpeechVoice)? = null,
-    private val diagnosticLog: () -> com.mindtravel.reduction.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.diagnostics.DiagnosticLog.current }
+    private val diagnosticLog: () -> com.mindtravel.reduction.logging.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current }
 ) {
     /** Delivered on the thread of the scope this was given. Exactly one of onDone / onError ends a session that is not stopped. */
     interface Events {
@@ -46,7 +46,7 @@ class ReplyStreamer(
 
     @Synchronized
     fun start(apiKey: String, voice: String, events: Events, speechId: String? = null,
-              diagnosticContext: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? = null) {
+              diagnosticContext: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null) {
         stop()
         val observed=SpeechDiagnostics(diagnosticLog(),speechId,voice,apiKey,diagnosticContext).also { diagnostic=it }
         val current = ++session

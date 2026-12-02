@@ -1,11 +1,11 @@
 /* Kotlin port of pinned SuperAgent app/effects.ts. MIT; see bundled license. */
-package com.mindtravel.reduction.superagent.app
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.app
 
-import com.mindtravel.reduction.superagent.core.instantTime
-import com.mindtravel.reduction.superagent.core.jsonText
-import com.mindtravel.reduction.superagent.infra.Health
-import com.mindtravel.reduction.superagent.infra.HealthBoard
-import com.mindtravel.reduction.superagent.infra.HealthEntry
+import com.mindtravel.reduction.plugin.harness.superagent.core.instantTime
+import com.mindtravel.reduction.plugin.harness.superagent.core.jsonText
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.Health
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.HealthBoard
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.HealthEntry
 import org.json.JSONObject
 import java.time.Instant
 import java.util.concurrent.CompletableFuture

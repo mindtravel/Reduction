@@ -1,15 +1,23 @@
 /* Kotlin port of pinned SuperAgent sources/registry.ts; host I/O is supplied by Source kinds. */
-package com.mindtravel.reduction.superagent.sources
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.sources
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.superagent.app.AssessmentThreadContext
-import com.mindtravel.reduction.superagent.app.ChannelDelivery
-import com.mindtravel.reduction.superagent.app.SendResult
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.infra.*
-import com.mindtravel.reduction.superagent.policy.SourcePolicy
-import com.mindtravel.reduction.superagent.policy.SuperAgentSettings
-import com.mindtravel.reduction.superagent.policy.SourceInstance as StoredInstance
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.AssessmentThreadContext
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.ChannelDelivery
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SendResult
+import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
+import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
+import com.mindtravel.reduction.plugin.harness.superagent.core.ScopeResult
+import com.mindtravel.reduction.plugin.harness.superagent.core.SourceScope
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.Health
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.HealthBoard
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.HealthEntry
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SourcePolicy
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SourceInstance as StoredInstance
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
 import java.util.concurrent.atomic.AtomicBoolean

@@ -51,7 +51,7 @@ async function run(kind) {
   const origin = 'http://127.0.0.1:'+port;
   const log = fs.openSync(path.join(home,'desktop.log'),'wx');
   const host = spawn(java,['-Dfile.encoding=UTF-8','-Duser.home='+path.join(home,'home'),'-cp',path.join(distribution,'lib','*'),
-    'com.mindtravel.reduction.app.desktop.DesktopEntryKt',String(port)],{cwd:distribution,windowsHide:true,
+    'com.mindtravel.reduction.app.desktophost.DesktopEntryKt',String(port)],{cwd:distribution,windowsHide:true,
     env:{...process.env,REDUCTION_ROOT:distribution,REDUCTION_CONFIG_DIR:path.join(home,'config'),REDUCTION_DATA_DIR:path.join(home,'data'),
       REDUCTION_TOOLS_DIR:path.join(home,'tools')},stdio:['ignore',log,log]});
   fs.closeSync(log);

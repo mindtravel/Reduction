@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.pairing
 
-import com.mindtravel.reduction.app.desktop.PhoneModelRequestClaims
+import com.mindtravel.reduction.app.desktophost.pairing.PhoneModelRequestClaims
 
 import org.json.JSONArray
 import org.json.JSONObject

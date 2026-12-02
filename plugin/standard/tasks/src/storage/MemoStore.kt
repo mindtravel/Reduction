@@ -1,7 +1,10 @@
-package com.mindtravel.reduction.standard.tasks
+package com.mindtravel.reduction.plugin.standard.tasks.storage
 
-import com.mindtravel.reduction.personal.*
-import com.mindtravel.reduction.runtime.workflow.MemoMaterialSource
+import com.mindtravel.reduction.data.storage.library.MemoId
+import com.mindtravel.reduction.data.storage.library.PersonalMemo
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.storage.library.PersonalTransaction
+import com.mindtravel.reduction.runtime.api.workflow.MemoMaterialSource
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant

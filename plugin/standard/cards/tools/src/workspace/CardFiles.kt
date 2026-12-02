@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.card.tools.workspace
+package com.mindtravel.reduction.plugin.standard.cards.tools.workspace
 
 import com.mindtravel.reduction.runtime.platform.CardRuntime
-import com.mindtravel.reduction.card.CardExportRoutes
-import com.mindtravel.reduction.card.tools.CardFileOperations
-import com.mindtravel.reduction.cards.privacy.PublicCardPrivacy
-import com.mindtravel.reduction.cards.library.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.format.CardExportRoutes
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardFileOperations
+import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import java.io.File
 
 fun desktopPublicPrivacy(selected: () -> String? = { null }, packages: com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages? = null) = PublicCardPrivacy.builtIn({ path ->

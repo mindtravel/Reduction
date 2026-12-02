@@ -1,24 +1,24 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSourcePages
 import com.mindtravel.reduction.runtime.workspace.objects
 
-import com.mindtravel.reduction.card.tools.workspace.WorkspaceCardPolicy
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceCardPolicy
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.card.tools.CardSources
 
-import com.mindtravel.reduction.legacy.host.StaffDeliveries
-import com.mindtravel.reduction.legacy.host.TicketContext
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.runtime.permissions.grants.WorkspaceGrant
-import com.mindtravel.reduction.core.tool.ToolProblem
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDeliveries
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.TicketContext
+
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import java.io.File
 import java.nio.file.Files
 import java.util.Base64
@@ -61,7 +61,7 @@ internal fun verifyWorkspaceSourcePages(temp: File) {
     val roots = listOf(AgentDirectory(project.path,false,projectId="code"),AgentDirectory(nested.path,true,projectId="other"))
     var settings = AppSettings(opencodeEnabled=true,agentDirectories=roots)
     val access = WorkspaceCardPolicy(DesktopRuntime.company, "code",project,{ settings },CardSources(File(temp,"source-mounts.json")),listOf(control)) { WorkspaceGrant() }
-    val reader = com.mindtravel.reduction.app.desktop.TicketContext(100,WorkspaceSourcePages(project,access::requireFile) {})
+    val reader = com.mindtravel.reduction.app.desktophost.host.TicketContext(100,WorkspaceSourcePages(project,access::requireFile) {})
     val root = requireNotNull(reader.projectSource).getString("ref")
     check(requireNotNull(reader.projectSource).getString("tool") == "read")
     val dir = reader.workspacePage(root,0)
@@ -99,7 +99,7 @@ internal fun verifyWorkspaceSourcePages(temp: File) {
     check((runCatching { reader.workspacePage(dir.getString("ref"),dir.getInt("nextOffset")) }.exceptionOrNull() as? ToolProblem)?.code == "version_conflict")
     settings = settings.copy(agentDirectories=roots + AgentDirectory(code.path,false,projectId="new-owner"))
     check(runCatching { reader.workspacePage(ref,0) }.isFailure)
-    check(runCatching { com.mindtravel.reduction.app.desktop.TicketContext(100).workspacePage(root,0) }.isFailure)
+    check(runCatching { com.mindtravel.reduction.app.desktophost.host.TicketContext(100).workspacePage(root,0) }.isFailure)
     settings = settings.copy(agentDirectories = roots)
     verifyFrozenInputs(temp, project, access)
     println("PASS workspace source browsing, Unicode pagination, revision pinning, private directories and live grant changes")
@@ -132,7 +132,7 @@ private fun verifyFrozenInputs(temp: File, project: File, access: WorkspaceCardP
     val ticket = JSONObject().put("sources", JSONArray().put(capture))
     val original = originals.references(ticket).single()
     check(original.kind == "input" && original.sha256 == StaffDeliveries.digest(bytes))
-    val context = com.mindtravel.reduction.app.desktop.TicketContext(10)
+    val context = com.mindtravel.reduction.app.desktophost.host.TicketContext(10)
     context.files(ticket.getJSONArray("sources"))
     val readable = context.workspacePage("file/0",0)
     check("Sample amount: 42" in readable.getString("text"))

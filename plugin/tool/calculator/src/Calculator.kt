@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.tool.calculator
+package com.mindtravel.reduction.plugin.tool.calculator
 
-import com.mindtravel.reduction.core.ApiException
+import com.mindtravel.reduction.runtime.api.ApiException
 import java.math.BigDecimal
 import java.math.RoundingMode
 

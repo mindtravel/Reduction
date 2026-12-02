@@ -1,5 +1,8 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.runtime.api
 
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolCall
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.standard.chat.history
+package com.mindtravel.reduction.plugin.standard.chat.history
 
-import com.mindtravel.reduction.model.chat.ChatImage
-import com.mindtravel.reduction.core.workflow.ChiefAttachment
+import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.util.Base64

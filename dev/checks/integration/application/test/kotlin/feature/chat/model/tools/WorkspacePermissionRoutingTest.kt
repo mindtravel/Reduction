@@ -1,21 +1,21 @@
-package com.mindtravel.reduction.feature.chat.model.tools
+package com.mindtravel.reduction.checks.application.feature.chat.model.tools
 
-import com.mindtravel.reduction.legacy.node.tools.DelegateTaskTool
-import com.mindtravel.reduction.standard.chat.tools.AssistantTools
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.DelegateTaskTool
+import com.mindtravel.reduction.plugin.standard.chat.tools.AssistantTools
 
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.runtime.permissions.grants.WorkflowPolicy
-import com.mindtravel.reduction.runtime.permissions.grants.WorkflowRole
-import com.mindtravel.reduction.core.tool.ChatTool
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
+import com.mindtravel.reduction.runtime.permissions.WorkflowRole
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.model.chat.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
-import com.mindtravel.reduction.model.chat.ChatStreamEvent
-import com.mindtravel.reduction.model.chat.Role
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.Role
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After

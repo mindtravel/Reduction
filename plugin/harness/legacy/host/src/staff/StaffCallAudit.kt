@@ -1,14 +1,18 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.plugin.harness.legacy.host.staff
 
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefTickets
 import com.mindtravel.reduction.runtime.workspace.objects
 
-import com.mindtravel.reduction.core.card.ManagedCardRequest
+import com.mindtravel.reduction.runtime.api.card.ManagedCardRequest
 
-import com.mindtravel.reduction.core.card.CardAction
-import com.mindtravel.reduction.core.card.tableOperationId
+import com.mindtravel.reduction.runtime.api.card.CardAction
+import com.mindtravel.reduction.runtime.api.card.tableOperationId
 
-import com.mindtravel.reduction.core.tool.*
-import com.mindtravel.reduction.core.card.cardOperation
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.runtime.loading.tool.ToolReceipt
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolEffect
+import com.mindtravel.reduction.runtime.api.card.cardOperation
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -34,7 +38,7 @@ internal class WorkspaceCallAudit(private val store: ChiefTickets, private val t
     private lateinit var actor: WorkspaceActor
     private var activeOperation = ""
     private var checkedTableWrite: Pair<String,String>? = null
-    var diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? = null
+    var diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null
 
     @Synchronized fun begin(value: JSONObject, actor: WorkspaceActor, missing: JSONArray? = null) {
         check(activeCall.isEmpty()) { "上一项操作尚未结束" }
@@ -83,7 +87,7 @@ internal class WorkspaceCallAudit(private val store: ChiefTickets, private val t
     fun call(name: String, raw: String, execute: (String) -> ToolExecution): ToolExecution =
         callWithContext(name, raw, diagnostic, execute)
 
-    @Synchronized fun callWithContext(name: String, raw: String, executionContext: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan?,
+    @Synchronized fun callWithContext(name: String, raw: String, executionContext: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?,
                                      execute: (String) -> ToolExecution): ToolExecution {
         val args = runCatching { JSONObject(raw) }.getOrNull()
         val explicit = args?.opt("deliverable")?.toString()

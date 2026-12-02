@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.core.tool
+package com.mindtravel.reduction.runtime.loading.tool
 
-import com.mindtravel.reduction.core.workflow.WorkspaceFilePolicy
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceFilePolicy
 
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 
 /** The card owner projects the model declaration and validates each invocation against the live grant. */

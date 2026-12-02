@@ -1,14 +1,61 @@
-package com.mindtravel.reduction.superagent.contract
+package com.mindtravel.reduction.checks.superagentruntime
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.data.sqlite.JdbcSqliteDatabase
-import com.mindtravel.reduction.superagent.app.*
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.core.Thread as AgentThread
-import com.mindtravel.reduction.superagent.executor.*
-import com.mindtravel.reduction.superagent.infra.HealthBoard
-import com.mindtravel.reduction.superagent.policy.*
-import com.mindtravel.reduction.superagent.session.*
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.EffectKind
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Effects
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Store
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.resultRelay
+import com.mindtravel.reduction.plugin.harness.superagent.core.ActorRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.AssessmentReason
+import com.mindtravel.reduction.plugin.harness.superagent.core.Assessor
+import com.mindtravel.reduction.plugin.harness.superagent.core.Candidate
+import com.mindtravel.reduction.plugin.harness.superagent.core.Engine
+import com.mindtravel.reduction.plugin.harness.superagent.core.EngineOptions
+import com.mindtravel.reduction.plugin.harness.superagent.core.GateResult
+import com.mindtravel.reduction.plugin.harness.superagent.core.Mandate
+import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
+import com.mindtravel.reduction.plugin.harness.superagent.core.Outcome
+import com.mindtravel.reduction.plugin.harness.superagent.core.Policy
+import com.mindtravel.reduction.plugin.harness.superagent.core.ScopeResult
+import com.mindtravel.reduction.plugin.harness.superagent.core.SourceScope
+import com.mindtravel.reduction.plugin.harness.superagent.core.ThreadRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.TicketInput
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.WorkerReport
+import com.mindtravel.reduction.plugin.harness.superagent.core.instantTime
+import com.mindtravel.reduction.plugin.harness.superagent.core.Thread as AgentThread
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.EndedWorkerJob
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.ExecutorTiming
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.NamedWorkerJob
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.NativeWorkerBackground
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.NativeWorkspaceDirectories
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.PrepareFailed
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkerBackground
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkerChildren
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkerJob
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkerJobs
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkerRelay
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkspaceCommands
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkspaceDirectories
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkspaceExecutor
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkspaceExecutorHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.inputMessage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.mandateInstructions
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.ticketExecution
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.transientFailure
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.triggerMessage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.HealthBoard
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.ExecutorConfig
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionListener
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.WorkerSessions
 import org.json.JSONObject
 import org.json.JSONArray
 import org.junit.Assert.*
@@ -25,11 +72,11 @@ class SuperAgentExecutorTest {
     /** Pinned runtime-concurrency.spec.ts: status takes precedence over error prose. */
     @Test fun realModelTransportExceptionsUseStatusAndTimeoutCauseBeforeMessageText() {
         val cases = linkedMapOf<String, Pair<Throwable, Boolean>>(
-            "503 ordinary body" to (com.mindtravel.reduction.core.HttpStatusException(503, "Service unavailable") to true),
-            "429 ordinary body" to (com.mindtravel.reduction.core.HttpStatusException(429, "Retry later") to true),
-            "401 misleading rate limit body" to (com.mindtravel.reduction.core.HttpStatusException(401, "rate limit") to false),
-            "400 misleading timeout body" to (com.mindtravel.reduction.core.HttpStatusException(400, "network error") to false),
-            "localized timeout cause" to (com.mindtravel.reduction.core.NetworkException("请求超时", java.net.SocketTimeoutException()) to true)
+            "503 ordinary body" to (com.mindtravel.reduction.runtime.api.HttpStatusException(503, "Service unavailable") to true),
+            "429 ordinary body" to (com.mindtravel.reduction.runtime.api.HttpStatusException(429, "Retry later") to true),
+            "401 misleading rate limit body" to (com.mindtravel.reduction.runtime.api.HttpStatusException(401, "rate limit") to false),
+            "400 misleading timeout body" to (com.mindtravel.reduction.runtime.api.HttpStatusException(400, "network error") to false),
+            "localized timeout cause" to (com.mindtravel.reduction.runtime.api.NetworkException("请求超时", java.net.SocketTimeoutException()) to true)
         )
         val observed = cases.mapValues { (_, value) -> transientFailure(value.first) }
         assertEquals("Production exception types must follow the pinned transport retry contract",
@@ -420,7 +467,7 @@ class SuperAgentExecutorTest {
                 override fun gate(trigger:Trigger,thread:AgentThread,tickets:List<Ticket>)=GateResult(true,"explicit",mapOf("via" to "addressed","addressed" to "direct"))
                 override fun revalidate(mandate:Mandate)=true;override fun admitsInferred(rules:List<String>)=true
             }},scope=SourceScope{_,_->ScopeResult(true)},assessor=object:Assessor{override fun request(candidate:Candidate){}},executor=executor,
-                outbox=object:com.mindtravel.reduction.superagent.core.Outbox {override fun send(message:OutboundMessage){};override fun status(id:String):String?=null;override fun withdraw(id:String){}},
+                outbox=object:com.mindtravel.reduction.plugin.harness.superagent.core.Outbox {override fun send(message:OutboundMessage){};override fun status(id:String):String?=null;override fun withdraw(id:String){}},
                 prepareTicket=executor::prepare,now={instantTime(Instant.ofEpochMilli(clock.get()))}))
             control {executor.install();if(autoStart)effects.start()}
         }

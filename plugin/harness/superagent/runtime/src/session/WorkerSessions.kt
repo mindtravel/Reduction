@@ -1,13 +1,13 @@
-package com.mindtravel.reduction.superagent.session
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.session
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.harness.loop.HarnessTools
-import com.mindtravel.reduction.harness.loop.HarnessToolResult
-import com.mindtravel.reduction.model.chat.ModelInput
-import com.mindtravel.reduction.model.chat.ModelSession
-import com.mindtravel.reduction.model.chat.ToolCall
-import com.mindtravel.reduction.superagent.app.DeliveryMode
-import com.mindtravel.reduction.superagent.app.SessionInfo
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
 import org.json.JSONObject
 import java.util.concurrent.CompletionStage
 

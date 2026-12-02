@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.standard.voice
+package com.mindtravel.reduction.plugin.standard.voice
 
-import com.mindtravel.reduction.diagnostics.Logs
-import com.mindtravel.reduction.core.settings.SettingsGateway
-import com.mindtravel.reduction.standard.voice.audio.Loudness
-import com.mindtravel.reduction.standard.voice.model.TtsSynthesizer
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.config.SettingsGateway
+
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsSynthesizer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.app.desktop.superagent.testsupport
+package com.mindtravel.reduction.checks.desktopsuperagent.host
 
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 
-import com.mindtravel.reduction.workspace.tools.*
+
 
 import java.io.File
 import java.nio.file.Files

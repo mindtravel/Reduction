@@ -1,13 +1,14 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.settings.storage.LibrarySettings
-import com.mindtravel.reduction.settings.storage.SettingsCipher
-import com.mindtravel.reduction.settings.storage.SettingsEdit
+import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
+import com.mindtravel.reduction.plugin.standard.settings.SettingsCipher
+import com.mindtravel.reduction.plugin.standard.settings.SettingsEdit
 
-import com.mindtravel.reduction.runtime.desktop.DesktopDefaults
+import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
-import com.mindtravel.reduction.core.settings.*
-import com.mindtravel.reduction.app.desktop.integrations.writePrivateText
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.app.desktophost.integrations.writePrivateText
 import java.io.File
 import java.nio.channels.FileChannel
 import java.nio.file.Files
@@ -27,8 +28,8 @@ class DesktopSettings(private val directory: File, private val library: LibraryS
         fun openExisting(config: File, data: File): DesktopSettings {
             val database = File(data, "personal.sqlite3")
             require(database.isFile) { "个人库不存在" }
-            return DesktopSettings(config, LibrarySettings(com.mindtravel.reduction.personal.PersonalStore(
-                com.mindtravel.reduction.core.journal.JdbcLedger(database))))
+            return DesktopSettings(config, LibrarySettings(com.mindtravel.reduction.data.storage.library.PersonalStore(
+                com.mindtravel.reduction.data.storage.JdbcLedger(database))))
         }
     }
 

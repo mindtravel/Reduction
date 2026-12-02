@@ -1,4 +1,4 @@
-package com.mindtravel.reduction
+package com.mindtravel.reduction.platform.android
 
 import android.app.Instrumentation
 import android.app.Activity
@@ -10,13 +10,13 @@ import android.content.ContentResolver
 import android.content.ContentUris
 import android.os.Build
 import android.provider.MediaStore
-import com.mindtravel.reduction.cards.privacy.CardExportSource
-import com.mindtravel.reduction.hardware.web.CardExport
+import com.mindtravel.reduction.plugin.standard.cards.privacy.CardExportSource
+import com.mindtravel.reduction.platform.android.web.CardExport
 import java.util.UUID
 import java.util.zip.ZipInputStream
-import com.mindtravel.reduction.card.CardExportRoutes
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.hardware.web.CardPageRenderer
+import com.mindtravel.reduction.plugin.standard.cards.format.CardExportRoutes
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.platform.android.web.CardPageRenderer
 import java.nio.file.Files
 import java.util.Base64
 import kotlin.math.abs
@@ -79,11 +79,11 @@ class CardRenderInstrumentation : Instrumentation() {
                 return@runCatching
             }
             if (relayTest) {
-                val loaded = java.util.concurrent.FutureTask { com.mindtravel.reduction.app.AppCore.get(targetContext) }
+                val loaded = java.util.concurrent.FutureTask { com.mindtravel.reduction.platform.android.app.AppCore.get(targetContext) }
                 runOnMainSync(loaded)
                 val core = loaded.get()
                 val cfg = core.settingsRepository.load()
-                val profile = com.mindtravel.reduction.hardware.pc.PcProfile(cfg.pcHost,cfg.pcPort,cfg.pcUser)
+                val profile = com.mindtravel.reduction.runtime.api.pc.PcProfile(cfg.pcHost,cfg.pcPort,cfg.pcUser)
                 relayReceipt = core.phoneSync.verifyRelay(profile).toJson().toString()
                 return@runCatching
             }
@@ -110,8 +110,8 @@ class CardRenderInstrumentation : Instrumentation() {
             }
             val root = Files.createTempDirectory(targetContext.cacheDir.toPath(), "card-render").toFile()
             try {
-                val library = com.mindtravel.reduction.personal.PersonalStore(
-                    com.mindtravel.reduction.app.AndroidLedger(java.io.File(root, "personal.sqlite3")))
+                val library = com.mindtravel.reduction.data.storage.library.PersonalStore(
+                    com.mindtravel.reduction.platform.android.app.AndroidLedger(java.io.File(root, "personal.sqlite3")))
                 val cards = CardRepository(library, java.io.File(root, "cards"))
                 val renderer = CardPageRenderer(targetContext, cards::heldFile)
                 verifySingleAttachment(cards, renderer)
@@ -127,7 +127,7 @@ class CardRenderInstrumentation : Instrumentation() {
                 }) { "SVG missing; sampled colors " + (0 until bitmap.height step 10).flatMap { y -> (0 until bitmap.width step 10).map { x -> bitmap.getPixel(x,y) } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(8) }
                 val (last, count) = renderer.render("Test", source, pages)
                 check(pages == count && first.base64 != last.base64)
-                val articles = com.mindtravel.reduction.cards.export.ArticleBuilder(
+                val articles = com.mindtravel.reduction.plugin.standard.cards.export.ArticleBuilder(
                     { path -> targetContext.assets.open(path).bufferedReader().use { it.readText() } },
                     { path -> targetContext.assets.open(path).use { it.readBytes() } }, cards::read)
                 val exports = CardExport(targetContext, cards, articles::publicSource)
@@ -153,7 +153,7 @@ class CardRenderInstrumentation : Instrumentation() {
                             val entry = manifest.getJSONObject(0)
                             check(manifest.length() == 1 && entry.getString("id") == media && entry.getString("name") == "sample.png")
                             check(entry.getString("type") == "image/png" && entry.getLong("size") == png.size.toLong())
-                            check(entry.getString("sha256") == com.mindtravel.reduction.runtime.materials.BlobHash.of(png).value)
+                            check(entry.getString("sha256") == com.mindtravel.reduction.runtime.api.materials.BlobHash.of(png).value)
                             val path = entry.getString("path")
                             check(path == "attachments/$media/sample.png")
                             check(archive.getInputStream(archive.getEntry(path)).use { it.readBytes() }.contentEquals(png))
@@ -259,12 +259,12 @@ class CardRenderInstrumentation : Instrumentation() {
         val bytes = imageBytes(color)
         val id = cards.stageAttachment("独卡.png", "image/png", bytes)
         val attachment = org.json.JSONObject().put("id", id).put("type", "image/png").put("name", "独卡.png")
-        val prepared = com.mindtravel.reduction.card.CardComponentBridge.prepare(
+        val prepared = com.mindtravel.reduction.plugin.standard.cards.format.CardComponentBridge.prepare(
             org.json.JSONObject().put("attachment", attachment).toString())
         val document = "<!doctype html><html><body>" + org.json.JSONObject(prepared).getString("html") + "</body></html>"
         val card = cards.create("单附件独卡", document)
         check(cards.listAttachments(card.value).single().id.value == id)
-        check(cards.openOriginal(com.mindtravel.reduction.runtime.materials.AttachmentId(id)).use { it.readBytes() }.contentEquals(bytes))
+        check(cards.openOriginal(com.mindtravel.reduction.runtime.api.materials.AttachmentId(id)).use { it.readBytes() }.contentEquals(bytes))
         val (image, pages) = renderer.render("单附件独卡", requireNotNull(cards.document(card.value)), 1)
         check(pages == 1)
         val rendered = Base64.getDecoder().decode(image.base64)

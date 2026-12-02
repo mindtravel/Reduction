@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.platform.windows.host
 
 import com.mindtravel.reduction.platform.windows.WindowsWorkspaceCommandSupervisorFactory
 import com.mindtravel.reduction.platform.windows.WindowsDesktopPlatform

@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.data.sqlite.contract
+package com.mindtravel.reduction.data.sqlite
 
-import com.mindtravel.reduction.runtime.storage.SqlValue
-import com.mindtravel.reduction.runtime.storage.SqliteDatabase
+import com.mindtravel.reduction.runtime.api.storage.SqlValue
+import com.mindtravel.reduction.runtime.api.storage.SqliteDatabase
 
-import com.mindtravel.reduction.data.sqlite.*
+
 import java.io.File
 import java.math.BigDecimal
 import java.util.concurrent.CountDownLatch

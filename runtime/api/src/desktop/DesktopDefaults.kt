@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.runtime.desktop
+package com.mindtravel.reduction.runtime.api.desktop
 
 import org.json.JSONObject
 import java.net.InetAddress

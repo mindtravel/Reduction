@@ -1,15 +1,15 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.cards
 
 import com.mindtravel.reduction.runtime.workspace.objects
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.legacy.host.ChiefNotificationTarget
-import com.mindtravel.reduction.legacy.host.ChiefNotifications
-import com.mindtravel.reduction.legacy.host.StaffDeliveries
-import com.mindtravel.reduction.legacy.host.ChiefReports
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefNotificationTarget
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefNotifications
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDeliveries
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefReports
+
+import com.mindtravel.reduction.data.storage.JdbcLedger
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

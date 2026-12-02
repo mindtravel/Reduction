@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
-import com.mindtravel.reduction.runtime.permissions.grants.WorkflowPolicy
-import com.mindtravel.reduction.app.desktop.integrations.ZhihuStaffMcp
+import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
+import com.mindtravel.reduction.app.desktophost.integrations.ZhihuStaffMcp
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

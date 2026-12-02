@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.cards.library.openPersonalLibrary
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.cards.library.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.openPersonalLibrary
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import java.io.File
 
 object DesktopCardLibrary {

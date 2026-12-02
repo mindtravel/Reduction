@@ -1,13 +1,13 @@
 package com.mindtravel.reduction.runtime.loading.settings
 
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 
-import com.mindtravel.reduction.core.model.settings.InstalledModelPackages
+import com.mindtravel.reduction.runtime.api.services.InstalledModelPackages
 
-import com.mindtravel.reduction.runtime.io.installFrom
-import com.mindtravel.reduction.runtime.io.readTextIfPresent
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.api.io.installFrom
+import com.mindtravel.reduction.runtime.api.io.readTextIfPresent
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -16,7 +16,7 @@ import java.util.UUID
 
 /** Version-one packages contain data, interpreted only by their declared host capability. */
 class CapabilityPackages(private val directory: File,
-    private val diagnosticLog: () -> com.mindtravel.reduction.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.diagnostics.DiagnosticLog.current }) : InstalledModelPackages {
+    private val diagnosticLog: () -> com.mindtravel.reduction.logging.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current }) : InstalledModelPackages {
     data class Entry(val manifest: JSONObject, val enabled: Boolean, val epoch: String) {
         val id get() = manifest.getString("id")
         val kind get() = manifest.getString("kind")
@@ -232,16 +232,16 @@ class CapabilityPackages(private val directory: File,
         PluginDiagnostics.runtime(diagnosticLog(), entry.id, entry.epoch, input, parent, scope)
 
     fun tools(entries: List<Entry> = installed().filter { it.enabled }): List<ChatTool> = entries.filter { it.kind == "tool" }.map { e ->
-        object : com.mindtravel.reduction.core.tool.DiagnosticChatTool {
+        object : com.mindtravel.reduction.runtime.loading.tool.DiagnosticChatTool {
             override val diagnosticPluginId=e.id
             override val spec = ToolSpec(e.provider.getString("tool"),e.manifest.getString("description"),"text","输入文本")
             override fun execute(argumentsJson: String): String = perform(argumentsJson,null)
-            override fun executeWithDiagnostic(argumentsJson: String, diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan) =
-                com.mindtravel.reduction.core.tool.ToolExecution(perform(argumentsJson,diagnostic))
-            private fun perform(argumentsJson: String, diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan?): String {
+            override fun executeWithDiagnostic(argumentsJson: String, diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan) =
+                com.mindtravel.reduction.runtime.loading.tool.ToolExecution(perform(argumentsJson,diagnostic))
+            private fun perform(argumentsJson: String, diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?): String {
                 val observed=observeInvocation(e, argumentsJson, diagnostic)
                 try {
-                if (!isCurrent(e)) throw com.mindtravel.reduction.core.tool.ToolProblem("permission", "工具包已停用或更换")
+                if (!isCurrent(e)) throw com.mindtravel.reduction.runtime.loading.tool.ToolProblem("permission", "工具包已停用或更换")
                 val input = JSONObject(argumentsJson).getString("text")
                 require(input.length <= 64000)
                 val text = e.provider.optJSONArray("operations")?.let { transform(input,it) } ?: input

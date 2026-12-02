@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.http
 
-import com.mindtravel.reduction.app.desktop.PageLink
+import com.mindtravel.reduction.app.desktophost.http.PageLink
 
-import com.mindtravel.reduction.core.events.EventSink
-import com.mindtravel.reduction.core.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException

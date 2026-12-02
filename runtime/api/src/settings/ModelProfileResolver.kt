@@ -1,5 +1,6 @@
-package com.mindtravel.reduction.core.model.settings
+package com.mindtravel.reduction.runtime.api.settings
 
+import com.mindtravel.reduction.runtime.api.services.InstalledModelPackages
 import org.json.JSONObject
 
 /** One model resolution policy for settings previews, local dispatch and paired-model discovery. */

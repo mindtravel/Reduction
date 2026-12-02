@@ -23,7 +23,7 @@ Both endpoint alternatives in the endpoint ABA and stale-save fixtures are provi
 Register exactly one test-only implementation of ServiceBindingContractDriver.Factory using ServiceLoader:
 
 ~~~text
-tests/app/assembly/resources/META-INF/services/com.mindtravel.reduction.services.contract.ServiceBindingContractDriver$Factory
+tests/app/assembly/resources/META-INF/services/com.mindtravel.reduction.app.assembly.services.ServiceBindingContractDriver$Factory
 ~~~
 
 Put the implementation class's binary name in that file. No implementation or registration is supplied before the real SUT exists. Missing factory is an assertion failure prefixed UNIMPLEMENTED_DRIVER, not a skip. Multiple factories or mapping/dependency problems are HARNESS_ERROR; a compile error is a build blocker, not a failed behavior assertion.
@@ -56,7 +56,7 @@ The controlled clock advances at the backend boundary. Receipt digestMaterial mu
 After coordinating the single Gradle writer:
 
 ~~~sh
-bash gradlew :app:assembly:test --tests 'com.mindtravel.reduction.services.contract.ServiceBindingContractTest'
+bash gradlew :app:assembly:test --tests 'com.mindtravel.reduction.app.assembly.services.ServiceBindingContractTest'
 ~~~
 
 This is a focused module test, not a full release build. The root build can still run declared prerequisites. If another agent owns Gradle output, wait or use an explicitly isolated compilation directory for syntax/ABI checks.

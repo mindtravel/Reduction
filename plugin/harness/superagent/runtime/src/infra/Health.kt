@@ -1,5 +1,5 @@
 /* Port of pinned SuperAgent infra/health.ts and the Source Health value. MIT; see bundled license. */
-package com.mindtravel.reduction.superagent.infra
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.infra
 
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap

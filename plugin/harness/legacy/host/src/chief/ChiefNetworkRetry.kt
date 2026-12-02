@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.plugin.harness.legacy.host.chief
 
-import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.HttpStatusException
-import com.mindtravel.reduction.core.NetworkException
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.HttpStatusException
+import com.mindtravel.reduction.runtime.api.NetworkException
 import java.io.EOFException
 import java.net.SocketException
 import java.net.SocketTimeoutException
@@ -21,7 +21,7 @@ internal class ChiefNetworkRetry(
         val wake = CountDownLatch(1)
         signal.onCancel(wake::countDown).use { wake.await(delay, TimeUnit.MILLISECONDS) }
     }
-) : com.mindtravel.reduction.core.ToolOperationRetry {
+) : com.mindtravel.reduction.runtime.api.ToolOperationRetry {
     class Exhausted(cause: Exception) : ApiException("连接重试三次后仍失败：" + cause.message, cause) {
         companion object { const val KIND = "network_retries_exhausted" }
     }
@@ -44,7 +44,7 @@ internal class ChiefNetworkRetry(
     }
 
     /** The shared Harness retries one inference while keeping earlier executed receipts intact. */
-    fun policy() = object : com.mindtravel.reduction.harness.loop.HarnessRetryPolicy {
+    fun policy() = object : com.mindtravel.reduction.runtime.lifecycle.loop.HarnessRetryPolicy {
         override val maximumAttempts = delays.size + 1
         override fun delay(failure: Exception, failedAttempt: Int): Long? {
             cancellation.ensureActive()

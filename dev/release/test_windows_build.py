@@ -209,7 +209,7 @@ class WindowsRecoverySourceContract(unittest.TestCase):
 
     def test_separated_desktop_host_owns_the_recorded_recovery_implementation(self):
         source = "app/desktop-host/src/host/LibraryRecovery.kt"
-        entry = "com/mindtravel/reduction/app/desktop/LibraryRecovery.class"
+        entry = "com/mindtravel/reduction/app/desktophost/host/LibraryRecovery.class"
         with TemporaryDirectory() as directory:
             root = Path(directory)
             (root / source).parent.mkdir(parents=True)

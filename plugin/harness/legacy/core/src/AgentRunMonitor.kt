@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.legacy.core.tools
+package com.mindtravel.reduction.plugin.harness.legacy.core
 
-import com.mindtravel.reduction.runtime.execution.StaffExecutionReceipt
+import com.mindtravel.reduction.runtime.api.workflow.StaffExecutionReceipt
 import com.mindtravel.reduction.runtime.permissions.StaffRunGrants
-import com.mindtravel.reduction.legacy.core.AgentHarness
-import com.mindtravel.reduction.runtime.execution.StaffExecutor
-import com.mindtravel.reduction.harness.DispatchEvent
-import com.mindtravel.reduction.harness.DispatchPhase
+
+import com.mindtravel.reduction.runtime.api.workflow.StaffExecutor
+import com.mindtravel.reduction.runtime.api.tasks.DispatchEvent
+import com.mindtravel.reduction.runtime.api.tasks.DispatchPhase
 
 /** Reconciles the configured executor's runs with the task ledger. */
 class AgentRunMonitor(

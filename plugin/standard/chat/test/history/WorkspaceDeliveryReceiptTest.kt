@@ -1,12 +1,12 @@
-package com.mindtravel.reduction.feature.chat.data
+package com.mindtravel.reduction.plugin.standard.chat.history
 
-import com.mindtravel.reduction.standard.chat.history.HistoryRepository
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.runtime.storage.LedgerConnection
-import com.mindtravel.reduction.runtime.storage.LedgerSql
-import com.mindtravel.reduction.personal.LibraryId
-import com.mindtravel.reduction.personal.PersonalStore
+
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.runtime.api.storage.LedgerConnection
+import com.mindtravel.reduction.runtime.api.storage.LedgerSql
+import com.mindtravel.reduction.data.storage.library.LibraryId
+import com.mindtravel.reduction.data.storage.library.PersonalStore
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*

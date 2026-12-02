@@ -1,5 +1,5 @@
 /* Kotlin port of pinned SuperAgent src/core/engine.ts. MIT; see bundled license. */
-package com.mindtravel.reduction.superagent.core
+package com.mindtravel.reduction.plugin.harness.superagent.core
 
 /** Synchronous, serialized domain commands. Ports queue external work inside the transaction. */
 class Engine(private val options: EngineOptions) :

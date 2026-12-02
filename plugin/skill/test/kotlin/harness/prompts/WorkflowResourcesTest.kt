@@ -1,5 +1,6 @@
-package com.mindtravel.reduction.harness.prompts
+package com.mindtravel.reduction.plugin.skill.harness.prompts
 
+import com.mindtravel.reduction.plugin.skill.PromptPack
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull

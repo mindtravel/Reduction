@@ -1,15 +1,17 @@
-package com.mindtravel.reduction.feature.sync
+package com.mindtravel.reduction.platform.android.feature.sync
 
-import com.mindtravel.reduction.runtime.materials.Card
-import com.mindtravel.reduction.runtime.materials.CardId
+import com.mindtravel.reduction.platform.android.sync.PhoneSync
+import com.mindtravel.reduction.runtime.api.materials.Card
+import com.mindtravel.reduction.runtime.api.materials.CardId
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.core.settings.SettingsGateway
-import com.mindtravel.reduction.hardware.pc.PcGateway
-import com.mindtravel.reduction.hardware.pc.PcProfile
-import com.mindtravel.reduction.personal.*
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.sync.SealedPersonalExchange
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.json.JSONObject

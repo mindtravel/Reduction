@@ -1,13 +1,13 @@
-package com.mindtravel.reduction.app
+package com.mindtravel.reduction.platform.android.app
 
 import android.database.Cursor
 import android.database.sqlite.SQLiteCursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteProgram
-import com.mindtravel.reduction.data.sqlite.ManagedSqliteDatabase
-import com.mindtravel.reduction.runtime.storage.SqliteDriver
-import com.mindtravel.reduction.runtime.storage.SqlRow
-import com.mindtravel.reduction.runtime.storage.SqlValue
+import com.mindtravel.reduction.data.storage.sqlite.ManagedSqliteDatabase
+import com.mindtravel.reduction.runtime.api.storage.SqliteDriver
+import com.mindtravel.reduction.runtime.api.storage.SqlRow
+import com.mindtravel.reduction.runtime.api.storage.SqlValue
 import java.io.File
 
 /** Android uses the same typed bindings and transaction coordinator as JDBC. */

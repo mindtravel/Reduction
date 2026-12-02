@@ -1,7 +1,7 @@
 /* Pinned app/views/text.ts: HTML-free views, not a new content sanitizer policy. */
-package com.mindtravel.reduction.superagent.app.views
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views
 
-import com.mindtravel.reduction.superagent.policy.PolicyJson
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.PolicyJson
 
 private const val SPACE = "[\\u0009-\\u000D\\u0020\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]"
 private val entities=mapOf("amp" to "&","lt" to "<","gt" to ">","quot" to "\"","#39" to "'","nbsp" to " ")

@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.ui.activity
+package com.mindtravel.reduction.platform.android.ui.activity
 
 import android.annotation.SuppressLint
-import com.mindtravel.reduction.app.startupPhase
+import com.mindtravel.reduction.platform.android.app.startupPhase
 import android.Manifest
 import android.content.Intent
 import android.media.AudioDeviceInfo
@@ -30,19 +30,19 @@ import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
 import com.mindtravel.reduction.BuildConfig
 import com.mindtravel.reduction.R
-import com.mindtravel.reduction.diagnostics.Logs
-import com.mindtravel.reduction.core.host.PermissionHost
-import com.mindtravel.reduction.core.host.ToolApprovalHost
-import com.mindtravel.reduction.core.host.UpdateHost
-import com.mindtravel.reduction.hardware.update.UpdateInstaller
-import com.mindtravel.reduction.hardware.web.HotAssetPathHandler
-import com.mindtravel.reduction.hardware.web.cardMediaResponse
-import com.mindtravel.reduction.ui.di.AppGraph
-import com.mindtravel.reduction.feature.settings.data.SettingsRepository
-import com.mindtravel.reduction.ui.bridge.AndroidBridge
-import com.mindtravel.reduction.ui.bridge.PairingScanWebMessages
-import com.mindtravel.reduction.feature.voice.wake.WakeWordBus
-import com.mindtravel.reduction.feature.voice.wake.WakeWordService
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.host.PermissionHost
+import com.mindtravel.reduction.runtime.api.host.ToolApprovalHost
+import com.mindtravel.reduction.runtime.api.host.UpdateHost
+import com.mindtravel.reduction.platform.android.update.UpdateInstaller
+import com.mindtravel.reduction.platform.android.web.HotAssetPathHandler
+import com.mindtravel.reduction.platform.android.web.cardMediaResponse
+import com.mindtravel.reduction.platform.android.ui.di.AppGraph
+import com.mindtravel.reduction.platform.android.settings.data.SettingsRepository
+import com.mindtravel.reduction.platform.android.ui.bridge.AndroidBridge
+import com.mindtravel.reduction.platform.android.ui.bridge.PairingScanWebMessages
+import com.mindtravel.reduction.platform.android.voice.wake.WakeWordBus
+import com.mindtravel.reduction.platform.android.voice.wake.WakeWordService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -192,7 +192,7 @@ class MainActivity : AppCompatActivity(), PermissionHost, UpdateHost, ToolApprov
         bridge = graph.bridge
         startupPhase("bridge") {
             webView.addJavascriptInterface(bridge, "Android")
-            com.mindtravel.reduction.ui.bridge.AccountWebMessages.install(this, webView, uiScope, graph.core::refreshAccountComputer)
+            com.mindtravel.reduction.platform.android.ui.bridge.AccountWebMessages.install(this, webView, uiScope, graph.core::refreshAccountComputer)
             PairingScanWebMessages.install(this, webView)
         }
         startupPhase("onStartup") { graph.onStartup() }

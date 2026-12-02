@@ -1,18 +1,18 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.integrations
 
-import com.mindtravel.reduction.runtime.desktop.DesktopDefaults
+import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.core.card.CardWriteTarget
-import com.mindtravel.reduction.card.tools.read
-import com.mindtravel.reduction.card.tools.content
 
-import com.mindtravel.reduction.model.chat.JsonType
+import com.mindtravel.reduction.runtime.api.card.CardWriteTarget
+import com.mindtravel.reduction.plugin.standard.cards.tools.read
+import com.mindtravel.reduction.plugin.standard.cards.tools.content
 
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.model.chat.ToolParam
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.api.model.JsonType
+
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
@@ -22,7 +22,7 @@ import java.net.http.HttpResponse
 import java.time.Duration
 
 /** Public repository metadata for the assistant. */
-class GitHubTool(private val cards: com.mindtravel.reduction.cards.library.CardRepository, private val writes: GitHubWrites? = null) : ChatTool {
+class GitHubTool(private val cards: com.mindtravel.reduction.plugin.standard.cards.CardRepository, private val writes: GitHubWrites? = null) : ChatTool {
     override val spec = ToolSpec("github", "查询公开 GitHub 仓库的 Issue、PR 或发布记录。kind=sync 刷新本地仓库动态卡。",listOf(
         ToolParam("kind","查询类型",choices=listOf("issues","pulls","releases","sync","create_issue","update_issue","comment","publish_card")),
         ToolParam("repo","owner/repo，默认 mindtravel/Reduction",false),

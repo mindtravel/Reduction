@@ -1,14 +1,14 @@
-package com.mindtravel.reduction.cards.library.tools
+package com.mindtravel.reduction.plugin.standard.cards.tools
 
-import com.mindtravel.reduction.card.CardComponents
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.core.tool.ToolReceipt
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.model.chat.JsonType
-import com.mindtravel.reduction.model.chat.ToolParam
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.plugin.standard.cards.format.CardComponents
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.runtime.loading.tool.ToolReceipt
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.runtime.api.model.JsonType
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLDecoder

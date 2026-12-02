@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.toolaccess
+package com.mindtravel.reduction.runtime.api.toolaccess
 
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 
 /** The only actors a host attempt may represent. Profiles and resource scopes are separate facts. */
 enum class ToolActor { ASSISTANT, CHIEF, STAFF }

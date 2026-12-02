@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.harness.prompts
+package com.mindtravel.reduction.plugin.skill
 
 enum class PromptKind { TEXT, WORKFLOW, SKILL }
 

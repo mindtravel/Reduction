@@ -1,6 +1,12 @@
-package com.mindtravel.reduction.personal
+package com.mindtravel.reduction.data.sync
 
-import com.mindtravel.reduction.runtime.materials.BlobHash
+import com.mindtravel.reduction.data.storage.library.LibraryId
+import com.mindtravel.reduction.data.storage.library.ModelSettingsException
+import com.mindtravel.reduction.data.storage.library.ModelSettingsState
+import com.mindtravel.reduction.data.storage.library.PersonalConflict
+import com.mindtravel.reduction.data.storage.library.PersonalSnapshot
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
 
 import org.json.JSONObject
 

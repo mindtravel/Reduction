@@ -1,14 +1,14 @@
-package com.mindtravel.reduction.hardware.audio
+package com.mindtravel.reduction.platform.android.audio
 
-import com.mindtravel.reduction.hardware.audio.AudioSessionPolicy.Blocker
-import com.mindtravel.reduction.hardware.audio.AudioSessionPolicy.Decision
-import com.mindtravel.reduction.hardware.audio.AudioSessionPolicy.Effect
-import com.mindtravel.reduction.hardware.audio.AudioSessionPolicy.Event
-import com.mindtravel.reduction.hardware.audio.AudioSessionPolicy.Intent
-import com.mindtravel.reduction.hardware.audio.AudioSessionPolicy.Owner
-import com.mindtravel.reduction.hardware.audio.AudioSessionPolicy.Resource
-import com.mindtravel.reduction.hardware.audio.AudioSessionPolicy.SessionState
-import com.mindtravel.reduction.hardware.audio.AudioSessionPolicy.State
+import com.mindtravel.reduction.platform.android.audio.AudioSessionPolicy.Blocker
+import com.mindtravel.reduction.platform.android.audio.AudioSessionPolicy.Decision
+import com.mindtravel.reduction.platform.android.audio.AudioSessionPolicy.Effect
+import com.mindtravel.reduction.platform.android.audio.AudioSessionPolicy.Event
+import com.mindtravel.reduction.platform.android.audio.AudioSessionPolicy.Intent
+import com.mindtravel.reduction.platform.android.audio.AudioSessionPolicy.Owner
+import com.mindtravel.reduction.platform.android.audio.AudioSessionPolicy.Resource
+import com.mindtravel.reduction.platform.android.audio.AudioSessionPolicy.SessionState
+import com.mindtravel.reduction.platform.android.audio.AudioSessionPolicy.State
 import java.util.Timer
 import java.util.TimerTask
 

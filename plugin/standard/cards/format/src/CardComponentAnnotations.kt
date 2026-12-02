@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.card
+package com.mindtravel.reduction.plugin.standard.cards.format
 
-import com.mindtravel.reduction.card.CardAnnotation
-import com.mindtravel.reduction.card.privacy.CardPrivacy
+
+import com.mindtravel.reduction.plugin.standard.cards.format.privacy.CardPrivacy
 import org.json.JSONObject
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.TextNode

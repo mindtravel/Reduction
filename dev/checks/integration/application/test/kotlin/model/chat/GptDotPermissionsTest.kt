@@ -1,15 +1,22 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.checks.application.model.chat
 
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelStreamingTransport
+import com.mindtravel.reduction.runtime.api.model.ModelTransportResponse
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.runtime.chat.model.ToolLifetime
 import com.mindtravel.reduction.runtime.chat.model.toModelInput
 
-import com.mindtravel.reduction.model.routing.RoutingChatGateway
+import com.mindtravel.reduction.plugin.model.routing.RoutingChatGateway
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ToolExecution
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
@@ -115,13 +122,13 @@ class GptDotPermissionsTest {
         if (toolFree) ToolLifetime.Run().use { lifetime ->
             val bound = request.copy(toolLifetime = lifetime, tools = registry.specs())
             val model = lifetime.session(gateway, bound)
-            val first = com.mindtravel.reduction.harness.loop.ModelResponseCollector.collect(model, bound.toModelInput())
+            val first = com.mindtravel.reduction.runtime.lifecycle.loop.ModelResponseCollector.collect(model, bound.toModelInput())
             val call = first.calls.single()
             val actual = registry.executeWithOutcome(call.name, call.arguments, call.id)
             val finalRequest = bound.copy(tools = emptyList(), requireTool = false,
                 messages = bound.messages + ChatMessage(Role.ASSISTANT, first.content, first.calls) +
                     ChatMessage(Role.TOOL, actual.text, toolCallId = call.id))
-            answer = com.mindtravel.reduction.harness.loop.ModelResponseCollector.collect(model, finalRequest.toModelInput()).content
+            answer = com.mindtravel.reduction.runtime.lifecycle.loop.ModelResponseCollector.collect(model, finalRequest.toModelInput()).content
         } else ChatSession(gateway).run(request, registry, sink)
         assertEquals(expectedReceipt, answer)
         assertEquals(1, executions)
@@ -138,4 +145,4 @@ class GptDotPermissionsTest {
     }
 }
 
-private infix fun String.withStatus(code: Int) = com.mindtravel.reduction.model.chat.ModelTransportResponse(code, body = this)
+private infix fun String.withStatus(code: Int) = com.mindtravel.reduction.runtime.api.model.ModelTransportResponse(code, body = this)

@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.feature.article
+package com.mindtravel.reduction.checks.application.feature.article
 
-import com.mindtravel.reduction.cards.privacy.PublicCardPrivacy
+import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
 
 import com.sun.net.httpserver.HttpServer
 import org.junit.Assert.*

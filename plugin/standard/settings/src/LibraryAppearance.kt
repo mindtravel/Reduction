@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.settings.storage
+package com.mindtravel.reduction.plugin.standard.settings
 
-import com.mindtravel.reduction.personal.PersonalStore
+import com.mindtravel.reduction.data.storage.library.PersonalStore
 import org.json.JSONObject
 
 class LibraryAppearance(private val store: PersonalStore) {
@@ -27,7 +27,7 @@ class LibraryAppearance(private val store: PersonalStore) {
             true
         }
         if (changed) runCatching(onChange).onFailure {
-            com.mindtravel.reduction.diagnostics.Logs.add("Appearance saved; notification failed: ${it.javaClass.simpleName}")
+            com.mindtravel.reduction.logging.diagnostics.Logs.add("Appearance saved; notification failed: ${it.javaClass.simpleName}")
         }
         return true
     }

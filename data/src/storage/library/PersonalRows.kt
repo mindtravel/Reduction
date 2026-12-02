@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.personal
+package com.mindtravel.reduction.data.storage.library
 
-import com.mindtravel.reduction.runtime.materials.Card
-import com.mindtravel.reduction.runtime.materials.AttachmentRef
-import com.mindtravel.reduction.runtime.materials.CardId
+import com.mindtravel.reduction.runtime.api.materials.Card
+import com.mindtravel.reduction.runtime.api.materials.AttachmentRef
+import com.mindtravel.reduction.runtime.api.materials.CardId
 
 import org.json.JSONArray
 import org.json.JSONObject

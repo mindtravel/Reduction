@@ -1,6 +1,8 @@
-package com.mindtravel.reduction.feature.update.ui
+package com.mindtravel.reduction.platform.android.feature.update.ui
 
-import com.mindtravel.reduction.hardware.update.UpdateInstaller
+import com.mindtravel.reduction.platform.android.update.ui.ReadyUpdate
+import com.mindtravel.reduction.platform.android.update.ui.UpdateStateStore
+import com.mindtravel.reduction.platform.android.update.UpdateInstaller
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

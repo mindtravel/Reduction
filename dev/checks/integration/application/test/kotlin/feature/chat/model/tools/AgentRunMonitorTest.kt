@@ -1,15 +1,15 @@
-package com.mindtravel.reduction.feature.chat.model.tools
+package com.mindtravel.reduction.checks.application.feature.chat.model.tools
 
-import com.mindtravel.reduction.legacy.core.tools.AgentRunMonitor
-import com.mindtravel.reduction.legacy.core.tools.AgentRuns
-import com.mindtravel.reduction.legacy.core.tools.AgentWorkflow
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRunMonitor
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRuns
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentWorkflow
 
-import com.mindtravel.reduction.runtime.execution.StaffExecutionReceipt
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.runtime.execution.StaffExecutor
-import com.mindtravel.reduction.runtime.execution.StaffExecutorRoute
-import com.mindtravel.reduction.harness.DispatchPhase
-import com.mindtravel.reduction.model.chat.ChatImage
+import com.mindtravel.reduction.runtime.api.workflow.StaffExecutionReceipt
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.api.workflow.StaffExecutor
+import com.mindtravel.reduction.runtime.api.workflow.StaffExecutorRoute
+import com.mindtravel.reduction.runtime.api.tasks.DispatchPhase
+import com.mindtravel.reduction.runtime.api.model.ChatImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -80,7 +80,7 @@ class AgentRunMonitorTest {
 
     @Test fun workspaceChangesWaitForTheOriginalExecutorAndLeaveOtherWorkRunning() {
         val ledger = testAgentRuns(temporary.root.resolve("leases.json"))
-        val first = com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory("/work/first", true, projectId = "first")
+        val first = com.mindtravel.reduction.runtime.permissions.AgentDirectory("/work/first", true, projectId = "first")
         val other = first.copy(path = "/work/other", projectId = "other")
         val current = AppSettings(agentDirectories = listOf(first, other), opencodeEnabled = true)
         val proposed = current.copy(agentDirectories = listOf(first.copy(path = "/work/rebound"), other))
@@ -101,7 +101,7 @@ class AgentRunMonitorTest {
 
     @Test fun workspaceChangesRequireTerminalStatusWhenTheOriginalExecutorDidNotStopTheRun() {
         val ledger = testAgentRuns(temporary.root.resolve("leases.json"))
-        val directory = com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory("/work/first", true, projectId = "first")
+        val directory = com.mindtravel.reduction.runtime.permissions.AgentDirectory("/work/first", true, projectId = "first")
         val current = AppSettings(agentDirectories = listOf(directory), opencodeEnabled = true)
         val proposed = current.copy(opencodeEnabled = false)
         val launcher = FixtureLauncher("first-run")

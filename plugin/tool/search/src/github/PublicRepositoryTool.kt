@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.search.github
+package com.mindtravel.reduction.plugin.tool.search.github
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.model.chat.JsonType
-import com.mindtravel.reduction.model.chat.ToolParam
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.api.model.JsonType
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -72,16 +72,16 @@ class PublicRepositoryTool(private val cancellation: CancelSignal, private val h
         }
     }
 
-    override fun executeWithOutcome(argumentsJson: String): com.mindtravel.reduction.core.tool.ToolExecution {
+    override fun executeWithOutcome(argumentsJson: String): com.mindtravel.reduction.runtime.loading.tool.ToolExecution {
         val text = execute(argumentsJson)
         val args = JSONObject(argumentsJson)
         val repo = if (args.isNull("repo")) "" else args.getString("repo").trim()
         val receipts = if (repo.isNotEmpty()) {
             val hash = java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
-            listOf(com.mindtravel.reduction.core.tool.ToolReceipt("source",text.substringBefore('\n'),hash))
+            listOf(com.mindtravel.reduction.runtime.loading.tool.ToolReceipt("source",text.substringBefore('\n'),hash))
         } else text.lineSequence().map { it.substringBefore(' ') }.filter { it.startsWith("https://github.com/") }
-            .map { com.mindtravel.reduction.core.tool.ToolReceipt("search",it) }.toList()
-        return com.mindtravel.reduction.core.tool.ToolExecution(text, receipts = receipts)
+            .map { com.mindtravel.reduction.runtime.loading.tool.ToolReceipt("search",it) }.toList()
+        return com.mindtravel.reduction.runtime.loading.tool.ToolExecution(text, receipts = receipts)
     }
 
     companion object {

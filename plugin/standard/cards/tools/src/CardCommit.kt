@@ -1,12 +1,12 @@
-package com.mindtravel.reduction.card.tools
+package com.mindtravel.reduction.plugin.standard.cards.tools
 
-import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.card.CardDocument
-import com.mindtravel.reduction.runtime.materials.CardId
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
+import com.mindtravel.reduction.runtime.api.materials.CardId
 import org.json.JSONObject
 import java.io.File
-import com.mindtravel.reduction.core.card.CardWriteTarget
+import com.mindtravel.reduction.runtime.api.card.CardWriteTarget
 
 val CardWriteTarget.content: String? get() = source?.let(CardDocument::from)
 

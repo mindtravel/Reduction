@@ -1,16 +1,16 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.host
 
-import com.mindtravel.reduction.app.desktop.ToolPlugins
+import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 
-import com.mindtravel.reduction.card.tools.workspace.desktopPublicPrivacy
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.desktopPublicPrivacy
 
-import com.mindtravel.reduction.workspace.tools.*
+
 
 import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
-import com.mindtravel.reduction.core.model.settings.ModelPlugins
-import com.mindtravel.reduction.core.tool.ChatTool
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.harness.node.PackagedNodeHarness
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.PackagedNodeHarness
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -66,8 +66,8 @@ internal fun verifyCapabilityPackages(root: File) {
     packages.uninstall("ext-wrap")
     check(runCatching { live.execute("""{"text":"late"}""") }.isFailure)
 
-    val store = com.mindtravel.reduction.personal.PersonalStore(com.mindtravel.reduction.core.journal.JdbcLedger(File(root,"shared-packages.sqlite3")))
-    val library = com.mindtravel.reduction.settings.storage.LibrarySettings(store)
+    val store = com.mindtravel.reduction.data.storage.library.PersonalStore(com.mindtravel.reduction.data.storage.JdbcLedger(File(root,"shared-packages.sqlite3")))
+    val library = com.mindtravel.reduction.plugin.standard.settings.LibrarySettings(store)
     val first = CapabilityPackages(File(root,"first")).also { it.bindLibrary(library) }
     val second = CapabilityPackages(File(root,"second")).also { it.bindLibrary(library) }
     fun import(version: Int) = first.manage(JSONObject().put("action",if (version == 1) "install" else "update")

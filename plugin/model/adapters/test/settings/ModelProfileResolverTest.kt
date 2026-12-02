@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.plugin.model.adapters.settings
 
-import com.mindtravel.reduction.core.model.settings.ModelApi
-import com.mindtravel.reduction.core.model.settings.ModelProfileResolver
-import com.mindtravel.reduction.core.model.settings.RoleModelProfile
+import com.mindtravel.reduction.runtime.api.settings.ModelApi
+import com.mindtravel.reduction.runtime.api.settings.ModelProfileResolver
+import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 
 import org.json.JSONArray
 import org.json.JSONObject

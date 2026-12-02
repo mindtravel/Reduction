@@ -1,16 +1,16 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.host
 
-import com.mindtravel.reduction.app.desktop.DesktopSettings
-import com.mindtravel.reduction.app.desktop.DesktopSettingsKey
-import com.mindtravel.reduction.app.desktop.DesktopSettingsMigration
+import com.mindtravel.reduction.app.desktophost.host.DesktopSettings
+import com.mindtravel.reduction.app.desktophost.host.DesktopSettingsKey
+import com.mindtravel.reduction.app.desktophost.host.DesktopSettingsMigration
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.settings.storage.LibrarySettings
-import com.mindtravel.reduction.core.model.settings.ModelApi
-import com.mindtravel.reduction.app.desktop.integrations.writePrivateText
-import com.mindtravel.reduction.personal.PersonalStore
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
+import com.mindtravel.reduction.runtime.api.settings.ModelApi
+import com.mindtravel.reduction.app.desktophost.integrations.writePrivateText
+import com.mindtravel.reduction.data.storage.library.PersonalStore
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
@@ -29,7 +29,7 @@ internal fun verifyDesktopSettingsMigration(temp: File) {
         val session = UUID.randomUUID().toString()
         fun store() = PersonalStore(JdbcLedger(database))
         fun library() = LibrarySettings(store())
-        fun checkpoint(action: String) = com.mindtravel.reduction.app.desktop.LibraryRecovery.main(arrayOf(action, database.path, journal.path, session))
+        fun checkpoint(action: String) = com.mindtravel.reduction.app.desktophost.host.LibraryRecovery.main(arrayOf(action, database.path, journal.path, session))
         fun convert() = DesktopSettingsMigration.convert(config.toPath(), data.toPath(), journal.toPath())
         fun rollback() = DesktopSettingsMigration.rollback(config.toPath(), data.toPath(), journal.toPath())
         fun failure() = runCatching(::convert).isFailure

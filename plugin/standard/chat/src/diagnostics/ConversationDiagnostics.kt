@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.standard.chat.conversation
+package com.mindtravel.reduction.plugin.standard.chat.diagnostics
 
-import com.mindtravel.reduction.logging.adapter.span
+import com.mindtravel.reduction.logging.runtimeadapter.span
 
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
-import com.mindtravel.reduction.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.standard.chat.history.HistoryRepository
-import com.mindtravel.reduction.standard.chat.history.ChatUpload
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
+import com.mindtravel.reduction.plugin.standard.chat.history.ChatUpload
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -121,7 +121,7 @@ internal class ConversationDiagnostics(private val history: HistoryRepository, p
             else root.child("conversation.commit", identities)
         val payload = JSONObject(data.toString())
         if (type in setOf("conversation.reply.persisted", "conversation.delivery.persisted"))
-            payload.put("displayedContentDigest", com.mindtravel.reduction.model.chat.DiagnosticMaterials.digest(payload.getString("content")))
+            payload.put("displayedContentDigest", com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.digest(payload.getString("content")))
                 .put("digestScope", "original_displayed_text")
         return listOf(context.prepare(type, payload, "ok",
             occurredAtUtc = java.time.Instant.ofEpochMilli(occurredAt).toString()))

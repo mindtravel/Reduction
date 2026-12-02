@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.app.desktop.superagent
+package com.mindtravel.reduction.app.desktophost.superagent
 
 import com.mindtravel.reduction.runtime.tool.ToolWorkRecord
-import com.mindtravel.reduction.superagent.app.WorkspaceRuntime
-import com.mindtravel.reduction.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
 import java.io.File
 import org.json.JSONObject
 

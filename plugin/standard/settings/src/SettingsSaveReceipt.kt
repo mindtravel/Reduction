@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.settings.storage
+package com.mindtravel.reduction.plugin.standard.settings
 
-import com.mindtravel.reduction.personal.ModelSettingsException
+import com.mindtravel.reduction.data.storage.library.ModelSettingsException
 import org.json.JSONException
 import org.json.JSONObject
 

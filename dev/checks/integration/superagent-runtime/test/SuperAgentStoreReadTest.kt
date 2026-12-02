@@ -1,9 +1,20 @@
-package com.mindtravel.reduction.superagent.contract
+package com.mindtravel.reduction.checks.superagentruntime
 
-import com.mindtravel.reduction.data.sqlite.JdbcSqliteDatabase
-import com.mindtravel.reduction.superagent.app.*
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.core.Thread as AgentThread
+import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Flow
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Store
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.TimelinePlace
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.TriggerStats
+import com.mindtravel.reduction.plugin.harness.superagent.core.ActorRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.Decision
+import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
+import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
+import com.mindtravel.reduction.plugin.harness.superagent.core.Reason
+import com.mindtravel.reduction.plugin.harness.superagent.core.ThreadRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.TriggerDisposition
+import com.mindtravel.reduction.plugin.harness.superagent.core.Thread as AgentThread
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test

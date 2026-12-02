@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.settings.storage
+package com.mindtravel.reduction.plugin.standard.settings
 
 import org.json.JSONObject
 import java.io.InputStream

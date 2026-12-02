@@ -1,20 +1,50 @@
-package com.mindtravel.reduction.superagent.contract
+package com.mindtravel.reduction.checks.superagentruntime
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.data.sqlite.JdbcSqliteDatabase
-import com.mindtravel.reduction.harness.loop.HarnessTools
-import com.mindtravel.reduction.model.chat.ModelSession
-import com.mindtravel.reduction.superagent.app.*
-import com.mindtravel.reduction.superagent.assistant.AssistantWorkspaceRef
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.executor.*
-import com.mindtravel.reduction.superagent.policy.*
-import com.mindtravel.reduction.superagent.session.*
-import com.mindtravel.reduction.superagent.sources.*
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.EffectKind
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.RuntimeSettings
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.RuntimeSettingsHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionBox
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SettingsConflict
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SettingsInvocation
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SettingsRetryTiming
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntimeConfig
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntimeHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.runtimeSettingsChangedPaths
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.ActorRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.AssessmentReason
+import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
+import com.mindtravel.reduction.plugin.harness.superagent.core.Outcome
+import com.mindtravel.reduction.plugin.harness.superagent.core.ScopeResult
+import com.mindtravel.reduction.plugin.harness.superagent.core.ThreadRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.UserError
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.NativeWorkerBackground
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkspaceDirectories
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.AllowedSender
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.PolicyConfig
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.RoleModel
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SourceInstance
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SourcePolicy
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.policyVersion
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionsHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.Localized
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceKind
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourcePolicySync
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceSetup
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
-import org.junit.Rule
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
@@ -24,7 +54,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** Real Runtime/Engine/Store/SourceRegistry/Effects/NativeSessions; only external native checks and Source I/O are fixtures. */
 class SuperAgentSettingsServiceTest {
-    @get:Rule val folder = TemporaryFolder()
+    @get:org.junit.Rule val folder = TemporaryFolder()
     @Test fun viewAndBlocksExposeTheStoredValuesAndSeparateRevisions(): Unit = fixture().use { h ->
         val view = h.settings.view()
         assertEquals(1L, view.getLong("revision")); assertEquals(0L, view.getJSONObject("executor").getLong("revision"))

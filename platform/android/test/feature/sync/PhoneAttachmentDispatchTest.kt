@@ -1,26 +1,60 @@
-package com.mindtravel.reduction.feature.sync
+package com.mindtravel.reduction.platform.android.feature.sync
 
-import com.mindtravel.reduction.runtime.materials.AttachmentRef
-import com.mindtravel.reduction.runtime.materials.BlobHash
-import com.mindtravel.reduction.runtime.materials.AttachmentId
+import com.mindtravel.reduction.platform.android.sync.PhoneSync
+import com.mindtravel.reduction.platform.android.sync.PhoneWorkspaceControl
+import com.mindtravel.reduction.runtime.api.materials.AttachmentRef
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
+import com.mindtravel.reduction.runtime.api.materials.AttachmentId
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.core.settings.SettingsGateway
-import com.mindtravel.reduction.core.workflow.ChiefAttachment
-import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
-import com.mindtravel.reduction.core.workflow.ASSISTANT_MAIN_CONVERSATION
-import com.mindtravel.reduction.core.workflow.WorkspaceResultRef
-import com.mindtravel.reduction.data.sqlite.JdbcSqliteDatabase
-import com.mindtravel.reduction.standard.chat.history.synchronizeWorkspaceOriginal
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment
+import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef
+import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
+import com.mindtravel.reduction.plugin.standard.chat.history.synchronizeWorkspaceOriginal
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.hardware.pc.*
-import com.mindtravel.reduction.personal.*
-import com.mindtravel.reduction.superagent.app.Store
-import com.mindtravel.reduction.superagent.assistant.*
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.core.Thread as AgentThread
+import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.api.pc.PcInfo
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
+import com.mindtravel.reduction.data.storage.library.MessageId
+import com.mindtravel.reduction.data.storage.library.PersonalMessage
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.sync.SealedPersonalExchange
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Store
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngress
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngressHost
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRef
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRole
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantOriginal
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantSubmission
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantTools
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantToolsBinding
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantToolsHost
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceChoice
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.PersistedAssistantMessage
+import com.mindtravel.reduction.plugin.harness.superagent.core.AssessmentReason
+import com.mindtravel.reduction.plugin.harness.superagent.core.Assessor
+import com.mindtravel.reduction.plugin.harness.superagent.core.Assignment
+import com.mindtravel.reduction.plugin.harness.superagent.core.Candidate
+import com.mindtravel.reduction.plugin.harness.superagent.core.Engine
+import com.mindtravel.reduction.plugin.harness.superagent.core.EngineOptions
+import com.mindtravel.reduction.plugin.harness.superagent.core.Executor
+import com.mindtravel.reduction.plugin.harness.superagent.core.GateResult
+import com.mindtravel.reduction.plugin.harness.superagent.core.Mandate
+import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
+import com.mindtravel.reduction.plugin.harness.superagent.core.Outbox
+import com.mindtravel.reduction.plugin.harness.superagent.core.Outcome
+import com.mindtravel.reduction.plugin.harness.superagent.core.Policy
+import com.mindtravel.reduction.plugin.harness.superagent.core.ScopeResult
+import com.mindtravel.reduction.plugin.harness.superagent.core.SourceScope
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.Thread as AgentThread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -343,7 +377,7 @@ class PhoneAttachmentDispatchTest {
         val origin=f.save(); val tool=f.sendTool(origin)
         f.afterSync={ f.desktopStore.transaction { put(requireNotNull(message(MessageId(origin.messageId))).copy(role="assistant")) } }
         val result=tool.executeWithOutcome(arguments)
-        assertEquals(com.mindtravel.reduction.core.tool.ToolExecution.Status.FAILED,result.status)
+        assertEquals(com.mindtravel.reduction.runtime.loading.tool.ToolExecution.Status.FAILED,result.status)
         assertTrue(f.records.read.recentTriggers().isEmpty())
         trace("host-refused",catalog(f),sync(f),dispatch(f),"FP09" to JSONObject().put("status",result.status.name)
             .put("text",result.text).put("triggers",f.records.read.recentTriggers().size))

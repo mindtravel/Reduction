@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.hardware.web
+package com.mindtravel.reduction.platform.android.web
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -7,7 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.webkit.*
 import androidx.webkit.WebViewAssetLoader
-import com.mindtravel.reduction.model.chat.ChatImage
+import com.mindtravel.reduction.runtime.api.model.ChatImage
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File

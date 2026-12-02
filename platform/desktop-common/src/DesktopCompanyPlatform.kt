@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.platform.desktop
+package com.mindtravel.reduction.platform.desktopcommon
 
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.platform.DesktopPlatform

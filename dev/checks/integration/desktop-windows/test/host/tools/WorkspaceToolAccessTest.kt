@@ -1,42 +1,46 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.host.tools
 
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
-import com.mindtravel.reduction.core.model.settings.ModelApi
-import com.mindtravel.reduction.core.model.settings.RoleModelProfile
-import com.mindtravel.reduction.core.model.settings.RoleModels
+import com.mindtravel.reduction.runtime.api.settings.ModelApi
+import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
+import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
-import com.mindtravel.reduction.runtime.permissions.grants.WorkflowPolicy
-import com.mindtravel.reduction.runtime.permissions.grants.WorkflowRole
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
+import com.mindtravel.reduction.runtime.permissions.WorkflowRole
 
-import com.mindtravel.reduction.workspace.tools.*
-import com.mindtravel.reduction.core.tool.CompanyToolPlugins
-import com.mindtravel.reduction.core.tool.CompanyToolCatalog
 
-import com.mindtravel.reduction.card.tools.CardSources
+import com.mindtravel.reduction.runtime.loading.tool.CompanyToolPlugins
+import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
 
-import com.mindtravel.reduction.legacy.host.LegacyOrderEvidence
-import com.mindtravel.reduction.legacy.host.PersonalMaterials
-import com.mindtravel.reduction.legacy.host.StaffDirectory
-import com.mindtravel.reduction.legacy.host.ChiefTickets
-import com.mindtravel.reduction.app.desktop.openChiefOffice
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 
-import com.mindtravel.reduction.legacy.node.orders.WorkOrders
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.LegacyOrderEvidence
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.PersonalMaterials
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDirectory
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefTickets
+import com.mindtravel.reduction.app.desktophost.host.openChiefOffice
 
-import com.mindtravel.reduction.harness.materials.SelectedPersonalCards
-import com.mindtravel.reduction.core.journal.JdbcLedger
+import com.mindtravel.reduction.plugin.harness.legacy.node.tasks.WorkOrders
+
+import com.mindtravel.reduction.plugin.harness.shared.SelectedPersonalCards
+import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.logging.audit.PersonalLog
-import com.mindtravel.reduction.core.journal.RunLedgerDatabase
-import com.mindtravel.reduction.core.settings.*
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.legacy.core.tools.AgentRuns
-import com.mindtravel.reduction.legacy.core.tools.AgentWorkflow
-import com.mindtravel.reduction.standard.tasks.MemoStore
-import com.mindtravel.reduction.model.chat.*
-import com.mindtravel.reduction.personal.PersonalStore
+import com.mindtravel.reduction.data.storage.RunLedgerDatabase
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRuns
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentWorkflow
+import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.SearchGateway
+import com.mindtravel.reduction.runtime.api.model.SearchResult
+import com.mindtravel.reduction.data.storage.library.PersonalStore
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -229,7 +233,7 @@ object WorkspaceToolAccessProbe {
         val cards = CardRepository(store, folder("card-cache"))
         val materials = PersonalMaterials(folder("materials"), SelectedPersonalCards(store), PersonalLog(folder("log")),
             folder("replays"), MemoStore(store), cards::cardWriteScope)
-        val orders = com.mindtravel.reduction.app.desktop.WorkOrders(File(root, "orders.sqlite3"))
+        val orders = com.mindtravel.reduction.app.desktophost.host.WorkOrders(File(root, "orders.sqlite3"))
         val runs = AgentRuns(RunLedgerDatabase(JdbcLedger(File(root, "runs.sqlite3"))), folder("run-events"))
         val workflow = AgentWorkflow()
         val searchCalls = CopyOnWriteArrayList<JSONObject>()
@@ -302,14 +306,14 @@ object WorkspaceToolAccessProbe {
             override fun registerNativeTools(catalog: CompanyToolCatalog) = Unit
         }
         val chiefRoot = folder("chief")
-        val office = openChiefOffice(chiefRoot, { settings }, gateway, orders, materials, com.mindtravel.reduction.app.desktop.LegacyOrderEvidence(runs, workflow, DesktopRuntime.company),
-            { _,_,_ -> if (scenario == "voice_only_search") null else com.mindtravel.reduction.tool.search.BoundWorkspaceSearchTool(
-                    com.mindtravel.reduction.tool.search.WebSearchTool { query -> search.search("fixture-search-only",query) },"test"){true} }, CardSources(File(root, "card-sources.json")), plugins, listOf(root), { chief ->
+        val office = openChiefOffice(chiefRoot, { settings }, gateway, orders, materials, com.mindtravel.reduction.app.desktophost.host.LegacyOrderEvidence(runs, workflow, DesktopRuntime.company),
+            { _,_,_ -> if (scenario == "voice_only_search") null else com.mindtravel.reduction.plugin.tool.search.BoundWorkspaceSearchTool(
+                    com.mindtravel.reduction.plugin.tool.search.WebSearchTool { query -> search.search("fixture-search-only",query) },"test"){true} }, CardSources(File(root, "card-sources.json")), plugins, listOf(root), { chief ->
                 StaffDirectory(chief, runs, workflow, orders) { settings.agentDirectories }
-            }, { _, _, _, _ -> error("Unexpected card tool construction") }, platform = com.mindtravel.reduction.app.desktop.DesktopRuntime.company, alphaXivKey = { "" })
+            }, { _, _, _, _ -> error("Unexpected card tool construction") }, platform = com.mindtravel.reduction.app.desktophost.host.DesktopRuntime.company, alphaXivKey = { "" })
         val id = office.submit(JSONObject().put("request", UUID.randomUUID().toString()).put("project", "fixture")
             .put("goal", "Report the isolated tool observation").put("files", JSONArray()))
-        val tickets = com.mindtravel.reduction.app.desktop.ChiefTickets(chiefRoot)
+        val tickets = com.mindtravel.reduction.app.desktophost.host.ChiefTickets(chiefRoot)
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
         var ticket: JSONObject
         while (true) {

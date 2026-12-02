@@ -1,8 +1,10 @@
-package com.mindtravel.reduction.hardware.audio
+package com.mindtravel.reduction.platform.android.hardware.audio
 
+import com.mindtravel.reduction.platform.android.audio.ConnectedMicrophones
+import com.mindtravel.reduction.platform.android.audio.WavRecorder
 import android.media.AudioDeviceInfo
-import com.mindtravel.reduction.core.audio.MicrophoneAccess
-import com.mindtravel.reduction.core.audio.PcmInput
+import com.mindtravel.reduction.runtime.api.audio.MicrophoneAccess
+import com.mindtravel.reduction.runtime.api.audio.PcmInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals

@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.logging.adapter
+package com.mindtravel.reduction.logging.runtimeadapter
 
-import com.mindtravel.reduction.diagnostics.DiagnosticContext
-import com.mindtravel.reduction.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.diagnostics.DiagnosticTextCapture
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticCapture
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticRecorder
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticContext
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticTextCapture
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticCapture
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticRecorder
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

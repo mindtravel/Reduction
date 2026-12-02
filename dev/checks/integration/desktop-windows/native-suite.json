@@ -1,6 +1,6 @@
 [
   {
-    "name": "com.mindtravel.reduction.desktop.DesktopPreviewDeepSeekTest",
+    "name": "com.mindtravel.reduction.checks.desktopwindows.host.DesktopPreviewDeepSeekTest",
     "owner": ":dev:checks:integration:desktop-windows",
     "tests": 1,
     "methods": [
@@ -8,7 +8,7 @@
     ]
   },
   {
-    "name": "com.mindtravel.reduction.desktop.DesktopRealtimeCaptureTest",
+    "name": "com.mindtravel.reduction.app.desktophost.DesktopRealtimeCaptureTest",
     "owner": ":app:desktop-host",
     "tests": 1,
     "methods": [
@@ -16,7 +16,7 @@
     ]
   },
   {
-    "name": "com.mindtravel.reduction.desktop.PhoneWorkspaceProtocolTest",
+    "name": "com.mindtravel.reduction.checks.desktopwindows.pairing.PhoneWorkspaceProtocolTest",
     "owner": ":dev:checks:integration:desktop-windows",
     "tests": 10,
     "methods": [
@@ -33,7 +33,7 @@
     ]
   },
   {
-    "name": "com.mindtravel.reduction.desktop.SuperAgentDesktopEntryTest",
+    "name": "com.mindtravel.reduction.checks.desktopwindows.integration.workflow.SuperAgentDesktopEntryTest",
     "owner": ":dev:checks:integration:desktop-windows",
     "tests": 21,
     "methods": [
@@ -61,7 +61,7 @@
     ]
   },
   {
-    "name": "com.mindtravel.reduction.desktop.TaskHarnessSwitchTest",
+    "name": "com.mindtravel.reduction.checks.desktopwindows.integration.workflow.TaskHarnessSwitchTest",
     "owner": ":dev:checks:integration:desktop-windows",
     "tests": 1,
     "methods": [
@@ -69,7 +69,7 @@
     ]
   },
   {
-    "name": "com.mindtravel.reduction.desktop.WindowsPlatformDiscoveryTest",
+    "name": "com.mindtravel.reduction.platform.windows.host.WindowsPlatformDiscoveryTest",
     "owner": ":platform:windows",
     "tests": 1,
     "methods": [
@@ -77,7 +77,7 @@
     ]
   },
   {
-    "name": "com.mindtravel.reduction.desktop.WorkspaceResearchToolsTest",
+    "name": "com.mindtravel.reduction.checks.desktopwindows.host.WorkspaceResearchToolsTest",
     "owner": ":dev:checks:integration:desktop-windows",
     "tests": 1,
     "methods": [
@@ -85,7 +85,7 @@
     ]
   },
   {
-    "name": "com.mindtravel.reduction.desktop.WorkspaceStartupTest",
+    "name": "com.mindtravel.reduction.app.desktophost.WorkspaceStartupTest",
     "owner": ":app:desktop-host",
     "tests": 3,
     "methods": [
@@ -95,7 +95,7 @@
     ]
   },
   {
-    "name": "com.mindtravel.reduction.desktop.WorkspaceToolAccessTest",
+    "name": "com.mindtravel.reduction.checks.desktopwindows.host.tools.WorkspaceToolAccessTest",
     "owner": ":dev:checks:integration:desktop-windows",
     "tests": 6,
     "methods": [

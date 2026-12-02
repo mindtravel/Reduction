@@ -1,15 +1,18 @@
-package com.mindtravel.reduction.feature.chat.data
+package com.mindtravel.reduction.plugin.standard.chat.history
 
-import com.mindtravel.reduction.runtime.materials.AttachmentRef
-import com.mindtravel.reduction.runtime.materials.AttachmentId
+import com.mindtravel.reduction.runtime.api.materials.AttachmentRef
+import com.mindtravel.reduction.runtime.api.materials.AttachmentId
 
-import com.mindtravel.reduction.standard.chat.history.HistoryRepository
-import com.mindtravel.reduction.standard.chat.history.synchronizeWorkspaceOriginal
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
-import com.mindtravel.reduction.personal.*
+
+
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.data.storage.library.LibraryId
+import com.mindtravel.reduction.data.storage.library.MessageId
+import com.mindtravel.reduction.data.storage.library.PersonalMessage
+import com.mindtravel.reduction.data.storage.library.PersonalStore
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*

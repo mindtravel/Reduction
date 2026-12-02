@@ -1,8 +1,9 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.plugin.harness.legacy.host.cards
 
-import com.mindtravel.reduction.core.card.CardWriteTarget
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
+import com.mindtravel.reduction.runtime.api.card.CardWriteTarget
 
-import com.mindtravel.reduction.core.tool.WorkspaceCardLibrary
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardLibrary
 import org.commonmark.node.Heading
 import org.commonmark.node.Paragraph
 import org.commonmark.node.Text

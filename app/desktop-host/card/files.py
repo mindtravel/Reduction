@@ -27,8 +27,8 @@ def export_routes():
     source_layout = root.name == "platform"
     if root.name in ("device", "platform"):
         root = root.parent
-    catalog = root / ("plugin/standard/cards/format/resources/com/mindtravel/reduction/card/export-routes.json"
-                      if source_layout else "shared/card/src/main/resources/com/mindtravel/reduction/card/export-routes.json")
+    catalog = root / ("plugin/standard/cards/format/resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json"
+                      if source_layout else "shared/card/src/main/resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json")
     rows = json.loads(catalog.read_text(encoding="utf-8"))["formats"]
     return {row["id"]: row for row in rows if "windows" in row["hosts"]}
 

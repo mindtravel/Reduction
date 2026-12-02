@@ -15,7 +15,7 @@ from native_junit import discover
 from native_picture import picture_status
 
 HERE = Path(__file__).resolve().parent
-RUNNER = "com.mindtravel.reduction.verification.windows.WindowsNativeSuite"
+RUNNER = "com.mindtravel.reduction.checks.desktopwindows.runner.WindowsNativeSuite"
 MANIFEST = "reduction-source-manifest.txt"
 
 

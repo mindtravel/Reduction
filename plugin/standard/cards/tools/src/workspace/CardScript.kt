@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.card.tools.workspace
+package com.mindtravel.reduction.plugin.standard.cards.tools.workspace
 
 import com.mindtravel.reduction.runtime.platform.CardRuntime
-import com.mindtravel.reduction.card.CardExportRoutes
+import com.mindtravel.reduction.plugin.standard.cards.format.CardExportRoutes
 import org.json.JSONObject
 
 internal class CardScript(private val runtime: CardRuntime) {

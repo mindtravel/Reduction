@@ -1,5 +1,5 @@
 /* Kotlin port of pinned SuperAgent src/core/ports.ts. MIT; see bundled license. */
-package com.mindtravel.reduction.superagent.core
+package com.mindtravel.reduction.plugin.harness.superagent.core
 
 data class GateResult(val admissible: Boolean, val strength: String? = null,
                       val basis: NativeData? = null, val reason: String? = null)

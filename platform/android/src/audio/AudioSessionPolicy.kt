@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.hardware.audio
+package com.mindtravel.reduction.platform.android.audio
 
 /**
  * Pure rules for this app's audio resources.

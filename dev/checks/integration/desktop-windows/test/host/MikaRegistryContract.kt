@@ -1,13 +1,13 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.host
 
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
-import com.mindtravel.reduction.app.desktop.ToolPlugins
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 
-import com.mindtravel.reduction.workspace.tools.*
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceTools
 
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.core.tool.ChatToolProvider
-import com.mindtravel.reduction.runtime.permissions.grants.WorkspaceGrant
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.loading.tool.ChatToolProvider
+import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import org.json.JSONObject
 import java.io.File

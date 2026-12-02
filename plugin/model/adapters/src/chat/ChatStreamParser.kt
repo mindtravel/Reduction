@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.model.adapters.chat
+package com.mindtravel.reduction.plugin.model.adapters.chat
 
-import com.mindtravel.reduction.core.arrayOrEmpty
-import com.mindtravel.reduction.core.objectOrNull
-import com.mindtravel.reduction.core.objects
-import com.mindtravel.reduction.core.stringOrNull
-import com.mindtravel.reduction.model.chat.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.arrayOrEmpty
+import com.mindtravel.reduction.runtime.api.objectOrNull
+import com.mindtravel.reduction.runtime.api.objects
+import com.mindtravel.reduction.runtime.api.stringOrNull
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import org.json.JSONObject
 
 class ChatStreamParser {

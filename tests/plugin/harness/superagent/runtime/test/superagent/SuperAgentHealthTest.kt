@@ -1,6 +1,7 @@
-package com.mindtravel.reduction.superagent.contract
+package com.mindtravel.reduction.plugin.harness.superagent.runtime
 
-import com.mindtravel.reduction.superagent.infra.*
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.Health
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.HealthBoard
 import org.junit.Assert.*
 import org.junit.Test
 

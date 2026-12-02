@@ -1,16 +1,16 @@
 package com.mindtravel.reduction.app.superagent
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.runtime.storage.SqliteDatabase
-import com.mindtravel.reduction.superagent.app.SendResult
-import com.mindtravel.reduction.superagent.assistant.AssistantIngress
-import com.mindtravel.reduction.superagent.assistant.AssistantMessageRef
-import com.mindtravel.reduction.superagent.core.ChannelRef
-import com.mindtravel.reduction.superagent.core.NativeData
-import com.mindtravel.reduction.superagent.core.OutboundMessage
-import com.mindtravel.reduction.superagent.sources.ChannelLink
-import com.mindtravel.reduction.superagent.sources.Localized
-import com.mindtravel.reduction.superagent.sources.SourceChannel
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.storage.SqliteDatabase
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SendResult
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngress
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
+import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.ChannelLink
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.Localized
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceChannel
 import org.json.JSONArray
 import org.json.JSONObject
 import java.math.BigDecimal

@@ -1,29 +1,29 @@
-package com.mindtravel.reduction.feature.sync
+package com.mindtravel.reduction.platform.android.sync
 
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.PairedApiModel
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.standard.chat.conversation.AssistantTurnCapabilities
-import com.mindtravel.reduction.model.chat.ToolSpec
-import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.NetworkException
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
-import com.mindtravel.reduction.model.adapters.chat.DiagnosticModelData
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.NetworkException
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticModelData
 import org.json.JSONArray
-import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
-import com.mindtravel.reduction.core.workflow.ASSISTANT_MAIN_CONVERSATION
-import com.mindtravel.reduction.core.workflow.WorkspaceAssistantProtocol
-import com.mindtravel.reduction.hardware.pc.PcGateway
-import com.mindtravel.reduction.hardware.pc.PcProfile
-import com.mindtravel.reduction.hardware.pc.PcCommandFailed
-import com.mindtravel.reduction.hardware.pc.PcTransportException
-import com.mindtravel.reduction.feature.pc.ui.ComputerAccess
-import com.mindtravel.reduction.runtime.materials.BlobHash
-import com.mindtravel.reduction.personal.PersonalWire
-import com.mindtravel.reduction.personal.SealedPersonalExchange
-import com.mindtravel.reduction.model.chat.ModelTransportResponse
+import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
+import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
+import com.mindtravel.reduction.runtime.api.pc.PcCommandFailed
+import com.mindtravel.reduction.runtime.api.pc.PcTransportException
+import com.mindtravel.reduction.platform.android.pc.ui.ComputerAccess
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
+import com.mindtravel.reduction.data.sync.PersonalWire
+import com.mindtravel.reduction.data.sync.SealedPersonalExchange
+import com.mindtravel.reduction.runtime.api.model.ModelTransportResponse
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.CancellationException
@@ -409,7 +409,7 @@ internal class PhoneWorkspaceControl(
     private fun localLibraryId() = exchange.health().getString("library")
     private fun checkOrigin(origin: ChiefDispatchOrigin, library: String) {
         require(origin.libraryId == library && origin.conversationId == ASSISTANT_MAIN_CONVERSATION) { "原消息不属于当前个人库或会话" }
-        com.mindtravel.reduction.personal.MessageId(origin.messageId)
+        com.mindtravel.reduction.data.storage.library.MessageId(origin.messageId)
     }
     private fun sameOriginal(before: ChiefDispatchOrigin, after: ChiefDispatchOrigin) = before.messageId == after.messageId && before.at == after.at &&
         before.conversationId == after.conversationId && before.attachments == after.attachments
@@ -466,7 +466,7 @@ internal class PhoneWorkspaceControl(
         return response.get("value")
     }
 
-    private fun send(profile:PcProfile, payload:JSONObject, hostKey:String, cancellation:com.mindtravel.reduction.core.CancelSignal?=null,
+    private fun send(profile:PcProfile, payload:JSONObject, hostKey:String, cancellation:com.mindtravel.reduction.runtime.api.CancelSignal?=null,
                      reconnect:Boolean=false, expectedPeer:String?=null):JSONObject? {
         val generation = connectionGeneration(profile)
         if (generation < 0) throw ApiException("电脑连接已停止，请重新连接")

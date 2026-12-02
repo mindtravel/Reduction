@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.platform.android.pc
 
-import com.mindtravel.reduction.hardware.pc.PcProfile
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
 
 import com.jcraft.jsch.HostKey
 import com.jcraft.jsch.JSch
@@ -8,9 +8,9 @@ import com.jcraft.jsch.JSchAlgoNegoFailException
 import com.jcraft.jsch.Session
 import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.UserInfo
-import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.runtime.io.installFrom
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.io.installFrom
 import java.io.File
 import java.security.MessageDigest
 import java.util.Base64

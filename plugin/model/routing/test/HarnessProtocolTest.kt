@@ -1,5 +1,12 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.plugin.model.routing
 
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelContinuation
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.ModelPlan
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolEnforcement
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.runtime.chat.model.ModelSessionGateway
@@ -7,13 +14,13 @@ import com.mindtravel.reduction.runtime.chat.model.modelBinding
 import com.mindtravel.reduction.runtime.chat.model.openModelSession
 import com.mindtravel.reduction.runtime.chat.model.streamBound
 
-import com.mindtravel.reduction.model.routing.HarnessProtocol
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.model.settings.ModelPlugins
-import com.mindtravel.reduction.core.model.settings.ModelApi
-import com.mindtravel.reduction.core.model.settings.RoleModelProfile
-import com.mindtravel.reduction.core.model.settings.RoleModels
+
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
+import com.mindtravel.reduction.runtime.api.settings.ModelApi
+import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
+import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*

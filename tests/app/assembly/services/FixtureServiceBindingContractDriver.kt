@@ -1,36 +1,36 @@
-package com.mindtravel.reduction.services.contract
+package com.mindtravel.reduction.app.assembly.services
 
-import com.mindtravel.reduction.app.assembly.services.ProductionServiceBindings
-import com.mindtravel.reduction.services.ServiceAuditEvent as ProductionAuditEvent
-import com.mindtravel.reduction.services.ServiceAuditSnapshot as ProductionAuditSnapshot
-import com.mindtravel.reduction.services.ServiceBackendReply
-import com.mindtravel.reduction.services.ServiceBindingDraft
-import com.mindtravel.reduction.services.ServiceBindingView
-import com.mindtravel.reduction.services.ServiceBindings
-import com.mindtravel.reduction.services.ServiceCallerContext
-import com.mindtravel.reduction.services.ServiceCapability
-import com.mindtravel.reduction.services.ServiceClock
-import com.mindtravel.reduction.services.ServiceConfigurationChange
-import com.mindtravel.reduction.services.ServiceConfigurationResult
-import com.mindtravel.reduction.services.ServiceConfigurationSnapshot
-import com.mindtravel.reduction.services.ServiceCredentialReadObservation
-import com.mindtravel.reduction.services.ServiceCredentialReadProbe
-import com.mindtravel.reduction.services.ServiceCredentialRequirement
-import com.mindtravel.reduction.services.ServiceEnvironment
-import com.mindtravel.reduction.services.ServiceHostAuthority
-import com.mindtravel.reduction.services.ServiceHostIdentity
-import com.mindtravel.reduction.services.ServiceOutcome as ProductionOutcome
-import com.mindtravel.reduction.services.ServiceOutcomeStatus
-import com.mindtravel.reduction.services.ServicePrincipalKind
-import com.mindtravel.reduction.services.ServiceProviderBackend
-import com.mindtravel.reduction.services.ServiceProviderCall
-import com.mindtravel.reduction.services.ServiceProviderDefinition
-import com.mindtravel.reduction.services.ServiceRequest as ProductionRequest
-import com.mindtravel.reduction.services.ServiceSearchHit
-import com.mindtravel.reduction.services.ServiceSession as ProductionSession
-import com.mindtravel.reduction.services.ServiceToolProbe
-import com.mindtravel.reduction.services.ServiceUserIntentAction
-import com.mindtravel.reduction.services.ServiceUserIntentLease
+
+import com.mindtravel.reduction.runtime.api.services.ServiceAuditEvent as ProductionAuditEvent
+import com.mindtravel.reduction.runtime.api.services.ServiceAuditSnapshot as ProductionAuditSnapshot
+import com.mindtravel.reduction.runtime.api.services.ServiceBackendReply
+import com.mindtravel.reduction.runtime.api.services.ServiceBindingDraft
+import com.mindtravel.reduction.runtime.api.services.ServiceBindingView
+import com.mindtravel.reduction.runtime.api.services.ServiceBindings
+import com.mindtravel.reduction.runtime.api.services.ServiceCallerContext
+import com.mindtravel.reduction.runtime.api.services.ServiceCapability
+import com.mindtravel.reduction.runtime.api.services.ServiceClock
+import com.mindtravel.reduction.runtime.api.services.ServiceConfigurationChange
+import com.mindtravel.reduction.runtime.api.services.ServiceConfigurationResult
+import com.mindtravel.reduction.runtime.api.services.ServiceConfigurationSnapshot
+import com.mindtravel.reduction.runtime.api.services.ServiceCredentialReadObservation
+import com.mindtravel.reduction.runtime.api.services.ServiceCredentialReadProbe
+import com.mindtravel.reduction.runtime.api.services.ServiceCredentialRequirement
+import com.mindtravel.reduction.runtime.api.services.ServiceEnvironment
+import com.mindtravel.reduction.runtime.api.services.ServiceHostAuthority
+import com.mindtravel.reduction.runtime.api.services.ServiceHostIdentity
+import com.mindtravel.reduction.runtime.api.services.ServiceOutcome as ProductionOutcome
+import com.mindtravel.reduction.runtime.api.services.ServiceOutcomeStatus
+import com.mindtravel.reduction.runtime.api.services.ServicePrincipalKind
+import com.mindtravel.reduction.runtime.api.services.ServiceProviderBackend
+import com.mindtravel.reduction.runtime.api.services.ServiceProviderCall
+import com.mindtravel.reduction.runtime.api.services.ServiceProviderDefinition
+import com.mindtravel.reduction.runtime.api.services.ServiceRequest as ProductionRequest
+import com.mindtravel.reduction.runtime.api.services.ServiceSearchHit
+import com.mindtravel.reduction.runtime.api.services.ServiceSession as ProductionSession
+import com.mindtravel.reduction.runtime.api.services.ServiceToolProbe
+import com.mindtravel.reduction.runtime.api.services.ServiceUserIntentAction
+import com.mindtravel.reduction.runtime.api.services.ServiceUserIntentLease
 import java.io.File
 
 /** Test-only ServiceLoader entry. It maps fixture data onto production ports; it holds no policy. */

@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.data.audio
+package com.mindtravel.reduction.data.files.media
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder

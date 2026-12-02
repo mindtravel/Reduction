@@ -1,14 +1,14 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.host
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
-import com.mindtravel.reduction.settings.storage.LibrarySettings
-import com.mindtravel.reduction.core.model.settings.ModelApi
-import com.mindtravel.reduction.runtime.materials.Card
-import com.mindtravel.reduction.runtime.materials.CardId
-import com.mindtravel.reduction.personal.MessageId
-import com.mindtravel.reduction.personal.PersonalMessage
-import com.mindtravel.reduction.personal.PersonalStore
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
+import com.mindtravel.reduction.runtime.api.settings.ModelApi
+import com.mindtravel.reduction.runtime.api.materials.Card
+import com.mindtravel.reduction.runtime.api.materials.CardId
+import com.mindtravel.reduction.data.storage.library.MessageId
+import com.mindtravel.reduction.data.storage.library.PersonalMessage
+import com.mindtravel.reduction.data.storage.library.PersonalStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -16,8 +16,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import com.mindtravel.reduction.app.desktop.DesktopPreviewProfile
-import com.mindtravel.reduction.app.desktop.DesktopSettings
+import com.mindtravel.reduction.app.desktophost.host.DesktopPreviewProfile
+import com.mindtravel.reduction.app.desktophost.host.DesktopSettings
 import java.io.File
 import java.sql.DriverManager
 

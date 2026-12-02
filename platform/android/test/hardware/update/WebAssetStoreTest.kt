@@ -1,5 +1,7 @@
-package com.mindtravel.reduction.hardware.update
+package com.mindtravel.reduction.platform.android.hardware.update
 
+import com.mindtravel.reduction.platform.android.update.WebAssetSnapshot
+import com.mindtravel.reduction.platform.android.update.WebAssetStore
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test

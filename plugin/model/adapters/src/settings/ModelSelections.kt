@@ -1,12 +1,12 @@
-package com.mindtravel.reduction.model.adapters.settings
+package com.mindtravel.reduction.plugin.model.adapters.settings
 
-import com.mindtravel.reduction.core.model.settings.ModelPlugins
-import com.mindtravel.reduction.core.model.settings.ModelProfileResolver
-import com.mindtravel.reduction.core.model.settings.RoleModelProfile
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
+import com.mindtravel.reduction.runtime.api.settings.ModelProfileResolver
+import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 
-import com.mindtravel.reduction.core.services.RoleModelSelector
-import com.mindtravel.reduction.model.chat.ModelPluginOptions
-import com.mindtravel.reduction.model.adapters.chat.validatedCompletionOptions
+import com.mindtravel.reduction.runtime.api.services.RoleModelSelector
+import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
+import com.mindtravel.reduction.plugin.model.adapters.chat.validatedCompletionOptions
 import org.json.JSONArray
 import org.json.JSONObject
 

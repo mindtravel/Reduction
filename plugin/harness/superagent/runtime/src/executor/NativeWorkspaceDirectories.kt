@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.superagent.executor
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.executor
 
-import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.runtime.api.CancelSignal
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.LinkOption

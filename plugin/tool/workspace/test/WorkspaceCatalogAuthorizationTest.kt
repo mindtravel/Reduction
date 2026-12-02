@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.workspace.tools
+package com.mindtravel.reduction.plugin.tool.workspace
 
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.model.chat.ToolSpec
-import com.mindtravel.reduction.runtime.permissions.grants.WorkspaceGrant
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test

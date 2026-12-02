@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.model.adapters.chat
+package com.mindtravel.reduction.plugin.model.adapters.chat
 
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import org.json.JSONArray
-import com.mindtravel.reduction.core.CanonicalJson
+import com.mindtravel.reduction.runtime.api.CanonicalJson
 import org.json.JSONObject
 import java.util.Base64
 

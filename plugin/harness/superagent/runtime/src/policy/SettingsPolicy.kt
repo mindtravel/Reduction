@@ -1,9 +1,21 @@
 /* Kotlin port of pinned SuperAgent src/policy.ts, commit 8c32a9dc5d72c033816c6a8110b37f40cf94fba4.
  * MIT, Copyright (c) 2026 DeepSeek Harness Team; see bundled license. */
-package com.mindtravel.reduction.superagent.policy
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.policy
 
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.core.Thread as AgentThread
+import com.mindtravel.reduction.plugin.harness.superagent.core.ActorRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.AssessmentReason
+import com.mindtravel.reduction.plugin.harness.superagent.core.GateResult
+import com.mindtravel.reduction.plugin.harness.superagent.core.Mandate
+import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
+import com.mindtravel.reduction.plugin.harness.superagent.core.Outcome
+import com.mindtravel.reduction.plugin.harness.superagent.core.Policy
+import com.mindtravel.reduction.plugin.harness.superagent.core.Reason
+import com.mindtravel.reduction.plugin.harness.superagent.core.SourceScope
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.core.record
+import com.mindtravel.reduction.plugin.harness.superagent.core.Thread as AgentThread
 import java.util.Locale
 
 const val POLICY_REVISION="mandate-v3"

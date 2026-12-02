@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.cards.privacy
+package com.mindtravel.reduction.plugin.standard.cards.privacy
 
-import com.mindtravel.reduction.card.privacy.CardPrivacy
-import com.mindtravel.reduction.card.CardResourceAddress
-import com.mindtravel.reduction.card.privacy.CardPrivacyAttachments
-import com.mindtravel.reduction.card.privacy.CardPrivacyClipboard
-import com.mindtravel.reduction.cards.privacy.authoredAttachmentAddresses
-import com.mindtravel.reduction.card.CardDocument
+import com.mindtravel.reduction.plugin.standard.cards.format.privacy.CardPrivacy
+import com.mindtravel.reduction.plugin.standard.cards.format.CardResourceAddress
+import com.mindtravel.reduction.plugin.standard.cards.format.privacy.CardPrivacyAttachments
+import com.mindtravel.reduction.plugin.standard.cards.format.privacy.CardPrivacyClipboard
+
+import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
 import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.Jsoup
@@ -96,7 +96,7 @@ class PublicCardPrivacy(
         val id = profile()
         val extension = packages?.active("public-card")?.takeIf { it.id == id }
         val observed=extension?.let { com.mindtravel.reduction.runtime.loading.settings.PluginDiagnostics.runtime(
-            com.mindtravel.reduction.diagnostics.DiagnosticLog.current,it.id,it.epoch,"public_card_projection",scope="privacy_projection") }
+            com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current,it.id,it.epoch,"public_card_projection",scope="privacy_projection") }
         try {
         val projection = if (extension == null) profiles.getValue(id).getString("projection") else "remove-marked"
         fun redact(source: String): String {

@@ -1,14 +1,15 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.settings.storage.LibrarySettings
-import com.mindtravel.reduction.core.model.settings.RoleModels
-import com.mindtravel.reduction.core.model.settings.RoleModelProfile
-import com.mindtravel.reduction.app.desktop.integrations.writePrivateText
-import com.mindtravel.reduction.personal.PersonalStore
-import com.mindtravel.reduction.personal.lifecycleRevision
+
+import com.mindtravel.reduction.app.desktophost.main
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
+import com.mindtravel.reduction.runtime.api.settings.RoleModels
+import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
+import com.mindtravel.reduction.app.desktophost.integrations.writePrivateText
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.storage.library.lifecycleRevision
 import org.json.JSONObject
 import org.sqlite.SQLiteConnection
 import java.nio.channels.FileChannel

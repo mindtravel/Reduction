@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.host.tools
 
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.model.chat.ToolParam
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 
 internal class AskUserTool(private val ask: (String, List<String>) -> Unit) : ChatTool {

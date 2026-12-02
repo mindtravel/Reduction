@@ -2,12 +2,12 @@
  * Native session persistence adapter for pinned SuperAgent app/delivery.ts.
  * Domain state stays in Store; this database replaces the DSH session inbox/history.
  */
-package com.mindtravel.reduction.superagent.app
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.app
 
-import com.mindtravel.reduction.runtime.storage.SqliteDatabase
-import com.mindtravel.reduction.superagent.core.key
-import com.mindtravel.reduction.superagent.core.jsonText
-import com.mindtravel.reduction.superagent.core.wellFormedJson
+import com.mindtravel.reduction.runtime.api.storage.SqliteDatabase
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.core.jsonText
+import com.mindtravel.reduction.plugin.harness.superagent.core.wellFormedJson
 import org.json.JSONObject
 
 enum class SessionBox { nextTurn, nextStep, history }

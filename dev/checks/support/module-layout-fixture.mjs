@@ -31,9 +31,9 @@ export function writeLayoutControl(root) {
     'package fixture.host\nimport fixture.company.TaskAnswerDelivery as Delivery\n' +
     'class Desktop(orders: Orders) { private val answers = Delivery(orders)\n fun resume() = answers.resume()\n}');
   put('plugin/standard/cards/src/model/PdfTranslation.kt',
-    'package com.mindtravel.reduction.feature.cards.model\nclass PdfTranslation { fun translate(text: String) = text.trim() }');
+    'package com.mindtravel.reduction.plugin.standard.cards.model\nclass PdfTranslation { fun translate(text: String) = text.trim() }');
   put('plugin/standard/cards/src/model/CardConflictReview.kt',
-    'package com.mindtravel.reduction.feature.cards.model\nfun reviewCardConflict(text: String) = text.trim()');
+    'package com.mindtravel.reduction.plugin.standard.cards.model\nfun reviewCardConflict(text: String) = text.trim()');
   const runtimeChat = {
     'chat/ChatSession.kt': 'class ChatSession { fun run() = Unit }',
     'chat/ChatEngine.kt': 'interface ChatEngine { fun run() }',
@@ -48,7 +48,7 @@ export function writeLayoutControl(root) {
     put('runtime/chat/src/' + name, 'package com.mindtravel.reduction.runtime.chat' + scope + '\n' + body);
   }
   put('runtime/lifecycle/src/loop/ToolCallAccumulator.kt',
-    'package com.mindtravel.reduction.harness.loop\nclass ToolCallAccumulator { fun append(text: String) = text }');
+    'package com.mindtravel.reduction.runtime.lifecycle.loop\nclass ToolCallAccumulator { fun append(text: String) = text }');
   put('runtime/chat/build.gradle.kts', 'plugins { kotlin("jvm") }\ndependencies { api(project(":runtime:api")) }');
   put('plugin/harness/legacy/host/build.gradle.kts', 'plugins { kotlin("jvm") }\ndependencies { api(project(":runtime:api")) }');
   put('app/assembly/build.gradle.kts', 'plugins { kotlin("jvm") }\ndependencies { api(project(":runtime:api")) }');
@@ -56,7 +56,7 @@ export function writeLayoutControl(root) {
     ' sourceSets.named("main") { kotlin.setSrcDirs(listOf("storage/src", "files/src", "sync/src")) }\n}');
   for (const name of ['storage', 'files', 'sync']) put('data/' + name + '/src/Entry.kt',
     'package fixture.' + name + '\nclass Entry { fun value() = 1 }');
-  put('plugin/standard/voice/src/Speech.kt', 'package com.mindtravel.reduction.standard.voice\nclass SpeechController { fun speak(text: String) = Unit }');
+  put('plugin/standard/voice/src/Speech.kt', 'package com.mindtravel.reduction.plugin.standard.voice\nclass SpeechController { fun speak(text: String) = Unit }');
   put('plugin/standard/ui/src/View.kt', 'package fixture.ui\nclass View { fun show() = Unit }');
   return root;
 }

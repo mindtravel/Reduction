@@ -1,13 +1,13 @@
-package com.mindtravel.reduction.feature.article
+package com.mindtravel.reduction.checks.application.feature.article
 
-import com.mindtravel.reduction.cards.privacy.PublicCardPrivacy
+import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
 
-import com.mindtravel.reduction.card.CardArchive
-import com.mindtravel.reduction.cards.privacy.attachmentsForExport
-import com.mindtravel.reduction.cards.privacy.publicExportSnapshot
-import com.mindtravel.reduction.runtime.materials.AttachmentId
-import com.mindtravel.reduction.runtime.materials.AttachmentRef
-import com.mindtravel.reduction.runtime.materials.BlobHash
+import com.mindtravel.reduction.plugin.standard.cards.format.CardArchive
+import com.mindtravel.reduction.plugin.standard.cards.privacy.attachmentsForExport
+import com.mindtravel.reduction.plugin.standard.cards.privacy.publicExportSnapshot
+import com.mindtravel.reduction.runtime.api.materials.AttachmentId
+import com.mindtravel.reduction.runtime.api.materials.AttachmentRef
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
 import org.json.JSONObject
 import org.jsoup.Jsoup
 import org.junit.Assert.*
@@ -150,7 +150,7 @@ class PublicCardPrivacyContainerTest {
     }
 
     @Test fun publicSnapshotExcludesOtherIdsAndDraftsWithTheSamePrivateOriginalBytes() {
-        val cards = com.mindtravel.reduction.feature.chat.data.testCards(temporary.newFolder())
+        val cards = com.mindtravel.reduction.checks.application.feature.chat.data.testCards(temporary.newFolder())
         val id = cards.create("隐私别名", "<p>initial</p>").value
         val privateBytes = "PRIVATE_ORIGINAL_SAME_BYTES".toByteArray()
         val a = cards.attach(id, "private.txt", "text/plain", privateBytes.inputStream())

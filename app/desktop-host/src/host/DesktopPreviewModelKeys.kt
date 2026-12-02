@@ -1,8 +1,9 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.core.model.settings.ModelApi
-import com.mindtravel.reduction.core.model.settings.RoleModelProfile
-import com.mindtravel.reduction.core.model.settings.RoleModels
+import com.mindtravel.reduction.app.desktophost.main
+import com.mindtravel.reduction.runtime.api.settings.ModelApi
+import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
+import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import org.json.JSONObject
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS

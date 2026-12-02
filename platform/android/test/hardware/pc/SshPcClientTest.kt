@@ -1,5 +1,10 @@
-package com.mindtravel.reduction.hardware.pc
+package com.mindtravel.reduction.platform.android.hardware.pc
 
+import com.mindtravel.reduction.runtime.api.pc.PcCommandFailed
+import com.mindtravel.reduction.runtime.api.pc.PcCommandResult
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
+import com.mindtravel.reduction.runtime.api.pc.PcTransportException
+import com.mindtravel.reduction.runtime.api.pc.PcTransportPhase
 import com.mindtravel.reduction.platform.android.pc.HostPins
 import com.mindtravel.reduction.platform.android.pc.PinnedHostKeyRepository
 import com.mindtravel.reduction.platform.android.pc.SshPcClient
@@ -7,7 +12,7 @@ import com.mindtravel.reduction.platform.android.pc.SshPcClient
 import com.jcraft.jsch.ChannelExec
 import com.jcraft.jsch.ControlledSession
 import com.jcraft.jsch.Session
-import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.runtime.api.CancelSignal
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.AfterClass

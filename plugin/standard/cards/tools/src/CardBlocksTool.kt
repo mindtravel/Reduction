@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.card.tools
+package com.mindtravel.reduction.plugin.standard.cards.tools
 
-import com.mindtravel.reduction.core.card.CardWriteTarget
+import com.mindtravel.reduction.runtime.api.card.CardWriteTarget
 
-import com.mindtravel.reduction.card.CardComponents
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.card.CardDocument
-import com.mindtravel.reduction.personal.lifecycleRevision
+import com.mindtravel.reduction.plugin.standard.cards.format.CardComponents
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
+import com.mindtravel.reduction.data.storage.library.lifecycleRevision
 import org.json.JSONObject
 
 /** Internal adapter. The registered card tool owns its single public schema and authorization. */
@@ -64,8 +64,8 @@ internal class CardBlocksTool(private val cards: CardRepository) {
             visit(change, 0)
             request.put("files", files)
         }
-        val result = try { CardComponents.apply(request) } catch (e:com.mindtravel.reduction.card.CardTableProblem) {
-            throw com.mindtravel.reduction.core.tool.ToolProblem(e.code, e.message.orEmpty())
+        val result = try { CardComponents.apply(request) } catch (e:com.mindtravel.reduction.plugin.standard.cards.format.CardTableProblem) {
+            throw com.mindtravel.reduction.runtime.loading.tool.ToolProblem(e.code, e.message.orEmpty())
         }
         val output = result.remove("source") as String
         if (result.optString("status") == "already_in_place" && cards.document(card) == output)

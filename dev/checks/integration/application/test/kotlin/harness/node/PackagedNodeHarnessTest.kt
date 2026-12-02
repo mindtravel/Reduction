@@ -1,14 +1,17 @@
-package com.mindtravel.reduction.harness.node
+package com.mindtravel.reduction.checks.application.harness.node
 
-import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.NodeReview
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.PackagedNodeHarness
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.WorkspaceNodeAttempt
+import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
-import com.mindtravel.reduction.core.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.model.chat.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
-import com.mindtravel.reduction.model.chat.ChatStreamEvent
-import com.mindtravel.reduction.model.chat.Role
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*

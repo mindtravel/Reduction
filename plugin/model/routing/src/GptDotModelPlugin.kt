@@ -1,15 +1,19 @@
-package com.mindtravel.reduction.model.routing
+package com.mindtravel.reduction.plugin.model.routing
 
-import com.mindtravel.reduction.model.adapters.chat.GptDotModelSession
+import com.mindtravel.reduction.plugin.model.adapters.chat.GptDotModelSession
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.runtime.chat.model.ToolLifetime
 import com.mindtravel.reduction.runtime.chat.model.modelBinding
 import com.mindtravel.reduction.runtime.chat.model.openModelSession
 
-import com.mindtravel.reduction.model.chat.*
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.ModelStreamingTransport
+import com.mindtravel.reduction.runtime.api.model.ModelTransport
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 
 internal class GptDotModelPlugin(send: ModelTransport,
     private val streamResponse: ModelStreamingTransport? = null

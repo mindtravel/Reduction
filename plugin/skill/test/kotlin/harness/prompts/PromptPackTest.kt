@@ -1,5 +1,9 @@
-package com.mindtravel.reduction.harness.prompts
+package com.mindtravel.reduction.plugin.skill.harness.prompts
 
+import com.mindtravel.reduction.plugin.skill.PromptKind
+import com.mindtravel.reduction.plugin.skill.PromptPack
+import com.mindtravel.reduction.plugin.skill.PromptResource
+import com.mindtravel.reduction.plugin.skill.PromptRole
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith

@@ -1,13 +1,16 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.plugin.harness.legacy.host.workspace
 
+import com.mindtravel.reduction.plugin.harness.legacy.host.cards.CardDeliveries
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDeliveries
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSourcePages
 import com.mindtravel.reduction.runtime.workspace.objects
 
-import com.mindtravel.reduction.core.tool.WorkspaceCardAuthorization
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardAuthorization
 
-import com.mindtravel.reduction.legacy.node.delivery.ArtifactVerifier
-import com.mindtravel.reduction.harness.materials.WorkspaceCardExchange
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.ArtifactVerifier
+import com.mindtravel.reduction.plugin.harness.shared.WorkspaceCardExchange
 import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.Jsoup
@@ -25,8 +28,8 @@ class WorkspaceArtifactAccess(root: File, private val policy: WorkspaceCardAutho
     private fun requireAuthority() {
         try { checkAuthority() }
         catch (e: CancellationException) { throw e }
-        catch (_: IllegalStateException) { throw com.mindtravel.reduction.core.tool.ToolProblem("permission","工作区授权已变化") }
-        catch (_: IllegalArgumentException) { throw com.mindtravel.reduction.core.tool.ToolProblem("permission","工作区绑定已变化") }
+        catch (_: IllegalStateException) { throw com.mindtravel.reduction.runtime.loading.tool.ToolProblem("permission","工作区授权已变化") }
+        catch (_: IllegalArgumentException) { throw com.mindtravel.reduction.runtime.loading.tool.ToolProblem("permission","工作区绑定已变化") }
     }
 
     fun assess(ticket: JSONObject, folder: File, calls: JSONArray, node: String, item: JSONObject, rule: JSONObject): Assessment {
@@ -85,7 +88,7 @@ class WorkspaceArtifactAccess(root: File, private val policy: WorkspaceCardAutho
             return result
         } catch (e: CancellationException) {
             throw e
-        } catch (e: com.mindtravel.reduction.core.tool.ToolProblem) {
+        } catch (e: com.mindtravel.reduction.runtime.loading.tool.ToolProblem) {
             return Assessment(reason = "无法在当前工作区授权下读取 $subject", retryable = e.code != "permission")
         } catch (_: java.nio.file.NoSuchFileException) {
             return Assessment(reason = "缺少产物 $subject")

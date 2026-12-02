@@ -62,7 +62,7 @@ tasks.test {
     inputs.files(rootProject.file("dev/checks/integration/application/card-export-commit.mjs"),
         rootProject.file("plugin/standard/cards/format/export-commit.md"), rootProject.file("dev/checks/integration/card-copy-native.mjs"),
         rootProject.file("docs/plugin/standard/cards/format/copy-selection.md"))
-    inputs.file(rootProject.file("plugin/standard/cards/format/test/resources/com/mindtravel/reduction/card/resource-address-cases.json"))
+    inputs.file(rootProject.file("plugin/standard/cards/format/test/resources/com/mindtravel/reduction/plugin/standard/cards/format/resource-address-cases.json"))
     inputs.files(rootProject.file("docs/plugin/model/model-harness-boundary.md"),
         rootProject.file("dev/checks/plugin/model/model-combinations.mjs"))
     outputs.file(layout.buildDirectory.file("reports/model-combinations/observed.json"))

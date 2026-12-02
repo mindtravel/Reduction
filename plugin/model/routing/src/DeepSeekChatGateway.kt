@@ -1,17 +1,19 @@
-package com.mindtravel.reduction.model.routing
+package com.mindtravel.reduction.plugin.model.routing
 
-import com.mindtravel.reduction.model.adapters.chat.ChatStreamParser
-import com.mindtravel.reduction.model.adapters.chat.DeepSeekModelSession
-import com.mindtravel.reduction.model.adapters.chat.validatedCompletionOptions
+import com.mindtravel.reduction.plugin.model.adapters.chat.ChatStreamParser
+import com.mindtravel.reduction.plugin.model.adapters.chat.DeepSeekModelSession
+import com.mindtravel.reduction.plugin.model.adapters.chat.validatedCompletionOptions
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.runtime.chat.model.ModelSessionGateway
 import com.mindtravel.reduction.runtime.chat.model.modelBinding
 import com.mindtravel.reduction.runtime.chat.model.openModelSession
 import com.mindtravel.reduction.runtime.chat.model.streamBound
 
-import com.mindtravel.reduction.model.chat.*
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
+import com.mindtravel.reduction.runtime.api.model.ModelSession
 
-import com.mindtravel.reduction.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
 import org.json.JSONObject
 
 /** Binds a chat request to the DeepSeek wire session. */

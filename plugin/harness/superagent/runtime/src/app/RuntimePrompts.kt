@@ -1,16 +1,16 @@
 /* Port of pinned SuperAgent app/{prompts,context,skill-files,versions}.ts. MIT; see resources/superagent/upstream/LICENSE. */
-package com.mindtravel.reduction.superagent.app
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.app
 
-import com.mindtravel.reduction.superagent.core.NativeData
-import com.mindtravel.reduction.superagent.core.UserError
-import com.mindtravel.reduction.superagent.core.instantTime
-import com.mindtravel.reduction.superagent.core.key
-import com.mindtravel.reduction.superagent.infra.JS_SPACE
-import com.mindtravel.reduction.superagent.infra.jsTrim
-import com.mindtravel.reduction.superagent.policy.PolicyJson
-import com.mindtravel.reduction.superagent.policy.SuperAgentSettings
-import com.mindtravel.reduction.superagent.policy.policyVersion
-import com.mindtravel.reduction.superagent.sources.Localized
+import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
+import com.mindtravel.reduction.plugin.harness.superagent.core.UserError
+import com.mindtravel.reduction.plugin.harness.superagent.core.instantTime
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.JS_SPACE
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.jsTrim
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.PolicyJson
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.policyVersion
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.Localized
 import org.json.JSONObject
 import org.json.JSONArray
 import java.time.Instant

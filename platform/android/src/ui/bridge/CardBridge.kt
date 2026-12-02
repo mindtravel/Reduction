@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.ui.bridge
+package com.mindtravel.reduction.platform.android.ui.bridge
 
 import com.mindtravel.reduction.logging.audit.PersonalLog
-import com.mindtravel.reduction.cards.library.attachFile
-import com.mindtravel.reduction.cards.export.ArticleBuilder
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.ui.overlay.CardOverlay
+import com.mindtravel.reduction.plugin.standard.cards.attachFile
+import com.mindtravel.reduction.plugin.standard.cards.export.ArticleBuilder
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.platform.android.ui.overlay.CardOverlay
 
 class CardBridge(
     private val cards: CardRepository,

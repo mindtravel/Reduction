@@ -66,7 +66,7 @@ function Start-InstalledReduction {
         if ($java -ne (Join-Path (Split-Path -Parent $lib) 'java/bin/java.exe')) { throw 'Java belongs to another release.' }
         Assert-InstalledFiles $InstallDir $config
     }
-    $class = 'com.mindtravel.reduction.app.desktop.DesktopEntryKt'
+    $class = 'com.mindtravel.reduction.app.desktophost.DesktopEntryKt'
     if ($runtimeData -notmatch '^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)') {
         throw 'REDUCTION_DATA_DIR requires an absolute path.'
     }

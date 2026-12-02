@@ -1,23 +1,23 @@
 package com.mindtravel.reduction.runtime.chat.model
 
-import com.mindtravel.reduction.model.chat.ChatStreamEvent
-import com.mindtravel.reduction.model.chat.ModelContinuation
-import com.mindtravel.reduction.model.chat.ModelFailure
-import com.mindtravel.reduction.model.chat.ModelFailureKind
-import com.mindtravel.reduction.model.chat.ModelInput
-import com.mindtravel.reduction.model.chat.ModelPlan
-import com.mindtravel.reduction.model.chat.ModelSession
-import com.mindtravel.reduction.model.chat.ToolArguments
-import com.mindtravel.reduction.model.chat.ToolCall
-import com.mindtravel.reduction.model.chat.ToolEnforcement
-import com.mindtravel.reduction.model.chat.ToolRequirement
-import com.mindtravel.reduction.model.chat.ToolSpec
-import com.mindtravel.reduction.model.chat.readModelContinuation
-import com.mindtravel.reduction.model.chat.validateModelCalls
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelContinuation
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.ModelPlan
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.ToolArguments
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.model.ToolEnforcement
+import com.mindtravel.reduction.runtime.api.model.ToolRequirement
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.api.model.readModelContinuation
+import com.mindtravel.reduction.runtime.api.model.validateModelCalls
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.model.settings.RoleModelProfile
-import com.mindtravel.reduction.core.model.settings.RoleModels
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
+import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -28,7 +28,7 @@ enum class PairedModelRole(val wire: String) {
 
 /** The phone forwards opaque continuation envelopes; the desktop owns credentials and provider rules. */
 data class PairedApiModel(val role: PairedModelRole, val plugin: String, val model: String) {
-    fun gateway(exchange: (ByteArray, CancelSignal, com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan?, (String) -> Unit) -> String): ChatGateway =
+    fun gateway(exchange: (ByteArray, CancelSignal, com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?, (String) -> Unit) -> String): ChatGateway =
         object : ModelSessionGateway {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = streamBound(request, onEvent)
             override fun openModelSession(request: ChatRequest): ModelSession {

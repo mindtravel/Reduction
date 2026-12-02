@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.feature.voice
+package com.mindtravel.reduction.platform.android.voice
 
-import com.mindtravel.reduction.standard.voice.Cue
+import com.mindtravel.reduction.plugin.standard.voice.Cue
 
-import com.mindtravel.reduction.diagnostics.Logs
-import com.mindtravel.reduction.hardware.audio.AudioQueue
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.platform.android.audio.AudioQueue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay

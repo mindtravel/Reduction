@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.search.github
+package com.mindtravel.reduction.plugin.tool.search.github
 
-import com.mindtravel.reduction.core.text.TextPages
+import com.mindtravel.reduction.runtime.api.text.TextPages
 
-import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.runtime.api.CancelSignal
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient

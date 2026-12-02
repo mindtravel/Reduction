@@ -1,9 +1,9 @@
 /* Port of pinned SuperAgent app/outbox.ts. MIT; see bundled license. */
-package com.mindtravel.reduction.superagent.app
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.app
 
-import com.mindtravel.reduction.superagent.core.ChannelRef
-import com.mindtravel.reduction.superagent.core.OutboundMessage
-import com.mindtravel.reduction.superagent.core.Outbox as OutboxPort
+import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
+import com.mindtravel.reduction.plugin.harness.superagent.core.Outbox as OutboxPort
 import org.json.JSONObject
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage

@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.ui.overlay
+package com.mindtravel.reduction.platform.android.ui.overlay
 
-import com.mindtravel.reduction.core.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.events.NativeEvent
 
 import android.animation.ValueAnimator
 import androidx.core.view.doOnPreDraw
@@ -41,9 +41,9 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import com.mindtravel.reduction.diagnostics.Logs
-import com.mindtravel.reduction.core.events.EventSink
-import com.mindtravel.reduction.settings.storage.InstalledSkins.PetAppearance
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.plugin.standard.settings.InstalledSkins.PetAppearance
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin

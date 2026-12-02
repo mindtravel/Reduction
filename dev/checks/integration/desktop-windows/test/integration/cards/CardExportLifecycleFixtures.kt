@@ -1,22 +1,22 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.cards
 
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
-import com.mindtravel.reduction.cards.testing.testCards
-import com.mindtravel.reduction.card.tools.workspace.WorkspaceCardPolicy
-import com.mindtravel.reduction.card.tools.workspace.CardFiles
-import com.mindtravel.reduction.card.tools.workspace.desktopPublicPrivacy
+import com.mindtravel.reduction.plugin.standard.cards.testCards
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceCardPolicy
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.desktopPublicPrivacy
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.card.tools.CardCommit
-import com.mindtravel.reduction.card.tools.CardSources
 
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.runtime.permissions.grants.WorkspaceGrant
-import com.mindtravel.reduction.cards.privacy.PublicCardPrivacy
-import com.mindtravel.reduction.cards.privacy.publicExportSnapshot
-import com.mindtravel.reduction.card.CardComponentBridge
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardCommit
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
+
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
+import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
+import com.mindtravel.reduction.plugin.standard.cards.privacy.publicExportSnapshot
+import com.mindtravel.reduction.plugin.standard.cards.format.CardComponentBridge
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

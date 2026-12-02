@@ -1,5 +1,5 @@
 /* Kotlin port of pinned SuperAgent src/core/memory.ts. MIT; see bundled license. */
-package com.mindtravel.reduction.superagent.core
+package com.mindtravel.reduction.plugin.harness.superagent.core
 
 import org.json.JSONObject
 

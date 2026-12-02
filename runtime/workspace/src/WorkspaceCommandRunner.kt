@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.runtime.workspace
 
-import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.runtime.api.CancelSignal
 import org.json.JSONObject
 
 fun interface WorkspaceCommandRunner {

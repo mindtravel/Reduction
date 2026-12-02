@@ -1,10 +1,10 @@
 /* Kotlin port of pinned SuperAgent app/passes.ts. MIT; see bundled license. */
-package com.mindtravel.reduction.superagent.app
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.app
 
-import com.mindtravel.reduction.superagent.core.Trigger
-import com.mindtravel.reduction.superagent.core.instantTime
-import com.mindtravel.reduction.superagent.infra.Health
-import com.mindtravel.reduction.superagent.infra.HealthEntry
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.instantTime
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.Health
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.HealthEntry
 import java.time.Instant
 import java.util.concurrent.*
 

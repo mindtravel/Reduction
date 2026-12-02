@@ -1,5 +1,6 @@
-package com.mindtravel.reduction.hardware.pc
+package com.mindtravel.reduction.platform.android.hardware.pc
 
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import com.mindtravel.reduction.platform.android.pc.HostPins
 import com.mindtravel.reduction.platform.android.pc.PinnedHostKeyRepository
 import com.mindtravel.reduction.platform.android.pc.verifySshSession
@@ -9,7 +10,7 @@ import com.jcraft.jsch.ControlledSession
 import com.jcraft.jsch.ChannelExec
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
-import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.runtime.api.CancelSignal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows

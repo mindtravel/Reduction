@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.card.tools.workspace
+package com.mindtravel.reduction.plugin.standard.cards.tools.workspace
 
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.core.tool.ToolReceipt
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.loading.tool.ToolReceipt
 import org.json.JSONObject
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
@@ -40,7 +40,7 @@ class GitHubFeedbackCard private constructor(
         private const val BEGIN = "<!-- reduction-github:begin -->"
         private const val END = "<!-- reduction-github:end -->"
         private val STAMP = Regex("^<!-- sha256:([0-9a-f]{64}) -->")
-        private fun digest(text: String) = com.mindtravel.reduction.core.CanonicalJson.digest(text.toByteArray(Charsets.UTF_8))
+        private fun digest(text: String) = com.mindtravel.reduction.runtime.api.CanonicalJson.digest(text.toByteArray(Charsets.UTF_8))
 
         fun read(repo: String, query: (JSONObject) -> ToolExecution): GitHubFeedbackCard {
             val doc = Document.createShell("").apply { outputSettings().prettyPrint(false) }

@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.standard.chat.model
+package com.mindtravel.reduction.plugin.standard.chat.model
 
 /**
  * Decides when a low battery is worth a sentence. Each device is mentioned once as it

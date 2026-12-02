@@ -1,8 +1,11 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.checks.desktopwindows.legacy.chief
 
-import com.mindtravel.reduction.logging.adapter.span
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefNotificationTarget
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.WorkspaceActor
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
+import com.mindtravel.reduction.logging.runtimeadapter.span
 
-import com.mindtravel.reduction.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -214,7 +217,7 @@ class ChiefCancellationNotificationTest {
         val trace = UUID.randomUUID().toString()
         val target = ChiefNotificationTarget("desktop", "fixture-turn", trace, 1)
         private val office = File(root, "office")
-        var store = com.mindtravel.reduction.app.desktop.ChiefTickets(office, diagnostics = { log })
+        var store = com.mindtravel.reduction.app.desktophost.host.ChiefTickets(office, diagnostics = { log })
         val ready = mutableListOf<JSONArray>()
         val ticket = store.submit(trace, "isolated cancellation notification", JSONObject()
             .put("project", project).put("root", workspace).put("goal", "isolated cancellation notification")
@@ -224,7 +227,7 @@ class ChiefCancellationNotificationTest {
         private fun attachCallback() { store.onNotificationReady = { ready.add(pending()) } }
         fun reopen() {
             store.onNotificationReady = null
-            store = com.mindtravel.reduction.app.desktop.ChiefTickets(office, diagnostics = { log })
+            store = com.mindtravel.reduction.app.desktophost.host.ChiefTickets(office, diagnostics = { log })
             attachCallback()
         }
         fun pending() = store.pendingNotifications(target.source, bindings())

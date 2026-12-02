@@ -11,10 +11,10 @@ const project = repositoryRoot(import.meta.url);
 const pkg = 'com.mindtravel.reduction.feature.chat.model.tools';
 const contracts = {
   'the Assistant card round follows the documented success and denial paths through the visible reply': [
-    'com.mindtravel.reduction.feature.chat.ui.ConversationHistoryTest.cardBodyReachesOnlyTheNextAssistantRequestWithItsCallId',
+    'com.mindtravel.reduction.checks.application.feature.chat.ui.ConversationHistoryTest.cardBodyReachesOnlyTheNextAssistantRequestWithItsCallId',
   ],
   'streamed Markdown preserves whitespace in the visible reply and reopened history': [
-    'com.mindtravel.reduction.feature.chat.ui.ConversationHistoryTest.streamedMarkdownPreservesWhitespaceThroughCompletionAndHistoryRestart',
+    'com.mindtravel.reduction.checks.application.feature.chat.ui.ConversationHistoryTest.streamedMarkdownPreservesWhitespaceThroughCompletionAndHistoryRestart',
   ],
   'the ledger preserves unresolved originals and delivery evidence under retention pressure': [
     'AcceptanceQueueTest.failedOriginalSurvivesHistoryPressure',
@@ -28,12 +28,12 @@ const contracts = {
   ],
   'execution event decoding and chat replay preserve evidence': [
     'AgentEventJournalTest.incompleteFrameIsDeferredAndUnnumberedOrInconsistentEventsAreRejected',
-    'com.mindtravel.reduction.core.journal.TurnReplayTest.recordsDispatchedInputAndIndexesTaskWithoutCredentials',
+    'com.mindtravel.reduction.runtime.chat.TurnReplayTest.recordsDispatchedInputAndIndexesTaskWithoutCredentials',
   ],
 };
 const testOwners = {
   [pkg + '.AgentEventJournalTest']: ':plugin:harness:legacy:node',
-  'com.mindtravel.reduction.core.journal.TurnReplayTest': ':app:assembly',
+  'com.mindtravel.reduction.runtime.chat.TurnReplayTest': ':app:assembly',
 };
 
 const results = new Map();

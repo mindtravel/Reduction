@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.http
 
-import com.mindtravel.reduction.core.net.LoopbackHosts
+import com.mindtravel.reduction.runtime.api.net.LoopbackHosts
 
 import java.net.URI
 

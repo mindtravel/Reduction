@@ -1,14 +1,14 @@
-package com.mindtravel.reduction.standard.voice
+package com.mindtravel.reduction.plugin.standard.voice
 
-import com.mindtravel.reduction.runtime.audio.SpeechPlaybackFact
+import com.mindtravel.reduction.runtime.api.audio.SpeechPlaybackFact
 
 import com.mindtravel.reduction.logging.audit.VoiceTrace
 
-import com.mindtravel.reduction.diagnostics.Logs
-import com.mindtravel.reduction.core.events.EventSink
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.core.settings.SettingsGateway
-import com.mindtravel.reduction.standard.voice.model.TtsCache
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsCache
 
 /**
  * Owns what is being spoken. One utterance at a time, identified by an id that the
@@ -26,14 +26,14 @@ class SpeechController(
     private var streaming = false
     private var openedAt = 0L
     private var firstAudioAt = 0L
-    private var diagnosticContext: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? = null
+    private var diagnosticContext: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null
     private var eligibilityRecorded = false
 
     /**
      * Reserves speech for a streamed reply. Text follows through [push]; [close] marks the end.
      * [onEnd] runs once when this reply has nothing more to say, whether it was spoken or not.
      */
-    fun open(id: String, diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? = null, onEnd: () -> Unit) {
+    fun open(id: String, diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null, onEnd: () -> Unit) {
         stop(notify = false)
         synchronized(lock) {
             activeId = id
@@ -109,7 +109,7 @@ class SpeechController(
         synchronized(lock) { read(id, text, apiKey, voice) }
     }
     private fun rejected(id: String, text: String, apiKey: String, voice: String, reason: String) {
-        val observation=SpeechDiagnostics(com.mindtravel.reduction.diagnostics.DiagnosticLog.current,id,voice,apiKey)
+        val observation=SpeechDiagnostics(com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current,id,voice,apiKey)
         observation.text(text)
         observation.failed(IllegalArgumentException(reason))
         observation.observation(SpeechPlaybackFact("failed",true,org.json.JSONObject().put("boundary","speech.validation").put("playbackStarted",false)))
@@ -117,7 +117,7 @@ class SpeechController(
     }
 
     /** A background delivery can speak when automatic reading is on and the user is between replies. */
-    fun autoReadIfIdle(id: String, text: String, diagnosticContext: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? = null) {
+    fun autoReadIfIdle(id: String, text: String, diagnosticContext: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null) {
         val settings = settingsRepository.load()
         val ttsHandle = settingsRepository.audioHandle("tts")
         if (!settings.autoSpeak || (settings.voice != "android-system" && ttsHandle.isBlank())) {
@@ -131,7 +131,7 @@ class SpeechController(
         }
     }
 
-    private fun read(id: String, text: String, apiKey: String, voice: String, diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? = null) {
+    private fun read(id: String, text: String, apiKey: String, voice: String, diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null) {
         activeId = id
         diagnosticContext = diagnostic
         onEnd = null
@@ -175,7 +175,7 @@ class SpeechController(
 
     fun dispose() = stop(notify = false)
 
-    private fun begin(id: String, apiKey: String, voice: String, diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? = diagnosticContext) {
+    private fun begin(id: String, apiKey: String, voice: String, diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = diagnosticContext) {
         Logs.add("TTS stream start voice=$voice")
         streaming = true
         streamer.start(apiKey, voice, object : ReplyStreamer.Events {

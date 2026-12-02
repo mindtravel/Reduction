@@ -1,8 +1,12 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.checks.desktopwindows.legacy.management
 
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefNotificationTarget
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefTickets
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.WorkspaceQuestions
 import com.mindtravel.reduction.runtime.workspace.objects
 
-import com.mindtravel.reduction.legacy.node.orders.WorkOrders
+import com.mindtravel.reduction.plugin.harness.legacy.node.tasks.WorkOrders
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -22,16 +26,16 @@ internal class ManagementFixture(private val label: String = "management", priva
     val office: File = File(root, "office").apply { mkdirs() }
     private val ordersFile = File(root, "work-orders.sqlite3")
 
-    var orders: WorkOrders = com.mindtravel.reduction.app.desktop.WorkOrders(ordersFile)
+    var orders: WorkOrders = com.mindtravel.reduction.app.desktophost.host.WorkOrders(ordersFile)
         private set
-    var store: ChiefTickets = com.mindtravel.reduction.app.desktop.ChiefTickets(office, diagnostics = { null })
+    var store: ChiefTickets = com.mindtravel.reduction.app.desktophost.host.ChiefTickets(office, diagnostics = { null })
         private set
     var questions: WorkspaceQuestions = WorkspaceQuestions(store, orders)
         private set
 
     fun reopen() {
-        orders = com.mindtravel.reduction.app.desktop.WorkOrders(ordersFile)
-        store = com.mindtravel.reduction.app.desktop.ChiefTickets(office, diagnostics = { null })
+        orders = com.mindtravel.reduction.app.desktophost.host.WorkOrders(ordersFile)
+        store = com.mindtravel.reduction.app.desktophost.host.ChiefTickets(office, diagnostics = { null })
         questions = WorkspaceQuestions(store, orders)
     }
 

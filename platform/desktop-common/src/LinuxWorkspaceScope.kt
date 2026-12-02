@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.platform.desktop
+package com.mindtravel.reduction.platform.desktopcommon
 
-import com.mindtravel.reduction.runtime.desktop.DesktopDefaults
+import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import java.io.File
 

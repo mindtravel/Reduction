@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.app.desktop.work
+package com.mindtravel.reduction.app.desktophost.work
 
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandRunner
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandRunnerFactory
-import com.mindtravel.reduction.workspace.tools.WorkspaceProcessRunner
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceProcessRunner
 
-import com.mindtravel.reduction.app.desktop.registerWorkspaceBusiness
-import com.mindtravel.reduction.core.tool.WorkspaceToolCatalog
+import com.mindtravel.reduction.app.desktophost.host.registerWorkspaceBusiness
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolCatalog
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.tool.ProviderToolCatalog
 import com.mindtravel.reduction.runtime.tool.ToolBinding
@@ -13,7 +13,7 @@ import com.mindtravel.reduction.runtime.tool.ToolCatalog
 import com.mindtravel.reduction.runtime.tool.ToolContext
 import com.mindtravel.reduction.runtime.tool.ToolFactory
 import com.mindtravel.reduction.runtime.tool.ToolProvider
-import com.mindtravel.reduction.workspace.tools.WorkspaceTools
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceTools
 
 class DesktopWorkspaceProviders(
     val card: ToolProvider,

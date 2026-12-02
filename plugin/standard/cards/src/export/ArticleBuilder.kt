@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.cards.export
+package com.mindtravel.reduction.plugin.standard.cards.export
 
-import com.mindtravel.reduction.cards.privacy.PublicCardPrivacy
+import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
 
-import com.mindtravel.reduction.runtime.article.ArticlePage
+import com.mindtravel.reduction.runtime.loading.article.ArticlePage
 import org.json.JSONObject
 import java.util.Base64
 

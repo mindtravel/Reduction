@@ -1,12 +1,14 @@
-package com.mindtravel.reduction.superagent.executor
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.executor
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.superagent.app.Effects
-import com.mindtravel.reduction.superagent.app.Store
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.infra.HealthEntry
-import com.mindtravel.reduction.superagent.policy.SuperAgentSettings
-import com.mindtravel.reduction.superagent.session.WorkerSessions
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Effects
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Store
+import com.mindtravel.reduction.plugin.harness.superagent.core.EngineForExecutor
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.HealthEntry
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.WorkerSessions
 import java.util.concurrent.CompletionStage
 import java.util.concurrent.ScheduledExecutorService
 

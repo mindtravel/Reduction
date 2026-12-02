@@ -1,6 +1,7 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.plugin.harness.legacy.host.chief
 
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import org.json.JSONObject
 
 /** A structural binding is observed before model/tool children use it as their causal parent. */

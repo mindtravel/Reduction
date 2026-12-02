@@ -1,29 +1,32 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.plugin.harness.legacy.host
 
-import com.mindtravel.reduction.core.workflow.AssistantTaskHarness
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefNotificationTarget
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefOffice
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
+import com.mindtravel.reduction.runtime.api.workflow.AssistantTaskHarness
 
 import com.mindtravel.reduction.runtime.permissions.AssistantWorkspaceBindings
-import com.mindtravel.reduction.legacy.node.orders.WorkOrders
+import com.mindtravel.reduction.plugin.harness.legacy.node.tasks.WorkOrders
 
-import com.mindtravel.reduction.core.workflow.WorkspacePanelRequest
-import com.mindtravel.reduction.core.workflow.WorkspaceAuthorization
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAuthorization
 import com.mindtravel.reduction.runtime.permissions.StaffRunGrants
-import com.mindtravel.reduction.runtime.permissions.grants.WorkflowPolicy
-import com.mindtravel.reduction.runtime.permissions.grants.WorkflowRole
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.core.workflow.ASSISTANT_MAIN_CONVERSATION
-import com.mindtravel.reduction.core.workflow.ChiefAttachment
-import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
-import com.mindtravel.reduction.core.workflow.WorkspaceRef
-import com.mindtravel.reduction.core.workflow.WorkspaceResultRef
-import com.mindtravel.reduction.legacy.core.tools.ActivityTarget
-import com.mindtravel.reduction.core.tool.WorkspaceCardLibrary
-import com.mindtravel.reduction.harness.delivery.TaskAnswerDelivery
-import com.mindtravel.reduction.model.chat.JsonType
-import com.mindtravel.reduction.model.chat.ToolParam
-import com.mindtravel.reduction.model.chat.ToolSpec
-import com.mindtravel.reduction.core.tool.AssistantToolsBinding
+import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
+import com.mindtravel.reduction.runtime.permissions.WorkflowRole
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION
+import com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment
+import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceRef
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef
+import com.mindtravel.reduction.plugin.harness.legacy.core.ActivityTarget
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardLibrary
+import com.mindtravel.reduction.plugin.harness.shared.TaskAnswerDelivery
+import com.mindtravel.reduction.runtime.api.model.JsonType
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -35,7 +38,7 @@ class LegacyHarness(
     private val activity: LegacyActivity,
     private val orders: WorkOrders,
     private val chief: ChiefOffice,
-    private val originals: com.mindtravel.reduction.runtime.materials.WorkspaceCardStore,
+    private val originals: com.mindtravel.reduction.runtime.api.materials.WorkspaceCardStore,
     private val cards: WorkspaceCardLibrary,
     private val hasPendingDraft: (String, String) -> Boolean,
     private val activePhone: () -> String?,

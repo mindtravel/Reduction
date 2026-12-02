@@ -1,10 +1,11 @@
 /* Kotlin port of pinned app/views/settings.ts and execution-environment declarations. */
-package com.mindtravel.reduction.superagent.app.views
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views
 
-import com.mindtravel.reduction.superagent.infra.Health
-import com.mindtravel.reduction.superagent.policy.SuperAgentSettings
-import com.mindtravel.reduction.superagent.policy.policyVersion
-import com.mindtravel.reduction.superagent.sources.*
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.Health
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.policyVersion
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.Localized
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceRegistry
 import java.io.File
 import org.json.JSONObject
 

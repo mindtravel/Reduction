@@ -1,12 +1,12 @@
-package com.mindtravel.reduction.feature.chat.model.tools
+package com.mindtravel.reduction.checks.application.feature.chat.model.tools
 
-import com.mindtravel.reduction.standard.chat.tools.AssistantTools
+import com.mindtravel.reduction.plugin.standard.chat.tools.AssistantTools
 
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.model.chat.ToolParam
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

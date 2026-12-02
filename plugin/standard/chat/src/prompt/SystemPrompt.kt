@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.standard.chat.model
+package com.mindtravel.reduction.plugin.standard.chat.prompt
 
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.harness.prompts.PromptPack
-import com.mindtravel.reduction.harness.prompts.PromptResource
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.plugin.skill.PromptPack
+import com.mindtravel.reduction.plugin.skill.PromptResource
 
 object SystemPrompt {
     data class Assembly(val text: String, val sources: List<PromptResource>)

@@ -1,10 +1,19 @@
-package com.mindtravel.reduction.personal
+package com.mindtravel.reduction.data.sync
 
-import com.mindtravel.reduction.runtime.materials.Card
-import com.mindtravel.reduction.runtime.materials.BlobHash
-import com.mindtravel.reduction.runtime.materials.CardId
+import com.mindtravel.reduction.data.storage.library.MemoId
+import com.mindtravel.reduction.data.storage.library.MessageId
+import com.mindtravel.reduction.data.storage.library.PersonalConflict
+import com.mindtravel.reduction.data.storage.library.PersonalPreferences
+import com.mindtravel.reduction.data.storage.library.PersonalRows
+import com.mindtravel.reduction.data.storage.library.PersonalSnapshot
+import com.mindtravel.reduction.data.storage.library.Record
+import com.mindtravel.reduction.data.storage.library.SharingPolicy
+import com.mindtravel.reduction.data.storage.library.SuggestionId
+import com.mindtravel.reduction.runtime.api.materials.Card
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
+import com.mindtravel.reduction.runtime.api.materials.CardId
 
-import com.mindtravel.reduction.personal.prompt.PromptLibrary
+import com.mindtravel.reduction.runtime.api.prompt.PromptLibrary
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID

@@ -1,8 +1,9 @@
-package com.mindtravel.reduction.data.sqlite.contract
+package com.mindtravel.reduction.data
 
-import com.mindtravel.reduction.runtime.storage.SqliteDriver
+import com.mindtravel.reduction.runtime.api.storage.SqliteDriver
 
-import com.mindtravel.reduction.data.sqlite.*
+import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
+import com.mindtravel.reduction.data.storage.sqlite.ManagedSqliteDatabase
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*

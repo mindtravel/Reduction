@@ -265,7 +265,7 @@ val isReady: Boolean
 新增契约代码是 [GptRealtimeSessionContractTest](../../../../plugin/standard/voice/test/realtime/GptRealtimeSessionContractTest.kt)，直接编译引用计划生产类，不使用反射、跳过或仅实现于测试目录的通过桩。在仓库根目录运行已有 Gradle 任务：
 
 ```powershell
-.\gradlew.bat :plugin:standard:voice:test --tests "com.mindtravel.reduction.feature.voice.realtime.GptRealtimeSessionContractTest"
+.\gradlew.bat :plugin:standard:voice:test --tests "com.mindtravel.reduction.plugin.standard.voice.realtime.GptRealtimeSessionContractTest"
 ```
 
 Linux/WSL 使用相同参数的 `./gradlew`。生产类尚未实现时，预期在 `compileTestKotlin` 因该类型缺失而 RED；环境、依赖下载或无效命令失败不能冒充这个 RED。执行结果和完整嵌套类型以本轮测试交接清单为准。

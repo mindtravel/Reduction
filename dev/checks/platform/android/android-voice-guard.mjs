@@ -8,8 +8,8 @@ import {parseArgs, promisify} from 'node:util';
 
 const run = promisify(execFile);
 const voiceServices = new Map([
-  ['WakeWordService', 'com.mindtravel.reduction.feature.voice.wake.WakeWordService'],
-  ['PetMicrophoneService', 'com.mindtravel.reduction.ui.overlay.PetMicrophoneService']
+  ['WakeWordService', 'com.mindtravel.reduction.platform.android.voice.wake.WakeWordService'],
+  ['PetMicrophoneService', 'com.mindtravel.reduction.platform.android.ui.overlay.PetMicrophoneService']
 ]);
 const readInterval = 350;
 

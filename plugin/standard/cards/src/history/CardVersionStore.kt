@@ -1,9 +1,11 @@
-package com.mindtravel.reduction.cards.library
+package com.mindtravel.reduction.plugin.standard.cards.history
 
-import com.mindtravel.reduction.runtime.materials.Card
-import com.mindtravel.reduction.runtime.materials.BlobHash
+import com.mindtravel.reduction.runtime.api.materials.Card
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
 
-import com.mindtravel.reduction.personal.*
+import com.mindtravel.reduction.data.storage.library.PersonalSnapshot
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.sync.PersonalWire
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

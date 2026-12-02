@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.cards.library
+package com.mindtravel.reduction.plugin.standard.cards
 
 /**
  * A patch over memo cards, written the way a git patch is: which card, then lines to

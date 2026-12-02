@@ -1,12 +1,12 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.runtime.config
 
-import com.mindtravel.reduction.personal.prompt.PromptLibrary
-import com.mindtravel.reduction.personal.prompt.PromptVersion
+import com.mindtravel.reduction.runtime.api.prompt.PromptLibrary
+import com.mindtravel.reduction.runtime.api.prompt.PromptVersion
 
-import com.mindtravel.reduction.core.model.settings.ModelApi
-import com.mindtravel.reduction.core.model.settings.RoleModelProfile
-import com.mindtravel.reduction.core.model.settings.RoleModels
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
+import com.mindtravel.reduction.runtime.api.settings.ModelApi
+import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
+import com.mindtravel.reduction.runtime.api.settings.RoleModels
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.feature.memo.data
+package com.mindtravel.reduction.platform.android.memo.data
 
-import com.mindtravel.reduction.standard.tasks.MemoStore
+import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
 
 import android.content.Context
 

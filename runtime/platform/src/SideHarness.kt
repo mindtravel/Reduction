@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.runtime.platform
 
-import com.mindtravel.reduction.core.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
 import java.io.File
 

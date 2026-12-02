@@ -1,6 +1,6 @@
 # 独立 SuperAgent Core 对照
 
-生产模块为 [superagent-core](../../../../../plugin/harness/superagent/core/build.gradle.kts)，包名保持 com.mindtravel.reduction.superagent.core。只编译固定上游 Core 的领域模型、端口、算法和内存仓储，不依赖 agent-company、应用运行层、模型或平台模块。
+生产模块为 [superagent-core](../../../../../plugin/harness/superagent/core/build.gradle.kts)，包名保持 com.mindtravel.reduction.plugin.harness.superagent.core。只编译固定上游 Core 的领域模型、端口、算法和内存仓储，不依赖 agent-company、应用运行层、模型或平台模块。
 
 ## 正式编译边界
 

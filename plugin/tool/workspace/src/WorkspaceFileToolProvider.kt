@@ -1,15 +1,16 @@
-package com.mindtravel.reduction.workspace.tools
+package com.mindtravel.reduction.plugin.tool.workspace
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.plugin.tool.workspace.cards.ReductionCardCli
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import java.io.File
 import org.json.JSONObject
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.WorkspaceShellTool
-import com.mindtravel.reduction.core.tool.WorkspaceToolCatalog
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceShellTool
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolCatalog
 import com.mindtravel.reduction.runtime.tool.ToolContext
 import com.mindtravel.reduction.runtime.tool.ToolProvider
 

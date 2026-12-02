@@ -1,5 +1,17 @@
-package com.mindtravel.reduction.harness
+package com.mindtravel.reduction.plugin.skill.harness
 
+import com.mindtravel.reduction.runtime.api.tasks.BlockReason
+import com.mindtravel.reduction.runtime.api.tasks.DispatchBlock
+import com.mindtravel.reduction.runtime.api.tasks.DispatchEvent
+import com.mindtravel.reduction.runtime.api.tasks.DispatchPhase
+import com.mindtravel.reduction.runtime.api.tasks.ProduceArtifacts
+import com.mindtravel.reduction.runtime.api.tasks.ReviewDelivery
+import com.mindtravel.reduction.runtime.api.tasks.ReviewTarget
+import com.mindtravel.reduction.runtime.api.tasks.Route
+import com.mindtravel.reduction.runtime.api.tasks.WorkflowEvent
+import com.mindtravel.reduction.runtime.api.tasks.WorkflowState
+import com.mindtravel.reduction.runtime.api.tasks.blockingIssue
+import com.mindtravel.reduction.runtime.api.tasks.checkOutputs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith

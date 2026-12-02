@@ -1,10 +1,21 @@
 /* Pinned SuperAgent cards.ts, notices.ts and candidateCard projection used by Runtime. */
-package com.mindtravel.reduction.superagent.app
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.app
 
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.executor.WorkerRelay
-import com.mindtravel.reduction.superagent.executor.triggerMessage
-import com.mindtravel.reduction.superagent.sources.SourceRegistry
+import com.mindtravel.reduction.plugin.harness.superagent.core.Candidate
+import com.mindtravel.reduction.plugin.harness.superagent.core.DomainEvent
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.WorkerReport
+import com.mindtravel.reduction.plugin.harness.superagent.core.followupOwners
+import com.mindtravel.reduction.plugin.harness.superagent.core.jsonText
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.core.latestReport
+import com.mindtravel.reduction.plugin.harness.superagent.core.liveTicket
+import com.mindtravel.reduction.plugin.harness.superagent.core.threadKey
+import com.mindtravel.reduction.plugin.harness.superagent.core.ticketStage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkerRelay
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.triggerMessage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceRegistry
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID

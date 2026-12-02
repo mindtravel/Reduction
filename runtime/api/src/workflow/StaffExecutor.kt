@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.runtime.execution
+package com.mindtravel.reduction.runtime.api.workflow
 
 import org.json.JSONArray
 import org.json.JSONObject

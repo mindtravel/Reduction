@@ -88,7 +88,7 @@ async function sample(scenario,index){
   await prepare(scenario,index);
   const start=performance.now();
   let launchError;
-  const launched=rpc('shell','am','start','-W','-n',pkg+'/com.mindtravel.reduction.ui.activity.MainActivity',
+  const launched=rpc('shell','am','start','-W','-n',pkg+'/com.mindtravel.reduction.platform.android.ui.activity.MainActivity',
     '--ez','com.mindtravel.reduction.OPEN_FULL_APP','true').catch(error=>{launchError=error;});
   const pid=await until(()=>rpc('shell','pidof',pkg));
   const action=await clickSettings(pid);

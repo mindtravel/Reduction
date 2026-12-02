@@ -1,5 +1,6 @@
-package com.mindtravel.reduction.core.model.settings
+package com.mindtravel.reduction.runtime.api.settings
 
+import com.mindtravel.reduction.runtime.api.services.InstalledModelPackages
 import org.json.JSONObject
 
 /** Model-owned provider declarations and live bindings supplied by the existing plugin loader. */

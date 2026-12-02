@@ -1,11 +1,11 @@
-package com.mindtravel.reduction
+package com.mindtravel.reduction.platform.android
 
 import android.app.Instrumentation
 import android.content.ClipboardManager
 import android.content.Intent
 import android.view.ViewGroup
 import android.webkit.WebView
-import com.mindtravel.reduction.ui.activity.MainActivity
+import com.mindtravel.reduction.platform.android.ui.activity.MainActivity
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.CountDownLatch

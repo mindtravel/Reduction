@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.feature.sync;
+package com.mindtravel.reduction.checks.phonecontrol;
 
-import com.mindtravel.reduction.core.settings.AppSettings;
-import com.mindtravel.reduction.app.desktop.AssistantToolBinding;
-import com.mindtravel.reduction.app.desktop.PhoneAssistantEndpoint;
+import com.mindtravel.reduction.runtime.config.AppSettings;
+import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolBinding;
+import com.mindtravel.reduction.app.desktophost.pairing.PhoneAssistantEndpoint;
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway;
 import java.io.BufferedReader;
 import java.io.File;

@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.settings.storage
+package com.mindtravel.reduction.plugin.standard.settings
 
-import com.mindtravel.reduction.core.settings.AppSettings
+import com.mindtravel.reduction.runtime.config.AppSettings
 
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 
 import org.json.JSONArray
 

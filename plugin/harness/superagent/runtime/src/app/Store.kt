@@ -2,16 +2,32 @@
  * Port of SuperAgent src/app/store.ts domain storage and receipts, pinned 8c32a9d.
  * MIT, Copyright (c) 2026 DeepSeek Harness Team; see bundled license.
  */
-package com.mindtravel.reduction.superagent.app
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.app
 
-import com.mindtravel.reduction.runtime.storage.SqliteDatabase
-import com.mindtravel.reduction.runtime.storage.SqlSession
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.core.Thread as AgentThread
+import com.mindtravel.reduction.runtime.api.storage.SqliteDatabase
+import com.mindtravel.reduction.runtime.api.storage.SqlSession
+import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.CoreRecord
+import com.mindtravel.reduction.plugin.harness.superagent.core.Decision
+import com.mindtravel.reduction.plugin.harness.superagent.core.DecisionRepository
+import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
+import com.mindtravel.reduction.plugin.harness.superagent.core.Repositories
+import com.mindtravel.reduction.plugin.harness.superagent.core.ThreadRepository
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.TicketRepository
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.TriggerDisposition
+import com.mindtravel.reduction.plugin.harness.superagent.core.TriggerRepository
+import com.mindtravel.reduction.plugin.harness.superagent.core.instantTime
+import com.mindtravel.reduction.plugin.harness.superagent.core.jsonText
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.core.record
+import com.mindtravel.reduction.plugin.harness.superagent.core.threadKey
+import com.mindtravel.reduction.plugin.harness.superagent.core.Thread as AgentThread
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.time.Instant
-import com.mindtravel.reduction.superagent.policy.SuperAgentSettings
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
 
 data class DroppedAt(val at: String, val reason: String)
 data class Receipt(val message: OutboundMessage, val status: String, val dropped: DroppedAt? = null) : CoreRecord {

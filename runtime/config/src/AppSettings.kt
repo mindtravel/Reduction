@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.runtime.config
 
-import com.mindtravel.reduction.core.model.settings.RoleModels
-import com.mindtravel.reduction.core.requiredFlag
-import com.mindtravel.reduction.core.requiredText
-import com.mindtravel.reduction.personal.prompt.PromptLibrary
+import com.mindtravel.reduction.runtime.api.settings.RoleModels
+import com.mindtravel.reduction.runtime.api.requiredFlag
+import com.mindtravel.reduction.runtime.api.requiredText
+import com.mindtravel.reduction.runtime.api.prompt.PromptLibrary
 import com.mindtravel.reduction.runtime.permissions.OpenCodeSettings
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import org.json.JSONArray
 import org.json.JSONObject
 

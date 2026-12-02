@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.superagent.host
+package com.mindtravel.reduction.plugin.harness.superagent.host
 
-import com.mindtravel.reduction.core.workflow.WorkspaceAuthorization
-import com.mindtravel.reduction.core.workflow.WorkspacePanelRequest
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAuthorization
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
 import org.json.JSONArray
 import org.json.JSONObject
 

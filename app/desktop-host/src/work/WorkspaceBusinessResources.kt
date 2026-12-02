@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.app.desktop.work
+package com.mindtravel.reduction.app.desktophost.work
 
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.workspace.tools.FrozenMaterialReader
-import com.mindtravel.reduction.search.research.WorkspaceResearchTools
-import com.mindtravel.reduction.workspace.tools.WorkspaceMaterialTools
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.plugin.tool.workspace.FrozenMaterialReader
+import com.mindtravel.reduction.plugin.tool.search.research.WorkspaceResearchTools
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceMaterialTools
 
 /** Resources supplied by this invocation. Their availability never changes an installed tool's wire schema. */
 class WorkspaceBusinessResources(

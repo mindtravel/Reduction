@@ -1,5 +1,6 @@
-package com.mindtravel.reduction.feature.voice.wake
+package com.mindtravel.reduction.platform.android.feature.voice.wake
 
+import com.mindtravel.reduction.platform.android.voice.wake.PausedPhrase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

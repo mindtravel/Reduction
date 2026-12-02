@@ -1,9 +1,9 @@
 /* Port of pinned SuperAgent Store.settings/saveSettings and Versions. */
-package com.mindtravel.reduction.superagent.app
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.app
 
-import com.mindtravel.reduction.superagent.core.instantTime
-import com.mindtravel.reduction.superagent.policy.PolicyJson
-import com.mindtravel.reduction.superagent.policy.SuperAgentSettings
+import com.mindtravel.reduction.plugin.harness.superagent.core.instantTime
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.PolicyJson
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
 import java.time.Instant
 
 data class SettingsSaveRecord(val source: String = "internal", val policyVersion: String = "",

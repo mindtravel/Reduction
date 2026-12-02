@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.legacy.node
+package com.mindtravel.reduction.plugin.harness.legacy.node.domain
 
 /** Only displayable prose crosses from a model result into a confirmation prompt. */
 object QuestionWording {

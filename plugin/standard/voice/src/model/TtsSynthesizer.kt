@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.standard.voice.model
+package com.mindtravel.reduction.plugin.standard.voice.model
 
-import com.mindtravel.reduction.diagnostics.Logs
-import com.mindtravel.reduction.core.audio.AudioGateway
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.audio.AudioGateway
 
 class TtsSynthesizer(
     private val audioApi: AudioGateway,

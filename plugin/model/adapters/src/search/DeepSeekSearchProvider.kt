@@ -1,19 +1,19 @@
-package com.mindtravel.reduction.model.search
+package com.mindtravel.reduction.plugin.model.adapters.search
 
-import com.mindtravel.reduction.core.net.LoopbackHosts
+import com.mindtravel.reduction.runtime.api.net.LoopbackHosts
 
-import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.core.HttpStatusException
-import com.mindtravel.reduction.core.NetworkException
-import com.mindtravel.reduction.model.adapters.DeepSeekHttp
-import com.mindtravel.reduction.search.SearchFailureCode
-import com.mindtravel.reduction.search.SearchProvider
-import com.mindtravel.reduction.search.SearchProviderBinding
-import com.mindtravel.reduction.search.SearchProviderDescriptor
-import com.mindtravel.reduction.search.SearchProviderFactory
-import com.mindtravel.reduction.search.SearchProviderOutcome
-import com.mindtravel.reduction.search.SearchRequest
-import com.mindtravel.reduction.search.SearchSendProgress
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.runtime.api.HttpStatusException
+import com.mindtravel.reduction.runtime.api.NetworkException
+import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.runtime.api.search.SearchFailureCode
+import com.mindtravel.reduction.runtime.api.search.SearchProvider
+import com.mindtravel.reduction.runtime.api.search.SearchProviderBinding
+import com.mindtravel.reduction.runtime.api.search.SearchProviderDescriptor
+import com.mindtravel.reduction.runtime.api.search.SearchProviderFactory
+import com.mindtravel.reduction.runtime.api.search.SearchProviderOutcome
+import com.mindtravel.reduction.runtime.api.search.SearchRequest
+import com.mindtravel.reduction.runtime.api.search.SearchSendProgress
 import okhttp3.OkHttpClient
 import org.json.JSONObject
 import java.net.SocketTimeoutException

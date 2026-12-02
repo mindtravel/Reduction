@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.workflow
+package com.mindtravel.reduction.runtime.api.workflow
 
 import java.io.File
 import java.nio.file.Path

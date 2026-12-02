@@ -1,12 +1,12 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.host
 
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 
-import com.mindtravel.reduction.core.workflow.ChiefAttachment
-import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
-import com.mindtravel.reduction.core.workflow.WorkspaceAttachmentCapture
-import com.mindtravel.reduction.personal.MessageId
-import com.mindtravel.reduction.personal.PersonalStore
+import com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment
+import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAttachmentCapture
+import com.mindtravel.reduction.data.storage.library.MessageId
+import com.mindtravel.reduction.data.storage.library.PersonalStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

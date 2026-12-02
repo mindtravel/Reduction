@@ -1,7 +1,16 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.plugin.model.adapters.chat
 
-import com.mindtravel.reduction.model.adapters.chat.GptDotModelSession
 
+
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ModelBinding
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.ModelTransportResponse
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolRequirement
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.sun.net.httpserver.HttpServer
 import org.json.JSONArray
 import org.json.JSONObject

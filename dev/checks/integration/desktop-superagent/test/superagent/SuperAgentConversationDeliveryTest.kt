@@ -1,47 +1,55 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopsuperagent.superagent
 
-import com.mindtravel.reduction.standard.chat.conversation.AssistantTurnCapabilities
-import com.mindtravel.reduction.standard.chat.conversation.ChatController
-import com.mindtravel.reduction.standard.chat.conversation.Conversation
-import com.mindtravel.reduction.standard.chat.conversation.acceptChiefNotification
+import com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities
+import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
+import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
+import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptChiefNotification
 
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatEngine
-import com.mindtravel.reduction.workspace.tools.*
+
 
 import com.mindtravel.reduction.app.superagent.ConversationDeliveryAccess
-import com.mindtravel.reduction.app.desktop.superagent.ConversationDeliveryDesktop
+import com.mindtravel.reduction.app.desktophost.superagent.ConversationDeliveryDesktop
 import com.mindtravel.reduction.app.superagent.ConversationDeliveryHost
 import com.mindtravel.reduction.app.superagent.ConversationDeliveryReceipt
 import com.mindtravel.reduction.app.superagent.ConversationDeliveryRoute
 import com.mindtravel.reduction.app.superagent.ConversationDeliveryScope
 import com.mindtravel.reduction.app.superagent.SuperAgentConversationDelivery
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.audio.AudioGateway
-import com.mindtravel.reduction.core.events.EventSink
-import com.mindtravel.reduction.core.events.NativeEvent
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.core.settings.SettingsGateway
-import com.mindtravel.reduction.data.sqlite.JdbcSqliteDatabase
-import com.mindtravel.reduction.runtime.storage.SqliteDatabase
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.standard.chat.history.HistoryRepository
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.audio.AudioGateway
+import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
+import com.mindtravel.reduction.runtime.api.storage.SqliteDatabase
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.standard.voice.ReplyStreamer
-import com.mindtravel.reduction.standard.voice.SpeechController
-import com.mindtravel.reduction.core.audio.SpeechOutput
+import com.mindtravel.reduction.plugin.standard.voice.ReplyStreamer
+import com.mindtravel.reduction.plugin.standard.voice.SpeechController
+import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
-import com.mindtravel.reduction.standard.voice.model.TtsCache
-import com.mindtravel.reduction.standard.voice.model.TtsSynthesizer
-import com.mindtravel.reduction.personal.*
-import com.mindtravel.reduction.superagent.app.*
-import com.mindtravel.reduction.superagent.assistant.*
-import com.mindtravel.reduction.superagent.core.ChannelRef
-import com.mindtravel.reduction.superagent.core.OutboundMessage
-import com.mindtravel.reduction.superagent.infra.HealthBoard
-import com.mindtravel.reduction.superagent.sources.*
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsCache
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsSynthesizer
+import com.mindtravel.reduction.data.storage.library.LibraryId
+import com.mindtravel.reduction.data.storage.library.MessageId
+import com.mindtravel.reduction.data.storage.library.PersonalMessage
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Effects
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Outbox
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SendResult
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Store
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.HealthBoard
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.Localized
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceKind
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceRegistry
 import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -121,7 +129,7 @@ class SuperAgentConversationDeliveryTest {
         val original = "测试来源与核查结果。".repeat(500)
         val message = h.original(SuperAgentConversationDelivery.DESKTOP, text="查看已保存的工单报告").copy(ticketId="current")
         val ref = JSONObject().put("harnessId","superagent").put("workspaceId",h.scope.workspaceId).put("workspaceIdentity",h.scope.bindingId).put("resource","ticket/current/report/assignment")
-        val digest = com.mindtravel.reduction.model.chat.DiagnosticMaterials.digest(original)
+        val digest = com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.digest(original)
         h.report = JSONObject().put("text", original).put("caption","报告已完成").put("sha256",digest).put("reference",ref)
         h.core.receipts.add(message)
         h.bridge.send(message,"核查的两个来源均可公开查阅。")

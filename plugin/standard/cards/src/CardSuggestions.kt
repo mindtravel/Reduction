@@ -1,8 +1,10 @@
-package com.mindtravel.reduction.cards.library
+package com.mindtravel.reduction.plugin.standard.cards
 
-import com.mindtravel.reduction.runtime.materials.CardId
+import com.mindtravel.reduction.runtime.api.materials.CardId
 
-import com.mindtravel.reduction.personal.*
+import com.mindtravel.reduction.data.storage.library.CardSuggestion
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.storage.library.SuggestionId
 import org.json.JSONArray
 import org.json.JSONObject
 

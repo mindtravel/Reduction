@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.runtime.chat.history
+package com.mindtravel.reduction.runtime.chat.diagnostics
 
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
-import com.mindtravel.reduction.core.workflow.TaskRunAllocation
+import com.mindtravel.reduction.runtime.api.workflow.TaskRunAllocation
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
@@ -86,7 +86,7 @@ class TurnReplay(private val directory: File) {
         }
         private fun write(action: () -> Unit) {
             try { action() } catch (e: java.io.IOException) {
-                com.mindtravel.reduction.diagnostics.Logs.add("Turn replay write failed: " + e.javaClass.simpleName)
+                com.mindtravel.reduction.logging.diagnostics.Logs.add("Turn replay write failed: " + e.javaClass.simpleName)
             }
         }
         fun <T> executing(block: () -> T): T {

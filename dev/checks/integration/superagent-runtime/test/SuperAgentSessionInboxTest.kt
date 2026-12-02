@@ -1,7 +1,13 @@
-package com.mindtravel.reduction.superagent.contract
+package com.mindtravel.reduction.checks.superagentruntime
 
-import com.mindtravel.reduction.data.sqlite.JdbcSqliteDatabase
-import com.mindtravel.reduction.superagent.app.*
+import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.AgentDelivery
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionBox
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInbox
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionMessage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -163,7 +169,7 @@ class SuperAgentSessionInboxTest {
         SessionInbox(JdbcSqliteDatabase(file())).use { inbox ->
             val d=AgentDelivery(inbox) { _, _ -> };val target=d.ensure(info)
             val body=JSONObject().put("role","user").put("content","original")
-            inbox.append(info.id,SessionMessage("legacy-rpc",body,JSONObject().put("kind","user").put("rpcId",com.mindtravel.reduction.superagent.core.key("rpc"))),SessionBox.history)
+            inbox.append(info.id,SessionMessage("legacy-rpc",body,JSONObject().put("kind","user").put("rpcId",com.mindtravel.reduction.plugin.harness.superagent.core.key("rpc"))),SessionBox.history)
             inbox.append(info.id,SessionMessage(d.promptedId("plugin"),body,JSONObject().put("kind","plugin").put("plugin","dsh-superagent")),SessionBox.nextTurn)
             inbox.append(info.id,SessionMessage("real-person",body,JSONObject().put("kind","user")),SessionBox.history)
             assertTrue(d.holds(target,"rpc"));assertTrue(d.holds(target,"plugin"));assertFalse(inbox.holds(info.id,"real-person"))

@@ -1,14 +1,15 @@
-package com.mindtravel.reduction.feature.settings.data
+package com.mindtravel.reduction.platform.android.settings.data
 
-import com.mindtravel.reduction.settings.storage.LibrarySettings
-import com.mindtravel.reduction.settings.storage.SettingsCipher
-import com.mindtravel.reduction.settings.storage.SettingsSaveReceipt
+import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
+import com.mindtravel.reduction.plugin.standard.settings.SettingsCipher
+import com.mindtravel.reduction.plugin.standard.settings.SettingsSaveReceipt
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import com.mindtravel.reduction.diagnostics.Logs
-import com.mindtravel.reduction.core.settings.*
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.config.SettingsGateway
 import java.security.KeyStore
 import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.KeyGenerator

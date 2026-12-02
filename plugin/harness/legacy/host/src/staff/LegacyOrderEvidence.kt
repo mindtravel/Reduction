@@ -1,12 +1,13 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.plugin.harness.legacy.host.staff
 
 
-import com.mindtravel.reduction.runtime.chat.history.TurnReplay
-import com.mindtravel.reduction.legacy.core.tools.ActivityTarget
-import com.mindtravel.reduction.legacy.core.tools.AgentActivity
-import com.mindtravel.reduction.legacy.core.tools.AgentRuns
-import com.mindtravel.reduction.legacy.core.tools.AgentWorkflow
-import com.mindtravel.reduction.legacy.core.tools.TaskList
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.TicketContext
+import com.mindtravel.reduction.runtime.chat.diagnostics.TurnReplay
+import com.mindtravel.reduction.plugin.harness.legacy.core.ActivityTarget
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentActivity
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRuns
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentWorkflow
+import com.mindtravel.reduction.plugin.harness.legacy.core.TaskList
 import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.file.Path

@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.runtime.execution
+package com.mindtravel.reduction.runtime.api.workflow
 
-import com.mindtravel.reduction.harness.isArtifactPath
-import com.mindtravel.reduction.model.chat.ChatImage
+import com.mindtravel.reduction.runtime.api.tasks.isArtifactPath
+import com.mindtravel.reduction.runtime.api.model.ChatImage
 import org.json.JSONObject
 import java.util.Base64
 

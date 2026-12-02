@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.feature.voice.wake
+package com.mindtravel.reduction.platform.android.voice.wake
 
 /**
  * Notices when the microphone has gone deaf. A service the system restarted in the

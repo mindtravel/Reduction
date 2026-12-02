@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.feature.voice
+package com.mindtravel.reduction.platform.android.voice
 
 /**
  * Decides, frame by frame and on the device, where a spoken turn starts and ends.

@@ -1,8 +1,8 @@
 package com.mindtravel.reduction.runtime.workspace
 
-import com.mindtravel.reduction.core.tool.ToolProblem
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows

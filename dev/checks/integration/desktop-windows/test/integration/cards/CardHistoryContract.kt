@@ -1,17 +1,19 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.cards
 
-import com.mindtravel.reduction.app.desktop.DesktopCardLibrary
+import com.mindtravel.reduction.app.desktophost.host.DesktopCardLibrary
 
-import com.mindtravel.reduction.cards.library.CardVersionStore
+import com.mindtravel.reduction.plugin.standard.cards.history.CardVersionStore
 
-import com.mindtravel.reduction.personal.*
+import com.mindtravel.reduction.data.storage.library.MessageId
+import com.mindtravel.reduction.data.storage.library.PersonalMessage
+import com.mindtravel.reduction.data.storage.library.Record
 import java.io.File
 
 internal fun verifyPersonalCardHistory(temp: File) {
     val directory = File(temp,"card-history-contract").apply { mkdirs() }
     val source = File(directory,"source")
     val store = DesktopCardLibrary.openStore(source)
-    val cards = com.mindtravel.reduction.cards.library.CardRepository(store, File(source, "cards"))
+    val cards = com.mindtravel.reduction.plugin.standard.cards.CardRepository(store, File(source, "cards"))
     val history = CardVersionStore(directory,store)
     val id = cards.create("title","before")
     val data = byteArrayOf(0,10,13,-1,37)

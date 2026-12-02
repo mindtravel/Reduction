@@ -1,14 +1,14 @@
 package com.mindtravel.reduction.app.superagent
 
-import com.mindtravel.reduction.superagent.app.PromptVariable
-import com.mindtravel.reduction.superagent.app.SessionRole
-import com.mindtravel.reduction.superagent.app.WorkspaceRuntime
-import com.mindtravel.reduction.superagent.app.WorkspaceRuntimeHost
-import com.mindtravel.reduction.superagent.assistant.AssistantIngressHost
-import com.mindtravel.reduction.superagent.assistant.AssistantWorkspaceRef
-import com.mindtravel.reduction.superagent.core.Ticket
-import com.mindtravel.reduction.superagent.core.key
-import com.mindtravel.reduction.superagent.policy.RoleModel
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.PromptVariable
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntimeHost
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngressHost
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.RoleModel
 import java.io.File
 import org.json.JSONObject
 

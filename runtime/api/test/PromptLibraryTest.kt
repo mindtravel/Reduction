@@ -1,5 +1,7 @@
-package com.mindtravel.reduction.personal.prompt
+package com.mindtravel.reduction.runtime.api
 
+import com.mindtravel.reduction.runtime.api.prompt.PromptLibrary
+import com.mindtravel.reduction.runtime.api.prompt.PromptVersion
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

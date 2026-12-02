@@ -1,30 +1,31 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
-import com.mindtravel.reduction.cards.testing.testCards
-import com.mindtravel.reduction.card.tools.workspace.WorkspaceCardPolicy
-import com.mindtravel.reduction.card.tools.workspace.CardFiles
-import com.mindtravel.reduction.card.tools.workspace.managed
+import com.mindtravel.reduction.plugin.standard.cards.testCards
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceCardPolicy
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.managed
 
-import com.mindtravel.reduction.workspace.tools.*
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceFileToolProvider
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceTools
 
-import com.mindtravel.reduction.card.tools.CardSources
-import com.mindtravel.reduction.card.tools.CardTool
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardTool
 
-import com.mindtravel.reduction.core.card.CardAction
-import com.mindtravel.reduction.core.card.CardEffect
+import com.mindtravel.reduction.runtime.api.card.CardAction
+import com.mindtravel.reduction.runtime.api.card.CardEffect
 
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.runtime.permissions.grants.WorkspaceGrant
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.core.tool.ToolExecution
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.model.chat.JsonType
-import com.mindtravel.reduction.model.chat.ToolParam
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.api.model.JsonType
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

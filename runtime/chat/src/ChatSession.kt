@@ -6,11 +6,19 @@ import com.mindtravel.reduction.runtime.chat.model.ToolLifetime
 import com.mindtravel.reduction.runtime.chat.model.fromModelInput
 import com.mindtravel.reduction.runtime.chat.model.toModelInput
 
-import com.mindtravel.reduction.core.TextSanitizer
-import com.mindtravel.reduction.runtime.chat.history.TurnReplay
+import com.mindtravel.reduction.runtime.api.TextSanitizer
+import com.mindtravel.reduction.runtime.chat.diagnostics.TurnReplay
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.harness.loop.*
-import com.mindtravel.reduction.model.chat.*
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessHooks
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
+import com.mindtravel.reduction.runtime.lifecycle.loop.ModelLoop
+import com.mindtravel.reduction.runtime.lifecycle.loop.ToolPresentation
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolCall
 import org.json.JSONArray
 import org.json.JSONObject
 

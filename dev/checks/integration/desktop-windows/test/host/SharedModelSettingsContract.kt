@@ -1,22 +1,26 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.host
 
-import com.mindtravel.reduction.settings.storage.LibrarySettings
-import com.mindtravel.reduction.settings.storage.SettingsCipher
-import com.mindtravel.reduction.settings.storage.SettingsEdit
+import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
+import com.mindtravel.reduction.plugin.standard.settings.SettingsCipher
+import com.mindtravel.reduction.plugin.standard.settings.SettingsEdit
 
-import com.mindtravel.reduction.core.model.settings.ModelApi
-import com.mindtravel.reduction.core.model.settings.RoleModelProfile
-import com.mindtravel.reduction.core.model.settings.RoleModels
+import com.mindtravel.reduction.runtime.api.settings.ModelApi
+import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
+import com.mindtravel.reduction.runtime.api.settings.RoleModels
 
-import com.mindtravel.reduction.runtime.materials.BlobHash
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
 
-import com.mindtravel.reduction.app.desktop.DesktopSettings
-import com.mindtravel.reduction.app.desktop.DesktopSettingsKey
+import com.mindtravel.reduction.app.desktophost.host.DesktopSettings
+import com.mindtravel.reduction.app.desktophost.host.DesktopSettingsKey
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.core.settings.*
-import com.mindtravel.reduction.personal.*
-import com.mindtravel.reduction.model.chat.ModelPluginOptions
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.data.storage.library.LibraryId
+import com.mindtravel.reduction.data.storage.library.PersonalModelSettings
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.sync.PersonalWire
+import com.mindtravel.reduction.data.sync.SealedPersonalExchange
+import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.card
+package com.mindtravel.reduction.plugin.standard.cards.format
 
 import org.json.JSONObject
 import org.jsoup.Jsoup
@@ -10,7 +10,7 @@ import java.lang.reflect.InvocationTargetException
 
 class CardCapabilityRevisionTest {
     @Test fun changedCapabilitiesRejectAnOldReferenceBeforeItCanSelectAnotherComponent() {
-        val resource = "com/mindtravel/reduction/card/component-capabilities.json"
+        val resource = "com/mindtravel/reduction/plugin/standard/cards/format/component-capabilities.json"
         val parent = javaClass.classLoader
         val original = requireNotNull(parent.getResourceAsStream(resource)).use { it.readBytes() }
         val changed = JSONObject(original.toString(Charsets.UTF_8))
@@ -54,7 +54,7 @@ class CardCapabilityRevisionTest {
             if (name == resource) ByteArrayInputStream(declaration) else super.getResourceAsStream(name)
 
         override fun loadClass(name: String, resolve: Boolean): Class<*> {
-            if (!name.startsWith("com.mindtravel.reduction.card.")) return super.loadClass(name, resolve)
+            if (!name.startsWith("com.mindtravel.reduction.plugin.standard.cards.format.")) return super.loadClass(name, resolve)
             synchronized(getClassLoadingLock(name)) {
                 val type = findLoadedClass(name) ?: run {
                     val bytes = parent.getResourceAsStream(name.replace('.', '/') + ".class")?.use { it.readBytes() }
@@ -67,7 +67,7 @@ class CardCapabilityRevisionTest {
         }
 
         fun apply(source: String, change: JSONObject? = null): JSONObject {
-            val type = loadClass("com.mindtravel.reduction.card.CardComponents")
+            val type = loadClass("com.mindtravel.reduction.plugin.standard.cards.format.CardComponents")
             val instance = type.getField("INSTANCE").get(null)
             return try {
                 type.getMethod("apply", JSONObject::class.java).invoke(instance,

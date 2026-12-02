@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.tool
+package com.mindtravel.reduction.runtime.loading.tool
 
 /** Stable conversation tools carry user-facing semantics in their declared arguments. */
 object ConversationToolProtocol {

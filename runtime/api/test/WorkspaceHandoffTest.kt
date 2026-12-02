@@ -1,5 +1,6 @@
-package com.mindtravel.reduction.core.workflow
+package com.mindtravel.reduction.runtime.api
 
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceHandoff
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.runtime.storage
+package com.mindtravel.reduction.runtime.api.storage
 
 import org.json.JSONObject
 

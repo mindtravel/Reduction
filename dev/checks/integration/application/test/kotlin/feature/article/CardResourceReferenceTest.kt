@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.feature.article
+package com.mindtravel.reduction.checks.application.feature.article
 
-import com.mindtravel.reduction.cards.privacy.PublicCardPrivacy
+import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
 
 import org.json.JSONObject
 import org.jsoup.nodes.Element
@@ -32,7 +32,7 @@ class CardResourceReferenceTest(private val caseId: String, private val address:
         @JvmStatic @Parameterized.Parameters(name = "{0}")
         fun cases(): List<Array<Any?>> {
             val assets = File(requireNotNull(System.getProperty("reduction.webAssets")))
-            val fixture = File(assets.parentFile.parentFile, "../plugin/standard/cards/format/test/resources/com/mindtravel/reduction/card/resource-address-cases.json")
+            val fixture = File(assets.parentFile.parentFile, "../plugin/standard/cards/format/test/resources/com/mindtravel/reduction/plugin/standard/cards/format/resource-address-cases.json")
             val rows = JSONObject(fixture.readText()).getJSONArray("cases")
             return List(rows.length()) { index ->
                 val row = rows.getJSONObject(index)

@@ -1,24 +1,24 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
-import com.mindtravel.reduction.app.desktop.Desktop
-import com.mindtravel.reduction.app.desktop.DesktopSettings
-import com.mindtravel.reduction.app.desktop.PhoneAssistantEndpoint
-import com.mindtravel.reduction.app.desktop.desktopTaskHarnessSettings
-import com.mindtravel.reduction.app.desktop.prepareDesktopSockets
+import com.mindtravel.reduction.app.desktophost.host.Desktop
+import com.mindtravel.reduction.app.desktophost.host.DesktopSettings
+import com.mindtravel.reduction.app.desktophost.pairing.PhoneAssistantEndpoint
+import com.mindtravel.reduction.app.desktophost.host.desktopTaskHarnessSettings
+import com.mindtravel.reduction.app.desktophost.prepareDesktopSockets
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.legacy.host.ChiefNotificationTarget
 
-import com.mindtravel.reduction.settings.storage.AssistantWorkspaceAccess
-import com.mindtravel.reduction.cards.library.openPersonalLibrary
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
-import com.mindtravel.reduction.settings.storage.LibrarySettings
-import com.mindtravel.reduction.core.workflow.ASSISTANT_MAIN_CONVERSATION
-import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
-import com.mindtravel.reduction.personal.MessageId
-import com.mindtravel.reduction.personal.PersonalMessage
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefNotificationTarget
+
+import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
+import com.mindtravel.reduction.plugin.standard.cards.openPersonalLibrary
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
+import com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION
+import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.data.storage.library.MessageId
+import com.mindtravel.reduction.data.storage.library.PersonalMessage
 import com.sun.net.httpserver.HttpServer
 import org.json.JSONArray
 import org.json.JSONObject
@@ -68,8 +68,8 @@ class TaskHarnessSwitchTest {
                 return JSONObject(response.body())
             }
 
-            val phoneStore = com.mindtravel.reduction.personal.PersonalStore(JdbcLedger(File(root, "phone.sqlite3")))
-            val phone = com.mindtravel.reduction.personal.SealedPersonalExchange(phoneStore)
+            val phoneStore = com.mindtravel.reduction.data.storage.library.PersonalStore(JdbcLedger(File(root, "phone.sqlite3")))
+            val phone = com.mindtravel.reduction.data.sync.SealedPersonalExchange(phoneStore)
             val invitation = checkResponse(post("/chief/phone-invitation", JSONObject().put("action", "create")))
             val join = phone.requestInvitation(invitation.getString("code"), store.libraryId, "a".repeat(64))
             val pairing = phone.finishInvitation(join, checkResponse(post("/personal/join", join.packet))) { true }

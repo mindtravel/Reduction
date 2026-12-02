@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.card.privacy
+package com.mindtravel.reduction.plugin.standard.cards.format.privacy
 
-import com.mindtravel.reduction.card.CardArchive
-import com.mindtravel.reduction.card.CardResourceAddress
-import com.mindtravel.reduction.card.CardDocument
+import com.mindtravel.reduction.plugin.standard.cards.format.CardArchive
+import com.mindtravel.reduction.plugin.standard.cards.format.CardResourceAddress
+import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node

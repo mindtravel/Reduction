@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.runtime.storage
+package com.mindtravel.reduction.runtime.api.storage
 
 /** The five SQLite value classes. Parameter binding never infers a number from text. */
 sealed interface SqlValue {

@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.feature.chat.model.tools
+package com.mindtravel.reduction.plugin.harness.legacy.core
 
-import com.mindtravel.reduction.legacy.core.tools.AgentEventJournal
 
-import com.mindtravel.reduction.runtime.execution.StaffExecutionReceipt
+
+import com.mindtravel.reduction.runtime.api.workflow.StaffExecutionReceipt
 import org.junit.Assert.*
 import org.junit.Test
 import java.nio.file.Files

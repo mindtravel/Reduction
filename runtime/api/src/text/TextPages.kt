@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.text
+package com.mindtravel.reduction.runtime.api.text
 
 /** Fixed UTF-16 page offsets, adjusted forward together at a surrogate pair. */
 class TextPages(private val text: String) {

@@ -1,8 +1,11 @@
-package com.mindtravel.reduction.superagent.contract
+package com.mindtravel.reduction.checks.superagentruntime
 
-import com.mindtravel.reduction.superagent.app.*
-import com.mindtravel.reduction.superagent.core.ChannelRef
-import com.mindtravel.reduction.superagent.core.OutboundMessage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.ChannelDelivery
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.EffectKind
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Outbox
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SendResult
+import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test

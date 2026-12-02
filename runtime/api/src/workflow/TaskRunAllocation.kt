@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.workflow
+package com.mindtravel.reduction.runtime.api.workflow
 
 /** Reports the assigned task number to the invocation that submitted it. */
 object TaskRunAllocation {

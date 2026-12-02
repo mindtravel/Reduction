@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.workspace.tools
+package com.mindtravel.reduction.plugin.tool.workspace
 
-import com.mindtravel.reduction.core.tool.ToolProblem
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows

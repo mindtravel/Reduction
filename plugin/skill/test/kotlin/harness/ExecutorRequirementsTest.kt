@@ -1,5 +1,8 @@
-package com.mindtravel.reduction.harness
+package com.mindtravel.reduction.plugin.skill.harness
 
+import com.mindtravel.reduction.runtime.api.tasks.BlockReason
+import com.mindtravel.reduction.runtime.api.tasks.ExecutorRequirements
+import com.mindtravel.reduction.runtime.api.tasks.Route
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith

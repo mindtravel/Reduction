@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.pairing
 
 import org.json.JSONObject
 import java.io.File

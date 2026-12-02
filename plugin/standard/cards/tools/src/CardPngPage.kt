@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.card.tools
+package com.mindtravel.reduction.plugin.standard.cards.tools
 
-import com.mindtravel.reduction.model.chat.ChatImage
+import com.mindtravel.reduction.runtime.api.model.ChatImage
 import java.awt.Rectangle
 import java.io.ByteArrayOutputStream
 import java.io.File

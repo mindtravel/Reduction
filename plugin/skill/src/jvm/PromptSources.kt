@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.harness.prompts
+package com.mindtravel.reduction.plugin.skill
 
-import com.mindtravel.reduction.runtime.permissions.grants.readWorkflowFile
+import com.mindtravel.reduction.runtime.permissions.readWorkflowFile
 
-import com.mindtravel.reduction.runtime.materials.BlobHash
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
 import java.io.File
 
 /** Existing user files and editable cards are inputs to the same resource resolver. */

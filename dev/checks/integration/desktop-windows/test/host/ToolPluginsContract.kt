@@ -1,22 +1,24 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.host
 
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
+import com.mindtravel.reduction.checks.desktopwindows.host.tools.verifyAssistantToolBinding
+import com.mindtravel.reduction.plugin.harness.opencode.OpenCodeHarness
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
-import com.mindtravel.reduction.app.desktop.AssistantToolExposure
-import com.mindtravel.reduction.app.desktop.DesktopCardLibrary
-import com.mindtravel.reduction.app.desktop.PenAnnotationAccess
-import com.mindtravel.reduction.app.desktop.ToolPlugins
+import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolExposure
+import com.mindtravel.reduction.app.desktophost.host.DesktopCardLibrary
+import com.mindtravel.reduction.app.desktophost.capture.PenAnnotationAccess
+import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 
 import com.mindtravel.reduction.runtime.workspace.objects
 
-import com.mindtravel.reduction.card.tools.workspace.desktopPublicPrivacy
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.desktopPublicPrivacy
 
-import com.mindtravel.reduction.workspace.tools.*
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceTools
 
-import com.mindtravel.reduction.settings.storage.LibrarySettings
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.cards.privacy.PublicCardPrivacy
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 import java.io.File
 
@@ -50,8 +52,8 @@ internal fun verifyToolPlugins(temp: File) {
     val completedData = File(temp, "completed-opencode")
     val completedRun = File(completedData, "opencode/runs/00000000-0000-4000-8000-000000000001").apply { mkdirs() }
     File(completedRun, "state.json").writeText(JSONObject().put("status", "done").toString())
-    val current = com.mindtravel.reduction.core.settings.AppSettings()
-    val proposed = current.copy(agentDirectories = listOf(com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory(temp.path, false, projectId = "company")))
+    val current = com.mindtravel.reduction.runtime.config.AppSettings()
+    val proposed = current.copy(agentDirectories = listOf(com.mindtravel.reduction.runtime.permissions.AgentDirectory(temp.path, false, projectId = "company")))
     val openCode = OpenCodeHarness(completedData, { current }, { false }, platform = DesktopRuntime.company)
     var settingsSaved = false
     openCode.updatePermissions(current, proposed) { settingsSaved = true }
@@ -59,7 +61,7 @@ internal fun verifyToolPlugins(temp: File) {
     check(!File(completedData, "opencode/control.lock").exists()) { "Completed OpenCode history unnecessarily started its executor" }
     val annotation = entries.single { it.getString("id") == "pen-annotation" }
     check(pen.getString("kind") == "device" && annotation.getString("kind") == "skill")
-    val skill = com.mindtravel.reduction.harness.prompts.PromptPack.resource(annotation.getString("resource"))
+    val skill = com.mindtravel.reduction.plugin.skill.PromptPack.resource(annotation.getString("resource"))
     check(skill.isSkill && skill.id == "skill/pen-annotation" && skill.body.isNotBlank())
     // Exercise the same binding the host uses for submission, with an independent config read each time.
     fun setAutoStart(value: Boolean) = plugins.settings(JSONObject().put("id","pen-input").put("autoStart",value))
@@ -141,7 +143,7 @@ internal fun verifyToolPlugins(temp: File) {
     check(previousDeclarations.similar(org.json.JSONArray(localAssistant.registry.specs().map { it.toResponsesJson() })))
     check(!plugins.permits("arxiv_pdf") && phoneTools.all(openPlugins()::permits))
     MikaRegistryContract.verify(config)
-    val pendingWorkspace = WorkspaceTools({ com.mindtravel.reduction.runtime.permissions.grants.WorkspaceGrant() }, {})
+    val pendingWorkspace = WorkspaceTools({ com.mindtravel.reduction.runtime.permissions.WorkspaceGrant() }, {})
     plugins.registerNativeTools(pendingWorkspace)
     val pendingStatus = pendingWorkspace.tools.single { it.spec.name == "mika_phone_status" }
     toggle("mika-phone", false)
@@ -149,7 +151,7 @@ internal fun verifyToolPlugins(temp: File) {
     check(pendingWorkspace.tools.map { it.spec.name }.toSet().containsAll(phoneTools))
     for (tool in inFlight + pendingStatus + localAssistant.tools.filter { it.spec.name in phoneTools }) {
         val failure = runCatching { tool.execute("{}") }.exceptionOrNull()
-        check(failure is com.mindtravel.reduction.core.tool.ToolProblem && failure.code == "permission")
+        check(failure is com.mindtravel.reduction.runtime.loading.tool.ToolProblem && failure.code == "permission")
     }
     toggle("arxiv", true)
     val updates = java.util.concurrent.Executors.newFixedThreadPool(gazeIds.size)
@@ -162,7 +164,7 @@ internal fun verifyToolPlugins(temp: File) {
     } finally {
         updates.shutdown()
     }
-    val zhihu = plugins.guard(com.mindtravel.reduction.app.desktop.integrations.ZhihuCliTool())
+    val zhihu = plugins.guard(com.mindtravel.reduction.app.desktophost.integrations.ZhihuCliTool())
     val advertised = com.mindtravel.reduction.runtime.tool.registry.ToolRegistry(listOf(zhihu)).specs().single()
     val shipped = requireNotNull(ToolPlugins::class.java.getResourceAsStream("/plugins/zhihu-cli-tool.json"))
         .bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) }

@@ -1,9 +1,18 @@
 package com.mindtravel.reduction.app.superagent
 
-import com.mindtravel.reduction.superagent.app.*
-import com.mindtravel.reduction.superagent.app.http.*
-import com.mindtravel.reduction.superagent.app.views.SetupState
-import com.mindtravel.reduction.superagent.core.*
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.EffectKind
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.RuntimeServices
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.RuntimeServicesHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SettingsInvocation
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.http.HttpHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.http.HttpMachine
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.SetupState
+import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.EngineForPeople
+import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.UserError
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.CompletionStage

@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.hardware.update
+package com.mindtravel.reduction.platform.android.update
 
-import com.mindtravel.reduction.core.ApiException
+import com.mindtravel.reduction.runtime.api.ApiException
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.HttpUrl

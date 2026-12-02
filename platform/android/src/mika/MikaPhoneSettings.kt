@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.feature.mika
+package com.mindtravel.reduction.platform.android.mika
 
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.feature.settings.data.SettingsRepository
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.platform.android.settings.data.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

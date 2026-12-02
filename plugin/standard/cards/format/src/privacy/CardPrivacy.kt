@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.card.privacy
+package com.mindtravel.reduction.plugin.standard.cards.format.privacy
 
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node

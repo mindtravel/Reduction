@@ -1,8 +1,12 @@
-package com.mindtravel.reduction.superagent.contract
+package com.mindtravel.reduction.checks.superagentruntime
 
-import com.mindtravel.reduction.data.sqlite.JdbcSqliteDatabase
-import com.mindtravel.reduction.superagent.app.*
-import com.mindtravel.reduction.superagent.infra.HealthBoard
+import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.EffectKind
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.EffectOptions
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Effects
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Later
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Store
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.HealthBoard
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule

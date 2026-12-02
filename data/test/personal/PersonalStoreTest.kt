@@ -1,9 +1,22 @@
-package com.mindtravel.reduction.personal
+package com.mindtravel.reduction.data.personal
 
-import com.mindtravel.reduction.runtime.materials.Card
-import com.mindtravel.reduction.runtime.materials.CardId
+import com.mindtravel.reduction.data.storage.library.Blob
+import com.mindtravel.reduction.data.storage.library.CardSuggestion
+import com.mindtravel.reduction.data.storage.library.LibraryId
+import com.mindtravel.reduction.data.storage.library.MemoId
+import com.mindtravel.reduction.data.storage.library.MessageId
+import com.mindtravel.reduction.data.storage.library.PersonalMemo
+import com.mindtravel.reduction.data.storage.library.PersonalMessage
+import com.mindtravel.reduction.data.storage.library.PersonalPreferences
+import com.mindtravel.reduction.data.storage.library.PersonalSnapshot
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.storage.library.Record
+import com.mindtravel.reduction.data.storage.library.SharingPolicy
+import com.mindtravel.reduction.data.storage.library.SuggestionId
+import com.mindtravel.reduction.runtime.api.materials.Card
+import com.mindtravel.reduction.runtime.api.materials.CardId
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
+import com.mindtravel.reduction.data.storage.JdbcLedger
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test

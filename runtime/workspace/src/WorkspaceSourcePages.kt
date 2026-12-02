@@ -1,8 +1,8 @@
 package com.mindtravel.reduction.runtime.workspace
 
-import com.mindtravel.reduction.core.tool.PdfSource
+import com.mindtravel.reduction.runtime.loading.tool.PdfSource
 
-import com.mindtravel.reduction.core.tool.ToolProblem
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -259,7 +259,7 @@ class WorkspaceSourcePages(
         }
         entries.sortWith(compareByDescending<Entry> { it.directory }.thenBy { it.name })
         val signature = JSONArray(entries.map { JSONArray(listOf(it.name,it.directory)) })
-        val revision = com.mindtravel.reduction.core.CanonicalJson.digest(signature.toString().toByteArray())
+        val revision = com.mindtravel.reduction.runtime.api.CanonicalJson.digest(signature.toString().toByteArray())
         checkRevision(expected,revision)
         require(offset <= entries.size) { "目录读取位置无效" }
         val end = minOf(offset.toLong()+DIRECTORY_PAGE,entries.size.toLong()).toInt()

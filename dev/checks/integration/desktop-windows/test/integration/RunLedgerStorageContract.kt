@@ -1,24 +1,65 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration
 
-import com.mindtravel.reduction.app.desktop.LocalOrigin
-import com.mindtravel.reduction.app.desktop.LocalShell
-import com.mindtravel.reduction.app.desktop.prepareDesktopSockets
+import com.mindtravel.reduction.checks.desktopwindows.capture.verifyCaptureSessions
+import com.mindtravel.reduction.checks.desktopwindows.capture.verifyPageSpeechDiagnostics
+import com.mindtravel.reduction.checks.desktopwindows.capture.verifyRecordingOwner
+import com.mindtravel.reduction.checks.desktopwindows.capture.verifyWindowsMicrophoneSelection
+import com.mindtravel.reduction.checks.desktopwindows.host.WindowsPermissionSaveContract
+import com.mindtravel.reduction.checks.desktopwindows.host.execution.verifyStaffExecutorBinding
+import com.mindtravel.reduction.checks.desktopwindows.host.verifyDesktopSettingsMigration
+import com.mindtravel.reduction.checks.desktopwindows.host.verifyToolPlugins
+import com.mindtravel.reduction.checks.desktopwindows.host.verifyWindowsLibraryRecovery
+import com.mindtravel.reduction.checks.desktopwindows.integration.cards.verifyArchivedCardCutover
+import com.mindtravel.reduction.checks.desktopwindows.integration.cards.verifyCardOrganization
+import com.mindtravel.reduction.checks.desktopwindows.integration.cards.verifyCardReadReferences
+import com.mindtravel.reduction.checks.desktopwindows.integration.cards.verifyChiefCardExchange
+import com.mindtravel.reduction.checks.desktopwindows.integration.cards.verifyManagedCardOperations
+import com.mindtravel.reduction.checks.desktopwindows.integration.cards.verifyPdfReading
+import com.mindtravel.reduction.checks.desktopwindows.integration.cards.verifyPersonalCardHistory
+import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyChiefCancellationDiagnostics
+import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyChiefNetworkRetry
+import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyChiefNotificationDiagnosticSet
+import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyChiefNotifications
+import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyChiefResponses
+import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyHistoricalStaffMcpAuthorization
+import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyLegacyOrderReads
+import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyLongEvidenceRead
+import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyMaterialTicketReuse
+import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyRecords
+import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyReviewSuccessor
+import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyStaffDeliveries
+import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyWorkflowPromptCards
+import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyWorkspacePermissions
+import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyWorkspaceSourcePages
+import com.mindtravel.reduction.checks.desktopwindows.integrations.verifyAlphaXivDiscovery
+import com.mindtravel.reduction.checks.desktopwindows.integrations.verifyGitHubFeedbackCards
+import com.mindtravel.reduction.checks.desktopwindows.integrations.verifyPaperReceipt
+import com.mindtravel.reduction.checks.desktopwindows.integrations.verifyPublicRepositorySources
+import com.mindtravel.reduction.checks.desktopwindows.integrations.verifyStaffResearchTools
+import com.mindtravel.reduction.checks.desktopwindows.pairing.PhoneStaffDirectoryContract
+import com.mindtravel.reduction.checks.desktopwindows.pairing.verifyPhoneControlGrant
+import com.mindtravel.reduction.checks.desktopwindows.pairing.verifyPhoneModelRequestClaims
+import com.mindtravel.reduction.checks.desktopwindows.support.testAgentRuns
+import com.mindtravel.reduction.checks.desktopwindows.transport.verifyDotResponsesReconnect
+import com.mindtravel.reduction.app.desktophost.http.LocalOrigin
+import com.mindtravel.reduction.app.desktophost.host.execution.LocalShell
+import com.mindtravel.reduction.app.desktophost.prepareDesktopSockets
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.core.text.TextPages
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
+import com.mindtravel.reduction.runtime.api.text.TextPages
 
-import com.mindtravel.reduction.runtime.storage.LedgerConnection
-import com.mindtravel.reduction.runtime.storage.LedgerSql
-import com.mindtravel.reduction.core.journal.RunLedgerDatabase
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.legacy.core.SshStaffExecutor
-import com.mindtravel.reduction.legacy.core.tools.AgentRunMonitor
-import com.mindtravel.reduction.legacy.core.tools.AgentRuns
-import com.mindtravel.reduction.legacy.core.tools.AgentWorkflow
-import com.mindtravel.reduction.hardware.pc.PcProfile
+import com.mindtravel.reduction.data.storage.JdbcLedger
+
+import com.mindtravel.reduction.runtime.api.storage.LedgerConnection
+import com.mindtravel.reduction.runtime.api.storage.LedgerSql
+import com.mindtravel.reduction.data.storage.RunLedgerDatabase
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.plugin.harness.legacy.core.SshStaffExecutor
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRunMonitor
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRuns
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentWorkflow
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import java.io.File
 import java.nio.file.Files
 

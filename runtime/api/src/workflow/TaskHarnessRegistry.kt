@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.workflow
+package com.mindtravel.reduction.runtime.api.workflow
 
 data class TaskHarnessProvider<H : AutoCloseable>(val id: String, val label: String, val create: () -> H)
 

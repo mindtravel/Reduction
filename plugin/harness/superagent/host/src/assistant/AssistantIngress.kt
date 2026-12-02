@@ -1,22 +1,22 @@
-package com.mindtravel.reduction.superagent.assistant
+package com.mindtravel.reduction.plugin.harness.superagent.host.assistant
 
-import com.mindtravel.reduction.superagent.core.ActorRef
-import com.mindtravel.reduction.superagent.core.ChannelRef
-import com.mindtravel.reduction.superagent.core.EngineForSources
-import com.mindtravel.reduction.superagent.core.ThreadRef
-import com.mindtravel.reduction.superagent.core.Trigger
-import com.mindtravel.reduction.superagent.core.instantTime
-import com.mindtravel.reduction.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.core.ActorRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.EngineForSources
+import com.mindtravel.reduction.plugin.harness.superagent.core.ThreadRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.instantTime
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
 import java.time.Instant
 
 // Public source identities now belong to runtime/api. These local names keep the
 // in-progress SuperAgent adapter move mechanical; no domain type enters the public contract.
-typealias AssistantWorkspaceRef = com.mindtravel.reduction.core.workflow.WorkspaceRef
-typealias AssistantMessageRef = com.mindtravel.reduction.core.workflow.OriginalMessageRef
-typealias AssistantMessageRole = com.mindtravel.reduction.core.workflow.SourceMessageRole
-typealias AssistantOriginal = com.mindtravel.reduction.core.workflow.OriginalAttachment
-typealias PersistedAssistantMessage = com.mindtravel.reduction.core.workflow.PersistedSourceMessage
-typealias AssistantIngressHost = com.mindtravel.reduction.core.workflow.WorkspaceOriginalAccess
+typealias AssistantWorkspaceRef = com.mindtravel.reduction.runtime.api.workflow.WorkspaceRef
+typealias AssistantMessageRef = com.mindtravel.reduction.runtime.api.workflow.OriginalMessageRef
+typealias AssistantMessageRole = com.mindtravel.reduction.runtime.api.workflow.SourceMessageRole
+typealias AssistantOriginal = com.mindtravel.reduction.runtime.api.workflow.OriginalAttachment
+typealias PersistedAssistantMessage = com.mindtravel.reduction.runtime.api.workflow.PersistedSourceMessage
+typealias AssistantIngressHost = com.mindtravel.reduction.runtime.api.workflow.WorkspaceOriginalAccess
 
 /** These are upstream receive outcomes, not acceptance or worker execution states. */
 enum class AssistantReceiveResult { stored, duplicate, filtered }
@@ -33,7 +33,7 @@ class AssistantIngress(
     host: AssistantIngressHost,
     private val receive: (Trigger) -> String
 ) {
-    private val source = com.mindtravel.reduction.core.workflow.OriginalMessageVerifier(host)
+    private val source = com.mindtravel.reduction.runtime.api.workflow.OriginalMessageVerifier(host)
 
     constructor(workspace: AssistantWorkspaceRef, host: AssistantIngressHost, engine: EngineForSources) :
         this(workspace, host, engine::receive)

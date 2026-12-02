@@ -1,13 +1,13 @@
-package com.mindtravel.reduction.superagent.host
+package com.mindtravel.reduction.plugin.harness.superagent.host
 
-import com.mindtravel.reduction.harness.delivery.TaskAnswerDelivery
-import com.mindtravel.reduction.harness.tasks.QuestionPresentation
-import com.mindtravel.reduction.harness.tasks.QuestionStore
+import com.mindtravel.reduction.plugin.harness.shared.TaskAnswerDelivery
+import com.mindtravel.reduction.plugin.harness.shared.QuestionPresentation
+import com.mindtravel.reduction.plugin.harness.shared.QuestionStore
 
-import com.mindtravel.reduction.core.workflow.WorkspacePanelRequest
-import com.mindtravel.reduction.core.workflow.WorkspaceAuthorization
-import com.mindtravel.reduction.core.workflow.TaskHarness
-import com.mindtravel.reduction.superagent.core.key
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAuthorization
+import com.mindtravel.reduction.runtime.api.workflow.TaskHarness
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
 import org.json.JSONArray
 import org.json.JSONObject
 

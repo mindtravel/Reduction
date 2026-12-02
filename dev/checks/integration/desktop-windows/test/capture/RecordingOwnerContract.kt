@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.capture
 
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 import com.mindtravel.reduction.platform.windows.WindowsMicrophones
 import com.mindtravel.reduction.platform.windows.WindowsPcm
-import com.mindtravel.reduction.runtime.desktop.CaptureFailure
+import com.mindtravel.reduction.runtime.api.desktop.CaptureFailure
 
 import java.io.File
 import java.nio.file.Files

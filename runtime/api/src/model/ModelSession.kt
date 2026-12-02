@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.runtime.api.model
 
-import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import org.json.JSONArray
 
 /** The host's output requirement, independent of a provider's wire-level tool selector. */

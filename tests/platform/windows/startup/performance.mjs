@@ -32,7 +32,7 @@ async function measure(workspaces) {
   const env={...process.env,REDUCTION_ROOT:root,REDUCTION_CONFIG_DIR:path.join(dir,'config'),
     REDUCTION_DATA_DIR:data,REDUCTION_TOOLS_DIR:path.join(dir,'tools'),REDUCTION_STARTUP_METRICS:'1'};
   const args=['-Duser.home='+dir,'-cp',cp];
-  execFileSync(java,[...args,'com.mindtravel.reduction.desktop.DesktopStartupFixture',dir,String(workspaces)],{env});
+  execFileSync(java,[...args,'com.mindtravel.reduction.checks.desktopwindows.startup.DesktopStartupFixture',dir,String(workspaces)],{env});
   // This old-format ledger would require conversion if the legacy harness were opened.
   if(workspaces) await writeFile(path.join(data,'agent-runs.json'),'[]');
   const probe=net.createServer();
@@ -50,7 +50,7 @@ async function measure(workspaces) {
   });
   let log='';
   const start=performance.now();
-  const host=spawn(java,[...args,'com.mindtravel.reduction.app.desktop.DesktopEntryKt',String(port)],{env,stdio:['ignore','pipe','pipe']});
+  const host=spawn(java,[...args,'com.mindtravel.reduction.app.desktophost.DesktopEntryKt',String(port)],{env,stdio:['ignore','pipe','pipe']});
   host.stdout.on('data',chunk=>{log+=chunk;});host.stderr.on('data',chunk=>{log+=chunk;});
   const exited=once(host,'exit');
   const db=path.join(data,'native-runtime/workspace-bindings.sqlite3');

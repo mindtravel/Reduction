@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.legacy.core.tools
+package com.mindtravel.reduction.plugin.harness.legacy.core
 
-import com.mindtravel.reduction.harness.WorkflowState
-import com.mindtravel.reduction.harness.WorkflowEvent
-import com.mindtravel.reduction.harness.DispatchPhase
-import com.mindtravel.reduction.harness.DispatchEvent
+import com.mindtravel.reduction.runtime.api.tasks.WorkflowState
+import com.mindtravel.reduction.runtime.api.tasks.WorkflowEvent
+import com.mindtravel.reduction.runtime.api.tasks.DispatchPhase
+import com.mindtravel.reduction.runtime.api.tasks.DispatchEvent
 
 /** Both diagrams come from the same edges that admit or reject runtime transitions. */
 object AgentStateSpec {

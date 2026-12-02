@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.search.research
+package com.mindtravel.reduction.plugin.tool.search.research
 
-import com.mindtravel.reduction.runtime.desktop.DesktopDefaults
+import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
-import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.runtime.api.CancelSignal
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -50,7 +50,7 @@ object AlphaXivResearch {
             val subscription = cancellation.onCancel(call::cancel)
             try {
                 return call.execute().use { response ->
-                    if (!response.isSuccessful) throw com.mindtravel.reduction.core.HttpStatusException(response.code, "alphaXiv 返回 HTTP ${response.code}")
+                    if (!response.isSuccessful) throw com.mindtravel.reduction.runtime.api.HttpStatusException(response.code, "alphaXiv 返回 HTTP ${response.code}")
                     if (method == "initialize") session = response.header("Mcp-Session-Id")
                     if (id == null) return@use JSONObject()
                     val body = requireNotNull(response.body)

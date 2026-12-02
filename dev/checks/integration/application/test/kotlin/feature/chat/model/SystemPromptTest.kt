@@ -1,12 +1,12 @@
-package com.mindtravel.reduction.feature.chat.model
+package com.mindtravel.reduction.checks.application.feature.chat.model
 
-import com.mindtravel.reduction.standard.chat.model.SystemPrompt
+import com.mindtravel.reduction.plugin.standard.chat.prompt.SystemPrompt
 
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.harness.prompts.PromptSources
-import com.mindtravel.reduction.harness.prompts.PromptPack
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.cards.library.WorkflowPromptCards
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.plugin.skill.PromptSources
+import com.mindtravel.reduction.plugin.skill.PromptPack
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.WorkflowPromptCards
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -23,7 +23,7 @@ class SystemPromptTest {
         val settings = AppSettings.fromJson(stored.toString())
         assertEquals("dot-astra",settings.assistantProfile)
         val root = temp.newFolder()
-        val cards = com.mindtravel.reduction.feature.chat.data.testCards(root)
+        val cards = com.mindtravel.reduction.checks.application.feature.chat.data.testCards(root)
         val name = "提示词/工作流/assistant"
         try {
             WorkflowPromptCards.bind(cards)
@@ -35,7 +35,7 @@ class SystemPromptTest {
             assertTrue(prompt().startsWith("最新编辑 桌面"))
             assertTrue(cards.delete(name))
             assertEquals(default, prompt())
-            WorkflowPromptCards.bind(com.mindtravel.reduction.feature.chat.data.testCards(root))
+            WorkflowPromptCards.bind(com.mindtravel.reduction.checks.application.feature.chat.data.testCards(root))
             assertEquals(default, prompt())
         } finally { PromptSources.clear() }
     }
@@ -45,7 +45,7 @@ class SystemPromptTest {
         val oldName = "提示词/工作流/super"
         val currentName = "提示词/工作流/assistant"
         val oldDocument = "<!doctype html><html><body><pre data-workflow-prompt='1'>旧版用户编辑 {{place}}</pre></body></html>"
-        val cards = com.mindtravel.reduction.feature.chat.data.testCards(root)
+        val cards = com.mindtravel.reduction.checks.application.feature.chat.data.testCards(root)
         assertTrue(cards.save(oldName,oldDocument,"原始用途"))
         try {
             fun prompt() = SystemPrompt.build(AppSettings(), "2026-11-24", "手机")
@@ -61,7 +61,7 @@ class SystemPromptTest {
             assertTrue(prompt().startsWith("当前正式卡 手机"))
             assertEquals(oldDocument,cards.read(oldName))
             assertTrue(cards.delete(currentName))
-            val reopened = com.mindtravel.reduction.feature.chat.data.testCards(root)
+            val reopened = com.mindtravel.reduction.checks.application.feature.chat.data.testCards(root)
             WorkflowPromptCards.bind(reopened)
             assertEquals(default,prompt())
             assertEquals(oldDocument,reopened.read(oldName))
@@ -71,7 +71,7 @@ class SystemPromptTest {
 
     @Test fun upgradeKeepsBothEditsAndUsesOnlyTheCurrentCard() {
         val root = temp.newFolder()
-        val cards = com.mindtravel.reduction.feature.chat.data.testCards(root)
+        val cards = com.mindtravel.reduction.checks.application.feature.chat.data.testCards(root)
         val oldName = "提示词/工作流/secretary"
         val currentName = "提示词/工作流/assistant"
         assertTrue(cards.save(oldName, "旧版用户编辑 {{place}}"))
@@ -85,7 +85,7 @@ class SystemPromptTest {
             assertEquals("旧版用户编辑 {{place}}", cards.read(oldName))
             assertEquals("新版用户编辑 {{place}}", cards.read(currentName))
             assertTrue(cards.delete(currentName))
-            WorkflowPromptCards.bind(com.mindtravel.reduction.feature.chat.data.testCards(root))
+            WorkflowPromptCards.bind(com.mindtravel.reduction.checks.application.feature.chat.data.testCards(root))
             assertEquals(default, prompt())
         } finally { PromptSources.clear() }
     }
@@ -108,8 +108,8 @@ class SystemPromptTest {
     @Test fun resourceCompositionPreservesBaseOptionalSupplementAndDialogueOrder() {
         PromptSources.clear()
         val text = "补充第一段\n---\n补充第二段\n"
-        val version = com.mindtravel.reduction.personal.prompt.PromptVersion("literal","unchanged-label",text)
-        val settings = AppSettings(promptLibrary=com.mindtravel.reduction.personal.prompt.PromptLibrary(listOf(version),version.id))
+        val version = com.mindtravel.reduction.runtime.api.prompt.PromptVersion("literal","unchanged-label",text)
+        val settings = AppSettings(promptLibrary=com.mindtravel.reduction.runtime.api.prompt.PromptLibrary(listOf(version),version.id))
         val date = "2026-01-02"
         val base = PromptPack.resource("workflow/assistant").body.replace("{{name}}",settings.assistantName.ifBlank { "Reduction" })
             .replace("{{place}}","电脑").replace("{{date}}",date)

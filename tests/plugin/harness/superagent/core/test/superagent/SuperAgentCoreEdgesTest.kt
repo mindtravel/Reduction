@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.superagent.contract
+package com.mindtravel.reduction.plugin.harness.superagent.core
 
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.core.Thread as AgentThread
+
+import com.mindtravel.reduction.plugin.harness.superagent.core.Thread as AgentThread
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.Instant

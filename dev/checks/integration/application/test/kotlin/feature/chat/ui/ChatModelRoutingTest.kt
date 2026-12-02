@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.feature.chat.ui
+package com.mindtravel.reduction.checks.application.feature.chat.ui
 
-import com.mindtravel.reduction.standard.chat.conversation.usesDeepSeekCache
+import com.mindtravel.reduction.plugin.standard.chat.conversation.usesDeepSeekCache
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

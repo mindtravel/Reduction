@@ -1,26 +1,27 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.checks.application.core.settings
 
-import com.mindtravel.reduction.settings.storage.LibrarySettings
-import com.mindtravel.reduction.settings.storage.SettingsCipher
-import com.mindtravel.reduction.settings.storage.SettingsEdit
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
+import com.mindtravel.reduction.plugin.standard.settings.SettingsCipher
+import com.mindtravel.reduction.plugin.standard.settings.SettingsEdit
 
-import com.mindtravel.reduction.personal.prompt.PromptLibrary
-import com.mindtravel.reduction.personal.prompt.PromptVersion
+import com.mindtravel.reduction.runtime.api.prompt.PromptLibrary
+import com.mindtravel.reduction.runtime.api.prompt.PromptVersion
 
-import com.mindtravel.reduction.core.model.settings.ModelApi
-import com.mindtravel.reduction.core.model.settings.RoleModelProfile
-import com.mindtravel.reduction.core.model.settings.RoleModels
+import com.mindtravel.reduction.runtime.api.settings.ModelApi
+import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
+import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 
-import com.mindtravel.reduction.personal.PersonalBaseline
-import com.mindtravel.reduction.personal.PersonalMerge
-import com.mindtravel.reduction.personal.PersonalWire
-import com.mindtravel.reduction.testLibrary
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.runtime.storage.LedgerConnection
-import com.mindtravel.reduction.runtime.storage.LedgerSql
-import com.mindtravel.reduction.personal.PersonalStore
+import com.mindtravel.reduction.data.sync.PersonalBaseline
+import com.mindtravel.reduction.data.sync.PersonalMerge
+import com.mindtravel.reduction.data.sync.PersonalWire
+import com.mindtravel.reduction.checks.application.testLibrary
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.runtime.api.storage.LedgerConnection
+import com.mindtravel.reduction.runtime.api.storage.LedgerSql
+import com.mindtravel.reduction.data.storage.library.PersonalStore
 import javax.crypto.spec.SecretKeySpec
 import java.io.File
 import java.util.Base64

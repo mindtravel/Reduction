@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.app.desktop.integrations
+package com.mindtravel.reduction.app.desktophost.integrations
 
-import com.mindtravel.reduction.card.CardDocument
-import com.mindtravel.reduction.cards.library.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files

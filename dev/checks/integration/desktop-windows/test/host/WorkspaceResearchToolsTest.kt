@@ -1,13 +1,13 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.host
 
-import com.mindtravel.reduction.app.desktop.registerWorkspaceTools
-import com.mindtravel.reduction.app.desktop.ToolPlugins
+import com.mindtravel.reduction.app.desktophost.host.registerWorkspaceTools
+import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 
-import com.mindtravel.reduction.workspace.tools.*
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceTools
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.runtime.permissions.grants.WorkspaceGrant
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
@@ -22,8 +22,8 @@ class WorkspaceResearchToolsTest {
         var settings = AppSettings(webSearchEnabled = true)
         var grant = WorkspaceGrant(denyTools = setOf("shell", "bash"))
         val tools = WorkspaceTools({ grant }) {}
-        val search = com.mindtravel.reduction.tool.search.WebSearchTool { emptyList() }
-        plugins.registerWorkspaceTools(tools, CancelSignal(), com.mindtravel.reduction.tool.search.BoundWorkspaceSearchTool(search, "test") { true }) { settings }
+        val search = com.mindtravel.reduction.plugin.tool.search.WebSearchTool { emptyList() }
+        plugins.registerWorkspaceTools(tools, CancelSignal(), com.mindtravel.reduction.plugin.tool.search.BoundWorkspaceSearchTool(search, "test") { true }) { settings }
         assertTrue(tools.tools.any { it.spec.name == "web_search" })
         assertTrue(tools.tools.any { it.spec.name == "github_repository" })
         assertFalse(tools.tools.any { it.spec.name == "shell" })
@@ -42,7 +42,7 @@ class WorkspaceResearchToolsTest {
         val tools = WorkspaceTools({ WorkspaceGrant() }) {}
         plugins.registerWorkspaceTools(tools, CancelSignal(), null) { settings }
         assertTrue(tools.tools.any { it.spec.name == "web_search" })
-        val denied = assertThrows(com.mindtravel.reduction.core.tool.ToolProblem::class.java) {
+        val denied = assertThrows(com.mindtravel.reduction.runtime.loading.tool.ToolProblem::class.java) {
             tools.invoke("web_search", JSONObject().put("query", "unused"))
         }
         assertEquals("not_configured", denied.code)

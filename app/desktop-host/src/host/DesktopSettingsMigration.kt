@@ -1,10 +1,11 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.settings.storage.LibrarySettings
-import com.mindtravel.reduction.app.desktop.integrations.writePrivateText
-import com.mindtravel.reduction.personal.PersonalStore
+import com.mindtravel.reduction.app.desktophost.main
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
+import com.mindtravel.reduction.app.desktophost.integrations.writePrivateText
+import com.mindtravel.reduction.data.storage.library.PersonalStore
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.nio.channels.FileChannel
@@ -66,7 +67,7 @@ object DesktopSettingsMigration {
                 check(prior == null || prior.created) { "The previous settings key is missing" }
                 val saved = DesktopSettingsKey.generate()
                 // Record ownership before publishing the key or editing the database.
-                saveReceipt(receipt, directory, checkpoint, KeyReceipt(true, com.mindtravel.reduction.runtime.materials.BlobHash.of(saved.toByteArray()).value))
+                saveReceipt(receipt, directory, checkpoint, KeyReceipt(true, com.mindtravel.reduction.runtime.api.materials.BlobHash.of(saved.toByteArray()).value))
                 writeDurable(key, saved)
             } else if (prior == null) {
                 saveReceipt(receipt, directory, checkpoint, KeyReceipt(false, readKeySha(key)))
@@ -145,7 +146,7 @@ object DesktopSettingsMigration {
 
     private fun readKeySha(path: Path): String {
         check(Files.isRegularFile(path, NOFOLLOW_LINKS))
-        return com.mindtravel.reduction.runtime.materials.BlobHash.of(Files.readAllBytes(path)).value
+        return com.mindtravel.reduction.runtime.api.materials.BlobHash.of(Files.readAllBytes(path)).value
     }
 
     private fun writeDurable(path: Path, value: String) {

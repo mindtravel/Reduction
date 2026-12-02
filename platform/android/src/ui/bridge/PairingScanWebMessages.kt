@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.ui.bridge
+package com.mindtravel.reduction.platform.android.ui.bridge
 
 import android.content.pm.PackageManager
 import android.webkit.WebView

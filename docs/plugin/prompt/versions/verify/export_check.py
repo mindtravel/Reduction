@@ -42,7 +42,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import com.mindtravel.reduction.desktop.CardFiles;
 import com.mindtravel.reduction.desktop.DesktopCardLibrary;
-import com.mindtravel.reduction.core.settings.AppSettings;
+import com.mindtravel.reduction.runtime.config.AppSettings;
 import org.json.*;
 
 class SourceCopyExport {

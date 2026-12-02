@@ -1,9 +1,13 @@
 /* Kotlin port of pinned app/views/tickets.ts. */
-package com.mindtravel.reduction.superagent.app.views
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views
 
-import com.mindtravel.reduction.superagent.app.Store
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.executor.workerSessionId
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Store
+import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.liveTicket
+import com.mindtravel.reduction.plugin.harness.superagent.core.threadKey
+import com.mindtravel.reduction.plugin.harness.superagent.core.ticketStage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId
 import org.json.JSONObject
 
 data class ExecutorLoad(val running:Int,val queued:Int) {

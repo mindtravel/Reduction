@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.superagent.assistant
+package com.mindtravel.reduction.plugin.harness.superagent.host.assistant
 
-import com.mindtravel.reduction.superagent.app.WorkspaceRuntime
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
 import java.util.concurrent.CompletableFuture
 
 /** Stays on Runtime control until the original has been verified and its Trigger committed. */

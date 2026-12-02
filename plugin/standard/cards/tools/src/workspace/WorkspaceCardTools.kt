@@ -1,17 +1,17 @@
-package com.mindtravel.reduction.card.tools.workspace
+package com.mindtravel.reduction.plugin.standard.cards.tools.workspace
 
 import com.mindtravel.reduction.runtime.platform.CardRuntime
 
-import com.mindtravel.reduction.runtime.materials.BlobHash
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
 
-import com.mindtravel.reduction.card.tools.CardSources
-import com.mindtravel.reduction.card.tools.CardTool
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardTool
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
+import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
-import com.mindtravel.reduction.cards.privacy.PublicCardPrivacy
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.personal.*
+import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.data.storage.library.PersonalStore
 import org.json.JSONArray
 import java.io.File
 

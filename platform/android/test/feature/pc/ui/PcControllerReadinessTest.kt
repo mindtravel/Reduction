@@ -1,13 +1,15 @@
-package com.mindtravel.reduction.feature.pc.ui
+package com.mindtravel.reduction.platform.android.feature.pc.ui
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.events.EventSink
-import com.mindtravel.reduction.core.events.NativeEvent
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.core.settings.SettingsGateway
-import com.mindtravel.reduction.hardware.pc.PcGateway
-import com.mindtravel.reduction.hardware.pc.PcInfo
-import com.mindtravel.reduction.hardware.pc.PcProfile
+import com.mindtravel.reduction.platform.android.pc.ui.ComputerAccess
+import com.mindtravel.reduction.platform.android.pc.ui.PcController
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.api.pc.PcInfo
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import org.json.JSONArray

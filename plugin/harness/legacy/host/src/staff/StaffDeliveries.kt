@@ -1,5 +1,7 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.plugin.harness.legacy.host.staff
 
+import com.mindtravel.reduction.plugin.harness.legacy.host.cards.CardDeliveries
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.WorkspaceArtifactAccess
 import com.mindtravel.reduction.runtime.workspace.PaperOriginal
 
 import com.mindtravel.reduction.runtime.workspace.TicketPaperArtifacts
@@ -7,19 +9,19 @@ import com.mindtravel.reduction.runtime.workspace.TicketPaperArtifacts
 
 import com.mindtravel.reduction.runtime.workspace.objects
 
-import com.mindtravel.reduction.core.card.fullCardPath
-import com.mindtravel.reduction.core.card.cardLifecycleActions
-import com.mindtravel.reduction.core.tool.WorkspaceCardPlan
-import com.mindtravel.reduction.core.tool.proof
-import com.mindtravel.reduction.core.tool.WorkspaceCardAuthorization
+import com.mindtravel.reduction.runtime.api.card.fullCardPath
+import com.mindtravel.reduction.runtime.api.card.cardLifecycleActions
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardPlan
+import com.mindtravel.reduction.runtime.loading.tool.proof
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardAuthorization
 
-import com.mindtravel.reduction.core.tool.ToolReceipt
-import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.legacy.node.delivery.OriginalDeliveryContract
+import com.mindtravel.reduction.runtime.loading.tool.ToolReceipt
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.OriginalDeliveryContract
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import com.mindtravel.reduction.core.CanonicalJson
+import com.mindtravel.reduction.runtime.api.CanonicalJson
 
 internal fun ToolReceipt.json() = JSONObject().put("kind",kind).put("ref",ref).put("revision",revision)
     .putOpt("title",cardTitle)

@@ -1,13 +1,15 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.plugin.harness.legacy.host.workspace
 
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDeliveries
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 import com.mindtravel.reduction.runtime.workspace.objects
 
 
-import com.mindtravel.reduction.legacy.node.delivery.OriginalDeliveryContract
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.OriginalDeliveryContract
 import org.json.JSONArray
 import org.json.JSONObject
-import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
 
 internal object WorkspaceTicketProtocol {
     const val VERSION = "workspace/1"

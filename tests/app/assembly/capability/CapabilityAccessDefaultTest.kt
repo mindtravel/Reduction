@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.core.capability
+package com.mindtravel.reduction.app.assembly.capability
 
-import com.mindtravel.reduction.capability.CapabilityActor
-import com.mindtravel.reduction.capability.CapabilityContext
-import com.mindtravel.reduction.capability.CapabilityId
-import com.mindtravel.reduction.capability.CapabilityPhase
-import com.mindtravel.reduction.capability.CapabilityReason
-import com.mindtravel.reduction.runtime.permissions.grants.CapabilityAccess
+import com.mindtravel.reduction.runtime.api.capability.CapabilityActor
+import com.mindtravel.reduction.runtime.api.capability.CapabilityContext
+import com.mindtravel.reduction.runtime.api.capability.CapabilityId
+import com.mindtravel.reduction.runtime.api.capability.CapabilityPhase
+import com.mindtravel.reduction.runtime.api.capability.CapabilityReason
+import com.mindtravel.reduction.runtime.permissions.CapabilityAccess
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

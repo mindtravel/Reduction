@@ -1,8 +1,10 @@
 /* Kotlin port of pinned SuperAgent app/store-read.ts. MIT; see bundled license. */
-package com.mindtravel.reduction.superagent.app
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.app
 
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.core.Thread as AgentThread
+import com.mindtravel.reduction.plugin.harness.superagent.core.Decision
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.core.Thread as AgentThread
 
 data class TimelinePlace(val at: String, val id: String)
 data class Page<T>(val items: List<T>, val more: Boolean)

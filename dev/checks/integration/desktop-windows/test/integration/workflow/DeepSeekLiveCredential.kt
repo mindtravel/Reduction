@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.tests.model
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken

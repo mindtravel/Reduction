@@ -1,10 +1,19 @@
-package com.mindtravel.reduction.personal
+package com.mindtravel.reduction.data.sync
 
-import com.mindtravel.reduction.runtime.materials.Card
-import com.mindtravel.reduction.runtime.materials.AttachmentRef
-import com.mindtravel.reduction.runtime.materials.BlobHash
-import com.mindtravel.reduction.runtime.materials.AttachmentId
-import com.mindtravel.reduction.runtime.materials.CardId
+import com.mindtravel.reduction.data.storage.library.Blob
+import com.mindtravel.reduction.data.storage.library.LibraryId
+import com.mindtravel.reduction.data.storage.library.MemoId
+import com.mindtravel.reduction.data.storage.library.MessageId
+import com.mindtravel.reduction.data.storage.library.PersonalMessage
+import com.mindtravel.reduction.data.storage.library.PersonalRows
+import com.mindtravel.reduction.data.storage.library.PersonalSnapshot
+import com.mindtravel.reduction.data.storage.library.Record
+import com.mindtravel.reduction.data.storage.library.SuggestionId
+import com.mindtravel.reduction.runtime.api.materials.Card
+import com.mindtravel.reduction.runtime.api.materials.AttachmentRef
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
+import com.mindtravel.reduction.runtime.api.materials.AttachmentId
+import com.mindtravel.reduction.runtime.api.materials.CardId
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -112,5 +121,5 @@ object PersonalWire {
         ).also { it.validateRecords() }
     }
 
-    internal fun digest(value: Any?): String = com.mindtravel.reduction.core.CanonicalJson.typedDigest(value)
+    internal fun digest(value: Any?): String = com.mindtravel.reduction.runtime.api.CanonicalJson.typedDigest(value)
 }

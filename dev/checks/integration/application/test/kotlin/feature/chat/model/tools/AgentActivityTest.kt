@@ -1,12 +1,12 @@
-package com.mindtravel.reduction.feature.chat.model.tools
+package com.mindtravel.reduction.checks.application.feature.chat.model.tools
 
-import com.mindtravel.reduction.legacy.core.tools.ActivityTarget
-import com.mindtravel.reduction.legacy.core.tools.AgentActivity
-import com.mindtravel.reduction.legacy.core.tools.AgentRuns
-import com.mindtravel.reduction.legacy.core.tools.AgentWorkflow
-import com.mindtravel.reduction.legacy.core.tools.TaskList
+import com.mindtravel.reduction.plugin.harness.legacy.core.ActivityTarget
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentActivity
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRuns
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentWorkflow
+import com.mindtravel.reduction.plugin.harness.legacy.core.TaskList
 
-import com.mindtravel.reduction.harness.DispatchPhase
+import com.mindtravel.reduction.runtime.api.tasks.DispatchPhase
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

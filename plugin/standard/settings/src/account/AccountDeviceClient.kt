@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.core.account
+package com.mindtravel.reduction.plugin.standard.settings.account
 
-import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.runtime.api.CancelSignal
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.net.URI

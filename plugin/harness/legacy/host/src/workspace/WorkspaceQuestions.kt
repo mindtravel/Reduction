@@ -1,10 +1,14 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.plugin.harness.legacy.host.workspace
 
-import com.mindtravel.reduction.legacy.node.QuestionWording
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefOutcome
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefTickets
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDeliveries
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
+import com.mindtravel.reduction.plugin.harness.legacy.node.domain.QuestionWording
 
-import com.mindtravel.reduction.harness.tasks.QuestionPresentation
+import com.mindtravel.reduction.plugin.harness.shared.QuestionPresentation
 
-import com.mindtravel.reduction.legacy.node.orders.WorkOrders
+import com.mindtravel.reduction.plugin.harness.legacy.node.tasks.WorkOrders
 
 import org.json.JSONArray
 import org.json.JSONObject

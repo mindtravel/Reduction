@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.harness.materials
+package com.mindtravel.reduction.plugin.harness.shared
 
-import com.mindtravel.reduction.runtime.materials.AttachmentId
-import com.mindtravel.reduction.runtime.materials.Card
-import com.mindtravel.reduction.runtime.materials.CardId
-import com.mindtravel.reduction.runtime.materials.WorkspaceCardStore
+import com.mindtravel.reduction.runtime.api.materials.AttachmentId
+import com.mindtravel.reduction.runtime.api.materials.Card
+import com.mindtravel.reduction.runtime.api.materials.CardId
+import com.mindtravel.reduction.runtime.api.materials.WorkspaceCardStore
 import java.io.File
 import java.io.InputStream
 

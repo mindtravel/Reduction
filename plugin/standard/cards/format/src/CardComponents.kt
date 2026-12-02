@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.card
+package com.mindtravel.reduction.plugin.standard.cards.format
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -7,7 +7,7 @@ import org.jsoup.nodes.Element
 import org.jsoup.nodes.Range
 import org.jsoup.nodes.TextNode
 import org.jsoup.parser.Parser
-import com.mindtravel.reduction.card.privacy.CardPrivacy
+import com.mindtravel.reduction.plugin.standard.cards.format.privacy.CardPrivacy
 import java.security.MessageDigest
 
 /** Pure component operations on the authored CARD document. The host owns authorization and storage. */

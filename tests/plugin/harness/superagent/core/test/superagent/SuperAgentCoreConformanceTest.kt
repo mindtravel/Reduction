@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.superagent.contract
+package com.mindtravel.reduction.plugin.harness.superagent.core
 
 import org.json.JSONObject
 

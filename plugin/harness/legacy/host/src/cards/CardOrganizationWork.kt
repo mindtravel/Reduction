@@ -1,6 +1,9 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.plugin.harness.legacy.host.cards
 
-import com.mindtravel.reduction.core.tool.WorkspaceCardLibrary
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.PersonalMaterials
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.TicketContext
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardLibrary
 import org.json.JSONArray
 import org.json.JSONObject
 

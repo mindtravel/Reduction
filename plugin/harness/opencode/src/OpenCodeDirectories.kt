@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.plugin.harness.opencode
 
 import com.mindtravel.reduction.runtime.platform.PlatformPaths
 import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
-import com.mindtravel.reduction.core.tool.ToolProblem
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import org.json.JSONObject
 import org.json.JSONArray
 import java.io.File

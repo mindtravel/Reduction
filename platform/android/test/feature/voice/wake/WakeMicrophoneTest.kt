@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.feature.voice.wake
+package com.mindtravel.reduction.platform.android.feature.voice.wake
 
-import com.mindtravel.reduction.hardware.audio.WakeMicrophone
-import com.mindtravel.reduction.hardware.audio.WakeMicrophone.Input
-import com.mindtravel.reduction.hardware.audio.HeadsetMicController
-import com.mindtravel.reduction.hardware.audio.HeadsetMicController.User
-import com.mindtravel.reduction.hardware.audio.HeadsetRoute
+import com.mindtravel.reduction.platform.android.audio.WakeMicrophone
+import com.mindtravel.reduction.platform.android.audio.WakeMicrophone.Input
+import com.mindtravel.reduction.platform.android.audio.HeadsetMicController
+import com.mindtravel.reduction.platform.android.audio.HeadsetMicController.User
+import com.mindtravel.reduction.platform.android.audio.HeadsetRoute
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout

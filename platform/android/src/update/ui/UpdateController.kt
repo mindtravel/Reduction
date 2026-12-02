@@ -1,12 +1,12 @@
-package com.mindtravel.reduction.feature.update.ui
+package com.mindtravel.reduction.platform.android.update.ui
 
 import com.mindtravel.reduction.BuildConfig
-import com.mindtravel.reduction.diagnostics.Logs
-import com.mindtravel.reduction.core.events.EventSink
-import com.mindtravel.reduction.core.host.UpdateHost
-import com.mindtravel.reduction.hardware.update.BsPatch
-import com.mindtravel.reduction.hardware.update.UpdateClient
-import com.mindtravel.reduction.hardware.update.UpdateManifest
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.host.UpdateHost
+import com.mindtravel.reduction.platform.android.update.BsPatch
+import com.mindtravel.reduction.platform.android.update.UpdateClient
+import com.mindtravel.reduction.platform.android.update.UpdateManifest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineDispatcher

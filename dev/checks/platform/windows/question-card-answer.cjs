@@ -64,7 +64,7 @@ async function runChecks(evidence, result) {
     const environment = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('REDUCTION_') && k !== 'DEEPSEEK_API_KEY'));
     desktop = spawn(process.env.REDUCTION_TEST_JAVA || 'java', [
       '-Duser.home=' + path.join(dir,'home'), '-cp', [process.env.REDUCTION_TEST_WEB_ASSETS,path.join(library,'*')].filter(Boolean).join(path.delimiter),
-      'com.mindtravel.reduction.app.desktop.DesktopEntryKt', String(port)
+      'com.mindtravel.reduction.app.desktophost.DesktopEntryKt', String(port)
     ], {cwd:repo,windowsHide:true,stdio:['ignore','ignore','pipe'],env:{
       ...environment, REDUCTION_ROOT:repo, REDUCTION_DATA_DIR:path.join(dir,'data'),
       REDUCTION_CONFIG_DIR:path.join(dir,'config'), REDUCTION_TOOLS_DIR:path.join(dir,'tools')

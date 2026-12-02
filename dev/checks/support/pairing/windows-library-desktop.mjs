@@ -49,7 +49,7 @@ export async function windowsLibraryDesktop({lab, root, hubPort}) {
         $portTest.Start()
         $port=$portTest.LocalEndpoint.Port
         $portTest.Stop()
-        $p=Start-Process -FilePath $runtime.Java -WorkingDirectory $base -WindowStyle Hidden -PassThru -ArgumentList ('-Xmx256m "-Duser.home='+$base+'" -cp "'+$base+'\\lib\\*" com.mindtravel.reduction.app.desktop.DesktopEntryKt '+$port) -RedirectStandardOutput (Join-Path $base 'desktop.log') -RedirectStandardError (Join-Path $base 'desktop.err')
+        $p=Start-Process -FilePath $runtime.Java -WorkingDirectory $base -WindowStyle Hidden -PassThru -ArgumentList ('-Xmx256m "-Duser.home='+$base+'" -cp "'+$base+'\\lib\\*" com.mindtravel.reduction.app.desktophost.DesktopEntryKt '+$port) -RedirectStandardOutput (Join-Path $base 'desktop.log') -RedirectStandardError (Join-Path $base 'desktop.err')
         [IO.File]::WriteAllText((Join-Path $base 'ready.json'),([pscustomobject]@{pid=$p.Id;port=$port} | ConvertTo-Json -Compress))
       `;
       const launcher=spawn('powershell.exe',['-NoProfile','-NonInteractive','-EncodedCommand',

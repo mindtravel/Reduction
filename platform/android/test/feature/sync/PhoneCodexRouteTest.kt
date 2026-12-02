@@ -1,17 +1,20 @@
-package com.mindtravel.reduction.feature.sync
+package com.mindtravel.reduction.platform.android.feature.sync
 
-import com.mindtravel.reduction.logging.adapter.span
+import com.mindtravel.reduction.platform.android.sync.PhoneBackendEndpoint
+import com.mindtravel.reduction.platform.android.sync.PhoneBackendRoute
+import com.mindtravel.reduction.platform.android.sync.PhoneWorkspaceControl
+import com.mindtravel.reduction.logging.runtimeadapter.span
 
-import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.hardware.pc.PcGateway
-import com.mindtravel.reduction.hardware.pc.PcInfo
-import com.mindtravel.reduction.hardware.pc.PcProfile
-import com.mindtravel.reduction.runtime.materials.BlobHash
-import com.mindtravel.reduction.personal.PersonalStore
-import com.mindtravel.reduction.personal.SealedPersonalExchange
-import com.mindtravel.reduction.model.chat.ModelTransportResponse
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.api.pc.PcInfo
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.sync.SealedPersonalExchange
+import com.mindtravel.reduction.runtime.api.model.ModelTransportResponse
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
@@ -45,7 +48,7 @@ class PhoneCodexRouteTest {
         init {
             if (paired) {
                 val reply = desktop.pairDirect(JSONObject().put("phone",phone).put("library",health.getString("library")))
-                client.saveDirectPairing(reply,com.mindtravel.reduction.personal.LibraryId(health.getString("library")),phone){ true }
+                client.saveDirectPairing(reply,com.mindtravel.reduction.data.storage.library.LibraryId(health.getString("library")),phone){ true }
             }
         }
         fun call() = controller.codexResponse(profile,"{\"model\":\"gpt-6.2-astra\"}".toByteArray(),CancelSignal()).body
@@ -103,7 +106,7 @@ class PhoneCodexRouteTest {
             }
             if (loseApiRead && sealedCalls.last().first == "api-read") {
                 loseApiRead = false
-                throw com.mindtravel.reduction.core.NetworkException("lost encrypted reply")
+                throw com.mindtravel.reduction.runtime.api.NetworkException("lost encrypted reply")
             }
             return result.toString()
         }
@@ -124,13 +127,13 @@ class PhoneCodexRouteTest {
 
     @Test fun connectionReadinessComesFromTheAuthenticatedCurrentCatalog() {
         val f = Fixture(temporary.newFolder(), "reduction-sync").apply { state = "ready" }
-        assertEquals(com.mindtravel.reduction.feature.pc.ui.ComputerAccess.READY,
+        assertEquals(com.mindtravel.reduction.platform.android.pc.ui.ComputerAccess.READY,
             f.controller.verifyConnection(f.profile, CancelSignal()))
         f.state = "modern"
-        assertEquals(com.mindtravel.reduction.feature.pc.ui.ComputerAccess.AUTHORIZATION_REQUIRED,
+        assertEquals(com.mindtravel.reduction.platform.android.pc.ui.ComputerAccess.AUTHORIZATION_REQUIRED,
             f.controller.verifyConnection(f.profile, CancelSignal()))
         val unpaired = Fixture(temporary.newFolder(), "reduction-sync", paired = false)
-        assertEquals(com.mindtravel.reduction.feature.pc.ui.ComputerAccess.PAIRING_REQUIRED,
+        assertEquals(com.mindtravel.reduction.platform.android.pc.ui.ComputerAccess.PAIRING_REQUIRED,
             unpaired.controller.verifyConnection(unpaired.profile, CancelSignal()))
         assertTrue(unpaired.sealedCalls.isEmpty())
         assertTrue(f.legacyCalls.isEmpty())
@@ -259,7 +262,7 @@ class PhoneCodexRouteTest {
 
     @Test fun phoneDiagnosticsLinkTheExactAuthenticatedTransportWithoutForwardingDiagnosticFields() {
         val f = Fixture(temporary.newFolder())
-        val log = com.mindtravel.reduction.diagnostics.DiagnosticLog(temporary.newFolder())
+        val log = com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(temporary.newFolder())
         val origin = log.span("phone-origin","conversation",JSONObject().put("conversationId","conversation-fixture")
             .put("originMessageId","phone-origin").put("requestId","local-model"))
         val request = JSONObject().put("model","gpt-6.2-astra")
@@ -272,9 +275,9 @@ class PhoneCodexRouteTest {
         assertEquals("phone-origin",event.getJSONObject("businessRefs").getString("originMessageId"))
         val link = event.getJSONArray("links").getJSONObject(0)
         assertEquals(start.getString("id"),link.getString("transportRequestId"))
-        assertEquals(com.mindtravel.reduction.model.adapters.chat.DiagnosticModelData.requestDigest(request),link.getString("requestDigest"))
+        assertEquals(com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticModelData.requestDigest(request),link.getString("requestDigest"))
         assertEquals(setOf("protocol","operation","credential","id","request","responseFormat"),start.keys().asSequence().toSet())
-        assertEquals(com.mindtravel.reduction.model.chat.ModelTransportResponse.FORMAT,start.getString("responseFormat"))
+        assertEquals(com.mindtravel.reduction.runtime.api.model.ModelTransportResponse.FORMAT,start.getString("responseFormat"))
         val ended = events.single { it.getString("eventType")=="phone.transport.closed" }
         val data = JSONObject(log.readEvidence(ended.getJSONObject("dataRef")).toString(Charsets.UTF_8))
         assertTrue(data.getBoolean("resultObserved"))
@@ -345,11 +348,11 @@ class PhoneCodexRouteTest {
         assertEquals(beforeUi,f.sealedCalls.size)
         f.loseApiRead = true
         val request = com.mindtravel.reduction.runtime.chat.model.ChatRequest("phone-secret","fixture",listOf(
-            com.mindtravel.reduction.model.chat.ChatMessage(com.mindtravel.reduction.model.chat.Role.USER,"普通问句")),emptyList(),
+            com.mindtravel.reduction.runtime.api.model.ChatMessage(com.mindtravel.reduction.runtime.api.model.Role.USER,"普通问句")),emptyList(),
             modelPlugin="dsh",apiBase="https://phone.invalid")
         val text = StringBuilder()
         requireNotNull(f.controller.apiGateway(f.profile,model)).stream(request) {
-            if (it is com.mindtravel.reduction.model.chat.ChatStreamEvent.Content) text.append(it.text)
+            if (it is com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.Content) text.append(it.text)
         }
         assertEquals(listOf(0,0,1),offsets)
         assertEquals("一二",text.toString())

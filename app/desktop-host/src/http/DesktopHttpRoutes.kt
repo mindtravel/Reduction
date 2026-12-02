@@ -1,40 +1,50 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.http
 
+import com.mindtravel.reduction.app.desktophost.capture.CaptureCoordinator
+import com.mindtravel.reduction.app.desktophost.capture.PageSpeech
+import com.mindtravel.reduction.app.desktophost.capture.PenAnnotations
+import com.mindtravel.reduction.app.desktophost.host.AccountHandler
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.host.DesktopSettings
+import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
+import com.mindtravel.reduction.app.desktophost.host.WorkspaceFolderPicker
+import com.mindtravel.reduction.app.desktophost.pairing.PhoneAssistantEndpoint
+import com.mindtravel.reduction.app.desktophost.transport.NativeCodexResponses
 import com.mindtravel.reduction.runtime.platform.MicrophoneInput
 
-import com.mindtravel.reduction.card.tools.workspace.CardFiles
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
 
 import com.mindtravel.reduction.runtime.platform.SideHarness
 
-import com.mindtravel.reduction.runtime.desktop.CaptureFailure
+import com.mindtravel.reduction.runtime.api.desktop.CaptureFailure
 
 
-import com.mindtravel.reduction.runtime.desktop.*
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.card.tools.CardSources
 
-import com.mindtravel.reduction.core.workflow.TaskHarness
-import com.mindtravel.reduction.core.workflow.WorkspacePanelRequest
-import com.mindtravel.reduction.diagnostics.Logs
-import com.mindtravel.reduction.app.desktop.integrations.IntegrationConfig
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.standard.tasks.MemoStore
-import com.mindtravel.reduction.personal.SealedPersonalExchange
-import com.mindtravel.reduction.standard.chat.conversation.ChatController
-import com.mindtravel.reduction.standard.chat.conversation.Conversation
-import com.mindtravel.reduction.standard.voice.SpeechController
+
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
+
+import com.mindtravel.reduction.runtime.api.workflow.TaskHarness
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.app.desktophost.integrations.IntegrationConfig
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
+import com.mindtravel.reduction.data.sync.SealedPersonalExchange
+import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
+import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
+import com.mindtravel.reduction.plugin.standard.voice.SpeechController
 import com.sun.net.httpserver.HttpExchange
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.OutputStream
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
-import com.mindtravel.reduction.settings.storage.LibraryAppearance
-import com.mindtravel.reduction.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.plugin.standard.settings.LibraryAppearance
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.personal.PersonalStore
+import com.mindtravel.reduction.data.storage.library.PersonalStore
 import java.util.concurrent.Semaphore
 import java.util.concurrent.CompletionException
 import java.util.concurrent.ExecutionException
@@ -187,9 +197,9 @@ internal class DesktopHttpRoutes(
                 }
                 val result = when(path) {
                     "/diagnostics/status" -> diagnosticLog.status()
-                    "/diagnostics/catalog" -> JSONObject().put("version", com.mindtravel.reduction.diagnostics.DiagnosticContract.VERSION)
-                        .put("profiles", JSONArray(com.mindtravel.reduction.diagnostics.DiagnosticContract.profiles.toList()))
-                        .put("events", com.mindtravel.reduction.diagnostics.DiagnosticContract.catalog())
+                    "/diagnostics/catalog" -> JSONObject().put("version", com.mindtravel.reduction.logging.diagnostics.DiagnosticContract.VERSION)
+                        .put("profiles", JSONArray(com.mindtravel.reduction.logging.diagnostics.DiagnosticContract.profiles.toList()))
+                        .put("events", com.mindtravel.reduction.logging.diagnostics.DiagnosticContract.catalog())
                     "/diagnostics/verify", "/diagnostics/report" -> {
                         val report = diagnosticLog.verifyTrace(args.getString("traceId")) { request ->
                             val personal = conversation.diagnosticEvidence(request)
@@ -280,17 +290,17 @@ internal class DesktopHttpRoutes(
             if (body.size > limit) return replyJson(exchange, 413, "{}")
             val protocol = path == "/model/v1/responses"
             val result = try {
-                val signal = com.mindtravel.reduction.core.CancelSignal()
-                if (protocol) com.mindtravel.reduction.model.chat.ModelTransportResponse(200,
+                val signal = com.mindtravel.reduction.runtime.api.CancelSignal()
+                if (protocol) com.mindtravel.reduction.runtime.api.model.ModelTransportResponse(200,
                     mapOf("Content-Type" to listOf("application/json; charset=utf-8")),
-                    com.mindtravel.reduction.model.routing.HarnessProtocol.respond(
+                    com.mindtravel.reduction.plugin.model.routing.HarnessProtocol.respond(
                         JSONObject(body.toString(Charsets.UTF_8)), settings.load().roleModels, routingGateway, signal).toString())
                 else codex.post(body, signal)
             } catch (error: Exception) {
                 val status = when (error) {
                     is IllegalArgumentException, is org.json.JSONException -> 400
-                    is com.mindtravel.reduction.core.HttpStatusException -> error.status
-                    is com.mindtravel.reduction.core.NetworkException -> 503
+                    is com.mindtravel.reduction.runtime.api.HttpStatusException -> error.status
+                    is com.mindtravel.reduction.runtime.api.NetworkException -> 503
                     else -> 502
                 }
                 return replyJson(exchange, status, JSONObject().put("error", JSONObject()
@@ -422,7 +432,7 @@ internal class DesktopHttpRoutes(
         val body = if (path == "/bridge/submitPictures" || path == "/bridge/submitVoice") {
             if (exchange.requestMethod != "POST") return replyJson(exchange,405,"{}")
             // Base64 expands original bytes; leave bounded room for the JSON envelope and text.
-            val limit = (((com.mindtravel.reduction.core.workflow.ChiefAttachment.MAX_BYTES + 2) / 3) * 4 + 1024 * 1024).toInt()
+            val limit = (((com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment.MAX_BYTES + 2) / 3) * 4 + 1024 * 1024).toInt()
             exchange.requestBody.readNBytes(limit + 1).also { if (it.size > limit) return replyJson(exchange,413,"{}") }
         } else if (path == "/personal/join") {
             if (exchange.requestMethod != "POST") return replyJson(exchange,405,"{}")

@@ -1,25 +1,36 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
-import com.mindtravel.reduction.cards.testing.testCards
-import com.mindtravel.reduction.model.adapters.chat.GptDotModelSession
+import com.mindtravel.reduction.plugin.standard.cards.testCards
+import com.mindtravel.reduction.plugin.model.adapters.chat.GptDotModelSession
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.runtime.chat.model.ModelSessionGateway
 import com.mindtravel.reduction.runtime.chat.model.modelBinding
 import com.mindtravel.reduction.runtime.chat.model.openModelSession
 
-import com.mindtravel.reduction.model.routing.DeepSeekChatGateway
+import com.mindtravel.reduction.plugin.model.routing.DeepSeekChatGateway
 
-import com.mindtravel.reduction.legacy.host.ChiefResponseTools
-import com.mindtravel.reduction.legacy.host.TicketContext
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefResponseTools
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.TicketContext
 
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.cards.library.tools.CardReadTools
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardReadTools
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.harness.loop.HarnessHooks
-import com.mindtravel.reduction.harness.loop.HarnessToolResult
-import com.mindtravel.reduction.model.adapters.DeepSeekHttp
-import com.mindtravel.reduction.model.chat.*
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessHooks
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
+import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.ModelTransport
+import com.mindtravel.reduction.runtime.api.model.ModelTransportResponse
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.sun.net.httpserver.HttpServer
 import okhttp3.OkHttpClient
 import org.json.JSONArray
@@ -184,7 +195,7 @@ object ModelHarnessChiefContract {
                     error("Chief must use its bound session through the public Harness")
             }
             val fields = JSONObject().apply { case.thinking?.let { put("thinking", JSONObject().put("type", it)) } }
-            val context = com.mindtravel.reduction.app.desktop.TicketContext(12)
+            val context = com.mindtravel.reduction.app.desktophost.host.TicketContext(12)
             val source = if (case.paging) context.registerRange("file/0", material.length) { from, to ->
                 materialLoads.incrementAndGet()
                 material.substring(from, to)
@@ -335,7 +346,7 @@ object ModelHarnessChiefContract {
             }
             server.start()
         }
-        fun post(bytes: ByteArray, signal: com.mindtravel.reduction.core.CancelSignal): ModelTransportResponse {
+        fun post(bytes: ByteArray, signal: com.mindtravel.reduction.runtime.api.CancelSignal): ModelTransportResponse {
             signal.ensureActive()
             val connection = URI(url + "/responses").toURL().openConnection(Proxy.NO_PROXY) as HttpURLConnection
             connection.requestMethod = "POST"

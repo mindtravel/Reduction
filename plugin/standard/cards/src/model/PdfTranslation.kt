@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.feature.cards.model
+package com.mindtravel.reduction.plugin.standard.cards.model
 
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.harness.loop.ModelResponseCollector
-import com.mindtravel.reduction.model.chat.ChatMessage
-import com.mindtravel.reduction.model.chat.ModelInput
-import com.mindtravel.reduction.model.chat.Role
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.lifecycle.loop.ModelResponseCollector
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.Role
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -12,7 +12,7 @@ import java.util.concurrent.Executors
 
 /** Runs PDF translation off the web bridge thread. Jobs have no tools or conversation history. */
 class PdfTranslation(private val sessions: CardModelSessionFactory, private val settings: () -> AppSettings) {
-    private data class Job(val started: Long, val cancellation: com.mindtravel.reduction.core.CancelSignal = com.mindtravel.reduction.core.CancelSignal(), var result: JSONObject? = null)
+    private data class Job(val started: Long, val cancellation: com.mindtravel.reduction.runtime.api.CancelSignal = com.mindtravel.reduction.runtime.api.CancelSignal(), var result: JSONObject? = null)
     private val jobs = mutableMapOf<String, Job>()
     private val executor = Executors.newFixedThreadPool(2) { task -> Thread(task, "pdf-translation").apply { isDaemon = true } }
 

@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.data.sqlite
+package com.mindtravel.reduction.data.storage.sqlite
 
-import com.mindtravel.reduction.runtime.storage.SqliteDriver
+import com.mindtravel.reduction.runtime.api.storage.SqliteDriver
 
-import com.mindtravel.reduction.runtime.storage.SqlValue
+import com.mindtravel.reduction.runtime.api.storage.SqlValue
 
-import com.mindtravel.reduction.runtime.storage.SqlRow
+import com.mindtravel.reduction.runtime.api.storage.SqlRow
 
 import java.io.File
 import java.sql.DriverManager

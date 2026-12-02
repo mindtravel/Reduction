@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.card.tools
+package com.mindtravel.reduction.plugin.standard.cards.tools
 
 import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.model.chat.ChatImage
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.api.model.ChatImage
 
 interface CardFileAccess {
     fun tool(settings: WorkspaceDirectoryGrants, commit: CardCommit? = null): ChatTool

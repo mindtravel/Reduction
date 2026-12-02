@@ -1,10 +1,10 @@
 package com.mindtravel.reduction.app.superagent
 
-import com.mindtravel.reduction.runtime.chat.history.TurnReplay
-import com.mindtravel.reduction.core.model.settings.RoleModels
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
-import com.mindtravel.reduction.model.chat.ModelInput
-import com.mindtravel.reduction.superagent.app.SessionInfo
+import com.mindtravel.reduction.runtime.chat.diagnostics.TurnReplay
+import com.mindtravel.reduction.runtime.api.settings.RoleModels
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
 import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONArray
 import org.json.JSONObject

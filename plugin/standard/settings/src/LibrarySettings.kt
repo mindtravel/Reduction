@@ -1,25 +1,25 @@
-package com.mindtravel.reduction.settings.storage
+package com.mindtravel.reduction.plugin.standard.settings
 
-import com.mindtravel.reduction.core.settings.AppSettings
+import com.mindtravel.reduction.runtime.config.AppSettings
 
-import com.mindtravel.reduction.personal.prompt.PromptLibrary
+import com.mindtravel.reduction.runtime.api.prompt.PromptLibrary
 
-import com.mindtravel.reduction.core.model.settings.ModelApi
-import com.mindtravel.reduction.core.model.settings.RoleModelProfile
-import com.mindtravel.reduction.core.model.settings.RoleModels
+import com.mindtravel.reduction.runtime.api.settings.ModelApi
+import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
+import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackagePreferences
 import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
 import com.mindtravel.reduction.runtime.loading.settings.PluginConfigurationReceipts
 import com.mindtravel.reduction.runtime.loading.settings.PluginDiagnostics
 
-import com.mindtravel.reduction.personal.PersonalStore
-import com.mindtravel.reduction.personal.PersonalTransaction
-import com.mindtravel.reduction.core.requiredText
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.storage.library.PersonalTransaction
+import com.mindtravel.reduction.runtime.api.requiredText
 import org.json.JSONObject
 
 /** Model profiles belong to the encrypted personal library; device bindings stay local. */
 class LibrarySettings(private val store: PersonalStore,
-    private val diagnosticLog: () -> com.mindtravel.reduction.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.diagnostics.DiagnosticLog.current },
+    private val diagnosticLog: () -> com.mindtravel.reduction.logging.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current },
     private val configurationBoundary: (String) -> Unit = {}) : CapabilityPackagePreferences {
     init { drainConfigurationDiagnostics() }
     private val roleNames = listOf("assistant", "chief", "staff")
@@ -145,7 +145,7 @@ class LibrarySettings(private val store: PersonalStore,
         if (context.getString("libraryId") != libraryId.value) throw SettingsEdit.WrongLibrary()
         for (name in roles) {
             val status = modelSettings.status(name)
-            if (status.syncState == "unavailable") throw com.mindtravel.reduction.personal.ModelSettingsException(
+            if (status.syncState == "unavailable") throw com.mindtravel.reduction.data.storage.library.ModelSettingsException(
                 status.code ?: "stored_configuration_unavailable", "共享模型设置暂时无法读取")
             if (context.getJSONObject("roleRevisions").getString(name) != status.revision) throw SettingsEdit.Conflict()
         }
@@ -321,7 +321,7 @@ class LibrarySettings(private val store: PersonalStore,
         } catch(failure:Exception) { observed.configurationFailed(action,failure); throw failure }
     }
 
-    fun drainConfigurationDiagnostics(log: com.mindtravel.reduction.diagnostics.DiagnosticLog? = diagnosticLog()): Int {
+    fun drainConfigurationDiagnostics(log: com.mindtravel.reduction.logging.diagnostics.DiagnosticLog? = diagnosticLog()): Int {
         if(log==null)return 0
         return try {
             val pending=store.transaction { JSONObject(meta("plugin.configuration.outbox.v1") ?: "{}") };var sent=0

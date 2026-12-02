@@ -98,23 +98,23 @@ if ($compileExit -eq 0) {
     $runnerExit = $LASTEXITCODE
     if ($runnerExit -eq 0) {
         $testArguments = @(('-DsqliteContractEvidence='+$evidence+'/sqlite-traces'),('-DsessionContractEvidence='+$evidence+'/session-traces'),('-DassistantIngressEvidence='+$evidence+'/assistant-traces'),'-cp',$testClasspath,'CoreJUnitRunner',($evidence+'/junit.json'),($evidence+'/classes'),($evidence+'/core-classes'),'189',
-            'com.mindtravel.reduction.superagent.contract.SuperAgentDomainTest',
-            'com.mindtravel.reduction.superagent.contract.SuperAgentCoreConformanceTest',
-            'com.mindtravel.reduction.superagent.contract.SuperAgentCoreEdgesTest',
-            'com.mindtravel.reduction.superagent.contract.SuperAgentPersistentConformanceTest',
-            'com.mindtravel.reduction.superagent.contract.SuperAgentStoreTest',
-            'com.mindtravel.reduction.superagent.contract.SuperAgentEffectsTest',
-            'com.mindtravel.reduction.superagent.contract.SuperAgentOutboxTest',
-            'com.mindtravel.reduction.superagent.contract.SuperAgentHealthTest',
-            'com.mindtravel.reduction.superagent.contract.SuperAgentStoreReadTest',
-            'com.mindtravel.reduction.superagent.contract.SuperAgentPassesTest',
-            'com.mindtravel.reduction.superagent.contract.SuperAgentWorkerSlotsTest',
-            'com.mindtravel.reduction.superagent.contract.SuperAgentSessionInboxTest',
-            'com.mindtravel.reduction.superagent.contract.SuperAgentAssessorTest',
-            'com.mindtravel.reduction.superagent.contract.SuperAgentPolicyTest',
-            'com.mindtravel.reduction.superagent.contract.SuperAgentAssistantIngressTest',
-            'com.mindtravel.reduction.superagent.contract.SuperAgentStoreSettingsTest',
-            'com.mindtravel.reduction.data.sqlite.contract.JdbcSqliteInterfaceTest')
+            'com.mindtravel.reduction.plugin.harness.superagent.core.SuperAgentDomainTest',
+            'com.mindtravel.reduction.plugin.harness.superagent.core.SuperAgentCoreConformanceTest',
+            'com.mindtravel.reduction.plugin.harness.superagent.core.SuperAgentCoreEdgesTest',
+            'com.mindtravel.reduction.checks.superagentruntime.SuperAgentPersistentConformanceTest',
+            'com.mindtravel.reduction.checks.superagentruntime.SuperAgentStoreTest',
+            'com.mindtravel.reduction.checks.superagentruntime.SuperAgentEffectsTest',
+            'com.mindtravel.reduction.checks.superagentruntime.SuperAgentOutboxTest',
+            'com.mindtravel.reduction.plugin.harness.superagent.runtime.SuperAgentHealthTest',
+            'com.mindtravel.reduction.checks.superagentruntime.SuperAgentStoreReadTest',
+            'com.mindtravel.reduction.checks.superagentruntime.SuperAgentPassesTest',
+            'com.mindtravel.reduction.plugin.harness.superagent.runtime.SuperAgentWorkerSlotsTest',
+            'com.mindtravel.reduction.checks.superagentruntime.SuperAgentSessionInboxTest',
+            'com.mindtravel.reduction.checks.superagentruntime.SuperAgentAssessorTest',
+            'com.mindtravel.reduction.plugin.harness.superagent.runtime.SuperAgentPolicyTest',
+            'com.mindtravel.reduction.checks.superagentruntime.SuperAgentAssistantIngressTest',
+            'com.mindtravel.reduction.checks.superagentruntime.SuperAgentStoreSettingsTest',
+            'com.mindtravel.reduction.data.JdbcSqliteInterfaceTest')
         $testArguments | ConvertTo-Json | Set-Content -LiteralPath ($evidence+'/run-command.json')
         & $java @testArguments *> ($evidence+'/junit.log')
         $testExit = $LASTEXITCODE

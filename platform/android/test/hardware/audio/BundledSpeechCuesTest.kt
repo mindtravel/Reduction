@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.hardware.audio
+package com.mindtravel.reduction.platform.android.hardware.audio
 
-import com.mindtravel.reduction.data.audio.WavPcm
+import com.mindtravel.reduction.data.files.media.WavPcm
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

@@ -1,14 +1,14 @@
-package com.mindtravel.reduction.model.search
+package com.mindtravel.reduction.plugin.model.adapters.search
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.model.adapters.DeepSeekHttp
-import com.mindtravel.reduction.search.SearchFailureCode
-import com.mindtravel.reduction.search.SearchProviderBinding
-import com.mindtravel.reduction.search.SearchProviderDescriptor
-import com.mindtravel.reduction.search.SearchProviderOutcome
-import com.mindtravel.reduction.search.SearchProviderRegistry
-import com.mindtravel.reduction.search.SearchRequest
-import com.mindtravel.reduction.search.SearchSendProgress
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.runtime.api.search.SearchFailureCode
+import com.mindtravel.reduction.runtime.api.search.SearchProviderBinding
+import com.mindtravel.reduction.runtime.api.search.SearchProviderDescriptor
+import com.mindtravel.reduction.runtime.api.search.SearchProviderOutcome
+import com.mindtravel.reduction.runtime.api.search.SearchProviderRegistry
+import com.mindtravel.reduction.runtime.api.search.SearchRequest
+import com.mindtravel.reduction.runtime.api.search.SearchSendProgress
 import com.sun.net.httpserver.HttpServer
 import okhttp3.OkHttpClient
 import org.json.JSONObject

@@ -1,13 +1,29 @@
 /* Kotlin port of pinned app/views/records.ts. */
-package com.mindtravel.reduction.superagent.app.views
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views
 
-import com.mindtravel.reduction.superagent.app.Store
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.core.Thread as AgentThread
-import com.mindtravel.reduction.superagent.executor.workerSessionId
-import com.mindtravel.reduction.superagent.policy.allowedSender
-import com.mindtravel.reduction.superagent.policy.listedBot
-import com.mindtravel.reduction.superagent.sources.Localized
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Store
+import com.mindtravel.reduction.plugin.harness.superagent.core.ActorRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.Decision
+import com.mindtravel.reduction.plugin.harness.superagent.core.Repositories
+import com.mindtravel.reduction.plugin.harness.superagent.core.ThreadRepository
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.TicketRepository
+import com.mindtravel.reduction.plugin.harness.superagent.core.TicketStage
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.canRetry
+import com.mindtravel.reduction.plugin.harness.superagent.core.followupOwners
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.core.latestReport
+import com.mindtravel.reduction.plugin.harness.superagent.core.liveTicket
+import com.mindtravel.reduction.plugin.harness.superagent.core.settled
+import com.mindtravel.reduction.plugin.harness.superagent.core.threadKey
+import com.mindtravel.reduction.plugin.harness.superagent.core.ticketStage
+import com.mindtravel.reduction.plugin.harness.superagent.core.Thread as AgentThread
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.allowedSender
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.listedBot
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.Localized
 import org.json.JSONObject
 
 fun ownersOf(store:Store):(Trigger)->List<String> {

@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.runtime.desktop.DesktopDefaults
+import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
-import com.mindtravel.reduction.core.workflow.TaskHarnessSettings
-import com.mindtravel.reduction.app.desktop.integrations.writePrivateText
+import com.mindtravel.reduction.runtime.api.workflow.TaskHarnessSettings
+import com.mindtravel.reduction.app.desktophost.integrations.writePrivateText
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException

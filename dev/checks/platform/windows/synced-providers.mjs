@@ -12,7 +12,7 @@ const execute = promisify(execFile);
 
 export async function verifySyncedProviders(host, peerDir, java, classpath) {
   await mkdir(peerDir);
-  const peer = action => execute(java,['-cp',classpath,'com.mindtravel.reduction.desktop.ProviderSyncPeer',peerDir,host.base,action],{timeout:45000});
+  const peer = action => execute(java,['-cp',classpath,'com.mindtravel.reduction.checks.desktopwindows.pairing.ProviderSyncPeer',peerDir,host.base,action],{timeout:45000});
   const manage = body => host.post('/chief/tool-plugins',body);
   const id = 'ext-sync-gaze';
   const manifest = {apiVersion:1,version:1,id,name:'Sync gaze fixture',description:'Synthetic camera',kind:'device',

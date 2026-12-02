@@ -1,12 +1,12 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.pairing
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
+import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
-import com.mindtravel.reduction.settings.storage.LibrarySettings
-import com.mindtravel.reduction.runtime.materials.BlobHash
-import com.mindtravel.reduction.personal.LibraryId
-import com.mindtravel.reduction.personal.PersonalStore
-import com.mindtravel.reduction.personal.SealedPersonalExchange
+import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
+import com.mindtravel.reduction.data.storage.library.LibraryId
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.sync.SealedPersonalExchange
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

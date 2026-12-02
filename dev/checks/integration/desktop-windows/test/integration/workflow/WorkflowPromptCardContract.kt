@@ -1,27 +1,27 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
-import com.mindtravel.reduction.cards.testing.testCards
-import com.mindtravel.reduction.app.desktop.ToolPlugins
+import com.mindtravel.reduction.plugin.standard.cards.testCards
+import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 
-import com.mindtravel.reduction.card.tools.workspace.CardFiles
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.card.tools.CardTool
 
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.runtime.permissions.grants.WorkflowPolicy
-import com.mindtravel.reduction.harness.prompts.PromptSources
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.cards.library.WorkflowPromptCards
-import com.mindtravel.reduction.cards.library.path
-import com.mindtravel.reduction.harness.prompts.PromptPack
-import com.mindtravel.reduction.runtime.materials.BlobHash
-import com.mindtravel.reduction.personal.SealedPersonalExchange
-import com.mindtravel.reduction.personal.PersonalStore
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardTool
+
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
+import com.mindtravel.reduction.plugin.skill.PromptSources
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.WorkflowPromptCards
+import com.mindtravel.reduction.plugin.standard.cards.path
+import com.mindtravel.reduction.plugin.skill.PromptPack
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
+import com.mindtravel.reduction.data.sync.SealedPersonalExchange
+import com.mindtravel.reduction.data.storage.library.PersonalStore
 import java.io.File
 import org.json.JSONObject
 
@@ -109,10 +109,10 @@ internal fun verifyWorkflowPromptCards(temp:File){
     check(cards.save("提示词/工作流/staff-skills", "新的技能说明"))
     check(PromptPack.resource("workflow/staff-skills").body == "新的技能说明")
     check(cards.save("提示词/Harness/roles/worker", "已定稿的旧执行提示"))
-    check(PromptPack.compose(com.mindtravel.reduction.harness.prompts.PromptRole.STAFF, emptyList())
+    check(PromptPack.compose(com.mindtravel.reduction.plugin.skill.PromptRole.STAFF, emptyList())
         .none { it.id == "roles/staff" && it.body == "已定稿的旧执行提示" })
     check(cards.save("提示词/Harness/roles/staff", "新的执行提示"))
-    check(PromptPack.compose(com.mindtravel.reduction.harness.prompts.PromptRole.STAFF, emptyList())
+    check(PromptPack.compose(com.mindtravel.reduction.plugin.skill.PromptRole.STAFF, emptyList())
         .any { it.id == "roles/staff" && it.body == "新的执行提示" })
     check(cards.delete(name) && PromptPack.resource("workflow/work").body==fallback)
     val research = PromptPack.resource("skill/alphaxiv-research")

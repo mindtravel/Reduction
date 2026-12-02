@@ -1,4 +1,4 @@
-package com.mindtravel.reduction
+package com.mindtravel.reduction.platform.android
 
 import android.app.Instrumentation
 import android.content.Intent
@@ -18,10 +18,10 @@ import android.view.PixelCopy
 import android.view.ViewGroup
 import android.view.inspector.WindowInspector
 import android.webkit.WebView
-import com.mindtravel.reduction.app.AppCore
-import com.mindtravel.reduction.settings.storage.InstalledSkins
-import com.mindtravel.reduction.ui.activity.EXTRA_OPEN_FULL_APP
-import com.mindtravel.reduction.ui.activity.MainActivity
+import com.mindtravel.reduction.platform.android.app.AppCore
+import com.mindtravel.reduction.plugin.standard.settings.InstalledSkins
+import com.mindtravel.reduction.platform.android.ui.activity.EXTRA_OPEN_FULL_APP
+import com.mindtravel.reduction.platform.android.ui.activity.MainActivity
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

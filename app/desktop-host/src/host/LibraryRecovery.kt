@@ -1,6 +1,7 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.personal.PersonalStore
+import com.mindtravel.reduction.app.desktophost.main
+import com.mindtravel.reduction.data.storage.library.PersonalStore
 import org.json.JSONObject
 import org.sqlite.SQLiteConnection
 import java.io.DataOutputStream
@@ -216,7 +217,7 @@ object LibraryRecovery {
                 if (!Files.exists(archive,NOFOLLOW_LINKS)) Files.move(tmp,archive,ATOMIC_MOVE)
                 check(Files.isRegularFile(archive,NOFOLLOW_LINKS) && fileHash(archive) == hash)
                 save(copies.resolve("candidate.json"),JSONObject().put("sha256",hash).put("rows",candidateRows).put("file",archive.fileName))
-                com.mindtravel.reduction.cards.library.CardWriteGeneration.rotate(database.parent.toFile())
+                com.mindtravel.reduction.plugin.standard.cards.CardWriteGeneration.rotate(database.parent.toFile())
                 check(db.database.restore("main",before.toString(),null) == 0) { "SQLite restore failed" }
                 checkStore(db)
                 check(version(db) == data.getInt("schema") && libraryId(db) == data.getString("libraryId") &&

@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.cards
 
-import com.mindtravel.reduction.legacy.host.StaffDeliveries
-import com.mindtravel.reduction.legacy.host.CardDeliveries
-import com.mindtravel.reduction.legacy.host.ChiefTickets
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDeliveries
+import com.mindtravel.reduction.plugin.harness.legacy.host.cards.CardDeliveries
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefTickets
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
+import com.mindtravel.reduction.data.storage.JdbcLedger
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -12,7 +12,7 @@ import java.util.UUID
 
 internal fun verifyArchivedCardCutover(temp: File) {
     val folder = File(temp,"archive-cutover")
-    val store = com.mindtravel.reduction.app.desktop.ChiefTickets(folder)
+    val store = com.mindtravel.reduction.app.desktophost.host.ChiefTickets(folder)
     val project = "fixture"
     val title = "历史/不能用当前维护稿替代"
     val id = store.submit(UUID.randomUUID().toString(),"archived",JSONObject().put("project",project)
@@ -31,7 +31,7 @@ internal fun verifyArchivedCardCutover(temp: File) {
     db.transaction { sql ->
         sql.execute("UPDATE ticket SET body=? WHERE id=?",ticket.toString(),id)
     }
-    val migrated = com.mindtravel.reduction.app.desktop.ChiefTickets(folder).detail(id)
+    val migrated = com.mindtravel.reduction.app.desktophost.host.ChiefTickets(folder).detail(id)
     check(migrated.getLong("updated") == stamp)
     val listed = CardDeliveries.list(migrated).getJSONObject(0)
     check(listed.getString("archiveState") == "verified" && !listed.has("packageRevision"))
@@ -43,16 +43,16 @@ internal fun verifyArchivedCardCutover(temp: File) {
     val first = CardDeliveries.page(work,migrated,args)
     val second = CardDeliveries.page(work,migrated,args.put("cardPage",first.getInt("nextPage")))
     check(first.getString("document")+second.getString("document") == content && !second.has("nextPage"))
-    check(CardDeliveries.list(com.mindtravel.reduction.app.desktop.ChiefTickets(folder).detail(id)).getJSONObject(0).getString("id") == key)
+    check(CardDeliveries.list(com.mindtravel.reduction.app.desktophost.host.ChiefTickets(folder).detail(id)).getJSONObject(0).getString("id") == key)
     original.writeText("later personal version")
     check(runCatching { CardDeliveries.page(work,migrated,args.put("cardPage",0)) }.isFailure)
     val before = db.transaction { it.rows("SELECT body FROM ticket WHERE id=?",id).single().single() }
     val unsupported = JSONObject(before)
     unsupported.getJSONObject("deliveredCards").getJSONObject(title).remove("id")
     db.transaction { it.execute("UPDATE ticket SET body=? WHERE id=?",unsupported.toString(),id) }
-    check(runCatching { com.mindtravel.reduction.app.desktop.ChiefTickets(folder) }.isFailure)
+    check(runCatching { com.mindtravel.reduction.app.desktophost.host.ChiefTickets(folder) }.isFailure)
     check(db.transaction { it.rows("SELECT body FROM ticket WHERE id=?",id).single().single() } == unsupported.toString())
     db.transaction { it.execute("UPDATE ticket SET body=? WHERE id=?",before,id) }
-    check(com.mindtravel.reduction.app.desktop.ChiefTickets(folder).detail(id).toString() == before)
+    check(com.mindtravel.reduction.app.desktophost.host.ChiefTickets(folder).detail(id).toString() == before)
     println("PASS explicit archive identities, checksum verification and non-mutating rejection of old delivery records")
 }

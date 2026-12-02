@@ -1,21 +1,21 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.transport
 
-import com.mindtravel.reduction.logging.adapter.span
+import com.mindtravel.reduction.logging.runtimeadapter.span
 
-import com.mindtravel.reduction.app.desktop.DotResponsesHttp
-import com.mindtravel.reduction.app.desktop.PhoneDotStreams
+import com.mindtravel.reduction.app.desktophost.transport.DotResponsesHttp
+import com.mindtravel.reduction.app.desktophost.pairing.PhoneDotStreams
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.NetworkException
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.NetworkException
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.model.chat.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
-import com.mindtravel.reduction.model.chat.ChatStreamEvent
-import com.mindtravel.reduction.model.chat.Role
-import com.mindtravel.reduction.model.routing.RoutingChatGateway
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.plugin.model.routing.RoutingChatGateway
 import com.sun.net.httpserver.HttpServer
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -79,7 +79,7 @@ internal fun verifyDotResponsesReconnect() {
 
 private fun verifyDotDiagnosticPartialStream() {
     val directory = java.nio.file.Files.createTempDirectory("dot-wire-diagnostics-").toFile()
-    val log = com.mindtravel.reduction.diagnostics.DiagnosticLog(directory)
+    val log = com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(directory)
     val context = log.span("dot-partial", "conversation")
     val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     val frame = "data: {\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"partial-call-1\",\"delta\":\"PUBLIC_ARGUMENT_FRAGMENT\"}\n\n"
@@ -92,7 +92,7 @@ private fun verifyDotDiagnosticPartialStream() {
     } }
     server.start()
     try {
-        val gateway = com.mindtravel.reduction.model.routing.DiagnosticChatGateway(RoutingChatGateway.builtIn(object : ChatGateway {
+        val gateway = com.mindtravel.reduction.plugin.model.routing.DiagnosticChatGateway(RoutingChatGateway.builtIn(object : ChatGateway {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = error("wrong route")
         }, streamDot = { bytes, signal, diagnostic, delta -> DotResponsesHttp().post(
             "http://127.0.0.1:${server.address.port}/v1/responses", bytes, signal, onDelta=delta, diagnostic=diagnostic) },
@@ -100,8 +100,8 @@ private fun verifyDotDiagnosticPartialStream() {
         val request = ChatRequest("", "fixture", listOf(ChatMessage(Role.USER, "partial stream")), emptyList(),
             modelPlugin="dot-astra", diagnostic=context)
         val interrupted = runCatching { gateway.stream(request) {} }.exceptionOrNull()
-        check(interrupted is com.mindtravel.reduction.model.chat.ModelFailure &&
-            interrupted.kind == com.mindtravel.reduction.model.chat.ModelFailureKind.INCOMPLETE)
+        check(interrupted is com.mindtravel.reduction.runtime.api.model.ModelFailure &&
+            interrupted.kind == com.mindtravel.reduction.runtime.api.model.ModelFailureKind.INCOMPLETE)
         val events = log.readTrace(context.traceId)
         val payloads = (0 until events.length()).map { i ->
             events.getJSONObject(i) to org.json.JSONObject(log.readEvidence(events.getJSONObject(i).getJSONObject("dataRef")).toString(Charsets.UTF_8))
@@ -161,7 +161,7 @@ private fun verifyPhoneDotStreamResume() {
 
 private fun verifyPhoneCancellationDiagnosticBoundary() {
     val folder = java.nio.file.Files.createTempDirectory("phone-cancel-diagnostics").toFile()
-    val log = com.mindtravel.reduction.diagnostics.DiagnosticLog(folder)
+    val log = com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(folder)
     val streams = PhoneDotStreams(java.util.concurrent.Semaphore(1))
     val owner = java.util.UUID.randomUUID()
     val id = java.util.UUID.randomUUID()

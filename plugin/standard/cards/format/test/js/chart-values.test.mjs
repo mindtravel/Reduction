@@ -4,7 +4,7 @@ import test from 'node:test';
 
 const module = await readFile(new URL('../../../../../../build/generated/webAssets/plugins/card/chart-table.js', import.meta.url));
 const {chartData} = await import('data:text/javascript;base64,' + module.toString('base64'));
-const cases = JSON.parse(await readFile(new URL('../resources/com/mindtravel/reduction/card/chart-values.json', import.meta.url), 'utf8'));
+const cases = JSON.parse(await readFile(new URL('../resources/com/mindtravel/reduction/plugin/standard/cards/format/chart-values.json', import.meta.url), 'utf8'));
 
 test('large numeric series keep their peak and total without exceeding the argument stack', () => {
   const rows = Array(180_000).fill(['station', '2']);

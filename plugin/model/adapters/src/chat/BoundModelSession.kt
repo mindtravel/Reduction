@@ -1,17 +1,17 @@
-package com.mindtravel.reduction.model.adapters.chat
+package com.mindtravel.reduction.plugin.model.adapters.chat
 
-import com.mindtravel.reduction.model.chat.ChatStreamEvent
-import com.mindtravel.reduction.model.chat.ModelBinding
-import com.mindtravel.reduction.model.chat.ModelContinuation
-import com.mindtravel.reduction.model.chat.ModelFailure
-import com.mindtravel.reduction.model.chat.ModelFailureKind
-import com.mindtravel.reduction.model.chat.ModelInput
-import com.mindtravel.reduction.model.chat.ModelSession
-import com.mindtravel.reduction.model.chat.ModelToolLimits
-import com.mindtravel.reduction.model.chat.ToolArguments
-import com.mindtravel.reduction.model.chat.ToolCall
-import com.mindtravel.reduction.model.chat.ToolRequirement
-import com.mindtravel.reduction.model.chat.validateModelCalls
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelBinding
+import com.mindtravel.reduction.runtime.api.model.ModelContinuation
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.ModelToolLimits
+import com.mindtravel.reduction.runtime.api.model.ToolArguments
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.model.ToolRequirement
+import com.mindtravel.reduction.runtime.api.model.validateModelCalls
 
 import java.util.concurrent.locks.ReentrantLock
 import org.json.JSONObject
@@ -22,7 +22,7 @@ abstract class BoundModelSession(final override val binding: ModelBinding) : Mod
     private val busy = java.util.concurrent.atomic.AtomicBoolean()
     @Volatile private var closing = false
     @Volatile private var closed = false
-    @Volatile private var cancellation: com.mindtravel.reduction.core.CancelSignal? = null
+    @Volatile private var cancellation: com.mindtravel.reduction.runtime.api.CancelSignal? = null
 
     protected fun requireOpen() {
         if (closing || closed) throw ModelFailure(ModelFailureKind.CLOSED, "模型会话已关闭或正在关闭")

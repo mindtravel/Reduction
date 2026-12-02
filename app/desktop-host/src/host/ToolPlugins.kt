@@ -1,26 +1,29 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.logging.adapter.span
+import com.mindtravel.reduction.app.desktophost.capture.PenAnnotationAccess
+import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolBinding
+import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolExposure
+import com.mindtravel.reduction.logging.runtimeadapter.span
 
-import com.mindtravel.reduction.core.tool.CompanyToolCatalog
+import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
 
-import com.mindtravel.reduction.core.tool.CompanyToolPlugins
+import com.mindtravel.reduction.runtime.loading.tool.CompanyToolPlugins
 
 import com.mindtravel.reduction.runtime.workspace.objects
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.runtime.permissions.grants.WorkflowPolicy
-import com.mindtravel.reduction.runtime.permissions.grants.WorkflowRole
-import com.mindtravel.reduction.search.github.PublicRepositoryTool
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ChatToolProvider
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.app.desktop.integrations.writePrivateText
-import com.mindtravel.reduction.harness.prompts.PromptPack
+
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
+import com.mindtravel.reduction.runtime.permissions.WorkflowRole
+import com.mindtravel.reduction.plugin.tool.search.github.PublicRepositoryTool
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ChatToolProvider
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.app.desktophost.integrations.writePrivateText
+import com.mindtravel.reduction.plugin.skill.PromptPack
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -28,8 +31,8 @@ import java.nio.file.Files
 import java.util.ServiceLoader
 
 /** Install-wide tool switches and selections for exclusive plugin groups. */
-internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> com.mindtravel.reduction.core.tool.ToolEndpoint =
-    { com.mindtravel.reduction.core.tool.ToolEndpoint("", "") }) : CompanyToolPlugins {
+internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint =
+    { com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint("", "") }) : CompanyToolPlugins {
     override val packages = com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages(configDir)
     private val file = File(configDir, "tool-plugins.json")
     private val configurationReceipts=com.mindtravel.reduction.runtime.loading.settings.PluginConfigurationReceipts(configDir,"native-plugin-overrides")
@@ -52,7 +55,7 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
         return (0 until values.length()).map { values.getString(it) }.toSet()
     }
 
-    fun bindLibrary(settings: com.mindtravel.reduction.settings.storage.LibrarySettings) {
+    fun bindLibrary(settings: com.mindtravel.reduction.plugin.standard.settings.LibrarySettings) {
         packages.bindLibrary(settings)
         settings.drainConfigurationDiagnostics()
     }
@@ -63,7 +66,7 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
     @Synchronized fun publicCardPrivacy(): String = checkNotNull(packages.selected("public-card",defaults["public-card"]))
 
     fun broadcastGazeBinding(): Pair<String,String> = runCatching { gazeBinding() }.getOrElse {
-        com.mindtravel.reduction.diagnostics.Logs.add("无法核对眼动提供方，已停止采集")
+        com.mindtravel.reduction.logging.diagnostics.Logs.add("无法核对眼动提供方，已停止采集")
         "" to ""
     }
     fun gazeBinding(): Pair<String,String> {
@@ -95,7 +98,7 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
     private fun saveOverrides(switches: Set<String>) = nativeConfigurationLock {
         val state=JSONObject().put("overrides",JSONArray(switches.sorted()))
         val observed=com.mindtravel.reduction.runtime.loading.settings.PluginDiagnostics.configuration(
-            com.mindtravel.reduction.diagnostics.DiagnosticLog.current,"native-plugin-overrides","native_overrides",state)
+            com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current,"native-plugin-overrides","native_overrides",state)
         val text=state.getJSONArray("overrides").toString()
         try { configurationReceipts.write(observed,"native_overrides",text.toByteArray(Charsets.UTF_8),state,
             read={if(file.isFile)file.readBytes() else null}) { writePrivateText(file.toPath(),text) } }
@@ -115,7 +118,7 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
 
     fun nativeTools(): List<ChatTool> {
         return providers.values.filter { plugins[it.id]?.optBoolean("classpathProvider") == true }.flatMap { provider ->
-            val tools = if (provider.id == "mika-phone" && provider is com.mindtravel.reduction.core.tool.EndpointToolProvider)
+            val tools = if (provider.id == "mika-phone" && provider is com.mindtravel.reduction.runtime.loading.tool.EndpointToolProvider)
                 provider.toolsWithEndpoint(readMikaEndpoint) else provider.tools()
             val declared = plugins.getValue(provider.id).getJSONArray("tools")
             require(tools.map { it.spec.name }.sorted() == (0 until declared.length()).map(declared::getString).sorted()) {
@@ -140,16 +143,16 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
         fun checkEnabled() {
             if (!permits(name)) throw ToolProblem("permission", "插件已停用：" + owner.getValue(name))
         }
-        return object : ChatTool by tool, com.mindtravel.reduction.core.tool.DiagnosticChatTool {
+        return object : ChatTool by tool, com.mindtravel.reduction.runtime.loading.tool.DiagnosticChatTool {
             override val diagnosticPluginId=owner.getValue(name)
             override fun execute(argumentsJson: String) = executeWithOutcome(argumentsJson).text
             override fun executeWithOutcome(argumentsJson: String): ToolExecution = perform(argumentsJson,null)
-            override fun executeWithDiagnostic(argumentsJson: String, diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan): ToolExecution = perform(argumentsJson,diagnostic)
-            private fun perform(argumentsJson: String, diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan?): ToolExecution {
+            override fun executeWithDiagnostic(argumentsJson: String, diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan): ToolExecution = perform(argumentsJson,diagnostic)
+            private fun perform(argumentsJson: String, diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?): ToolExecution {
                 val pluginId=owner.getValue(name)
                 val generation=com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages.digest(plugins.getValue(pluginId))
                 val observed=com.mindtravel.reduction.runtime.loading.settings.PluginDiagnostics.runtime(
-                    com.mindtravel.reduction.diagnostics.DiagnosticLog.current,pluginId,generation,argumentsJson,parent=diagnostic)
+                    com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current,pluginId,generation,argumentsJson,parent=diagnostic)
                 try {
                 checkEnabled()
                 return tool.executeWithOutcome(argumentsJson).also { checkEnabled(); observed.runtimeReturned(it.text,it.status.name.lowercase()) }
@@ -159,7 +162,7 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
     }
 
     @Synchronized fun settings(input: JSONObject): JSONObject {
-        val observed=if(input.length()>0) com.mindtravel.reduction.diagnostics.DiagnosticLog.current?.span(
+        val observed=if(input.length()>0) com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current?.span(
             "plugin-settings-"+java.util.UUID.randomUUID(),"plugin.settings.route") else null
         observed?.event("trace.started",JSONObject().put("profile","system").put("profileVersion",2)
             .put("conditions",JSONObject().put("uiSubscribed",false).put("remoteExpected",false)))

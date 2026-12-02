@@ -1,19 +1,19 @@
-package com.mindtravel.reduction.personal
+package com.mindtravel.reduction.data.storage.library
 
-import com.mindtravel.reduction.runtime.materials.Card
-import com.mindtravel.reduction.runtime.materials.AttachmentRef
-import com.mindtravel.reduction.runtime.materials.BlobHash
-import com.mindtravel.reduction.runtime.materials.AttachmentId
-import com.mindtravel.reduction.runtime.materials.CardId
+import com.mindtravel.reduction.runtime.api.materials.Card
+import com.mindtravel.reduction.runtime.api.materials.AttachmentRef
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
+import com.mindtravel.reduction.runtime.api.materials.AttachmentId
+import com.mindtravel.reduction.runtime.api.materials.CardId
 
-import com.mindtravel.reduction.runtime.storage.LedgerConnection
+import com.mindtravel.reduction.runtime.api.storage.LedgerConnection
 import java.io.InputStream
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** All personal writes, including installation of a verified exchange, use a single SQLite transaction. */
-class PersonalStore(private val connection: LedgerConnection, initialLibraryId: LibraryId = LibraryId.new()) : com.mindtravel.reduction.runtime.materials.WorkspaceCardStore {
+class PersonalStore(private val connection: LedgerConnection, initialLibraryId: LibraryId = LibraryId.new()) : com.mindtravel.reduction.runtime.api.materials.WorkspaceCardStore {
     override fun lifecycleRevision(card: Card) = card.lifecycleRevision()
-    override fun <T> withCardTransaction(action: com.mindtravel.reduction.runtime.materials.CardPublishTransaction.() -> T): T = transaction { action(this) }
+    override fun <T> withCardTransaction(action: com.mindtravel.reduction.runtime.api.materials.CardPublishTransaction.() -> T): T = transaction { action(this) }
     companion object { const val CURRENT_SCHEMA_VERSION = 3 }
 
     private val active = ThreadLocal<PersonalTransaction>()

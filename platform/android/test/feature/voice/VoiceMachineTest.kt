@@ -1,11 +1,13 @@
-package com.mindtravel.reduction.feature.voice
+package com.mindtravel.reduction.platform.android.feature.voice
 
-import com.mindtravel.reduction.standard.voice.Cue
+import com.mindtravel.reduction.platform.android.voice.VoiceMachine
+import com.mindtravel.reduction.platform.android.voice.VoiceState
+import com.mindtravel.reduction.plugin.standard.voice.Cue
 
-import com.mindtravel.reduction.feature.voice.VoiceMachine.Effect
-import com.mindtravel.reduction.feature.voice.VoiceMachine.Event
-import com.mindtravel.reduction.feature.voice.VoiceMachine.Pending
-import com.mindtravel.reduction.feature.voice.VoiceMachine.State
+import com.mindtravel.reduction.platform.android.voice.VoiceMachine.Effect
+import com.mindtravel.reduction.platform.android.voice.VoiceMachine.Event
+import com.mindtravel.reduction.platform.android.voice.VoiceMachine.Pending
+import com.mindtravel.reduction.platform.android.voice.VoiceMachine.State
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

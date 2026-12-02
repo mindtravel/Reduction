@@ -1,12 +1,23 @@
 /* Kotlin port of pinned SuperAgent app/resources.ts and app/cache.ts. MIT; see bundled license. */
-package com.mindtravel.reduction.superagent.app
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.app
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.executor.inputMessage
-import com.mindtravel.reduction.superagent.executor.triggerMessage
-import com.mindtravel.reduction.superagent.executor.workerSessionId
-import com.mindtravel.reduction.superagent.policy.PolicyJson
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.plugin.harness.superagent.core.Decision
+import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.UserError
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.core.latestReport
+import com.mindtravel.reduction.plugin.harness.superagent.core.reached
+import com.mindtravel.reduction.plugin.harness.superagent.core.record
+import com.mindtravel.reduction.plugin.harness.superagent.core.runningAssignment
+import com.mindtravel.reduction.plugin.harness.superagent.core.said
+import com.mindtravel.reduction.plugin.harness.superagent.core.threadKey
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.inputMessage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.triggerMessage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.PolicyJson
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.CompletableFuture

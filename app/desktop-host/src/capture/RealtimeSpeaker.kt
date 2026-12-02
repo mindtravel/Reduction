@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.capture
 
-import com.mindtravel.reduction.feature.voice.realtime.RealtimePlaybackClock
-import com.mindtravel.reduction.core.audio.SpeechOutput
+import com.mindtravel.reduction.plugin.standard.voice.realtime.RealtimePlaybackClock
+import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicInteger

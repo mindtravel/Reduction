@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.cards.library
+package com.mindtravel.reduction.plugin.standard.cards
 
 import org.jsoup.Jsoup
-import com.mindtravel.reduction.harness.prompts.PromptSources
-import com.mindtravel.reduction.harness.prompts.PromptKind
+import com.mindtravel.reduction.plugin.skill.PromptSources
+import com.mindtravel.reduction.plugin.skill.PromptKind
 
 /** Prompt cards are edited by the user. Read them at request time, after ordinary autosave or device sync. */
 object WorkflowPromptCards {

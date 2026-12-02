@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.card
+package com.mindtravel.reduction.plugin.standard.cards.format
 
-import com.mindtravel.reduction.core.net.LoopbackHosts
+import com.mindtravel.reduction.runtime.api.net.LoopbackHosts
 
 import java.net.URI
 import java.net.URLDecoder

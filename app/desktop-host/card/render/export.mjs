@@ -12,8 +12,8 @@ const programRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const sourceLayout = path.basename(programRoot) === 'platform';
 const root = path.resolve(programRoot, ['device','platform'].includes(path.basename(programRoot)) ? '..' : '.');
 const catalogPath = sourceLayout
-  ? 'plugin/standard/cards/format/resources/com/mindtravel/reduction/card/export-routes.json'
-  : 'shared/card/src/main/resources/com/mindtravel/reduction/card/export-routes.json';
+  ? 'plugin/standard/cards/format/resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json'
+  : 'shared/card/src/main/resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json';
 const catalog = JSON.parse(await readFile(path.join(root, catalogPath), 'utf8'));
 const route = catalog.formats.find(item => item.id === task.format && item.hosts.includes('windows'));
 if (route?.pipeline !== 'visual' || Object.hasOwn(task,'pipeline') && task.pipeline !== route.pipeline ||

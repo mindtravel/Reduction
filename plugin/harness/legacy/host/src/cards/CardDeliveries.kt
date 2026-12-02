@@ -1,19 +1,20 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.plugin.harness.legacy.host.cards
 
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
 import com.mindtravel.reduction.runtime.workspace.objects
 
 
-import com.mindtravel.reduction.core.tool.CardSnapshot
-import com.mindtravel.reduction.harness.materials.WorkspaceCardExchange
+import com.mindtravel.reduction.runtime.loading.tool.CardSnapshot
+import com.mindtravel.reduction.plugin.harness.shared.WorkspaceCardExchange
 
-import com.mindtravel.reduction.core.text.TextPages
+import com.mindtravel.reduction.runtime.api.text.TextPages
 
-import com.mindtravel.reduction.core.CanonicalJson
+import com.mindtravel.reduction.runtime.api.CanonicalJson
 
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import com.mindtravel.reduction.runtime.io.installFrom
+import com.mindtravel.reduction.runtime.api.io.installFrom
 
 /** The ticket stores the receipt; the document lives in its versioned snapshot file. */
 internal object CardDeliveries {
@@ -21,7 +22,7 @@ internal object CardDeliveries {
         it.getString("id") == reference
     }
 
-    fun markdownLink(card: JSONObject): String = com.mindtravel.reduction.core.card.CardLinks.label(
+    fun markdownLink(card: JSONObject): String = com.mindtravel.reduction.runtime.api.card.CardLinks.label(
         card.getString("title"), card.optString("href"))
 
     fun record(folder:File, ticket: JSONObject, id: String, card: CardSnapshot?) {

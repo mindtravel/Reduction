@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.support
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.core.journal.RunLedgerDatabase
-import com.mindtravel.reduction.legacy.core.tools.AgentRuns
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.data.storage.RunLedgerDatabase
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRuns
 import java.io.File
 import java.nio.file.Files
 

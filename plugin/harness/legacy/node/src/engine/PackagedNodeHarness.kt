@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.harness.node
+package com.mindtravel.reduction.plugin.harness.legacy.node.engine
 
 import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
-import com.mindtravel.reduction.harness.loop.HarnessTools
-import com.mindtravel.reduction.model.chat.ToolCall
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
+import com.mindtravel.reduction.runtime.api.model.ToolCall
 import java.util.UUID
 import org.json.JSONObject
 
@@ -10,7 +10,7 @@ import org.json.JSONObject
 class PackagedNodeHarness(
     private val packages: CapabilityPackages,
     private val binding: CapabilityPackages.Entry,
-    private val diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? = null
+    private val diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null
 ) {
     private var previous: String? = null
     private var completed = false

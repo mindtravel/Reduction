@@ -1,23 +1,23 @@
-package com.mindtravel.reduction.model.adapters.chat
+package com.mindtravel.reduction.plugin.model.adapters.chat
 
-import com.mindtravel.reduction.model.chat.ChatStreamEvent
-import com.mindtravel.reduction.model.chat.ModelBinding
-import com.mindtravel.reduction.model.chat.ModelFailure
-import com.mindtravel.reduction.model.chat.ModelFailureKind
-import com.mindtravel.reduction.model.chat.ModelInput
-import com.mindtravel.reduction.model.chat.ModelPlan
-import com.mindtravel.reduction.model.chat.ModelPluginOptions
-import com.mindtravel.reduction.model.chat.ModelTransport
-import com.mindtravel.reduction.model.chat.ModelTransportResponse
-import com.mindtravel.reduction.model.chat.Role
-import com.mindtravel.reduction.model.chat.ToolEnforcement
-import com.mindtravel.reduction.model.chat.ToolRequirement
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelBinding
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.ModelPlan
+import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
+import com.mindtravel.reduction.runtime.api.model.ModelTransport
+import com.mindtravel.reduction.runtime.api.model.ModelTransportResponse
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolEnforcement
+import com.mindtravel.reduction.runtime.api.model.ToolRequirement
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 
-import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.NetworkException
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.NetworkException
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -114,7 +114,7 @@ open class CodexModelSession(
             val detail = runCatching { JSONObject(payload).optJSONObject("error") }.getOrNull()
             if (status == 429 || busy(detail?.optString("code"), detail?.optString("message"))) throw NetworkException(label + " 服务暂时繁忙，请稍后重试")
             if (status in setOf(0, 408, 500, 502, 503, 504)) throw NetworkException(label + " 连接失败（HTTP " + status + "）")
-            throw com.mindtravel.reduction.core.HttpStatusException(status, label + " HTTP " + status + "：" + (detail?.optString("message")?.take(240) ?: "请求被拒绝"))
+            throw com.mindtravel.reduction.runtime.api.HttpStatusException(status, label + " HTTP " + status + "：" + (detail?.optString("message")?.take(240) ?: "请求被拒绝"))
         }
         val terminal = responsesEvents(payload).lastOrNull {
             it.optString("type") in setOf("response.completed", "response.failed", "response.incomplete", "error")

@@ -1,12 +1,12 @@
-package com.mindtravel.reduction.standard.chat.history
+package com.mindtravel.reduction.plugin.standard.chat.history
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.workflow.ASSISTANT_MAIN_CONVERSATION
-import com.mindtravel.reduction.core.workflow.ChiefAttachment
-import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
-import com.mindtravel.reduction.personal.MessageId
-import com.mindtravel.reduction.personal.PersonalMessage
-import com.mindtravel.reduction.personal.PersonalStore
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION
+import com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment
+import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.data.storage.library.MessageId
+import com.mindtravel.reduction.data.storage.library.PersonalMessage
+import com.mindtravel.reduction.data.storage.library.PersonalStore
 import java.security.MessageDigest
 
 /** Native sync can adopt a library identity; a model never supplies the replacement identity. */

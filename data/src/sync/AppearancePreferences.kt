@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.core.sync
+package com.mindtravel.reduction.data.sync
 
-import com.mindtravel.reduction.runtime.io.installFrom
+import com.mindtravel.reduction.runtime.api.io.installFrom
 import org.json.JSONObject
 import java.io.File
 

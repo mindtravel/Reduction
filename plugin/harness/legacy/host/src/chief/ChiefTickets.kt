@@ -1,19 +1,28 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.plugin.harness.legacy.host.chief
 
+import com.mindtravel.reduction.plugin.harness.legacy.host.cards.CardDeliveries
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.CallDisposition
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDeliveries
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.WorkspaceActor
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.TicketContext
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.TicketTopics
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.WorkspaceArtifactAccess
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.WorkspaceTicketProtocol
 import com.mindtravel.reduction.runtime.workspace.TicketPaperArtifacts
 
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 import com.mindtravel.reduction.runtime.workspace.objects
 
-import com.mindtravel.reduction.harness.materials.WorkspaceCardExchange
+import com.mindtravel.reduction.plugin.harness.shared.WorkspaceCardExchange
 
-import com.mindtravel.reduction.harness.tasks.QuestionPresentation
+import com.mindtravel.reduction.plugin.harness.shared.QuestionPresentation
 
-import com.mindtravel.reduction.runtime.storage.LedgerConnection
+import com.mindtravel.reduction.runtime.api.storage.LedgerConnection
 
-import com.mindtravel.reduction.runtime.storage.LedgerSql
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticRecorder
+import com.mindtravel.reduction.runtime.api.storage.LedgerSql
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticRecorder
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -155,7 +164,7 @@ class ChiefTickets internal constructor(private val directory: File, private val
             check(current.getString("status") == "running" && current.getInt("epoch") == epoch) { "工单执行已失效" }
             val prior = sql.rows("SELECT epoch,attempt,active FROM workspace_tool_turn WHERE ticket=? AND owner=?", ticket, owner).singleOrNull()
             if (prior != null && prior[0].toInt() == epoch && prior[2] == "1")
-                throw com.mindtravel.reduction.core.tool.ToolProblem("permission", "当前阶段不能递归创建相同的执行上下文")
+                throw com.mindtravel.reduction.runtime.loading.tool.ToolProblem("permission", "当前阶段不能递归创建相同的执行上下文")
             val next = (prior?.get(1)?.toInt() ?: 0) + 1
             sql.execute("INSERT INTO workspace_tool_turn(ticket,owner,epoch,attempt,actor,active) VALUES(?,?,?,?,?,1) ON CONFLICT(ticket,owner) DO UPDATE SET epoch=excluded.epoch,attempt=excluded.attempt,actor=excluded.actor,active=1",
                 ticket, owner, epoch.toString(), next.toString(), actor.value)

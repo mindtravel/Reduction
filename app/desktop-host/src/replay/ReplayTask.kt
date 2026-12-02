@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.app.desktop.replay
+package com.mindtravel.reduction.app.desktophost.replay
 
-import com.mindtravel.reduction.runtime.chat.history.TurnReplay
+import com.mindtravel.reduction.runtime.chat.diagnostics.TurnReplay
 import java.io.File
 import org.json.JSONObject
 
@@ -8,11 +8,11 @@ import org.json.JSONObject
 fun main(args: Array<String>) {
     val number = args.singleOrNull()?.toIntOrNull()
     require(number != null && number > 0) { "Supply a positive task number" }
-    val data = com.mindtravel.reduction.app.desktop.DesktopRuntime.platform.paths.dataDir
+    val data = com.mindtravel.reduction.app.desktophost.host.DesktopRuntime.platform.paths.dataDir
     val replay = File(data, "turn-replay")
     val index = File(replay, "tasks/$number").listFiles().orEmpty().filter { it.extension == "json" }.sortedBy { it.lastModified() }
-    val settings = com.mindtravel.reduction.app.desktop.DesktopSettings.openExisting(
-        com.mindtravel.reduction.app.desktop.DesktopRuntime.platform.paths.configDir, data)
+    val settings = com.mindtravel.reduction.app.desktophost.host.DesktopSettings.openExisting(
+        com.mindtravel.reduction.app.desktophost.host.DesktopRuntime.platform.paths.configDir, data)
     val secret = settings.load().apiKey
     val scrub = TurnReplay.Redactor(secret)
     var launcher = ""
@@ -26,8 +26,8 @@ fun main(args: Array<String>) {
     if (launcher.isEmpty()) {
         val database = File(data, "harness.sqlite3")
         require(database.isFile) { "执行账本不存在" }
-        val ledger = com.mindtravel.reduction.legacy.core.tools.AgentRuns(
-            com.mindtravel.reduction.core.journal.RunLedgerDatabase(com.mindtravel.reduction.core.journal.JdbcLedger(database)),
+        val ledger = com.mindtravel.reduction.plugin.harness.legacy.core.AgentRuns(
+            com.mindtravel.reduction.data.storage.RunLedgerDatabase(com.mindtravel.reduction.data.storage.JdbcLedger(database)),
             File(data, "agent-runs.json.events"))
         launcher = ledger.find(number)?.launcherId.orEmpty()
     }

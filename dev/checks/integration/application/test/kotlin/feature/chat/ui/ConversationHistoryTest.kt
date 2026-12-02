@@ -1,41 +1,41 @@
-package com.mindtravel.reduction.feature.chat.ui
+package com.mindtravel.reduction.checks.application.feature.chat.ui
 
-import com.mindtravel.reduction.runtime.materials.BlobHash
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
 
-import com.mindtravel.reduction.standard.chat.conversation.AssistantTurnCapabilities
-import com.mindtravel.reduction.standard.chat.conversation.ChatController
-import com.mindtravel.reduction.standard.chat.conversation.Conversation
-import com.mindtravel.reduction.standard.chat.conversation.acceptChiefNotification
+import com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities
+import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
+import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
+import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptChiefNotification
 
-import com.mindtravel.reduction.core.audio.AudioGateway
-import com.mindtravel.reduction.core.NetworkException
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.core.events.EventSink
-import com.mindtravel.reduction.core.events.NativeEvent
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.core.settings.SettingsGateway
-import com.mindtravel.reduction.harness.tasks.QuestionStore
-import com.mindtravel.reduction.legacy.node.orders.WorkOrders
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.standard.chat.history.HistoryRepository
+import com.mindtravel.reduction.runtime.api.audio.AudioGateway
+import com.mindtravel.reduction.runtime.api.NetworkException
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.plugin.harness.shared.QuestionStore
+import com.mindtravel.reduction.plugin.harness.legacy.node.tasks.WorkOrders
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.runtime.chat.ChatSession
-import com.mindtravel.reduction.standard.chat.model.ContextBudget
-import com.mindtravel.reduction.standard.chat.model.ContextLine
+import com.mindtravel.reduction.plugin.standard.chat.context.ContextBudget
+import com.mindtravel.reduction.plugin.standard.chat.context.ContextLine
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.standard.voice.ReplyStreamer
-import com.mindtravel.reduction.standard.voice.SpeechController
-import com.mindtravel.reduction.core.audio.SpeechOutput
+import com.mindtravel.reduction.plugin.standard.voice.ReplyStreamer
+import com.mindtravel.reduction.plugin.standard.voice.SpeechController
+import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.model.chat.ChatStreamEvent
-import com.mindtravel.reduction.model.chat.Role
-import com.mindtravel.reduction.model.chat.ToolParam
-import com.mindtravel.reduction.model.chat.ToolSpec
-import com.mindtravel.reduction.standard.voice.model.TtsCache
-import com.mindtravel.reduction.standard.voice.model.TtsSynthesizer
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsCache
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsSynthesizer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.json.JSONArray
@@ -48,9 +48,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import com.mindtravel.reduction.testLibrary
-import com.mindtravel.reduction.blockPersonalWrites
-import com.mindtravel.reduction.personal.*
+import com.mindtravel.reduction.checks.application.testLibrary
+import com.mindtravel.reduction.checks.application.blockPersonalWrites
+import com.mindtravel.reduction.data.storage.library.MessageId
+import com.mindtravel.reduction.data.storage.library.PersonalMessage
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.storage.library.Record
+import com.mindtravel.reduction.data.sync.PersonalWire
 import java.io.File
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -209,7 +213,7 @@ class ConversationHistoryTest {
         for (handledBeforeRestart in listOf(false, true)) {
             val dir = temp.newFolder()
             val ordersFile = File(dir, "orders.sqlite3")
-            val orders = com.mindtravel.reduction.app.desktop.WorkOrders(ordersFile)
+            val orders = com.mindtravel.reduction.app.desktophost.host.WorkOrders(ordersFile)
             val grant = QuestionStore.AnswerBinding("study", "original-scope", "phone/original-grant")
             val delivery = QuestionStore.AnswerDelivery("interrupted-answer", grant, handoff, answer)
             val receipt = JSONArray(listOf(grant.project, "order", "input", answer)).toString()
@@ -239,7 +243,7 @@ class ConversationHistoryTest {
             assertTrue(first.submit(delivery.message, delivery.note, emptyList(), trace = session, deliveryId = deliveryId, privateRouting = true))
             assertEquals(session, finished.poll(5, TimeUnit.SECONDS))
             // No finishDelivery: the process loses the acknowledgement after durable reception.
-            val reopenedOrders = com.mindtravel.reduction.app.desktop.WorkOrders(ordersFile)
+            val reopenedOrders = com.mindtravel.reduction.app.desktophost.host.WorkOrders(ordersFile)
             val pending = reopenedOrders.pendingDeliveries().single()
             assertEquals(delivery, pending)
             assertEquals(receipt, reopenedOrders.answer(pending.version))
@@ -261,7 +265,7 @@ class ConversationHistoryTest {
             assertEquals(listOf(deliveryId), users.map { it.getString("id") })
             assertEquals(answer, users.single().getString("content"))
             assertEquals(1, testLibrary(dir).messages().count { it.id.value == deliveryId })
-            val finalOrders = com.mindtravel.reduction.app.desktop.WorkOrders(ordersFile)
+            val finalOrders = com.mindtravel.reduction.app.desktophost.host.WorkOrders(ordersFile)
             assertTrue(finalOrders.pendingDeliveries().isEmpty())
             assertEquals(grant, finalOrders.answerBinding(delivery.version))
         }
@@ -274,7 +278,7 @@ class ConversationHistoryTest {
         val grant = QuestionStore.AnswerBinding("study", "original-scope", "phone/original-grant")
         val delivery = QuestionStore.AnswerDelivery("rejected-answer", grant, handoff, answer)
         val receipt = JSONArray(listOf(grant.project, "order", "input", answer)).toString()
-        com.mindtravel.reduction.app.desktop.WorkOrders(ordersFile).markAnswered(delivery.version, receipt, "选哪份？", "选哪份？", delivery)
+        com.mindtravel.reduction.app.desktophost.host.WorkOrders(ordersFile).markAnswered(delivery.version, receipt, "选哪份？", "选哪份？", delivery)
         val deliveryId = "answer-${delivery.version}"
         val requests = LinkedBlockingQueue<String>()
         val first = open(dir) { request, callbacks ->
@@ -286,12 +290,12 @@ class ConversationHistoryTest {
                 deliveryId = deliveryId, privateRouting = true))
             assertTrue(requests.isEmpty())
             assertTrue(testLibrary(dir).messages().isEmpty())
-            val rejectedOrders = com.mindtravel.reduction.app.desktop.WorkOrders(ordersFile)
+            val rejectedOrders = com.mindtravel.reduction.app.desktophost.host.WorkOrders(ordersFile)
             assertEquals(listOf(delivery), rejectedOrders.pendingDeliveries())
             assertEquals(receipt, rejectedOrders.answer(delivery.version))
             assertEquals(grant, rejectedOrders.answerBinding(delivery.version))
         }
-        val reopenedOrders = com.mindtravel.reduction.app.desktop.WorkOrders(ordersFile)
+        val reopenedOrders = com.mindtravel.reduction.app.desktophost.host.WorkOrders(ordersFile)
         val pending = reopenedOrders.pendingDeliveries().single()
         val recovered = open(dir) { request, callbacks ->
             callbacks.onInitialInputAccepted()
@@ -302,7 +306,7 @@ class ConversationHistoryTest {
             deliveryId = "answer-${pending.version}", privateRouting = true))
         assertEquals("original-session", requests.poll(5, TimeUnit.SECONDS))
         reopenedOrders.finishDelivery(pending.version)
-        assertTrue(com.mindtravel.reduction.app.desktop.WorkOrders(ordersFile).pendingDeliveries().isEmpty())
+        assertTrue(com.mindtravel.reduction.app.desktophost.host.WorkOrders(ordersFile).pendingDeliveries().isEmpty())
         val saved = JSONArray(open(dir).historyJson())
         val users = (0 until saved.length()).map(saved::getJSONObject).filter { it.getString("role") == "user" }
         assertEquals(listOf(deliveryId), users.map { it.getString("id") })
@@ -549,10 +553,10 @@ class ConversationHistoryTest {
     @Test fun unavailableDatabaseRecoversBeforeNextWrite() {
         val dir = temp.newFolder()
         seed(dir, JSONArray().put(line("old", "original")))
-        val underlying = com.mindtravel.reduction.core.journal.JdbcLedger(File(dir,"personal.sqlite3"))
+        val underlying = com.mindtravel.reduction.data.storage.JdbcLedger(File(dir,"personal.sqlite3"))
         var unavailable = false
-        val connection = object : com.mindtravel.reduction.runtime.storage.LedgerConnection {
-            override fun <T> transaction(work: (com.mindtravel.reduction.runtime.storage.LedgerSql) -> T): T {
+        val connection = object : com.mindtravel.reduction.runtime.api.storage.LedgerConnection {
+            override fun <T> transaction(work: (com.mindtravel.reduction.runtime.api.storage.LedgerSql) -> T): T {
                 check(!unavailable) { "simulated unavailable database" }
                 return underlying.transaction(work)
             }
@@ -646,7 +650,7 @@ class ConversationHistoryTest {
         }
         assertTrue(requests.isEmpty())
         assertEquals(0, JSONArray(chat.historyJson()).length())
-        assertEquals(1048576, com.mindtravel.reduction.standard.chat.history.ChatUpload.parse(files(JSONObject(file.toString()).put("text", "é".repeat(524288)))).single().bytes.size)
+        assertEquals(1048576, com.mindtravel.reduction.plugin.standard.chat.history.ChatUpload.parse(files(JSONObject(file.toString()).put("text", "é".repeat(524288)))).single().bytes.size)
         assertTrue(chat.submitVoice("voice-doc", "", files(file)))
         val first = requests.poll(5, TimeUnit.SECONDS)!!
         assertEquals("voice-doc", first.turnId)
@@ -675,7 +679,7 @@ class ConversationHistoryTest {
         val payload = JSONArray(content.mapIndexed { index, bytes -> JSONObject().put("name",names[index])
             .put("mediaType",types[index]).put("base64",java.util.Base64.getEncoder().encodeToString(bytes)) }).toString()
         val requests = LinkedBlockingQueue<ChatRequest>()
-        val origins = LinkedBlockingQueue<com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin>()
+        val origins = LinkedBlockingQueue<com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin>()
         val chat = open(dir, observeOrigin = { origins.add(it) }) { request, cb -> requests.add(request); cb.onCompleted("已保存原件。") }
         assertTrue(chat.submitWithPictures("交给工作区读取",payload))
         val request = requests.poll(5,TimeUnit.SECONDS)!!
@@ -770,7 +774,7 @@ class ConversationHistoryTest {
         val bytes = ByteArray(5*1024*1024) { 7 }
         val raw = JSONObject().put("name","large.png").put("mediaType","image/png")
             .put("base64",java.util.Base64.getEncoder().encodeToString(bytes))
-        val file = com.mindtravel.reduction.standard.chat.history.ChatUpload.parse(JSONArray().put(raw).toString()).single()
+        val file = com.mindtravel.reduction.plugin.standard.chat.history.ChatUpload.parse(JSONArray().put(raw).toString()).single()
         assertNull(file.image)
         assertArrayEquals(bytes,file.bytes)
         // Build one wire string, without extra 100-MiB fixture copies retained by JSONArray.
@@ -787,7 +791,7 @@ class ConversationHistoryTest {
             append(']')
         }
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
-            com.mindtravel.reduction.standard.chat.history.ChatUpload.parse(oversized)
+            com.mindtravel.reduction.plugin.standard.chat.history.ChatUpload.parse(oversized)
         }
     }
 
@@ -973,13 +977,13 @@ class ConversationHistoryTest {
     }
 
     @Test fun ordinaryPhoneTurnAndConsultationUseTheSelectedRoleAndPreferCompleteLocalSettings() {
-        val profile = com.mindtravel.reduction.core.model.settings.RoleModelProfile("dsh",mapOf("dsh" to
-            com.mindtravel.reduction.core.model.settings.ModelApi(model="shared")))
+        val profile = com.mindtravel.reduction.runtime.api.settings.RoleModelProfile("dsh",mapOf("dsh" to
+            com.mindtravel.reduction.runtime.api.settings.ModelApi(model="shared")))
         val base = AppSettings(autoSpeak=false).let { it.copy(roleModels=it.roleModels.copy(assistant=profile,chief=profile)) }
         val responses = LinkedBlockingQueue<String>()
         fun remote(cfg: AppSettings, model: com.mindtravel.reduction.runtime.chat.model.PairedApiModel): ChatEngine? {
             check(model.model == "shared")
-            val hostProfile = profile.copy(apis=mapOf("dsh" to com.mindtravel.reduction.core.model.settings.ModelApi(
+            val hostProfile = profile.copy(apis=mapOf("dsh" to com.mindtravel.reduction.runtime.api.settings.ModelApi(
                 "http://fixture.invalid/v1","shared","desktop-only")))
             val hostRoles = cfg.roleModels.copy(assistant=hostProfile,chief=hostProfile)
             return com.mindtravel.reduction.runtime.chat.ChatSession(model.gateway { bytes, signal, _, emit ->
@@ -987,15 +991,15 @@ class ConversationHistoryTest {
                 check(!body.toString().contains("desktop-only") && !body.toString().contains("fixture.invalid"))
                 val inference = body.getJSONObject("inference")
                 val upstream = object : com.mindtravel.reduction.runtime.chat.model.ChatGateway {
-                    override fun stream(request: ChatRequest, onEvent: (com.mindtravel.reduction.model.chat.ChatStreamEvent) -> Unit) {
+                    override fun stream(request: ChatRequest, onEvent: (com.mindtravel.reduction.runtime.api.model.ChatStreamEvent) -> Unit) {
                         check(request.apiKey == "desktop-only" && request.model == "shared")
-                        onEvent(com.mindtravel.reduction.model.chat.ChatStreamEvent.Content("收到。"))
-                        onEvent(com.mindtravel.reduction.model.chat.ChatStreamEvent.Finished("stop"))
-                        onEvent(com.mindtravel.reduction.model.chat.ChatStreamEvent.Done)
+                        onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.Content("收到。"))
+                        onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.Finished("stop"))
+                        onEvent(com.mindtravel.reduction.runtime.api.model.ChatStreamEvent.Done)
                         responses.add(inference.getString("role"))
                     }
                 }
-                com.mindtravel.reduction.model.routing.HarnessProtocol.respond(inference,hostRoles,upstream,signal,emit).toString()
+                com.mindtravel.reduction.plugin.model.routing.HarnessProtocol.respond(inference,hostRoles,upstream,signal,emit).toString()
             },networkAttempts=1)
         }
         val chat = open(temp.newFolder(), configured=base, pairedApi=::remote, pairedAvailability={ JSONObject() },
@@ -1004,7 +1008,7 @@ class ConversationHistoryTest {
         assertEquals("assistant",responses.poll(5,TimeUnit.SECONDS))
         assertTrue(chat.submit("@demo 主管问题"))
         assertEquals("chief",responses.poll(5,TimeUnit.SECONDS))
-        val localProfile = profile.copy(apis=mapOf("dsh" to com.mindtravel.reduction.core.model.settings.ModelApi(
+        val localProfile = profile.copy(apis=mapOf("dsh" to com.mindtravel.reduction.runtime.api.settings.ModelApi(
             baseUrl="http://localhost:9000/v1",model="shared",key="local-fixture")))
         val local = open(temp.newFolder(), configured=base.copy(roleModels=base.roleModels.copy(assistant=localProfile)),
             pairedApi={ _, _ -> error("complete local configuration requested a desktop route") }) { request, cb ->
@@ -1016,8 +1020,8 @@ class ConversationHistoryTest {
     }
 
     @Test fun pairedDispatchRechecksTheSameRoleFactsUsedByTheSettingsPreview() {
-        val profile = com.mindtravel.reduction.core.model.settings.RoleModelProfile("dsh",mapOf("dsh" to
-            com.mindtravel.reduction.core.model.settings.ModelApi(model="shared")))
+        val profile = com.mindtravel.reduction.runtime.api.settings.RoleModelProfile("dsh",mapOf("dsh" to
+            com.mindtravel.reduction.runtime.api.settings.ModelApi(model="shared")))
         val base = AppSettings(autoSpeak=false).let { it.copy(roleModels=it.roleModels.copy(assistant=profile)) }
         var facts: JSONObject? = JSONObject().put("roles",JSONObject().put("assistant",
             JSONObject().put("profile","dsh").put("model","shared")))
@@ -1030,7 +1034,7 @@ class ConversationHistoryTest {
         }
         val chat=open(temp.newFolder(),configured=base,pairedAvailability={ facts },
             pairedApi={ _,_ -> gatewayCalls++;engine })
-        fun preview()=JSONObject(com.mindtravel.reduction.core.model.settings.ModelProfileResolver.preview(
+        fun preview()=JSONObject(com.mindtravel.reduction.runtime.api.settings.ModelProfileResolver.preview(
             "assistant",profile.toJson().toString(),facts)).getString("route")
         assertEquals("desktop",preview())
         assertTrue(chat.submit("匹配的角色"))
@@ -1137,12 +1141,12 @@ class ConversationHistoryTest {
 
     @Test fun voiceMessageAndReceiptRollBackTogetherBeforeCommit() {
         val dir = temp.newFolder()
-        val underlying = com.mindtravel.reduction.core.journal.JdbcLedger(File(dir,"personal.sqlite3"))
+        val underlying = com.mindtravel.reduction.data.storage.JdbcLedger(File(dir,"personal.sqlite3"))
         val failCommit = java.util.concurrent.atomic.AtomicBoolean(false)
-        val connection = object : com.mindtravel.reduction.runtime.storage.LedgerConnection {
-            override fun <T> transaction(work: (com.mindtravel.reduction.runtime.storage.LedgerSql) -> T): T = underlying.transaction { sql ->
+        val connection = object : com.mindtravel.reduction.runtime.api.storage.LedgerConnection {
+            override fun <T> transaction(work: (com.mindtravel.reduction.runtime.api.storage.LedgerSql) -> T): T = underlying.transaction { sql ->
                 var receiptWritten = false
-                val value = work(object : com.mindtravel.reduction.runtime.storage.LedgerSql {
+                val value = work(object : com.mindtravel.reduction.runtime.api.storage.LedgerSql {
                     override fun execute(statement: String, vararg values: String) {
                         sql.execute(statement,*values)
                         if (statement.startsWith("INSERT INTO content_parts") && values.getOrNull(0) == "device" &&
@@ -1228,7 +1232,7 @@ class ConversationHistoryTest {
 
     @Test fun generatedReplyThatCannotBeSavedDoesNotAnnounceBusinessOrUiSuccess() {
         val dir = temp.newFolder()
-        com.mindtravel.reduction.diagnostics.DiagnosticLog(File(dir, "diagnostics")).use { log ->
+        com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(File(dir, "diagnostics")).use { log ->
             val repository = HistoryRepository(testLibrary(dir), File(dir, "context")) { log }
             val completed = java.util.concurrent.CountDownLatch(1)
             val wires = java.util.Collections.synchronizedList(mutableListOf<String>())
@@ -1257,7 +1261,7 @@ class ConversationHistoryTest {
         var originalSpan = ""
         var originalProcess = ""
         val failed = java.util.concurrent.CountDownLatch(1)
-        com.mindtravel.reduction.diagnostics.DiagnosticLog(folder).use { log ->
+        com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(folder).use { log ->
             val history = HistoryRepository(testLibrary(dir), File(dir, "context")) { log }
             val conversation = open(dir, history = history, events = { if (it.wire == "onChatError") failed.countDown() }) { _, _ ->
                 throw NetworkException("model unavailable before dispatch")
@@ -1272,7 +1276,7 @@ class ConversationHistoryTest {
             originalSpan = first.getString("spanId")
             originalProcess = first.getString("processInstanceId")
         }
-        com.mindtravel.reduction.diagnostics.DiagnosticLog(folder).use { log ->
+        com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(folder).use { log ->
             val history = HistoryRepository(testLibrary(dir), File(dir, "context")) { log }
             val completed = java.util.concurrent.CountDownLatch(1)
             val conversation = open(dir, history = history) { _, callbacks -> callbacks.onCompleted("恢复完成"); completed.countDown() }
@@ -1297,7 +1301,7 @@ class ConversationHistoryTest {
 
     @Test fun anExplicitHistoryClearClosesLateNotificationUsingAnIndependentCutoffReceipt() {
         val dir = temp.newFolder()
-        com.mindtravel.reduction.diagnostics.DiagnosticLog(File(dir, "diagnostics")).use { log ->
+        com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(File(dir, "diagnostics")).use { log ->
             val history = HistoryRepository(testLibrary(dir), File(dir, "context")) { log }
             val completed = java.util.concurrent.CountDownLatch(1)
             val conversation = open(dir, history = history) { _, callbacks -> callbacks.onCompleted("先前答复"); completed.countDown() }
@@ -1328,7 +1332,7 @@ class ConversationHistoryTest {
 
     @Test fun renderedReceiptMustMatchThePersistedAssistantMessageAndVisiblePage() {
         val dir = temp.newFolder()
-        com.mindtravel.reduction.diagnostics.DiagnosticLog(File(dir, "diagnostics")).use { log ->
+        com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(File(dir, "diagnostics")).use { log ->
             val repository = HistoryRepository(testLibrary(dir), File(dir, "context")) { log }
             val completed = java.util.concurrent.CountDownLatch(1)
             val conversation = open(dir, history = repository) { _, callbacks ->
@@ -1353,7 +1357,7 @@ class ConversationHistoryTest {
 
     @Test fun chiefDeliveryRenderReceiptMatchesThePersistedResult() {
         val dir = temp.newFolder()
-        com.mindtravel.reduction.diagnostics.DiagnosticLog(File(dir, "diagnostics")).use { log ->
+        com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(File(dir, "diagnostics")).use { log ->
             val (conversation, delivery) = prepareChiefRenderDelivery(dir, log)
             val receipt = chiefRenderReceipt(delivery, "chief-visible-page")
             setRenderPage(conversation, "chief-visible-page", visible = true)
@@ -1370,7 +1374,7 @@ class ConversationHistoryTest {
 
     @Test fun chiefDeliveryRenderReceiptRejectsChangedFactsAndUnobservingPages() {
         val dir = temp.newFolder()
-        com.mindtravel.reduction.diagnostics.DiagnosticLog(File(dir, "diagnostics")).use { log ->
+        com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(File(dir, "diagnostics")).use { log ->
             val (conversation, delivery) = prepareChiefRenderDelivery(dir, log)
             val receipt = chiefRenderReceipt(delivery, "chief-visible-page")
             setRenderPage(conversation, "chief-visible-page", visible = true)
@@ -1393,13 +1397,13 @@ class ConversationHistoryTest {
     @Test fun chiefDeliveryRenderReceiptSurvivesReopenAndRequiresTheNewPage() {
         val dir = temp.newFolder()
         val diagnostics = File(dir, "diagnostics")
-        val delivered = com.mindtravel.reduction.diagnostics.DiagnosticLog(diagnostics).use { log ->
+        val delivered = com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(diagnostics).use { log ->
             val (conversation, delivery) = prepareChiefRenderDelivery(dir, log)
             setRenderPage(conversation, "closed-page", visible = true)
             delivery
         }
         // Reopen both the business reader and the recorder without replaying the delivery.
-        com.mindtravel.reduction.diagnostics.DiagnosticLog(diagnostics).use { log ->
+        com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(diagnostics).use { log ->
             val repository = HistoryRepository(testLibrary(dir), File(dir, "context")) { log }
             val reopened = open(dir, history = repository)
             val rows = JSONArray(reopened.historyJson())
@@ -1423,7 +1427,7 @@ class ConversationHistoryTest {
         }
     }
 
-    private fun prepareChiefRenderDelivery(dir: File, log: com.mindtravel.reduction.diagnostics.DiagnosticLog): Pair<Conversation, JSONObject> {
+    private fun prepareChiefRenderDelivery(dir: File, log: com.mindtravel.reduction.logging.diagnostics.DiagnosticLog): Pair<Conversation, JSONObject> {
         seed(dir, JSONArray().put(line("render-origin", "请核对资料并交付结果")))
         val repository = HistoryRepository(testLibrary(dir), File(dir, "context")) { log }
         val conversation = open(dir, history = repository)
@@ -1446,7 +1450,7 @@ class ConversationHistoryTest {
             .put("subscribed", subscribed).toString()))
     }
 
-    private fun renderedObservations(log: com.mindtravel.reduction.diagnostics.DiagnosticLog, origin: String): List<JSONObject> {
+    private fun renderedObservations(log: com.mindtravel.reduction.logging.diagnostics.DiagnosticLog, origin: String): List<JSONObject> {
         val trace = log.readTrace(origin)
         return (0 until trace.length()).map(trace::getJSONObject).filter { it.getString("eventType") == "conversation.rendered" }
             .map { JSONObject(log.readEvidence(it.getJSONObject("dataRef")).toString(Charsets.UTF_8)) }
@@ -1454,7 +1458,7 @@ class ConversationHistoryTest {
 
     @Test fun draftOutboxAcknowledgementSurvivesPageReloadAndRejectsChangedFacts() {
         val dir = temp.newFolder()
-        com.mindtravel.reduction.diagnostics.DiagnosticLog(File(dir, "diagnostics")).use { log ->
+        com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(File(dir, "diagnostics")).use { log ->
             fun page(id: String): Conversation = open(dir, history = HistoryRepository(testLibrary(dir), File(dir, "context")) { log })
                 .also { assertTrue(it.chatPageState(JSONObject().put("pageInstanceId", id).put("visible", true).put("subscribed", true).toString())) }
             val first = page("first-page")
@@ -1579,7 +1583,7 @@ class ConversationHistoryTest {
 
     @Test fun displayedReplyDigestAndRenderReceiptDependOnlyOnBodyNotSpeech() {
         val dir = temp.newFolder()
-        com.mindtravel.reduction.diagnostics.DiagnosticLog(File(dir, "diagnostics")).use { log ->
+        com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(File(dir, "diagnostics")).use { log ->
             val body = "## 实际显示的正文\r\n\r\n金额：42。\r\n"
             val (conversation, saved) = completedSpeechContract(dir, body, "第一版口播。", log)
             val digest = java.security.MessageDigest.getInstance("SHA-256").digest(body.toByteArray(Charsets.UTF_8))
@@ -1599,7 +1603,7 @@ class ConversationHistoryTest {
     }
 
     private fun completedSpeechContract(dir: File, body: String, spoken: String,
-        log: com.mindtravel.reduction.diagnostics.DiagnosticLog? = null): Pair<Conversation, JSONObject> {
+        log: com.mindtravel.reduction.logging.diagnostics.DiagnosticLog? = null): Pair<Conversation, JSONObject> {
         val observed = java.util.concurrent.ConcurrentLinkedQueue<NativeEvent>()
         val finished = java.util.concurrent.CountDownLatch(1)
         val gateway = object : ChatGateway {
@@ -1641,7 +1645,7 @@ class ConversationHistoryTest {
             val request = requireNotNull(requests.poll(10,TimeUnit.SECONDS))
             assertTrue(finished.poll(10,TimeUnit.SECONDS) != null)
             assertTrue(request.messages.flatMap { it.images }.sumOf { it.base64.length } <=
-                com.mindtravel.reduction.standard.chat.model.InlineImageBudget.MAX_BASE64_CHARS)
+                com.mindtravel.reduction.plugin.standard.chat.context.InlineImageBudget.MAX_BASE64_CHARS)
             assertTrue(request.messages.last().content!!.contains("附件清单"))
             return request
         }
@@ -1733,7 +1737,7 @@ class ConversationHistoryTest {
         configured: AppSettings? = null,
         pairedApi: (AppSettings, com.mindtravel.reduction.runtime.chat.model.PairedApiModel) -> ChatEngine? = { _,_ -> null },
         pairedAvailability: (AppSettings) -> JSONObject? = { null },
-        observeOrigin: (com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin) -> Unit = {},
+        observeOrigin: (com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin) -> Unit = {},
         consult: (AppSettings,String,String) -> JSONObject = { _,_,_ -> error("Unexpected consultation") },
         runEngine: (ChatRequest, ChatCallbacks) -> Unit = { _, _ -> error("Unexpected model request") }
     ): Conversation {

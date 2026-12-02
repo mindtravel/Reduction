@@ -1,17 +1,17 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.host
 
 import com.mindtravel.reduction.platform.windows.WindowsDesktopPlatform
 
-import com.mindtravel.reduction.app.desktop.DesktopCardLibrary
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
-import com.mindtravel.reduction.app.desktop.DesktopSettings
+import com.mindtravel.reduction.app.desktophost.host.DesktopCardLibrary
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.host.DesktopSettings
 import com.mindtravel.reduction.platform.windows.WindowsAttemptTermination
 import com.mindtravel.reduction.platform.windows.WindowsRunGrants
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
-import com.mindtravel.reduction.core.settings.AppSettings
+
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.config.AppSettings
 import java.io.File
 import java.nio.file.Files
 import java.time.Instant
@@ -68,7 +68,7 @@ object WindowsPermissionSaveContract {
         val identity = File(old, "worker")
         val savedWorker = identity.readText()
         val ini = File(root, "config")
-        val settings = DesktopSettings(ini, com.mindtravel.reduction.settings.storage.LibrarySettings(
+        val settings = DesktopSettings(ini, com.mindtravel.reduction.plugin.standard.settings.LibrarySettings(
             DesktopCardLibrary.openStore(File(root, "profile-library"))))
         val original = AppSettings(assistantName = "Fixture assistant", opencodeEnabled = true)
         val addition = AgentDirectory(File(root, "project").absolutePath, writable = false, projectId = "fixture")

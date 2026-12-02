@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.http
 
-import com.mindtravel.reduction.card.tools.workspace.CardFiles
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.standard.chat.conversation.Conversation
+
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.sun.net.httpserver.HttpExchange
 import java.net.URL
 import java.security.MessageDigest

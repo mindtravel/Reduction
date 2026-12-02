@@ -1,10 +1,11 @@
-package com.mindtravel.reduction.core.journal
+package com.mindtravel.reduction.runtime.chat
 
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 
-import com.mindtravel.reduction.runtime.chat.history.TurnReplay
+import com.mindtravel.reduction.runtime.chat.diagnostics.TurnReplay
 
-import com.mindtravel.reduction.model.chat.*
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.Role
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule

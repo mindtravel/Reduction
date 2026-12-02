@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.desktop.integrations
+package com.mindtravel.reduction.plugin.device.mika
 
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.model.chat.JsonType
-import com.mindtravel.reduction.model.chat.ToolParam
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.api.model.JsonType
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 import java.io.IOException
 import java.util.UUID
@@ -13,9 +13,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /** The official CLI handles USB device selection, authentication, temporary forwards and redaction. */
-class MikaPhoneTools(private val readEndpoint: () -> com.mindtravel.reduction.core.tool.ToolEndpoint =
-    { com.mindtravel.reduction.core.tool.ToolEndpoint("", "") }) : com.mindtravel.reduction.core.tool.EndpointToolProvider {
-    override fun toolsWithEndpoint(readEndpoint: () -> com.mindtravel.reduction.core.tool.ToolEndpoint) =
+class MikaPhoneTools(private val readEndpoint: () -> com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint =
+    { com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint("", "") }) : com.mindtravel.reduction.runtime.loading.tool.EndpointToolProvider {
+    override fun toolsWithEndpoint(readEndpoint: () -> com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint) =
         MikaPhoneTools(readEndpoint).tools()
 
     override val id = "mika-phone"

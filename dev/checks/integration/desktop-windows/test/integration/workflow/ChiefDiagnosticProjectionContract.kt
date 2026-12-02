@@ -1,22 +1,23 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
+import com.mindtravel.reduction.checks.desktopwindows.support.testAgentRuns
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
 
-import com.mindtravel.reduction.legacy.host.LegacyOrderEvidence
-import com.mindtravel.reduction.legacy.host.PersonalMaterials
-import com.mindtravel.reduction.legacy.host.TicketContext
-import com.mindtravel.reduction.legacy.host.ChiefTickets
-import com.mindtravel.reduction.legacy.host.ChiefContext
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.LegacyOrderEvidence
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.PersonalMaterials
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.TicketContext
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefTickets
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefContext
 
-import com.mindtravel.reduction.legacy.node.orders.WorkOrders
+import com.mindtravel.reduction.plugin.harness.legacy.node.tasks.WorkOrders
 
-import com.mindtravel.reduction.harness.materials.SelectedPersonalCards
-import com.mindtravel.reduction.core.journal.JdbcLedger
+import com.mindtravel.reduction.plugin.harness.shared.SelectedPersonalCards
+import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.logging.audit.PersonalLog
-import com.mindtravel.reduction.legacy.core.tools.AgentWorkflow
-import com.mindtravel.reduction.standard.tasks.MemoStore
-import com.mindtravel.reduction.personal.PersonalStore
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentWorkflow
+import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
+import com.mindtravel.reduction.data.storage.library.PersonalStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -26,7 +27,7 @@ import java.util.UUID
 internal fun verifyChiefDiagnosticProjection(temp: File) {
     val root=File(temp,"chief-diagnostic-projection").apply { mkdirs() }
     val folder=File(root,"office")
-    val store=com.mindtravel.reduction.app.desktop.ChiefTickets(folder,diagnostics={null})
+    val store=com.mindtravel.reduction.app.desktophost.host.ChiefTickets(folder,diagnostics={null})
     val id=store.submit(UUID.randomUUID().toString(),"projection",JSONObject().put("project","projection")
         .put("root",root.canonicalPath).put("goal","Public work remains readable").put("sources",JSONArray()))
     val names=listOf("_diagnosticPending","_diagnosticSequence","_diagnosticExecutionReturns","_notificationClosures",
@@ -53,10 +54,10 @@ internal fun verifyChiefDiagnosticProjection(temp: File) {
     val personal=PersonalStore(JdbcLedger(File(root,"personal.sqlite3")))
     val materials=PersonalMaterials(File(root,"materials"),SelectedPersonalCards(personal),PersonalLog(File(root,"personal-log")),
         File(root,"replays"),MemoStore(personal)) { root.canonicalPath }
-    val documents=ChiefContext(claimed,store,com.mindtravel.reduction.app.desktop.WorkOrders(File(root,"orders.sqlite3")),materials,
-        com.mindtravel.reduction.app.desktop.LegacyOrderEvidence(testAgentRuns(File(root,"runs.sqlite3")),AgentWorkflow(), DesktopRuntime.company),
+    val documents=ChiefContext(claimed,store,com.mindtravel.reduction.app.desktophost.host.WorkOrders(File(root,"orders.sqlite3")),materials,
+        com.mindtravel.reduction.app.desktophost.host.LegacyOrderEvidence(testAgentRuns(File(root,"runs.sqlite3")),AgentWorkflow(), DesktopRuntime.company),
         { _,_->emptyList() },{ JSONObject().put("items",JSONArray()).put("total",0) })
-    val prompt=documents.plan(com.mindtravel.reduction.app.desktop.TicketContext(1000))
+    val prompt=documents.plan(com.mindtravel.reduction.app.desktophost.host.TicketContext(1000))
     check(prompt.getString("goal")=="Public work remains readable")
     check(names.none { prompt.toString().contains(it) } && !prompt.toString().contains(marker)) {
         "The production Chief model projection exposed private diagnostic receipts"

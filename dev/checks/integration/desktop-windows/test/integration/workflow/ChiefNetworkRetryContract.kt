@@ -1,13 +1,13 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
-import com.mindtravel.reduction.legacy.host.ChiefNetworkRetry
-import com.mindtravel.reduction.legacy.host.ChiefTickets
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefNetworkRetry
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefTickets
 
-import com.mindtravel.reduction.harness.node.StaffResult
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.StaffResult
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.HttpStatusException
-import com.mindtravel.reduction.core.journal.JdbcLedger
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.HttpStatusException
+import com.mindtravel.reduction.data.storage.JdbcLedger
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -37,7 +37,7 @@ internal fun verifyChiefNetworkRetry() {
 }
 
 private fun verifyEmptyNetworkNode(directory: File) {
-    val store = com.mindtravel.reduction.app.desktop.ChiefTickets(directory)
+    val store = com.mindtravel.reduction.app.desktophost.host.ChiefTickets(directory)
     val db = JdbcLedger(File(directory, "tickets.sqlite3"))
     val ticket = JSONObject().put("project", "test").put("root", directory.canonicalPath)
         .put("goal", "Synthetic summary").put("sources", JSONArray())
@@ -57,7 +57,7 @@ private fun verifyEmptyNetworkNode(directory: File) {
         sql.execute("CREATE TABLE staff_call(id TEXT PRIMARY KEY, ticket TEXT NOT NULL)")
         sql.execute("INSERT INTO staff_call VALUES('legacy',?)", id)
     }
-    check(runCatching { com.mindtravel.reduction.app.desktop.ChiefTickets(directory) }.isFailure)
+    check(runCatching { com.mindtravel.reduction.app.desktophost.host.ChiefTickets(directory) }.isFailure)
     db.transaction { sql ->
         sql.execute("DROP TABLE staff_call")
         sql.execute("INSERT INTO workspace_call(id,operation,actor,ticket,node,epoch,attempt,name,fingerprint,slot,started,status,receipts,reserved) " +
@@ -71,7 +71,7 @@ private fun verifyEmptyNetworkNode(directory: File) {
     check(!store.pauseEmptyNetworkNode(id, epoch))
     store.update(id) { it.getJSONArray("nodes").getJSONObject(0).put("stopReason", ChiefNetworkRetry.Exhausted.KIND) }
     check(store.pauseEmptyNetworkNode(id, epoch))
-    val saved = com.mindtravel.reduction.app.desktop.ChiefTickets(directory).detail(id)
+    val saved = com.mindtravel.reduction.app.desktophost.host.ChiefTickets(directory).detail(id)
     check(saved.getString("status") == "paused" && saved.getString("failedPhase") == "Chief · Summarize")
     check(saved.getString("error") == reason && saved.getString("failureKind") == ChiefNetworkRetry.Exhausted.KIND)
     check(saved.getJSONObject("deliveryProgress").getJSONArray("missing").getJSONObject(0).similar(item))

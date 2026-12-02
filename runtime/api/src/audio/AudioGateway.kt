@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.audio
+package com.mindtravel.reduction.runtime.api.audio
 
 interface AudioGateway {
     fun cacheScope(handle: String): String = ""

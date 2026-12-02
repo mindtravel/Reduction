@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktop.integrations
+package com.mindtravel.reduction.app.desktophost.integrations
 
 import org.json.JSONArray
 import org.json.JSONObject

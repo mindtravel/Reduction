@@ -1,25 +1,31 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
-import com.mindtravel.reduction.logging.adapter.span
+import com.mindtravel.reduction.logging.runtimeadapter.span
 
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 
-import com.mindtravel.reduction.model.routing.DiagnosticChatGateway
+import com.mindtravel.reduction.plugin.model.routing.DiagnosticChatGateway
 
 import com.mindtravel.reduction.runtime.workspace.objects
 
-import com.mindtravel.reduction.workspace.tools.*
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceCardCommand
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceFileToolProvider
 
-import com.mindtravel.reduction.legacy.host.bindChiefDiagnosticContext
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.bindChiefDiagnosticContext
 
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
-import com.mindtravel.reduction.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.diagnostics.DiagnosticVerifier
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticVerifier
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.model.chat.*
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

@@ -1,14 +1,46 @@
-package com.mindtravel.reduction.superagent.contract
+package com.mindtravel.reduction.checks.superagentruntime
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.data.sqlite.JdbcSqliteDatabase
-import com.mindtravel.reduction.superagent.app.*
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.core.Thread as AgentThread
-import com.mindtravel.reduction.superagent.core.Executor as WorkerExecutor
-import com.mindtravel.reduction.superagent.core.Outbox as OutboxPort
-import com.mindtravel.reduction.superagent.infra.HealthBoard
-import com.mindtravel.reduction.superagent.policy.*
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.AssessmentImageMessage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.AssessmentMessage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.AssessmentPart
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.AssessmentThreadContext
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.EffectKind
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Effects
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.EvalRead
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.MasterAssessor
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.MasterAssessorHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Store
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.candidateCard
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.parseAssessment
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.relatedTickets
+import com.mindtravel.reduction.plugin.harness.superagent.core.ActorRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.AssessmentReason
+import com.mindtravel.reduction.plugin.harness.superagent.core.Assignment
+import com.mindtravel.reduction.plugin.harness.superagent.core.Candidate
+import com.mindtravel.reduction.plugin.harness.superagent.core.Engine
+import com.mindtravel.reduction.plugin.harness.superagent.core.EngineOptions
+import com.mindtravel.reduction.plugin.harness.superagent.core.GateResult
+import com.mindtravel.reduction.plugin.harness.superagent.core.Mandate
+import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
+import com.mindtravel.reduction.plugin.harness.superagent.core.Outcome
+import com.mindtravel.reduction.plugin.harness.superagent.core.Policy
+import com.mindtravel.reduction.plugin.harness.superagent.core.ScopeResult
+import com.mindtravel.reduction.plugin.harness.superagent.core.SourceScope
+import com.mindtravel.reduction.plugin.harness.superagent.core.ThreadRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.instantTime
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.core.Thread as AgentThread
+import com.mindtravel.reduction.plugin.harness.superagent.core.Executor as WorkerExecutor
+import com.mindtravel.reduction.plugin.harness.superagent.core.Outbox as OutboxPort
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.HealthBoard
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.AdmissionDirection
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.Assessment
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.array
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*

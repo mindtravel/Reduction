@@ -166,7 +166,7 @@ def main():
             nonlocal voice_owned
             voice_owned = True
             text = adb("shell", "am", "instrument", "-w", "-e", "case", case,
-                       f"{package}.test/com.mindtravel.reduction.CardRenderInstrumentation")
+                       f"{package}.test/com.mindtravel.reduction.platform.android.CardRenderInstrumentation")
             (args.output / log).write_text(text, encoding="utf-8")
             result = re.search(r"^INSTRUMENTATION_RESULT: result=(\{[^\r\n]*\})$", text, re.MULTILINE)
             if not result or not re.search(r"^INSTRUMENTATION_CODE: -1$", text, re.MULTILINE):

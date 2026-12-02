@@ -1,56 +1,56 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.cards.library.tools.CardReadTools
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardReadTools
 
-import com.mindtravel.reduction.app.desktop.work.WorkspaceBusinessResources
+import com.mindtravel.reduction.app.desktophost.work.WorkspaceBusinessResources
 
-import com.mindtravel.reduction.core.tool.ToolProblem
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 
 
-import com.mindtravel.reduction.search.research.WorkspaceResearchTools
+import com.mindtravel.reduction.plugin.tool.search.research.WorkspaceResearchTools
 
-import com.mindtravel.reduction.workspace.tools.WorkspaceMaterialTools
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceMaterialTools
 
-import com.mindtravel.reduction.workspace.tools.WorkspaceFileToolProvider
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceFileToolProvider
 
-import com.mindtravel.reduction.card.tools.workspace.ManagedCardToolProvider
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.ManagedCardToolProvider
 
-import com.mindtravel.reduction.legacy.host.TicketToolResources
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.TicketToolResources
 
-import com.mindtravel.reduction.legacy.host.LegacyWorkAccess
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.LegacyWorkAccess
 
-import com.mindtravel.reduction.app.desktop.work.DesktopWorkspaceProviders
+import com.mindtravel.reduction.app.desktophost.work.DesktopWorkspaceProviders
 
-import com.mindtravel.reduction.app.desktop.work.DesktopWorkspaceToolFactory
+import com.mindtravel.reduction.app.desktophost.work.DesktopWorkspaceToolFactory
 
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 
-import com.mindtravel.reduction.diagnostics.Logs
+import com.mindtravel.reduction.logging.diagnostics.Logs
 
-import com.mindtravel.reduction.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 
-import com.mindtravel.reduction.logging.adapter.RecordedDiagnostics
+import com.mindtravel.reduction.logging.runtimeadapter.RecordedDiagnostics
 
-import com.mindtravel.reduction.card.tools.CardSources
-import com.mindtravel.reduction.card.tools.CardTool
-import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardTool
+import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.permissions.WorkspaceOfficeSettings
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.CompanyToolPlugins
-import com.mindtravel.reduction.core.tool.WorkspaceSearchBinding
-import com.mindtravel.reduction.card.tools.workspace.WorkspaceCardPolicy
-import com.mindtravel.reduction.legacy.host.LegacyWorkspaceServices
-import com.mindtravel.reduction.workspace.tools.WorkspaceReadTool
-import com.mindtravel.reduction.workspace.tools.WorkspaceShellInputs
-import com.mindtravel.reduction.legacy.core.tools.AgentRuns
-import com.mindtravel.reduction.legacy.core.tools.AgentWorkflow
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.CompanyToolPlugins
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceSearchBinding
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceCardPolicy
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.LegacyWorkspaceServices
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceReadTool
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceShellInputs
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRuns
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentWorkflow
 import org.json.JSONObject
-import com.mindtravel.reduction.core.workflow.WorkspaceAttachmentCapture
-import com.mindtravel.reduction.legacy.node.orders.WorkOrders
-import com.mindtravel.reduction.legacy.host.ChiefOffice
-import com.mindtravel.reduction.legacy.host.LegacyOrderEvidence as OrderEvidence
-import com.mindtravel.reduction.legacy.host.PersonalMaterials
-import com.mindtravel.reduction.legacy.host.StaffDirectory
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAttachmentCapture
+import com.mindtravel.reduction.plugin.harness.legacy.node.tasks.WorkOrders
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefOffice
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.LegacyOrderEvidence as OrderEvidence
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.PersonalMaterials
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDirectory
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import java.io.File
 
@@ -75,15 +75,15 @@ fun openChiefOffice(
 ): ChiefOffice = ChiefOffice(
     dir, settings, gateway, orders, materials, ledger,
     object : LegacyWorkspaceServices {
-        override fun ticketStore(directory: File, topics: com.mindtravel.reduction.legacy.host.TicketTopics,
-                                 artifacts: (JSONObject) -> com.mindtravel.reduction.legacy.host.WorkspaceArtifactAccess?) =
+        override fun ticketStore(directory: File, topics: com.mindtravel.reduction.plugin.harness.legacy.host.workspace.TicketTopics,
+                                 artifacts: (JSONObject) -> com.mindtravel.reduction.plugin.harness.legacy.host.workspace.WorkspaceArtifactAccess?) =
             ChiefTickets(directory, topics = topics, artifacts = artifacts)
         override fun journal(directory: File) = ManagementJournal(directory)
         override fun context(previewSize: Int, pages: com.mindtravel.reduction.runtime.workspace.WorkspaceSourcePages?) = TicketContext(previewSize, pages)
-        override fun publishPaper(library: com.mindtravel.reduction.core.tool.WorkspaceCardLibrary, identifier: String, file: java.nio.file.Path, sha256: String) =
-            com.mindtravel.reduction.search.research.ArxivPaper.approve(library, identifier, file, sha256)
-        override fun promptBody(id: String) = com.mindtravel.reduction.harness.prompts.PromptPack.resource(id).body
-        override fun promptSource(id: String) = com.mindtravel.reduction.harness.prompts.PromptPack.resource(id).source
+        override fun publishPaper(library: com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardLibrary, identifier: String, file: java.nio.file.Path, sha256: String) =
+            com.mindtravel.reduction.plugin.tool.search.research.ArxivPaper.approve(library, identifier, file, sha256)
+        override fun promptBody(id: String) = com.mindtravel.reduction.plugin.skill.PromptPack.resource(id).body
+        override fun promptSource(id: String) = com.mindtravel.reduction.plugin.skill.PromptPack.resource(id).source
         override val diagnostics get() = DiagnosticLog.current?.let { RecordedDiagnostics(it) }
         override fun logMessage(message: String) = Logs.add(message)
         override val configDirectory get() = platform.configDir

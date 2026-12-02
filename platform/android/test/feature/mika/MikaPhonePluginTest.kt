@@ -1,7 +1,8 @@
-package com.mindtravel.reduction.feature.mika
+package com.mindtravel.reduction.platform.android.feature.mika
 
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.core.tool.ToolProblem
+import com.mindtravel.reduction.platform.android.mika.MikaPhonePlugin
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import org.json.JSONArray
 import org.json.JSONObject

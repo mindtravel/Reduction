@@ -1,12 +1,21 @@
-package com.mindtravel.reduction.personal
+package com.mindtravel.reduction.data.personal
 
-import com.mindtravel.reduction.runtime.materials.Card
-import com.mindtravel.reduction.runtime.materials.BlobHash
-import com.mindtravel.reduction.runtime.materials.CardId
+import com.mindtravel.reduction.data.storage.library.LibraryId
+import com.mindtravel.reduction.data.storage.library.MessageId
+import com.mindtravel.reduction.data.storage.library.PersonalMessage
+import com.mindtravel.reduction.data.storage.library.PersonalPreferences
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.storage.library.Record
+import com.mindtravel.reduction.data.sync.PersonalExchange
+import com.mindtravel.reduction.data.sync.PersonalWire
+import com.mindtravel.reduction.data.sync.SealedPersonalExchange
+import com.mindtravel.reduction.runtime.api.materials.Card
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
+import com.mindtravel.reduction.runtime.api.materials.CardId
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.personal.prompt.PromptLibrary
-import com.mindtravel.reduction.personal.prompt.PromptVersion
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.runtime.api.prompt.PromptLibrary
+import com.mindtravel.reduction.runtime.api.prompt.PromptVersion
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule

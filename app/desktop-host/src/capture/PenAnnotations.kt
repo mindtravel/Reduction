@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.capture
 
 import org.json.JSONObject
 import java.io.ByteArrayInputStream

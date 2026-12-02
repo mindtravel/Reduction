@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.verification.windows
+package com.mindtravel.reduction.checks.desktopwindows.runner
 
 import org.json.JSONArray
 import org.json.JSONObject

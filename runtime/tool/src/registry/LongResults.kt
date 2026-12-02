@@ -1,9 +1,9 @@
 package com.mindtravel.reduction.runtime.tool.registry
 
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.stringOrNull
-import com.mindtravel.reduction.model.chat.ToolParam
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.api.stringOrNull
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 
 /**

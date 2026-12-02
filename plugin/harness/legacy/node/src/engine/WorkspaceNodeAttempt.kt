@@ -1,16 +1,16 @@
-package com.mindtravel.reduction.harness.node
+package com.mindtravel.reduction.plugin.harness.legacy.node.engine
 
-import com.mindtravel.reduction.harness.loop.HarnessHooks
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessHooks
 
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatSession
-import com.mindtravel.reduction.harness.loop.HarnessTools
-import com.mindtravel.reduction.harness.loop.ToolBatchControl
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
+import com.mindtravel.reduction.runtime.lifecycle.loop.ToolBatchControl
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.model.chat.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
-import com.mindtravel.reduction.model.chat.ChatStreamEvent
-import com.mindtravel.reduction.model.chat.Role
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.chat.model.ToolLifetime
 import org.json.JSONArray
 import org.json.JSONObject

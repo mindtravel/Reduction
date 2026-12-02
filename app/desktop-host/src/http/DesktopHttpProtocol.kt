@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.http
 
 import com.sun.net.httpserver.HttpExchange
 import org.json.JSONArray

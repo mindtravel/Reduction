@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
-import com.mindtravel.reduction.app.desktop.work.workspaceCommandRunner
+import com.mindtravel.reduction.app.desktophost.work.workspaceCommandRunner
 
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandFailed
 
@@ -12,71 +12,78 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandMount
 
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandAccess
 
-import com.mindtravel.reduction.core.model.settings.ModelApi
-import com.mindtravel.reduction.core.model.settings.RoleModelProfile
-import com.mindtravel.reduction.core.model.settings.RoleModels
+import com.mindtravel.reduction.runtime.api.settings.ModelApi
+import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
+import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.runtime.chat.model.ModelSessionGateway
 import com.mindtravel.reduction.runtime.chat.model.openModelSession
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
-import com.mindtravel.reduction.runtime.permissions.grants.WorkflowPolicy
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
 
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.cards.library.path
-import com.mindtravel.reduction.standard.chat.conversation.AssistantTurnCapabilities
-import com.mindtravel.reduction.standard.chat.conversation.ChatController
-import com.mindtravel.reduction.standard.chat.conversation.Conversation
-import com.mindtravel.reduction.standard.chat.history.HistoryRepository
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.path
+import com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities
+import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
+import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
+import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 
-import com.mindtravel.reduction.model.routing.DiagnosticChatGateway
+import com.mindtravel.reduction.plugin.model.routing.DiagnosticChatGateway
 
-import com.mindtravel.reduction.app.desktop.Desktop
-import com.mindtravel.reduction.app.desktop.DesktopPeerAuthority
-import com.mindtravel.reduction.app.desktop.DesktopPersonalWorkspace
-import com.mindtravel.reduction.app.desktop.DesktopSuperAgent
-import com.mindtravel.reduction.app.desktop.DesktopTaskHarness
-import com.mindtravel.reduction.app.desktop.desktopSuperAgentHarness
-import com.mindtravel.reduction.app.desktop.installDesktopShutdown
+import com.mindtravel.reduction.app.desktophost.host.Desktop
+import com.mindtravel.reduction.app.desktophost.host.DesktopPeerAuthority
+import com.mindtravel.reduction.app.desktophost.host.DesktopPersonalWorkspace
+import com.mindtravel.reduction.app.desktophost.host.DesktopSuperAgent
+import com.mindtravel.reduction.app.desktophost.host.DesktopTaskHarness
+import com.mindtravel.reduction.app.desktophost.host.desktopSuperAgentHarness
+import com.mindtravel.reduction.app.desktophost.installDesktopShutdown
 
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSourcePages
 import com.mindtravel.reduction.runtime.workspace.objects
 
-import com.mindtravel.reduction.card.tools.workspace.desktopPublicPrivacy
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.desktopPublicPrivacy
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.card.tools.CardSources
+
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 
 import com.mindtravel.reduction.app.superagent.SuperAgentConversationDelivery
-import com.mindtravel.reduction.app.desktop.superagent.SuperAgentWorkspaceCommands
+import com.mindtravel.reduction.app.desktophost.superagent.SuperAgentWorkspaceCommands
 
-import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.runtime.api.CancelSignal
 
-import com.mindtravel.reduction.settings.storage.AssistantWorkspaceAccess
-import com.mindtravel.reduction.core.workflow.WorkspacePanelRequest
-import com.mindtravel.reduction.core.workflow.TaskHarnessOwner
-import com.mindtravel.reduction.core.audio.AudioGateway
-import com.mindtravel.reduction.core.events.EventSink
-import com.mindtravel.reduction.core.events.NativeEvent
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.core.settings.*
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.cards.privacy.PublicCardPrivacy
+import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
+import com.mindtravel.reduction.runtime.api.workflow.TaskHarnessOwner
+import com.mindtravel.reduction.runtime.api.audio.AudioGateway
+import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
 import com.mindtravel.reduction.runtime.chat.ChatSession
-import com.mindtravel.reduction.standard.voice.ReplyStreamer
-import com.mindtravel.reduction.standard.voice.SpeechController
-import com.mindtravel.reduction.core.audio.SpeechOutput
-import com.mindtravel.reduction.tests.model.DeepSeekLiveCredential
-import com.mindtravel.reduction.model.adapters.DeepSeekHttp
-import com.mindtravel.reduction.model.routing.ModelGraph
-import com.mindtravel.reduction.model.chat.*
-import com.mindtravel.reduction.standard.voice.model.TtsCache
-import com.mindtravel.reduction.standard.voice.model.TtsSynthesizer
-import com.mindtravel.reduction.personal.*
-import com.mindtravel.reduction.superagent.assistant.AssistantTools
+import com.mindtravel.reduction.plugin.standard.voice.ReplyStreamer
+import com.mindtravel.reduction.plugin.standard.voice.SpeechController
+import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
+
+import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.plugin.model.routing.ModelGraph
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsCache
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsSynthesizer
+import com.mindtravel.reduction.data.storage.library.MessageId
+import com.mindtravel.reduction.data.storage.library.PersonalMessage
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantTools
 import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject

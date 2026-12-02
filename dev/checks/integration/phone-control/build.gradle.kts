@@ -3,6 +3,7 @@ plugins {
     `java-test-fixtures`
 }
 java { toolchain.languageVersion.set(JavaLanguageVersion.of(17)) }
+sourceSets.named("testFixtures") { java.setSrcDirs(listOf("testFixtures")) }
 
 dependencies {
     testFixturesApi(project(":runtime:api"))

@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.core.card
+package com.mindtravel.reduction.runtime.api.card
 
-import com.mindtravel.reduction.core.CanonicalJson
+import com.mindtravel.reduction.runtime.api.CanonicalJson
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener

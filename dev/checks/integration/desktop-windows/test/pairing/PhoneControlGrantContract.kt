@@ -1,12 +1,12 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.pairing
 
-import com.mindtravel.reduction.app.desktop.AssistantToolBinding
-import com.mindtravel.reduction.app.desktop.AssistantToolExposure
-import com.mindtravel.reduction.app.desktop.PhoneAssistantEndpoint
-import com.mindtravel.reduction.app.desktop.ToolPlugins
+import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolBinding
+import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolExposure
+import com.mindtravel.reduction.app.desktophost.pairing.PhoneAssistantEndpoint
+import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.api.CancelSignal
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -22,7 +22,7 @@ internal fun verifyPhoneControlGrant(temp:File) {
         JSONObject().put("type","input_text").put("text","fixture"))))
     val lease="2".repeat(32)
     fun dot(leaseId:String) = JSONObject().put("model","gpt-6.2-astra-dot").put("stream",true).put("input",input)
-        .put("instructions", com.mindtravel.reduction.model.adapters.chat.GptDotHostPermissions.instructions)
+        .put("instructions", com.mindtravel.reduction.plugin.model.adapters.chat.GptDotHostPermissions.instructions)
         .put("metadata",JSONObject().put("dots_tool_lease",leaseId))
         .put("tools",JSONArray().put(JSONObject().put("type","function").put("name","send_request")
             .put("description","fixture").put("strict",false).put("parameters",JSONObject())))
@@ -32,7 +32,7 @@ internal fun verifyPhoneControlGrant(temp:File) {
     val codexCalls=java.util.concurrent.CopyOnWriteArrayList<String>()
     var views=0
     val folder = File(temp,"phone-control").apply { mkdirs() }
-    val diagnostics = com.mindtravel.reduction.diagnostics.DiagnosticLog(File(temp,"phone-control-diagnostics"))
+    val diagnostics = com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(File(temp,"phone-control-diagnostics"))
     val identity = "b".repeat(64)
     val foreign = "c".repeat(64)
     val workspace = "fixture-workspace-binding"
@@ -58,12 +58,12 @@ internal fun verifyPhoneControlGrant(temp:File) {
             "data: "+JSONObject().put("response",JSONObject().put("metadata",request.optJSONObject("metadata")))+ "\n" withStatus 200
         },streamDot={ _, _, diagnostic, delta ->
             check(diagnostic != null)
-            val lines = com.mindtravel.reduction.model.adapters.chat.DiagnosticWireCapture(diagnostic,"fixture.phone.upstream")
+            val lines = com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticWireCapture(diagnostic,"fixture.phone.upstream")
             try {
                 val visible = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"PHONE_PARTIAL_TEXT_83\"}"
                 lines.accept(visible); delta(visible + "\n\n")
                 lines.accept("data: {\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"phone-partial-call-83\",\"delta\":\"PHONE_PARTIAL_ARGUMENT_83\"}")
-                throw com.mindtravel.reduction.core.NetworkException("phone fixture upstream disconnected")
+                throw com.mindtravel.reduction.runtime.api.NetworkException("phone fixture upstream disconnected")
             } finally { lines.close(false) }
         },diagnosticLog={diagnostics},packages=packages, assistantTools={plugins.assistantTools(AssistantToolExposure.PAIRED_PHONE)}, taskView={action, args ->
             views++
@@ -76,7 +76,7 @@ internal fun verifyPhoneControlGrant(temp:File) {
     val secret="a".repeat(64)
     var endpoint = open()
     fun request(op:String)=JSONObject().put("protocol",PhoneAssistantEndpoint.PROTOCOL).put("operation",op).put("credential",identity)
-        .apply { if(op in setOf("dot-start","codex-start","dot-response")) put("responseFormat",com.mindtravel.reduction.model.chat.ModelTransportResponse.FORMAT)
+        .apply { if(op in setOf("dot-start","codex-start","dot-response")) put("responseFormat",com.mindtravel.reduction.runtime.api.model.ModelTransportResponse.FORMAT)
             if(op == "catalog") put("workspaceProtocol",PhoneAssistantEndpoint.WORKSPACE_PROTOCOL) }
     fun send(q:JSONObject, sender:String = identity)=endpoint.handle(sender,q,q.toString().toByteArray().size)
     val view=request("task").put("action","directory").put("args",JSONObject())
@@ -101,7 +101,7 @@ internal fun verifyPhoneControlGrant(temp:File) {
     check(grantedCatalog.getBoolean("codexModels"))
     val declarations = grantedCatalog.getJSONArray("extensions")
     check(declarations.length() == 1)
-    val extension = com.mindtravel.reduction.model.chat.ToolSpec.fromDeclaration(declarations.getJSONObject(0))
+    val extension = com.mindtravel.reduction.runtime.api.model.ToolSpec.fromDeclaration(declarations.getJSONObject(0))
     check(extension.name == "ext_phone_parity" && extension.toResponsesJson().get("strict") == false)
     fun extensionCall(scope: String) = request("extension-call").put("turn","capabilities").put("scope",scope)
         .put("tool","ext_phone_parity").put("arguments",JSONObject().put("text","same input"))
@@ -122,7 +122,7 @@ internal fun verifyPhoneControlGrant(temp:File) {
     check(send(codexStart(nativeRequest).apply { remove("responseFormat") }).has("error") && codexCalls.isEmpty())
     repeat(2) { check(!send(codexStart(nativeRequest)).has("error")) }
     val read=request("codex-read").put("id",run).put("offset",0)
-    val codexResponse = com.mindtravel.reduction.model.chat.ModelTransportResponse.fromJson(
+    val codexResponse = com.mindtravel.reduction.runtime.api.model.ModelTransportResponse.fromJson(
         JSONObject(send(read).getJSONObject("value").getString("result")))
     check(codexResponse.statusCode == 200 && codexResponse.body == "sample gpt-6.2-astra")
     check(codexCalls==listOf("gpt-6.2-astra"))
@@ -135,7 +135,7 @@ internal fun verifyPhoneControlGrant(temp:File) {
         check(send(request("dot-response").put("request",invalid)).has("error") && calls.isEmpty())
     val generated=send(request("dot-response").put("request",dot(lease)))
     check(!generated.has("error") && generated.getString("value").contains(lease))
-    check(calls.single().getString("instructions") == com.mindtravel.reduction.model.adapters.chat.GptDotHostPermissions.instructions)
+    check(calls.single().getString("instructions") == com.mindtravel.reduction.plugin.model.adapters.chat.GptDotHostPermissions.instructions)
     val mapped=calls.single().getJSONObject("metadata").getString("dots_tool_lease")
     val generatedContext=callContexts.single()
     check(mapped!=lease)
@@ -158,7 +158,7 @@ internal fun verifyPhoneControlGrant(temp:File) {
             if (frame.has("error")) terminal = frame
         }
     }
-    check(com.mindtravel.reduction.model.adapters.chat.DiagnosticModelData.responseText(observedText.toString())=="PHONE_PARTIAL_TEXT_83" && terminal?.getBoolean("retryable") == true)
+    check(com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticModelData.responseText(observedText.toString())=="PHONE_PARTIAL_TEXT_83" && terminal?.getBoolean("retryable") == true)
     check(observedText.startsWith("data: ") && observedText.endsWith("\n\n"))
     check(!send(request("dot-close").put("id",partialId)).has("error"))
     val events = diagnostics.traceIds().flatMap { trace ->
@@ -174,7 +174,7 @@ internal fun verifyPhoneControlGrant(temp:File) {
     check(linked.getJSONObject("businessRefs").getString("pairingGenerationScope") == "sealed_pair_identity_sha256")
     check(linked.getJSONArray("links").getJSONObject(0).getString("transportRequestId") == run)
     check(linked.getJSONArray("links").getJSONObject(0).getString("requestDigest") ==
-        com.mindtravel.reduction.model.adapters.chat.DiagnosticModelData.requestDigest(nativeRequest))
+        com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticModelData.requestDigest(nativeRequest))
     check(events.filter { it.first.getString("eventType")=="phone.model.request" }.all { (row,_) ->
         row.getJSONObject("businessRefs").getString("source")==source && !row.getJSONObject("businessRefs").getBoolean("originKnown")
     })
@@ -211,7 +211,7 @@ internal fun verifyPhoneControlGrant(temp:File) {
     check(endpoint.activeSource() == null && send(view).has("error"))
     // An unbound old token cannot silently become a current sealed-identity grant.
     val old = java.util.UUID.randomUUID()
-    val hash = com.mindtravel.reduction.runtime.materials.BlobHash.of(secret.toByteArray()).value
+    val hash = com.mindtravel.reduction.runtime.api.materials.BlobHash.of(secret.toByteArray()).value
     val oldGrant = "$hash\n$old\n"
     File(folder,"workspace-control.sha256").writeText(oldGrant)
     endpoint = open()
@@ -244,16 +244,16 @@ internal fun verifyPhoneControlGrant(temp:File) {
 /** Parse host-captured originals independently of the optional notification target. */
 private fun verifyPhoneAttachmentOrigins(temp: File) {
     val identity="f".repeat(64)
-    val captured=mutableListOf<com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin?>()
+    val captured=mutableListOf<com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin?>()
     val targets=mutableListOf<Boolean>()
     val endpoint=PhoneAssistantEndpoint(File(temp,"phone-attachment-origin").apply { mkdirs() },
         { AppSettings() }, { "scope" }, { identity }, { "fixture-library" },
         assistantTools={AssistantToolBinding(emptyList(),emptyList())}, taskView={_,_->error("unused")}) {
             _,_,turn -> captured+=turn.origin;targets+=turn.notify
-            com.mindtravel.reduction.core.tool.AssistantToolsBinding(emptyList()) { it }
+            com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding(emptyList()) { it }
         }
     endpoint.authorizeLibraryPeer(identity)
-    val attachment=com.mindtravel.reduction.core.workflow.ChiefAttachment("original-id","原始.pdf","application/pdf","a".repeat(64))
+    val attachment=com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment("original-id","原始.pdf","application/pdf","a".repeat(64))
     fun packet()=JSONObject().put("protocol",PhoneAssistantEndpoint.PROTOCOL).put("operation","call")
         .put("workspaceProtocol",PhoneAssistantEndpoint.WORKSPACE_PROTOCOL).put("credential",identity).put("turn","attachment-turn")
         .put("scope","scope").put("tool","send_request").put("arguments",JSONObject().put("project","fixture"))
@@ -276,4 +276,4 @@ private fun verifyPhoneAttachmentOrigins(temp: File) {
     check(captured.isEmpty())
 }
 
-private infix fun String.withStatus(code: Int) = com.mindtravel.reduction.model.chat.ModelTransportResponse(code, body = this)
+private infix fun String.withStatus(code: Int) = com.mindtravel.reduction.runtime.api.model.ModelTransportResponse(code, body = this)

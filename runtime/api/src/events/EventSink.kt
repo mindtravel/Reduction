@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.events
+package com.mindtravel.reduction.runtime.api.events
 
 sealed class NativeEvent(val wire: String, vararg val arguments: Any) {
     class AppearanceChanged(val json: String) : NativeEvent("onAppearanceChanged", json)

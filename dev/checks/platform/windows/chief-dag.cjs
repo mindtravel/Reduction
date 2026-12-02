@@ -459,7 +459,7 @@ async function main() {
   }
   async function start(researchKey='',profile=temp){
     stderr='';
-    service=spawn(java,['-Duser.home='+path.join(profile,'state'),'-cp',path.join(library,'*'),'com.mindtravel.reduction.app.desktop.DesktopEntryKt',String(port)],{cwd:repo,windowsHide:true,stdio:['ignore','ignore','pipe'],env:{...process.env,REDUCTION_ALPHAXIV_API_KEY:researchKey,DEEPSEEK_API_KEY:'',REDUCTION_ROOT:repo,REDUCTION_CONFIG_DIR:path.join(profile,'config'),REDUCTION_DATA_DIR:path.join(profile,'data')}});
+    service=spawn(java,['-Duser.home='+path.join(profile,'state'),'-cp',path.join(library,'*'),'com.mindtravel.reduction.app.desktophost.DesktopEntryKt',String(port)],{cwd:repo,windowsHide:true,stdio:['ignore','ignore','pipe'],env:{...process.env,REDUCTION_ALPHAXIV_API_KEY:researchKey,DEEPSEEK_API_KEY:'',REDUCTION_ROOT:repo,REDUCTION_CONFIG_DIR:path.join(profile,'config'),REDUCTION_DATA_DIR:path.join(profile,'data')}});
     service.stderr.setEncoding('utf8').on('data',chunk=>{stderr=(stderr+chunk).slice(-4000);});
     await wait(async()=>{
       if(service.exitCode!==null || service.signalCode!==null)throw Error('Desktop exited during startup: '+(service.exitCode ?? service.signalCode)+'\n'+stderr);

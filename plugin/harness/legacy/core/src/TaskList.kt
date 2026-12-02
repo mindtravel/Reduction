@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.legacy.core.tools
+package com.mindtravel.reduction.plugin.harness.legacy.core
 
 import org.json.JSONArray
 import org.json.JSONObject
-import com.mindtravel.reduction.harness.BacklogState
-import com.mindtravel.reduction.harness.TaskRelation
-import com.mindtravel.reduction.harness.taskRelation
+import com.mindtravel.reduction.runtime.api.tasks.BacklogState
+import com.mindtravel.reduction.runtime.api.tasks.TaskRelation
+import com.mindtravel.reduction.runtime.api.tasks.taskRelation
 
 /** Groups the evidence for a user task. It never changes a run's outcome or execution permissions. */
 class TaskList(private val runs: List<AgentRuns.Run>, sourcePlans: JSONArray) {

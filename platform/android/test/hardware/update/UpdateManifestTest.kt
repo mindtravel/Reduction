@@ -1,5 +1,6 @@
-package com.mindtravel.reduction.hardware.update
+package com.mindtravel.reduction.platform.android.hardware.update
 
+import com.mindtravel.reduction.platform.android.update.UpdateManifest
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

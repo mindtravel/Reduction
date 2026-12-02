@@ -1,10 +1,16 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.plugin.model.routing
 
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.runtime.chat.model.ToolLifetime
 
-import com.mindtravel.reduction.model.routing.RoutingChatGateway
+
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -23,7 +29,7 @@ class RoutingChatGatewayTest {
         val request = ChatRequest("", "ignored", listOf(ChatMessage(Role.USER, "fixture")), emptyList(), modelPlugin = "dot-sol")
         gateway.stream(request) {}
         for (selection in listOf("codex-sol", "", "unknown")) {
-            org.junit.Assert.assertThrows(com.mindtravel.reduction.core.ApiException::class.java) {
+            org.junit.Assert.assertThrows(com.mindtravel.reduction.runtime.api.ApiException::class.java) {
                 gateway.stream(request.copy(modelPlugin = selection)) {}
             }
         }
@@ -113,4 +119,4 @@ class RoutingChatGatewayTest {
     }
 }
 
-private infix fun String.withStatus(code: Int) = com.mindtravel.reduction.model.chat.ModelTransportResponse(code, body = this)
+private infix fun String.withStatus(code: Int) = com.mindtravel.reduction.runtime.api.model.ModelTransportResponse(code, body = this)

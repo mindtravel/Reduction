@@ -1,8 +1,8 @@
 package com.mindtravel.reduction.platform.windows
 
-import com.mindtravel.reduction.runtime.execution.StaffExecutionReceipt
-import com.mindtravel.reduction.runtime.execution.StaffExecutor
-import com.mindtravel.reduction.runtime.execution.StaffExecutorRoute
+import com.mindtravel.reduction.runtime.api.workflow.StaffExecutionReceipt
+import com.mindtravel.reduction.runtime.api.workflow.StaffExecutor
+import com.mindtravel.reduction.runtime.api.workflow.StaffExecutorRoute
 import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
@@ -117,7 +117,7 @@ class WindowsAgentLauncher(private val records: File, private val platform: Wind
             fun safe(f: File) = f.isFile && !Files.isSymbolicLink(f.toPath()) && f.canonicalFile.parentFile == result.canonicalFile
             if (exit != null) {
                 File(run, "outputs").takeIf { it.isFile }?.forEachLine { name ->
-                    if (com.mindtravel.reduction.harness.isArtifactPath(name)) {
+                    if (com.mindtravel.reduction.runtime.api.tasks.isArtifactPath(name)) {
                         val file = File(result, name.removePrefix("result/"))
                         if (safe(file)) {
                             val hash = java.security.MessageDigest.getInstance("SHA-256")

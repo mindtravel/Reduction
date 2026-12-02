@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.runtime.permissions.grants
+package com.mindtravel.reduction.runtime.permissions
 
-import com.mindtravel.reduction.core.card.CardNames
+import com.mindtravel.reduction.runtime.api.card.CardNames
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

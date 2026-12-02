@@ -20,7 +20,7 @@ for (entry in listOf(":app:desktop-host", project.path)) {
     rootProject.dependencies.add(payload.name, rootProject.dependencies.project(mapOf("path" to entry)))
 }
 
-val entryPoint = "com.mindtravel.reduction.app.desktop.DesktopEntryKt"
+val entryPoint = "com.mindtravel.reduction.app.desktophost.DesktopEntryKt"
 val launcherOptions = listOf("-Djava.net.preferIPv4Stack=true")
 val startScripts = tasks.register<CreateStartScripts>("startScripts") {
     applicationName = "reduction"

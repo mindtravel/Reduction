@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.standard.chat.tools
+package com.mindtravel.reduction.plugin.standard.chat.tools
 
 import com.mindtravel.reduction.runtime.loading.tool.ScopedAssistantTool
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.model.chat.ToolParam
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import java.net.URLDecoder
 import java.net.URLEncoder
 import org.json.JSONArray
@@ -24,7 +24,7 @@ class AssistantTools(
     private val reports = chief.spec.parameters.any { it.name == "reportPage" }
 
     companion object {
-        val names = com.mindtravel.reduction.core.tool.ConversationToolProtocol.names
+        val names = com.mindtravel.reduction.runtime.loading.tool.ConversationToolProtocol.names
     }
 
     private val transferParameter = if (projects.size > 1 && chief.spec.parameters.any { it.name == "sourceReports" })
@@ -134,7 +134,7 @@ class AssistantTools(
         val missing = (delivered + referenced).filterKeys { it !in included }
         if (missing.isEmpty()) return text
         val links = missing.entries.joinToString("\n\n") { (href,title) ->
-            com.mindtravel.reduction.core.card.CardLinks.label(title,href)
+            com.mindtravel.reduction.runtime.api.card.CardLinks.label(title,href)
         }
         val detail = text.removePrefix(visible)
         return listOf(visible.trimEnd(), links, detail).filter(String::isNotBlank).joinToString("\n\n")

@@ -25,7 +25,7 @@ module.exports = async function verifyCalls(host, profile, java, lib) {
     const methods = [{id:1,method:'tools/list'}];
     if (!enabled) methods.push({id:2,method:'tools/call',params:{name:'zhihu_cli',arguments:{action:'status'}}});
     const output = execFileSync(java,['-cp',path.join(lib,'*'),
-      'com.mindtravel.reduction.app.desktop.integrations.ZhihuStaffMcp',config],{
+      'com.mindtravel.reduction.app.desktophost.integrations.ZhihuStaffMcp',config],{
       input:methods.map(m=>JSON.stringify({jsonrpc:'2.0',...m})).join('\n')+'\n',encoding:'utf8',
       windowsHide:true,timeout:20000
     }).split(/\r?\n/).filter(line=>line.startsWith('{')).map(line=>JSON.parse(line));

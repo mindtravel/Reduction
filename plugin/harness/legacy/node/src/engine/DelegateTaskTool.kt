@@ -1,15 +1,15 @@
-package com.mindtravel.reduction.legacy.node.tools
+package com.mindtravel.reduction.plugin.harness.legacy.node.engine
 
 import com.mindtravel.reduction.runtime.loading.tool.ScopedAssistantTool
 import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
-import com.mindtravel.reduction.runtime.permissions.grants.WorkflowPolicy
-import com.mindtravel.reduction.runtime.permissions.grants.WorkflowRole
-import com.mindtravel.reduction.core.workflow.WorkspaceHandoff
-import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.model.chat.JsonType
-import com.mindtravel.reduction.model.chat.ToolParam
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
+import com.mindtravel.reduction.runtime.permissions.WorkflowRole
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceHandoff
+import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.api.model.JsonType
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID

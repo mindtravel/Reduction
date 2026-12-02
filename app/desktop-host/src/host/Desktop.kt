@@ -1,78 +1,96 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.runtime.permissions.grants.WorkflowRole
+import com.mindtravel.reduction.app.desktophost.capture.CaptureCoordinator
+import com.mindtravel.reduction.app.desktophost.capture.CaptureOwner
+import com.mindtravel.reduction.app.desktophost.capture.CapturePurpose
+import com.mindtravel.reduction.app.desktophost.capture.CaptureSubmission
+import com.mindtravel.reduction.app.desktophost.capture.PageSpeech
+import com.mindtravel.reduction.app.desktophost.capture.PenAnnotations
+import com.mindtravel.reduction.app.desktophost.capture.SystemAudio
+import com.mindtravel.reduction.app.desktophost.capture.desktopRealtimeVoice
+import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolBinding
+import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolExposure
+import com.mindtravel.reduction.app.desktophost.http.DesktopBridge
+import com.mindtravel.reduction.app.desktophost.http.DesktopHttpResources
+import com.mindtravel.reduction.app.desktophost.http.DesktopHttpRoutes
+import com.mindtravel.reduction.app.desktophost.http.PageLink
+import com.mindtravel.reduction.app.desktophost.main
+import com.mindtravel.reduction.app.desktophost.pairing.PhoneAssistantEndpoint
+import com.mindtravel.reduction.app.desktophost.transport.DotResponsesHttp
+import com.mindtravel.reduction.app.desktophost.transport.NativeCodexResponses
+import com.mindtravel.reduction.runtime.permissions.WorkflowRole
 
-import com.mindtravel.reduction.runtime.permissions.grants.WorkflowPolicy
+import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
 
-import com.mindtravel.reduction.runtime.desktop.DesktopDefaults
-
-
-import com.mindtravel.reduction.card.tools.workspace.desktopPublicPrivacy
-
-import com.mindtravel.reduction.card.tools.workspace.WorkspaceCardTools
-
-import com.mindtravel.reduction.card.tools.workspace.CardFiles
+import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
 
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.desktopPublicPrivacy
 
-import com.mindtravel.reduction.workspace.tools.*
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceCardTools
 
-import com.mindtravel.reduction.card.tools.CardSources
-import com.mindtravel.reduction.card.tools.CardTool
-import com.mindtravel.reduction.cards.library.CardVersionStore
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
+
+
+
+
+
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardTool
+import com.mindtravel.reduction.plugin.standard.cards.history.CardVersionStore
 
 import com.mindtravel.reduction.app.superagent.SuperAgentConversationDelivery
 
-import com.mindtravel.reduction.legacy.host.ChiefNotificationTarget
-import com.mindtravel.reduction.legacy.host.PersonalMaterials
-import com.mindtravel.reduction.legacy.host.StaffDirectory
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefNotificationTarget
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.PersonalMaterials
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDirectory
 
-import com.mindtravel.reduction.legacy.host.LegacyHarness
-import com.mindtravel.reduction.settings.storage.AssistantWorkspaceAccess
+import com.mindtravel.reduction.plugin.harness.legacy.host.LegacyHarness
+import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
 
-import com.mindtravel.reduction.core.workflow.WorkspacePanelRequest
-import com.mindtravel.reduction.core.workflow.TaskHarnessOwner
-import com.mindtravel.reduction.core.workflow.TaskHarnessRegistry
-import com.mindtravel.reduction.core.workflow.TaskHarnessProvider
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.core.events.NativeEvent
-import com.mindtravel.reduction.diagnostics.Logs
-import com.mindtravel.reduction.core.host.ToolApprovalHost
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
+import com.mindtravel.reduction.runtime.api.workflow.TaskHarnessOwner
+import com.mindtravel.reduction.runtime.api.workflow.TaskHarnessRegistry
+import com.mindtravel.reduction.runtime.api.workflow.TaskHarnessProvider
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.host.ToolApprovalHost
 import com.mindtravel.reduction.logging.audit.PersonalLog
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.app.desktop.integrations.IntegrationConfig
-import com.mindtravel.reduction.app.desktop.integrations.Integrations
-import com.mindtravel.reduction.card.CardDocument
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.standard.chat.history.HistoryRepository
-import com.mindtravel.reduction.cards.export.ArticleBuilder
-import com.mindtravel.reduction.feature.memo.MemoCard
-import com.mindtravel.reduction.standard.tasks.MemoStore
-import com.mindtravel.reduction.personal.SealedPersonalExchange
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.app.desktophost.integrations.IntegrationConfig
+import com.mindtravel.reduction.app.desktophost.integrations.Integrations
+import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
+import com.mindtravel.reduction.plugin.standard.cards.export.ArticleBuilder
+import com.mindtravel.reduction.plugin.standard.tasks.MemoCard
+import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
+import com.mindtravel.reduction.data.sync.SealedPersonalExchange
 import com.mindtravel.reduction.runtime.chat.ChatSession
-import com.mindtravel.reduction.standard.chat.conversation.acceptChiefNotification
-import com.mindtravel.reduction.legacy.core.tools.AgentActivity
-import com.mindtravel.reduction.legacy.core.tools.AgentRuns
-import com.mindtravel.reduction.legacy.core.tools.AgentWorkflow
-import com.mindtravel.reduction.legacy.core.tools.AgentRunMonitor
-import com.mindtravel.reduction.legacy.core.SshStaffExecutor
-import com.mindtravel.reduction.standard.chat.conversation.ChatController
-import com.mindtravel.reduction.standard.chat.conversation.Conversation
-import com.mindtravel.reduction.standard.voice.Cue
-import com.mindtravel.reduction.standard.voice.EndWords
-import com.mindtravel.reduction.standard.voice.ReplyStreamer
-import com.mindtravel.reduction.standard.voice.SpeechController
-import com.mindtravel.reduction.standard.voice.SpokenCues
-import com.mindtravel.reduction.data.audio.WavPcm
-import com.mindtravel.reduction.hardware.pc.PcProfile
-import com.mindtravel.reduction.model.adapters.DeepSeekHttp
-import com.mindtravel.reduction.model.routing.ModelGraph
-import com.mindtravel.reduction.model.chat.ChatMessage
+import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptChiefNotification
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentActivity
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRuns
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentWorkflow
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRunMonitor
+import com.mindtravel.reduction.plugin.harness.legacy.core.SshStaffExecutor
+import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
+import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
+import com.mindtravel.reduction.plugin.standard.voice.Cue
+import com.mindtravel.reduction.plugin.standard.voice.EndWords
+import com.mindtravel.reduction.plugin.standard.voice.ReplyStreamer
+import com.mindtravel.reduction.plugin.standard.voice.SpeechController
+import com.mindtravel.reduction.plugin.standard.voice.SpokenCues
+import com.mindtravel.reduction.data.files.media.WavPcm
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
+import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.plugin.model.routing.ModelGraph
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
-import com.mindtravel.reduction.model.chat.ChatStreamEvent
-import com.mindtravel.reduction.model.chat.Role
-import com.mindtravel.reduction.standard.voice.model.TtsCache
-import com.mindtravel.reduction.standard.voice.model.TtsSynthesizer
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsCache
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsSynthesizer
 import com.sun.net.httpserver.HttpExchange
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -88,11 +106,11 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import com.mindtravel.reduction.logging.audit.VoiceTrace
 import java.util.concurrent.atomic.AtomicLong
-import com.mindtravel.reduction.settings.storage.LibraryAppearance
-import com.mindtravel.reduction.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.feature.cards.model.CardModelSessionFactory
-import com.mindtravel.reduction.feature.cards.model.PdfTranslation
-import com.mindtravel.reduction.model.chat.ModelPluginOptions
+import com.mindtravel.reduction.plugin.standard.settings.LibraryAppearance
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.plugin.standard.cards.model.CardModelSessionFactory
+import com.mindtravel.reduction.plugin.standard.cards.model.PdfTranslation
+import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
 import com.mindtravel.reduction.runtime.chat.model.openModelSession
 import java.util.concurrent.Semaphore
 
@@ -118,14 +136,14 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         page.onAgentActivity(activity(5))
     }
     init {
-        com.mindtravel.reduction.runtime.permissions.grants.WorkflowPolicy.useConfig(configDir)
-        com.mindtravel.reduction.harness.prompts.PromptSources.configure(configDir)
+        com.mindtravel.reduction.runtime.permissions.WorkflowPolicy.useConfig(configDir)
+        com.mindtravel.reduction.plugin.skill.PromptSources.configure(configDir)
     }
     private val main = Executors.newSingleThreadExecutor { Thread(it, "reduction-main").apply { isDaemon = true } }
     private val scope = CoroutineScope(SupervisorJob() + main.asCoroutineDispatcher())
 
     private val page = PageLink()
-    private val diagnosticLog = com.mindtravel.reduction.diagnostics.DiagnosticLog.configure(File(data, "diagnostics"),
+    private val diagnosticLog = com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.configure(File(data, "diagnostics"),
         build = javaClass.getResourceAsStream("/reduction-source-version.txt")?.bufferedReader()?.use { it.readText().trim() } ?: "unknown",
         recoveryExecutor = java.util.concurrent.Executor { task ->
             Thread({ DesktopStartupTiming.measure("diagnosticHistory") { task.run() } },"desktop-diagnostic-history").apply {
@@ -134,7 +152,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         }, warning = { warning -> page.onError("diagnostic-storage", warning.optString("message", "诊断日志空间不足或保存失败，请迁移日志目录；已有记录不会自动删除。")) })
     private val assistantAuthorization = "Bearer " + java.util.UUID.randomUUID().toString()
     init {
-        com.mindtravel.reduction.app.desktop.integrations.writePrivateText(
+        com.mindtravel.reduction.app.desktophost.integrations.writePrivateText(
             File(configDir,"assistant-$port.header").toPath(),"Authorization: $assistantAuthorization\n")
         java.nio.file.Files.deleteIfExists(File(configDir, "secretary-$port.header").toPath())
     }
@@ -142,25 +160,25 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
     private val integrationConfig = IntegrationConfig(File(configDir,"integrations.json"), { apiCredentialCipher.seal(it) }, { apiCredentialCipher.open(it) })
     private val toolPlugins = ToolPlugins(configDir) {
         val connection=integrationConfig.localApi("mika")
-        com.mindtravel.reduction.core.tool.ToolEndpoint(connection.endpoint, connection.credential)
+        com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint(connection.endpoint, connection.credential)
     }.also {
-        com.mindtravel.reduction.core.model.settings.ModelPlugins.usePackages(it.packages)
+        com.mindtravel.reduction.runtime.api.settings.ModelPlugins.usePackages(it.packages)
     }
     private val personalStore = data.let { directory ->
-        com.mindtravel.reduction.cards.library.openPersonalLibrary(directory) { JdbcLedger(File(directory, "personal.sqlite3")) }
+        com.mindtravel.reduction.plugin.standard.cards.openPersonalLibrary(directory) { JdbcLedger(File(directory, "personal.sqlite3")) }
     }
-    private val librarySettings = com.mindtravel.reduction.settings.storage.LibrarySettings(personalStore)
+    private val librarySettings = com.mindtravel.reduction.plugin.standard.settings.LibrarySettings(personalStore)
     private val settings = DesktopSettings(configDir, librarySettings)
     private val settingsEditLock = Any()
     init { toolPlugins.bindLibrary(librarySettings) }
     private val cards = CardRepository(personalStore, File(data, ".cards-render"))
     private val cardVersions = CardVersionStore(data,personalStore)
-    init { com.mindtravel.reduction.cards.library.WorkflowPromptCards.bind(cards) }
+    init { com.mindtravel.reduction.plugin.standard.cards.WorkflowPromptCards.bind(cards) }
     /** The author's private log on this machine: exchanges, audio and app actions, by exchange id. */
     private val personalLog = PersonalLog(File(data, "personal-log"))
     /** To-dos, kept as the phone keeps them; a computer has no alarms, so the review card is the reminder. */
     private val memos = MemoStore(personalStore)
-    private fun audioBinding(id: String): com.mindtravel.reduction.core.settings.AudioServiceBinding? {
+    private fun audioBinding(id: String): com.mindtravel.reduction.runtime.config.AudioServiceBinding? {
         require(id in setOf("asr","tts"))
         val connection = integrationConfig.localApi(id)
         val legacy = connection.revision == 0L
@@ -169,23 +187,23 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         val epoch = if(legacy)java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
             .joinToString("") { "%02x".format(it) } else connection.revision.toString()
         val handle = personalStore.libraryId.value + "/" + id + "/" + epoch
-        return com.mindtravel.reduction.core.settings.AudioServiceBinding(handle,connection.endpoint,key,legacy)
+        return com.mindtravel.reduction.runtime.config.AudioServiceBinding(handle,connection.endpoint,key,legacy)
     }
-    private val voiceSettings = object : com.mindtravel.reduction.core.settings.SettingsGateway {
+    private val voiceSettings = object : com.mindtravel.reduction.runtime.config.SettingsGateway {
         override fun load()=settings.load()
         override fun audioHandle(service:String)=audioBinding(service)?.handle.orEmpty()
         override fun previewAudioHandle(legacyDraft:String)=audioHandle("tts")
     }
     private val models = ModelGraph(binding=::audioBinding,currentHandle=voiceSettings::audioHandle)
     private val dotHttp by lazy { DotResponsesHttp() }
-    private fun sendToDot(body: ByteArray, cancellation: com.mindtravel.reduction.core.CancelSignal,
+    private fun sendToDot(body: ByteArray, cancellation: com.mindtravel.reduction.runtime.api.CancelSignal,
                           timeoutSeconds: Long = 180, onDelta: ((String) -> Unit)? = null,
-                          diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? = null): com.mindtravel.reduction.model.chat.ModelTransportResponse {
+                          diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null): com.mindtravel.reduction.runtime.api.model.ModelTransportResponse {
         return dotHttp.post(integrationConfig.localApi("dot").endpoint, body, cancellation, java.time.Duration.ofSeconds(timeoutSeconds), onDelta, diagnostic)
     }
     private val codex by lazy { NativeCodexResponses() }
-    private fun modelGateway(dotStreamTimeoutSeconds: Long = 180) = com.mindtravel.reduction.model.routing.DiagnosticChatGateway(
-        com.mindtravel.reduction.model.routing.RoutingChatGateway.builtIn(
+    private fun modelGateway(dotStreamTimeoutSeconds: Long = 180) = com.mindtravel.reduction.plugin.model.routing.DiagnosticChatGateway(
+        com.mindtravel.reduction.plugin.model.routing.RoutingChatGateway.builtIn(
             models.chatGateway, sendToCodex = { body, signal, diagnostic -> codex.post(body, signal, diagnostic) },
             streamDot = { body, signal, diagnostic, delta -> sendToDot(body, signal, dotStreamTimeoutSeconds, delta, diagnostic) },
             sendToDot = { body, signal, diagnostic -> sendToDot(body,signal,diagnostic=diagnostic) }
@@ -261,20 +279,20 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         TaskHarnessProvider("superagent", "SuperAgent", ::createSuperAgentHarness),
         TaskHarnessProvider("legacy", "旧版 Chief", ::createLegacyHarness),
     ))
-    private fun workspaceSearchTool(signal: com.mindtravel.reduction.core.CancelSignal) =
-        com.mindtravel.reduction.tool.search.WebSearchTool { query ->
+    private fun workspaceSearchTool(signal: com.mindtravel.reduction.runtime.api.CancelSignal) =
+        com.mindtravel.reduction.plugin.tool.search.WebSearchTool { query ->
             signal.ensureActive()
             val saved = integrationConfig.localApi("search")
-            if (saved.credential.isBlank()) throw com.mindtravel.reduction.core.tool.ToolProblem("not_configured", "请在设置中配置网页搜索服务凭据")
-            val results = com.mindtravel.reduction.model.adapters.chat.DeepSeekSearchApi(DeepSeekHttp(baseUrl=saved.endpoint))
+            if (saved.credential.isBlank()) throw com.mindtravel.reduction.runtime.loading.tool.ToolProblem("not_configured", "请在设置中配置网页搜索服务凭据")
+            val results = com.mindtravel.reduction.plugin.model.adapters.chat.DeepSeekSearchApi(DeepSeekHttp(baseUrl=saved.endpoint))
                 .search(saved.credential, query)
             signal.ensureActive()
             check(integrationConfig.localApi("search").revision == saved.revision) { "搜索服务设置已改变" }
             results
         }
 
-    private fun workspaceSearchBinding(signal: com.mindtravel.reduction.core.CancelSignal) =
-        com.mindtravel.reduction.tool.search.BoundWorkspaceSearchTool(workspaceSearchTool(signal), "deepseek") {
+    private fun workspaceSearchBinding(signal: com.mindtravel.reduction.runtime.api.CancelSignal) =
+        com.mindtravel.reduction.plugin.tool.search.BoundWorkspaceSearchTool(workspaceSearchTool(signal), "deepseek") {
             !signal.isCancelled
         }
 
@@ -291,7 +309,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         val activity = desktopLegacyActivity(data, ::resourceText)
         val root = File(data, "workspace-chiefs")
         val orders = WorkOrders(File(root, "work-orders.sqlite3"))
-        val materials = PersonalMaterials(File(root, "materials"), com.mindtravel.reduction.harness.materials.SelectedPersonalCards(personalStore),
+        val materials = PersonalMaterials(File(root, "materials"), com.mindtravel.reduction.plugin.harness.shared.SelectedPersonalCards(personalStore),
             personalLog, File(data, "turn-replay"), memos, cards::cardWriteScope)
         val workspaceCards = WorkspaceCardTools(company, File(root, "card-libraries"), cardSources, publicCardPrivacy)
         val chief = openChiefOffice(root, settings::load, workspaceGateway, orders, materials,
@@ -321,7 +339,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
                     override fun <T> withCurrent(action: (String?) -> T): T = phoneAssistant.withCurrentPeer(action)
                 }, { Logs.add(it) },
                 platform = company,
-                researchSettings = com.mindtravel.reduction.app.desktop.work.WorkspaceResearchSettings({ project, name ->
+                researchSettings = com.mindtravel.reduction.app.desktophost.work.WorkspaceResearchSettings({ project, name ->
                     toolPlugins.permits(name) && (WorkflowPolicy.allows(WorkflowRole.STAFF, name) ||
                         WorkflowPolicy.personalProject(project) && WorkflowPolicy.allows(WorkflowRole.PERSONAL, name))
                 }) {
@@ -448,7 +466,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             val source = origin?.messageId?.takeIf { it.startsWith("answer-") }?.removePrefix("answer-")
                 ?.let(harness::answerSource) ?: SuperAgentConversationDelivery.DESKTOP
             val native = harness.bindAssistant(origin, turn, access, source)
-            com.mindtravel.reduction.standard.chat.conversation.AssistantTurnCapabilities(
+            com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities(
                 extensions = (if (usesSuperAgent()) emptyList() else assistantToolBinding(AssistantToolExposure.LOCAL).tools) +
                     sideHarnesses.filter { toolPlugins.permits(it.id) }.flatMap { it.tools().map(toolPlugins::guard) },
                 recordQuestion = { prompt, request ->
@@ -474,7 +492,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         place = "电脑",
         diagnosticUiSubscribed = page::hasSubscribers,
         diagnosticNotificationSource = { ChiefNotificationTarget.DESKTOP },
-        summarizeDelivery = { request, reply, diagnostic -> com.mindtravel.reduction.standard.chat.model.summarizeChiefReply(routingGateway, settings.load(), request, reply, diagnostic) },
+        summarizeDelivery = { request, reply, diagnostic -> com.mindtravel.reduction.plugin.standard.chat.model.summarizeChiefReply(routingGateway, settings.load(), request, reply, diagnostic) },
         journal = personalLog,
         taskAnswerAuthorization = { version ->
             val owner = workspacesOwner
@@ -524,8 +542,8 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
 
     /** What this computer shares with the user's phone; the phone comes to it. */
     private val installedSkins = javaClass.classLoader.getResourceAsStream("skin-catalog.json")
-        ?.use(com.mindtravel.reduction.settings.storage.InstalledSkins::read)
-    private val appearance = com.mindtravel.reduction.settings.storage.LibraryAppearance(personalStore).apply {
+        ?.use(com.mindtravel.reduction.plugin.standard.settings.InstalledSkins::read)
+    private val appearance = com.mindtravel.reduction.plugin.standard.settings.LibraryAppearance(personalStore).apply {
         onChange = {
             val snapshot = export()
             currentPetSkin = installedSkins?.resolve(snapshot.optJSONObject("skin")?.optString("value"))
@@ -630,7 +648,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
      * Dictation: what was said, as one would have written it. It is not part of the conversation — no
      * history, no cards, no tools — and nothing in it is answered.
      */
-    private fun tidy(settings: AppSettings, spoken: String, diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? = null): String {
+    private fun tidy(settings: AppSettings, spoken: String, diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null): String {
         require(!settings.missingAssistantApi) { "请先配置助手的对话模型" }
         val written = StringBuilder()
         val api = settings.assistantApi
@@ -644,9 +662,9 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
                 temperature = 0.2,
                 modelPlugin = settings.assistantProfile,
                 apiBase = api?.baseUrl.orEmpty(),
-                pluginOptions = api?.pluginOptions ?: com.mindtravel.reduction.model.chat.ModelPluginOptions(),
+                pluginOptions = api?.pluginOptions ?: com.mindtravel.reduction.runtime.api.model.ModelPluginOptions(),
                 diagnostic = diagnostic,
-                diagnosticSources = com.mindtravel.reduction.model.chat.DiagnosticMaterials.snapshot(messages,
+                diagnosticSources = com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.snapshot(messages,
                     "dictation_assembly", diagnostic?.traceId ?: "dictation")
             )
         ) { event ->
@@ -666,7 +684,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         page.historyReader = conversation::historyJson
         AgentActivity.onChange = { page.onAgentActivity(activity(5)) }
         // The review card for to-dos, written from the store as the phone writes it.
-        val writeMemos = { cards.writeProgramCard(MemoCard.CARD, com.mindtravel.reduction.card.CardDocument.from(MemoCard.render(memos)), MemoCard.PURPOSE) }
+        val writeMemos = { cards.writeProgramCard(MemoCard.CARD, com.mindtravel.reduction.plugin.standard.cards.format.CardDocument.from(MemoCard.render(memos)), MemoCard.PURPOSE) }
         memos.onChange = {
             writeMemos()
             page.onMemosChanged()
@@ -730,9 +748,9 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
     // ── the web server ──────────────────────────────────────────────────────
 
 
-    private fun saveSettings(raw: () -> String): String = com.mindtravel.reduction.settings.storage.SettingsSaveReceipt.capture { synchronized(settingsEditLock) {
+    private fun saveSettings(raw: () -> String): String = com.mindtravel.reduction.plugin.standard.settings.SettingsSaveReceipt.capture { synchronized(settingsEditLock) {
             val current = settings.loadForEdit()
-            val edit = com.mindtravel.reduction.settings.storage.SettingsEdit.read(raw())
+            val edit = com.mindtravel.reduction.plugin.standard.settings.SettingsEdit.read(raw())
             val proposed = edit.resolve(current)
             persistSettings(current, proposed, edit.context)
         } }
@@ -814,7 +832,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         const val SAMPLE_RATE = 24_000
 
         /** What the model is asked to do with a dictation. */
-        val DICTATION get() = com.mindtravel.reduction.harness.prompts.PromptPack.resource("workflow/dictation").body
+        val DICTATION get() = com.mindtravel.reduction.plugin.skill.PromptPack.resource("workflow/dictation").body
 
     }
 }

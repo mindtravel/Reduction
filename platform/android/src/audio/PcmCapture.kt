@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.hardware.audio
+package com.mindtravel.reduction.platform.android.audio
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -13,13 +13,13 @@ import android.media.MediaRecorder
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import com.mindtravel.reduction.diagnostics.Logs
-import com.mindtravel.reduction.core.audio.MicrophoneAccess
-import com.mindtravel.reduction.core.audio.PcmInput
-import com.mindtravel.reduction.core.audio.PcmInput.Route
-import com.mindtravel.reduction.hardware.audio.AudioSessionPolicy.Blocker
-import com.mindtravel.reduction.hardware.audio.AudioSessionPolicy.Intent
-import com.mindtravel.reduction.hardware.audio.AudioSessionPolicy.Owner
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.audio.MicrophoneAccess
+import com.mindtravel.reduction.runtime.api.audio.PcmInput
+import com.mindtravel.reduction.runtime.api.audio.PcmInput.Route
+import com.mindtravel.reduction.platform.android.audio.AudioSessionPolicy.Blocker
+import com.mindtravel.reduction.platform.android.audio.AudioSessionPolicy.Intent
+import com.mindtravel.reduction.platform.android.audio.AudioSessionPolicy.Owner
 import java.util.concurrent.atomic.AtomicInteger
 
 internal class PcmCapture(

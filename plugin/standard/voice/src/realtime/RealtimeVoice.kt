@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.feature.voice.realtime
+package com.mindtravel.reduction.plugin.standard.voice.realtime
 
 /** User controls shared by duplex voice providers. The provider owns its wire protocol. */
 interface RealtimeVoiceSession : AutoCloseable {

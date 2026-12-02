@@ -1,17 +1,17 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.capture
 
-import com.mindtravel.reduction.app.desktop.CaptureCoordinator
-import com.mindtravel.reduction.app.desktop.CaptureOwner
-import com.mindtravel.reduction.app.desktop.CaptureRecording
-import com.mindtravel.reduction.app.desktop.CaptureSource
-import com.mindtravel.reduction.app.desktop.CaptureSubmission
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
-import com.mindtravel.reduction.app.desktop.ProcessCaptureRecording
+import com.mindtravel.reduction.app.desktophost.capture.CaptureCoordinator
+import com.mindtravel.reduction.app.desktophost.capture.CaptureOwner
+import com.mindtravel.reduction.app.desktophost.capture.CaptureRecording
+import com.mindtravel.reduction.app.desktophost.capture.CaptureSource
+import com.mindtravel.reduction.app.desktophost.capture.CaptureSubmission
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.capture.ProcessCaptureRecording
 import com.mindtravel.reduction.platform.windows.WindowsPcm
 
 import com.mindtravel.reduction.runtime.workspace.objects
 
-import com.mindtravel.reduction.workspace.tools.*
+
 
 import org.json.JSONObject
 import java.io.File
@@ -118,7 +118,7 @@ internal fun verifyCaptureSessions() {
 
 private fun verifyCaptureDiagnosticRelease() {
     val folder = java.nio.file.Files.createTempDirectory("capture-diagnostic").toFile()
-    val log = com.mindtravel.reduction.diagnostics.DiagnosticLog(folder)
+    val log = com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(folder)
     val work = CaptureWork()
     var releaseCount = 0
     val coordinator = CaptureCoordinator({ object : CaptureRecording {

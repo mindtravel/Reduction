@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.cards.library
+package com.mindtravel.reduction.plugin.standard.cards
 
-import com.mindtravel.reduction.runtime.storage.LedgerConnection
-import com.mindtravel.reduction.personal.PersonalStore
+import com.mindtravel.reduction.runtime.api.storage.LedgerConnection
+import com.mindtravel.reduction.data.storage.library.PersonalStore
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS

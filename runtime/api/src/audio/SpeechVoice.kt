@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.model.voice
+package com.mindtravel.reduction.runtime.api.audio
 
 /** One voice for a whole reply. Its PCM goes into the same queue as the recording cues. */
 fun interface SpeechVoice : AutoCloseable {

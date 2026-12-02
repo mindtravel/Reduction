@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.runtime.api.model
 
 /**
  * The old value type moved to the search capability package. Keeping the alias lets existing
  * adapter value construction compile while production execution migrates to the bound port.
  */
-@Deprecated("Use com.mindtravel.reduction.search.SearchResult", ReplaceWith("com.mindtravel.reduction.search.SearchResult", "com.mindtravel.reduction.search.SearchResult"))
-typealias SearchResult = com.mindtravel.reduction.search.SearchResult
+@Deprecated("Use com.mindtravel.reduction.runtime.api.search.SearchResult", ReplaceWith("com.mindtravel.reduction.runtime.api.search.SearchResult", "com.mindtravel.reduction.runtime.api.search.SearchResult"))
+typealias SearchResult = com.mindtravel.reduction.runtime.api.search.SearchResult
 
 /**
  * Legacy migration surface only. It accepts a raw key, so it must not be used for new wiring.

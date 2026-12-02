@@ -1,7 +1,29 @@
 package com.mindtravel.reduction.app.assembly.toolaccess
 
 
-import com.mindtravel.reduction.toolaccess.*
+import com.mindtravel.reduction.app.assembly.tools.ToolAccessRegistry
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolAccessAuthority
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolAccessCall
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolAccessConfiguration
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolAccessContext
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolAccessHost
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolAccessOutcome
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolAccessReason
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolAccessSession
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolAccessStatus
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolActor
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolAttemptRecord
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolClock
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolCredentialResolver
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolEffectReply
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolEffectState
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolEffects
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolEntryPoint
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolManifest
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolOwnedResource
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolResourceFactory
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolSessionState
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolSource
 import java.io.File
 
 /** Thin adapter: maps contract fixture facts to the production context-bound registry. */
@@ -129,7 +151,7 @@ private fun AccessDefinition.toTool(): ToolManifest {
         credentialRef = credentialRef, effect = effect)
 }
 
-private fun AccessSchema.toSpec(id: String): com.mindtravel.reduction.model.chat.ToolSpec {
+private fun AccessSchema.toSpec(id: String): com.mindtravel.reduction.runtime.api.model.ToolSpec {
     val props = org.json.JSONObject()
     properties.forEach { (name, value) ->
         props.put(name, org.json.JSONObject().put("type", when (value) {
@@ -141,11 +163,11 @@ private fun AccessSchema.toSpec(id: String): com.mindtravel.reduction.model.chat
     val parameters = org.json.JSONObject().put("type", "object").put("properties", props)
         .put("additionalProperties", additionalProperties)
     if (required.isNotEmpty()) parameters.put("required", org.json.JSONArray(required.toList()))
-    return com.mindtravel.reduction.model.chat.ToolSpec.fromDeclaration(org.json.JSONObject().put("type", "function")
+    return com.mindtravel.reduction.runtime.api.model.ToolSpec.fromDeclaration(org.json.JSONObject().put("type", "function")
         .put("function", org.json.JSONObject().put("name", id).put("parameters", parameters)))
 }
 
-private fun com.mindtravel.reduction.model.chat.ToolSpec.toFixtureSchema(): AccessSchema {
+private fun com.mindtravel.reduction.runtime.api.model.ToolSpec.toFixtureSchema(): AccessSchema {
     val parameters = toJson().getJSONObject("function").getJSONObject("parameters")
     val props = parameters.optJSONObject("properties") ?: org.json.JSONObject()
     val properties = props.keys().asSequence().associateWith { name ->

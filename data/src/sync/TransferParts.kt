@@ -1,8 +1,10 @@
-package com.mindtravel.reduction.personal
+package com.mindtravel.reduction.data.sync
 
-import com.mindtravel.reduction.runtime.materials.BlobHash
+import com.mindtravel.reduction.data.storage.library.BLOB_CHUNK
+import com.mindtravel.reduction.data.storage.library.copyOriginal
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
 
-import com.mindtravel.reduction.runtime.storage.LedgerSql
+import com.mindtravel.reduction.runtime.api.storage.LedgerSql
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest

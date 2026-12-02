@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core
+package com.mindtravel.reduction.runtime.api
 
 object TextSanitizer {
     private val onlyNulls = Regex("^(?:null)+$", RegexOption.IGNORE_CASE)

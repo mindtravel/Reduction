@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.legacy.core.tools
+package com.mindtravel.reduction.plugin.harness.legacy.core
 
-import com.mindtravel.reduction.runtime.execution.StaffExecutionReceipt
-import com.mindtravel.reduction.model.chat.ChatImage
+import com.mindtravel.reduction.runtime.api.workflow.StaffExecutionReceipt
+import com.mindtravel.reduction.runtime.api.model.ChatImage
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

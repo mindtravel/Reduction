@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.feature.sync
+package com.mindtravel.reduction.platform.android.sync
 
 import com.mindtravel.reduction.runtime.loading.tool.ScopedAssistantTool
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.core.workflow.WorkspaceResultRef
-import com.mindtravel.reduction.model.chat.ToolSpec
-import com.mindtravel.reduction.core.workflow.WorkspaceAssistantProtocol
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
 import org.json.JSONObject
 import org.json.JSONTokener
 

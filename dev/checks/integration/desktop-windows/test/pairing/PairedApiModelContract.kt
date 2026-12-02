@@ -1,29 +1,34 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.pairing
 
-import com.mindtravel.reduction.core.model.settings.ModelApi
-import com.mindtravel.reduction.core.model.settings.RoleModelProfile
-import com.mindtravel.reduction.core.model.settings.RoleModels
+import com.mindtravel.reduction.runtime.api.settings.ModelApi
+import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
+import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.runtime.chat.model.PairedApiModel
 import com.mindtravel.reduction.runtime.chat.model.PairedModelRole
 
-import com.mindtravel.reduction.model.routing.RoutingChatGateway
+import com.mindtravel.reduction.plugin.model.routing.RoutingChatGateway
 
-import com.mindtravel.reduction.app.desktop.AssistantToolBinding
-import com.mindtravel.reduction.app.desktop.PhoneAssistantEndpoint
+import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolBinding
+import com.mindtravel.reduction.app.desktophost.pairing.PhoneAssistantEndpoint
 
 import com.mindtravel.reduction.runtime.workspace.objects
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.settings.*
-import com.mindtravel.reduction.core.tool.ChatTool
+
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.model.chat.*
+import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.sun.net.httpserver.HttpServer
 import org.json.JSONArray
 import org.json.JSONObject
@@ -78,14 +83,14 @@ internal fun verifyPairedApiModels(temp: File) {
         fun role(key:String) = RoleModelProfile("dsh",mapOf("dsh" to ModelApi(base,"fixture",key,
             ModelPluginOptions("dsh",JSONObject().put("max_tokens",101)))))
         var cfg = AppSettings(roleModels=RoleModels(role("desk-assistant"),role("desk-chief"),role("desk-staff")))
-        fun peer(name:String) = com.mindtravel.reduction.personal.SealedPersonalExchange(
-            com.mindtravel.reduction.personal.PersonalStore(com.mindtravel.reduction.core.journal.JdbcLedger(File(temp,"paired-api-$name.sqlite3"))))
+        fun peer(name:String) = com.mindtravel.reduction.data.sync.SealedPersonalExchange(
+            com.mindtravel.reduction.data.storage.library.PersonalStore(com.mindtravel.reduction.data.storage.JdbcLedger(File(temp,"paired-api-$name.sqlite3"))))
         val desk = peer("desktop")
         val phone = peer("phone")
         val publicKeyHash = "b".repeat(64)
         val library = desk.health().getString("library")
         val invitation = desk.pairDirect(JSONObject().put("phone",publicKeyHash).put("library",library))
-        val pair = phone.saveDirectPairing(invitation,com.mindtravel.reduction.personal.LibraryId(library),publicKeyHash) { true }
+        val pair = phone.saveDirectPairing(invitation,com.mindtravel.reduction.data.storage.library.LibraryId(library),publicKeyHash) { true }
         val sender = pair.identity
         val routing = RoutingChatGateway.builtIn(object : ChatGateway {
             override fun stream(request: ChatRequest,onEvent: (ChatStreamEvent) -> Unit) = error("wrong upstream")
@@ -198,17 +203,17 @@ internal fun verifyPairedApiModels(temp: File) {
         check(seen.drop(beforeChief).all { it.first == "Bearer desk-chief" })
         check(seen.last().second.getJSONArray("messages").objects().last().getString("content") == "phone-only tool result")
         // Three 3-MiB originals exceed the paired 12-MiB request limit if all are inlined.
-        val imageStore = com.mindtravel.reduction.personal.PersonalStore(
-            com.mindtravel.reduction.core.journal.JdbcLedger(File(temp,"paired-large-image-originals.sqlite3")))
-        val imageHistory = com.mindtravel.reduction.standard.chat.history.HistoryRepository(imageStore,File(temp,"paired-large-image-context"))
+        val imageStore = com.mindtravel.reduction.data.storage.library.PersonalStore(
+            com.mindtravel.reduction.data.storage.JdbcLedger(File(temp,"paired-large-image-originals.sqlite3")))
+        val imageHistory = com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository(imageStore,File(temp,"paired-large-image-context"))
         val png = java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAE0lEQVR4nGMM7bjLAANMcBZeDgBW0AHC4KytUgAAAABJRU5ErkJggg==")
         val imageBytes = (1..3).map { index -> png + ByteArray(3 * 1024 * 1024 - png.size) { index.toByte() } }
         val originalFiles = imageBytes.mapIndexed { index, bytes ->
-            com.mindtravel.reduction.standard.chat.history.HistoryRepository.Original("image-$index.png","image/png",bytes)
+            com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository.Original("image-$index.png","image/png",bytes)
         }
-        check(imageHistory.load {}.save(com.mindtravel.reduction.standard.chat.history.HistoryRepository.Snapshot(listOf(
-            com.mindtravel.reduction.standard.chat.history.HistoryRepository.Entry("paired-images","user","inspect originals",1,originals=originalFiles)),0,emptySet()),false) ==
-            com.mindtravel.reduction.standard.chat.history.HistoryRepository.SaveResult.SAVED)
+        check(imageHistory.load {}.save(com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository.Snapshot(listOf(
+            com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository.Entry("paired-images","user","inspect originals",1,originals=originalFiles)),0,emptySet()),false) ==
+            com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository.SaveResult.SAVED)
         val manifest = imageHistory.attachmentManifest(imageHistory.dispatchOrigin("paired-images",1)).value
         val originalImageMessages = listOf(ChatMessage(Role.USER,
             "inspect originals\n" + manifest, images=imageBytes.mapIndexed { index, bytes ->
@@ -217,7 +222,7 @@ internal fun verifyPairedApiModels(temp: File) {
         val beforeImages = seen.size
         check(runCatching { client(PairedModelRole.ASSISTANT).stream(request.copy(messages=originalImageMessages)) {} }.isFailure)
         check(seen.size == beforeImages) { "The paired size guard must reject the oversized request before upstream inference" }
-        val imageMessages = com.mindtravel.reduction.standard.chat.model.InlineImageBudget.messages(originalImageMessages)
+        val imageMessages = com.mindtravel.reduction.plugin.standard.chat.context.InlineImageBudget.messages(originalImageMessages)
         check(imageMessages.single().images.size == 1)
         client(PairedModelRole.ASSISTANT).stream(request.copy(messages=imageMessages)) {}
         check(lastModelRequestBytes < 12 * 1024 * 1024)

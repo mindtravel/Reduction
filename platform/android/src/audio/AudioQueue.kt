@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.hardware.audio
+package com.mindtravel.reduction.platform.android.audio
 
 /** One output stream. Bytes are heard in the order they are written. */
 interface PcmSink {

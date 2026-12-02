@@ -1,17 +1,17 @@
-package com.mindtravel.reduction.app.desktop.superagent
+package com.mindtravel.reduction.app.desktophost.superagent
 
-import com.mindtravel.reduction.runtime.permissions.grants.WorkspaceGrant
-import com.mindtravel.reduction.superagent.core.key
-import com.mindtravel.reduction.superagent.session.SessionToolIntent
-import com.mindtravel.reduction.harness.loop.HarnessToolResult
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.superagent.app.DeliveryMode
-import com.mindtravel.reduction.superagent.app.SessionInfo
-import com.mindtravel.reduction.superagent.app.SessionRole
-import com.mindtravel.reduction.superagent.app.WorkspaceRuntime
-import com.mindtravel.reduction.superagent.executor.WorkerChildren
-import com.mindtravel.reduction.superagent.session.NativeSessionListener
+import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SessionToolIntent
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkerChildren
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionListener
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.CompletableFuture
@@ -172,7 +172,7 @@ internal class SuperAgentChildren(
             }
             val notice = if (outcome=="cancelled") CompletableFuture.completedFuture(Unit) else {
                 val status = runtime.inbox.state(id,"turn-status")?.let { JSONObject(it).optString("state") }
-                val text = if (status=="completed") runtime.inbox.messages(id,com.mindtravel.reduction.superagent.app.SessionBox.history)
+                val text = if (status=="completed") runtime.inbox.messages(id,com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionBox.history)
                     .lastOrNull { it.message().optString("role")=="assistant" }?.message()?.optString("content").orEmpty()
                 else "Subagent did not deliver a result."
                 runtime.sessions.prompt(child.parent,"child-result:$id","Subagent $id $outcome.\n$text",

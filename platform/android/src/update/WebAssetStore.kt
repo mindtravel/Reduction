@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.hardware.update
+package com.mindtravel.reduction.platform.android.update
 
 import java.io.File
 import java.nio.file.Files

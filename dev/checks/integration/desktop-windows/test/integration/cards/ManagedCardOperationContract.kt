@@ -1,35 +1,35 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.cards
 
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
-import com.mindtravel.reduction.cards.testing.testCards
+import com.mindtravel.reduction.plugin.standard.cards.testCards
 import com.mindtravel.reduction.runtime.workspace.objects
 
-import com.mindtravel.reduction.card.tools.workspace.WorkspaceCardPolicy
-import com.mindtravel.reduction.card.tools.workspace.CardFiles
-import com.mindtravel.reduction.core.card.ManagedCardRequest
-import com.mindtravel.reduction.card.tools.workspace.managed
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceCardPolicy
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
+import com.mindtravel.reduction.runtime.api.card.ManagedCardRequest
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.managed
 
-import com.mindtravel.reduction.workspace.tools.*
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceTools
 
-import com.mindtravel.reduction.card.tools.CardSources
-import com.mindtravel.reduction.card.tools.CardTool
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardTool
 
-import com.mindtravel.reduction.legacy.host.json
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
 
-import com.mindtravel.reduction.legacy.host.WorkspaceCallAudit
-import com.mindtravel.reduction.legacy.host.StaffDeliveries
-import com.mindtravel.reduction.legacy.host.CallDisposition
-import com.mindtravel.reduction.legacy.host.CardDeliveries
-import com.mindtravel.reduction.legacy.host.WorkspaceActor
-import com.mindtravel.reduction.legacy.host.ChiefTickets
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.WorkspaceCallAudit
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDeliveries
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.CallDisposition
+import com.mindtravel.reduction.plugin.harness.legacy.host.cards.CardDeliveries
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.WorkspaceActor
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefTickets
 
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.runtime.permissions.grants.WorkspaceGrant
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.core.tool.ToolProblem
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.runtime.materials.CardId
+import com.mindtravel.reduction.runtime.api.materials.CardId
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -47,11 +47,11 @@ internal fun verifyManagedCardOperations(temp: File) {
     val layout = "原始/段落排序测试"
     cards.create(layout,"<!doctype html><html><body><p>第一段</p><p>第二段</p></body></html>")
     val cfg = AppSettings(opencodeEnabled=true,agentDirectories=listOf(
-        com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory(root.path,false,projectId="personal")))
+        com.mindtravel.reduction.runtime.permissions.AgentDirectory(root.path,false,projectId="personal")))
     var grant = WorkspaceGrant(card=setOf("read","edit","deliver"),cardNames=setOf(old,moved,layout))
     val policy = WorkspaceCardPolicy(DesktopRuntime.company, "personal",root,{cfg},CardSources(File(root,"mounts")),emptyList()) { grant }
     val catalog = WorkspaceTools({ grant }) {}
-    val db = com.mindtravel.reduction.app.desktop.ChiefTickets(File(root,"office").apply { mkdirs() })
+    val db = com.mindtravel.reduction.app.desktophost.host.ChiefTickets(File(root,"office").apply { mkdirs() })
     val ticket = db.submit(UUID.randomUUID().toString(),"managed-card-test",
         JSONObject().put("project","personal").put("root",root.path).put("goal","托管操作").put("sources",JSONArray()))
     val epoch = requireNotNull(db.claim("personal")).getInt("epoch")
@@ -120,7 +120,7 @@ internal fun verifyManagedCardOperations(temp: File) {
     check(JSONObject(call(trashCall).text).getString("trashId")==trash && fulfilled()==2)
     // Another workspace shares the library but has no edit grant for the card in the trash.
     val otherRoot = File(root,"other-workspace").apply { mkdir() }
-    val otherCfg = cfg.copy(agentDirectories=listOf(com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory(otherRoot.path,false,projectId="other")))
+    val otherCfg = cfg.copy(agentDirectories=listOf(com.mindtravel.reduction.runtime.permissions.AgentDirectory(otherRoot.path,false,projectId="other")))
     val missing = UUID.randomUUID().toString()
     fun rejection(action: () -> Unit): Pair<String, String?> {
         val failure = runCatching(action).exceptionOrNull()
@@ -173,7 +173,7 @@ private fun verifyCardActionPlanIdentity(temp: File) {
     val root = File(temp, "card-action-plan-identity").apply { mkdirs() }
     val cards = testCards(File(root, "cards"))
     val settings = AppSettings(agentDirectories = listOf(
-        com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory(root.path, false, projectId = "personal")))
+        com.mindtravel.reduction.runtime.permissions.AgentDirectory(root.path, false, projectId = "personal")))
     val grant = WorkspaceGrant(card = setOf("read", "edit", "deliver"), usePersonalCards = true)
     val policy = WorkspaceCardPolicy(DesktopRuntime.company, "personal", root, { settings }, CardSources(File(root, "mounts")), emptyList()) { grant }
     val tool = CardTool(cards, CardFiles(DesktopRuntime.company, cards, File(root, "exports")), settings, libraryRoot = root)

@@ -274,7 +274,7 @@ const checkPaths={
   'android-runtime': async dir=>{
     await ps('dev/checks/platform/android/android-device-sample.ps1',['-AdbPath',adbPath,'-AdbPort',port,'-Serial',serial,'-AaptPath',expand(android.aapt),
       '-ApkSignerJar',expand(android.apksigner),'-JavaPath',java,'-ApkPath',artifacts.app,'-ApkSha256',appHash,'-PackageName',packageId,
-      '-ActivityName','com.mindtravel.reduction.ui.activity.MainActivity','-OutputDirectory',dir,
+      '-ActivityName','com.mindtravel.reduction.platform.android.ui.activity.MainActivity','-OutputDirectory',dir,
       '-LaunchTimeoutSeconds',String(android.contentTimeoutSeconds),'-SampleOnly']);
     const runs=(await fs.readdir(dir,{withFileTypes:true})).filter(entry=>entry.isDirectory());
     assert.equal(runs.length,1); const file=path.join(dir,runs[0].name,'evidence.json');

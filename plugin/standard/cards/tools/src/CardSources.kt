@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.card.tools
+package com.mindtravel.reduction.plugin.standard.cards.tools
 
-import com.mindtravel.reduction.runtime.io.installFrom
+import com.mindtravel.reduction.runtime.api.io.installFrom
 import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
 import com.mindtravel.reduction.runtime.permissions.WorkspaceSourceMounts
 import org.json.JSONArray

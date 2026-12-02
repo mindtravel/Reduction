@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.checks.application.core.settings
 
-import com.mindtravel.reduction.settings.storage.InstalledSkins
-import com.mindtravel.reduction.settings.storage.LibraryAppearance
+import com.mindtravel.reduction.plugin.standard.settings.InstalledSkins
+import com.mindtravel.reduction.plugin.standard.settings.LibraryAppearance
 
-import com.mindtravel.reduction.testLibrary
+import com.mindtravel.reduction.checks.application.testLibrary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

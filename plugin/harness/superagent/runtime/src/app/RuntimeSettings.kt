@@ -1,12 +1,26 @@
 /* Port of pinned SuperAgent app/settings.ts. MIT; see bundled upstream LICENSE. */
-package com.mindtravel.reduction.superagent.app
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.app
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.infra.Health
-import com.mindtravel.reduction.superagent.infra.HealthEntry
-import com.mindtravel.reduction.superagent.policy.*
-import com.mindtravel.reduction.superagent.sources.SourcePolicySync
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
+import com.mindtravel.reduction.plugin.harness.superagent.core.SourceScope
+import com.mindtravel.reduction.plugin.harness.superagent.core.UserError
+import com.mindtravel.reduction.plugin.harness.superagent.core.instantTime
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.Health
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.HealthEntry
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.EvalConfig
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.ExecutorConfig
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.POLICY_REVISION
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.PolicyConfig
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.PolicyJson
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.RoleModel
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SourceInstance
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SourcePolicy
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.policyEffects
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.policyVersion
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourcePolicySync
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant

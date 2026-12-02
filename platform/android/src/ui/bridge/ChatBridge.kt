@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.ui.bridge
+package com.mindtravel.reduction.platform.android.ui.bridge
 
-import com.mindtravel.reduction.standard.chat.conversation.Conversation
+import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 
 class ChatBridge(private val conversation: Conversation) {
 

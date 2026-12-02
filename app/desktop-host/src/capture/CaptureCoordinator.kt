@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.capture
 
-import com.mindtravel.reduction.logging.adapter.span
+import com.mindtravel.reduction.logging.runtimeadapter.span
 
-import com.mindtravel.reduction.runtime.desktop.CaptureFailure
+import com.mindtravel.reduction.runtime.api.desktop.CaptureFailure
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -22,7 +22,7 @@ internal sealed interface CaptureDecision {
     data class Submitted(val id: String) : CaptureDecision
 }
 internal data class CaptureSubmission(val id: String, val captureId: String, val owner: CaptureOwner,
-    val purpose: CapturePurpose, val audio: ByteArray, val diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? = null)
+    val purpose: CapturePurpose, val audio: ByteArray, val diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null)
 internal interface CaptureRecording {
     fun awaitReady(): Boolean
     /** Return only after the process has exited; null means the recording was too short. */
@@ -35,7 +35,7 @@ internal class CaptureCoordinator(
     private val submit: (CaptureSubmission) -> Unit,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     private val worker: Executor = Executors.newCachedThreadPool { Thread(it,"capture-device").apply { isDaemon=true } },
-    private val diagnostics: () -> com.mindtravel.reduction.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.diagnostics.DiagnosticLog.current },
+    private val diagnostics: () -> com.mindtravel.reduction.logging.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current },
     private val realtime: DesktopRealtimeCapture? = null
 ) : AutoCloseable {
     val epoch = UUID.randomUUID().toString()
@@ -58,7 +58,7 @@ internal class CaptureCoordinator(
         var releasedAt = 0L
         var resourceConfirmed = false
         var error = ""
-        var diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? = null
+        var diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null
         var cancellationId: String? = null
         var releaseObserved = false
     }

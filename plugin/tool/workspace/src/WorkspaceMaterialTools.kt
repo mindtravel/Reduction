@@ -1,9 +1,11 @@
-package com.mindtravel.reduction.workspace.tools
+package com.mindtravel.reduction.plugin.tool.workspace
 
-import com.mindtravel.reduction.core.tool.WorkspaceToolCatalog
-import com.mindtravel.reduction.core.tool.WorkspaceToolEffect
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolCatalog
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolEffect
 
-import com.mindtravel.reduction.model.chat.*
+import com.mindtravel.reduction.runtime.api.model.JsonType
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID

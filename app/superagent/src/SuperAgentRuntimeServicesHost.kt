@@ -1,10 +1,18 @@
 package com.mindtravel.reduction.app.superagent
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.superagent.app.*
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.policy.RoleModel
-import com.mindtravel.reduction.superagent.policy.SuperAgentSettings
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.ResourceFeishuRef
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.ResourceModelCatalog
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.ResourceModelProvider
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.RuntimeServicesHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
+import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.RoleModel
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
 import org.json.JSONObject
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage

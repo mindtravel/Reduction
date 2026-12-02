@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.superagent.app
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.app
 
 import java.io.File
 import java.nio.channels.FileChannel

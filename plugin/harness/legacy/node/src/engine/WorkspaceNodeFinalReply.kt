@@ -1,21 +1,21 @@
-package com.mindtravel.reduction.harness.node
+package com.mindtravel.reduction.plugin.harness.legacy.node.engine
 
-import com.mindtravel.reduction.harness.loop.ModelLoop
+import com.mindtravel.reduction.runtime.lifecycle.loop.ModelLoop
 
-import com.mindtravel.reduction.harness.loop.HarnessPolicy
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessPolicy
 
-import com.mindtravel.reduction.harness.loop.HarnessTools
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 
-import com.mindtravel.reduction.harness.loop.HarnessHooks
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessHooks
 
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.model.chat.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
-import com.mindtravel.reduction.model.chat.ChatStreamEvent
-import com.mindtravel.reduction.model.chat.Role
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.chat.model.ToolLifetime
-import com.mindtravel.reduction.model.chat.ModelFailure
-import com.mindtravel.reduction.model.chat.ModelSession
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelSession
 import com.mindtravel.reduction.runtime.chat.model.openModelSession
 import com.mindtravel.reduction.runtime.chat.model.toModelInput
 import org.json.JSONException

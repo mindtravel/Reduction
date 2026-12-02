@@ -9,9 +9,9 @@ import org.objectweb.asm.commons.AdviceAdapter;
 /** Adds counting calls at existing operations without changing branches, flags, arguments or return values. */
 public final class NativeCounterAgent {
     static final String COUNTERS="com/mindtravel/reduction/perftest/NativeCounters";
-    static final String LOG="com/mindtravel/reduction/diagnostics/DiagnosticLog";
-    static final String CONVERSATION="com/mindtravel/reduction/feature/chat/ui/Conversation";
-    static final String MATERIALS="com/mindtravel/reduction/model/chat/DiagnosticMaterials";
+    static final String LOG="com/mindtravel/reduction/logging/diagnostics/DiagnosticLog";
+    static final String CONVERSATION="com/mindtravel/reduction/checks/application/feature/chat/ui/Conversation";
+    static final String MATERIALS="com/mindtravel/reduction/runtime/api/model/DiagnosticMaterials";
     public static void premain(String ignored,Instrumentation instrumentation){
         NativeCounters.agentActive=true;
         instrumentation.addTransformer(new ClassFileTransformer(){

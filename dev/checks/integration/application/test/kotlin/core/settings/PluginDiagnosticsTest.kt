@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.checks.application.core.settings
 
-import com.mindtravel.reduction.logging.adapter.span
+import com.mindtravel.reduction.logging.runtimeadapter.span
 
 import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
 import com.mindtravel.reduction.runtime.loading.settings.PluginConfigurationReceipts
 
-import com.mindtravel.reduction.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule

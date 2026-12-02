@@ -1,14 +1,14 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
-import com.mindtravel.reduction.logging.adapter.span
+import com.mindtravel.reduction.logging.runtimeadapter.span
 
-import com.mindtravel.reduction.legacy.host.ChiefNotificationTarget
-import com.mindtravel.reduction.legacy.host.CallDisposition
-import com.mindtravel.reduction.legacy.host.WorkspaceActor
-import com.mindtravel.reduction.legacy.host.ChiefTickets
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefNotificationTarget
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.CallDisposition
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.WorkspaceActor
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefTickets
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -26,7 +26,7 @@ internal fun verifyRecords(temp: File) {
         trace.registerSecrets("private-outbox-credential")
         trace.event("trace.started",JSONObject().put("profile","text_chat").put("profileVersion",2)
             .put("conditions",JSONObject().put("uiSubscribed",false).put("remoteExpected",false).put("modelExpected",false)))
-        val store=com.mindtravel.reduction.app.desktop.ChiefTickets(folder,diagnostics={log},deliverDiagnostic={_,_->null})
+        val store=com.mindtravel.reduction.app.desktophost.host.ChiefTickets(folder,diagnostics={log},deliverDiagnostic={_,_->null})
         val target=ChiefNotificationTarget("desktop","fixture-turn",origin,1)
         val ticket=store.submit(origin,"diagnostic-outbox",JSONObject().put("project","fixture")
             .put("root",root.canonicalPath).put("goal","Isolated outbox contract").put("sources",JSONArray()),target)
@@ -61,7 +61,7 @@ internal fun verifyRecords(temp: File) {
         check(log.readTrace(origin).length()==1) { "Diagnostic delivery must remain pending after the committed business operations" }
         check(store.calls(ticket).getJSONObject(0).getString("status")=="ok")
         check(!store.detail(ticket).has("_diagnosticPending"))
-        val restarted=com.mindtravel.reduction.app.desktop.ChiefTickets(folder,diagnostics={log})
+        val restarted=com.mindtravel.reduction.app.desktophost.host.ChiefTickets(folder,diagnostics={log})
         check(!JSONObject(readTicketBody()).has("_diagnosticPending"))
         val events=log.readTrace(origin)
         val ids=(0 until events.length()).map { events.getJSONObject(it).getString("eventId") }
@@ -107,7 +107,7 @@ internal fun verifyRecords(temp: File) {
                 check(versions.all { readDiagnosticFacts(it).similar(original) }) { "$label: conflicting prepared facts for $id" }
                 original
             }
-            com.mindtravel.reduction.app.desktop.ChiefTickets(folder,diagnostics={log})
+            com.mindtravel.reduction.app.desktophost.host.ChiefTickets(folder,diagnostics={log})
             val recovered=readPublishedEvents()
             val recoveredById=recovered.groupBy { it.getString("eventId") }
             // Every committed identity is delivered once, with its original facts.
@@ -124,7 +124,7 @@ internal fun verifyRecords(temp: File) {
             }
             check(readPendingEvents().isEmpty()) { "$label: recovery did not acknowledge the durable outbox" }
             val recoveredTrace=log.readTrace(origin)
-            com.mindtravel.reduction.app.desktop.ChiefTickets(folder,diagnostics={log})
+            com.mindtravel.reduction.app.desktophost.host.ChiefTickets(folder,diagnostics={log})
             check(log.readTrace(origin).similar(recoveredTrace)) { "$label: another restart changed the recovered trace" }
             check(readPendingEvents().isEmpty())
         }
@@ -132,7 +132,7 @@ internal fun verifyRecords(temp: File) {
         // One business update queues both a state fact and a new report notification. A crash
         // after the first append must replay that identity AND deliver the still-unpublished fact.
         var firstAppendedEventId: String? = null
-        val failAfterFirstAppend=com.mindtravel.reduction.app.desktop.ChiefTickets(folder,diagnostics={log},deliverDiagnostic={recorder,prepared ->
+        val failAfterFirstAppend=com.mindtravel.reduction.app.desktophost.host.ChiefTickets(folder,diagnostics={log},deliverDiagnostic={recorder,prepared ->
             check(firstAppendedEventId==null) { "The simulated first-append crash must stop this drain" }
             check(recorder.publish(prepared)!=null)
             firstAppendedEventId=prepared.getString("eventId")
@@ -149,7 +149,7 @@ internal fun verifyRecords(temp: File) {
 
         var lastAppendedEventId: String? = null
         var appendCount=0
-        val failAfterLastAppend=com.mindtravel.reduction.app.desktop.ChiefTickets(folder,diagnostics={log},deliverDiagnostic={recorder,prepared ->
+        val failAfterLastAppend=com.mindtravel.reduction.app.desktophost.host.ChiefTickets(folder,diagnostics={log},deliverDiagnostic={recorder,prepared ->
             val result=checkNotNull(recorder.publish(prepared))
             appendCount++
             if(readPendingEvents().size==1) {
@@ -167,7 +167,7 @@ internal fun verifyRecords(temp: File) {
         check(readPublishedEvents().size==fullyPublishedCount) { "A fully published batch must not grow during recovery" }
 
         // Superseding the user-facing notification does not erase its committed diagnostic fact.
-        val deferred=com.mindtravel.reduction.app.desktop.ChiefTickets(folder,diagnostics={log},deliverDiagnostic={_,_->null})
+        val deferred=com.mindtravel.reduction.app.desktophost.host.ChiefTickets(folder,diagnostics={log},deliverDiagnostic={_,_->null})
         deferred.update(ticket) { it.put("phase","待投递版本一") }
         val olderNotice=deferred.pendingNotifications("desktop",bindings).getJSONObject(0)
         deferred.update(ticket) { it.put("phase","待投递版本二") }

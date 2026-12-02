@@ -1,10 +1,12 @@
-package com.mindtravel.reduction.feature.update.ui
+package com.mindtravel.reduction.platform.android.feature.update.ui
 
-import com.mindtravel.reduction.core.events.EventSink
-import com.mindtravel.reduction.core.events.NativeEvent
-import com.mindtravel.reduction.core.host.UpdateHost
-import com.mindtravel.reduction.hardware.update.UpdateClient
-import com.mindtravel.reduction.hardware.update.UpdateInstaller
+import com.mindtravel.reduction.platform.android.update.ui.UpdateController
+import com.mindtravel.reduction.platform.android.update.ui.UpdateStateStore
+import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.host.UpdateHost
+import com.mindtravel.reduction.platform.android.update.UpdateClient
+import com.mindtravel.reduction.platform.android.update.UpdateInstaller
 import kotlinx.coroutines.*
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -191,9 +193,9 @@ class UpdateControllerTest {
         val patch = "BSDIFF40".toByteArray() + integer(control.size.toLong()) + integer(difference.size.toLong()) +
             integer(120_000) + control + difference + extra + ByteArray(1_100)
         Fixture(patch).use { f ->
-            val before = com.mindtravel.reduction.diagnostics.Logs.since(0).second
+            val before = com.mindtravel.reduction.logging.diagnostics.Logs.since(0).second
             val controller = f.controller(); controller.check()
-            assertTrue(com.mindtravel.reduction.diagnostics.Logs.since(before).first.any { it.contains("Update patch rejected: 补丁结果校验失败") })
+            assertTrue(com.mindtravel.reduction.logging.diagnostics.Logs.since(before).first.any { it.contains("Update patch rejected: 补丁结果校验失败") })
             assertEquals("ready", controller.state())
             val resources = f.requests.filterNot { it.endsWith("manifest.json") }
             assertEquals(2, resources.size)
@@ -306,7 +308,7 @@ class UpdateControllerTest {
             try {
                 controller.onForeground()
                 assertTrue(entered.await(3, java.util.concurrent.TimeUnit.SECONDS))
-                val bridge = com.mindtravel.reduction.ui.bridge.UpdateBridge(controller)
+                val bridge = com.mindtravel.reduction.platform.android.ui.bridge.UpdateBridge(controller)
                 repeat(3) { bridge.check() }
                 runBlocking(dispatcher) { } // A queue barrier observes all three manual entries before the response.
                 val pending = JSONObject().put("state", controller.state()).put("requests", f.requests.size).put("manualRequests", 3)
@@ -367,7 +369,7 @@ class UpdateControllerTest {
         val before = controller.state()
         val offset = f.requests.size
         f.events.clear()
-        if (manual) com.mindtravel.reduction.ui.bridge.UpdateBridge(controller).check() else controller.check()
+        if (manual) com.mindtravel.reduction.platform.android.ui.bridge.UpdateBridge(controller).check() else controller.check()
         saveFeedback(f, controller, id, before, manual, f.requests.drop(offset))
     }
 

@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.runtime.workflow
+package com.mindtravel.reduction.runtime.api.workflow
 
 /** Exact prompt sources and selectable skills bound when the host creates a Staff run. */
 data class ArchivedPrompt(val reference: String, val source: String)

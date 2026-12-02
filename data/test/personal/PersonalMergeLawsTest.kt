@@ -1,7 +1,12 @@
-package com.mindtravel.reduction.personal
+package com.mindtravel.reduction.data.personal
 
-import com.mindtravel.reduction.runtime.materials.Card
-import com.mindtravel.reduction.runtime.materials.CardId
+import com.mindtravel.reduction.data.storage.library.LibraryId
+import com.mindtravel.reduction.data.storage.library.PersonalSnapshot
+import com.mindtravel.reduction.data.storage.library.Record
+import com.mindtravel.reduction.data.sync.PersonalBaseline
+import com.mindtravel.reduction.data.sync.PersonalMerge
+import com.mindtravel.reduction.runtime.api.materials.Card
+import com.mindtravel.reduction.runtime.api.materials.CardId
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

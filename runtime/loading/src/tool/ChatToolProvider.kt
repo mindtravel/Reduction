@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.tool
+package com.mindtravel.reduction.runtime.loading.tool
 
 /** A trusted JVM plugin discovered on the host classpath via ServiceLoader. */
 interface ChatToolProvider {

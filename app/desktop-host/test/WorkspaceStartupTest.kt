@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.app.desktophost
 
-import com.mindtravel.reduction.app.desktop.WorkspaceStartup
+import com.mindtravel.reduction.app.desktophost.host.WorkspaceStartup
 
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit

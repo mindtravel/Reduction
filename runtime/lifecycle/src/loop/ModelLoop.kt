@@ -1,7 +1,15 @@
-package com.mindtravel.reduction.harness.loop
+package com.mindtravel.reduction.runtime.lifecycle.loop
 
-import com.mindtravel.reduction.core.NetworkException
-import com.mindtravel.reduction.model.chat.*
+import com.mindtravel.reduction.runtime.api.NetworkException
+import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.model.ToolRequirement
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID

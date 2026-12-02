@@ -1,17 +1,17 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
 import com.mindtravel.reduction.runtime.workspace.objects
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.legacy.host.WorkspaceQuestions
-import com.mindtravel.reduction.legacy.host.ChiefTickets
-import com.mindtravel.reduction.legacy.host.ChiefOffice
 
-import com.mindtravel.reduction.harness.tasks.QuestionStore
-import com.mindtravel.reduction.legacy.node.orders.WorkOrders
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.WorkspaceQuestions
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefTickets
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefOffice
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
+import com.mindtravel.reduction.plugin.harness.shared.QuestionStore
+import com.mindtravel.reduction.plugin.harness.legacy.node.tasks.WorkOrders
+
+import com.mindtravel.reduction.data.storage.JdbcLedger
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -95,7 +95,7 @@ internal fun verifyWorkspaceQuestions(office: ChiefOffice, store: ChiefTickets, 
     }
     office.answerQuestion(reply) { error("Completed answer was dispatched twice") }
     val receiptsFile = File(binding, "question-receipts.sqlite3")
-    val receiptOrders = com.mindtravel.reduction.app.desktop.WorkOrders(receiptsFile)
+    val receiptOrders = com.mindtravel.reduction.app.desktophost.host.WorkOrders(receiptsFile)
     val order = "receipt-fixture"
     JdbcLedger(receiptsFile).transaction { sql ->
         sql.execute("INSERT INTO delivery_order VALUES(?,?,?,?,?,?,?,?)", order, project, "Receipt", "delivery", "check", "unknown", "open", "1")

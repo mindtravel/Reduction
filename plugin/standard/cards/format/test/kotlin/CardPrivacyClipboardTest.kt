@@ -1,5 +1,6 @@
-package com.mindtravel.reduction.card.privacy
+package com.mindtravel.reduction.plugin.standard.cards.format
 
+import com.mindtravel.reduction.plugin.standard.cards.format.privacy.CardPrivacyClipboard
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test

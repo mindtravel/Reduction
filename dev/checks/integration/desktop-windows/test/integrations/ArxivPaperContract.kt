@@ -1,17 +1,17 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integrations
 
 import com.mindtravel.reduction.runtime.workspace.PaperOriginal
 
-import com.mindtravel.reduction.cards.testing.testCards
+import com.mindtravel.reduction.plugin.standard.cards.testCards
 import com.mindtravel.reduction.runtime.workspace.TicketPaperArtifacts
-import com.mindtravel.reduction.legacy.host.ChiefTickets
-import com.mindtravel.reduction.search.research.ArxivPaper
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefTickets
+import com.mindtravel.reduction.plugin.tool.search.research.ArxivPaper
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
+import com.mindtravel.reduction.data.storage.JdbcLedger
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.card.CardDocument
-import com.mindtravel.reduction.cards.library.CardRepository
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import java.io.File
 
 internal fun verifyPaperReceipt(temp: File) {
@@ -49,7 +49,7 @@ internal fun verifyPaperReceipt(temp: File) {
     check(cards.read(name) == "user-edited")
 
     val folder = File(temp,"order-papers").apply { mkdirs() }
-    val tickets = com.mindtravel.reduction.app.desktop.ChiefTickets(folder)
+    val tickets = com.mindtravel.reduction.app.desktophost.host.ChiefTickets(folder)
     JdbcLedger(File(folder,"tickets.sqlite3")).transaction { sql ->
         fun seed(ticket: String, order: String?, scope: String, paper: String, card: String? = null) {
             val receipt = org.json.JSONObject().put("arxivId",paper).put("pdfSha256",sha)
@@ -88,7 +88,7 @@ internal fun verifyPaperReceipt(temp: File) {
     JdbcLedger(File(folder,"tickets.sqlite3")).transaction {
         it.execute("INSERT INTO ticket VALUES('unconverted','fixture','unconverted','done',1,?)",before)
     }
-    check(runCatching { com.mindtravel.reduction.app.desktop.ChiefTickets(folder) }.exceptionOrNull()?.message?.contains("旧论文回执") == true)
+    check(runCatching { com.mindtravel.reduction.app.desktophost.host.ChiefTickets(folder) }.exceptionOrNull()?.message?.contains("旧论文回执") == true)
     JdbcLedger(File(folder,"tickets.sqlite3")).transaction {
         check(it.rows("SELECT body FROM ticket WHERE id='unconverted'").single().single() == before)
     }

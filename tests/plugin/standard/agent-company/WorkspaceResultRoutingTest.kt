@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.agentcompany
+package com.mindtravel.reduction.plugin.standard.agentcompany
 
-import com.mindtravel.reduction.core.workflow.WorkspaceRef
-import com.mindtravel.reduction.core.workflow.WorkspaceResultRef
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceRef
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test

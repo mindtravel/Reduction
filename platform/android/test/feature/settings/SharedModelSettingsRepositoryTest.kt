@@ -1,13 +1,14 @@
-package com.mindtravel.reduction.feature.settings.data
+package com.mindtravel.reduction.platform.android.feature.settings
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.settings.storage.LibrarySettings
-import com.mindtravel.reduction.settings.storage.SettingsCipher
-import com.mindtravel.reduction.runtime.materials.BlobHash
-import com.mindtravel.reduction.personal.LibraryId
-import com.mindtravel.reduction.personal.PersonalStore
-import com.mindtravel.reduction.personal.PersonalWire
-import com.mindtravel.reduction.personal.SealedPersonalExchange
+import com.mindtravel.reduction.platform.android.settings.data.SettingsRepository
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
+import com.mindtravel.reduction.plugin.standard.settings.SettingsCipher
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
+import com.mindtravel.reduction.data.storage.library.LibraryId
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.sync.PersonalWire
+import com.mindtravel.reduction.data.sync.SealedPersonalExchange
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule

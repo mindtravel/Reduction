@@ -1,13 +1,14 @@
-package com.mindtravel.reduction.feature.sync
+package com.mindtravel.reduction.platform.android.feature.sync
 
+import com.mindtravel.reduction.platform.android.sync.AccountComputerGateway
 import android.content.SharedPreferences
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.account.AccountDeviceClient
-import com.mindtravel.reduction.core.account.AccountResponse
-import com.mindtravel.reduction.core.account.AccountSessionStore
-import com.mindtravel.reduction.hardware.pc.PcGateway
-import com.mindtravel.reduction.hardware.pc.PcInfo
-import com.mindtravel.reduction.hardware.pc.PcProfile
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.plugin.standard.settings.account.AccountDeviceClient
+import com.mindtravel.reduction.plugin.standard.settings.account.AccountResponse
+import com.mindtravel.reduction.plugin.standard.settings.account.AccountSessionStore
+import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.api.pc.PcInfo
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -83,7 +84,7 @@ class AccountComputerGatewayLifecycleTest {
         }, "account-relay-http-fixture").apply { isDaemon = true; start() }
         fun request(signal: CancelSignal?): AccountResponse {
             // Execute the production account HTTP transport; only its URL is loopback.
-            val method = Class.forName("com.mindtravel.reduction.core.account.AccountDeviceClientKt")
+            val method = Class.forName("com.mindtravel.reduction.plugin.standard.settings.account.AccountDeviceClientKt")
                 .getDeclaredMethod("accountRequestAt", String::class.java, String::class.java,
                     JSONObject::class.java, String::class.java, CancelSignal::class.java)
             try {

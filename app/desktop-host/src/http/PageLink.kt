@@ -1,14 +1,14 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.http
 
-import com.mindtravel.reduction.core.events.NativeEvent
-import com.mindtravel.reduction.core.events.EventSink
+import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.sun.net.httpserver.HttpExchange
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.OutputStream
 import java.util.Base64
 import java.util.concurrent.Executors
-import com.mindtravel.reduction.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 
 class PageLink(initialHistoryReader: () -> String = { "[]" }, private val queueCapacity: Int = 128) : EventSink {
     private val lock = Any()
@@ -109,7 +109,7 @@ class PageLink(initialHistoryReader: () -> String = { "[]" }, private val queueC
             exchange.responseHeaders.add("Content-Type", "text/event-stream; charset=utf-8")
             exchange.responseHeaders.add("Cache-Control", "no-store")
             exchange.sendResponseHeaders(200, 0)
-            runCatching { com.mindtravel.reduction.diagnostics.DiagnosticLog.current?.status()?.optJSONArray("warnings") }
+            runCatching { com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current?.status()?.optJSONArray("warnings") }
                 .getOrNull()?.let { warnings ->
                     for (index in 0 until warnings.length()) onError("diagnostic-storage", warnings.getJSONObject(index).getString("message"))
                 }

@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.cards.library
+package com.mindtravel.reduction.plugin.standard.cards
 
 import java.io.File
 import java.net.URLConnection

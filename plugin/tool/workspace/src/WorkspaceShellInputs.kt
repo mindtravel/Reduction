@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.workspace.tools
+package com.mindtravel.reduction.plugin.tool.workspace
 
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSourcePages
 
-import com.mindtravel.reduction.core.workflow.WorkspaceFilePolicy
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceFilePolicy
 
-import com.mindtravel.reduction.core.tool.ToolProblem
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

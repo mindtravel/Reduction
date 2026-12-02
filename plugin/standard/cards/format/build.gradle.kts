@@ -29,7 +29,7 @@ tasks.test {
 val verifyChartValues by tasks.registering(Exec::class) {
     group = "verification"
     val testScript = file("test/js/chart-values.test.mjs")
-    inputs.files(testScript, file("test/resources/com/mindtravel/reduction/card/chart-values.json"),
+    inputs.files(testScript, file("test/resources/com/mindtravel/reduction/plugin/standard/cards/format/chart-values.json"),
         webAssets.map { it.file("plugins/card/chart-table.js") })
     commandLine("node", "--test", testScript)
 }
@@ -55,7 +55,7 @@ tasks.check { dependsOn(verifyPrivacyStates) }
 
 val verifyComponentCapabilities by tasks.registering(Exec::class) {
     group = "verification"
-    inputs.files("resources/com/mindtravel/reduction/card/component-capabilities.json",
+    inputs.files("resources/com/mindtravel/reduction/plugin/standard/cards/format/component-capabilities.json",
         webAssets.map { it.file("plugins/card/component-capabilities.js") },
         rootProject.file("dev/build/build-card-capabilities.mjs"))
     workingDir(rootProject.projectDir)
@@ -89,7 +89,7 @@ val attachmentFixtureFile = layout.buildDirectory.file("card-suite/attachments.j
 val attachmentFixtures by tasks.registering(JavaExec::class) {
     description = "Convert the format test corpus to CARD using the production JVM library."
     classpath = sourceSets.test.get().runtimeClasspath
-    mainClass.set("com.mindtravel.reduction.card.CardAttachmentFixtures")
+    mainClass.set("com.mindtravel.reduction.plugin.standard.cards.format.CardAttachmentFixtures")
     args(attachmentFixtureFile.get().asFile.absolutePath)
     outputs.file(attachmentFixtureFile)
     outputs.file(layout.buildDirectory.file("card-suite/export-routes-observed.json"))

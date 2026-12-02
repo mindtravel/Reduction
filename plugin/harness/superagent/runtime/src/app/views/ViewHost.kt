@@ -1,11 +1,17 @@
 /* Port boundary for pinned SuperAgent app/views. MIT; see bundled upstream LICENSE. */
-package com.mindtravel.reduction.superagent.app.views
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views
 
-import com.mindtravel.reduction.superagent.app.Store
-import com.mindtravel.reduction.superagent.app.PromptVariable
-import com.mindtravel.reduction.superagent.infra.Health
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.sources.*
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Store
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.PromptVariable
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.Health
+import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.CoreRecord
+import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
+import com.mindtravel.reduction.plugin.harness.superagent.core.instantTime
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.ChannelLink
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.Localized
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceRegistry
 import java.time.Instant
 import org.json.JSONArray
 import org.json.JSONObject

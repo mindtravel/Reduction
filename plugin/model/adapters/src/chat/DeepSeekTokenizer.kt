@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.model.adapters.chat
+package com.mindtravel.reduction.plugin.model.adapters.chat
 
 import java.io.DataInputStream
 import java.util.PriorityQueue

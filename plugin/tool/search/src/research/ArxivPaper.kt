@@ -1,14 +1,14 @@
-package com.mindtravel.reduction.search.research
+package com.mindtravel.reduction.plugin.tool.search.research
 
 import com.mindtravel.reduction.runtime.workspace.PaperOriginal
 
-import com.mindtravel.reduction.runtime.materials.Card
-import com.mindtravel.reduction.runtime.materials.AttachmentRef
-import com.mindtravel.reduction.runtime.materials.AttachmentId
-import com.mindtravel.reduction.runtime.materials.CardId
+import com.mindtravel.reduction.runtime.api.materials.Card
+import com.mindtravel.reduction.runtime.api.materials.AttachmentRef
+import com.mindtravel.reduction.runtime.api.materials.AttachmentId
+import com.mindtravel.reduction.runtime.api.materials.CardId
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.tool.WorkspaceCardLibrary
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardLibrary
 import org.jsoup.Jsoup
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -64,7 +64,7 @@ object ArxivPaper {
         if (deadlineSeconds != null) call.timeout().timeout(deadlineSeconds, TimeUnit.SECONDS)
         return cancellation.onCancel(call::cancel).use {
             call.execute().use { response ->
-                if (response.code != 200) throw com.mindtravel.reduction.core.HttpStatusException(response.code, "arXiv 返回 HTTP ${response.code}")
+                if (response.code != 200) throw com.mindtravel.reduction.runtime.api.HttpStatusException(response.code, "arXiv 返回 HTTP ${response.code}")
                 val bytes = requireNotNull(response.body).byteStream().readNBytes(maxBytes + 1)
                 require(bytes.size <= maxBytes) { "arXiv 返回的内容过长" }
                 bytes

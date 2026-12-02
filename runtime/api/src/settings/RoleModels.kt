@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.core.model.settings
+package com.mindtravel.reduction.runtime.api.settings
 
-import com.mindtravel.reduction.model.chat.ModelPluginOptions
+import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
 import org.json.JSONObject
 import java.net.URI
 

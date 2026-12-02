@@ -1,18 +1,18 @@
 package com.mindtravel.reduction.runtime.chat.model
 
-import com.mindtravel.reduction.model.chat.ChatStreamEvent
-import com.mindtravel.reduction.model.chat.ModelBinding
-import com.mindtravel.reduction.model.chat.ModelContinuation
-import com.mindtravel.reduction.model.chat.ModelFailure
-import com.mindtravel.reduction.model.chat.ModelFailureKind
-import com.mindtravel.reduction.model.chat.ModelInput
-import com.mindtravel.reduction.model.chat.ModelPlan
-import com.mindtravel.reduction.model.chat.ModelSession
-import com.mindtravel.reduction.model.chat.ToolEnforcement
-import com.mindtravel.reduction.model.chat.ToolRequirement
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelBinding
+import com.mindtravel.reduction.runtime.api.model.ModelContinuation
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.ModelPlan
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.ToolEnforcement
+import com.mindtravel.reduction.runtime.api.model.ToolRequirement
 
-import com.mindtravel.reduction.core.model.settings.ModelPlugins
-import com.mindtravel.reduction.core.CanonicalJson
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
+import com.mindtravel.reduction.runtime.api.CanonicalJson
 import org.json.JSONObject
 
 /** Opens the runtime session for a configured model request. */

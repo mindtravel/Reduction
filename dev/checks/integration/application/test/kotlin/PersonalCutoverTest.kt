@@ -1,8 +1,10 @@
-package com.mindtravel.reduction
+package com.mindtravel.reduction.checks.application
 
-import com.mindtravel.reduction.cards.library.openPersonalLibrary
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.personal.*
+import com.mindtravel.reduction.plugin.standard.cards.openPersonalLibrary
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.data.storage.library.MessageId
+import com.mindtravel.reduction.data.storage.library.PersonalMessage
+import com.mindtravel.reduction.data.storage.library.PersonalStore
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Rule

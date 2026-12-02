@@ -27,7 +27,7 @@
   `[data-card-copy]`, so the frame contains no controls.
 - Normal blocks also get a copy button; copying goes through `callBridge('copyText', …)` and does not call save, lock, or conflict review.
 - Before copying, delete `card-private` / `data-card-privacy`; the public view still goes through
-  `ArticleBuilder.publicSource` (`app/src/main/java/com/mindtravel/reduction/feature/article/ArticleBuilder.kt:59`).
+  `ArticleBuilder.publicSource` (`app/src/main/java/com/mindtravel/reduction/checks/application/feature/article/ArticleBuilder.kt:59`).
 - Desktop originals page: the page only receives the text returned by `CardSources.read`, generates
   `pre[data-card-source]`, and then the shared component adds the header, copy, and read-only attributes.
 

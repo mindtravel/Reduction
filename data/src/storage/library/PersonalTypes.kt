@@ -1,29 +1,29 @@
-package com.mindtravel.reduction.personal
+package com.mindtravel.reduction.data.storage.library
 
-import com.mindtravel.reduction.runtime.materials.Card
-import com.mindtravel.reduction.runtime.materials.AttachmentRef
-import com.mindtravel.reduction.runtime.materials.BlobHash
-import com.mindtravel.reduction.runtime.materials.AttachmentId
-import com.mindtravel.reduction.runtime.materials.CardId
+import com.mindtravel.reduction.runtime.api.materials.Card
+import com.mindtravel.reduction.runtime.api.materials.AttachmentRef
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
+import com.mindtravel.reduction.runtime.api.materials.AttachmentId
+import com.mindtravel.reduction.runtime.api.materials.CardId
 
 import java.util.UUID
 
 private fun newId(): String = UUID.randomUUID().toString()
 
 @JvmInline value class LibraryId(val value: String) {
-    init { com.mindtravel.reduction.runtime.materials.validatePersonalId(value) }
+    init { com.mindtravel.reduction.runtime.api.materials.validatePersonalId(value) }
     companion object { fun new() = LibraryId(newId()) }
 }
 @JvmInline value class MemoId(val value: String) {
-    init { com.mindtravel.reduction.runtime.materials.validatePersonalId(value) }
+    init { com.mindtravel.reduction.runtime.api.materials.validatePersonalId(value) }
     companion object { fun new() = MemoId(newId()) }
 }
 @JvmInline value class MessageId(val value: String) {
-    init { com.mindtravel.reduction.runtime.materials.validatePersonalId(value) }
+    init { com.mindtravel.reduction.runtime.api.materials.validatePersonalId(value) }
     companion object { fun new() = MessageId(newId()) }
 }
 @JvmInline value class SuggestionId(val value: String) {
-    init { com.mindtravel.reduction.runtime.materials.validatePersonalId(value) }
+    init { com.mindtravel.reduction.runtime.api.materials.validatePersonalId(value) }
     companion object { fun new() = SuggestionId(newId()) }
 }
 /** Snapshot contents cannot be changed by mutating the input or returned byte array. */
@@ -63,7 +63,7 @@ data class PersonalPreferences(val language: String? = null, val skin: String? =
                 key in roleKeys -> pluginId.matches(value)
                 key in providerKeys -> value.isEmpty() || pluginId.matches(value)
                 modelName.matches(key) -> true
-                key == "prompt.library" -> { com.mindtravel.reduction.personal.prompt.PromptLibrary.fromPortable(value); true }
+                key == "prompt.library" -> { com.mindtravel.reduction.runtime.api.prompt.PromptLibrary.fromPortable(value); true }
                 key.startsWith("package.") -> {
                     val id = key.removePrefix("package.")
                     require(id.matches(Regex("ext-[a-z][a-z0-9-]{0,40}")) && value.toByteArray().size <= 48 * 1024)

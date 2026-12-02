@@ -1,7 +1,7 @@
 /* Port of WorkerSlots in pinned SuperAgent executor/dsh.ts. MIT; see bundled license. */
-package com.mindtravel.reduction.superagent.executor
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.executor
 
-import com.mindtravel.reduction.superagent.app.Later
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Later
 
 enum class StartKind { launch, wake, person }
 

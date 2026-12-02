@@ -1,5 +1,10 @@
-package com.mindtravel.reduction.feature.voice.realtime
+package com.mindtravel.reduction.plugin.standard.voice
 
+import com.mindtravel.reduction.plugin.standard.voice.realtime.RealtimeModel
+import com.mindtravel.reduction.plugin.standard.voice.realtime.RealtimeVoiceBinding
+import com.mindtravel.reduction.plugin.standard.voice.realtime.RealtimeVoiceCatalog
+import com.mindtravel.reduction.plugin.standard.voice.realtime.RealtimeVoiceSession
+import com.mindtravel.reduction.plugin.standard.voice.realtime.VoiceModelSelection
 import org.junit.Assert.*
 import org.junit.Test
 

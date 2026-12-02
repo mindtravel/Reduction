@@ -1,18 +1,20 @@
-package com.mindtravel.reduction.search.research
+package com.mindtravel.reduction.plugin.tool.search.research
 
 import com.mindtravel.reduction.runtime.workspace.PaperOriginal
 
 import com.mindtravel.reduction.runtime.workspace.TicketPaperArtifacts
 
-import com.mindtravel.reduction.core.ToolOperationRetry
+import com.mindtravel.reduction.runtime.api.ToolOperationRetry
 
-import com.mindtravel.reduction.core.tool.WorkspaceToolCatalog
-import com.mindtravel.reduction.core.tool.WorkspaceToolEffect
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolCatalog
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolEffect
 
-import com.mindtravel.reduction.core.tool.PdfSource
+import com.mindtravel.reduction.runtime.loading.tool.PdfSource
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.model.chat.*
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.model.JsonType
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -62,7 +64,7 @@ class WorkspaceResearchTools(
                 topics[choice - 1]
             }
             val current = ticket()
-            if (alphaKey().isBlank()) throw com.mindtravel.reduction.core.tool.ToolProblem("not_configured", "请在研究插件设置中配置 alphaXiv")
+            if (alphaKey().isBlank()) throw com.mindtravel.reduction.runtime.loading.tool.ToolProblem("not_configured", "请在研究插件设置中配置 alphaXiv")
             val cached = current.optJSONObject("query")
             val query = if (cached?.optString("question") == question) cached else
                 AlphaXivResearch.query(prepareQuery(JSONObject().put("question", question)).put("question", question)).also { q ->

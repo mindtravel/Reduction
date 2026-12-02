@@ -1,12 +1,12 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwsl
 
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
-import com.mindtravel.reduction.cards.testing.testCards
-import com.mindtravel.reduction.app.desktop.CaptureWindowTool
-import com.mindtravel.reduction.app.desktop.GitHubTool
-import com.mindtravel.reduction.app.desktop.WorkspaceFolderPicker
-import com.mindtravel.reduction.app.desktop.copyCardExport
+import com.mindtravel.reduction.plugin.standard.cards.testCards
+import com.mindtravel.reduction.app.desktophost.capture.CaptureWindowTool
+import com.mindtravel.reduction.app.desktophost.integrations.GitHubTool
+import com.mindtravel.reduction.app.desktophost.host.WorkspaceFolderPicker
+import com.mindtravel.reduction.app.desktophost.host.copyCardExport
 
 import com.sun.net.httpserver.HttpServer
 import java.awt.Component

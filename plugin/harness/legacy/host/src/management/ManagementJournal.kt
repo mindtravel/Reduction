@@ -1,6 +1,7 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.plugin.harness.legacy.host.management
 
-import com.mindtravel.reduction.runtime.storage.LedgerConnection
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
+import com.mindtravel.reduction.runtime.api.storage.LedgerConnection
 import org.json.JSONObject
 import java.util.UUID
 

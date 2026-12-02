@@ -1,16 +1,20 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.checks.application.model.chat
 
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.NetworkException
-import com.mindtravel.reduction.core.tool.ChatTool
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.NetworkException
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.harness.node.NodeReview
-import com.mindtravel.reduction.harness.node.WorkspaceNodeAttempt
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.NodeReview
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.WorkspaceNodeAttempt
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.CancellationException

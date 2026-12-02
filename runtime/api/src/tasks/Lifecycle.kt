@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.harness
+package com.mindtravel.reduction.runtime.api.tasks
 
 /** Persisted labels are part of the on-disk format. Events are the only writers of state. */
 enum class WorkflowState(val wire: String) {

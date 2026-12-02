@@ -1,8 +1,30 @@
-package com.mindtravel.reduction.toolaccess
+package com.mindtravel.reduction.app.assembly.toolaccess
 
-import com.mindtravel.reduction.app.assembly.toolaccess.ToolAccessRegistry
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolAccessAuthority
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolAccessCall
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolAccessConfiguration
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolAccessContext
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolAccessHost
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolAccessReason
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolAccessSession
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolAccessStatus
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolActor
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolAttemptRecord
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolBinding
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolClock
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolCredentialResolver
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolEffectInvocation
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolEffectReply
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolEffectState
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolEffects
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolManifest
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolOwnedResource
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolResourceFactory
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolSessionState
+import com.mindtravel.reduction.runtime.api.toolaccess.ToolSource
+import com.mindtravel.reduction.app.assembly.tools.ToolAccessRegistry
 
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals

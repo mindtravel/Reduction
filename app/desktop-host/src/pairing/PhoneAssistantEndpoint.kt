@@ -1,38 +1,39 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.pairing
 
-import com.mindtravel.reduction.logging.adapter.span
+import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolBinding
+import com.mindtravel.reduction.logging.runtimeadapter.span
 
 import com.mindtravel.reduction.runtime.workspace.objects
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.settings.storage.AssistantWorkspaceAccess
-import com.mindtravel.reduction.core.workflow.WorkspacePanelRequest
-import com.mindtravel.reduction.core.workflow.WorkspaceAuthorization
-import com.mindtravel.reduction.model.chat.ToolSpec
-import com.mindtravel.reduction.model.routing.HarnessProtocol
+
+import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAuthorization
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.plugin.model.routing.HarnessProtocol
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.PairedModelRole
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.workflow.ChiefAttachment
-import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
-import com.mindtravel.reduction.core.workflow.ASSISTANT_MAIN_CONVERSATION
-import com.mindtravel.reduction.core.tool.ToolExecution
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment
+import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.core.workflow.WorkspaceAssistantProtocol
-import com.mindtravel.reduction.core.tool.AssistantToolsBinding
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
-import com.mindtravel.reduction.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.model.adapters.chat.DiagnosticModelData
-import com.mindtravel.reduction.core.model.settings.ModelPlugins
-import com.mindtravel.reduction.app.desktop.integrations.writePrivateText
-import com.mindtravel.reduction.cards.library.tools.CardReadTools
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
+import com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticModelData
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
+import com.mindtravel.reduction.app.desktophost.integrations.writePrivateText
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardReadTools
 import org.json.JSONArray
 import org.json.JSONException
-import com.mindtravel.reduction.model.chat.ModelTransport
-import com.mindtravel.reduction.model.chat.ModelStreamingTransport
-import com.mindtravel.reduction.model.chat.ModelTransportResponse
+import com.mindtravel.reduction.runtime.api.model.ModelTransport
+import com.mindtravel.reduction.runtime.api.model.ModelStreamingTransport
+import com.mindtravel.reduction.runtime.api.model.ModelTransportResponse
 import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
@@ -533,7 +534,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
                 }
                 else -> response.put("error", "未知的手机委派操作")
             }
-        } catch (e: com.mindtravel.reduction.core.NetworkException) {
+        } catch (e: com.mindtravel.reduction.runtime.api.NetworkException) {
             response.put("error", e.message?.take(240) ?: "电脑无法连接 GPT-Dot")
         } catch (_: JSONException) {
             response.put("error", "手机委派参数格式有误")
@@ -552,7 +553,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
         val roles = settings().roleModels
         for (role in PairedModelRole.entries) {
             val selected = role.select(roles)
-            if (com.mindtravel.reduction.core.model.settings.ModelProfileResolver.resolve(selected).canServePaired)
+            if (com.mindtravel.reduction.runtime.api.settings.ModelProfileResolver.resolve(selected).canServePaired)
                 result.put(role.wire,JSONObject().put("profile",selected.plugin).put("model",selected.model()))
         }
         return result
@@ -569,7 +570,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
         val selected = role.select(roles)
         val plugin = selected.plugin
         val provider = ModelPlugins.profile(plugin)?.provider
-        require(com.mindtravel.reduction.core.model.settings.ModelProfileResolver.resolve(selected).canServePaired &&
+        require(com.mindtravel.reduction.runtime.api.settings.ModelProfileResolver.resolve(selected).canServePaired &&
             request.getString("profile") == plugin && request.getString("model") == selected.model()) { "手机与电脑所选角色的 API 模型不匹配" }
         val api = requireNotNull(selected.api())
         // The next model round must retain this grant generation and this exact desktop role configuration.
@@ -603,13 +604,13 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
                     forwardModel(phone, id, requireNotNull(provider).id, request.toString(), inference.toString(), delta, trace) { context, received ->
                         val forwarding = object : ChatGateway {
                             override fun stream(request: com.mindtravel.reduction.runtime.chat.model.ChatRequest,
-                                                onEvent: (com.mindtravel.reduction.model.chat.ChatStreamEvent) -> Unit) =
+                                                onEvent: (com.mindtravel.reduction.runtime.api.model.ChatStreamEvent) -> Unit) =
                                 gateway.stream(request.copy(diagnostic = context), onEvent)
                         }
                         HarnessProtocol.respond(inference,roles,forwarding,signal,received).toString()
                     }
-                } catch (_: com.mindtravel.reduction.core.NetworkException) {
-                    throw com.mindtravel.reduction.core.NetworkException("电脑无法连接已授权的 API 模型")
+                } catch (_: com.mindtravel.reduction.runtime.api.NetworkException) {
+                    throw com.mindtravel.reduction.runtime.api.NetworkException("电脑无法连接已授权的 API 模型")
                 }
             }
         }
@@ -680,7 +681,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
         require(request.keySet().all { it in allowedFields } &&
             request.opt("stream") == true && model != null &&
             model in ModelPlugins.hostedModels(provider).values) { "手机只可请求所选插件已安装的模型" }
-        if (provider == "gpt-dot") require(request.opt("instructions") == com.mindtravel.reduction.model.adapters.chat.GptDotHostPermissions.instructions) {
+        if (provider == "gpt-dot") require(request.opt("instructions") == com.mindtravel.reduction.plugin.model.adapters.chat.GptDotHostPermissions.instructions) {
             "手机 GPT-Dot 请求缺少当前宿主权限说明"
         }
         if (request.has("metadata")) request.getJSONObject("metadata")

@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.standard.chat.model
+package com.mindtravel.reduction.plugin.standard.chat.context
 
-import com.mindtravel.reduction.model.chat.ChatImage
-import com.mindtravel.reduction.model.chat.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
 
 /** Bounds model input only. Original attachments and their manifest remain untouched. */
 internal object InlineImageBudget {

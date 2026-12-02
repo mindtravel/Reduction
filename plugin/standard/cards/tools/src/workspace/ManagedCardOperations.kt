@@ -1,43 +1,45 @@
-package com.mindtravel.reduction.card.tools.workspace
+package com.mindtravel.reduction.plugin.standard.cards.tools.workspace
 
-import com.mindtravel.reduction.runtime.materials.CardLifecycleReceipt
-import com.mindtravel.reduction.runtime.materials.Card
-import com.mindtravel.reduction.runtime.materials.CardId
+import com.mindtravel.reduction.runtime.api.materials.CardLifecycleReceipt
+import com.mindtravel.reduction.runtime.api.materials.Card
+import com.mindtravel.reduction.runtime.api.materials.CardId
 
-import com.mindtravel.reduction.core.tool.WorkspaceToolCatalog
-import com.mindtravel.reduction.core.tool.WorkspaceToolEffect
-import com.mindtravel.reduction.core.tool.WorkspaceCardTarget
-import com.mindtravel.reduction.core.tool.proof
-import com.mindtravel.reduction.core.card.ManagedCardRequest
-import com.mindtravel.reduction.core.card.cardLifecycleActions
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolCatalog
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolEffect
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardTarget
+import com.mindtravel.reduction.runtime.loading.tool.proof
+import com.mindtravel.reduction.runtime.api.card.ManagedCardRequest
+import com.mindtravel.reduction.runtime.api.card.cardLifecycleActions
 
-import com.mindtravel.reduction.core.tool.deliverySnapshot
+import com.mindtravel.reduction.runtime.loading.tool.deliverySnapshot
 
-import com.mindtravel.reduction.card.tools.CardCommit
-import com.mindtravel.reduction.core.tool.CardSnapshot
-import com.mindtravel.reduction.card.tools.CardTool
-import com.mindtravel.reduction.core.card.CardWriteTarget
-import com.mindtravel.reduction.card.tools.read
-import com.mindtravel.reduction.card.tools.edit
-import com.mindtravel.reduction.card.tools.save
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardCommit
+import com.mindtravel.reduction.runtime.loading.tool.CardSnapshot
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardTool
+import com.mindtravel.reduction.runtime.api.card.CardWriteTarget
+import com.mindtravel.reduction.plugin.standard.cards.tools.read
+import com.mindtravel.reduction.plugin.standard.cards.tools.edit
+import com.mindtravel.reduction.plugin.standard.cards.tools.save
 
-import com.mindtravel.reduction.core.card.CardAction
-import com.mindtravel.reduction.core.card.CardEffect
+import com.mindtravel.reduction.runtime.api.card.CardAction
+import com.mindtravel.reduction.runtime.api.card.CardEffect
 
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.CardOperationProof
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.core.tool.ToolReceipt
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.cards.library.WorkflowPromptCards
-import com.mindtravel.reduction.cards.library.path
-import com.mindtravel.reduction.core.card.cardOperation
-import com.mindtravel.reduction.personal.*
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.CardOperationProof
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.runtime.loading.tool.ToolReceipt
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.WorkflowPromptCards
+import com.mindtravel.reduction.plugin.standard.cards.path
+import com.mindtravel.reduction.runtime.api.card.cardOperation
+import com.mindtravel.reduction.data.storage.library.CardLifecycleException
+import com.mindtravel.reduction.data.storage.library.PersonalTransaction
+import com.mindtravel.reduction.data.storage.library.TrashedCardInfo
 import org.json.JSONObject
 
 /** The personal database transaction commits the change and its evidence together. */
-class ManagedCardOperations(repository: () -> CardRepository, private val policy: WorkspaceCardPolicy) : com.mindtravel.reduction.core.tool.WorkspaceCardPlan {
+class ManagedCardOperations(repository: () -> CardRepository, private val policy: WorkspaceCardPolicy) : com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardPlan {
     private val cards by lazy(repository)
     private val bound = ThreadLocal<Pair<WorkspaceCardTarget, String?>>()
 
@@ -131,9 +133,9 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
                     if (cards.resolve(row.id.value) != row) return ToolExecution(output)
                     policy.requireRead(row.path)
                     val answer = if (action == CardAction.SOURCE) JSONObject(output)
-                        .put("href",com.mindtravel.reduction.core.card.CardLinks.href(row.id.value)).toString() else output
+                        .put("href",com.mindtravel.reduction.runtime.api.card.CardLinks.href(row.id.value)).toString() else output
                     return ToolExecution(answer,receipts=listOf(ToolReceipt("card_reference",row.id.value,
-                        com.mindtravel.reduction.core.CanonicalJson.digest(row.document.toByteArray(Charsets.UTF_8)),cardTitle=row.path)))
+                        com.mindtravel.reduction.runtime.api.CanonicalJson.digest(row.document.toByteArray(Charsets.UTF_8)),cardTitle=row.path)))
                 }
                 val result = this@ManagedCardOperations.execute(request,operationId(args)) { catalog.requireEnabled("card"); requireAttempt() }
                 val cardId = result.receipts.single().ref

@@ -1,10 +1,10 @@
 /* Native service boundary for pinned SuperAgent app/tools/{main,executor,tool}.ts. */
-package com.mindtravel.reduction.superagent.tools
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.tools
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.superagent.app.SessionInfo
-import com.mindtravel.reduction.superagent.core.NativeData
-import com.mindtravel.reduction.superagent.policy.AllowedSender
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
+import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.AllowedSender
 import org.json.JSONObject
 import java.util.concurrent.CompletionStage
 

@@ -1,5 +1,5 @@
 /* Kotlin port of pinned SuperAgent src/core/intake.ts. MIT; see bundled license. */
-package com.mindtravel.reduction.superagent.core
+package com.mindtravel.reduction.plugin.harness.superagent.core
 
 internal class Intake(options: EngineOptions, private val tickets: Tickets) : EnginePart(options) {
     fun receive(received: Trigger): String {

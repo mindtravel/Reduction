@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopsuperagent.integration
 
-import com.mindtravel.reduction.app.desktop.work.workspaceCommandRunner
+import com.mindtravel.reduction.app.desktophost.work.workspaceCommandRunner
 
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 
@@ -14,12 +14,12 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandMount
 
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandAccess
 
-import com.mindtravel.reduction.workspace.tools.*
-import com.mindtravel.reduction.app.desktop.superagent.testsupport.CompanyTestPlatform
 
-import com.mindtravel.reduction.app.desktop.superagent.SuperAgentWorkspaceCommands
+import com.mindtravel.reduction.checks.desktopsuperagent.host.CompanyTestPlatform
 
-import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.app.desktophost.superagent.SuperAgentWorkspaceCommands
+
+import com.mindtravel.reduction.runtime.api.CancelSignal
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Rule

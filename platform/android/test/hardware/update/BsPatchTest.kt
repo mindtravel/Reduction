@@ -1,5 +1,6 @@
-package com.mindtravel.reduction.hardware.update
+package com.mindtravel.reduction.platform.android.hardware.update
 
+import com.mindtravel.reduction.platform.android.update.BsPatch
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse

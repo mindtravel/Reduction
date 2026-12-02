@@ -1,12 +1,12 @@
-package com.mindtravel.reduction.settings.storage
+package com.mindtravel.reduction.plugin.standard.settings
 
-import com.mindtravel.reduction.capability.CapabilityActor
-import com.mindtravel.reduction.capability.CapabilityReason
-import com.mindtravel.reduction.personal.PersonalStore
-import com.mindtravel.reduction.search.SearchBinding
-import com.mindtravel.reduction.search.SearchBindingVersion
-import com.mindtravel.reduction.search.SearchCredentialRef
-import com.mindtravel.reduction.search.SearchEndpointRef
+import com.mindtravel.reduction.runtime.api.capability.CapabilityActor
+import com.mindtravel.reduction.runtime.api.capability.CapabilityReason
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.runtime.api.search.SearchBinding
+import com.mindtravel.reduction.runtime.api.search.SearchBindingVersion
+import com.mindtravel.reduction.runtime.api.search.SearchCredentialRef
+import com.mindtravel.reduction.runtime.api.search.SearchEndpointRef
 import org.json.JSONArray
 import org.json.JSONObject
 

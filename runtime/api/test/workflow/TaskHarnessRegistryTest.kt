@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.workflow
+package com.mindtravel.reduction.runtime.api.workflow
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame

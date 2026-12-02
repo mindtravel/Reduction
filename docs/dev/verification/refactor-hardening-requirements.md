@@ -34,7 +34,7 @@ D:\Reduction-review\native-repair-1202-033422\r8-full\junit.log
 
 ```text
 ClassNotFoundException:
-  com.mindtravel.reduction.superagent.policy.SuperAgentSettings
+  com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
   com.mindtravel.reduction.desktop.PenAnnotations$Rejected
   com.mindtravel.reduction.desktop.ToolPlugins
   com.mindtravel.reduction.desktop.WorkspaceStartup

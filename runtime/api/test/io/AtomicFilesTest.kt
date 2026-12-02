@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.runtime.io
+package com.mindtravel.reduction.runtime.api.io
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

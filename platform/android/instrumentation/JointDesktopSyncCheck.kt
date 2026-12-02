@@ -1,14 +1,14 @@
-package com.mindtravel.reduction
+package com.mindtravel.reduction.platform.android
 
 import android.content.Context
 import android.os.Bundle
-import com.mindtravel.reduction.app.AndroidLedger
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.runtime.materials.BlobHash
-import com.mindtravel.reduction.personal.LibraryId
-import com.mindtravel.reduction.personal.PersonalStore
-import com.mindtravel.reduction.personal.PersonalWire
-import com.mindtravel.reduction.personal.SealedPersonalExchange
+import com.mindtravel.reduction.platform.android.app.AndroidLedger
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
+import com.mindtravel.reduction.data.storage.library.LibraryId
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.sync.PersonalWire
+import com.mindtravel.reduction.data.sync.SealedPersonalExchange
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException

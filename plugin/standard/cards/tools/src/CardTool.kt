@@ -1,36 +1,36 @@
-package com.mindtravel.reduction.card.tools
+package com.mindtravel.reduction.plugin.standard.cards.tools
 
-import com.mindtravel.reduction.core.tool.deliverySnapshot
+import com.mindtravel.reduction.runtime.loading.tool.deliverySnapshot
 
-import com.mindtravel.reduction.core.tool.CardSnapshot
+import com.mindtravel.reduction.runtime.loading.tool.CardSnapshot
 
-import com.mindtravel.reduction.core.card.CardWriteTarget
+import com.mindtravel.reduction.runtime.api.card.CardWriteTarget
 
-import com.mindtravel.reduction.core.card.CardEffect
+import com.mindtravel.reduction.runtime.api.card.CardEffect
 
-import com.mindtravel.reduction.core.card.CardAction
-import com.mindtravel.reduction.core.tool.PdfSource
+import com.mindtravel.reduction.runtime.api.card.CardAction
+import com.mindtravel.reduction.runtime.loading.tool.PdfSource
 
 
-import com.mindtravel.reduction.card.CardComponents.revision
-import com.mindtravel.reduction.card.CardExportRoutes
-import com.mindtravel.reduction.card.cardTextStyles
+import com.mindtravel.reduction.plugin.standard.cards.format.CardComponents.revision
+import com.mindtravel.reduction.plugin.standard.cards.format.CardExportRoutes
+import com.mindtravel.reduction.plugin.standard.cards.format.cardTextStyles
 
-import com.mindtravel.reduction.personal.lifecycleRevision
-import com.mindtravel.reduction.cards.library.path
-import com.mindtravel.reduction.model.chat.JsonType
+import com.mindtravel.reduction.data.storage.library.lifecycleRevision
+import com.mindtravel.reduction.plugin.standard.cards.path
+import com.mindtravel.reduction.runtime.api.model.JsonType
 
 import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.card.CardTableProblem
-import com.mindtravel.reduction.card.CardComponents
-import com.mindtravel.reduction.model.chat.ChatImage
-import com.mindtravel.reduction.model.chat.ToolParam
-import com.mindtravel.reduction.model.chat.ToolSpec
-import com.mindtravel.reduction.core.card.cardOperation
-import com.mindtravel.reduction.core.card.CardAction.*
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.plugin.standard.cards.format.CardTableProblem
+import com.mindtravel.reduction.plugin.standard.cards.format.CardComponents
+import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.api.card.cardOperation
+import com.mindtravel.reduction.runtime.api.card.CardAction.*
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -46,7 +46,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
 
     companion object {
         fun workspaceDeclaration(): ToolSpec = baseSpec.copy(
-            description = listOf(baseSpec.description, com.mindtravel.reduction.harness.prompts.PromptPack.resource("workflow/personal-card").body)
+            description = listOf(baseSpec.description, com.mindtravel.reduction.plugin.skill.PromptPack.resource("workflow/personal-card").body)
                 .filter(String::isNotBlank).joinToString("\n")
         )
 
@@ -191,8 +191,8 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
             require(libraryEditing)
             val path = requireNotNull(CardRepository.cleanName(name))
             cards.agentEditable(path,creatingDraft=true)
-            val document = com.mindtravel.reduction.card.CardDocument.from(op.getString("create"))
-            val id = commit.edit(cards,path) { cards.create(path,document,id=commit?.creationId ?: com.mindtravel.reduction.runtime.materials.CardId.new()) }
+            val document = com.mindtravel.reduction.plugin.standard.cards.format.CardDocument.from(op.getString("create"))
+            val id = commit.edit(cards,path) { cards.create(path,document,id=commit?.creationId ?: com.mindtravel.reduction.runtime.api.materials.CardId.new()) }
             delivery?.invoke(id.value,cards.deliverySnapshot(id.value))
             return JSONObject().put("status","created").put("id",id.value).put("name",path).toString()
         }
@@ -208,8 +208,8 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
 
     private fun operate(name:String,op:JSONObject,action:CardAction,commit:CardCommit?):String {
         val request = JSONObject().put("card", name)
-        if(action.effect == CardEffect.EDIT)com.mindtravel.reduction.cards.library.WorkflowPromptCards.requireAgentEditable(cards.pathOf(name),creatingDraft=op.has("create"))
-        if(op.has("rename"))com.mindtravel.reduction.cards.library.WorkflowPromptCards.requireAgentEditable(op.getString("rename"))
+        if(action.effect == CardEffect.EDIT)com.mindtravel.reduction.plugin.standard.cards.WorkflowPromptCards.requireAgentEditable(cards.pathOf(name),creatingDraft=op.has("create"))
+        if(op.has("rename"))com.mindtravel.reduction.plugin.standard.cards.WorkflowPromptCards.requireAgentEditable(op.getString("rename"))
         fun scopedFile(path:String):File {
             val source=File(path)
             if(libraryRoot==null)return source
@@ -257,8 +257,8 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
             require(libraryEditing && !cards.isProgramCard(name))
             val target = CardWriteTarget.read(cards,name)
             val current = requireNotNull(target.source)
-            if (revision(current) != op.getString("revision")) throw com.mindtravel.reduction.core.tool.ToolProblem("version_conflict","正文已变化，请重新读取")
-            val document = com.mindtravel.reduction.card.CardDocument.from(op.getString("replace"))
+            if (revision(current) != op.getString("revision")) throw com.mindtravel.reduction.runtime.loading.tool.ToolProblem("version_conflict","正文已变化，请重新读取")
+            val document = com.mindtravel.reduction.plugin.standard.cards.format.CardDocument.from(op.getString("replace"))
             check(commit.save(cards,target,document) == "saved") { "未能保存修改" }
             "已保存"
         }
@@ -283,9 +283,9 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
                     val page = op.opt("page")
                     require(page is Int && page > 0)
                     org.apache.pdfbox.Loader.loadPDF(pdf.file).use { require(page <= it.numberOfPages) { "页码超出原件范围" } }
-                    com.mindtravel.reduction.card.CardAnnotation.pdfComment(source,pdf.reference,page,pdf.label,
+                    com.mindtravel.reduction.plugin.standard.cards.format.CardAnnotation.pdfComment(source,pdf.reference,page,pdf.label,
                         op.getString("comment").trim(),op.optString("quote").trim())
-                } else com.mindtravel.reduction.card.CardAnnotation.comment(source,op)
+                } else com.mindtravel.reduction.plugin.standard.cards.format.CardAnnotation.comment(source,op)
                 check(edited == source || commit.save(cards,target,edited) == "saved") { "卡片保存失败或正文已变化" }
                 "已保存批注"
             }
@@ -294,21 +294,21 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
             } else synchronized(cards) {
                 val target = CardWriteTarget.read(cards,name)
                 val source = requireNotNull(target.content)
-                val edited = com.mindtravel.reduction.card.CardAnnotation.apply(source,op)
+                val edited = com.mindtravel.reduction.plugin.standard.cards.format.CardAnnotation.apply(source,op)
                 check(commit.save(cards,target,edited) == "saved") { "程序生成的卡片只读或正文已变化" }
                 "已保存"
             }
             SHARE -> { require(op.getBoolean("share")); JSONArray("["+fileAction("export","format","html")+"]").getString(0) }
             SOURCE, RENDER -> {
                 val row = cards.resolve(name)
-                val source = row?.document ?: cards.document(name) ?: throw com.mindtravel.reduction.core.tool.ToolProblem("not_found","卡片不存在")
+                val source = row?.document ?: cards.document(name) ?: throw com.mindtravel.reduction.runtime.loading.tool.ToolProblem("not_found","卡片不存在")
                 val revision = revision(source)
                 if (action == SOURCE) {
                     require(op.getBoolean("source"))
                     JSONObject().put("id",name).put("name",row?.path ?: cards.pathOf(name))
                         .put("revision",revision).put("source",source).put("lifecycleRevision",row?.lifecycleRevision()).apply {
                             if (row!=null && (source.contains("<table",ignoreCase=true) || '|' in source)) {
-                                val html=com.mindtravel.reduction.card.CardDocument.from(source)
+                                val html=com.mindtravel.reduction.plugin.standard.cards.format.CardDocument.from(source)
                                 if (html.contains("<table",ignoreCase=true)) {
                                     try {
                                         val directory=blocks.directory(html,row.id.value,row.lifecycleRevision())
@@ -367,7 +367,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
                 if (key == "importMarkdown") {
                     require(file.extension.lowercase() in setOf("md","markdown")) { "需要 Markdown 文件" }
                     val target = CardWriteTarget.read(cards,name,allowCreate=true)
-                    val document = com.mindtravel.reduction.card.CardDocument.from(java.nio.file.Files.newInputStream(file.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS).bufferedReader(Charsets.UTF_8).use { it.readText() })
+                    val document = com.mindtravel.reduction.plugin.standard.cards.format.CardDocument.from(java.nio.file.Files.newInputStream(file.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS).bufferedReader(Charsets.UTF_8).use { it.readText() })
                     val status = commit.save(cards,target,document)
                     check(status == "saved") { "导入失败：$status" }
                     "已导入 CARD"

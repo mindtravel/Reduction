@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.feature.chat.model.tools
+package com.mindtravel.reduction.checks.application.feature.chat.model.tools
 
-import com.mindtravel.reduction.cards.library.tools.SearchCardsTool
+import com.mindtravel.reduction.plugin.standard.cards.tools.SearchCardsTool
 
-import com.mindtravel.reduction.cards.library.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -16,7 +16,7 @@ class SearchCardsToolTest {
     val temporary = TemporaryFolder()
 
     private fun tool(): SearchCardsTool {
-        val cards = com.mindtravel.reduction.feature.chat.data.testCards(temporary.newFolder())
+        val cards = com.mindtravel.reduction.checks.application.feature.chat.data.testCards(temporary.newFolder())
         cards.save("产品/需求·短期", "# 短期\n\n## 输入\n- 输入框直接收图片\n- 验收：发一张照片能说出内容\n\n## 卡片\n- 卡片关键词搜索")
         cards.save("产品/开发排期/紧急项", "先做 Staff 回传图片\n验收要截图")
         cards.save("备忘", "买花\n周末去爬山")

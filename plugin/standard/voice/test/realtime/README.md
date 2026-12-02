@@ -83,7 +83,7 @@ isReady 表示本会话当前允许开始输入；socket open 或 session.create
 ~~~sh
 JAVA_HOME=/home/mindtravel/tools/jdk-17.0.2 ANDROID_HOME=/home/mindtravel/android-sdk \
   bash gradlew --offline :plugin:standard:voice:test \
-  --tests com.mindtravel.reduction.feature.voice.realtime.GptRealtimeSessionContractTest
+  --tests com.mindtravel.reduction.plugin.standard.voice.realtime.GptRealtimeSessionContractTest
 node --test dev/checks/plugin/standard/voice/realtime-assets.test.mjs
 ~~~
 

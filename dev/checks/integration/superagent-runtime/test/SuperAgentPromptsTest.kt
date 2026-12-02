@@ -1,14 +1,35 @@
-package com.mindtravel.reduction.superagent.contract
+package com.mindtravel.reduction.checks.superagentruntime
 
-import com.mindtravel.reduction.data.sqlite.JdbcSqliteDatabase
-import com.mindtravel.reduction.superagent.app.*
-import com.mindtravel.reduction.superagent.core.UserError
-import com.mindtravel.reduction.superagent.policy.*
-import com.mindtravel.reduction.superagent.sources.Localized
+import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DefaultChange
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.PromptConfig
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.PromptConflict
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.PromptOverride
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.PromptVariable
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.PromptVersion
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.RuntimePromptResources
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.RuntimePrompts
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Store
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.autoMergeThreshold
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.builtInBase
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.builtInParts
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.composePrompt
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.composeSkill
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.defaultPrompts
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.policySection
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.preview
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.promptParts
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.transcriptEntry
+import com.mindtravel.reduction.plugin.harness.superagent.core.UserError
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.PolicyConfig
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.PolicyJson
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.Localized
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
-import org.junit.Rule
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
@@ -16,7 +37,7 @@ import java.security.MessageDigest
 import java.util.concurrent.*
 
 class SuperAgentPromptsTest {
-    @get:Rule val folder = TemporaryFolder()
+    @get:org.junit.Rule val folder = TemporaryFolder()
     @Test fun defaultsAndPreviewReadActualStateWithoutCreatingVersions(): Unit = store().use { db ->
         val prompts = prompts(db); val before = snapshot(db)
         assertEquals(0L, prompts.current().revision); assertEquals(defaultPrompts(), prompts.version(0).config)

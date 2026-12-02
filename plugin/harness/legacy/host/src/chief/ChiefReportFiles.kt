@@ -1,5 +1,6 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.plugin.harness.legacy.host.chief
 
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
 import org.json.JSONArray
 import java.io.File
 import java.nio.file.Files

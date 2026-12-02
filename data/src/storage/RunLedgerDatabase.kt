@@ -1,6 +1,9 @@
-package com.mindtravel.reduction.core.journal
+package com.mindtravel.reduction.data.storage
 
-import com.mindtravel.reduction.runtime.storage.*
+import com.mindtravel.reduction.runtime.api.storage.EvidenceWake
+import com.mindtravel.reduction.runtime.api.storage.LedgerConnection
+import com.mindtravel.reduction.runtime.api.storage.RunLedger
+import com.mindtravel.reduction.runtime.api.storage.UserReviewReceipt
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest

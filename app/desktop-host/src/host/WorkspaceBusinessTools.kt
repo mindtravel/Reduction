@@ -1,21 +1,21 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.app.desktop.work.WorkspaceBusinessResources
-import com.mindtravel.reduction.cards.library.tools.CardReadTools
-import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.core.tool.WorkspaceToolCatalog
-import com.mindtravel.reduction.core.tool.WorkspaceToolEffect
-import com.mindtravel.reduction.model.chat.ToolSpec
-import com.mindtravel.reduction.tool.search.WebSearchTool
-import com.mindtravel.reduction.search.research.WorkspaceResearchTools
-import com.mindtravel.reduction.workspace.tools.WorkspaceMaterialTools
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.tool.CompanyToolCatalog
-import com.mindtravel.reduction.core.tool.CompanyToolPlugins
-import com.mindtravel.reduction.core.tool.WorkspaceSearchBinding
+import com.mindtravel.reduction.app.desktophost.work.WorkspaceBusinessResources
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardReadTools
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolCatalog
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolEffect
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.plugin.tool.search.WebSearchTool
+import com.mindtravel.reduction.plugin.tool.search.research.WorkspaceResearchTools
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceMaterialTools
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
+import com.mindtravel.reduction.runtime.loading.tool.CompanyToolPlugins
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceSearchBinding
 import com.mindtravel.reduction.runtime.permissions.WorkspaceOfficeSettings
-import com.mindtravel.reduction.search.github.PublicRepositoryTool
-import com.mindtravel.reduction.tool.calculator.CalculatorTool
+import com.mindtravel.reduction.plugin.tool.search.github.PublicRepositoryTool
+import com.mindtravel.reduction.plugin.tool.calculator.CalculatorTool
 
 /** Business tools supplied by the desktop to any workspace execution engine. */
 internal fun CompanyToolPlugins.registerWorkspaceTools(

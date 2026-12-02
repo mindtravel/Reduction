@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.legacy.core.tools
+package com.mindtravel.reduction.plugin.harness.legacy.core
 
 import org.json.JSONArray
 import org.json.JSONObject

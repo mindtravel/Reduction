@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.hardware.pc
+package com.mindtravel.reduction.runtime.api.pc
 
-import com.mindtravel.reduction.core.ApiException
+import com.mindtravel.reduction.runtime.api.ApiException
 
 data class PcCommandResult(val exitCode: Int, val stdout: String, val stderr: String) {
     init { require(exitCode >= 0) { "A command result needs a confirmed exit status" } }

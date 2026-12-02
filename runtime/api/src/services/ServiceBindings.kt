@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.services
+package com.mindtravel.reduction.runtime.api.services
 
 import java.io.File
 

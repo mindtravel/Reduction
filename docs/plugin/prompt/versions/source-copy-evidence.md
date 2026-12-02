@@ -27,7 +27,7 @@
   `[data-card-copy]`，画面不含控件。
 - 普通块也加复制按钮；复制走 `callBridge('copyText', …)`，不调用保存、锁定或冲突审阅。
 - 复制前删除 `card-private` / `data-card-privacy`；公开视图仍先走
-  `ArticleBuilder.publicSource`（`app/src/main/java/com/mindtravel/reduction/feature/article/ArticleBuilder.kt:59`）。
+  `ArticleBuilder.publicSource`（`app/src/main/java/com/mindtravel/reduction/checks/application/feature/article/ArticleBuilder.kt:59`）。
 - 桌面原件页：页面只接收 `CardSources.read` 返回的文本，生成
   `pre[data-card-source]`，再由共享组件加头、复制和只读属性。
 

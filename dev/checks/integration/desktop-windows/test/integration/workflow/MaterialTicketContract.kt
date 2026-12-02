@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
-import com.mindtravel.reduction.legacy.host.ChiefTickets
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefTickets
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
+import com.mindtravel.reduction.data.storage.JdbcLedger
 
 import java.io.File
 import java.util.UUID
@@ -11,7 +11,7 @@ import org.json.JSONObject
 
 internal fun verifyMaterialTicketReuse(temp: File) {
     val folder = File(temp, "material-tickets").apply { mkdirs() }
-    val store = com.mindtravel.reduction.app.desktop.ChiefTickets(folder)
+    val store = com.mindtravel.reduction.app.desktophost.host.ChiefTickets(folder)
     val ledger = JdbcLedger(File(folder, "tickets.sqlite3"))
     fun submit(intent: String, memo: String, file: String = "source"): String {
         val body = JSONObject().put("project","fixture")

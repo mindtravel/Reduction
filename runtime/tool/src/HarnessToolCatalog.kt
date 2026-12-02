@@ -1,13 +1,13 @@
 package com.mindtravel.reduction.runtime.tool
 
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.harness.loop.HarnessToolResult
-import com.mindtravel.reduction.harness.loop.HarnessTools
-import com.mindtravel.reduction.harness.loop.ToolPresentation
-import com.mindtravel.reduction.model.chat.ToolRequirement
-import com.mindtravel.reduction.model.chat.validateModelCalls
-import com.mindtravel.reduction.model.chat.ToolCall
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
+import com.mindtravel.reduction.runtime.lifecycle.loop.ToolPresentation
+import com.mindtravel.reduction.runtime.api.model.ToolRequirement
+import com.mindtravel.reduction.runtime.api.model.validateModelCalls
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 
 /** Present and dispatch the bound catalog through the model loop without registering a second copy. */
 fun ToolCatalog.asHarnessTools(diagnostic: DiagnosticSpan? = null): HarnessTools = object : HarnessTools {

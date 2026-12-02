@@ -1,12 +1,12 @@
-package com.mindtravel.reduction.hardware.update
+package com.mindtravel.reduction.platform.android.update
 
 import android.content.Context
 import com.mindtravel.reduction.BuildConfig
-import com.mindtravel.reduction.hardware.update.UpdateClient
-import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.diagnostics.Logs
-import com.mindtravel.reduction.core.events.EventSink
-import com.mindtravel.reduction.hardware.update.UpdateManifest
+
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.events.EventSink
+
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream

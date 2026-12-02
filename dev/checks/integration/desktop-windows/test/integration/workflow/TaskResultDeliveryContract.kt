@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
 import java.nio.file.Files
 

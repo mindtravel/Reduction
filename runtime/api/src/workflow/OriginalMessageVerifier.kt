@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.workflow
+package com.mindtravel.reduction.runtime.api.workflow
 
 /** Shared conversation trust boundary, independent of the selected execution harness. */
 class OriginalMessageVerifier(private val host: WorkspaceOriginalAccess) : WorkspaceOriginalAccess {

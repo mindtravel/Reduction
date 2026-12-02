@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app
+package com.mindtravel.reduction.platform.android.app
 
 import android.os.SystemClock
 import android.os.Trace

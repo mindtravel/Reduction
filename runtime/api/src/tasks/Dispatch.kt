@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.harness
+package com.mindtravel.reduction.runtime.api.tasks
 
 /** The immutable delivery that a human or an independent staff member is being asked to review. */
 data class ReviewTarget(

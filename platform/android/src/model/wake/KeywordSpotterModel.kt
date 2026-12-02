@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.model.wake
+package com.mindtravel.reduction.platform.android.model.wake
 
 import android.content.Context
 import com.k2fsa.sherpa.onnx.FeatureConfig
@@ -7,8 +7,8 @@ import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineStream
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
-import com.mindtravel.reduction.diagnostics.Logs
-import com.mindtravel.reduction.model.NativeModels
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.platform.android.model.NativeModels
 
 /**
  * Local keyword spotter: 16 kHz PCM frames in, detected keyword out. [language] picks

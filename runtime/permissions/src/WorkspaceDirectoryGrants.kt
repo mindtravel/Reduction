@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.runtime.permissions
 
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
+
 
 /** Directory grants visible to filesystem tools for one settings snapshot. */
 interface WorkspaceDirectoryGrants {
@@ -22,7 +22,7 @@ interface StaffRunGrants : WorkspaceDirectoryGrants {
 
 /** Settings read by a workspace ticket when building its model and tool requests. */
 interface WorkspaceOfficeSettings : StaffRunGrants {
-    val roleModels: com.mindtravel.reduction.core.model.settings.RoleModels
+    val roleModels: com.mindtravel.reduction.runtime.api.settings.RoleModels
     val webSearchEnabled: Boolean
     val calculatorEnabled: Boolean
 }

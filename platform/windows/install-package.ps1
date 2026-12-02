@@ -75,7 +75,7 @@ function Invoke-LibraryRecovery([string]$Operation, [string]$Folder, $Runtime) {
         if ((Get-FileSha256 (Join-Path $Runtime.Library 'desktop-host.jar')) -cne $identity.desktopHostJarSha256) {
             throw 'The recovery implementation differs from its recorded application package.'
         }
-        $helper = 'com.mindtravel.reduction.app.desktop.LibraryRecovery'
+        $helper = 'com.mindtravel.reduction.app.desktophost.host.LibraryRecovery'
     }
     & $Runtime.Java -cp "$($Runtime.Library)\*" $helper $Operation $database $Folder $Runtime.Session
     if ($LASTEXITCODE -ne 0) { throw "Personal library $Operation failed; existing recovery data was retained." }
@@ -102,7 +102,7 @@ function Invoke-SettingsConversion([string]$Operation, [string]$Folder, $Candida
     if ($Operation -eq 'rollback' -and ![IO.File]::Exists((Join-Path $Folder 'settings-conversion.json'))) { return }
     $identity = Read-ReleaseManifest (Split-Path -Parent $Candidate.Library)
     Assert-ReleaseIdentity $Candidate.Identity $identity
-    $migration = if ($identity.desktopHostJarSha256) { 'com.mindtravel.reduction.app.desktop.DesktopSettingsMigration' } else { 'com.mindtravel.reduction.desktop.DesktopSettingsMigration' }
+    $migration = if ($identity.desktopHostJarSha256) { 'com.mindtravel.reduction.app.desktophost.host.DesktopSettingsMigration' } else { 'com.mindtravel.reduction.desktop.DesktopSettingsMigration' }
     & $Candidate.Java -cp "$($Candidate.Library)\*" $migration $Operation $configDir $Candidate.DataDir $Folder
     if ($LASTEXITCODE -ne 0) { throw "Device settings $Operation failed. See the activation recovery receipt." }
 }

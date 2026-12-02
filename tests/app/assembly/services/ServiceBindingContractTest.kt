@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.services.contract
+package com.mindtravel.reduction.app.assembly.services
 
 import org.junit.After
 import org.junit.Assert.*

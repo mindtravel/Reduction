@@ -1,10 +1,11 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.plugin.model.adapters.search
 
-import com.mindtravel.reduction.model.adapters.chat.DeepSeekSearchApi
+import com.mindtravel.reduction.runtime.api.model.SearchResult
+import com.mindtravel.reduction.plugin.model.adapters.chat.DeepSeekSearchApi
 
-import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.core.HttpStatusException
-import com.mindtravel.reduction.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.runtime.api.HttpStatusException
+import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
 import com.sun.net.httpserver.HttpServer
 import okhttp3.OkHttpClient
 import org.json.JSONObject

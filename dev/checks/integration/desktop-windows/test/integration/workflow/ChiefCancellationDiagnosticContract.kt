@@ -1,18 +1,18 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
-import com.mindtravel.reduction.logging.adapter.span
+import com.mindtravel.reduction.logging.runtimeadapter.span
 
 import com.mindtravel.reduction.runtime.workspace.objects
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.legacy.host.ChiefNotificationTarget
-import com.mindtravel.reduction.legacy.host.WorkspaceActor
-import com.mindtravel.reduction.legacy.host.ChiefTickets
-import com.mindtravel.reduction.legacy.host.ChiefOffice
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefNotificationTarget
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.WorkspaceActor
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefTickets
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefOffice
+
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal fun verifyChiefCancellationDiagnostics(temp: File) {
     val root=File(temp,"chief-cancellation-diagnostics").apply { mkdirs() }
     DiagnosticLog(File(root,"diagnostics"),"chief-cancellation-contract").use { log ->
-        val store=com.mindtravel.reduction.app.desktop.ChiefTickets(File(root,"office"),diagnostics={log})
+        val store=com.mindtravel.reduction.app.desktophost.host.ChiefTickets(File(root,"office"),diagnostics={log})
         fun submit(label:String):Pair<String,String> {
             val trace=UUID.randomUUID().toString()
             val ticket=store.submit(trace,label,JSONObject().put("project","fixture").put("root",root.canonicalPath)

@@ -2,9 +2,9 @@ package com.mindtravel.reduction.platform.windows
 
 import com.mindtravel.reduction.runtime.platform.MicrophoneInput
 
-import com.mindtravel.reduction.runtime.desktop.*
+import com.mindtravel.reduction.runtime.api.desktop.CaptureFailure
 
-import com.mindtravel.reduction.runtime.io.installFrom
+import com.mindtravel.reduction.runtime.api.io.installFrom
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

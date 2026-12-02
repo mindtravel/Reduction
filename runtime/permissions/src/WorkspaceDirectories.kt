@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.runtime.permissions
 
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
+
 import org.json.JSONArray
 import java.util.Locale
 

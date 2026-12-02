@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.ui.bridge
+package com.mindtravel.reduction.platform.android.ui.bridge
 
 import com.mindtravel.reduction.logging.audit.PersonalLog
-import com.mindtravel.reduction.feature.voice.RecordingController
-import com.mindtravel.reduction.standard.voice.SpeechController
-import com.mindtravel.reduction.feature.voice.VoiceRuntime
+import com.mindtravel.reduction.platform.android.voice.RecordingController
+import com.mindtravel.reduction.plugin.standard.voice.SpeechController
+import com.mindtravel.reduction.platform.android.voice.VoiceRuntime
 
 class VoiceBridge(
     private val recording: RecordingController,

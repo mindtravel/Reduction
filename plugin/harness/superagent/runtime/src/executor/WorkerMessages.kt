@@ -1,11 +1,20 @@
 /* Port of pinned SuperAgent executor/dsh.ts message/execution helpers. MIT; see bundled license. */
-package com.mindtravel.reduction.superagent.executor
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.executor
 
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.core.HttpStatusException
-import com.mindtravel.reduction.core.NetworkException
-import com.mindtravel.reduction.superagent.app.collapseJsWhitespace
-import com.mindtravel.reduction.superagent.policy.SuperAgentSettings
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.core.Execution
+import com.mindtravel.reduction.plugin.harness.superagent.core.Mandate
+import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
+import com.mindtravel.reduction.plugin.harness.superagent.core.Outcome
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.TicketInput
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.jsonText
+import com.mindtravel.reduction.plugin.harness.superagent.core.threadKey
+import com.mindtravel.reduction.runtime.api.HttpStatusException
+import com.mindtravel.reduction.runtime.api.NetworkException
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.collapseJsWhitespace
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
 import org.json.JSONObject
 import java.io.File
 

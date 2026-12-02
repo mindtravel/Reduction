@@ -1,20 +1,24 @@
-package com.mindtravel.reduction.standard.chat.history
+package com.mindtravel.reduction.plugin.standard.chat.history
 
-import com.mindtravel.reduction.runtime.materials.AttachmentRef
-import com.mindtravel.reduction.runtime.materials.AttachmentId
+import com.mindtravel.reduction.plugin.standard.chat.context.ContextCheckpoint
+import com.mindtravel.reduction.runtime.api.materials.AttachmentRef
+import com.mindtravel.reduction.runtime.api.materials.AttachmentId
 
 import androidx.annotation.CheckResult
 import com.mindtravel.reduction.logging.audit.PersonalLog
-import com.mindtravel.reduction.core.workflow.ChiefAttachment
-import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
-import com.mindtravel.reduction.personal.*
+import com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment
+import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.data.storage.library.MessageId
+import com.mindtravel.reduction.data.storage.library.PersonalMessage
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.storage.library.PersonalTransaction
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
 /** User-visible messages live in the personal library. Routing and retry data stay device-local. */
 class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
-    private val diagnosticsProvider: () -> com.mindtravel.reduction.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.diagnostics.DiagnosticLog.current }) {
+    private val diagnosticsProvider: () -> com.mindtravel.reduction.logging.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current }) {
     enum class SaveResult { SAVED, FAILED }
     enum class VoiceSaveResult { SAVED, ALREADY_SAVED, CONFLICT, CLEARED, FAILED }
     data class VoiceSubmission(val id: String, val signature: String) {
@@ -53,7 +57,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
         }
         internal val lineId get() = "chief-result-" + deliveryId
         internal val receiptKey get() = "history.workspace.delivery.v1." +
-            com.mindtravel.reduction.model.chat.DiagnosticMaterials.digest(JSONArray(listOf(deliveryId, recipientSource)).toString())
+            com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.digest(JSONArray(listOf(deliveryId, recipientSource)).toString())
         internal fun matches(value: JSONObject, currentLibrary: String): Boolean =
             value.optString("libraryId") == currentLibrary &&
                 value.optString("originMessageId") == originMessageId && value.optLong("originAt", -1) == originAt &&
@@ -87,7 +91,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
         for (event in events) {
             val id = event.getString("eventId")
             val previous = meta("diagnostics.receipt.v2." + id)?.let(::JSONObject)
-            check(previous == null || com.mindtravel.reduction.diagnostics.DiagnosticLog.samePreparedFacts(previous,event)) { "Conflicting diagnostic transaction identity" }
+            check(previous == null || com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.samePreparedFacts(previous,event)) { "Conflicting diagnostic transaction identity" }
             if (!pending.has(id)) pending.put(id, JSONObject().put("sequence", ++sequence).put("event", event))
             // This receipt is committed with the history, and survives successful outbox delivery.
             setMeta("diagnostics.receipt.v2." + id, event.toString())
@@ -106,7 +110,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
         meta("diagnostics.message.v2." + messageId)?.let(::JSONObject)
     }
 
-    fun drainDiagnostics(log: com.mindtravel.reduction.diagnostics.DiagnosticLog? = diagnosticsProvider()): Int {
+    fun drainDiagnostics(log: com.mindtravel.reduction.logging.diagnostics.DiagnosticLog? = diagnosticsProvider()): Int {
         if (log == null) return 0
         return try {
             val pending = store.transaction { JSONObject(meta(DIAGNOSTIC_OUTBOX) ?: "{}") }
@@ -118,7 +122,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                 store.transaction {
                     val current = JSONObject(meta(DIAGNOSTIC_OUTBOX) ?: "{}")
                     val currentEvent = current.optJSONObject(id)?.optJSONObject("event")
-                    if (currentEvent != null && com.mindtravel.reduction.diagnostics.DiagnosticLog.samePreparedFacts(currentEvent,event)) {
+                    if (currentEvent != null && com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.samePreparedFacts(currentEvent,event)) {
                         current.remove(id)
                         setMeta(DIAGNOSTIC_OUTBOX, current.takeIf { it.length() > 0 }?.toString())
                     }
@@ -158,11 +162,11 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
         val record = request.optJSONObject("record")
         var verified = saved != null && saved.optString("eventType") == request.optString("eventType") &&
             !expected.isNullOrBlank() && saved.optJSONObject("dataRef")?.optString("sha256") == expected &&
-            record != null && com.mindtravel.reduction.diagnostics.DiagnosticLog.sameCommittedFacts(saved,record)
+            record != null && com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.sameCommittedFacts(saved,record)
         if (verified && request.optString("eventType") == "notification.closed") {
             val refs = request.getJSONObject("businessRefs")
             val data = request.getJSONObject("data")
-            val key = "diagnostics.notification.closed.v2." + com.mindtravel.reduction.model.chat.DiagnosticMaterials.digest(
+            val key = "diagnostics.notification.closed.v2." + com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.digest(
                 JSONArray(listOf(refs.getString("deliveryId"), refs.optString("recipientSource").takeIf(String::isNotBlank))).toString())
             val receipt = meta(key)?.let(::JSONObject)
             val events = receipt?.optJSONArray("eventIds")
@@ -203,7 +207,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
             val identity = DeliveryIdentity(deliveryId, originMessageId, originAt, targetSource, recipientSource, expectedLibraryId)
             val saved = meta(identity.receiptKey)?.let(::JSONObject)
             if (saved != null && !identity.matches(saved, libraryId.value)) return@transaction false
-            val key = "diagnostics.notification.closed.v2." + com.mindtravel.reduction.model.chat.DiagnosticMaterials.digest(
+            val key = "diagnostics.notification.closed.v2." + com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.digest(
                 JSONArray(listOf(deliveryId, recipientSource)).toString())
             val prior = meta(key)?.let(::JSONObject)
             if (prior != null) return@transaction prior.getString("originMessageId") == originMessageId && prior.getLong("originAt") == originAt &&
@@ -233,7 +237,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
         if (expectedLibraryId != null && expectedLibraryId != currentLibrary) return@transaction null
         val header = JSONObject(meta("history.header") ?: "{}")
         val closedKey = "diagnostics.notification.closed.v2." +
-            com.mindtravel.reduction.model.chat.DiagnosticMaterials.digest(JSONArray(listOf(deliveryId, recipientSource)).toString())
+            com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.digest(JSONArray(listOf(deliveryId, recipientSource)).toString())
         val closed = meta(closedKey)?.let(::JSONObject)
         if (closed != null && identity.matches(closed, currentLibrary) &&
             closed.getLong("clearedAt") >= originAt && header.optLong("clearedAt") >= closed.getLong("clearedAt"))
@@ -331,7 +335,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
         check(saved.role == "user" && saved.at == at) { "原消息身份已变化" }
         ChiefDispatchOrigin(messageId, at, saved.attachments.map {
             ChiefAttachment(it.id.value, it.filename, it.mediaType, it.content.value)
-        },libraryId=libraryId.value,conversationId=com.mindtravel.reduction.core.workflow.ASSISTANT_MAIN_CONVERSATION)
+        },libraryId=libraryId.value,conversationId=com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION)
     }
 
     /** Models see file identities; workspace agents read the originals through their own tools. */
@@ -352,7 +356,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                     val content = row.getString("content")
                     val cached = digestCache[id]
                     val digest = if (cached != null && cached.first == content) cached.second else
-                        com.mindtravel.reduction.model.chat.DiagnosticMaterials.digest(content).also {
+                        com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.digest(content).also {
                             if (digestCache.size > 512) digestCache.clear()
                             digestCache[id] = content to it
                         }

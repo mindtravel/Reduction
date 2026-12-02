@@ -1,16 +1,17 @@
-package com.mindtravel.reduction.workspace.tools
+package com.mindtravel.reduction.plugin.tool.workspace.cards
 
-import com.mindtravel.reduction.core.tool.ToolExecution
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceCardCommand
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import org.json.JSONObject
 
 /** CLI arguments name business resources. Only the current node can supply the dispatcher. */
-internal class ReductionCardCli(private val call: (JSONObject, com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan?) -> ToolExecution) : WorkspaceCardCommand {
+internal class ReductionCardCli(private val call: (JSONObject, com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?) -> ToolExecution) : WorkspaceCardCommand {
     private data class Source(val id: String, val path: String, val bodyRevision: String, val lifecycleRevision: String)
     private val observed = HashMap<String, Source>()
 
     override fun beginNode() = observed.clear()
 
-    override fun execute(frame: JSONObject, diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan?): ToolExecution {
+    override fun execute(frame: JSONObject, diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?): ToolExecution {
         require(frame.keySet().all { it == "argv" || it == "input" })
         val argv = frame.getJSONArray("argv")
         require(argv.length() in 3..5)

@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.model.routing
+package com.mindtravel.reduction.plugin.model.routing
 
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
@@ -6,12 +6,18 @@ import com.mindtravel.reduction.runtime.chat.model.ModelSessionGateway
 import com.mindtravel.reduction.runtime.chat.model.openModelSession
 import com.mindtravel.reduction.runtime.chat.model.streamBound
 
-import com.mindtravel.reduction.model.chat.*
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelContinuation
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.ModelPlan
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.ModelStreamingTransport
+import com.mindtravel.reduction.runtime.api.model.ModelTransport
 
-import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.model.settings.ModelPlugins
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 
 /** Select the role’s model plugin while the caller owns the conversation and tool loop. */
 class RoutingChatGateway(adapters: Map<String, ChatGateway>) : ModelSessionGateway {
@@ -29,7 +35,7 @@ class RoutingChatGateway(adapters: Map<String, ChatGateway>) : ModelSessionGatew
             override fun stream(input: ModelInput, emit: (ChatStreamEvent) -> Unit) {
                 val epoch = ModelPlugins.observedPackageEpoch(request.modelPlugin)
                 val observed = epoch?.let { com.mindtravel.reduction.runtime.loading.settings.PluginDiagnostics.runtime(
-                    com.mindtravel.reduction.diagnostics.DiagnosticLog.current, request.modelPlugin, it, "model_adapter_invocation",
+                    com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current, request.modelPlugin, it, "model_adapter_invocation",
                     parent = input.diagnostic, scope = "model_adapter_invocation") }
                 try {
                 verify()
@@ -70,8 +76,8 @@ class RoutingChatGateway(adapters: Map<String, ChatGateway>) : ModelSessionGatew
 private class ChatCompletionsModelPlugin(private val defaultGateway: ChatGateway) : ModelSessionGateway {
     override fun openModelSession(request: ChatRequest): ModelSession {
         val gateway = if (request.modelPlugin == "deepseek" &&
-            request.apiBase == com.mindtravel.reduction.model.adapters.DeepSeekHttp.DEFAULT_BASE_URL) defaultGateway
-        else DeepSeekChatGateway(com.mindtravel.reduction.model.adapters.DeepSeekHttp(baseUrl = request.apiBase, optionalKey = true, log = com.mindtravel.reduction.diagnostics.Logs::add))
+            request.apiBase == com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp.DEFAULT_BASE_URL) defaultGateway
+        else DeepSeekChatGateway(com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp(baseUrl = request.apiBase, optionalKey = true, log = com.mindtravel.reduction.logging.diagnostics.Logs::add))
         return gateway.openModelSession(request)
     }
     override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = streamBound(request, onEvent)

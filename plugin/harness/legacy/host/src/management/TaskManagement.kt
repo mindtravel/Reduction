@@ -1,5 +1,6 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.plugin.harness.legacy.host.management
 
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
 import com.mindtravel.reduction.runtime.workspace.objects
 
 

@@ -174,9 +174,9 @@ node --test dev/checks/integration/module-boundaries.test.mjs dev/checks/integra
 
 # WSL/JDK 环境遵循仓库配置，不能直接使用机器默认 Java 25
 source dev/build/env.sh
-bash gradlew :app:assembly:test --tests com.mindtravel.reduction.toolaccess.ToolAccessCoreRegressionTest
-bash gradlew :data:test --tests com.mindtravel.reduction.personal.PersonalMergeLawsTest
-bash gradlew :runtime:api:test --tests com.mindtravel.reduction.core.CancelSignalTest
+bash gradlew :app:assembly:test --tests com.mindtravel.reduction.app.assembly.toolaccess.ToolAccessCoreRegressionTest
+bash gradlew :data:test --tests com.mindtravel.reduction.data.personal.PersonalMergeLawsTest
+bash gradlew :runtime:api:test --tests com.mindtravel.reduction.runtime.api.CancelSignalTest
 ```
 
 建议新增的薄选择入口支持 owner、layer、scenario、seed/replay 和 evidence-directory：它只解析元数据并调用上述原生任务，不复制执行器。层级为 pure → module → integration → packaged/device；改动选择必须沿构建依赖闭包包含调用方和 support 消费者，不能简单按文件目录匹配。路径无法归属时扩大范围并说明，不静默漏跑。完整发布仍必须运行既有 `verifyRelease` 与同包验收。

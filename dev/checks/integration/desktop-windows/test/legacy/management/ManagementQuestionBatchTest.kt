@@ -1,5 +1,6 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.checks.desktopwindows.legacy.management
 
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
 import com.mindtravel.reduction.runtime.workspace.objects
 
 import org.json.JSONArray

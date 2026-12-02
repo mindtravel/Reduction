@@ -1,5 +1,9 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.plugin.harness.legacy.host.chief
 
+import com.mindtravel.reduction.plugin.harness.legacy.host.management.TaskManagementTools
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDeliveries
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.TicketContext
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.runtime.chat.model.ToolLifetime
@@ -9,8 +13,21 @@ import com.mindtravel.reduction.runtime.workspace.objects
 
 
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.model.chat.*
-import com.mindtravel.reduction.harness.loop.*
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials
+import com.mindtravel.reduction.runtime.api.model.JsonType
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessHooks
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessPolicy
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessRetryPolicy
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
+import com.mindtravel.reduction.runtime.lifecycle.loop.ModelLoop
+import com.mindtravel.reduction.runtime.lifecycle.loop.ToolPresentation
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -125,7 +142,7 @@ internal object ChiefResponseTools {
                     val result = management.executeWithOutcome(call.name, call.arguments, call.id, executionId,
                         parentDiagnostic = base.diagnostic, modelRequestId = requestId)
                     return HarnessToolResult(result.text,
-                        result.status == com.mindtravel.reduction.core.tool.ToolExecution.Status.SUCCEEDED, result.errorCode)
+                        result.status == com.mindtravel.reduction.runtime.loading.tool.ToolExecution.Status.SUCCEEDED, result.errorCode)
                 }
                 if (queryBatch || (readBatch && call.name == output.name))
                     return HarnessToolResult(receipt("deferred",
@@ -206,7 +223,7 @@ internal object ChiefResponseTools {
             throw ChiefSubmissionException("主管在同一轮提交了多份不同的结果，需要合并为一份")
         val submission = submissions.first()
         try { validateSubmission(submission) }
-        catch (e: com.mindtravel.reduction.core.tool.ToolProblem) {
+        catch (e: com.mindtravel.reduction.runtime.loading.tool.ToolProblem) {
             if (e.code != "permission") throw e
             throw ChiefSubmissionException(e.message ?: "计划中的交付动作超出工作区权限", e)
         }

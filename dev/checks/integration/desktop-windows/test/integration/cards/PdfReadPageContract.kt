@@ -1,24 +1,25 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.cards
 
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
 import com.mindtravel.reduction.runtime.workspace.PaperOriginal
 
-import com.mindtravel.reduction.cards.testing.testCards
+import com.mindtravel.reduction.plugin.standard.cards.testCards
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSourcePages
 import com.mindtravel.reduction.runtime.workspace.objects
 
-import com.mindtravel.reduction.card.tools.workspace.CardFiles
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
 
-import com.mindtravel.reduction.workspace.tools.*
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceReadTool
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceTools
 
-import com.mindtravel.reduction.card.tools.CardTool
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardTool
 
-import com.mindtravel.reduction.search.research.WorkspaceResearchTools
-import com.mindtravel.reduction.legacy.host.ChiefNetworkRetry
+import com.mindtravel.reduction.plugin.tool.search.research.WorkspaceResearchTools
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefNetworkRetry
 
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.cards.library.CardRepository
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import org.apache.pdfbox.pdmodel.*
 import org.apache.pdfbox.pdmodel.font.PDType1Font
@@ -53,7 +54,7 @@ internal fun verifyPdfReading(root:File) {
     val cache = File(temp,"page-tool-paper").apply { mkdirs() }
     file.copyTo(File(cache,"original.pdf"))
     val ticket = JSONObject().put("id","fixture").put("goal","inspect a figure").put("arxivId",paperId)
-    val signal = com.mindtravel.reduction.core.CancelSignal()
+    val signal = com.mindtravel.reduction.runtime.api.CancelSignal()
     var enabled = true
     val research = WorkspaceTools("fixture") {}
     val researchTools = WorkspaceResearchTools({ ticket }, { save -> save(ticket); ticket }, cache, signal,

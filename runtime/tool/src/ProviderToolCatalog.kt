@@ -1,11 +1,11 @@
 package com.mindtravel.reduction.runtime.tool
 
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.core.tool.WorkspaceToolAuthority
-import com.mindtravel.reduction.model.chat.ToolCall
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolAuthority
+import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import org.json.JSONObject
 
 /** One catalog executes the installed providers; its registration order also defines its stable model declaration order. */

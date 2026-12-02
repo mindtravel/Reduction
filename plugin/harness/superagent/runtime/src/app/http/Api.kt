@@ -1,11 +1,19 @@
 /* Native transport boundary for pinned SuperAgent app/api.ts and http.ts. */
-package com.mindtravel.reduction.superagent.app.http
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.app.http
 
-import com.mindtravel.reduction.superagent.app.*
-import com.mindtravel.reduction.superagent.app.views.*
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.infra.Health
-import com.mindtravel.reduction.superagent.policy.PolicyJson
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.PromptVariable
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.RuntimePrompts
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.RuntimeSettings
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SettingsInvocation
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.SetupState
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.ViewHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.wire
+import com.mindtravel.reduction.plugin.harness.superagent.core.EngineForPeople
+import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.jsonText
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.Health
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.PolicyJson
 import java.util.concurrent.CompletionStage
 import org.json.JSONObject
 

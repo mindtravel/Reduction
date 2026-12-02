@@ -1,13 +1,13 @@
-package com.mindtravel.reduction.tool.search
+package com.mindtravel.reduction.plugin.tool.search
 
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.WorkspaceSearchBinding
-import com.mindtravel.reduction.core.stringOrNull
-import com.mindtravel.reduction.model.chat.SearchGateway
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceSearchBinding
+import com.mindtravel.reduction.runtime.api.stringOrNull
+import com.mindtravel.reduction.runtime.api.model.SearchGateway
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 
-class WebSearchTool(private val search: (String)->List<com.mindtravel.reduction.search.SearchResult>) : ChatTool {
+class WebSearchTool(private val search: (String)->List<com.mindtravel.reduction.runtime.api.search.SearchResult>) : ChatTool {
     constructor(searchApi: SearchGateway, apiKey: String) : this({query->searchApi.search(apiKey,query)})
     override val spec = ToolSpec(
         name = "web_search",
@@ -20,11 +20,11 @@ class WebSearchTool(private val search: (String)->List<com.mindtravel.reduction.
         "搜索：" + JSONObject(argumentsJson).stringOrNull("query").orEmpty().trim()
 
     override fun execute(argumentsJson: String) = executeWithOutcome(argumentsJson).text
-    override fun executeWithOutcome(argumentsJson: String): com.mindtravel.reduction.core.tool.ToolExecution {
+    override fun executeWithOutcome(argumentsJson: String): com.mindtravel.reduction.runtime.loading.tool.ToolExecution {
         val query = JSONObject(argumentsJson).stringOrNull("query")?.trim().orEmpty()
         require(query.isNotBlank()) { "query 为空" }
         val results = search(query)
-        if (results.isEmpty()) return com.mindtravel.reduction.core.tool.ToolExecution("没有找到相关结果", errorCode = "no_results")
+        if (results.isEmpty()) return com.mindtravel.reduction.runtime.loading.tool.ToolExecution("没有找到相关结果", errorCode = "no_results")
         val text = buildString {
             appendLine("网页搜索摘要")
             results.forEachIndexed { index, item ->
@@ -34,7 +34,7 @@ class WebSearchTool(private val search: (String)->List<com.mindtravel.reduction.
                 appendLine()
             }
         }.trimEnd()
-        return com.mindtravel.reduction.core.tool.ToolExecution(text, receipts = results.map { com.mindtravel.reduction.core.tool.ToolReceipt("search",it.url) })
+        return com.mindtravel.reduction.runtime.loading.tool.ToolExecution(text, receipts = results.map { com.mindtravel.reduction.runtime.loading.tool.ToolReceipt("search",it.url) })
     }
 }
 

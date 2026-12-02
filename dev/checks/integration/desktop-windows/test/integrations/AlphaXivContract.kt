@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integrations
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.search.research.AlphaXivResearch
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.plugin.tool.search.research.AlphaXivResearch
 import com.sun.net.httpserver.HttpServer
 import org.json.JSONArray
 import org.json.JSONObject

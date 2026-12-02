@@ -1,12 +1,19 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.plugin.harness.legacy.host.workspace
 
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticRecorder
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefTickets
+import com.mindtravel.reduction.plugin.harness.legacy.host.management.ManagementJournal
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticRecorder
 
-import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.permissions.WorkspaceOfficeSettings
-import com.mindtravel.reduction.core.tool.*
-import com.mindtravel.reduction.core.workflow.WorkspaceFilePolicy
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.runtime.loading.tool.PdfSource
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardAuthorization
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardPlan
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceShellTool
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceFilePolicy
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 import org.json.JSONObject
 import java.io.File
@@ -16,7 +23,7 @@ interface LegacyWorkspaceServices {
     fun ticketStore(directory: File, topics: TicketTopics, artifacts: (JSONObject) -> WorkspaceArtifactAccess?): ChiefTickets
     fun journal(directory: File): ManagementJournal
     fun context(previewSize: Int, pages: com.mindtravel.reduction.runtime.workspace.WorkspaceSourcePages? = null): TicketContext
-    fun publishPaper(library: com.mindtravel.reduction.core.tool.WorkspaceCardLibrary, identifier: String, file: java.nio.file.Path, sha256: String): String
+    fun publishPaper(library: com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardLibrary, identifier: String, file: java.nio.file.Path, sha256: String): String
     fun promptBody(id: String): String
     fun promptSource(id: String): String
     val diagnostics: DiagnosticRecorder?
@@ -42,7 +49,7 @@ class TicketToolResources(
     val ticket: JSONObject,
     val current: () -> JSONObject,
     val save: ((JSONObject) -> Unit) -> JSONObject,
-    val retry: com.mindtravel.reduction.core.ToolOperationRetry,
+    val retry: com.mindtravel.reduction.runtime.api.ToolOperationRetry,
     val scope: () -> String,
     val paperEnabled: () -> Boolean,
     val discoveryEnabled: () -> Boolean,

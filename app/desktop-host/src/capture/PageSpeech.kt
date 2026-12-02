@@ -1,20 +1,21 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.capture
 
-import com.mindtravel.reduction.core.audio.SpeechOutput
+import com.mindtravel.reduction.app.desktophost.http.PageLink
+import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 class PageSpeech(private val page: PageLink, private val onMain: (() -> Unit) -> Unit) : SpeechOutput,
-    com.mindtravel.reduction.runtime.audio.SpeechPlaybackFacts {
+    com.mindtravel.reduction.runtime.api.audio.SpeechPlaybackFacts {
     private val sessions = AtomicLong()
     private val ending = ConcurrentHashMap<Long, () -> Unit>()
-    private val playbackObservers = ConcurrentHashMap<Long, (com.mindtravel.reduction.runtime.audio.SpeechPlaybackFact) -> Unit>()
+    private val playbackObservers = ConcurrentHashMap<Long, (com.mindtravel.reduction.runtime.api.audio.SpeechPlaybackFact) -> Unit>()
     private val playbackSourceCounts = ConcurrentHashMap<Long, Int>()
     val playbackGeneration: String = java.util.UUID.randomUUID().toString()
     private val playbackReceipts = ConcurrentHashMap<Long, String>()
 
-    override fun observePlayback(token: Long, observer: (com.mindtravel.reduction.runtime.audio.SpeechPlaybackFact) -> Unit) {
+    override fun observePlayback(token: Long, observer: (com.mindtravel.reduction.runtime.api.audio.SpeechPlaybackFact) -> Unit) {
         if (token > 0 && token <= sessions.get()) playbackObservers[token] = observer
     }
 
@@ -38,7 +39,7 @@ class PageSpeech(private val page: PageLink, private val onMain: (() -> Unit) ->
         if (!playbackObservers.remove(session, observer)) return false
         playbackSourceCounts.remove(session)
         playbackReceipts[session] = signature
-        observer(com.mindtravel.reduction.runtime.audio.SpeechPlaybackFact(kind, true, JSONObject(value.toString())
+        observer(com.mindtravel.reduction.runtime.api.audio.SpeechPlaybackFact(kind, true, JSONObject(value.toString())
             .put("boundary", "browser_audio_resource")))
         return true
     }
@@ -78,7 +79,7 @@ class PageSpeech(private val page: PageLink, private val onMain: (() -> Unit) ->
 
     @Synchronized override fun stop() {
         if (current != 0L) {
-            playbackObservers[current]?.invoke(com.mindtravel.reduction.runtime.audio.SpeechPlaybackFact("stopped", false,
+            playbackObservers[current]?.invoke(com.mindtravel.reduction.runtime.api.audio.SpeechPlaybackFact("stopped", false,
                 JSONObject().put("session", current).put("observation", "stop_requested")))
             ending.remove(current)
             page.audioStop(current, playbackGeneration)
@@ -95,7 +96,7 @@ class PageSpeech(private val page: PageLink, private val onMain: (() -> Unit) ->
     /** The page has played everything of [session]. */
     fun played(session: Long) {
         val done = ending.remove(session) ?: return
-        playbackObservers[session]?.invoke(com.mindtravel.reduction.runtime.audio.SpeechPlaybackFact("completed", false,
+        playbackObservers[session]?.invoke(com.mindtravel.reduction.runtime.api.audio.SpeechPlaybackFact("completed", false,
             JSONObject().put("session", session).put("observation", "legacy_page_duration_timer")))
         onMain {
             synchronized(this) {

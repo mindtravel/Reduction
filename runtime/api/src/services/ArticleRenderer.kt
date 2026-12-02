@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.services
+package com.mindtravel.reduction.runtime.api.services
 
-import com.mindtravel.reduction.model.chat.ChatImage
+import com.mindtravel.reduction.runtime.api.model.ChatImage
 
 data class ArticleRenderOutput(val text: String, val images: List<ChatImage>)
 

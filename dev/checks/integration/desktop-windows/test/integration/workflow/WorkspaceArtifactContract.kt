@@ -1,26 +1,26 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 
-import com.mindtravel.reduction.card.tools.workspace.WorkspaceCardPolicy
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceCardPolicy
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.core.tool.CardSnapshot
-import com.mindtravel.reduction.card.tools.CardSources
 
-import com.mindtravel.reduction.legacy.host.WorkspaceArtifactAccess
-import com.mindtravel.reduction.legacy.host.StaffDeliveries
-import com.mindtravel.reduction.legacy.host.CardDeliveries
+import com.mindtravel.reduction.runtime.loading.tool.CardSnapshot
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.runtime.permissions.grants.WorkspaceGrant
-import com.mindtravel.reduction.runtime.materials.AttachmentId
-import com.mindtravel.reduction.runtime.materials.AttachmentRef
-import com.mindtravel.reduction.runtime.materials.BlobHash
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.WorkspaceArtifactAccess
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDeliveries
+import com.mindtravel.reduction.plugin.harness.legacy.host.cards.CardDeliveries
+
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
+import com.mindtravel.reduction.runtime.api.materials.AttachmentId
+import com.mindtravel.reduction.runtime.api.materials.AttachmentRef
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream

@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.feature.chat.data
+package com.mindtravel.reduction.checks.application.feature.chat.data
 
-import com.mindtravel.reduction.cards.library.WorkflowPromptCards
-import com.mindtravel.reduction.cards.library.path
+import com.mindtravel.reduction.plugin.standard.cards.WorkflowPromptCards
+import com.mindtravel.reduction.plugin.standard.cards.path
 
-import com.mindtravel.reduction.harness.prompts.PromptSources
-import com.mindtravel.reduction.harness.prompts.PromptPack
+import com.mindtravel.reduction.plugin.skill.PromptSources
+import com.mindtravel.reduction.plugin.skill.PromptPack
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule

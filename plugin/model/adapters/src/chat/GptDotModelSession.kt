@@ -1,17 +1,17 @@
-package com.mindtravel.reduction.model.adapters.chat
+package com.mindtravel.reduction.plugin.model.adapters.chat
 
-import com.mindtravel.reduction.model.chat.ModelBinding
-import com.mindtravel.reduction.model.chat.ModelFailure
-import com.mindtravel.reduction.model.chat.ModelFailureKind
-import com.mindtravel.reduction.model.chat.ModelInput
-import com.mindtravel.reduction.model.chat.ModelPlan
-import com.mindtravel.reduction.model.chat.ModelPluginOptions
-import com.mindtravel.reduction.model.chat.ModelStreamingTransport
-import com.mindtravel.reduction.model.chat.ModelTransport
-import com.mindtravel.reduction.model.chat.ModelTransportResponse
+import com.mindtravel.reduction.runtime.api.model.ModelBinding
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.ModelPlan
+import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
+import com.mindtravel.reduction.runtime.api.model.ModelStreamingTransport
+import com.mindtravel.reduction.runtime.api.model.ModelTransport
+import com.mindtravel.reduction.runtime.api.model.ModelTransportResponse
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import org.json.JSONArray
 import org.json.JSONObject
 

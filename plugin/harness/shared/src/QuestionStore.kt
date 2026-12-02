@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.harness.tasks
+package com.mindtravel.reduction.plugin.harness.shared
 
-import com.mindtravel.reduction.runtime.storage.LedgerConnection
-import com.mindtravel.reduction.runtime.storage.LedgerSql
+import com.mindtravel.reduction.runtime.api.storage.LedgerConnection
+import com.mindtravel.reduction.runtime.api.storage.LedgerSql
 import org.json.JSONArray
 import org.json.JSONObject
 

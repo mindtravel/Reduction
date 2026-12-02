@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.standard.tasks
+package com.mindtravel.reduction.plugin.standard.tasks.storage
 
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter

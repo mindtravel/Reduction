@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.runtime.api.model
 
-import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.core.objects
-import com.mindtravel.reduction.core.TextSanitizer
-import com.mindtravel.reduction.core.stringOrNull
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.runtime.api.objects
+import com.mindtravel.reduction.runtime.api.TextSanitizer
+import com.mindtravel.reduction.runtime.api.stringOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 

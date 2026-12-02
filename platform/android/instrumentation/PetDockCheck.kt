@@ -1,4 +1,4 @@
-package com.mindtravel.reduction
+package com.mindtravel.reduction.platform.android
 
 import android.app.Instrumentation
 import android.content.Intent
@@ -13,9 +13,9 @@ import android.widget.TextView
 import android.view.ViewGroup
 import android.view.inspector.WindowInspector
 import android.webkit.WebView
-import com.mindtravel.reduction.app.AppCore
-import com.mindtravel.reduction.ui.activity.EXTRA_OPEN_FULL_APP
-import com.mindtravel.reduction.ui.activity.MainActivity
+import com.mindtravel.reduction.platform.android.app.AppCore
+import com.mindtravel.reduction.platform.android.ui.activity.EXTRA_OPEN_FULL_APP
+import com.mindtravel.reduction.platform.android.ui.activity.MainActivity
 import org.json.JSONArray
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.FutureTask

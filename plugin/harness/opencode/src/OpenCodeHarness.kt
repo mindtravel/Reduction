@@ -1,18 +1,18 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.plugin.harness.opencode
 
 import com.mindtravel.reduction.runtime.platform.PlatformProcesses
 import com.mindtravel.reduction.runtime.platform.SideHarness
 import com.mindtravel.reduction.runtime.platform.SideHarnessContext
 import com.mindtravel.reduction.runtime.platform.SideHarnessFactory
 import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
-import com.mindtravel.reduction.runtime.desktop.DesktopDefaults
+import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 import com.mindtravel.reduction.runtime.permissions.OpenCodeSettings
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.model.chat.JsonType
-import com.mindtravel.reduction.model.chat.ToolParam
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.runtime.api.model.JsonType
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

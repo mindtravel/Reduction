@@ -1,14 +1,14 @@
-package com.mindtravel.reduction.model.adapters
+package com.mindtravel.reduction.plugin.model.adapters
 
-import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.NetworkException
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
-import com.mindtravel.reduction.model.adapters.chat.DiagnosticModelData
-import com.mindtravel.reduction.model.adapters.chat.DiagnosticWireCapture
-import com.mindtravel.reduction.core.objectOrNull
-import com.mindtravel.reduction.core.stringOrNull
-import com.mindtravel.reduction.search.SearchSendProgress
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.NetworkException
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticModelData
+import com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticWireCapture
+import com.mindtravel.reduction.runtime.api.objectOrNull
+import com.mindtravel.reduction.runtime.api.stringOrNull
+import com.mindtravel.reduction.runtime.api.search.SearchSendProgress
 import okhttp3.Call
 import okhttp3.EventListener
 import okhttp3.HttpUrl
@@ -327,6 +327,6 @@ class DeepSeekHttp(
             else -> base
         }
         // A gateway or server that is momentarily overwhelmed is the same to the user as no network.
-        return if (code in RETRYABLE) NetworkException(message) else com.mindtravel.reduction.core.HttpStatusException(code, message)
+        return if (code in RETRYABLE) NetworkException(message) else com.mindtravel.reduction.runtime.api.HttpStatusException(code, message)
     }
 }

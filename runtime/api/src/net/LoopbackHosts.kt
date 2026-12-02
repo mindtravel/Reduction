@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.net
+package com.mindtravel.reduction.runtime.api.net
 
 import java.util.Properties
 

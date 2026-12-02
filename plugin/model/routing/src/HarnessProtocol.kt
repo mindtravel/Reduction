@@ -1,16 +1,24 @@
-package com.mindtravel.reduction.model.routing
+package com.mindtravel.reduction.plugin.model.routing
 
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.runtime.chat.model.openModelSession
 import com.mindtravel.reduction.runtime.chat.model.toModelInput
 
-import com.mindtravel.reduction.model.chat.*
+import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.api.model.readModelContinuation
+import com.mindtravel.reduction.runtime.api.model.writeModelContinuation
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.model.settings.ModelPlugins
-import com.mindtravel.reduction.core.model.settings.RoleModels
-import com.mindtravel.reduction.harness.loop.ModelResponseCollector
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
+import com.mindtravel.reduction.runtime.api.settings.RoleModels
+import com.mindtravel.reduction.runtime.lifecycle.loop.ModelResponseCollector
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -67,7 +75,7 @@ object HarnessProtocol {
         cancellation.ensureActive()
         val calls = response.calls
         if (request.requireTool && calls.isEmpty())
-            throw com.mindtravel.reduction.core.ApiException("模型返回的工具调用与声明不一致")
+            throw com.mindtravel.reduction.runtime.api.ApiException("模型返回的工具调用与声明不一致")
         val result = JSONObject().put("role", "assistant").put("content", response.content)
         if (calls.isNotEmpty()) {
             result.put("tool_calls", JSONArray(calls.map { it.toJson() }))

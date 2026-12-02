@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app
+package com.mindtravel.reduction.platform.android.app
 
 import com.mindtravel.reduction.logging.audit.VoiceTrace
 

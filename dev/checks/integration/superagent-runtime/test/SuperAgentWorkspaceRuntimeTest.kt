@@ -1,16 +1,62 @@
-package com.mindtravel.reduction.superagent.contract
+package com.mindtravel.reduction.checks.superagentruntime
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.data.sqlite.JdbcSqliteDatabase
-import com.mindtravel.reduction.harness.loop.*
-import com.mindtravel.reduction.model.chat.*
-import com.mindtravel.reduction.superagent.app.*
-import com.mindtravel.reduction.superagent.assistant.*
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.executor.*
-import com.mindtravel.reduction.superagent.policy.*
-import com.mindtravel.reduction.superagent.session.*
-import com.mindtravel.reduction.superagent.sources.*
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelBinding
+import com.mindtravel.reduction.runtime.api.model.ModelContinuation
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.ModelPlan
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.model.ToolEnforcement
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SendResult
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Store
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntimeConfig
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntimeHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceStateLease
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.reportRelay
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngressHost
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRef
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRole
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantReceiveResult
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.PersistedAssistantMessage
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.submitAssistant
+import com.mindtravel.reduction.plugin.harness.superagent.core.ActorRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.AssessmentReason
+import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
+import com.mindtravel.reduction.plugin.harness.superagent.core.Outcome
+import com.mindtravel.reduction.plugin.harness.superagent.core.ReplyRequest
+import com.mindtravel.reduction.plugin.harness.superagent.core.ScopeResult
+import com.mindtravel.reduction.plugin.harness.superagent.core.ThreadRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.WorkerReport
+import com.mindtravel.reduction.plugin.harness.superagent.core.instantTime
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.NativeWorkerBackground
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.NativeWorkspaceDirectories
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkerBackground
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkspaceCommands
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.ticketOfSession
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.AllowedSender
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.PolicyConfig
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SourcePolicy
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionsHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.ChannelLink
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.Localized
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceChannel
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceKind
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -30,7 +76,7 @@ class SuperAgentWorkspaceRuntimeTest {
             h.modelFactory={probe}
             val runtime=h.open();runtime.ready.get(8,TimeUnit.SECONDS)
             val errors=LinkedBlockingQueue<Throwable>()
-            runtime.sessions.subscribe(object:com.mindtravel.reduction.superagent.session.NativeSessionListener {
+            runtime.sessions.subscribe(object:com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionListener {
                 override fun error(sessionId:String,failure:Throwable){errors.add(failure)}
             })
             try {

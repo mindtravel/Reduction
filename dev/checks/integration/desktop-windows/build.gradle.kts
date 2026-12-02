@@ -109,7 +109,7 @@ tasks.register<JavaExec>("runSuperAgentDeepSeekConcurrency") {
     group = "verification"
     dependsOn(tasks.testClasses)
     classpath = files(sourceSets["test"].output, deepSeekDistribution, deepSeekJUnit)
-    mainClass.set("com.mindtravel.reduction.desktop.SuperAgentDesktopEntryTest\$LiveDelegation")
+    mainClass.set("com.mindtravel.reduction.checks.desktopwindows.integration.workflow.SuperAgentDesktopEntryTest\$LiveDelegation")
     val report = layout.buildDirectory.file("reports/superagent-deepseek-concurrency/live-result.json")
     doFirst {
         delete(report.get().asFile)
@@ -122,7 +122,7 @@ tasks.register<JavaExec>("runWorkspacePreviewParity") {
     val distribution = project(":platform:$deepSeekDesktopOs").tasks.named<Sync>("installDist")
     dependsOn(tasks.testClasses, distribution)
     classpath = files(sourceSets["test"].output, deepSeekDistribution, deepSeekJUnit)
-    mainClass.set("com.mindtravel.reduction.desktop.WorkspacePreviewParity")
+    mainClass.set("com.mindtravel.reduction.checks.desktopwindows.integration.workflow.WorkspacePreviewParity")
     doFirst {
         args(rootProject.file("dev/checks/integration/workspace-preview-parity.mjs").absolutePath,
             distribution.get().destinationDir.absolutePath,
@@ -161,18 +161,18 @@ val runLedgerStorageContract by tasks.registering(JavaExec::class) {
     classpath = sourceSets.test.get().runtimeClasspath
     environment("REDUCTION_ROOT", rootDir.absolutePath)
     environment("REDUCTION_MODEL_TRANSPORT_EVIDENCE", modelTransportEvidence.get().asFile.absolutePath)
-    mainClass.set("com.mindtravel.reduction.desktop.RunLedgerStorageContract")
+    mainClass.set("com.mindtravel.reduction.checks.desktopwindows.integration.RunLedgerStorageContract")
 }
 val runChatStreamRecoveryContract by tasks.registering(JavaExec::class) {
     dependsOn(tasks.testClasses)
     classpath = sourceSets.test.get().runtimeClasspath
-    mainClass.set("com.mindtravel.reduction.desktop.ChatStreamRecoveryContract")
+    mainClass.set("com.mindtravel.reduction.checks.desktopwindows.http.ChatStreamRecoveryContract")
 }
 tasks.named("check") { dependsOn(runChatStreamRecoveryContract) }
 val runNativeCodexContract by tasks.registering(JavaExec::class) {
     dependsOn(tasks.testClasses)
     classpath = sourceSets.test.get().runtimeClasspath
-    mainClass.set("com.mindtravel.reduction.desktop.NativeCodexContract")
+    mainClass.set("com.mindtravel.reduction.checks.desktopwindows.transport.NativeCodexContract")
     args(providers.gradleProperty("codexExecutable").getOrElse("codex"))
 }
 
@@ -182,7 +182,7 @@ val observeCardExportLifecycle by tasks.registering(JavaExec::class) {
     description = "Record observations from the public CARD exporter in isolated test libraries."
     dependsOn(tasks.testClasses)
     classpath = sourceSets.test.get().runtimeClasspath
-    mainClass.set("com.mindtravel.reduction.desktop.CardExportLifecycleFixtures")
+    mainClass.set("com.mindtravel.reduction.checks.desktopwindows.integration.cards.CardExportLifecycleFixtures")
     args(cardLifecycleTraceFile.get().asFile.absolutePath)
     outputs.file(cardLifecycleTraceFile)
     outputs.upToDateWhen { false } // The model check must observe this run's exporter.
@@ -206,7 +206,7 @@ val penAnnotationCheck by tasks.registering(JavaExec::class) {
     group = "verification"
     dependsOn(tasks.testClasses)
     classpath = sourceSets.test.get().runtimeClasspath
-    mainClass.set("com.mindtravel.reduction.desktop.PenAnnotationContract")
+    mainClass.set("com.mindtravel.reduction.checks.desktopwindows.capture.PenAnnotationContract")
 }
 tasks.check { dependsOn(penAnnotationCheck) }
 
@@ -215,7 +215,7 @@ val observeCardComponentOperations by tasks.registering(JavaExec::class) {
     group = "verification"
     dependsOn(tasks.testClasses)
     classpath = sourceSets.test.get().runtimeClasspath
-    mainClass.set("com.mindtravel.reduction.desktop.CardComponentOperationsContract")
+    mainClass.set("com.mindtravel.reduction.checks.desktopwindows.integration.cards.CardComponentOperationsContract")
     args(componentOperationsTrace.get().asFile.absolutePath)
     outputs.file(componentOperationsTrace)
     outputs.upToDateWhen { false }
@@ -235,7 +235,7 @@ val modelHarnessChiefCheck by tasks.registering(JavaExec::class) {
     description = "Exercise the production Chief through bound model sessions and strict HTTP fixtures."
     dependsOn(tasks.testClasses)
     classpath = sourceSets.test.get().runtimeClasspath
-    mainClass.set("com.mindtravel.reduction.desktop.ModelHarnessChiefContract")
+    mainClass.set("com.mindtravel.reduction.checks.desktopwindows.integration.workflow.ModelHarnessChiefContract")
     args(modelHarnessChiefTrace.get().asFile.absolutePath)
     outputs.file(modelHarnessChiefTrace)
     outputs.upToDateWhen { false }
@@ -255,7 +255,7 @@ val sharedModelSettingsCheck by tasks.registering(JavaExec::class) {
     description = "Verify shared model settings through actual saves, migration and encrypted two-library sync."
     dependsOn(tasks.testClasses)
     classpath = sourceSets.test.get().runtimeClasspath
-    mainClass.set("com.mindtravel.reduction.desktop.SharedModelSettingsContract")
+    mainClass.set("com.mindtravel.reduction.checks.desktopwindows.host.SharedModelSettingsContract")
     val report = layout.buildDirectory.dir("reports/shared-model-settings")
     args(report.get().asFile.absolutePath)
     systemProperty("reduction.sharedModelSettingsChecker",
@@ -271,7 +271,7 @@ tasks.check { dependsOn(sharedModelSettingsCheck) }
 val runAssistantWorkspaceReadContract by tasks.registering(JavaExec::class) {
     dependsOn(tasks.testClasses)
     classpath = sourceSets.test.get().runtimeClasspath
-    mainClass.set("com.mindtravel.reduction.desktop.AssistantWorkspaceReadContract")
+    mainClass.set("com.mindtravel.reduction.checks.desktopwindows.host.tools.AssistantWorkspaceReadContract")
     args(layout.buildDirectory.file("reports/assistant-workspace-read/observed.json").get().asFile.absolutePath)
 }
 

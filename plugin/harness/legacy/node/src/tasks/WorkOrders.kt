@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.legacy.node.orders
+package com.mindtravel.reduction.plugin.harness.legacy.node.tasks
 
-import com.mindtravel.reduction.harness.tasks.QuestionStore
+import com.mindtravel.reduction.plugin.harness.shared.QuestionStore
 
-import com.mindtravel.reduction.runtime.storage.LedgerConnection
-import com.mindtravel.reduction.runtime.storage.LedgerSql
+import com.mindtravel.reduction.runtime.api.storage.LedgerConnection
+import com.mindtravel.reduction.runtime.api.storage.LedgerSql
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID

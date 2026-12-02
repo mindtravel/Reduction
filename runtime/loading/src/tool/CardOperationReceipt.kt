@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.core.tool
+package com.mindtravel.reduction.runtime.loading.tool
 
-import com.mindtravel.reduction.runtime.materials.CardLifecycleReceipt
+import com.mindtravel.reduction.runtime.api.materials.CardLifecycleReceipt
 import org.json.JSONObject
 
 fun CardLifecycleReceipt.proof(sourcePath: String): JSONObject =

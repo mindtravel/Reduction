@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.capability
+package com.mindtravel.reduction.runtime.api.capability
 
-import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.runtime.api.CancelSignal
 import org.json.JSONObject
 
 /** A host capability has one stable wire name shared by declarations, execution and diagnostics. */

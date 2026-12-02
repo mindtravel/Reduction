@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.harness.delivery
+package com.mindtravel.reduction.plugin.harness.shared
 
-import com.mindtravel.reduction.harness.tasks.QuestionStore
+
 
 /** Delivers a persisted task answer once, in the order authorization, identity, reception, receipt. */
 class TaskAnswerDelivery(

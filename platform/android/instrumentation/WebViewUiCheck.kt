@@ -1,4 +1,4 @@
-package com.mindtravel.reduction
+package com.mindtravel.reduction.platform.android
 
 import android.app.Instrumentation
 import android.content.Intent
@@ -7,11 +7,11 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.ViewGroup
 import android.webkit.WebView
-import com.mindtravel.reduction.app.AndroidLedger
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.personal.PersonalStore
-import com.mindtravel.reduction.ui.activity.EXTRA_OPEN_FULL_APP
-import com.mindtravel.reduction.ui.activity.MainActivity
+import com.mindtravel.reduction.platform.android.app.AndroidLedger
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.platform.android.ui.activity.EXTRA_OPEN_FULL_APP
+import com.mindtravel.reduction.platform.android.ui.activity.MainActivity
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit

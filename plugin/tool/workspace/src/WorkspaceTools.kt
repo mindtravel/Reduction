@@ -1,15 +1,15 @@
-package com.mindtravel.reduction.workspace.tools
+package com.mindtravel.reduction.plugin.tool.workspace
 
-import com.mindtravel.reduction.core.tool.WorkspaceCardAccess
-import com.mindtravel.reduction.core.tool.WorkspaceToolEffect
-import com.mindtravel.reduction.core.tool.WorkspaceToolCatalog
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardAccess
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolEffect
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolCatalog
 
-import com.mindtravel.reduction.runtime.permissions.grants.WorkflowPolicy
-import com.mindtravel.reduction.runtime.permissions.grants.WorkspaceGrant
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
+import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 
 /** Each ticket owns one catalogue. All ways of executing a listed tool retain the live grant check. */
@@ -93,6 +93,6 @@ class WorkspaceTools(
 
     fun invoke(name: String, arguments: JSONObject): String = invokeWithOutcome(name, arguments).text
 
-    override fun invokeWithOutcome(name: String, arguments: JSONObject): com.mindtravel.reduction.core.tool.ToolExecution =
+    override fun invokeWithOutcome(name: String, arguments: JSONObject): com.mindtravel.reduction.runtime.loading.tool.ToolExecution =
         (entries[name] ?: throw ToolProblem("permission", "当前工作区未启用 $name")).tool.executeWithOutcome(arguments.toString())
 }

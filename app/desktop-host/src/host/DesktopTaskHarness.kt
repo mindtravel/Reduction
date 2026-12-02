@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.settings.storage.AssistantWorkspaceAccess
-import com.mindtravel.reduction.core.tool.AssistantToolsBinding
-import com.mindtravel.reduction.core.workflow.AssistantTaskHarness
-import com.mindtravel.reduction.legacy.core.tools.ActivityTarget
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
+import com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding
+import com.mindtravel.reduction.runtime.api.workflow.AssistantTaskHarness
+import com.mindtravel.reduction.plugin.harness.legacy.core.ActivityTarget
 
 internal typealias DesktopTaskHarness = AssistantTaskHarness<AssistantWorkspaceAccess, AssistantToolsBinding, AppSettings, ActivityTarget>

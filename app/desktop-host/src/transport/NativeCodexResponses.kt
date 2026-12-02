@@ -1,11 +1,12 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.transport
 
-import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.diagnostics.Logs
-import com.mindtravel.reduction.core.NetworkException
-import com.mindtravel.reduction.core.model.settings.ModelPlugins
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.NetworkException
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -17,7 +18,7 @@ internal class NativeCodexResponses(
     private val samplingProvider: String = "openai",
     private val launch: (File,CodexSampleSeed) -> Process = { work,seed -> codexSampleProcess(work,seed).start() }
 ) {
-    fun post(body: ByteArray, cancellation: CancelSignal, diagnostic: DiagnosticSpan? = null): com.mindtravel.reduction.model.chat.ModelTransportResponse {
+    fun post(body: ByteArray, cancellation: CancelSignal, diagnostic: DiagnosticSpan? = null): com.mindtravel.reduction.runtime.api.model.ModelTransportResponse {
         cancellation.ensureActive()
         val request = JSONObject(body.toString(Charsets.UTF_8))
         val model = request.getString("model")
@@ -123,7 +124,7 @@ internal class NativeCodexResponses(
                         val result = rpc.call("thread/sample",sample,180,cancellation)
                         cancellation.ensureActive()
                         val text = result.opt("text") as? String ?: throw ApiException("Codex 未交付可用的采样文本")
-                        com.mindtravel.reduction.model.chat.ModelTransportResponse(200,
+                        com.mindtravel.reduction.runtime.api.model.ModelTransportResponse(200,
                             mapOf("Content-Type" to listOf("text/event-stream")), completed(text,names,request.optString("tool_choice")=="required"))
                     } finally {
                         val interrupted = Thread.interrupted()

@@ -1,17 +1,37 @@
 /* Native composition of pinned SuperAgent app/runtime.ts. */
-package com.mindtravel.reduction.superagent.app
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.app
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.workflow.WorkspaceResultRef
-import com.mindtravel.reduction.core.workflow.WorkspaceRef
-import com.mindtravel.reduction.runtime.storage.SqliteDatabase
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.executor.*
-import com.mindtravel.reduction.superagent.infra.*
-import com.mindtravel.reduction.superagent.policy.SettingsPolicy
-import com.mindtravel.reduction.superagent.policy.SuperAgentSettings
-import com.mindtravel.reduction.superagent.session.*
-import com.mindtravel.reduction.superagent.sources.*
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceRef
+import com.mindtravel.reduction.runtime.api.storage.SqliteDatabase
+import com.mindtravel.reduction.plugin.harness.superagent.core.Candidate
+import com.mindtravel.reduction.plugin.harness.superagent.core.Engine
+import com.mindtravel.reduction.plugin.harness.superagent.core.EngineForExecutor
+import com.mindtravel.reduction.plugin.harness.superagent.core.EngineForMainSession
+import com.mindtravel.reduction.plugin.harness.superagent.core.EngineForPeople
+import com.mindtravel.reduction.plugin.harness.superagent.core.EngineOptions
+import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
+import com.mindtravel.reduction.plugin.harness.superagent.core.Reply
+import com.mindtravel.reduction.plugin.harness.superagent.core.ReplyRequest
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.core.latestAssignment
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkerBackground
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkerRelay
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkspaceDirectories
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkspaceExecutor
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkspaceExecutorHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.Health
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.HealthBoard
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.TextLimits
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SettingsPolicy
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessions
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionsHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceKind
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceRegistry
 import org.json.JSONObject
 import java.io.File
 import java.lang.Thread as JavaThread
@@ -103,7 +123,7 @@ class WorkspaceRuntime private constructor(
             override fun sourceLink(trigger:Trigger)=host.sourceLink(trigger)
             override fun repliedTo(trigger:Trigger)=sources.repliesTo(trigger)?.let(store.triggers::get)
             override fun resultRelay(ticket:Ticket,state:String,text:String,replyTo:String?)=
-                com.mindtravel.reduction.superagent.app.resultRelay(ticket,state,text,replyTo)
+                com.mindtravel.reduction.plugin.harness.superagent.runtime.app.resultRelay(ticket,state,text,replyTo)
             override fun relay(value:WorkerRelay)=runtime.relay(value)
         })
         cleanup+={executor.close()}
@@ -117,8 +137,8 @@ class WorkspaceRuntime private constructor(
             override fun paused()=runtime.paused()
             override fun threadContext(trigger:Trigger)=sources.threadContext(trigger)
             override fun deliver(requestId:String,text:String)=sessions.prompt(masterId,requestId,text,DeliveryMode.Steer)
-            override fun candidateCard(candidate:Candidate)=com.mindtravel.reduction.superagent.app.candidateCard(store,sources,candidate,host::sourceLink)
-            override fun relatedTickets(tickets:List<Ticket>)=com.mindtravel.reduction.superagent.app.relatedTickets(tickets)
+            override fun candidateCard(candidate:Candidate)=com.mindtravel.reduction.plugin.harness.superagent.runtime.app.candidateCard(store,sources,candidate,host::sourceLink)
+            override fun relatedTickets(tickets:List<Ticket>)=com.mindtravel.reduction.plugin.harness.superagent.runtime.app.relatedTickets(tickets)
             override fun readRepository(path:String,directory:Boolean,signal:CancelSignal)=host.readRepository(path,directory,signal)
             override fun checkedImText(text:String)=host.checkedImText(text)
         })

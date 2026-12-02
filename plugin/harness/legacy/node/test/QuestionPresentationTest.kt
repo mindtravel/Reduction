@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.plugin.harness.legacy.node
 
-import com.mindtravel.reduction.harness.tasks.QuestionPresentation
+import com.mindtravel.reduction.plugin.harness.shared.QuestionPresentation
 
 import org.json.JSONObject
 import org.junit.Test

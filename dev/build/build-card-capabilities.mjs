@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFile,writeFile} from 'node:fs/promises';
-const source = new URL('../../plugin/standard/cards/format/resources/com/mindtravel/reduction/card/component-capabilities.json', import.meta.url);
+const source = new URL('../../plugin/standard/cards/format/resources/com/mindtravel/reduction/plugin/standard/cards/format/component-capabilities.json', import.meta.url);
 const target = new URL('../../plugin/standard/cards/ui/render/component-capabilities.js', import.meta.url);
 const definition = JSON.parse(await readFile(source, 'utf8'));
 assert.equal(definition.schema,1);

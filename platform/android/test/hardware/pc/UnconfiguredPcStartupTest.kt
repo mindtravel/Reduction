@@ -1,18 +1,19 @@
-package com.mindtravel.reduction.hardware.pc
+package com.mindtravel.reduction.platform.android.hardware.pc
 
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import com.mindtravel.reduction.platform.android.pc.HostPins
 import com.mindtravel.reduction.platform.android.pc.PinnedHostKeyRepository
 import com.mindtravel.reduction.platform.android.pc.SshPcClient
 
 import android.content.SharedPreferences
-import com.mindtravel.reduction.core.account.AccountDeviceClient
-import com.mindtravel.reduction.core.account.AccountSessionStore
-import com.mindtravel.reduction.core.events.EventSink
-import com.mindtravel.reduction.core.events.NativeEvent
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.core.settings.SettingsGateway
-import com.mindtravel.reduction.feature.pc.ui.PcController
-import com.mindtravel.reduction.feature.sync.AccountComputerGateway
+import com.mindtravel.reduction.plugin.standard.settings.account.AccountDeviceClient
+import com.mindtravel.reduction.plugin.standard.settings.account.AccountSessionStore
+import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.platform.android.pc.ui.PcController
+import com.mindtravel.reduction.platform.android.sync.AccountComputerGateway
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

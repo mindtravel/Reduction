@@ -1,9 +1,11 @@
 /* Kotlin port of pinned app/views/sources.ts. */
-package com.mindtravel.reduction.superagent.app.views
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views
 
-import com.mindtravel.reduction.superagent.core.threadKey
-import com.mindtravel.reduction.superagent.infra.Health
-import com.mindtravel.reduction.superagent.sources.*
+import com.mindtravel.reduction.plugin.harness.superagent.core.threadKey
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.Health
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.Localized
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.RegisteredInstance
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceRegistry
 import org.json.JSONObject
 
 fun sourceHealth(sources:SourceRegistry,instance:RegisteredInstance,health:Map<String,Health>):JSONObject {

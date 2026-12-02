@@ -5,7 +5,7 @@ import {attachmentId} from '../../../../../../build/generated/webAssets/plugins/
 import {attachmentId as authoredId} from '../../../../../../build/generated/webAssets/plugins/card/components.js';
 import {inspectHtml} from '../../../../../../build/generated/webAssets/plugins/card/privacy.js';
 
-const cases = JSON.parse(readFileSync(new URL('../resources/com/mindtravel/reduction/card/resource-address-cases.json', import.meta.url))).cases;
+const cases = JSON.parse(readFileSync(new URL('../resources/com/mindtravel/reduction/plugin/standard/cards/format/resource-address-cases.json', import.meta.url))).cases;
 test('CARD resource URLs agree with the shared JVM fixtures', () => {
   for (const row of cases) assert.equal(attachmentId(row.address), row.attachmentId, row.id);
 });

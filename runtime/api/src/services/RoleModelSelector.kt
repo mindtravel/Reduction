@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.core.services
+package com.mindtravel.reduction.runtime.api.services
 
-import com.mindtravel.reduction.core.model.settings.RoleModelProfile
+import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import org.json.JSONObject
 
 /** The installed providers resolve and describe models using the supplied role configuration. */

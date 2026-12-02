@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.superagent.infra
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.infra
 
 import com.ibm.icu.text.BreakIterator
 import java.util.Locale

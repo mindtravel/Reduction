@@ -1,13 +1,16 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.capture
 
-import com.mindtravel.reduction.logging.adapter.span
+import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolBinding
+import com.mindtravel.reduction.logging.runtimeadapter.span
 
-import com.mindtravel.reduction.runtime.desktop.CaptureFailure
+import com.mindtravel.reduction.runtime.api.desktop.CaptureFailure
 
-import com.mindtravel.reduction.feature.voice.realtime.*
-import com.mindtravel.reduction.standard.chat.conversation.Conversation
-import com.mindtravel.reduction.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.core.tool.ToolExecution
+import com.mindtravel.reduction.plugin.standard.voice.realtime.GptRealtimeSession
+import com.mindtravel.reduction.plugin.standard.voice.realtime.OpenAiRealtimeVoice
+import com.mindtravel.reduction.plugin.standard.voice.realtime.RealtimeVoiceCatalog
+import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import kotlinx.coroutines.*
 import okhttp3.OkHttpClient
 import org.json.JSONObject
@@ -20,7 +23,7 @@ internal fun desktopRealtimeVoice(
     tools: () -> AssistantToolBinding,
     diagnostics: DiagnosticLog,
     releaseFailedCapture: (String,String) -> Unit,
-    config: com.mindtravel.reduction.app.desktop.integrations.IntegrationConfig,
+    config: com.mindtravel.reduction.app.desktophost.integrations.IntegrationConfig,
     status: (String) -> Unit
 ): DesktopRealtimeCapture {
     val executor = Executors.newSingleThreadExecutor { Thread(it,"realtime-voice").apply { isDaemon=true } }

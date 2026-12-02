@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.app.desktop.superagent
+package com.mindtravel.reduction.app.desktophost.superagent
 
-import com.mindtravel.reduction.model.chat.ToolCall
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.harness.loop.HarnessToolResult
-import com.mindtravel.reduction.superagent.executor.WorkerJob
-import com.mindtravel.reduction.superagent.executor.WorkerJobs
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkerJob
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkerJobs
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.CancellationException

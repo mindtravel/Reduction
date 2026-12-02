@@ -1,12 +1,13 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.opencode
 
+import com.mindtravel.reduction.plugin.harness.opencode.OpenCodeDirectories
 import com.mindtravel.reduction.runtime.platform.PlatformProcesses
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.core.tool.ToolProblem
+
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*

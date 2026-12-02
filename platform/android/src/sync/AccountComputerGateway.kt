@@ -1,12 +1,12 @@
-package com.mindtravel.reduction.feature.sync
+package com.mindtravel.reduction.platform.android.sync
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.account.AccountDeviceClient
-import com.mindtravel.reduction.hardware.pc.PcGateway
-import com.mindtravel.reduction.hardware.pc.PcProfile
-import com.mindtravel.reduction.hardware.pc.PcCommandResult
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.plugin.standard.settings.account.AccountDeviceClient
+import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
+import com.mindtravel.reduction.runtime.api.pc.PcCommandResult
 import org.json.JSONObject
 import java.util.concurrent.CancellationException
 

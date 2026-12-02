@@ -1,20 +1,20 @@
-package com.mindtravel.reduction.ui.di
+package com.mindtravel.reduction.platform.android.ui.di
 
 import android.webkit.WebView
-import com.mindtravel.reduction.app.AppCore
-import com.mindtravel.reduction.feature.update.ui.UpdateController
-import com.mindtravel.reduction.hardware.update.AssetUpdater
-import com.mindtravel.reduction.hardware.update.UpdateClient
-import com.mindtravel.reduction.ui.activity.MainActivity
-import com.mindtravel.reduction.ui.bridge.AndroidBridge
-import com.mindtravel.reduction.ui.bridge.CardBridge
-import com.mindtravel.reduction.ui.bridge.ChatBridge
-import com.mindtravel.reduction.ui.bridge.JsEmitter
-import com.mindtravel.reduction.ui.bridge.PcBridge
-import com.mindtravel.reduction.ui.bridge.SettingsBridge
-import com.mindtravel.reduction.ui.bridge.SystemBridge
-import com.mindtravel.reduction.ui.bridge.UpdateBridge
-import com.mindtravel.reduction.ui.bridge.VoiceBridge
+import com.mindtravel.reduction.platform.android.app.AppCore
+import com.mindtravel.reduction.platform.android.update.ui.UpdateController
+import com.mindtravel.reduction.platform.android.update.AssetUpdater
+import com.mindtravel.reduction.platform.android.update.UpdateClient
+import com.mindtravel.reduction.platform.android.ui.activity.MainActivity
+import com.mindtravel.reduction.platform.android.ui.bridge.AndroidBridge
+import com.mindtravel.reduction.platform.android.ui.bridge.CardBridge
+import com.mindtravel.reduction.platform.android.ui.bridge.ChatBridge
+import com.mindtravel.reduction.platform.android.ui.bridge.JsEmitter
+import com.mindtravel.reduction.platform.android.ui.bridge.PcBridge
+import com.mindtravel.reduction.platform.android.ui.bridge.SettingsBridge
+import com.mindtravel.reduction.platform.android.ui.bridge.SystemBridge
+import com.mindtravel.reduction.platform.android.ui.bridge.UpdateBridge
+import com.mindtravel.reduction.platform.android.ui.bridge.VoiceBridge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
@@ -50,7 +50,7 @@ class AppGraph(
         chat = ChatBridge(core.conversation),
         cards = CardBridge(core.cardRepository, core.cardOverlay, { activity.askToAllowOverlay() }, { name, format ->
             scope.launch(Dispatchers.IO) {
-                val result = runCatching { com.mindtravel.reduction.hardware.web.CardExport(activity,core.cardRepository,core.articles::publicSource).save(name,format) }
+                val result = runCatching { com.mindtravel.reduction.platform.android.web.CardExport(activity,core.cardRepository,core.articles::publicSource).save(name,format) }
                 emitter.onCardExport(result.fold({ "已导出到 $it" },{ "导出失败 "+it.message }))
             }
             "正在导出"

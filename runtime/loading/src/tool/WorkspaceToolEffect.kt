@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.core.tool
+package com.mindtravel.reduction.runtime.loading.tool
 
-import com.mindtravel.reduction.core.card.CardAction
-import com.mindtravel.reduction.core.card.CardEffect
-import com.mindtravel.reduction.core.card.cardOperation
+import com.mindtravel.reduction.runtime.api.card.CardAction
+import com.mindtravel.reduction.runtime.api.card.CardEffect
+import com.mindtravel.reduction.runtime.api.card.cardOperation
 import org.json.JSONObject
 
 data class WorkspaceToolEffect(

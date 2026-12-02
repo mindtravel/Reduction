@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.card
+package com.mindtravel.reduction.runtime.api.card
 
 import org.json.JSONObject
 import java.util.UUID

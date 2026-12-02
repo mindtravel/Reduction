@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.personal.prompt
+package com.mindtravel.reduction.runtime.api.prompt
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -21,7 +21,7 @@ data class PromptLibrary(
         for (version in other.versions) {
             var id = version.id
             while (entries[id]?.let { it.model != version.model || it.text != version.text } == true) {
-                val identity = com.mindtravel.reduction.core.CanonicalJson.typedDigest(JSONArray(listOf(id, version.model, version.text)))
+                val identity = com.mindtravel.reduction.runtime.api.CanonicalJson.typedDigest(JSONArray(listOf(id, version.model, version.text)))
                 id = "sync-$identity"
             }
             entries.putIfAbsent(id, version.copy(id = id))

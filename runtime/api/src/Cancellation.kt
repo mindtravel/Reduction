@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core
+package com.mindtravel.reduction.runtime.api
 
 import java.util.concurrent.CancellationException
 

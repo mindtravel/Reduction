@@ -1,17 +1,18 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.transport
 
-import com.mindtravel.reduction.app.desktop.DotResponsesHttp
+import com.mindtravel.reduction.checks.desktopwindows.pairing.verifyPhoneControlGrant
+import com.mindtravel.reduction.app.desktophost.transport.DotResponsesHttp
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.NetworkException
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.NetworkException
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.model.chat.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
-import com.mindtravel.reduction.model.chat.ChatStreamEvent
-import com.mindtravel.reduction.model.chat.ModelStreamingTransport
-import com.mindtravel.reduction.model.chat.ModelTransport
-import com.mindtravel.reduction.model.chat.Role
-import com.mindtravel.reduction.model.routing.RoutingChatGateway
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelStreamingTransport
+import com.mindtravel.reduction.runtime.api.model.ModelTransport
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.plugin.model.routing.RoutingChatGateway
 import com.sun.net.httpserver.HttpServer
 import okhttp3.Call
 import okhttp3.Connection

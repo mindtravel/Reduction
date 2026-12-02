@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.card.tools
+package com.mindtravel.reduction.plugin.standard.cards.tools
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals

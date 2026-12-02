@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktop.superagent
+package com.mindtravel.reduction.app.desktophost.superagent
 
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.platform.shellPath
@@ -9,8 +9,8 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandResult
 
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandRunnerFactory
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.superagent.executor.WorkspaceCommands
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkspaceCommands
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.*

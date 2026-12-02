@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.startup
 
-import com.mindtravel.reduction.app.desktop.DesktopSettings
+import com.mindtravel.reduction.app.desktophost.host.DesktopSettings
 
-import com.mindtravel.reduction.cards.library.openPersonalLibrary
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
-import com.mindtravel.reduction.settings.storage.LibrarySettings
+import com.mindtravel.reduction.plugin.standard.cards.openPersonalLibrary
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
 import java.io.File
 
 object DesktopStartupFixture {

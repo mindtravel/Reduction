@@ -1,4 +1,4 @@
-package com.mindtravel.reduction
+package com.mindtravel.reduction.platform.android
 
 import android.content.ContentResolver
 import android.content.ContentUris
@@ -6,10 +6,10 @@ import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
-import com.mindtravel.reduction.cards.privacy.CardExportSource
-import com.mindtravel.reduction.cards.privacy.PublicExportSnapshot
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.hardware.web.CardExport
+import com.mindtravel.reduction.plugin.standard.cards.privacy.CardExportSource
+import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicExportSnapshot
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.platform.android.web.CardExport
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -35,8 +35,8 @@ internal fun verifyCardExportCommit(context: Context): String {
             val directory = "Commit-$name"
             val ref = "$directory/$name"
             val folder = File(root, name).apply { mkdirs() }
-            val cards = CardRepository(com.mindtravel.reduction.personal.PersonalStore(
-                com.mindtravel.reduction.app.AndroidLedger(File(folder, "library.sqlite3"))), File(folder, "render"))
+            val cards = CardRepository(com.mindtravel.reduction.data.storage.library.PersonalStore(
+                com.mindtravel.reduction.platform.android.app.AndroidLedger(File(folder, "library.sqlite3"))), File(folder, "render"))
             val original = "<html><body><p>COMMIT_ORIGINAL_$name</p></body></html>"
             val id = cards.create(ref, original).value
             val filter = Bundle().apply {

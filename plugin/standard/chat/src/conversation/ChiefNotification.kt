@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.standard.chat.conversation
+package com.mindtravel.reduction.plugin.standard.chat.conversation
 
 import org.json.JSONObject
 

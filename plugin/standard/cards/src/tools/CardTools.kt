@@ -1,13 +1,13 @@
-package com.mindtravel.reduction.cards.library.tools
+package com.mindtravel.reduction.plugin.standard.cards.tools
 
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.events.EventSink
-import com.mindtravel.reduction.core.stringOrNull
-import com.mindtravel.reduction.cards.library.textAttachments
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.model.chat.ChatImage
-import com.mindtravel.reduction.model.chat.ToolParam
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.stringOrNull
+import com.mindtravel.reduction.plugin.standard.cards.textAttachments
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 
 /** Shows a card at the user's request without reading it into the conversation or changing it. */

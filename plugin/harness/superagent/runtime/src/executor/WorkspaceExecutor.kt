@@ -1,18 +1,37 @@
 /* Kotlin port of pinned SuperAgent executor/dsh.ts. MIT; see bundled license. */
-package com.mindtravel.reduction.superagent.executor
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.executor
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.superagent.app.*
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.infra.Health
-import com.mindtravel.reduction.superagent.session.NativeSessionListener
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.EffectKind
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.EffectOptions
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Later
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.triggerCard
+import com.mindtravel.reduction.plugin.harness.superagent.core.Assignment
+import com.mindtravel.reduction.plugin.harness.superagent.core.Outcome
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.TicketInput
+import com.mindtravel.reduction.plugin.harness.superagent.core.WorkerReport
+import com.mindtravel.reduction.plugin.harness.superagent.core.instantTime
+import com.mindtravel.reduction.plugin.harness.superagent.core.jsonText
+import com.mindtravel.reduction.plugin.harness.superagent.core.latestAssignment
+import com.mindtravel.reduction.plugin.harness.superagent.core.latestReport
+import com.mindtravel.reduction.plugin.harness.superagent.core.liveTicket
+import com.mindtravel.reduction.plugin.harness.superagent.core.record
+import com.mindtravel.reduction.plugin.harness.superagent.core.runningAssignment
+import com.mindtravel.reduction.plugin.harness.superagent.core.said
+import com.mindtravel.reduction.plugin.harness.superagent.core.waitsForPerson
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.Health
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionListener
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 import java.util.concurrent.*
 
 /** Core Executor port, preserving upstream launch/delivery/recovery/background behavior. */
-class WorkspaceExecutor(private val host:WorkspaceExecutorHost,private val timing:ExecutorTiming=ExecutorTiming()):com.mindtravel.reduction.superagent.core.Executor,AutoCloseable {
+class WorkspaceExecutor(private val host:WorkspaceExecutorHost,private val timing:ExecutorTiming=ExecutorTiming()):com.mindtravel.reduction.plugin.harness.superagent.core.Executor,AutoCloseable {
     private data class Left(val jobs:MutableSet<String> = linkedSetOf(),val collect:CancelSignal=CancelSignal())
     private val transient=mutableMapOf<String,Int>()
     private val resuming=mutableSetOf<String>()

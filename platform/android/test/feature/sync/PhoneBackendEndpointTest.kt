@@ -1,5 +1,7 @@
-package com.mindtravel.reduction.feature.sync
+package com.mindtravel.reduction.platform.android.feature.sync
 
+import com.mindtravel.reduction.platform.android.sync.PhoneBackendEndpoint
+import com.mindtravel.reduction.platform.android.sync.PhoneBackendRoute
 import com.mindtravel.reduction.BuildConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

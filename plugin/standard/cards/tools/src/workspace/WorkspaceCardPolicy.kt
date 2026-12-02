@@ -1,25 +1,25 @@
-package com.mindtravel.reduction.card.tools.workspace
+package com.mindtravel.reduction.plugin.standard.cards.tools.workspace
 
 import com.mindtravel.reduction.runtime.platform.PlatformPaths
 
-import com.mindtravel.reduction.core.workflow.WorkspaceFilePolicy
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceFilePolicy
 
 import com.mindtravel.reduction.runtime.workspace.WorkspaceFileAccess
-import com.mindtravel.reduction.core.tool.WorkspaceCardAuthorization
-import com.mindtravel.reduction.core.card.CardNames
-import com.mindtravel.reduction.core.card.cardLifecycleActions
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardAuthorization
+import com.mindtravel.reduction.runtime.api.card.CardNames
+import com.mindtravel.reduction.runtime.api.card.cardLifecycleActions
 
-import com.mindtravel.reduction.core.card.CardAction
-import com.mindtravel.reduction.core.card.CardEffect
-import com.mindtravel.reduction.card.tools.CardTableProtocol
+import com.mindtravel.reduction.runtime.api.card.CardAction
+import com.mindtravel.reduction.runtime.api.card.CardEffect
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardTableProtocol
 
 import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
 import com.mindtravel.reduction.runtime.permissions.WorkspaceSourceMounts
-import com.mindtravel.reduction.runtime.permissions.grants.WorkflowPolicy
-import com.mindtravel.reduction.runtime.permissions.grants.WorkspaceGrant
-import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.core.card.cardOperation
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
+import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.runtime.api.card.cardOperation
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 import java.io.File
 

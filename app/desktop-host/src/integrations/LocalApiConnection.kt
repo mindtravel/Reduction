@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.app.desktop.integrations
+package com.mindtravel.reduction.app.desktophost.integrations
 
-import com.mindtravel.reduction.runtime.desktop.DesktopDefaults
+import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
 import java.net.URI
 import org.json.JSONObject

@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.workflow
+package com.mindtravel.reduction.runtime.api.workflow
 
 /** Host capabilities used by conversation tools in addition to the paired task protocol. */
 interface AssistantTaskHarness<in Access, out Binding, in Settings, in Target> : TaskHarness {

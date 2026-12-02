@@ -1,5 +1,6 @@
-package com.mindtravel.reduction.hardware.audio
+package com.mindtravel.reduction.platform.android.hardware.audio
 
+import com.mindtravel.reduction.platform.android.audio.RecordingArchive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -37,7 +38,7 @@ class RecordingArchiveTest {
     @Test fun oneCaptureKeepsOneNameAcrossIndependentLifetimes() {
         val log = com.mindtravel.reduction.logging.audit.PersonalLog(File(dir,"log"))
         val archive = archive()
-        val recording = com.mindtravel.reduction.core.journal.RecordingFiles.allocate(clock,"turn")
+        val recording = com.mindtravel.reduction.data.files.RecordingFiles.allocate(clock,"turn")
         val wav = byteArrayOf(1,2,3)
         archive.keep(recording,wav,"transcript")
         val saved = requireNotNull(log.audio("session",recording,wav,"transcript"))

@@ -1,14 +1,14 @@
-package com.mindtravel.reduction.standard.chat.model
+package com.mindtravel.reduction.plugin.standard.chat.context
 
 import com.mindtravel.reduction.runtime.chat.ChatSession
-import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.diagnostics.Logs
-import com.mindtravel.reduction.model.chat.ChatImage
-import com.mindtravel.reduction.model.chat.ChatMessage
-import com.mindtravel.reduction.model.adapters.chat.DeepSeekTokenizer
-import com.mindtravel.reduction.model.chat.Role
-import com.mindtravel.reduction.model.adapters.chat.TokenBuffer
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.plugin.model.adapters.chat.DeepSeekTokenizer
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.plugin.model.adapters.chat.TokenBuffer
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import java.security.MessageDigest
 import java.util.Locale
 import org.json.JSONArray

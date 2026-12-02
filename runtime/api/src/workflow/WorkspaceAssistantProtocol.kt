@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.workflow
+package com.mindtravel.reduction.runtime.api.workflow
 
 /** Shared workspace protocol. The identifier is retained for deployed paired devices. */
 object WorkspaceAssistantProtocol {

@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.standard.chat.conversation
+package com.mindtravel.reduction.plugin.standard.chat.conversation
 
 /** The explicit closing question of a text-only reply, including one also sent to speech. */
 internal fun confirmationInReply(text:String):String? {

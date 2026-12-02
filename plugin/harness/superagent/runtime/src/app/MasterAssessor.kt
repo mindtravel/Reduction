@@ -1,10 +1,26 @@
 /* Port of pinned SuperAgent app/assessment.ts and sources/admission-context.ts.
  * Copyright (c) 2026 DeepSeek Harness Team. MIT; see bundled license. */
-package com.mindtravel.reduction.superagent.app
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.app
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.policy.*
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.plugin.harness.superagent.core.Assessor
+import com.mindtravel.reduction.plugin.harness.superagent.core.Candidate
+import com.mindtravel.reduction.plugin.harness.superagent.core.EngineForMainSession
+import com.mindtravel.reduction.plugin.harness.superagent.core.Outcome
+import com.mindtravel.reduction.plugin.harness.superagent.core.Thread
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.jsonText
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.core.reasonText
+import com.mindtravel.reduction.plugin.harness.superagent.core.threadKey
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.AdmissionDirection
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.Assessment
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.RuleAssessment
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.assessmentOutcome
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.directionAllowed
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.string
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.*

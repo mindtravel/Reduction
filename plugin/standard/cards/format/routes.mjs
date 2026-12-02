@@ -3,7 +3,7 @@ import {readFile, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-const catalog = new URL('resources/com/mindtravel/reduction/card/', import.meta.url);
+const catalog = new URL('resources/com/mindtravel/reduction/plugin/standard/cards/format/', import.meta.url);
 export const diagramFile = new URL('routes.md', import.meta.url);
 const hostNames = {windows:'Windows', android:'Android'};
 const stages = {
@@ -170,7 +170,7 @@ export function renderDiagram(model) {
     '| 请求格式 | 支持的设备 | 公开快照之后的处理 |','| --- | --- | --- |',...outputs,'',
     'Windows 的分享入口使用 HTML 路径。Markdown 交付含原件时，将转换后的文稿与允许交付的原件装入 ZIP。设备在发布临时文件前再次校验版本和公开范围。Android 使用 WebView 和系统 PDF 写入器，Windows 使用 Chromium 打印与截图。',
     '', '## 维护规则','',
-    '给已有组件增加扩展名或 MIME 时，只改[输入匹配表](resources/com/mindtravel/reduction/card/attachment-routes.json)并加入原件样例。新增交付格式时，在[导出路由表](resources/com/mindtravel/reduction/card/export-routes.json)登记处理方式、设备和 MIME，并实现及验证最终编码。设备菜单和工具从该表取值。添加一种真正不同的处理阶段时，同时登记它允许调用的出口并加入绕行失败用例。','',
+    '给已有组件增加扩展名或 MIME 时，只改[输入匹配表](resources/com/mindtravel/reduction/plugin/standard/cards/format/attachment-routes.json)并加入原件样例。新增交付格式时，在[导出路由表](resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json)登记处理方式、设备和 MIME，并实现及验证最终编码。设备菜单和工具从该表取值。添加一种真正不同的处理阶段时，同时登记它允许调用的出口并加入绕行失败用例。','',
     '执行 ' + code('node plugin/standard/cards/format/routes.mjs --write') + ' 更新本图。' + code('./gradlew :plugin:standard:cards:format:standaloneCheck') + ' 检查登记冲突、公开路径、生产出口与文档一致性，并将 SVG 写入 ' + code('plugin/standard/cards/format/build/card-suite/routes.svg') + '。',''].join('\n');
 }
 

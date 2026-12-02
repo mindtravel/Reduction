@@ -1,31 +1,35 @@
-package com.mindtravel.reduction.feature.sync
+package com.mindtravel.reduction.platform.android.feature.sync
 
-import com.mindtravel.reduction.model.adapters.chat.DiagnosticModelData
+import com.mindtravel.reduction.checks.phonecontrol.PhoneControlRetryDesktop
+import com.mindtravel.reduction.platform.android.sync.PhoneWorkspaceControl
+import com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticModelData
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.runtime.chat.model.PairedApiModel
 import com.mindtravel.reduction.runtime.chat.model.PairedModelRole
 
-import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.core.model.settings.ModelApi
-import com.mindtravel.reduction.core.model.settings.RoleModelProfile
-import com.mindtravel.reduction.core.model.settings.RoleModels
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.api.settings.ModelApi
+import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
+import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.hardware.pc.PcGateway
-import com.mindtravel.reduction.hardware.pc.PcInfo
-import com.mindtravel.reduction.hardware.pc.PcProfile
-import com.mindtravel.reduction.hardware.pc.PcTransportException
-import com.mindtravel.reduction.hardware.pc.PcTransportPhase
-import com.mindtravel.reduction.model.chat.*
-import com.mindtravel.reduction.runtime.materials.BlobHash
-import com.mindtravel.reduction.personal.LibraryId
-import com.mindtravel.reduction.personal.PersonalStore
-import com.mindtravel.reduction.personal.SealedPersonalExchange
+import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.api.pc.PcInfo
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
+import com.mindtravel.reduction.runtime.api.pc.PcTransportException
+import com.mindtravel.reduction.runtime.api.pc.PcTransportPhase
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
+import com.mindtravel.reduction.data.storage.library.LibraryId
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.sync.SealedPersonalExchange
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.AfterClass
@@ -106,10 +110,10 @@ class PhoneControlRetryIntegrationTest {
             } else {
                 assertTrue("Exhausted unknown completion must remain a failure", failure is ApiException)
                 assertFalse("Unknown completion must not authorize another model execution",
-                    failure is com.mindtravel.reduction.core.NetworkException)
+                    failure is com.mindtravel.reduction.runtime.api.NetworkException)
                 assertEquals("The outer model loop must not retry unknown completion", 0, retries)
                 assertEquals("PhoneModelExecutionUncertain", failure?.javaClass?.simpleName)
-                assertTrue(failure?.cause is com.mindtravel.reduction.core.NetworkException)
+                assertTrue(failure?.cause is com.mindtravel.reduction.runtime.api.NetworkException)
                 assertEquals(starts.first().getString("id"), observed.getString("unknownRequestId"))
                 assertEquals("", completed)
             }

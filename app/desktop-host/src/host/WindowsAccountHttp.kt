@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.core.account.AccountDeviceClient
-import com.mindtravel.reduction.core.account.EncryptedAccountSession
-import com.mindtravel.reduction.app.desktop.integrations.writePrivateText
+import com.mindtravel.reduction.plugin.standard.settings.account.AccountDeviceClient
+import com.mindtravel.reduction.plugin.standard.settings.account.EncryptedAccountSession
+import com.mindtravel.reduction.app.desktophost.integrations.writePrivateText
 import com.sun.net.httpserver.HttpExchange
 import org.json.JSONObject
 import java.io.File

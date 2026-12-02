@@ -1,13 +1,15 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.plugin.harness.legacy.host.workspace
 
-import com.mindtravel.reduction.core.card.CardWriteTarget
+import com.mindtravel.reduction.plugin.harness.legacy.host.cards.CardOrganization
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
+import com.mindtravel.reduction.runtime.api.card.CardWriteTarget
 
-import com.mindtravel.reduction.runtime.workflow.SessionMaterialSource
-import com.mindtravel.reduction.harness.materials.FrozenCards
-import com.mindtravel.reduction.harness.materials.SelectedPersonalCards
-import com.mindtravel.reduction.runtime.materials.CardId
-import com.mindtravel.reduction.runtime.materials.AttachmentId
-import com.mindtravel.reduction.runtime.workflow.MemoMaterialSource
+import com.mindtravel.reduction.runtime.api.workflow.SessionMaterialSource
+import com.mindtravel.reduction.plugin.harness.shared.FrozenCards
+import com.mindtravel.reduction.plugin.harness.shared.SelectedPersonalCards
+import com.mindtravel.reduction.runtime.api.materials.CardId
+import com.mindtravel.reduction.runtime.api.materials.AttachmentId
+import com.mindtravel.reduction.runtime.api.workflow.MemoMaterialSource
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

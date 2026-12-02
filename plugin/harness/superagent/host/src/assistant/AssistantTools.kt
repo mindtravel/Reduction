@@ -1,14 +1,14 @@
-package com.mindtravel.reduction.superagent.assistant
+package com.mindtravel.reduction.plugin.harness.superagent.host.assistant
 
-import com.mindtravel.reduction.core.workflow.WorkspaceAssistantProtocol
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.core.workflow.WorkspaceResultRef
-import com.mindtravel.reduction.model.chat.JsonType
-import com.mindtravel.reduction.model.chat.ToolParam
-import com.mindtravel.reduction.model.chat.ToolSpec
-import com.mindtravel.reduction.superagent.core.jsonText
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef
+import com.mindtravel.reduction.runtime.api.model.JsonType
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.plugin.harness.superagent.core.jsonText
 import org.json.JSONObject
 import org.json.JSONTokener
 
@@ -38,7 +38,7 @@ interface AssistantToolsHost {
 }
 
 /** Shared directly by local chat and the authenticated Phone tool proxy. */
-typealias AssistantToolsBinding = com.mindtravel.reduction.core.tool.AssistantToolsBinding
+typealias AssistantToolsBinding = com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding
 
 /** Turn-bound Source and query tools. Routing and lifecycle decisions stay in Engine. */
 class AssistantTools(

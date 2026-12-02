@@ -1,11 +1,15 @@
 /* Kotlin port of pinned app/views/overview.ts. */
-package com.mindtravel.reduction.superagent.app.views
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views
 
-import com.mindtravel.reduction.superagent.app.Store
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.core.Thread as AgentThread
-import com.mindtravel.reduction.superagent.infra.Health
-import com.mindtravel.reduction.superagent.policy.anyoneAllowed
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Store
+import com.mindtravel.reduction.plugin.harness.superagent.core.Decision
+import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
+import com.mindtravel.reduction.plugin.harness.superagent.core.instantTime
+import com.mindtravel.reduction.plugin.harness.superagent.core.reasonText
+import com.mindtravel.reduction.plugin.harness.superagent.core.ticketStage
+import com.mindtravel.reduction.plugin.harness.superagent.core.Thread as AgentThread
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.Health
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.anyoneAllowed
 import java.time.Instant
 import org.json.JSONObject
 

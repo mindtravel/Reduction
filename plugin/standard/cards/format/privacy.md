@@ -12,7 +12,7 @@
 
 ## 模块边界
 
-隐私是 CARD 的子组件。JVM 核心位于 `com.mindtravel.reduction.card.privacy`，浏览器及独立文章适配位于 `plugins/card/privacy.js`，Python 导出适配位于 `card_privacy.py`。各运行时遵守本协议，并运行同一份合成案例。宿主负责授权、卡库版本和文件交付，核心只分析、校验和投影传入正文；编辑器通过 CARD 组件操作包裹和解除容器。
+隐私是 CARD 的子组件。JVM 核心位于 `com.mindtravel.reduction.plugin.standard.cards.format.privacy`，浏览器及独立文章适配位于 `plugins/card/privacy.js`，Python 导出适配位于 `card_privacy.py`。各运行时遵守本协议，并运行同一份合成案例。宿主负责授权、卡库版本和文件交付，核心只分析、校验和投影传入正文；编辑器通过 CARD 组件操作包裹和解除容器。
 
 输入格式必须明确。CARD 正文及 HTML 片段按 HTML 处理；独立 Markdown 入口先按既有 Markdown 规则区分代码和 HTML，再生成规范 HTML 进行投影。禁止对原文全局解码 HTML 实体，禁止以全文是否包含属性名判定私密。
 

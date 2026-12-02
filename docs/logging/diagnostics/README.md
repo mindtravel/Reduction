@@ -27,7 +27,7 @@ stateDiagram-v2
 
 文本与 JSON 在持久化前脱敏；图片等二进制保留原字节。摘要对应实际保存的字节。日志不采集模型隐藏推理。完整保留不意味着声称所有外部状态可观察。
 
-实现入口为 [事件目录](../../../logging/diagnostics/src/DiagnosticContract.kt)、[存储](../../../logging/diagnostics/src/DiagnosticLog.kt)、[核验器](../../../logging/diagnostics/src/DiagnosticVerifier.kt)、[脱敏](../../../logging/diagnostics/src/DiagnosticRedactor.kt)和[文本分段采集](../../../logging/diagnostics/src/DiagnosticTextCapture.kt)。代码包为 `com.mindtravel.reduction.diagnostics`，构建路径为 `:logging:diagnostics`。业务账本与个人日志仍在原模块。
+实现入口为 [事件目录](../../../logging/diagnostics/src/DiagnosticContract.kt)、[存储](../../../logging/diagnostics/src/DiagnosticLog.kt)、[核验器](../../../logging/diagnostics/src/DiagnosticVerifier.kt)、[脱敏](../../../logging/diagnostics/src/DiagnosticRedactor.kt)和[文本分段采集](../../../logging/diagnostics/src/DiagnosticTextCapture.kt)。代码包为 `com.mindtravel.reduction.logging.diagnostics`，构建路径为 `:logging:diagnostics`。业务账本与个人日志仍在原模块。
 
 [流式脱敏器](../../../logging/diagnostics/src/DiagnosticStreamRedactor.kt)在分段写入前处理完整输出。缓冲上界取决于固定处理块和已注册秘密的最长长度，不随无换行输出的总长度增长；凭据值以状态消费，不先写未脱敏临时文件。输出按最多约 64 Ki 字符聚合为证据段，给模型的显示截断不截断诊断副本。[远端联合核验](../../../logging/diagnostics/src/DiagnosticRemoteEvidence.kt)独立检查已认证的跨设备证据，其可信来源要求见下文。
 

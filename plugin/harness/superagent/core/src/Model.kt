@@ -3,7 +3,7 @@
  * 8c32a9dc5d72c033816c6a8110b37f40cf94fba4 (src/core/model.ts, stage.ts, ids.ts).
  * Copyright (c) 2026 DeepSeek Harness Team. MIT; see resources/META-INF/licenses/dsh-superagent-prototype.txt.
  */
-package com.mindtravel.reduction.superagent.core
+package com.mindtravel.reduction.plugin.harness.superagent.core
 
 import org.json.JSONArray
 import org.json.JSONObject

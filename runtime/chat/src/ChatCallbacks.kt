@@ -12,8 +12,8 @@ interface ChatCallbacks {
     fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String)
     /** All tool responses for this model round are recorded. A queued turn may now take over. */
     fun yieldAfterTools(): Boolean = false
-    fun afterToolBatch(): com.mindtravel.reduction.harness.loop.ToolBatchControl =
-        com.mindtravel.reduction.harness.loop.ToolBatchControl(shouldYield = yieldAfterTools())
+    fun afterToolBatch(): com.mindtravel.reduction.runtime.lifecycle.loop.ToolBatchControl =
+        com.mindtravel.reduction.runtime.lifecycle.loop.ToolBatchControl(shouldYield = yieldAfterTools())
     /** This tool batch registered a result notification. There is no further model round for this turn. */
     fun onAwaitingNotification(projects: List<String>) = Unit
     /** The request did not get through and is being sent again; [attempt] counts from 2. */

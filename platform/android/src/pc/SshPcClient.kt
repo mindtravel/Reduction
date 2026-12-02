@@ -1,19 +1,19 @@
 package com.mindtravel.reduction.platform.android.pc
 
-import com.mindtravel.reduction.hardware.pc.PcCommandResult
-import com.mindtravel.reduction.hardware.pc.PcGateway
-import com.mindtravel.reduction.hardware.pc.PcInfo
-import com.mindtravel.reduction.hardware.pc.PcProfile
-import com.mindtravel.reduction.hardware.pc.PcTransportException
-import com.mindtravel.reduction.hardware.pc.PcTransportPhase
+import com.mindtravel.reduction.runtime.api.pc.PcCommandResult
+import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.api.pc.PcInfo
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
+import com.mindtravel.reduction.runtime.api.pc.PcTransportException
+import com.mindtravel.reduction.runtime.api.pc.PcTransportPhase
 
 import android.content.Context
 import com.jcraft.jsch.ChannelExec
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
-import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.logging.diagnostics.Logs
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File

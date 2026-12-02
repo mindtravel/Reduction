@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.hardware.power
+package com.mindtravel.reduction.platform.android.power
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice

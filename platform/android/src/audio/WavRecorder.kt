@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.hardware.audio
+package com.mindtravel.reduction.platform.android.audio
 
-import com.mindtravel.reduction.data.audio.WavEncoder
+import com.mindtravel.reduction.data.files.media.WavEncoder
 
-import com.mindtravel.reduction.diagnostics.Logs
-import com.mindtravel.reduction.core.audio.PcmInput
-import com.mindtravel.reduction.core.audio.WavCapture
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.audio.PcmInput
+import com.mindtravel.reduction.runtime.api.audio.WavCapture
 import java.io.ByteArrayOutputStream
 
 class WavRecorder(private val capture: PcmInput) : WavCapture {

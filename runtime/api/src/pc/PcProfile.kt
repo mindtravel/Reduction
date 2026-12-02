@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.hardware.pc
+package com.mindtravel.reduction.runtime.api.pc
 
 data class PcProfile(
     val host: String,

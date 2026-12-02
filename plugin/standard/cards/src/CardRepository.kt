@@ -1,25 +1,30 @@
-package com.mindtravel.reduction.cards.library
+package com.mindtravel.reduction.plugin.standard.cards
 
-import com.mindtravel.reduction.runtime.materials.Card
-import com.mindtravel.reduction.runtime.materials.AttachmentRef
-import com.mindtravel.reduction.runtime.materials.BlobHash
-import com.mindtravel.reduction.runtime.materials.AttachmentId
-import com.mindtravel.reduction.runtime.materials.CardId
+import com.mindtravel.reduction.runtime.api.materials.Card
+import com.mindtravel.reduction.runtime.api.materials.AttachmentRef
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
+import com.mindtravel.reduction.runtime.api.materials.AttachmentId
+import com.mindtravel.reduction.runtime.api.materials.CardId
 
-import com.mindtravel.reduction.card.CardDocument
+import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
 
-import com.mindtravel.reduction.card.CardExportRoutes
-import com.mindtravel.reduction.cards.privacy.publicExportSnapshot
-import com.mindtravel.reduction.cards.privacy.PublicCardPrivacy
-import com.mindtravel.reduction.runtime.article.ArticleCards
-import com.mindtravel.reduction.runtime.article.ArticleDocument
-import com.mindtravel.reduction.runtime.article.ArticleRenderSnapshot
+import com.mindtravel.reduction.plugin.standard.cards.format.CardExportRoutes
+import com.mindtravel.reduction.plugin.standard.cards.privacy.publicExportSnapshot
+import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
+import com.mindtravel.reduction.runtime.loading.article.ArticleCards
+import com.mindtravel.reduction.runtime.loading.article.ArticleDocument
+import com.mindtravel.reduction.runtime.loading.article.ArticleRenderSnapshot
 import java.util.Base64
 
-import com.mindtravel.reduction.cards.privacy.CardExportSource
-import com.mindtravel.reduction.cards.privacy.PublicExportSnapshot
-import com.mindtravel.reduction.cards.privacy.authoredAttachmentAddresses
-import com.mindtravel.reduction.personal.*
+import com.mindtravel.reduction.plugin.standard.cards.privacy.CardExportSource
+import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicExportSnapshot
+import com.mindtravel.reduction.plugin.standard.cards.privacy.authoredAttachmentAddresses
+import com.mindtravel.reduction.data.storage.library.CardLifecycleException
+import com.mindtravel.reduction.data.storage.library.LibraryId
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.storage.library.PersonalTransaction
+import com.mindtravel.reduction.data.storage.library.SharingPolicy
+import com.mindtravel.reduction.data.storage.library.lifecycleRevision
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -33,7 +38,7 @@ private fun Card.withPath(path: String) = copy(title = path.substringAfterLast('
 class CardRepository(
     internal val store: PersonalStore,
     private val cache: File
-) : ArticleCards, CardExportSource, com.mindtravel.reduction.core.tool.WorkspaceCardLibrary {
+) : ArticleCards, CardExportSource, com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardLibrary {
     override fun normalizeDocument(value: String) = CardDocument.from(value)
     override fun documentFromMarkdown(value: String) = CardDocument.fromMarkdown(value)
 
@@ -64,7 +69,7 @@ class CardRepository(
 
     /** A host-checked card operation may commit its receipt and the card in one transaction. */
     fun <T> cardTransaction(action: PersonalTransaction.() -> T): T = store.transaction(action)
-    override fun <T> withCardTransaction(action: com.mindtravel.reduction.runtime.materials.CardPublishTransaction.() -> T): T = store.withCardTransaction(action)
+    override fun <T> withCardTransaction(action: com.mindtravel.reduction.runtime.api.materials.CardPublishTransaction.() -> T): T = store.withCardTransaction(action)
 
     override fun <T> commitPublicExport(snapshot: PublicExportSnapshot, publish: () -> T): T = store.transaction {
         snapshot.requireCurrent()
@@ -591,7 +596,7 @@ class CardRepository(
     override fun heldMediaType(name: String): String? = previewAttachment(name.removePrefix("file/"))?.mediaType
     companion object {
         const val TASK_LEDGER_ID = "/task-ledger"
-        const val MAX_NAME = com.mindtravel.reduction.core.card.CardNames.MAX_LENGTH
+        const val MAX_NAME = com.mindtravel.reduction.runtime.api.card.CardNames.MAX_LENGTH
         const val MAX_MEDIA_BYTES = 20 * 1024 * 1024
         val MEDIA_KINDS = setOf("jpg", "jpeg", "png", "webp", "gif", "svg", "m4a", "mp3", "wav", "ogg", "aac", "webm", "flac", "pdf", "json", "mp4", "mov")
         /** What is shown as a picture. */
@@ -616,6 +621,6 @@ class CardRepository(
         const val MAX_PURPOSE = 120
 
         /** A usable card name, or null: one line, not blank, not too long. */
-        fun cleanName(raw: String): String? = com.mindtravel.reduction.core.card.CardNames.cleanName(raw)
+        fun cleanName(raw: String): String? = com.mindtravel.reduction.runtime.api.card.CardNames.cleanName(raw)
     }
 }

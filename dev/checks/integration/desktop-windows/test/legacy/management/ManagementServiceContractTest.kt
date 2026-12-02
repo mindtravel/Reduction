@@ -1,5 +1,6 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.checks.desktopwindows.legacy.management
 
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefResponseTools
 import org.junit.Assert.fail
 import org.junit.Test
 
@@ -11,31 +12,31 @@ import org.junit.Test
  */
 class ManagementServiceContractTest {
     @Test fun mg01Mg03Mg06RequireAFixedListAndReconcilingJournal() {
-        requireMembers("MG01/MG03/MG06", "com.mindtravel.reduction.legacy.host.ManagementJournal",
+        requireMembers("MG01/MG03/MG06", "com.mindtravel.reduction.plugin.harness.legacy.host.management.ManagementJournal",
             listOf("persist", "reconcile"))
-        requireMembers("MG01/MG03/MG06", "com.mindtravel.reduction.legacy.host.TaskManager",
+        requireMembers("MG01/MG03/MG06", "com.mindtravel.reduction.plugin.harness.legacy.host.management.TaskManager",
             listOf("list", "read", "prepare", "apply", "resume", "operation"))
     }
 
     @Test fun cm02AndMg02RequireRestoreWithoutFakingAnswersOrApproval() {
-        requireMembers("CM02/MG02", "com.mindtravel.reduction.legacy.host.TaskManager",
+        requireMembers("CM02/MG02", "com.mindtravel.reduction.plugin.harness.legacy.host.management.TaskManager",
             listOf("prepare", "apply"))
-        requireAnyMember("CM02", "com.mindtravel.reduction.legacy.host.TaskManager",
+        requireAnyMember("CM02", "com.mindtravel.reduction.plugin.harness.legacy.host.management.TaskManager",
             listOf("restore", "archive"))
     }
 
     @Test fun cm04AndMg04KeepOperationIdsAndVersionsStable() {
-        requireMembers("CM04/MG04", "com.mindtravel.reduction.legacy.host.TaskManagement",
+        requireMembers("CM04/MG04", "com.mindtravel.reduction.plugin.harness.legacy.host.management.TaskManagement",
             listOf("operationId"))
     }
 
     @Test fun cm07AndMg07Mg11Mg12RecheckAuthorizationAndRevocation() {
-        requireAnyMember("CM07/MG07/MG11/MG12", "com.mindtravel.reduction.legacy.host.TaskManagement",
+        requireAnyMember("CM07/MG07/MG11/MG12", "com.mindtravel.reduction.plugin.harness.legacy.host.management.TaskManagement",
             listOf("authorization", "grant", "binding", "revoked"))
     }
 
     @Test fun cm10RoutesChiefDesktopAndPhoneToTheSameServiceWithoutStaffOrShell() {
-        requireMembers("CM10", "com.mindtravel.reduction.legacy.host.TaskManagementTools",
+        requireMembers("CM10", "com.mindtravel.reduction.plugin.harness.legacy.host.management.TaskManagementTools",
             listOf("register"))
         val declared = ChiefResponseTools::class.java.declaredFields.map { it.name }.toSet()
         val management = setOf("task_list", "task_read", "task_manage", "task_operation")
@@ -44,7 +45,7 @@ class ManagementServiceContractTest {
             fail("CM10: Chief's real registry lacks management declarations $missing; actual fields=$declared. " +
                 "Management must be available in planning, supervision and reporting, not only in a prompt.")
         }
-        val staff = type("com.mindtravel.reduction.workspace.tools.WorkspaceTools") ?: return
+        val staff = type("com.mindtravel.reduction.plugin.tool.workspace.WorkspaceTools") ?: return
         val leaked = members(staff).filter { it.startsWith("task_") }
         if (leaked.isNotEmpty()) {
             fail("CM10: Staff/shared WorkspaceTools must not expose management entries $leaked")
@@ -52,12 +53,12 @@ class ManagementServiceContractTest {
     }
 
     @Test fun cm11RequiresRoleSelfAndGlobalScopeChecks() {
-        requireAnyMember("CM11", "com.mindtravel.reduction.legacy.host.TaskManagement",
+        requireAnyMember("CM11", "com.mindtravel.reduction.plugin.harness.legacy.host.management.TaskManagement",
             listOf("role", "scope", "owner", "self"))
     }
 
     @Test fun cn08RequiresAClarifyingEffectEvidencePathAfterUnknown() {
-        requireAnyMember("CN08", "com.mindtravel.reduction.legacy.host.ChiefTickets",
+        requireAnyMember("CN08", "com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefTickets",
             listOf("clarifyCancellation", "confirmEffect", "observeEffect"))
     }
 

@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.ui.overlay
+package com.mindtravel.reduction.platform.android.ui.overlay
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -22,16 +22,16 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import androidx.webkit.WebViewAssetLoader
 import androidx.core.widget.doAfterTextChanged
-import com.mindtravel.reduction.hardware.web.HotAssetPathHandler
-import com.mindtravel.reduction.hardware.web.cardMediaResponse
+import com.mindtravel.reduction.platform.android.web.HotAssetPathHandler
+import com.mindtravel.reduction.platform.android.web.cardMediaResponse
 import org.json.JSONObject
 import java.io.File
 import android.widget.Button
 import android.widget.Toast
 import android.view.inputmethod.InputMethodManager
 import android.widget.TextView
-import com.mindtravel.reduction.diagnostics.Logs
-import com.mindtravel.reduction.cards.library.CardRepository
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import kotlin.math.abs
 
 /**

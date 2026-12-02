@@ -296,9 +296,9 @@ jobs:
             python3 dev/checks/platform/android/ui-webview.py --serial emulator-5554 --apk apks/debug/android-debug.apk --test-apk apks/androidTest/debug/android-debug-androidTest.apk --output "$RUNNER_TEMP/android-ui/webview"
             python3 dev/checks/platform/android/ui-webview.py --case skin-appearance --serial emulator-5554 --apk apks/debug/android-debug.apk --test-apk apks/androidTest/debug/android-debug-androidTest.apk --output "$RUNNER_TEMP/android-ui/skins"
             python3 dev/checks/platform/android/ui-webview.py --case settings-migration --serial emulator-5554 --apk apks/debug/android-debug.apk --test-apk apks/androidTest/debug/android-debug-androidTest.apk --output "$RUNNER_TEMP/android-ui/settings-migration"
-            adb -s emulator-5554 shell am instrument -w -e case card-export-commit com.mindtravel.deepseekassistant.debug.test/com.mindtravel.reduction.CardRenderInstrumentation > "$RUNNER_TEMP/android-ui/card-export-commit.txt"
+            adb -s emulator-5554 shell am instrument -w -e case card-export-commit com.mindtravel.deepseekassistant.debug.test/com.mindtravel.reduction.platform.android.CardRenderInstrumentation > "$RUNNER_TEMP/android-ui/card-export-commit.txt"
             grep -F 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/android-ui/card-export-commit.txt"
-            adb -s emulator-5554 shell am instrument -w com.mindtravel.deepseekassistant.debug.test/com.mindtravel.reduction.CardRenderInstrumentation > "$RUNNER_TEMP/android-ui/card-exports.txt"
+            adb -s emulator-5554 shell am instrument -w com.mindtravel.deepseekassistant.debug.test/com.mindtravel.reduction.platform.android.CardRenderInstrumentation > "$RUNNER_TEMP/android-ui/card-exports.txt"
             grep -F 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/android-ui/card-exports.txt"
             node tests/platform/android/startup/run.mjs --serial emulator-5554 --avd ReductionUiCheck --apk apks/debug/android-debug.apk --output "$RUNNER_TEMP/android-ui/startup"
       - name: Summarize Android cold-start budgets

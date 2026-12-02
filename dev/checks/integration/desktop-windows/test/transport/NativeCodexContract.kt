@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.transport
 
-import com.mindtravel.reduction.app.desktop.NativeCodexResponses
-import com.mindtravel.reduction.app.desktop.codexSampleProcess
-import com.mindtravel.reduction.app.desktop.prepareDesktopSockets
+import com.mindtravel.reduction.app.desktophost.transport.NativeCodexResponses
+import com.mindtravel.reduction.app.desktophost.transport.codexSampleProcess
+import com.mindtravel.reduction.app.desktophost.prepareDesktopSockets
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.ApiException
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.ApiException
 import com.sun.net.httpserver.HttpServer
 import org.json.JSONArray
 import org.json.JSONObject

@@ -1,27 +1,28 @@
-package com.mindtravel.reduction.standard.chat.conversation
+package com.mindtravel.reduction.plugin.standard.chat.conversation
 
-import com.mindtravel.reduction.logging.adapter.span
+import com.mindtravel.reduction.plugin.standard.chat.diagnostics.ConversationDiagnostics
+import com.mindtravel.reduction.logging.runtimeadapter.span
 
 import com.mindtravel.reduction.logging.audit.VoiceTrace
 
-import com.mindtravel.reduction.diagnostics.Logs
-import com.mindtravel.reduction.core.events.EventSink
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.logging.audit.PersonalLog
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.core.settings.SettingsGateway
-import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.standard.chat.history.ChatUpload
-import com.mindtravel.reduction.standard.chat.history.HistoryRepository
-import com.mindtravel.reduction.standard.chat.history.HistoryRepository.SaveResult
-import com.mindtravel.reduction.standard.chat.history.HistoryRepository.VoiceSaveResult
-import com.mindtravel.reduction.standard.chat.model.ContextBudget
-import com.mindtravel.reduction.standard.chat.model.InlineImageBudget
-import com.mindtravel.reduction.standard.chat.model.ContextLine
-import com.mindtravel.reduction.standard.chat.model.SystemPrompt
-import com.mindtravel.reduction.model.chat.ChatImage
-import com.mindtravel.reduction.model.chat.ChatMessage
-import com.mindtravel.reduction.model.chat.Role
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.chat.history.ChatUpload
+import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
+import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository.SaveResult
+import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository.VoiceSaveResult
+import com.mindtravel.reduction.plugin.standard.chat.context.ContextBudget
+import com.mindtravel.reduction.plugin.standard.chat.context.InlineImageBudget
+import com.mindtravel.reduction.plugin.standard.chat.context.ContextLine
+import com.mindtravel.reduction.plugin.standard.chat.prompt.SystemPrompt
+import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.Role
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -44,7 +45,7 @@ class Conversation(
     private val place: String = "安卓手机",
     /** The author's private log. It never leaves this device and is not read by the assistant. */
     private val journal: PersonalLog? = null,
-    private val summarizeDelivery: ((String, String, com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan?) -> String)? = null,
+    private val summarizeDelivery: ((String, String, com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?) -> String)? = null,
     private val taskAnswerAuthorization: (String) -> (() -> Boolean) = { { true } },
     private val diagnosticUiSubscribed: () -> Boolean = { true },
     private val diagnosticNotificationSource: () -> String? = { null }
@@ -277,7 +278,7 @@ class Conversation(
         var toolExecutionMayHaveStarted = false
         var skillReplyReported = false
         val cardScope = cards.cardWriteScope()
-        val cardReads = com.mindtravel.reduction.cards.library.tools.CardReadTools({ cards }, checkAccess = {
+        val cardReads = com.mindtravel.reduction.plugin.standard.cards.tools.CardReadTools({ cards }, checkAccess = {
             check(authorized()) { "原工作区或手机授权已变化，已停止读取卡片" }
             check(cards.cardWriteScope() == cardScope) { "卡库已切换，请重新查询卡片" }
         })
@@ -307,14 +308,14 @@ class Conversation(
                 fun sources(messages: List<ChatMessage>, window: String): JSONArray {
                     val selected = context.takeLast(messages.size - 1)
                     val refs = JSONArray()
-                    refs.put(com.mindtravel.reduction.model.chat.DiagnosticMaterials.source(0, messages.first(),
+                    refs.put(com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.source(0, messages.first(),
                         "assistant_prompt_assembly", "assistant/system").put("components", JSONArray(assembly.sources.map { resource ->
                             JSONObject().put("sourceId", resource.id).put("revision", resource.sha256).put("sourceText", resource.source)
                         })).put("skill", skill?.let { JSONObject().put("sourceId", "turn-skill/$id")
-                            .put("revision", com.mindtravel.reduction.model.chat.DiagnosticMaterials.digest(it.instructions))
+                            .put("revision", com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.digest(it.instructions))
                             .put("sourceText", it.instructions) } ?: JSONObject.NULL))
                     selected.forEachIndexed { index, line ->
-                        refs.put(com.mindtravel.reduction.model.chat.DiagnosticMaterials.source(index + 1, messages[index + 1],
+                        refs.put(com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.source(index + 1, messages[index + 1],
                             "conversation_message", line.id).put("originalAt", line.at)
                             .put("truncation", JSONObject().put("policy", window)
                                 .put("omittedEarlierMessages", context.size - selected.size)
@@ -494,7 +495,7 @@ class Conversation(
     fun original(messageId: String, attachmentId: String) = history.original(messageId, attachmentId)
 
     fun diagnosticContext(originMessageId: String) = diagnostics.context(originMessageId)
-    fun diagnosticContextForMessage(messageId: String): com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? {
+    fun diagnosticContextForMessage(messageId: String): com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? {
         val refs = history.diagnosticMessageRefs(messageId) ?: return null
         val origin = refs.optString("originMessageId").takeIf(String::isNotBlank) ?: return null
         return diagnostics.context(origin)?.child("conversation.saved_reply", refs)
@@ -524,7 +525,7 @@ class Conversation(
         if (refs.optString("conversationId").isBlank() || refs.optString("originMessageId").isBlank()) return@runCatching false
         for (key in listOf("conversationId", "originMessageId"))
             if (refs.getString(key) != value.getString(key)) return@runCatching false
-        val contentDigest = com.mindtravel.reduction.model.chat.DiagnosticMaterials.digest(line.shown ?: line.content)
+        val contentDigest = com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.digest(line.shown ?: line.content)
         if (contentDigest != value.getString("contentDigest")) return@runCatching false
         val context = diagnostics.context(refs.getString("originMessageId")) ?: return@runCatching false
         context.event("conversation.rendered", JSONObject().put("messageId", messageId)
@@ -555,7 +556,7 @@ class Conversation(
             for (key in listOf("eventId", "atUtc", "pageInstanceId", "draftId", "revision", "event", "source", "sha256", "length", "persisted", "operation", "reason", "digestScope"))
                 put(value.opt(key) ?: JSONObject.NULL)
         }
-        val fingerprint = com.mindtravel.reduction.model.chat.DiagnosticMaterials.digest(identity.toString())
+        val fingerprint = com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.digest(identity.toString())
         history.diagnosticObservationStatus(eventId, fingerprint)?.let { return@runCatching it }
         val log = history.diagnosticLog() ?: return@runCatching false
         val context = log.span("draft-" + eventId, "browser.draft", JSONObject()
@@ -626,13 +627,13 @@ class Conversation(
         event.optJSONObject("fullReport")?.let { attachment ->
             require(deliveryLibrary != null && !mirrored && event.getString("kind") == "reply" &&
                 targetSource == "desktop" && recipientSource == "desktop" && question.isBlank())
-            val reference = com.mindtravel.reduction.core.workflow.WorkspaceResultRef.fromJson(attachment.getJSONObject("reference"))
+            val reference = com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef.fromJson(attachment.getJSONObject("reference"))
             val parts = reference.resource.split('/')
             require(reference.harnessId == "superagent" && reference.workspace.id == event.getString("workspaceId") &&
                 reference.workspace.bindingId == event.getString("workspaceBinding") && parts.size == 4 &&
                 parts[0] == "ticket" && parts[1] == event.getString("ticket") && parts[2] == "report" && parts[3].isNotBlank())
             val text = attachment.getString("text")
-            require(com.mindtravel.reduction.model.chat.DiagnosticMaterials.digest(text) == attachment.getString("sha256"))
+            require(com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.digest(text) == attachment.getString("sha256"))
             return acceptChiefDelivery(id, originId, at, text, targetSource = targetSource, recipientSource = recipientSource,
                 expectedLibraryId = deliveryLibrary, reportCaption = attachment.getString("caption"))
         }
@@ -658,7 +659,7 @@ class Conversation(
             else -> summary
         }
         val included = markdown.targets(text).toMutableSet()
-        val missing = links?.asSequence()?.filter { included.add(it.key) }?.map { com.mindtravel.reduction.core.card.CardLinks.label(it.value,it.key) }
+        val missing = links?.asSequence()?.filter { included.add(it.key) }?.map { com.mindtravel.reduction.runtime.api.card.CardLinks.label(it.value,it.key) }
             ?: CARD_LINK.findAll(raw).filter { included.add(it.groupValues[1]) }.map { it.value }
         val report = event.optString("reportHref").takeIf { href ->
             href.startsWith("#chief-report=") && href.none { it.isWhitespace() || it == '(' || it == ')' }

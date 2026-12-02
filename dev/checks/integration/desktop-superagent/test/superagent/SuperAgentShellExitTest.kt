@@ -1,22 +1,23 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopsuperagent.superagent
 
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
-import com.mindtravel.reduction.logging.adapter.span
+import com.mindtravel.reduction.logging.runtimeadapter.span
 
-import com.mindtravel.reduction.workspace.tools.*
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceFileToolProvider
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceShellInputs
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 
-import com.mindtravel.reduction.card.tools.CardSources
-import com.mindtravel.reduction.card.tools.workspace.WorkspaceCardPolicy
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceCardPolicy
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.runtime.permissions.grants.WorkspaceGrant
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -196,7 +197,7 @@ class SuperAgentShellExitTest {
         }
     }
 
-    private fun Fixture.protocolFailure(mode: String): Pair<com.mindtravel.reduction.core.tool.ToolProblem, JSONObject> {
+    private fun Fixture.protocolFailure(mode: String): Pair<com.mindtravel.reduction.runtime.loading.tool.ToolProblem, JSONObject> {
         val encoder = java.util.Base64.getEncoder()
         val production = requireNotNull(WorkspaceFileToolProvider::class.java.getResourceAsStream("/card-cli/sandbox.py")).use { encoder.encodeToString(it.readBytes()) }
         // The observer owns a disposable real supervisor. It can suppress a receipt but never invent one.
@@ -233,7 +234,7 @@ class SuperAgentShellExitTest {
             { false },{ _, _ -> error("Unexpected RPC") },workingDirectory=work,onUnconfirmedStop={stopUnconfirmed.set(true)},supervisor=supervisor)
         probe.processStarted = { sandboxStarted.set(true) }
         probe.diagnostic=log.span("shell-exit","test",JSONObject().put("executionCallId","shell-test"))
-        val error=assertThrows(com.mindtravel.reduction.core.tool.ToolProblem::class.java) {
+        val error=assertThrows(com.mindtravel.reduction.runtime.loading.tool.ToolProblem::class.java) {
             probe.executeWithOutcome(JSONObject().put("command","printf ran > /work/executed; /bin/sleep 0.2").toString())
         }
         assertEquals(mode in setOf("missingExit","malformedExit"),sandboxStarted.get())

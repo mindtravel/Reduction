@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.standard.voice.model
+package com.mindtravel.reduction.plugin.standard.voice.model
 
-import com.mindtravel.reduction.core.audio.AudioGateway
-import com.mindtravel.reduction.core.settings.AudioServiceBinding
-import com.mindtravel.reduction.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.runtime.api.audio.AudioGateway
+import com.mindtravel.reduction.runtime.config.AudioServiceBinding
+import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 

@@ -1,14 +1,14 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
-import com.mindtravel.reduction.legacy.host.StaffDeliveries
-import com.mindtravel.reduction.legacy.host.TicketContext
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDeliveries
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.TicketContext
 
 import org.json.JSONObject
 
 internal fun verifyLongEvidenceRead() {
     verifyStaffFrozenReferences()
     val log = (1..8).joinToString("") { it.toString().repeat(4000) }
-    val context = com.mindtravel.reduction.app.desktop.TicketContext(100)
+    val context = com.mindtravel.reduction.app.desktophost.host.TicketContext(100)
     val request = JSONObject().put("log",context.text("execution/log",log))
     val read = StringBuilder()
     var offset = 0
@@ -58,7 +58,7 @@ internal fun verifyLongEvidenceRead() {
 }
 
 private fun verifyStaffFrozenReferences() {
-    val context=com.mindtravel.reduction.app.desktop.TicketContext(1200)
+    val context=com.mindtravel.reduction.app.desktophost.host.TicketContext(1200)
     val text="x".repeat(3999)+"🌠"+"y".repeat(12490)
     val short="frozen fixture"
     fun file(path:String, content:String)=JSONObject().put("path",path).put("text",content)
@@ -101,8 +101,8 @@ private fun verifyStaffFrozenReferences() {
         check(runCatching { context.workspacePage(unissued,0) }.exceptionOrNull() is IllegalArgumentException)
     }
     check(privateReads==0)
-    check(runCatching { com.mindtravel.reduction.app.desktop.TicketContext(100).workspacePage(frozen,0) }.isFailure)
-    val damaged=com.mindtravel.reduction.app.desktop.TicketContext(10)
+    check(runCatching { com.mindtravel.reduction.app.desktophost.host.TicketContext(100).workspacePage(frozen,0) }.isFailure)
+    val damaged=com.mindtravel.reduction.app.desktophost.host.TicketContext(10)
     damaged.files(org.json.JSONArray().put(file("evidence","original").put("text","edited")))
     check(runCatching { damaged.workspacePage("file/0",0) }.isFailure)
     println("PASS Staff reads issued frozen file and history refs, immutable digest and Unicode pages; foreign and material refs denied")

@@ -1,38 +1,42 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.pairing
 
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
+import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyScopedPlanGraph
+import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyTaskPagePriority
+import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyWorkspaceQuestions
+import com.mindtravel.reduction.checks.desktopwindows.support.testAgentRuns
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
-import com.mindtravel.reduction.app.desktop.DesktopCardLibrary
-import com.mindtravel.reduction.app.desktop.ToolPlugins
+import com.mindtravel.reduction.app.desktophost.host.DesktopCardLibrary
+import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 
 import com.mindtravel.reduction.runtime.workspace.objects
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.card.tools.CardSources
 
-import com.mindtravel.reduction.legacy.host.LegacyOrderEvidence
-import com.mindtravel.reduction.legacy.host.PersonalMaterials
-import com.mindtravel.reduction.legacy.host.StaffDirectory
-import com.mindtravel.reduction.legacy.host.ChiefTickets
-import com.mindtravel.reduction.app.desktop.openChiefOffice
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 
-import com.mindtravel.reduction.legacy.node.orders.WorkOrders
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.LegacyOrderEvidence
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.PersonalMaterials
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDirectory
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefTickets
+import com.mindtravel.reduction.app.desktophost.host.openChiefOffice
 
-import com.mindtravel.reduction.harness.materials.SelectedPersonalCards
-import com.mindtravel.reduction.core.journal.JdbcLedger
+import com.mindtravel.reduction.plugin.harness.legacy.node.tasks.WorkOrders
+
+import com.mindtravel.reduction.plugin.harness.shared.SelectedPersonalCards
+import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.logging.audit.PersonalLog
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.legacy.core.tools.AgentActivity
-import com.mindtravel.reduction.legacy.core.tools.AgentRuns
-import com.mindtravel.reduction.legacy.core.tools.AgentWorkflow
-import com.mindtravel.reduction.standard.tasks.MemoStore
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentActivity
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRuns
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentWorkflow
+import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
-import com.mindtravel.reduction.model.chat.ChatStreamEvent
-import com.mindtravel.reduction.model.chat.SearchGateway
-import com.mindtravel.reduction.model.chat.SearchResult
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.SearchGateway
+import com.mindtravel.reduction.runtime.api.model.SearchResult
 import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
@@ -53,7 +57,7 @@ object PhoneStaffDirectoryContract {
         val foreign = run("different project", nested, "beta", ours).apply { result = "other project result" }
         val mislabelled = run("nested folder", nested, "alpha")
         val orderFile = File(temp, "orders.sqlite3")
-        val orders = com.mindtravel.reduction.app.desktop.WorkOrders(orderFile)
+        val orders = com.mindtravel.reduction.app.desktophost.host.WorkOrders(orderFile)
         JdbcLedger(orderFile).transaction { sql ->
             for ((id, project) in listOf("current-order" to "alpha", "old-order" to "alpha", "other-order" to "beta")) {
                 sql.execute("INSERT INTO delivery_order VALUES(?,?,?,?,?,?,?,?)", id, project, id, "delivery", "check", "unknown", "open", "1")
@@ -66,12 +70,12 @@ object PhoneStaffDirectoryContract {
             AgentDirectory(nested.path, false, projectId="beta")))
         val store = DesktopCardLibrary.openStore(folder("cards"))
         val materials = PersonalMaterials(folder("materials"), SelectedPersonalCards(store), PersonalLog(folder("log")),
-            folder("replays"), MemoStore(store), com.mindtravel.reduction.cards.library.CardRepository(store,folder("card-cache"))::cardWriteScope)
+            folder("replays"), MemoStore(store), com.mindtravel.reduction.plugin.standard.cards.CardRepository(store,folder("card-cache"))::cardWriteScope)
         val office = openChiefOffice(folder("chief"), { settings }, object : ChatGateway {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = error("Unexpected model call")
-        }, orders, materials, com.mindtravel.reduction.app.desktop.LegacyOrderEvidence(runs, workflow, DesktopRuntime.company), { _, _, _ -> null }, CardSources(File(temp,"card-sources.json")), ToolPlugins(temp), listOf(temp), { chief ->
+        }, orders, materials, com.mindtravel.reduction.app.desktophost.host.LegacyOrderEvidence(runs, workflow, DesktopRuntime.company), { _, _, _ -> null }, CardSources(File(temp,"card-sources.json")), ToolPlugins(temp), listOf(temp), { chief ->
             StaffDirectory(chief, runs, workflow, orders) { settings.agentDirectories }
-        }, { _, _, _, _ -> error("Unexpected card access") }, platform = com.mindtravel.reduction.app.desktop.DesktopRuntime.company, alphaXivKey = { "" })
+        }, { _, _, _, _ -> error("Unexpected card access") }, platform = com.mindtravel.reduction.app.desktophost.host.DesktopRuntime.company, alphaXivKey = { "" })
         val directory = office.directory
         val alpha = directory.phoneDirectory().objects().single { it.getString("id") == "alpha" }
         val scope = alpha.getString("scope")
@@ -102,7 +106,7 @@ object PhoneStaffDirectoryContract {
         check(directory.phoneTasks(query(token=moved)).getJSONArray("items").objects().map { it.getInt("number") } == listOf(old.number))
         check(directory.phoneOrder(query(token=moved).put("id", "old-order")).getString("title") == "old-order")
         rejected { directory.phoneOrder(query(token=moved).put("id", "current-order")) }
-        verifyWorkspaceQuestions(office,com.mindtravel.reduction.app.desktop.ChiefTickets(folder("chief")),orders,previous,current)
+        verifyWorkspaceQuestions(office,com.mindtravel.reduction.app.desktophost.host.ChiefTickets(folder("chief")),orders,previous,current)
         verifyDependencyQueue(directory,runs,workflow,current)
         val priorityRoot = folder("priority")
         settings = settings.copy(agentDirectories = settings.agentDirectories + AgentDirectory(priorityRoot.path, false, projectId = "priority"))

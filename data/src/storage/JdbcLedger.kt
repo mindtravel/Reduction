@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.core.journal
+package com.mindtravel.reduction.data.storage
 
-import com.mindtravel.reduction.runtime.storage.LedgerSql
+import com.mindtravel.reduction.runtime.api.storage.LedgerSql
 
-import com.mindtravel.reduction.runtime.storage.LedgerConnection
+import com.mindtravel.reduction.runtime.api.storage.LedgerConnection
 
 import java.io.File
 import java.sql.DriverManager

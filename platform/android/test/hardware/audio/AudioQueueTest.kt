@@ -1,5 +1,7 @@
-package com.mindtravel.reduction.hardware.audio
+package com.mindtravel.reduction.platform.android.hardware.audio
 
+import com.mindtravel.reduction.platform.android.audio.AudioQueue
+import com.mindtravel.reduction.platform.android.audio.PcmSink
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

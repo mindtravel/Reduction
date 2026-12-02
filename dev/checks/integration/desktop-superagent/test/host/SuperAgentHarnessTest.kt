@@ -1,9 +1,10 @@
-package com.mindtravel.reduction.superagent.host
+package com.mindtravel.reduction.checks.desktopsuperagent.host
 
-import com.mindtravel.reduction.app.desktop.SuperAgentHarness
+import com.mindtravel.reduction.plugin.harness.superagent.host.SuperAgentWorkspaceHost
+import com.mindtravel.reduction.app.desktophost.host.SuperAgentHarness
 
-import com.mindtravel.reduction.core.workflow.TaskHarness
-import com.mindtravel.reduction.core.journal.JdbcLedger
+import com.mindtravel.reduction.runtime.api.workflow.TaskHarness
+import com.mindtravel.reduction.data.storage.JdbcLedger
 import java.io.File
 import java.lang.reflect.Proxy
 import org.json.JSONObject

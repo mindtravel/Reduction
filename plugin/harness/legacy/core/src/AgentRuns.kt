@@ -1,19 +1,19 @@
-package com.mindtravel.reduction.legacy.core.tools
+package com.mindtravel.reduction.plugin.harness.legacy.core
 
-import com.mindtravel.reduction.harness.DispatchEvent
-import com.mindtravel.reduction.harness.DispatchPhase
-import com.mindtravel.reduction.model.chat.ChatImage
-import com.mindtravel.reduction.runtime.storage.EvidenceWake
-import com.mindtravel.reduction.runtime.storage.RunLedger
-import com.mindtravel.reduction.runtime.storage.UserReviewReceipt
+import com.mindtravel.reduction.runtime.api.tasks.DispatchEvent
+import com.mindtravel.reduction.runtime.api.tasks.DispatchPhase
+import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.storage.EvidenceWake
+import com.mindtravel.reduction.runtime.api.storage.RunLedger
+import com.mindtravel.reduction.runtime.api.storage.UserReviewReceipt
 import org.json.JSONArray
 import org.json.JSONObject
-import com.mindtravel.reduction.runtime.execution.StaffExecutorRoute
+import com.mindtravel.reduction.runtime.api.workflow.StaffExecutorRoute
 import java.io.File
-import com.mindtravel.reduction.runtime.workflow.RunPrompts
-import com.mindtravel.reduction.harness.ReviewDelivery
-import com.mindtravel.reduction.harness.blockingIssue
-import com.mindtravel.reduction.harness.ReviewTarget
+import com.mindtravel.reduction.runtime.api.workflow.RunPrompts
+import com.mindtravel.reduction.runtime.api.tasks.ReviewDelivery
+import com.mindtravel.reduction.runtime.api.tasks.blockingIssue
+import com.mindtravel.reduction.runtime.api.tasks.ReviewTarget
 
 /**
  * The staff runs this app has started, each under a small number of its own: 1, 2, 3…
@@ -265,7 +265,7 @@ class AgentRuns(private val database: RunLedger, eventsDirectory: File,
             runs.remove(old)
         }
         save()
-        com.mindtravel.reduction.core.workflow.TaskRunAllocation.allocated(run.number, run.launcherId)
+        com.mindtravel.reduction.runtime.api.workflow.TaskRunAllocation.allocated(run.number, run.launcherId)
         return run
     }
 

@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.runtime.diagnostics
+package com.mindtravel.reduction.runtime.api.diagnostics
 
 import org.json.JSONArray
 import org.json.JSONObject

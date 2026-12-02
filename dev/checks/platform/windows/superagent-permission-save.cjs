@@ -232,7 +232,7 @@ async function main(){
   const candidate=[];for(const name of jars){
     const bytes=await fs.readFile(path.join(library,name));await fs.writeFile(path.join(output,'lib',name),bytes);candidate.push({name,sha256:hash(bytes),bytes:bytes.length});
   }
-  const fixtureClass=path.join(repo,'dev/checks/integration/desktop-windows/build/classes/kotlin/test/com/mindtravel/reduction/desktop/SettingsFixture.class');
+  const fixtureClass=path.join(repo,'dev/checks/integration/desktop-windows/build/classes/kotlin/test/com/mindtravel/reduction/checks/desktopwindows/support/SettingsFixture.class');
   const fixtureHash=hash(await fs.readFile(fixtureClass));
   const report={schema:1,scope:'MainKt, loopback DeepSeek SSE, actual HTTP/SQLite/native Shell; Linux/WSL host only',executionHost:process.platform,
     java:isolatedHost.java,started:now(),candidate,fixtureClass,fixtureHash,sourceHash:hash(await fs.readFile(__filename)),observerHash:hash(await fs.readFile(observerSource)),cases:[]};

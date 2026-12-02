@@ -342,7 +342,7 @@ class InternalBuildTest(unittest.TestCase):
             self.write(path, "local only")
         self.write("plugin/core/prompt-resources.gradle.kts", "compiled resource recipe")
         plugin_files = ["plugin/tool/mika/build.gradle.kts", "plugin/tool/mika/src/main/kotlin/Mika.kt",
-                        "plugin/tool/mika/src/main/resources/META-INF/services/com.mindtravel.reduction.core.tool.ChatToolProvider"]
+                        "plugin/tool/mika/src/main/resources/META-INF/services/com.mindtravel.reduction.runtime.loading.tool.ChatToolProvider"]
         for name in plugin_files:
             self.write(name, "frozen plugin input")
         frontend_files = ["dev/checks/package.json", "dev/checks/package-lock.json",

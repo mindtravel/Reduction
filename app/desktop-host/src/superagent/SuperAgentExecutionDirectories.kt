@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktop.superagent
+package com.mindtravel.reduction.app.desktophost.superagent
 
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandRunnerFactory
 
@@ -6,13 +6,13 @@ import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandAccess
 
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.runtime.permissions.grants.WorkspaceGrant
-import com.mindtravel.reduction.superagent.app.WorkspaceRuntime
-import com.mindtravel.reduction.superagent.core.Ticket
-import com.mindtravel.reduction.superagent.executor.NativeWorkspaceDirectories
-import com.mindtravel.reduction.superagent.executor.WorkspaceDirectories
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.NativeWorkspaceDirectories
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkspaceDirectories
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

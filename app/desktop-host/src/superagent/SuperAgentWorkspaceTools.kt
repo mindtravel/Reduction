@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.app.desktop.superagent
+package com.mindtravel.reduction.app.desktophost.superagent
 
-import com.mindtravel.reduction.harness.loop.HarnessTools
-import com.mindtravel.reduction.model.chat.ToolCall
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
+import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.tool.ToolCatalog
 import com.mindtravel.reduction.runtime.tool.asHarnessTools
 import org.json.JSONObject

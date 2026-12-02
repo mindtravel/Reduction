@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.standard.voice
+package com.mindtravel.reduction.plugin.standard.voice
 
 /**
  * Turns streamed Markdown into text worth reading aloud: drops code, maths, URLs,

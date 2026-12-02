@@ -1,17 +1,17 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
 import com.mindtravel.reduction.runtime.workspace.objects
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.legacy.host.WorkspaceTicketProtocol
-import com.mindtravel.reduction.legacy.host.StaffDeliveries
-import com.mindtravel.reduction.legacy.host.OrderReviews
-import com.mindtravel.reduction.legacy.host.ChiefTickets
 
-import com.mindtravel.reduction.harness.tasks.QuestionPresentation
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.WorkspaceTicketProtocol
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDeliveries
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.OrderReviews
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefTickets
 
-import com.mindtravel.reduction.legacy.node.orders.WorkOrders
+import com.mindtravel.reduction.plugin.harness.shared.QuestionPresentation
+
+import com.mindtravel.reduction.plugin.harness.legacy.node.tasks.WorkOrders
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -27,7 +27,7 @@ internal fun verifyReviewSuccessor(temp: File) {
         val order = "order"
         val title = "review fixture"
         val folder = File(temp, "returned-order-$historical").apply { mkdirs() }
-        val store = com.mindtravel.reduction.app.desktop.ChiefTickets(folder)
+        val store = com.mindtravel.reduction.app.desktophost.host.ChiefTickets(folder)
         val policy="须含独立审核人的结论；未审核不计为验收通过。"
         val input = JSONObject().put("project", project).put("root", root).put("goal", title)
             .put("orderId", order).put("orderRevision", "frozen").put("sources", JSONArray()).put("topic", "unknown")
@@ -54,13 +54,13 @@ internal fun verifyReviewSuccessor(temp: File) {
             check(!store.orderDelivery(project,root,order,title)!!.has("review"))
         }
         val answer = OrderReviews.Answer("question", JSONArray(listOf(project,order,"returned","revise")).toString(), "审核？", "审核？")
-        val ledger = com.mindtravel.reduction.core.journal.JdbcLedger(File(folder, "tickets.sqlite3"))
+        val ledger = com.mindtravel.reduction.data.storage.JdbcLedger(File(folder, "tickets.sqlite3"))
         ledger.transaction { it.execute("CREATE TRIGGER block_review_receipt BEFORE INSERT ON order_review_answer BEGIN SELECT RAISE(ABORT,'receipt unavailable'); END") }
         check(runCatching { store.reviewOrder(project,root,order,title,review,answer=answer) }.isFailure)
         check(!store.orderDelivery(project,root,order,title)!!.has("review") && store.reviewAnswer("question") == null)
         ledger.transaction { it.execute("DROP TRIGGER block_review_receipt") }
         repeat(2) { store.reviewOrder(project,root,order,title,review,answer=answer) }
-        check(com.mindtravel.reduction.app.desktop.ChiefTickets(folder).reviewAnswer("question") == answer.value)
+        check(com.mindtravel.reduction.app.desktophost.host.ChiefTickets(folder).reviewAnswer("question") == answer.value)
         val successor = requireNotNull(store.claim(project))
         WorkspaceTicketProtocol.requireCurrent(successor)
         check(!successor.has("executor") && !successor.has("toolCall") && successor.getString("revisionNote") == "revise")
@@ -78,8 +78,8 @@ private fun verifySupersededPlanningAttempt(temp: File) {
     val order = "R-test"
     val title = "original whole-order title"
     val folder = File(temp,"superseded-planning").apply { mkdirs() }
-    val store = com.mindtravel.reduction.app.desktop.ChiefTickets(folder)
-    val ledger = com.mindtravel.reduction.core.journal.JdbcLedger(File(folder,"tickets.sqlite3"))
+    val store = com.mindtravel.reduction.app.desktophost.host.ChiefTickets(folder)
+    val ledger = com.mindtravel.reduction.data.storage.JdbcLedger(File(folder,"tickets.sqlite3"))
     fun input(revision: String, goal: String = title) = JSONObject()
         .put("project", project).put("root", root).put("topic","unknown").put("goal", goal)
         .put("sources", JSONArray()).put("orderId", order).put("orderRevision", revision)
@@ -109,7 +109,7 @@ private fun verifySupersededPlanningAttempt(temp: File) {
     val revision=delivery().getString("revision")
     val accept=JSONObject().put("ticket",successor).put("revision",revision).put("decision","accepted").put("note","fixture")
     check(delivery().getBoolean("canReview"))
-    val orders=com.mindtravel.reduction.app.desktop.WorkOrders(File(folder,"orders.sqlite3"))
+    val orders=com.mindtravel.reduction.app.desktophost.host.WorkOrders(File(folder,"orders.sqlite3"))
     fun displayedStatus(): String {
         val row=JSONObject().put("title",title).put("status","待开始")
         orders.applyProgress(row,store.summaries(project,root).objects())
@@ -172,7 +172,7 @@ private fun verifySupersededPlanningAttempt(temp: File) {
     ledger.transaction { sql -> sql.execute("UPDATE chief_report SET markdown=substr(markdown,1,length(markdown)-1) WHERE ticket=? AND revision=?",successor,revision) }
 
     check(delivery().getBoolean("canReview"))
-    val concurrent=com.mindtravel.reduction.app.desktop.ChiefTickets(folder)
+    val concurrent=com.mindtravel.reduction.app.desktophost.host.ChiefTickets(folder)
     val start=java.util.concurrent.CountDownLatch(1)
     val staleResume=java.util.concurrent.CompletableFuture.supplyAsync {
         start.await()
@@ -192,8 +192,8 @@ private fun verifySupersededPlanningAttempt(temp: File) {
 /** A failed report synthesis can follow completed, verified read-only research. */
 private fun verifyTextSynthesisSuccessor(temp: File) {
     val folder = File(temp,"text-synthesis").apply { mkdirs() }
-    val store = com.mindtravel.reduction.app.desktop.ChiefTickets(folder)
-    val db = com.mindtravel.reduction.core.journal.JdbcLedger(File(folder,"tickets.sqlite3"))
+    val store = com.mindtravel.reduction.app.desktophost.host.ChiefTickets(folder)
+    val db = com.mindtravel.reduction.data.storage.JdbcLedger(File(folder,"tickets.sqlite3"))
     val project = "demo"
     val root = temp.canonicalPath
     val order = "order"
@@ -276,7 +276,7 @@ private fun verifyTextSynthesisSuccessor(temp: File) {
     check(canReview())
     val unrelated=submit("independent")
     check(!canReview());store.update(unrelated) { it.put("status","cancelled") }
-    val second=com.mindtravel.reduction.app.desktop.ChiefTickets(folder)
+    val second=com.mindtravel.reduction.app.desktophost.host.ChiefTickets(folder)
     val start=java.util.concurrent.CountDownLatch(1)
     val racing=java.util.concurrent.CompletableFuture.supplyAsync {
         start.await();runCatching { second.update(parent) { it.put("status","queued") } }.isFailure

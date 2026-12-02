@@ -1,18 +1,19 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.plugin.harness.legacy.host
 
-import com.mindtravel.reduction.runtime.storage.RunLedger
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
+import com.mindtravel.reduction.runtime.api.storage.RunLedger
 import com.mindtravel.reduction.runtime.permissions.StaffRunGrants
-import com.mindtravel.reduction.legacy.core.tools.AgentActivity
-import com.mindtravel.reduction.legacy.core.tools.AgentRuns
-import com.mindtravel.reduction.legacy.core.tools.AgentWorkflow
-import com.mindtravel.reduction.legacy.core.tools.AgentRunMonitor
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentActivity
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRuns
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentWorkflow
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRunMonitor
 import org.json.JSONObject
 import java.io.File
-import com.mindtravel.reduction.legacy.core.tools.ActivityTarget
+import com.mindtravel.reduction.plugin.harness.legacy.core.ActivityTarget
 
 class LegacyActivity(private val data: File, private val resourceText: (String) -> String,
                      openRunLedger: (File) -> RunLedger,
-                     private val executorFor: (StaffRunGrants) -> com.mindtravel.reduction.runtime.execution.StaffExecutor) {
+                     private val executorFor: (StaffRunGrants) -> com.mindtravel.reduction.runtime.api.workflow.StaffExecutor) {
     val agentRuns = run {
         val database = File(data, "harness.sqlite3")
         check(database.isFile || !File(data, "agent-runs.json").exists()) { "旧任务账本须先离线转换；原件未修改" }

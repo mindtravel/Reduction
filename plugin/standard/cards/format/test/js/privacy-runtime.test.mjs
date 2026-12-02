@@ -9,7 +9,7 @@ import {spawnSync} from 'node:child_process';
 import {inspectHtml, projectHtml, inspectMarkdown, projectMarkdown} from '../../../../../../build/generated/webAssets/plugins/card/privacy.js';
 
 const root = fileURLToPath(new URL('../../../../../../', import.meta.url));
-const fixturePath = path.join(root, 'plugin/standard/cards/format/test/resources/com/mindtravel/reduction/card/privacy-cases.json');
+const fixturePath = path.join(root, 'plugin/standard/cards/format/test/resources/com/mindtravel/reduction/plugin/standard/cards/format/privacy-cases.json');
 const cases = JSON.parse(readFileSync(fixturePath, 'utf8')).cases;
 const marked = createRequire(import.meta.url)(path.join(root, 'build/generated/webAssets/vendor/marked.umd.js'));
 const inspect = row => row.format === 'markdown' ? inspectMarkdown(row.source, marked) : inspectHtml(row.source);

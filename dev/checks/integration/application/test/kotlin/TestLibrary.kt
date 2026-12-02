@@ -1,7 +1,7 @@
-package com.mindtravel.reduction
+package com.mindtravel.reduction.checks.application
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.personal.PersonalStore
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.data.storage.library.PersonalStore
 import java.io.File
 
 internal fun testLibrary(directory: File) = PersonalStore(JdbcLedger(File(directory, "personal.sqlite3")))

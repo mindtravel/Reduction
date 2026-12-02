@@ -1,9 +1,31 @@
-package com.mindtravel.reduction.superagent.session
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.session
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.harness.loop.*
-import com.mindtravel.reduction.model.chat.*
-import com.mindtravel.reduction.superagent.app.*
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessHooks
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessPolicy
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
+import com.mindtravel.reduction.runtime.lifecycle.loop.ModelLoop
+import com.mindtravel.reduction.runtime.lifecycle.loop.ToolBatchControl
+import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials
+import com.mindtravel.reduction.runtime.api.model.ModelBinding
+import com.mindtravel.reduction.runtime.api.model.ModelContinuation
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.AgentDelivery
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionBox
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInbox
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionMessage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionTarget
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.*
@@ -244,7 +266,7 @@ class NativeSessions(
                     override fun onRetrying(attempt:Int,attempts:Int) {
                         val state=JSONObject().put("kind","model_transport").put("provider",model.binding.provider)
                             .put("attempt",attempt).put("maximumAttempts",attempts)
-                            .put("since",com.mindtravel.reduction.superagent.core.instantTime(java.time.Instant.now()))
+                            .put("since",com.mindtravel.reduction.plugin.harness.superagent.core.instantTime(java.time.Instant.now()))
                         inbox.saveState(binding.info.id,"model-retry",state.toString())
                         host.observe(binding.info,"model.retry",state)
                     }
@@ -279,7 +301,7 @@ class NativeSessions(
             inbox.saveState(binding.info.id,"model-retry",null)
             val detail=runCatching{host.failureDetail(binding.info,error)}.getOrElse{error.javaClass.simpleName}
             inbox.saveState(binding.info.id,"last-error",JSONObject().put("type",error.javaClass.simpleName).put("message",detail.take(1000))
-                .put("at",com.mindtravel.reduction.superagent.core.instantTime(java.time.Instant.now())).toString())
+                .put("at",com.mindtravel.reduction.plugin.harness.superagent.core.instantTime(java.time.Instant.now())).toString())
         } } catch(recording:Throwable){error.addSuppressed(recording)}
         for(listener in listeners)try{listener.error(binding.info.id,error)}catch(notification:Throwable){error.addSuppressed(notification)}
         // Neither run nor idle is completed here. Every waiter retains the same physical barrier.
@@ -327,7 +349,7 @@ class NativeSessions(
                 if(!cancelled && failure!=null) {
                     val detail=runCatching{host.failureDetail(binding.info,failure)}.getOrElse{failure.javaClass.simpleName}
                     inbox.saveState(binding.info.id,"last-error",JSONObject().put("type",failure.javaClass.simpleName)
-                        .put("message",detail.take(1000)).put("at",com.mindtravel.reduction.superagent.core.instantTime(java.time.Instant.now())).toString())
+                        .put("message",detail.take(1000)).put("at",com.mindtravel.reduction.plugin.harness.superagent.core.instantTime(java.time.Instant.now())).toString())
                 } else if(!cancelled)inbox.saveState(binding.info.id,"last-error",null)
             } }
             catch(error:Throwable) {

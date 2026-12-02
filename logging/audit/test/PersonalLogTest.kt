@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.core.journal
+package com.mindtravel.reduction.logging.audit
 
-import com.mindtravel.reduction.logging.audit.PersonalLog
+
 
 import org.json.JSONArray
 import org.json.JSONObject

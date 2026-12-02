@@ -1,19 +1,19 @@
 package com.mindtravel.reduction.runtime.tool.registry
 
-import com.mindtravel.reduction.model.chat.ToolCall
+import com.mindtravel.reduction.runtime.api.model.ToolCall
 
-import com.mindtravel.reduction.harness.loop.ToolPresentation
+import com.mindtravel.reduction.runtime.lifecycle.loop.ToolPresentation
 
-import com.mindtravel.reduction.harness.loop.HarnessToolResult
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
 
-import com.mindtravel.reduction.harness.loop.HarnessTools
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.core.stringOrNull
-import com.mindtravel.reduction.model.chat.ChatImage
-import com.mindtravel.reduction.model.chat.ToolParam
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.api.stringOrNull
+import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 
 /**
@@ -25,8 +25,8 @@ class ToolRegistry(
     /** Where answers too long to hand over at once are kept whole; null hands every answer over as it is. */
     private val long: LongResults? = null,
     private val declaration: ((ToolSpec) -> ToolSpec)? = null,
-    private val observe: ((String, String, com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan?, (String) -> ToolExecution) -> ToolExecution)? = null,
-    private val diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? = null
+    private val observe: ((String, String, com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?, (String) -> ToolExecution) -> ToolExecution)? = null,
+    private val diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null
 ) : HarnessTools {
     private val byName = buildMap {
         val registered = if (long == null) tools else tools + ReadMoreTool(long)
@@ -38,7 +38,7 @@ class ToolRegistry(
 
     fun specs(): List<ToolSpec> = byName.values.map { tool ->
         val spec = tool.spec
-        declaration?.invoke(spec) ?: if (spec.hasSuppliedDeclaration || spec.parameters.any { it.name == SUMMARY.name } || spec.name in com.mindtravel.reduction.core.tool.ConversationToolProtocol.names) spec
+        declaration?.invoke(spec) ?: if (spec.hasSuppliedDeclaration || spec.parameters.any { it.name == SUMMARY.name } || spec.name in com.mindtravel.reduction.runtime.loading.tool.ConversationToolProtocol.names) spec
             else spec.copy(parameters = listOf(SUMMARY) + spec.parameters)
     }
 
@@ -59,18 +59,18 @@ class ToolRegistry(
 
     fun executeWithOutcome(name: String, argumentsJson: String, modelCallId: String? = null,
                            executionCallId: String = java.util.UUID.randomUUID().toString(),
-                           parentDiagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? = null,
+                           parentDiagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null,
                            modelRequestId: String? = null): ToolExecution {
         val parent=parentDiagnostic ?: diagnostic
         val refs=JSONObject().put("tool", name).put("executionCallId", executionCallId)
             .putOpt("modelCallId", modelCallId).putOpt("requestId", modelRequestId).putOpt("pluginId",
-                (byName[name] as? com.mindtravel.reduction.core.tool.DiagnosticChatTool)?.diagnosticPluginId)
+                (byName[name] as? com.mindtravel.reduction.runtime.loading.tool.DiagnosticChatTool)?.diagnosticPluginId)
         if(parentDiagnostic!=null) {
             refs.put("invocationSource",if (modelCallId == null) "nested_tool" else "model_tool")
                 .putOpt("parentExecutionCallId",parentDiagnostic.businessRefs.optString("executionCallId").takeIf(String::isNotBlank))
                 .putOpt("parentModelCallId",parentDiagnostic.businessRefs.optString("modelCallId").takeIf(String::isNotBlank))
             if(modelCallId==null) refs.put("modelCallId",JSONObject.NULL)
-            if(byName[name] !is com.mindtravel.reduction.core.tool.DiagnosticChatTool) refs.put("pluginId",JSONObject.NULL)
+            if(byName[name] !is com.mindtravel.reduction.runtime.loading.tool.DiagnosticChatTool) refs.put("pluginId",JSONObject.NULL)
         }
         val trace = parent?.child("tool", refs)
         trace?.event("tool.requested", JSONObject().put("name",name).put("arguments",argumentsJson))
@@ -97,20 +97,20 @@ class ToolRegistry(
         }
     }
 
-    private fun perform(name: String, argumentsJson: String, trace: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan?): ToolExecution {
+    private fun perform(name: String, argumentsJson: String, trace: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?): ToolExecution {
         val tool = byName[name] ?: return ToolExecution("未知工具：$name", status = ToolExecution.Status.FAILED, errorCode = "unknown_tool")
         trace?.event("tool.executing",JSONObject().put("name",name).put("arguments",argumentsJson).put("declaration",tool.spec.toJson()))
         val answer = runCatching {
-            if (trace != null && tool is com.mindtravel.reduction.core.tool.DiagnosticChatTool) tool.executeWithDiagnostic(argumentsJson, trace)
+            if (trace != null && tool is com.mindtravel.reduction.runtime.loading.tool.DiagnosticChatTool) tool.executeWithDiagnostic(argumentsJson, trace)
             else tool.executeWithOutcome(argumentsJson)
         }
             .getOrElse {
                 trace?.failure("tool.exception",it)
                 if (it is java.util.concurrent.CancellationException) throw it
                 val code = when (it) {
-                    is com.mindtravel.reduction.core.tool.ToolProblem -> it.code
-                    is com.mindtravel.reduction.core.NetworkException, is java.io.IOException -> "network"
-                    is com.mindtravel.reduction.core.HttpStatusException -> "http_${it.status}"
+                    is com.mindtravel.reduction.runtime.loading.tool.ToolProblem -> it.code
+                    is com.mindtravel.reduction.runtime.api.NetworkException, is java.io.IOException -> "network"
+                    is com.mindtravel.reduction.runtime.api.HttpStatusException -> "http_${it.status}"
                     is SecurityException -> "permission"
                     is IllegalArgumentException, is org.json.JSONException -> "invalid_arguments"
                     else -> "tool_failure"

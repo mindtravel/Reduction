@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.standard.voice
+package com.mindtravel.reduction.plugin.standard.voice
 
 /**
  * Cuts a growing text stream into pieces for speech synthesis.

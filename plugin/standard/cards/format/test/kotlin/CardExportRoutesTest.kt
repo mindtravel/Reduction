@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.card
+package com.mindtravel.reduction.plugin.standard.cards.format
 
-import com.mindtravel.reduction.card.CardExportRoutes.Host
-import com.mindtravel.reduction.card.CardExportRoutes.View
+import com.mindtravel.reduction.plugin.standard.cards.format.CardExportRoutes.Host
+import com.mindtravel.reduction.plugin.standard.cards.format.CardExportRoutes.View
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals

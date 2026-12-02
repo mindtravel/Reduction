@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.feature.chat.data
+package com.mindtravel.reduction.checks.application.feature.chat.data
 
-import com.mindtravel.reduction.cards.library.CardPatch
+import com.mindtravel.reduction.plugin.standard.cards.CardPatch
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -11,7 +11,7 @@ import java.nio.file.Files
 
 class CardPatchTest {
 
-    private fun cards() = com.mindtravel.reduction.feature.chat.data.testCards(Files.createTempDirectory("cards").toFile())
+    private fun cards() = com.mindtravel.reduction.checks.application.feature.chat.data.testCards(Files.createTempDirectory("cards").toFile())
 
     private val ideas = "## 粗筛\n\n- 用倒排索引做粗筛\n- 先聚类再检索\n\n## 待验证\n\n- 对比 HNSW 的召回\n"
 

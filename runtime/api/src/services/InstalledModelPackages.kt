@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.model.settings
+package com.mindtravel.reduction.runtime.api.services
 
 /** Read-only model-provider projection supplied by the host's installed package catalog. */
 interface InstalledModelPackages {

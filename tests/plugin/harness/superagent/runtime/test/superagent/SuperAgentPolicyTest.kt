@@ -1,8 +1,39 @@
-package com.mindtravel.reduction.superagent.contract
+package com.mindtravel.reduction.plugin.harness.superagent.runtime
 
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.core.Thread as AgentThread
-import com.mindtravel.reduction.superagent.policy.*
+import com.mindtravel.reduction.plugin.harness.superagent.core.ActorRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.AssessmentReason
+import com.mindtravel.reduction.plugin.harness.superagent.core.Mandate
+import com.mindtravel.reduction.plugin.harness.superagent.core.Origin
+import com.mindtravel.reduction.plugin.harness.superagent.core.Outcome
+import com.mindtravel.reduction.plugin.harness.superagent.core.ScopeResult
+import com.mindtravel.reduction.plugin.harness.superagent.core.SourceScope
+import com.mindtravel.reduction.plugin.harness.superagent.core.ThreadRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.Thread as AgentThread
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.AdmissionDirection
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.AllowedSender
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.Assessment
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.EvalConfig
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.ExecutorConfig
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.PolicyConfig
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.PolicyJson
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.RoleModel
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.Rule
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.RuleAssessment
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SettingsPolicy
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SourceInstance
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SourcePolicy
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.allowedSender
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.anyoneAllowed
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.array
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.assessmentOutcome
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.directionAllowed
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.listedBot
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.obj
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.policyEffects
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.policyVersion
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test

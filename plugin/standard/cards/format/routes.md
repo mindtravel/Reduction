@@ -107,6 +107,6 @@ Windows 的分享入口使用 HTML 路径。Markdown 交付含原件时，将转
 
 ## 维护规则
 
-给已有组件增加扩展名或 MIME 时，只改[输入匹配表](resources/com/mindtravel/reduction/card/attachment-routes.json)并加入原件样例。新增交付格式时，在[导出路由表](resources/com/mindtravel/reduction/card/export-routes.json)登记处理方式、设备和 MIME，并实现及验证最终编码。设备菜单和工具从该表取值。添加一种真正不同的处理阶段时，同时登记它允许调用的出口并加入绕行失败用例。
+给已有组件增加扩展名或 MIME 时，只改[输入匹配表](resources/com/mindtravel/reduction/plugin/standard/cards/format/attachment-routes.json)并加入原件样例。新增交付格式时，在[导出路由表](resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json)登记处理方式、设备和 MIME，并实现及验证最终编码。设备菜单和工具从该表取值。添加一种真正不同的处理阶段时，同时登记它允许调用的出口并加入绕行失败用例。
 
 执行 `node plugin/standard/cards/format/routes.mjs --write` 更新本图。`./gradlew :plugin:standard:cards:format:standaloneCheck` 检查登记冲突、公开路径、生产出口与文档一致性，并将 SVG 写入 `plugin/standard/cards/format/build/card-suite/routes.svg`。

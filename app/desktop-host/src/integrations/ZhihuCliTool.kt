@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.app.desktop.integrations
+package com.mindtravel.reduction.app.desktophost.integrations
 
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 import java.io.File
 import java.io.RandomAccessFile

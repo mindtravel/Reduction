@@ -1,22 +1,26 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.runtime.chat.model.ToolLifetime
 
-import com.mindtravel.reduction.legacy.host.ChiefSubmissionException
-import com.mindtravel.reduction.legacy.host.ChiefResponseTools
-import com.mindtravel.reduction.legacy.host.TicketContext
-import com.mindtravel.reduction.legacy.host.ChiefDelivery
-import com.mindtravel.reduction.legacy.host.ChiefOutcome
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefSubmissionException
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefResponseTools
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.TicketContext
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefDelivery
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefOutcome
 
-import com.mindtravel.reduction.harness.node.WorkspaceNodeReplies
-import com.mindtravel.reduction.harness.node.StaffResult
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.WorkspaceNodeReplies
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.StaffResult
 
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.model.chat.*
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 
 internal fun verifyChiefResponses() {
@@ -54,7 +58,7 @@ private fun verifyWorkspacePagingReplies(base: ChatRequest) {
     val request = ChatRequest("", "fixture", listOf(toolReceipt), listOf(ToolSpec("lookup", "fixture", emptyList())),
         requireTool = true, toolLifetime = base.toolLifetime)
     var corrections = 0
-    val correctionTools = ToolRegistry(listOf(object : com.mindtravel.reduction.core.tool.ChatTool {
+    val correctionTools = ToolRegistry(listOf(object : com.mindtravel.reduction.runtime.loading.tool.ChatTool {
         override val spec = request.tools.single()
         override fun execute(argumentsJson: String): String = "fixture lookup"
     }), declaration = { it })
@@ -72,7 +76,7 @@ private fun verifyWorkspacePagingReplies(base: ChatRequest) {
     val replies = WorkspaceNodeReplies()
     var reads = 0
     var result = StaffResult("")
-    val context = com.mindtravel.reduction.app.desktop.TicketContext(3)
+    val context = com.mindtravel.reduction.app.desktophost.host.TicketContext(3)
     val input = JSONObject().put("source", context.text("file/0", "fixture evidence"))
     fun accept(text: String, response: String = page, available: Boolean = true) =
         replies.accept(correction(response), request, text, available, correctionTools)
@@ -109,7 +113,7 @@ private fun verifyLastWorkspaceToolBatch() {
     var executions = 0
     var requests = 0
     var answer = ""
-    val registry = ToolRegistry(listOf(object : com.mindtravel.reduction.core.tool.ChatTool {
+    val registry = ToolRegistry(listOf(object : com.mindtravel.reduction.runtime.loading.tool.ChatTool {
         override val spec = ToolSpec("lookup", "Read fixture", emptyList())
         override fun execute(argumentsJson: String) = "receipt-" + ++executions
     }))
@@ -143,7 +147,7 @@ private fun verifyChiefResponsesWithinRun(base: ChatRequest) {
     verifyChiefCardQueries(base)
     verifyWorkspacePagingReplies(base)
     verifyChiefStageSubmissions(base)
-    val context = com.mindtravel.reduction.app.desktop.TicketContext(3)
+    val context = com.mindtravel.reduction.app.desktophost.host.TicketContext(3)
     val input = JSONObject().put("source", context.text("file/0", "source text"))
     var responseId = 0
     fun gateway(answer: (ChatRequest) -> Pair<String,String>) = object : ChatGateway {
@@ -179,7 +183,7 @@ private fun verifyChiefResponsesWithinRun(base: ChatRequest) {
     }
     val report = ChiefDelivery.parse(ChiefResponseTools.request(api, base, ChiefResponseTools.report, false))
     check(report.report == "已核对。" && report.summary == report.report)
-    val inputs = com.mindtravel.reduction.app.desktop.TicketContext(1)
+    val inputs = com.mindtravel.reduction.app.desktophost.host.TicketContext(1)
     val refs = JSONObject().put("x", inputs.text("f0", "abc")).put("y", inputs.text("f1", "def"))
     val reading = inputs.reading(refs, true)
     var reads = 0
@@ -250,7 +254,7 @@ private fun verifyChiefResponsesWithinRun(base: ChatRequest) {
 private fun verifyChiefCardQueries(base: ChatRequest) {
     val cardId = "00000000-0000-4000-8000-000000000071"
     var executions = 0
-    fun reader() = ChiefResponseTools.BusinessTurn(ToolRegistry(listOf(object : com.mindtravel.reduction.core.tool.ChatTool {
+    fun reader() = ChiefResponseTools.BusinessTurn(ToolRegistry(listOf(object : com.mindtravel.reduction.runtime.loading.tool.ChatTool {
         override val spec = ToolSpec("search_cards", "Search card metadata", listOf(ToolParam("query", "Keyword")))
         override fun execute(argumentsJson: String): String {
             executions++
@@ -270,7 +274,7 @@ private fun verifyChiefCardQueries(base: ChatRequest) {
     val trace = org.json.JSONArray()
     fun observe(event: String, state: String) { trace.put(JSONObject().put("event", event).put("state", state)) }
     val reads = reader()
-    val context = com.mindtravel.reduction.app.desktop.TicketContext(1)
+    val context = com.mindtravel.reduction.app.desktophost.host.TicketContext(1)
     val input = JSONObject().put("source", context.text("file/0", "MATERIAL_EVIDENCE"))
     var round = 0
     val pages = context.reading(input, structuredRead = true)
@@ -372,7 +376,7 @@ private fun verifyChiefStageSubmissions(base: ChatRequest) {
         val form = output.name to args
         var attempts = 0
         fun corrected(accept: Boolean): String {
-            val context = com.mindtravel.reduction.app.desktop.TicketContext(1).apply { register("workspace/index") { error("No read requested") } }
+            val context = com.mindtravel.reduction.app.desktophost.host.TicketContext(1).apply { register("workspace/index") { error("No read requested") } }
             val pages = context.reading(page, true)
             val original = pages.prompt().toString()
             val api = object : ChatGateway {
@@ -405,7 +409,7 @@ private fun verifyChiefStageSubmissions(base: ChatRequest) {
         for (batch in listOf(listOf(read, form), listOf(form, read))) {
             var executions = 0
             var requests = 0
-            val context = com.mindtravel.reduction.app.desktop.TicketContext(1).apply { register("workspace/index") { executions++; "actual material" } }
+            val context = com.mindtravel.reduction.app.desktophost.host.TicketContext(1).apply { register("workspace/index") { executions++; "actual material" } }
             val pages = context.reading(page, true)
             val api = object : ChatGateway {
                 override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {

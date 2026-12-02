@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.capture
 
-import com.mindtravel.reduction.app.desktop.CaptureCoordinator
-import com.mindtravel.reduction.app.desktop.CaptureOwner
-import com.mindtravel.reduction.app.desktop.PenAnnotationAccess
-import com.mindtravel.reduction.app.desktop.PenAnnotations
-import com.mindtravel.reduction.runtime.desktop.CaptureFailure
+import com.mindtravel.reduction.app.desktophost.capture.CaptureCoordinator
+import com.mindtravel.reduction.app.desktophost.capture.CaptureOwner
+import com.mindtravel.reduction.app.desktophost.capture.PenAnnotationAccess
+import com.mindtravel.reduction.app.desktophost.capture.PenAnnotations
+import com.mindtravel.reduction.runtime.api.desktop.CaptureFailure
 
 import org.json.JSONObject
 import java.awt.image.BufferedImage

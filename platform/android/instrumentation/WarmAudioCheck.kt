@@ -1,10 +1,10 @@
-package com.mindtravel.reduction
+package com.mindtravel.reduction.platform.android
 
 import android.content.Context
 import android.media.AudioManager
-import com.mindtravel.reduction.core.audio.PcmInput
-import com.mindtravel.reduction.hardware.audio.PcmCapture
-import com.mindtravel.reduction.hardware.audio.WarmHeadsetInput
+import com.mindtravel.reduction.runtime.api.audio.PcmInput
+import com.mindtravel.reduction.platform.android.audio.PcmCapture
+import com.mindtravel.reduction.platform.android.audio.WarmHeadsetInput
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 

@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.harness.delivery
+package com.mindtravel.reduction.plugin.harness.legacy.node
 
-import com.mindtravel.reduction.legacy.node.delivery.ArtifactVerifier
-import com.mindtravel.reduction.legacy.node.delivery.OriginalDeliveryContract
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.ArtifactVerifier
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.OriginalDeliveryContract
 
 import org.json.JSONArray
 import org.json.JSONObject

@@ -1,13 +1,13 @@
-package com.mindtravel.reduction.feature.chat.model.tools
+package com.mindtravel.reduction.checks.desktopwindows.integration.model
 
-import com.mindtravel.reduction.runtime.execution.StaffExecutionReceipt
-import com.mindtravel.reduction.model.adapters.DeepSeekHttp
-import com.mindtravel.reduction.tests.model.DeepSeekLiveCredential
-import com.mindtravel.reduction.model.chat.ChatMessage
+import com.mindtravel.reduction.runtime.api.workflow.StaffExecutionReceipt
+import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.DeepSeekLiveCredential
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
-import com.mindtravel.reduction.model.chat.ChatStreamEvent
-import com.mindtravel.reduction.model.routing.DeepSeekChatGateway
-import com.mindtravel.reduction.model.chat.Role
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.plugin.model.routing.DeepSeekChatGateway
+import com.mindtravel.reduction.runtime.api.model.Role
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue

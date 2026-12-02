@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.legacy.node.delivery
+package com.mindtravel.reduction.plugin.harness.legacy.node.engine
 
-import com.mindtravel.reduction.legacy.node.delivery.OriginalDeliveryContract.Entry
-import com.mindtravel.reduction.legacy.node.delivery.OriginalDeliveryContract.Kind
-import com.mindtravel.reduction.legacy.node.delivery.OriginalDeliveryContract.Location
-import com.mindtravel.reduction.legacy.node.delivery.OriginalDeliveryContract.MemberType
-import com.mindtravel.reduction.legacy.node.delivery.OriginalDeliveryContract.Requirement
-import com.mindtravel.reduction.legacy.node.delivery.OriginalDeliveryContract.Source
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.OriginalDeliveryContract.Entry
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.OriginalDeliveryContract.Kind
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.OriginalDeliveryContract.Location
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.OriginalDeliveryContract.MemberType
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.OriginalDeliveryContract.Requirement
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.OriginalDeliveryContract.Source
 
 /** Recognizes explicit deliverable declarations and leaves prose about format or evidence to the planner. */
 internal object OriginalDeliveryText {

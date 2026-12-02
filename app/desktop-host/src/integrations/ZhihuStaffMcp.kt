@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.app.desktop.integrations
+package com.mindtravel.reduction.app.desktophost.integrations
 
-import com.mindtravel.reduction.runtime.permissions.grants.WorkflowPolicy
-import com.mindtravel.reduction.runtime.permissions.grants.WorkflowRole
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
-import com.mindtravel.reduction.app.desktop.ToolPlugins
+import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
+import com.mindtravel.reduction.runtime.permissions.WorkflowRole
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

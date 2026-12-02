@@ -1,13 +1,13 @@
-package com.mindtravel.reduction.feature.chat.model.tools
+package com.mindtravel.reduction.checks.application.feature.chat.model.tools
 
-import com.mindtravel.reduction.cards.library.tools.CardReadTools
-import com.mindtravel.reduction.cards.library.tools.SearchCardsTool
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardReadTools
+import com.mindtravel.reduction.plugin.standard.cards.tools.SearchCardsTool
 
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.testLibrary
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.checks.application.testLibrary
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -23,7 +23,7 @@ class CardReadToolsTest {
     @Test
     fun aSearchOfTheCardsGivesEveryHitAndEveryLineInFull() {
         val folder = java.nio.file.Files.createTempDirectory("cards").toFile()
-        val cards = com.mindtravel.reduction.feature.chat.data.testCards(folder)
+        val cards = com.mindtravel.reduction.checks.application.feature.chat.data.testCards(folder)
         val wide = "关键词 " + "很长的一行".repeat(100) + " 行尾"
         cards.save("一", (1..90).joinToString("\n") { "关键词 第 $it 条" } + "\n" + wide)
         val said = SearchCardsTool(cards).execute("""{"query":"关键词"}""")
@@ -66,7 +66,7 @@ class CardReadToolsTest {
         assertEquals("found", selected.getString("status"))
         assertEquals(second, selected.getJSONObject("card").getString("id"))
         assertEquals("SECOND_BODY", selected.getString("text"))
-        assertEquals(com.mindtravel.reduction.card.CardComponents.revision("SECOND_BODY"), selected.getString("revision"))
+        assertEquals(com.mindtravel.reduction.plugin.standard.cards.format.CardComponents.revision("SECOND_BODY"), selected.getString("revision"))
         assertTrue(selected.getString("sha256").matches(Regex("[a-f0-9]{64}")))
         val sourceReceipt = call("read_card", "card_ref", second).receipts.single()
         assertEquals(selected.getString("sha256"), sourceReceipt.revision)
@@ -153,7 +153,7 @@ class CardReadToolsTest {
         assertEquals("not_found", read("#card=原目录%2F需求").getString("status"))
         assertEquals("not_found", read("#card=REPLACEMENT_BODY").getString("status"))
         assertEquals("REPLACEMENT_BODY", read("原目录/需求").getString("text"))
-        val legacy = repository.create("旧格式身份", "LEGACY_BODY", id = com.mindtravel.reduction.runtime.materials.CardId("legacy-card")).value
+        val legacy = repository.create("旧格式身份", "LEGACY_BODY", id = com.mindtravel.reduction.runtime.api.materials.CardId("legacy-card")).value
         assertTrue(repository.delete(legacy, repository.lifecycleRevision(legacy)))
         repository.create("其他候选", "OTHER_BODY", legacy)
         assertEquals("not_found", read(legacy).getString("status"))

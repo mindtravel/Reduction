@@ -1,10 +1,10 @@
 package com.mindtravel.reduction.logging.audit
 
-import com.mindtravel.reduction.core.journal.RecordingFiles
+import com.mindtravel.reduction.data.files.RecordingFiles
 
 import org.json.JSONArray
 import org.json.JSONObject
-import com.mindtravel.reduction.runtime.io.installFrom
+import com.mindtravel.reduction.runtime.api.io.installFrom
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
@@ -26,7 +26,7 @@ import java.util.UUID
 class PersonalLog(
     private val directory: File,
     private val clock: () -> Long = System::currentTimeMillis
-) : com.mindtravel.reduction.runtime.workflow.SessionMaterialSource {
+) : com.mindtravel.reduction.runtime.api.workflow.SessionMaterialSource {
     private val journal = File(directory, "journal.jsonl")
     private val audioDirectory = File(directory, "audio")
     private val safe = Regex("[^A-Za-z0-9._-]")

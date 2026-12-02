@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.hardware.audio
+package com.mindtravel.reduction.platform.android.audio
 
 import android.media.AudioDeviceInfo
-import com.mindtravel.reduction.core.audio.PcmInput
+import com.mindtravel.reduction.runtime.api.audio.PcmInput
 import java.security.MessageDigest
 import java.util.UUID
 

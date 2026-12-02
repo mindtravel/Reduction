@@ -1,14 +1,14 @@
-package com.mindtravel.reduction.feature.chat.model
+package com.mindtravel.reduction.checks.application.feature.chat.model
 
-import com.mindtravel.reduction.standard.chat.model.ContextBudget
-import com.mindtravel.reduction.standard.chat.model.ContextLine
-import com.mindtravel.reduction.standard.chat.model.InlineImageBudget
+import com.mindtravel.reduction.plugin.standard.chat.context.ContextBudget
+import com.mindtravel.reduction.plugin.standard.chat.context.ContextLine
+import com.mindtravel.reduction.plugin.standard.chat.context.InlineImageBudget
 
-import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.standard.chat.history.ContextCheckpoint
-import com.mindtravel.reduction.model.chat.ChatImage
-import com.mindtravel.reduction.model.chat.Role
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.plugin.standard.chat.context.ContextCheckpoint
+import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import java.io.File
 import java.util.concurrent.CancellationException
 import org.junit.Assert.*

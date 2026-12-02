@@ -1,5 +1,8 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.checks.desktopwindows.legacy.management
 
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.CallDisposition
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.WorkspaceActor
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals

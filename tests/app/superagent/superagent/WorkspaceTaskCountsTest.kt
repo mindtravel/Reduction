@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.app.superagent
 
-import com.mindtravel.reduction.app.superagent.workspaceHasOpenAttention
-import com.mindtravel.reduction.app.superagent.workspaceTaskCounts
+
+
 
 import java.io.File
 import java.sql.DriverManager

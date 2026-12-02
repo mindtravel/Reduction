@@ -1,5 +1,5 @@
 /* Kotlin port of pinned SuperAgent src/core/replies.ts. MIT; see bundled license. */
-package com.mindtravel.reduction.superagent.core
+package com.mindtravel.reduction.plugin.harness.superagent.core
 
 data class ReplyRequest(val purpose: String, val text: String, val ticketId: String? = null,
                         val triggerId: String? = null, val question: String? = null)

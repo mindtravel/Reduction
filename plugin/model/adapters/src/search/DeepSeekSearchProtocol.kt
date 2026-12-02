@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.model.search
+package com.mindtravel.reduction.plugin.model.adapters.search
 
-import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.core.stringOrNull
-import com.mindtravel.reduction.search.SearchResult
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.runtime.api.stringOrNull
+import com.mindtravel.reduction.runtime.api.search.SearchResult
 import org.json.JSONObject
 
 /**

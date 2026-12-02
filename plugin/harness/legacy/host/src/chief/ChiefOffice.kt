@@ -1,22 +1,49 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.plugin.harness.legacy.host.chief
 
+import com.mindtravel.reduction.plugin.harness.legacy.host.cards.CardDeliveries
+import com.mindtravel.reduction.plugin.harness.legacy.host.cards.CardOrganizationWork
+import com.mindtravel.reduction.plugin.harness.legacy.host.management.ManagementAction
+import com.mindtravel.reduction.plugin.harness.legacy.host.management.ManagementAuthorization
+import com.mindtravel.reduction.plugin.harness.legacy.host.management.ManagementCapability
+import com.mindtravel.reduction.plugin.harness.legacy.host.management.TaskManagementHost
+import com.mindtravel.reduction.plugin.harness.legacy.host.management.TaskManagementRequests
+import com.mindtravel.reduction.plugin.harness.legacy.host.management.TaskManagementTools
+import com.mindtravel.reduction.plugin.harness.legacy.host.management.TaskManager
+import com.mindtravel.reduction.plugin.harness.legacy.host.management.TaskManagerHostAdapter
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.LegacyOrderEvidence
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDeliveries
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDirectory
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.WorkspaceActor
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.WorkspaceCallAudit
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.LegacyWorkspaceServices
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.MaterialKind
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.PersonalMaterials
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.SelectedMaterial
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.TicketContext
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.TicketMaterialAccess
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.TicketToolResources
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.TicketTopics
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.WorkspaceArtifactAccess
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.WorkspaceQuestions
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.WorkspaceTicketProtocol
 import com.mindtravel.reduction.runtime.chat.model.toModelInput
 
 import com.mindtravel.reduction.runtime.chat.model.ToolLifetime
 
-import com.mindtravel.reduction.harness.loop.ModelLoop
+import com.mindtravel.reduction.runtime.lifecycle.loop.ModelLoop
 
-import com.mindtravel.reduction.harness.loop.HarnessPolicy
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessPolicy
 
-import com.mindtravel.reduction.harness.loop.HarnessHooks
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessHooks
 
-import com.mindtravel.reduction.harness.loop.HarnessTools
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 
-import com.mindtravel.reduction.core.tool.ToolProblem
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 
-import com.mindtravel.reduction.core.tool.WorkspaceShellTool
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceShellTool
 
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 
 import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
 
@@ -45,40 +72,45 @@ import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSourcePages
 import com.mindtravel.reduction.runtime.workspace.objects
 
-import com.mindtravel.reduction.core.tool.CompanyToolPlugins
-import com.mindtravel.reduction.harness.materials.WorkspaceCardExchange
+import com.mindtravel.reduction.runtime.loading.tool.CompanyToolPlugins
+import com.mindtravel.reduction.plugin.harness.shared.WorkspaceCardExchange
 
-import com.mindtravel.reduction.core.tool.deliverySnapshot
+import com.mindtravel.reduction.runtime.loading.tool.deliverySnapshot
 
-import com.mindtravel.reduction.core.tool.CardSnapshot
-import com.mindtravel.reduction.core.tool.PdfSource
+import com.mindtravel.reduction.runtime.loading.tool.CardSnapshot
+import com.mindtravel.reduction.runtime.loading.tool.PdfSource
 
-import com.mindtravel.reduction.legacy.node.QuestionWording
+import com.mindtravel.reduction.plugin.harness.legacy.node.domain.QuestionWording
 
-import com.mindtravel.reduction.harness.tasks.QuestionPresentation
+import com.mindtravel.reduction.plugin.harness.shared.QuestionPresentation
 
-import com.mindtravel.reduction.harness.tasks.QuestionStore
-import com.mindtravel.reduction.legacy.node.orders.WorkOrders
+import com.mindtravel.reduction.plugin.harness.shared.QuestionStore
+import com.mindtravel.reduction.plugin.harness.legacy.node.tasks.WorkOrders
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.tool.WorkspaceCardPlan
-import com.mindtravel.reduction.core.tool.ChatTool
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardPlan
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.runtime.permissions.grants.WorkflowPolicy
-import com.mindtravel.reduction.runtime.permissions.grants.WorkflowRole
-import com.mindtravel.reduction.core.workflow.WorkspaceHandoff
-import com.mindtravel.reduction.core.workflow.WorkspaceAttachmentCapture
-import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
-import com.mindtravel.reduction.core.tool.WorkspaceCardLibrary
+import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
+import com.mindtravel.reduction.runtime.permissions.WorkflowRole
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceHandoff
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAttachmentCapture
+import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardLibrary
 import com.mindtravel.reduction.runtime.permissions.WorkspaceOfficeSettings
-import com.mindtravel.reduction.core.model.settings.ModelPlugins
-import com.mindtravel.reduction.core.model.settings.ModelApi
-import com.mindtravel.reduction.legacy.core.tools.AgentWorkflow
-import com.mindtravel.reduction.harness.node.PackagedNodeHarness
-import com.mindtravel.reduction.harness.node.StaffResult
-import com.mindtravel.reduction.harness.node.WorkspaceNodeAttempt
-import com.mindtravel.reduction.harness.node.NodeReview
-import com.mindtravel.reduction.model.chat.*
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
+import com.mindtravel.reduction.runtime.api.settings.ModelApi
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentWorkflow
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.PackagedNodeHarness
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.StaffResult
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.WorkspaceNodeAttempt
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.NodeReview
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -420,7 +452,7 @@ class ChiefOffice(
         return name
     }
 
-    fun publishCard(args: JSONObject, library: com.mindtravel.reduction.runtime.materials.WorkspaceCardStore): JSONObject {
+    fun publishCard(args: JSONObject, library: com.mindtravel.reduction.runtime.api.materials.WorkspaceCardStore): JSONObject {
         val project = args.getString("project")
         val ticket = UUID.fromString(args.getString("id")).toString()
         val scope = root(project).toString()
@@ -467,7 +499,7 @@ class ChiefOffice(
     /** One shared entry for desktop and phone management actions; it never creates a Staff ticket or Shell call. */
     fun manageTasks(authorization: ManagementAuthorization, action: String, args: JSONObject): JSONObject {
         val host = taskManagementHost
-            ?: throw com.mindtravel.reduction.core.tool.ToolProblem("missing_capability", "当前宿主没有提供任务管理服务")
+            ?: throw com.mindtravel.reduction.runtime.loading.tool.ToolProblem("missing_capability", "当前宿主没有提供任务管理服务")
         return TaskManagementRequests.dispatch(host, authorization, action, args)
     }
 
@@ -1025,7 +1057,7 @@ class ChiefOffice(
                             current.put("failedPhase",current.optString("phase")).put("status","paused").put("phase","执行中断")
                                 .put("error",e.message?.take(500) ?: "执行中断")
                             if (e is ChiefNetworkRetry.Exhausted) current.put("failureKind", ChiefNetworkRetry.Exhausted.KIND)
-                            if (e is com.mindtravel.reduction.core.tool.ToolProblem && e.code == "permission") current.put("failureKind","permission")
+                            if (e is com.mindtravel.reduction.runtime.loading.tool.ToolProblem && e.code == "permission") current.put("failureKind","permission")
                         }
                     } finally {
                         val cleanup=runCatching { services.discardShellInputs(workDir(project,id)) }.onFailure {
@@ -1068,13 +1100,13 @@ class ChiefOffice(
             return ChatRequest(api?.key.orEmpty(), model,
                 messages, tools, modelPlugin = profile, apiBase = api?.baseUrl.orEmpty(),
                 pluginOptions = api?.pluginOptions ?: ModelPluginOptions(),
-                diagnosticSources = com.mindtravel.reduction.model.chat.DiagnosticMaterials.snapshot(messages,
+                diagnosticSources = com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.snapshot(messages,
                     "task_prompt_assembly", input.optString("ticket").ifBlank { input.optString("id").ifBlank { "workspace-model/$profile" } }))
         }
     }
 
     private fun ask(endpoint: ModelEndpoint, system: String, input: JSONObject,
-        cancellation: CancelSignal = CancelSignal(), diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? = null): String {
+        cancellation: CancelSignal = CancelSignal(), diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null): String {
         val request=endpoint.request(system,input).copy(cancellation = cancellation, diagnostic = diagnostic)
         val result=StringBuilder()
         gateway.stream(request) {
@@ -1375,7 +1407,7 @@ class ChiefOffice(
                 }).getJSONArray("nodes")
             } catch (invalid: ChiefSubmissionException) {
                 val problem = invalid.cause
-                if (problem is com.mindtravel.reduction.core.tool.ToolProblem) throw problem
+                if (problem is com.mindtravel.reduction.runtime.loading.tool.ToolProblem) throw problem
                 if (contract.requirements.isEmpty()) throw invalid
                 pausePlan(invalid.message ?: "主管计划未覆盖原工单的交付要求")
                 return
@@ -1558,7 +1590,7 @@ class ChiefOffice(
                     val callId = UUID.randomUUID().toString()
                     val response = catalog.execute(ToolCall(callId, direct.getString("name"), direct.getJSONObject("arguments").toString()),
                         callId, "shortcut-" + callId, nodeDiagnostic).execution
-                    staffResult = if (response.status == com.mindtravel.reduction.core.tool.ToolExecution.Status.SUCCEEDED) StaffResult(response.text)
+                    staffResult = if (response.status == com.mindtravel.reduction.runtime.loading.tool.ToolExecution.Status.SUCCEEDED) StaffResult(response.text)
                         else StaffResult("", "failed", response.text)
                 } else context.complete(prompt) { request ->
                     fun model(input: JSONObject): StaffResult {

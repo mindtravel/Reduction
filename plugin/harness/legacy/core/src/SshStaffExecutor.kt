@@ -1,16 +1,16 @@
-package com.mindtravel.reduction.legacy.core
+package com.mindtravel.reduction.plugin.harness.legacy.core
 
-import com.mindtravel.reduction.runtime.execution.StaffExecutionReceipt
-import com.mindtravel.reduction.runtime.execution.StaffExecutorRoute
-import com.mindtravel.reduction.runtime.execution.StaffExecutor
-import com.mindtravel.reduction.legacy.core.AgentHarness.Companion.quote
-import com.mindtravel.reduction.hardware.pc.PcGateway
-import com.mindtravel.reduction.hardware.pc.PcProfile
+import com.mindtravel.reduction.runtime.api.workflow.StaffExecutionReceipt
+import com.mindtravel.reduction.runtime.api.workflow.StaffExecutorRoute
+import com.mindtravel.reduction.runtime.api.workflow.StaffExecutor
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentHarness.Companion.quote
+import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import org.json.JSONObject
 import java.util.Base64
 import java.util.Locale
-import com.mindtravel.reduction.services.ArticleRenderer
-import com.mindtravel.reduction.services.ArticleRenderOutput
+import com.mindtravel.reduction.runtime.api.services.ArticleRenderer
+import com.mindtravel.reduction.runtime.api.services.ArticleRenderOutput
 
 /** Reads and stops existing shell runs on the original local or paired host. */
 class SshStaffExecutor(

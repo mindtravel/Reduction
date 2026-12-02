@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.harness.tasks
+package com.mindtravel.reduction.plugin.harness.shared
 
 import org.json.JSONObject
 import java.time.Instant

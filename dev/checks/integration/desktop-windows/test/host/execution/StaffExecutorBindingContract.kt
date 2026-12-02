@@ -1,19 +1,20 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.host.execution
 
+import com.mindtravel.reduction.checks.desktopwindows.support.testAgentRuns
 import com.mindtravel.reduction.platform.windows.WindowsDesktopPlatform
 
 import com.mindtravel.reduction.platform.windows.WindowsAgentLauncher
 import com.mindtravel.reduction.platform.windows.WindowsRunGrants
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.legacy.core.SshStaffExecutor
-import com.mindtravel.reduction.legacy.core.tools.AgentRunMonitor
-import com.mindtravel.reduction.legacy.core.tools.AgentRuns
-import com.mindtravel.reduction.legacy.core.tools.AgentWorkflow
-import com.mindtravel.reduction.hardware.pc.PcGateway
-import com.mindtravel.reduction.hardware.pc.PcProfile
-import com.mindtravel.reduction.harness.DispatchPhase
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.plugin.harness.legacy.core.SshStaffExecutor
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRunMonitor
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRuns
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentWorkflow
+import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
+import com.mindtravel.reduction.runtime.api.tasks.DispatchPhase
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
@@ -21,10 +22,10 @@ import java.util.UUID
 private val bindingPlatform by lazy { WindowsDesktopPlatform() }
 
 internal fun verifyStaffExecutorBinding(temp: File) {
-    val project = com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory("/work/reduction", true, projectId = "reduction")
+    val project = com.mindtravel.reduction.runtime.permissions.AgentDirectory("/work/reduction", true, projectId = "reduction")
     val scope = JSONObject().put("workspace", project.path).put("write", true)
         .put("binding", com.mindtravel.reduction.runtime.permissions.directoryBinding(listOf(project)))
-    val granted = com.mindtravel.reduction.core.settings.AppSettings(agentDirectories = listOf(project), opencodeWriteEnabled = true, opencodeEnabled = true)
+    val granted = com.mindtravel.reduction.runtime.config.AppSettings(agentDirectories = listOf(project), opencodeWriteEnabled = true, opencodeEnabled = true)
     check(WindowsRunGrants.permits(bindingPlatform, scope, granted))
     check(WindowsRunGrants.permits(bindingPlatform, scope, granted.copy(agentDirectories = listOf(project, project.copy(path = "/elsewhere", projectId = "other")))))
     check(!WindowsRunGrants.permits(bindingPlatform, scope, granted.copy(agentDirectories = listOf(project.copy(writable = false)))))

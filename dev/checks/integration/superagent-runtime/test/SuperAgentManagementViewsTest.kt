@@ -1,14 +1,46 @@
-package com.mindtravel.reduction.superagent.contract
+package com.mindtravel.reduction.checks.superagentruntime
 
-import com.mindtravel.reduction.data.sqlite.JdbcSqliteDatabase
-import com.mindtravel.reduction.superagent.app.*
-import com.mindtravel.reduction.superagent.app.http.ApiResponse
-import com.mindtravel.reduction.superagent.app.views.*
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.core.Thread as AgentThread
-import com.mindtravel.reduction.superagent.infra.Health
-import com.mindtravel.reduction.superagent.policy.PolicyJson
-import com.mindtravel.reduction.superagent.sources.*
+import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Receipt
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Store
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.http.ApiResponse
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.ExecutorLoad
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.SetupState
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.SourcePolicyPresentation
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.SourcePresentation
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.ViewHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.ViewSnapshot
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.basisFacts
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.decisionList
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.droppedReplies
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.markdown
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.overview
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.plain
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.policyHistory
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.readable
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.search
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.settingsView
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.sourcesStatus
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.threadDetail
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.threadList
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.ticketDetail
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.ticketList
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.triggerView
+import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.Decision
+import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.TriggerDisposition
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.core.Thread as AgentThread
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.Health
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.PolicyJson
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.ChannelLink
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.Localized
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceKind
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceRegistry
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceSearch
 import java.io.File
 import java.time.Instant
 import org.json.JSONObject
@@ -46,7 +78,7 @@ class SuperAgentManagementViewsTest(private val index:Int,private val scenario:S
                 "settings"->settingsView(host,health(args[0]),setup(args[1]),string(2))
                 "history"->policyHistory(host,"v1")
                 "dropped"->droppedReplies(host)
-                "text"->string(0).let{mapOf("plain" to plain(it),"lines" to plain(it,true),"markdown" to markdown(it),"readable" to readable(it),"preview" to com.mindtravel.reduction.superagent.app.views.preview(it))}
+                "text"->string(0).let{mapOf("plain" to plain(it),"lines" to plain(it,true),"markdown" to markdown(it),"readable" to readable(it),"preview" to com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views.preview(it))}
                 "basis"->basisFacts(args[0] as NativeData,ViewSnapshot(host)::rule)
                 else->error("Unknown reference operation")
             }

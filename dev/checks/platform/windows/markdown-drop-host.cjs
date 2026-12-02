@@ -75,7 +75,7 @@ async function main() {
   async function start() {
     const clean=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('REDUCTION_')&&k!=='DEEPSEEK_API_KEY'));
     desktop=spawn(java,['-Duser.home='+path.join(dir,'home'),'-cp',path.join(library,'*'),
-      'com.mindtravel.reduction.app.desktop.DesktopEntryKt',new URL(base).port],{cwd:repo,windowsHide:true,stdio:['ignore','ignore','pipe'],
+      'com.mindtravel.reduction.app.desktophost.DesktopEntryKt',new URL(base).port],{cwd:repo,windowsHide:true,stdio:['ignore','ignore','pipe'],
       env:{...clean,REDUCTION_ROOT:repo,REDUCTION_CONFIG_DIR:path.join(dir,'config'),REDUCTION_DATA_DIR:path.join(dir,'data'),REDUCTION_TOOLS_DIR:path.join(dir,'tools')}});
     desktop.stderr.on('data',chunk=>{diagnostic=(diagnostic+chunk).slice(-1600);});
     await wait(async()=>{try{return (await fetch(base+'/personal/health',{headers:{'X-Reduction':'1'}})).ok;}catch{return false;}},'starting the isolated desktop');

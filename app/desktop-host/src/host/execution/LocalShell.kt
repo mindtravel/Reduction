@@ -1,16 +1,16 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.host.execution
 
-import com.mindtravel.reduction.hardware.pc.PcGateway
-import com.mindtravel.reduction.hardware.pc.PcInfo
-import com.mindtravel.reduction.hardware.pc.PcProfile
+import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.api.pc.PcInfo
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
 
 class LocalShell : PcGateway {
     override fun exec(profile: PcProfile, command: String): String = run(command, null)
     override fun send(profile: PcProfile, command: String, input: ByteArray): String = run(command, input)
 
-    override fun send(profile:PcProfile, command:String, input:ByteArray, cancellation:com.mindtravel.reduction.core.CancelSignal):String = run(command,input,cancellation)
+    override fun send(profile:PcProfile, command:String, input:ByteArray, cancellation:com.mindtravel.reduction.runtime.api.CancelSignal):String = run(command,input,cancellation)
 
-    internal fun run(command: String, input: ByteArray?, cancellation:com.mindtravel.reduction.core.CancelSignal?=null,
+    internal fun run(command: String, input: ByteArray?, cancellation:com.mindtravel.reduction.runtime.api.CancelSignal?=null,
                      onLine: ((String) -> Unit)? = null): String {
         val process = ProcessBuilder("sh", "-c", command).redirectErrorStream(true).start()
         val subscription=cancellation?.onCancel { process.descendants().use { children -> children.forEach { it.destroyForcibly() } }; process.destroyForcibly() }

@@ -1,14 +1,14 @@
-package com.mindtravel.reduction.hardware.audio
+package com.mindtravel.reduction.platform.android.audio
 
-import com.mindtravel.reduction.core.audio.SpeechOutput
+import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
 
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
-import com.mindtravel.reduction.diagnostics.Logs
-import com.mindtravel.reduction.runtime.audio.SpeechPlaybackFacts
-import com.mindtravel.reduction.runtime.audio.SpeechPlaybackFact
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.audio.SpeechPlaybackFacts
+import com.mindtravel.reduction.runtime.api.audio.SpeechPlaybackFact
 import org.json.JSONObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -159,16 +159,16 @@ class PcmPlayer(
         }.getOrDefault(false)
         if (sessions == null) return actual()
         val handler = object : AndroidAudioSessionCoordinator.OwnerHandler {
-            override fun open(intent: com.mindtravel.reduction.hardware.audio.AudioSessionPolicy.Intent): AndroidAudioSessionCoordinator.AcquireOutcome =
+            override fun open(intent: com.mindtravel.reduction.platform.android.audio.AudioSessionPolicy.Intent): AndroidAudioSessionCoordinator.AcquireOutcome =
                 if (actual()) AndroidAudioSessionCoordinator.AcquireOutcome.Acquired("focus-$requestId")
                 else AndroidAudioSessionCoordinator.AcquireOutcome.Rejected(
-                    com.mindtravel.reduction.hardware.audio.AudioSessionPolicy.Blocker.OUTPUT_FOCUS_LOST)
+                    com.mindtravel.reduction.platform.android.audio.AudioSessionPolicy.Blocker.OUTPUT_FOCUS_LOST)
             override fun close(generation: Long, handle: String?) { if (focusGeneration == generation) abandonFocus() }
-            override fun stopPlayback(owner: com.mindtravel.reduction.hardware.audio.AudioSessionPolicy.Owner) = stop()
+            override fun stopPlayback(owner: com.mindtravel.reduction.platform.android.audio.AudioSessionPolicy.Owner) = stop()
         }
         val granted = sessions.requestOutput(
-            com.mindtravel.reduction.hardware.audio.AudioSessionPolicy.Intent(
-                com.mindtravel.reduction.hardware.audio.AudioSessionPolicy.Owner.SPEECH,
+            com.mindtravel.reduction.platform.android.audio.AudioSessionPolicy.Intent(
+                com.mindtravel.reduction.platform.android.audio.AudioSessionPolicy.Owner.SPEECH,
                 requestId, generation, "media", resumable = false), handler = handler)
         if (!granted) abandonFocus()
         return granted
@@ -180,7 +180,7 @@ class PcmPlayer(
         sessions?.outputFinished(generation)
         // A focus loss already moved the lease to Releasing; confirm the actual abandonment.
         sessions?.releaseObserved(
-            com.mindtravel.reduction.hardware.audio.AudioSessionPolicy.Resource.OUTPUT, generation)
+            com.mindtravel.reduction.platform.android.audio.AudioSessionPolicy.Resource.OUTPUT, generation)
         abandonFocus()
     }
 

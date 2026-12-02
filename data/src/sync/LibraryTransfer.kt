@@ -1,6 +1,8 @@
-package com.mindtravel.reduction.personal
+package com.mindtravel.reduction.data.sync
 
-import com.mindtravel.reduction.runtime.materials.BlobHash
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.storage.library.PersonalTransaction
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
 
 import org.json.JSONArray
 import org.json.JSONObject

@@ -1,8 +1,8 @@
-package com.mindtravel.reduction
+package com.mindtravel.reduction.platform.android
 
 import android.content.Context
-import com.mindtravel.reduction.app.openAndroidAgentLedger
-import com.mindtravel.reduction.legacy.core.tools.AgentRuns
+import com.mindtravel.reduction.platform.android.app.openAndroidAgentLedger
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRuns
 import java.io.File
 import java.nio.file.Files
 

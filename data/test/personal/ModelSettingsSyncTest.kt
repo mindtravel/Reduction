@@ -1,8 +1,18 @@
-package com.mindtravel.reduction.personal
+package com.mindtravel.reduction.data.personal
 
-import com.mindtravel.reduction.runtime.materials.BlobHash
+import com.mindtravel.reduction.data.storage.library.ModelSettingsException
+import com.mindtravel.reduction.data.storage.library.PersonalModelSettings
+import com.mindtravel.reduction.data.storage.library.PersonalModelSettingsCipher
+import com.mindtravel.reduction.data.storage.library.PersonalPreferences
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.storage.library.modelJson
+import com.mindtravel.reduction.data.sync.ModelSettingsSync
+import com.mindtravel.reduction.data.sync.PersonalExchange
+import com.mindtravel.reduction.data.sync.PersonalWire
+import com.mindtravel.reduction.data.sync.SealedPersonalExchange
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
+import com.mindtravel.reduction.data.storage.JdbcLedger
 import org.json.JSONObject
 import org.json.JSONArray
 import org.junit.Assert.*

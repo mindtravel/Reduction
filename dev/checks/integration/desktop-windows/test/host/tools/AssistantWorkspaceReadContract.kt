@@ -1,42 +1,44 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.host.tools
 
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
+import com.mindtravel.reduction.checks.desktopwindows.support.testAgentRuns
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 
-import com.mindtravel.reduction.app.desktop.AssistantToolBinding
-import com.mindtravel.reduction.app.desktop.AssistantToolExposure
-import com.mindtravel.reduction.app.desktop.AssistantWorkspaceReadTool
-import com.mindtravel.reduction.app.desktop.DesktopCardLibrary
-import com.mindtravel.reduction.app.desktop.PhoneAssistantEndpoint
-import com.mindtravel.reduction.app.desktop.ToolPlugins
+import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolBinding
+import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolExposure
+import com.mindtravel.reduction.app.desktophost.host.tools.AssistantWorkspaceReadTool
+import com.mindtravel.reduction.app.desktophost.host.DesktopCardLibrary
+import com.mindtravel.reduction.app.desktophost.pairing.PhoneAssistantEndpoint
+import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 
 import com.mindtravel.reduction.runtime.workspace.objects
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.card.tools.CardSources
 
-import com.mindtravel.reduction.legacy.host.LegacyOrderEvidence
-import com.mindtravel.reduction.legacy.host.PersonalMaterials
-import com.mindtravel.reduction.legacy.host.StaffDirectory
-import com.mindtravel.reduction.legacy.host.ChiefTickets
-import com.mindtravel.reduction.app.desktop.openChiefOffice
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 
-import com.mindtravel.reduction.settings.storage.AssistantWorkspaceAccess
-import com.mindtravel.reduction.legacy.node.orders.WorkOrders
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.LegacyOrderEvidence
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.PersonalMaterials
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDirectory
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefTickets
+import com.mindtravel.reduction.app.desktophost.host.openChiefOffice
 
-import com.mindtravel.reduction.harness.materials.SelectedPersonalCards
-import com.mindtravel.reduction.core.journal.JdbcLedger
+import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
+import com.mindtravel.reduction.plugin.harness.legacy.node.tasks.WorkOrders
+
+import com.mindtravel.reduction.plugin.harness.shared.SelectedPersonalCards
+import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.logging.audit.PersonalLog
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.legacy.core.tools.AgentRuns
-import com.mindtravel.reduction.legacy.core.tools.AgentWorkflow
-import com.mindtravel.reduction.standard.tasks.MemoStore
-import com.mindtravel.reduction.model.chat.*
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRuns
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentWorkflow
+import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -75,8 +77,8 @@ private class WorkspaceReadFixture(private val temp: File) {
     private val chiefRoot = folder("chief")
     private val ordersFile = File(temp, "orders.sqlite3")
     private val runsFile = File(temp, "runs.sqlite3")
-    private val orders = com.mindtravel.reduction.app.desktop.WorkOrders(ordersFile)
-    private val tickets = com.mindtravel.reduction.app.desktop.ChiefTickets(chiefRoot)
+    private val orders = com.mindtravel.reduction.app.desktophost.host.WorkOrders(ordersFile)
+    private val tickets = com.mindtravel.reduction.app.desktophost.host.ChiefTickets(chiefRoot)
     private val runs = testAgentRuns(runsFile)
     private val workflow = AgentWorkflow()
     private val plugins = ToolPlugins(folder("plugins"))
@@ -86,12 +88,12 @@ private class WorkspaceReadFixture(private val temp: File) {
     private val cards = DesktopCardLibrary.openStore(folder("cards"))
     private val materials = PersonalMaterials(folder("materials"), SelectedPersonalCards(cards), PersonalLog(folder("log")),
         folder("replays"), MemoStore(cards),
-        com.mindtravel.reduction.cards.library.CardRepository(cards, folder("card-cache"))::cardWriteScope)
+        com.mindtravel.reduction.plugin.standard.cards.CardRepository(cards, folder("card-cache"))::cardWriteScope)
     private val office = openChiefOffice(chiefRoot, { settings }, object : ChatGateway {
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) = error("Read invoked a model")
-    }, orders, materials, com.mindtravel.reduction.app.desktop.LegacyOrderEvidence(runs, workflow, DesktopRuntime.company), { _, _, _ -> null }, CardSources(File(temp, "card-sources.json")), plugins, listOf(temp), { chief ->
+    }, orders, materials, com.mindtravel.reduction.app.desktophost.host.LegacyOrderEvidence(runs, workflow, DesktopRuntime.company), { _, _, _ -> null }, CardSources(File(temp, "card-sources.json")), plugins, listOf(temp), { chief ->
         StaffDirectory(chief, runs, workflow, orders) { settings.agentDirectories }
-    }, { _, _, _, _ -> error("Read invoked card mutation") }, platform = com.mindtravel.reduction.app.desktop.DesktopRuntime.company, alphaXivKey = { "" })
+    }, { _, _, _, _ -> error("Read invoked card mutation") }, platform = com.mindtravel.reduction.app.desktophost.host.DesktopRuntime.company, alphaXivKey = { "" })
     private var identity = "a".repeat(64)
     private var readHook: (() -> Unit)? = null
     private val endpoint = PhoneAssistantEndpoint(folder("phone"), { settings }, office::questionScope,

@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.standard.voice.model
+package com.mindtravel.reduction.plugin.standard.voice.model
 
-import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.diagnostics.Logs
-import com.mindtravel.reduction.core.audio.AudioGateway
-import com.mindtravel.reduction.model.adapters.DeepSeekHttp
-import com.mindtravel.reduction.standard.voice.audio.asrWavParts
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.audio.AudioGateway
+import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
+
 import org.json.JSONObject
 
 class DeepSeekAudioApi(private val http: DeepSeekHttp, private val beforeSend: () -> Unit = {}) : AudioGateway {

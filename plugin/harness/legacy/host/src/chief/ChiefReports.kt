@@ -1,12 +1,15 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.plugin.harness.legacy.host.chief
 
+import com.mindtravel.reduction.plugin.harness.legacy.host.cards.CardDeliveries
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDeliveries
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 import com.mindtravel.reduction.runtime.workspace.objects
 
 
-import com.mindtravel.reduction.core.text.TextPages
+import com.mindtravel.reduction.runtime.api.text.TextPages
 
-import com.mindtravel.reduction.runtime.storage.LedgerSql
+import com.mindtravel.reduction.runtime.api.storage.LedgerSql
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
@@ -58,7 +61,7 @@ internal object ChiefReports {
         sql.scan("SELECT receipts FROM workspace_call WHERE ticket=? AND name='card' AND status='ok' ORDER BY rowid",ticket.getString("id")) { row ->
             for (receipt in JSONArray(row[0]).objects().filter { it.optString("kind")=="card_reference" }) {
                 val id = receipt.getString("ref")
-                val href = com.mindtravel.reduction.core.card.CardLinks.href(id)
+                val href = com.mindtravel.reduction.runtime.api.card.CardLinks.href(id)
                 if (href in cited) found[href] = JSONObject().put("id",id).put("href",href)
                     .put("title",receipt.getString("title")).put("sha256",receipt.getString("revision"))
             }

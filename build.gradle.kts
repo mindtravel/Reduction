@@ -276,7 +276,7 @@ val verifyDesktopDistributionResources by tasks.registering {
             }
             val hostJar = installedProjects.getValue(":app:desktop-host").single().file
             JarFile(lib.resolve(hostJar.name)).use { jar ->
-                check(jar.getEntry("com/mindtravel/reduction/app/desktop/DesktopEntryKt.class") != null) {
+                check(jar.getEntry("com/mindtravel/reduction/app/desktophost/DesktopEntryKt.class") != null) {
                     "$id lacks its desktop composition entry in ${hostJar.name}"
                 }
             }

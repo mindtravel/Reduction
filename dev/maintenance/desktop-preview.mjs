@@ -84,9 +84,9 @@ async function checkProfile(directory = home, expected = profile) {
 }
 async function createProfile(importData) {
   const compatible = spawnSync(java,['-cp',path.join(dist,'lib','*'),
-    'com.mindtravel.reduction.app.desktop.DesktopPreviewWorkspaces','--version'],{windowsHide:true,encoding:'utf8'});
+    'com.mindtravel.reduction.app.desktophost.host.DesktopPreviewWorkspaces','--version'],{windowsHide:true,encoding:'utf8'});
   const distribution = compatible.status===0 && compatible.stdout.trim()==='preview-workspaces-v1' ? dist : await buildBackend();
-  const argv = ['-cp',path.join(distribution,'lib','*'),'com.mindtravel.reduction.app.desktop.DesktopPreviewProfile',home];
+  const argv = ['-cp',path.join(distribution,'lib','*'),'com.mindtravel.reduction.app.desktophost.host.DesktopPreviewProfile',home];
   if (importData) argv.push(install.DataDir,install.ConfigDir);
   await run(java,argv);
 }
@@ -212,8 +212,8 @@ async function startChild(lib) {
     '    }, "preview-owner");',
     '    owner.setDaemon(true); owner.start();',
     '    verifyWorkspace();',
-    '    com.mindtravel.reduction.app.desktop.DesktopPreviewWorkspaces.main(new String[]{System.getenv("REDUCTION_CONFIG_DIR")});',
-    '    com.mindtravel.reduction.app.desktop.DesktopEntryKt.main(args);',
+    '    com.mindtravel.reduction.app.desktophost.host.DesktopPreviewWorkspaces.main(new String[]{System.getenv("REDUCTION_CONFIG_DIR")});',
+    '    com.mindtravel.reduction.app.desktophost.DesktopEntryKt.main(args);',
     '  }',
     '  static void verifyWorkspace() throws Exception {',
     '    var root = java.nio.file.Files.createTempDirectory("reduction-preview-check-");',
@@ -262,10 +262,10 @@ async function newDesktopSnapshot(lib) {
   const id = 'desktop-sync-' + randomUUID();
   const destination = path.join(state,id);
   const cp = ['-cp',path.join(lib,'*')];
-  await run(java,[...cp,'com.mindtravel.reduction.app.desktop.DesktopPreviewProfile','--snapshot',destination,desktop.DataDir,desktop.ConfigDir]);
+  await run(java,[...cp,'com.mindtravel.reduction.app.desktophost.host.DesktopPreviewProfile','--snapshot',destination,desktop.DataDir,desktop.ConfigDir]);
   await checkProfile(destination,id);
-  await run(java,[...cp,'com.mindtravel.reduction.app.desktop.DesktopPreviewModelKeys',home,destination]);
-  await run(java,[...cp,'com.mindtravel.reduction.app.desktop.DesktopPreviewWorkspaces',path.join(destination,'config')]);
+  await run(java,[...cp,'com.mindtravel.reduction.app.desktophost.host.DesktopPreviewModelKeys',home,destination]);
+  await run(java,[...cp,'com.mindtravel.reduction.app.desktophost.host.DesktopPreviewWorkspaces',path.join(destination,'config')]);
   return {id,destination};
 }
 
@@ -347,7 +347,7 @@ async function resident(){
           const built=await buildBackend();
           if(backend)continue;
           const next=await stage(built), previous=activeLib;
-          await run(java,['-cp',path.join(next,'*'),'com.mindtravel.reduction.app.desktop.DesktopPreviewWorkspaces',path.join(home,'config')]);
+          await run(java,['-cp',path.join(next,'*'),'com.mindtravel.reduction.app.desktophost.host.DesktopPreviewWorkspaces',path.join(home,'config')]);
           await stopChild();
           try{await publishWeb();await startChild(next);}
           catch(e){await stopChild();if(previous)await startChild(previous);throw e;}
@@ -360,10 +360,10 @@ async function resident(){
     await new Promise((resolve,reject)=>{const s=net.createServer();s.once('error',reject);s.listen(port,'127.0.0.1',()=>s.close(resolve));});
     await f.mkdir(liveDir,{recursive:true});
     const canMap = fs.existsSync(path.join(dist,'lib','desktop.jar')) && spawnSync(java, [
-      '-cp',path.join(dist,'lib','*'),'com.mindtravel.reduction.app.desktop.DesktopPreviewWorkspaces',path.join(home,'config')
+      '-cp',path.join(dist,'lib','*'),'com.mindtravel.reduction.app.desktophost.host.DesktopPreviewWorkspaces',path.join(home,'config')
     ],{cwd:repo,windowsHide:true,stdio:'ignore'}).status===0;
     const probe=canMap && syncDesktop ? spawnSync(java,['-cp',path.join(dist,'lib','*'),
-      'com.mindtravel.reduction.app.desktop.DesktopPreviewProfile','--snapshot-version'],
+      'com.mindtravel.reduction.app.desktophost.host.DesktopPreviewProfile','--snapshot-version'],
       {cwd:repo,windowsHide:true,encoding:'utf8'}) : null;
     const snapshotApi = !syncDesktop || probe?.status===0 && probe.stdout.trim()==='desktop-snapshot-v1';
     const initialDist = canMap && snapshotApi ? dist : await buildBackend();

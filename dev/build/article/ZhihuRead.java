@@ -1,5 +1,5 @@
-import com.mindtravel.reduction.desktop.integrations.IntegrationConfig;
-import com.mindtravel.reduction.desktop.integrations.ZhihuTool;
+import com.mindtravel.reduction.plugin.device.mika.IntegrationConfig;
+import com.mindtravel.reduction.plugin.device.mika.ZhihuTool;
 import com.mindtravel.reduction.desktop.DesktopCardLibrary;
 import java.io.File;
 import java.net.http.HttpClient;

@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.superagent.contract
+package com.mindtravel.reduction.plugin.harness.superagent.runtime
 
 import com.ibm.icu.util.VersionInfo
-import com.mindtravel.reduction.superagent.infra.TextLimits
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.TextLimits
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test

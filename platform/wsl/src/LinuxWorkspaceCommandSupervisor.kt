@@ -2,7 +2,7 @@ package com.mindtravel.reduction.platform.wsl
 
 import com.mindtravel.reduction.runtime.platform.WorkspaceSupervisorFactory
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
-import com.mindtravel.reduction.runtime.desktop.DesktopDefaults
+import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 import java.nio.charset.StandardCharsets.UTF_8
 import java.util.Base64
 

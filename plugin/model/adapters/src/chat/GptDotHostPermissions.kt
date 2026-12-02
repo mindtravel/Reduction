@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.model.adapters.chat
+package com.mindtravel.reduction.plugin.model.adapters.chat
 
 /** Host-authored policy, shared with the paired desktop request validator. It grants no operation. */
 object GptDotHostPermissions {

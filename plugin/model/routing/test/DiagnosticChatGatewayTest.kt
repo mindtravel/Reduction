@@ -1,19 +1,25 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.plugin.model.routing
 
-import com.mindtravel.reduction.logging.adapter.span
+import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.logging.runtimeadapter.span
 
-import com.mindtravel.reduction.model.adapters.chat.DiagnosticModelData
+import com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticModelData
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 
-import com.mindtravel.reduction.model.routing.DeepSeekChatGateway
-import com.mindtravel.reduction.model.routing.DiagnosticChatGateway
-import com.mindtravel.reduction.model.routing.RoutingChatGateway
 
-import com.mindtravel.reduction.core.NetworkException
-import com.mindtravel.reduction.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.diagnostics.DiagnosticVerifier
-import com.mindtravel.reduction.model.adapters.DeepSeekHttp
+
+
+
+import com.mindtravel.reduction.runtime.api.NetworkException
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticVerifier
+import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -29,7 +35,7 @@ import java.util.concurrent.TimeUnit
 class DiagnosticChatGatewayTest {
     @Test fun realSessionLinksItsToolExecutionToTheModelRequestThatProducedIt() = withPlannedConversation { log, root, readback ->
         var executions = 0
-        val tool = object : com.mindtravel.reduction.core.tool.ChatTool {
+        val tool = object : com.mindtravel.reduction.runtime.loading.tool.ChatTool {
             override val spec = ToolSpec("fixture_echo", "Return the supplied value", "value", "value to echo")
             override fun execute(argumentsJson: String): String {
                 executions++
@@ -161,7 +167,7 @@ class DiagnosticChatGatewayTest {
         assertEquals("chat.failed", report.getString("businessOutcome"))
     }
 
-    private fun withPlannedConversation(work: (DiagnosticLog, com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan, (JSONObject) -> JSONObject) -> Unit) {
+    private fun withPlannedConversation(work: (DiagnosticLog, com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan, (JSONObject) -> JSONObject) -> Unit) {
         val folder = Files.createTempDirectory("diagnostic-planned-").toFile()
         try { DiagnosticLog(folder, build = "fixture").use { log ->
             val root = log.span("planned-conversation", "conversation", JSONObject()
@@ -185,7 +191,7 @@ class DiagnosticChatGatewayTest {
         } } finally { folder.deleteRecursively() }
     }
 
-    private fun completeModel(log: DiagnosticLog, root: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan, id: String) {
+    private fun completeModel(log: DiagnosticLog, root: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan, id: String) {
         val messages = listOf(ChatMessage(Role.USER, "hello"))
         DiagnosticChatGateway(object : ChatGateway {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
@@ -199,7 +205,7 @@ class DiagnosticChatGatewayTest {
             diagnosticRequestId = id, diagnosticSources = DiagnosticMaterials.snapshot(messages, "fixture_message", "fixture-input"))) {}
     }
 
-    private fun completeReply(root: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan) {
+    private fun completeReply(root: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan) {
         root.event("conversation.reply.persisted", JSONObject().put("messageId", "fixture-reply").put("content", "saved reply").put("at", 10L)
             .put("displayedContentDigest", DiagnosticMaterials.digest("saved reply")).put("digestScope", "original_displayed_text"), "ok")
         root.event("chat.completed", JSONObject().put("detail", ""), "ok")
@@ -221,7 +227,7 @@ class DiagnosticChatGatewayTest {
         val log = DiagnosticLog(folder)
         try {
             val trace = log.span("cancel-model", "conversation")
-            val signal = com.mindtravel.reduction.core.CancelSignal()
+            val signal = com.mindtravel.reduction.runtime.api.CancelSignal()
             val entered = java.util.concurrent.CountDownLatch(1)
             val release = java.util.concurrent.CountDownLatch(1)
             val gateway = DiagnosticChatGateway(object : ChatGateway {
@@ -356,7 +362,7 @@ class DiagnosticChatGatewayTest {
                 Thread(served, "diagnostic-http-fixture").apply { isDaemon = true }.start()
                 val log = DiagnosticLog(folder); val trace = log.span("http-1", "conversation")
                 val gateway = DiagnosticChatGateway(DeepSeekChatGateway(DeepSeekHttp(baseUrl="http://127.0.0.1:${server.localPort}")))
-                assertThrows(com.mindtravel.reduction.core.HttpStatusException::class.java) {
+                assertThrows(com.mindtravel.reduction.runtime.api.HttpStatusException::class.java) {
                     gateway.stream(ChatRequest("fixture-secret-1", "model", listOf(ChatMessage(Role.USER, "hello")), emptyList(), diagnostic=trace)) {}
                 }
                 served.get(10, TimeUnit.SECONDS)
@@ -370,4 +376,4 @@ class DiagnosticChatGatewayTest {
     }
 }
 
-private infix fun String.withStatus(code: Int) = com.mindtravel.reduction.model.chat.ModelTransportResponse(code, body = this)
+private infix fun String.withStatus(code: Int) = com.mindtravel.reduction.runtime.api.model.ModelTransportResponse(code, body = this)

@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.app.desktop.integrations
+package com.mindtravel.reduction.app.desktophost.integrations
 
-import com.mindtravel.reduction.cards.library.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 
 /**
  * The three optional integrations together. Each has its own tool and its own card;

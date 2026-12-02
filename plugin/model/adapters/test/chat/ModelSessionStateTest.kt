@@ -1,13 +1,26 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.plugin.model.adapters.chat
 
-import com.mindtravel.reduction.logging.adapter.span
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelBinding
+import com.mindtravel.reduction.runtime.api.model.ModelContinuation
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
+import com.mindtravel.reduction.runtime.api.model.ModelToolLimits
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.model.ToolRequirement
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.logging.runtimeadapter.span
 
-import com.mindtravel.reduction.model.adapters.chat.DeepSeekModelSession
-import com.mindtravel.reduction.model.adapters.chat.DiagnosticModelData
-import com.mindtravel.reduction.model.adapters.chat.GptDotModelSession
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.model.adapters.DeepSeekHttp
+
+
+
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -156,7 +169,7 @@ class ModelSessionStateTest {
         val packet = JSONObject().put("message", JSONObject().put("content", "visible answer")
             .put("continuation", JSONObject().put("provider", value.binding.provider)
                 .put("model", value.binding.model).put("payload", value.payload)))
-        com.mindtravel.reduction.diagnostics.DiagnosticLog(temporary.newFolder()).use { log ->
+        com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(temporary.newFolder()).use { log ->
             val safe = DiagnosticModelData.visible(log.span("fixture", "model"), packet) as JSONObject
             assertEquals("visible answer", safe.getJSONObject("message").getString("content"))
             assertFalse(safe.toString().contains("private-state"))
@@ -304,4 +317,4 @@ class ModelSessionStateTest {
 }
 
 
-private infix fun String.withStatus(code: Int) = com.mindtravel.reduction.model.chat.ModelTransportResponse(code, body = this)
+private infix fun String.withStatus(code: Int) = com.mindtravel.reduction.runtime.api.model.ModelTransportResponse(code, body = this)

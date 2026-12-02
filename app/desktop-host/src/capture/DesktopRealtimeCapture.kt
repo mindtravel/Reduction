@@ -1,10 +1,13 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.capture
 
-import com.mindtravel.reduction.runtime.desktop.CaptureFailure
+import com.mindtravel.reduction.runtime.api.desktop.CaptureFailure
 
-import com.mindtravel.reduction.core.audio.MicrophoneAccess
-import com.mindtravel.reduction.core.audio.PcmInput
-import com.mindtravel.reduction.feature.voice.realtime.*
+import com.mindtravel.reduction.runtime.api.audio.MicrophoneAccess
+import com.mindtravel.reduction.runtime.api.audio.PcmInput
+import com.mindtravel.reduction.plugin.standard.voice.realtime.RealtimeModel
+import com.mindtravel.reduction.plugin.standard.voice.realtime.RealtimeVoiceCatalog
+import com.mindtravel.reduction.plugin.standard.voice.realtime.RealtimeVoiceSession
+import com.mindtravel.reduction.plugin.standard.voice.realtime.VoiceModelSelection
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ExecutorService

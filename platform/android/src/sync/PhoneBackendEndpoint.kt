@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.feature.sync
+package com.mindtravel.reduction.platform.android.sync
 
 import com.mindtravel.reduction.BuildConfig
 

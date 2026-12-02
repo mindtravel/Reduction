@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.feature.voice.realtime
+package com.mindtravel.reduction.plugin.standard.voice.realtime
 
-import com.mindtravel.reduction.core.audio.PcmInput
-import com.mindtravel.reduction.core.audio.SpeechOutput
+import com.mindtravel.reduction.runtime.api.audio.PcmInput
+import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
 import kotlinx.coroutines.CoroutineScope
 import okhttp3.OkHttpClient
 import okhttp3.Request

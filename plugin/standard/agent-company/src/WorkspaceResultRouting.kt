@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.agentcompany
+package com.mindtravel.reduction.plugin.standard.agentcompany
 
-import com.mindtravel.reduction.core.workflow.WorkspaceRef
-import com.mindtravel.reduction.core.workflow.WorkspaceResultRef
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceRef
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef
 
 /** The host authorizes the read. The reference pins the originating reader. */
 class WorkspaceResultRouting<R>(

@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.core.tool
+package com.mindtravel.reduction.runtime.loading.tool
 
-import com.mindtravel.reduction.model.chat.ChatImage
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 
 /** The host conveys a successful notification registration independently of model-visible text. */
-data class CardOperationProof(val record: com.mindtravel.reduction.runtime.materials.CardLifecycleReceipt, val sourcePath: String)
+data class CardOperationProof(val record: com.mindtravel.reduction.runtime.api.materials.CardLifecycleReceipt, val sourcePath: String)
 
 data class ToolReceipt(val kind: String, val ref: String, val revision: String = "", val cardAction: CardOperationProof? = null,
                        val cardTitle: String? = null)

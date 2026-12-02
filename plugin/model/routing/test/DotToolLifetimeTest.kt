@@ -1,18 +1,25 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.plugin.model.routing
 
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.ModelTransportResponse
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.runtime.chat.model.ToolLifetime
 import com.mindtravel.reduction.runtime.chat.model.toModelInput
 
-import com.mindtravel.reduction.model.routing.GptDotModelPlugin
-import com.mindtravel.reduction.model.routing.RoutingChatGateway
 
-import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.NetworkException
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ToolExecution
+
+
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.NetworkException
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
@@ -178,13 +185,13 @@ class DotToolLifetimeTest {
             val actualRegistry = registry()
             val bound = request().copy(requireTool = true, toolLifetime = lifetime, tools = actualRegistry.specs())
             val model = lifetime.session(http.gateway, bound)
-            val response = com.mindtravel.reduction.harness.loop.ModelResponseCollector.collect(model, bound.toModelInput())
+            val response = com.mindtravel.reduction.runtime.lifecycle.loop.ModelResponseCollector.collect(model, bound.toModelInput())
             val call = response.calls.single()
             val actual = actualRegistry.executeWithOutcome(call.name, call.arguments, call.id)
             val finalRequest = bound.copy(tools = emptyList(), requireTool = false,
                 messages = bound.messages + ChatMessage(Role.ASSISTANT, response.content, response.calls) +
                     ChatMessage(Role.TOOL, actual.text, toolCallId = call.id))
-            answer = com.mindtravel.reduction.harness.loop.ModelResponseCollector.collect(model, finalRequest.toModelInput()).content
+            answer = com.mindtravel.reduction.runtime.lifecycle.loop.ModelResponseCollector.collect(model, finalRequest.toModelInput()).content
         }
         assertEquals("done", answer)
         assertEquals(2, http.requests.size)
@@ -318,4 +325,4 @@ class DotToolLifetimeTest {
     }
 }
 
-private infix fun String.withStatus(code: Int) = com.mindtravel.reduction.model.chat.ModelTransportResponse(code, body = this)
+private infix fun String.withStatus(code: Int) = com.mindtravel.reduction.runtime.api.model.ModelTransportResponse(code, body = this)

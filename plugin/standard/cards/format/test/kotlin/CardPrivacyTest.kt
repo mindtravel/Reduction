@@ -1,5 +1,6 @@
-package com.mindtravel.reduction.card.privacy
+package com.mindtravel.reduction.plugin.standard.cards.format
 
+import com.mindtravel.reduction.plugin.standard.cards.format.privacy.CardPrivacy
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -9,7 +10,7 @@ import java.util.Random
 
 class CardPrivacyTest {
     private fun cases(): JSONArray = JSONObject(requireNotNull(javaClass.getResourceAsStream(
-        "/com/mindtravel/reduction/card/privacy-cases.json")).bufferedReader().use { it.readText() }).getJSONArray("cases")
+        "/com/mindtravel/reduction/plugin/standard/cards/format/privacy-cases.json")).bufferedReader().use { it.readText() }).getJSONArray("cases")
 
     @Test fun sharedGrammarCasesProduceObservedPublicProjectionStates() {
         val trace = File(System.getProperty("reduction.cardPrivacyTrace", "build/reports/privacy/trace.json"))

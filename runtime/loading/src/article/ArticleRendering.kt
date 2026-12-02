@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.runtime.article
+package com.mindtravel.reduction.runtime.loading.article
 
 interface ArticleDocument {
     val name: String

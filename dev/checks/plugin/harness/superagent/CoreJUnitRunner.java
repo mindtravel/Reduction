@@ -16,24 +16,24 @@ public final class CoreJUnitRunner {
         for (int i = 4; i < args.length; i++) tests.add(Class.forName(args[i]));
         List<Class<?>> inspected = new ArrayList<>(tests);
         for (String name : List.of(
-            "com.mindtravel.reduction.superagent.core.Engine",
-            "com.mindtravel.reduction.superagent.app.Store",
-            "com.mindtravel.reduction.superagent.app.Effects",
-            "com.mindtravel.reduction.superagent.app.Outbox",
-            "com.mindtravel.reduction.superagent.app.Passes",
-            "com.mindtravel.reduction.superagent.app.StoreRead",
-            "com.mindtravel.reduction.superagent.app.SessionInbox",
-            "com.mindtravel.reduction.superagent.app.AgentDelivery",
-            "com.mindtravel.reduction.superagent.app.MasterAssessor",
-            "com.mindtravel.reduction.superagent.policy.SettingsPolicy",
-            "com.mindtravel.reduction.superagent.app.StoreSettings",
-            "com.mindtravel.reduction.superagent.assistant.AssistantIngress",
-            "com.mindtravel.reduction.data.sqlite.ManagedSqliteDatabase",
-            "com.mindtravel.reduction.data.sqlite.JdbcSqliteDatabase")) inspected.add(Class.forName(name));
+            "com.mindtravel.reduction.plugin.harness.superagent.core.Engine",
+            "com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Store",
+            "com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Effects",
+            "com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Outbox",
+            "com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Passes",
+            "com.mindtravel.reduction.plugin.harness.superagent.runtime.app.StoreRead",
+            "com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInbox",
+            "com.mindtravel.reduction.plugin.harness.superagent.runtime.app.AgentDelivery",
+            "com.mindtravel.reduction.plugin.harness.superagent.runtime.app.MasterAssessor",
+            "com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SettingsPolicy",
+            "com.mindtravel.reduction.plugin.harness.superagent.runtime.app.StoreSettings",
+            "com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngress",
+            "com.mindtravel.reduction.data.storage.sqlite.ManagedSqliteDatabase",
+            "com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase")) inspected.add(Class.forName(name));
         JSONObject origins = new JSONObject();
         for (Class<?> type : inspected) {
             Path origin = Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI()).toRealPath();
-            Path expected = type.getName().startsWith("com.mindtravel.reduction.superagent.core.") ? coreClasses : classes;
+            Path expected = type.getName().startsWith("com.mindtravel.reduction.plugin.harness.superagent.core.") ? coreClasses : classes;
             if (!origin.equals(expected)) throw new IllegalStateException("Wrong module class origin: " + type.getName() + " at " + origin + ", expected " + expected);
             Path file = expected.resolve(type.getName().replace('.', '/') + ".class");
             origins.put(type.getName(), new JSONObject().put("directory", origin.toString())

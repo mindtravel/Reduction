@@ -1,13 +1,13 @@
-package com.mindtravel.reduction.tool.article
+package com.mindtravel.reduction.plugin.tool.article
 
-import com.mindtravel.reduction.core.stringOrNull
-import com.mindtravel.reduction.services.ArticleRenderer
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.model.chat.ChatImage
-import com.mindtravel.reduction.model.chat.ToolParam
-import com.mindtravel.reduction.model.chat.ToolSpec
-import com.mindtravel.reduction.runtime.article.ArticleCards
-import com.mindtravel.reduction.runtime.article.ArticlePage
+import com.mindtravel.reduction.runtime.api.stringOrNull
+import com.mindtravel.reduction.runtime.api.services.ArticleRenderer
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.loading.article.ArticleCards
+import com.mindtravel.reduction.runtime.loading.article.ArticlePage
 import org.json.JSONObject
 
 /**

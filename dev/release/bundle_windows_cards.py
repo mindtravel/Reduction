@@ -342,7 +342,7 @@ CARD_FILES = (
     "files.py", "privacy.py", "card_privacy.py", "markdown_export.py",
     "render/export.mjs", "render/modules.json",
 )
-EXPORT_ROUTES = "shared/card/src/main/resources/com/mindtravel/reduction/card/export-routes.json"
+EXPORT_ROUTES = "shared/card/src/main/resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json"
 RENDER_INPUTS = ("package.json", "package-lock.json", "bundle.cjs")
 PRIVACY_ASSETS = (
     "plugins/card/privacy-cli.mjs", "plugins/card/privacy.js", "plugins/card/privacy-parser.js",
@@ -605,7 +605,7 @@ def seal_bundle(bundle, channel="stable"):
             if not host.is_file():
                 raise ValueError("Desktop JAR lacks the matching personal SQLite recovery helper")
             with ZipFile(host) as host_jar:
-                if "com/mindtravel/reduction/app/desktop/LibraryRecovery.class" not in host_jar.namelist():
+                if "com/mindtravel/reduction/app/desktophost/host/LibraryRecovery.class" not in host_jar.namelist():
                     raise ValueError("Desktop JAR lacks the matching personal SQLite recovery helper")
         else:
             entry = "com/mindtravel/reduction/desktop/WindowsLibraryRecovery.class"

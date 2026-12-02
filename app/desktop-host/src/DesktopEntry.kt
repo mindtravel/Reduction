@@ -1,6 +1,9 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost
 
-import com.mindtravel.reduction.runtime.desktop.DesktopDefaults
+import com.mindtravel.reduction.app.desktophost.host.Desktop
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.host.DesktopStartupTiming
+import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
 import com.sun.net.httpserver.HttpServer
 import java.io.File

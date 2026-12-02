@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.journal
+package com.mindtravel.reduction.data.files
 
 import java.io.File
 import java.nio.file.FileAlreadyExistsException

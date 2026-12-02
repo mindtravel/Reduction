@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.integrations
 
-import com.mindtravel.reduction.runtime.desktop.DesktopDefaults
+import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
-import com.mindtravel.reduction.core.host.ToolApprovalHost
-import com.mindtravel.reduction.cards.library.CardRepository
+import com.mindtravel.reduction.runtime.api.host.ToolApprovalHost
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import org.json.JSONObject
 import java.io.File
 import java.net.URLEncoder

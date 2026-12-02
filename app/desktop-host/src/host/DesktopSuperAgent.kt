@@ -1,31 +1,31 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.app.desktop.work.workspaceCommandRunner
-import com.mindtravel.reduction.app.desktop.work.WorkspaceResearchSettings
+import com.mindtravel.reduction.app.desktophost.work.workspaceCommandRunner
+import com.mindtravel.reduction.app.desktophost.work.WorkspaceResearchSettings
 
-import com.mindtravel.reduction.app.desktop.work.DesktopWorkspaceRepository
-import com.mindtravel.reduction.app.desktop.work.workspaceToolFactory
+import com.mindtravel.reduction.app.desktophost.work.DesktopWorkspaceRepository
+import com.mindtravel.reduction.app.desktophost.work.workspaceToolFactory
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandAccess
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandMount
 
-import com.mindtravel.reduction.logging.adapter.span
+import com.mindtravel.reduction.logging.runtimeadapter.span
 
-import com.mindtravel.reduction.runtime.permissions.grants.WorkflowPolicy
-import com.mindtravel.reduction.runtime.permissions.grants.WorkflowRole
+import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
+import com.mindtravel.reduction.runtime.permissions.WorkflowRole
 
-import com.mindtravel.reduction.runtime.materials.BlobHash
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
 
-import com.mindtravel.reduction.card.tools.workspace.CardFiles
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
 
-import com.mindtravel.reduction.core.tool.CompanyToolCatalog
+import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
 
 
-import com.mindtravel.reduction.card.tools.CardSources
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 
 import com.mindtravel.reduction.app.superagent.ConversationDeliveryAccess
-import com.mindtravel.reduction.app.desktop.superagent.ConversationDeliveryDesktop
+import com.mindtravel.reduction.app.desktophost.superagent.ConversationDeliveryDesktop
 import com.mindtravel.reduction.app.superagent.ConversationDeliveryHost
 import com.mindtravel.reduction.app.superagent.ConversationDeliveryRoute
 import com.mindtravel.reduction.app.superagent.ConversationDeliveryScope
@@ -34,39 +34,69 @@ import com.mindtravel.reduction.app.superagent.DesktopWorkspaces
 import com.mindtravel.reduction.app.superagent.SuperAgentConversationDelivery
 import com.mindtravel.reduction.app.superagent.SuperAgentRuntimeHttpHost
 import com.mindtravel.reduction.app.superagent.SuperAgentRuntimeServicesHost
-import com.mindtravel.reduction.app.desktop.superagent.DesktopSuperAgentWorkspaceHost
+import com.mindtravel.reduction.app.desktophost.superagent.DesktopSuperAgentWorkspaceHost
 
-import com.mindtravel.reduction.settings.storage.AssistantWorkspaceAccess
-import com.mindtravel.reduction.superagent.host.SuperAgentWorkspaceHost
-import com.mindtravel.reduction.core.workflow.WorkspacePanelRequest
-import com.mindtravel.reduction.core.tool.AssistantToolsBinding
-import com.mindtravel.reduction.core.workflow.WorkspaceAuthorization
-import com.mindtravel.reduction.agentcompany.WorkspaceResultRouting
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.core.settings.*
-import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
-import com.mindtravel.reduction.core.workflow.WorkspaceResultRef
-import com.mindtravel.reduction.data.sqlite.JdbcSqliteDatabase
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
-import com.mindtravel.reduction.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.cards.privacy.PublicCardPrivacy
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.standard.chat.history.HistoryRepository
-import com.mindtravel.reduction.standard.chat.conversation.Conversation
+import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
+import com.mindtravel.reduction.plugin.harness.superagent.host.SuperAgentWorkspaceHost
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
+import com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAuthorization
+import com.mindtravel.reduction.plugin.standard.agentcompany.WorkspaceResultRouting
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef
+import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
+import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.personal.*
-import com.mindtravel.reduction.superagent.app.*
-import com.mindtravel.reduction.superagent.app.http.ManagementApi
-import com.mindtravel.reduction.superagent.assistant.*
-import com.mindtravel.reduction.superagent.assistant.AssistantTools as WorkspaceAssistantTools
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.executor.ticketOfSession
-import com.mindtravel.reduction.superagent.infra.Health
-import com.mindtravel.reduction.superagent.infra.TextLimits
-import com.mindtravel.reduction.superagent.policy.*
-import com.mindtravel.reduction.superagent.sources.SourceChannel
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.data.storage.library.MessageId
+import com.mindtravel.reduction.data.storage.library.PersonalMessage
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.RuntimeServices
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SendResult
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SettingsAuthority
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SettingsInvocation
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.ticketCard
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.http.ManagementApi
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngress
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngressHost
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRef
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRole
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantOriginal
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantReceiveResult
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantSubmission
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantToolsHost
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceChoice
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.PersistedAssistantMessage
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.submitAssistant
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.superAgentResultRef
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantTools as WorkspaceAssistantTools
+import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
+import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.core.liveTicket
+import com.mindtravel.reduction.plugin.harness.superagent.core.threadKey
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.ticketOfSession
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.Health
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.TextLimits
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.AllowedSender
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.PolicyConfig
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SourceInstance
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SourcePolicy
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceChannel
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -256,7 +286,7 @@ internal class DesktopSuperAgent(
                     .putOpt("errorType", error?.javaClass?.simpleName).put("masterSessionId", runtime.masterId)
                 if (ticketId != null) {
                     val assignment = runtime.store.tickets.get(ticketId)?.assignments?.lastOrNull()
-                    val worker = com.mindtravel.reduction.superagent.executor.workerSessionId(ticketId)
+                    val worker = com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId(ticketId)
                     facts.put("ticketId", ticketId).put("workerSessionId", worker)
                         .putOpt("assignmentId", assignment?.id).putOpt("assignmentState", assignment?.state)
                         .put("workerRunning", runtime.sessions.running(worker))
@@ -391,7 +421,7 @@ internal class DesktopSuperAgent(
                     .putOpt("originMessageId", reference["originMessageId"]))
             runCatching { context.event("workspace.summary.request", JSONObject().put("sourceLength", sourceText.length)) }
             return try {
-                val raw = com.mindtravel.reduction.standard.chat.model.summarizeChiefReply(gateway,settings(),origin,sourceText,context,runtime.lifetime)
+                val raw = com.mindtravel.reduction.plugin.standard.chat.model.summarizeChiefReply(gateway,settings(),origin,sourceText,context,runtime.lifetime)
                 val summary = raw.takeIf { it.isNotBlank() && it != sourceText }?.let(TextLimits::checkedImText)
                 runCatching {
                     context.event("workspace.summary.result", JSONObject().put("rawPrefix", raw.take(4096))
@@ -544,7 +574,7 @@ internal class DesktopSuperAgent(
                         require(maySubmit(workspace.id)) { "工作区接收权限已撤销" }
                         context.host.assistantIngress.withAuthorizedMessage(bound, requested) { saved ->
                             require(saved.atMillis == origin.at && saved.originals.map {
-                                com.mindtravel.reduction.core.workflow.ChiefAttachment(it.id, it.name, it.mediaType, it.sha256)
+                                com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment(it.id, it.name, it.mediaType, it.sha256)
                             } == origin.attachments) { "原消息时间或附件清单已变化" }
                             context.entry { context.delivery.registerOriginal(ConversationDeliveryRoute(requested, saved.atMillis, target, turn)) }
                             accept(saved)
@@ -693,7 +723,7 @@ internal class DesktopSuperAgent(
                 val first = offset.coerceAtMost(tickets.size.toLong()).toInt()
                 val selected = tickets.drop(first).take(30)
                 value.put("tickets", JSONArray(selected.map { ticket ->
-                    val id = com.mindtravel.reduction.superagent.executor.workerSessionId(ticket.id)
+                    val id = com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId(ticket.id)
                     ticketCard(ticket).put("resultReference",reference.superAgentResultRef("ticket/${ticket.id}/result").toJson())
                         .put("worker", JSONObject().put("running", runtime.sessions.running(id))
                         .put("exists", runtime.sessions.exists(id))
@@ -738,7 +768,7 @@ internal class DesktopSuperAgent(
             val runtime = open(registered.workspace).join()
             val invocation = SettingsInvocation(runtime.lifetime, authority, ::authorize)
             val route = request.request
-            val apiRequest = com.mindtravel.reduction.superagent.app.http.ApiRequest(route.method, route.path, route.query, route.body)
+            val apiRequest = com.mindtravel.reduction.plugin.harness.superagent.runtime.app.http.ApiRequest(route.method, route.path, route.query, route.body)
             val response = contexts.getValue(runtime).panel.handle(apiRequest, invocation).toCompletableFuture().join()
             authority.withCurrent {
                 JSONObject().put("workspaceId", registered.workspace.id).put("workspaceBinding", registered.authorizationId)

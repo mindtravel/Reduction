@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.card
+package com.mindtravel.reduction.runtime.api.card
 
 /** Host-issued card addresses and their escaped Markdown link text. */
 object CardLinks {

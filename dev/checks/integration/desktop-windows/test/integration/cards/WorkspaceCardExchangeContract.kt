@@ -1,20 +1,21 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.cards
 
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
-import com.mindtravel.reduction.card.tools.workspace.WorkspaceCardTools
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceCardTools
 
-import com.mindtravel.reduction.workspace.tools.*
-import com.mindtravel.reduction.harness.materials.WorkspaceCardExchange
 
-import com.mindtravel.reduction.card.tools.CardSources
+import com.mindtravel.reduction.plugin.harness.shared.WorkspaceCardExchange
 
-import com.mindtravel.reduction.legacy.host.CardDeliveries
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.personal.*
+import com.mindtravel.reduction.plugin.harness.legacy.host.cards.CardDeliveries
+
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.sync.PersonalWire
 import org.json.JSONObject
 import java.io.File
 

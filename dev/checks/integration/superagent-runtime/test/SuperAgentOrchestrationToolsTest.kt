@@ -1,21 +1,53 @@
-package com.mindtravel.reduction.superagent.contract
+package com.mindtravel.reduction.checks.superagentruntime
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.data.sqlite.JdbcSqliteDatabase
-import com.mindtravel.reduction.harness.loop.*
-import com.mindtravel.reduction.model.chat.*
-import com.mindtravel.reduction.superagent.app.*
-import com.mindtravel.reduction.superagent.assistant.AssistantWorkspaceRef
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.executor.*
-import com.mindtravel.reduction.superagent.policy.*
-import com.mindtravel.reduction.superagent.session.*
-import com.mindtravel.reduction.superagent.sources.*
-import com.mindtravel.reduction.superagent.tools.*
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SendResult
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntimeConfig
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntimeHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.preview
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.ticketCard
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.ActorRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
+import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
+import com.mindtravel.reduction.plugin.harness.superagent.core.ScopeResult
+import com.mindtravel.reduction.plugin.harness.superagent.core.ThreadRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.WorkerReport
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.core.latestAssignment
+import com.mindtravel.reduction.plugin.harness.superagent.core.latestReport
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.NativeWorkerBackground
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkspaceDirectories
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.AdmissionRow
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.AllowedSender
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.EvalConfig
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.PolicyConfig
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SourcePolicy
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionsHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.ChannelLink
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.Localized
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceChannel
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceKind
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.tools.OrchestrationPromptPreview
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.tools.OrchestrationScope
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.tools.OrchestrationServices
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.tools.OrchestrationTools
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
-import org.junit.Rule
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
@@ -23,7 +55,7 @@ import java.util.concurrent.*
 
 /** Actual Runtime/Engine/SQLite/queues/sessions. External resources, segmentation and management ports are explicit fixtures. */
 class SuperAgentOrchestrationToolsTest {
-    @get:Rule val folder = TemporaryFolder()
+    @get:org.junit.Rule val folder = TemporaryFolder()
     /** Port of tools.spec.ts:211; inspect the declaration sent to the model, not only validation. */
     @Test fun registeredRouteFieldsExplainEveryPinnedLimitToTheModel() = fixture().use { h ->
         val declaration = h.main.declarations().single { it.name == "orchestrator_route" }.toJson()

@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
-import com.mindtravel.reduction.tests.model.DeepSeekLiveCredential
+
 
 object WorkspacePreviewParity {
     @JvmStatic fun main(args: Array<String>) {

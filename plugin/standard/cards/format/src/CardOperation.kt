@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.card
+package com.mindtravel.reduction.plugin.standard.cards.format
 
 /** Only self-contained drawing primitives belong in an authored diagram. */
 fun cardSvg(source: String): org.jsoup.nodes.Element {

@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.hardware.audio
+package com.mindtravel.reduction.platform.android.audio
 
 import android.content.BroadcastReceiver
 import android.content.Intent
@@ -15,7 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import com.mindtravel.reduction.diagnostics.Logs
+import com.mindtravel.reduction.logging.diagnostics.Logs
 
 /** One system communication route, shared by wake listening, hands-free turns and push-to-talk. */
 class HeadsetMicController internal constructor(

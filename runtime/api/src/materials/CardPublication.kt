@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.runtime.materials
+package com.mindtravel.reduction.runtime.api.materials
 
 import java.io.InputStream
 

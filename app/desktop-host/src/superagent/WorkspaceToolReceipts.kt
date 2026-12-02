@@ -1,17 +1,17 @@
-package com.mindtravel.reduction.app.desktop.superagent
+package com.mindtravel.reduction.app.desktophost.superagent
 
-import com.mindtravel.reduction.core.tool.CardSnapshot
+import com.mindtravel.reduction.runtime.loading.tool.CardSnapshot
 import com.mindtravel.reduction.runtime.tool.ToolCardSnapshot
-import com.mindtravel.reduction.harness.materials.WorkspaceCardExchange
+import com.mindtravel.reduction.plugin.harness.shared.WorkspaceCardExchange
 
 import com.mindtravel.reduction.app.superagent.DesktopWorkspaceBinding
 
-import com.mindtravel.reduction.harness.loop.HarnessToolResult
-import com.mindtravel.reduction.model.chat.ChatImage
-import com.mindtravel.reduction.superagent.app.SessionInfo
-import com.mindtravel.reduction.superagent.app.WorkspaceRuntime
-import com.mindtravel.reduction.superagent.core.key
-import com.mindtravel.reduction.superagent.session.SessionToolIntent
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
+import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SessionToolIntent
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject

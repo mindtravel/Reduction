@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.hardware.web
+package com.mindtravel.reduction.platform.android.web
 
 import android.content.ContentValues
 import android.content.Context
@@ -9,11 +9,11 @@ import android.graphics.pdf.PdfDocument
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import com.mindtravel.reduction.card.CardArchive
-import com.mindtravel.reduction.card.CardExportRoutes
-import com.mindtravel.reduction.cards.privacy.CardExportSource
-import com.mindtravel.reduction.cards.privacy.PublicExportSnapshot
-import com.mindtravel.reduction.cards.privacy.publicExportSnapshot
+import com.mindtravel.reduction.plugin.standard.cards.format.CardArchive
+import com.mindtravel.reduction.plugin.standard.cards.format.CardExportRoutes
+import com.mindtravel.reduction.plugin.standard.cards.privacy.CardExportSource
+import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicExportSnapshot
+import com.mindtravel.reduction.plugin.standard.cards.privacy.publicExportSnapshot
 import java.io.File
 import java.io.OutputStream
 import java.util.Base64

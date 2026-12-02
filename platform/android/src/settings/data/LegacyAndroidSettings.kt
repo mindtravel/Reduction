@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.feature.settings.data
+package com.mindtravel.reduction.platform.android.settings.data
 
 import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
-import com.mindtravel.reduction.core.settings.AppSettings
+import com.mindtravel.reduction.runtime.config.AppSettings
 import org.json.JSONObject
 import java.io.File
 import java.security.KeyStore

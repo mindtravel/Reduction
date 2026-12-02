@@ -1,12 +1,12 @@
 package com.mindtravel.reduction.runtime.chat.model
 
-import com.mindtravel.reduction.model.chat.ChatMessage
-import com.mindtravel.reduction.model.chat.ModelContinuation
-import com.mindtravel.reduction.model.chat.ModelFailure
-import com.mindtravel.reduction.model.chat.ModelFailureKind
-import com.mindtravel.reduction.model.chat.ModelPluginOptions
-import com.mindtravel.reduction.model.chat.ModelSession
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ModelContinuation
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 
 /** Compatibility owner for one bound model session. Provider state lives in the model module. */
 sealed interface ToolLifetime {
@@ -65,11 +65,11 @@ data class ChatRequest(
     val relatedRuns: List<Int> = emptyList(),
     val modelPlugin: String = "",
     val apiBase: String = "",
-    val cancellation: com.mindtravel.reduction.core.CancelSignal = com.mindtravel.reduction.core.CancelSignal(),
+    val cancellation: com.mindtravel.reduction.runtime.api.CancelSignal = com.mindtravel.reduction.runtime.api.CancelSignal(),
     val requireTool: Boolean = false,
     val toolLifetime: ToolLifetime = ToolLifetime.Response,
     val pluginOptions: ModelPluginOptions = ModelPluginOptions(),
-    val diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? = null,
+    val diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null,
     val diagnosticSources: org.json.JSONArray = org.json.JSONArray(),
     val diagnosticRequestId: String? = null
 )

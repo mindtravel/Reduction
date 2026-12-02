@@ -1,11 +1,12 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.capture
 
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 import com.mindtravel.reduction.runtime.platform.PcmAudioProcesses
 
-import com.mindtravel.reduction.diagnostics.Logs
-import com.mindtravel.reduction.core.audio.SpeechOutput
-import com.mindtravel.reduction.runtime.audio.SpeechPlaybackFacts
-import com.mindtravel.reduction.runtime.audio.SpeechPlaybackFact
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
+import com.mindtravel.reduction.runtime.api.audio.SpeechPlaybackFacts
+import com.mindtravel.reduction.runtime.api.audio.SpeechPlaybackFact
 import org.json.JSONObject
 import java.io.OutputStream
 import java.util.concurrent.Executors

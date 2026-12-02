@@ -1,26 +1,29 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.http
 
-import com.mindtravel.reduction.card.tools.workspace.CardFiles
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.host.DesktopSettings
+import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.card.tools.CardSources
 
-import com.mindtravel.reduction.card.CardExportRoutes
-import com.mindtravel.reduction.diagnostics.Logs
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
+
+import com.mindtravel.reduction.plugin.standard.cards.format.CardExportRoutes
+import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.logging.audit.PersonalLog
-import com.mindtravel.reduction.card.CardDocument
-import com.mindtravel.reduction.cards.library.attachFile
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.cards.export.ArticleBuilder
-import com.mindtravel.reduction.feature.memo.MemoView
-import com.mindtravel.reduction.standard.tasks.MemoStore
-import com.mindtravel.reduction.legacy.core.tools.ActivityTarget
-import com.mindtravel.reduction.legacy.core.tools.AgentActivity
-import com.mindtravel.reduction.legacy.core.tools.AgentRuns
-import com.mindtravel.reduction.legacy.core.tools.AgentWorkflow
-import com.mindtravel.reduction.standard.chat.conversation.Conversation
-import com.mindtravel.reduction.standard.voice.SpeechController
+import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
+import com.mindtravel.reduction.plugin.standard.cards.attachFile
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.export.ArticleBuilder
+import com.mindtravel.reduction.plugin.standard.tasks.MemoView
+import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
+import com.mindtravel.reduction.plugin.harness.legacy.core.ActivityTarget
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentActivity
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRuns
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentWorkflow
+import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
+import com.mindtravel.reduction.plugin.standard.voice.SpeechController
 import com.sun.net.httpserver.HttpExchange
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,13 +32,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Base64
 import com.mindtravel.reduction.logging.audit.VoiceTrace
-import com.mindtravel.reduction.settings.storage.LibraryAppearance
-import com.mindtravel.reduction.feature.cards.model.CardModelSessionFactory
-import com.mindtravel.reduction.feature.cards.model.PdfTranslation
-import com.mindtravel.reduction.feature.cards.model.reviewCardConflict
+import com.mindtravel.reduction.plugin.standard.settings.LibraryAppearance
+import com.mindtravel.reduction.plugin.standard.cards.model.CardModelSessionFactory
+import com.mindtravel.reduction.plugin.standard.cards.model.PdfTranslation
+import com.mindtravel.reduction.plugin.standard.cards.model.reviewCardConflict
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
-import com.mindtravel.reduction.model.chat.ModelPluginOptions
+import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
 import com.mindtravel.reduction.runtime.chat.model.openModelSession
 
 private class UnknownBridgeMethod : Exception()
@@ -105,7 +108,7 @@ internal class DesktopBridge(
     private fun bridge(method: String, args: JSONArray): Any? = when (method) {
         "loadSettings" -> settings.loadForUi()
         "modelSettingsConflict" -> modelSettingsConflict { args.getString(0) }
-        "resolveModelProfile" -> com.mindtravel.reduction.core.model.settings.ModelProfileResolver.preview(args.getString(0), args.getString(1))
+        "resolveModelProfile" -> com.mindtravel.reduction.runtime.api.settings.ModelProfileResolver.preview(args.getString(0), args.getString(1))
         "installedModelProviders" -> JSONArray(toolPlugins.packages.installed().filter { it.kind == "model" && it.enabled }.map { it.modelProvider() }).toString()
         "saveSettings" -> saveSettings { args.getString(0) }
         "loadAppearance" -> appearance.export().toString()
@@ -171,7 +174,7 @@ internal class DesktopBridge(
         }
         "listCards" -> cards.directoryJson()
         "importCard" -> CardDocument.from(args.getString(0))
-        "cardComponents" -> com.mindtravel.reduction.card.CardComponentBridge.prepare(args.getString(0))
+        "cardComponents" -> com.mindtravel.reduction.plugin.standard.cards.format.CardComponentBridge.prepare(args.getString(0))
         "cardSuggestions" -> cards.suggestions.list(args.getString(0)).toString()
         "addCardSuggestion" -> cards.addSuggestion(args.getString(0),JSONObject(args.getString(1)))
         "resolveCardSuggestion" -> cards.resolveSuggestion(args.getString(0),args.getString(1))

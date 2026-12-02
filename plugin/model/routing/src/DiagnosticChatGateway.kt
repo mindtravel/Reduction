@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.model.routing
+package com.mindtravel.reduction.plugin.model.routing
 
-import com.mindtravel.reduction.logging.adapter.span
+import com.mindtravel.reduction.logging.runtimeadapter.span
 
-import com.mindtravel.reduction.model.adapters.chat.DiagnosticModelData
+import com.mindtravel.reduction.plugin.model.adapters.chat.DiagnosticModelData
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.runtime.chat.model.ModelSessionGateway
@@ -10,10 +10,13 @@ import com.mindtravel.reduction.runtime.chat.model.fromModelInput
 import com.mindtravel.reduction.runtime.chat.model.openModelSession
 import com.mindtravel.reduction.runtime.chat.model.toModelInput
 
-import com.mindtravel.reduction.model.chat.*
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
-import com.mindtravel.reduction.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Base64
@@ -59,7 +62,7 @@ class DiagnosticChatGateway(private val delegate: ChatGateway) : ModelSessionGat
         val content = StringBuilder()
         val context = try {
             request.cancellation.ensureActive()
-            val adapter = DiagnosticModelData.adapterIdentity(runCatching { com.mindtravel.reduction.core.model.settings.ModelPlugins.profile(request.modelPlugin)?.provider?.adapter }.getOrNull(), delegate.javaClass)
+            val adapter = DiagnosticModelData.adapterIdentity(runCatching { com.mindtravel.reduction.runtime.api.settings.ModelPlugins.profile(request.modelPlugin)?.provider?.adapter }.getOrNull(), delegate.javaClass)
             val preparedContext = parent.child("model", JSONObject(identity.toString())
                 .put("providerVersion", "unknown").put("versionStatus", "not_observed")
                 .put("adapterVersion", adapter.getString("version")).put("adapterVersionScope", adapter.getString("scope"))

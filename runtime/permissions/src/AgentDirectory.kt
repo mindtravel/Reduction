@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.runtime.permissions.grants
+package com.mindtravel.reduction.runtime.permissions
 
 import org.json.JSONObject
 

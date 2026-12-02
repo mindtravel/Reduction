@@ -1,5 +1,5 @@
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory;
-import com.mindtravel.reduction.legacy.core.AgentHarness;
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory;
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentHarness;
 import com.mindtravel.reduction.platform.windows.WindowsAgentLauncher;
 import com.mindtravel.reduction.platform.windows.WindowsDesktopPlatform;
 import java.nio.file.Files;

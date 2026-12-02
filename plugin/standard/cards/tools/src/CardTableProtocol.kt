@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.card.tools
+package com.mindtravel.reduction.plugin.standard.cards.tools
 
-import com.mindtravel.reduction.core.card.CardAction
-import com.mindtravel.reduction.core.card.tableOperationId
+import com.mindtravel.reduction.runtime.api.card.CardAction
+import com.mindtravel.reduction.runtime.api.card.tableOperationId
 
-import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.model.chat.ToolArguments
-import com.mindtravel.reduction.model.chat.ToolParam
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.runtime.api.model.ToolArguments
+import com.mindtravel.reduction.runtime.api.model.ToolParam
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -63,7 +63,7 @@ object CardTableProtocol {
         val action = op.getString("action")
         try {
             ToolArguments.validate(branch(action),op,"card.do")
-        } catch (_: com.mindtravel.reduction.model.chat.ModelFailure) {
+        } catch (_: com.mindtravel.reduction.runtime.api.model.ModelFailure) {
             val hint = when (action) {
                 query -> "需要失败提示或写入回执中的 operationId。"
                 batch -> "需要 blocks 的 tableRef、revision 和 1 至 128 项 changes；每项用 cellRef 或 row+column，加上 old 和 text。"

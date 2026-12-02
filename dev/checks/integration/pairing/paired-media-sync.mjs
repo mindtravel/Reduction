@@ -210,7 +210,7 @@ async function startDesktop(library=path.join(lab,'lib')) {
     return;
   }
   const jvm = await start(path.join(env.JAVA_HOME,'bin/java'),[...(largeLibrary?['-Xmx256m']:[]),'-Duser.home='+lab,'-cp',path.join(library,'*'),
-    'com.mindtravel.reduction.app.desktop.DesktopEntryKt',String(hubPort)],'desktop');
+    'com.mindtravel.reduction.app.desktophost.DesktopEntryKt',String(hubPort)],'desktop');
   await until('desktop listening',async()=> (await fetch(host)).ok);
   if(dotFixture)await savedApi.saveLocalApi(savedApi.postTo(host),'dot','http://127.0.0.1:'+dotFixture.address().port+'/v1/responses');
   return jvm;
@@ -269,7 +269,7 @@ async function connectDebugger(url) {
   });
 }
 async function openPhone() {
-  adb('shell','am','start','-n',packageName+'/com.mindtravel.reduction.ui.activity.MainActivity');
+  adb('shell','am','start','-n',packageName+'/com.mindtravel.reduction.platform.android.ui.activity.MainActivity');
   let pid='';
   return until('main Android WebView',async()=>{
     const activePid=adb('shell','pidof',packageName);
@@ -852,7 +852,7 @@ try {
     if (petDock) {
       adb('shell','settings','put','global','animator_duration_scale','4');
       adb('install',path.join(lab,'instrumentation.apk'));
-      const receipt=adb('shell','am','instrument','-w','-e','case','pet-dock',packageName+'.test/com.mindtravel.reduction.CardRenderInstrumentation');
+      const receipt=adb('shell','am','instrument','-w','-e','case','pet-dock',packageName+'.test/com.mindtravel.reduction.platform.android.CardRenderInstrumentation');
       console.log(receipt);
       assert(receipt.includes('Pet docking verified'), 'Pet docking instrumentation failed');
       adb('shell','settings','put','global','animator_duration_scale','1');
@@ -864,7 +864,7 @@ try {
         for(const transitionScale of ['1','2']){
           adb('shell','settings','put','global','transition_animation_scale',transitionScale);
           await checkPetCapture(phone,adb,until,packageName);
-          await until('capture foreground service released',()=>!adb('shell','dumpsys','activity','services',packageName+'/com.mindtravel.reduction.ui.overlay.PetCaptureService').includes('isForeground=true'));
+          await until('capture foreground service released',()=>!adb('shell','dumpsys','activity','services',packageName+'/com.mindtravel.reduction.platform.android.ui.overlay.PetCaptureService').includes('isForeground=true'));
         }
         adb('shell','settings','put','global','transition_animation_scale','1');
       }

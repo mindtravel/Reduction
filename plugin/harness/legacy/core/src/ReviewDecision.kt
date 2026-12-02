@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.legacy.core.tools
+package com.mindtravel.reduction.plugin.harness.legacy.core
 
 internal data class ReviewDecision(val functional: String, val retry: String) {
     companion object {

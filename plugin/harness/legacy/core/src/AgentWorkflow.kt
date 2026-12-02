@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.legacy.core.tools
+package com.mindtravel.reduction.plugin.harness.legacy.core
 
-import com.mindtravel.reduction.harness.WorkflowEvent
-import com.mindtravel.reduction.harness.WorkflowState
+import com.mindtravel.reduction.runtime.api.tasks.WorkflowEvent
+import com.mindtravel.reduction.runtime.api.tasks.WorkflowState
 import org.json.JSONArray
 import org.json.JSONObject
-import com.mindtravel.reduction.runtime.io.installFrom
+import com.mindtravel.reduction.runtime.api.io.installFrom
 import java.io.File
 
 /**

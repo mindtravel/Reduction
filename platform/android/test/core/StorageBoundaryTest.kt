@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core
+package com.mindtravel.reduction.platform.android.core
 
 import org.junit.Assert.*
 import org.junit.Test

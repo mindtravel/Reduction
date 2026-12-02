@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.card.tools.workspace
+package com.mindtravel.reduction.plugin.standard.cards.tools.workspace
 
-import com.mindtravel.reduction.card.tools.CardTool
-import com.mindtravel.reduction.core.tool.CardSnapshot
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.WorkspaceToolCatalog
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardTool
+import com.mindtravel.reduction.runtime.loading.tool.CardSnapshot
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolCatalog
 import com.mindtravel.reduction.runtime.tool.ToolContext
 import com.mindtravel.reduction.runtime.tool.ToolProvider
 import org.json.JSONObject

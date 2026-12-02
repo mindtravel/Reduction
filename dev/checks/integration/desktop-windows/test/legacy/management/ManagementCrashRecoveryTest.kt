@@ -1,5 +1,6 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.checks.desktopwindows.legacy.management
 
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -31,7 +32,7 @@ class ManagementCrashRecoveryTest {
             val testClasses = File(ManagementCrashChild::class.java.protectionDomain.codeSource.location.toURI()).absolutePath
             val classpath = System.getProperty("java.class.path") + File.pathSeparator + testClasses
             val process = ProcessBuilder(java, "-cp", classpath,
-                "com.mindtravel.reduction.legacy.host.ManagementCrashChild",
+                "com.mindtravel.reduction.checks.desktopwindows.legacy.management.ManagementCrashChild",
                 File(f.root, "work-orders.sqlite3").absolutePath, manifest.absolutePath, "17")
                 .redirectErrorStream(true)
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)

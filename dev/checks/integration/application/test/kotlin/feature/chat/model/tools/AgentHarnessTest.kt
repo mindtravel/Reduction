@@ -1,25 +1,25 @@
-package com.mindtravel.reduction.feature.chat.model.tools
+package com.mindtravel.reduction.checks.application.feature.chat.model.tools
 
-import com.mindtravel.reduction.legacy.core.tools.AgentRunMonitor
-import com.mindtravel.reduction.legacy.core.tools.AgentRuns
-import com.mindtravel.reduction.legacy.core.tools.AgentScope
-import com.mindtravel.reduction.legacy.core.tools.AgentStateSpec
-import com.mindtravel.reduction.legacy.core.tools.AgentWorkflow
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRunMonitor
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRuns
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentScope
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentStateSpec
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentWorkflow
 
-import com.mindtravel.reduction.runtime.execution.StaffExecutionReceipt
-import com.mindtravel.reduction.harness.DispatchEvent
-import com.mindtravel.reduction.harness.DispatchPhase
-import com.mindtravel.reduction.harness.WorkflowEvent
-import com.mindtravel.reduction.harness.WorkflowState
-import com.mindtravel.reduction.legacy.core.AgentHarness
-import com.mindtravel.reduction.legacy.core.SshStaffExecutor
-import com.mindtravel.reduction.model.chat.Role
-import com.mindtravel.reduction.model.chat.ChatMessage
-import com.mindtravel.reduction.model.chat.ChatImage
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
-import com.mindtravel.reduction.hardware.pc.PcGateway
-import com.mindtravel.reduction.hardware.pc.PcInfo
-import com.mindtravel.reduction.hardware.pc.PcProfile
+import com.mindtravel.reduction.runtime.api.workflow.StaffExecutionReceipt
+import com.mindtravel.reduction.runtime.api.tasks.DispatchEvent
+import com.mindtravel.reduction.runtime.api.tasks.DispatchPhase
+import com.mindtravel.reduction.runtime.api.tasks.WorkflowEvent
+import com.mindtravel.reduction.runtime.api.tasks.WorkflowState
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentHarness
+import com.mindtravel.reduction.plugin.harness.legacy.core.SshStaffExecutor
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.api.pc.PcInfo
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -238,7 +238,7 @@ class AgentHarnessTest {
 
     private fun poll(launcher: FakeLauncher, ledger: AgentRuns = runs, workflow: AgentWorkflow = AgentWorkflow()) {
         AgentRunMonitor({ SshStaffExecutor(LocalShell(), PcProfile("host", 22, "user")) { launcher.script } },
-            { error("Unexpected workspace script") }, ledger, workflow).poll(com.mindtravel.reduction.core.settings.AppSettings())
+            { error("Unexpected workspace script") }, ledger, workflow).poll(com.mindtravel.reduction.runtime.config.AppSettings())
     }
 
     private fun harness(script: String) =

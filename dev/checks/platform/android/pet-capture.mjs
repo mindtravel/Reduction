@@ -8,7 +8,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 export async function checkPetCapture(phone,adb,until,pkg) {
   assert.match(adb('get-serialno'), /^emulator-\d+$/, 'Use a disposable emulator');
   assert.equal(adb('shell','getprop','ro.kernel.qemu'),'1');
-  const pattern=pkg+'.test/com.mindtravel.reduction.PetCapturePatternActivity';
+  const pattern=pkg+'.test/com.mindtravel.reduction.platform.android.PetCapturePatternActivity';
   let receipt, failure, requests=0;
   const model=http.createServer(async(req,res)=>{
     try {
@@ -114,7 +114,7 @@ export async function checkPetCapture(phone,adb,until,pkg) {
       }
     };
     const captureServiceActive = () => adb('shell','dumpsys','activity','services',
-      pkg+'/com.mindtravel.reduction.ui.overlay.PetCaptureService').includes('isForeground=true');
+      pkg+'/com.mindtravel.reduction.platform.android.ui.overlay.PetCaptureService').includes('isForeground=true');
     const dialog=()=>uiNodes().filter(n=>n.package==='com.android.systemui');
     const consentShowing=()=>dialog().some(n=>n['resource-id']==='android:id/button1' || /single app|entire screen/i.test(n.text));
     await chooseCapture(false);

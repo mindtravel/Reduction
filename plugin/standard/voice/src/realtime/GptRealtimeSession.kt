@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.feature.voice.realtime
+package com.mindtravel.reduction.plugin.standard.voice.realtime
 
-import com.mindtravel.reduction.core.audio.PcmInput
-import com.mindtravel.reduction.core.audio.SpeechOutput
+import com.mindtravel.reduction.runtime.api.audio.PcmInput
+import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -170,7 +170,7 @@ class GptRealtimeSession(
         if (phase != Phase.READY) return false
         if (activeTurnId != null) return false
         if (connection == null) return false
-        if (microphone.access(PcmInput.Route.DEFAULT) != com.mindtravel.reduction.core.audio.MicrophoneAccess.AVAILABLE) {
+        if (microphone.access(PcmInput.Route.DEFAULT) != com.mindtravel.reduction.runtime.api.audio.MicrophoneAccess.AVAILABLE) {
             diagnostic("microphone_unavailable", "Microphone is not available")
             return false
         }
@@ -658,7 +658,7 @@ class GptRealtimeSession(
     private fun toolCalls(response: JSONObject, responseId: String, turnId: String): List<ToolCall> {
         val output = response.optJSONArray("output") ?: return emptyList()
         val calls = mutableListOf<ToolCall>()
-        val rawCalls = mutableListOf<com.mindtravel.reduction.model.chat.ToolCall>()
+        val rawCalls = mutableListOf<com.mindtravel.reduction.runtime.api.model.ToolCall>()
         for (index in 0 until output.length()) {
             val item = output.optJSONObject(index) ?: continue
             if (item.optString("type") != "function_call") continue
@@ -667,16 +667,16 @@ class GptRealtimeSession(
             require(callId.isNotBlank() && name.isNotBlank() && callId !in executedCalls)
             require(item.optString("status", "completed") == "completed")
             val raw = item.getString("arguments")
-            rawCalls += com.mindtravel.reduction.model.chat.ToolCall(callId,name,raw)
+            rawCalls += com.mindtravel.reduction.runtime.api.model.ToolCall(callId,name,raw)
             val arguments = toValueMap(JSONObject(raw))
             calls.add(ToolCall(callId, name, arguments, responseId, turnId))
         }
         if (calls.isNotEmpty()) {
             val specs = config.tools.map { tool ->
-                com.mindtravel.reduction.model.chat.ToolSpec.fromDeclaration(JSONObject().put("type","function")
+                com.mindtravel.reduction.runtime.api.model.ToolSpec.fromDeclaration(JSONObject().put("type","function")
                     .put("name",tool.name).put("description",tool.description).put("parameters",JSONObject(tool.parameters)))
             }
-            com.mindtravel.reduction.model.chat.validateModelCalls(rawCalls,specs,com.mindtravel.reduction.model.chat.ToolRequirement.AUTO)
+            com.mindtravel.reduction.runtime.api.model.validateModelCalls(rawCalls,specs,com.mindtravel.reduction.runtime.api.model.ToolRequirement.AUTO)
         }
         return calls
     }

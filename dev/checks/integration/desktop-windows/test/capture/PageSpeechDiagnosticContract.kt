@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.capture
 
-import com.mindtravel.reduction.app.desktop.PageLink
-import com.mindtravel.reduction.app.desktop.PageSpeech
+import com.mindtravel.reduction.app.desktophost.http.PageLink
+import com.mindtravel.reduction.app.desktophost.capture.PageSpeech
 
-import com.mindtravel.reduction.runtime.audio.SpeechPlaybackFact
+import com.mindtravel.reduction.runtime.api.audio.SpeechPlaybackFact
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 

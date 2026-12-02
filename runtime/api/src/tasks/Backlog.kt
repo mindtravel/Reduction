@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.harness
+package com.mindtravel.reduction.runtime.api.tasks
 
 /** Persisted display lineage alone does not grant a child authority to close its ancestor. */
 enum class TaskRelation { Original, Retry, IndependentReview, Evidence, Replacement, Child, Unclassified }

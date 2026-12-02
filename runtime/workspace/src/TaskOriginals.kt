@@ -4,8 +4,8 @@ import org.apache.pdfbox.Loader
 import org.apache.pdfbox.text.PDFTextStripper
 import org.json.JSONArray
 import org.json.JSONObject
-import com.mindtravel.reduction.core.workflow.ChiefAttachment
-import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment
+import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.file.FileAlreadyExistsException
@@ -83,7 +83,7 @@ class TaskOriginals(private val projectObjects: File, private val ticketFolder: 
             archive(folder,captured,revision,captured.length())
             return JSONObject().put("path",path).put("sha256",revision).put("text",text)
                 .put("originalSize",captured.length()).apply {
-                    if (pdf) put("textSha256",com.mindtravel.reduction.core.CanonicalJson.digest(text.toByteArray()))
+                    if (pdf) put("textSha256",com.mindtravel.reduction.runtime.api.CanonicalJson.digest(text.toByteArray()))
                 }
         }
 
@@ -107,7 +107,7 @@ class TaskOriginals(private val projectObjects: File, private val ticketFolder: 
                 }
                 name = shortened.toString().trimEnd('.', ' ').ifEmpty { "attachment" } + extension
             }
-            return "attachments/" + com.mindtravel.reduction.core.CanonicalJson.digest(JSONArray(listOf(messageId,attachment.id)).toString().toByteArray(Charsets.UTF_8)).take(24) +
+            return "attachments/" + com.mindtravel.reduction.runtime.api.CanonicalJson.digest(JSONArray(listOf(messageId,attachment.id)).toString().toByteArray(Charsets.UTF_8)).take(24) +
                 "/" + name
         }
 

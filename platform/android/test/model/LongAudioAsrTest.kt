@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.model
+package com.mindtravel.reduction.platform.android.model
 
-import com.mindtravel.reduction.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
 
-import com.mindtravel.reduction.data.audio.WavEncoder
-import com.mindtravel.reduction.data.audio.WavPcm
-import com.mindtravel.reduction.standard.voice.model.DeepSeekAudioApi
+import com.mindtravel.reduction.data.files.media.WavEncoder
+import com.mindtravel.reduction.data.files.media.WavPcm
+import com.mindtravel.reduction.plugin.standard.voice.model.DeepSeekAudioApi
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Protocol

@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.cards.privacy
+package com.mindtravel.reduction.plugin.standard.cards.privacy
 
-import com.mindtravel.reduction.card.CardArchive
-import com.mindtravel.reduction.card.privacy.CardPrivacyAttachments
-import com.mindtravel.reduction.cards.privacy.PublicCardPrivacy
-import com.mindtravel.reduction.card.CardDocument
-import com.mindtravel.reduction.runtime.materials.AttachmentId
-import com.mindtravel.reduction.runtime.materials.AttachmentRef
+import com.mindtravel.reduction.plugin.standard.cards.format.CardArchive
+import com.mindtravel.reduction.plugin.standard.cards.format.privacy.CardPrivacyAttachments
+
+import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
+import com.mindtravel.reduction.runtime.api.materials.AttachmentId
+import com.mindtravel.reduction.runtime.api.materials.AttachmentRef
 import java.io.File
 import java.io.InputStream
 import org.jsoup.Jsoup

@@ -231,14 +231,14 @@ test('MODULE-LAYOUT controls: card imports, wildcard imports, old same-package s
     'import com.mindtravel.reduction.runtime.chat.model.ChatGateway as Model\nclass PdfTranslation(val model: Model) { fun run() = Unit }',
     'import com.mindtravel.reduction.runtime.chat.model.*\nclass PdfTranslation { fun run() = ChatRequest("x") }',
     'class PdfTranslation { fun run() = com.mindtravel.reduction.runtime.chat.model.ChatRequest("x") }',
-  ]) fails(t, 'ML03', (_root, put) => put('plugin/standard/cards/src/model/PdfTranslation.kt', 'package com.mindtravel.reduction.feature.cards.model\n' + source));
+  ]) fails(t, 'ML03', (_root, put) => put('plugin/standard/cards/src/model/PdfTranslation.kt', 'package com.mindtravel.reduction.plugin.standard.cards.model\n' + source));
   fails(t, 'ML03', (_root, put) => put('plugin/standard/cards/src/model/PdfTranslation.kt', 'package com.mindtravel.reduction.runtime.chat.model\nclass PdfTranslation { fun run() = ChatRequest("x") }'));
 });
 test('MODULE-LAYOUT controls: reply import aliases, star imports, qualified calls and interpolation cannot hide effects', t => {
   for (const body of [
     'import java.sql.DriverManager as DB\nfun forbidden() = DB.getConnection("x")',
     'import fixture.storage.*\nfun forbidden() = Entry()',
-    'fun forbidden() = com.mindtravel.reduction.standard.voice.SpeechController().speak("x")',
+    'fun forbidden() = com.mindtravel.reduction.plugin.standard.voice.SpeechController().speak("x")',
     'fun forbidden() = "${java.sql.DriverManager.getConnection("x")}"',
     'import fixture.ui.View as Widget\nfun forbidden() = Widget().show()',
     'fun forbidden() = okhttp3.OkHttpClient()',
@@ -248,7 +248,7 @@ test('MODULE-LAYOUT controls: documentation, strings, nested comments and string
   const report = control(t, (_root, put) => put(chatRoot + 'reply/Documentation.kt',
     'package fixture.reply\n/* outer /* import java.sql.DriverManager */ still comment */\n' +
     '// import fixture.ui.View\nval example = "http://example.invalid/java.sql.DriverManager"\n' +
-    'val documentation = """com.mindtravel.reduction.standard.voice.SpeechController()"""\n' +
+    'val documentation = """com.mindtravel.reduction.plugin.standard.voice.SpeechController()"""\n' +
     'val quoted = "escaped \\" words"\n'));
   assert.deepEqual(report.errors, []);
 });

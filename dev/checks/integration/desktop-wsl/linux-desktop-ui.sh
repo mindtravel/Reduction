@@ -29,5 +29,5 @@ inode/directory=reduction-test-manager.desktop;
 MIME
 xvfb-run -a dbus-run-session -- bash -c '
   export REDUCTION_TEST_DISPLAY=$DISPLAY
-  exec timeout 60s java -Duser.home="$HOME" -cp "$1" com.mindtravel.reduction.desktop.LinuxDesktopUiProbe "$2"
+  exec timeout 60s java -Duser.home="$HOME" -cp "$1" com.mindtravel.reduction.checks.desktopwsl.LinuxDesktopUiProbe "$2"
 ' probe "$classes" "$(dirname "$REDUCTION_OPEN_RECEIPT")"

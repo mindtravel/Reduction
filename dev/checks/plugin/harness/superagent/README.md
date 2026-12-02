@@ -165,7 +165,7 @@ Windows 原生 Git 校验需从 Windows JVM 运行。将 `$bundle` 设为待验�
 $env:REDUCTION_WORKSPACE_SUPERVISOR = Join-Path $bundle 'shell/workspace_command.py'
 $env:REDUCTION_WORKSPACE_PYTHON = Join-Path $bundle 'card-runtime/python/python.exe'
 $env:REDUCTION_GIT = (Get-Command git.exe).Source
-.\gradlew.bat :dev:checks:integration:desktop-superagent:test --tests com.mindtravel.reduction.desktop.WindowsWorkspaceCommandTest
+.\gradlew.bat :dev:checks:integration:desktop-superagent:test --tests com.mindtravel.reduction.checks.desktopsuperagent.integration.WindowsWorkspaceCommandTest
 ```
 
 JUnit XML 位于 `dev/checks/integration/desktop-superagent/build/test-results/test/`。同一项目的 `build/reports/` 保存 Shell 退出、冻结材料、命令和会话交付的证据。WSL 报告里按操作系统跳过的 Windows 原生 Git 用例以 Windows 那次 JUnit 回执为准。

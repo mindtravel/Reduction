@@ -1,6 +1,10 @@
-package com.mindtravel.reduction.data.sqlite
+package com.mindtravel.reduction.data.storage.sqlite
 
-import com.mindtravel.reduction.runtime.storage.*
+import com.mindtravel.reduction.runtime.api.storage.SqlRow
+import com.mindtravel.reduction.runtime.api.storage.SqlSession
+import com.mindtravel.reduction.runtime.api.storage.SqlValue
+import com.mindtravel.reduction.runtime.api.storage.SqliteDatabase
+import com.mindtravel.reduction.runtime.api.storage.SqliteDriver
 import java.util.concurrent.CompletableFuture
 
 /**

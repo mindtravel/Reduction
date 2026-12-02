@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.app.desktop
+package com.mindtravel.reduction.app.desktophost.host.tools
 
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.standard.chat.tools.AssistantTools
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.plugin.standard.chat.tools.AssistantTools
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import org.json.JSONArray
 import java.security.MessageDigest

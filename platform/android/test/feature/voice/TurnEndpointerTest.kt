@@ -1,6 +1,7 @@
-package com.mindtravel.reduction.feature.voice
+package com.mindtravel.reduction.platform.android.feature.voice
 
-import com.mindtravel.reduction.feature.voice.TurnEndpointer.Decision
+import com.mindtravel.reduction.platform.android.voice.TurnEndpointer
+import com.mindtravel.reduction.platform.android.voice.TurnEndpointer.Decision
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

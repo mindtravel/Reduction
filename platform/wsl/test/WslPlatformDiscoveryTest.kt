@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.platform.wsl
 
-import com.mindtravel.reduction.platform.wsl.LinuxWorkspaceCommandSupervisorFactory
-import com.mindtravel.reduction.platform.wsl.WslDesktopPlatform
+
+
 import com.mindtravel.reduction.runtime.platform.DesktopPlatform
 
 import com.mindtravel.reduction.runtime.platform.WorkspaceSupervisorFactory

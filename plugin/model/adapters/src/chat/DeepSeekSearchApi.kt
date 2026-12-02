@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.model.adapters.chat
+package com.mindtravel.reduction.plugin.model.adapters.chat
 
-import com.mindtravel.reduction.model.chat.SearchGateway
-import com.mindtravel.reduction.model.chat.SearchResult
+import com.mindtravel.reduction.runtime.api.model.SearchGateway
+import com.mindtravel.reduction.runtime.api.model.SearchResult
 
-import com.mindtravel.reduction.model.adapters.DeepSeekHttp
-import com.mindtravel.reduction.model.search.decodeDeepSeekSearchResults
-import com.mindtravel.reduction.search.SearchRequest
+import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.plugin.model.adapters.search.decodeDeepSeekSearchResults
+import com.mindtravel.reduction.runtime.api.search.SearchRequest
 import org.json.JSONObject
 
 class DeepSeekSearchApi(private val http: DeepSeekHttp) : SearchGateway {

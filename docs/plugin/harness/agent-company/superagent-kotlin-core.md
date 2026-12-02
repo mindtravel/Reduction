@@ -2,7 +2,7 @@
 
 用户要求分析论文，Assistant 送入真实用户 Trigger，工作区 Engine 接收并评估。接受后建立 Ticket，由 Executor 运行；补充消息沿原型的 Subscription 进入工作。最终结果由 Channel 回到原对话。每工作区单独装配 Engine 和仓储，领域核心不读取设备桥或界面状态。
 
-本文记录对公开原型的语言移植，不增加业务规则。固定来源为 [DeepSeek SuperAgent 8c32a9d](https://github.com/deepseek-ai/dsh-superagent-prototype/tree/8c32a9dc5d72c033816c6a8110b37f40cf94fba4)。生产实现位于独立的 `plugin/harness/superagent/core/src`，包名仍为 `com.mindtravel.reduction.superagent.core`，保留上游 MIT 许可。测试基准和重放格式见[独立 Core 对照](../../../../tests/plugin/harness/superagent/core/README.md)。
+本文记录对公开原型的语言移植，不增加业务规则。固定来源为 [DeepSeek SuperAgent 8c32a9d](https://github.com/deepseek-ai/dsh-superagent-prototype/tree/8c32a9dc5d72c033816c6a8110b37f40cf94fba4)。生产实现位于独立的 `plugin/harness/superagent/core/src`，包名仍为 `com.mindtravel.reduction.plugin.harness.superagent.core`，保留上游 MIT 许可。测试基准和重放格式见[独立 Core 对照](../../../../tests/plugin/harness/superagent/core/README.md)。
 
 ## 编译边界与公开接口
 

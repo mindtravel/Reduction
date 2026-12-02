@@ -1,52 +1,53 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
+import com.mindtravel.reduction.checks.desktopwindows.support.testAgentRuns
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
-import com.mindtravel.reduction.app.desktop.WorkspaceChatAttachments
-import com.mindtravel.reduction.app.desktop.ToolPlugins
+import com.mindtravel.reduction.app.desktophost.host.WorkspaceChatAttachments
+import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 import com.mindtravel.reduction.runtime.workspace.objects
 
-import com.mindtravel.reduction.card.tools.workspace.WorkspaceCardPolicy
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceCardPolicy
 
-import com.mindtravel.reduction.workspace.tools.*
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceShellInputs
 
-import com.mindtravel.reduction.card.tools.CardSources
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 
-import com.mindtravel.reduction.legacy.host.WorkspaceTicketProtocol
-import com.mindtravel.reduction.legacy.host.LegacyOrderEvidence
-import com.mindtravel.reduction.legacy.host.PersonalMaterials
-import com.mindtravel.reduction.legacy.host.StaffDeliveries
-import com.mindtravel.reduction.legacy.host.StaffDirectory
-import com.mindtravel.reduction.legacy.host.TicketContext
-import com.mindtravel.reduction.legacy.host.ChiefTickets
-import com.mindtravel.reduction.app.desktop.openChiefOffice
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.WorkspaceTicketProtocol
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.LegacyOrderEvidence
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.PersonalMaterials
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDeliveries
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDirectory
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.TicketContext
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefTickets
+import com.mindtravel.reduction.app.desktophost.host.openChiefOffice
 
-import com.mindtravel.reduction.settings.storage.AssistantWorkspaceAccess
-import com.mindtravel.reduction.legacy.node.orders.WorkOrders
+import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
+import com.mindtravel.reduction.plugin.harness.legacy.node.tasks.WorkOrders
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
+import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.logging.audit.PersonalLog
-import com.mindtravel.reduction.harness.materials.SelectedPersonalCards
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.runtime.permissions.grants.WorkspaceGrant
-import com.mindtravel.reduction.core.workflow.ChiefAttachment
-import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
-import com.mindtravel.reduction.runtime.materials.AttachmentId
-import com.mindtravel.reduction.runtime.materials.AttachmentRef
-import com.mindtravel.reduction.personal.MessageId
-import com.mindtravel.reduction.personal.PersonalMessage
-import com.mindtravel.reduction.personal.PersonalStore
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.legacy.core.tools.AgentWorkflow
-import com.mindtravel.reduction.standard.tasks.MemoStore
+import com.mindtravel.reduction.plugin.harness.shared.SelectedPersonalCards
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
+import com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment
+import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.api.materials.AttachmentId
+import com.mindtravel.reduction.runtime.api.materials.AttachmentRef
+import com.mindtravel.reduction.data.storage.library.MessageId
+import com.mindtravel.reduction.data.storage.library.PersonalMessage
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentWorkflow
+import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
-import com.mindtravel.reduction.model.chat.ChatStreamEvent
-import com.mindtravel.reduction.model.chat.SearchGateway
-import com.mindtravel.reduction.model.chat.SearchResult
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.SearchGateway
+import com.mindtravel.reduction.runtime.api.model.SearchResult
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -94,7 +95,7 @@ internal fun verifyWorkspaceChatAttachments(temp: File) {
     fun intent(value: ChiefDispatchOrigin) = WorkspaceTicketProtocol.intent("attachments",project.canonicalPath,"Inspect attachments",
         emptyList(),"",emptyList(),"",null,emptyList(),null,"",origin=value)
     val ticketDirectory=File(home,"office")
-    val tickets=com.mindtravel.reduction.app.desktop.ChiefTickets(ticketDirectory,diagnostics={null})
+    val tickets=com.mindtravel.reduction.app.desktophost.host.ChiefTickets(ticketDirectory,diagnostics={null})
     val request=UUID.randomUUID().toString()
     val id=tickets.submit(request,intent(origin),JSONObject().put("project","attachments").put("root",project.canonicalPath)
         .put("goal","Inspect attachments").put("sources",JSONArray()).put("chatAttachments",captured))
@@ -108,7 +109,7 @@ internal fun verifyWorkspaceChatAttachments(temp: File) {
         originals.verify(ref)
         check(File(objects,ref.sha256).readBytes().contentEquals(bytes[index]))
     }
-    val catalog=com.mindtravel.reduction.app.desktop.TicketContext(100).attachments(ticket.getJSONArray("chatAttachments"))
+    val catalog=com.mindtravel.reduction.app.desktophost.host.TicketContext(100).attachments(ticket.getJSONArray("chatAttachments"))
     check(catalog.objects().all { !it.has("text") && !it.has("base64") && !it.getBoolean("contentRead") && it.getString("path").startsWith("/input/attachments/") })
     observe("AF05","Bound",JSONObject().put("ticket",id).put("originals",captured)
         .put("digests",JSONArray(frozen.map { it.sha256 })))
@@ -145,7 +146,7 @@ internal fun verifyWorkspaceChatAttachments(temp: File) {
 
     val reopened=WorkspaceChatAttachments(PersonalStore(JdbcLedger(database)))
     check(reopened.capture(origin,objects,policy::requireBinding).similar(captured))
-    val restored=com.mindtravel.reduction.app.desktop.ChiefTickets(ticketDirectory,diagnostics={null})
+    val restored=com.mindtravel.reduction.app.desktophost.host.ChiefTickets(ticketDirectory,diagnostics={null})
     check(restored.existing(request,intent(origin))==id)
     val replay=Files.createTempDirectory(home.toPath(),"input-reopened-")
     WorkspaceShellInputs(project,policy,TaskOriginals(objects,File(home,"ticket")),restored.detail(id)).copyTo(replay,policy::requireBinding)
@@ -184,16 +185,16 @@ private fun verifyChatAttachmentDispatchAuthorization(home: File) {
     var settings=AppSettings(agentDirectories=listOf(AgentDirectory(project.path,true,projectId="attachment-guard")))
     val originalSettings=settings
     val settingsLock=Any()
-    val orders=com.mindtravel.reduction.app.desktop.WorkOrders(File(home,"orders.sqlite3"))
+    val orders=com.mindtravel.reduction.app.desktophost.host.WorkOrders(File(home,"orders.sqlite3"))
     val runs=testAgentRuns(File(home,"runs.sqlite3"))
     val workflow=AgentWorkflow()
     val materials=PersonalMaterials(folder("materials"),SelectedPersonalCards(personal),PersonalLog(folder("log")),
         folder("replays"),MemoStore(personal),CardRepository(personal,folder("card-cache"))::cardWriteScope)
     val office=openChiefOffice(chiefRoot,{settings},object:ChatGateway {
         override fun stream(request:ChatRequest,onEvent:(ChatStreamEvent)->Unit) { error("Fixture has no model service") }
-    },orders,materials,com.mindtravel.reduction.app.desktop.LegacyOrderEvidence(runs,workflow, DesktopRuntime.company),{ _, _, _ -> null },CardSources(File(home,"card-sources.json")),ToolPlugins(folder("plugins")),emptyList(),{chief ->
+    },orders,materials,com.mindtravel.reduction.app.desktophost.host.LegacyOrderEvidence(runs,workflow, DesktopRuntime.company),{ _, _, _ -> null },CardSources(File(home,"card-sources.json")),ToolPlugins(folder("plugins")),emptyList(),{chief ->
         StaffDirectory(chief,runs,workflow,orders) { settings.agentDirectories }
-    },{_,_,_,_->error("Fixture has no card mutations")},chatAttachments=WorkspaceChatAttachments(personal),platform = com.mindtravel.reduction.app.desktop.DesktopRuntime.company, alphaXivKey ={""})
+    },{_,_,_,_->error("Fixture has no card mutations")},chatAttachments=WorkspaceChatAttachments(personal),platform = com.mindtravel.reduction.app.desktophost.host.DesktopRuntime.company, alphaXivKey ={""})
     val expected=AssistantWorkspaceAccess.resolve(settings,office::questionScope)
     var revokeOnCopy=true
     var revokedDuringCopy=false

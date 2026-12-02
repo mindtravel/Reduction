@@ -1,15 +1,25 @@
-package com.mindtravel.reduction.legacy.host
+package com.mindtravel.reduction.checks.desktopwindows.legacy.access
 
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefResponseTools
+import com.mindtravel.reduction.plugin.harness.legacy.host.management.ManagementAction
+import com.mindtravel.reduction.plugin.harness.legacy.host.management.ManagementAuthorization
+import com.mindtravel.reduction.plugin.harness.legacy.host.management.ManagementCapability
+import com.mindtravel.reduction.plugin.harness.legacy.host.management.TaskManagementHost
+import com.mindtravel.reduction.plugin.harness.legacy.host.management.TaskManagementTools
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.json
 import com.mindtravel.reduction.runtime.chat.model.ChatGateway
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 
-import com.mindtravel.reduction.workspace.tools.WorkspaceTools
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceTools
 
-import com.mindtravel.reduction.runtime.permissions.grants.WorkspaceGrant
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ToolExecution
+import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.model.chat.*
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*

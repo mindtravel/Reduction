@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.host
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.runtime.materials.Card
-import com.mindtravel.reduction.runtime.materials.CardId
-import com.mindtravel.reduction.personal.PersonalStore
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.runtime.api.materials.Card
+import com.mindtravel.reduction.runtime.api.materials.CardId
+import com.mindtravel.reduction.data.storage.library.PersonalStore
 import org.json.JSONObject
 import java.io.File
 import java.sql.DriverManager
@@ -18,7 +18,7 @@ internal fun verifyWindowsLibraryRecovery(temp: File) {
     val journal = File(root,"pending").apply { mkdir() }
     val db = File(data,"personal.sqlite3")
     val session = UUID.randomUUID().toString()
-    fun run(action:String) = com.mindtravel.reduction.app.desktop.LibraryRecovery.main(arrayOf(action,db.path,journal.path,session))
+    fun run(action:String) = com.mindtravel.reduction.app.desktophost.host.LibraryRecovery.main(arrayOf(action,db.path,journal.path,session))
     fun sql(work: (java.sql.Statement) -> Unit) = DriverManager.getConnection("jdbc:sqlite:" + db.path).use {
         it.createStatement().use(work)
     }

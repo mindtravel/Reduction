@@ -1,16 +1,25 @@
-package com.mindtravel.reduction.harness.node
+package com.mindtravel.reduction.checks.application.harness.node
 
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.NodeReview
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.WorkspaceNodeAttempt
 import com.mindtravel.reduction.runtime.chat.model.ChatRequest
 import com.mindtravel.reduction.runtime.chat.model.ModelSessionGateway
 import com.mindtravel.reduction.runtime.chat.model.openModelSession
 import com.mindtravel.reduction.runtime.chat.model.streamBound
 
-import com.mindtravel.reduction.model.routing.DeepSeekChatGateway
+import com.mindtravel.reduction.plugin.model.routing.DeepSeekChatGateway
 
-import com.mindtravel.reduction.core.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.model.adapters.DeepSeekHttp
-import com.mindtravel.reduction.model.chat.*
+import com.mindtravel.reduction.plugin.model.adapters.DeepSeekHttp
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.sun.net.httpserver.HttpServer
 import okhttp3.OkHttpClient
 import java.net.InetSocketAddress

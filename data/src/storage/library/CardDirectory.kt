@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.personal
+package com.mindtravel.reduction.data.storage.library
 
-import com.mindtravel.reduction.runtime.materials.Card
-import com.mindtravel.reduction.runtime.materials.CardId
+import com.mindtravel.reduction.runtime.api.materials.Card
+import com.mindtravel.reduction.runtime.api.materials.CardId
 
-import com.mindtravel.reduction.runtime.storage.LedgerSql
+import com.mindtravel.reduction.runtime.api.storage.LedgerSql
 import org.json.JSONArray
 
 data class CardDirectoryEntry(val id: CardId, val path: String, val purpose: String, val chars: Int, val updatedAt: Long)

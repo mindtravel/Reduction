@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.sync
+package com.mindtravel.reduction.data.sync
 
 import org.json.JSONObject
 

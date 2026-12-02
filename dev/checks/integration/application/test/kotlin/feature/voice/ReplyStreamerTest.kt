@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.feature.voice
+package com.mindtravel.reduction.checks.application.feature.voice
 
-import com.mindtravel.reduction.standard.voice.ReplyStreamer
+import com.mindtravel.reduction.plugin.standard.voice.ReplyStreamer
 
-import com.mindtravel.reduction.core.audio.AudioGateway
-import com.mindtravel.reduction.core.audio.SpeechOutput
-import com.mindtravel.reduction.standard.voice.model.TtsCache
-import com.mindtravel.reduction.standard.voice.model.TtsSynthesizer
+import com.mindtravel.reduction.runtime.api.audio.AudioGateway
+import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsCache
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsSynthesizer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.checks.application.core.settings
 
-import com.mindtravel.reduction.runtime.permissions.grants.WorkspaceGrant
-import com.mindtravel.reduction.runtime.permissions.grants.WorkspaceGrantSource
+import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
+import com.mindtravel.reduction.runtime.permissions.WorkspaceGrantSource
 
 import org.json.JSONArray
 import org.json.JSONObject

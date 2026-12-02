@@ -1,6 +1,7 @@
-package com.mindtravel.reduction.data.sqlite.contract
+package com.mindtravel.reduction.data
 
-import com.mindtravel.reduction.data.sqlite.JdbcSqliteDatabase
+import com.mindtravel.reduction.data.sqlite.SqliteContractCases
+import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder

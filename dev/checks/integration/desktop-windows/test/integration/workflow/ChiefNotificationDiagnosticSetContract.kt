@@ -1,24 +1,24 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
-import com.mindtravel.reduction.logging.adapter.span
+import com.mindtravel.reduction.logging.runtimeadapter.span
 
 import com.mindtravel.reduction.runtime.workspace.objects
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.core.tool.CardSnapshot
 
-import com.mindtravel.reduction.legacy.host.ChiefNotificationTarget
-import com.mindtravel.reduction.legacy.host.StaffDeliveries
-import com.mindtravel.reduction.legacy.host.CardDeliveries
-import com.mindtravel.reduction.legacy.host.ChiefTickets
+import com.mindtravel.reduction.runtime.loading.tool.CardSnapshot
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan
-import com.mindtravel.reduction.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.diagnostics.DiagnosticVerifier
-import com.mindtravel.reduction.standard.chat.history.HistoryRepository
-import com.mindtravel.reduction.personal.PersonalStore
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefNotificationTarget
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDeliveries
+import com.mindtravel.reduction.plugin.harness.legacy.host.cards.CardDeliveries
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefTickets
+
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticVerifier
+import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
+import com.mindtravel.reduction.data.storage.library.PersonalStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -34,7 +34,7 @@ internal fun verifyChiefNotificationDiagnosticSet(temp: File) {
         val entries=mutableListOf<HistoryRepository.Entry>()
         val receipts=linkedSetOf<String>()
         val office=File(root,"office")
-        val store=com.mindtravel.reduction.app.desktop.ChiefTickets(office,diagnostics={log})
+        val store=com.mindtravel.reduction.app.desktophost.host.ChiefTickets(office,diagnostics={log})
         val business=JdbcLedger(File(office,"tickets.sqlite3"))
         val bindings=JSONArray().put(JSONObject().put("project","fixture").put("root",root.canonicalPath))
         var time=System.currentTimeMillis()

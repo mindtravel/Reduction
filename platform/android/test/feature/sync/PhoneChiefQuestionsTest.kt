@@ -1,5 +1,6 @@
-package com.mindtravel.reduction.feature.sync
+package com.mindtravel.reduction.platform.android.feature.sync
 
+import com.mindtravel.reduction.platform.android.sync.PhoneChiefQuestions
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Rule

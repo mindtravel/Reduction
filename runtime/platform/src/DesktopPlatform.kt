@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.runtime.platform
 
-import com.mindtravel.reduction.runtime.execution.StaffExecutor
+import com.mindtravel.reduction.runtime.api.workflow.StaffExecutor
 import org.json.JSONObject
 import java.io.File
 

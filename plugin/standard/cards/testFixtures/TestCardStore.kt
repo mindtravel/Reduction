@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.cards.testing
+package com.mindtravel.reduction.plugin.standard.cards
 
-import com.mindtravel.reduction.cards.library.CardRepository
+
 
 fun testCards(directory: java.io.File): CardRepository =
-    CardRepository(com.mindtravel.reduction.personal.PersonalStore(
-        com.mindtravel.reduction.core.journal.JdbcLedger(java.io.File(directory,"personal.sqlite3"))),directory)
+    CardRepository(com.mindtravel.reduction.data.storage.library.PersonalStore(
+        com.mindtravel.reduction.data.storage.JdbcLedger(java.io.File(directory,"personal.sqlite3"))),directory)

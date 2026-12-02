@@ -1,14 +1,14 @@
-package com.mindtravel.reduction.feature.article
+package com.mindtravel.reduction.checks.application.feature.article
 
-import com.mindtravel.reduction.cards.export.ArticleBuilder
-import com.mindtravel.reduction.cards.privacy.PublicCardPrivacy
-import com.mindtravel.reduction.tool.article.RenderArticleTool
+import com.mindtravel.reduction.plugin.standard.cards.export.ArticleBuilder
+import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
+import com.mindtravel.reduction.plugin.tool.article.RenderArticleTool
 
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.legacy.core.SshStaffExecutor
-import com.mindtravel.reduction.hardware.pc.PcGateway
-import com.mindtravel.reduction.hardware.pc.PcInfo
-import com.mindtravel.reduction.hardware.pc.PcProfile
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.harness.legacy.core.SshStaffExecutor
+import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.api.pc.PcInfo
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,7 +26,7 @@ class RenderArticleToolTest {
     val temporary = TemporaryFolder()
 
     private val assets = File(requireNotNull(System.getProperty("reduction.webAssets")))
-    private val cards by lazy { com.mindtravel.reduction.feature.chat.data.testCards(temporary.newFolder()) }
+    private val cards by lazy { com.mindtravel.reduction.checks.application.feature.chat.data.testCards(temporary.newFolder()) }
     private val builder by lazy {
         ArticleBuilder(asset = { File(assets, it).readText() }, assetBytes = { File(assets, it).readBytes() }, card = { cards.read(it) })
     }

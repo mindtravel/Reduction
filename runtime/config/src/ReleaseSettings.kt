@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.runtime.config
 
 /** Every constructor field is passed explicitly by the strict decoder, including plugin settings. */
 internal object ReleaseSettings {

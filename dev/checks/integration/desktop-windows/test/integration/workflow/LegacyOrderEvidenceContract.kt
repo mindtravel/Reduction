@@ -1,13 +1,14 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
+import com.mindtravel.reduction.checks.desktopwindows.support.testAgentRuns
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
-import com.mindtravel.reduction.runtime.execution.StaffExecutionReceipt
-import com.mindtravel.reduction.legacy.host.LegacyOrderEvidence
-import com.mindtravel.reduction.legacy.host.TicketContext
+import com.mindtravel.reduction.runtime.api.workflow.StaffExecutionReceipt
+import com.mindtravel.reduction.plugin.harness.legacy.host.staff.LegacyOrderEvidence
+import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.TicketContext
 
-import com.mindtravel.reduction.legacy.core.tools.AgentRuns
-import com.mindtravel.reduction.legacy.core.tools.AgentWorkflow
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRuns
+import com.mindtravel.reduction.plugin.harness.legacy.core.AgentWorkflow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -22,13 +23,13 @@ internal fun verifyLegacyOrderReads(temp:File) {
     val progress=StaffExecutionReceipt.Progress(StaffExecutionReceipt.State.RUNNING,null,"",emptyList(),emptyList(),sourceEvents=listOf("retained stdout"))
     runs.events.observe(local.number,progress)
     val before=runs.events.next(local.number).toString()
-    val ledger=com.mindtravel.reduction.app.desktop.LegacyOrderEvidence(runs,AgentWorkflow(), DesktopRuntime.company)
+    val ledger=com.mindtravel.reduction.app.desktophost.host.LegacyOrderEvidence(runs,AgentWorkflow(), DesktopRuntime.company)
     val members=JSONArray(listOf(local,foreign,rebound).map {
         JSONObject().put("target","task/"+it.number).put("sourceProject",it.projectId)
     })
     val allowed=ledger.inventory("alpha",root,members)
     check(allowed.entries.single().attempts==listOf(local.number) && allowed.excluded==2)
-    val context=com.mindtravel.reduction.app.desktop.TicketContext(12)
+    val context=com.mindtravel.reduction.app.desktophost.host.TicketContext(12)
     val index=ledger.attach(allowed,"alpha",root,context)
     var step=0
     var record=""

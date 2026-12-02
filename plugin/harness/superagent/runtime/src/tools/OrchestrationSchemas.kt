@@ -1,9 +1,9 @@
 /* Shapes from pinned app/tools/main.ts, executor.ts and tool.ts. Refinements run in OrchestrationTools. */
-package com.mindtravel.reduction.superagent.tools
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.tools
 
-import com.mindtravel.reduction.model.chat.ToolSpec
-import com.mindtravel.reduction.superagent.app.resourceGrammar
-import com.mindtravel.reduction.superagent.infra.TextLimits
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.resourceGrammar
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.TextLimits
 import org.json.JSONArray
 import org.json.JSONObject
 

@@ -1,8 +1,12 @@
 /* Kotlin port of pinned app/settings-history.ts. */
-package com.mindtravel.reduction.superagent.app.views
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.app.views
 
-import com.mindtravel.reduction.superagent.core.NativeData
-import com.mindtravel.reduction.superagent.policy.*
+import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.PolicyJson
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SourceInstance
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SourcePolicy
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.obj
 import org.json.JSONObject
 
 private fun same(a:Any?,b:Any?)=PolicyJson.stringify(a)==PolicyJson.stringify(b)

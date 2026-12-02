@@ -70,7 +70,7 @@ BUILD SUCCESSFUL in 3m 18s
 
 ```text
 TEST-com.mindtravel.reduction.hardware.pc.PcPublisherTest.xml   tests="3" failures="0" errors="0"
-TEST-com.mindtravel.reduction.feature.chat.model.tools.AgentActivityTest.xml tests="2" failures="0" errors="0"
+TEST-com.mindtravel.reduction.checks.application.feature.chat.model.tools.AgentActivityTest.xml tests="2" failures="0" errors="0"
 ```
 
 前端聚焦交互检查：

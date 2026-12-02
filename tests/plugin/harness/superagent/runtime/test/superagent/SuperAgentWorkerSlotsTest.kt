@@ -1,7 +1,8 @@
-package com.mindtravel.reduction.superagent.contract
+package com.mindtravel.reduction.plugin.harness.superagent.runtime
 
-import com.mindtravel.reduction.superagent.executor.*
-import com.mindtravel.reduction.superagent.app.Later
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.StartKind
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkerSlots
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Later
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.*

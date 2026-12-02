@@ -1,8 +1,8 @@
-package com.mindtravel.reduction
+package com.mindtravel.reduction.platform.android
 
 import android.content.Context
-import com.mindtravel.reduction.app.AndroidSqliteDatabase
-import com.mindtravel.reduction.data.sqlite.contract.SqliteContractCases
+import com.mindtravel.reduction.platform.android.app.AndroidSqliteDatabase
+import com.mindtravel.reduction.data.sqlite.SqliteContractCases
 import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.file.Files

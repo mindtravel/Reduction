@@ -1,11 +1,18 @@
 /* Pinned SuperAgent app/cards.ts projections not already owned by RuntimeMessages. MIT; see bundled license. */
-package com.mindtravel.reduction.superagent.app
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.app
 
-import com.mindtravel.reduction.superagent.core.*
-import com.mindtravel.reduction.superagent.core.Thread as AgentThread
-import com.mindtravel.reduction.superagent.executor.batchLine
-import com.mindtravel.reduction.superagent.executor.inputResource
-import com.mindtravel.reduction.superagent.policy.PolicyJson
+import com.mindtravel.reduction.plugin.harness.superagent.core.Assignment
+import com.mindtravel.reduction.plugin.harness.superagent.core.Decision
+import com.mindtravel.reduction.plugin.harness.superagent.core.Reason
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.TicketInput
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.TriggerDisposition
+import com.mindtravel.reduction.plugin.harness.superagent.core.reasonText
+import com.mindtravel.reduction.plugin.harness.superagent.core.Thread as AgentThread
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.batchLine
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.inputResource
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.PolicyJson
 import org.json.JSONArray
 import org.json.JSONObject
 

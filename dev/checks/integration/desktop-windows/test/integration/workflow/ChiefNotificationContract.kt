@@ -1,12 +1,12 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 
-import com.mindtravel.reduction.workspace.tools.*
 
-import com.mindtravel.reduction.legacy.host.ChiefNotificationTarget
-import com.mindtravel.reduction.legacy.host.ChiefTickets
-import com.mindtravel.reduction.legacy.host.ChiefReports
+
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefNotificationTarget
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefTickets
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefReports
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -14,7 +14,7 @@ import java.io.File
 
 internal fun verifyChiefNotifications(temp: File) {
     val directory = File(temp, "chief-notification-fixture")
-    val store = com.mindtravel.reduction.app.desktop.ChiefTickets(directory)
+    val store = com.mindtravel.reduction.app.desktophost.host.ChiefTickets(directory)
     val desktop = ChiefNotificationTarget("desktop", "desktop-turn", "desktop-message", 1)
     val desktopAgain = desktop.copy(turn = "desktop-follow-up", originMessageId = "desktop-another-message", originAt = 3)
     val mobile = ChiefNotificationTarget("phone/mobile", "mobile-turn", "mobile-message", 2)
@@ -53,7 +53,7 @@ internal fun verifyChiefNotifications(temp: File) {
     check(committed)
     store.onNotificationReady = null
 
-    val reopened = com.mindtravel.reduction.app.desktop.ChiefTickets(directory)
+    val reopened = com.mindtravel.reduction.app.desktophost.host.ChiefTickets(directory)
     val notices = reopened.pendingNotifications("desktop", bindings())
     val desktopNotices = (0 until notices.length()).map(notices::getJSONObject).associateBy { it.getString("originMessageId") }
     val first = desktopNotices.getValue(desktop.originMessageId)

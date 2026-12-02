@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.app.desktophost.http
 
-import com.mindtravel.reduction.app.desktop.ChatStreamState
 
-import com.mindtravel.reduction.core.events.NativeEvent
+
+import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*

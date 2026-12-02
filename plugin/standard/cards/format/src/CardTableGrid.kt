@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.card
+package com.mindtravel.reduction.plugin.standard.cards.format
 
 import org.jsoup.nodes.Element
 import java.util.PriorityQueue

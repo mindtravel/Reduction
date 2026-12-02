@@ -1,5 +1,5 @@
 /* Port of pinned SuperAgent errors.ts/reasons.ts; MIT, see bundled license. */
-package com.mindtravel.reduction.superagent.core
+package com.mindtravel.reduction.plugin.harness.superagent.core
 
 private val userErrors = mapOf(
     "unknownTicket" to ("missing" to "Unknown ticket"),

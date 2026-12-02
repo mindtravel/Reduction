@@ -92,7 +92,7 @@ def junit_class(raw):
     return name, parent, not bool(flags & 0x0600), tests
 
 
-PICTURE = "com.mindtravel.reduction.feature.chat.model.tools.PictureReturnLiveTest"
+PICTURE = "com.mindtravel.reduction.checks.desktopwindows.integration.model.PictureReturnLiveTest"
 
 
 def discover(base, classpath, child):

@@ -13,7 +13,7 @@
 实现测试侧 `ToolAccessContractDriver.Factory`，由 ServiceLoader 注册唯一实现：
 
 ```text
-META-INF/services/com.mindtravel.reduction.app.assembly.toolaccess.ToolAccessContractDriver$Factory
+META-INF/services/com.mindtravel.reduction.platform.android.app.assembly.toolaccess.ToolAccessContractDriver$Factory
 ```
 
 资源文件内容是 Factory 实现的完整类名。Factory 的 `open(tempRoot, fixtures)` 必须创建隔离存储并接入真正的 Registry、宿主 Authority、WorkspaceTools/Office 路径与生命周期；可以把 DTO 转为生产类型，不能在 adapter 实现角色判断、schema 校验、失效规则、结果分类、审计或一套新的权限表。不能捕获所有异常后返回预期 denial，不能硬编码通过的 observation。
@@ -84,8 +84,8 @@ META-INF/services/com.mindtravel.reduction.app.assembly.toolaccess.ToolAccessCon
 生产源码达到约定 checkpoint、由父会话协调 Gradle writer 后，在仓库根目录运行：
 
 ```sh
-./gradlew --offline :app:assembly:test --tests com.mindtravel.reduction.app.assembly.toolaccess.ToolAccessContractTest
-./gradlew --offline :dev:checks:integration:desktop-windows:test --tests com.mindtravel.reduction.legacy.host.ToolAccessLegacyGuardTest
+./gradlew --offline :app:assembly:test --tests com.mindtravel.reduction.platform.android.app.assembly.toolaccess.ToolAccessContractTest
+./gradlew --offline :dev:checks:integration:desktop-windows:test --tests com.mindtravel.reduction.checks.desktopwindows.legacy.access.ToolAccessLegacyGuardTest
 ```
 
 没有 Factory 时运行新十八项应报告明确的 missing-driver RED，不允许 @Ignore、assume、跳过、空断言或测试内 toy authorizer。生产 driver 的 allowed 正例必须到达计数端口；未到达不能把后续“零效果”当成授权保护已通过。

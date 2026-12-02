@@ -1,16 +1,28 @@
 package com.mindtravel.reduction.platform.windows
 
-import com.mindtravel.reduction.runtime.platform.*
-import com.mindtravel.reduction.platform.desktop.DesktopCompanyPlatform
+import com.mindtravel.reduction.runtime.platform.AccountRuntime
+import com.mindtravel.reduction.runtime.platform.BrowserRuntime
+import com.mindtravel.reduction.runtime.platform.CompanyPlatform
+import com.mindtravel.reduction.runtime.platform.DesktopAudio
+import com.mindtravel.reduction.runtime.platform.DesktopExecution
+import com.mindtravel.reduction.runtime.platform.DesktopFiles
+import com.mindtravel.reduction.runtime.platform.DesktopPaths
+import com.mindtravel.reduction.runtime.platform.DesktopPlatform
+import com.mindtravel.reduction.runtime.platform.DesktopPresentation
+import com.mindtravel.reduction.runtime.platform.GitRuntime
+import com.mindtravel.reduction.runtime.platform.MicrophoneInput
+import com.mindtravel.reduction.runtime.platform.PcmAudioProcesses
+import com.mindtravel.reduction.runtime.platform.WorkspaceSupervisorFactory
+import com.mindtravel.reduction.platform.desktopcommon.DesktopCompanyPlatform
 
-import com.mindtravel.reduction.runtime.desktop.DesktopDefaults
+import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
-import com.mindtravel.reduction.runtime.desktop.*
 
-import com.mindtravel.reduction.platform.desktop.StandardDesktopPaths
 
-import com.mindtravel.reduction.runtime.execution.StaffExecutor
-import com.mindtravel.reduction.core.tool.ToolProblem
+import com.mindtravel.reduction.platform.desktopcommon.StandardDesktopPaths
+
+import com.mindtravel.reduction.runtime.api.workflow.StaffExecutor
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import org.json.JSONObject
 import java.io.File
 import java.net.URI

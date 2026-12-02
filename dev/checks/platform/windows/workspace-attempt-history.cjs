@@ -54,7 +54,7 @@ async function start(){
   const reserve=http.createServer();reserve.listen(0,'127.0.0.1');await once(reserve,'listening');
   const port=reserve.address().port;await new Promise(r=>reserve.close(r));origin='http://127.0.0.1:'+port;
   host=spawn(process.env.REDUCTION_TEST_JAVA||'java',['-XX:-UsePerfData','-Djava.io.tmpdir='+env.TEMP,'-Duser.home='+env.USERPROFILE,
-    '-cp',cp,'com.mindtravel.reduction.app.desktop.DesktopEntryKt',String(port)],{env,cwd:root,stdio:['ignore','ignore','pipe'],windowsHide:true});
+    '-cp',cp,'com.mindtravel.reduction.app.desktophost.DesktopEntryKt',String(port)],{env,cwd:root,stdio:['ignore','ignore','pipe'],windowsHide:true});
   host.stderr.on('data',b=>stderr=(stderr+b).slice(-1200));
   let ready=false;for(let n=0;n<150;n++){try{if((await fetch(origin+'/personal/health',{headers:{'X-Reduction':'1'}})).ok){ready=true;break;}}catch{}if(host.exitCode!==null)throw Error(stderr);await sleep(100);}
   assert(ready,'Isolated host unavailable');

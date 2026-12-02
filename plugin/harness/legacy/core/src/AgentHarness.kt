@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.legacy.core
+package com.mindtravel.reduction.plugin.harness.legacy.core
 
 import com.mindtravel.reduction.runtime.permissions.workspaceDirectories
 
-import com.mindtravel.reduction.runtime.execution.StaffExecutionReceipt
-import com.mindtravel.reduction.runtime.execution.StaffExecutorRoute
-import com.mindtravel.reduction.runtime.execution.StaffExecutor
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
+import com.mindtravel.reduction.runtime.api.workflow.StaffExecutionReceipt
+import com.mindtravel.reduction.runtime.api.workflow.StaffExecutorRoute
+import com.mindtravel.reduction.runtime.api.workflow.StaffExecutor
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import org.json.JSONArray
 import org.json.JSONObject
 

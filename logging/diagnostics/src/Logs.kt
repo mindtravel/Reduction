@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.diagnostics
+package com.mindtravel.reduction.logging.diagnostics
 
 import java.text.SimpleDateFormat
 import java.util.ArrayDeque

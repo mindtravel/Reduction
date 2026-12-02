@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.tests.model
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
 
 import java.io.File
 import org.junit.Assert.assertEquals

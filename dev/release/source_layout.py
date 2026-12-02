@@ -44,7 +44,7 @@ class SourceLayout:
     @property
     def export_routes(self):
         return ("plugin/standard/cards/format/resources/" if self.standard else "shared/card/src/main/resources/") + \
-            "com/mindtravel/reduction/card/export-routes.json"
+            "com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json"
 
     @property
     def card_source(self):

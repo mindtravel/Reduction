@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.runtime.permissions.grants
+package com.mindtravel.reduction.runtime.permissions
 
-import com.mindtravel.reduction.capability.CapabilityActor
-import com.mindtravel.reduction.capability.CapabilityContext
-import com.mindtravel.reduction.capability.CapabilityId
-import com.mindtravel.reduction.capability.CapabilityPhase
-import com.mindtravel.reduction.capability.CapabilityReason
+import com.mindtravel.reduction.runtime.api.capability.CapabilityActor
+import com.mindtravel.reduction.runtime.api.capability.CapabilityContext
+import com.mindtravel.reduction.runtime.api.capability.CapabilityId
+import com.mindtravel.reduction.runtime.api.capability.CapabilityPhase
+import com.mindtravel.reduction.runtime.api.capability.CapabilityReason
 import java.security.MessageDigest
 
 /**

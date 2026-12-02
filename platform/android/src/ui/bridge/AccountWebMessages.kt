@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.ui.bridge
+package com.mindtravel.reduction.platform.android.ui.bridge
 
 import android.app.Activity
 import android.content.Context
@@ -9,9 +9,9 @@ import android.security.keystore.KeyProperties
 import android.webkit.WebView
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import com.mindtravel.reduction.core.account.AccountDeviceClient
-import com.mindtravel.reduction.core.account.EncryptedAccountSession
-import com.mindtravel.reduction.settings.storage.SettingsCipher
+import com.mindtravel.reduction.plugin.standard.settings.account.AccountDeviceClient
+import com.mindtravel.reduction.plugin.standard.settings.account.EncryptedAccountSession
+import com.mindtravel.reduction.plugin.standard.settings.SettingsCipher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -50,8 +50,8 @@ internal object AccountWebMessages {
                     activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url.toASCIIString())))
                 }.isSuccess) client.browserUnavailable().presentation else result.presentation
                 val selected = activity.getSharedPreferences(
-                    com.mindtravel.reduction.feature.sync.AccountComputerGateway.PREFERENCES, Context.MODE_PRIVATE)
-                    .contains(com.mindtravel.reduction.feature.sync.AccountComputerGateway.OWNER)
+                    com.mindtravel.reduction.platform.android.sync.AccountComputerGateway.PREFERENCES, Context.MODE_PRIVATE)
+                    .contains(com.mindtravel.reduction.platform.android.sync.AccountComputerGateway.OWNER)
                 state.put("computerSelected", selected)
                 val status = state.optString("status")
                 if (action == "logout" || (action == "poll" && status == "signed-in") ||

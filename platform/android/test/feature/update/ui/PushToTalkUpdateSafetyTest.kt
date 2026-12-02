@@ -1,9 +1,13 @@
-package com.mindtravel.reduction.feature.update.ui
+package com.mindtravel.reduction.platform.android.feature.update.ui
 
-import com.mindtravel.reduction.core.audio.*
-import com.mindtravel.reduction.core.events.*
-import com.mindtravel.reduction.core.settings.*
-import com.mindtravel.reduction.feature.voice.PushToTalkSession
+import com.mindtravel.reduction.runtime.api.audio.AudioGateway
+import com.mindtravel.reduction.runtime.api.audio.MicrophoneAccess
+import com.mindtravel.reduction.runtime.api.audio.WavCapture
+import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.platform.android.voice.PushToTalkSession
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test

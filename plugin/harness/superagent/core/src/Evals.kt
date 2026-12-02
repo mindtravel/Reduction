@@ -1,5 +1,5 @@
 /* Kotlin port of pinned SuperAgent src/core/evals.ts. MIT; see bundled license. */
-package com.mindtravel.reduction.superagent.core
+package com.mindtravel.reduction.plugin.harness.superagent.core
 
 import java.time.Instant
 

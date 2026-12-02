@@ -1,5 +1,6 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.runtime.api
 
+import com.mindtravel.reduction.runtime.api.model.ModelTransportResponse
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test

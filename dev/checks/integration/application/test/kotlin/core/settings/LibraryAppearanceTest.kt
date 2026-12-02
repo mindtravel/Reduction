@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.checks.application.core.settings
 
-import com.mindtravel.reduction.settings.storage.LibraryAppearance
+import com.mindtravel.reduction.plugin.standard.settings.LibraryAppearance
 
-import com.mindtravel.reduction.testLibrary
-import com.mindtravel.reduction.blockPersonalWrites
+import com.mindtravel.reduction.checks.application.testLibrary
+import com.mindtravel.reduction.checks.application.blockPersonalWrites
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test

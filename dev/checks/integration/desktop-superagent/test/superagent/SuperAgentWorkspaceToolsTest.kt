@@ -1,37 +1,38 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopsuperagent.superagent
 
-import com.mindtravel.reduction.app.desktop.work.workspaceToolFactory
+import com.mindtravel.reduction.app.desktophost.work.workspaceToolFactory
 import com.mindtravel.reduction.runtime.tool.ToolBinding
 import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
-import com.mindtravel.reduction.harness.materials.WorkspaceCardExchange
-import com.mindtravel.reduction.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.shared.WorkspaceCardExchange
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
 
-import com.mindtravel.reduction.app.desktop.DesktopRuntime
+import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
-import com.mindtravel.reduction.runtime.permissions.grants.AgentDirectory
-import com.mindtravel.reduction.runtime.permissions.grants.WorkspaceGrant
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 
-import com.mindtravel.reduction.workspace.tools.*
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceFileToolProvider
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceShellInputs
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 import com.mindtravel.reduction.runtime.workspace.WorkspaceSourcePages
 
-import com.mindtravel.reduction.card.tools.CardSources
-import com.mindtravel.reduction.card.tools.workspace.CardFiles
-import com.mindtravel.reduction.card.tools.workspace.WorkspaceCardPolicy
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceCardPolicy
 
 import com.mindtravel.reduction.runtime.tool.ToolCardSnapshot
 import com.mindtravel.reduction.runtime.tool.ToolMaterials
 import com.mindtravel.reduction.runtime.tool.ToolInvocation
-import com.mindtravel.reduction.app.desktop.superagent.SuperAgentWorkspaceTools
+import com.mindtravel.reduction.app.desktophost.superagent.SuperAgentWorkspaceTools
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.core.settings.*
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.cards.library.CardRepository
-import com.mindtravel.reduction.harness.loop.HarnessToolResult
-import com.mindtravel.reduction.model.chat.ToolCall
-import com.mindtravel.reduction.personal.PersonalStore
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.data.storage.library.PersonalStore
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule

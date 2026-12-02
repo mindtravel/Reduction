@@ -1,15 +1,15 @@
-package com.mindtravel.reduction.workspace.tools
+package com.mindtravel.reduction.plugin.tool.workspace
 
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.platform.shellPath
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.tool.WorkspaceShellTool
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.model.chat.ToolParam
-import com.mindtravel.reduction.model.chat.ToolSpec
-import com.mindtravel.reduction.model.chat.JsonType
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceShellTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.api.model.JsonType
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -44,7 +44,7 @@ internal class WorkspaceBash(
 ) : WorkspaceShellTool {
     private val nativeWorkPath:String? by lazy { workingDirectory?.let { platform.shellPath(it.path) } }
     override fun beginNode() = cards.beginNode()
-    override var diagnostic: com.mindtravel.reduction.runtime.diagnostics.DiagnosticSpan? = null
+    override var diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null
     override var processStarted: (() -> Unit)? = null
     override val spec get() = specification
 

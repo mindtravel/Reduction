@@ -1,8 +1,8 @@
 /* Kotlin port of pinned SuperAgent src/policy.ts schemas, admission.ts and limits.ts.
  * MIT, Copyright (c) 2026 DeepSeek Harness Team; see bundled license. */
-package com.mindtravel.reduction.superagent.policy
+package com.mindtravel.reduction.plugin.harness.superagent.runtime.policy
 
-import com.mindtravel.reduction.superagent.core.NativeData
+import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
 import org.json.JSONObject
 
 data class Rule(val id:String,val name:String,val enabled:Boolean,val instruction:String) {

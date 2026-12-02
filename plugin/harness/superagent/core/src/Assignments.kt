@@ -1,5 +1,5 @@
 /* Kotlin port of pinned SuperAgent src/core/assignments.ts. MIT; see bundled license. */
-package com.mindtravel.reduction.superagent.core
+package com.mindtravel.reduction.plugin.harness.superagent.core
 
 /** questionSpecified preserves the upstream distinction between undefined and null. */
 data class WorkerReport(val state: String, val summary: String, val question: String? = null,

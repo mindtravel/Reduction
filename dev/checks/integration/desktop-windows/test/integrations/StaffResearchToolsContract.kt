@@ -1,14 +1,14 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.checks.desktopwindows.integrations
 
 import com.mindtravel.reduction.runtime.workspace.PaperOriginal
 
-import com.mindtravel.reduction.workspace.tools.*
+import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceTools
 
 import com.mindtravel.reduction.runtime.workspace.TicketPaperArtifacts
-import com.mindtravel.reduction.search.research.WorkspaceResearchTools
-import com.mindtravel.reduction.legacy.host.ChiefNetworkRetry
+import com.mindtravel.reduction.plugin.tool.search.research.WorkspaceResearchTools
+import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefNetworkRetry
 
-import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.runtime.api.CancelSignal
 import org.json.JSONObject
 import java.io.File
 

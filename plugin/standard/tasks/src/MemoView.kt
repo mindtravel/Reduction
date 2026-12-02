@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.feature.memo
+package com.mindtravel.reduction.plugin.standard.tasks
 
-import com.mindtravel.reduction.standard.tasks.DueParser
-import com.mindtravel.reduction.standard.tasks.MemoStore
+import com.mindtravel.reduction.plugin.standard.tasks.storage.DueParser
+import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
 import org.json.JSONArray
 import org.json.JSONObject
 

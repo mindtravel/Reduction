@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.harness
+package com.mindtravel.reduction.runtime.api.tasks
 
 enum class ExecutorCapability(val wire: String) {
     Git("git"), Node("node"), Java("java"), Gradle("gradle"), Wsl("wsl"),

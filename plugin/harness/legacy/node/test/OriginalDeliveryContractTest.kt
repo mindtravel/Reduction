@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.harness.delivery
+package com.mindtravel.reduction.plugin.harness.legacy.node
 
-import com.mindtravel.reduction.legacy.node.delivery.OriginalDeliveryContract
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.OriginalDeliveryContract
 
-import com.mindtravel.reduction.legacy.node.delivery.OriginalDeliveryContract.Kind
-import com.mindtravel.reduction.legacy.node.delivery.OriginalDeliveryContract.MemberType
-import com.mindtravel.reduction.legacy.node.delivery.OriginalDeliveryContract.Source
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.OriginalDeliveryContract.Kind
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.OriginalDeliveryContract.MemberType
+import com.mindtravel.reduction.plugin.harness.legacy.node.engine.OriginalDeliveryContract.Source
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
