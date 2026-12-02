@@ -3,8 +3,7 @@ package com.mindtravel.reduction.plugin.tool.email
 import com.mindtravel.reduction.runtime.api.model.JsonType
 
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
-import com.mindtravel.reduction.plugin.standard.cards.CardRepository
-import com.mindtravel.reduction.plugin.tool.support.IntegrationCard
+import com.mindtravel.reduction.runtime.loading.tool.ProgramCards
 import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
 import com.mindtravel.reduction.plugin.tool.support.IntegrationHttp
 import com.mindtravel.reduction.plugin.tool.support.flag
@@ -33,7 +32,7 @@ import javax.net.ssl.SSLSocketFactory
  */
 class EmailTool(
     private val config: IntegrationConfig,
-    private val cards: CardRepository,
+    private val cards: ProgramCards,
     private val http: HttpClient? = null
 ) : ChatTool {
 
@@ -242,7 +241,7 @@ class EmailTool(
     fun writeStartupCard() = writeCard("未检查（本次启动）")
 
     private fun writeCard(last: String) {
-        IntegrationCard(cards).write(
+        cards.write(
             CARD,
             """
             # 邮件接口

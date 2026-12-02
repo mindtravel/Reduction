@@ -92,7 +92,7 @@ object LinuxDesktopUiProbe {
         val closedPort = java.net.ServerSocket(0).use { it.localPort }
         try {
             java.net.ProxySelector.setDefault(java.net.ProxySelector.of(InetSocketAddress("127.0.0.1", closedPort)))
-            val tool = GitHubTool(testCards(File(dir, "test-cards")))
+            val tool = GitHubTool(com.mindtravel.reduction.plugin.standard.cards.tools.MaintainedCardLibrary(testCards(File(dir, "test-cards"))))
             val failure = runCatching { tool.execute("""{"kind":"issues","repo":"example/repo"}""") }.exceptionOrNull()
             check(failure is java.io.IOException) { "Expected Linux HTTP error, received $failure" }
         } finally {

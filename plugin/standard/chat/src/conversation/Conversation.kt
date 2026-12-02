@@ -278,7 +278,7 @@ class Conversation(
         var toolExecutionMayHaveStarted = false
         var skillReplyReported = false
         val cardScope = cards.cardWriteScope()
-        val cardReads = com.mindtravel.reduction.plugin.standard.cards.tools.CardReadTools({ cards }, checkAccess = {
+        val cardReads = com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools({ cards }, checkAccess = {
             check(authorized()) { "原工作区或手机授权已变化，已停止读取卡片" }
             check(cards.cardWriteScope() == cardScope) { "卡库已切换，请重新查询卡片" }
         })

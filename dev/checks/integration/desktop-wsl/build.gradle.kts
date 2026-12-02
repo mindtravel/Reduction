@@ -1,3 +1,4 @@
+import java.nio.file.Files
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.attributes.LibraryElements
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
@@ -19,6 +20,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation(project(":plugin:harness:opencode"))
     testImplementation(project(":plugin:standard:cards"))
+    testImplementation(project(":plugin:standard:cards:tools"))
     testImplementation(project(":runtime:api"))
     testImplementation(project(":runtime:loading"))
     testImplementation(project(":plugin:tool:workspace"))
@@ -37,4 +39,17 @@ val host = configurations.testCompileClasspath.get().incoming.artifactView {
 tasks.named<KotlinCompile>("compileTestKotlin") {
     dependsOn(host)
     compilerOptions.freeCompilerArgs.add(provider { "-Xfriend-paths=" + host.singleFile.absolutePath })
+}
+
+// Every run gets its own profile, so the startup safeguards are exercised against
+// isolated directories and never against the developer's real library.
+tasks.withType<Test>().configureEach {
+    doFirst {
+        val profile = Files.createTempDirectory(temporaryDir.toPath(), "profile-").toFile()
+        for ((key, child) in mapOf("REDUCTION_CONFIG_DIR" to "config", "REDUCTION_DATA_DIR" to "data",
+                "REDUCTION_TOOLS_DIR" to "tools")) {
+            environment(key, profile.resolve(child).apply { mkdirs() }.absolutePath)
+        }
+        systemProperty("user.home", profile.resolve("home").apply { mkdirs() }.absolutePath)
+    }
 }

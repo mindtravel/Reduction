@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.checks.application.feature.chat.model.tools
 
-import com.mindtravel.reduction.plugin.standard.cards.tools.ReadCardTool
+import com.mindtravel.reduction.plugin.standard.cards.reading.ReadCardTool
 
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.runtime.api.events.NativeEvent

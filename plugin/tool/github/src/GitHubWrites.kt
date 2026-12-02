@@ -3,7 +3,7 @@ package com.mindtravel.reduction.plugin.tool.github
 import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
 import com.mindtravel.reduction.runtime.api.host.ToolApprovalHost
-import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.runtime.loading.tool.MaintainedCards
 import org.json.JSONObject
 import java.io.File
 import java.net.URLEncoder
@@ -12,7 +12,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
 class GitHubWrites(
-    private val cards: CardRepository,
+    private val cards: MaintainedCards,
     private val publicHtml: (String) -> File,
     private val approvals: ToolApprovalHost
 ) {

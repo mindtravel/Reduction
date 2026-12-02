@@ -1,7 +1,5 @@
 package com.mindtravel.reduction.plugin.tool.support
 
-import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
-import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
@@ -217,13 +215,6 @@ fun safeFailure(t: Throwable, secrets: List<String> = emptyList()): String {
     for (secret in secrets) if (secret.isNotBlank()) text = text.replace(secret, "<已隐藏>")
     text = text.replace(Regex("""\?[^\s]*"""), "?…")
     return text.take(240)
-}
-
-/** Writes the one card that belongs to each integration. */
-class IntegrationCard(private val cards: CardRepository) {
-    fun write(name: String, markdown: String, purpose: String) {
-        cards.writeProgramCard(name, CardDocument.from(markdown), purpose)
-    }
 }
 
 /** A boolean argument that also accepts the string "true", which some models send. */

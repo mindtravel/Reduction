@@ -23,7 +23,8 @@ function forbiddenProject(from, to) {
   if (from.startsWith(':platform:')) return to.startsWith(':app:');
   if (to.startsWith(':platform:')) return true;
   if (from.startsWith(':runtime:')) return !runtime && !to.startsWith(':logging:') && to !== ':data:contracts';
-  if (from.startsWith(':plugin:tool:')) return !runtime && !to.startsWith(from + ':');
+  // plugin/tool/support is the library the tool plugins share; it is not itself a plugin.
+  if (from.startsWith(':plugin:tool:')) return !runtime && !to.startsWith(from + ':') && to !== ':plugin:tool:support';
   if (from.startsWith(':plugin:harness:')) {
     const family = from.split(':').slice(0, 4).join(':');
     return !runtime && to !== family && !to.startsWith(family + ':') && to !== ':plugin:harness:shared';
@@ -115,7 +116,9 @@ export function packageOwnershipProblems(report) {
     const name = /^package\s+([\w.]+)/m.exec(fs.readFileSync(source, 'utf8'))?.[1];
     if (!name) continue;
     const platformContract = row.id === ':runtime:platform' && name === 'com.mindtravel.reduction.runtime.platform';
-    if (row.id.startsWith(':runtime:') && !platformContract && /(?:^|\.)(?:feature|plugin|platform)(?:\.|$)/.test(name))
+    // The contract every plugin registers through lives in the runtime; plugin implementations do not.
+    const pluginContract = row.id === ':runtime:loading' && name === 'com.mindtravel.reduction.runtime.loading.plugin';
+    if (row.id.startsWith(':runtime:') && !platformContract && !pluginContract && /(?:^|\.)(?:feature|plugin|platform)(?:\.|$)/.test(name))
       issues.add(row.id+' declares an implementation package '+name);
     const previous = owners.get(name);
     if (previous && previous !== row.id) issues.add('package '+name+' is compiled by '+previous+' and '+row.id);
@@ -149,7 +152,8 @@ export function verifyTestOwners(report) {
 }
 
 export function verifySourceLayout(report) {
-  const retired = ['runtime/chat/src/app', 'platform/windows/src', 'platform/wsl/src', 'platform/windows/resources'];
+  // Since the flattening, platform/<os>/src and resources are the live roots, not retired ones.
+  const retired = ['runtime/chat/src/app'];
   for (const directory of retired) {
     const target=path.join(report.repository,directory);
     const entry=fs.lstatSync(target,{throwIfNoEntry:false});

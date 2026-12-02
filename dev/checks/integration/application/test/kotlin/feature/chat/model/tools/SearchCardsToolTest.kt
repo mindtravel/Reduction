@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.checks.application.feature.chat.model.tools
 
-import com.mindtravel.reduction.plugin.standard.cards.tools.SearchCardsTool
+import com.mindtravel.reduction.plugin.standard.cards.reading.SearchCardsTool
 
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import org.junit.Assert.assertEquals

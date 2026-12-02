@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.checks.application.feature.chat.model.tools
 
-import com.mindtravel.reduction.plugin.standard.cards.tools.CardReadTools
-import com.mindtravel.reduction.plugin.standard.cards.tools.SearchCardsTool
+import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
+import com.mindtravel.reduction.plugin.standard.cards.reading.SearchCardsTool
 
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution

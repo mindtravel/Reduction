@@ -4,9 +4,7 @@ import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
 
 
-import com.mindtravel.reduction.runtime.api.card.CardWriteTarget
-import com.mindtravel.reduction.plugin.standard.cards.tools.read
-import com.mindtravel.reduction.plugin.standard.cards.tools.content
+import com.mindtravel.reduction.runtime.loading.tool.MaintainedCards
 
 import com.mindtravel.reduction.runtime.api.model.JsonType
 
@@ -22,7 +20,7 @@ import java.net.http.HttpResponse
 import java.time.Duration
 
 /** Public repository metadata for the assistant. */
-class GitHubTool(private val cards: com.mindtravel.reduction.plugin.standard.cards.CardRepository, private val writes: GitHubWrites? = null) : ChatTool {
+class GitHubTool(private val cards: MaintainedCards, private val writes: GitHubWrites? = null) : ChatTool {
     override val spec = ToolSpec("github", "查询公开 GitHub 仓库的 Issue、PR 或发布记录。kind=sync 刷新本地仓库动态卡。",listOf(
         ToolParam("kind","查询类型",choices=listOf("issues","pulls","releases","sync","create_issue","update_issue","comment","publish_card")),
         ToolParam("repo","owner/repo，默认 mindtravel/Reduction",false),
@@ -65,7 +63,7 @@ class GitHubTool(private val cards: com.mindtravel.reduction.plugin.standard.car
 
     private fun sync(repo: String): String {
         val name = if (repo.equals("mindtravel/Reduction", true)) "Reduction/GitHub/仓库动态" else "GitHub/$repo/仓库动态"
-        val target = CardWriteTarget.read(cards,name,allowCreate=true)
+        val target = cards.open(name)
         val old = target.content
         val doc = org.jsoup.nodes.Document.createShell("")
         doc.outputSettings().prettyPrint(false)
@@ -114,7 +112,7 @@ class GitHubTool(private val cards: com.mindtravel.reduction.plugin.standard.car
                 old.replaceRange(at,at,part)
             }
         }
-        if (output != old) check(JSONObject(cards.submitCardWrite(target.request(output))).getString("status") in setOf("created","saved")) { "卡片正在修改或已锁定，请稍后刷新" }
+        if (output != old) check(target.save(output)) { "卡片正在修改或已锁定，请稍后刷新" }
         return "已核对 $count 条记录：$name"
     }
 }

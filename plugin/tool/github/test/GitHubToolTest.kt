@@ -1,17 +1,19 @@
 package com.mindtravel.reduction.plugin.tool.github
 
-import com.mindtravel.reduction.plugin.standard.cards.testCards
+import com.mindtravel.reduction.runtime.loading.tool.MaintainedCard
+import com.mindtravel.reduction.runtime.loading.tool.MaintainedCards
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 
 class GitHubToolTest {
-    @get:Rule
-    val temporaryFolder = TemporaryFolder()
+    // These tests stop at argument checks, before any card is opened.
+    private val untouched = object : MaintainedCards {
+        override fun open(name: String): MaintainedCard = error("no card should be opened")
+        override fun requireShareable(name: String) = error("no card should be checked")
+    }
 
-    private fun tool() = GitHubTool(testCards(temporaryFolder.newFolder()))
+    private fun tool() = GitHubTool(untouched)
 
     @Test
     fun specDeclaresTheGithubToolAndItsKinds() {

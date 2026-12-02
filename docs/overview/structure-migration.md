@@ -1,6 +1,6 @@
 # 目录与模块迁移目标
 
-开发者查找卡片读取工具时，应能直接打开 `plugin/standard/cards/src/tools/CardReadTools.kt`。目录说明能力归属，源码根后的子目录说明业务职责。Android、Windows 和 Apple 的入口分别归入 `platform`。外设扩展使用 `plugin/device`。
+开发者查找卡片读取工具时，应能直接打开 `plugin/standard/cards/src/reading/CardReadTools.kt`。目录说明能力归属，源码根后的子目录说明业务职责。Android、Windows 和 Apple 的入口分别归入 `platform`。外设扩展使用 `plugin/device`。
 
 用户在 2026 年 11 月 28 日确认先更新迁移文档，再重构生产代码，并明确将现有测试作为固定验收基准。迁移涉及生产源码、构建配置、资源装配、启动与封存入口，以及文档中的源码链接。
 

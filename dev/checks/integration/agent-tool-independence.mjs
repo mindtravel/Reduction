@@ -13,6 +13,8 @@ export function implementationSide(project) {
 export function forbiddenImplementation(from, to) {
   if (from === to) return false;
   if (from === ':runtime:tool' && to === ':runtime:chat') return true;
+  // plugin/tool/support is the library the tool plugins share; it is not itself a plugin.
+  if (from.startsWith(':plugin:tool:') && to === ':plugin:tool:support') return false;
   const a = implementationSide(from), b = implementationSide(to);
   // CARD's provider consumes its owning library, document format and privacy policy.
   if (from === ':plugin:standard:cards:tools' &&

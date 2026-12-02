@@ -6,7 +6,7 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.CardTool
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.ManagedCardToolProvider
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceCardPolicy
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
-import com.mindtravel.reduction.plugin.standard.cards.tools.CardReadTools
+import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.ToolOperationRetry
 import com.mindtravel.reduction.plugin.tool.search.research.WorkspaceResearchTools

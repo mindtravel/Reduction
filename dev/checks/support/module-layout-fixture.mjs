@@ -34,27 +34,26 @@ export function writeLayoutControl(root) {
     'package com.mindtravel.reduction.plugin.standard.cards.model\nclass PdfTranslation { fun translate(text: String) = text.trim() }');
   put('plugin/standard/cards/src/model/CardConflictReview.kt',
     'package com.mindtravel.reduction.plugin.standard.cards.model\nfun reviewCardConflict(text: String) = text.trim()');
-  const runtimeChat = {
-    'chat/ChatSession.kt': 'class ChatSession { fun run() = Unit }',
-    'chat/ChatEngine.kt': 'interface ChatEngine { fun run() }',
-    'chat/ChatCallbacks.kt': 'interface ChatCallbacks { fun onToken(text: String) }',
-    'tools/ToolRegistry.kt': 'class ToolRegistry { fun names() = emptyList<String>() }',
-    'tools/LongResults.kt': 'object LongResults { fun keep(text: String) = text }',
-    'model/chat/ChatGateway.kt': 'interface ChatGateway { fun stream(request: ChatRequest) }',
-    'model/chat/ChatModel.kt': 'data class ChatRequest(val text: String)',
+  // Each declaration sits in the runtime module that owns it in the repository.
+  const runtimeOwned = {
+    'runtime/chat/src/ChatSession.kt': ['runtime.chat', 'class ChatSession { fun run() = Unit }'],
+    'runtime/chat/src/ChatEngine.kt': ['runtime.chat', 'interface ChatEngine { fun run() }'],
+    'runtime/chat/src/ChatCallbacks.kt': ['runtime.chat', 'interface ChatCallbacks { fun onToken(text: String) }'],
+    'runtime/tool/src/registry/ToolRegistry.kt': ['runtime.tool.registry', 'class ToolRegistry { fun names() = emptyList<String>() }'],
+    'runtime/tool/src/registry/LongResults.kt': ['runtime.tool.registry', 'object LongResults { fun keep(text: String) = text }'],
+    'runtime/model/src/ChatGateway.kt': ['runtime.model', 'interface ChatGateway { fun stream(request: ChatRequest) }'],
+    'runtime/model/src/ChatModel.kt': ['runtime.model', 'data class ChatRequest(val text: String)'],
   };
-  for (const [name, body] of Object.entries(runtimeChat)) {
-    const scope = name.startsWith('model/') ? '.model' : name.startsWith('tools/') ? '.tools' : '';
-    put('runtime/chat/src/' + name, 'package com.mindtravel.reduction.runtime.chat' + scope + '\n' + body);
-  }
+  for (const [file, [scope, body]] of Object.entries(runtimeOwned))
+    put(file, 'package com.mindtravel.reduction.' + scope + '\n' + body);
   put('runtime/lifecycle/src/loop/ToolCallAccumulator.kt',
     'package com.mindtravel.reduction.runtime.lifecycle.loop\nclass ToolCallAccumulator { fun append(text: String) = text }');
   put('runtime/chat/build.gradle.kts', 'plugins { kotlin("jvm") }\ndependencies { api(project(":runtime:api")) }');
   put('plugin/harness/legacy/host/build.gradle.kts', 'plugins { kotlin("jvm") }\ndependencies { api(project(":runtime:api")) }');
   put('app/assembly/build.gradle.kts', 'plugins { kotlin("jvm") }\ndependencies { api(project(":runtime:api")) }');
   put('data/build.gradle.kts', 'plugins { kotlin("jvm") }\nkotlin {\n' +
-    ' sourceSets.named("main") { kotlin.setSrcDirs(listOf("storage/src", "files/src", "sync/src")) }\n}');
-  for (const name of ['storage', 'files', 'sync']) put('data/' + name + '/src/Entry.kt',
+    ' sourceSets.named("main") { kotlin.setSrcDirs(listOf("src")) }\n}');
+  for (const name of ['storage', 'files', 'sync']) put('data/src/' + name + '/Entry.kt',
     'package fixture.' + name + '\nclass Entry { fun value() = 1 }');
   put('plugin/standard/voice/src/Speech.kt', 'package com.mindtravel.reduction.plugin.standard.voice\nclass SpeechController { fun speak(text: String) = Unit }');
   put('plugin/standard/ui/src/View.kt', 'package fixture.ui\nclass View { fun show() = Unit }');

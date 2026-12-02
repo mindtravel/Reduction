@@ -11,7 +11,6 @@ kotlin {
 
 dependencies {
     api(project(":runtime:api"))
-    api(project(":plugin:standard:cards"))
     api("org.json:json:20240303")
 
     testImplementation("junit:junit:4.13.2")

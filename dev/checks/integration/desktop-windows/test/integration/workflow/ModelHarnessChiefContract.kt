@@ -14,7 +14,7 @@ import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.TicketConte
 
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
-import com.mindtravel.reduction.plugin.standard.cards.tools.CardReadTools
+import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessHooks
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult

@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.app.desktophost.host
 
 import com.mindtravel.reduction.app.desktophost.work.WorkspaceBusinessResources
-import com.mindtravel.reduction.plugin.standard.cards.tools.CardReadTools
+import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolCatalog
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolEffect

@@ -28,7 +28,7 @@ import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.runtime.http.DiagnosticModelData
 import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.plugin.tool.support.writePrivateText
-import com.mindtravel.reduction.plugin.standard.cards.tools.CardReadTools
+import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 import org.json.JSONArray
 import org.json.JSONException
 import com.mindtravel.reduction.runtime.api.model.ModelTransport

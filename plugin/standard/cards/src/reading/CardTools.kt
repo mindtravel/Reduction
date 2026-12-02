@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.plugin.standard.cards.tools
+package com.mindtravel.reduction.plugin.standard.cards.reading
 
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.api.events.EventSink

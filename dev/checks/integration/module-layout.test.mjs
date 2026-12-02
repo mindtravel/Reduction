@@ -20,8 +20,9 @@ const requiredMoves = [
   ['prompt/SystemPrompt.kt', 'model/SystemPrompt.kt', 'SystemPrompt'],
   ['diagnostics/ConversationDiagnostics.kt', 'ConversationDiagnostics.kt', 'ConversationDiagnostics'],
 ];
-const runtimeChatSymbols = ['ChatSession', 'ChatEngine', 'ChatCallbacks',
-  'ToolRegistry', 'LongResults', 'ChatGateway', 'ChatRequest'];
+// Each runtime declaration and the one module that owns it.
+const runtimeOwners = {ChatSession: 'runtime/chat/src/', ChatEngine: 'runtime/chat/src/', ChatCallbacks: 'runtime/chat/src/',
+  ToolRegistry: 'runtime/tool/src/', LongResults: 'runtime/tool/src/', ChatGateway: 'runtime/model/src/', ChatRequest: 'runtime/model/src/'};
 const portable = value => value.replaceAll('\\', '/');
 const escaped = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const ignored = new Set(['build', '.gradle', '.git', 'node_modules', 'test', 'tests', 'androidTest', 'resources']);
@@ -112,7 +113,7 @@ export function inspectModuleLayout(root) {
       const storeFactory = byPath.get('app/desktop-host/src/host/WorkspaceDatabases.kt');
       const bindsQuestionStore = storeFactory && provider?.package === storeFactory.package &&
         storeFactory.names.includes('SuperAgentHarness') &&
-        /\bcom\.mindtravel\.reduction\.superagent\.host\.SuperAgentHarness\s*\(\s*com\.mindtravel\.reduction\.harness\.tasks\.QuestionStore\s*\(\s*JdbcLedger\s*\(\s*questionFile\s*\)\s*\)/.test(storeFactory.code) &&
+        /\bcom\.mindtravel\.reduction\.plugin\.harness\.superagent\.host\.SuperAgentHarness\s*\(\s*com\.mindtravel\.reduction\.plugin\.harness\.shared\.QuestionStore\s*\(\s*JdbcLedger\s*\(\s*questionFile\s*\)\s*\)/.test(storeFactory.code) &&
         /\bSuperAgentHarness\s*\(\s*questionFile\s*,/.test(provider.code) &&
         native && /\bval\s+assistantQuestions\s*:\s*QuestionStore\b/.test(native.code) &&
         /\bTaskAnswerDelivery\s*\(\s*assistantQuestions\s*,/.test(native.code);
@@ -155,16 +156,15 @@ export function inspectModuleLayout(root) {
     fail('ML05', 'data must remain a single existing Gradle module');
   for (const file of walk(root, 'data')) if (/\/build\.gradle(?:\.kts)?$/.test(file) && !['data/build.gradle.kts', 'data/build.gradle'].includes(file))
     fail('ML05', 'this migration must not introduce a data child Gradle module: ' + file);
-  for (const rootName of ['storage', 'files', 'sync']) if (!rows.some(row => row.relative.startsWith('data/' + rootName + '/src/')))
-    fail('ML05', 'data/' + rootName + '/src must retain real production source');
+  for (const rootName of ['storage', 'files', 'sync']) if (!rows.some(row => row.relative.startsWith('data/src/' + rootName + '/')))
+    fail('ML05', 'data/src/' + rootName + ' must retain real production source');
 
-  const runtimeChatRows = rows.filter(row => row.relative.startsWith('runtime/chat/src/'));
   const accumulators = rows.filter(row => row.names.includes('ToolCallAccumulator'));
   if (accumulators.length !== 1 || !accumulators[0].relative.startsWith('runtime/lifecycle/src/'))
     fail('ML06', 'ToolCallAccumulator must have one owner in runtime/lifecycle/src');
-  for (const symbol of runtimeChatSymbols) {
-    if (!runtimeChatRows.some(row => row.names.includes(symbol)))
-      fail('ML06', symbol + ' must be owned by runtime/chat/src');
+  for (const [symbol, owner] of Object.entries(runtimeOwners)) {
+    if (!rows.some(row => row.relative.startsWith(owner) && row.names.includes(symbol)))
+      fail('ML06', symbol + ' must be owned by ' + owner.slice(0, -1));
     for (const other of rows.filter(row => row.relative.startsWith(chatRoot) || row.relative.startsWith('app/assembly/src/')))
       if (other.names.includes(symbol)) fail('ML06', symbol + ' has a second owner: ' + other.relative);
   }
@@ -228,11 +228,11 @@ test('MODULE-LAYOUT controls: unused delivery marker and retained Desktop queue 
 });
 test('MODULE-LAYOUT controls: card imports, wildcard imports, old same-package symbols and qualified calls are rejected', t => {
   for (const source of [
-    'import com.mindtravel.reduction.runtime.chat.model.ChatGateway as Model\nclass PdfTranslation(val model: Model) { fun run() = Unit }',
-    'import com.mindtravel.reduction.runtime.chat.model.*\nclass PdfTranslation { fun run() = ChatRequest("x") }',
-    'class PdfTranslation { fun run() = com.mindtravel.reduction.runtime.chat.model.ChatRequest("x") }',
+    'import com.mindtravel.reduction.runtime.model.ChatGateway as Model\nclass PdfTranslation(val model: Model) { fun run() = Unit }',
+    'import com.mindtravel.reduction.runtime.model.*\nclass PdfTranslation { fun run() = ChatRequest("x") }',
+    'class PdfTranslation { fun run() = com.mindtravel.reduction.runtime.model.ChatRequest("x") }',
   ]) fails(t, 'ML03', (_root, put) => put('plugin/standard/cards/src/model/PdfTranslation.kt', 'package com.mindtravel.reduction.plugin.standard.cards.model\n' + source));
-  fails(t, 'ML03', (_root, put) => put('plugin/standard/cards/src/model/PdfTranslation.kt', 'package com.mindtravel.reduction.runtime.chat.model\nclass PdfTranslation { fun run() = ChatRequest("x") }'));
+  fails(t, 'ML03', (_root, put) => put('plugin/standard/cards/src/model/PdfTranslation.kt', 'package com.mindtravel.reduction.runtime.model\nclass PdfTranslation { fun run() = ChatRequest("x") }'));
 });
 test('MODULE-LAYOUT controls: reply import aliases, star imports, qualified calls and interpolation cannot hide effects', t => {
   for (const body of [
