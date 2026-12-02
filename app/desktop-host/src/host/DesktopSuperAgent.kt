@@ -88,7 +88,6 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
 import com.mindtravel.reduction.plugin.harness.superagent.core.key
 import com.mindtravel.reduction.plugin.harness.superagent.core.liveTicket
 import com.mindtravel.reduction.plugin.harness.superagent.core.threadKey
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.ticketOfSession
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.Health
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.TextLimits
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.AllowedSender

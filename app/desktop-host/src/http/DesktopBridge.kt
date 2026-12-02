@@ -19,9 +19,6 @@ import com.mindtravel.reduction.plugin.standard.cards.export.ArticleBuilder
 import com.mindtravel.reduction.plugin.standard.tasks.MemoView
 import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
 import com.mindtravel.reduction.plugin.harness.legacy.core.ActivityTarget
-import com.mindtravel.reduction.plugin.harness.legacy.core.AgentActivity
-import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRuns
-import com.mindtravel.reduction.plugin.harness.legacy.core.AgentWorkflow
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.plugin.standard.voice.SpeechController
 import com.sun.net.httpserver.HttpExchange

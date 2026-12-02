@@ -38,7 +38,7 @@ dependencies {
     implementation(project(":plugin:tool:workspace"))
     implementation(project(":app:superagent"))
     implementation(project(":plugin:tool:search"))
-    implementation(project(":plugin:tool:article"))
+    runtimeOnly(project(":plugin:tool:article"))
     runtimeOnly(project(":plugin:tool:calculator"))
     runtimeOnly(project(":plugin:tool:github"))
     runtimeOnly(project(":plugin:tool:zhihu"))
