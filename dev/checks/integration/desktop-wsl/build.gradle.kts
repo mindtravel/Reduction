@@ -18,6 +18,7 @@ dependencies {
     testImplementation(project(":runtime:api"))
     testImplementation(project(":runtime:loading"))
     testImplementation(project(":plugin:tool:workspace"))
+    testImplementation(project(":plugin:tool:github"))
     testImplementation("org.json:json:20240303")
     testRuntimeOnly(project(":platform:wsl"))
 }

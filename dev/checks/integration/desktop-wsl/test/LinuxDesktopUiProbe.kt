@@ -4,7 +4,7 @@ import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 
 import com.mindtravel.reduction.plugin.standard.cards.testCards
 import com.mindtravel.reduction.app.desktophost.capture.CaptureWindowTool
-import com.mindtravel.reduction.app.desktophost.integrations.GitHubTool
+import com.mindtravel.reduction.plugin.tool.github.GitHubTool
 import com.mindtravel.reduction.app.desktophost.host.WorkspaceFolderPicker
 import com.mindtravel.reduction.app.desktophost.host.copyCardExport
 
