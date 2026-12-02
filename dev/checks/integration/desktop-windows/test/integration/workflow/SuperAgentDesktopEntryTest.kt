@@ -48,7 +48,7 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.desktopPub
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 
-import com.mindtravel.reduction.app.superagent.SuperAgentConversationDelivery
+import com.mindtravel.reduction.plugin.harness.superagent.desktop.SuperAgentConversationDelivery
 import com.mindtravel.reduction.app.desktophost.superagent.SuperAgentWorkspaceCommands
 
 import com.mindtravel.reduction.runtime.api.CancelSignal

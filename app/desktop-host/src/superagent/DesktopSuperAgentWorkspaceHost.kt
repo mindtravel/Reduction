@@ -10,9 +10,9 @@ import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.platform.executionFile
 import com.mindtravel.reduction.runtime.platform.shellPath
 
-import com.mindtravel.reduction.app.superagent.BoundWorkspaceHost
-import com.mindtravel.reduction.app.superagent.WorkspaceRoleModels
-import com.mindtravel.reduction.app.superagent.DesktopWorkspaceBinding
+import com.mindtravel.reduction.plugin.harness.superagent.desktop.BoundWorkspaceHost
+import com.mindtravel.reduction.plugin.harness.superagent.desktop.WorkspaceRoleModels
+import com.mindtravel.reduction.plugin.harness.superagent.desktop.DesktopWorkspaceBinding
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.config.AppSettings

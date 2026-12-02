@@ -5,7 +5,7 @@ import {authoredJvmFiles, isTestSourcePath, kotlinCode} from './module-inventory
 const portable = name => name.split(path.sep).join('/');
 
 export function implementationSide(project) {
-  if (project === ':app:superagent' || project.startsWith(':plugin:harness:')) return 'agent';
+  if (project.startsWith(':plugin:harness:')) return 'agent';
   if (project.startsWith(':plugin:tool:') || project === ':plugin:standard:cards:tools') return 'tool';
   return null;
 }

@@ -1,7 +1,7 @@
 /* Native panel transport and views for pinned SuperAgent app/http.ts and views/settings.ts.
  * Settings/Prompts remain owned by the existing runtime services. Upstream MIT license is bundled.
  */
-package com.mindtravel.reduction.app.superagent
+package com.mindtravel.reduction.plugin.harness.superagent.desktop
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.PromptConflict

@@ -39,7 +39,7 @@ dependencies {
     implementation(project(":plugin:model:chatgpt-dot"))
     implementation(project(":plugin:standard:ui"))
     implementation(project(":plugin:tool:workspace"))
-    implementation(project(":app:superagent"))
+    implementation(project(":plugin:harness:superagent:desktop"))
     implementation(project(":plugin:tool:search"))
     runtimeOnly(project(":plugin:tool:article"))
     runtimeOnly(project(":plugin:tool:calculator"))

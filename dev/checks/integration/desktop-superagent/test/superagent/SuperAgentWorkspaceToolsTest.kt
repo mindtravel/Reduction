@@ -63,7 +63,12 @@ class SuperAgentWorkspaceToolsTest {
         val tools = SuperAgentWorkspaceTools(factory.create(ToolBinding(
             project = "personal", workspace = requireNotNull(WorkspaceAccess.read("personal", settings, DesktopRuntime.company::localPath)),
             executionDirectory = execution, stateDirectory = toolState, materials = ToolMaterials(File(state, "objects"), JSONObject()),
-            signal = cancellation, grants = { grant }, checkActive = {}, authorize = { _, _ -> },
+            signal = cancellation, grants = { grant },
+            // As in production, the caller refuses once the workspace is no longer bound or the run was cancelled.
+            checkActive = {
+                cancellation.ensureActive()
+                checkNotNull(WorkspaceAccess.read("personal", settings, DesktopRuntime.company::localPath)) { "Workspace binding changed" }
+            }, authorize = { _, _ -> },
             nestedExecutionId = { parent, ordinal -> key("nested-card", parent.executionId, ordinal.toString()) },
             operationId = { invocation, _ -> key("superagent-card-operation", invocation.executionId) },
             freezeCard = { id, card ->

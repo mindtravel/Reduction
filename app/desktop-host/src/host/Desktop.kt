@@ -39,7 +39,7 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardTool
 import com.mindtravel.reduction.plugin.standard.cards.history.CardVersionStore
 
-import com.mindtravel.reduction.app.superagent.SuperAgentConversationDelivery
+import com.mindtravel.reduction.plugin.harness.superagent.desktop.SuperAgentConversationDelivery
 
 import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefNotificationTarget
 import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.PersonalMaterials

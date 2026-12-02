@@ -7,7 +7,7 @@ import com.mindtravel.reduction.runtime.tool.ToolInvocation
 import com.mindtravel.reduction.runtime.tool.ToolCardSnapshot
 import com.mindtravel.reduction.runtime.tool.ToolMaterials
 
-import com.mindtravel.reduction.app.superagent.DesktopWorkspaceBinding
+import com.mindtravel.reduction.plugin.harness.superagent.desktop.DesktopWorkspaceBinding
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant

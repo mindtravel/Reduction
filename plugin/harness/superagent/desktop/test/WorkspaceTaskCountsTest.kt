@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.superagent
+package com.mindtravel.reduction.plugin.harness.superagent.desktop
 
 
 

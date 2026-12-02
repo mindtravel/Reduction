@@ -270,8 +270,8 @@ test('forbidden implementation references in bytecode fail even with an empty de
   for(const [id,directory,platformId,platformDirectory] of [
     [':data','data',':platform:windows','platform/windows'],
     [':plugin:standard:cards','plugin/standard/cards',':platform:android','platform/android'],
-    [':app:superagent','app/superagent',':plugin:tool:search','plugin/tool/search'],
-    [':plugin:standard:cards:tools','plugin/standard/cards/tools',':app:superagent','app/superagent'],
+    [':plugin:harness:superagent:desktop','plugin/harness/superagent/desktop',':plugin:tool:search','plugin/tool/search'],
+    [':plugin:standard:cards:tools','plugin/standard/cards/tools',':plugin:harness:superagent:desktop','plugin/harness/superagent/desktop'],
     [':plugin:tool:workspace','plugin/tool/workspace',':plugin:standard:cards:tools','plugin/standard/cards/tools'],
   ]) {
     await t.test(id+' references '+platformId,child=>{
@@ -315,8 +315,8 @@ for (const [owner, dependency] of [
   [':plugin:tool:workspace', ':plugin:standard:settings'],
   [':plugin:harness:superagent:host', ':plugin:standard:agent-company'],
   [':plugin:harness:legacy:host', ':plugin:tool:calculator'],
-  [':app:superagent', ':plugin:harness:legacy:host'],
-  [':app:superagent', ':plugin:model:support'],
+  [':plugin:harness:superagent:desktop', ':plugin:harness:legacy:host'],
+  [':plugin:harness:superagent:desktop', ':plugin:model:support'],
   [':app:workspace-tools', ':plugin:harness:legacy:node'],
   [':platform:desktop-common', ':app:assembly'],
   [':platform:desktop-common', ':data'],

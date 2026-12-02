@@ -4,7 +4,7 @@ import com.mindtravel.reduction.runtime.loading.tool.CardSnapshot
 import com.mindtravel.reduction.runtime.tool.ToolCardSnapshot
 import com.mindtravel.reduction.plugin.harness.shared.WorkspaceCardExchange
 
-import com.mindtravel.reduction.app.superagent.DesktopWorkspaceBinding
+import com.mindtravel.reduction.plugin.harness.superagent.desktop.DesktopWorkspaceBinding
 
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
 import com.mindtravel.reduction.runtime.api.model.ChatImage

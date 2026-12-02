@@ -199,6 +199,11 @@ class PhoneTaskAuthorityTest {
                     else -> error("Unexpected legacy task: $action")
                 }
             },if(!hasControl)null else PhoneTaskControlDesktop.Control {action,args,authority->
+                // As on the desktop, an answer keeps its own validation and runs under the current authorization.
+                if(action=="answer") return@Control authority.withCurrent {
+                    views++
+                    personal.transaction {require(args.getString("version")=="question-version"&&args.getString("note")=="host-validated");setMeta("answer",args.toString());JSONObject().put("ok",true)}
+                }
                 require(args.getString("project")=="lab"&&args.getString("scope")==binding)
                 val core=if(binding=="mount-one")selected else replacement
                 CompletableFuture.supplyAsync({

@@ -25,7 +25,7 @@ dependencies {
     testImplementation(project(":runtime:platform"))
     testImplementation(project(":logging:runtime-adapter"))
     testImplementation(project(":app:desktop-host"))
-    testImplementation(project(":app:superagent"))
+    testImplementation(project(":plugin:harness:superagent:desktop"))
     testImplementation(project(":data"))
     testImplementation(project(":logging:audit"))
     testImplementation(project(":logging:diagnostics"))
@@ -60,6 +60,7 @@ val desktopHostEvidence = layout.buildDirectory.dir("reports/superagent-desktop-
 val conversationDeliveryEvidence = layout.buildDirectory.dir("reports/superagent-conversation-delivery")
 val workspaceCommandsEvidence = layout.buildDirectory.dir("reports/workspace-commands")
 val shellExitEvidence = layout.buildDirectory.dir("reports/superagent-shell-exit")
+val superagentManagementEvidence = layout.buildDirectory.dir("reports/superagent-management")
 val desktopIntegrationTest = tasks.named<Test>("test") {
     inputs.property("desktopTestOs", desktopOs)
     val deviceState = File(temporaryDir, "device")
@@ -117,3 +118,18 @@ val verifyShellExit by tasks.registering(Exec::class) {
     )
 }
 tasks.named("check") { dependsOn(verifyConversationDelivery, verifyFrozenMaterials, verifyShellExit) }
+
+// Workspace management is checked against the real SQLite store, so it runs here with :data.
+desktopIntegrationTest.configure {
+    systemProperty("superagentManagementEvidence", superagentManagementEvidence.get().asFile.absolutePath)
+    outputs.dir(superagentManagementEvidence)
+    doFirst { delete(superagentManagementEvidence) }
+}
+val verifyWorkspaceManagement by tasks.registering(Exec::class) {
+    group = "verification"
+    dependsOn(desktopIntegrationTest)
+    workingDir(rootProject.projectDir)
+    commandLine("node", "dev/checks/plugin/harness/superagent/verify-workspace-management.mjs",
+        superagentManagementEvidence.get().asFile, layout.buildDirectory.file("reports/superagent-management-verified.json").get().asFile)
+}
+tasks.check { dependsOn(verifyWorkspaceManagement) }

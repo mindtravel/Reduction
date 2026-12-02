@@ -39,8 +39,8 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceSourcePages
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
 
-import com.mindtravel.reduction.app.superagent.DesktopWorkspaceBinding
-import com.mindtravel.reduction.app.superagent.DesktopWorkspaces
+import com.mindtravel.reduction.plugin.harness.superagent.desktop.DesktopWorkspaceBinding
+import com.mindtravel.reduction.plugin.harness.superagent.desktop.DesktopWorkspaces
 import com.mindtravel.reduction.app.desktophost.superagent.DesktopSuperAgentWorkspaceHost
 import com.mindtravel.reduction.app.desktophost.superagent.WorkspaceCommandRequest
 

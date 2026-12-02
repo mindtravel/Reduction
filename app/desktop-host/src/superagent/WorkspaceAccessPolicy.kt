@@ -2,7 +2,7 @@ package com.mindtravel.reduction.app.desktophost.superagent
 
 import com.mindtravel.reduction.runtime.workspace.WorkspaceRepository
 
-import com.mindtravel.reduction.app.superagent.DesktopWorkspaceBinding
+import com.mindtravel.reduction.plugin.harness.superagent.desktop.DesktopWorkspaceBinding
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.data.storage.library.PersonalStore

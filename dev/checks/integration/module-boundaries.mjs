@@ -30,9 +30,9 @@ function forbiddenProject(from, to) {
     return !runtime && to !== family && !to.startsWith(family + ':') && to !== ':plugin:harness:shared';
   }
   if (from.startsWith(':plugin:standard:')) return /^:(?:plugin:harness|app):/.test(to);
-  if (from === ':app:superagent' &&
+  if (from === ':plugin:harness:superagent:desktop' &&
       [':plugin:tool:workspace', ':plugin:standard:chat', ':plugin:model:support'].includes(to)) return true;
-  return to.startsWith(':plugin:harness:legacy:') && (from === ':app:superagent' || from === ':app:workspace-tools');
+  return to.startsWith(':plugin:harness:legacy:') && (from === ':plugin:harness:superagent:desktop' || from === ':app:workspace-tools');
 }
 export function forbiddenDependencyEdges(report) {
   const edges = [];

@@ -13,7 +13,7 @@ import org.gradle.api.artifacts.ProjectDependency
 val baselineOnly = providers.gradleProperty("nativeTestScope").orNull == "baseline"
 val baselineTestProjects = listOf(project, project(":platform:windows"), project(":app:desktop-host"))
 val desktopTestProjects = if (baselineOnly) baselineTestProjects else baselineTestProjects +
-    listOf(project(":platform:desktop-common"), project(":app:superagent"), project(":dev:checks:integration:desktop-superagent"))
+    listOf(project(":platform:desktop-common"), project(":plugin:harness:superagent:desktop"), project(":dev:checks:integration:desktop-superagent"))
 desktopTestProjects.filter { it != project }.forEach { evaluationDependsOn(it.path) }
 val caseOwners = desktopTestProjects.filter { owner ->
     !owner.extensions.getByType<SourceSetContainer>().getByName("test").allSource.isEmpty

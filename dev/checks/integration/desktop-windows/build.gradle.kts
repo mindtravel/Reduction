@@ -35,7 +35,7 @@ dependencies {
     testImplementation(project(":plugin:model:chatgpt-dot"))
     testImplementation(project(":plugin:standard:ui"))
     testImplementation(project(":plugin:tool:workspace"))
-    testImplementation(project(":app:superagent"))
+    testImplementation(project(":plugin:harness:superagent:desktop"))
     testImplementation(project(":plugin:tool:search"))
     testImplementation(project(":plugin:tool:github"))
     testImplementation(project(":plugin:tool:zhihu"))

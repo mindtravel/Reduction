@@ -25,7 +25,7 @@ plugins {
 tasks.register("verifyDaily") {
     group = "verification"
     description = "Run the SuperAgent suites and package the desktop and Android debug builds."
-    dependsOn(":plugin:harness:superagent:core:test", ":plugin:harness:superagent:runtime:test", ":app:superagent:test",
+    dependsOn(":plugin:harness:superagent:core:test", ":plugin:harness:superagent:runtime:test", ":plugin:harness:superagent:desktop:test",
         ":dev:checks:integration:superagent-runtime:test", ":platform:windows:installDist", ":platform:android:assembleDebug")
 }
 
@@ -42,7 +42,7 @@ tasks.register("verifyRelease") {
         ":dev:checks:integration:desktop-superagent:verifyConversationDelivery",
         ":dev:checks:integration:desktop-superagent:verifyFrozenMaterials",
         ":dev:checks:integration:desktop-superagent:verifyShellExit",
-        ":app:superagent:verifyWorkspaceManagement")
+        ":dev:checks:integration:desktop-superagent:verifyWorkspaceManagement")
 }
 gradle.projectsEvaluated {
     tasks.named("verifyRelease") {
@@ -150,7 +150,7 @@ val writeAgentToolGraph by tasks.registering {
             (component as? ProjectComponentIdentifier)?.projectPath ?: component.displayName
         val rows = subprojects.filter { module ->
             module.path.startsWith(":plugin:harness:") || module.path.startsWith(":plugin:tool:") ||
-                module.path in setOf(":plugin:standard:cards:tools", ":app:superagent", ":runtime:tool")
+                module.path in setOf(":plugin:standard:cards:tools", ":runtime:tool")
         }.flatMap { module ->
             module.configurations.filter { it.isCanBeResolved && it.name in setOf("compileClasspath", "runtimeClasspath") }
                 .map { configuration ->

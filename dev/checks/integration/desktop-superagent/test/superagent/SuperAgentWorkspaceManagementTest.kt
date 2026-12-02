@@ -1,4 +1,6 @@
-package com.mindtravel.reduction.app.superagent
+package com.mindtravel.reduction.checks.desktopsuperagent.superagent
+
+import com.mindtravel.reduction.plugin.harness.superagent.desktop.*
 
 import com.mindtravel.reduction.runtime.api.storage.SqlSession
 import com.mindtravel.reduction.runtime.api.storage.SqlValue
