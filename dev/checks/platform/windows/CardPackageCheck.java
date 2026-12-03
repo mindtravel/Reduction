@@ -302,6 +302,10 @@ public class CardPackageCheck {
         var work = Files.createTempDirectory("Reduction CARD ");
         try {
             verifyPackage(work, report, repetitions);
+        } catch (Exception error) {
+            // PowerShell keeps only the first stderr line; print the whole trace on stdout for the log.
+            error.printStackTrace(System.out);
+            throw error;
         } finally {
             removeScratch(work);
         }
