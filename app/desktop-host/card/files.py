@@ -29,7 +29,7 @@ def export_routes():
     if root.name in ("app", "device", "platform"):
         root = root.parent
     catalog = root / ("plugin/standard/cards/format/resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json"
-                      if source_layout else "shared/card/src/main/resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json")
+                      if source_layout else "card/export-routes.json")
     rows = json.loads(catalog.read_text(encoding="utf-8"))["formats"]
     return {row["id"]: row for row in rows if "windows" in row["hosts"]}
 

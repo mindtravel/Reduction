@@ -343,6 +343,8 @@ CARD_FILES = (
     "render/export.mjs", "render/modules.json",
 )
 EXPORT_ROUTES = "shared/card/src/main/resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json"
+# Installed bundles keep a short path; Windows paths must stay under MAX_PATH.
+EXPORT_ROUTES_BUNDLE = "card/export-routes.json"
 RENDER_INPUTS = ("package.json", "package-lock.json", "bundle.cjs")
 PRIVACY_ASSETS = (
     "plugins/card/privacy-cli.mjs", "plugins/card/privacy.js", "plugins/card/privacy-parser.js",
@@ -502,7 +504,7 @@ def stage_build_inputs(bundle, jar, source):
         card_source = "platform/desktop-common/card"
     targets = {
         # Installed CARD workers retain their stable internal runtime layout.
-        layout.export_routes: bundle / "card-runtime" / EXPORT_ROUTES,
+        layout.export_routes: bundle / "card-runtime" / EXPORT_ROUTES_BUNDLE,
         **{f"{layout.windows}/{name}": bundle / name for name in SHELL_FILES},
         layout.windows + "/install-package.ps1": bundle.parent / "install-package.ps1",
         **{f"{card_source}/{name}": bundle / "card-runtime/desktop/card" / name for name in CARD_FILES},

@@ -151,7 +151,7 @@ class WindowsBuildContract(unittest.TestCase):
             write_jar(config_data)
             with patch.object(windows, "REPO", checkout), ZipFile(jar_file) as jar:
                 windows.stage_build_inputs(bundle, jar, renderer)
-                self.assertEqual((bundle / "card-runtime" / windows.EXPORT_ROUTES).read_bytes(), windows.EXPORT_ROUTES.encode())
+                self.assertEqual((bundle / "card-runtime" / windows.EXPORT_ROUTES_BUNDLE).read_bytes(), windows.EXPORT_ROUTES.encode())
                 worker = "device/windows/card/files.py"
                 (checkout / worker).write_bytes(b"new version of worker")
                 self.assertEqual((bundle / "card-runtime/desktop/card/files.py").read_bytes(), worker.encode())

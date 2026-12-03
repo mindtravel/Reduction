@@ -13,7 +13,7 @@ const sourceLayout = path.basename(programRoot) === 'app';
 const root = path.resolve(programRoot, ['app','device','platform'].includes(path.basename(programRoot)) ? '..' : '.');
 const catalogPath = sourceLayout
   ? 'plugin/standard/cards/format/resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json'
-  : 'shared/card/src/main/resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json';
+  : 'card/export-routes.json';
 const catalog = JSON.parse(await readFile(path.join(root, catalogPath), 'utf8'));
 const route = catalog.formats.find(item => item.id === task.format && item.hosts.includes('windows'));
 if (route?.pipeline !== 'visual' || Object.hasOwn(task,'pipeline') && task.pipeline !== route.pipeline ||
