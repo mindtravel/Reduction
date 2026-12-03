@@ -34,6 +34,8 @@ ROOT_FILES = {
     "build.gradle.kts", "settings.gradle.kts", "gradle.properties", "dev/release/version.properties",
     "gradlew", "gradlew.bat",
     "docs/plugin/standard/tasks/question-inbox.md", "docs/platform/windows/pet-reply.md",
+    # Read by behaviour checks that build against the frozen source.
+    "docs/plugin/standard/cards/card-directory.md", "docs/overview/mermaid.min.js",
     "docs/plugin/standard/settings/shared-model-settings.md",
     "docs/data/sync/model-settings.md",
     "docs/plugin/harness/harness-loop-contract.md", "docs/overview/agent-workflow.md",
@@ -128,10 +130,6 @@ def selected(name):
             or p.name.lower().endswith(("-wal", "-shm", "-journal"))):
         return False
     if name in ROOT_FILES or name in LEGACY_ROOT_FILES or name in MODEL_INPUTS or workflow:
-        return True
-    # Live documentation is source: behaviour tests read its state machines. The
-    # archive stays out of the frozen source.
-    if p.parts[0] == "docs" and p.parts[1:2] != ("archive",) and p.suffix in {".md", ".js"}:
         return True
     if p.parent == PurePosixPath("plugin/core") and p.name.endswith(".gradle.kts"):
         return True
