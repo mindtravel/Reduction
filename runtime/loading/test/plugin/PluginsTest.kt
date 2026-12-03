@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
+import org.json.JSONArray
 import org.junit.Test
 
 class PluginsTest {
@@ -46,5 +47,45 @@ class PluginsTest {
 
     @Test fun discoveryFindsNothingOnAClasspathWithoutRegistrations() {
         assertEquals(emptyList<Plugin>(), Plugins.discover(ClassLoader.getPlatformClassLoader()).all)
+    }
+
+    @Test fun metadataReportsWhatTheHostNeedsBeforeUse() {
+        val plugin = object : ToolPlugin {
+            override val id = "search"
+            override val capabilities = setOf("web-search")
+            override val tools = listOf("web_search")
+            override val defaultEnabled = false
+            override val exclusiveGroup = "network"
+            override fun tools(context: PluginContext): List<ChatTool> = emptyList()
+        }
+        assertEquals(PluginMetadata("search", PluginKind.TOOL, setOf("web-search"),
+            listOf("web_search"), false, "network"), plugin.metadata())
+    }
+
+    @Test fun theHostCreatesAPluginByKindAndIdForItsContract() {
+        val tools = Tools("search")
+        val host = PluginHost(Plugins(listOf(tools)), ClassLoader.getPlatformClassLoader())
+        val context = PluginContext(CancelSignal())
+        assertSame(tools, host.create(PluginKind.TOOL, "search", context))
+        assertSame(tools, host.create(PluginKind.TOOL, "search", context, ToolPlugin::class.java))
+        assertThrows(PluginUnavailable::class.java) { host.create(PluginKind.TOOL, "missing", context) }
+    }
+
+    @Test fun aHostWithoutAPackagedCatalogueAssemblesOneFromPluginMetadata() {
+        val plugin = object : ToolPlugin {
+            override val id = "search"
+            override val capabilities = setOf("web-search")
+            override val tools = listOf("web_search")
+            override val exclusiveGroup = "network"
+            override fun tools(context: PluginContext): List<ChatTool> = emptyList()
+        }
+        val host = PluginHost(Plugins(listOf(plugin)), ClassLoader.getPlatformClassLoader())
+        val rows = JSONArray(host.catalog("tool")!!)
+        val row = (0 until rows.length()).map(rows::getJSONObject).single { it.getString("id") == "search" }
+        assertEquals("search", row.getString("id"))
+        assertEquals("tool", row.getString("kind"))
+        assertEquals(listOf("web_search"), row.getJSONArray("tools").let { array -> (0 until array.length()).map(array::getString) })
+        assertEquals(true, row.getBoolean("default"))
+        assertEquals("network", row.getString("exclusiveGroup"))
     }
 }

@@ -4,19 +4,18 @@ import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
 import com.mindtravel.reduction.runtime.api.model.ModelStreamingTransport
 import com.mindtravel.reduction.runtime.api.model.ModelTransport
 import com.mindtravel.reduction.runtime.api.model.SearchGateway
-import com.mindtravel.reduction.runtime.loading.plugin.Plugin
+import com.mindtravel.reduction.runtime.loading.plugin.ModelPlugin as PluginModelContract
 import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
-import com.mindtravel.reduction.runtime.loading.plugin.PluginKind
 
 /**
  * One model vendor: `plugin/model/<id>`. It names the catalogue providers it serves and opens
  * their sessions; the wire protocols it speaks are shared code in `plugin/model/support`.
  */
-interface ModelPlugin : Plugin {
-    override val kind: PluginKind get() = PluginKind.MODEL
-
+interface ModelPlugin : PluginModelContract {
     /** Provider ids from the model catalogue that this vendor serves. */
     val providers: Set<String>
+
+    override val capabilities: Set<String> get() = providers
 
     /** Catalogue adapters this vendor also serves for installed providers that have no plugin of their own. */
     val adapters: Set<String> get() = emptySet()

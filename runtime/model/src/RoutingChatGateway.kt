@@ -2,7 +2,7 @@ package com.mindtravel.reduction.runtime.model
 
 import com.mindtravel.reduction.runtime.http.DeepSeekHttp
 import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
-import com.mindtravel.reduction.runtime.loading.plugin.Plugins
+import com.mindtravel.reduction.runtime.loading.plugin.PluginHost
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.ModelContinuation
 import com.mindtravel.reduction.runtime.api.model.ModelInput
@@ -84,7 +84,7 @@ class RoutingChatGateway(gateways: Map<String, ChatGateway>) : ModelSessionGatew
             sendToCodex: ModelTransport? = null,
             streamDot: ModelStreamingTransport? = null,
             sendToDot: ModelTransport? = null,
-        ) = installed(Plugins.discover(RoutingChatGateway::class.java.classLoader).of(ModelPlugin::class.java),
+        ) = installed(PluginHost.of(RoutingChatGateway::class.java.classLoader).all(ModelPlugin::class.java),
             ModelTransports(sendToCodex, streamDot, sendToDot), http)
     }
 }

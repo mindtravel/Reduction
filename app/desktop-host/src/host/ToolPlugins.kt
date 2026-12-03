@@ -18,8 +18,10 @@ import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
 import com.mindtravel.reduction.runtime.permissions.WorkflowRole
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
-import com.mindtravel.reduction.runtime.loading.tool.ChatToolProvider
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.loading.plugin.DevicePlugin
+import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
+import com.mindtravel.reduction.runtime.loading.tool.ToolEndpointSource
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.plugin.tool.support.writePrivateText
 import com.mindtravel.reduction.plugin.skill.PromptPack
@@ -27,7 +29,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
-import java.util.ServiceLoader
 
 /** Install-wide tool switches and selections for exclusive plugin groups. */
 internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint =
@@ -117,8 +118,8 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
 
     fun nativeTools(): List<ChatTool> {
         return providers.values.filter { plugins[it.id]?.optBoolean("classpathProvider") == true }.flatMap { provider ->
-            val tools = if (provider.id == "mika-phone" && provider is com.mindtravel.reduction.runtime.loading.tool.EndpointToolProvider)
-                provider.toolsWithEndpoint(readMikaEndpoint) else provider.tools()
+            val context = PluginContext(CancelSignal(), mapOf(ToolEndpointSource::class.java to ToolEndpointSource(readMikaEndpoint)))
+            val tools = provider.tools(context)
             val declared = plugins.getValue(provider.id).getJSONArray("tools")
             require(tools.map { it.spec.name }.sorted() == (0 until declared.length()).map(declared::getString).sorted()) {
                 "插件工具声明与目录不一致：" + provider.id
@@ -232,17 +233,15 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
 
         private fun installed(id: String) = !plugins.getValue(id).optBoolean("classpathProvider") || id in providers
         private val providers by lazy {
-            buildMap {
-                for (provider in ServiceLoader.load(ChatToolProvider::class.java, ToolPlugins::class.java.classLoader)) {
-                    require(put(provider.id, provider) == null) { "重复的工具提供方：" + provider.id }
-                }
-            }
+            pluginHost.all(DevicePlugin::class.java).filter { it.tools.isNotEmpty() }.associateBy { it.id }
         }
         private val plugins by lazy {
             buildMap {
                 for (kind in listOf("tool", "device", "skill", "privacy", "harness")) {
-                    val catalog = JSONArray(checkNotNull(ToolPlugins::class.java.getResourceAsStream("/plugins/$kind-catalog.json"))
-                        .bufferedReader(Charsets.UTF_8).use { it.readText() })
+                    val text = pluginHost.catalog(kind) ?: checkNotNull(
+                        ToolPlugins::class.java.getResourceAsStream("/plugins/$kind-catalog.json"))
+                        .bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    val catalog = JSONArray(text)
                     for (item in catalog.objects()) {
                         val id = item.getString("id")
                         require(put(id, item.put("kind",kind).put("tools",item.optJSONArray("tools") ?: JSONArray())) == null) {

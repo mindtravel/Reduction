@@ -14,13 +14,7 @@ import java.util.concurrent.TimeUnit
 
 /** The official CLI handles USB device selection, authentication, temporary forwards and redaction. */
 class MikaPhoneTools(private val readEndpoint: () -> com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint =
-    { com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint("", "") }) : com.mindtravel.reduction.runtime.loading.tool.EndpointToolProvider {
-    override fun toolsWithEndpoint(readEndpoint: () -> com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint) =
-        MikaPhoneTools(readEndpoint).tools()
-
-    override val id = "mika-phone"
-    override fun repeatable(tool: String) = tool == "mika_phone_status"
-
+    { com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint("", "") }) {
     // Each CLI can wait for its stdin while another invocation is draining stdout.
     private val pipes = Executors.newCachedThreadPool { Thread(it, "mika-cli-io").apply { isDaemon = true } }
     private val taskId = ToolParam("task_id", "提交任务时返回的 task_id")
@@ -28,7 +22,7 @@ class MikaPhoneTools(private val readEndpoint: () -> com.mindtravel.reduction.ru
 
     private data class Command(val args: List<String>, val input: String? = null, val id: String? = null)
 
-    override fun tools(): List<ChatTool> = listOf(
+    fun tools(): List<ChatTool> = listOf(
         tool(ToolSpec("mika_phone_task", "让已配对的 Android 手机上的 Mika 操作应用。提交后按 task_id 查询和核对结果。", listOf(
             ToolParam("goal", "具体目标和完成条件，最多 4000 字"),
             ToolParam("request_id", "可省略。要在断线后重试时使用该任务独有的重试标识，保持原值。查询请用回执里的 task_id。", false)

@@ -4,7 +4,17 @@ import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 
 /** The kinds a plugin directory can be: `plugin/<kind>/<id>`. */
-enum class PluginKind { HARNESS, MODEL, TOOL, DEVICE, SKIN, STANDARD }
+enum class PluginKind { HARNESS, MODEL, TOOL, DEVICE, SKILL, SKIN, STANDARD }
+
+/** What a plugin says about itself before it is used. The host builds the front-end catalogue from this. */
+data class PluginMetadata(
+    val id: String,
+    val kind: PluginKind,
+    val capabilities: Set<String> = emptySet(),
+    val tools: List<String> = emptyList(),
+    val defaultEnabled: Boolean = true,
+    val exclusiveGroup: String? = null,
+)
 
 /**
  * One installable unit. Its [id] is the directory name under `plugin/<kind>/`, and the host
@@ -16,6 +26,20 @@ enum class PluginKind { HARNESS, MODEL, TOOL, DEVICE, SKIN, STANDARD }
 interface Plugin {
     val id: String
     val kind: PluginKind
+
+    /** Stable names the host checks instead of hard-coding tool or plugin ids. */
+    val capabilities: Set<String> get() = emptySet()
+
+    /** Tools this plugin contributes, declared before a [PluginContext] is available. */
+    val tools: List<String> get() = emptyList()
+
+    /** Whether this plugin is on unless the user turns it off. */
+    val defaultEnabled: Boolean get() = true
+
+    /** Plugins sharing a non-null group are mutually exclusive. */
+    val exclusiveGroup: String? get() = null
+
+    fun metadata(): PluginMetadata = PluginMetadata(id, kind, capabilities, tools, defaultEnabled, exclusiveGroup)
 }
 
 /** What a host hands to a plugin when it asks for its contribution. */
@@ -41,4 +65,39 @@ interface ToolPlugin : Plugin {
 
     /** Tools for one use. Each call returns fresh instances bound to [context]. */
     fun tools(context: PluginContext): List<ChatTool>
+}
+
+/** A model vendor. The full session contract lives in `runtime:model`. */
+interface ModelPlugin : Plugin {
+    override val kind: PluginKind get() = PluginKind.MODEL
+}
+
+/** A device capability. Plugins may contribute model-callable tools through [tools]. */
+interface DevicePlugin : Plugin {
+    override val kind: PluginKind get() = PluginKind.DEVICE
+
+    fun tools(context: PluginContext): List<ChatTool> = emptyList()
+
+    /** Whether repeated calls with the same arguments are safe for [tool]. */
+    fun repeatable(tool: String): Boolean = false
+}
+
+/** A harness contributes a task engine or a side engine. */
+interface HarnessPlugin : Plugin {
+    override val kind: PluginKind get() = PluginKind.HARNESS
+}
+
+/** Prompt and skill data. */
+interface SkillPlugin : Plugin {
+    override val kind: PluginKind get() = PluginKind.SKILL
+}
+
+/** Appearance data. */
+interface SkinPlugin : Plugin {
+    override val kind: PluginKind get() = PluginKind.SKIN
+}
+
+/** A standard component: chat, cards, settings, tasks or voice. */
+interface StandardPlugin : Plugin {
+    override val kind: PluginKind get() = PluginKind.STANDARD
 }

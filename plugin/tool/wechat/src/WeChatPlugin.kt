@@ -9,6 +9,7 @@ import com.mindtravel.reduction.runtime.loading.tool.ProgramCards
 /** Registers the WeChat notification interface with any host that offers saved settings and its program cards. */
 class WeChatPlugin : ToolPlugin {
     override val id = "wechat"
+    override val tools = listOf("wechat")
 
     override fun tools(context: PluginContext): List<ChatTool> {
         val config = context.find(IntegrationConfig::class.java) ?: return emptyList()

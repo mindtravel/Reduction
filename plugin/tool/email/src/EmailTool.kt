@@ -4,6 +4,7 @@ import com.mindtravel.reduction.runtime.api.model.JsonType
 
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ProgramCards
+import com.mindtravel.reduction.runtime.loading.tool.StartupCardWriter
 import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
 import com.mindtravel.reduction.plugin.tool.support.IntegrationHttp
 import com.mindtravel.reduction.plugin.tool.support.flag
@@ -34,7 +35,7 @@ class EmailTool(
     private val config: IntegrationConfig,
     private val cards: ProgramCards,
     private val http: HttpClient? = null
-) : ChatTool {
+) : ChatTool, StartupCardWriter {
 
     override val spec = ToolSpec(
         name = "email",
@@ -238,7 +239,7 @@ class EmailTool(
 
     private fun oneLine(text: String): String = text.replace(Regex("[\\r\\n]+"), " ").trim()
 
-    fun writeStartupCard() = writeCard("未检查（本次启动）")
+    override fun writeStartupCard() = writeCard("未检查（本次启动）")
 
     private fun writeCard(last: String) {
         cards.write(

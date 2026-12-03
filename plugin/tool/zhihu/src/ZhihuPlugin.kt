@@ -9,6 +9,7 @@ import com.mindtravel.reduction.runtime.loading.tool.ProgramCards
 /** Registers the public Zhihu reader with any host that offers saved settings and its program cards. */
 class ZhihuPlugin : ToolPlugin {
     override val id = "zhihu"
+    override val tools = listOf("zhihu")
 
     override fun tools(context: PluginContext): List<ChatTool> {
         val config = context.find(IntegrationConfig::class.java) ?: return emptyList()

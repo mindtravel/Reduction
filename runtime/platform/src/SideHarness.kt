@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.runtime.platform
 
+import com.mindtravel.reduction.runtime.loading.plugin.HarnessPlugin
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
 import java.io.File
@@ -23,7 +24,7 @@ interface SideHarness {
     fun <T> changePermissions(change: () -> T): T
 }
 
-/** Installed side harnesses are discovered on the host classpath via ServiceLoader. */
-fun interface SideHarnessFactory {
+/** An installed side harness, discovered by [com.mindtravel.reduction.runtime.loading.plugin.PluginHost]. */
+interface SideHarnessFactory : HarnessPlugin {
     fun create(context: SideHarnessContext): SideHarness
 }

@@ -1,7 +1,5 @@
 package com.mindtravel.reduction.runtime.loading.plugin
 
-import java.util.ServiceLoader
-
 /** The plugins present on a host's classpath, discovered once and addressed by kind and id. */
 class Plugins(installed: Iterable<Plugin>) {
     private val byKey: Map<Pair<PluginKind, String>, Plugin>
@@ -27,7 +25,7 @@ class Plugins(installed: Iterable<Plugin>) {
     companion object {
         private val ID = Regex("[a-z][a-z0-9_-]{0,63}")
 
-        /** Every plugin registered under META-INF/services on [loader]'s classpath. */
-        fun discover(loader: ClassLoader): Plugins = Plugins(ServiceLoader.load(Plugin::class.java, loader))
+        /** Kept for callers that already hold a loader; discovery itself belongs to [PluginHost]. */
+        fun discover(loader: ClassLoader): Plugins = PluginHost.of(loader).plugins
     }
 }

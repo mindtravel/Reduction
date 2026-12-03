@@ -258,7 +258,8 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
     )
     private val cardSources = CardSources(File(configDir, "card-sources.json"))
     /** Optional harnesses on the classpath. The host knows them only through the SideHarness contract. */
-    private val sideHarnesses = java.util.ServiceLoader.load(com.mindtravel.reduction.runtime.platform.SideHarnessFactory::class.java, javaClass.classLoader)
+    private val sideHarnesses = pluginHost.all(com.mindtravel.reduction.runtime.loading.plugin.HarnessPlugin::class.java)
+        .filterIsInstance<com.mindtravel.reduction.runtime.platform.SideHarnessFactory>()
         .map { it.create(com.mindtravel.reduction.runtime.platform.SideHarnessContext(data, listOf(data, configDir), company, settings::load, toolPlugins::permits)) }
         .also { installed -> require(installed.map { it.id }.distinct().size == installed.size) { "重复的 Harness 插件" } }
     private val cardFiles = CardFiles(company, cards, File(data, "exports"), publicCardPrivacy)
@@ -274,24 +275,28 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
     private fun receiveTaskAnswer(message: String, note: String, deliveryId: String, session: String): Boolean =
         conversation.submit(message, note, emptyList(), trace = session, deliveryId = deliveryId, privateRouting = true)
 
-    private fun createSuperAgentHarness(): DesktopTaskHarness =
-        desktopSuperAgentHarness(
+    private fun createSuperAgentHarness(): DesktopTaskHarness {
+        val services = SuperAgentHarnessServices(
+            data, configDir, settings::load, settingsEditLock, personalStore, cards, publicCardPrivacy,
+            workspaceGateway, cardSources, diagnosticLog, { conversation }, { historyRepository },
+            object : DesktopPeerAuthority {
+                override fun current(): String? = phoneAssistant.activeSource()
+                override fun <T> withCurrent(action: (String?) -> T): T = phoneAssistant.withCurrentPeer(action)
+            }, { Logs.add(it) }, company,
+            superAgentTools.researchSettings, superAgentTools::registerNativeTools,
+            { page.onTasksChanged() })
+        val context = com.mindtravel.reduction.runtime.loading.plugin.PluginContext(
+            com.mindtravel.reduction.runtime.api.CancelSignal(),
+            mapOf(SuperAgentHarnessServices::class.java to services))
+        val plugin = pluginHost.create(com.mindtravel.reduction.runtime.loading.plugin.PluginKind.HARNESS,
+            "superagent", context) as SuperAgentHarnessPluginContract
+        return desktopSuperAgentHarness(
             File(data, "native-runtime/assistant-questions.sqlite3"),
             projects = { personalWorkspace.effectiveSettings(settings.load()).agentDirectories.map { it.projectId }.filter(String::isNotBlank) },
             activePhone = { phoneAssistant.activeSource() },
             receiveAnswer = ::receiveTaskAnswer,
-        ) {
-            DesktopSuperAgent(data, configDir, settings::load, settingsEditLock, personalStore, cards, publicCardPrivacy,
-                workspaceGateway, cardSources, diagnosticLog, { conversation }, { historyRepository },
-                object : DesktopPeerAuthority {
-                    override fun current(): String? = phoneAssistant.activeSource()
-                    override fun <T> withCurrent(action: (String?) -> T): T = phoneAssistant.withCurrentPeer(action)
-                }, { Logs.add(it) },
-                platform = company,
-                researchSettings = superAgentTools.researchSettings,
-                registerNativeTools = superAgentTools::registerNativeTools,
-                tasksChanged = { page.onTasksChanged() })
-        }
+        ) { plugin.create(context) }
+    }
     internal val workspaces: DesktopTaskHarness get() = workspacesOwner.currentOrNull() ?: workspacesOwner.start { }
 
     private fun taskHarnessSettings(args: JSONObject): JSONObject {
@@ -307,7 +312,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         workspacesOwner.close()
     }
     /** Optional external interfaces; each has its own tool and its own card. */
-    private val integrations = Integrations(cards, integrationConfig, installedPlugins)
+    private val integrations = Integrations(cards, integrationConfig, pluginHost)
     private fun assistantToolBinding(exposure: AssistantToolExposure): AssistantToolBinding =
         toolPlugins.assistantTools(exposure)
 
@@ -692,7 +697,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         synchronized(settingsEditLock) { settings.modelSettingsConflict(raw()) }
 
     private val httpResources by lazy {
-        DesktopHttpResources(conversation, cards, cardFiles, javaClass.classLoader)
+        DesktopHttpResources(conversation, cards, cardFiles, javaClass.classLoader, pluginHost::catalog)
     }
     private val nativeBridge by lazy {
         DesktopBridge(
