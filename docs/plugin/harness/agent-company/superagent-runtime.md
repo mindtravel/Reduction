@@ -77,6 +77,40 @@ stateDiagram-v2
 
 验收从另一条数据库连接读取每次提交，关闭后重开核对 ID、来源、顺序与正文；回滚不能留下半条消息；模型故障后的恢复不能重复采用历史输入。会话存储通过不代表 Assistant 或模型已完成接入，接入还需核对实际模型请求、工具结果及回原对话的回执。
 
+## 交付回复义务（D10）
+
+工单的报告已经就绪并作为 relay 送进主会话后，主管仍可能只读了消息就结束回合，没有调用 `orchestrator_reply`。这时用户看到的是工单已完成，对话里却没有交付。D10 为这段空白增加一条有界义务：只催办主管把已有结果发回原对话，不重新运行工单，也不替模型编造回答。
+
+```mermaid
+%%{init: {"state": {"nodeSpacing": 100, "rankSpacing": 140}}}%%
+stateDiagram-v2
+  direction TB
+  state "无需回复" as Settled
+  state "等待主管回复" as Owed
+  state "有界重试中" as Retrying
+  state "已通知用户" as Notified
+  [*] --> Settled
+  Settled --> Owed: D10a ready 结果 relay 已投递
+  Owed --> Settled: D10b 调用 orchestrator_reply(result)
+  Owed --> Retrying: D10c 回合结束仍未回复，第1次催办
+  Retrying --> Retrying: D10e 回合结束仍未回复，第2次催办
+  Retrying --> Settled: D10d 调用 orchestrator_reply(result)
+  Retrying --> Notified: D10f 重试耗尽，发送可见失败通知
+  Notified --> Settled: D10g 之后调用 orchestrator_reply(result)
+```
+
+| 边 | 成功去向 | 失败去向 | 可观察证据 |
+| --- | --- | --- | --- |
+| D10a | Owed | 没有可投递的主会话时保持 Settled | 宿主记录 `delivery.owed`，携带工单 ID 和 relay ID。 |
+| D10b | Settled | 回复校验失败仍留在 Owed | 宿主记录 `delivery.replied`，之后不再出现该工单的催办。 |
+| D10c | Retrying | 主会话无法接收时保留义务 | 主会话收到 `delivery_reminder`，`attempt=1`，正文明确要求 `orchestrator_reply` 并给出工单 ID。 |
+| D10d | Settled | 回复校验失败仍留在 Retrying | 与 D10b 相同的完成事实，且没有第二条催办。 |
+| D10e | Retrying | 主会话无法接收时保留义务 | 同一工单收到第二条 `delivery_reminder`，`attempt=2`。 |
+| D10f | Notified | 没有可用的原对话通道时只记录失败事实 | Outbox 向原对话写入一条 `delivery-failed` 可见通知；工单终态保持已提交值，不伪造模型正文。 |
+| D10g | Settled | 无 | 迟到但有效的 `orchestrator_reply` 清理义务，不再重复通知。 |
+
+义务只从状态为 `ready` 的工单结果 relay 产生，普通 follow-up、等待或失败 relay 不建立义务。每次回合结束最多推进一条边；最多两次催办，第三次仍没有回复就转入可见失败通知。`SuperAgentReplyObligationTest` 用脚本化模型分别复现“首次忽略、催办后回复”和“始终忽略、耗尽后通知”，并从真实收件箱、宿主观察记录和原对话 Outbox 读取证据。
+
 ## 运行层组件
 
 配置沿用上游 settings-version:n、settings-revision 和 settings-block-revision:block 三类 KV 记录。一次保存将新快照、当前指针和受影响块的修订一起提交；失败全部回滚，事务边沿用 [SQLite DB01–DB08](../../../data/storage/sqlite-interface.md#事务状态)。测试必须重开存储读取快照和指针，并用失败注入证明没有半次修订。Kotlin 读取配置原始 JSON 时保留对象字段顺序；policyVersion 对应上游 JSON.stringify 的结果，不能经过会重排字段的 JSONObject 再保存。

@@ -82,7 +82,8 @@ fun resultRelay(ticket:Ticket,state:String,text:String,replyTo:String?=null):Wor
         .put("state",state).put("summary",text.take(600)).put("read","ticket/"+ticket.id+"/result")
     if(text.length>600)report.put("chars",text.length)
     if(!replyTo.isNullOrEmpty())report.put("answer_to",replyTo)
-    return WorkerRelay("report:"+key("worker-result",ticket.id,ticket.updatedAt,text),jsonText(report))
+    return WorkerRelay("report:"+key("worker-result",ticket.id,ticket.updatedAt,text),jsonText(report),
+        ticket.id,state=="ready")
 }
 fun reportRelay(ticket:Ticket,report:WorkerReport):WorkerRelay? {
     val asked=ticket.attention.takeIf{!report.question.isNullOrEmpty()}

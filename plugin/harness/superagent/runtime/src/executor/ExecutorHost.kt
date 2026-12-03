@@ -13,7 +13,7 @@ import java.util.concurrent.CompletionStage
 import java.util.concurrent.ScheduledExecutorService
 
 class PrepareFailed(message: String, cause: Throwable? = null) : RuntimeException(message,cause)
-data class WorkerRelay(val id: String,val text: String)
+data class WorkerRelay(val id: String,val text: String,val ticketId: String?=null,val ready: Boolean=false)
 data class ExecutorTiming(val prepareTimeoutMs:Long=600_000,val transientBackoffMs:Long=15_000,
     val backgroundLimitMs:Long=1_800_000,val shutdownStopMs:Long=10_000,val slotWaitMs:Long=5_000)
 
