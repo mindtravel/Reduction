@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": false,
+    "noImplicitAny": false,
+    "strictNullChecks": true,
+    "target": "es2022",
+    "module": "es2022",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "lib": ["dom", "es2022"],
+    "types": []
+  },
+  "include": [
+    "../../../plugin/standard/ui/contracts/host-payload.ts",
+    "../../../plugin/standard/ui/contracts/bridge-contract.ts",
+    "../../../plugin/standard/ui/contracts/native-events.ts"
+  ]
+}

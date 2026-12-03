@@ -54,3 +54,9 @@ node --test dev/checks/support/repository.test.mjs dev/checks/support/check-layo
 检查器直接读取仓库目录，核对 `dev/checks/<根>/<模块>` 是否有对应生产目录。顶层只允许镜像 owner、`integration`、`support` 和必要的根级元数据；依赖与生成输出跳过。新增一个无 owner 的顶层 `tests` 会失败，主模块被搬走而测试仍留在旧目录也会失败。检查器不维护逐文件 owner 表，具体测试范围仍由测试代码和工程契约说明。
 
 旧目录仅剩 `node_modules`、`__pycache__` 等生成缓存时，检查器递归检查缓存之外的目录，确认没有遗留文件后，把这些缓存明确列为忽略项。它不会清理缓存；缓存外仍有源码或只有一个空的无 owner 目录时，检查继续失败。
+
+## 单文件行数门禁
+
+新加的前端脚本或测试一旦超过 400 行就会被 `test:layout` 拦下，已经在台账里的老文件只能变短、不能变长。
+
+`dev/checks/support/line-budget.json` 的 `scopes` 定义受管文件，`exclude` 跳过第三方、生成物和构建输出，`allowed` 记录当前超过 `limit` 的文件及其行数。台账按实际行数生成；文件降到 `limit` 以内或消失后必须删除对应条目，避免陈旧记录。检查器是 `dev/checks/support/check-line-budget.mjs`，单测在 `dev/checks/support/check-line-budget.test.mjs`。
