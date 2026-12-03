@@ -159,6 +159,8 @@ tasks.register<JavaExec>("runWorkspacePreviewParity") {
 
 val verifySuperAgentWorkspaceUi by tasks.registering(Exec::class) {
     group = "verification"
+    // Reads the same Windows-only evidence as the desktop entry verifier.
+    onlyIf { File.separatorChar == '\\' }
     dependsOn(verifySuperAgentDesktopEntry, rootProject.tasks.named("assembleWebAssets"),
         ":plugin:standard:cards:format:prepareCardBrowserDependencies")
     workingDir(rootProject.projectDir)
