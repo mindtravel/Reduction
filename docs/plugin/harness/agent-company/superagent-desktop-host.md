@@ -1,6 +1,6 @@
 # SuperAgent Desktop 宿主
 
-Assistant 把当前已保存的用户消息交给工作区。Desktop 提供当前库、工作区绑定和授权；宿主重新核对原消息，交给该工作区的 SuperAgent。模型使用设置中的 Chief 和 Staff 配置，分别服务 orchestrator 和 worker。结果沿原消息的库和对话返回。
+Assistant 把当前已保存的用户消息交给工作区。Desktop 提供当前库、工作区绑定和授权；宿主重新核对原消息，交给该工作区的 SuperAgent。模型使用设置中的 orchestrator 和 worker 配置，分别服务 orchestrator 和 worker。结果沿原消息的库和对话返回。
 
 ## 绑定与关闭
 

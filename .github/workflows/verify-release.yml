@@ -17,6 +17,7 @@ jobs:
         with:
           node-version: '22'
       - run: node dev/checks/support/check-layout.mjs
+      - run: npm run test:docs --prefix dev/checks
       - run: node --test dev/checks/support/repository.test.mjs dev/checks/support/check-layout.test.mjs
       - run: node --test dev/checks/integration/module-boundaries.test.mjs
       - run: npm run test:components --prefix dev/checks

@@ -25,7 +25,7 @@ stateDiagram-v2
 
 ## 任务 Harness 的宿主边界
 
-桌面设置中的任务 Harness 对当前电脑全局生效，配对手机使用同一个选择。SuperAgent 和旧版 Chief 各自拥有任务数据库、待答、工具回执和活动记录。用户切换时先停止当前实例，再保存选择并启动所选实例。关闭、保存、启动或请求失败时，入口返回该阶段的错误。用户可以明确重试同一个选择。
+桌面设置中的任务 Harness 对当前电脑全局生效，配对手机使用同一个选择。SuperAgent 和旧版 orchestrator 各自拥有任务数据库、待答、工具回执和活动记录。用户切换时先停止当前实例，再保存选择并启动所选实例。关闭、保存、启动或请求失败时，入口返回该阶段的错误。用户可以明确重试同一个选择。
 
 ~~~mermaid
 stateDiagram-v2
@@ -78,7 +78,7 @@ stateDiagram-v2
 | `index.ts:20–24` 重启同一 fiber；`runtime.ts:204–218` 恢复原 Session 和 Executor | 替换宿主实例要先等原实例退出，再打开同一目录；不新建空 Store，不改 Ticket 的结束原因。 |
 | `settings.ts:175–195` 保存完整块、通知、真实 policyChanged 和延后 restart | 外部宿主权限变化不冒充 policyChanged；SuperAgent 策略变化仍由原 Settings 服务执行。 |
 | `runtime.ts:235–260` 停止入口、取消 Session、等待空闲、关闭 Store 后释放锁 | Native Model/工具必须提供真实退出确认。原生资源清理失败时保留所有权是平台适配，不能由“已请求关闭”推断写入者已退出。 |
-| `app/http.ts:190–201` 人类 stop/retry 与 settings.save | UI 操作调用同一 Engine/Settings 端口；本机/Phone 授权由宿主门检查，不能复用旧 Chief 工单状态。 |
+| `app/http.ts:190–201` 人类 stop/retry 与 settings.save | UI 操作调用同一 Engine/Settings 端口；本机/Phone 授权由宿主门检查，不能复用旧 orchestrator 工单状态。 |
 
 对照源：[Machine](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/src/deployment.ts#L14)、[Runtime](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/src/app/runtime.ts#L91)、[Settings](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/src/app/settings.ts#L175)、[保留同一 Ticket 的回归](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/tests/runtime.spec.ts#L408)。
 
@@ -100,7 +100,7 @@ stateDiagram-v2
     Absent --> Bound: DBI05 重新绑定
 ```
 
-`native-runtime/workspace-bindings.sqlite3` 保存工作区绑定代次，比较当前库、目录真实身份、读写权限与卡片权限。进程重开沿用同一代次；解除后重新绑定，即使路径相同也换代。新运行时的数据库放在独立的 `superagent-workspaces` 子目录。现有卡片库继续使用原库，旧任务、工单和执行数据库保留原样，桌面入口不再构造旧 Chief 执行器。
+`native-runtime/workspace-bindings.sqlite3` 保存工作区绑定代次，比较当前库、目录真实身份、读写权限与卡片权限。进程重开沿用同一代次；解除后重新绑定，即使路径相同也换代。新运行时的数据库放在独立的 `superagent-workspaces` 子目录。现有卡片库继续使用原库，旧任务、工单和执行数据库保留原样，桌面入口不再构造旧 orchestrator 执行器。
 
 ## 权限变化后的持久状态
 

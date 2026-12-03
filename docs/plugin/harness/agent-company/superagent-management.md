@@ -71,7 +71,7 @@ prompts 包含 current（最新版本）、selected（指定查看版本）、hi
 
 SuperAgentWorkspaceManagement(runtime, services, host).execute(request, signal, authority) 返回 CompletionStage。解析后、控制线程实际读写、异步检查返回和结果交回均核对当前 scope 与生命周期。SettingsAuthority.withCurrent 包住同步读写及提交；创建异步工作后立即释放，绝不持锁等待。RuntimeSettings 的 SettingsInvocation 和 RuntimeServices.savePrompts 传播同一个 gate。旧模型工具与内部 sync 保留其原授权检查。
 
-HTTP/Phone 所有者负责按当前库和 workspaceBinding 选择 Runtime，并提供真实管理权限 gate。管理适配器不修改 Desktop、Phone 或旧 Chief，不开启外部 Source，不改变现有正式提示词卡。
+HTTP/Phone 所有者负责按当前库和 workspaceBinding 选择 Runtime，并提供真实管理权限 gate。管理适配器不修改 Desktop、Phone 或旧 orchestrator，不开启外部 Source，不改变现有正式提示词卡。
 
 外层页面与 Phone 使用当前 authorizationId 作为 workspaceBinding。Desktop 先在同一权限 gate 下核对这个代次，再转换成 Runtime 内部稳定的 AssistantWorkspaceRef.bindingId；适配器始终校验稳定身份，外层回包再换回当前授权代次。权限变化不会另建 Core 数据目录，稳定工作区身份也不能替代当前授权。
 

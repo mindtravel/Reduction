@@ -1,8 +1,8 @@
 # SuperAgent 工作区工具适配
 
-Worker 要查看论文、保存分析文件或修改获准卡片时，原生会话把实际工具调用交给本工作区的 `SuperAgentWorkspaceTools`。适配器复用现有文件读取、隔离 Bash、卡片事务和授权校验；它不创建旧工单，也不读取 ChiefTickets、节点、epoch 或审批状态。
+Worker 要查看论文、保存分析文件或修改获准卡片时，原生会话把实际工具调用交给本工作区的 `SuperAgentWorkspaceTools`。适配器复用现有文件读取、隔离 Bash、卡片事务和授权校验；它不创建旧工单，也不读取旧任务账本、节点、epoch 或审批状态。
 
-Windows Worker 和子代理调查公开 GitHub 项目时，可以用 `github_repository` 查询仓库和读取有来源的资料。工具沿用 Staff 角色、工作区授权、网页搜索开关和 GitHub 插件开关，调用受当前会话取消信号约束。工作区禁用 Shell 后仍可使用获准的研究、阅读与报告工具。工单启动时的 Git 凭据校验使用独立原生进程。
+Windows Worker 和子代理调查公开 GitHub 项目时，可以用 `github_repository` 查询仓库和读取有来源的资料。工具沿用 worker 角色、工作区授权、网页搜索开关和 GitHub 插件开关，调用受当前会话取消信号约束。工作区禁用 Shell 后仍可使用获准的研究、阅读与报告工具。工单启动时的 Git 凭据校验使用独立原生进程。
 
 ## 调用边界
 

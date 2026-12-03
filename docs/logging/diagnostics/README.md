@@ -61,7 +61,7 @@ stateDiagram-v2
 - 原业务发生时间与补送观察时间分别保存。单调时间仅在同一记录器实例内比较。
 - 非终态事件不宣称成功；缺失信息标明原因，禁止用空身份或猜测值通过核验。
 
-模型产生工具调用时，关联链为 `requestId → modelCallId → executionCallId`：requestId 标识这一轮实际模型请求，modelCallId 沿用该响应中的工具调用身份，executionCallId 标识宿主这次执行。ChatSession 与 ChiefResponseTools 将同一轮 requestId 传给网关、model.tool.* 和 ToolRegistry；下一轮或重试使用新请求身份。嵌套工具沿实际 parentSpanId 记录，并引用 parentExecutionCallId；没有直接模型调用时 modelCallId 明确为空，不能借用父调用冒充新的模型指令。
+模型产生工具调用时，关联链为 `requestId → modelCallId → executionCallId`：requestId 标识这一轮实际模型请求，modelCallId 沿用该响应中的工具调用身份，executionCallId 标识宿主这次执行。ChatSession 与 OrchestrationTools 将同一轮 requestId 传给网关、model.tool.* 和 ToolRegistry；下一轮或重试使用新请求身份。嵌套工具沿实际 parentSpanId 记录，并引用 parentExecutionCallId；没有直接模型调用时 modelCallId 明确为空，不能借用父调用冒充新的模型指令。
 
 后台入口必须声明 notificationExpected。只有入口明确没有原会话（originKnown=false，且没有 conversationId/originMessageId）的独立 background_task 才能设为 false；实际出现 published/received 仍会激活通知链。会话入口还可固定 speechExpected，已经链接的真实播放始终优先核验，不能事后用 skipped 隐去已经开始的语音。
 
