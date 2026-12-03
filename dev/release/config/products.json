@@ -10,7 +10,7 @@
         "model": ["deepseek", "chatgpt", "chatgpt-dot"],
         "tool": ["calculator", "github", "search", "article", "workspace", "zhihu", "wechat", "email"],
         "device": ["desktop-capture", "mika"],
-        "standard": ["agent-company", "cards", "chat", "settings", "tasks", "ui", "voice"],
+        "standard": ["cards", "chat", "settings", "tasks", "ui", "voice"],
         "skill": ["skill"]
       }
     },

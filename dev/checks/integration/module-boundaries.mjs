@@ -20,10 +20,10 @@ const superAgentHostDependencies = new Set([
   ':runtime:loading', ':runtime:model', ':runtime:permissions', ':runtime:platform', ':runtime:tool',
   ':runtime:workspace', ':data', ':logging:diagnostics', ':logging:runtime-adapter', ':logging:audit',
   ':plugin:harness:shared', ':plugin:harness:superagent:core', ':plugin:harness:superagent:runtime',
-  ':plugin:harness:superagent:host', ':plugin:harness:superagent:desktop', ':plugin:model:support',
+  ':plugin:model:support',
   ':plugin:skill', ':plugin:standard:cards', ':plugin:standard:cards:format',
   ':plugin:standard:cards:privacy', ':plugin:standard:cards:tools', ':plugin:standard:chat',
-  ':plugin:standard:settings', ':plugin:standard:agent-company', ':plugin:tool:search',
+  ':plugin:standard:settings', ':plugin:tool:search',
   ':plugin:tool:workspace', ':plugin:tool:support',
 ]);
 function forbiddenProject(from, to) {
@@ -50,8 +50,6 @@ function forbiddenProject(from, to) {
     return !runtime && to !== family && !to.startsWith(family + ':') && to !== ':plugin:harness:shared';
   }
   if (from.startsWith(':plugin:standard:')) return /^:(?:plugin:harness|app):/.test(to);
-  if (from === ':plugin:harness:superagent:desktop' &&
-      [':plugin:tool:workspace', ':plugin:standard:chat', ':plugin:model:support'].includes(to)) return true;
   return false;
 }
 export function forbiddenDependencyEdges(report) {

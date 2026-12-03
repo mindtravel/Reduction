@@ -107,7 +107,7 @@ export function inspectModuleLayout(root) {
         const called = names.some(name => methods.some(method => new RegExp('\\b' + escaped(name) + '\\s*(?:\\.\\s*' + escaped(method) + '\\s*\\(|::\\s*' + escaped(method) + '\\b)').test(host.code)));
         return uses(host, qualified) && called;
       }
-      const native = byPath.get('plugin/harness/superagent/host/src/SuperAgentHarness.kt');
+      const native = byPath.get('plugin/harness/superagent/runtime/src/host/SuperAgentHarness.kt');
       const provider = byPath.get('app/desktop-superagent-host/src/host/DesktopSuperAgentProvider.kt');
       const storeFactory = byPath.get('app/desktop-superagent-host/src/host/WorkspaceDatabases.kt');
       const bindsQuestionStore = storeFactory && provider?.package === storeFactory.package &&
@@ -169,7 +169,7 @@ export function inspectModuleLayout(root) {
   const forbidden = [
     ['runtime/chat/build.gradle.kts', /project\s*\(\s*":(?:plugin|app):/],
     ['app/assembly/build.gradle.kts', /project\s*\(\s*":plugin:standard:chat"/],
-    ['plugin/harness/superagent/host/build.gradle.kts', /project\s*\(\s*":plugin:standard:(?:chat|workspace-tools)"/],
+    ['plugin/harness/superagent/runtime/build.gradle.kts', /project\s*\(\s*":plugin:standard:(?:chat|workspace-tools)"/],
   ];
   for (const [file, pattern] of forbidden) {
     const target = path.join(root, file);
