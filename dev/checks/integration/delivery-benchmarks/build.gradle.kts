@@ -72,12 +72,68 @@ dependencies {
 
 // Every benchmark run keeps its own profile; the same variables the desktop launcher passes to the host.
 val benchmarkProfile = layout.buildDirectory.dir("benchmark-profile")
+val deliveryBenchmarkRuntimeClasspath = sourceSets.main.get().runtimeClasspath
+val deliveryBenchmarkDependencyClasspath = configurations.runtimeClasspath.get()
+
+// Source: docs/overview/plugin-architecture.md "最小组装" — the delivery benchmark runs on the
+// minimal plugin set, and any module outside this allowlist fails the classpath gate.
+// Source: docs/overview/plugin-architecture.md "最小组装". Only plugin modules are gated: the app
+// assembly layer and platform/端 are wiring, and support libraries ship with the plugins that use them.
+val allowedDeliveryBenchmarkPlugins = setOf(
+    "harness:superagent:core",
+    "harness:superagent:runtime",
+    "model:deepseek",
+    "tool:search",
+    "tool:workspace",
+    "skill",
+    "standard:chat",
+    "standard:cards",
+    "standard:settings",
+)
+// A plugin's own submodules and shared support libraries are not separate plugins.
+val allowedDeliveryBenchmarkPluginPrefixes = listOf("standard:cards:", "harness:shared", "model:support", "tool:support")
+
+val verifyDeliveryBenchmarkClasspath by tasks.registering {
+    group = "verification"
+    description = "Fail when the delivery benchmark runtime classpath contains plugins outside the minimal set."
+    dependsOn(tasks.named("classes"))
+    inputs.files(deliveryBenchmarkDependencyClasspath)
+
+    doLast {
+        val modules = deliveryBenchmarkDependencyClasspath.incoming.artifactView {
+            // Third-party jars have no ProjectComponentIdentifier and are allowed through.
+            componentFilter { it is ProjectComponentIdentifier }
+        }.artifacts.artifacts.map { artifact ->
+            (artifact.id.componentIdentifier as ProjectComponentIdentifier).projectPath.removePrefix(":")
+        }.toSortedSet()
+
+        val plugins = modules.filter { it.startsWith("plugin:") }.map { it.removePrefix("plugin:") }
+        val disallowed = plugins.filterNot { module ->
+            module in allowedDeliveryBenchmarkPlugins || allowedDeliveryBenchmarkPluginPrefixes.any { module.startsWith(it) }
+        }
+
+        if (disallowed.isNotEmpty()) {
+            throw GradleException(
+                buildString {
+                    appendLine("Delivery benchmark classpath contains plugins outside the minimal set:")
+                    disallowed.forEach { appendLine("  - $it") }
+                    append("Allowed plugins: ")
+                    append(allowedDeliveryBenchmarkPlugins.sorted().joinToString(", "))
+                    appendLine("; support/submodule prefixes: ")
+                    append(allowedDeliveryBenchmarkPluginPrefixes.joinToString(", "))
+                },
+            )
+        }
+
+        logger.lifecycle("Delivery benchmark classpath matches the minimal plugin set (${plugins.size} plugins).")
+    }
+}
 
 val runDeliveryBenchmark by tasks.registering(JavaExec::class) {
     group = "verification"
     description = "Drive the desktop SuperAgent with deepseek-flash and write a delivery verdict under dev/local/delivery-benchmarks/runs."
     dependsOn(tasks.named("classes"))
-    classpath = sourceSets.main.get().runtimeClasspath
+    classpath = deliveryBenchmarkRuntimeClasspath
     mainClass.set("com.mindtravel.reduction.checks.deliverybenchmarks.DeliveryBenchmarkKt")
     environment("REDUCTION_CONFIG_DIR", benchmarkProfile.get().dir("config").asFile.absolutePath)
     environment("REDUCTION_DATA_DIR", benchmarkProfile.get().dir("data").asFile.absolutePath)
