@@ -176,6 +176,10 @@
       "source": "plugin/standard/cards/ui/card-list.js"
     },
     {
+      "url": "js/features/cards/card-page-mode.js",
+      "source": "plugin/standard/cards/ui/card-page-mode.js"
+    },
+    {
       "url": "js/features/cards/card-presentation.js",
       "source": "plugin/standard/cards/ui/card-presentation.js"
     },
