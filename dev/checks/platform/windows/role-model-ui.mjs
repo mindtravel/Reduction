@@ -13,8 +13,8 @@ export async function verifyRoleModelSettings(host, loadSettings, screenshot) {
   });
   const roles = [
     ['assistant', 'assistantProfile', 'https://same.example/v1', 'assistant-demo', 'fixture-assistant-key'],
-    ['chief', 'chiefProfile', 'https://same.example/v1', 'chief-demo', 'fixture-chief-key'],
-    ['staff', 'staffPlugin', 'https://staff.example/v1', 'staff-demo', 'fixture-staff-key']
+    ['orchestrator', 'orchestratorProfile', 'https://same.example/v1', 'orchestrator-demo', 'fixture-orchestrator-key'],
+    ['worker', 'workerPlugin', 'https://worker.example/v1', 'worker-demo', 'fixture-worker-key']
   ];
   try {
     const page = await browser.newPage();
@@ -49,10 +49,10 @@ export async function verifyRoleModelSettings(host, loadSettings, screenshot) {
       await setField(role + 'Key', key);
     }
     await setField('promptText', 'Fixture assistant instructions');
-    await page.select('#chiefProfile', 'dot-astra');
-    await page.waitForSelector('[data-model-role="chief"] [data-model-api]', {hidden:true});
-    await page.select('#chiefProfile', 'dsh');
-    assert.equal(await page.$eval('#chiefModel', input => input.value), 'chief-demo');
+    await page.select('#orchestratorProfile', 'dot-astra');
+    await page.waitForSelector('[data-model-role="orchestrator"] [data-model-api]', {hidden:true});
+    await page.select('#orchestratorProfile', 'dsh');
+    assert.equal(await page.$eval('#orchestratorModel', input => input.value), 'orchestrator-demo');
     await save();
 
     let settings = await loadSettings();
@@ -73,8 +73,8 @@ export async function verifyRoleModelSettings(host, loadSettings, screenshot) {
     await save();
     settings = await loadSettings();
     assert.equal(settings.roleModels.assistant.dsh.model, 'assistant-demo-updated');
-    assert.equal(settings.roleModels.chief.dsh.model, 'chief-demo');
-    assert.equal(settings.roleModels.staff.dsh.model, 'staff-demo');
+    assert.equal(settings.roleModels.orchestrator.dsh.model, 'orchestrator-demo');
+    assert.equal(settings.roleModels.worker.dsh.model, 'worker-demo');
     assert.equal(settings.promptLibrary.assistantId, assistantVersion);
     await openSettings();
     for (const [, select] of roles) {
@@ -88,11 +88,11 @@ export async function verifyRoleModelSettings(host, loadSettings, screenshot) {
       ]);
     }
     await page.select('#assistantProfile', 'codex-sol');
-    await page.select('#chiefProfile', 'codex-astra');
+    await page.select('#orchestratorProfile', 'codex-astra');
     await save();
     const plain = await loadSettings();
     assert.equal(plain.roleModels.assistant.plugin, 'codex-sol');
-    assert.equal(plain.roleModels.chief.plugin, 'codex-astra');
+    assert.equal(plain.roleModels.orchestrator.plugin, 'codex-astra');
     await openSettings();
     for (const [role, select] of roles) {
       await page.select('#' + select, 'dot-6-astra');
@@ -103,23 +103,23 @@ export async function verifyRoleModelSettings(host, loadSettings, screenshot) {
     for (const [role] of roles) assert.equal(legacy.roleModels[role].plugin, 'dot-6-astra');
     await openSettings();
     await page.select('#assistantProfile', 'dot-sol');
-    await page.select('#chiefProfile', 'dot-astra');
-    for (const role of ['assistant', 'chief']) {
+    await page.select('#orchestratorProfile', 'dot-astra');
+    for (const role of ['assistant', 'orchestrator']) {
       await page.waitForSelector('[data-model-role="' + role + '"] [data-model-api]', {hidden:true});
     }
-    await page.select('#staffPlugin', 'chatgpt');
-    await setField('staffBase', 'https://api.openai.com/v1');
-    await setField('staffModel', 'fixture-direct-gpt');
-    await setField('staffKey', 'fixture-direct-key');
-    await page.select('#staffPlugin', 'dot-sol');
-    await page.select('#staffPlugin', 'chatgpt');
-    assert.equal(await page.$eval('#staffModel', input => input.value), 'fixture-direct-gpt');
+    await page.select('#workerPlugin', 'chatgpt');
+    await setField('workerBase', 'https://api.openai.com/v1');
+    await setField('workerModel', 'fixture-direct-gpt');
+    await setField('workerKey', 'fixture-direct-key');
+    await page.select('#workerPlugin', 'dot-sol');
+    await page.select('#workerPlugin', 'chatgpt');
+    assert.equal(await page.$eval('#workerModel', input => input.value), 'fixture-direct-gpt');
     await save();
     settings = await loadSettings();
     assert.equal(settings.roleModels.assistant.plugin, 'dot-sol');
-    assert.equal(settings.roleModels.chief.plugin, 'dot-astra');
-    assert.equal(settings.roleModels.staff.plugin, 'chatgpt');
-    assert.equal(settings.roleModels.staff.chatgpt.model, 'fixture-direct-gpt');
+    assert.equal(settings.roleModels.orchestrator.plugin, 'dot-astra');
+    assert.equal(settings.roleModels.worker.plugin, 'chatgpt');
+    assert.equal(settings.roleModels.worker.chatgpt.model, 'fixture-direct-gpt');
     assert.deepEqual(failures, []);
     if (screenshot) {
       await openSettings();

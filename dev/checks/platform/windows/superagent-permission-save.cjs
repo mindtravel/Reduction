@@ -169,7 +169,7 @@ class Journey{
     // modelSettings is a read-only status projection whose revision changes on this initial save.
     delete settings.modelSettings;
     settings.autoSpeak=false;settings.agentDirectories=['a','b'].map(key=>({path:path.join(this.profile,'workspaces',key),writable:true,projectId:key}));
-    for(const [role,model]of[['assistant','permission-front'],['chief','permission-main'],['staff','permission-worker']])
+    for(const [role,model]of[['assistant','permission-front'],['orchestrator','permission-main'],['worker','permission-worker']])
       settings.roleModels[role]={...settings.roleModels[role],plugin:'deepseek',deepseek:{baseUrl:this.provider.url,model,key:'isolated-fixture-key'}};
     const setupCalls=[];
     const savedSetup=await settingsFixture.saveSettings(async(method,args)=>{

@@ -83,8 +83,8 @@ module.exports = async function verifyWorkspaceDotBudget(open, profile) {
     settings.autoSpeak = false;
     settings.opencodeEnabled = true;
     settings.agentDirectories = [{projectId: project, path: workspace, writable: false}];
-    settings.roleModels.chief.plugin = 'dot-astra';
-    settings.roleModels.staff.plugin = 'dot-astra';
+    settings.roleModels.orchestrator.plugin = 'dot-astra';
+    settings.roleModels.worker.plugin = 'dot-astra';
     assert(await saveSettings(host.call.bind(host), settings));
 
     async function submit(goal) {

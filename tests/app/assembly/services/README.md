@@ -10,9 +10,9 @@ CallerContext.ToolAccess contains host identity and an actual SUT configuration 
 
 CallerContext.UserIntent is a distinct host-created lease for direct user ASR recording or TTS preview. It has no fabricated Chief/Staff role and cannot authorize a model search. The production adapter maps HostAuthority data to real host-authority inputs; it must not turn a missing workspace/actor into unrestricted permission.
 
-Wire service IDs are search/asr/tts/realtime. MODEL_CHIEF is the test slot model.chief and must map to the existing roleModels.chief binding. It must not create a shared model credential or replace assistant/chief/staff. Snapshots retain all three actual model-role revisions.
+Wire service IDs are search/asr/tts/realtime. MODEL_ORCHESTRATOR is the test slot model.orchestrator and must map to the existing roleModels.orchestrator binding. It must not create a shared model credential or replace assistant/orchestrator/worker. Snapshots retain all three actual model-role revisions.
 
-MODEL_CHIEF in fixture provider metadata means model capability used by the Chief role, not a new production service ID. Audit projections distinguish TOOL_ACCESS from USER_INTENT; direct user events have an intent lease and no Chief/Staff actor.
+MODEL_ORCHESTRATOR in fixture provider metadata means model capability used by the Orchestrator role, not a new production service ID. Audit projections distinguish TOOL_ACCESS from USER_INTENT; direct user events have an intent lease and no Orchestrator/Worker actor.
 
 Configuration changes are explicit credential writes, atomic binding saves with expected revision, disables, legacy voice-key import and library switches. PutCredential carries the exact service kind, provider and allowed endpoint as well as reference/value. ProductionDriver must map that supplied scope to real endpoint/credential records, including their actual revisions; it cannot guess scope from a later binding or stage credentials in an adapter-owned authorization map.
 
@@ -45,7 +45,7 @@ ProviderDefinition declares REQUIRED or NONE as capability metadata. NONE uses c
 
 ## Assertions
 
-The frozen 18 tests cover independent model.chief/search/asr/tts/realtime bindings; voice-key-only missing search; model switching without rewriting assistant/staff; atomic endpoint/key/revision saves; credential and endpoint ABA; library changes; missing REQUIRED credentials and unsupported capabilities; empty-result success; query/provider/time/digest/authority auditing; auth failure and secret redaction; return-time revocation; independent Realtime keys and old-epoch tools; direct-user intent leases without model-role impersonation; and an explicit NONE provider that succeeds without reading any key.
+The frozen 18 tests cover independent model.orchestrator/search/asr/tts/realtime bindings; voice-key-only missing search; model switching without rewriting assistant/worker; atomic endpoint/key/revision saves; credential and endpoint ABA; library changes; missing REQUIRED credentials and unsupported capabilities; empty-result success; query/provider/time/digest/authority auditing; auth failure and secret redaction; return-time revocation; independent Realtime keys and old-epoch tools; direct-user intent leases without model-role impersonation; and an explicit NONE provider that succeeds without reading any key.
 
 Every denial test includes either a configured positive or checks a later fresh positive. Missing capability or credentials may be rejected during configuration or invocation; neither may produce a provider call. Other service keys cannot be fallback credentials.
 

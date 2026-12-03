@@ -18,7 +18,7 @@ class SearchCardsToolTest {
     private fun tool(): SearchCardsTool {
         val cards = com.mindtravel.reduction.checks.application.feature.chat.data.testCards(temporary.newFolder())
         cards.save("产品/需求·短期", "# 短期\n\n## 输入\n- 输入框直接收图片\n- 验收：发一张照片能说出内容\n\n## 卡片\n- 卡片关键词搜索")
-        cards.save("产品/开发排期/紧急项", "先做 Staff 回传图片\n验收要截图")
+        cards.save("产品/开发排期/紧急项", "先做 Worker 回传图片\n验收要截图")
         cards.save("备忘", "买花\n周末去爬山")
         return SearchCardsTool(cards)
     }
@@ -31,7 +31,7 @@ class SearchCardsToolTest {
         val found = search(tool(), "query" to "图片")
         assertTrue(found, found.startsWith("命中 2 行，在 2 张卡片里（搜了 3 张）"))
         assertTrue(found, found.contains("## 产品/需求·短期\n- 第 4 行〔输入〕：- 输入框直接收图片"))
-        assertTrue(found, found.contains("## 产品/开发排期/紧急项\n- 第 1 行：先做 Staff 回传图片"))
+        assertTrue(found, found.contains("## 产品/开发排期/紧急项\n- 第 1 行：先做 Worker 回传图片"))
         assertFalse(found, found.contains("备忘"))
     }
 
@@ -47,7 +47,7 @@ class SearchCardsToolTest {
     @Test
     fun caseDoesNotMatterAndAFolderNarrowsTheSearchToWhatIsUnderIt() {
         val tool = tool()
-        assertTrue(search(tool, "query" to "worker").contains("Staff 回传图片"))
+        assertTrue(search(tool, "query" to "worker").contains("Worker 回传图片"))
         val narrowed = search(tool, "query" to "图片", "folder" to "产品/开发排期")
         assertTrue(narrowed, narrowed.startsWith("命中 1 行，在 1 张卡片里（搜了 1 张）"))
         assertEquals(1, Regex("^## ", RegexOption.MULTILINE).findAll(search(tool, "query" to "图片", "folder" to "产品/开发排期")).count())

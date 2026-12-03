@@ -99,7 +99,7 @@ async function open(page,trace){await page.click('#settingsBtn');await waitState
  if(trace){await step(page,trace,'GM01','gm','load');await step(page,trace,'GM02','gm');}}
 async function editRole(page,role,configuration){
  await page.$eval('[data-model-role="'+role+'"]',el=>{el.open=true;});
- await page.select('#'+({assistant:'assistantProfile',chief:'chiefProfile',staff:'staffPlugin'}[role]),configuration.plugin);
+ await page.select('#'+({assistant:'assistantProfile',orchestrator:'orchestratorProfile',worker:'workerPlugin'}[role]),configuration.plugin);
  const api=configuration[configuration.plugin];
  if(api)await page.evaluate(({role,api})=>{
   for(const [suffix,key] of [['Base','baseUrl'],['Model','model'],['Key','key']])document.getElementById(role+suffix).value=api[key];
@@ -108,8 +108,8 @@ async function editRole(page,role,configuration){
 }
 async function review(page,row,trace){
  await configure(page,{readReply:row.readResponse});
- await page.$eval('[data-model-role="chief"]',el=>{el.open=true;});
- await page.click('[data-model-conflict="chief"]');await waitState(page,'gc','Choosing');
+ await page.$eval('[data-model-role="orchestrator"]',el=>{el.open=true;});
+ await page.click('[data-model-conflict="orchestrator"]');await waitState(page,'gc','Choosing');
  if(trace){await step(page,trace,'GC01','gc','read');await step(page,trace,'GC02','gc');}
 }
 async function reload(page,trace,event){
@@ -119,18 +119,18 @@ async function reload(page,trace,event){
 try{
  for(const [kind,row] of Object.entries(native).filter(([key])=>['chooseCandidate','keepCurrent'].includes(key))){
   const page=await setup(row.loadSettings),gt=[];report.gmTraces.push(gt);await open(page,gt);
-  assert.deepEqual(await page.$$eval('[data-model-role]',els=>els.map(el=>[el.dataset.modelRole,getComputedStyle(el).display])),[['assistant','block'],['chief','block'],['staff','block']]);
+  assert.deepEqual(await page.$$eval('[data-model-role]',els=>els.map(el=>[el.dataset.modelRole,getComputedStyle(el).display])),[['assistant','block'],['orchestrator','block'],['worker','block']]);
   assert.equal(await page.$('#remoteChiefDialog'),null);
-  await editRole(page,'chief',row.rejectedSaveRequest.settings.roleModels.chief);await step(page,gt,'GM04','gm');
+  await editRole(page,'orchestrator',row.rejectedSaveRequest.settings.roleModels.orchestrator);await step(page,gt,'GM04','gm');
   await configure(page,{saveReply:row.rejectedSaveResponse});await page.click('#saveSettings');await waitState(page,'gm','Conflict');
   await step(page,gt,'GM05','gm','save');await step(page,gt,'GM08','gm');
-  const proposed=await value(page,'chiefModel');assert(proposed);assert(await gate(page));
+  const proposed=await value(page,'orchestratorModel');assert(proposed);assert(await gate(page));
   await reload(page,gt,'GM12');
   await reload(page,gt,'GM14');
   const ct=[];report.gcTraces.push(ct);
   // Preserve both another role's complete API draft and an ordinary preference.
-  const staff=structuredClone(row.loadSettings.roleModels.staff),staffApi=staff[staff.plugin];
-  if(staffApi){staffApi.model='synthetic-unsaved-staff';staffApi.key='synthetic-unsaved-staff-key';await editRole(page,'staff',staff);}
+  const worker=structuredClone(row.loadSettings.roleModels.worker),workerApi=worker[worker.plugin];
+  if(workerApi){workerApi.model='synthetic-unsaved-worker';workerApi.key='synthetic-unsaved-worker-key';await editRole(page,'worker',worker);}
   await set(page,'assistantName','synthetic-unsaved-name');
   await review(page,row,ct);
   const read=await page.evaluate(()=>window.sharedSettingsHost.conflicts.at(-1));assert.deepEqual(read,row.readRequest);
@@ -148,19 +148,19 @@ try{
   await page.click('[data-resolve-candidate="'+candidate+'"]');await waitState(page,'gc','Closed');
   await step(page,ct,'GC04','gc','resolve');await step(page,ct,'GC05','gc');
   assert.deepEqual(await page.evaluate(()=>window.sharedSettingsHost.conflicts.at(-1)),row.resolveRequest);
-  const selected=row.resolveResponse.settings.roleModels.chief;
-  assert.equal(await value(page,'chiefKey'),selected[selected.plugin]?.key??'');
+  const selected=row.resolveResponse.settings.roleModels.orchestrator;
+  assert.equal(await value(page,'orchestratorKey'),selected[selected.plugin]?.key??'');
   assert.equal(await value(page,'assistantName'),'synthetic-unsaved-name');
-  if(staffApi){assert.equal(await value(page,'staffModel'),staffApi.model);assert.equal(await value(page,'staffKey'),staffApi.key);}
+  if(workerApi){assert.equal(await value(page,'workerModel'),workerApi.model);assert.equal(await value(page,'workerKey'),workerApi.key);}
   assert(await gate(page),'Resolving Chief must not mark other drafts saved');
   await configure(page,{saveReply:row.staleResolveResponse});await page.click('#saveSettings');
   const edit=await page.evaluate(()=>window.sharedSettingsHost.saves.at(-1));
-  assert.deepEqual(edit.original.roleModels.staff,row.loadSettings.roleModels.staff);
-  assert.equal(edit.original.settingsContext.roleRevisions.staff,row.loadSettings.settingsContext.roleRevisions.staff);
-  assert.deepEqual(edit.original.roleModels.chief,selected);
-  assert.equal(edit.original.settingsContext.roleRevisions.chief,row.resolveResponse.settings.settingsContext.roleRevisions.chief);
+  assert.deepEqual(edit.original.roleModels.worker,row.loadSettings.roleModels.worker);
+  assert.equal(edit.original.settingsContext.roleRevisions.worker,row.loadSettings.settingsContext.roleRevisions.worker);
+  assert.deepEqual(edit.original.roleModels.orchestrator,selected);
+  assert.equal(edit.original.settingsContext.roleRevisions.orchestrator,row.resolveResponse.settings.settingsContext.roleRevisions.orchestrator);
   assert.equal(edit.settings.assistantName,'synthetic-unsaved-name');
-  if(staffApi)assert.equal(edit.settings.roleModels.staff[staff.plugin].key,staffApi.key);
+  if(workerApi)assert.equal(edit.settings.roleModels.worker[worker.plugin].key,workerApi.key);
   assert(await gate(page));
   check('Actual native '+kind+' receipts drive full candidate selection and rebase only Chief, preserving Staff and preference drafts');
  }
@@ -168,9 +168,9 @@ try{
  {
   const row=native.chooseCandidate,page=await setup(row.normalSaveRequest.original,{desktop:true,width:1120}),trace=[];report.gmTraces.push(trace);
   await open(page,trace);
-  const transient=structuredClone(row.normalSaveRequest.original.roleModels.chief);
-  transient[transient.plugin].model+='-draft';await editRole(page,'chief',transient);await step(page,trace,'GM04','gm');
-  await editRole(page,'chief',row.normalSaveRequest.settings.roleModels.chief);
+  const transient=structuredClone(row.normalSaveRequest.original.roleModels.orchestrator);
+  transient[transient.plugin].model+='-draft';await editRole(page,'orchestrator',transient);await step(page,trace,'GM04','gm');
+  await editRole(page,'orchestrator',row.normalSaveRequest.settings.roleModels.orchestrator);
   for(const key of ['assistantName','wakePhrase'])if(row.normalSaveRequest.original[key]!==row.normalSaveRequest.settings[key])await set(page,key,row.normalSaveRequest.settings[key]);
   await configure(page,{saveReply:row.normalSaveResponse});await page.click('#saveSettings');await waitState(page,'gm','Ready');
   await step(page,trace,'GM05','gm','save');await step(page,trace,'GM06','gm');
@@ -182,8 +182,8 @@ try{
  // No string truthiness or library switch can settle an old form.
  for(const failure of ['boolean','malformed','wrong-scope','switch-after-save']){
   const page=await setup(),trace=[];report.gmTraces.push(trace);await open(page,trace);
-  const draft=structuredClone(native.chooseCandidate.rejectedSaveRequest.settings.roleModels.chief);
-  await editRole(page,'chief',draft);await step(page,trace,'GM04','gm');
+  const draft=structuredClone(native.chooseCandidate.rejectedSaveRequest.settings.roleModels.orchestrator);
+  await editRole(page,'orchestrator',draft);await step(page,trace,'GM04','gm');
   let result=structuredClone(native.chooseCandidate.resolveResponse);
   if(failure==='boolean')result=true;
   if(failure==='malformed')result={version:1,ok:'true',settings:result.settings};
@@ -192,14 +192,14 @@ try{
   await page.click('#saveSettings');
   await step(page,trace,'GM05','gm','save');
   await step(page,trace,['wrong-scope','switch-after-save'].includes(failure)?'GM11':'GM07','gm');
-  assert.equal(await value(page,'chiefKey'),draft[draft.plugin].key);assert(await gate(page));
+  assert.equal(await value(page,'orchestratorKey'),draft[draft.plugin].key);assert(await gate(page));
   assert.equal(await page.$eval('#settingsSheet',el=>el.classList.contains('hidden')),false);
  }
  check('Legacy Boolean, malformed and wrong-library or late save receipts preserve drafts and cannot report success');
  // Actual polling of native library identity invalidates both ready and editing forms.
  for(const editing of [false,true]){
   const page=await setup(),trace=[];report.gmTraces.push(trace);await open(page,trace);
-  if(editing){await editRole(page,'chief',native.chooseCandidate.rejectedSaveRequest.settings.roleModels.chief);await step(page,trace,'GM04','gm');}
+  if(editing){await editRole(page,'orchestrator',native.chooseCandidate.rejectedSaveRequest.settings.roleModels.orchestrator);await step(page,trace,'GM04','gm');}
   await page.evaluate(()=>{window.sharedSettingsHost.current.settingsContext.libraryId='replacement-library';});
   await waitState(page,'gm','Unavailable');await step(page,trace,editing?'GM10':'GM09','gm');
   const before=await page.evaluate(()=>window.sharedSettingsHost.saves.length);
@@ -219,10 +219,10 @@ try{
  for(const failure of ['read-failed','resolve-failed','read-scope','choose-scope','resolve-scope','wrong-role']){
   const row=native.chooseCandidate,page=await setup(),trace=[];report.gcTraces.push(trace);await open(page);
   await set(page,'assistantName','keep-this-preference');
-  const malformed=structuredClone(row.readResponse);malformed.role='staff';
+  const malformed=structuredClone(row.readResponse);malformed.role='worker';
   await configure(page,{readReply:failure==='read-failed'?row.wrongLibraryReadResponse:failure==='wrong-role'?malformed:row.readResponse,
     scopeOnRead:failure==='read-scope'});
-  await page.$eval('[data-model-role="chief"]',el=>{el.open=true;});await page.click('[data-model-conflict="chief"]');
+  await page.$eval('[data-model-role="orchestrator"]',el=>{el.open=true;});await page.click('[data-model-conflict="orchestrator"]');
   await step(page,trace,'GC01','gc','read');
   if(['read-failed','wrong-role','read-scope'].includes(failure)){
    await waitState(page,'gc','Unavailable');await step(page,trace,failure==='read-scope'||failure==='read-failed'?'GC09':'GC03','gc');
@@ -252,7 +252,7 @@ try{
  // Local discard remains usable without a readable library and never writes.
  for(const scenario of ['Editing','Conflict','Unavailable']){
   const page=await setup(),trace=[];report.gmTraces.push(trace);await configure(page,{guardBusy:true});await open(page,trace);
-  await editRole(page,'chief',native.chooseCandidate.rejectedSaveRequest.settings.roleModels.chief);
+  await editRole(page,'orchestrator',native.chooseCandidate.rejectedSaveRequest.settings.roleModels.orchestrator);
   await step(page,trace,'GM04','gm');
   if(scenario!=='Editing'){
    await configure(page,{saveReply:scenario==='Conflict'?native.chooseCandidate.rejectedSaveResponse:true});
@@ -268,14 +268,14 @@ try{
   assert(await gate(page));await page.click('#discardSettingsDraft');
   await step(page,trace,{Editing:'GM15',Conflict:'GM16',Unavailable:'GM17'}[scenario],'gm');
   assert.equal(await gate(page),null);
-  assert.equal(await value(page,'chiefKey'),'');
+  assert.equal(await value(page,'orchestratorKey'),'');
   assert.deepEqual(await page.evaluate(()=>({saves:window.sharedSettingsHost.saves.length,conflicts:window.sharedSettingsHost.conflicts.length,loads:window.sharedSettingsHost.calls.filter(x=>x.method==='load').length})),before);
   assert.equal(await page.$eval('#settingsSheet',el=>el.classList.contains('hidden')),true);
   assert(await page.evaluate(()=>window.sharedSettingsHost.busyChecks.every(x=>x.before===x.after&&x.visible)));
  }
  {
   const page=await setup(),trace=[];report.gmTraces.push(trace);await open(page,trace);
-  await editRole(page,'chief',native.chooseCandidate.rejectedSaveRequest.settings.roleModels.chief);await step(page,trace,'GM04','gm');
+  await editRole(page,'orchestrator',native.chooseCandidate.rejectedSaveRequest.settings.roleModels.orchestrator);await step(page,trace,'GM04','gm');
   await reload(page,trace,'GM18');assert.equal(await gate(page),null);
  }
  check('Offline local discard clears only the UI draft and unknown observation, sends no request, and busy read/save cannot be closed or discarded');
@@ -283,49 +283,49 @@ try{
  // A provider already present in the library remains selectable even if absent locally.
  {
   const initial=sharedSettingsFixture();
-  initial.roleModels.chief.plugin='ext-other-device';
-  initial.roleModels.chief['ext-other-device']={baseUrl:'https://synthetic.invalid/v1',model:'synthetic-original-model',key:'synthetic-original-key',pluginOptions:{thinking:{type:'enabled'}}};
+  initial.roleModels.orchestrator.plugin='ext-other-device';
+  initial.roleModels.orchestrator['ext-other-device']={baseUrl:'https://synthetic.invalid/v1',model:'synthetic-original-model',key:'synthetic-original-key',pluginOptions:{thinking:{type:'enabled'}}};
   const page=await setup(initial);await open(page);
-  assert.equal(await value(page,'chiefKey'),'synthetic-original-key');
-  await page.select('#chiefProfile','deepseek');await page.select('#chiefProfile','ext-other-device');
-  assert.equal(await value(page,'chiefKey'),'synthetic-original-key');
-  await page.$eval('[data-model-role="staff"]',el=>{el.open=true;});await page.select('#staffPlugin','ext-other-device');
-  assert.equal(await value(page,'staffKey'),'','Selecting a shared provider cannot copy another role credential');
-  await set(page,'staffKey','synthetic-staff-only');await set(page,'staffModel','synthetic-staff-model');
-  await set(page,'chiefModel','synthetic-chief-edit');
+  assert.equal(await value(page,'orchestratorKey'),'synthetic-original-key');
+  await page.select('#orchestratorProfile','deepseek');await page.select('#orchestratorProfile','ext-other-device');
+  assert.equal(await value(page,'orchestratorKey'),'synthetic-original-key');
+  await page.$eval('[data-model-role="worker"]',el=>{el.open=true;});await page.select('#workerPlugin','ext-other-device');
+  assert.equal(await value(page,'workerKey'),'','Selecting a shared provider cannot copy another role credential');
+  await set(page,'workerKey','synthetic-worker-only');await set(page,'workerModel','synthetic-worker-model');
+  await set(page,'orchestratorModel','synthetic-orchestrator-edit');
   await configure(page,{saveReply:{version:1,ok:false,code:'invalid_settings',message:'fixed'}});
   await page.click('#saveSettings');
   const edit=await page.evaluate(()=>window.sharedSettingsHost.saves.at(-1));
-  assert.equal(edit.settings.roleModels.chief['ext-other-device'].key,'synthetic-original-key');
-  assert.deepEqual(edit.settings.roleModels.chief['ext-other-device'].pluginOptions,{thinking:{type:'enabled'}});
-  assert.equal(edit.settings.roleModels.staff['ext-other-device'].key,'synthetic-staff-only');
-  assert.equal(edit.settings.roleModels.staff['ext-other-device'].model,'synthetic-staff-model');
-  assert.equal(edit.settings.roleModels.chief['ext-other-device'].model,'synthetic-chief-edit');
+  assert.equal(edit.settings.roleModels.orchestrator['ext-other-device'].key,'synthetic-original-key');
+  assert.deepEqual(edit.settings.roleModels.orchestrator['ext-other-device'].pluginOptions,{thinking:{type:'enabled'}});
+  assert.equal(edit.settings.roleModels.worker['ext-other-device'].key,'synthetic-worker-only');
+  assert.equal(edit.settings.roleModels.worker['ext-other-device'].model,'synthetic-worker-model');
+  assert.equal(edit.settings.roleModels.orchestrator['ext-other-device'].model,'synthetic-orchestrator-edit');
  }
  check('Shared uninstalled providers remain editable/selectable; provider switches preserve options without copying another role key');
 
  // The same conflict UI dispatches Staff as Staff and keeps a Chief draft.
  {
   const initial=sharedSettingsFixture(),configuration=native.chooseCandidate.readResponse.candidates[0].configuration;
-  initial.modelSettings.roles.staff.syncState='conflict';initial.modelSettings.roles.staff.conflictIds=['synthetic-staff-candidate'];
-  const read={version:1,ok:true,role:'staff',current:{id:null,configuration:initial.roleModels.staff},
-   candidates:[{id:'synthetic-staff-candidate',configuration}],settingsContext:initial.settingsContext};
-  const settled=structuredClone(initial);settled.roleModels.staff=structuredClone(configuration);
-  settled.settingsContext.roleRevisions.staff='synthetic-staff-resolved';
-  Object.assign(settled.modelSettings.roles.staff,{revision:'synthetic-staff-resolved',syncState:'local',conflictIds:[]});
+  initial.modelSettings.roles.worker.syncState='conflict';initial.modelSettings.roles.worker.conflictIds=['synthetic-worker-candidate'];
+  const read={version:1,ok:true,role:'worker',current:{id:null,configuration:initial.roleModels.worker},
+   candidates:[{id:'synthetic-worker-candidate',configuration}],settingsContext:initial.settingsContext};
+  const settled=structuredClone(initial);settled.roleModels.worker=structuredClone(configuration);
+  settled.settingsContext.roleRevisions.worker='synthetic-worker-resolved';
+  Object.assign(settled.modelSettings.roles.worker,{revision:'synthetic-worker-resolved',syncState:'local',conflictIds:[]});
   const page=await setup(initial);await open(page);
-  await set(page,'chiefModel','synthetic-chief-draft');await configure(page,{readReply:read,resolveReply:{version:1,ok:true,settings:settled},guardBusy:true});
-  await page.$eval('[data-model-role="staff"]',el=>{el.open=true;});await page.click('[data-model-conflict="staff"]');await waitState(page,'gc','Choosing');
-  await page.click('[data-resolve-candidate="synthetic-staff-candidate"]');await waitState(page,'gc','Closed');
-  assert.deepEqual(await page.evaluate(()=>window.sharedSettingsHost.conflicts.map(x=>x.role)),['staff','staff']);
-  assert.equal(await value(page,'chiefModel'),'synthetic-chief-draft');assert(await gate(page));
+  await set(page,'orchestratorModel','synthetic-orchestrator-draft');await configure(page,{readReply:read,resolveReply:{version:1,ok:true,settings:settled},guardBusy:true});
+  await page.$eval('[data-model-role="worker"]',el=>{el.open=true;});await page.click('[data-model-conflict="worker"]');await waitState(page,'gc','Choosing');
+  await page.click('[data-resolve-candidate="synthetic-worker-candidate"]');await waitState(page,'gc','Closed');
+  assert.deepEqual(await page.evaluate(()=>window.sharedSettingsHost.conflicts.map(x=>x.role)),['worker','worker']);
+  assert.equal(await value(page,'orchestratorModel'),'synthetic-orchestrator-draft');assert(await gate(page));
   assert(await page.evaluate(()=>window.sharedSettingsHost.busyChecks.every(x=>x.before===x.after&&x.visible)));
  }
  check('One conflict editor handles Staff independently and cannot close a pending read or resolve');
  // Source/peer confirmation is a native fact, never the connection indicator.
  for(const kind of ['local','pending','synced','unavailable']){
   const snapshot=sharedSettingsFixture();
-  for(const role of ['assistant','chief','staff']){
+  for(const role of ['assistant','orchestrator','worker']){
    const status=snapshot.modelSettings.roles[role];status.syncState=kind;status.confirmationState=kind;
    status.confirmedPeers=kind==='synced'?['confirmed-peer']:[];status.pendingPeers=kind==='pending'?['awaiting-peer']:[];
   }

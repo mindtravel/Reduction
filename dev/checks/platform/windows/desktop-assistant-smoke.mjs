@@ -46,7 +46,7 @@ const model = http.createServer(async (request, response) => {
   let delta = {content:'voice-chat-ok'};
   const userInput = body.messages.findLast(m => m.role === 'user')?.content;
   const payload = typeof userInput === 'string' && userInput.startsWith('{') ? JSON.parse(userInput) : {};
-  const directChief = body.model === 'chief-smoke' && names.includes('read');
+  const directChief = body.model === 'orchestrator-smoke' && names.includes('read');
   if (directChief && body.messages.some(m => typeof m.content === 'string' && m.content.includes('"goal":"图表页核读"'))) {
     const completed = body.messages.filter(m=>m.role==='tool');
     if (!completed.length) delta = call('read',{card:'图表页测试卡',page:process.env.REDUCTION_TEST_PDF ? 2 : 1});
@@ -89,7 +89,7 @@ const model = http.createServer(async (request, response) => {
       assert(outputs[0].content.includes('迁移样例标题'));
       delta = call('organize_cards', {summary:'创建整理预览'});
     } else assert.equal(JSON.parse(outputs[1].content).previewCount, 1);
-  } else if (body.model === 'staff-smoke' && payload.goal === '预览迁移样例' && payload.cards) {
+  } else if (body.model === 'worker-smoke' && payload.goal === '预览迁移样例' && payload.cards) {
     delta = {content:JSON.stringify({cards:[{card:0,changes:[{block:0,style:'h2',reason:'标题'}]}]})};
   } else if (names.includes('send_request') && body.messages.at(-1).content === '请 demo 核对示例') {
     delta = call('send_request', {chief:'demo',message:'核对示例'});
@@ -100,8 +100,8 @@ const model = http.createServer(async (request, response) => {
   } else if (process.argv.includes('--online') && directChief && body.messages.at(-1).role !== 'tool') {
     delta = call('github_repository', {repo:'wangzan101/Mika',summary:'核实 Mika 的 README'});
   } else if (payload.goal === '拆分核对' && names.includes('read')) {
-    assert.equal(body.model,'staff-smoke');
-    assert.equal(payload.role,'staff');
+    assert.equal(body.model,'worker-smoke');
+    assert.equal(payload.role,'worker');
     if (payload.assignment === '复核结论') assert.equal(payload.upstream.n1,'来源已核对');
     delta = {content:payload.assignment === '核对来源' ? '来源已核对' : '结论已复核'};
   } else if (names.includes('submit_plan')) {
@@ -204,13 +204,13 @@ try {
   const project = path.join(home, 'project');
   await fs.mkdir(project);
   settings.opencodeEnabled = true;
-  for (const role of ['chief','staff']) {
+  for (const role of ['orchestrator','worker']) {
     settings.roleModels[role].plugin = 'dsh';
     settings.roleModels[role].dsh = {...settings.roleModels.assistant.dsh, model:role+'-smoke'};
   }
   settings.agentDirectories = [{projectId: 'demo', path: project, writable: false}];
   assert.equal(await settingsFixture.saveSettings(bridge,settings), true);
-  assert.equal(await bridge('submitVoice', ['chief-smoke', '我有哪些可用操作？', '[]']), true);
+  assert.equal(await bridge('submitVoice', ['orchestrator-smoke', '我有哪些可用操作？', '[]']), true);
   const deadline = Date.now() + 30000;
   while (requests.length < 2 && Date.now() < deadline) await delay(100);
   const next = requests[1];
@@ -226,10 +226,10 @@ try {
     await delay(150);
     history = JSON.parse(await bridge('loadHistory', []));
   } while (!history.some(row => (/^(?:chief|workspace)-result-/.test(row.id||'')) && row.role === 'assistant') && Date.now() < end);
-  const stages = requests.filter(r => r.model === 'chief-smoke' && r.tool_choice === 'required');
+  const stages = requests.filter(r => r.model === 'orchestrator-smoke' && r.tool_choice === 'required');
   assert.deepEqual(stages.map(r => r.tools?.[0]?.function.name), ['submit_plan','submit_report','submit_report'], logs);
-  assert(!requests.some(r => r.model === 'staff-smoke'), 'single-node task delegated to Staff');
-  const chiefWork = requests.filter(r => r.model === 'chief-smoke' && r.tools.some(t => t.function.name === 'read'));
+  assert(!requests.some(r => r.model === 'worker-smoke'), 'single-node task delegated to Staff');
+  const chiefWork = requests.filter(r => r.model === 'orchestrator-smoke' && r.tools.some(t => t.function.name === 'read'));
   if (process.argv.includes('--online')) {
     assert.equal(chiefWork.length, 2);
     assert(chiefWork[1].messages.at(-1).content.includes('https://github.com/wangzan101/Mika#readme'));
@@ -273,7 +273,7 @@ try {
     const split = await post('/assistant/submit',{project:'demo',goal:'拆分核对',files:[],request:crypto.randomUUID()});
     const splitResult = await verifyDelivery({project:'demo',id:split.id},'done',2,2);
     assert.deepEqual(splitResult.nodes.map(n=>[n.id,n.actor,n.model]), [
-      ['n1','staff','staff-smoke'], ['n2','staff','staff-smoke']
+      ['n1','worker','worker-smoke'], ['n2','worker','worker-smoke']
     ]);
     const {id} = await post('/assistant/submit',{project:'demo',goal:'预览迁移样例',files:[],
       request:crypto.randomUUID(),materials:[{kind:'card',key:cardId}]});
@@ -302,7 +302,7 @@ try {
     assert(await fixtureCards(bridge).put(pdfName, '', pdfSource));
     const review = await post('/assistant/submit',{project:'demo',goal:'图表页核读',files:[],request:crypto.randomUUID()});
     const pdfReview=await verifyDelivery({project:'demo',id:review.id},'done',1,1);
-    assert(pdfReview.toolCalls.every(c=>c.actor==='chief' && c.operationId));
+    assert(pdfReview.toolCalls.every(c=>c.actor==='orchestrator' && c.operationId));
     assert(pdfReview.toolCalls.some(c=>c.tool==='read' && c.status==='ok'));
     const annotated=await bridge('readCard',[pdfName]);
     assert(annotated.includes('data-pdf-note') && annotated.includes('data-card-comment'));

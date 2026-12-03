@@ -27,7 +27,7 @@ const forged: HistoryLine['role'] = 'staff';
 // @ts-expect-error Unknown model profiles are invalid.
 const profile: Settings['roleModels']['assistant']['plugin'] = 'typo';
 // @ts-expect-error A model profile must be decoded against the catalog.
-const chief: Settings['roleModels']['chief']['plugin'] = 'legacy';
+const orchestrator: Settings['roleModels']['orchestrator']['plugin'] = 'legacy';
 // @ts-expect-error Unknown workflow states must be handled by the decoder.
 statusClass('constructor');
 
