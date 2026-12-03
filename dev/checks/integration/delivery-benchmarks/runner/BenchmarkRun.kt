@@ -108,7 +108,8 @@ internal object DiagnosticDigestReader {
     private val INTERESTING = setOf(
         "model.request", "model.response", "workspace.tool.started", "workspace.tool.completed",
         "workspace.tool.failed", "workspace.invalid_model_output", "workspace.model.completed_without_output",
-        "ticket.ended", "trigger.received",
+        "ticket.ended", "trigger.received", "delivery.owed", "delivery.retry", "delivery.retry_failed",
+        "delivery.replied", "delivery.failed",
     )
 
     fun read(log: DiagnosticLog): DiagnosticDigest {
