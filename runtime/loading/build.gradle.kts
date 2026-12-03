@@ -18,6 +18,7 @@ dependencies {
 
     compileOnly("org.json:json:20240303")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     compileOnly("androidx.annotation:annotation-jvm:1.8.1")
 }
 

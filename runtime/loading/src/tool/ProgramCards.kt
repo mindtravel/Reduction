@@ -23,3 +23,8 @@ interface MaintainedCard {
     /** Saves [document]; false when the card changed or was locked since it was opened. */
     fun save(document: String): Boolean
 }
+
+/** A tool that owns an entry card written at startup, exposed without naming the concrete tool class. */
+interface StartupCardWriter {
+    fun writeStartupCard()
+}

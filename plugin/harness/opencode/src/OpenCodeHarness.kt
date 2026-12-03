@@ -133,8 +133,14 @@ class OpenCodeHarness(
     }
 }
 
-/** Registered in META-INF/services so the desktop host loads OpenCode without naming it. */
+/** Registered as a [HarnessPlugin] so the desktop host loads OpenCode without naming it. */
 class OpenCodeHarnessFactory : SideHarnessFactory {
+    override val id = "opencode"
+    override val capabilities = setOf("side-harness")
+    override val tools = listOf("opencode")
+    override val defaultEnabled = false
+    override val exclusiveGroup = "harness"
+
     override fun create(context: SideHarnessContext): SideHarness = OpenCodeHarness(
         context.data,
         { context.grants() as? OpenCodeSettings ?: error("OpenCode needs host settings that carry its session") },

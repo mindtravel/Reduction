@@ -17,7 +17,8 @@ internal class DesktopHttpResources(
     private val conversation: Conversation,
     private val cards: CardRepository,
     private val cardFiles: CardFiles,
-    private val classLoader: ClassLoader
+    private val classLoader: ClassLoader,
+    private val pluginCatalog: (String) -> String? = { null },
 ) {
     fun serveFile(exchange: HttpExchange, path: String) {
         if (path.startsWith("/message-original/")) {
@@ -53,6 +54,16 @@ internal class DesktopHttpResources(
         }
         val name = if (path == "/") "index.html" else path.removePrefix("/")
         if (".." in name) return replyJson(exchange, 404, "")
+        if (name.startsWith("plugins/") && name.endsWith("-catalog.json")) {
+            val kind = name.removePrefix("plugins/").removeSuffix("-catalog.json")
+            val generated = pluginCatalog(kind) ?: return replyJson(exchange, 404, "")
+            val bytes = generated.toByteArray(Charsets.UTF_8)
+            exchange.responseHeaders.add("Content-Type", "application/json; charset=utf-8")
+            exchange.responseHeaders.add("Cache-Control", "no-store")
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+            return
+        }
         val resource = classLoader.getResource(name) ?: return replyJson(exchange, 404, "")
         if (name == "gaze-webgazer/frame.html") {
             exchange.responseHeaders.add("Content-Security-Policy", "sandbox allow-scripts")

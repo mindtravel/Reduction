@@ -7,5 +7,6 @@ import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 /** Registers the calculator with any host that loads plugins. */
 class CalculatorPlugin : ToolPlugin {
     override val id = "calculator"
+    override val tools = listOf("calculator")
     override fun tools(context: PluginContext): List<ChatTool> = listOf(CalculatorTool())
 }

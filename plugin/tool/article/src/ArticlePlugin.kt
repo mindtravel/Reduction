@@ -10,6 +10,7 @@ import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 /** Registers the article renderer with any host that offers cards, a page builder and a computer. */
 class ArticlePlugin : ToolPlugin {
     override val id = "article"
+    override val tools = listOf("render_article")
 
     override fun tools(context: PluginContext): List<ChatTool> {
         val cards = context.find(ArticleCards::class.java) ?: return emptyList()

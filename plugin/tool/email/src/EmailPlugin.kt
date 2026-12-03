@@ -9,6 +9,7 @@ import com.mindtravel.reduction.runtime.loading.tool.ProgramCards
 /** Registers the email interface with any host that offers saved settings and its program cards. */
 class EmailPlugin : ToolPlugin {
     override val id = "email"
+    override val tools = listOf("email")
 
     override fun tools(context: PluginContext): List<ChatTool> {
         val config = context.find(IntegrationConfig::class.java) ?: return emptyList()
