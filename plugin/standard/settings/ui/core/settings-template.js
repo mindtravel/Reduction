@@ -85,6 +85,13 @@ export const MODEL_PLUGIN_CATALOG = Object.freeze({
       "id": "deepseek",
       "adapter": "completions",
       "credential": "required",
+      "defaultBaseUrl": "https://api.deepseek.com",
+      "defaultModel": "deepseek-flash",
+      "environmentCredential": "DEEPSEEK_API_KEY",
+      "officialBaseUrls": [
+        "https://api.deepseek.com",
+        "https://api.deepseek.com/v1"
+      ],
       "profiles": [
         {
           "id": "deepseek",
