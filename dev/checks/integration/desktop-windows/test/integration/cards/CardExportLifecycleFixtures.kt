@@ -101,9 +101,11 @@ object CardExportLifecycleFixtures {
 
         fun staging() = folder.listFiles().orEmpty().filter { it.isDirectory && it.name.startsWith(".card-export-") }
 
+        var projected = ""
         fun project(source: String): String {
             val staged = staging().singleOrNull()
             val body = productionPrivacy.project(source)
+            projected = body
             if (staged != null) {
                 val artifact = staged.listFiles()!!.single()
                 bodies[artifact.name] = body
@@ -128,6 +130,12 @@ object CardExportLifecycleFixtures {
         fun attempt() {
             record("authorize", "allowed" to runCatching { authorize() }.isSuccess)
             val commit = CardCommit(null, null, {}) { target ->
+                // The exporter renders into the staging directory before asking to publish,
+                // so this is the moment the encoded artifact exists.
+                staging().singleOrNull()?.listFiles()?.singleOrNull()?.let { artifact ->
+                    if (artifact.name !in bodies) bodies[artifact.name] = projected
+                    record("encode", "archive" to archive(artifact, bodies.getValue(artifact.name)))
+                }
                 val permission = runCatching { policy.check(operation, cards.pathOf(target)) }
                 record("checkCommit", "allowed" to permission.isSuccess)
                 permission.getOrThrow()

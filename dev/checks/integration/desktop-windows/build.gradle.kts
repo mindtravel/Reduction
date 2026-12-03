@@ -98,6 +98,9 @@ tasks.named<KotlinCompile>("compileTestKotlin") {
 }
 val desktopSuperAgentEvidence = layout.buildDirectory.dir("reports/superagent-desktop-entry")
 tasks.test {
+    // The desktop platform resolves the CARD worker from REDUCTION_ROOT; Gradle runs
+    // tests with the module directory as user.dir.
+    environment("REDUCTION_ROOT", rootDir.absolutePath)
     systemProperty("desktopSuperAgentEvidence", desktopSuperAgentEvidence.get().asFile.absolutePath)
     outputs.dir(desktopSuperAgentEvidence)
     doFirst { delete(desktopSuperAgentEvidence) }
@@ -174,6 +177,9 @@ val verifySuperAgentWorkspaceUi by tasks.registering(Exec::class) {
 tasks.check { dependsOn(verifySuperAgentWorkspaceUi) }
 tasks.withType<JavaExec>().configureEach {
     dependsOn(rootProject.tasks.named("assembleWebAssets"))
+    // Desktop platforms resolve the CARD worker from REDUCTION_ROOT; Gradle runs
+    // these fixtures with the module directory as user.dir.
+    environment("REDUCTION_ROOT", rootDir.absolutePath)
     environment("REDUCTION_WEB_ASSETS", rootProject.layout.buildDirectory.dir("generated/webAssets").get().asFile.absolutePath)
 }
 tasks.withType<Exec>().configureEach {
@@ -208,7 +214,7 @@ val cardLifecycleTraceFile = project(":plugin:standard:cards:format").layout.bui
 val observeCardExportLifecycle by tasks.registering(JavaExec::class) {
     group = "verification"
     description = "Record observations from the public CARD exporter in isolated test libraries."
-    dependsOn(tasks.testClasses)
+    dependsOn(tasks.testClasses, ":plugin:standard:cards:format:prepareCardBrowserDependencies")
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass.set("com.mindtravel.reduction.checks.desktopwindows.integration.cards.CardExportLifecycleFixtures")
     args(cardLifecycleTraceFile.get().asFile.absolutePath)
@@ -218,6 +224,9 @@ val observeCardExportLifecycle by tasks.registering(JavaExec::class) {
 
 val cardLifecycleCheck by tasks.registering(Exec::class) {
     group = "verification"
+    // The exporter needs the bundled renderer, which packaging produces and the
+    // frozen source does not carry (node_modules is excluded from the archive).
+    onlyIf { rootProject.file("app/desktop-host/card/render/build/puppeteer.cjs").isFile }
     description = "Compare the exporter's recorded actions and on-disk results to its state machine."
     dependsOn(observeCardExportLifecycle)
     workingDir(rootProject.projectDir)
