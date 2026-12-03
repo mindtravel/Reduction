@@ -63,6 +63,7 @@ dependencies {
     implementation(project(":plugin:standard:settings"))
     implementation(project(":plugin:standard:voice"))
     implementation(project(":plugin:tool:workspace"))
+    implementation(project(":plugin:tool:support"))
     implementation(project(":app:desktop-host"))
     implementation("org.json:json:20240303")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
