@@ -14,9 +14,10 @@ const root=process.cwd();
 const require=createRequire(path.join(root,'dev/checks/package.json'));
 const puppeteer=require('puppeteer-core');
 const java=process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME,'bin','java') : 'java';
-const cp=[path.join(root,'platform/windows/build/install/reduction/lib/*'),
+const desktopPlatform=process.platform==='win32'?'windows':'wsl';
+const cp=[path.join(root,'platform',desktopPlatform,'build/install/reduction/lib/*'),
   path.join(root,'dev/checks/integration/desktop-windows/build/classes/kotlin/test')].join(path.delimiter);
-const output=path.join(root,'platform/windows/build/reports/desktop-startup');
+const output=path.join(root,'platform',desktopPlatform,'build/reports/desktop-startup');
 const sandbox=await mkdtemp(path.join(os.tmpdir(),'desktop-startup-'));
 const samples=[];
 const browser=await puppeteer.launch({headless:true,executablePath:process.env.REDUCTION_TEST_BROWSER ||
