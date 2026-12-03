@@ -9,8 +9,8 @@ for await (const chunk of process.stdin) chunks.push(chunk);
 const task = JSON.parse(Buffer.concat(chunks));
 const programRoot = fileURLToPath(new URL('../../../', import.meta.url));
 // Source files live under app/desktop-host/card. Installed bundles retain card-runtime/desktop/card.
-const sourceLayout = path.basename(programRoot) === 'platform';
-const root = path.resolve(programRoot, ['device','platform'].includes(path.basename(programRoot)) ? '..' : '.');
+const sourceLayout = path.basename(programRoot) === 'app';
+const root = path.resolve(programRoot, ['app','device','platform'].includes(path.basename(programRoot)) ? '..' : '.');
 const catalogPath = sourceLayout
   ? 'plugin/standard/cards/format/resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json'
   : 'shared/card/src/main/resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json';

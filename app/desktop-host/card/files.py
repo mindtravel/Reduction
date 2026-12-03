@@ -24,8 +24,8 @@ has_private_html = runpy.run_path(str(Path(__file__).resolve().with_name("card_p
 
 def export_routes():
     root = Path(__file__).resolve().parents[2]
-    source_layout = root.name == "platform"
-    if root.name in ("device", "platform"):
+    source_layout = root.name == "app"
+    if root.name in ("app", "device", "platform"):
         root = root.parent
     catalog = root / ("plugin/standard/cards/format/resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json"
                       if source_layout else "shared/card/src/main/resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json")

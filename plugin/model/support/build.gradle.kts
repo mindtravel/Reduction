@@ -6,6 +6,7 @@ plugins {
 // Shared by the model plugins: the bound session base and the Responses wire. A library, not a plugin.
 kotlin {
     jvmToolchain(17)
+    compilerOptions.moduleName.set("model-support")
     sourceSets.named("main") { kotlin.setSrcDirs(listOf("src")) }
     sourceSets.named("test") { kotlin.setSrcDirs(listOf("test")) }
 }

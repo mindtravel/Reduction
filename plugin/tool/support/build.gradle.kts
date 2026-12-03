@@ -5,6 +5,7 @@ plugins {
 
 kotlin {
     jvmToolchain(17)
+    compilerOptions.moduleName.set("tool-support")
     sourceSets.named("main") { kotlin.setSrcDirs(listOf("src")) }
     sourceSets.named("test") { kotlin.setSrcDirs(listOf("test")) }
 }

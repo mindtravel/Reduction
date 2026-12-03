@@ -53,6 +53,9 @@ public final class DistributionResources {
         for (var resource : resources.entrySet()) {
             if (resource.getValue().size() < 2) continue;
             String name = resource.getKey();
+            // Plugin JARs each register their own providers under META-INF/services. The service and
+            // provider checks below still inspect them; they are not duplicate packaged resources.
+            if (name.startsWith("META-INF/services/")) continue;
             // A dependency's JPMS descriptor and licensing notices describe that individual JAR.
             boolean metadata = name.equals("module-info.class") || name.matches("META-INF/versions/[0-9]+/module-info[.]class")
                 || name.matches("(?i)META-INF/(LICENSE|NOTICE|DEPENDENCIES)([.]txt)?");

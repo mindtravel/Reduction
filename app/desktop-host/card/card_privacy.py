@@ -8,12 +8,12 @@ import subprocess
 
 def runtime_root():
     root = Path(__file__).resolve().parents[2]
-    return root.parent if root.name in ("device", "platform") else root
+    return root.parent if root.name in ("app", "device", "platform") else root
 
 
 def _inspect(source, *, format="html", reject_marked=False, standalone=False):
     root = runtime_root()
-    source_layout = Path(__file__).resolve().parents[2].name == "platform"
+    source_layout = Path(__file__).resolve().parents[2].name == "app"
     assets = (Path(os.environ.get("REDUCTION_WEB_ASSETS") or root / "build/generated/webAssets")
               if source_layout else root / "shared/web/assets")
     cli = assets / "plugins/card/privacy-cli.mjs"
