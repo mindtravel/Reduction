@@ -112,12 +112,18 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         path.write_text(json.dumps({**self.seal, **changes}))
         return path
 
-    def install_fixture(self):
-        path = self.save_seal()
+    def save_seal_at(self, channel, **changes):
+        path = self.state / channel / self.version / "seal.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({**self.seal, "channel": channel, **changes}))
+        return path
+
+    def install_fixture(self, channel="beta"):
+        path = self.save_seal_at(channel)
         package = path.with_name(f"Reduction-Windows-x64-v{self.version}.zip")
         with ZipFile(package, "w") as archive:
             archive.writestr("install-package.ps1", "fixture installer is never interpreted")
-        seal = {**self.seal, "windows": hashlib.sha256(package.read_bytes()).hexdigest()}
+        seal = {**self.seal, "channel": channel, "windows": hashlib.sha256(package.read_bytes()).hexdigest()}
         path.write_text(json.dumps(seal))
         receipt = path.with_name("verified.json")
         receipt.write_text(json.dumps({key: seal[key] for key in
@@ -305,18 +311,75 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(message, result.stderr)
 
-    def test_stable_verify_uses_existing_root_url_but_install_is_beta_only(self):
+    def test_stable_uses_root_manifest_and_installs_into_stable_directory(self):
         path = self.state / "stable" / self.version / "seal.json"
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps({**self.seal, "channel": "stable"}))
         result = self.run_entry("verify", "stable", self.version)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.observed()[-1][-1], "https://ai.7-sunday.com/Reduction/manifest.json")
-        before = self.observed()
+        self.install_fixture("stable")
         result = self.run_entry("install", "stable", self.version)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        health = [row for row in self.observed() if row[0] == "powershell" and "-Command" in row][-1]
+        command = " ".join(health)
+        self.assertIn("Reduction", command)
+        self.assertNotIn("Reduction-beta", command)
+
+    def test_trial_and_stable_pass_channel_validation_but_unknown_channels_do_not(self):
+        for channel in ("stable", "trial"):
+            with self.subTest(channel=channel):
+                result = self.run_entry("install", channel, self.version)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("missing Windows ZIP", result.stderr)
+                self.assertNotIn("channel must be", result.stderr)
+        result = self.run_entry("install", "other", self.version)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("installs beta only", result.stderr)
-        self.assertEqual(self.observed(), before)
+        self.assertIn("channel must be beta, stable or trial", result.stderr)
+
+    def test_doctor_checks_requested_channel_instead_of_always_beta(self):
+        result = self.run_entry("doctor", "stable")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        urls = [row[-1] for row in self.observed() if row[0] == "curl"]
+        self.assertIn("https://ai.7-sunday.com/Reduction/manifest.json", urls)
+        self.assertIn("https://ai.7-sunday.com/Reduction/downloads-contract.json", urls)
+        self.assertFalse(any("/beta/" in url for url in urls))
+
+    def test_background_forwards_toolchain_windows_and_browser_environment(self):
+        calls = self.work / "systemd-run-calls"
+        systemd_run = self.bin / "systemd-run"
+        systemd_run.write_text('#!/bin/bash\nprintf "%s\\n" "$@" > "$FIXTURE_SYSTEMD_CALLS"\n')
+        systemd_run.chmod(0o755)
+        systemctl = self.bin / "systemctl"
+        systemctl.write_text("#!/bin/sh\necho inactive\n")
+        systemctl.chmod(0o755)
+        expected = {
+            "REDUCTION_WINDOWS_JAVA_RUNTIME": "/fixture/jre",
+            "REDUCTION_WINDOWS_CARD_PYTHON": "/fixture/card-python",
+            "REDUCTION_WINDOWS_CARD_NODE": "/fixture/card-node",
+            "REDUCTION_WINDOWS_POWERSHELL": "/fixture/powershell",
+            "CHROME_PATH": "/fixture/chrome",
+            "GRADLE_USER_HOME": "/fixture/gradle-home",
+            "REDUCTION_TEST_JAVA": "/fixture/java",
+            "REDUCTION_MODEL_CACHE": "/fixture/models",
+            "REDUCTION_UPDATE_PUBLIC_DIR": "/fixture/published",
+            "REDUCTION_ANDROID_KEYSTORE_PROPERTIES": "/fixture/keystore.properties",
+        }
+        result = self.run_entry("background", "internal", FIXTURE_SYSTEMD_CALLS=str(calls), **expected)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        setenv = {row.removeprefix("--setenv=") for row in calls.read_text().splitlines()
+                  if row.startswith("--setenv=")}
+        for name, value in expected.items():
+            with self.subTest(name=name):
+                self.assertIn(f"{name}={value}", setenv)
+
+    def test_install_rejects_a_version_code_sealed_by_another_channel(self):
+        self.install_fixture("beta")
+        self.save_seal_at("stable", code=self.seal["code"])
+        result = self.run_entry("install", "beta", self.version)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("same version code cannot appear in two channels", result.stderr)
+        self.assertEqual(self.observed(), [])
 
 
 if __name__ == "__main__":

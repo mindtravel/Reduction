@@ -648,6 +648,30 @@ class ChannelPromotion(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Invalid release reservation"):
                 channels.next_version_code(host, 182)
 
+    def test_version_code_allocation_skips_codes_already_sealed_in_another_channel(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(channels, "STATE", Path(temp)):
+            host = TestHost("beta")
+            save(Path(temp) / "stable/1.0.140/seal.json", dict(channel="stable", version="1.0.140", code=182))
+            self.assertEqual(channels.next_version_code(host, 182), 183)
+            save(Path(temp) / "stable/1.0.141/seal.json", dict(channel="stable", version="1.0.141", code=183))
+            self.assertEqual(channels.next_version_code(host, 182), 184)
+            self.assertEqual(channels.next_version_code(host, 190), 190)
+
+    def test_existing_seal_rejects_a_code_already_sealed_in_another_channel(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            host = TestHost("beta")
+            folder = candidate(root, host, code=19)
+            before = (folder / "seal.json").read_bytes()
+            save(root / "stable/1.0.150/seal.json",
+                 dict(channel="stable", version="1.0.150", code=19))
+            with patch.object(channels, "STATE", root), \
+                    patch.object(channels, "baseline", side_effect=AssertionError("No network for a rejected seal")), \
+                    patch.object(channels.subprocess, "run", side_effect=AssertionError("No rebuild for a rejected seal")):
+                with self.assertRaisesRegex(ValueError, "same version code cannot appear in two channels"):
+                    channels.prepare_candidate(host, "1.2.3", "f" * 64)
+            self.assertEqual((folder / "seal.json").read_bytes(), before)
+
     def test_prepare_projects_signed_candidate_into_an_android_compatible_public_manifest(self):
         for channel, android_only in (("stable", True), ("stable", False), ("beta", False)):
             with self.subTest(channel=channel, android_only=android_only), tempfile.TemporaryDirectory() as temp:
