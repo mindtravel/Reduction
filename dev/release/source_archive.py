@@ -28,37 +28,27 @@ def model_input_paths(android):
 
 # The model recipe produces these ignored compiler inputs under either supported checkout layout.
 MODEL_INPUTS = set(model_input_paths("platform/android") + model_input_paths("device/android") + model_input_paths("app"))
+LEGACY_ROOT_FILES = {"build.sh", "desktop.sh", "version.properties", "device/android/build.gradle.kts"}
 ROOT_FILES = {
+    "LICENSE",
+    "build.gradle.kts", "settings.gradle.kts", "gradle.properties", "dev/release/version.properties",
+    "gradlew", "gradlew.bat",
     "docs/plugin/standard/tasks/question-inbox.md", "docs/platform/windows/pet-reply.md",
     "docs/plugin/standard/settings/shared-model-settings.md",
     "docs/data/sync/model-settings.md",
-    "LICENSE",
-    "build.gradle.kts", "settings.gradle.kts", "gradle.properties", "version.properties", "dev/release/version.properties",
-    "gradlew", "gradlew.bat", "scripts/build-android.sh", "scripts/start-wsl.sh", "build.sh", "desktop.sh",
-    "docs/overview/interaction-states-simple.html", "docs/overview/mermaid.min.js", "docs/shared/web/chat-composer.md",
     "docs/plugin/harness/harness-loop-contract.md", "docs/overview/agent-workflow.md",
     "docs/plugin/harness/model-harness-protocol.md",
-    "docs/plugin/model/model-harness-boundary.md", "docs/plugin/model/model-harness-boundary.en.md",
+    "docs/plugin/model/model-harness-boundary.md",
     "docs/plugin/standard/settings/model-resolution.md",
-    "docs/shared/personal/card-management.md", "docs/shared/personal/card-lookup.md",
-    "docs/shared/diagnostics/README.md",
-    "docs/shared/personal/card-role-access.md", "docs/overview/task-result-delivery.md", "docs/plugin/harness/opencode.md",
+    "docs/overview/task-result-delivery.md", "docs/plugin/harness/opencode.md",
     "docs/plugin/standard/chat/chat-composer.md", "docs/plugin/standard/chat/chat-stream-recovery.md",
     "docs/plugin/standard/chat/attachments.md",
     "docs/plugin/standard/chat/chat-input-performance.md",
     "docs/plugin/standard/voice/gpt-realtime.md",
-    "docs/plugin/harness/tool-access.md",
-    "docs/plugin/model/service-capabilities.md",
     "docs/plugin/standard/settings/plugin-pages.md",
-    "docs/plugin/tool/search.md",
-    "docs/dev/checks/performance-contracts.md", "docs/dev/checks/performance-contracts.en.md",
-    "docs/plugin/skin/form-controls.md", "docs/plugin/skin/form-controls.en.md",
-    "docs/plugin/skin/assets/form-controls-2026-11-30-release-before-after.png",
-    "docs/plugin/skin/assets/form-controls-2026-11-30-all-skins.png",
     "docs/data/storage/card-management.md",
     "docs/plugin/standard/cards/card-lookup.md", "docs/plugin/standard/cards/format/copy-selection.md",
-    "docs/logging/diagnostics/README.md", "docs/plugin/harness/agent-company/card-role-access.md",
-    "docs/plugin/harness/agent-company/superagent-kotlin-core.md",
+    "docs/logging/diagnostics/README.md",
     "docs/plugin/harness/agent-company/superagent-sessions.md",
     "docs/plugin/harness/agent-company/superagent-runtime.md",
     "docs/plugin/harness/agent-company/superagent-management-api.md",
@@ -72,21 +62,12 @@ ROOT_FILES = {
     "docs/platform/windows/superagent-workspaces.md",
     "docs/platform/android/assistant-workspaces.md",
     "docs/platform/android/update.md", "docs/platform/windows/microphone.md", "docs/platform/windows/pen-annotation.md",
-    "docs/overview/task-originals.md", "docs/device/android/update.md", "docs/device/windows/pen-annotation.md",
-    "docs/device/windows/microphone.md",
-    "shared/card/routes.mjs", "shared/card/routes.md", "shared/card/renderer.md", "shared/card/privacy.md", "shared/card/process-states.md",
-    "shared/card/component-operations.md", "shared/card/export-commit.md", "docs/shared/card/copy-selection.md",
     "services/account/deploy/publish-proxy.py", "services/account/deploy/test_publish_proxy.py",
     "services/account/deploy/Caddyfile.fragment", "dev/deploy/proxy_config.py",
     "docs/dev/release-downloads.md", "docs/dev/release-boundary.md", "docs/dev/release-migration.md",
-    "docs/dev/release-performance-plan.md",
     "docs/platform/android/ssh-transport.md",
     "docs/platform/android/computer-connection.md",
     "docs/platform/android/phone-control-retry.md",
-    "docs/platform/android/audio-session-priority.md",
-    "docs/device/android/ssh-transport.md",
-    "docs/device/android/computer-connection.md",
-    "device/android/build.gradle.kts", "device/android/lint-baseline.xml", "device/windows/build.gradle.kts", "device/windows/chief/build.gradle.kts",
     "dev/checks/package.json", "dev/checks/package-lock.json",
     # The committed profile example is the shape the desktop and benchmark start from;
     # it is the only tracked path under dev/local (everything else there is secret or local state).
@@ -101,6 +82,7 @@ SOURCE_DIRS = APP_MODULE_DIRS + (
     "dev/maintenance/", "dev/device/", "dev/workflow/",
     "platform/android/", "platform/windows/", "platform/wsl/", "platform/desktop-common/", "platform/apple/",
     "runtime/", "data/", "logging/", "plugin/standard/", "plugin/model/", "plugin/device/", "plugin/skin/",
+    "docs/overview/", "docs/dev/", "services/account/",
 )
 SKIP_DIRS = {
     "build", "dist", "out", "node_modules", "target", "__pycache__", "backup", "backups", "keystore",
@@ -145,7 +127,7 @@ def selected(name):
             or ".local." in p.name.lower() or p.name.lower().startswith(("local.env", ".env"))
             or p.name.lower().endswith(("-wal", "-shm", "-journal"))):
         return False
-    if name in ROOT_FILES or name in MODEL_INPUTS or workflow:
+    if name in ROOT_FILES or name in LEGACY_ROOT_FILES or name in MODEL_INPUTS or workflow:
         return True
     if p.parent == PurePosixPath("plugin/core") and p.name.endswith(".gradle.kts"):
         return True

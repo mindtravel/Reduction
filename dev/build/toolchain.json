@@ -55,7 +55,7 @@
       "name": "go",
       "check": ["go", "version"],
       "required": false,
-      "repair": "install Go only when working on archived Go tooling"
+      "repair": "install Go to test or build the services/account service"
     }
   ]
 }

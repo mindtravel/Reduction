@@ -10,14 +10,18 @@ from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 
-from source_archive import inventory, unpack_source, write_ci_inputs, write_source_archive
+from source_archive import (LEGACY_ROOT_FILES, ROOT_FILES, inventory, selected, unpack_source,
+                            write_ci_inputs, write_source_archive)
+
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class SourceArchiveTest(unittest.TestCase):
     maxDiff = None
     definitions = {
         "settings.gradle.kts": b'rootProject.name = "fixture"\n',
-        "version.properties": b"versionName=1.0.0\nversionCode=1\n",
+        "dev/release/version.properties": b"versionName=1.0.0\nversionCode=1\n",
     }
 
     def setUp(self):
@@ -98,14 +102,8 @@ class SourceArchiveTest(unittest.TestCase):
         self.write(tracked_source, dirty_source, mode=0o755)
 
         untracked = {
-            "shared/card/routes.mjs": (b"// CARD route verifier\n", 0o644),
-            "shared/card/routes.md": (b"# Generated CARD routes\n", 0o644),
-            "shared/card/renderer.md": (b"# Standalone renderer\n", 0o644),
-            "shared/card/process-states.md": (b"# CARD recovery state contracts\n", 0o644),
-            "shared/card/export-commit.md": (b"# CARD atomic public commit\n", 0o644),
-            "shared/card/component-operations.md": (b"# CARD registered component operations\n", 0o644),
-            "docs/shared/card/copy-selection.md": (b"# CARD source-bound copy\n", 0o644),
-            "docs/overview/mermaid.min.js": (b"/* offline diagram renderer */", 0o644),
+            "docs/plugin/standard/cards/format/copy-selection.md": (b"# CARD source-bound copy\n", 0o644),
+            "docs/overview/architecture.md": (b"# Standard architecture\n", 0o644),
             "docs/plugin/standard/chat/chat-stream-recovery.md": (b"# Chat stream recovery state contract\n", 0o644),
             "docs/plugin/standard/chat/attachments.md": (b"# AF01-AF08 original attachment state contract\n", 0o644),
             ".gitattributes": (b"plugin/standard/cards/ui/card-write-contract.js text eol=lf\n", 0o644),
@@ -115,14 +113,13 @@ class SourceArchiveTest(unittest.TestCase):
             "dev/deploy/proxy_config.py": (b"# Neutral proxy transaction\n", 0o644),
             "docs/dev/release-downloads.md": (b"# Publication state machine\n", 0o644),
             "docs/dev/release-boundary.md": (b"# Exact route state machine\n", 0o644),
-            "docs/device/android/ssh-transport.md": (b"# SSH transport states\n", 0o644),
-            "docs/device/android/computer-connection.md": (b"# Computer readiness states\n", 0o644),
+            "docs/platform/android/ssh-transport.md": (b"# SSH transport states\n", 0o644),
+            "docs/platform/android/computer-connection.md": (b"# Computer readiness states\n", 0o644),
             "dev/checks/device/android/ssh-transport.mjs": (b"// SSH trace adapter\n", 0o644),
             "dev/checks/device/android/computer-connection-contract.mjs": (b"// Readiness trace adapter\n", 0o644),
             "device/windows/public-sync/README.md": (b"# Relay owner lifecycle\n", 0o644),
             "dev/checks/device/windows/relay-lifecycle.mjs": (b"// Relay trace verifier\n", 0o644),
             f"{android}/src/main/Added.kt": (b"new device source\r\n", 0o644),
-            "scripts/build-android.sh": (b"#!/bin/sh\r\nexit 0\r\n", 0o755),
             "dev/release/verify-extra.py": (b"#!/usr/bin/env python3\r\n", 0o755),
             "dev/release/windows-runtime-requirements.txt": (b"fixture-runtime==1\r\n", 0o644),
             "dev/checks/device/windows/windows-contracts.ps1": (b"exit 0\r\n", 0o644),
@@ -137,14 +134,14 @@ class SourceArchiveTest(unittest.TestCase):
             "plugin/core/src/jvmMain/kotlin/ModelPort.kt": (b"// provider-neutral contract\n", 0o644),
             "dev/checks/shared/web/README.md": (b"# Browser checks\n", 0o644),
             "shared/web/contracts/bridge-contract.ts": (b"export const methods = {};\n", 0o644),
-            "docs/shared/web/chat-composer.md": (b"# Chat composer contract\n", 0o644),
-            "docs/device/windows/pen-annotation.md": (b"# Pen annotation contract\n", 0o644),
+            "docs/plugin/standard/chat/chat-composer.md": (b"# Chat composer contract\n", 0o644),
+            "docs/platform/windows/pen-annotation.md": (b"# Pen annotation contract\n", 0o644),
             "docs/plugin/harness/harness-loop-contract.md": (b"# Assistant tool rounds\n", 0o644),
             "docs/plugin/harness/model-harness-protocol.md": (b"# Model permission contract\n", 0o644),
             "docs/plugin/model/model-harness-boundary.md": (b"# Model and harness boundary\n", 0o644),
             "docs/plugin/standard/settings/model-resolution.md": (b"# Model settings resolution\n", 0o644),
-            "docs/shared/personal/card-management.md": (b"# Native card save contract\n", 0o644),
-            "docs/shared/personal/card-lookup.md": (b"# Card lookup contract\n", 0o644),
+            "docs/data/storage/card-management.md": (b"# Native card save contract\n", 0o644),
+            "docs/plugin/standard/cards/card-lookup.md": (b"# Card lookup contract\n", 0o644),
             "docs/overview/agent-workflow.md": (b"# Work order lifecycle\n", 0o644),
             "dev/checks/shared/web/design-baselines/narrow-classic-send-control.png":
                 (b"\x89PNG\r\n\x1a\nfixture", 0o644),
@@ -205,10 +202,9 @@ class SourceArchiveTest(unittest.TestCase):
             write_ci_inputs(self.repo, distribution, self.root / "missing")
 
     def test_relocated_build_owner_and_version_survive_capture_without_generated_outputs(self):
-        (self.repo / "version.properties").unlink()
         production = {
             "settings.gradle.kts": self.definitions["settings.gradle.kts"],
-            "dev/release/version.properties": self.definitions["version.properties"],
+            "dev/release/version.properties": self.definitions["dev/release/version.properties"],
             "platform/android/build.gradle.kts": b"// current Android owner\n",
             "dev/build/gradle/build.gradle.kts": b"// included build\n",
             "dev/build/gradle/settings.gradle.kts": b"// included build settings\n",
@@ -267,7 +263,7 @@ class SourceArchiveTest(unittest.TestCase):
             write_ci_inputs(self.repo, distribution, self.root / "changed-wrapper")
 
     def test_ignored_current_version_cannot_fall_back_to_a_stale_root_version(self):
-        self.write("dev/release/version.properties", self.definitions["version.properties"])
+        self.write("dev/release/version.properties", self.definitions["dev/release/version.properties"])
         self.write(".gitignore", b"/dev/release/version.properties\n")
         with self.assertRaisesRegex(ValueError, "Incomplete Reduction sources"):
             inventory(self.repo)
@@ -321,6 +317,49 @@ class SourceArchiveTest(unittest.TestCase):
         self.write("scripts/build-android.sh", legacy["build.sh"])
         with self.assertRaisesRegex(ValueError, "Build input changed after compilation: build.sh"):
             write_ci_inputs(self.repo, distribution, self.root / "rejected")
+
+    def test_retained_root_files_exist_and_are_selected(self):
+        self.assertEqual(sorted(name for name in ROOT_FILES if not (ROOT / name).is_file()), [])
+        self.assertEqual(sorted(name for name in ROOT_FILES if not selected(name)), [])
+        self.assertEqual(LEGACY_ROOT_FILES, {
+            "build.sh", "desktop.sh", "version.properties", "device/android/build.gradle.kts"})
+        self.assertEqual(sorted(name for name in LEGACY_ROOT_FILES if not selected(name)), [])
+
+    def test_retained_root_files_enter_the_frozen_archive(self):
+        retained = ROOT_FILES | LEGACY_ROOT_FILES
+        for name in retained:
+            self.write(name, b"retained fixture\n")
+        records = inventory(self.repo)
+        archive = self.root / "root-files/source.tar"
+        archive.parent.mkdir(parents=True)
+        write_source_archive(self.repo, archive, records)
+        members = self.members(archive)
+        self.assertEqual(sorted(retained - set(members)), [])
+
+    def test_current_account_sources_and_process_documents_are_frozen(self):
+        required = {}
+        for directory in ("services/account", "docs/overview", "docs/dev"):
+            for path in sorted((ROOT / directory).rglob("*")):
+                if path.is_file() and not path.is_symlink():
+                    name = path.relative_to(ROOT).as_posix()
+                    if selected(name):
+                        required[name] = f"fixture {name}\n".encode()
+        for name, data in required.items():
+            self.write(name, data)
+        records = inventory(self.repo)
+        archive = self.root / "account/source.tar"
+        archive.parent.mkdir(parents=True)
+        write_source_archive(self.repo, archive, records)
+        members = self.members(archive)
+        self.assertEqual(sorted(set(required) - set(members)), [])
+        for name in (
+            "services/account/main.go", "services/account/http.go", "services/account/go.mod",
+            "services/account/go.sum", "services/account/account_test.go",
+            "services/account/deploy/prepare-host.py", "services/account/deploy/reduction-account.service",
+            "docs/overview/architecture.md", "docs/overview/engineering-contracts.md",
+            "docs/dev/DEVELOPMENT.md", "docs/dev/release-workflow.md",
+        ):
+            self.assertIn(name, members)
 
 
 if __name__ == "__main__":
