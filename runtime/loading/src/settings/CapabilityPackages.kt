@@ -25,7 +25,6 @@ class CapabilityPackages(private val directory: File,
         val group get() = when (kind) {
             "device" -> provider.getString("type")
             "privacy" -> "public-card"
-            "harness" -> "harness"
             else -> null
         }
 
@@ -335,18 +334,9 @@ class CapabilityPackages(private val directory: File,
                     require(p.getString("tool") == id.replace('-','_'))
                     p.string("before",1024); p.string("after",1024)
                 }
-                "harness" -> {
-                    p.exact("steps","result")
-                    val steps=p.getJSONArray("steps")
-                    for (i in 0 until steps.length()) {
-                        val step=steps.getJSONObject(i)
-                        step.exact("tool","arguments")
-                        require(step.getString("tool").matches(Regex("[a-z][a-z0-9_]{0,63}")))
-                        step.getJSONObject("arguments")
-                    }
-                    require(p.getString("result") in setOf("assignment","lastTool","model"))
-                    if (p.getString("result") == "lastTool") require(steps.length() > 0)
-                }
+                // No host executes packaged harness steps. Reject the manifest instead of
+                // validating a capability that would never run.
+                "harness" -> error("扩展 harness 尚未实现")
                 "device" -> when (p.getString("type")) {
                     "gaze" -> {
                         p.exact("type","wasm")

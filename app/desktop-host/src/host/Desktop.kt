@@ -48,7 +48,6 @@ import com.mindtravel.reduction.runtime.api.host.ToolApprovalHost
 import com.mindtravel.reduction.logging.audit.PersonalLog
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
-import com.mindtravel.reduction.app.desktophost.integrations.Integrations
 import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
@@ -311,8 +310,6 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         workspaceStartup.close()
         workspacesOwner.close()
     }
-    /** Optional external interfaces; each has its own tool and its own card. */
-    private val integrations = Integrations(cards, integrationConfig, pluginHost)
     private fun assistantToolBinding(exposure: AssistantToolExposure): AssistantToolBinding =
         toolPlugins.assistantTools(exposure)
 
@@ -628,7 +625,6 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             page.onMemosChanged()
         }
         writeMemos()
-        integrations.writeCards()
         cards.onChange = page::onCardsChanged
         personalStore.observe(cardVersions::changed)
         cardVersions.changed()

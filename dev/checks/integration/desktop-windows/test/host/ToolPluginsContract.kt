@@ -29,7 +29,7 @@ internal fun verifyToolPlugins(temp: File) {
     fun openPlugins() = ToolPlugins(config).also { it.bindLibrary(LibrarySettings(DesktopCardLibrary.openStore(data))) }
     val plugins = openPlugins()
     val phoneTools = setOf("mika_phone_task", "mika_phone_status", "mika_phone_reply", "mika_phone_cancel")
-    val expected = mapOf("zhihu" to setOf("zhihu_cli"), "arxiv" to setOf("arxiv_pdf"),
+    val expected = mapOf("zhihu" to setOf("zhihu", "zhihu_cli"), "arxiv" to setOf("arxiv_pdf"),
         "github" to setOf("github_repository"), "alphaxiv" to setOf("alphaxiv_discover"), "mika-phone" to phoneTools,
         "opencode" to setOf("opencode"))
     val entries = plugins.settings(JSONObject()).getJSONArray("plugins").objects().toList()
