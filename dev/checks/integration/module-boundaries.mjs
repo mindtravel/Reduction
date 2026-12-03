@@ -23,6 +23,12 @@ function forbiddenProject(from, to) {
   if (from.startsWith(':platform:')) return to.startsWith(':app:');
   if (to.startsWith(':platform:')) return true;
   if (from.startsWith(':runtime:')) return !runtime && !to.startsWith(':logging:') && to !== ':data:contracts';
+  // Device plugins own hardware integration; they may not depend on another plugin family.
+  if (from.startsWith(':plugin:device:')) {
+    const family = from.split(':').slice(0, 3).join(':');
+    return !runtime && !to.startsWith(':logging:') && to !== ':data' &&
+      to !== family && !to.startsWith(family + ':');
+  }
   // plugin/tool/support is the library the tool plugins share; it is not itself a plugin.
   if (from.startsWith(':plugin:tool:')) return !runtime && !to.startsWith(from + ':') && to !== ':plugin:tool:support';
   if (from.startsWith(':plugin:harness:')) {
