@@ -67,6 +67,10 @@ tasks.test {
     outputs.file(layout.buildDirectory.file("reports/model-combinations/observed.json"))
 }
 
+// Offline adapter/shared-loop observations. The legacy Chief production observation was
+// archived with that harness, so it is not part of this check; SuperAgent session evidence
+// comes from the desktop Windows suite (verifySuperAgentDesktopEntry) and live DeepSeek
+// acceptance from release prepare (runSuperAgentDeepSeekConcurrency).
 val modelHarnessCombinationCheck by tasks.registering(Exec::class) {
     group = "verification"
     description = "Check actual adapter/Harness wire observations against the model and session state machines."

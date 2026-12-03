@@ -66,12 +66,17 @@ tasks.register("compileCiDebugInputs") {
 
 val verifyModelHarnessStates by tasks.registering(Exec::class) {
     group = "verification"
-    description = "Compare generic Harness and production Chief observations to every documented model/session edge."
-    dependsOn(":dev:checks:integration:application:modelHarnessCombinationCheck", ":dev:checks:integration:desktop-windows:modelHarnessChiefCheck")
+    description = "Check generic adapter/shared-loop model and session observations against the documented state machines."
+    // The legacy Chief harness and its production observation task were archived, so this
+    // gate keeps only the offline generic adapter/shared-loop observations that run on every
+    // host. SuperAgent is now the only task harness: its desktop Windows suite records real
+    // session/resource evidence (:dev:checks:integration:desktop-windows:verifySuperAgentDesktopEntry),
+    // and release prepare runs the live DeepSeek acceptance through
+    // :dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency.
+    dependsOn(":dev:checks:integration:application:modelHarnessCombinationCheck")
     workingDir(rootProject.projectDir)
     commandLine("node", "dev/checks/plugin/model/model-combinations.mjs", "--observed",
-        project(":dev:checks:integration:application").layout.buildDirectory.file("reports/model-combinations/observed.json").get().asFile.absolutePath,
-        "--chief", project(":dev:checks:integration:desktop-windows").layout.buildDirectory.file("reports/model-harness/chief.json").get().asFile.absolutePath)
+        project(":dev:checks:integration:application").layout.buildDirectory.file("reports/model-combinations/observed.json").get().asFile.absolutePath)
 }
 
 fun productionSources(module: Project): Pair<List<String>, List<String>> {
