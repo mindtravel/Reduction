@@ -5,6 +5,8 @@ import com.mindtravel.reduction.plugin.standard.settings.SettingsCipher
 import com.mindtravel.reduction.plugin.standard.settings.SettingsEdit
 
 import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
+import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
+import com.mindtravel.reduction.runtime.api.settings.RoleModels
 
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
@@ -19,6 +21,16 @@ import java.util.Base64
 import java.util.concurrent.TimeUnit
 import javax.crypto.KeyGenerator
 import javax.crypto.spec.SecretKeySpec
+
+internal fun environmentCredential(saved: AppSettings, key: String): AppSettings {
+    fun role(value: RoleModelProfile): RoleModelProfile {
+        val api = value.apis["deepseek"] ?: return value
+        return if (api.key.isNotBlank() || api.baseUrl != "https://api.deepseek.com" || key.isBlank()) value
+        else value.copy(apis = value.apis + ("deepseek" to api.copy(key = key)))
+    }
+    return saved.copy(apiKey = saved.apiKey.ifBlank { key },
+        roleModels = saved.roleModels.let { RoleModels(role(it.assistant), role(it.chief), role(it.staff)) })
+}
 
 /** Device metadata and shared model records use this host wrapping key; model sync reseals on the receiving host. */
 class DesktopSettings(private val directory: File, private val library: LibrarySettings) : SettingsGateway {
@@ -51,6 +63,9 @@ class DesktopSettings(private val directory: File, private val library: LibraryS
     private fun configuration(saved: AppSettings): AppSettings = (previewWorkspaces?.project(saved) ?: saved).copy(
         pcHost = DesktopDefaults.pcHost, pcUser = System.getProperty("user.name"), wakeWordEnabled = DesktopDefaults.wakeWordEnabled)
 
+    private fun runtime(saved: AppSettings): AppSettings =
+        configuration(environmentCredential(saved, System.getenv("DEEPSEEK_API_KEY").orEmpty()))
+
     private fun configurationJson(raw: String): String = org.json.JSONObject(raw)
         .put("pcHost", DesktopDefaults.pcHost).put("pcUser", System.getProperty("user.name")).put("wakeWordEnabled", DesktopDefaults.wakeWordEnabled).apply {
             previewWorkspaces?.let { preview ->
@@ -61,7 +76,7 @@ class DesktopSettings(private val directory: File, private val library: LibraryS
             }
         }.toString()
 
-    override fun load(): AppSettings = configuration(library.load(cipher))
+    override fun load(): AppSettings = runtime(library.load(cipher))
     fun loadForEdit(): AppSettings = configuration(library.load(cipher))
     fun loadForUi(): String = configurationJson(library.loadForUi(cipher))
 
@@ -74,7 +89,7 @@ class DesktopSettings(private val directory: File, private val library: LibraryS
         val persistent = resolved.copy(agentDirectories = previewWorkspaces?.persisted(resolved.agentDirectories, stored.agentDirectories) ?: resolved.agentDirectories,
             pcHost = stored.pcHost, pcUser = stored.pcUser,
             wakeWordEnabled = stored.wakeWordEnabled)
-        val validate: (AppSettings) -> Unit = { actual -> beforeCommit(configuration(actual), previewWorkspaces?.project(actual) ?: actual) }
+        val validate: (AppSettings) -> Unit = { actual -> beforeCommit(runtime(actual), previewWorkspaces?.project(actual) ?: actual) }
         return configurationJson(library.save(cipher, persistent, stored, context, validate))
     }
 
