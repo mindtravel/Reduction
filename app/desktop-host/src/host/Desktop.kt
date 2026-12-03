@@ -18,9 +18,6 @@ import com.mindtravel.reduction.app.desktophost.main
 import com.mindtravel.reduction.app.desktophost.pairing.PhoneAssistantEndpoint
 import com.mindtravel.reduction.plugin.model.chatgptdot.DotResponsesHttp
 import com.mindtravel.reduction.plugin.model.chatgpt.codex.NativeCodexResponses
-import com.mindtravel.reduction.runtime.permissions.WorkflowRole
-
-import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
 
 import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
@@ -267,36 +264,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
     private val cardFiles = CardFiles(company, cards, File(data, "exports"), publicCardPrivacy)
     private val pdfTranslation = PdfTranslation(cardSessions, settings::load)
     private val historyRepository = HistoryRepository(personalStore, File(data, "chat_history.json.context"))
-    private fun workspaceSearchTool(signal: com.mindtravel.reduction.runtime.api.CancelSignal) =
-        com.mindtravel.reduction.runtime.loading.tool.SearchToolService { query ->
-            signal.ensureActive()
-            val saved = integrationConfig.localApi("search")
-            if (saved.credential.isBlank()) throw com.mindtravel.reduction.runtime.loading.tool.ToolProblem("not_configured", "请在设置中配置网页搜索服务凭据")
-            val search = modelPlugins.firstNotNullOfOrNull { it.search(saved.endpoint) }
-                ?: throw com.mindtravel.reduction.runtime.loading.tool.ToolProblem("not_configured", "此设备未安装提供网页搜索的模型插件")
-            val results = search.search(saved.credential, query)
-            signal.ensureActive()
-            check(integrationConfig.localApi("search").revision == saved.revision) { "搜索服务设置已改变" }
-            results
-        }
-
-    private fun workspaceSearchBinding(signal: com.mindtravel.reduction.runtime.api.CancelSignal):
-        com.mindtravel.reduction.runtime.loading.tool.WorkspaceSearchBinding {
-        val service = workspaceSearchTool(signal)
-        val plugin = checkNotNull(installedPlugins.find(com.mindtravel.reduction.runtime.loading.plugin.PluginKind.TOOL, "search")
-            as? com.mindtravel.reduction.runtime.loading.plugin.ToolPlugin) { "搜索工具插件未安装" }
-        val tool = plugin.tools(
-            com.mindtravel.reduction.runtime.loading.plugin.PluginContext(
-                signal,
-                mapOf(com.mindtravel.reduction.runtime.loading.tool.SearchToolService::class.java to service),
-            ),
-        ).single()
-        return object : com.mindtravel.reduction.runtime.loading.tool.WorkspaceSearchBinding {
-            override val tool = tool
-            override val origin = "deepseek"
-            override val available = { !signal.isCancelled }
-        }
-    }
+    private val superAgentTools by lazy { SuperAgentTools(integrationConfig, toolPlugins, settings::load) }
 
     private val workspacesOwner = TaskHarnessOwner<Unit, DesktopTaskHarness>(
         refresh = { harness -> DesktopStartupTiming.measure("refresh") { harness.refresh() } },
@@ -320,15 +288,8 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
                     override fun <T> withCurrent(action: (String?) -> T): T = phoneAssistant.withCurrentPeer(action)
                 }, { Logs.add(it) },
                 platform = company,
-                researchSettings = com.mindtravel.reduction.app.desktophost.work.WorkspaceResearchSettings({ project, name ->
-                    toolPlugins.permits(name) && (WorkflowPolicy.allows(WorkflowRole.STAFF, name) ||
-                        WorkflowPolicy.personalProject(project) && WorkflowPolicy.allows(WorkflowRole.PERSONAL, name))
-                }) {
-                    integrationConfig.get(IntegrationConfig.ALPHAXIV_KEY)
-                },
-                registerNativeTools = { catalog, signal ->
-                    toolPlugins.registerWorkspaceTools(catalog, signal, workspaceSearchBinding(signal), settings::load)
-                },
+                researchSettings = superAgentTools.researchSettings,
+                registerNativeTools = superAgentTools::registerNativeTools,
                 tasksChanged = { page.onTasksChanged() })
         }
     internal val workspaces: DesktopTaskHarness get() = workspacesOwner.currentOrNull() ?: workspacesOwner.start { }

@@ -4,6 +4,8 @@ import com.mindtravel.reduction.app.desktophost.host.DesktopPeerAuthority
 import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktophost.host.DesktopSuperAgent
 import com.mindtravel.reduction.app.desktophost.host.DesktopTaskHarness
+import com.mindtravel.reduction.app.desktophost.host.SuperAgentTools
+import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 import com.mindtravel.reduction.app.desktophost.host.desktopSuperAgentHarness
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.data.storage.library.PersonalStore
@@ -21,6 +23,7 @@ import com.mindtravel.reduction.plugin.standard.voice.ReplyStreamer
 import com.mindtravel.reduction.plugin.standard.voice.SpeechController
 import com.mindtravel.reduction.plugin.standard.voice.model.TtsCache
 import com.mindtravel.reduction.plugin.standard.voice.model.TtsSynthesizer
+import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.audio.AudioGateway
 import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
@@ -33,6 +36,7 @@ import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
 import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint
 import com.mindtravel.reduction.runtime.model.DiagnosticChatGateway
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
@@ -85,6 +89,16 @@ internal class BenchmarkChain(
         agentDirectories = listOf(AgentDirectory(workspace.path, writable = true, projectId = projectId)),
         roleModels = RoleModels(profile(), profile(), profile()),
     )
+    /**
+     * The benchmark profile is throwaway, so the credential is sealed with a local identity rather
+     * than the desktop's per-machine key. It never leaves the isolated profile or reaches an artefact.
+     */
+    private val integrationConfig = IntegrationConfig(File(config, "integrations.json"), { it }, { it })
+    private val toolPlugins = ToolPlugins(config) {
+        val connection = integrationConfig.localApi("mika")
+        ToolEndpoint(connection.endpoint, connection.credential)
+    }
+    private val superAgentTools by lazy { SuperAgentTools(integrationConfig, toolPlugins) { settings } }
 
     lateinit var conversation: Conversation
     lateinit var owner: DesktopSuperAgent
@@ -96,6 +110,14 @@ internal class BenchmarkChain(
     }
 
     init {
+        // Same credential the desktop accepts when the user fills in the web-search service.
+        integrationConfig.localApiSettings(JSONObject()
+            .put("id", "search")
+            .put("action", "save")
+            .put("revision", 0)
+            .put("endpoint", DeepSeekHttp.DEFAULT_BASE_URL)
+            .put("credentialAction", "replace")
+            .put("credential", key))
         File(workspace, "AGENTS.md").writeText(
             "Work inside this workspace. Read what you need, run the tools you need, and leave the requested deliverable here.")
         openOwner()
@@ -135,7 +157,9 @@ internal class BenchmarkChain(
             object : DesktopPeerAuthority {
                 override fun current(): String? = null
                 override fun <T> withCurrent(action: (String?) -> T): T = action(null)
-            }, { message -> errors.add(message) }, platform = DesktopRuntime.company)
+            }, { message -> errors.add(message) }, platform = DesktopRuntime.company,
+            researchSettings = superAgentTools.researchSettings,
+            registerNativeTools = superAgentTools::registerNativeTools)
         taskHarness = desktopSuperAgentHarness(
             File(data, "native-runtime/assistant-questions.sqlite3"),
             projects = { settings.agentDirectories.map { it.projectId } },

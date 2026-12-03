@@ -129,7 +129,18 @@ internal object DiagnosticDigestReader {
         }
         val interesting = events.filter { it.optString("eventType") in INTERESTING }.map { event ->
             JSONObject().put("eventType", event.optString("eventType")).put("at", event.optLong("at"))
-                .put("session", session(event)).put("elapsedMs", elapsedOf(event))
+                .put("session", session(event)).put("elapsedMs", elapsedOf(event)).apply {
+                    if (event.optString("eventType").startsWith("workspace.tool.")) {
+                        val data = runCatching {
+                            JSONObject(log.readEvidence(event.getJSONObject("dataRef")).toString(Charsets.UTF_8))
+                        }.getOrNull()
+                        val call = data?.optJSONObject("call")
+                        call?.optJSONObject("function")?.optString("name")?.takeIf(String::isNotBlank)?.let { put("tool", it) }
+                        call?.optJSONObject("function")?.optString("arguments")?.takeIf(String::isNotBlank)?.let { put("arguments", it.take(300)) }
+                        data?.opt("succeeded")?.let { put("succeeded", it) }
+                        data?.optString("result")?.takeIf(String::isNotBlank)?.let { put("result", it.take(300)) }
+                    }
+                }
         }
         return DiagnosticDigest(
             assistantCalls = count("", exact = true),
