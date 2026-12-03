@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.plugin.standard.cards.format
 
 import com.mindtravel.reduction.runtime.api.net.LoopbackHosts
+import org.json.JSONObject
 
 import java.net.URI
 import java.net.URLDecoder
@@ -10,15 +11,21 @@ import java.util.Locale
 
 /** Interpret only actual resource attributes. Plain text is never passed to this resolver. */
 object CardResourceAddress {
-    private val id = Regex("[0-9a-f]{32}|m[0-9a-f]{12}\\.[a-z0-9]{2,5}")
+    private val definition = JSONObject(requireNotNull(javaClass.getResourceAsStream("card-resource-identity.json"))
+        .use { it.readBytes().toString(Charsets.UTF_8) })
+    private val attachmentPattern = Regex(definition.getString("attachmentId"))
     private val scheme = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*):")
-    private val hosts = LoopbackHosts.uriHosts + "appassets.androidplatform.net"
+    private val hosts = LoopbackHosts.uriHosts + definition.getJSONArray("hosts").let { names ->
+        List(names.length(), names::getString).toSet()
+    }
     private val base = URI("http", LoopbackHosts.name, "/", null)
+
+    fun isStandardAttachmentId(id: String): Boolean = attachmentPattern.matches(id)
 
     fun attachmentId(address: String): String? {
         val cleaned = address.trim { it.code <= 0x20 }.filterNot { it in "\t\r\n" }
         if (cleaned.startsWith("media:", ignoreCase = true))
-            return decode(cleaned.substring(6))?.takeIf(id::matches)
+            return decode(cleaned.substring(6))?.takeIf(attachmentPattern::matches)
         val namedScheme = scheme.find(cleaned)?.groupValues?.get(1)?.lowercase(Locale.ROOT)
         if (namedScheme != null && namedScheme !in setOf("http", "https")) return null
         // HTTP URL parsers treat backslashes as separators and schemes/hosts case-insensitively.
@@ -52,7 +59,7 @@ object CardResourceAddress {
         if (host !in hosts) return null
         val path = decode(uri.rawPath ?: return null) ?: return null
         if (!path.startsWith("/card-media/")) return null
-        return path.removePrefix("/card-media/").removePrefix("file/").takeIf(id::matches)
+        return path.removePrefix("/card-media/").removePrefix("file/").takeIf(attachmentPattern::matches)
     }
 
     private fun decode(value: String): String? = runCatching {

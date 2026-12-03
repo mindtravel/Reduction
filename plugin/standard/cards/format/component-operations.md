@@ -4,7 +4,7 @@
 
 ## 能力矩阵
 
-`src/main/resources/com/mindtravel/reduction/plugin/standard/cards/format/component-capabilities.json` 是 JVM 与浏览器共同的组件能力声明。浏览器模块由它生成；一致性检查拒绝过期的生成文件。目录选择、隐私包裹、移动、插入锚点、公开复制和文字编辑分别声明能力，不能把能显示的节点全部当成可移动或可复制节点。父子边界与当前私密状态仍须在执行时检查。
+`resources/com/mindtravel/reduction/plugin/standard/cards/format/component-capabilities.json` 是 JVM 与浏览器共同的组件能力声明。浏览器模块由它生成；一致性检查拒绝过期的生成文件。目录选择、隐私包裹、移动、插入锚点、公开复制和文字编辑分别声明能力，不能把能显示的节点全部当成可移动或可复制节点。JVM 的组件目录、隐私包装和文字标注直接读取同一份声明，不再另存选择器。`privacyWholeUnits` 只属于浏览器隐私控件，用于把整张表或整个 figure 当成一个操作单位；JVM 不参与该界面选择。父子边界与当前私密状态仍须在执行时检查。
 
 | 组件 | 目录与隐私 | 移动与插入 | 文字编辑 | 公开复制 |
 | --- | --- | --- | --- | --- |

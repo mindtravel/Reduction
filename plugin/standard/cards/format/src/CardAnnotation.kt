@@ -17,9 +17,9 @@ object CardAnnotation {
         note.appendText(text)
         val anchor = if (quote == null) body else {
             val blocks = body.select("p,li,td,th,h1,h2,h3,h4,h5,h6,blockquote,figcaption,pre").filter { block ->
-                if (block.closest("[data-card-comment],card-private,[data-card-privacy],blockquote[data-pdf-note]") != null) return@filter false
+                if (block.closest("[data-card-comment]," + CardComponentCapabilities.privacyContainers + ",blockquote[data-pdf-note]") != null) return@filter false
                 val visible = block.clone()
-                visible.select("[data-card-comment],card-private,[data-card-privacy]").remove()
+                visible.select("[data-card-comment]," + CardComponentCapabilities.privacyContainers).remove()
                 visible.text().contains(quote)
             }
             blocks.filter { block -> blocks.none { child -> block !== child && child.parents().contains(block) } }
@@ -78,7 +78,7 @@ object CardAnnotation {
         val matches = mutableListOf<Int>()
         for (node in body.nodeStream().filter { it is TextNode }.iterator()) {
             val parent = node.parent() as? org.jsoup.nodes.Element ?: continue
-            if (parent.closest("script,style,code,pre,svg,card-private,card-date,[data-card-privacy]") != null) continue
+            if (parent.closest("script,style,code,pre,svg,card-date," + CardComponentCapabilities.privacyContainers) != null) continue
             val range = node.sourceRange()
             if (!range.isTracked) continue
             val start = maxOf(region.first, range.startPos())

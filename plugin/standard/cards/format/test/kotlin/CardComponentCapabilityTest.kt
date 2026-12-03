@@ -62,6 +62,14 @@ class CardComponentCapabilityTest {
         assertTrue(entries(doc.outerHtml()).any { it.getString("tag")=="details" })
     }
 
+    @Test fun privacyContainersUseTheSharedDeclarationInsteadOfASecondSelector() {
+        val doc=Jsoup.parse(card("<card-private>a</card-private><span data-card-privacy='note'>b</span><span data-other='x'>c</span>"))
+        val containers=doc.select(CardComponentCapabilities.privacyContainers)
+        assertEquals(2,containers.size)
+        assertTrue(containers.all(CardPrivacyComponents::isContainer))
+        assertFalse(CardPrivacyComponents.isContainer(doc.selectFirst("[data-other]")!!))
+    }
+
     @Test fun directoryChangesInvalidateReferencesFromTheOldCapabilityVersion() {
         val source=card("<p>note</p>")
         val old=MessageDigest.getInstance("SHA-256").digest(source.toByteArray()).take(8).joinToString("") { "%02x".format(it) }+".1"

@@ -1,0 +1,5 @@
+{
+  "schema": 1,
+  "attachmentId": "[0-9a-f]{32}|m[0-9a-f]{12}\\.[a-z0-9]{2,5}",
+  "hosts": ["appassets.androidplatform.net"]
+}

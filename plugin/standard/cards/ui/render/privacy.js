@@ -1,12 +1,12 @@
 import {Parser} from './privacy-parser.js';
-import {attachmentId as resourceId} from './resource-address.js';
+import {attachmentId as resourceId, attachmentIdExpression} from './resource-address.js';
 
 const HTML = 'http://www.w3.org/1999/xhtml';
 const legacyValues = new Set(['note', 'person', 'relation', 'chat', 'uncertain']);
 const restrictedParents = new Set(['table', 'thead', 'tbody', 'tfoot', 'tr', 'colgroup', 'select', 'optgroup', 'option', 'ul', 'ol', 'dl']);
 const inertResources = new Set(['template', 'script', 'style', 'title', 'textarea', 'noscript', 'iframe', 'noembed', 'noframes', 'plaintext', 'xmp', 'select']);
 const resourceTags = new Set(['img', 'audio', 'video', 'source', 'a']);
-const attachment = value => /^(?:[0-9a-f]{32}|m[0-9a-f]{12}\.[a-z0-9]{2,5})$/.test(value) ? value : null;
+const attachment = value => attachmentIdExpression.test(value) ? value : null;
 const fail = (source, offset, reason) => {
   const line = source.slice(0, Math.max(0, offset)).split('\n').length;
   throw new Error('隐私容器无效（第 ' + line + ' 行）：' + reason);
