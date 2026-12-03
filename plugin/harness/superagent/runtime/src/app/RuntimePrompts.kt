@@ -105,8 +105,10 @@ class RuntimePromptResources(private val read: (String) -> String?) {
         check(jsTrim(text).isNotEmpty()) { "Empty packaged file: " + path }
         return text
     }
+    /** Reduction's own text for a prompt file when it has one; otherwise the archived upstream text. */
     fun promptFile(name: String): String {
-        val text = jsTrim(packaged(ROOT + "prompts/" + name + ".md"))
+        val own = read(REDUCTION_ROOT + "prompts/" + name + ".md")?.replace("\r\n", "\n")?.takeIf { jsTrim(it).isNotEmpty() }
+        val text = jsTrim(own ?: packaged(ROOT + "prompts/" + name + ".md"))
         return text.split(Regex("\n(?:[ \t]*\n)+")).joinToString("\n") { paragraph -> paragraph.split('\n').joinToString(" ") { jsTrim(it) } }
     }
     fun skill(name: String): BundledPromptSkill {
@@ -135,7 +137,10 @@ class RuntimePromptResources(private val read: (String) -> String?) {
     }
     fun builtInParts(): Map<String, BuiltInPromptPart> = parts
     companion object {
+        /** The pinned upstream prompts, kept byte-identical as the archive and the fallback. */
         const val ROOT = "superagent/upstream/"
+        /** Reduction's general-purpose prompts, which take the place of the upstream ones file for file. */
+        const val REDUCTION_ROOT = "superagent/reduction/"
         val bundled = RuntimePromptResources { path -> RuntimePromptResources::class.java.classLoader.getResourceAsStream(path)?.use { String(it.readBytes(), Charsets.UTF_8) } }
     }
 }
