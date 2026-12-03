@@ -63,12 +63,14 @@ function Read-ReleaseManifest([string]$Bundle, [switch]$VerifyFiles, [switch]$Le
         }
         if ($listed.Count -ne 0) { throw "Package files are missing: $($listed.Keys -join ', ')" }
     }
+    $desktopHostJarSha256 = $null
+    if ($manifest.files.PSObject.Properties['lib/desktop-host.jar']) { $desktopHostJarSha256 = $manifest.files.'lib/desktop-host.jar' }
     [pscustomobject]@{
         channel = $channel
         releaseId = $releaseId
         sourceVersion = $manifest.sourceVersion
         desktopJarSha256 = $manifest.files.'lib/desktop.jar'
-        desktopHostJarSha256 = if ($manifest.files.PSObject.Properties['lib/desktop-host.jar']) { $manifest.files.'lib/desktop-host.jar' }
+        desktopHostJarSha256 = $desktopHostJarSha256
         manifestSha256 = Get-FileSha256 $path
     }
 }
