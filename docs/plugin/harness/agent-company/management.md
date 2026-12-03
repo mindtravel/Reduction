@@ -10,7 +10,7 @@
 
 还有一个独立的通知缺陷：`ChiefTickets.executionReturned` 更新停止证据后，工单仍为 `cancelled`；`save` 的通知发布受 `previous != status` 限制，新的停止结果没有进入通知队列。新增回归已复现该问题。实际清理工单还涉及 Shell 工作负载及未知效果，不能用无 Shell 回归推断它的全部工作负载已经停止。
 
-相关实现：ChiefOffice（plugin/harness/legacy/host/src/chief/ChiefOffice.kt）、ChiefTickets（plugin/harness/legacy/host/src/chief/ChiefTickets.kt）、ChiefNotifications（plugin/harness/legacy/host/src/chief/ChiefNotifications.kt）、WorkOrders（plugin/harness/legacy/node/src/tasks/WorkOrders.kt）。
+相关实现：ChiefOffice（archive/plugin/harness/legacy/host/src/chief/ChiefOffice.kt）、ChiefTickets（archive/plugin/harness/legacy/host/src/chief/ChiefTickets.kt）、ChiefNotifications（archive/plugin/harness/legacy/host/src/chief/ChiefNotifications.kt）、WorkOrders（archive/plugin/harness/legacy/node/src/tasks/WorkOrders.kt）。
 
 Legacy 的工单、成员、证据和复核记录由 WorkOrders 管理。Legacy 与 SuperAgent 共用 QuestionStore 和 TaskAnswerDelivery。回答与待投递记录同事务保存，按原问题版本重试，收到会话持久化确认后完成投递。两个 Harness 分别使用自己已配置的问题库。 [问题存储](../../../../plugin/harness/shared/src/QuestionStore.kt) · [回答投递](../../../../plugin/harness/shared/src/TaskAnswerDelivery.kt)
 
@@ -73,7 +73,7 @@ flowchart TD
 建议文件归属如下，不新增 Gradle 模块；以下是待实现位置，现有持久化类型仍留在原 owner。
 
 ```text
-plugin/harness/agent-company/
+# 提议中的 plugin/harness/agent-company 未创建；实现留在归档的 :plugin:harness:legacy:host 与 :app:desktop-superagent-host
   src/domain/WorkOrders.kt
   jvm/
     src/chief/                        现有 Chief 及票据存储
@@ -209,7 +209,7 @@ CN01、CN04、CN12 必须读回取消请求及相应证据；CN02、CN03、CN08 
 
 ## 已执行的通知回归
 
-新增 ChiefCancellationNotificationTest.kt（plugin/harness/legacy/host/test/chief/ChiefCancellationNotificationTest.kt），隔离编译当前 JVM 模块 65 份生产源码及这一份测试，使用 Java 17、52 份依赖和同源运行资源。独立 JUnit 首次业务运行 5 项：3 项通过、2 项失败、0 跳过。
+新增 ChiefCancellationNotificationTest.kt（archive/dev/checks/integration/desktop-windows/test/legacy/chief/ChiefCancellationNotificationTest.kt），隔离编译当前 JVM 模块 65 份生产源码及这一份测试，使用 Java 17、52 份依赖和同源运行资源。独立 JUnit 首次业务运行 5 项：3 项通过、2 项失败、0 跳过。
 
 | 用例 | 观察结果 |
 | --- | --- |

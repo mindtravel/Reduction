@@ -25,6 +25,7 @@ import com.mindtravel.reduction.plugin.standard.chat.prompt.SystemPrompt
 import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -304,8 +305,9 @@ class Conversation(
                     previous to (lines.take(index) + input)
                 }
                 val api = settings.assistantApi
+                val deepSeekBaseUrl = ModelPlugins.provider("deepseek")?.defaultBaseUrl?.takeIf(String::isNotBlank)
                 val deepSeek = settings.assistantProfile == "deepseek" &&
-                    api?.baseUrl == "https://api.deepseek.com" && usesDeepSeekCache(settings.assistantModel)
+                    deepSeekBaseUrl != null && api?.baseUrl == deepSeekBaseUrl && usesDeepSeekCache(settings.assistantModel)
                 val assembly = SystemPrompt.assemble(prompts, settings, today(), place, tools.any { it.name == "send_request" })
                 val base = assembly.text
                 val system = if (skill == null) base else base + "\n\n" + skill.instructions

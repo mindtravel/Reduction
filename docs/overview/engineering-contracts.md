@@ -73,11 +73,11 @@ Windows 安装时缓存同版本的 `card-runtime` 压缩文件。启动器发�
 
 ## 工具调用在确认前中断
 
-CARD 的每种动作在 [CardAction](../../plugin/standard/cards/tools/src/CardAction.kt) 声明对正文和外部文件的影响。执行器和 Staff 审计使用同一个动作解码器。读卡可以重复，写入或导出已经发起且结果不确定时，需要先核对已有产物。嵌套对象以 JSON 字符串或对象传入时视作同一动作。回归用例在真实卡库写入表格后中断回执，再模拟两次恢复，检查卡片里只有一张表。[StaffDeliveryContract](../../dev/checks/integration/desktop-windows/test/integration/workflow/StaffDeliveryContract.kt)
+CARD 的每种动作在 [CardAction](../../runtime/api/src/card/CardAction.kt) 声明对正文和外部文件的影响。执行器和 Staff 审计使用同一个动作解码器。读卡可以重复，写入或导出已经发起且结果不确定时，需要先核对已有产物。嵌套对象以 JSON 字符串或对象传入时视作同一动作。回归用例在真实卡库写入表格后中断回执，再模拟两次恢复，检查卡片里只有一张表。[StaffDeliveryContract](../../archive/dev/checks/integration/desktop-windows/test/integration/workflow/StaffDeliveryContract.kt)
 
 ## 任务写入的提交点
 
-执行主机以带连续序号的 `EVENT64` 帧传输事件。相同帧可重发，序号缺失或已收到帧的正文发生变化时拒绝本次结果。未加帧的旧 JSONL 不再作为执行事件读取。[`AgentEventJournalTest`](../../plugin/harness/legacy/node/test/AgentEventJournalTest.kt)
+执行主机以带连续序号的 `EVENT64` 帧传输事件。相同帧可重发，序号缺失或已收到帧的正文发生变化时拒绝本次结果。未加帧的旧 JSONL 不再作为执行事件读取。[`AgentEventJournalTest`](../../archive/plugin/harness/legacy/core/test/AgentEventJournalTest.kt)
 
 同名 `提示词/工作流/plan` 的正文在忽略换行格式和首尾空白后相同时，Chief 继续编排。正文不同则在模型调用前暂停，错误列出候选卡片 ID。用户改名移开一个候选后可以续跑原工单，两份原文保留。[工作流冲突回归](../../dev/checks/platform/windows/chief-dag.cjs)
 
@@ -87,7 +87,7 @@ SQLite 账本要求每次执行都有派发相位。旧记录缺相位时，离�
 
 ## 工作区 GPT-Dot 请求
 
-后台编排、节点执行和汇总使用同一工作区传输入口。选用 GPT-Dot 时，流式请求的整次截止时间为 10 分钟，包含代理恢复和流式传输时间。桌面对话和手机流式转发使用 180 秒，手机非流式查询使用 45 秒。取消工作区任务时关闭正在执行的 HTTP 请求，网络操作按现有上限各自重试。[桌面入口](../../app/desktop-host/src/host/Desktop.kt) · [取消与重试](../../plugin/harness/legacy/host/src/chief/ChiefNetworkRetry.kt)
+后台编排、节点执行和汇总使用同一工作区传输入口。选用 GPT-Dot 时，流式请求的整次截止时间为 10 分钟，包含代理恢复和流式传输时间。桌面对话和手机流式转发使用 180 秒，手机非流式查询使用 45 秒。取消工作区任务时关闭正在执行的 HTTP 请求，网络操作按现有上限各自重试。[桌面入口](../../app/desktop-host/src/host/Desktop.kt) · [取消与重试](../../archive/plugin/harness/legacy/host/src/chief/ChiefNetworkRetry.kt)
 
 运行 `node dev/checks/platform/windows/storage-isolation.cjs --workspace-dot-budget`，使用隔离桌面实例和本机 SSE 夹具。在第 185 秒收到执行回执后，检查结果持久化且模型没有重试，再发起另一项合成任务并验证取消后连接关闭。[工作区回归](../../dev/checks/platform/windows/workspace-dot-budget.cjs)
 
@@ -95,9 +95,9 @@ SQLite 账本要求每次执行都有派发相位。旧记录缺相位时，离�
 
 生成计划时，模型可为交付项建议卡名。指定的卡片 ID 和已选原件按身份核验，用户明确指定的目的路径按原要求核验。原始请求要求查重或复用，并包含交付主题时，同一节点唯一一张标题确实含该主题的已有卡，可以作为该项成果。旧计划的空槽位回执只有在能唯一对应交付项时才可采用。
 
-验收需要卡片工具成功回执、获准交付的冻结正文和一致的摘要。其他节点的回执、未获准发布的版本、同名替换的 ID，以及可对应多张卡或多个槽位的结果均需单独核实。示例见 [回执归属测试](../../dev/checks/integration/desktop-windows/test/integration/cards/ReusedCardProofContract.kt)。
+验收需要卡片工具成功回执、获准交付的冻结正文和一致的摘要。其他节点的回执、未获准发布的版本、同名替换的 ID，以及可对应多张卡或多个槽位的结果均需单独核实。示例见 [回执归属测试](../../archive/dev/checks/integration/desktop-windows/test/integration/cards/ReusedCardProofContract.kt)。
 
-个人库链接须按本轮真实交付收据逐个核查。三卡回归覆盖固定版本读取、模型漏写链接、消息重启读回，以及逐个点击后的个人卡 ID 与正文。[操作手册与隔离证据](../dev/verification/card-delivery-links.md)
+个人库链接须按本轮真实交付收据逐个核查。三卡回归覆盖固定版本读取、模型漏写链接、消息重启读回，以及逐个点击后的个人卡 ID 与正文。[操作手册与隔离证据](../archive/dev/verification/card-delivery-links.md)
 
 ## 个人库、双端同步与桌面工作区
 
@@ -119,15 +119,15 @@ Android 从旧版覆盖升级时，首次启动会读取旧偏好文件里的 `s
 
 同步用上次成功交换的内容摘要判断双方的编辑。重发同一交换只保留一份冲突记录；删改冲突保留编辑内容及删除请求。提交前重新校验库和设备，保留传输期间的新写入。公开中继传送已配对两端的密文，连通性检查使用只读健康请求。
 
-手机在「电脑连接」扫描电脑显示的二维码，或粘贴同一个五分钟连接码。两种输入方式都提交给原配对表单，由已登录账户的电脑连接或已核对主机指纹的 SSH 通道兑换。界面在通道尚未就绪时提示登录或连接，失败后保留输入，收到成功回执才清空。替换已有手机由电脑单独确认。小屏布局、键盘提交、重复提交和失败重试用 `npm run test:phone-connection --prefix dev/checks` 验证。[连接页回归](../../dev/checks/plugin/standard/ui/phone-connection-contract.mjs) · [二维码配对](device-pairing.md)
+手机在「电脑连接」扫描电脑显示的二维码，或粘贴同一个五分钟连接码。两种输入方式都提交给原配对表单，由已登录账户的电脑连接或已核对主机指纹的 SSH 通道兑换。界面在通道尚未就绪时提示登录或连接，失败后保留输入，收到成功回执才清空。替换已有手机由电脑单独确认。小屏布局、键盘提交、重复提交和失败重试用 `npm run test:phone-connection --prefix dev/checks` 验证。[连接页回归](../../dev/checks/plugin/standard/ui/phone-connection-contract.mjs) · [二维码配对](../archive/overview/device-pairing.md)
 
-手机连接页分别显示 SSH 连接、个人库配对和同步进度。尚未取得远端目录时显示不定进度。进度按本轮待写入的去重原件统计，重试沿用已验真的暂存原件。目录和原件全部验真并提交后才显示个人库已同步。空库和缓存命中也以提交为准。原件拉取失败时提示应用会重试。连接设置改动会弃用旧连接的结果，卡片目录只读取已提交的本机资料。[手机同步回归](../../platform/android/test/feature/sync/PhoneLibraryTransferTest.kt)
+手机连接页分别显示 SSH 连接、个人库配对和同步进度。尚未取得远端目录时显示不定进度。进度按本轮待写入的去重原件统计，重试沿用已验真的暂存原件。目录和原件全部验真并提交后才显示个人库已同步。空库和缓存命中也以提交为准。原件拉取失败时提示应用会重试。连接设置改动会弃用旧连接的结果，卡片目录只读取已提交的本机资料。[手机同步回归](../../platform/android/test/sync/PhoneLibraryTransferTest.kt)
 
-用户交给 Chief 的材料在电脑上冻结成只读副本。将工作成果保存为个人卡片时，正文和所需原件一起进入个人库。相关验收见 [SQLite 存储测试](../../data/test/personal/PersonalStoreTest.kt)、[双端交换测试](../../data/test/personal/SyncExchangeTest.kt) 和 [Chief 材料与发布测试](../../tests/plugin/harness/shared/FrozenCardsTest.kt)。
+用户交给 Chief 的材料在电脑上冻结成只读副本。将工作成果保存为个人卡片时，正文和所需原件一起进入个人库。相关验收见 [SQLite 存储测试](../../data/test/personal/PersonalStoreTest.kt)、[双端交换测试](../../data/test/personal/SyncExchangeTest.kt) 和 [Chief 材料与发布测试](../../dev/checks/integration/superagent-runtime/test/FrozenCardsTest.kt)。
 
 ## 交互会话与桌宠快捷键
 
-跨窗口操作的可达性、状态回读、实际副作用和恢复路径见 [可自动验证的 UI 交互契约](../dev/checks/ui-interaction-contracts.md)。在项目根目录运行 `node --test dev/checks/integration/ui-interactions.test.mjs`。
+跨窗口操作的可达性、状态回读、实际副作用和恢复路径见 [可自动验证的 UI 交互契约](../archive/dev/checks/ui-interaction-contracts.md)。在项目根目录运行 `node --test dev/checks/integration/ui-interactions.test.mjs`。
 
 桌宠和面板共用 capture/v2 协议，由后端协调器管理 owner 租约、采集资源和提交决定。第二个入口在设备忙时收到拒绝；旧 epoch 或过期 owner 不得重新开启采集。取消与提交只有一个决定，同一提交只派发一次识别。宿主录音进程实际退出后才能确认释放；浏览器负责停止自己的 tracks，迟到流也必须释放，后端失联时废弃其上传票据。全局快捷键策略和桌宠资料目录由启动参数明确指定。回复框尺寸、跳转和渲染失败属于生成它们的回复版本。[录音实现](../../plugin/device/desktop-capture/src/CaptureCoordinator.kt) · [录音契约](../../dev/checks/integration/desktop-windows/test/capture/CaptureSessionContract.kt) · [原生回复框契约](../../dev/checks/platform/windows/PetReplyCheck.cs)
 
