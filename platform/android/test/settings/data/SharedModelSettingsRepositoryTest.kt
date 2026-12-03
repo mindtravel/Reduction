@@ -66,15 +66,15 @@ class SharedModelSettingsRepositoryTest {
     @Test fun staleSameRoleAndWrongLibraryAreFailureReceiptsWithoutValuesOrCallbacks() {
         val f = Fixture("phone-stale", 2)
         val original = f.snapshot()
-        assertTrue(f.submit(original) { model(it, "chief", "newer", "newer-private-key") }.getBoolean("ok"))
-        val rejected = f.submit(original) { model(it, "chief", "stale", "must-not-escape") }
+        assertTrue(f.submit(original) { model(it, "orchestrator", "newer", "newer-private-key") }.getBoolean("ok"))
+        val rejected = f.submit(original) { model(it, "orchestrator", "stale", "must-not-escape") }
         assertFalse(rejected.getBoolean("ok")); assertEquals("revision_conflict", rejected.getString("code"))
         assertFalse(rejected.has("settings"))
         assertFalse(rejected.toString().contains("must-not-escape"))
-        assertEquals("newer", api(f.snapshot(), "chief").getString("model"))
+        assertEquals("newer", api(f.snapshot(), "orchestrator").getString("model"))
         val bound = f.snapshot()
         f.store.transaction { adoptLibraryId(libraryId, LibraryId(UUID.randomUUID().toString())) }
-        val wrongLibrary = f.submit(bound) { model(it, "staff", "wrong-library", "never-forward") }
+        val wrongLibrary = f.submit(bound) { model(it, "worker", "wrong-library", "never-forward") }
         assertFalse(wrongLibrary.getBoolean("ok")); assertEquals("library_changed", wrongLibrary.getString("code"))
         assertFalse(wrongLibrary.toString().contains("never-forward"))
         assertEquals(0, f.profileChanges)
@@ -83,11 +83,11 @@ class SharedModelSettingsRepositoryTest {
     @Test fun independentRoleEditsMergeAndPcCallbackOnlyRunsForConfirmedPcChange() {
         val f = Fixture("phone-independent", 3)
         val first = f.snapshot()
-        assertTrue(f.submit(first) { model(it, "chief", "chief-new") }.getBoolean("ok"))
-        val otherRole = f.submit(first) { model(it, "staff", "staff-new") }
+        assertTrue(f.submit(first) { model(it, "orchestrator", "orchestrator-new") }.getBoolean("ok"))
+        val otherRole = f.submit(first) { model(it, "worker", "worker-new") }
         assertTrue(otherRole.getBoolean("ok"))
-        assertEquals("chief-new", api(otherRole.getJSONObject("settings"), "chief").getString("model"))
-        assertEquals("staff-new", api(otherRole.getJSONObject("settings"), "staff").getString("model"))
+        assertEquals("orchestrator-new", api(otherRole.getJSONObject("settings"), "orchestrator").getString("model"))
+        assertEquals("worker-new", api(otherRole.getJSONObject("settings"), "worker").getString("model"))
         assertEquals(0, f.profileChanges)
         val pc = f.submit(f.snapshot()) { it.put("pcHost", "paired-host.fixture").put("pcPort", 2222) }
         assertTrue(pc.getBoolean("ok")); assertEquals(1, f.profileChanges); assertEquals(1L, f.repository.pcProfileRevision())
@@ -120,14 +120,14 @@ class SharedModelSettingsRepositoryTest {
         val pairing = client.saveDirectPairing(server.pairDirect(JSONObject().put("library", pc.store.libraryId.value).put("phone", identity)),
             pc.store.libraryId, identity) { true }
         val result = phone.submit(phone.snapshot()) { snapshot ->
-            for (role in listOf("assistant", "chief", "staff")) model(snapshot, role, "$role-model", "$role-secret-marker")
+            for (role in listOf("assistant", "orchestrator", "worker")) model(snapshot, role, "$role-model", "$role-secret-marker")
         }
         assertTrue(result.getBoolean("ok"))
         client.transfer(pairing, { true }) { packet, part ->
             assertFalse(packet.toString().contains("-secret-marker"))
             server.acceptTransfer(packet, part).payload.also { assertFalse(it.toString().contains("-secret-marker")) }
         }
-        for (role in listOf("assistant", "chief", "staff")) {
+        for (role in listOf("assistant", "orchestrator", "worker")) {
             assertEquals("$role-model", api(pc.snapshot(), role).getString("model"))
             assertEquals("$role-secret-marker", api(pc.snapshot(), role).getString("key"))
             assertEquals("synced", phone.snapshot().getJSONObject("modelSettings").getJSONObject("roles").getJSONObject(role).getString("syncState"))
@@ -146,7 +146,7 @@ class SharedModelSettingsRepositoryTest {
     }
 
     private fun conflictRequest(mode: String, context: JSONObject, candidateId: Any? = null) =
-        JSONObject().put("mode", mode).put("role", "chief")
+        JSONObject().put("mode", mode).put("role", "orchestrator")
             .put("settingsContext", JSONObject(context.toString())).apply {
                 if (mode == "resolve") put("candidateId", candidateId ?: JSONObject.NULL)
             }
@@ -181,19 +181,19 @@ class SharedModelSettingsRepositoryTest {
 
         init {
             val seeded = pc.submit(pc.snapshot()) { settings ->
-                for (role in listOf("assistant", "chief", "staff")) completeModel(settings, role, "baseline-$role")
+                for (role in listOf("assistant", "orchestrator", "worker")) completeModel(settings, role, "baseline-$role")
             }
             assertTrue(seeded.getBoolean("ok"))
             sync()
-            val phoneSaved = phone.submit(phone.snapshot()) { completeModel(it, "chief", "phone-choice") }
-            val pcSaved = pc.submit(pc.snapshot()) { completeModel(it, "chief", "pc-choice") }
+            val phoneSaved = phone.submit(phone.snapshot()) { completeModel(it, "orchestrator", "phone-choice") }
+            val pcSaved = pc.submit(pc.snapshot()) { completeModel(it, "orchestrator", "pc-choice") }
             assertTrue(phoneSaved.getBoolean("ok")); assertTrue(pcSaved.getBoolean("ok"))
-            phoneChoice = wholeRole(phoneSaved.getJSONObject("settings"), "chief")
-            pcChoice = wholeRole(pcSaved.getJSONObject("settings"), "chief")
+            phoneChoice = wholeRole(phoneSaved.getJSONObject("settings"), "orchestrator")
+            pcChoice = wholeRole(pcSaved.getJSONObject("settings"), "orchestrator")
             sync()
             for (fixture in listOf(phone, pc)) {
                 assertEquals("conflict", fixture.snapshot().getJSONObject("modelSettings")
-                    .getJSONObject("roles").getJSONObject("chief").getString("syncState"))
+                    .getJSONObject("roles").getJSONObject("orchestrator").getString("syncState"))
             }
         }
 
@@ -220,7 +220,7 @@ class SharedModelSettingsRepositoryTest {
         val pair = PairedConflict("choose")
         val read = pair.read()
         assertEquals(setOf("version", "ok", "role", "current", "candidates", "settingsContext"), read.keySet())
-        assertEquals("chief", read.getString("role"))
+        assertEquals("orchestrator", read.getString("role"))
         assertTrue(read.getJSONObject("current").isNull("id"))
         val expected = listOf(pair.phoneChoice, pair.pcChoice)
         val current = read.getJSONObject("current").getJSONObject("configuration")
@@ -239,27 +239,27 @@ class SharedModelSettingsRepositoryTest {
         assertFalse(observation.contains("-private-model-key"))
         assertFalse(observation.contains(".model-settings-fixture.invalid"))
 
-        val unrelated = pair.phone.submit(pair.phone.snapshot()) { completeModel(it, "staff", "staff-after-read") }
+        val unrelated = pair.phone.submit(pair.phone.snapshot()) { completeModel(it, "worker", "worker-after-read") }
         assertTrue(unrelated.getBoolean("ok"))
         val beforeResolve = pair.phone.snapshot()
-        assertNotEquals(read.getJSONObject("settingsContext").getJSONObject("roleRevisions").getString("staff"),
-            beforeResolve.getJSONObject("settingsContext").getJSONObject("roleRevisions").getString("staff"))
+        assertNotEquals(read.getJSONObject("settingsContext").getJSONObject("roleRevisions").getString("worker"),
+            beforeResolve.getJSONObject("settingsContext").getJSONObject("roleRevisions").getString("worker"))
         val receipt = JSONObject(pair.phone.repository.modelSettingsConflict(conflictRequest("resolve",
             read.getJSONObject("settingsContext"), selected.getString("id")).toString()))
         assertEquals(1, receipt.getInt("version")); assertTrue(receipt.getBoolean("ok"))
         val actual = receipt.getJSONObject("settings")
         assertTrue(actual.similar(pair.phone.snapshot()))
-        assertTrue(selected.getJSONObject("configuration").similar(wholeRole(actual, "chief")))
-        for (role in listOf("assistant", "staff")) assertTrue(wholeRole(beforeResolve, role).similar(wholeRole(actual, role)))
+        assertTrue(selected.getJSONObject("configuration").similar(wholeRole(actual, "orchestrator")))
+        for (role in listOf("assistant", "worker")) assertTrue(wholeRole(beforeResolve, role).similar(wholeRole(actual, role)))
         assertEquals(pair.phone.store.libraryId.value, actual.getJSONObject("settingsContext").getString("libraryId"))
-        assertEquals(0, actual.getJSONObject("modelSettings").getJSONObject("roles").getJSONObject("chief")
+        assertEquals(0, actual.getJSONObject("modelSettings").getJSONObject("roles").getJSONObject("orchestrator")
             .getJSONArray("conflictIds").length())
         assertEquals(0, pair.phone.profileChanges); assertEquals(0L, pair.phone.repository.pcProfileRevision())
 
         pair.sync()
         assertTrue(actual.getJSONObject("roleModels").similar(pair.pc.snapshot().getJSONObject("roleModels")))
         assertEquals("synced", pair.phone.snapshot().getJSONObject("modelSettings").getJSONObject("roles")
-            .getJSONObject("chief").getString("syncState"))
+            .getJSONObject("orchestrator").getString("syncState"))
     }
 
     @Test fun explicitKeepCurrentResolvesThroughRepositoryWithoutChangingAnyRoleConfiguration() {
@@ -272,13 +272,13 @@ class SharedModelSettingsRepositoryTest {
         val actual = receipt.getJSONObject("settings")
         assertTrue(before.getJSONObject("roleModels").similar(actual.getJSONObject("roleModels")))
         assertTrue(actual.similar(pair.phone.snapshot()))
-        assertNotEquals(read.getJSONObject("settingsContext").getJSONObject("roleRevisions").getString("chief"),
-            actual.getJSONObject("settingsContext").getJSONObject("roleRevisions").getString("chief"))
-        assertEquals(0, actual.getJSONObject("modelSettings").getJSONObject("roles").getJSONObject("chief")
+        assertNotEquals(read.getJSONObject("settingsContext").getJSONObject("roleRevisions").getString("orchestrator"),
+            actual.getJSONObject("settingsContext").getJSONObject("roleRevisions").getString("orchestrator"))
+        assertEquals(0, actual.getJSONObject("modelSettings").getJSONObject("roles").getJSONObject("orchestrator")
             .getJSONArray("conflictIds").length())
         pair.sync()
-        assertTrue(wholeRole(before, "chief").similar(wholeRole(pair.pc.snapshot(), "chief")))
-        assertEquals(0, pair.pc.snapshot().getJSONObject("modelSettings").getJSONObject("roles").getJSONObject("chief")
+        assertTrue(wholeRole(before, "orchestrator").similar(wholeRole(pair.pc.snapshot(), "orchestrator")))
+        assertEquals(0, pair.pc.snapshot().getJSONObject("modelSettings").getJSONObject("roles").getJSONObject("orchestrator")
             .getJSONArray("conflictIds").length())
         assertEquals(0, pair.phone.profileChanges); assertEquals(0, pair.pc.profileChanges)
     }
@@ -303,8 +303,8 @@ class SharedModelSettingsRepositoryTest {
         assertTrue(pcResolved.getBoolean("ok"))
         pair.sync()
         val resolved = pair.phone.snapshot()
-        assertNotEquals(originalScope.getJSONObject("roleRevisions").getString("chief"),
-            resolved.getJSONObject("settingsContext").getJSONObject("roleRevisions").getString("chief"))
+        assertNotEquals(originalScope.getJSONObject("roleRevisions").getString("orchestrator"),
+            resolved.getJSONObject("settingsContext").getJSONObject("roleRevisions").getString("orchestrator"))
         val resolvedCiphertext = pair.phone.store.transaction { meta("settings.shared-models.v1") }
         for (mode in listOf("read", "resolve")) assertPrivateFailure(
             pair.phone.repository.modelSettingsConflict(conflictRequest(mode, originalScope, candidate).toString()), "revision_conflict")
