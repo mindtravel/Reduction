@@ -14,7 +14,6 @@ sourceSets.main { resources.setSrcDirs(listOf("resources")) }
 dependencies {
     testFixturesImplementation(project(":data"))
     api(project(":runtime:config"))
-    implementation(project(":plugin:skill"))
     api(project(":runtime:api"))
     implementation(project(":runtime:lifecycle"))
     api(project(":runtime:loading"))

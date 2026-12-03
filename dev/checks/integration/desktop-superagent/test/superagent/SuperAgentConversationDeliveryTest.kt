@@ -661,7 +661,7 @@ private class DeliveryDevice(val directory:File,libraryId:LibraryId=LibraryId.ne
         val engine=object:ChatEngine {override fun run(request:ChatRequest,tools:ToolRegistry,callbacks:ChatCallbacks)=runEngine(request,callbacks)}
         val chat=ChatController(settings,engine,{_,_,_,_,_->AssistantTurnCapabilities()},{_,_,_->error("No consultation")},
             onWorkspaceQuestion={_,_,_,_,_,_->error("No old Orchestrator work")},speech=speech,say={},emitter=emitter,scope=scope)
-        return Conversation(settings,history,CardRepository(store,File(directory,"cards")),chat,emitter,{"2026-12-01"}).also {
+        return Conversation(settings,history,CardRepository(store,File(directory,"cards")),com.mindtravel.reduction.plugin.skill.PromptPack,chat,emitter,{"2026-12-01"}).also {
             it.onWorkspaceDelivery={id,text->announcements.add(id to text)}
             it.onWorkspaceDeliveryReady={ready.offer(Unit)}
         }

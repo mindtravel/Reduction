@@ -14,7 +14,6 @@ dependencies {
     api(project(":runtime:api"))
     api(project(":runtime:tool"))
     api(project(":plugin:standard:cards"))
-    implementation(project(":plugin:skill"))
     implementation("org.apache.pdfbox:pdfbox:3.0.8")
     implementation(project(":runtime:loading"))
     implementation(project(":runtime:workspace"))

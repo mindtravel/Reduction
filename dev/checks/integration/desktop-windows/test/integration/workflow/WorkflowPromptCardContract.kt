@@ -40,7 +40,7 @@ internal fun verifyWorkflowPromptCards(temp:File){
     check(currentConfig.readText() == "用户当前原件\n" && oldAssistant.readText() == "用户旧原件\n")
     WorkflowPolicy.useConfig(config); PromptSources.configure(config)
     val fallback=PromptPack.resource("workflow/work").body
-    fun bind(){WorkflowPromptCards.bind(cards)}
+    fun bind(){WorkflowPromptCards.bind(cards, PromptSources)}
     bind()
     val name="提示词/工作流/work"
     val raw="保留  空格\n{{catalog}}\n<示例> & **原文**"
@@ -49,7 +49,7 @@ internal fun verifyWorkflowPromptCards(temp:File){
     check(PromptPack.resource("workflow/work").body==raw)
     WorkflowPolicy.useConfig(config); PromptSources.configure(config);bind()
     check(PromptPack.resource("workflow/work").body==raw)
-    val tool=CardTool(cards,CardFiles(DesktopRuntime.company, cards,File(temp,"prompt-card-exports")),AppSettings(),libraryRoot=temp)
+    val tool=CardTool(cards,CardFiles(DesktopRuntime.company, cards,File(temp,"prompt-card-exports")),AppSettings(),prompts=com.mindtravel.reduction.plugin.skill.PromptPack,libraryRoot=temp)
     val toolPrompt = "提示词/工作流/personal-card"
     val toolDefault = PromptPack.resource("workflow/personal-card").body
     val toolText = "保留用户写的卡片流程"
@@ -69,7 +69,7 @@ internal fun verifyWorkflowPromptCards(temp:File){
     check(cards.save(first.value, toolText))
     check(cards.save(second.value, toolText))
     val reopened = testCards(File(temp,"prompt-card-library"))
-    WorkflowPromptCards.bind(reopened)
+    WorkflowPromptCards.bind(reopened, PromptSources)
     check(tool.spec.description.endsWith(toolText))
     check(cards.save(second.value, "另一份手改版本"))
     val conflict = runCatching { tool.spec }.exceptionOrNull()?.message.orEmpty()
@@ -154,14 +154,14 @@ private fun verifyPlanningPromptSync(temp: File) {
     val both = desktopStore.snapshot()
     check(both == phoneStore.snapshot())
     check(both.cards.keys == knownIds && both.conflicts.isEmpty())
-    WorkflowPromptCards.bind(desktop)
+    WorkflowPromptCards.bind(desktop, PromptSources)
     val error = runCatching { PromptPack.resource("workflow/plan") }.exceptionOrNull()?.message.orEmpty()
     check(selected.value in error && alternative.value in error)
 
     check(desktop.rename(alternative.value, draft))
     repeat(2) { check(exchange().conflicts.isEmpty()) }
     val reopened = open(desktopDirectory)
-    WorkflowPromptCards.bind(CardRepository(reopened, desktopDirectory))
+    WorkflowPromptCards.bind(CardRepository(reopened, desktopDirectory), PromptSources)
     check(PromptPack.resource("workflow/plan").body == current)
     check(reopened.snapshot() == phoneStore.snapshot())
     for (store in listOf(reopened, phoneStore)) {

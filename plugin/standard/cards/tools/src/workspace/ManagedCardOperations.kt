@@ -33,13 +33,14 @@ import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.cards.WorkflowPromptCards
 import com.mindtravel.reduction.plugin.standard.cards.path
 import com.mindtravel.reduction.runtime.api.card.cardOperation
+import com.mindtravel.reduction.runtime.api.prompt.PromptCatalog
 import com.mindtravel.reduction.data.storage.library.CardLifecycleException
 import com.mindtravel.reduction.data.storage.library.PersonalTransaction
 import com.mindtravel.reduction.data.storage.library.TrashedCardInfo
 import org.json.JSONObject
 
 /** The personal database transaction commits the change and its evidence together. */
-class ManagedCardOperations(repository: () -> CardRepository, private val policy: WorkspaceCardPolicy) : com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardPlan {
+class ManagedCardOperations(repository: () -> CardRepository, private val policy: WorkspaceCardPolicy, private val prompts: PromptCatalog) : com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardPlan {
     private val cards by lazy(repository)
     private val bound = ThreadLocal<Pair<WorkspaceCardTarget, String?>>()
 
@@ -102,7 +103,7 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
                  delivery: (String,CardSnapshot?) -> Unit, reconcile: (String,String?) -> Unit, requireAttempt: () -> Unit = {}) {
         val boundTool = lazy(openTool)
         catalog.registerCard(object : ChatTool {
-            override val spec = CardTool.workspaceDeclaration()
+            override val spec = CardTool.workspaceDeclaration(prompts)
             override fun pictures() = if (boundTool.isInitialized()) boundTool.value.pictures() else emptyList()
             override fun execute(argumentsJson: String) = executeWithOutcome(argumentsJson).text
             override fun executeWithOutcome(argumentsJson: String): ToolExecution {
@@ -281,4 +282,4 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
     }
 }
 
-fun CardTool.managed(policy: WorkspaceCardPolicy) = ManagedCardOperations({ cards }, policy)
+fun CardTool.managed(policy: WorkspaceCardPolicy) = ManagedCardOperations({ cards }, policy, prompts)

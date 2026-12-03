@@ -38,7 +38,8 @@ private fun Card.withPath(path: String) = copy(title = path.substringAfterLast('
 class CardRepository(
     internal val store: PersonalStore,
     private val cache: File
-) : ArticleCards, CardExportSource, com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardLibrary {
+) : ArticleCards, CardExportSource, com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardLibrary,
+    com.mindtravel.reduction.runtime.loading.tool.ConversationCardAccess {
     override fun normalizeDocument(value: String) = CardDocument.from(value)
     override fun documentFromMarkdown(value: String) = CardDocument.fromMarkdown(value)
 
@@ -185,6 +186,9 @@ class CardRepository(
         }
     }
     override fun read(name: String): String? = generated[name]?.body ?: resolve(name)?.document
+    override fun mayRead(reference: String): Boolean = findCards(reference).isNotEmpty()
+    override fun readTools(checkAccess: () -> Unit): List<com.mindtravel.reduction.runtime.loading.tool.ChatTool> =
+        com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools({ this }, checkAccess = checkAccess).tools()
     override fun document(name: String): String? = read(name)?.let(CardDocument::from)
     override fun openDocument(name: String): OpenedCard? = generated[name]?.let { OpenedCard(it.info.id, CardDocument.from(it.body)) }
         ?: resolve(name)?.let { OpenedCard(it.id.value, CardDocument.from(it.document)) }
@@ -235,7 +239,7 @@ class CardRepository(
         return BlobHash.of(JSONArray(listOf(generation, library.value)).toString().toByteArray(Charsets.UTF_8)).value
     }
 
-    fun cardWriteScope(): String = store.transaction { editorCardScope(libraryId) }
+    override fun cardWriteScope(): String = store.transaction { editorCardScope(libraryId) }
 
     fun cardEditorSnapshot(cardId: String): String = store.transaction {
         val id = runCatching { CardId(cardId) }.getOrNull() ?: return@transaction ""
@@ -530,7 +534,7 @@ class CardRepository(
         put(row.copy(document=document, attachments=attachments))
     }
     override fun mediaIn(body: String): List<String> = mediaReferences(body, MEDIA_REF)
-    fun saveMedia(bytes: ByteArray, extension: String): String? {
+    override fun saveMedia(bytes: ByteArray, extension: String): String? {
         val kind = extension.lowercase().trim('.')
         if (kind !in MEDIA_KINDS || bytes.isEmpty() || bytes.size > MAX_MEDIA_BYTES) return null
         val id = "m" + UUID.randomUUID().toString().replace("-","").take(12) + "." + kind

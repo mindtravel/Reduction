@@ -3,6 +3,8 @@ package com.mindtravel.reduction.plugin.standard.cards.tools
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceCardPolicy
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceTools
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.api.prompt.PromptCatalog
+import com.mindtravel.reduction.runtime.api.prompt.PromptResource
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
@@ -34,10 +36,16 @@ class CardDeclarationAuthorizationTest {
         }
         private val policy = WorkspaceCardPolicy(PlatformPaths { File(it) }, "personal", root, { settings }, mounts, emptyList(), grant)
         val catalog = WorkspaceTools(grant) {}
+        private val prompts = object : PromptCatalog {
+            override fun resource(id: String) = PromptResource.text(id, "")
+            override fun assistant(supplement: PromptResource?, canDelegate: Boolean) = emptyList<PromptResource>()
+            override fun render(parts: List<PromptResource>, separator: String, body: (PromptResource) -> String) =
+                parts.joinToString(separator, transform = body)
+        }
 
         init {
             val tool = object : ChatTool {
-                override val spec: ToolSpec = CardTool.workspaceDeclaration()
+                override val spec: ToolSpec = CardTool.workspaceDeclaration(prompts)
                 override fun execute(argumentsJson: String) = ""
             }
             catalog.registerCard(tool, policy)

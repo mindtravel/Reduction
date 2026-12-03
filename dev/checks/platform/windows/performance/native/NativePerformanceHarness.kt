@@ -124,7 +124,7 @@ object NativePerformanceHarness {
                 override fun run(request:ChatRequest,tools:ToolRegistry,callbacks:ChatCallbacks)=error("No model request expected")
             }
             val controller=ChatController(settings,engine,speech=speech,say={},emitter=emitter,scope=scope)
-            conversation=Conversation(settings,history,CardRepository(store,root.resolve("cards").toFile()),controller,emitter,{"2026-11-29"})
+            conversation=Conversation(settings,history,CardRepository(store,root.resolve("cards").toFile()),com.mindtravel.reduction.plugin.skill.PromptPack,controller,emitter,{"2026-11-29"})
             check(conversation.chatPageState(JSONObject().put("pageInstanceId","native-page").put("visible",true).put("subscribed",true).toString()))
         }
         fun pending():JSONObject=store.transaction {JSONObject(meta("diagnostics.outbox.v2")?:"{}")}

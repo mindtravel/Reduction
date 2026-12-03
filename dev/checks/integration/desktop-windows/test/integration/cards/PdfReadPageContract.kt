@@ -81,7 +81,7 @@ internal fun verifyPdfReading(root:File) {
     check(publicTools.executeWithOutcome("read","""{"card":"another workspace","page":1}""").receipts.isEmpty())
 
     val cards = testCards(File(temp,"pdf-reading-cards"))
-    val card = CardTool(cards,CardFiles(DesktopRuntime.company, cards,File(temp,"exports")),AppSettings(),libraryRoot=temp)
+    val card = CardTool(cards,CardFiles(DesktopRuntime.company, cards,File(temp,"exports")),AppSettings(),prompts=com.mindtravel.reduction.plugin.skill.PromptPack,libraryRoot=temp)
     val name = "QA/Document"
     val media = requireNotNull(cards.saveMedia(file.readBytes(),"pdf"))
     fun call(op:JSONObject) = card.execute(JSONObject().put("card",name).put("do",op).toString())

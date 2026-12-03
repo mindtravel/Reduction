@@ -125,7 +125,7 @@ class AppCore private constructor(context: Context) {
     private val mika = MikaPhoneSettings(settingsRepository, scope)
     init { packages.bindLibrary(librarySettings) }
     val cardRepository = CardRepository(personalStore, File(context.filesDir, ".cards-render"))
-    init { com.mindtravel.reduction.plugin.standard.cards.WorkflowPromptCards.bind(cardRepository) }
+    init { com.mindtravel.reduction.plugin.standard.cards.WorkflowPromptCards.bind(cardRepository, com.mindtravel.reduction.plugin.skill.PromptSources) }
 
     /** To-dos, their times and their reminders: the memo plugin, and the only place they are kept. */
     val memoStore = MemoStore(personalStore)
@@ -236,7 +236,7 @@ class AppCore private constructor(context: Context) {
 
     fun reviewCardConflict(id: String, changes: String) {
         scope.launch(Dispatchers.IO) {
-            val result = runCatching { com.mindtravel.reduction.plugin.standard.cards.model.reviewCardConflict(cardSessions,settingsRepository.load(),changes) }
+            val result = runCatching { com.mindtravel.reduction.plugin.standard.cards.model.reviewCardConflict(cardSessions,settingsRepository.load(),changes,com.mindtravel.reduction.plugin.skill.PromptPack) }
             ui.onCardConflictReview(id,result.getOrDefault("AI 暂不可用，请直接对照原文。"))
         }
     }
@@ -353,6 +353,7 @@ class AppCore private constructor(context: Context) {
         settingsRepository = settingsRepository,
         history = historyRepository,
         cards = cardRepository,
+        prompts = com.mindtravel.reduction.plugin.skill.PromptPack,
         chat = chatController,
         emitter = ui,
         today = { LocalDate.now().toString() },

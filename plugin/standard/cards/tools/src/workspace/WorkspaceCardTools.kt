@@ -9,6 +9,7 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.CardTool
 
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
+import com.mindtravel.reduction.runtime.api.prompt.PromptCatalog
 import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.data.storage.library.PersonalStore
@@ -20,13 +21,14 @@ class WorkspaceCardTools(
     private val runtime: CardRuntime,
     private val directory: File,
     private val sources: CardSources,
+    private val prompts: PromptCatalog,
     private val privacy: PublicCardPrivacy = desktopPublicPrivacy()
 ) {
     fun forWorkspace(settings: WorkspaceDirectoryGrants, project: String, root: File): CardTool {
         val scope = BlobHash.of(JSONArray(listOf(project, root.canonicalPath)).toString().toByteArray()).value
         val local = File(directory, scope)
         val cards = CardRepository(PersonalStore(JdbcLedger(File(local, "work.sqlite3"))), File(local, "cards"))
-        return CardTool(cards, CardFiles(runtime, cards, File(local, "exports"), privacy), settings, sources, libraryRoot = root)
+        return CardTool(cards, CardFiles(runtime, cards, File(local, "exports"), privacy), settings, sources, prompts, libraryRoot = root)
     }
 }
 

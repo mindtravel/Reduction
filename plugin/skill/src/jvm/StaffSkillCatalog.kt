@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.plugin.skill
 
+import com.mindtravel.reduction.runtime.api.prompt.PromptResource
 import com.mindtravel.reduction.runtime.api.workflow.ArchivedPrompt
 import com.mindtravel.reduction.runtime.api.workflow.RunPrompts
 import org.json.JSONObject

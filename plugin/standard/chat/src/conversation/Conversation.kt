@@ -11,7 +11,8 @@ import com.mindtravel.reduction.logging.audit.PersonalLog
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
 import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
-import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.runtime.api.prompt.PromptCatalog
+import com.mindtravel.reduction.runtime.loading.tool.ConversationCardAccess
 import com.mindtravel.reduction.plugin.standard.chat.history.ChatUpload
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository.SaveResult
@@ -37,7 +38,8 @@ import java.util.UUID
 class Conversation(
     private val settingsRepository: SettingsGateway,
     private val history: HistoryRepository,
-    private val cards: CardRepository,
+    private val cards: ConversationCardAccess,
+    private val prompts: PromptCatalog,
     private val chat: ChatController,
     private val emitter: EventSink,
     /** Today's date as yyyy-MM-dd. */
@@ -279,7 +281,7 @@ class Conversation(
         var toolExecutionMayHaveStarted = false
         var skillReplyReported = false
         val cardScope = cards.cardWriteScope()
-        val cardReads = com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools({ cards }, checkAccess = {
+        val cardReads = cards.readTools(checkAccess = {
             check(authorized()) { "原工作区或手机授权已变化，已停止读取卡片" }
             check(cards.cardWriteScope() == cardScope) { "卡库已切换，请重新查询卡片" }
         })
@@ -291,8 +293,9 @@ class Conversation(
             replyOrder = if (isPrivateAnswer(input) && input.content.endsWith("交办时使用原工单标题。"))
                 Regex("^工作区「(.+?)」任务「(.+?)」。").find(input.content)?.let { it.groupValues[1] to it.groupValues[2] } else null,
             readNamedCard = cards::read,
-            mayReadCard = { reference -> cards.findCards(reference).isNotEmpty() },
-            cardReadTools = cardReads.tools(),
+            mayReadCard = cards::mayRead,
+            cardReadTools = cardReads,
+            consultPrompt = { prompts.resource("workflow/consult").body },
             prepare = { tools, checkActive ->
                 val (reference, context) = synchronized(this) {
                     val index = lines.indexOfFirst { it.id == input.id }
@@ -303,7 +306,7 @@ class Conversation(
                 val api = settings.assistantApi
                 val deepSeek = settings.assistantProfile == "deepseek" &&
                     api?.baseUrl == "https://api.deepseek.com" && usesDeepSeekCache(settings.assistantModel)
-                val assembly = SystemPrompt.assemble(settings, today(), place, tools.any { it.name == "send_request" })
+                val assembly = SystemPrompt.assemble(prompts, settings, today(), place, tools.any { it.name == "send_request" })
                 val base = assembly.text
                 val system = if (skill == null) base else base + "\n\n" + skill.instructions
                 fun sources(messages: List<ChatMessage>, window: String): JSONArray {

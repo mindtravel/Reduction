@@ -130,7 +130,7 @@ internal class DesktopBridge(
             val id = args.getString(0)
             val changes = args.getString(1)
             scope.launch(Dispatchers.IO) {
-                val result = runCatching { reviewCardConflict(cardSessions, settings.load(), changes) }
+                val result = runCatching { reviewCardConflict(cardSessions, settings.load(), changes, com.mindtravel.reduction.plugin.skill.PromptPack) }
                 page.onCardConflictReview(id,result.getOrDefault("AI 暂不可用，请直接对照原文。"))
             }
             Unit
