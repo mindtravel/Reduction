@@ -17,6 +17,8 @@ import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
 import com.mindtravel.reduction.data.storage.library.MessageId
 import com.mindtravel.reduction.data.storage.library.PersonalMessage
 import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 import com.mindtravel.reduction.data.sync.SealedPersonalExchange
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Store
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngress
@@ -64,7 +66,7 @@ class PhoneWorkspaceProtocolTest {
         val catalog=h.catalog()
         assertEquals(AssistantTools.PROTOCOL,catalog.getString("workspaceProtocol")); assertFalse(catalog.has("tool"))
         val tools=catalog.getJSONArray("workspaceTools")
-        assertEquals(listOf("send_request","read_result"),(0 until tools.length()).map { tools.getJSONObject(it).getString("name") })
+        assertEquals(listOf("send_request","read_result","search_cards","read_card"),(0 until tools.length()).map { tools.getJSONObject(it).getString("name") })
         assertEquals(setOf("project"),tools.getJSONObject(0).getJSONObject("parameters").getJSONObject("properties").keySet())
         assertTrue(catalog.getString("scope").isNotBlank()); assertTrue(catalog.getString("authorizationScope").isNotBlank())
         val noOrigin=h.send(h.packet("catalog")).getJSONObject("value")
@@ -228,7 +230,7 @@ class PhoneWorkspaceProtocolTest {
                     }
                     afterRead();result
                 },control).get(5,TimeUnit.SECONDS)
-            }).binding
+            }, cardTools = CardReadTools({ CardRepository(personal, File(root,"cards-render")) }).tools()).binding
         }
         init { personal.transaction { put(PersonalMessage(MessageId(messageId),"user",ORIGINAL,123)) }; endpoint.authorizeLibraryPeer(pair.identity) }
         fun origin()=JSONObject().put("libraryId",personal.libraryId.value).put("conversationId",ASSISTANT_MAIN_CONVERSATION)

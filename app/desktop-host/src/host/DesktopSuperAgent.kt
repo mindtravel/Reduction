@@ -52,6 +52,7 @@ import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.runtime.model.ChatGateway
@@ -570,6 +571,11 @@ internal class DesktopSuperAgent(
             return if (authority == null) perform() else authority.withCurrent(::perform)
         }
         val default = DesktopPersonalWorkspace.ID.takeIf { name -> choices.any { it.project == name } && maySubmit(name) }
+        val cardScope = personalCards.cardWriteScope()
+        val cardReads = CardReadTools({ personalCards }, checkAccess = {
+            require(originals.libraryId.value == reference.libraryId) { "原库已切换，已停止读取卡片" }
+            require(personalCards.cardWriteScope() == cardScope) { "卡库已切换，请重新查询卡片" }
+        }, mayRead = { name -> personalCards.findCards(name).isNotEmpty() }).tools()
         return WorkspaceAssistantTools(reference, choices, object : AssistantToolsHost {
             override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef): AssistantSubmission {
                 authorized(workspace) { require(maySubmit(workspace.id)) { "当前工作区不允许接收新需求" } }
@@ -598,7 +604,7 @@ internal class DesktopSuperAgent(
                 val result = resultRouting.read(workspace, query, reference).join()
                 return authorized(workspace) { result }
             }
-        }, defaultSubmitProject = default, requireSubmitProject = default == null || authority != null).binding.let { bound ->
+        }, cardTools = cardReads, defaultSubmitProject = default, requireSubmitProject = default == null || authority != null).binding.let { bound ->
             val projects = choices.map { it.project }.filter(::maySubmit)
             bound.copy(tools = bound.tools.mapNotNull { tool ->
                 if (tool.spec.name != WorkspaceAssistantTools.SEND_REQUEST) tool
