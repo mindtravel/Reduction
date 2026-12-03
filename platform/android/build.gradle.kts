@@ -215,6 +215,7 @@ dependencies {
     implementation(project(":runtime:loading"))
     implementation(project(":runtime:permissions"))
     implementation(project(":plugin:standard:cards:privacy"))
+    implementation(project(":plugin:standard:cards:format"))
     implementation(project(":data"))
     androidTestImplementation(testFixtures(project(":data")))
     implementation(project(":logging"))
@@ -223,6 +224,8 @@ dependencies {
     implementation(project(":plugin:standard:tasks"))
     implementation(project(":plugin:standard:voice"))
     implementation(project(":plugin:standard:settings"))
+    // The Android assembly root binds prompt data the way the desktop assembly does.
+    implementation(project(":plugin:skill"))
     runtimeOnly(project(":plugin:model:deepseek"))
     runtimeOnly(project(":plugin:model:chatgpt"))
     runtimeOnly(project(":plugin:model:chatgpt-dot"))

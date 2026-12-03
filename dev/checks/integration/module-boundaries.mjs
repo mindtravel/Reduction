@@ -16,21 +16,14 @@ const pluginOwners = new Set(['core','device','harness','model','skill','skin','
 // Android is the current second assembly root: platform/android statically wires these plugins
 // until the composition split into app/android and platform/android is complete.
 const androidAssemblyPlugins = new Set([
-  ':plugin:standard:cards:privacy', ':plugin:standard:chat', ':plugin:standard:cards',
-  ':plugin:standard:tasks', ':plugin:standard:voice', ':plugin:standard:settings',
+  ':plugin:standard:cards:privacy', ':plugin:standard:cards:format', ':plugin:standard:chat', ':plugin:standard:cards',
+  ':plugin:standard:tasks', ':plugin:standard:voice', ':plugin:standard:settings', ':plugin:skill',
   ':plugin:model:deepseek', ':plugin:model:chatgpt', ':plugin:model:chatgpt-dot',
 ]);
 // Android unit tests exercise the SuperAgent runtime; they are not production composition.
 const androidTestPlugins = new Set([':plugin:harness:superagent:runtime']);
-// Task 90 is splitting the remaining standard-to-standard/skill edges. Keep today's edges
-// visible so any new edge fails the gate before the split lands.
-const standardPluginExceptions = new Set([
-  ':plugin:standard:chat->:plugin:standard:cards',
-  ':plugin:standard:cards->:plugin:skill',
-  ':plugin:standard:chat->:plugin:skill',
-  ':plugin:standard:settings->:plugin:skill',
-  ':plugin:standard:cards:tools->:plugin:skill',
-]);
+// Standard plugins reach prompts and cards through runtime contracts; no exceptions remain.
+const standardPluginExceptions = new Set();
 // The SuperAgent assembly is a small host, not a second application: it must not pull
 // hardware, voice, task UI, vendor connections, integration tools or the composition root.
 const superAgentHostDependencies = new Set([

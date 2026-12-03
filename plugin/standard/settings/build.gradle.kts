@@ -15,7 +15,6 @@ dependencies {
     api(project(":runtime:api"))
     api(project(":runtime:loading"))
     api(project(":runtime:config"))
-    api(project(":plugin:skill"))
     api(project(":data"))
     api("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation("junit:junit:4.13.2")

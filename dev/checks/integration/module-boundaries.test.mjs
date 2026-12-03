@@ -247,16 +247,14 @@ test('refactor-boundary: platform/android is a second assembly root with an expl
     'Only the declared Android test harness may be a test plugin edge');
 });
 
-test('refactor-boundary: standard plugins may not add standard or skill edges beyond the known exceptions',t=>{
-  const known=[[':plugin:standard:chat',':plugin:standard:cards'],
-    [':plugin:standard:cards',':plugin:skill'],
-    [':plugin:standard:chat',':plugin:skill'],
-    [':plugin:standard:settings',':plugin:skill'],
-    [':plugin:standard:cards:tools',':plugin:skill']];
-  for(const [from,to] of known){
+test('refactor-boundary: standard plugins may not depend on other standard plugins or skill',t=>{
+  for(const [from,to] of [[':plugin:standard:chat',':plugin:standard:cards'],
+    [':plugin:standard:cards',':plugin:skill'],[':plugin:standard:chat',':plugin:skill'],
+    [':plugin:standard:settings',':plugin:skill'],[':plugin:standard:cards:tools',':plugin:skill']]){
     const report=fixture(t);
     additionalProductionModule(report,from,from.slice(1).replaceAll(':','/'),[to]);
-    assert.equal(verifyReport(report).status,'passed',from+' -> '+to+' is a documented current exception');
+    assert.throws(()=>verifyReport(report),new RegExp('BM01.*'+from+' .*'+to),
+      'The edges removed by the contract split must not return');
   }
   for(const [from,to] of [[':plugin:standard:tasks',':plugin:skill'],
     [':plugin:standard:voice',':plugin:standard:cards'],[':plugin:standard:settings',':plugin:standard:chat']]){

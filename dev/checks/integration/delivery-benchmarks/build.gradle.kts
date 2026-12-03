@@ -59,6 +59,7 @@ dependencies {
     implementation(project(":plugin:standard:cards:tools"))
     implementation(project(":plugin:standard:chat"))
     implementation(project(":plugin:standard:settings"))
+    implementation(project(":plugin:skill"))
     implementation(project(":plugin:tool:workspace"))
     implementation(project(":plugin:tool:support"))
     implementation(project(":app:desktop-superagent-host"))
