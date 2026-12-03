@@ -167,7 +167,7 @@ def read_file(path, meta):
             pass
         return list(csv.reader(io.StringIO(content, newline=""), delimiter=delimiter))
     if ext == "pdf":
-        import fitz
+        import pymupdf as fitz
         with fitz.open(path) as document:
             if document.needs_pass:
                 raise ValueError("PDF 受密码保护")
@@ -188,7 +188,7 @@ def rewrite_pdf_links(path, relative_paths):
     if not targets:
         return
     path = Path(path)
-    import fitz
+    import pymupdf as fitz
     document = fitz.open(path)
     replacements = []
     for page in document:
