@@ -102,7 +102,7 @@ function fixture(t) {
   module('data',['storage/src/Library.kt','files/src/File.kt','sync/src/Exchange.kt']);
   module('platform/android',['src/Android.kt']);
   module('plugin/skill',['src/common/Prompt.kt','src/jvm/Digest.kt']);
-  module('plugin/harness/agent-company',['src/domain/Order.kt']);
+  module('plugin/harness/opencode',['src/domain/Order.kt']);
   module('plugin/tool/workspace',['src/delivery/Delivery.kt']);
   return {root,report,module};
 }

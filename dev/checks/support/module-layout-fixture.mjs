@@ -49,7 +49,7 @@ export function writeLayoutControl(root) {
   put('runtime/lifecycle/src/loop/ToolCallAccumulator.kt',
     'package com.mindtravel.reduction.runtime.lifecycle.loop\nclass ToolCallAccumulator { fun append(text: String) = text }');
   put('runtime/chat/build.gradle.kts', 'plugins { kotlin("jvm") }\ndependencies { api(project(":runtime:api")) }');
-  put('plugin/harness/superagent/host/build.gradle.kts', 'plugins { kotlin("jvm") }\ndependencies { api(project(":runtime:api")) }');
+  put('plugin/harness/superagent/runtime/build.gradle.kts', 'plugins { kotlin("jvm") }\ndependencies { api(project(":runtime:api")) }');
   put('app/assembly/build.gradle.kts', 'plugins { kotlin("jvm") }\ndependencies { api(project(":runtime:api")) }');
   put('data/build.gradle.kts', 'plugins { kotlin("jvm") }\nkotlin {\n' +
     ' sourceSets.named("main") { kotlin.setSrcDirs(listOf("src")) }\n}');

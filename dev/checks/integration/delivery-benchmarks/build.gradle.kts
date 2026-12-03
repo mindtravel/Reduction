@@ -53,8 +53,6 @@ dependencies {
     implementation(project(":plugin:harness:shared"))
     implementation(project(":plugin:harness:superagent:core"))
     implementation(project(":plugin:harness:superagent:runtime"))
-    implementation(project(":plugin:harness:superagent:host"))
-    implementation(project(":plugin:harness:superagent:desktop"))
     implementation(project(":plugin:model:support"))
     implementation(project(":plugin:model:deepseek"))
     implementation(project(":plugin:standard:cards"))

@@ -13,7 +13,7 @@ test('the host can install both sides and both can depend on a common contract',
   const edges = [[host, agent], [host, tool], [agent, contract], [tool, contract]];
   assert.deepEqual(dependencyViolations([agent, tool, host].flatMap(owner => sample(owner, edges))), []);
 });
-for (const [from, to] of [[agent, tool], [tool, agent], [':plugin:harness:superagent:desktop', ':plugin:standard:cards:tools']]) {
+for (const [from, to] of [[agent, tool], [tool, agent], [':plugin:harness:superagent:runtime', ':plugin:standard:cards:tools']]) {
   test('reject direct and mediated dependency from ' + from + ' to ' + to, () => {
     for (const chain of [[from, to], [from, ':bridge', to]]) {
       const edges = chain.slice(1).map((end, i) => [chain[i], end]);
@@ -69,7 +69,7 @@ test('current production sources keep Agent and Tool implementations separate', 
   const root = repositoryRoot(import.meta.url);
   const rows = readProductionSources(root);
   const owners = new Set(rows.map(row => row.owner));
-  for (const expected of [agent, tool, ':plugin:harness:superagent:desktop', ':plugin:standard:cards:tools']) assert(owners.has(expected), expected);
+  for (const expected of [agent, tool, ':plugin:harness:superagent:runtime', ':plugin:standard:cards:tools']) assert(owners.has(expected), expected);
   const issues = sourceViolations(rows);
   if (process.env.REDUCTION_INDEPENDENCE_EVIDENCE)
     fs.writeFileSync(path.join(process.env.REDUCTION_INDEPENDENCE_EVIDENCE, 'source-edges.json'), JSON.stringify(issues,null,2)+'\n');

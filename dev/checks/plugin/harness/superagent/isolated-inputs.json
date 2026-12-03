@@ -14,7 +14,7 @@
     "plugin/harness/superagent/runtime/src/app/SessionInbox.kt",
     "plugin/harness/superagent/runtime/src/app/MasterAssessor.kt",
     "plugin/harness/superagent/runtime/src/executor/WorkerSlots.kt",
-    "plugin/harness/superagent/host/src/assistant/AssistantIngress.kt",
+    "plugin/harness/superagent/runtime/src/host/assistant/AssistantIngress.kt",
     "runtime/api/src/workflow/OriginalMessageVerifier.kt",
     "runtime/api/src/workflow/WorkspaceSource.kt"
   ],
@@ -33,7 +33,7 @@
     "SuperAgentStoreSettingsTest.kt"
   ],
   "adapterTests": [
-    "tests/plugin/harness/superagent/host/superagent/SuperAgentAssistantIngressTest.kt"
+    "dev/checks/integration/superagent-runtime/test/SuperAgentAssistantIngressTest.kt"
   ],
   "coreProduction": "plugin/harness/superagent/core/src",
   "coreFixtures": "plugin/harness/superagent/core/testFixtures",

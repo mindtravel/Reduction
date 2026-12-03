@@ -25,7 +25,7 @@ plugins {
 tasks.register("verifyDaily") {
     group = "verification"
     description = "Run the SuperAgent suites and package the desktop and Android debug builds."
-    dependsOn(":plugin:harness:superagent:core:test", ":plugin:harness:superagent:runtime:test", ":plugin:harness:superagent:desktop:test",
+    dependsOn(":plugin:harness:superagent:core:test", ":plugin:harness:superagent:runtime:test", ":app:desktop-superagent-host:test",
         ":dev:checks:integration:superagent-runtime:test", ":platform:windows:installDist", ":platform:android:assembleDebug")
 }
 

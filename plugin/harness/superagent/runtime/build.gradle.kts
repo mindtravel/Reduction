@@ -15,6 +15,8 @@ dependencies {
     api(project(":plugin:harness:superagent:core"))
     api(project(":runtime:api"))
     api(project(":runtime:lifecycle"))
+    api(project(":runtime:loading"))
+    implementation(project(":plugin:harness:shared"))
     implementation("com.ibm.icu:icu4j:78.3")
     testImplementation(testFixtures(project(":plugin:harness:superagent:core")))
     testImplementation("junit:junit:4.13.2")
