@@ -80,7 +80,13 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
 
     private fun enabled(id: String, overrides: Set<String>): Boolean {
         if (!installed(id)) return false
-        if (plugins.getValue(id).optBoolean("builtIn")) return true
+        val plugin = plugins.getValue(id)
+        if (plugin.optBoolean("builtIn")) return true
+        // A grouped plugin is enabled exactly when its group selects it; the
+        // selection lives in package preferences, not in the override list.
+        val group = plugin.optString("exclusiveGroup")
+        if (group == "harness") return id in overrides || packages.selected(group, defaults[group]) == id
+        if (group.isNotEmpty()) return packages.selected(group, defaults[group]) == id
         val defaultOn = !plugins.getValue(id).optBoolean("optIn")
         return if (id in overrides) !defaultOn else defaultOn
     }
@@ -199,7 +205,13 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
             require(installed(id)) { "插件包尚未安装：$id" }
             val group = plugin.optString("exclusiveGroup")
             val enabled = input.getBoolean("enabled")
-            if (group.isNotEmpty()) {
+            if (group == "harness") {
+                // The builtin harness keeps running the workspace; a side harness such as
+                // OpenCode is an extra tool, so it is tracked as an override, not a replacement.
+                val defaultOn = !plugin.optBoolean("optIn")
+                if (enabled == defaultOn) overrides.remove(id) else overrides.add(id)
+                saveOverrides(overrides)
+            } else if (group.isNotEmpty()) {
                 require(enabled || group !in defaults) { "请选择一项公开导出隐私规则" }
                 val current = packages.selected(group,defaults[group])
                 if (enabled && packages.active(group) != null) packages.clearGroup(group)

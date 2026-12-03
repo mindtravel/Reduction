@@ -77,8 +77,11 @@ internal fun verifyWorkspacePermissions(temp: File) {
     check(runCatching {
         workspaceWithDisabledSearch.register(search, "duplicate", { false }) { error("Unexpected duplicate call") }
     }.exceptionOrNull() is IllegalArgumentException)
+    // Declarations stay stable for the model; a disabled tool is refused when called.
+    check(workspaceWithDisabledSearch.tools.single().spec.name == "web_search")
+    check(runCatching { workspaceWithDisabledSearch.tools.single().execute("{}") }
+        .exceptionOrNull().let { it is ToolProblem && it.code == "permission" })
     searchEnabled = true
-    check(workspaceWithDisabledSearch.tools.isEmpty())
 
     fun args(key: String, value: Any, name: String = allowedTitle) =
         JSONObject().put("card", name).put("do", JSONObject().put(key, value))
@@ -100,7 +103,8 @@ internal fun verifyWorkspacePermissions(temp: File) {
     live = named.copy(card=setOf("read"), denyTools=deniedTools)
     check(policy.cardPermissions().getJSONArray("card").toList() == listOf("read"))
     check(stale.getValue("card").spec.description.contains("\"card\":[\"read\"]"))
-    check(workspace.tools.map { it.spec.name } == listOf("card") && !workspace.origins().has("web_search"))
+    // Declarations stay stable; a denied tool is refused at call time (below).
+    check(workspace.tools.map { it.spec.name } == listOf("card","web_search"))
     check(stale.getValue("card").spec.parameters.single().fields.map { it.name } == listOf("source"))
     denied { stale.getValue("card").execute(args("attach",input.path).toString()) }
     denied { stale.getValue("web_search").execute("{}") }

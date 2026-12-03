@@ -25,6 +25,7 @@ class CapabilityPackages(private val directory: File,
         val group get() = when (kind) {
             "device" -> provider.getString("type")
             "privacy" -> "public-card"
+            "harness" -> "harness"
             else -> null
         }
 
