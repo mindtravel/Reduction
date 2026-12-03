@@ -2,18 +2,18 @@ package com.mindtravel.reduction.plugin.standard.chat.history
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION
-import com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment
-import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.OriginAttachment
+import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.data.storage.library.MessageId
 import com.mindtravel.reduction.data.storage.library.PersonalMessage
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import java.security.MessageDigest
 
 /** Native sync can adopt a library identity; a model never supplies the replacement identity. */
-fun synchronizeWorkspaceOriginal(store: PersonalStore, origin: ChiefDispatchOrigin, signal: CancelSignal,
-                                 synchronize: () -> Unit): ChiefDispatchOrigin {
+fun synchronizeWorkspaceOriginal(store: PersonalStore, origin: DispatchOrigin, signal: CancelSignal,
+                                 synchronize: () -> Unit): DispatchOrigin {
     fun attachments(message: PersonalMessage) = message.attachments.map {
-        ChiefAttachment(it.id.value, it.filename, it.mediaType, it.content.value)
+        OriginAttachment(it.id.value, it.filename, it.mediaType, it.content.value)
     }
     fun verifyBytes(message: PersonalMessage) {
         var total = 0L
@@ -27,7 +27,7 @@ fun synchronizeWorkspaceOriginal(store: PersonalStore, origin: ChiefDispatchOrig
                     val count = input.read(buffer)
                     if (count < 0) break
                     total += count
-                    check(total <= ChiefAttachment.MAX_BYTES) { "聊天附件原件合计不能超过 100 MiB" }
+                    check(total <= OriginAttachment.MAX_BYTES) { "聊天附件原件合计不能超过 100 MiB" }
                     digest.update(buffer, 0, count)
                 }
             }
@@ -54,6 +54,6 @@ fun synchronizeWorkspaceOriginal(store: PersonalStore, origin: ChiefDispatchOrig
     signal.ensureActive()
     return store.transaction {
         check(libraryId.value == afterLibrary && message(before.id) == before) { "同步后原消息或个人库已变化" }
-        ChiefDispatchOrigin(before.id.value, before.at, attachments(before), libraryId.value, ASSISTANT_MAIN_CONVERSATION)
+        DispatchOrigin(before.id.value, before.at, attachments(before), libraryId.value, ASSISTANT_MAIN_CONVERSATION)
     }
 }

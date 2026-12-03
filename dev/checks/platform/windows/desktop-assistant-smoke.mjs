@@ -220,12 +220,12 @@ try {
   assert(next.messages[0].content.endsWith(await promptFile('assistant-dialogue')), 'delegating Assistant prompt');
   assert(!next.messages[0].content.includes('delegate_task'));
   console.log(process.platform + ': assistant sends the short prompt and three public functions');
-  assert.equal(await bridge('submitVoice', ['chief-result-smoke', '请 demo 核对示例', '[]']), true);
+  assert.equal(await bridge('submitVoice', ['workspace-result-smoke', '请 demo 核对示例', '[]']), true);
   const end = Date.now() + 60000;
   do {
     await delay(150);
     history = JSON.parse(await bridge('loadHistory', []));
-  } while (!history.some(row => row.id?.startsWith('chief-result-') && row.role === 'assistant') && Date.now() < end);
+  } while (!history.some(row => (/^(?:chief|workspace)-result-/.test(row.id||'')) && row.role === 'assistant') && Date.now() < end);
   const stages = requests.filter(r => r.model === 'chief-smoke' && r.tool_choice === 'required');
   assert.deepEqual(stages.map(r => r.tools?.[0]?.function.name), ['submit_plan','submit_report','submit_report'], logs);
   assert(!requests.some(r => r.model === 'staff-smoke'), 'single-node task delegated to Staff');
@@ -253,7 +253,7 @@ try {
     assert(!stage.messages[0].content.includes('JSON'));
     assert(!JSON.parse(stage.messages.at(-1).content).readProtocol);
   }
-  assert(history.some(row => row.id?.startsWith('chief-result-') && row.role === 'assistant'), logs);
+  assert(history.some(row => (/^(?:chief|workspace)-result-/.test(row.id||'')) && row.role === 'assistant'), logs);
   console.log(process.platform + ': Chief submitted the plan and report and delivery reached the conversation');
   if (personal) {
     const cardName = '迁移样例';

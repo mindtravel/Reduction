@@ -64,8 +64,9 @@ function delivered(history, row, origin, cardId) {
   assert.equal(row.source,'desktop');
   assert.equal(row.origin_message_id,origin.id);
   assert.equal(row.origin_at,origin.at);
-  const messageId = 'chief-result-'+row.id;
-  const replies = history.filter(message => message.id === messageId && message.role === 'assistant');
+  const messageId = ['workspace-result-','chief-result-'].map(prefix=>prefix+row.id).find(id=>history.some(message=>message.id===id && message.role==='assistant'));
+  if (!messageId) return null;
+  const replies = history.filter(message => message.id === messageId);
   if (!replies.length) return null;
   assert.equal(replies.length,1,'Duplicate final notification');
   const reply = replies[0], links = targets(reply.content);
@@ -450,7 +451,7 @@ async function main() {
     const firstReply=await wait(async()=>{const history=JSON.parse(await host.call('loadHistory',[]));return delivered(history,notifications(profile).find(row=>row.ticket===task.id),firstOrigin,card.id);},'original conversation final notification',real?5*60*1000:60_000);
     console.log(JSON.stringify({stage:'notification-persisted',messageId:firstReply.id}));
     assert(await host.call('submitText',[second]));
-    const followup=await wait(async()=>{const history=JSON.parse(await host.call('loadHistory',[]));const index=history.findIndex(row=>row.role==='user'&&row.content===second);if(index<0)return null;const reply=history.slice(index+1).find(row=>row.role==='assistant'&&!row.id.startsWith('chief-result-')&&row.content.includes(marker));return reply&&{origin:history[index],reply};},'follow-up read and answer');
+    const followup=await wait(async()=>{const history=JSON.parse(await host.call('loadHistory',[]));const index=history.findIndex(row=>row.role==='user'&&row.content===second);if(index<0)return null;const reply=history.slice(index+1).find(row=>row.role==='assistant'&&!/^(?:chief|workspace)-result-/.test(row.id)&&row.content.includes(marker));return reply&&{origin:history[index],reply};},'follow-up read and answer');
     const firstChecked=await completeTraceReport(host,profile,firstOrigin.id,wait);
     const secondChecked=await completeTraceReport(host,profile,followup.origin.id,wait);
     const firstTrace=firstChecked.trace,secondTrace=secondChecked.trace;

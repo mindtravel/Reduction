@@ -12,7 +12,7 @@ import com.mindtravel.reduction.runtime.api.model.Role
 import org.json.JSONObject
 
 /** Render a delivered reply in the Assistant's voice, without starting another task. */
-fun summarizeChiefReply(model: ChatGateway, settings: AppSettings, request: String, reply: String,
+fun summarizeWorkspaceReply(model: ChatGateway, settings: AppSettings, request: String, reply: String,
     diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null,
     cancellation: com.mindtravel.reduction.runtime.api.CancelSignal = com.mindtravel.reduction.runtime.api.CancelSignal()): String {
     val instructions = "针对用户原需求，简短总结 Chief 已交付的结果。保留结论和未完成事项，只写给用户看的正文。"

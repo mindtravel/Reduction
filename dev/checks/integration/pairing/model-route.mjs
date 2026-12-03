@@ -215,7 +215,7 @@ export async function checkModelRoute(phone, adb, until, mention) {
       assert.deepEqual(completedNodes,['plan','work','work','report']);
       await until('desktop can continue the phone conversation while the phone is offline',async()=>{
         const rows=JSON.parse(await desktop('loadHistory',[]));
-        return rows.filter(row=>row.id?.startsWith('chief-result-') && row.content===classroom).length===1;
+        return rows.filter(row=>(/^(?:chief|workspace)-result-/.test(row.id||'')) && row.content===classroom).length===1;
       });
       assert.equal(await deliveryCount(),0);
       // Block only the phone ACK at its commit boundary in this disposable desktop.

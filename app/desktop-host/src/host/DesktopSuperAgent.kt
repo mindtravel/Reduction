@@ -45,7 +45,7 @@ import com.mindtravel.reduction.plugin.standard.agentcompany.WorkspaceResultRout
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.config.AppSettings
-import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef
 import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
@@ -429,7 +429,7 @@ internal class DesktopSuperAgent(
                     .putOpt("originMessageId", reference["originMessageId"]))
             runCatching { context.event("workspace.summary.request", JSONObject().put("sourceLength", sourceText.length)) }
             return try {
-                val raw = com.mindtravel.reduction.plugin.standard.chat.model.summarizeChiefReply(gateway,settings(),origin,sourceText,context,runtime.lifetime)
+                val raw = com.mindtravel.reduction.plugin.standard.chat.model.summarizeWorkspaceReply(gateway,settings(),origin,sourceText,context,runtime.lifetime)
                 val summary = raw.takeIf { it.isNotBlank() && it != sourceText }?.let(TextLimits::checkedImText)
                 runCatching {
                     context.event("workspace.summary.result", JSONObject().put("rawPrefix", raw.take(4096))
@@ -546,7 +546,7 @@ internal class DesktopSuperAgent(
 
     private fun panelRuntimeLock(project: String) =
         panelRuntimeLocks.computeIfAbsent(project) { ReentrantReadWriteLock(true) }
-    fun assistant(origin: ChiefDispatchOrigin?, turn: String, access: AssistantWorkspaceAccess,
+    fun assistant(origin: DispatchOrigin?, turn: String, access: AssistantWorkspaceAccess,
                   target: String = SuperAgentConversationDelivery.DESKTOP, notify: Boolean = true,
                   authority: WorkspaceAuthorization? = null): AssistantToolsBinding {
         if (origin == null) return AssistantToolsBinding(emptyList(), { it })
@@ -587,7 +587,7 @@ internal class DesktopSuperAgent(
                         require(maySubmit(workspace.id)) { "工作区接收权限已撤销" }
                         context.host.assistantIngress.withAuthorizedMessage(bound, requested) { saved ->
                             require(saved.atMillis == origin.at && saved.originals.map {
-                                com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment(it.id, it.name, it.mediaType, it.sha256)
+                                com.mindtravel.reduction.runtime.api.workflow.OriginAttachment(it.id, it.name, it.mediaType, it.sha256)
                             } == origin.attachments) { "原消息时间或附件清单已变化" }
                             context.entry { context.delivery.registerOriginal(ConversationDeliveryRoute(requested, saved.atMillis, target, turn)) }
                             accept(saved)

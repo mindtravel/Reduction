@@ -4,14 +4,14 @@ import com.mindtravel.reduction.plugin.harness.superagent.desktop.ConversationDe
 
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
-import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptChiefNotification
+import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptWorkspaceNotification
 import org.json.JSONObject
 
 class ConversationDeliveryDesktop(
     private val conversation: Conversation,
     private val history: HistoryRepository
 ) : ConversationDeliveryReceiver {
-    override fun accept(event: JSONObject) = conversation.acceptChiefNotification(event)
+    override fun accept(event: JSONObject) = conversation.acceptWorkspaceNotification(event)
 
     override fun receipt(event: JSONObject): JSONObject? = history.workspaceDeliveryReceipt(
         event.getString("id"), event.getString("originMessageId"), event.getLong("originAt"),

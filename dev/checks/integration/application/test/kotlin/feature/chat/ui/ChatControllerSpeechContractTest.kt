@@ -9,7 +9,7 @@ import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import com.mindtravel.reduction.runtime.api.events.ReplyObserver
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
-import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.runtime.chat.ChatSession
@@ -118,7 +118,7 @@ class ChatControllerSpeechContractTest {
         private val input = if (chief) "@demo 请核对资料" else "请回答"
 
         fun run(): Harness {
-            assertTrue(controller.send("speech-turn", settingsValue, input, ChiefDispatchOrigin("speech-origin", 1L),
+            assertTrue(controller.send("speech-turn", settingsValue, input, DispatchOrigin("speech-origin", 1L),
                 prepare = { _, _ -> PreparedChat(listOf(ChatMessage(Role.USER, input))) },
                 onAccepted = {}, onStarted = {}, onFinished = { modelFinished.countDown() },
                 record = { type, detail -> records.add(type to detail) },

@@ -60,7 +60,7 @@ import com.mindtravel.reduction.plugin.standard.tasks.MemoCard
 import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
 import com.mindtravel.reduction.data.sync.SealedPersonalExchange
 import com.mindtravel.reduction.runtime.chat.ChatSession
-import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptChiefNotification
+import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptWorkspaceNotification
 import com.mindtravel.reduction.app.desktophost.host.activity.AgentActivity
 import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
@@ -426,7 +426,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         useNativeWorkspaces = { true },
         settingsRepository = settings,
         consultation = { _, project, question -> workspaces.read(project, question) },
-        onChiefQuestion = { _, project, expectedScope, turn, prompt, request ->
+        onWorkspaceQuestion = { _, project, expectedScope, turn, prompt, request ->
             val harness = workspaces
             require(harness.scope(project) == expectedScope) { "工作区绑定或任务 Harness 已变化" }
             pendingQuestion = SpokenQuestion(prompt, emptyList(), harness.ask(project, turn, prompt, emptyList(), request))
@@ -464,7 +464,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         place = "电脑",
         diagnosticUiSubscribed = page::hasSubscribers,
         diagnosticNotificationSource = { "desktop" },
-        summarizeDelivery = { request, reply, diagnostic -> com.mindtravel.reduction.plugin.standard.chat.model.summarizeChiefReply(routingGateway, settings.load(), request, reply, diagnostic) },
+        summarizeDelivery = { request, reply, diagnostic -> com.mindtravel.reduction.plugin.standard.chat.model.summarizeWorkspaceReply(routingGateway, settings.load(), request, reply, diagnostic) },
         journal = personalLog,
         taskAnswerAuthorization = { version ->
             val owner = workspacesOwner
@@ -700,10 +700,10 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
     }
 
     private fun startWorkspaceNotifications() {
-        conversation.onChiefDeliveryReady = {
+        conversation.onWorkspaceDeliveryReady = {
             workspacesOwner.currentOrNull()?.wake()
         }
-        conversation.onChiefDelivery = { id, text ->
+        conversation.onWorkspaceDelivery = { id, text ->
             if (!petListening) {
                 if (petQuestion == null) petSays(text)
                 speech.autoReadIfIdle(id, text, conversation.diagnosticContextForMessage(id))

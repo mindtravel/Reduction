@@ -1,7 +1,9 @@
 export function reportReference(hash) {
-  if (typeof hash !== 'string' || !hash.startsWith('#chief-report=')) return;
+  const prefix = typeof hash === 'string' && hash.startsWith('#workspace-report=') ? '#workspace-report=' :
+    typeof hash === 'string' && hash.startsWith('#chief-report=') ? '#chief-report=' : undefined;
+  if (!prefix) return;
   const params = new URLSearchParams(hash.slice(1));
-  const ticket = params.get('chief-report'), project = params.get('project'), revision = params.get('revision');
+  const ticket = params.get(prefix.slice(1)), project = params.get('project'), revision = params.get('revision');
   if (params.size !== 3 || !project || project.length > 256 ||
       !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(ticket || '') ||
       !/^[a-f0-9]{64}$/.test(revision || '')) throw Error('完整结果链接无效。');

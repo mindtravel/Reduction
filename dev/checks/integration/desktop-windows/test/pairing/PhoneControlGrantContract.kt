@@ -244,7 +244,7 @@ internal fun verifyPhoneControlGrant(temp:File) {
 /** Parse host-captured originals independently of the optional notification target. */
 private fun verifyPhoneAttachmentOrigins(temp: File) {
     val identity="f".repeat(64)
-    val captured=mutableListOf<com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin?>()
+    val captured=mutableListOf<com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin?>()
     val targets=mutableListOf<Boolean>()
     val endpoint=PhoneAssistantEndpoint(File(temp,"phone-attachment-origin").apply { mkdirs() },
         { AppSettings() }, { "scope" }, { identity }, { "fixture-library" },
@@ -253,7 +253,7 @@ private fun verifyPhoneAttachmentOrigins(temp: File) {
             com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding(emptyList()) { it }
         }
     endpoint.authorizeLibraryPeer(identity)
-    val attachment=com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment("original-id","原始.pdf","application/pdf","a".repeat(64))
+    val attachment=com.mindtravel.reduction.runtime.api.workflow.OriginAttachment("original-id","原始.pdf","application/pdf","a".repeat(64))
     fun packet()=JSONObject().put("protocol",PhoneAssistantEndpoint.PROTOCOL).put("operation","call")
         .put("workspaceProtocol",PhoneAssistantEndpoint.WORKSPACE_PROTOCOL).put("credential",identity).put("turn","attachment-turn")
         .put("scope","scope").put("tool","send_request").put("arguments",JSONObject().put("project","fixture"))

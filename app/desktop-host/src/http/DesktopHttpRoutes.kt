@@ -432,7 +432,7 @@ internal class DesktopHttpRoutes(
         val body = if (path == "/bridge/submitPictures" || path == "/bridge/submitVoice") {
             if (exchange.requestMethod != "POST") return replyJson(exchange,405,"{}")
             // Base64 expands original bytes; leave bounded room for the JSON envelope and text.
-            val limit = (((com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment.MAX_BYTES + 2) / 3) * 4 + 1024 * 1024).toInt()
+            val limit = (((com.mindtravel.reduction.runtime.api.workflow.OriginAttachment.MAX_BYTES + 2) / 3) * 4 + 1024 * 1024).toInt()
             exchange.requestBody.readNBytes(limit + 1).also { if (it.size > limit) return replyJson(exchange,413,"{}") }
         } else if (path == "/personal/join") {
             if (exchange.requestMethod != "POST") return replyJson(exchange,405,"{}")

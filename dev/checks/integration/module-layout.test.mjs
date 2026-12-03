@@ -10,7 +10,7 @@ const chatRoot = 'plugin/standard/chat/src/';
 const requiredMoves = [
   ['conversation/Conversation.kt', 'Conversation.kt', 'Conversation'],
   ['conversation/ChatController.kt', 'ChatController.kt', 'ChatController'],
-  ['conversation/ChiefNotification.kt', 'ChiefNotification.kt', 'acceptChiefNotification'],
+  ['conversation/WorkspaceNotification.kt', 'WorkspaceNotification.kt', 'acceptWorkspaceNotification'],
   ['conversation/ChiefConfirmation.kt', 'ChiefConfirmation.kt', 'confirmationInReply'],
   ['reply/SpeechResponseSplitter.kt', 'model/SpeechResponseSplitter.kt', 'SpeechResponseSplitter'],
   ['reply/ReplyContent.kt', 'model/ReplyContent.kt', 'ReplyContent'],

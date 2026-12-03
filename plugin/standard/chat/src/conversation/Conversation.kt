@@ -10,11 +10,12 @@ import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.logging.audit.PersonalLog
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
-import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.chat.history.ChatUpload
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository.SaveResult
+import com.mindtravel.reduction.plugin.standard.chat.history.WorkspaceDeliveryNaming
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository.VoiceSaveResult
 import com.mindtravel.reduction.plugin.standard.chat.context.ContextBudget
 import com.mindtravel.reduction.plugin.standard.chat.context.InlineImageBudget
@@ -56,7 +57,7 @@ class Conversation(
     private var previous: ContextBudget.Snapshot? = null
     private var generation = 0L
     private val activeOrigins = HashSet<String>()
-    private val chiefDeliveryReceipts = HashSet<String>()
+    private val workspaceDeliveryReceipts = HashSet<String>()
     private val taskAnswerRetries = HashMap<String, String>()
     private val uncommittedStops = mutableSetOf<String>()
     private val speechFor = HashMap<String, String>()
@@ -67,13 +68,13 @@ class Conversation(
     @Volatile
     var onChange: () -> Unit = {}
 
-    /** A waiting Chief notification may be retried when the current chat finishes. */
+    /** A waiting workspace notification may be retried when the current chat finishes. */
     @Volatile
-    var onChiefDeliveryReady: () -> Unit = {}
+    var onWorkspaceDeliveryReady: () -> Unit = {}
 
     /** Called once for a new result after it is available in the persisted conversation. */
     @Volatile
-    var onChiefDelivery: (String, String) -> Unit = { _, _ -> }
+    var onWorkspaceDelivery: (String, String) -> Unit = { _, _ -> }
 
     private var historyWriter: HistoryRepository.Writer? = null
 
@@ -94,15 +95,15 @@ class Conversation(
     private fun restore(saved: HistoryRepository.Snapshot) {
         val restoredContext = history.checkpoint.load(saved.clearedAt)
         val restoredLines = ArrayList<ContextLine>()
-        val restoredReceipts = saved.chiefDeliveryReceipts.toMutableSet()
+        val restoredReceipts = saved.workspaceDeliveryReceipts.toMutableSet()
         val restoredRetries = HashMap<String, String>()
         for (item in saved.entries) {
             val role = if (item.role == "user") Role.USER else Role.ASSISTANT
-            val content = if (role == Role.ASSISTANT && !item.id.startsWith(CHIEF_RESULT_PREFIX)) said(item.content) else item.content
+            val content = if (role == Role.ASSISTANT && !WorkspaceDeliveryNaming.isResultLine(item.id)) said(item.content) else item.content
             if (content.isBlank()) continue
-            if (role == Role.ASSISTANT && item.id.startsWith(CHIEF_RESULT_PREFIX)) restoredReceipts += item.id
+            if (role == Role.ASSISTANT && WorkspaceDeliveryNaming.isResultLine(item.id)) restoredReceipts += item.id
             val files = item.attachments.takeIf { it.isNotEmpty() }?.let {
-                history.attachmentManifest(ChiefDispatchOrigin(item.id,item.at,it))
+                history.attachmentManifest(DispatchOrigin(item.id,item.at,it))
             }
             restoredLines += ContextLine(item.id, role, content, item.at, shown = item.shown,
                 attachmentManifest = files, authoredText = item.authoredText, speech = item.speech)
@@ -110,7 +111,7 @@ class Conversation(
                 item.retrySession?.let { restoredRetries[item.id] = it }
         }
         lines.addAll(restoredLines)
-        chiefDeliveryReceipts.addAll(restoredReceipts)
+        workspaceDeliveryReceipts.addAll(restoredReceipts)
         taskAnswerRetries.putAll(restoredRetries)
         clearedAt = saved.clearedAt
         previous = restoredContext
@@ -345,7 +346,7 @@ class Conversation(
                 }
                 if (refresh) runCatching { emitter.onHistoryChanged() }
                 if (skill != null && !skillReplyReported) skill.onReplyStored(null)
-                runCatching { onChiefDeliveryReady() }
+                runCatching { onWorkspaceDeliveryReady() }
             },
             beforeToolExecution = {
                 synchronized(this) {
@@ -593,10 +594,16 @@ class Conversation(
         return saved
     }
 
-    @Synchronized fun displayedChiefResult(deliveryId: String): String? =
-        lines.find { it.id == CHIEF_RESULT_PREFIX + deliveryId && it.role == Role.ASSISTANT }?.content
+    @Synchronized fun displayedWorkspaceResult(deliveryId: String): String? =
+        lines.find { WorkspaceDeliveryNaming.matches(deliveryId, it.id) && it.role == Role.ASSISTANT }?.content
 
-    internal fun deliverChiefReply(event: JSONObject): Boolean {
+    private fun hasDeliveryReceipt(deliveryId: String) =
+        workspaceDeliveryReceipts.any { WorkspaceDeliveryNaming.matches(deliveryId, it) }
+
+    private fun existingDeliveryLineId(deliveryId: String): String? =
+        workspaceDeliveryReceipts.firstOrNull { WorkspaceDeliveryNaming.matches(deliveryId, it) }
+
+    internal fun deliverWorkspaceReply(event: JSONObject): Boolean {
         val id = event.getString("id")
         val originId = event.getString("originMessageId")
         val at = event.getLong("originAt")
@@ -613,13 +620,13 @@ class Conversation(
                 .put("ticket", event.optString("ticket")).put("revision", event.optString("revision")))
         diagnostic?.event("notification.received", event)
         if (mirrored && event.has("displayed")) {
-            return acceptChiefDelivery(id, originId, at, event.getString("displayed"), announce = false, targetSource = targetSource, recipientSource = recipientSource,
+            return acceptWorkspaceDelivery(id, originId, at, event.getString("displayed"), announce = false, targetSource = targetSource, recipientSource = recipientSource,
                 expectedLibraryId = deliveryLibrary)
         }
         val request = synchronized(this) {
             if (!ensureHistory()) return false
-            if (at <= clearedAt || CHIEF_RESULT_PREFIX + id in chiefDeliveryReceipts)
-                return acceptChiefDelivery(id, originId, at, raw, question, targetSource = targetSource, recipientSource = recipientSource,
+            if (at <= clearedAt || hasDeliveryReceipt(id))
+                return acceptWorkspaceDelivery(id, originId, at, raw, question, targetSource = targetSource, recipientSource = recipientSource,
                     expectedLibraryId = deliveryLibrary)
             if (activeOrigins.isNotEmpty()) return false
             lines.find { it.id == originId && it.at == at }?.let { it.shown ?: it.content }.orEmpty()
@@ -634,7 +641,7 @@ class Conversation(
                 parts[0] == "ticket" && parts[1] == event.getString("ticket") && parts[2] == "report" && parts[3].isNotBlank())
             val text = attachment.getString("text")
             require(com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.digest(text) == attachment.getString("sha256"))
-            return acceptChiefDelivery(id, originId, at, text, targetSource = targetSource, recipientSource = recipientSource,
+            return acceptWorkspaceDelivery(id, originId, at, text, targetSource = targetSource, recipientSource = recipientSource,
                 expectedLibraryId = deliveryLibrary, reportCaption = attachment.getString("caption"))
         }
         // Preserve the host's exact links and question independently of model wording.
@@ -646,7 +653,7 @@ class Conversation(
         } catch (ex: java.util.concurrent.CancellationException) {
             throw ex
         } catch (ex: Exception) {
-            Logs.add("助手总结暂不可用，已使用 Chief 摘要")
+            Logs.add("助手总结暂不可用，已使用工作区摘要")
             reply
         }
         val links = event.optJSONArray("cardLinks")?.let { rows ->
@@ -662,16 +669,16 @@ class Conversation(
         val missing = links?.asSequence()?.filter { included.add(it.key) }?.map { com.mindtravel.reduction.runtime.api.card.CardLinks.label(it.value,it.key) }
             ?: CARD_LINK.findAll(raw).filter { included.add(it.groupValues[1]) }.map { it.value }
         val report = event.optString("reportHref").takeIf { href ->
-            href.startsWith("#chief-report=") && href.none { it.isWhitespace() || it == '(' || it == ')' }
+            WorkspaceDeliveryNaming.isReportHref(href) && href.none { it.isWhitespace() || it == '(' || it == ')' }
         }?.let { "[查看完整结果]($it)" }.orEmpty()
-        return acceptChiefDelivery(id, originId, at,
+        return acceptWorkspaceDelivery(id, originId, at,
             (sequenceOf(text) + missing + sequenceOf(report)).filter(String::isNotBlank).joinToString("\n\n"), question, announce = !mirrored,
             targetSource = targetSource, recipientSource = recipientSource, expectedLibraryId = deliveryLibrary)
     }
 
     /** Persists one assistant reply to an existing question before the host acknowledges delivery. */
     @Synchronized
-    fun acceptChiefDelivery(deliveryId: String, originMessageId: String, originAt: Long, summary: String,
+    fun acceptWorkspaceDelivery(deliveryId: String, originMessageId: String, originAt: Long, summary: String,
                             question: String = "", announce: Boolean = true, targetSource: String? = null, recipientSource: String? = null,
                             expectedLibraryId: String? = null, reportCaption: String? = null): Boolean {
         if (!ensureHistory()) return false
@@ -685,9 +692,9 @@ class Conversation(
             }
         }
         if (activeOrigins.isNotEmpty()) return false
-        val lineId = CHIEF_RESULT_PREFIX + deliveryId
+        val lineId = existingDeliveryLineId(deliveryId) ?: WORKSPACE_RESULT_PREFIX + deliveryId
         val delivery = HistoryRepository.DeliveryIdentity(deliveryId, originMessageId, originAt, targetSource, recipientSource, expectedLibraryId)
-        if (lineId in chiefDeliveryReceipts) {
+        if (lineId in workspaceDeliveryReceipts) {
             if (historyWriter?.save(historySnapshot(lines).copy(delivery = delivery), false) != SaveResult.SAVED) return false
             runCatching { emitter.onHistoryChanged() }
             return true
@@ -704,20 +711,20 @@ class Conversation(
         val deliveryEvents = diagnostics.prepared(originMessageId, "conversation.delivery.persisted",
             JSONObject().put("messageId", lineId).put("content", content).put("at", at),
             identity)
-        if (historyWriter?.save(historySnapshot(updated, receipts = chiefDeliveryReceipts + lineId).copy(delivery = delivery), false, deliveryEvents) != SaveResult.SAVED) {
+        if (historyWriter?.save(historySnapshot(updated, receipts = workspaceDeliveryReceipts + lineId).copy(delivery = delivery), false, deliveryEvents) != SaveResult.SAVED) {
             diagnostics.context(originMessageId)?.child("notification.delivery",identity)?.event(
                 "conversation.delivery.failed",JSONObject().put("deliveryId",deliveryId).put("content",content).put("reason","history_save"),"failed")
             return false
         }
-        chiefDeliveryReceipts += lineId
+        workspaceDeliveryReceipts += lineId
         lines.add(next, updated[next])
         runCatching { emitter.onHistoryChanged() }
-        if (announce) runCatching { onChiefDelivery(lineId, reportCaption ?: content) }
+        if (announce) runCatching { onWorkspaceDelivery(lineId, reportCaption ?: content) }
         runCatching { onChange() }
         return true
     }
 
-    private fun historySnapshot(entries: List<ContextLine>, receipts: Set<String> = chiefDeliveryReceipts,
+    private fun historySnapshot(entries: List<ContextLine>, receipts: Set<String> = workspaceDeliveryReceipts,
                                 clearTime: Long = clearedAt, uploads: List<ChatUpload> = emptyList()) =
         HistoryRepository.Snapshot(entries.mapIndexed { index, line ->
             val originals = if (index == entries.lastIndex && uploads.isNotEmpty()) uploads.map {
@@ -749,7 +756,7 @@ class Conversation(
         diagnostics.cleared()
         resetContext()
         lines.clear()
-        chiefDeliveryReceipts.clear()
+        workspaceDeliveryReceipts.clear()
         taskAnswerRetries.clear()
         uncommittedStops.clear()
         val cleaned = history.finishJournalClear(journal)
@@ -762,7 +769,7 @@ class Conversation(
         val inFlightImages = lines.filter { it.images.isNotEmpty() }.associate { it.id to it.images }
         historyWriter = history.load { saved ->
             lines.clear()
-            chiefDeliveryReceipts.clear()
+            workspaceDeliveryReceipts.clear()
             taskAnswerRetries.clear()
             restore(saved)
             lines.replaceAll { line -> inFlightImages[line.id]?.let { line.copy(images = it) } ?: line }
@@ -873,7 +880,7 @@ class Conversation(
         /** How much of the conversation the assistant is shown. */
         const val CONTEXT_LINES = 20
         const val KEPT_LINES = 100
-        const val CHIEF_RESULT_PREFIX = "chief-result-"
+        const val WORKSPACE_RESULT_PREFIX = WorkspaceDeliveryNaming.RESULT_PREFIX
 
     }
 }

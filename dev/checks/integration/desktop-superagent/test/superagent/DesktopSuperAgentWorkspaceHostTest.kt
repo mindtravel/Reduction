@@ -949,7 +949,7 @@ class DesktopSuperAgentWorkspaceHostTest {
             trace("frozen-captured",listOf("FM01" to "Ready"),JSONObject().put("snapshotSaved",true))
             h.source.transaction{deleteMessage(MessageId(h.reference.messageId))}
             assertNull(h.source.transaction{message(MessageId(h.reference.messageId))})
-            val relative=TaskOriginals.attachmentPath(h.reference.messageId,com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment(
+            val relative=TaskOriginals.attachmentPath(h.reference.messageId,com.mindtravel.reduction.runtime.api.workflow.OriginAttachment(
                 attachment.id.value,attachment.filename,attachment.mediaType,attachment.content.value))
             val result=bridge.tools(info,CancelSignal()).execute(ToolCall("read-frozen","shell",JSONObject().put("command","cat /input/$relative").toString()),"read-frozen-execution","request")
             assertTrue("FM02: deleted chat must not invalidate an independently verified frozen object: "+result.text,result.succeeded)

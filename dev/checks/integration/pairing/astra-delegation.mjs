@@ -105,7 +105,7 @@ export async function createAstraFixture(lab,env){
         field.dispatchEvent(new Event('input',{bubbles:true}));const send=document.getElementById('sendBtn');
         if(send.disabled)return false;send.click();return true;})()`));
     }
-    const historyCount=(rows,goal)=>rows.filter(row=>row.role==='assistant' && row.id?.startsWith('chief-result-') && row.content===result(goal)).length;
+    const historyCount=(rows,goal)=>rows.filter(row=>row.role==='assistant' && (/^(?:chief|workspace)-result-/.test(row.id||'')) && row.content===result(goal)).length;
     for(const [i,profile] of profiles.entries()){
       const goal=goals[i];await select(profile);await send(goal);
       const entered=await until(profile+' started desktop Staff',async()=>failure || await phone('window.fixtureError') || work.has(goal),60);
@@ -121,7 +121,7 @@ export async function createAstraFixture(lab,env){
       await until('original Chief completed',async()=>(await post('detail',{project,id:matches[0].id})).status==='done');
       await until('one phone delivery after real Chief work',async()=>historyCount(await phoneState(),goal)===1,100);
       const rows=await phoneState(),start=rows.findIndex(r=>r.role==='user' && r.content===goal);
-      const delivered=rows.findIndex(r=>r.id?.startsWith('chief-result-') && r.content===result(goal));
+      const delivered=rows.findIndex(r=>(/^(?:chief|workspace)-result-/.test(r.id||'')) && r.content===result(goal));
       assert(delivered>start+1);assert(!rows.slice(start+1,delivered).some(r=>r.role==='user'));
       assert.deepEqual(phases.filter(p=>p[0]===goal).map(p=>p[1]),['plan','work','work','report']);
       assert.equal(calls.filter(c=>c.provider===profile && c.goal===goal).length,1);

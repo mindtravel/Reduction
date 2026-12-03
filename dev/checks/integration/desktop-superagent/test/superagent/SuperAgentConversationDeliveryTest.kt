@@ -3,7 +3,7 @@ package com.mindtravel.reduction.checks.desktopsuperagent.superagent
 import com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities
 import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
-import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptChiefNotification
+import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptWorkspaceNotification
 
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatEngine
@@ -98,7 +98,7 @@ class SuperAgentConversationDeliveryTest {
         assertTrue(h.phone.results().isEmpty())
         val event=h.bridge.pending(DeliveryFixture.PHONE).getJSONObject(0)
         assertTrue(event.getBoolean("mirrored"));assertEquals(h.desktop.results().single().getString("content"),event.getString("displayed"))
-        assertTrue(h.phone.conversation.acceptChiefNotification(event))
+        assertTrue(h.phone.conversation.acceptWorkspaceNotification(event))
         val receipt=requireNotNull(h.phone.receipt(event))
         assertTrue(h.bridge.acknowledge(DeliveryFixture.PHONE,id,receipt))
         assertEquals(h.desktop.results().single().getString("content"),h.phone.results().single().getString("content"))
@@ -117,7 +117,7 @@ class SuperAgentConversationDeliveryTest {
         h.proof("phone-mirrored",JSONObject().put("futureDone",work.toCompletableFuture().isDone).put("facts",h.bridge.facts(SuperAgentConversationDelivery.DESKTOP,h.bridge.deliveryId(message.id)))
             .put("announcements",h.desktop.announcements.size).put("history",h.desktop.rows()))
         val event=h.bridge.pending(DeliveryFixture.PHONE).getJSONObject(0)
-        assertFalse(event.optBoolean("mirrored"));assertTrue(h.phone.conversation.acceptChiefNotification(event))
+        assertFalse(event.optBoolean("mirrored"));assertTrue(h.phone.conversation.acceptWorkspaceNotification(event))
         assertTrue(h.bridge.acknowledge(DeliveryFixture.PHONE,event.getString("id"),h.phone.receipt(event)))
         assertEquals(SendResult.sent,work.toCompletableFuture().get(5,TimeUnit.SECONDS))
         assertEquals(1,h.phone.announcements.size);assertTrue(h.desktop.announcements.isEmpty())
@@ -182,7 +182,7 @@ class SuperAgentConversationDeliveryTest {
         assertEquals(original,event.getString("summary"))
         assertEquals(summary,event.getString("assistantSummary"))
         assertEquals(id,event.getString("id"))
-        assertTrue(h.phone.conversation.acceptChiefNotification(event))
+        assertTrue(h.phone.conversation.acceptWorkspaceNotification(event))
         val persisted=h.phone.results().single().getString("content")
         assertTrue(persisted.contains("校核摘要。"))
         assertTrue(persisted.contains("#card=evidence"))
@@ -191,7 +191,7 @@ class SuperAgentConversationDeliveryTest {
         assertTrue(h.bridge.acknowledge(DeliveryFixture.PHONE,id,h.phone.receipt(event)))
         assertEquals(SendResult.sent,resumed.toCompletableFuture().get(5,TimeUnit.SECONDS))
         assertEquals(original,h.core.receipts.get(message.id)!!.message.text)
-        assertTrue(h.phone.conversation.acceptChiefNotification(event))
+        assertTrue(h.phone.conversation.acceptWorkspaceNotification(event))
         assertEquals(1,h.phone.results().size)
         assertEquals(1,h.phone.announcements.size)
         assertTrue(h.desktop.announcements.isEmpty())
@@ -245,7 +245,7 @@ class SuperAgentConversationDeliveryTest {
         h.outbox.withdraw(message.id);assertNull(h.core.receipts.get(message.id))
         h.proof("withdraw-in-flight",JSONObject().put("coreAbsent",h.core.receipts.get(message.id)==null)
             .put("facts",h.bridge.facts(DeliveryFixture.PHONE,event.getString("id"))))
-        assertTrue(h.phone.conversation.acceptChiefNotification(event))
+        assertTrue(h.phone.conversation.acceptWorkspaceNotification(event))
         assertTrue(h.bridge.acknowledge(DeliveryFixture.PHONE,event.getString("id"),h.phone.receipt(event)))
         h.outbox.sent().get(5,TimeUnit.SECONDS)
         assertEquals("sent",h.core.receipts.get(message.id)!!.status);assertEquals(message,h.core.receipts.get(message.id)!!.message)
@@ -264,7 +264,7 @@ class SuperAgentConversationDeliveryTest {
         };assertNull(h.core.receipts.get(message.id))
         h.proof("runtime-reopened",JSONObject().put("lifetimeCancelled",h.life.isCancelled).put("facts",h.bridge.facts(DeliveryFixture.PHONE,event.getString("id")))
             .put("coreAbsent",h.core.receipts.get(message.id)==null))
-        assertTrue(h.phone.conversation.acceptChiefNotification(event))
+        assertTrue(h.phone.conversation.acceptWorkspaceNotification(event))
         assertTrue(h.bridge.acknowledge(DeliveryFixture.PHONE,event.getString("id"),h.phone.receipt(event)))
         h.bridge.reconcileConfirmations().toCompletableFuture().get(5,TimeUnit.SECONDS)
         assertEquals("sent",h.core.receipts.get(message.id)!!.status)
@@ -275,7 +275,7 @@ class SuperAgentConversationDeliveryTest {
         val message=h.original(DeliveryFixture.PHONE);val work=h.stage(message)
         val event=h.bridge.pending(DeliveryFixture.PHONE).getJSONObject(0)
         h.life.cancel();assertTrue(failure(work) is CancellationException);h.core.receipts.withdraw(message.id)
-        assertTrue(h.phone.conversation.acceptChiefNotification(event));h.failConfirmation=true
+        assertTrue(h.phone.conversation.acceptWorkspaceNotification(event));h.failConfirmation=true
         assertTrue(h.bridge.acknowledge(DeliveryFixture.PHONE,event.getString("id"),h.phone.receipt(event)))
         assertNull(h.core.receipts.get(message.id))
         assertTrue(failure(h.bridge.reconcileConfirmations()) is IllegalStateException)
@@ -292,7 +292,7 @@ class SuperAgentConversationDeliveryTest {
         val first=h.bridge.pending(DeliveryFixture.PHONE);assertEquals(8,first.length())
         val late=first.getJSONObject(0)
         fun accept(event:JSONObject) {
-            assertTrue(h.phone.conversation.acceptChiefNotification(event))
+            assertTrue(h.phone.conversation.acceptWorkspaceNotification(event))
             assertTrue(h.bridge.acknowledge(DeliveryFixture.PHONE,event.getString("id"),h.phone.receipt(event)))
         }
         for(index in 1 until first.length())accept(first.getJSONObject(index))
@@ -317,7 +317,7 @@ class SuperAgentConversationDeliveryTest {
         JdbcSqliteDatabase(File(h.root,"hub.sqlite")).use { db->db.transaction {
             it.execute("CREATE TRIGGER block_applied BEFORE UPDATE ON conversation_confirmation WHEN NEW.applied=1 BEGIN SELECT RAISE(ABORT,'after Core commit'); END")
         }}
-        assertTrue(h.phone.conversation.acceptChiefNotification(event))
+        assertTrue(h.phone.conversation.acceptWorkspaceNotification(event))
         assertTrue(h.bridge.acknowledge(DeliveryFixture.PHONE,event.getString("id"),h.phone.receipt(event)))
         assertEquals("sent",h.core.receipts.get(message.id)!!.status)
         JdbcSqliteDatabase(File(h.root,"hub.sqlite")).use { db->
@@ -354,7 +354,7 @@ class SuperAgentConversationDeliveryTest {
         assertThrows(IllegalArgumentException::class.java){h.bridge.acknowledge(DeliveryFixture.PHONE,id,JSONObject().put("outcome","cleared").put("clearedAt","1000"))}
         assertThrows(IllegalArgumentException::class.java){h.bridge.acknowledge(DeliveryFixture.PHONE,id,JSONObject().put("outcome","cleared").put("clearedAt",h.route.originAt-1))}
         assertThrows(IllegalArgumentException::class.java){ConversationDeliveryReceipt.fromJson(JSONObject().put("outcome","saved").put("displayed","x").put("extra",true))}
-        assertTrue(h.phone.conversation.acceptChiefNotification(event))
+        assertTrue(h.phone.conversation.acceptWorkspaceNotification(event))
         val saved=requireNotNull(h.phone.receipt(event));assertTrue(h.bridge.acknowledge(DeliveryFixture.PHONE,id,saved))
         assertThrows(IllegalArgumentException::class.java){h.bridge.acknowledge(DeliveryFixture.PHONE,id,JSONObject().put("outcome","saved").put("displayed","different body"))}
         for((index,scope) in listOf(h.scope.copy(bindingId="other-binding"),h.scope.copy(workspaceId="other-workspace"),h.scope.copy(libraryId=LibraryId.new().value)).withIndex()) {
@@ -377,7 +377,7 @@ class SuperAgentConversationDeliveryTest {
             process.destroyForcibly();assertTrue(process.waitFor(10,TimeUnit.SECONDS))
             DeliveryFixture(root).use { h->
                 val event=JSONObject(File(root,"offered.json").readText());assertNull(h.core.receipts.get(event.getString("sourceMessageId")))
-                assertTrue(h.phone.conversation.acceptChiefNotification(event))
+                assertTrue(h.phone.conversation.acceptWorkspaceNotification(event))
                 assertTrue(h.bridge.acknowledge(DeliveryFixture.PHONE,event.getString("id"),h.phone.receipt(event)))
                 h.bridge.reconcileConfirmations().toCompletableFuture().get(5,TimeUnit.SECONDS)
                 assertEquals("sent",h.core.receipts.get(event.getString("sourceMessageId"))!!.status)
@@ -660,15 +660,15 @@ private class DeliveryDevice(val directory:File,libraryId:LibraryId=LibraryId.ne
     private fun makeConversation():Conversation {
         val engine=object:ChatEngine {override fun run(request:ChatRequest,tools:ToolRegistry,callbacks:ChatCallbacks)=runEngine(request,callbacks)}
         val chat=ChatController(settings,engine,{_,_,_,_,_->AssistantTurnCapabilities()},{_,_,_->error("No consultation")},
-            onChiefQuestion={_,_,_,_,_,_->error("No old Chief work")},speech=speech,say={},emitter=emitter,scope=scope)
+            onWorkspaceQuestion={_,_,_,_,_,_->error("No old Chief work")},speech=speech,say={},emitter=emitter,scope=scope)
         return Conversation(settings,history,CardRepository(store,File(directory,"cards")),chat,emitter,{"2026-12-01"}).also {
-            it.onChiefDelivery={id,text->announcements.add(id to text)}
-            it.onChiefDeliveryReady={ready.offer(Unit)}
+            it.onWorkspaceDelivery={id,text->announcements.add(id to text)}
+            it.onWorkspaceDeliveryReady={ready.offer(Unit)}
         }
     }
     fun reopen(){conversation=makeConversation()}
     fun rows()=JSONArray(conversation.historyJson())
-    fun results():List<JSONObject> = rows().let{a->(0 until a.length()).map(a::getJSONObject).filter{it.getString("id").startsWith("chief-result-")}}
+    fun results():List<JSONObject> = rows().let{a->(0 until a.length()).map(a::getJSONObject).filter{it.getString("id").startsWith("workspace-result-")}}
     fun receipt(event:JSONObject)=history.workspaceDeliveryReceipt(event.getString("id"),event.getString("originMessageId"),event.getLong("originAt"),
         event.getString("targetSource"),event.getString("recipientSource"),expectedLibraryId=event.getString("libraryId"))
     fun blockWrites():AutoCloseable {

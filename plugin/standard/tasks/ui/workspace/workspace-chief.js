@@ -803,6 +803,6 @@ document.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('open-task-original',event=>followOriginal(event.detail));
   window.addEventListener('open-chief-report',event=>followOriginal(event.detail));
   window.addEventListener('hashchange',()=>followOriginal(location.hash));
-  if (location.hash.startsWith('#task-original=') || location.hash.startsWith('#chief-report=')) followOriginal(location.hash);
+  if (location.hash.startsWith('#task-original=') || location.hash.startsWith('#workspace-report=') || location.hash.startsWith('#chief-report=')) followOriginal(location.hash);
 
 });

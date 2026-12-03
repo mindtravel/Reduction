@@ -19,7 +19,7 @@ import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.data.sync.SealedPersonalExchange
 import com.mindtravel.reduction.platform.android.sync.PhoneSync
 import com.mindtravel.reduction.platform.android.sync.PhoneWorkspaceControl
-import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptChiefNotification
+import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptWorkspaceNotification
 import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.config.AppSettings
@@ -336,9 +336,9 @@ class AppCore private constructor(context: Context) {
             val names = local.map { it.spec.name }.toSet()
             available.copy(extensions = available.extensions.filterNot { it.spec.name in names } + local)
         },
-        consultation = { cfg,workspace,question -> workspaceControl.chiefBriefing(cfg.pcProfile(),workspace,question) },
-        onChiefQuestion = { cfg,workspace,binding,turn,question,request ->
-            workspaceControl.rememberChiefQuestion(cfg.pcProfile(),workspace,binding,turn,question,request)
+        consultation = { cfg,workspace,question -> workspaceControl.workspaceBriefing(cfg.pcProfile(),workspace,question) },
+        onWorkspaceQuestion = { cfg,workspace,binding,turn,question,request ->
+            workspaceControl.rememberWorkspaceQuestion(cfg.pcProfile(),workspace,binding,turn,question,request)
         },
         settingsRepository = settingsRepository,
         pairedApi = { cfg, model -> workspaceControl.apiGateway(cfg.pcProfile(),model)?.let { ChatSession(com.mindtravel.reduction.runtime.model.DiagnosticChatGateway(it)) } },
@@ -471,7 +471,7 @@ class AppCore private constructor(context: Context) {
         { event ->
             if (event.optString("protocol") == "superagent-conversation-v1" &&
                 event.optString("conversationId") != com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION) false
-            else conversation.acceptChiefNotification(event)
+            else conversation.acceptWorkspaceNotification(event)
         }, { phoneSync.changed() },
         connectionGeneration = pc::generation, connectionFailed = pc::requestFailed,
         notificationReceipt = { event ->
@@ -559,8 +559,8 @@ class AppCore private constructor(context: Context) {
             }
         }
         launcherSkinIcon.apply(installedSkins.resolve(personalStore.preferences().skin))
-        conversation.onChiefDeliveryReady = phoneSync::changed
-        conversation.onChiefDelivery = { id, text ->
+        conversation.onWorkspaceDeliveryReady = phoneSync::changed
+        conversation.onWorkspaceDelivery = { id, text ->
             mainHandler.post {
                 if (!pushToTalk.isActive() && !conversation.isBusy() &&
                     voice.state.phase == com.mindtravel.reduction.platform.android.voice.VoiceState.IDLE)

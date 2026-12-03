@@ -97,7 +97,7 @@ interface ConversationDeliveryHost {
 
 /**
  * Source messages and per-device delivery facts only. This dedicated database
- * contains no Ticket/Assignment state and never accesses a ChiefOffice ledger.
+ * contains no Ticket/Assignment state and never accesses a task-harness ledger.
  */
 class SuperAgentConversationDelivery(
     val scope:ConversationDeliveryScope,private val database:SqliteDatabase,private val host:ConversationDeliveryHost,

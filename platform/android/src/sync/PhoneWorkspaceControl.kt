@@ -12,7 +12,7 @@ import com.mindtravel.reduction.runtime.api.NetworkException
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.runtime.http.DiagnosticModelData
 import org.json.JSONArray
-import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
 import com.mindtravel.reduction.runtime.api.pc.PcGateway
@@ -38,14 +38,14 @@ internal class PhoneWorkspaceControl(
     private val pcGateway: PcGateway,
     private val configuredProfile: () -> PcProfile,
     questionsFolder:File,
-    private val acceptChiefNotification:(JSONObject)->Boolean,
+    private val acceptWorkspaceNotification:(JSONObject)->Boolean,
     private val changed:()->Unit,
     private val connectionGeneration: (PcProfile) -> Long = { 0L },
     private val connectionFailed: (PcProfile, Long, Throwable) -> Unit = { _, _, _ -> },
     private val closeTimeoutMs: Long = 3_000,
     private val notificationReceipt: (JSONObject) -> JSONObject? = { null },
     /** Re-read the full original before/after the existing sync queue; return the actually committed source identity. */
-    private val synchronizeOriginal: (PcProfile, String, String, ChiefDispatchOrigin, CancelSignal) -> ChiefDispatchOrigin = { _, _, _, _, _ ->
+    private val synchronizeOriginal: (PcProfile, String, String, DispatchOrigin, CancelSignal) -> DispatchOrigin = { _, _, _, _, _ ->
         error("当前手机未接入原始消息同步，请更新后重试")
     }
 ) {
@@ -93,7 +93,7 @@ internal class PhoneWorkspaceControl(
         return JSONObject().apply { if (known != null) put("roles",JSONObject(known.roles)) }
     }
 
-    private val questions = PhoneChiefQuestions(questionsFolder)
+    private val questions = PhoneWorkspaceQuestions(questionsFolder)
     @Volatile private var verifiedEndpoint: VerifiedEndpoint? = null
 
     private data class VerifiedEndpoint(val profile: PcProfile, val hostKey: String, val identity: String, val endpoint: PhoneBackendEndpoint)
@@ -247,14 +247,14 @@ internal class PhoneWorkspaceControl(
         }
     }
 
-    internal fun rememberChiefQuestion(profile:PcProfile,project:String,scope:String,turn:String,prompt:String,subjectContext:String){
+    internal fun rememberWorkspaceQuestion(profile:PcProfile,project:String,scope:String,turn:String,prompt:String,subjectContext:String){
         val key = requireNotNull(pcGateway.pairedHostKey(profile))
         questions.save(requireNotNull(credential(profile,key)),project,scope,turn,prompt,subjectContext)
         changed()
     }
 
-    private fun receiveChiefNotifications(profile: PcProfile) {
-        val deliver = acceptChiefNotification
+    private fun receiveWorkspaceNotifications(profile: PcProfile) {
+        val deliver = acceptWorkspaceNotification
         val hostKey = pcGateway.pairedHostKey(profile) ?: return
         val pair = library(profile,hostKey) ?: return
         val credential = pair.identity
@@ -283,7 +283,7 @@ internal class PhoneWorkspaceControl(
         if (events.length() > 0) changed()
     }
 
-    internal fun assistantCapabilities(profile: PcProfile, turn: String, userText: String, origin: ChiefDispatchOrigin?,
+    internal fun assistantCapabilities(profile: PcProfile, turn: String, userText: String, origin: DispatchOrigin?,
                                        cancellation: CancelSignal = CancelSignal(),
                                        localTools: () -> List<ChatTool>): AssistantTurnCapabilities {
         cancellation.ensureActive()
@@ -300,7 +300,7 @@ internal class PhoneWorkspaceControl(
             cancellation.ensureActive()
             check(connected() && pcGateway.pairedHostKey(profile) == hostKey && library(profile, hostKey)?.identity == pair.identity) { "工作区配对或连接已变化，请重新发送这条消息" }
         }
-        fun catalog(reference: ChiefDispatchOrigin?): JSONObject {
+        fun catalog(reference: DispatchOrigin?): JSONObject {
             checkPeer()
             val query = request("catalog").put("workspaceProtocol", WorkspaceAssistantProtocol.PROTOCOL)
             if (reference != null) query.put("origin", originJson(reference))
@@ -407,13 +407,13 @@ internal class PhoneWorkspaceControl(
     }
 
     private fun localLibraryId() = exchange.health().getString("library")
-    private fun checkOrigin(origin: ChiefDispatchOrigin, library: String) {
+    private fun checkOrigin(origin: DispatchOrigin, library: String) {
         require(origin.libraryId == library && origin.conversationId == ASSISTANT_MAIN_CONVERSATION) { "原消息不属于当前个人库或会话" }
         com.mindtravel.reduction.data.storage.library.MessageId(origin.messageId)
     }
-    private fun sameOriginal(before: ChiefDispatchOrigin, after: ChiefDispatchOrigin) = before.messageId == after.messageId && before.at == after.at &&
+    private fun sameOriginal(before: DispatchOrigin, after: DispatchOrigin) = before.messageId == after.messageId && before.at == after.at &&
         before.conversationId == after.conversationId && before.attachments == after.attachments
-    private fun originJson(origin: ChiefDispatchOrigin) = JSONObject().put("libraryId", origin.libraryId).put("conversationId", origin.conversationId)
+    private fun originJson(origin: DispatchOrigin) = JSONObject().put("libraryId", origin.libraryId).put("conversationId", origin.conversationId)
         .put("messageId", origin.messageId).put("at", origin.at).put("attachments", origin.attachmentsJson())
     private fun checkedReceipt(value: JSONObject): JSONObject {
         val keys = value.keys().asSequence().toSet()
@@ -428,7 +428,7 @@ internal class PhoneWorkspaceControl(
         return JSONObject(value.toString())
     }
 
-    internal fun chiefBriefing(profile:PcProfile,project:String,question:String):JSONObject {
+    internal fun workspaceBriefing(profile:PcProfile,project:String,question:String):JSONObject {
         require(configuredProfile()==profile && pcGateway.isConnectedTo(profile)) { "请先连接已配对的电脑" }
         val result=taskView(profile,"chief-briefing",JSONObject().put("project",project).put("question",question)) as JSONObject
         require(configuredProfile()==profile && pcGateway.isConnectedTo(profile)) { "配对连接已变化，请重新选择主管" }
@@ -446,7 +446,7 @@ internal class PhoneWorkspaceControl(
     fun drain(profile: PcProfile) {
         val hostKey=pcGateway.pairedHostKey(profile) ?: return
         val credential = credential(profile,hostKey) ?: return
-        receiveChiefNotifications(profile)
+        receiveWorkspaceNotifications(profile)
         questions.deliver(credential, { project -> taskView(profile,"chief-question-scope",JSONObject().put("project",project)) as String },
             { question -> taskView(profile,"register-question",question) as JSONObject })
     }

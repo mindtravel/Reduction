@@ -27,7 +27,7 @@ traces.push([{event:'CD02',state:denied.error?'Rejected':'Pending'}]);
 const phoneStart=await read('phone-pending'),phoneOffer=await read('phone-offered'),mirror=await read('phone-mirrored'),phoneSaved=await read('phone-confirmed');
 assert.equal(phoneStart.facts.deliveryId,phoneOffer.facts.deliveryId);assert.equal(phoneOffer.facts.deliveryId,mirror.facts.deliveryId);assert.equal(mirror.facts.deliveryId,phoneSaved.facts.deliveryId);
 assert.equal(phoneStart.futureDone,false);assert.equal(phoneOffer.facts.historySaved,false);assert.equal(mirror.announcements,0);assert.equal(mirror.futureDone,false);
-assert(mirror.history.some(row=>row.id==='chief-result-'+mirror.facts.deliveryId));
+assert(mirror.history.some(row=>row.id==='workspace-result-'+mirror.facts.deliveryId || row.id==='chief-result-'+mirror.facts.deliveryId));
 assert(phoneSaved.facts.historySaved&&phoneSaved.futureDone);
 traces.push([{event:'CD01',state:!phoneStart.futureDone?'Pending':'Rejected'},
  {event:'CD03',state:phoneOffer.facts.offered?'Offered':'Rejected'},
@@ -49,7 +49,7 @@ traces.push([{event:'CD01',state:stopped.events.some(e=>e.type==='source.message
  {event:'CD08',state:stopped.lifetimeCancelled?'Stopped':'Offered'},
  {event:'CD09',state:!reopened.lifetimeCancelled&&reopened.facts.offered?'Offered':'Stopped'},
  {event:'CD05',state:recovered.core.status==='sent'?'Confirmed':'Offered'}]);
-const reuse=await read('confirmed-reuse');assert.equal(reuse.announcements,1);assert.equal(reuse.rows.filter(row=>row.id.startsWith('chief-result-')).length,1);
+const reuse=await read('confirmed-reuse');assert.equal(reuse.announcements,1);assert.equal(reuse.rows.filter(row=>(/^(?:chief|workspace)-result-/.test(row.id))).length,1);
 traces.push([{event:'CD10',state:reuse.futureDone&&reuse.result==='sent'?'Confirmed':'Pending'}]);
 const sourceCoverage=source.machine.verifyCoverage(traces);
 const failed=await read('core-confirmation-failed'),unmarked=await read('core-committed-hub-pending'),applied=await read('confirmation-replayed');

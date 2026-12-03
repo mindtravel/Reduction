@@ -1329,8 +1329,8 @@ class SuperAgentDesktopEntryTest {
                     }
                 }, nativeWorkspaces = true, speech = speech, say = {}, emitter = events, scope = scope)
             conversation = Conversation(settingsGateway, history, cards, chat, events, { "2026-12-01" })
-            conversation.onChiefDeliveryReady = { owner.wake() }
-            if(spokenSummary) conversation.onChiefDelivery = { id,text -> speech.autoReadIfIdle(id,text,conversation.diagnosticContextForMessage(id)) }
+            conversation.onWorkspaceDeliveryReady = { owner.wake() }
+            if(spokenSummary) conversation.onWorkspaceDelivery = { id,text -> speech.autoReadIfIdle(id,text,conversation.diagnosticContextForMessage(id)) }
             owner.refresh()
         }
         private fun delegatedWorker(request: ChatRequest, emit: (ChatStreamEvent)->Unit) {
@@ -1402,7 +1402,7 @@ class SuperAgentDesktopEntryTest {
         fun savedDeliveries(): List<HistoryRepository.Entry> {
             var saved: HistoryRepository.Snapshot? = null
             HistoryRepository(PersonalStore(JdbcLedger(File(data, "personal.sqlite3"))), File(data, "independent-context")) { null }.load { saved = it }
-            return saved!!.entries.filter { it.id.startsWith("chief-result-") }
+            return saved!!.entries.filter { it.id.startsWith("workspace-result-") }
         }
         fun await(timeoutSeconds: Long = 30, condition: () -> Boolean) {
             val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds)

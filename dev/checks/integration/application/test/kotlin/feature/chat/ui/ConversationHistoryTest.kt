@@ -5,7 +5,7 @@ import com.mindtravel.reduction.runtime.api.materials.BlobHash
 import com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities
 import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
-import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptChiefNotification
+import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptWorkspaceNotification
 
 import com.mindtravel.reduction.runtime.api.audio.AudioGateway
 import com.mindtravel.reduction.runtime.api.NetworkException
@@ -352,19 +352,19 @@ class ConversationHistoryTest {
         seed(dir, JSONArray().put(line("origin", "核对资料")).put(line("later", "后来问的事").put("at", 10)))
         val conversation = open(dir)
         val notifications = mutableListOf<String>()
-        val onChiefDelivery: (String, String) -> Unit = { id, _ -> notifications += id }
-        conversation.onChiefDelivery = onChiefDelivery
+        val onWorkspaceDelivery: (String, String) -> Unit = { id, _ -> notifications += id }
+        conversation.onWorkspaceDelivery = onWorkspaceDelivery
         val blockedSave = blockPersonalWrites(dir, "content_parts")
-        assertFalse(conversation.acceptChiefDelivery("notice", "origin", 1, "已核对。"))
+        assertFalse(conversation.acceptWorkspaceDelivery("notice", "origin", 1, "已核对。"))
         assertEquals(2, JSONArray(conversation.historyJson()).length())
         assertTrue(notifications.isEmpty())
         blockedSave.close()
-        assertTrue(conversation.acceptChiefDelivery("notice", "origin", 1, "已核对。", "采用第一份吗？"))
+        assertTrue(conversation.acceptWorkspaceDelivery("notice", "origin", 1, "已核对。", "采用第一份吗？"))
 
         val reopened = open(dir)
-        reopened.onChiefDelivery = onChiefDelivery
-        assertTrue(reopened.acceptChiefDelivery("notice", "origin", 1, "已核对。", "采用第一份吗？"))
-        assertTrue(testLibrary(dir).messages().none { it.id.value.startsWith("chief-result-") })
+        reopened.onWorkspaceDelivery = onWorkspaceDelivery
+        assertTrue(reopened.acceptWorkspaceDelivery("notice", "origin", 1, "已核对。", "采用第一份吗？"))
+        assertTrue(testLibrary(dir).messages().none { it.id.value.startsWith("workspace-result-") })
         val lines = JSONArray(reopened.historyJson())
         assertEquals(3, lines.length())
         assertEquals("origin", lines.getJSONObject(0).getString("id"))
@@ -381,7 +381,7 @@ class ConversationHistoryTest {
         repeat(105) { index -> rows.put(line("question-$index", "问题").put("at", index + 1)) }
         seed(dir, rows)
         val conversation = open(dir)
-        assertTrue(conversation.acceptChiefDelivery("old", "question-0", 1, "长期任务的结果"))
+        assertTrue(conversation.acceptWorkspaceDelivery("old", "question-0", 1, "长期任务的结果"))
         assertEquals("长期任务的结果", JSONArray(conversation.historyJson()).getJSONObject(99).getString("content"))
 
         val laterAt = System.currentTimeMillis() + 1000
@@ -392,11 +392,11 @@ class ConversationHistoryTest {
         assertEquals(210, testLibrary(dir).messages().size)
         val reopened = open(dir)
         assertFalse(reopened.historyJson().contains("长期任务的结果"))
-        assertTrue(reopened.acceptChiefDelivery("old", "question-0", 1, "长期任务的结果"))
+        assertTrue(reopened.acceptWorkspaceDelivery("old", "question-0", 1, "长期任务的结果"))
         assertFalse(reopened.historyJson().contains("长期任务的结果"))
 
         reopened.clear()
-        assertTrue(reopened.acceptChiefDelivery("cleared", "question-104", 105, "清空前的结果"))
+        assertTrue(reopened.acceptWorkspaceDelivery("cleared", "question-104", 105, "清空前的结果"))
         assertEquals(0, JSONArray(reopened.historyJson()).length())
     }
 
@@ -412,8 +412,8 @@ class ConversationHistoryTest {
         })
         val event = JSONObject().put("id", "finished").put("originMessageId", "source").put("originAt", 1)
             .put("kind", "delivery").put("summary", "完成核对\n\n[论文](#card=paper)").put("question", "要导出吗？")
-        assertTrue(conversation.acceptChiefNotification(event))
-        assertTrue(conversation.acceptChiefNotification(event))
+        assertTrue(conversation.acceptWorkspaceNotification(event))
+        assertTrue(conversation.acceptWorkspaceNotification(event))
         assertEquals(1, calls)
         assertEquals("两页的图表一致。\n\n[论文](#card=paper)\n\n要导出吗？",
             JSONArray(conversation.historyJson()).getJSONObject(1).getString("content"))
@@ -426,7 +426,7 @@ class ConversationHistoryTest {
         val chat = open(dir,summarize = { _,_ -> summary })
         val event = JSONObject().put("id","links").put("originMessageId","source").put("originAt",1)
             .put("kind","delivery").put("summary","请读[汇总](#card=summary)，并查[九章](#card=base)与[算力](#card=gpu)。\n\n[原汇总](#card=summary)")
-        assertTrue(chat.acceptChiefNotification(event))
+        assertTrue(chat.acceptWorkspaceNotification(event))
         assertEquals(summary+"\n\n[九章](#card=base)\n\n[算力](#card=gpu)",
             JSONArray(chat.historyJson()).getJSONObject(1).getString("content"))
     }
@@ -438,7 +438,7 @@ class ConversationHistoryTest {
         val event = JSONObject().put("id","typed-links").put("originMessageId","source").put("originAt",1)
             .put("kind","delivery").put("summary","结果已就绪。示例：`[额外](#card=example)`\n\n[原件](#card=known)")
             .put("cardLinks",JSONArray().put(JSONObject().put("title","原件").put("href","#card=known")))
-        assertTrue(chat.acceptChiefNotification(event))
+        assertTrue(chat.acceptWorkspaceNotification(event))
         val content = JSONArray(chat.historyJson()).getJSONObject(1).getString("content")
         assertTrue(content.contains("虚构标签"))
         assertEquals(setOf("#card=known"),com.mindtravel.reduction.runtime.chat.cards.CardLinkMarkdown.targets(content))
@@ -451,11 +451,11 @@ class ConversationHistoryTest {
         val href = "#chief-report=06b2c7bd-1548-4994-9430-b0ac62141f00&project=lab&revision=" + "a".repeat(64)
         val event = JSONObject().put("id","full-report").put("originMessageId","source").put("originAt",1)
             .put("kind","delivery").put("summary","原汇报摘要").put("reportHref",href).put("cardLinks",JSONArray())
-        assertTrue(chat.acceptChiefNotification(event))
+        assertTrue(chat.acceptWorkspaceNotification(event))
         val expected = "已完成盘点。\n\n[查看完整结果]($href)"
         assertEquals(expected,JSONArray(chat.historyJson()).getJSONObject(1).getString("content"))
         val reopened = open(dir,summarize = { _,_ -> error("A delivered report must not be summarized again") })
-        assertTrue(reopened.acceptChiefNotification(event))
+        assertTrue(reopened.acceptWorkspaceNotification(event))
         assertEquals(expected,JSONArray(reopened.historyJson()).getJSONObject(1).getString("content"))
         assertEquals(2,JSONArray(reopened.historyJson()).length())
     }
@@ -539,12 +539,12 @@ class ConversationHistoryTest {
         val store = testLibrary(dir)
         store.transaction { setMeta("history.header", "{") }
         val chat = open(dir)
-        assertFalse(chat.acceptChiefDelivery("late","old",1,"new reply"))
+        assertFalse(chat.acceptWorkspaceDelivery("late","old",1,"new reply"))
         assertFalse(chat.clear())
         assertTrue(runCatching { chat.historyJson() }.isFailure)
         assertEquals("keep me",store.messages().single().content)
         store.transaction { setMeta("history.header", "{}") }
-        assertTrue(chat.acceptChiefDelivery("late","old",1,"new reply"))
+        assertTrue(chat.acceptWorkspaceDelivery("late","old",1,"new reply"))
         val saved = JSONArray(open(dir).historyJson())
         assertTrue((0 until saved.length()).any { saved.getJSONObject(it).optString("content") == "keep me" })
         assertTrue((0 until saved.length()).any { saved.getJSONObject(it).optString("content") == "new reply" })
@@ -579,7 +579,7 @@ class ConversationHistoryTest {
         store.transaction { setMeta("history.header", "[{") }
         val chat = open(dir)
         assertFalse(chat.clear())
-        assertFalse(chat.acceptChiefDelivery("reply","old",1,"after"))
+        assertFalse(chat.acceptWorkspaceDelivery("reply","old",1,"after"))
         assertEquals("[{",store.transaction { meta("history.header") })
         assertEquals("original",store.messages().single().content)
     }
@@ -679,7 +679,7 @@ class ConversationHistoryTest {
         val payload = JSONArray(content.mapIndexed { index, bytes -> JSONObject().put("name",names[index])
             .put("mediaType",types[index]).put("base64",java.util.Base64.getEncoder().encodeToString(bytes)) }).toString()
         val requests = LinkedBlockingQueue<ChatRequest>()
-        val origins = LinkedBlockingQueue<com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin>()
+        val origins = LinkedBlockingQueue<com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin>()
         val chat = open(dir, observeOrigin = { origins.add(it) }) { request, cb -> requests.add(request); cb.onCompleted("已保存原件。") }
         assertTrue(chat.submitWithPictures("交给工作区读取",payload))
         val request = requests.poll(5,TimeUnit.SECONDS)!!
@@ -759,7 +759,7 @@ class ConversationHistoryTest {
                 put(saved.copy(attachments=listOf(changed)))
             }
         }) { request, cb -> requests.add(request); cb.onCompleted("不应运行") }
-        chat.onChiefDeliveryReady = { finished.countDown() }
+        chat.onWorkspaceDeliveryReady = { finished.countDown() }
         val payload = JSONArray().put(JSONObject().put("name","original.pdf").put("mediaType","application/pdf")
             .put("base64","AAEC/w==")).toString()
         assertTrue(chat.submitWithPictures("读取原件",payload))
@@ -896,7 +896,7 @@ class ConversationHistoryTest {
             }
             val conversation = open(dir, hasChief = false, engineOverride = ChatSession(gateway),
                 events = { events.add(it); Unit })
-            conversation.onChiefDeliveryReady = { finished.countDown() }
+            conversation.onWorkspaceDeliveryReady = { finished.countDown() }
             assertTrue("$edge: ordinary conversation submission", conversation.submit("展示测试目录。"))
             assertTrue("$edge: reply did not finish", finished.await(5, TimeUnit.SECONDS))
             val observed = events.toList()
@@ -965,7 +965,7 @@ class ConversationHistoryTest {
                 }
             })
         // Completion of the queued turn follows both UI display and the conversation history write.
-        conversation.onChiefDeliveryReady = { finished.countDown() }
+        conversation.onWorkspaceDeliveryReady = { finished.countDown() }
         val submitted = conversation.submit(question)
         if (submitted) finished.await(5, TimeUnit.SECONDS)
         val reopened = testLibrary(dir)
@@ -1213,7 +1213,7 @@ class ConversationHistoryTest {
             check((if (text == "first") first else second).await(5, TimeUnit.SECONDS))
             callbacks.onCompleted("stored " + text)
         }
-        conversation.onChiefDeliveryReady = { finished.countDown() }
+        conversation.onWorkspaceDeliveryReady = { finished.countDown() }
         try {
             assertFalse(conversation.isBusy())
             assertTrue(conversation.submit("first"))
@@ -1309,7 +1309,7 @@ class ConversationHistoryTest {
             assertTrue(completed.await(5, TimeUnit.SECONDS))
             val origin = JSONArray(conversation.historyJson()).getJSONObject(0)
             assertTrue(conversation.clear())
-            assertTrue(conversation.acceptChiefDelivery("late-delivery",origin.getString("id"),origin.getLong("at"),"迟到结果",
+            assertTrue(conversation.acceptWorkspaceDelivery("late-delivery",origin.getString("id"),origin.getLong("at"),"迟到结果",
                 targetSource = "desktop", recipientSource = "desktop"))
             assertEquals(0, JSONArray(conversation.historyJson()).length())
             val rows = log.readTrace(origin.getString("id"))
@@ -1319,7 +1319,7 @@ class ConversationHistoryTest {
                 .put("businessRefs",closure.getJSONObject("businessRefs")).put("dataRef",closure.getJSONObject("dataRef"))
                 .put("record",closure).put("data",JSONObject(log.readEvidence(closure.getJSONObject("dataRef")).toString(Charsets.UTF_8)))
             assertTrue(history.diagnosticEvidence(request).getBoolean("verified"))
-            assertTrue(conversation.acceptChiefDelivery("late-delivery",origin.getString("id"),origin.getLong("at"),"迟到结果",
+            assertTrue(conversation.acceptWorkspaceDelivery("late-delivery",origin.getString("id"),origin.getLong("at"),"迟到结果",
                 targetSource = "desktop", recipientSource = "desktop"))
             assertEquals(closures.size, (0 until log.readTrace(origin.getString("id")).length()).count {
                 log.readTrace(origin.getString("id")).getJSONObject(it).getString("eventType") == "notification.closed"
@@ -1368,7 +1368,7 @@ class ConversationHistoryTest {
             assertEquals(receipt.getString("contentDigest"), recorded.getString("contentDigest"))
             assertEquals("chief-visible-page", recorded.getString("pageInstanceId"))
             assertEquals("foreground_dom_committed", recorded.getString("observation"))
-            assertEquals(delivery.getString("content"), conversation.displayedChiefResult("render-notice"))
+            assertEquals(delivery.getString("content"), conversation.displayedWorkspaceResult("render-notice"))
         }
     }
 
@@ -1380,7 +1380,7 @@ class ConversationHistoryTest {
             setRenderPage(conversation, "chief-visible-page", visible = true)
             for ((field, wrong) in listOf("contentDigest" to "0".repeat(64),
                     "originMessageId" to "another-origin", "conversationId" to "another-conversation",
-                    "messageId" to "chief-result-missing", "pageInstanceId" to "unknown-page")) {
+                    "messageId" to "workspace-result-missing", "pageInstanceId" to "unknown-page")) {
                 assertFalse("docs/logging/diagnostics/README.md DL02: Chief render must reject changed $field",
                     conversation.acknowledgeChatRender(JSONObject(receipt.toString()).put(field, wrong).toString()))
             }
@@ -1390,7 +1390,7 @@ class ConversationHistoryTest {
             assertFalse("An unsubscribed page cannot acknowledge a Chief result", conversation.acknowledgeChatRender(receipt.toString()))
             assertTrue("Rejected Chief observations must not append conversation.rendered",
                 renderedObservations(log, receipt.getString("originMessageId")).isEmpty())
-            assertEquals(delivery.getString("content"), conversation.displayedChiefResult("render-notice"))
+            assertEquals(delivery.getString("content"), conversation.displayedWorkspaceResult("render-notice"))
         }
     }
 
@@ -1431,10 +1431,10 @@ class ConversationHistoryTest {
         seed(dir, JSONArray().put(line("render-origin", "请核对资料并交付结果")))
         val repository = HistoryRepository(testLibrary(dir), File(dir, "context")) { log }
         val conversation = open(dir, history = repository)
-        assertTrue(conversation.acceptChiefDelivery("render-notice", "render-origin", 1, "主管已核对原件。", "采用这份结果吗？",
+        assertTrue(conversation.acceptWorkspaceDelivery("render-notice", "render-origin", 1, "主管已核对原件。", "采用这份结果吗？",
             targetSource = "desktop", recipientSource = "desktop"))
         val rows = JSONArray(conversation.historyJson())
-        val delivery = (0 until rows.length()).map(rows::getJSONObject).single { it.getString("id") == "chief-result-render-notice" }
+        val delivery = (0 until rows.length()).map(rows::getJSONObject).single { it.getString("id") == "workspace-result-render-notice" }
         assertEquals("主管已核对原件。\n\n采用这份结果吗？", delivery.getString("content"))
         assertTrue("The displayed Chief result must carry its persisted diagnostic identity", delivery.has("diagnostic"))
         assertTrue("This fixture must exercise Chief storage, not an ordinary message row",
@@ -1499,7 +1499,7 @@ class ConversationHistoryTest {
             requests.add(request)
             callbacks.onCompleted("【口播】继续核对。 【正文】已收到后续问题。")
         }
-        reopened.onChiefDeliveryReady = { finished.countDown() }
+        reopened.onWorkspaceDeliveryReady = { finished.countDown() }
         val restored = JSONArray(reopened.historyJson()).getJSONObject(1)
         assertEquals(body, restored.getString("content"))
         assertEquals(spoken, restored.getString("speech"))
@@ -1615,7 +1615,7 @@ class ConversationHistoryTest {
         }
         val conversation = open(dir, history = HistoryRepository(testLibrary(dir), File(dir, "context")) { log },
             hasChief = false, engineOverride = ChatSession(gateway), events = { observed.add(it); Unit })
-        conversation.onChiefDeliveryReady = { finished.countDown() }
+        conversation.onWorkspaceDeliveryReady = { finished.countDown() }
         assertTrue(conversation.submit("请展示完整合同。"))
         assertTrue("The synthetic contract reply must finish", finished.await(5, TimeUnit.SECONDS))
         assertTrue(observed.none { it is NativeEvent.ChatError })
@@ -1639,7 +1639,7 @@ class ConversationHistoryTest {
             consult={ _,_,_ -> JSONObject().put("scope","inline-image-workspace") }) { request, callbacks ->
             requests.add(request); callbacks.onCompleted("原件已保存。")
         }
-        conversation.onChiefDeliveryReady = { finished.offer(Unit) }
+        conversation.onWorkspaceDeliveryReady = { finished.offer(Unit) }
         fun sent(text: String, payload: JSONArray): ChatRequest {
             assertTrue(conversation.submitWithPictures(text,payload.toString()))
             val request = requireNotNull(requests.poll(10,TimeUnit.SECONDS))
@@ -1671,7 +1671,7 @@ class ConversationHistoryTest {
         val conversation = open(dir) { request, callbacks ->
             requests.add(request); callbacks.onCompleted("已收到图片。")
         }
-        conversation.onChiefDeliveryReady = { finished.offer(Unit) }
+        conversation.onWorkspaceDeliveryReady = { finished.offer(Unit) }
         for (turn in 1..2) {
             val payload = JSONArray((0..2).map { index -> JSONObject().put("name","$turn-$index.png")
                 .put("mediaType","image/png").put("base64","AQID") })
@@ -1694,7 +1694,7 @@ class ConversationHistoryTest {
         val history = HistoryRepository(store, File(dir, "context")) { null }
         val conversation = open(dir, history = history)
         val announcements = mutableListOf<Pair<String,String>>()
-        conversation.onChiefDelivery = { id, text -> announcements.add(id to text) }
+        conversation.onWorkspaceDelivery = { id, text -> announcements.add(id to text) }
         val event = JSONObject().put("protocol", "superagent-conversation-v1")
             .put("libraryId", store.libraryId.value).put("conversationId", "assistant-main")
             .put("id", "a".repeat(64)).put("originMessageId", "source-original").put("originAt", 10L)
@@ -1703,22 +1703,22 @@ class ConversationHistoryTest {
         fun receipt(reader: HistoryRepository) = reader.workspaceDeliveryReceipt(event.getString("id"), "source-original", 10L,
             "desktop", "desktop", store.libraryId.value)
         assertNull(receipt(history))
-        assertTrue(conversation.acceptChiefNotification(event))
+        assertTrue(conversation.acceptWorkspaceNotification(event))
         assertEquals("已核对资料，金额为 42。", receipt(history)!!.getString("displayed"))
         assertEquals(1, announcements.size)
-        assertFalse(store.messages().any { it.id.value.startsWith("chief-result-") })
+        assertFalse(store.messages().any { it.id.value.startsWith("workspace-result-") })
         val freshHistory = HistoryRepository(testLibrary(dir), File(dir, "context")) { null }
         assertTrue(receipt(freshHistory)!!.similar(receipt(history)))
         val reopened = open(dir, history = freshHistory)
-        reopened.onChiefDelivery = { id, text -> announcements.add(id to text) }
-        assertTrue(reopened.acceptChiefNotification(event))
+        reopened.onWorkspaceDelivery = { id, text -> announcements.add(id to text) }
+        assertTrue(reopened.acceptWorkspaceNotification(event))
         assertEquals(1, announcements.size)
-        assertFalse(reopened.acceptChiefNotification(JSONObject(event.toString()).put("id", "b".repeat(64)).put("libraryId", "other-library")))
+        assertFalse(reopened.acceptWorkspaceNotification(JSONObject(event.toString()).put("id", "b".repeat(64)).put("libraryId", "other-library")))
         assertEquals(2, JSONArray(reopened.historyJson()).length())
         assertTrue(reopened.clear())
         assertEquals("cleared", receipt(freshHistory)!!.getString("outcome"))
-        assertFalse(reopened.acceptChiefNotification(JSONObject(event.toString()).put("originMessageId", "another")))
-        assertTrue(reopened.acceptChiefNotification(event))
+        assertFalse(reopened.acceptWorkspaceNotification(JSONObject(event.toString()).put("originMessageId", "another")))
+        assertTrue(reopened.acceptWorkspaceNotification(event))
         assertEquals("cleared", receipt(freshHistory)!!.getString("outcome"))
         assertTrue(receipt(freshHistory)!!.getLong("clearedAt") >= 10)
         assertEquals(1, announcements.size)
@@ -1737,7 +1737,7 @@ class ConversationHistoryTest {
         configured: AppSettings? = null,
         pairedApi: (AppSettings, com.mindtravel.reduction.runtime.model.PairedApiModel) -> ChatEngine? = { _,_ -> null },
         pairedAvailability: (AppSettings) -> JSONObject? = { null },
-        observeOrigin: (com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin) -> Unit = {},
+        observeOrigin: (com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin) -> Unit = {},
         consult: (AppSettings,String,String) -> JSONObject = { _,_,_ -> error("Unexpected consultation") },
         runEngine: (ChatRequest, ChatCallbacks) -> Unit = { _, _ -> error("Unexpected model request") }
     ): Conversation {
@@ -1773,7 +1773,7 @@ class ConversationHistoryTest {
             override fun execute(argumentsJson: String): String = error("Unexpected dispatch")
         } else null
         val chat = ChatController(settings, engine, { _, _, _, origin, _ -> observeOrigin(origin); AssistantTurnCapabilities(delegate) }, consult, pairedApi=pairedApi, pairedModelAvailability=pairedAvailability,
-            onChiefQuestion = { _, _, _, _, _, _ -> error("Unexpected question") },
+            onWorkspaceQuestion = { _, _, _, _, _, _ -> error("Unexpected question") },
             speech = speech, say = {}, emitter = emitter, scope = scope)
         return Conversation(settings, history, CardRepository(testLibrary(dir), File(dir, ".cards-render")),
             chat, emitter, { "2026-11-24" }, summarizeDelivery = summarize?.let { handler -> { request, reply, _ -> handler(request,reply) } }, taskAnswerAuthorization = answerAuthorization)

@@ -3,8 +3,8 @@ package com.mindtravel.reduction.app.desktophost.superagent
 import com.mindtravel.reduction.plugin.harness.superagent.desktop.DesktopWorkspaceBinding
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
-import com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment
-import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.OriginAttachment
+import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAttachmentCapture
 import com.mindtravel.reduction.data.storage.library.MessageId
@@ -98,7 +98,7 @@ internal class WorkspaceConversationSource(
             require(trigger.text==original.text && trigger.at==instantTime(java.time.Instant.ofEpochMilli(original.atMillis))) { "Material source message changed" }
             val expected=original.originals.map{linkedMapOf("id" to it.id,"name" to it.name,"mediaType" to it.mediaType,"sha256" to it.sha256)}
             require(JSONObject(mapOf("files" to trigger.meta["attachments"])).similar(JSONObject(mapOf("files" to expected)))) { "Material attachment manifest changed" }
-            val origin=ChiefDispatchOrigin(reference.messageId,original.atMillis,original.originals.map { ChiefAttachment(it.id,it.name,it.mediaType,it.sha256) },
+            val origin=DispatchOrigin(reference.messageId,original.atMillis,original.originals.map { OriginAttachment(it.id,it.name,it.mediaType,it.sha256) },
                 libraryId=reference.libraryId,conversationId=reference.conversationId)
             val array=attachments.capture(origin,objects,active)
             val snapshot=JSONObject().put("libraryId",binding.libraryId).put("workspaceId",binding.workspace.id)
@@ -133,17 +133,17 @@ internal class WorkspaceConversationSource(
             trigger.at==instantTime(java.time.Instant.ofEpochMilli(at))) { "Frozen material source time or conversation mismatch" }
         val expected=JSONObject(mapOf("attachments" to trigger.meta["attachments"])).getJSONArray("attachments")
         val attachments=saved.getJSONArray("chatAttachments")
-        require(attachments.length()==expected.length() && attachments.length()<=ChiefAttachment.MAX_FILES) { "Frozen material attachment count mismatch" }
+        require(attachments.length()==expected.length() && attachments.length()<=OriginAttachment.MAX_FILES) { "Frozen material attachment count mismatch" }
         var total=0L
         val identities=mutableSetOf<String>()
         for(index in 0 until attachments.length()) {
             val row=attachments.getJSONObject(index)
             val identity=TaskOriginals.attachmentIdentity(row)
-            require(identity==ChiefAttachment.fromJson(expected.getJSONObject(index)) && identities.add(identity.id) &&
+            require(identity==OriginAttachment.fromJson(expected.getJSONObject(index)) && identities.add(identity.id) &&
                 row.getString("messageId")==reference.messageId && integer(row,"messageAt")==at &&
                 row.getString("path")==TaskOriginals.attachmentPath(reference.messageId,identity)) { "Frozen material attachment identity mismatch" }
             val size=integer(row,"originalSize")
-            require(size>=0 && size<=ChiefAttachment.MAX_BYTES-total) { "Frozen material attachment size is invalid" }
+            require(size>=0 && size<=OriginAttachment.MAX_BYTES-total) { "Frozen material attachment size is invalid" }
             total+=size
         }
         if(attachments.length()>0) {
