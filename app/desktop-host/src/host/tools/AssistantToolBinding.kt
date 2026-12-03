@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.app.desktophost.host.tools
 
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
-import com.mindtravel.reduction.plugin.standard.chat.tools.AssistantTools
+import com.mindtravel.reduction.runtime.loading.tool.ConversationToolProtocol
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import org.json.JSONArray
 import java.security.MessageDigest
@@ -25,7 +25,10 @@ internal class AssistantToolBinding(
     }
 
     // These shared façade functions execute on the calling Assistant client; the model proxy
-    // may describe them without gaining a desktop executor for them.
-    fun permitsInferenceTool(name: String): Boolean = name in AssistantTools.names || name in registry
+    // may describe them without gaining a desktop executor for them. Registered tools must have
+    // both a declaration and an executor, not merely a name.
+    fun permitsInferenceTool(name: String): Boolean =
+        name in ConversationToolProtocol.names ||
+            (name in registry && registry.specs().any { it.name == name })
 }
 
