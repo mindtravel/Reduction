@@ -115,6 +115,9 @@ windows_environment() {
     [ -x "$cmd" ] || return
     values="$(cd /tmp && "$cmd" /c 'echo %SystemRoot%^|%USERPROFILE%^|%APPDATA%^|%LOCALAPPDATA%' 2>/dev/null | tr -d '\r' | tail -1)"
     IFS='|' read -r SystemRoot USERPROFILE APPDATA LOCALAPPDATA <<<"$values"
+    # The release JVM runs on Linux; give it the mounted paths it can open.
+    SystemRoot="$(wslpath -u "$SystemRoot")"; USERPROFILE="$(wslpath -u "$USERPROFILE")"
+    APPDATA="$(wslpath -u "$APPDATA")"; LOCALAPPDATA="$(wslpath -u "$LOCALAPPDATA")"
     export SystemRoot USERPROFILE APPDATA LOCALAPPDATA
 }
 
