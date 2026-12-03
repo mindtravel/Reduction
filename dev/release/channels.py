@@ -109,26 +109,38 @@ def prepare_baseline_apk(net, old, manifest_digest, destination):
     net.download(old["apk"], old["sha256"], destination)
 
 
-def next_version_code(net, minimum):
-    """Allocate above existing seals while the caller holds the channel lock.
-
-    Trial seals reserve their code across all public channels so the same build
-    number is never shipped through two channels.
-    """
-    require(type(minimum) is int and minimum > 0, "Invalid minimum Android version code")
-    code = minimum
-    used = trial_soak.used_version_codes(STATE, net.channel)
-    for path in (STATE / net.channel).glob("*/seal.json"):
-        version = path.parent.name
+def iter_reservations(state):
+    """Yield valid sealed version codes for every channel in this state directory."""
+    for path in Path(state).glob("*/*/seal.json"):
+        owner, version = path.parent.parent.name, path.parent.name
         if not VERSION.fullmatch(version):
             continue  # Archived seals no longer reserve a release folder.
         require(not path.parent.is_symlink() and path.is_file() and not path.is_symlink(),
                 f"Invalid release reservation: {version}")
         seal = read(path)
-        require(isinstance(seal, dict) and seal.get("version") == version and seal.get("channel") == net.channel
+        require(isinstance(seal, dict) and seal.get("version") == version and seal.get("channel") == owner
                 and type(seal.get("code")) is int and seal["code"] > 0,
                 f"Invalid release reservation: {version}")
-        code = max(code, seal["code"] + 1)
+        yield path, seal
+
+
+def require_unused_version_code(state, channel, code):
+    """Reject a release whose versionCode already names another channel's seal."""
+    for _, seal in iter_reservations(state):
+        if seal["channel"] != channel and seal["code"] == code:
+            raise ValueError(f"Version code {code} is already sealed for {seal['channel']} "
+                             f"{seal['version']}; the same version code cannot appear in two channels")
+
+
+def next_version_code(net, minimum):
+    """Allocate above this channel's seals while avoiding codes sealed in any channel."""
+    require(type(minimum) is int and minimum > 0, "Invalid minimum Android version code")
+    code = minimum
+    used = set()
+    for _, seal in iter_reservations(STATE):
+        used.add(seal["code"])
+        if seal["channel"] == net.channel:
+            code = max(code, seal["code"] + 1)
     while code in used:
         code += 1
     require(code <= MAX_VERSION_CODE, "Android version code space exhausted")
@@ -150,6 +162,9 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
                 "This version is sealed for a different set of platforms")
         require(candidate_id is None or existing["candidate"] == candidate_id,
                 "This version already names a different sealed candidate")
+        require(type(existing.get("code")) is int and 1 <= existing["code"] <= MAX_VERSION_CODE,
+                "Invalid sealed version code")
+        require_unused_version_code(STATE, net.channel, existing["code"])
         if minimum_version_code is not None:
             require(type(existing.get("code")) is int and 1 <= existing["code"] <= MAX_VERSION_CODE,
                     "Invalid sealed version code")
@@ -276,7 +291,11 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
                 with artifact.open("rb") as stream:
                     os.fsync(stream.fileno())
             sync_directory(base)
-        output.rename(folder)
+        # A channel lock alone cannot see a concurrent prepare for another
+        # channel; take the shared code lock before the seal becomes visible.
+        with locked(STATE / "version-code.lock"):
+            require_unused_version_code(STATE, net.channel, code)
+            output.rename(folder)
         sync_directory(temp)
         sync_directory(folder.parent)
     return folder
