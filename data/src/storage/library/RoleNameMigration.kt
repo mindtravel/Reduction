@@ -6,9 +6,9 @@ import org.json.JSONObject
 data class RoleNameMigrationReceipt(val version: Int, val rewritten: Int, val applied: Boolean)
 
 /**
- * One-time rewrite of the pre-orchestrator role vocabulary in a desktop library. This is the only
- * production module that recognises the old role names; the rest of the desktop reads and writes
- * `assistant / orchestrator / worker` only.
+ * One-time rewrite of the pre-orchestrator role vocabulary in a desktop library. Runtime
+ * compatibility readers (PersonalModelSettings and PersonalTypes) also accept the old names;
+ * everything else reads and writes `assistant / orchestrator / worker` only.
  */
 object RoleNameMigration {
     const val MARKER = "schema.role-names"

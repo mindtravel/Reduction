@@ -131,11 +131,11 @@ sequenceDiagram
 
 | 交接 | 由模型决定 | 由程序提供 | 代码入口 |
 | --- | --- | --- | --- |
-| Assistant → Chief | 目标工作区、任务内容、实质性限制 | 交办编号、原消息定位、绑定目录、通知订阅 | [AssistantTools](../../plugin/standard/chat/src/tools/AssistantTools.kt)、DelegateTaskTool（plugin/harness/legacy/node/src/engine/DelegateTaskTool.kt） |
-| Chief → 调度器 | 节点职责、依赖、交付形式和对象 | 节点与交付项的编号、图校验、执行队列和尝试次数 | ChiefResponseTools（plugin/harness/legacy/host/src/chief/ChiefResponseTools.kt）、ChiefOffice（plugin/harness/legacy/host/src/chief/ChiefOffice.kt） |
-| 宿主 → Staff | 选择相关资料与执行方法 | 项目标识、受限的引用目录、直接依赖输出、工具声明、待交付项 | ChiefContext（plugin/harness/legacy/host/src/chief/ChiefContext.kt）、TicketContext（plugin/harness/legacy/host/src/workspace/TicketContext.kt） |
-| Staff → Chief | 成果正文、证据、尚缺什么 | 调用编号、节点归属、可推导的交付目标、快照及摘要哈希 | StaffCallAudit（plugin/harness/legacy/host/src/staff/StaffCallAudit.kt）、StaffDeliveries（plugin/harness/legacy/host/src/staff/StaffDeliveries.kt） |
-| Chief → Assistant → Human | 对原需求的结论、需要人决定的问题 | 最终交付版本、卡片链接、通知目标、去重标识 | ChiefReports（plugin/harness/legacy/host/src/chief/ChiefReports.kt）、ChiefNotifications（plugin/harness/legacy/host/src/chief/ChiefNotifications.kt） |
+| Assistant → Chief | 目标工作区、任务内容、实质性限制 | 交办编号、原消息定位、绑定目录、通知订阅 | [AssistantTools](../../plugin/standard/chat/src/tools/AssistantTools.kt)、DelegateTaskTool（archive/plugin/harness/legacy/node/src/engine/DelegateTaskTool.kt） |
+| Chief → 调度器 | 节点职责、依赖、交付形式和对象 | 节点与交付项的编号、图校验、执行队列和尝试次数 | ChiefResponseTools（archive/plugin/harness/legacy/host/src/chief/ChiefResponseTools.kt）、ChiefOffice（archive/plugin/harness/legacy/host/src/chief/ChiefOffice.kt） |
+| 宿主 → Staff | 选择相关资料与执行方法 | 项目标识、受限的引用目录、直接依赖输出、工具声明、待交付项 | ChiefContext（archive/plugin/harness/legacy/host/src/chief/ChiefContext.kt）、TicketContext（archive/plugin/harness/legacy/host/src/workspace/TicketContext.kt） |
+| Staff → Chief | 成果正文、证据、尚缺什么 | 调用编号、节点归属、可推导的交付目标、快照及摘要哈希 | StaffCallAudit（archive/plugin/harness/legacy/host/src/staff/StaffCallAudit.kt）、StaffDeliveries（archive/plugin/harness/legacy/host/src/staff/StaffDeliveries.kt） |
+| Chief → Assistant → Human | 对原需求的结论、需要人决定的问题 | 最终交付版本、卡片链接、通知目标、去重标识 | ChiefReports（archive/plugin/harness/legacy/host/src/chief/ChiefReports.kt）、ChiefNotifications（archive/plugin/harness/legacy/host/src/chief/ChiefNotifications.kt） |
 
 同一轮向两个 Chief 交办，会得到两份独立回执。接续原回执时，宿主从中提取父任务编号，向新节点提供原需求、汇报和卡片。Assistant 无需复述原任务。要在另一个工作区引用结论，接收方必须拿到有来源、绑定和版本的汇报。通知订阅只说明结果应送回哪条对话。跨项目制卡时，Assistant 在 send_request 的 use_reply 中选择一份汇报。宿主解析引用、校验源工作区和目标工作区权限，冻结汇报版本和正文，再写入接收任务的 sources。
 

@@ -11,7 +11,7 @@ Reduction 按职责分为运行机制、数据、日志、插件、平台端和�
 | `data/` | 个人库、卡片、同步与底层存储 |
 | `logging/` | 诊断、审计和事件保留 |
 | `platform/` | android、windows、wsl、desktop-common |
-| `plugin/harness/` | 执行框架：SuperAgent、OpenCode、历史执行器 |
+| `plugin/harness/` | 执行框架：SuperAgent、OpenCode；历史执行器已归档 |
 | `plugin/model/`、`plugin/tool/`、`plugin/skill/`、`plugin/device/` | 模型、工具、技能、设备 |
 | `plugin/standard/` | 对话、卡片、设置、任务、语音等标准组件 |
 | `plugin/skin/` | 皮肤与控件外观资源 |
