@@ -3,9 +3,10 @@ import com.mindtravel.reduction.plugin.standard.cards.format.CardExportRoutes;
 import com.mindtravel.reduction.runtime.config.AppSettings;
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardBlocksTool;
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles;
-import com.mindtravel.reduction.desktop.DesktopCardLibrary;
+import com.mindtravel.reduction.app.desktophost.host.DesktopCardLibrary;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.interactive.action.PDActionRemoteGoTo;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
 import org.apache.pdfbox.rendering.PDFRenderer;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.json.JSONArray;
@@ -151,8 +152,8 @@ public class CardPackageCheck {
         try (var pdf = Loader.loadPDF(bytes)) {
             for (var page : pdf.getPages()) {
                 for (var annotation : page.getAnnotations()) {
-                    if (annotation.getAction() instanceof PDActionRemoteGoTo) {
-                        var file = ((PDActionRemoteGoTo) annotation.getAction()).getFile();
+                    if (annotation instanceof PDAnnotationLink link && link.getAction() instanceof PDActionRemoteGoTo remote) {
+                        var file = remote.getFile();
                         if (file != null) links.add(file.getFile());
                     }
                 }
