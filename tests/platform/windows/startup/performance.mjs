@@ -73,9 +73,9 @@ async function measure(workspaces) {
     registry.exec('PRAGMA busy_timeout=5000'); // Recovery writers may briefly hold the registry after first paint.
     try {
       const rows=registry.prepare('SELECT project FROM native_workspace_binding WHERE active=1 ORDER BY project').all();
-      assert.deepEqual(rows.map(r=>r.project),Array.from({length:workspaces},(_,n)=>'project-'+(n+1)));
+      assert.deepEqual(rows.map(r=>r.project),['personal',...Array.from({length:workspaces},(_,n)=>'project-'+(n+1))]);
       const machines=registry.prepare('SELECT state_directory FROM native_workspace_machine').all();
-      assert.equal(machines.length,workspaces);
+      assert.equal(machines.length,workspaces+1);
       for(const {state_directory} of machines){
         const folder=path.join(data,'native-runtime','superagent-workspaces',state_directory);
         await until(()=>['orchestrator.sqlite','sessions.sqlite'].every(file=>existsSync(path.join(folder,file))));
