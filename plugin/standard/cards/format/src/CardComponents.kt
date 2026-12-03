@@ -63,6 +63,11 @@ object CardComponents {
                     result.put("preview", title.substring(0, limit)).put("empty", emptyParagraph(tag))
                 }
                 if (tag.normalName() == "table") tables.describe(tag,result.put("sourceTableIndex",tableIndices.getValue(tag)))
+                tag.selectFirst("[data-asset]")?.let { node ->
+                    val asset = node.attr("data-asset")
+                    result.put("asset", asset)
+                    CardAssetIds.storeId(asset)?.let { result.put("storeId", it) }
+                }
                 if (tag.normalName() == "figure") {
                     tag.selectFirst("[data-attachment]")?.let { result.put("media", it.attr("data-attachment").removePrefix("media:")) }
                     tag.selectFirst("figcaption")?.let { result.put("caption", text(it)) }

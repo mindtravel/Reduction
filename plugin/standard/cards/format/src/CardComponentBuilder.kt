@@ -137,7 +137,8 @@ private fun buildMedia(change: JSONObject, files: JSONObject): Element {
 internal fun cardMedia(id: String, mediaType: String, alt: String, caption: String?): Element {
     val mime = mediaType.substringBefore('/')
     require(mime in setOf("image", "audio", "video")) { "需要已挂载的图片、音频或视频 ID" }
-    val media = Element(if (mime == "image") "img" else mime).attr("data-attachment", "media:$id")
+    val media = Element(if (mime == "image") "img" else mime)
+        .attr("data-asset", CardAssetIds.forStore(id)).attr("data-attachment", "media:$id")
     if (mime == "image") media.attr("alt", alt) else media.attr("controls", "")
     val figure = Element("figure").appendChild(media)
     if (caption != null) figure.appendChild(element("figcaption", caption))
