@@ -107,7 +107,6 @@ export function inspectModuleLayout(root) {
         const called = names.some(name => methods.some(method => new RegExp('\\b' + escaped(name) + '\\s*(?:\\.\\s*' + escaped(method) + '\\s*\\(|::\\s*' + escaped(method) + '\\b)').test(host.code)));
         return uses(host, qualified) && called;
       }
-      const legacy = byPath.get('plugin/harness/legacy/host/src/LegacyHarness.kt');
       const native = byPath.get('plugin/harness/superagent/host/src/SuperAgentHarness.kt');
       const provider = byPath.get('app/desktop-host/src/host/DesktopSuperAgentProvider.kt');
       const storeFactory = byPath.get('app/desktop-host/src/host/WorkspaceDatabases.kt');
@@ -118,9 +117,8 @@ export function inspectModuleLayout(root) {
         native && /\bval\s+assistantQuestions\s*:\s*QuestionStore\b/.test(native.code) &&
         /\bTaskAnswerDelivery\s*\(\s*assistantQuestions\s*,/.test(native.code);
       const viaHarness = /\bharness\s*\.\s*deliverQueuedAnswers\s*\(/.test(desktop.code)
-        && desktop.code.includes('LegacyHarness(') && desktop.code.includes('desktopSuperAgentHarness(')
+        && desktop.code.includes('desktopSuperAgentHarness(')
         && provider?.code.includes('SuperAgentHarness(') && /TaskHarness\s+by\s+harness\b/.test(provider.code)
-        && legacy && invokesDelivery(legacy) && /\boverride\s+fun\s+deliverQueuedAnswers\s*\(\s*\)\s*\{[^}]*\.\s*deliverAll\s*\(/.test(legacy.code)
         && native && invokesDelivery(native)
         && /\boverride\s+fun\s+deliverQueuedAnswers\s*\(\s*\)\s*=\s*\w+\.deliverAll\(\)/.test(native.code)
         && bindsQuestionStore && !/\bWorkOrders\b/.test(native.code);
@@ -171,7 +169,7 @@ export function inspectModuleLayout(root) {
   const forbidden = [
     ['runtime/chat/build.gradle.kts', /project\s*\(\s*":(?:plugin|app):/],
     ['app/assembly/build.gradle.kts', /project\s*\(\s*":plugin:standard:chat"/],
-    ['plugin/harness/legacy/host/build.gradle.kts', /project\s*\(\s*":plugin:standard:(?:chat|workspace-tools)"/],
+    ['plugin/harness/superagent/host/build.gradle.kts', /project\s*\(\s*":plugin:standard:(?:chat|workspace-tools)"/],
   ];
   for (const [file, pattern] of forbidden) {
     const target = path.join(root, file);

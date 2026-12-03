@@ -1,0 +1,24 @@
+{
+  "cases": [
+    {
+      "id": "01-orca-research",
+      "tier": "small",
+      "request": "调研一个ai workflow软件orca，形成报告"
+    },
+    {
+      "id": "02-crypto-data-platform",
+      "tier": "large",
+      "request": null,
+      "attachment": {
+        "localPath": "dev/local/delivery-benchmarks/inputs/crypto_data_platform.md",
+        "sha256": "57b4562968cccd3c8a56967f3ff979592b927f1a028a30d925bfd9691d139367",
+        "note": "私人文档，不入库。只发送文件本身，不附加任何提示词。"
+      }
+    },
+    {
+      "id": "03-kaoyan-english-essays",
+      "tier": "large",
+      "request": "整理2005年以来的所有考研英语一小作文和大作文题目，然后对小作文和人大作文的题型进行总结吗？然后对照考纲给出查缺补漏建议吗"
+    }
+  ]
+}

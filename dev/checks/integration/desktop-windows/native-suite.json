@@ -61,14 +61,6 @@
     ]
   },
   {
-    "name": "com.mindtravel.reduction.checks.desktopwindows.integration.workflow.TaskHarnessSwitchTest",
-    "owner": ":dev:checks:integration:desktop-windows",
-    "tests": 1,
-    "methods": [
-      "realDesktopSelectionIsExclusiveAndLegacyStartupErrorNeverStartsSuperAgent"
-    ]
-  },
-  {
     "name": "com.mindtravel.reduction.platform.windows.host.WindowsPlatformDiscoveryTest",
     "owner": ":platform:windows",
     "tests": 1,
@@ -92,19 +84,6 @@
       "closedHostCannotReopenAWorkspace",
       "headlessRecoveryRunsOnceEvenAfterPagePaint",
       "startupReportsRecoveryFailureWithoutRestartingOnPagePaint"
-    ]
-  },
-  {
-    "name": "com.mindtravel.reduction.checks.desktopwindows.host.tools.WorkspaceToolAccessTest",
-    "owner": ":dev:checks:integration:desktop-windows",
-    "tests": 6,
-    "methods": [
-      "aVoiceCredentialAloneNeverAuthorizesStaffSearch",
-      "chiefCannotExecuteStaffCalculatorThroughTheSharedOfficeCatalog",
-      "chiefCannotExecuteStaffSearchThroughTheSharedOfficeCatalog",
-      "disabledSearchRejectsARealNodeCallBeforeTheSearchPort",
-      "staffCalculatorReallyExecutesAndReturnsItsDurableReceipt",
-      "workspaceDeniedSearchRejectsARealNodeCallBeforeTheSearchPort"
     ]
   }
 ]

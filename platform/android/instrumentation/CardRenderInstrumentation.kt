@@ -24,7 +24,6 @@ import kotlin.math.abs
 class CardRenderInstrumentation : Instrumentation() {
     private var deviceTest = false
     private var audioTest = false
-    private var ledgerTest = false
     private var typedSqliteTest = false
     private var typedSqliteReceipt = ""
     private var settingsMigrationTest = false
@@ -45,7 +44,6 @@ class CardRenderInstrumentation : Instrumentation() {
         super.onCreate(arguments)
         deviceTest = arguments?.getString("case") == "capability-devices"
         audioTest = arguments?.getString("case") == "warm-audio"
-        ledgerTest = arguments?.getString("case") == "ledger-store"
         typedSqliteTest = arguments?.getString("case") == "typed-sqlite"
         settingsMigrationTest = arguments?.getString("case") == "settings-migration"
         relayTest = arguments?.getString("case") == "paired-directory"
@@ -89,10 +87,6 @@ class CardRenderInstrumentation : Instrumentation() {
             }
             if (dockTest) {
                 dockReceipt = verifyPetDock(this)
-                return@runCatching
-            }
-            if (ledgerTest) {
-                verifyAndroidLedger(targetContext)
                 return@runCatching
             }
             if (settingsMigrationTest) {
@@ -194,7 +188,6 @@ class CardRenderInstrumentation : Instrumentation() {
                 exportCommitTest -> exportCommitReceipt
                 relayTest -> relayReceipt
                 dockTest -> "Pet docking verified · $dockReceipt"
-                ledgerTest -> "Android SQLite migration, large evidence, replay and approval verified"
                 settingsMigrationTest -> settingsMigrationReceipt
                 deviceTest -> "Android microphone/reminder registration, switching, persistence and projected system clipboard verified"
                 audioTest -> "one recorder, wake to turn verified"

@@ -89,13 +89,13 @@ ROOT_FILES = {
     "device/android/build.gradle.kts", "device/android/lint-baseline.xml", "device/windows/build.gradle.kts", "device/windows/chief/build.gradle.kts",
     "dev/checks/package.json", "dev/checks/package-lock.json",
 }
-APP_MODULE_DIRS = ("app/assembly/", "app/desktop-host/", "app/superagent/")
+APP_MODULE_DIRS = ("app/assembly/", "app/desktop-host/")
 SOURCE_DIRS = APP_MODULE_DIRS + (
-    "device/android/src/", "buildSrc/src/", "gradle/wrapper/", "config/", "plugin/core/src/",
-    "shared/web/", "shared/card/libs/", "device/windows/src/", "device/windows/chief/src/",
+    "device/android/src/", "config/", "plugin/core/src/",
+    "shared/web/", "device/windows/src/",
     "device/windows/card/", "device/windows/public-sync/", "plugin/prompt/", "plugin/skill/",
     "plugin/harness/", "plugin/tool/", "dev/checks/", "dev/fixtures/", "dev/build/", "dev/release/", "tests/",
-    "dev/maintenance/",
+    "dev/maintenance/", "dev/device/", "dev/workflow/",
     "platform/android/", "platform/windows/", "platform/wsl/", "platform/desktop-common/", "platform/apple/",
     "runtime/", "data/", "logging/", "plugin/standard/", "plugin/model/", "plugin/device/", "plugin/skin/",
 )

@@ -16,7 +16,7 @@ import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
 import com.mindtravel.reduction.plugin.harness.shared.QuestionStore
-import com.mindtravel.reduction.plugin.harness.legacy.node.tasks.WorkOrders
+import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
@@ -213,11 +213,11 @@ class ConversationHistoryTest {
         for (handledBeforeRestart in listOf(false, true)) {
             val dir = temp.newFolder()
             val ordersFile = File(dir, "orders.sqlite3")
-            val orders = com.mindtravel.reduction.app.desktophost.host.WorkOrders(ordersFile)
+            val orders = QuestionStore(JdbcLedger(ordersFile))
             val grant = QuestionStore.AnswerBinding("study", "original-scope", "phone/original-grant")
             val delivery = QuestionStore.AnswerDelivery("interrupted-answer", grant, handoff, answer)
             val receipt = JSONArray(listOf(grant.project, "order", "input", answer)).toString()
-            orders.markAnswered(delivery.version, receipt, "选哪份？", "选哪份？", delivery)
+            orders.recordAnswer(delivery.version, receipt, "选哪份？", "选哪份？", delivery)
             val deliveryId = "answer-${delivery.version}"
             val session = java.util.UUID.nameUUIDFromBytes(deliveryId.toByteArray(Charsets.UTF_8)).toString()
             val cardId = CardRepository(testLibrary(dir), File(dir, ".cards-render")).create("重投原件", "READ_ONCE").value
@@ -243,7 +243,7 @@ class ConversationHistoryTest {
             assertTrue(first.submit(delivery.message, delivery.note, emptyList(), trace = session, deliveryId = deliveryId, privateRouting = true))
             assertEquals(session, finished.poll(5, TimeUnit.SECONDS))
             // No finishDelivery: the process loses the acknowledgement after durable reception.
-            val reopenedOrders = com.mindtravel.reduction.app.desktophost.host.WorkOrders(ordersFile)
+            val reopenedOrders = QuestionStore(JdbcLedger(ordersFile))
             val pending = reopenedOrders.pendingDeliveries().single()
             assertEquals(delivery, pending)
             assertEquals(receipt, reopenedOrders.answer(pending.version))
@@ -265,7 +265,7 @@ class ConversationHistoryTest {
             assertEquals(listOf(deliveryId), users.map { it.getString("id") })
             assertEquals(answer, users.single().getString("content"))
             assertEquals(1, testLibrary(dir).messages().count { it.id.value == deliveryId })
-            val finalOrders = com.mindtravel.reduction.app.desktophost.host.WorkOrders(ordersFile)
+            val finalOrders = QuestionStore(JdbcLedger(ordersFile))
             assertTrue(finalOrders.pendingDeliveries().isEmpty())
             assertEquals(grant, finalOrders.answerBinding(delivery.version))
         }
@@ -278,7 +278,7 @@ class ConversationHistoryTest {
         val grant = QuestionStore.AnswerBinding("study", "original-scope", "phone/original-grant")
         val delivery = QuestionStore.AnswerDelivery("rejected-answer", grant, handoff, answer)
         val receipt = JSONArray(listOf(grant.project, "order", "input", answer)).toString()
-        com.mindtravel.reduction.app.desktophost.host.WorkOrders(ordersFile).markAnswered(delivery.version, receipt, "选哪份？", "选哪份？", delivery)
+        QuestionStore(JdbcLedger(ordersFile)).recordAnswer(delivery.version, receipt, "选哪份？", "选哪份？", delivery)
         val deliveryId = "answer-${delivery.version}"
         val requests = LinkedBlockingQueue<String>()
         val first = open(dir) { request, callbacks ->
@@ -290,12 +290,12 @@ class ConversationHistoryTest {
                 deliveryId = deliveryId, privateRouting = true))
             assertTrue(requests.isEmpty())
             assertTrue(testLibrary(dir).messages().isEmpty())
-            val rejectedOrders = com.mindtravel.reduction.app.desktophost.host.WorkOrders(ordersFile)
+            val rejectedOrders = QuestionStore(JdbcLedger(ordersFile))
             assertEquals(listOf(delivery), rejectedOrders.pendingDeliveries())
             assertEquals(receipt, rejectedOrders.answer(delivery.version))
             assertEquals(grant, rejectedOrders.answerBinding(delivery.version))
         }
-        val reopenedOrders = com.mindtravel.reduction.app.desktophost.host.WorkOrders(ordersFile)
+        val reopenedOrders = QuestionStore(JdbcLedger(ordersFile))
         val pending = reopenedOrders.pendingDeliveries().single()
         val recovered = open(dir) { request, callbacks ->
             callbacks.onInitialInputAccepted()
@@ -306,7 +306,7 @@ class ConversationHistoryTest {
             deliveryId = "answer-${pending.version}", privateRouting = true))
         assertEquals("original-session", requests.poll(5, TimeUnit.SECONDS))
         reopenedOrders.finishDelivery(pending.version)
-        assertTrue(com.mindtravel.reduction.app.desktophost.host.WorkOrders(ordersFile).pendingDeliveries().isEmpty())
+        assertTrue(QuestionStore(JdbcLedger(ordersFile)).pendingDeliveries().isEmpty())
         val saved = JSONArray(open(dir).historyJson())
         val users = (0 until saved.length()).map(saved::getJSONObject).filter { it.getString("role") == "user" }
         assertEquals(listOf(deliveryId), users.map { it.getString("id") })

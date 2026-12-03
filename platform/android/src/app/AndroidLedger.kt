@@ -4,14 +4,6 @@ import android.database.sqlite.SQLiteDatabase
 import com.mindtravel.reduction.runtime.api.storage.LedgerConnection
 import com.mindtravel.reduction.runtime.api.storage.LedgerSql
 import java.io.File
-import com.mindtravel.reduction.data.storage.RunLedgerDatabase
-import com.mindtravel.reduction.plugin.harness.legacy.core.AgentRuns
-
-internal fun openAndroidAgentLedger(directory: File): AgentRuns {
-    val database = File(directory, "harness.sqlite3")
-    check(database.isFile || !File(directory, "agent-runs.json").exists()) { "旧任务账本须先离线转换；原件未修改" }
-    return AgentRuns(RunLedgerDatabase(AndroidLedger(database)), File(directory, "agent-runs.json.events"))
-}
 
 internal class AndroidLedger(private val file: File) : LedgerConnection {
     override fun <T> transaction(work: (LedgerSql) -> T): T {

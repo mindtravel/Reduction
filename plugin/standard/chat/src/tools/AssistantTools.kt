@@ -10,32 +10,32 @@ import java.net.URLEncoder
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** The assistant speaks to a Chief. The host owns the dispatch and report protocols. */
+/** Model-visible workspace request tools. The host adapter owns dispatch and report protocols. */
 class AssistantTools(
-    private val chief: ChatTool,
+    private val workspaceTool: ChatTool,
     private val readNamedCard: (String) -> String?,
     private val mayReadCard: (String) -> Boolean,
     private val replyOrder: Pair<String, String>? = null
 ) {
-    private val projectParameter = chief.spec.parameters.first { it.name == "project" }
-    private val projects = projectParameter.choices
+    private val workspaceParameter = workspaceTool.spec.parameters.first { it.name == "project" }
+    private val workspaces = workspaceParameter.choices
     private val delivered = linkedMapOf<String,String>()
     private val referenced = linkedMapOf<String,String>()
-    private val reports = chief.spec.parameters.any { it.name == "reportPage" }
+    private val reports = workspaceTool.spec.parameters.any { it.name == "reportPage" }
 
     companion object {
         val names = com.mindtravel.reduction.runtime.loading.tool.ConversationToolProtocol.names
     }
 
-    private val transferParameter = if (projects.size > 1 && chief.spec.parameters.any { it.name == "sourceReports" })
-        arrayOf(ToolParam("use_reply", "用另一工作区已交付的汇报制卡时填写其回复引用；chief 必须选择具备目标卡交付权限的接收工作区，并遵守其精确卡名、动作和卡库范围。同工作区接续请把回复引用填入 chief，省略 use_reply。", required = false))
+    private val transferParameter = if (workspaces.size > 1 && workspaceTool.spec.parameters.any { it.name == "sourceReports" })
+        arrayOf(ToolParam("use_reply", "用另一工作区已交付的汇报制卡时填写其回复引用；workspace 必须选择具备目标卡交付权限的接收工作区，并遵守其精确卡名、动作和卡库范围。同工作区接续请把回复引用填入 workspace，省略 use_reply。", required = false))
         else emptyArray()
 
     fun tools(includeCardRead: Boolean = true): List<ChatTool> = listOf(
-        function("send_request", "向 Chief 转达需求或反馈", ToolParam("chief", "工作区（${projects.joinToString("、")}）；接续反馈可用回复引用。\n${projectParameter.description}"),
-            ToolParam("message", "需求、限制或反馈"), *transferParameter) { args ->
-            val address = args.getString("chief")
-            val parent = if (address in projects) null else parseRef(address)
+        function("send_request", "向工作区发送请求", ToolParam("workspace", "工作区（${workspaces.joinToString("、")}）；接续反馈可用回复引用。\n${workspaceParameter.description}"),
+            ToolParam("message", "目标、限制和交付要求"), *transferParameter) { args ->
+            val address = args.getString("workspace")
+            val parent = if (address in workspaces) null else parseRef(address)
             val project = parent?.get(0) ?: address
             val message = args.getString("message").trim()
             require(message.isNotEmpty())
@@ -53,8 +53,8 @@ class AssistantTools(
                 val (source, ticket, version) = parseRef(args.getString("use_reply"))
                 require(ticket.isNotEmpty()) { "请选择已交付汇报的回复引用" }
                 require(source != project) {
-                    "use_reply 只能引用另一工作区的已交付汇报。同工作区接续请把该回复引用填入 chief，并省略 use_reply；" +
-                        "跨工作区制卡请把 chief 设为具备目标卡交付权限的接收工作区，use_reply 保留来源回复引用。\n${projectParameter.description}"
+                    "use_reply 只能引用另一工作区的已交付汇报。同工作区接续请把该回复引用填入 workspace，并省略 use_reply；" +
+                        "跨工作区制卡请把 workspace 设为具备目标卡交付权限的接收工作区，use_reply 保留来源回复引用。\n${workspaceParameter.description}"
                 }
                 val revision = version.ifEmpty {
                     query(JSONObject().put("project",source).put("ticket",ticket).put("reportPage",0)).getString("revision")
@@ -62,20 +62,20 @@ class AssistantTools(
                 request.put("sourceReports", JSONArray().put(JSONObject()
                     .put("project",source).put("ticket",ticket).put("revision",revision)))
             }
-            val response = chief.executeWithOutcome(request.toString())
+            val response = workspaceTool.executeWithOutcome(request.toString())
             if (response.status == ToolExecution.Status.FAILED) response else {
                 val result = JSONObject(response.text)
                 response.copy(text = receipt(project, result).toString())
             }
         },
-        function("read_result", "查看 Chief 的回复", ToolParam("reply_ref", "工作区名或上次返回的回复引用")) { args ->
+        function("read_result", "读取工作区已提交的结果", ToolParam("reply_ref", "工作区名或上次返回的回复引用")) { args ->
             ToolExecution(readResult(args.getString("reply_ref")).toString())
         },
-        function("read_card", "阅读用户点名或 Chief 交付的卡片", ToolParam("card_ref", "卡名或卡片链接")) { args ->
-            (chief as? ScopedAssistantTool)?.checkAccess()
+        function("read_card", "读取用户点名或工作区交付的卡片", ToolParam("card_ref", "卡名或卡片链接")) { args ->
+            (workspaceTool as? ScopedAssistantTool)?.checkAccess()
             val ref = args.getString("card_ref")
             val name = if (ref.startsWith("#card=")) URLDecoder.decode(ref.removePrefix("#card="), "UTF-8") else ref
-            require(name.isNotBlank() && (delivered.keys.any { URLDecoder.decode(it.removePrefix("#card="),"UTF-8") == name } || mayReadCard(name))) { "请指定用户点名或 Chief 已交付的卡片" }
+            require(name.isNotBlank() && (delivered.keys.any { URLDecoder.decode(it.removePrefix("#card="),"UTF-8") == name } || mayReadCard(name))) { "请指定用户点名或工作区已交付的卡片" }
             ToolExecution(readNamedCard(name) ?: error("找不到这张卡片"))
         }
     ).filter { includeCardRead || it.spec.name != "read_card" }
@@ -141,19 +141,19 @@ class AssistantTools(
     }
 
     private fun query(args: JSONObject): JSONObject {
-        val result = chief.executeWithOutcome(args.toString())
+        val result = workspaceTool.executeWithOutcome(args.toString())
         check(result.status == ToolExecution.Status.SUCCEEDED) { result.text }
         return JSONObject(result.text)
     }
 
     private fun parseRef(reference: String): List<String> {
         val parts = reference.split('/').map { URLDecoder.decode(it, "UTF-8") }
-        require(parts.size == 4 && parts[0] in projects) { "请选择有效的回复引用" }
+        require(parts.size == 4 && parts[0] in workspaces) { "请选择有效的回复引用" }
         return parts
     }
 
     private fun readResult(reference: String): JSONObject {
-        val (project, ticket, version, index) = if (reference in projects) listOf(reference, "", "", "0") else parseRef(reference)
+        val (project, ticket, version, index) = if (reference in workspaces) listOf(reference, "", "", "0") else parseRef(reference)
         val page = index.toInt()
         require(page >= 0)
         val args = JSONObject().put("project", project)

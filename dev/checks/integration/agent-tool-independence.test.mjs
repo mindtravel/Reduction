@@ -5,7 +5,7 @@ import test from 'node:test';
 import {repositoryRoot} from '../support/repository.cjs';
 import {dependencyViolations, implementationSide, readProductionSources, sourceViolations} from './agent-tool-independence.mjs';
 
-const agent = ':plugin:harness:legacy:core', tool = ':plugin:tool:search';
+const agent = ':plugin:harness:opencode', tool = ':plugin:tool:search';
 const contract = ':runtime:tool', host = ':app:desktop-host';
 const sample = (owner, edges) => [{owner, configuration: 'runtimeClasspath', edges}];
 

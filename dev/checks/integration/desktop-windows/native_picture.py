@@ -8,7 +8,6 @@ import shutil
 import struct
 import subprocess
 import tempfile
-import zipfile
 import zlib
 
 
@@ -23,17 +22,15 @@ def quadrant_png():
             + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
+ROOT = Path(__file__).resolve().parents[4]
+
+
 def picture_status(stage, classpath, sources, child):
+    # The Chief launcher is retired, so its status reader is no longer packaged into any distribution JAR.
     resource = "harness/run-agent.sh"
-    expected = sources["plugin/harness/legacy/node/resources/" + resource]
-    scripts = []
-    for row in classpath:
-        if row["distribution"]:
-            with zipfile.ZipFile(child(stage, row["path"])) as jar:
-                if resource in jar.namelist():
-                    scripts.append(jar.read(resource))
-    if len(scripts) != 1 or hashlib.sha256(scripts[0]).hexdigest() != expected:
-        raise ValueError("Expected the same single packaged Staff status reader as the source manifest")
+    source = ROOT / "archive/plugin/harness/legacy/node/resources" / resource
+    scripts = [source.read_bytes()]
+    expected = hashlib.sha256(scripts[0]).hexdigest()
     image = quadrant_png()
     with tempfile.TemporaryDirectory(prefix="receipt-") as temp:
         home = Path(temp).resolve()

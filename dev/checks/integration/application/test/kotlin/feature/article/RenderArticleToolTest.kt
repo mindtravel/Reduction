@@ -5,10 +5,12 @@ import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
 import com.mindtravel.reduction.plugin.tool.article.RenderArticleTool
 
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
-import com.mindtravel.reduction.plugin.harness.legacy.core.SshStaffExecutor
 import com.mindtravel.reduction.runtime.api.pc.PcGateway
 import com.mindtravel.reduction.runtime.api.pc.PcInfo
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
+import com.mindtravel.reduction.runtime.api.services.ArticleRenderOutput
+import com.mindtravel.reduction.runtime.api.services.ArticleRenderer
+import com.mindtravel.reduction.runtime.api.workflow.StaffExecutionReceipt
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -97,11 +99,25 @@ class RenderArticleToolTest {
         override fun close() = Unit
     }
 
+    /** The same shell round trip the desktop uses: one base64 script, the page on stdin, receipts on stdout. */
+    private class PcRenderer(private val gateway: PcGateway, private val profile: PcProfile) : ArticleRenderer {
+        override val isConfigured get() = profile.host.isNotBlank() && profile.user.isNotBlank()
+
+        override fun render(script: String, filename: String, page: ByteArray): ArticleRenderOutput {
+            val encoded = Base64.getEncoder().encodeToString(script.toByteArray(Charsets.UTF_8))
+            val quoted = "'" + filename.replace("'", "'\\''") + "'"
+            val command = "f=\$(mktemp) && echo $encoded | base64 -d > \"\$f\" && sh \"\$f\" " +
+                quoted + "; s=\$?; rm -f \"\$f\"; exit \$s"
+            val output = gateway.send(profile, command, page)
+            return ArticleRenderOutput(output, StaffExecutionReceipt.parse("STATE done 0\n$output").images)
+        }
+    }
+
     private fun renderScript() = requireNotNull(javaClass.getResourceAsStream("/harness/render-article.sh"))
         .bufferedReader().use { it.readText() }
 
     private fun tool(computer: Computer) = RenderArticleTool(
-        cards, builder, SshStaffExecutor(computer, PcProfile("h", 22, "u")) { "" }
+        cards, builder, PcRenderer(computer, PcProfile("h", 22, "u"))
     ) { renderScript() }
 
     private fun call(tool: RenderArticleTool, vararg pairs: Pair<String, String>) = tool.execute(JSONObject(pairs.toMap()).toString())
@@ -131,7 +147,7 @@ class RenderArticleToolTest {
             PublicCardPrivacy.builtIn(readAsset) { selected })
         val computer = Computer("unreachable")
         cards.save("稿子", "<p>公开</p><card-private>仅作者可见</card-private>")
-        val render = RenderArticleTool(cards, article, SshStaffExecutor(computer, PcProfile("h", 22, "u")) { "" }) {
+        val render = RenderArticleTool(cards, article, PcRenderer(computer, PcProfile("h", 22, "u"))) {
             selected = "block-private"
             renderScript()
         }

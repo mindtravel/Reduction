@@ -89,7 +89,7 @@ class WorkspacePermissionRoutingTest {
     }
 
     private fun describedGrants(parameters: JSONObject): JSONObject =
-        JSONObject(parameters.getJSONObject("chief").getString("description").substringAfterLast('\n'))
+        JSONObject(parameters.getJSONObject("workspace").getString("description").substringAfterLast('\n'))
 
     @Test fun actualModelRequestContainsWorkspaceActionsExactNamesAndLibraryScope() {
         configure()
@@ -100,7 +100,7 @@ class WorkspacePermissionRoutingTest {
             override fun execute(argumentsJson: String) = tool.execute(argumentsJson)
         }
         val parameters = modelParameters(remote)
-        val description = parameters.getJSONObject("chief").getString("description")
+        val description = parameters.getJSONObject("workspace").getString("description")
         assertTrue(description.contains(tool.spec.parameters.single { it.name == "project" }.description))
         assertTrue(description.contains("完整卡名精确匹配"))
         assertTrue(parameters.getJSONObject("use_reply").getString("description").contains("具备目标卡交付权限"))
@@ -117,7 +117,7 @@ class WorkspacePermissionRoutingTest {
         assertEquals("workspace", grants.getJSONObject("未授权").getString("library"))
 
         ToolRegistry(AssistantTools(remote, { null }, { false }).tools()).execute("send_request",
-            """{"chief":"personal","message":"根据汇报制卡","use_reply":"实验室/source/pinned/0"}""")
+            """{"workspace":"personal","message":"根据汇报制卡","use_reply":"实验室/source/pinned/0"}""")
         val sent = submissions.single()
         assertEquals("personal", sent.getString("project"))
         val source = sent.getJSONArray("sourceReports").getJSONObject(0)

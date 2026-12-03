@@ -111,7 +111,7 @@ def version_properties(snapshot):
 def build_environment(work, internal):
     # The Linux workspace supervisor starts a resource-limited scope on the current user bus.
     keys = ("PATH", "HOME", "LANG", "LC_ALL", "JAVA_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT", "GRADLE_USER_HOME",
-            "TMPDIR", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "WSL_INTEROP", "WSL_DISTRO_NAME", "SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+            "PYTHON", "NODE", "TMPDIR", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "WSL_INTEROP", "WSL_DISTRO_NAME", "SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
             "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
     env = {k: os.environ[k] for k in keys if k in os.environ}
     env.update(REDUCTION_DATA_DIR=str(work / "data"), REDUCTION_CONFIG_DIR=str(work / "config"),

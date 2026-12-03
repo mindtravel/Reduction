@@ -21,12 +21,11 @@ val productionModules = listOf(
     ":plugin:standard:cards:format", ":plugin:standard:cards", ":plugin:standard:chat",
     ":plugin:standard:tasks", ":plugin:standard:voice", ":plugin:standard:settings",
     ":plugin:model:support", ":plugin:model:deepseek", ":plugin:model:chatgpt", ":plugin:model:chatgpt-dot", ":plugin:tool:calculator", ":plugin:tool:search", ":plugin:tool:article",
-    ":plugin:harness:legacy:node", ":plugin:skill"
+    ":plugin:harness:shared", ":plugin:skill"
 )
 dependencies {
     testImplementation(project(":logging:runtime-adapter"))
     productionModules.forEach { testImplementation(project(it)) }
-    testImplementation(project(":plugin:harness:legacy:core"))
     testImplementation(project(":app:desktop-host"))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

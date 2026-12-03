@@ -16,7 +16,6 @@ import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceTools
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardTool
 
 import com.mindtravel.reduction.plugin.tool.search.research.WorkspaceResearchTools
-import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefNetworkRetry
 
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
@@ -58,7 +57,7 @@ internal fun verifyPdfReading(root:File) {
     var enabled = true
     val research = WorkspaceTools("fixture") {}
     val researchTools = WorkspaceResearchTools({ ticket }, { save -> save(ticket); ticket }, cache, signal,
-        ChiefNetworkRetry(signal,{},{}), { "" }, { error("unexpected query") })
+        object : com.mindtravel.reduction.runtime.api.ToolOperationRetry { override fun <T> run(operation: () -> T): T = operation() }, { "" }, { error("unexpected query") })
     researchTools.register(research,{ enabled },{ false })
     val directory = WorkspaceSourcePages(temp, { it.canonicalFile }, {})
     research.register(WorkspaceReadTool({ ref, offset -> directory.page(ref, offset) },

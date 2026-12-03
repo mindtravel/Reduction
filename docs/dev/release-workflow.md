@@ -20,7 +20,7 @@ flowchart LR
 
 1. 在发布机 WSL 的仓库根目录执行。先读 `git status --short`，核对当前改动都属于本次发布；保留他人的在途修改。根 README 若需同步，按仓库协作约定核对上游，不改写用户定稿。
 2. 查看 `release.sh status`。成功记录来自本机回执；有未完成的内部冻结时，`internalPending` 列出候选、工作树、分支、阶段、原始与本次 PID、工作进程是否仍在运行、日志及本次回执路径。公网发布须另行回读。已有本次构建进程时继续观察原进程，不并行重开同一阶段。
-3. 执行 `release.sh doctor` 核对本机工具和 beta 下载入口。环境来自 `dev/local/local.env`，不要将密钥、令牌或整份环境打印到日志。
+3. 执行 `release.sh doctor` 核对本机工具和 beta 下载入口。环境来自 `dev/local/local.env` 和仓库固定工具链（`.venv`、`.tools/node`、JDK 17、Gradle 8.9、Android 35）；`doctor` 会运行 `dev/build/check-toolchain.sh`。不要把密钥、令牌或整份环境打印到日志。
 4. 从本次成功内部构建的结果取得完整 `candidate` 摘要，记录候选、源码身份和证据位置。后面的 `prepare` 和 `promote` 都显式传入这个摘要，不依赖可能变化的 `latest`。
 
 内部进程在冻结检查点落盘后异常中断，从相同工作树和分支再次执行内部构建会重新验算候选清单与归档，并从该冻结件重新执行构建。后续工作树改动留给下一候选。正常门禁失败仍按失败回执和退避规则处理。每次尝试的阶段、进程和 Gradle 日志保存在私有状态目录的 `internal/build-runs/<摘要>/<尝试>/`，成功候选的 `buildRun` 指向对应回执。未经观察的中断退出码保存为 `null`。

@@ -21,7 +21,7 @@ class SuperAgentAssistantBoundaryTest {
         val fixture = Fixture()
         val result = fixture.registry.executeWithOutcome(
             "send_request",
-            JSONObject().put("chief", PROJECT).put("message", "Compare the two papers").toString()
+            JSONObject().put("workspace", PROJECT).put("message", "Compare the two papers").toString()
         )
 
         assertEquals(ToolExecution.Status.SUCCEEDED, result.status)
@@ -35,7 +35,7 @@ class SuperAgentAssistantBoundaryTest {
         val fixture = Fixture()
         val result = fixture.registry.executeWithOutcome(
             "send_request",
-            JSONObject().put("chief", PROJECT).put("message", "Compare the two papers")
+            JSONObject().put("workspace", PROJECT).put("message", "Compare the two papers")
                 .put("originMessageId", "forged-origin").toString()
         )
 
@@ -50,7 +50,7 @@ class SuperAgentAssistantBoundaryTest {
         val fixture = Fixture()
         val result = fixture.registry.executeWithOutcome(
             "send_request",
-            JSONObject().put("chief", PROJECT).put("message", "Compare the two papers")
+            JSONObject().put("workspace", PROJECT).put("message", "Compare the two papers")
                 .put("actor", "human").toString()
         )
 

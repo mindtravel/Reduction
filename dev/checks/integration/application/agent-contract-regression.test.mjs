@@ -16,23 +16,11 @@ const contracts = {
   'streamed Markdown preserves whitespace in the visible reply and reopened history': [
     'com.mindtravel.reduction.checks.application.feature.chat.ui.ConversationHistoryTest.streamedMarkdownPreservesWhitespaceThroughCompletionAndHistoryRestart',
   ],
-  'the ledger preserves unresolved originals and delivery evidence under retention pressure': [
-    'AcceptanceQueueTest.failedOriginalSurvivesHistoryPressure',
-  ],
-  'activity groups attempts and reads full reports only when requested': [
-    'AgentActivityTest.taskPanelGroupsRetriesWithoutMergingIndependentTasksOfTheSameName',
-    'AgentActivityTest.ledgerListsOldRunsAndReadsOnlyRequestedReceiptInFull',
-  ],
-  'the monitor records terminal receipts and attachments once': [
-    'AgentRunMonitorTest.monitorsExistingRunAndPersistsOneTerminalDelivery',
-  ],
   'execution event decoding and chat replay preserve evidence': [
-    'AgentEventJournalTest.incompleteFrameIsDeferredAndUnnumberedOrInconsistentEventsAreRejected',
     'com.mindtravel.reduction.runtime.chat.TurnReplayTest.recordsDispatchedInputAndIndexesTaskWithoutCredentials',
   ],
 };
 const testOwners = {
-  [pkg + '.AgentEventJournalTest']: ':plugin:harness:legacy:node',
   'com.mindtravel.reduction.runtime.chat.TurnReplayTest': ':app:assembly',
 };
 

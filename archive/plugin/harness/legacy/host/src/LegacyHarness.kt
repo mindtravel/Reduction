@@ -60,7 +60,7 @@ class LegacyHarness(
     init { chief.onNotificationReady = ::wake }
 
     private fun checkOpen() {
-        check(!closing) { "旧版 Chief 已停止接收请求" }
+        check(!closing) { "工作区已停止接收请求" }
         backgroundFailure?.let { throw it }
     }
 
@@ -120,12 +120,12 @@ class LegacyHarness(
             }
         }
         val query = object : ChatTool {
-            override val spec = ToolSpec("read_result", "Read a submitted legacy task or look up committed workspace records.",
+            override val spec = ToolSpec("read_result", "Read a workspace's committed records or follow a previously returned result.",
                 listOf(ToolParam("project", "Authorized workspace", choices = scopes.keys.toList()),
                     ToolParam("query", "Task ID or workspace search", required = false),
-                    ToolParam("reference", "Reference from a prior workspace receipt", required = false, jsonType = JsonType.Object,
-                        fields = listOf(ToolParam("harnessId", "Owning harness"), ToolParam("workspaceId", "Owning workspace"),
-                            ToolParam("workspaceIdentity", "Stable workspace identity"), ToolParam("resource", "Owned record")))))
+                    ToolParam("reference", "Copy a previously returned request or result reference.", required = false, jsonType = JsonType.Object,
+                        fields = listOf(ToolParam("harnessId", "Source identity"), ToolParam("workspaceId", "Workspace name"),
+                            ToolParam("workspaceIdentity", "Stable workspace identity"), ToolParam("resource", "Workspace record")))))
             override fun execute(argumentsJson: String): String {
                 val args = JSONObject(argumentsJson)
                 require(args.keySet().all { it in setOf("project", "query", "reference") })
@@ -165,7 +165,7 @@ class LegacyHarness(
         return if (authority == null) perform() else authority.withCurrent(::perform)
     }
     override fun panel(request: WorkspacePanelRequest, authority: WorkspaceAuthorization?): JSONObject =
-        error("旧版 Chief 使用工作区任务页")
+        error("该工作区使用任务页")
     override fun openFolder(project: String) = use { chief.openFolder(project) }
     override fun paperOriginal(project: String, id: String, sha256: String) =
         use { chief.paperOriginal(project, id, sha256) }

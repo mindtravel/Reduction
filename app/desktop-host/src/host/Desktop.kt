@@ -27,7 +27,6 @@ import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.desktopPublicPrivacy
 
-import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceCardTools
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
 
@@ -41,17 +40,10 @@ import com.mindtravel.reduction.plugin.standard.cards.history.CardVersionStore
 
 import com.mindtravel.reduction.plugin.harness.superagent.desktop.SuperAgentConversationDelivery
 
-import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefNotificationTarget
-import com.mindtravel.reduction.plugin.harness.legacy.host.workspace.PersonalMaterials
-import com.mindtravel.reduction.plugin.harness.legacy.host.staff.StaffDirectory
-
-import com.mindtravel.reduction.plugin.harness.legacy.host.LegacyHarness
 import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
 
 import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
 import com.mindtravel.reduction.runtime.api.workflow.TaskHarnessOwner
-import com.mindtravel.reduction.runtime.api.workflow.TaskHarnessRegistry
-import com.mindtravel.reduction.runtime.api.workflow.TaskHarnessProvider
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import com.mindtravel.reduction.logging.diagnostics.Logs
@@ -69,7 +61,7 @@ import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
 import com.mindtravel.reduction.data.sync.SealedPersonalExchange
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptChiefNotification
-import com.mindtravel.reduction.plugin.harness.legacy.core.AgentActivity
+import com.mindtravel.reduction.app.desktophost.host.activity.AgentActivity
 import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.plugin.standard.voice.Cue
@@ -109,6 +101,9 @@ import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
 import com.mindtravel.reduction.runtime.model.openModelSession
 import java.util.concurrent.Semaphore
 
+/** The desktop has one workspace harness; the identifier stays stable for stored references. */
+private const val WORKSPACE_HARNESS = "superagent"
+
 class Desktop(private val data: File, val configDir: File, private val port: Int = DesktopDefaults.port) : ToolApprovalHost {
     private val company = DesktopRuntime.company
     private val accountHandler by lazy {
@@ -120,9 +115,8 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
     }
     private val workspaceStartup = WorkspaceStartup(::recoverWorkspaces) { Logs.add("工作区启动恢复失败：" + it.javaClass.simpleName) }
     private val personalWorkspace = DesktopPersonalWorkspace(data)
-    private fun usesSuperAgent() = (workspacesOwner.activeKind() ?: taskHarnessSettings.load()) == "superagent"
     private fun assistantAccess(snapshot: AppSettings, scope: (String) -> String) =
-        AssistantWorkspaceAccess.resolve(if (usesSuperAgent()) personalWorkspace.effectiveSettings(snapshot) else snapshot, scope)
+        AssistantWorkspaceAccess.resolve(personalWorkspace.effectiveSettings(snapshot), scope)
     internal fun serverReady() = workspaceStartup.serverReady()
     private fun recoverWorkspaces() = DesktopStartupTiming.measure("startWorkspaceNotifications") {
         val harness = workspaces
@@ -256,8 +250,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         sampleRate = SAMPLE_RATE,
         scope = scope
     )
-    private fun activity(limit: Int): String = workspacesOwner.currentOrNull()?.activity(limit)
-        ?: AgentActivity.json(emptyList(), finishedLimit = limit)
+    private fun activity(limit: Int): String = AgentActivity.json(limit)
     private val publicCardPrivacy = desktopPublicPrivacy(toolPlugins::publicCardPrivacy, toolPlugins.packages)
     /** Sets cards as articles: for the assistant's tool, and for the page's preview, which asks for the template in use. */
     private val articles = ArticleBuilder(
@@ -274,10 +267,6 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
     private val cardFiles = CardFiles(company, cards, File(data, "exports"), publicCardPrivacy)
     private val pdfTranslation = PdfTranslation(cardSessions, settings::load)
     private val historyRepository = HistoryRepository(personalStore, File(data, "chat_history.json.context"))
-    private val harnessRegistry = TaskHarnessRegistry(listOf(
-        TaskHarnessProvider("superagent", "SuperAgent", ::createSuperAgentHarness),
-        TaskHarnessProvider("legacy", "旧版 Chief", ::createLegacyHarness),
-    ))
     private fun workspaceSearchTool(signal: com.mindtravel.reduction.runtime.api.CancelSignal) =
         com.mindtravel.reduction.runtime.loading.tool.SearchToolService { query ->
             signal.ensureActive()
@@ -309,34 +298,13 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         }
     }
 
-    private val taskHarnessSettings = desktopTaskHarnessSettings(configDir)
-    private val workspacesOwner = TaskHarnessOwner<String, DesktopTaskHarness>(
+    private val workspacesOwner = TaskHarnessOwner<Unit, DesktopTaskHarness>(
         refresh = { harness -> DesktopStartupTiming.measure("refresh") { harness.refresh() } },
-        create = { id -> DesktopStartupTiming.measure("createSelectedHarness") { harnessRegistry.provider(id).create() } },
+        create = { DesktopStartupTiming.measure("createSelectedHarness") { createSuperAgentHarness() } },
     )
 
     private fun receiveTaskAnswer(message: String, note: String, deliveryId: String, session: String): Boolean =
         conversation.submit(message, note, emptyList(), trace = session, deliveryId = deliveryId, privateRouting = true)
-
-    private fun createLegacyHarness(): DesktopTaskHarness {
-        val activity = desktopLegacyActivity(data, ::resourceText)
-        val root = File(data, "workspace-chiefs")
-        val orders = WorkOrders(File(root, "work-orders.sqlite3"))
-        val materials = PersonalMaterials(File(root, "materials"), com.mindtravel.reduction.plugin.harness.shared.SelectedPersonalCards(personalStore),
-            personalLog, File(data, "turn-replay"), memos, cards::cardWriteScope)
-        val workspaceCards = WorkspaceCardTools(company, File(root, "card-libraries"), cardSources, publicCardPrivacy)
-        val chief = openChiefOffice(root, settings::load, workspaceGateway, orders, materials,
-            LegacyOrderEvidence(activity.agentRuns, activity.agentWorkflow, company), { _, signal, _ -> workspaceSearchBinding(signal) }, cardSources, toolPlugins, listOf(data, configDir),
-            { backend -> StaffDirectory(backend, activity.agentRuns, activity.agentWorkflow, orders) { settings.load().agentDirectories } },
-            { cfg, project, workspace, liveLibrary ->
-                if (liveLibrary) CardTool(cards, cardFiles, cfg, cardSources, libraryRoot = workspace)
-                else workspaceCards.forWorkspace(cfg, project, workspace)
-            },
-            platform = company, updateWorkspaceAccess = ::updateWorkspaceAccess, chatAttachments = WorkspaceChatAttachments(personalStore),
-        ) { integrationConfig.get(IntegrationConfig.ALPHAXIV_KEY) }
-        return LegacyHarness(settings::load, activity, orders, chief, personalStore, cards, cardFiles::pending,
-            { phoneAssistant.activeSource() }, ::receiveTaskAnswer, { origin -> legacySourceMessage(personalStore, origin) }) { conversation.acceptChiefNotification(it) }
-    }
 
     private fun createSuperAgentHarness(): DesktopTaskHarness =
         desktopSuperAgentHarness(
@@ -363,21 +331,15 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
                 },
                 tasksChanged = { page.onTasksChanged() })
         }
-    internal val workspaces: DesktopTaskHarness get() = workspacesOwner.currentOrNull() ?: workspacesOwner.start(taskHarnessSettings::load)
+    internal val workspaces: DesktopTaskHarness get() = workspacesOwner.currentOrNull() ?: workspacesOwner.start { }
 
     private fun taskHarnessSettings(args: JSONObject): JSONObject {
-        if (args.length() > 0) {
-            require(args.keySet() == setOf("kind"))
-            val kind = harnessRegistry.provider(args.getString("kind")).id
-            val harness = workspacesOwner.select(kind, restart = true) { taskHarnessSettings.save(kind) }
-            chat.cancelUnauthorized()
-            harness.deliverQueuedAnswers()
-            harness.wake()
-            page.onAgentActivity(activity(5))
+        require(args.isEmpty() || args.keySet() == setOf("kind") && args.getString("kind") == WORKSPACE_HARNESS) {
+            "The desktop has one workspace harness"
         }
-        return JSONObject().put("kind", harnessRegistry.provider(taskHarnessSettings.load()).id)
-            .put("providers", JSONArray(harnessRegistry.providers.map { JSONObject().put("id", it.id).put("label", it.label) }))
-            .put("active", workspacesOwner.activeKind() ?: JSONObject.NULL)
+        return JSONObject().put("kind", WORKSPACE_HARNESS)
+            .put("providers", JSONArray().put(JSONObject().put("id", WORKSPACE_HARNESS).put("label", "SuperAgent")))
+            .put("active", if (workspacesOwner.currentOrNull() == null) JSONObject.NULL else WORKSPACE_HARNESS)
     }
     internal fun closeWorkspaces() {
         workspaceStartup.close()
@@ -399,12 +361,9 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         queryDot = { body, signal, diagnostic -> sendToDot(body, signal, timeoutSeconds = 45, diagnostic = diagnostic) },
         streamDot = { body, signal, diagnostic, delta -> sendToDot(body, signal, onDelta = delta, diagnostic = diagnostic) },
         apiGateway = routingGateway, packages = toolPlugins.packages,
-        assistantTools = {
-            if (usesSuperAgent()) AssistantToolBinding(emptyList(), emptyList())
-            else assistantToolBinding(AssistantToolExposure.PAIRED_PHONE)
-        }, taskView = ::phoneTask,
+        assistantTools = { AssistantToolBinding(emptyList(), emptyList()) }, taskView = ::phoneTask,
         harnessActivation = { workspaces; workspacesOwner.activation() },
-        cardsThroughWorkspace = ::usesSuperAgent,
+        cardsThroughWorkspace = { true },
         workspaceAccess = { assistantAccess(it) { project -> workspaces.scope(project) } },
         taskControl = { action, args, authority ->
             if (action == "panel") workspaces.panel(WorkspacePanelRequest.parse(args), authority)
@@ -464,7 +423,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         return result
     }
     private val chat = ChatController(
-        useNativeWorkspaces = ::usesSuperAgent,
+        useNativeWorkspaces = { true },
         settingsRepository = settings,
         consultation = { _, project, question -> workspaces.read(project, question) },
         onChiefQuestion = { _, project, expectedScope, turn, prompt, request ->
@@ -480,13 +439,13 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
                 ?.let(harness::answerSource) ?: SuperAgentConversationDelivery.DESKTOP
             val native = harness.bindAssistant(origin, turn, access, source)
             com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities(
-                extensions = (if (usesSuperAgent()) emptyList() else assistantToolBinding(AssistantToolExposure.LOCAL).tools) +
-                    sideHarnesses.filter { toolPlugins.permits(it.id) }.flatMap { it.tools().map(toolPlugins::guard) },
+                extensions = sideHarnesses.filter { toolPlugins.permits(it.id) }
+                    .flatMap { it.tools().map(toolPlugins::guard) },
                 recordQuestion = { prompt, request ->
                     if (pendingQuestion == null) recordSpokenQuestion("", turn, prompt, emptyList(), request)
                 },
                 workspaceTools = native.tools, completeWorkspaceReply = native.completeReply,
-                cardsThroughWorkspace = usesSuperAgent()
+                cardsThroughWorkspace = true
             )
         },
         chatEngine = ChatSession(routingGateway),
@@ -504,7 +463,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         today = { LocalDate.now().toString() },
         place = "电脑",
         diagnosticUiSubscribed = page::hasSubscribers,
-        diagnosticNotificationSource = { ChiefNotificationTarget.DESKTOP },
+        diagnosticNotificationSource = { "desktop" },
         summarizeDelivery = { request, reply, diagnostic -> com.mindtravel.reduction.plugin.standard.chat.model.summarizeChiefReply(routingGateway, settings.load(), request, reply, diagnostic) },
         journal = personalLog,
         taskAnswerAuthorization = { version ->
@@ -779,7 +738,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             settings = settings, toolPlugins = toolPlugins, appearance = appearance,
             conversation = conversation, scope = scope, cardFiles = cardFiles,
             pdfTranslation = pdfTranslation, routingGateway = routingGateway, page = page,
-            cardSources = cardSources, activity = ::activity, activityDetail = { target -> workspaces.activityDetail(target) },
+            cardSources = cardSources, activity = ::activity, activityDetail = AgentActivity::detail,
             personalLog = personalLog, cards = cards, articles = articles, speech = speech,
             nativeAudio = { audio != null }, memos = memos, saveSettings = ::saveSettings,
             modelSettingsConflict = ::modelSettingsConflict, resourceText = ::resourceText

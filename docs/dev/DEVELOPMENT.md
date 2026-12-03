@@ -351,11 +351,13 @@ Linux/WSL 安装器从系统软件源取得音频工具，放在 `~/.local/lib/r
 
 ## 从源码构建
 
-需要 JDK 17、Android SDK（compileSdk 35、build-tools 35.0.0）。本机特有的东西写在`dev/local/local.env` 里（不入库），照 `dev/local/local.env.example` 填：
+需要 JDK 17、Python 3.12、Node 22 和 Android SDK（compileSdk 35、build-tools 35.0.0）。Python 和 Node 由仓库本地的 `.venv`、`.tools/node` 固定，不依赖系统 `python3` 或 `node`：
 
 ```bash
-cp dev/local/local.env.example dev/local/local.env     # 填 JAVA_HOME、ANDROID_HOME
-./dev/build/build-android.sh         # dist/Reduction-v<版本>.apk
+cp dev/local/local.env.example dev/local/local.env     # 只填 JAVA_HOME、ANDROID_HOME 和本机发布路径
+bash dev/build/bootstrap-dev.sh                       # 创建 .venv 和 .tools/node
+bash dev/build/check-toolchain.sh                     # 核对 JDK 17 / Python 3.12 / Node 22 / Android 35
+./dev/build/build-android.sh                          # dist/Reduction-v<版本>.apk
 ```
 
 本地语音用的运行库和模型不入库，clone 之后取一次：

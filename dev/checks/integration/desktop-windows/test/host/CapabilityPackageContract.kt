@@ -9,8 +9,6 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.desktopPub
 import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
 import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
-import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
-import com.mindtravel.reduction.plugin.harness.legacy.node.engine.PackagedNodeHarness
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -33,21 +31,7 @@ internal fun verifyCapabilityPackages(root: File) {
     check(packages.tools().isEmpty())
     packages.enable("ext-wrap",true)
     val live = packages.tools().single()
-    val calls = mutableListOf<String>()
-    val registry = ToolRegistry(listOf(live),observe={ name,raw,_,run -> calls += name; run(raw) })
-    val steps = JSONArray().put(JSONObject().put("tool","ext_wrap").put("arguments",JSONObject()
-        .put("text",JSONObject().put("input","assignment"))))
-    val harness = manifest("ext-node","harness",JSONObject().put("steps",steps).put("result","lastTool"))
-    packages.install(harness,false)
-    packages.enable("ext-node",true)
-    val runner = PackagedNodeHarness(packages,checkNotNull(packages.active("harness")))
-    val request = JSONObject().put("assignment","node")
-    check(runner.run(request,registry,{},{ error("model not requested") }).text == "[node]")
-    check(calls == listOf("ext_wrap"))
-    val denied = PackagedNodeHarness(packages,checkNotNull(packages.active("harness")))
-    check(denied.run(request,ToolRegistry(emptyList()),{},{ error("model not requested") }).stopReason == "failed")
-    packages.uninstall("ext-node")
-    check(runCatching { runner.run(request,registry,{},{ error("model not requested") }) }.isFailure)
+    check(live.execute("""{"text":"node"}""") == "[node]")
     val privacy = manifest("ext-privacy","privacy",JSONObject().put("redact",JSONArray().put("internal")))
     packages.install(privacy,false); packages.enable("ext-privacy",true)
     val projection=desktopPublicPrivacy({ packages.active("public-card")?.id },packages)

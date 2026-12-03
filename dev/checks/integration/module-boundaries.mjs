@@ -32,7 +32,7 @@ function forbiddenProject(from, to) {
   if (from.startsWith(':plugin:standard:')) return /^:(?:plugin:harness|app):/.test(to);
   if (from === ':plugin:harness:superagent:desktop' &&
       [':plugin:tool:workspace', ':plugin:standard:chat', ':plugin:model:support'].includes(to)) return true;
-  return to.startsWith(':plugin:harness:legacy:') && (from === ':plugin:harness:superagent:desktop' || from === ':app:workspace-tools');
+  return false;
 }
 export function forbiddenDependencyEdges(report) {
   const edges = [];

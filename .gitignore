@@ -1,4 +1,6 @@
 .gradle/
+.venv/
+.tools/
 build/
 !/dev/build/
 !/dev/checks/dev/build/

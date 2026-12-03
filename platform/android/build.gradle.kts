@@ -70,7 +70,6 @@ android {
     sourceSets.getByName("androidTest").java.setSrcDirs(listOf("instrumentation"))
     sourceSets.getByName("main").assets.setSrcDirs(listOf(
         file("resources/assets"),
-        rootProject.file("plugin/harness/legacy/node/resources"),
         rootProject.file("plugin/tool/article/resources"),
     ))
     sourceSets.getByName("main").res.srcDir(rootProject.file("plugin/standard/voice/resources/android"))
@@ -227,7 +226,6 @@ dependencies {
     runtimeOnly(project(":plugin:model:deepseek"))
     runtimeOnly(project(":plugin:model:chatgpt"))
     runtimeOnly(project(":plugin:model:chatgpt-dot"))
-    implementation(project(":plugin:harness:legacy:core"))
     testImplementation(project(":plugin:harness:superagent:host"))
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")

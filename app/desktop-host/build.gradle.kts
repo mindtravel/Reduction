@@ -50,7 +50,6 @@ dependencies {
     implementation(project(":plugin:tool:email"))
     implementation(project(":plugin:tool:support"))
     implementation(project(":plugin:harness:superagent:host"))
-    implementation(project(":plugin:harness:legacy:host"))
     runtimeOnly(project(":plugin:harness:opencode"))
     runtimeOnly(project(":plugin:device:mika"))
     compileOnly("androidx.annotation:annotation-jvm:1.8.1")
@@ -66,8 +65,6 @@ dependencies {
     implementation(project(":runtime:chat"))
     implementation(project(":plugin:standard:cards:tools"))
     implementation(project(":plugin:harness:shared"))
-    implementation(project(":plugin:harness:legacy:core"))
-    implementation(project(":plugin:harness:legacy:node"))
 }
 
 kotlin {

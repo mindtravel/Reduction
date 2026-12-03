@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-SCRIPT = next(parent for parent in Path(__file__).resolve().parents if (parent / 'settings.gradle.kts').is_file()) / "plugin/harness/legacy/node/resources/harness/project_workspace.py"
+SCRIPT = next(parent for parent in Path(__file__).resolve().parents if (parent / 'settings.gradle.kts').is_file()) / "archive/plugin/harness/legacy/node/resources/harness/project_workspace.py"
 spec = importlib.util.spec_from_file_location("workspace_host",SCRIPT)
 host = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(host)

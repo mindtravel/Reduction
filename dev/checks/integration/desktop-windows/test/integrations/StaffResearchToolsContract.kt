@@ -6,7 +6,6 @@ import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceTools
 
 import com.mindtravel.reduction.runtime.workspace.TicketPaperArtifacts
 import com.mindtravel.reduction.plugin.tool.search.research.WorkspaceResearchTools
-import com.mindtravel.reduction.plugin.harness.legacy.host.chief.ChiefNetworkRetry
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import org.json.JSONObject
@@ -18,7 +17,7 @@ internal fun verifyStaffResearchTools(temp: File) {
     val second = "2310.06825v1"
     val ticket = JSONObject().put("id","fixture").put("goal","public question").put("executor","arxiv_pdf").put("arxivId",first)
     val signal = CancelSignal()
-    val retry = ChiefNetworkRetry(signal, {}, {})
+    val retry = object : com.mindtravel.reduction.runtime.api.ToolOperationRetry { override fun <T> run(operation: () -> T): T = operation() }
     var paperAllowed = true
     var keyCalls = 0
     val catalog = WorkspaceTools("fixture") {}

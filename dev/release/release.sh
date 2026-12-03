@@ -50,6 +50,7 @@ doctor() {
         "https://ai.7-sunday.com/Reduction/beta/downloads-contract.json" >/dev/null ||
         die "public download contract is unreachable; deploy the frozen route bundle first"
     [ -n "${REDUCTION_WINDOWS_JAVA_HOME:-}" ] || die "set REDUCTION_WINDOWS_JAVA_HOME for Windows acceptance"
+    bash "$ROOT/dev/build/check-toolchain.sh" >/dev/null || die "toolchain check failed; run bash dev/build/check-toolchain.sh"
     say "doctor: ok"
 }
 
@@ -78,6 +79,14 @@ background() {
             fi ;;
         *) die "usage: release.sh background {internal|prepare CHANNEL VERSION --candidate SHA256}" ;;
     esac
+    # systemd --user does not inherit the developer shell PATH. Carry the
+    # resolved toolchain into the worker so every child sees the same tools.
+    for name in PATH PYTHON NODE JAVA_HOME ANDROID_HOME ANDROID_SDK_ROOT GRADLE REDUCTION_WINDOWS_JAVA_HOME \
+                REDUCTION_UPDATE_MANIFEST REDUCTION_UPDATE_HOST REDUCTION_UPDATE_DIR \
+                REDUCTION_UPDATE_WINDOWS_INTERFACE REDUCTION_UPDATE_WINDOWS_BIN REDUCTION_UPDATE_HTTPS_ORIGIN_IP \
+                REDUCTION_ANDROID_CERT_SHA256 REDUCTION_UPDATE_ROUTE_HELPER REDUCTION_UPDATE_ROUTE_CONFIG_SHA256; do
+        [ -n "${!name:-}" ] && branch_env+=("--setenv=$name=${!name}")
+    done
     digest="$(printf '%s\0' "$ROOT" "${branch_env[@]}" "$@" | sha256sum)"
     unit="reduction-stage-${phase}-${digest:0:64}.service"
     state="$(systemctl --user show "$unit" -p ActiveState --value 2>/dev/null || true)"

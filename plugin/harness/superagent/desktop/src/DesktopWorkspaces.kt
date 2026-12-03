@@ -8,6 +8,8 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceR
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntimeConfig
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.preview
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.ticketCard
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.ticketCardState
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.triggerCard
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngressReceipt
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRef
@@ -17,6 +19,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.superAg
 import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
 import com.mindtravel.reduction.plugin.harness.superagent.core.key
 import com.mindtravel.reduction.plugin.harness.superagent.core.latestReport
+import com.mindtravel.reduction.plugin.harness.superagent.core.latestAssignment
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
 import org.json.JSONArray
 import org.json.JSONObject
@@ -124,7 +127,7 @@ class DesktopWorkspaces(
             .put("triggers",JSONArray(triggers.map { triggerCard(it).also { card->
                 it.url?.let{url->card.put("source_url",preview(url)).put("source_url_chars",url.length).put("source_url_read","trigger/${it.id}/url")}
             } }))
-            .put("tickets",JSONArray(tickets.map { compactTicket(it, workspace) })).put("tickets_total",allTickets.size)
+            .put("tickets",JSONArray(tickets.map { compactTicket(runtime, it, workspace) })).put("tickets_total",allTickets.size)
             .put("receipt",search?.let{runtime.store.receipts.get(it)?.let(::compactReceipt)})
             .put("waiting",JSONArray(pendingReplies.take(READ_LIMIT).map(::compactReceipt))).put("waiting_total",pendingReplies.size)
             .put("limits",JSONObject().put("recordsPerList",READ_LIMIT).put("queryCharacters",MAX_QUERY_CHARS)
@@ -145,15 +148,35 @@ class DesktopWorkspaces(
         return snapshotHeader(runtime).also { result -> page.keys().forEach { result.put(it, page.get(it)) } }
     }
 
-    private fun compactTicket(ticket:Ticket,workspace:AssistantWorkspaceRef)=ticketCard(ticket).also { card->
+    private fun compactTicket(runtime:WorkspaceRuntime,ticket:Ticket,workspace:AssistantWorkspaceRef)=ticketCard(ticket).also { card->
+        val worker=workerSnapshot(runtime,ticket)
         card.put("title",preview(ticket.title)).put("title_chars",ticket.title.length).put("title_read","ticket/${ticket.id}/title")
             .put("read","ticket/${ticket.id}/result").put("result_chars",latestReport(ticket)?.summary?.length ?: 0)
             .put("resultReference",workspace.superAgentResultRef("ticket/${ticket.id}/result").toJson())
             .put("inputs_total",ticket.inputs.size).put("assignments_total",ticket.assignments.size)
+            .put("worker",worker)
+            .put("state",viewState(ticket,worker))
         ticket.attention?.let { value->card.getJSONObject("attention").put("question",preview(value.question))
             .put("chars",value.question.length).put("read","ticket/${ticket.id}/attention") }
         ticket.ended?.let { value->val reason=value.reason ?: value.outcome
             card.getJSONObject("ended").put("reason",preview(reason)).put("chars",reason.length).put("read","ticket/${ticket.id}/end-reason") }
+    }
+    /** Worker facts are projected with the ticket so a stale assignment cannot masquerade as running. */
+    private fun workerSnapshot(runtime:WorkspaceRuntime,ticket:Ticket):JSONObject = runtime.inbox.atomic {
+        val sessionId=workerSessionId(ticket.id)
+        val running=runtime.sessions.running(sessionId)
+        val turnStatus=runtime.inbox.state(sessionId,"turn-status")?.let(::JSONObject)
+        val lastError=runtime.inbox.state(sessionId,"last-error")?.let(::JSONObject)
+        val needsResume=!running && runtime.sessions.needsResume(sessionId)
+        JSONObject().put("sessionId",sessionId).put("exists",runtime.sessions.exists(sessionId))
+            .put("running",running).put("turnStatus",turnStatus ?: JSONObject.NULL)
+            .put("lastError",lastError ?: JSONObject.NULL).put("needsResume",needsResume)
+    }
+    private fun viewState(ticket:Ticket,worker:JSONObject):String {
+        val base=ticketCardState(ticket)
+        if(ticket.ended!=null || base.startsWith("person/") || base=="idle" || base=="working/queued")return base
+        if(base=="working" && !worker.optBoolean("running"))return "interrupted"
+        return base
     }
     private fun compactReceipt(receipt:Receipt)=JSONObject().put("id",receipt.message.id).put("status",receipt.status)
         .put("kind",receipt.message.kind).put("ticket_id",receipt.message.ticketId).put("preview",preview(receipt.message.text))

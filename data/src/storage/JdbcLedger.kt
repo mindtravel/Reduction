@@ -12,7 +12,8 @@ class JdbcLedger(private val file: File) : LedgerConnection {
         file.absoluteFile.parentFile.mkdirs()
         DriverManager.getConnection("jdbc:sqlite:" + file.absolutePath).use { connection ->
             connection.createStatement().use { tx ->
-                tx.execute("PRAGMA busy_timeout=5000")
+                tx.execute("PRAGMA busy_timeout=15000")
+                tx.execute("PRAGMA journal_mode=WAL")
                 tx.execute("BEGIN IMMEDIATE")
                 val result = try {
                     work(object : LedgerSql {

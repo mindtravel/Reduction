@@ -53,7 +53,6 @@ dependencies {
     testImplementation(project(":plugin:tool:zhihu"))
     testImplementation(project(":plugin:tool:support"))
     testImplementation(project(":plugin:harness:superagent:host"))
-    testImplementation(project(":plugin:harness:legacy:host"))
     testImplementation(project(":plugin:harness:opencode"))
     testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")
     testImplementation("com.squareup.okhttp3:okhttp:4.12.0")
@@ -70,8 +69,6 @@ dependencies {
     testImplementation(project(":runtime:workspace"))
     testImplementation(project(":plugin:standard:cards:tools"))
     testImplementation(project(":plugin:harness:shared"))
-    testImplementation(project(":plugin:harness:legacy:core"))
-    testImplementation(project(":plugin:harness:legacy:node"))
     testImplementation(project(":plugin:harness:superagent:core"))
     testImplementation(project(":plugin:harness:superagent:runtime"))
     testRuntimeOnly(project(":plugin:device:mika"))
@@ -87,7 +84,7 @@ if (platformProject != ":platform:windows") {
 }
 
 // These contracts exercise internal collaborators through the same application entry points.
-val friendOwners = setOf(":app:desktop-host", ":platform:windows", ":plugin:harness:legacy:host", ":plugin:harness:opencode", ":app:assembly", ":plugin:standard:chat")
+val friendOwners = setOf(":app:desktop-host", ":platform:windows", ":plugin:harness:opencode", ":app:assembly", ":plugin:standard:chat")
 configurations.testCompileClasspath {
     attributes.attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
 }
@@ -256,18 +253,6 @@ val cardComponentOperationsCheck by tasks.registering(Exec::class) {
 }
 tasks.check { dependsOn(cardComponentOperationsCheck) }
 
-val modelHarnessChiefTrace = layout.buildDirectory.file("reports/model-harness/chief.json")
-val modelHarnessChiefCheck by tasks.registering(JavaExec::class) {
-    group = "verification"
-    description = "Exercise the production Chief through bound model sessions and strict HTTP fixtures."
-    dependsOn(tasks.testClasses)
-    classpath = sourceSets.test.get().runtimeClasspath
-    mainClass.set("com.mindtravel.reduction.checks.desktopwindows.integration.workflow.ModelHarnessChiefContract")
-    args(modelHarnessChiefTrace.get().asFile.absolutePath)
-    outputs.file(modelHarnessChiefTrace)
-    outputs.upToDateWhen { false }
-}
-tasks.check { dependsOn(modelHarnessChiefCheck) }
 
 
 val modelTransportCheck by tasks.registering(Exec::class) {
@@ -295,20 +280,6 @@ val sharedModelSettingsCheck by tasks.registering(JavaExec::class) {
 }
 tasks.check { dependsOn(sharedModelSettingsCheck) }
 
-val runAssistantWorkspaceReadContract by tasks.registering(JavaExec::class) {
-    dependsOn(tasks.testClasses)
-    classpath = sourceSets.test.get().runtimeClasspath
-    mainClass.set("com.mindtravel.reduction.checks.desktopwindows.host.tools.AssistantWorkspaceReadContract")
-    args(layout.buildDirectory.file("reports/assistant-workspace-read/observed.json").get().asFile.absolutePath)
-}
-
-val assistantWorkspaceReadCheck by tasks.registering(Exec::class) {
-    dependsOn(runAssistantWorkspaceReadContract)
-    workingDir(rootProject.projectDir)
-    commandLine("node", "dev/checks/platform/windows/assistant-workspace-read.mjs",
-        layout.buildDirectory.file("reports/assistant-workspace-read/observed.json").get().asFile.absolutePath)
-}
-tasks.check { dependsOn(assistantWorkspaceReadCheck) }
 
 
 tasks.test {

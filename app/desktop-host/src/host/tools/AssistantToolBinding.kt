@@ -16,10 +16,6 @@ internal class AssistantToolBinding(
 ) {
     val registry by lazy { ToolRegistry(tools) }
 
-    fun withWorkspaceRead(tool: AssistantWorkspaceReadTool) =
-        AssistantToolBinding(tools + tool, packageVersions + ("workspace-read" to tool.version))
-
-
     fun scope(owner: String, turn: String): String {
         val input = JSONArray(listOf(owner, turn, JSONArray(packageVersions.map { (id, epoch) ->
             JSONArray(listOf(id, epoch))

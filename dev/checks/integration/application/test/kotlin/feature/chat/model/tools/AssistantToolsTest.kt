@@ -28,13 +28,13 @@ class AssistantToolsTest {
         }
         val tools = ToolRegistry(AssistantTools(chief, { null }, { false }).tools())
         val denied = tools.executeWithOutcome("send_request",
-            """{"chief":"实验室","message":"接续核对","use_reply":"实验室/previous/pinned/0"}""")
+            """{"workspace":"实验室","message":"接续核对","use_reply":"实验室/previous/pinned/0"}""")
         assertEquals(ToolExecution.Status.FAILED, denied.status)
-        assertTrue(denied.text.contains("把该回复引用填入 chief"))
+        assertTrue(denied.text.contains("把该回复引用填入 workspace"))
         assertTrue(denied.text.contains("省略 use_reply"))
         assertTrue(denied.text.contains(permissions))
         assertTrue(calls.isEmpty())
-        tools.execute("send_request", """{"chief":"实验室/previous/pinned/0","message":"接续核对"}""")
+        tools.execute("send_request", """{"workspace":"实验室/previous/pinned/0","message":"接续核对"}""")
         assertEquals("实验室", calls.last().getString("project"))
         assertEquals("previous", calls.last().getString("parentTicket"))
         assertEquals("原报销核对", calls.last().getString("orderTitle"))
@@ -55,7 +55,7 @@ class AssistantToolsTest {
             }
         }
         val tools = ToolRegistry(AssistantTools(chief,{ null },{ false }).tools())
-        tools.execute("send_request","""{"chief":"personal","message":"根据原汇报制卡","use_reply":"demo/report//0"}""")
+        tools.execute("send_request","""{"workspace":"personal","message":"根据原汇报制卡","use_reply":"demo/report//0"}""")
         val frozen = calls.last().getJSONArray("sourceReports").getJSONObject(0)
         assertEquals("demo", frozen.getString("project"))
         assertEquals("report", frozen.getString("ticket"))
@@ -81,9 +81,9 @@ class AssistantToolsTest {
         }
         val host = AssistantTools(chief, { "正文" }, { it == "用户指定" })
         val tools = ToolRegistry(host.tools())
-        assertEquals(mapOf("send_request" to listOf("chief","message"), "read_result" to listOf("reply_ref"),
+        assertEquals(mapOf("send_request" to listOf("workspace","message"), "read_result" to listOf("reply_ref"),
             "read_card" to listOf("card_ref")), tools.specs().associate { it.name to it.parameters.map { p -> p.name } })
-        val response = JSONObject(tools.execute("send_request", """{"chief":"personal","message":"比较两页"}"""))
+        val response = JSONObject(tools.execute("send_request", """{"workspace":"personal","message":"比较两页"}"""))
         assertEquals(setOf("project","goal"), calls.single().keys().asSequence().toSet())
         assertEquals(ToolExecution.Status.FAILED, tools.executeWithOutcome("read_card", """{"card_ref":"私密"}""").status)
         assertEquals("正文", tools.execute("read_card", """{"card_ref":"用户指定"}"""))
@@ -102,6 +102,6 @@ class AssistantToolsTest {
         assertEquals("正文", tools.execute("read_card", """{"card_ref":"#card=published-id"}"""))
         assertEquals(ToolExecution.Status.FAILED, tools.executeWithOutcome("read_card", """{"card_ref":"尚未发布"}""").status)
         assertEquals(ToolExecution.Status.FAILED, tools.executeWithOutcome("send_request",
-            """{"chief":"personal","message":"查看","action":"cancel"}""").status)
+            """{"workspace":"personal","message":"查看","action":"cancel"}""").status)
     }
 }
