@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: .node-version
       - run: node dev/checks/support/check-layout.mjs
       - run: node --test dev/checks/support/repository.test.mjs dev/checks/support/check-layout.test.mjs
       - run: node --test dev/checks/integration/module-boundaries.test.mjs
@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: .node-version
           cache: npm
           cache-dependency-path: dev/checks/package-lock.json
       - run: npm ci --prefix dev/checks --ignore-scripts --no-audit --no-fund
@@ -44,7 +44,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: .node-version
           cache: npm
           cache-dependency-path: dev/checks/package-lock.json
       - run: npm ci --prefix dev/checks --ignore-scripts --no-audit --no-fund
@@ -75,6 +75,21 @@ jobs:
           name: ui-regression-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/ui-regression
           if-no-files-found: warn
+  account-service:
+    name: Account service (Go)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/account/go.mod
+          cache-dependency-path: services/account/go.sum
+      - name: Test and build the live account service
+        working-directory: services/account
+        run: |
+          go test ./...
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 \
+            go build -buildvcs=false -trimpath -o "$RUNNER_TEMP/account" .
   build-freeze:
     name: Compile and freeze release inputs
     runs-on: ubuntu-24.04
@@ -83,14 +98,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version-file: .python-version
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: .node-version
           cache: npm
           cache-dependency-path: |
             dev/build/activity-view/package-lock.json
@@ -143,7 +158,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version-file: .python-version
       - run: python -m pip install beautifulsoup4==4.14.3
       - uses: actions/setup-java@v4
         with:
@@ -151,7 +166,7 @@ jobs:
           java-version: '17'
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: .node-version
           cache: npm
           cache-dependency-path: |
             dev/build/activity-view/package-lock.json
@@ -274,7 +289,7 @@ jobs:
       - name: Set up Node for the startup benchmark
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: .node-version
       - name: Enable KVM for the Android WebView and startup checks
         run: |
           node --test tests/platform/android/startup/budgets.test.mjs
@@ -338,7 +353,7 @@ jobs:
           java-version: '17'
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: .node-version
       - uses: gradle/actions/setup-gradle@v4
       - name: Prepare Android and the isolated device
         run: |
@@ -374,14 +389,14 @@ jobs:
           path: inputs
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version-file: .python-version
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: .node-version
       - name: Restore identical sealed inputs
         shell: pwsh
         run: |
@@ -435,14 +450,14 @@ jobs:
           path: candidate
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version-file: .python-version
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: .node-version
       - name: Verify the same sealed source and final ZIP
         shell: pwsh
         run: |
@@ -486,7 +501,7 @@ jobs:
           path: candidate
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version-file: .python-version
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -521,14 +536,14 @@ jobs:
           name: windows-interactive-evidence
           path: evidence/interactive.json
   verified:
-    needs: [model-testing, ui-interactions, ui, build-freeze, linux, android-webview, android-update, windows-build, windows-package, windows-interactive]
+    needs: [model-testing, ui-interactions, ui, account-service, build-freeze, linux, android-webview, android-update, windows-build, windows-package, windows-interactive]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version-file: .python-version
       - name: Record dependency results
         env:
           DEPENDENCIES: ${{ toJSON(needs) }}
