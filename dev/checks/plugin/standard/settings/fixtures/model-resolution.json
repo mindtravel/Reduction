@@ -465,7 +465,7 @@
         },
         "orchestrator": {
           "profile": "dsh",
-          "model": "chief-fixture"
+          "model": "orchestrator-fixture"
         }
       }
     },
@@ -493,7 +493,7 @@
     "api": {
       "baseUrl": "",
       "key": "",
-      "model": "chief-fixture"
+      "model": "orchestrator-fixture"
     },
     "paired": {
       "roles": {
@@ -503,14 +503,14 @@
         },
         "orchestrator": {
           "profile": "dsh",
-          "model": "chief-fixture"
+          "model": "orchestrator-fixture"
         }
       }
     },
     "expected": {
       "route": "desktop",
       "localReady": false,
-      "model": "chief-fixture",
+      "model": "orchestrator-fixture",
       "known": true
     },
     "response": {
@@ -519,7 +519,7 @@
       "plugin": "dsh",
       "known": true,
       "pairedCandidate": true,
-      "model": "chief-fixture",
+      "model": "orchestrator-fixture",
       "canServePaired": false,
       "version": 1,
       "localReady": false
@@ -541,7 +541,7 @@
         },
         "orchestrator": {
           "profile": "dsh",
-          "model": "chief-fixture"
+          "model": "orchestrator-fixture"
         }
       }
     },

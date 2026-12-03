@@ -28,4 +28,4 @@ const conflictReceipt: string | undefined = callBridge('modelSettingsConflict', 
 // @ts-expect-error settings saves return JSON receipt text, never a boolean
 const oldSettingsResult: boolean | undefined = callBridge('saveSettings', '{}');
 // @ts-expect-error conflict operations use one serialized request
-callBridge('modelSettingsConflict', 'read', 'chief');
+callBridge('modelSettingsConflict', 'read', 'orchestrator');

@@ -90,7 +90,7 @@ try {
   const cfg=await post('/bridge/loadSettings',[],local);
   assert.equal(cfg.status,200);
   const settings=JSON.parse(cfg.body.result);
-  const roles={deepseek:'assistant',dsh:'staff'};
+  const roles={deepseek:'assistant',dsh:'worker'};
   for (const [provider,role] of Object.entries(roles)) {
     const config = settings.roleModels[role];
     config.plugin = provider;

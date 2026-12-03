@@ -119,6 +119,7 @@ class ChatControllerSpeechContractTest {
 
         fun run(): Harness {
             assertTrue(controller.send("speech-turn", settingsValue, input, DispatchOrigin("speech-origin", 1L),
+                consultPrompt = { "fixture consultation prompt" },
                 prepare = { _, _ -> PreparedChat(listOf(ChatMessage(Role.USER, input))) },
                 onAccepted = {}, onStarted = {}, onFinished = { modelFinished.countDown() },
                 record = { type, detail -> records.add(type to detail) },

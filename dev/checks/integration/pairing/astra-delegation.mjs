@@ -33,15 +33,15 @@ export async function createAstraFixture(lab,env){
         const input=JSON.parse(body.messages.findLast(m=>m.role==='user').content);
         assert(goals.includes(input.goal));
         const names=(body.tools||[]).map(t=>t.function.name);
-        if(body.model==='fixture-chief' && names.includes('submit_plan')){
+        if(body.model==='fixture-orchestrator' && names.includes('submit_plan')){
           phases.push([input.goal,'plan']);answer('','submit_plan',{nodes:[
             {title:'读取样本',task:'读取合成数据',deliverables:[{kind:'text',subject:'样本记录'}]},
             {title:'核对样本',task:'核对读取结果',deps:[1],deliverables:[{kind:'text',subject:'核对结果'}]}
           ]});
-        }else if(body.model==='fixture-chief' && names.includes('submit_report')){
+        }else if(body.model==='fixture-orchestrator' && names.includes('submit_report')){
           phases.push([input.goal,'report']);answer('','submit_report',{summary:result(input.goal),report:result(input.goal)});
         }else{
-          assert.equal(body.model,'fixture-staff');phases.push([input.goal,'work']);
+          assert.equal(body.model,'fixture-worker');phases.push([input.goal,'work']);
           if(!work.has(input.goal))await new Promise(resolve=>work.set(input.goal,resolve));
           answer(result(input.goal));
         }
@@ -81,7 +81,7 @@ export async function createAstraFixture(lab,env){
     const directCommands=()=>fs.readFile(path.join(lab,'unsealed-model-route'),'utf8')
       .then(text=>text.trim().split('\n').length,error=>{if(error.code==='ENOENT')return 0;throw error;});
     const settings=JSON.parse(await desktop('loadSettings',[]));
-    for(const role of ['chief','staff']){
+    for(const role of ['orchestrator','worker']){
       settings.roleModels[role].plugin='dsh';
       settings.roleModels[role].dsh={baseUrl:endpoint+'/v1',model:'fixture-'+role,key:'synthetic'};
     }

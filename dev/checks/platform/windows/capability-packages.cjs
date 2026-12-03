@@ -52,7 +52,7 @@ module.exports = async function verifyPackages(profile, open) {
     }
     const settings=JSON.parse(await host.call('loadSettings',[]));
     const api={baseUrl:'http://127.0.0.1:'+fixture.address().port+'/test',model:'test-model',key:'role-owned-key'};
-    for (const role of ['chief','staff','assistant']) {
+    for (const role of ['orchestrator','worker','assistant']) {
       settings.roleModels[role].plugin=model.id;
       settings.roleModels[role][model.id]=api;
     }
@@ -94,7 +94,7 @@ module.exports = async function verifyPackages(profile, open) {
     await manage({action:'uninstall',id:harness.id});
     await manage({id:model.id,enabled:false});
     assert.deepEqual(JSON.parse(await host.call('installedModelProviders',[])),[]);
-    assert.equal(JSON.parse(await host.call('loadSettings',[])).roleModels.chief[model.id].key,api.key);
+    assert.equal(JSON.parse(await host.call('loadSettings',[])).roleModels.orchestrator[model.id].key,api.key);
     console.log('PASS installed model transport, persisted role binding, Harness node output, authorized and denied tool receipts, package update/disable/uninstall');
   } finally {
     if (host) await host.close();

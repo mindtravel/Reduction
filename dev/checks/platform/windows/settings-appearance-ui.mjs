@@ -240,7 +240,7 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
       await page.click('#settings-page-tab-0');
       assert.equal(await page.$eval(advanced,d=>d.open),false);
       assert.deepEqual(await page.$$eval('[data-model-role]',ds=>ds.map(d=>[d.dataset.modelRole,d.open])),
-        [['assistant',true],['chief',false],['staff',false]]);
+        [['assistant',true],['orchestrator',false],['worker',false]]);
       await page.select('#languageSelect','en');
       await checkLanguage('en');
       await checkPalette('white_minimal');

@@ -465,14 +465,14 @@ async function checkPairedAppearance(phone) {
     document.documentElement.dataset.skin === 'handwritten_letter'
   )`));
   console.log('PASS paired Android and desktop exchanged a bundled theme and preserved an unavailable selection');
-  const before = JSON.parse(await phone('Android.loadSettings()')).roleModels.chief.dsh;
+  const before = JSON.parse(await phone('Android.loadSettings()')).roleModels.orchestrator.dsh;
   const original = JSON.parse(await desktop('loadSettings', []));
   const config = structuredClone(original);
-  config.roleModels.chief.plugin = 'dsh';
-  config.roleModels.chief.dsh = {baseUrl:'https://desk-fixture.invalid/v1',model:'portable-fixture',key:'desktop-only-fixture'};
+  config.roleModels.orchestrator.plugin = 'dsh';
+  config.roleModels.orchestrator.dsh = {baseUrl:'https://desk-fixture.invalid/v1',model:'portable-fixture',key:'desktop-only-fixture'};
   assert(await desktop('saveSettings', [JSON.stringify({original,settings:config})]));
   const remote = await until('portable role choice and model name reached Android', async () => {
-    const role = JSON.parse(await phone('Android.loadSettings()')).roleModels.chief;
+    const role = JSON.parse(await phone('Android.loadSettings()')).roleModels.orchestrator;
     return role.plugin === 'dsh' && role.dsh.model === 'portable-fixture' && role.dsh;
   },90);
   assert.equal(remote.baseUrl,before.baseUrl);
@@ -484,7 +484,7 @@ async function checkPairedAppearance(phone) {
     return value.plugins?.some(p => p.id === 'block-private' && p.enabled);
   },90);
   const local = JSON.parse(await desktop('loadSettings', []));
-  assert.equal(local.roleModels.chief.dsh.key,'desktop-only-fixture');
+  assert.equal(local.roleModels.orchestrator.dsh.key,'desktop-only-fixture');
   console.log('PASS role choice, model name and privacy profile synchronized; each device kept its own endpoint and credential');
 }
 
@@ -616,10 +616,10 @@ async function checkSync() {
           await fs.mkdir(workspace);
           const settings = JSON.parse(await desktop('loadSettings', []));
           settings.agentDirectories = [{projectId:project, path:workspace, writable:false}];
-          settings.roleModels.chief.plugin = 'dot-sol';
+          settings.roleModels.orchestrator.plugin = 'dot-sol';
           settings.autoSpeak = false;
           assert(await desktop('saveSettings', [JSON.stringify(settings)]));
-          assert(await phone('(() => {const s=JSON.parse(Android.loadSettings());s.roleModels.chief.plugin="dot-sol";return Android.saveSettings(JSON.stringify(s));})()'));
+          assert(await phone('(() => {const s=JSON.parse(Android.loadSettings());s.roleModels.orchestrator.plugin="dot-sol";return Android.saveSettings(JSON.stringify(s));})()'));
           const asked = await send('@' + project + ' 核对隔离验收样本');
           assert.match(asked.text||'',/^使用哪份验收样本？$/,asked.error);
           const questions = async () => {

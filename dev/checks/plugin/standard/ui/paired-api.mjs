@@ -27,7 +27,7 @@ try {
   await page.setViewport({width:412,height:915,isMobile:true});
   const settings = previewSettings({autoSpeak:false});
   const pairedFacts = {roles:{}};
-  for (const role of ['assistant','chief']) {
+  for (const role of ['assistant','orchestrator']) {
     const model = role + '-fixture';
     const draft = settings.roleModels[role];
     draft.plugin = 'dsh';
@@ -66,13 +66,13 @@ try {
   assert.deepEqual(await page.evaluate(() => window.sent),['ordinary phone question']);
   await page.click('#settingsBtn');
   await page.waitForSelector('#settingsSheet',{visible:true});
-  for (const role of ['assistant','chief']) {
+  for (const role of ['assistant','orchestrator']) {
     const status = await page.$eval('[data-model-role="'+role+'"] .plugin-status',el => el.textContent);
     assert.equal(status,role + '-fixture · 配对电脑');
   }
-  assert.doesNotMatch(await page.$eval('[data-model-role="staff"] .plugin-status',el => el.textContent),/配对电脑/);
+  assert.doesNotMatch(await page.$eval('[data-model-role="worker"] .plugin-status',el => el.textContent),/配对电脑/);
   assert.deepEqual(errors,[]);
-  console.log('PASS Android Web sends a normal message, keeps settings closed on launch, shows paired assistant and chief, and performs zero model probes while typing');
+  console.log('PASS Android Web sends a normal message, keeps settings closed on launch, shows paired assistant and orchestrator, and performs zero model probes while typing');
 } finally {
   if (browser) await browser.close();
   await new Promise(resolve => server.close(resolve));

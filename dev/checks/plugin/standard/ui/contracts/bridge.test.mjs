@@ -29,8 +29,8 @@ for (const host of ['Android', 'Windows', 'WSL']) {
     assert.throws(() => callBridge('saveCardPage', 'pdf', 1.5, 'jpeg'), /Invalid arguments/);
     assert.throws(() => callBridge('saveCardPage', 'pdf', 2147483648, 'jpeg'), /Invalid arguments/);
     assert.equal(typeof callBridge('saveSettings', '{"original":{},"settings":{}}'), 'string');
-    assert.equal(typeof callBridge('modelSettingsConflict', '{"mode":"read","role":"chief"}'), 'string');
-    assert.throws(() => callBridge('modelSettingsConflict', 'read', 'chief'), /Invalid arguments/);
+    assert.equal(typeof callBridge('modelSettingsConflict', '{"mode":"read","role":"orchestrator"}'), 'string');
+    assert.throws(() => callBridge('modelSettingsConflict', 'read', 'orchestrator'), /Invalid arguments/);
     bridge.saveSettings = () => true;
     assert.throws(() => callBridge('saveSettings', '{}'), /Invalid result/);
     bridge.modelSettingsConflict = () => false;

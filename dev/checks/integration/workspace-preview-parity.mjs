@@ -76,7 +76,7 @@ async function run(kind) {
     const selected = structuredClone(original);
     selected.agentDirectories=[{projectId:'Knowledge',path:workspace,writable:true}];
     selected.calculatorEnabled=true;
-    for (const role of ['assistant','chief','staff']) {
+    for (const role of ['assistant','orchestrator','worker']) {
       const model=selected.roleModels[role];
       model.plugin='deepseek';
       model.deepseek={...model.deepseek,baseUrl:'https://api.deepseek.com',model:'deepseek-flash',key};
