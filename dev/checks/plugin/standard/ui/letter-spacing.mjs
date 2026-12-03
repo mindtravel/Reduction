@@ -59,6 +59,8 @@ export async function verifyLetterSpacing(browser, origin, output) {
         root.dataset.skin = 'handwritten_letter';
         root.classList.toggle('desktop-client', !view.touch);
         root.classList.toggle('panel-full', !!view.full);
+        // The desktop now opens on the conversation alone; split views must ask for panes.
+        ui.setPaneChoice(view.layout === 'split' ? 'split' : 'single');
         if (view.share) {
           app.style.setProperty('--stream-share', view.share + 'fr');
           app.style.setProperty('--card-share', (100 - view.share) + 'fr');
