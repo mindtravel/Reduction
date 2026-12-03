@@ -228,6 +228,62 @@ test('refactor-boundary: a device plugin keeps runtime, logging, data and siblin
   assert.equal(verifyReport(report).status,'passed');
 });
 
+test('refactor-boundary: platform/android is a second assembly root with an explicit plugin allowlist',t=>{
+  const report=fixture(t);
+  const android=additionalProductionModule(report,':platform:android','platform/android',[
+    ':plugin:standard:cards:privacy',':plugin:standard:chat',':plugin:standard:cards',
+    ':plugin:standard:tasks',':plugin:standard:voice',':plugin:standard:settings',
+    ':plugin:model:deepseek',':plugin:model:chatgpt',':plugin:model:chatgpt-dot',
+  ]);
+  assert.equal(verifyReport(report).status,'passed');
+  android.configurations.push({name:'runtimeClasspath',projects:[':plugin:standard:ui'],libraries:[]});
+  assert.throws(()=>verifyReport(report),/BM01.*:platform:android.*:plugin:standard:ui/,
+    'A new plugin must be added to the Android assembly allowlist and documentation');
+  const testOnly=fixture(t),testAndroid=additionalProductionModule(testOnly,':platform:android','platform/android');
+  testAndroid.declaredProjects=[{name:'testImplementation',projects:[':plugin:harness:superagent:runtime']}];
+  assert.equal(verifyReport(testOnly).status,'passed');
+  testAndroid.declaredProjects[0].projects.push(':plugin:tool:search');
+  assert.throws(()=>verifyReport(testOnly),/BM01.*testImplementation.*:plugin:tool:search/,
+    'Only the declared Android test harness may be a test plugin edge');
+});
+
+test('refactor-boundary: standard plugins may not add standard or skill edges beyond the known exceptions',t=>{
+  const known=[[':plugin:standard:chat',':plugin:standard:cards'],
+    [':plugin:standard:cards',':plugin:skill'],
+    [':plugin:standard:chat',':plugin:skill'],
+    [':plugin:standard:settings',':plugin:skill'],
+    [':plugin:standard:cards:tools',':plugin:skill']];
+  for(const [from,to] of known){
+    const report=fixture(t);
+    additionalProductionModule(report,from,from.slice(1).replaceAll(':','/'),[to]);
+    assert.equal(verifyReport(report).status,'passed',from+' -> '+to+' is a documented current exception');
+  }
+  for(const [from,to] of [[':plugin:standard:tasks',':plugin:skill'],
+    [':plugin:standard:voice',':plugin:standard:cards'],[':plugin:standard:settings',':plugin:standard:chat']]){
+    const report=fixture(t);
+    additionalProductionModule(report,from,from.slice(1).replaceAll(':','/'),[to]);
+    assert.throws(()=>verifyReport(report),new RegExp('BM01.*'+from+' .*'+to),
+      'A new standard-to-standard or standard-to-skill edge must fail');
+  }
+});
+
+test('refactor-boundary: logging is infrastructure that may use runtime api and data contracts but not features',t=>{
+  const report=fixture(t);
+  const audit=additionalProductionModule(report,':logging:audit','logging/audit',
+    [':runtime:api',':data',':logging:diagnostics']);
+  assert.equal(verifyReport(report).status,'passed');
+  audit.configurations.push({name:'runtimeClasspath',projects:[':plugin:standard:chat'],libraries:[]});
+  assert.throws(()=>verifyReport(report),/BM01.*:logging:audit.*:plugin:standard:chat/,
+    'Logging may not reach back into a feature plugin');
+});
+
+test('refactor-boundary: runtime engines may use logging infrastructure',t=>{
+  const report=fixture(t);
+  additionalProductionModule(report,':runtime:chat','runtime/chat',
+    [':runtime:api',':runtime:lifecycle',':logging:diagnostics',':logging:runtime-adapter']);
+  assert.equal(verifyReport(report).status,'passed');
+});
+
 test('refactor-boundary: a new production module must have an explicit rule or composition exemption',t=>{
   const report=fixture(t);
   additionalProductionModule(report,':plugin:unclassified-owner','plugin/unclassified-owner');
