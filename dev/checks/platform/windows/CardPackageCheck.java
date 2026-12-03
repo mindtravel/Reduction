@@ -121,7 +121,7 @@ public class CardPackageCheck {
                         originalPath.equals((markdown ? "assets/" : "attachments/") + id + "/" + name),
                         "Unexpected file or reference in archive: " + name);
                 if (markdown) require(body.contains(originalPath), "Missing attachment link: " + name);
-                else require(links.contains(originalPath), "Missing relative PDF attachment link: " + name);
+                else require(links.contains(originalPath), "Missing relative PDF attachment link: " + name + " in " + links);
                 require(entry.getLong("size") == bytes.length &&
                         entry.getString("sha256").equals(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))),
                         "Incorrect original metadata: " + name);
