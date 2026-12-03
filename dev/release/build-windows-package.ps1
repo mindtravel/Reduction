@@ -12,7 +12,7 @@ The installed renderer uses the packaged Node and the user's Edge or configured 
 param(
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
     [Parameter(Mandatory)][string]$JavaRuntime,
-    [ValidateSet('internal','beta','stable')][string]$Channel = 'stable',
+    [ValidateSet('internal','beta','stable','trial')][string]$Channel = 'stable',
     [string]$Distribution,
     [string]$WebView2Package,
     [string]$CardPython = "python.exe",

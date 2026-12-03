@@ -99,13 +99,15 @@ def sealed_windows_assets(net, stage, raw, manifest, seal):
 
 
 def channel_manifest_url(channel):
-    require(channel in ("beta", "stable"), "Expected beta or stable channel")
+    require(channel in ("beta", "stable", "trial"), "Expected beta or stable, or trial channel")
     base = os.environ.get("REDUCTION_UPDATE_MANIFEST", "")
     url = urlsplit(base)
     require(url.scheme == "https" and url.hostname and url.username is None and
             not url.fragment and not url.query and url.path.endswith("/manifest.json"),
             "Configure an HTTPS release manifest")
-    return base if channel == "stable" else urljoin(base, "beta/manifest.json")
+    if channel == "stable":
+        return base
+    return urljoin(base, channel + "/manifest.json")
 
 
 
@@ -169,11 +171,13 @@ def publication_manifest(net, stage, raw, manifest, seal, *, new_projection=Fals
     prefix = url.path.removesuffix("manifest.json")
     require(re.fullmatch(r"/[A-Za-z0-9_./-]*", prefix) and "//" not in prefix and
             ".." not in PurePosixPath(prefix).parts, "Invalid public release prefix")
-    require(net.channel in ("stable", "beta"), "Invalid release channel")
-    if net.channel == "beta":
-        require(prefix.endswith("/beta/"), "Beta artifacts must use their own channel prefix")
+    require(net.channel in ("stable", "beta", "trial"), "Invalid release channel")
+    if net.channel in ("beta", "trial"):
+        require(prefix.endswith("/" + net.channel + "/"),
+                f"{net.channel.capitalize()} artifacts must use their own channel prefix")
     else:
-        require(not prefix.endswith("/beta/"), "Stable artifacts cannot use the beta prefix")
+        require(not prefix.endswith("/beta/") and not prefix.endswith("/trial/"),
+                "Stable artifacts cannot use a channel prefix")
     kinds = {manifest["apk"]: "android"}
     if "downloadProtocol" in seal:
         kinds["downloads-contract.json"] = "download-contract"
@@ -218,7 +222,9 @@ def route_config(net):
 
 def checked_route_config(net, helper, before):
     from public_projection import published_root
-    public_root = getattr(net, "base_directory", net.directory.removesuffix("/beta") if net.channel == "beta" else net.directory)
+    public_root = getattr(net, "base_directory",
+                          net.directory.removesuffix("/" + net.channel)
+                          if net.channel in ("beta", "trial") else net.directory)
     path = PurePosixPath(helper)
     require(path.is_absolute() and str(path) == helper and not helper.startswith("//")
             and ".." not in path.parts and path.name == "publish-routes.py"

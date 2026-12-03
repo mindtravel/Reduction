@@ -96,7 +96,7 @@ def compiled_patch_check(old,folder,m,manifest_url=None):
     if not m.get("patch"):
         return
     name="verifiedReleaseFilesApplyToTheInstalledApk"
-    variant = "Beta" if m.get("channel") == "beta" else "Release"
+    variant = {"beta": "Beta", "trial": "Trial"}.get(m.get("channel"), "Release")
     gradle([f"{source_layout(ROOT).android_task}:test{variant}UnitTest","--rerun","--tests","*UpdateFlowTest."+name],m,
            {"REDUCTION_INSTALLED_APK":str(old),"REDUCTION_RELEASE_FILES":str(folder)}, manifest_url=manifest_url)
     files=list((ROOT/source_layout(ROOT).android/f"build/test-results/test{variant}UnitTest").glob("TEST-*UpdateFlowTest.xml"))
@@ -122,8 +122,9 @@ def signer(apk):
 def apk_identity(apk,m,cert,channel="stable"):
     actual=subprocess.check_output([tool("aapt"),"dump","badging",str(apk)],text=True)
     line=actual.splitlines()[0]
-    require(channel in ("beta", "stable"), "Invalid public Android application identity")
-    package = "com.mindtravel.deepseekassistant" + (".beta" if channel == "beta" else "")
+    require(channel in ("beta", "stable", "trial"), "Invalid public Android application identity")
+    package = "com.mindtravel.deepseekassistant" + (
+        "." + channel if channel in ("beta", "trial") else "")
     require(f"name='{package}'" in line
             and f"versionName='{m['versionName']}'" in line and f"versionCode='{m['versionCode']}'" in line,
             "APK package/version differs from manifest")
@@ -171,7 +172,8 @@ def prepare(channel, version, code, output, baseline=None):
     """Build a private, immutable input for the separately approved two-platform promotion."""
     url = channel_manifest_url(channel)
     require(VERSION.fullmatch(version) and type(code) is int and code > 0, "Invalid candidate version")
-    require(baseline is not None or channel == "beta", "Stable preparation requires its HTTPS baseline")
+    require(baseline is not None or channel in ("beta", "trial"),
+            "Stable preparation requires its HTTPS baseline")
     output = output.resolve()
     require(not output.is_relative_to(DIST.resolve()) and not output.is_relative_to(STATE.resolve()),
             "Candidate output must be separate from release artifacts and live transaction state")
@@ -202,14 +204,15 @@ def prepare(channel, version, code, output, baseline=None):
             require(sha(old) == live["sha256"], "Baseline APK SHA-256 mismatch")
             pin = pin or signer(old)
             apk_identity(old, live, pin, channel)
-            if android_wire and channel == "beta":
+            if android_wire and channel in ("beta", "trial"):
                 require(embedded_channel(old) == url, "Baseline APK belongs to another channel")
         require(re.fullmatch(r"[0-9a-f]{64}", pin), "Configure the trusted Android signing certificate")
-        variant = "beta" if channel == "beta" else "release"
+        variant = channel if channel in ("beta", "trial") else "release"
         layout = source_layout(ROOT)
         tasks = [":verifyRelease", layout.windows_task + ":installDist", f"{layout.android_task}:assemble{variant.capitalize()}"]
-        if channel == "beta":
-            tasks.extend([layout.android_task + ":testBetaUnitTest", layout.android_task + ":lintBeta"])
+        if channel in ("beta", "trial"):
+            tasks.extend([layout.android_task + f":test{variant.capitalize()}UnitTest",
+                          layout.android_task + f":lint{variant.capitalize()}"])
         if layout.standard:
             concurrency_report = ROOT/"dev/checks/integration/desktop-windows/build/reports/superagent-deepseek-concurrency/live-result.json"
             auth_file = os.environ.get(DEEPSEEK_AUTH_FILE, "")
@@ -451,7 +454,7 @@ def install_auto():
 def main():
     if sys.argv[1:2] == ["prepare"]:
         parser = argparse.ArgumentParser(description=prepare.__doc__)
-        parser.add_argument("--channel", required=True, choices=("beta", "stable"))
+        parser.add_argument("--channel", required=True, choices=("beta", "stable", "trial"))
         parser.add_argument("--version", required=True)
         parser.add_argument("--code", required=True, type=int)
         parser.add_argument("--output", required=True, type=Path)

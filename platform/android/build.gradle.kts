@@ -125,6 +125,15 @@ android {
             }.orEmpty()
             buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$betaUrl\"")
         }
+        create("trial") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".trial"
+            matchingFallbacks += "release"
+            val trialUrl = updateManifestUrl.takeIf { it.isNotEmpty() }?.let {
+                URI(it).resolve("trial/manifest.json").toASCIIString()
+            }.orEmpty()
+            buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$trialUrl\"")
+        }
         debug {
             applicationIdSuffix = ".debug"
         }
