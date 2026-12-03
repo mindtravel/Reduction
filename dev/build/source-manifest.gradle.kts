@@ -21,7 +21,7 @@ val traceSources = rootProject.fileTree(".") {
         "plugin/**/libs/*.jar", "plugin/**/libs/*.aar", "plugin/**/*.gradle.kts",
         "plugin/skill/**", "plugin/skin/**",
         "plugin/standard/cards/format/*.mjs", "plugin/standard/cards/format/*.md",
-        "dev/build/**", "dev/release/config/**",
+        "dev/build/**", "dev/release/config/settings.json", "dev/release/config/model-plugins.json",
         "dev/release/build-windows-package.ps1", "dev/release/build-windows-shell.ps1", "dev/release/bundle_windows_cards.py",
         "dev/release/source_layout.py", "dev/release/version.properties",
         "dev/maintenance/start-wsl.sh",
