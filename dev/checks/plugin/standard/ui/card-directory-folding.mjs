@@ -6,7 +6,7 @@ import path from 'node:path';
 import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
 import {previewSettings} from '../../../support/browser/settings-fixture.mjs';
 import {installPreviewCardWrites} from '../../../support/browser/card-write-fixture.mjs';
-import {openPreview, previewTaskActivity} from '../../../support/browser/browser-fixture.mjs';
+import {openPreview, previewTaskActivity} from '../../../support/browser/playwright-fixture.mjs';
 import {installTaskPreviewFixture} from '../tasks/task-preview-fixture.mjs';
 
 const diagram = await readDocumentedMachine(new URL('../../../../../docs/plugin/standard/cards/card-directory.md', import.meta.url),
@@ -18,9 +18,8 @@ const output = process.argv[2] ? path.resolve(process.argv[2]) : null;
 const report = {schema: 1, status: 'running', specification: 'docs/plugin/standard/cards/card-directory.md', edges: []};
 const preview = await openPreview();
 try {
-  const page = await preview.newPage();
-  await page.setViewport({width: 412, height: 915, deviceScaleFactor: 2, isMobile: true, hasTouch: true});
-  await page.evaluateOnNewDocument((settings, activity) => {
+  const page = await preview.newPage({viewport:{width:412, height:915}, deviceScaleFactor:2, isMobile:true, hasTouch:true});
+  await page.addInitScript(({settings, activity}) => {
     const stored = sessionStorage.getItem('fixture-cards');
     window.__cards = stored ? JSON.parse(stored) : {
       备忘: {purpose: '', text: '<p>顶层</p>'},
@@ -30,13 +29,13 @@ try {
       loadHistory: () => '[]', canShareCard: () => true, copyText: () => {}, voiceState: () => '{"state":"IDLE"}',
       requestMicPermission: () => {}, submitText: () => true, agentActivity: () => activity, pcConnected: () => true,
       updateState: () => 'idle', getAppInfo: () => ''};
-  }, previewSettings({pcHost: 'desktop', webSearchEnabled: false, calculatorEnabled: false}), previewTaskActivity());
-  await page.evaluateOnNewDocument(installPreviewCardWrites);
-  await page.evaluateOnNewDocument(installTaskPreviewFixture);
+  }, {settings:previewSettings({pcHost: 'desktop', webSearchEnabled: false, calculatorEnabled: false}), activity:previewTaskActivity()});
+  await page.addInitScript(installPreviewCardWrites);
+  await page.addInitScript(installTaskPreviewFixture);
   const errors = page.previewErrors;
 
   const open = async () => {
-    await page.goto(preview.origin, {waitUntil: 'networkidle0'});
+    await page.goto(preview.origin, {waitUntil: 'networkidle'});
     await page.evaluate(() => document.getElementById('tabCards').click());
     await page.waitForFunction(() => document.querySelector('#cardList .directory-row'));
   };
