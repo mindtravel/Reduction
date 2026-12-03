@@ -536,6 +536,24 @@ class ChannelPromotion(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             self.prepare_minimum_fixture(Path(temp), 159, 162, reservation=161)
 
+    def test_prepare_seals_android_and_windows_from_the_same_local_build(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = self.prepare_minimum_fixture(Path(temp), 159, 159)
+            seal = json.loads((folder / "seal.json").read_bytes())
+            manifest = parse_android_update_manifest((folder / "manifest.json").read_bytes())
+            apk = folder / manifest["apk"]
+            metadata = json.loads((folder / windows_release_name(manifest)).read_bytes())
+            package = folder / metadata["windows"]["zip"]
+            self.assertTrue(apk.is_file() and package.is_file())
+            self.assertEqual(manifest["sha256"], fingerprint(apk.read_bytes()))
+            self.assertEqual(seal["android"], fingerprint(apk.read_bytes()))
+            self.assertEqual(metadata["windows"]["sha256"], fingerprint(package.read_bytes()))
+            self.assertEqual(seal["windows"], fingerprint(package.read_bytes()))
+            published = {entry["name"] for entry in seal["publication"]["artifacts"]}
+            self.assertIn(apk.name, published)
+            self.assertIn(package.name, published)
+            self.assertIn(windows_release_name(manifest), published)
+
     def test_existing_seal_below_explicit_minimum_is_never_rewritten(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

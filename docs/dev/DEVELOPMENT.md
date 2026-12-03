@@ -22,13 +22,27 @@ Gradle 模块由目录下的 `build.gradle.kts` 自动注册，模块名即路�
 
 ## 准备环境
 
-先载入工具链：
+安装或修复仓库内工具链（`.venv`、`.tools/node`、Python 包和自指链接）：
+
+```sh
+bash dev/build/bootstrap-dev.sh
+```
+
+只核对、不安装：
+
+```sh
+bash dev/build/bootstrap-dev.sh --check
+```
+
+版本和包声明在 `dev/build/toolchain.json`，Python、Node 版本分别引用 `.python-version`、`.node-version`。命令或包缺失时检查会打印可执行的修复命令；`release.sh doctor` 使用同一份清单。
+
+在 shell 中载入工具链：
 
 ```sh
 . dev/build/env.sh
 ```
 
-需要 JDK 17、Node.js 22 或更新版本，以及构建目标平台的对应工具。Android 构建还需要 Android SDK。桌面浏览器检查依赖已安装的 Chrome 或 Edge。
+JDK 17、Node.js 22 或更新版本，以及构建目标平台的对应工具由检查清单一起核对。Android 构建还需要 Android SDK。桌面浏览器检查依赖已安装的 Chrome 或 Edge。
 
 ## 构建与运行
 

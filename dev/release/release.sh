@@ -50,7 +50,8 @@ doctor() {
         "https://ai.7-sunday.com/Reduction/beta/downloads-contract.json" >/dev/null ||
         die "public download contract is unreachable; deploy the frozen route bundle first"
     [ -n "${REDUCTION_WINDOWS_JAVA_HOME:-}" ] || die "set REDUCTION_WINDOWS_JAVA_HOME for Windows acceptance"
-    bash "$ROOT/dev/build/check-toolchain.sh" >/dev/null || die "toolchain check failed; run bash dev/build/check-toolchain.sh"
+    bash "$ROOT/dev/build/check-toolchain.sh" >/dev/null ||
+        die "toolchain check failed; run bash dev/build/check-toolchain.sh or bash dev/build/bootstrap-dev.sh"
     say "doctor: ok"
 }
 
