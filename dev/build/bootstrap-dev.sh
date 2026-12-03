@@ -6,6 +6,16 @@ if ! command -v uv >/dev/null 2>&1; then
   echo "uv is required to provision Python 3.12: https://docs.astral.sh/uv/" >&2
   exit 1
 fi
+# A link that resolves to itself (or anywhere outside the repo) is not a toolchain; rebuild it.
+for dir in .venv .tools; do
+  if [ -L "$ROOT/$dir" ]; then
+    target="$(readlink -f "$ROOT/$dir" 2>/dev/null || true)"
+    if [ -z "$target" ] || [ "$target" = "$ROOT/$dir" ] || [ ! -d "$target" ]; then
+      echo "repairing $dir: link points at '$target'" >&2
+      rm -f "$ROOT/$dir"
+    fi
+  fi
+done
 if [ ! -x "$ROOT/.venv/bin/python3" ]; then
   uv venv --python 3.12 "$ROOT/.venv"
 fi
