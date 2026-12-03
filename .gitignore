@@ -53,3 +53,6 @@ review-question.json
 agent-workflow.json
 
 turn-replay/
+
+# Per-task agent reports
+RESULT.md
