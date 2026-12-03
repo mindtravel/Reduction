@@ -113,7 +113,7 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
                 val request = ManagedCardRequest.parse(args,op)
                 if (request == null) {
                     val action = CardAction.decode(op)
-                    if (action == CardAction.HELP) return ToolExecution(tool.help(op, spec))
+                    if (action == CardAction.HELP) return ToolExecution(tool.help(op, policy.declaration(spec)))
                     val invocation = bound.get()
                     val target = invocation?.first ?: describe(args).cardTarget
                     if (target != null) {

@@ -98,7 +98,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
                 ToolParam("to","移动的目标完整卡名（含目录）；恢复省略表示恢复原路径",false),
                 ToolParam("trashId","恢复需要删除动作返回的这一份删除凭据",false),
                 ToolParam("revision","表格写入复制 blocks 返回的 revision；整卡内容替换复制 source 的 revision；生命周期操作使用 lifecycleRevision。",false),
-                ToolParam("text","组件文字和替换文字均按纯文本保存，包括 Markdown 井号。新增段落可省略 style。写入标题时用 style 指定级别。",false),
+                ToolParam("text","组件文字和替换文字均按纯文本保存，包括 Markdown 井号。",false),
                 ToolParam("style","新增 text 组件的样式。二级标题用 {\"text\":\"小标题\",\"style\":\"h2\"}，三级标题用 h3。写入后用 blocks 核对 tag。routine 用于合写 API 开销、开源说明和仓库链接。ref 或 target 只改原组件内容，改变已有组件类型需读取 source 和 revision 后用 replace。",false,choices=cardTextStyles),
                 ToolParam("target","唯一匹配的原文片段或组件标签。与 text 同传修改文字，与 view 同传切换表格样式 table、share 或 bar。",false),
                 ToolParam("old","表格操作要求完整、精确的单元格当前 text，可为空字符串。其他组件的 ref + old 可替换唯一原文片段。",false),
