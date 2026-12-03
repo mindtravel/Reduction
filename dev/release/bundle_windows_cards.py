@@ -43,7 +43,7 @@ def bundle_python(runtime):
     major, minor = sys.version_info[:2]
     (target / f"python{major}{minor}._pth").write_text(
         ".\nLib\nDLLs\nLib/site-packages\n../desktop/card\n", encoding="ascii")
-    for name in ("beautifulsoup4", "soupsieve", "typing_extensions", "Pillow"):
+    for name in ("beautifulsoup4", "soupsieve", "typing_extensions", "Pillow", "PyMuPDF"):
         dist = metadata.distribution(name)
         for item in dist.files or ():
             if ".." in item.parts or item.is_absolute() or "__pycache__" in item.parts:
