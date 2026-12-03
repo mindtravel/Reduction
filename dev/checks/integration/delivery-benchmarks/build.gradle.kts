@@ -154,6 +154,7 @@ val runDeliveryBenchmark by tasks.registering(JavaExec::class) {
     systemProperty("deliveryBenchmarkRunsRoot", rootProject.file("dev/local/delivery-benchmarks/runs").absolutePath)
     systemProperty("deliveryBenchmarkCasesFile", rootProject.file("dev/checks/integration/delivery-benchmarks/cases/cases.json").absolutePath)
     systemProperty("deliveryBenchmarkProjectRoot", rootProject.projectDir.absolutePath)
+    systemProperty("deliveryBenchmarkKeepProfile", providers.gradleProperty("keepProfile").getOrElse(""))
     systemProperty("file.encoding", "UTF-8")
     jvmArgs("-Dfile.encoding=UTF-8")
     // The credential is read inside this process from the file the operator names; it is never echoed.
