@@ -10,7 +10,6 @@ flowchart LR
   read["作者视图（同一渲染核心）"]
   public["公开正文与获准交付的原件"]
   components["共享组件渲染"]
-  live["交互媒体、离线资源"]
   still["静态媒体、图注与海报"]
   semantic["从正文转换 Markdown"]
   archive["按 PDF 渲染并打包允许交付的原件"]
