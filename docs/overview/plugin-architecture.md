@@ -81,11 +81,11 @@ harness 声明自己需要的端口，组装层用其他插件和 platform 的�
 
 ## 命名
 
-- `chief` 是 legacy Chief 的概念，活代码里不再出现。模型角色统一为 `assistant / orchestrator / worker`；旧设置与同步记录里的 `chief`、`staff` 只在一个集中的兼容读取函数里识别，写出一律用新名。
+- `chief` 是 legacy Chief 的概念，活代码里不再出现。模型角色统一为 `assistant / orchestrator / worker`。桌面数据库在打开时做一次性迁移，把旧键和旧角色记录改写成新名并写入 schema 标记；迁移代码是唯一认识旧名的地方。运行时只读写新名，手机同步桌面迁移后的数据，不再保留旧名兼容读取。
 - `plugin/standard` 保持原名，是标准组件。
 
 ## 实施顺序（确认后）
 
-1. 契约与 PluginHost，旧机制逐个收敛；角色名 chief/staff 改为 orchestrator/worker，旧值集中兼容。
+1. 契约与 PluginHost，旧机制逐个收敛；角色名 chief/staff 改为 orchestrator/worker；桌面数据库一次性迁移，运行时只认新名。
 2. harness 端口：通用适配下沉，端绑定上移。
 3. 最小组装与 classpath 门禁，在最小插件集上跑基准。
