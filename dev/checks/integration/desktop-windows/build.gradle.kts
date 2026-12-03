@@ -108,6 +108,9 @@ val verifySuperAgentDesktopEntry by tasks.registering(Exec::class) {
     dependsOn(tasks.test)
     workingDir(rootProject.projectDir)
     val report = desktopSuperAgentEvidence.get().asFile
+    // The evidence is produced by Windows-only tests (drive-letter workspace paths);
+    // on other hosts those tests are skipped, so there is nothing to verify.
+    onlyIf { File.separatorChar == '\\' }
     commandLine("node", "dev/checks/platform/windows/superagent-desktop-entry.mjs", report, report.resolve("verified.json"))
     inputs.dir(report)
     inputs.files(rootProject.file("dev/checks/platform/windows/superagent-desktop-entry.mjs"),
