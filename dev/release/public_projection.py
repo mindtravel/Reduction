@@ -23,8 +23,12 @@ def projection_root(legacy_root, public_root):
     return public_root
 
 
+def _legacy_root(directory, channel):
+    return directory.removesuffix("/" + channel) if channel in ("beta", "trial") else directory
+
+
 def published_root(net):
-    base = getattr(net, "base_directory", net.directory.removesuffix("/beta") if net.channel == "beta" else net.directory)
+    base = getattr(net, "base_directory", _legacy_root(net.directory, net.channel))
     return projection_root(base, getattr(net, "public_root", os.environ.get("REDUCTION_UPDATE_PUBLIC_DIR", base + ".published")))
 
 
@@ -39,7 +43,7 @@ def descriptor_bytes(public_root):
 
 def declaration(seal):
     require(seal.get("downloadProtocol") == PUBLIC_DOWNLOAD_PROTOCOL, "Unknown sealed download protocol")
-    legacy = seal["directory"].removesuffix("/beta") if seal["channel"] == "beta" else seal["directory"]
+    legacy = _legacy_root(seal["directory"], seal["channel"])
     public = projection_root(legacy, seal["publicRoot"])
     prefix = PurePosixPath(urlsplit(seal["url"]).path).parent
     require(prefix.is_absolute() and ".." not in prefix.parts, "Invalid projection URL prefix")

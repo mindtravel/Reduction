@@ -14,6 +14,38 @@ flowchart LR
   Public ==> Install[本机安装与健康检查]
 ```
 
+## Trial、Beta 与 Stable
+
+`trial` 是用户主动试用的实验通道，`beta` 是日常使用的稳定通道，`stable` 是正式通道。trial 与 beta 各自有独立清单目录：`trial/manifest.json` 与 `beta/manifest.json` 并列，stable 继续使用根目录的 `manifest.json`。trial 出现故障不会改动 beta 的地址、封存或公开指针。
+
+trial 的构建、封存、清单复核和本机安装复用与 beta 相同的入口，只把渠道名换成 `trial`：
+
+```bash
+bash dev/release/release.sh prepare trial X.Y.Z --candidate CANDIDATE_SHA256
+bash dev/release/release.sh promote trial X.Y.Z --candidate CANDIDATE_SHA256
+bash dev/release/release.sh verify trial X.Y.Z
+bash dev/release/release.sh install trial X.Y.Z
+```
+
+trial 首次发布时允许清单真实返回 404，并从空基线开始，和 beta 一样；stable 仍然必须有自己的 HTTPS 基线。Android 的 trial 安装包使用 `.trial` 后缀和 `trial/manifest.json` 内嵌地址，Windows 包也记录 `channel=trial` 并使用独立的安装目录和默认端口。
+
+### 从 trial 提升到 beta 的 soak 门禁
+
+trial 封存时在 `seal.json` 写入 UTC 时间戳 `sealedAt`。当待提升的 beta 候选与某个 trial 封存使用同一版本和候选摘要时，发布器要求：
+
+1. 该 trial 封存已至少经过配置的 soak 时长；
+2. 它仍是当前最新的 trial 候选，没有被更高构建号的 trial 封存替换。
+
+不满足时 `promote` 在请求桌面确认和任何公网写入之前拒绝。默认 soak 为 **24 小时**，可对单次调用显式覆盖：
+
+```bash
+bash dev/release/release.sh promote beta X.Y.Z --candidate CANDIDATE_SHA256 --soak-hours 48
+```
+
+也可以设置 `REDUCTION_TRIAL_SOAK_HOURS`（支持小数，例如 `1.5`）。显式 `--soak-hours` 优先于环境变量，环境变量优先于默认值。`prepare` 阶段只记录封存时间，soak 门禁在提升到 beta 时执行。
+
+trial 的 `versionCode` 在所有公开通道中保持唯一：为 trial 分配新构建号时会跳过 beta/stable 已占用的编号，向 beta 提升时也会拒绝另一通道已经使用相同构建号的候选。既有 beta 与 stable 的通道内分配规则和原有地址保持不变。
+
 ## 一次任务只固定一组发布身份
 
 执行前明确渠道、版本和平台。默认 **beta、Android 与 Windows 双端**。`stable` 必须是用户明确指定的渠道；其准备和发布使用相同规则，桌面安装另按该渠道说明执行。

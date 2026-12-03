@@ -103,7 +103,7 @@ def build_windows(source: Path, distribution: Path, output: Path, version: str, 
     """Return a ZIP accepted by the package and interactive Windows contracts. Never publishes."""
     from android_publish import locked, save
 
-    require(channel in ("internal", "beta", "stable") and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version),
+    require(channel in ("internal", "beta", "stable", "trial") and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version),
             "Invalid Windows version or release channel")
     source = source.resolve(strict=True)
     if commit is None and (source / ".git").exists():

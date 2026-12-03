@@ -17,6 +17,7 @@ import sys
 import tempfile
 import uuid
 from release_state import sync_directory
+import trial_soak
 
 from android_publish import DEEPSEEK_CONCURRENCY_RECEIPT, locked, read, save
 from android_transport import (ANDROID_UPDATE_KEYS, PublicReadbackContext, Transport, assets, check_windows_package,
@@ -79,7 +80,7 @@ def prompt_owner(review, folder):
 def baseline(net):
     result = net.manifest_or_none()
     if result is None:
-        require(net.channel == "beta", "Missing stable release baseline")
+        require(net.channel in ("beta", "trial"), "Missing stable release baseline")
         return None, None
     return result
 
@@ -109,9 +110,14 @@ def prepare_baseline_apk(net, old, manifest_digest, destination):
 
 
 def next_version_code(net, minimum):
-    """Allocate above existing seals while the caller holds the channel lock."""
+    """Allocate above existing seals while the caller holds the channel lock.
+
+    Trial seals reserve their code across all public channels so the same build
+    number is never shipped through two channels.
+    """
     require(type(minimum) is int and minimum > 0, "Invalid minimum Android version code")
     code = minimum
+    used = trial_soak.used_version_codes(STATE, net.channel)
     for path in (STATE / net.channel).glob("*/seal.json"):
         version = path.parent.name
         if not VERSION.fullmatch(version):
@@ -123,6 +129,8 @@ def next_version_code(net, minimum):
                 and type(seal.get("code")) is int and seal["code"] > 0,
                 f"Invalid release reservation: {version}")
         code = max(code, seal["code"] + 1)
+    while code in used:
+        code += 1
     require(code <= MAX_VERSION_CODE, "Android version code space exhausted")
     return code
 
@@ -224,6 +232,8 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
                     source=candidate["sourceVersion"], android=m["sha256"],
                     host=net.host, directory=net.directory, downloadProtocol=PUBLIC_DOWNLOAD_PROTOCOL,
                     publicRoot=published_root(net))
+        if net.channel == "trial":
+            seal["sealedAt"] = timestamp()
         if source_layout(src).standard:
             concurrency = output / DEEPSEEK_CONCURRENCY_RECEIPT
             concurrency_digest = receipt.get("superAgentDeepSeekConcurrencySha256")
@@ -272,7 +282,7 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
     return folder
 
 
-def publish_sealed(net, folder, confirm=prompt_owner):
+def publish_sealed(net, folder, confirm=prompt_owner, soak_hours=None):
     seal = read(folder / "seal.json")
     concurrency_digest = seal.get("superAgentDeepSeekConcurrencySha256")
     if concurrency_digest is not None:
@@ -286,13 +296,16 @@ def publish_sealed(net, folder, confirm=prompt_owner):
     if seal.get("metadataRoute") is not None:
         require(net.channel == "stable" and not android_only and not legacy and "routeUpdate" not in seal,
                 "Unexpected historical metadata route scope")
-    require(net.channel in ("beta", "stable") and seal["channel"] == net.channel
+    require(net.channel in ("beta", "stable", "trial") and seal["channel"] == net.channel
             and seal["url"] == net.manifest_url
             and seal["host"] == net.host and seal["directory"] == net.directory, "Publication destination changed")
     require(fingerprint(raw) == seal["manifest"] and DIGEST.fullmatch(seal["source"])
             and seal["version"] == m["versionName"] and seal["code"] == m["versionCode"]
             and seal["android"] == m["sha256"],
             "The sealed release has changed")
+    state = folder.parent.parent
+    trial_soak.check_trial_soak(state, net.channel, seal["version"], seal["candidate"], soak_hours)
+    trial_soak.check_promotion_version(state, net.channel, seal["version"], seal["code"])
     if legacy:
         require(m.get("channel") == seal["channel"] and m.get("manifestUrl") == seal["url"]
                 and m.get("sourceVersion") == seal["source"], "Legacy release identity differs from its seal")
@@ -394,11 +407,13 @@ def main():
     sub.add_parser("status")
     for action in ("prepare", "promote"):
         command = sub.add_parser(action)
-        command.add_argument("channel", choices=("beta", "stable"))
+        command.add_argument("channel", choices=("beta", "stable", "trial"))
         command.add_argument("version")
         command.add_argument("--candidate", help="internal candidate SHA-256; defaults to the latest successful build")
         command.add_argument("--minimum-version-code", type=parse_minimum_version_code,
                              help="minimum Android versionCode, including local-only installs; never rewrites an existing seal")
+        command.add_argument("--soak-hours", type=trial_soak.parse_soak_hours,
+                             help="required trial soak before beta promotion (default 24, or REDUCTION_TRIAL_SOAK_HOURS)")
         command.add_argument("--migrate-downloads", type=Path,
                              help="explicit old configuration, fragment and trusted historical sealed directories")
         command.add_argument("--android-only", action="store_true", help="update the existing Android-only stable feed")
@@ -407,13 +422,13 @@ def main():
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     require(STATE.stat().st_uid == os.getuid() and not STATE.stat().st_mode & 0o077, "Release state must be user-private")
     if args.command in (None, "status"):
-        records = {ch: read(STATE / ch / "latest.json") for ch in ("internal", "beta", "stable")}
+        records = {ch: read(STATE / ch / "latest.json") for ch in ("internal", "beta", "stable", "trial")}
         from internal_build import pending_internal
         pending = pending_internal(STATE)
         if pending:
             records["internalPending"] = pending
         from prepare_run import latest
-        preparations = {ch: record for ch in ("beta","stable") if (record := latest(STATE,ch))}
+        preparations = {ch: record for ch in ("beta","stable","trial") if (record := latest(STATE,ch))}
         if preparations:
             records["prepareRuns"] = preparations
         failure = read(STATE / "internal/last-failure.json")
@@ -444,7 +459,7 @@ def main():
         if args.command == "prepare":
             print(folder)
         else:
-            print(json.dumps(publish_sealed(net, folder), ensure_ascii=False))
+            print(json.dumps(publish_sealed(net, folder, soak_hours=args.soak_hours), ensure_ascii=False))
 
 
 if __name__ == "__main__":

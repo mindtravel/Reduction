@@ -10,26 +10,41 @@ say() { printf '%s\n' "$*"; }
 die() { printf 'release: %s\n' "$*" >&2; exit 1; }
 seal_path() { printf '%s/%s/%s/seal.json' "$STATE" "$1" "$2"; }
 validate_target() {
-    [ "$1" = beta ] || [ "$1" = stable ] || die "channel must be beta or stable"
+    [ "$1" = beta ] || [ "$1" = stable ] || [ "$1" = trial ] || die "channel must be beta, stable or trial"
     [[ "$2" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die "version must be explicit X.Y.Z"
 }
 promotion_args() {
-    { [ "$#" -eq 5 ] || [ "$#" -eq 7 ]; } && [ "$4" = --candidate ] ||
-        die "usage: release.sh $1 CHANNEL VERSION --candidate SHA256 [--minimum-version-code CODE]"
+    [ "$#" -ge 5 ] && [ "$4" = --candidate ] ||
+        die "usage: release.sh $1 CHANNEL VERSION --candidate SHA256 [--minimum-version-code CODE] [--soak-hours HOURS]"
     channel="$2" version="$3" candidate="$5"
     validate_target "$channel" "$version"
     [[ "$candidate" =~ ^[a-f0-9]{64}$ ]] || die "candidate must be an explicit SHA-256"
     promotion_options=(--candidate "$candidate")
-    if [ "$#" -eq 7 ]; then
-        [ "$6" = --minimum-version-code ] && [[ "$7" =~ ^[1-9][0-9]*$ ]] &&
-            [ "${#7}" -le 10 ] && [ "$7" -le 2147483647 ] ||
-            die "minimum version code must be an integer from 1 to 2147483647"
-        promotion_options+=(--minimum-version-code "$7")
-    fi
+    prepare_options=(--candidate "$candidate")
+    shift 5
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --minimum-version-code)
+                [ "$#" -ge 2 ] && [[ "$2" =~ ^[1-9][0-9]*$ ]] &&
+                    [ "${#2}" -le 10 ] && [ "$2" -le 2147483647 ] ||
+                    die "minimum version code must be an integer from 1 to 2147483647"
+                promotion_options+=(--minimum-version-code "$2")
+                prepare_options+=(--minimum-version-code "$2")
+                shift 2 ;;
+            --soak-hours)
+                [ "$#" -ge 2 ] && [[ "$2" =~ ^([0-9]+([.][0-9]+)?|[.][0-9]+)$ ]] ||
+                    die "soak hours must be a non-negative number"
+                promotion_options+=(--soak-hours "$2")
+                shift 2 ;;
+            *) die "usage: release.sh $1 CHANNEL VERSION --candidate SHA256 [--minimum-version-code CODE] [--soak-hours HOURS]" ;;
+        esac
+    done
 }
 public_manifest() {
     local prefix=""
-    [ "$1" != beta ] || prefix="beta/"
+    case "$1" in
+        beta|trial) prefix="$1/" ;;
+    esac
     curl -fsS --proto '=https' --proto-redir '=https' --max-time 30 -H 'Cache-Control: no-cache' \
         "https://ai.7-sunday.com/Reduction/${prefix}manifest.json"
 }
@@ -63,7 +78,14 @@ prepare_worker() {
 }
 
 prepare_phase() {
-    python3 -B "$ROOT/dev/release/prepare_run.py" "$STATE" "$ROOT/dev/release/release.sh" "$@"
+    local -a filtered=() pending=("$@")
+    while [ "${#pending[@]}" -gt 0 ]; do
+        case "${pending[0]}" in
+            --soak-hours) pending=("${pending[@]:2}") ;;
+            *) filtered+=("${pending[0]}"); pending=("${pending[@]:1}") ;;
+        esac
+    done
+    python3 -B "$ROOT/dev/release/prepare_run.py" "$STATE" "$ROOT/dev/release/release.sh" "${filtered[@]}"
 }
 
 background() {
@@ -85,7 +107,8 @@ background() {
     for name in PATH PYTHON NODE JAVA_HOME ANDROID_HOME ANDROID_SDK_ROOT GRADLE REDUCTION_WINDOWS_JAVA_HOME \
                 REDUCTION_UPDATE_MANIFEST REDUCTION_UPDATE_HOST REDUCTION_UPDATE_DIR \
                 REDUCTION_UPDATE_WINDOWS_INTERFACE REDUCTION_UPDATE_WINDOWS_BIN REDUCTION_UPDATE_HTTPS_ORIGIN_IP \
-                REDUCTION_ANDROID_CERT_SHA256 REDUCTION_UPDATE_ROUTE_HELPER REDUCTION_UPDATE_ROUTE_CONFIG_SHA256; do
+                REDUCTION_ANDROID_CERT_SHA256 REDUCTION_UPDATE_ROUTE_HELPER REDUCTION_UPDATE_ROUTE_CONFIG_SHA256 \
+                REDUCTION_TRIAL_SOAK_HOURS; do
         [ -n "${!name:-}" ] && branch_env+=("--setenv=$name=${!name}")
     done
     digest="$(printf '%s\0' "$ROOT" "${branch_env[@]}" "$@" | sha256sum)"
@@ -167,8 +190,8 @@ PY
             die "desktop activation failed; recovery remains pending"
         die "desktop activation failed; recovery completed but target installation is not complete"
     fi
-    "$POWERSHELL" -NoProfile -NonInteractive -Command '
-        $dir=Join-Path $env:LOCALAPPDATA "Reduction-beta"
+    REDUCTION_INSTALL_CHANNEL="$channel" "$POWERSHELL" -NoProfile -NonInteractive -Command '
+        $dir=Join-Path $env:LOCALAPPDATA ("Reduction-" + $env:REDUCTION_INSTALL_CHANNEL)
         $config=Get-Content (Join-Path $dir "installation.json") -Raw | ConvertFrom-Json
         $port=[int]$config.BackendPort
         for($i=0;$i -lt 60;$i++){
@@ -197,14 +220,14 @@ case "$cmd" in
     internal) [ "$#" -eq 1 ] || die "usage: release.sh internal"; bash "$ROOT/dev/release/channels.sh" internal ;;
     release)
         promotion_args "$@"
-        [ "$channel" = beta ] || die "this entry currently publishes beta only"
+        { [ "$channel" = beta ] || [ "$channel" = trial ]; } || die "this entry currently publishes beta only"
         say "release: $channel $version"
-        prepare_phase "$channel" "$version" "${promotion_options[@]}"
+        prepare_phase "$channel" "$version" "${prepare_options[@]}"
         promote_phase "$channel" "$version" "${promotion_options[@]}"
         verify_phase "$channel" "$version"
         install_desktop "$channel" "$version"
         ;;
-    prepare) promotion_args "$@"; prepare_phase "$channel" "$version" "${promotion_options[@]}" ;;
+    prepare) promotion_args "$@"; prepare_phase "$channel" "$version" "${prepare_options[@]}" ;;
     promote) promotion_args "$@"; doctor; promote_phase "$channel" "$version" "${promotion_options[@]}" ;;
     verify|install)
         [ "$#" -eq 3 ] || die "usage: release.sh $cmd CHANNEL VERSION"
@@ -212,7 +235,8 @@ case "$cmd" in
         if [ "$cmd" = verify ]; then
             verify_phase "$channel" "$version"
         else
-            [ "$channel" = beta ] || die "this entry currently installs beta only"
+            { [ "$channel" = beta ] || [ "$channel" = trial ]; } ||
+                die "this entry currently installs beta only"
             install_desktop "$channel" "$version"
         fi
         ;;
