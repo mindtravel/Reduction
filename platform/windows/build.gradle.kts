@@ -34,9 +34,10 @@ tasks.named<JavaExec>("run") {
     environment("REDUCTION_ROOT", providers.environmentVariable("REDUCTION_ROOT").getOrElse(rootDir.absolutePath))
     classpath = files(rootProject.tasks.named("buildSkins")) + classpath
 }
+val startupPlatform = if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) "windows" else "wsl"
 val desktopStartupPerformance by tasks.registering(Exec::class) {
     group = "verification"
-    dependsOn("installDist",":dev:checks:integration:desktop-windows:testClasses",":plugin:standard:cards:format:prepareCardBrowserDependencies")
+    dependsOn(":platform:$startupPlatform:installDist",":dev:checks:integration:desktop-windows:testClasses",":plugin:standard:cards:format:prepareCardBrowserDependencies")
     workingDir(rootProject.projectDir)
     commandLine("node","tests/platform/windows/startup/performance.mjs")
 }

@@ -11,6 +11,18 @@ kotlin {
 }
 sourceSets.test { resources.setSrcDirs(listOf("test/resources")) }
 
+val desktopOs = providers.systemProperty("os.name").get()
+val platformProject = when {
+    desktopOs.startsWith("Windows", ignoreCase = true) -> ":platform:windows"
+    desktopOs.equals("Linux", ignoreCase = true) -> ":platform:wsl"
+    else -> null
+}
+val desktopIntegrationHostRuntime = configurations.create("desktopIntegrationHostRuntime") {
+    isCanBeResolved = false
+    isCanBeConsumed = false
+}
+configurations.testRuntimeClasspath { extendsFrom(desktopIntegrationHostRuntime) }
+
 dependencies {
     testImplementation(project(":runtime:platform"))
     testImplementation(project(":logging:runtime-adapter"))
@@ -50,7 +62,7 @@ dependencies {
     testImplementation("org.apache.pdfbox:pdfbox:3.0.8")
     testImplementation("com.google.code.gson:gson:2.10.1")
     testImplementation("junit:junit:4.13.2")
-    testImplementation(project(":platform:windows"))
+    testCompileOnly(project(":platform:windows"))
     testImplementation(project(":platform:desktop-common"))
     testImplementation(project(":app:desktop-host"))
     testImplementation(project(":plugin:device:desktop-capture"))
@@ -63,6 +75,15 @@ dependencies {
     testImplementation(project(":plugin:harness:superagent:core"))
     testImplementation(project(":plugin:harness:superagent:runtime"))
     testRuntimeOnly(project(":plugin:device:mika"))
+}
+
+platformProject?.let { dependencies { add(desktopIntegrationHostRuntime.name, project(it)) } }
+if (platformProject != ":platform:windows") {
+    // Windows-only worker classes stay directly callable, but the host platform comes from the WSL JAR.
+    evaluationDependsOn(":platform:windows")
+    val windowsClasses = project(":platform:windows")
+        .extensions.getByType<org.gradle.api.tasks.SourceSetContainer>().getByName("main").output.classesDirs
+    dependencies { testRuntimeOnly(files(windowsClasses)) }
 }
 
 // These contracts exercise internal collaborators through the same application entry points.
