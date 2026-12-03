@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.plugin.harness.superagent.desktop
+package com.mindtravel.reduction.app.desktophost.superagent
 
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.PromptVariable
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole

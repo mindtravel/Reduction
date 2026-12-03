@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.plugin.harness.superagent.desktop
+package com.mindtravel.reduction.app.desktophost.superagent
 
 import com.mindtravel.reduction.runtime.api.services.RoleModelSelector
 import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
