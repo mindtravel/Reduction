@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktophost.superagent
+package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
 import com.mindtravel.reduction.runtime.chat.diagnostics.TurnReplay
 import com.mindtravel.reduction.runtime.api.settings.RoleModels

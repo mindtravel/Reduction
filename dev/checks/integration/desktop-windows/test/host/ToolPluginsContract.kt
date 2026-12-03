@@ -2,7 +2,7 @@ package com.mindtravel.reduction.checks.desktopwindows.host
 
 import com.mindtravel.reduction.checks.desktopwindows.host.tools.verifyAssistantToolBinding
 import com.mindtravel.reduction.plugin.harness.opencode.OpenCodeHarness
-import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
 
 import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolExposure
 import com.mindtravel.reduction.app.desktophost.host.DesktopCardLibrary

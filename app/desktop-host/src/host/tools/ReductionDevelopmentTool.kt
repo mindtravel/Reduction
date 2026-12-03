@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.app.desktophost.host.tools
 
-import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
 import com.mindtravel.reduction.logging.audit.PersonalLog
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.app.desktophost.host.activity.AgentActivity

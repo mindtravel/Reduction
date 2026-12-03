@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.app.desktophost.host
+package com.mindtravel.reduction.app.desktopsuperagent.host
 
-import com.mindtravel.reduction.app.desktophost.work.WorkspaceResearchSettings
+import com.mindtravel.reduction.app.desktopsuperagent.work.WorkspaceResearchSettings
 import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.config.AppSettings

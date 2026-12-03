@@ -26,6 +26,18 @@ const superAgentHostDependencies = new Set([
   ':plugin:standard:settings', ':plugin:tool:search',
   ':plugin:tool:workspace', ':plugin:tool:support',
 ]);
+// Test-only dependencies the production classpath never sees. These are explicit,
+// per-owner exceptions rather than a relaxation of the production rules.
+// :plugin:standard:cards:tools exercises its CARD declarations through the real
+// workspace tool catalog; that implementer must not become a production dependency.
+const testOnlyDependencies = new Map([
+  [':plugin:standard:cards:tools', new Map([
+    ['testImplementation', new Set([':plugin:tool:workspace'])],
+  ])],
+]);
+function explicitlyAllowedTestDependency(from, configuration, to) {
+  return testOnlyDependencies.get(from)?.get(configuration)?.has(to) === true;
+}
 function forbiddenProject(from, to) {
   if (forbiddenImplementation(from, to)) return true;
   if (from === ':app:desktop-superagent-host') return !superAgentHostDependencies.has(to);
@@ -61,6 +73,7 @@ export function forbiddenDependencyEdges(report) {
     if (!module) continue;
     for (const configuration of module.declaredProjects ?? []) {
       for (const target of configuration.projects) {
+        if (explicitlyAllowedTestDependency(module.id, configuration.name, target)) continue;
         if (forbiddenProject(module.id, target) || /compileonly$/i.test(configuration.name))
           edges.push({from:module.id, configuration:configuration.name, to:target});
       }

@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.app.desktophost.work
+package com.mindtravel.reduction.app.desktopsuperagent.work
 
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandRunner
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandRunnerFactory
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceProcessRunner
 
-import com.mindtravel.reduction.app.desktophost.host.registerWorkspaceBusiness
+import com.mindtravel.reduction.app.desktopsuperagent.host.registerWorkspaceBusiness
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolCatalog
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.tool.ProviderToolCatalog

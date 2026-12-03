@@ -380,6 +380,27 @@ test('testImplementation cannot hide a forbidden production module edge', t => {
   assert.throws(() => verifyReport(report), /BM01.*testImplementation.*standard:settings/);
 });
 
+test('only the declared CARD workspace test dependency is exempt from the production rule', t => {
+  const report=fixture(t);
+  const cards=additionalProductionModule(report,':plugin:standard:cards:tools','plugin/standard/cards/tools');
+  cards.declaredProjects=[{name:'testImplementation',projects:[':plugin:tool:workspace']}];
+  assert.equal(verifyReport(report).status,'passed');
+  cards.declaredProjects=[{name:'implementation',projects:[':plugin:tool:workspace']}];
+  assert.throws(() => verifyReport(report), /BM01.*implementation.*tool:workspace/);
+});
+
+test('check modules own main sources without becoming production modules', t => {
+  const report=fixture(t);
+  const directory=path.join(report.repository,'dev/checks/integration/delivery-benchmarks');
+  const source=path.join(directory,'runner/BenchmarkCases.kt');
+  fs.mkdirSync(path.dirname(source),{recursive:true});
+  fs.writeFileSync(source,'package checks.deliverybenchmarks\nclass BenchmarkCases\n');
+  report.checkSourceOwners=[{id:':dev:checks:integration:delivery-benchmarks',directory,sourceFiles:[source]}];
+  assert.equal(verifyReport(report).status,'passed');
+  report.checkSourceOwners=[];
+  assert.throws(() => verifyReport(report), /BM10.*no compiler owner/);
+});
+
 test('a compiler cannot borrow another module test directory', t => {
   const report=fixture(t);
   const runtime=report.modules[0];

@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.checks.desktopwindows.integration.cards
 
-import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
 
 import com.mindtravel.reduction.runtime.workspace.PaperOriginal
 

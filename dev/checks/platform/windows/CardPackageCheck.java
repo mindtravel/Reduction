@@ -311,7 +311,7 @@ public class CardPackageCheck {
 
     private static void verifyPackage(Path work, Path report, int repetitions) throws Exception {
         var cards = DesktopCardLibrary.open(work.toFile());
-        var files = new CardFiles(com.mindtravel.reduction.app.desktophost.host.DesktopRuntime.INSTANCE.getCompany(), cards, work.resolve("exports").toFile());
+        var files = new CardFiles(com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime.INSTANCE.getCompany(), cards, work.resolve("exports").toFile());
         var name = "Package check";
         var png = samplePng();
         var wave = Base64.getDecoder().decode("UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==");

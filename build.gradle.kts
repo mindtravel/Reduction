@@ -134,11 +134,17 @@ val writeModuleDependencyGraph by tasks.registering {
     doLast {
         val projects = subprojects.filter { it.buildFile.isFile }.sortedBy { it.path }
         val production = projects.filterNot { it.path.startsWith(":dev:checks:") }.map(::productionCompilerOwner)
+        // Integration checks can carry main sources (the delivery-benchmarks runner) even though
+        // their tests own the rest of the tree. Report those compiler inputs separately so the
+        // source-ownership gate recognizes the runner as a main source owner without treating
+        // every check project as a production module.
+        val checkProduction = projects.filter { it.path.startsWith(":dev:checks:") }.map(::productionCompilerOwner)
         val output = moduleDeclarations.get().asFile
         output.parentFile.mkdirs()
         output.writeText(JsonOutput.prettyPrint(JsonOutput.toJson(mapOf("schema" to 1,
             "repository" to rootProject.projectDir.canonicalPath, "modules" to production,
-            "sourceOwners" to production, "testOwners" to projects.map(::testCompilerOwner)))))
+            "sourceOwners" to production, "checkSourceOwners" to checkProduction,
+            "testOwners" to projects.map(::testCompilerOwner)))))
     }
 }
 
@@ -230,12 +236,15 @@ val writePluginBoundaryReport by tasks.registering {
         // New modules and custom/generated source roots need no checker-side directory list.
         val sourceOwners = subprojects.filter { !it.path.startsWith(":dev:checks:") && it.buildFile.isFile }
             .sortedBy { it.path }.map(::productionCompilerOwner)
+        // See writeModuleDependencyGraph: check-module main sources are compiler owners too.
+        val checkSourceOwners = subprojects.filter { it.path.startsWith(":dev:checks:") && it.buildFile.isFile }
+            .sortedBy { it.path }.map(::productionCompilerOwner)
         val testOwners = subprojects.filter { it.buildFile.isFile }.map(::testCompilerOwner)
         val file = pluginBoundaryReport.get().asFile
         file.parentFile.mkdirs()
         file.writeText(JsonOutput.prettyPrint(JsonOutput.toJson(mapOf("schema" to 1,
             "repository" to rootProject.projectDir.canonicalPath, "modules" to modules,
-            "sourceOwners" to sourceOwners, "testOwners" to testOwners))))
+            "sourceOwners" to sourceOwners, "checkSourceOwners" to checkSourceOwners, "testOwners" to testOwners))))
     }
 }
 val verifyPluginBoundaries by tasks.registering(Exec::class) {

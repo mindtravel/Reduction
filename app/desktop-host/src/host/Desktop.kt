@@ -1,5 +1,17 @@
 package com.mindtravel.reduction.app.desktophost.host
 
+import com.mindtravel.reduction.app.desktopsuperagent.host.pluginHost
+
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopPeerAuthority
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopPersonalWorkspace
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopStartupTiming
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopTaskHarness
+import com.mindtravel.reduction.app.desktopsuperagent.host.SuperAgentTools
+import com.mindtravel.reduction.app.desktopsuperagent.host.WorkspaceStartup
+import com.mindtravel.reduction.app.desktopsuperagent.host.desktopSuperAgentHarness
+import com.mindtravel.reduction.app.desktopsuperagent.host.installedModelPlugins
+
 import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureCoordinator
 import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureOwner
 import com.mindtravel.reduction.plugin.device.desktopcapture.CapturePurpose
@@ -35,7 +47,7 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardTool
 import com.mindtravel.reduction.plugin.standard.cards.history.CardVersionStore
 
-import com.mindtravel.reduction.app.desktophost.superagent.SuperAgentConversationDelivery
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentConversationDelivery
 
 import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
 

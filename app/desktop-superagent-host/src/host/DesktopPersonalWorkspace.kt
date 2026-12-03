@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktophost.host
+package com.mindtravel.reduction.app.desktopsuperagent.host
 
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.config.AppSettings

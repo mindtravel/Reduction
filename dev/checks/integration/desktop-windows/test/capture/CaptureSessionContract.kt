@@ -5,7 +5,7 @@ import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureOwner
 import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureRecording
 import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureSource
 import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureSubmission
-import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
 import com.mindtravel.reduction.plugin.device.desktopcapture.ProcessCaptureRecording
 import com.mindtravel.reduction.platform.windows.WindowsPcm
 

@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.app.desktophost.superagent
+package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
-import com.mindtravel.reduction.app.desktophost.superagent.SuperAgentChildren
-import com.mindtravel.reduction.app.desktophost.superagent.SuperAgentShellJobs
-import com.mindtravel.reduction.app.desktophost.superagent.SuperAgentWorkspaceTools
-import com.mindtravel.reduction.app.desktophost.superagent.WorkspaceToolPolicy
-import com.mindtravel.reduction.app.desktophost.superagent.WorkspaceToolReceipts
-import com.mindtravel.reduction.app.desktophost.superagent.workspaceToolArtifacts
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentChildren
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentShellJobs
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentWorkspaceTools
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceToolPolicy
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceToolReceipts
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.workspaceToolArtifacts
 
 import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
 import com.mindtravel.reduction.runtime.tool.ToolFactory
@@ -14,7 +14,7 @@ import com.mindtravel.reduction.runtime.tool.ToolInvocation
 import com.mindtravel.reduction.runtime.tool.ToolCardSnapshot
 import com.mindtravel.reduction.runtime.tool.ToolMaterials
 
-import com.mindtravel.reduction.app.desktophost.superagent.DesktopWorkspaceBinding
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaceBinding
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant

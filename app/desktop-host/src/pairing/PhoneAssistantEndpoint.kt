@@ -682,7 +682,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
         require(request.keySet().all { it in allowedFields } &&
             request.opt("stream") == true && model != null &&
             model in ModelPlugins.hostedModels(provider).values) { "手机只可请求所选插件已安装的模型" }
-        val instructions = com.mindtravel.reduction.app.desktophost.host.installedModelPlugins.firstOrNull { provider in it.providers }?.hostInstructions
+        val instructions = com.mindtravel.reduction.app.desktopsuperagent.host.installedModelPlugins.firstOrNull { provider in it.providers }?.hostInstructions
         if (instructions != null) require(request.opt("instructions") == instructions) {
             "手机 GPT-Dot 请求缺少当前宿主权限说明"
         }

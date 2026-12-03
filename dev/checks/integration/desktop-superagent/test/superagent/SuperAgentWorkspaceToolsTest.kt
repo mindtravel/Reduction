@@ -1,12 +1,12 @@
 package com.mindtravel.reduction.checks.desktopsuperagent.superagent
 
-import com.mindtravel.reduction.app.desktophost.work.workspaceToolFactory
+import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceToolFactory
 import com.mindtravel.reduction.runtime.tool.ToolBinding
 import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
 import com.mindtravel.reduction.plugin.harness.shared.WorkspaceCardExchange
 import com.mindtravel.reduction.plugin.harness.superagent.core.key
 
-import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
 
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
@@ -23,7 +23,7 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceC
 import com.mindtravel.reduction.runtime.tool.ToolCardSnapshot
 import com.mindtravel.reduction.runtime.tool.ToolMaterials
 import com.mindtravel.reduction.runtime.tool.ToolInvocation
-import com.mindtravel.reduction.app.desktophost.superagent.SuperAgentWorkspaceTools
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentWorkspaceTools
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInbox
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo

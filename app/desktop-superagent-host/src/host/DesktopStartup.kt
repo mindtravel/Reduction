@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktophost.host
+package com.mindtravel.reduction.app.desktopsuperagent.host
 
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit

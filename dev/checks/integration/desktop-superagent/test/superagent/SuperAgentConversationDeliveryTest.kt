@@ -9,13 +9,13 @@ import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.runtime.chat.ChatEngine
 
 
-import com.mindtravel.reduction.app.desktophost.superagent.ConversationDeliveryAccess
-import com.mindtravel.reduction.app.desktophost.superagent.ConversationDeliveryDesktop
-import com.mindtravel.reduction.app.desktophost.superagent.ConversationDeliveryHost
-import com.mindtravel.reduction.app.desktophost.superagent.ConversationDeliveryReceipt
-import com.mindtravel.reduction.app.desktophost.superagent.ConversationDeliveryRoute
-import com.mindtravel.reduction.app.desktophost.superagent.ConversationDeliveryScope
-import com.mindtravel.reduction.app.desktophost.superagent.SuperAgentConversationDelivery
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDeliveryAccess
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDeliveryDesktop
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDeliveryHost
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDeliveryReceipt
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDeliveryRoute
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDeliveryScope
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentConversationDelivery
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.audio.AudioGateway
