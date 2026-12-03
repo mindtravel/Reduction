@@ -99,6 +99,16 @@ try {
       if (!file.href) file.href = await window.cardAttachmentHref(key);
       const target = el.tagName === 'A' && archiveLinks && file.archive ? file.archive : file.href;
       el.setAttribute(el.tagName === 'A' ? 'href' : 'src',target);
+      if (el.tagName !== 'A' && archiveLinks && file.archive) {
+        // Embedded originals stay visible and also link to their packaged file in the PDF.
+        const shown = el.tagName === 'SOURCE' ? el.parentElement : el;
+        if (shown && !shown.closest('a')) {
+          const link = doc.createElement('a');
+          link.href = file.archive;
+          shown.replaceWith(link);
+          link.append(shown);
+        }
+      }
       if (view === 'interactive' && el.tagName === 'A') el.download = file.name;
       el.removeAttribute('data-asset');
       el.removeAttribute('data-attachment');
