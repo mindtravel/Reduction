@@ -113,6 +113,7 @@ private fun runCase(
         val verdict = verdict(case, chain, delivery, digest, delivered, wallMillis, startedWall, endedWall,
             deliveredTexts, acknowledgementTexts, cards, workspaceReports)
         run.verdict(verdict)
+        RunExports.publish(run.dir, case.id)
         val state = delivery.sightings.lastOrNull { it.state.isNotBlank() }?.state ?: "no-ticket"
         BenchmarkSummary.append(runsRoot, "| $runId | ${runId.substringAfter('-')} | ${case.id} | " +
             "${if (delivered) "是" else "否"} | ${format(wallMillis)} | $state | " +

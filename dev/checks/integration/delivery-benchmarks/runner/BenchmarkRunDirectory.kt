@@ -4,7 +4,7 @@ import org.json.JSONObject
 import java.io.File
 
 /** One case's evidence directory: what was sent, what happened, what came back, and the verdict. */
-internal class BenchmarkRunDirectory(runsRoot: File, runId: String, caseId: String) {
+internal class BenchmarkRunDirectory(runsRoot: File, runId: String, val caseId: String) {
     val dir = File(File(runsRoot, runId), caseId).apply { mkdirs() }
     private val traceFile = File(dir, "trace.jsonl")
 

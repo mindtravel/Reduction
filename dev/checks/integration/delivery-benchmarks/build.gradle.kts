@@ -127,10 +127,23 @@ val verifyDeliveryBenchmarkClasspath by tasks.registering {
     }
 }
 
+val exportRunPdfs by tasks.registering(JavaExec::class) {
+    group = "verification"
+    description = "Render a finished run's cards to PDF and publish one zip per case: -Prun=<run directory>."
+    dependsOn(tasks.named("classes"))
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("com.mindtravel.reduction.checks.deliverybenchmarks.ExportRunKt")
+    argumentProviders.add(CommandLineArgumentProvider {
+        listOf(providers.gradleProperty("run").getOrElse(rootProject.layout.projectDirectory.dir("dev/local/delivery-benchmarks/runs").toString()))
+    })
+}
+
 val runDeliveryBenchmark by tasks.registering(JavaExec::class) {
     group = "verification"
     description = "Drive the desktop SuperAgent with deepseek-flash and write a delivery verdict under dev/local/delivery-benchmarks/runs."
     dependsOn(tasks.named("classes"))
+    // The benchmark runs on the minimal plugin set; the gate fails before anything is sent.
+    dependsOn(verifyDeliveryBenchmarkClasspath)
     classpath = deliveryBenchmarkRuntimeClasspath
     mainClass.set("com.mindtravel.reduction.checks.deliverybenchmarks.DeliveryBenchmarkKt")
     environment("REDUCTION_CONFIG_DIR", benchmarkProfile.get().dir("config").asFile.absolutePath)
