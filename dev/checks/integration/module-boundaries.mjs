@@ -13,8 +13,22 @@ const portable = value => value.replaceAll('\\', '/');
 const under = (child, parent) => child === parent || child.startsWith(parent + '/');
 const fail = (code, message) => { throw new Error(code + ': ' + message); };
 const pluginOwners = new Set(['core','device','harness','model','skill','skin','standard','tool']);
+// The SuperAgent assembly is a small host, not a second application: it must not pull
+// hardware, voice, task UI, vendor connections, integration tools or the composition root.
+const superAgentHostDependencies = new Set([
+  ':runtime:api', ':runtime:chat', ':runtime:config', ':runtime:http', ':runtime:lifecycle',
+  ':runtime:loading', ':runtime:model', ':runtime:permissions', ':runtime:platform', ':runtime:tool',
+  ':runtime:workspace', ':data', ':logging:diagnostics', ':logging:runtime-adapter', ':logging:audit',
+  ':plugin:harness:shared', ':plugin:harness:superagent:core', ':plugin:harness:superagent:runtime',
+  ':plugin:harness:superagent:host', ':plugin:harness:superagent:desktop', ':plugin:model:support',
+  ':plugin:skill', ':plugin:standard:cards', ':plugin:standard:cards:format',
+  ':plugin:standard:cards:privacy', ':plugin:standard:cards:tools', ':plugin:standard:chat',
+  ':plugin:standard:settings', ':plugin:standard:agent-company', ':plugin:tool:search',
+  ':plugin:tool:workspace', ':plugin:tool:support',
+]);
 function forbiddenProject(from, to) {
   if (forbiddenImplementation(from, to)) return true;
+  if (from === ':app:desktop-superagent-host') return !superAgentHostDependencies.has(to);
   const runtime = to.startsWith(':runtime:');
   if (from === ':platform:windows' || from === ':platform:wsl')
     return to !== ':platform:desktop-common' && to !== ':app:desktop-host' && !runtime;

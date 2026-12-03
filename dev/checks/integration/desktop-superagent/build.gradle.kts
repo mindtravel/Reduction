@@ -25,6 +25,7 @@ dependencies {
     testImplementation(project(":runtime:platform"))
     testImplementation(project(":logging:runtime-adapter"))
     testImplementation(project(":app:desktop-host"))
+    testImplementation(project(":app:desktop-superagent-host"))
     testImplementation(project(":plugin:harness:superagent:desktop"))
     testImplementation(project(":data"))
     testImplementation(project(":logging:audit"))

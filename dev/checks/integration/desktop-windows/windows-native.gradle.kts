@@ -11,7 +11,7 @@ import org.gradle.api.artifacts.ProjectDependency
 
 // Test class and resource outputs travel as ordinary, separately identifiable Gradle artifacts.
 val baselineOnly = providers.gradleProperty("nativeTestScope").orNull == "baseline"
-val baselineTestProjects = listOf(project, project(":platform:windows"), project(":app:desktop-host"))
+val baselineTestProjects = listOf(project, project(":platform:windows"), project(":app:desktop-host"), project(":app:desktop-superagent-host"))
 val desktopTestProjects = if (baselineOnly) baselineTestProjects else baselineTestProjects +
     listOf(project(":platform:desktop-common"), project(":plugin:harness:superagent:desktop"), project(":dev:checks:integration:desktop-superagent"))
 desktopTestProjects.filter { it != project }.forEach { evaluationDependsOn(it.path) }
