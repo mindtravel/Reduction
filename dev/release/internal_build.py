@@ -142,7 +142,7 @@ def verify_quick_report(evidence, *, allow_legacy=False):
     raw = path.read_bytes()
     report = json.loads(raw)
     # Legacy mode is only for already sealed schema-2 candidates. New builds must prove the current matrix.
-    schemas = (1, 2) if allow_legacy else (3,)
+    schemas = (1, 2) if allow_legacy else (3, 4)
     require(isinstance(report, dict) and type(report.get("schema")) is int
             and report["schema"] in schemas
             and report.get("mode") == "quick" and report.get("status") == "passed",
