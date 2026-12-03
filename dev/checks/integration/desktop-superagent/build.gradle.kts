@@ -22,6 +22,7 @@ val desktopIntegrationHostRuntime = configurations.create("desktopIntegrationHos
 configurations.testRuntimeClasspath { extendsFrom(desktopIntegrationHostRuntime) }
 
 dependencies {
+    implementation(project(":plugin:skill"))
     testImplementation(project(":runtime:platform"))
     testImplementation(project(":logging:runtime-adapter"))
     testImplementation(project(":app:desktop-host"))

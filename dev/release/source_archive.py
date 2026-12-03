@@ -88,6 +88,9 @@ ROOT_FILES = {
     "docs/device/android/computer-connection.md",
     "device/android/build.gradle.kts", "device/android/lint-baseline.xml", "device/windows/build.gradle.kts", "device/windows/chief/build.gradle.kts",
     "dev/checks/package.json", "dev/checks/package-lock.json",
+    # The committed profile example is the shape the desktop and benchmark start from;
+    # it is the only tracked path under dev/local (everything else there is secret or local state).
+    "dev/local/profile-template.example/",
 }
 APP_MODULE_DIRS = ("app/assembly/", "app/desktop-host/", "app/desktop-superagent-host/")
 SOURCE_DIRS = APP_MODULE_DIRS + (
