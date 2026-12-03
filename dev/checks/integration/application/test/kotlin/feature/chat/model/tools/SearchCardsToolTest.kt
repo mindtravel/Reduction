@@ -47,7 +47,7 @@ class SearchCardsToolTest {
     @Test
     fun caseDoesNotMatterAndAFolderNarrowsTheSearchToWhatIsUnderIt() {
         val tool = tool()
-        assertTrue(search(tool, "query" to "staff").contains("Staff 回传图片"))
+        assertTrue(search(tool, "query" to "worker").contains("Staff 回传图片"))
         val narrowed = search(tool, "query" to "图片", "folder" to "产品/开发排期")
         assertTrue(narrowed, narrowed.startsWith("命中 1 行，在 1 张卡片里（搜了 1 张）"))
         assertEquals(1, Regex("^## ", RegexOption.MULTILINE).findAll(search(tool, "query" to "图片", "folder" to "产品/开发排期")).count())

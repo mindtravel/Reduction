@@ -15,7 +15,7 @@ import com.mindtravel.reduction.data.storage.library.PersonalStore
 import org.json.JSONArray
 import java.io.File
 
-/** The staff card tool sees only its project's staging library. Publishing is a separate desktop UI action. */
+/** The worker card tool sees only its project's staging library. Publishing is a separate desktop UI action. */
 class WorkspaceCardTools(
     private val runtime: CardRuntime,
     private val directory: File,

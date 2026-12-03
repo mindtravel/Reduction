@@ -10,12 +10,12 @@ enum class CapabilityId(val wire: String) {
 
 /**
  * The real actor of a turn. It is not inferred from the model that happens to produce the call:
- * Chief consultation, Staff execution and Assistant delegation have different upper limits.
+ * Orchestrator consultation, Staff execution and Assistant delegation have different upper limits.
  */
 enum class CapabilityActor(val wire: String) {
     ASSISTANT("assistant"),
-    CHIEF("chief"),
-    STAFF("staff"),
+    ORCHESTRATOR("orchestrator"),
+    WORKER("worker"),
     WINDOWS_API_STAFF("windowsApiStaff"),
     WINDOWS_CODEX_STAFF("windowsCodexStaff"),
     PERSONAL("personal");
@@ -25,7 +25,7 @@ enum class CapabilityActor(val wire: String) {
     }
 }
 
-/** A turn phase inside a role. Consultation is Chief-only; execution is shared where the policy allows it. */
+/** A turn phase inside a role. Consultation is Orchestrator-only; execution is shared where the policy allows it. */
 enum class CapabilityPhase(val wire: String) {
     PLAN("plan"),
     SUPERVISE("supervise"),

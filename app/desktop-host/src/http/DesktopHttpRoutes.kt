@@ -424,7 +424,7 @@ internal class DesktopHttpRoutes(
                 replyJson(exchange, 200, result.toString())
             } catch (e: Exception) {
                 if (e.message == null) {
-                    System.err.println("Chief $action failed: ${e.javaClass.simpleName}, ${e.stackTrace.take(4).joinToString()}")
+                    System.err.println("Orchestrator $action failed: ${e.javaClass.simpleName}, ${e.stackTrace.take(4).joinToString()}")
                 }
                 replyJson(exchange, 400, JSONObject().put("error", workspaceErrorMessage(e)).toString())
             }

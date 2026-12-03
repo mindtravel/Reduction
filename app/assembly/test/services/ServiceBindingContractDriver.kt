@@ -22,7 +22,7 @@ interface BoundServiceSession : AutoCloseable {
 }
 
 enum class ServiceKind(val id: String) {
-    MODEL_CHIEF("model.chief"), SEARCH("search"), ASR("asr"), TTS("tts"), REALTIME("realtime")
+    MODEL_ORCHESTRATOR("model.orchestrator"), SEARCH("search"), ASR("asr"), TTS("tts"), REALTIME("realtime")
 }
 enum class OutcomeStatus { SUCCEEDED, FAILED }
 enum class PrincipalKind { TOOL_ACCESS, USER_INTENT }
@@ -43,7 +43,7 @@ data class ConfigurationSnapshot(
     /** Includes an opaque non-empty revision for every capability, even if not configured. */
     val bindingRevisions: Map<ServiceKind, String>,
     val bindings: Map<ServiceKind, BindingView>,
-    /** Actual independent assistant/chief/staff revisions; MODEL_CHIEF never replaces this structure. */
+    /** Actual independent assistant/orchestrator/worker revisions; MODEL_ORCHESTRATOR never replaces this structure. */
     val modelRoleRevisions: Map<String, String>,
     val legacyVoiceKeyPresent: Boolean
 )
@@ -61,7 +61,7 @@ data class ConfigurationResult(val accepted: Boolean, val snapshot: Configuratio
 
 /** Data from a controlled host-authority source. None of these fields is model supplied. */
 data class HostIdentity(
-    val actor: String = "CHIEF",
+    val actor: String = "ORCHESTRATOR",
     val executionProfile: String = "windows-api",
     val resourceScope: Set<String> = setOf("public-research"),
     val libraryId: String = "library-a",

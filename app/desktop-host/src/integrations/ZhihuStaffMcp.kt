@@ -42,7 +42,7 @@ object ZhihuStaffMcp {
                     "tools/list" -> response.put("result", JSONObject().put("tools",JSONArray().apply { if(enabled())put(entry) }))
                     "tools/call" -> {
                         require(enabled()) { "本工作区的原生 Staff 已关闭知乎工具" }
-                        require(params.optString("name") == tool.spec.name) { "Unknown staff tool" }
+                        require(params.optString("name") == tool.spec.name) { "Unknown worker tool" }
                         val result = runCatching { tool.execute(params.getJSONObject("arguments").toString()) }
                         response.put("result", JSONObject().put("isError",result.isFailure)
                             .put("content",JSONArray().put(JSONObject().put("type","text")

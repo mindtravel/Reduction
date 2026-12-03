@@ -74,8 +74,8 @@ function roleModel(value, path, defaults = true) {
     return { ...apis, plugin: modelId(input.plugin, path + '.plugin') };
 }
 const nonempty = (v, p) => { const value = text(v, p); return value.trim() ? value : invalid(p, 'a nonempty string'); };
-const roleName = choice('assistant', 'chief', 'staff');
-const roleRevisions = fields({ assistant: text, chief: text, staff: text });
+const roleName = choice('assistant', 'orchestrator', 'worker');
+const roleRevisions = fields({ assistant: text, orchestrator: text, worker: text });
 export const decodeSettingsContext = fields({ libraryId: nonempty, roleRevisions });
 const modelStatus = fields({
     role: roleName, configured: flag, revision: text,
@@ -85,10 +85,10 @@ const modelStatus = fields({
     code: optional((v, p) => v === null ? null : text(v, p))
 });
 const sharedModels = fields({ scope: choice('personal_library'), roles: fields({
-        assistant: modelStatus, chief: modelStatus, staff: modelStatus
+        assistant: modelStatus, orchestrator: modelStatus, worker: modelStatus
     }) });
 const settings = fields({
-    roleModels: fields({ assistant: roleModel, chief: roleModel, staff: roleModel }),
+    roleModels: fields({ assistant: roleModel, orchestrator: roleModel, worker: roleModel }),
     assistantName: text, wakePhrase: text, apiKey: text,
     voice: choice('stella', 'tide', 'android-system'), autoSpeak: flag,
     pcHost: text, pcPort: integer(1, 65535), pcUser: text, webSearchEnabled: flag, calculatorEnabled: flag,
@@ -111,7 +111,7 @@ export function decodeSettings(value) {
     if ((settingsContext === undefined) !== (modelSettings === undefined))
         invalid('settings', 'paired context and model status');
     if (settingsContext && modelSettings) {
-        for (const role of ['assistant', 'chief', 'staff']) {
+        for (const role of ['assistant', 'orchestrator', 'worker']) {
             const status = modelSettings.roles[role];
             if (status.role !== role || status.revision !== settingsContext.roleRevisions[role])
                 invalid('settings.modelSettings.roles.' + role, 'the same role and revision as settingsContext');

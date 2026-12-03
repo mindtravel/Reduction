@@ -592,7 +592,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
             val current = role.select(settings().roleModels)
             check(current.plugin == plugin && current.api() == api && !current.missingApi()) { "电脑角色模型配置已变化" }
             val declared = tools + previous
-            val permitted = if (role == PairedModelRole.CHIEF) declared.all { it in CardReadTools.names } else
+            val permitted = if (role == PairedModelRole.ORCHESTRATOR) declared.all { it in CardReadTools.names } else
                 assistantTools().let { bound -> declared.all(bound::permitsInferenceTool) }
             require(permitted) { "手机只能声明当前角色可用的对话工具" }
         }

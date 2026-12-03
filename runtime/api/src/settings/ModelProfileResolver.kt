@@ -21,7 +21,7 @@ object ModelProfileResolver {
     }
 
     fun resolve(profile: RoleModelProfile, role: String = "", paired: JSONObject? = null): Resolution {
-        require(role in setOf("", "assistant", "chief", "staff")) { "未知模型角色" }
+        require(role in setOf("", "assistant", "orchestrator", "worker")) { "未知模型角色" }
         val installed = ModelPlugins.profile(profile.plugin)
         val api = profile.apis[profile.plugin] ?: ModelApi()
         val model = installed?.model ?: api.model
@@ -37,7 +37,7 @@ object ModelProfileResolver {
         }
         val ready = reason.isEmpty()
         val canServe = installed?.provider?.adapter == "completions" && ready
-        val candidate = !ready && role in setOf("assistant", "chief") && model.isNotBlank() &&
+        val candidate = !ready && role in setOf("assistant", "orchestrator") && model.isNotBlank() &&
             (installed?.provider?.adapter == "completions" ||
                 (installed == null && InstalledModelPackages.idPattern.matches(profile.plugin)))
         val route = when {

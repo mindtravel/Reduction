@@ -58,8 +58,8 @@ class ModelProfileResolverTest {
         assertEquals("desktop", resolve(local, facts=paired()).route)
         assertEquals("none", resolve(local, facts=paired(model="changed")).route)
         assertEquals("none", resolve(local, facts=paired(plugin="deepseek")).route)
-        assertEquals("none", resolve(local, facts=paired(role="chief")).route)
-        assertEquals("none", resolve(local,"staff",paired(role="staff")).route)
+        assertEquals("none", resolve(local, facts=paired(role="orchestrator")).route)
+        assertEquals("none", resolve(local,"worker",paired(role="worker")).route)
         assertEquals("none", resolve(local,facts=JSONObject().put("roles",JSONObject.NULL)).route)
     }
 

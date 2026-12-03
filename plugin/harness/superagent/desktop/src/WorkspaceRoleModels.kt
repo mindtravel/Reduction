@@ -31,7 +31,7 @@ class WorkspaceRoleModels(
     private val diagnostics = WorkspaceModelDiagnostics(roles, observe)
 
     private fun configuredRole(role: SessionRole): RoleModelProfile = roles().let {
-        if (role == SessionRole.orchestrator) it.chief else it.staff
+        if (role == SessionRole.orchestrator) it.orchestrator else it.worker
     }
 
     private fun selected(runtime: WorkspaceRuntime?, role: SessionRole): RoleModelProfile {
@@ -50,7 +50,7 @@ class WorkspaceRoleModels(
     }
 
     fun catalog(provider: String?): JSONObject = roles().let {
-        selector.catalog(linkedMapOf("orchestrator" to it.chief, "worker" to it.staff), provider)
+        selector.catalog(linkedMapOf("orchestrator" to it.orchestrator, "worker" to it.worker), provider)
     }
 
     fun failureDetail(failure: Throwable) = diagnostics.failureDetail(failure)

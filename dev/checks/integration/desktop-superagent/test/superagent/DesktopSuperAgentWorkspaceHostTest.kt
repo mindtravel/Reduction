@@ -135,10 +135,10 @@ class DesktopSuperAgentWorkspaceHostTest {
         var workspaceRef=AssistantWorkspaceRef(name,"binding-1")
         var authorized=true
         var forged=false
-        val model=RoleModelProfile("deepseek",mapOf("deepseek" to ModelApi("https://fixture.invalid/v1","chief-model","chief-secret")))
-        val staff=RoleModelProfile("deepseek",mapOf("deepseek" to ModelApi("https://staff.invalid/v1","staff-model","staff-secret")))
+        val model=RoleModelProfile("deepseek",mapOf("deepseek" to ModelApi("https://fixture.invalid/v1","orchestrator-model","orchestrator-secret")))
+        val worker=RoleModelProfile("deepseek",mapOf("deepseek" to ModelApi("https://worker.invalid/v1","worker-model","worker-secret")))
         var settings=AppSettings(agentDirectories=listOf(AgentDirectory(workspace.path,true,projectId="personal")),
-            roleModels=RoleModels(model,model,staff))
+            roleModels=RoleModels(model,model,worker))
         var grant=WorkspaceGrant(personal=true,card=setOf("read","edit","deliver"),usePersonalCards=true)
         var initial=SuperAgentSettings(paused=true,policy=PolicyConfig(sources=mapOf("assistant" to SourcePolicy(allowed=listOf(AllowedSender("person"))))))
         val requests=CopyOnWriteArrayList<ChatRequest>()
@@ -271,7 +271,7 @@ class DesktopSuperAgentWorkspaceHostTest {
         val releaseAttempted = CountDownLatch(1)
         val allowRelease = AtomicBoolean()
         val dot = RoleModelProfile("dot-astra", emptyMap())
-        h.settings = h.settings.copy(roleModels = RoleModels(h.model, dot, h.staff))
+        h.settings = h.settings.copy(roleModels = RoleModels(h.model, dot, h.worker))
         val transport: ModelTransport = { body, _, _ ->
             val packet = JSONObject(body.toString(Charsets.UTF_8))
             if (packet.has("dots_release_tool_lease")) {
@@ -390,9 +390,9 @@ class DesktopSuperAgentWorkspaceHostTest {
             val runtime=h.open();val host=h.host();val bridge=host.modelHost(runtime)
             bridge.openModel(h.main(runtime)).use { it.stream(ModelInput(listOf(ChatMessage(Role.USER,"test")),emptyList())){} }
             bridge.openModel(h.worker(runtime)).use { it.stream(ModelInput(listOf(ChatMessage(Role.USER,"test")),emptyList())){} }
-            assertEquals(listOf("chief-model","staff-model"),h.requests.map{it.model})
-            assertEquals(listOf("chief-secret","staff-secret"),h.requests.map{it.apiKey})
-            assertEquals(listOf("https://fixture.invalid/v1","https://staff.invalid/v1"),h.requests.map{it.apiBase})
+            assertEquals(listOf("orchestrator-model","worker-model"),h.requests.map{it.model})
+            assertEquals(listOf("orchestrator-secret","worker-secret"),h.requests.map{it.apiKey})
+            assertEquals(listOf("https://fixture.invalid/v1","https://worker.invalid/v1"),h.requests.map{it.apiBase})
             assertTrue(h.requests.all{it.diagnostic!=null})
         }
     }
@@ -402,7 +402,7 @@ class DesktopSuperAgentWorkspaceHostTest {
             val runtime=h.open();val bridge=h.host().modelHost(runtime)
             bridge.openModel(h.main(runtime)).use { it.stream(ModelInput(emptyList(),emptyList())){} }
             assertEquals("override-model",h.requests.single().model)
-            assertEquals("chief-secret",h.requests.single().apiKey)
+            assertEquals("orchestrator-secret",h.requests.single().apiKey)
             assertEquals("high",h.requests.single().pluginOptions.fieldsFor("deepseek").getString("reasoning_effort"))
             runtime.command{runtime.store.saveSettings(h.initial.copy(eval=EvalConfig(model=RoleModel("not-installed","wrong"))))}.get(5,TimeUnit.SECONDS)
             assertThrows(IllegalStateException::class.java){bridge.openModel(h.main(runtime))}
@@ -534,7 +534,7 @@ class DesktopSuperAgentWorkspaceHostTest {
     @Test fun readExposesModelOpenFailureBeforeAnyTicketAndRetainsRecoveryAcrossRestart() {
         Fixture().use { h->
             var runtime=h.open()
-            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(chief=h.model.copy(apis=emptyMap())))
+            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(orchestrator=h.model.copy(apis=emptyMap())))
             runtime.sessions.prompt(runtime.masterId,"model-config-failure","Read this pending input",DeliveryMode.Queue).toCompletableFuture().get(5,TimeUnit.SECONDS)
             runtime.sessions.whenIdle(runtime.masterId).toCompletableFuture().get(5,TimeUnit.SECONDS)
             var snapshot=h.manager.read(h.workspaceRef).get(5,TimeUnit.SECONDS)
@@ -554,7 +554,7 @@ class DesktopSuperAgentWorkspaceHostTest {
             assertFalse(master.getBoolean("exists"));assertTrue(master.getBoolean("persisted"));assertFalse(master.getBoolean("running"))
             assertTrue(master.getBoolean("needsResume"));assertTrue(error.similar(master.getJSONObject("lastError")))
             h.manager.stop(h.workspaceRef).get(10,TimeUnit.SECONDS)
-            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(chief=h.model))
+            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(orchestrator=h.model))
             runtime=h.open();runtime.sessions.whenIdle(runtime.masterId).toCompletableFuture().get(5,TimeUnit.SECONDS)
             master=h.manager.read(h.workspaceRef).get(5,TimeUnit.SECONDS).getJSONObject("master")
             snapshotEvidence("recovered",master)
@@ -641,7 +641,7 @@ class DesktopSuperAgentWorkspaceHostTest {
     @Test fun displayedMasterFailureUsesTheRegisteredDiagnosticSecretRedactor() {
         Fixture().use { h->
             val runtime=h.open()
-            h.modelFailure=IllegalStateException("provider rejected chief-secret; detail remains useful")
+            h.modelFailure=IllegalStateException("provider rejected orchestrator-secret; detail remains useful")
             runtime.sessions.prompt(runtime.masterId,"redacted-failure","Request",DeliveryMode.Queue).toCompletableFuture().get(5,TimeUnit.SECONDS)
             runtime.sessions.whenIdle(runtime.masterId).toCompletableFuture().get(5,TimeUnit.SECONDS)
             val snapshot=h.manager.read(h.workspaceRef).get(5,TimeUnit.SECONDS)
@@ -649,8 +649,8 @@ class DesktopSuperAgentWorkspaceHostTest {
             val detail=snapshot.getJSONObject("master").getJSONObject("lastError").getString("message")
             assertTrue(detail,detail.contains("provider rejected"))
             assertTrue(detail,detail.contains("detail remains useful"))
-            assertFalse(snapshot.toString().contains("chief-secret"))
-            assertFalse(runtime.inbox.state(runtime.masterId,"last-error")!!.contains("chief-secret"))
+            assertFalse(snapshot.toString().contains("orchestrator-secret"))
+            assertFalse(runtime.inbox.state(runtime.masterId,"last-error")!!.contains("orchestrator-secret"))
         }
     }
     @Test fun mainCardAndItsShellCliCanReadButCannotMutateTheAuthorizedLibrary() {
@@ -694,14 +694,14 @@ class DesktopSuperAgentWorkspaceHostTest {
         Fixture().use { h->
             val runtime=h.open();val host=h.host()
             val before=runtime.store.settings().encode();val history=runtime.store.settingsHistory().size;val keys=runtime.store.keys("").toSet()
-            host.validateRoleModel(runtime,SessionRole.orchestrator,RoleModel("deepseek","candidate-chief","high"))
+            host.validateRoleModel(runtime,SessionRole.orchestrator,RoleModel("deepseek","candidate-orchestrator","high"))
             host.validateRoleModel(runtime,SessionRole.worker,RoleModel("deepseek","candidate-worker","low"))
-            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(staff=h.staff.copy(apis=emptyMap())))
+            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(worker=h.worker.copy(apis=emptyMap())))
             assertThrows(IllegalArgumentException::class.java){host.validateRoleModel(runtime,SessionRole.worker,RoleModel("deepseek","candidate-worker"))}
-            host.validateRoleModel(runtime,SessionRole.orchestrator,RoleModel("deepseek","candidate-chief"))
-            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(staff=h.staff,
-                chief=h.model.copy(apis=mapOf("deepseek" to h.model.apis.getValue("deepseek").copy(key="")))))
-            assertThrows(IllegalStateException::class.java){host.validateRoleModel(runtime,SessionRole.orchestrator,RoleModel("deepseek","candidate-chief"))}
+            host.validateRoleModel(runtime,SessionRole.orchestrator,RoleModel("deepseek","candidate-orchestrator"))
+            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(worker=h.worker,
+                orchestrator=h.model.copy(apis=mapOf("deepseek" to h.model.apis.getValue("deepseek").copy(key="")))))
+            assertThrows(IllegalStateException::class.java){host.validateRoleModel(runtime,SessionRole.orchestrator,RoleModel("deepseek","candidate-orchestrator"))}
             host.validateRoleModel(runtime,SessionRole.worker,RoleModel("deepseek","candidate-worker"))
             assertEquals(before,runtime.store.settings().encode());assertEquals(history,runtime.store.settingsHistory().size)
             assertEquals(keys,runtime.store.keys("").toSet());assertTrue(h.requests.isEmpty())
@@ -719,9 +719,9 @@ class DesktopSuperAgentWorkspaceHostTest {
                 assertThrows(RuntimeException::class.java){host.validateRoleModel(runtime,SessionRole.orchestrator,candidate)}
             }
             val invalid=h.model.apis.getValue("deepseek").copy(pluginOptions=ModelPluginOptions("deepseek",JSONObject().put("reasoning_effort","invalid")))
-            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(chief=h.model.copy(apis=mapOf("deepseek" to invalid))))
+            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(orchestrator=h.model.copy(apis=mapOf("deepseek" to invalid))))
             assertThrows(ModelFailure::class.java){host.validateRoleModel(runtime,SessionRole.orchestrator,RoleModel("deepseek","model"))}
-            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(chief=h.model.copy(apis=mapOf("deepseek" to invalid.copy(
+            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(orchestrator=h.model.copy(apis=mapOf("deepseek" to invalid.copy(
                 baseUrl="https://user:password@fixture.invalid/v1",pluginOptions=ModelPluginOptions())))))
             assertThrows(IllegalStateException::class.java){host.validateRoleModel(runtime,SessionRole.orchestrator,RoleModel("deepseek","model"))}
             assertEquals(before,runtime.store.settings().encode());assertTrue(h.requests.isEmpty())
@@ -730,7 +730,7 @@ class DesktopSuperAgentWorkspaceHostTest {
     @Test fun modelCatalogContainsOnlyPublicLocalFactsAndExplicitUnavailableReasons() {
         Fixture().use { h->
             val host=h.host()
-            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(chief=h.model.copy(apis=h.model.apis+
+            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(orchestrator=h.model.copy(apis=h.model.apis+
                 ("chatgpt" to ModelApi("https://api.openai.com/v1","saved-gpt-model","")))))
             val view=host.modelsView("chatgpt")
             assertTrue(view.getBoolean("known"));assertFalse(view.getBoolean("available"))
@@ -749,9 +749,9 @@ class DesktopSuperAgentWorkspaceHostTest {
                 } else if(value is JSONArray)for(index in 0 until value.length())publicFields(value.get(index))
             }
             publicFields(all)
-            for(secret in listOf("chief-secret","staff-secret","https://fixture.invalid","https://staff.invalid","https://api.openai.com"))assertFalse(all.toString().contains(secret))
+            for(secret in listOf("orchestrator-secret","worker-secret","https://fixture.invalid","https://worker.invalid","https://api.openai.com"))assertFalse(all.toString().contains(secret))
             val deepseek=host.modelsView("deepseek").getJSONArray("models")
-            assertEquals(setOf("chief-model","staff-model"),(0 until deepseek.length()).map{deepseek.getJSONObject(it).getString("model")}.toSet())
+            assertEquals(setOf("orchestrator-model","worker-model"),(0 until deepseek.length()).map{deepseek.getJSONObject(it).getString("model")}.toSet())
             assertTrue(h.requests.isEmpty())
             snapshotEvidence("public-model-catalog",all)
         }

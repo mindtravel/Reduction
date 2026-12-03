@@ -106,7 +106,7 @@ object DesktopPreviewProfile {
             opencodeSessionId = "", opencodeWriteEnabled = false, wakeWordEnabled = false,
             apiKey = if (desktopSnapshot) "" else importedSettings.apiKey,
             roleModels = if (desktopSnapshot) RoleModels(withoutCredential(roleModels.assistant),
-                withoutCredential(roleModels.chief), withoutCredential(roleModels.staff)) else roleModels
+                withoutCredential(roleModels.orchestrator), withoutCredential(roleModels.worker)) else roleModels
         )
         val cards = source.cards()
         val trash = source.trashedCards().map { it.card }

@@ -50,7 +50,7 @@ class SettingsEdit private constructor(val proposed: AppSettings, val original: 
             require(input.keys().asSequence().toSet() == setOf("original","settings"))
             val context = input.getJSONObject("original").getJSONObject("settingsContext")
             require(context.keySet() == setOf("libraryId", "roleRevisions"))
-            require(context.getJSONObject("roleRevisions").keySet() == setOf("assistant", "chief", "staff"))
+            require(context.getJSONObject("roleRevisions").keySet() == setOf("assistant", "orchestrator", "worker"))
             return SettingsEdit(readForm(input.getJSONObject("settings")), readForm(input.getJSONObject("original")), context)
         }
     }

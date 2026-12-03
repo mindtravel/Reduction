@@ -43,7 +43,7 @@ class QuestionStore(private val db: LedgerConnection) {
             filter + " AND NOT EXISTS (SELECT 1 FROM user_answer WHERE version=super_question.id)" +
             " AND NOT EXISTS (SELECT 1 FROM question_archive WHERE version=super_question.id AND restored_at IS NULL)" +
             " ORDER BY rowid", *arguments).map { row ->
-            val subject = if (row[3] == "chief") "mention" else "chat"
+            val subject = if (row[3] == "orchestrator") "mention" else "chat"
             JSONObject().put("project", project).put("order", row[0]).put("version", row[0])
                 .put("subject", subject).put("kind", "input").put("title", row[1]).put("text", row[1])
                 .put("context", "").put("choices", JSONArray(row[2])).put("subjectContext", row[4])

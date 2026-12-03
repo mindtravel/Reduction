@@ -5,7 +5,7 @@ import com.mindtravel.reduction.runtime.api.model.ChatImage
 import org.json.JSONObject
 import java.util.Base64
 
-/** Execution facts shared by host adapters that recover persisted staff receipts. */
+/** Execution facts shared by host adapters that recover persisted worker receipts. */
 object StaffExecutionReceipt {
     enum class State { RUNNING, DONE, LOST }
 

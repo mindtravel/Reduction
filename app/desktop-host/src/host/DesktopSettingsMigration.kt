@@ -118,7 +118,8 @@ object DesktopSettingsMigration {
         // The old reader supported these aliases. Never choose between two present profiles.
         val roles = root.getJSONObject("roleModels")
         renameLegacyRole(roles, "assistant", setOf("assistant", "secretary"))
-        renameLegacyRole(roles, "staff", setOf("staff", "worker", "subAgent"))
+        renameLegacyRole(roles, "orchestrator", setOf("orchestrator", "chief"))
+        renameLegacyRole(roles, "worker", setOf("worker", "staff", "subAgent"))
         return AppSettings.fromJson(root.toString())
     }
 

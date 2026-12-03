@@ -11,17 +11,17 @@ class DesktopSettingsEnvironmentCredentialTest {
     private fun profile(base: String, key: String) =
         RoleModelProfile("deepseek", mapOf("deepseek" to ModelApi(base, "fixture-model", key)))
 
-    private fun settings(apiKey: String, assistant: RoleModelProfile, chief: RoleModelProfile, staff: RoleModelProfile) =
-        AppSettings(apiKey = apiKey, roleModels = RoleModels(assistant, chief, staff))
+    private fun settings(apiKey: String, assistant: RoleModelProfile, orchestrator: RoleModelProfile, worker: RoleModelProfile) =
+        AppSettings(apiKey = apiKey, roleModels = RoleModels(assistant, orchestrator, worker))
 
     @Test fun fillsOnlyMissingOfficialDeepSeekCredentials() {
         val saved = settings("", profile("https://api.deepseek.com", ""),
-            profile("https://api.deepseek.com", "saved-chief"), profile("https://example.invalid/v1", ""))
+            profile("https://api.deepseek.com", "saved-orchestrator"), profile("https://example.invalid/v1", ""))
         val actual = environmentCredential(saved, "environment-key")
         assertEquals("environment-key", actual.apiKey)
         assertEquals("environment-key", actual.roleModels.assistant.apis.getValue("deepseek").key)
-        assertEquals("saved-chief", actual.roleModels.chief.apis.getValue("deepseek").key)
-        assertEquals("", actual.roleModels.staff.apis.getValue("deepseek").key)
+        assertEquals("saved-orchestrator", actual.roleModels.orchestrator.apis.getValue("deepseek").key)
+        assertEquals("", actual.roleModels.worker.apis.getValue("deepseek").key)
     }
 
     @Test fun keepsSavedBaseKeyAndDoesNothingWithoutEnvironmentValue() {

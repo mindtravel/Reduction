@@ -15,7 +15,7 @@ internal fun verifyHistoricalStaffMcpAuthorization(temp: File) {
     val classpath = System.getProperty("java.class.path")
     try {
         for (enabled in listOf(true, false)) {
-            val home = File(temp, "staff-mcp-$enabled").apply { mkdirs() }
+            val home = File(temp, "worker-mcp-$enabled").apply { mkdirs() }
             val config = File(home, ".config/reduction")
             WorkflowPolicy.useConfig(config)
             val policyFile = File(config, "workflow/tools.json")
@@ -50,6 +50,6 @@ internal fun verifyHistoricalStaffMcpAuthorization(temp: File) {
         }
         println("PASS historical Staff MCP declarations and disabled calls follow the assigned profile")
     } finally {
-        WorkflowPolicy.useConfig(File(temp, "default-staff-role-policy"))
+        WorkflowPolicy.useConfig(File(temp, "default-worker-role-policy"))
     }
 }

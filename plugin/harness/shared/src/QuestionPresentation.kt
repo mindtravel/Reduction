@@ -7,7 +7,7 @@ import java.time.ZoneId
 
 /** Uses concise user-facing statements from the exact question or delivery, never evidence notes or tool output. */
 object QuestionPresentation {
-    private val privateText = Regex("""https?://|\b[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}\b|\b[a-fA-F0-9]{16,}\b|\b[A-Z]-\d{2}\b|\b(?:chief|order|workspace|task|node)/|[A-Za-z]:[/\\]|/(?:home|mnt|tmp|Users)/|(?:SHA-?256|HTTP \d{3}|ARTIFACT|StackTrace)""",RegexOption.IGNORE_CASE)
+    private val privateText = Regex("""https?://|\b[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}\b|\b[a-fA-F0-9]{16,}\b|\b[A-Z]-\d{2}\b|\b(?:orchestrator|order|workspace|task|node)/|[A-Za-z]:[/\\]|/(?:home|mnt|tmp|Users)/|(?:SHA-?256|HTTP \d{3}|ARTIFACT|StackTrace)""",RegexOption.IGNORE_CASE)
     private val linkLabel = Regex("""\[([^\]\n]+)\]\([^\n)]*\)""")
     private val credential = Regex("""(?i)(?:password|credential|access[_ -]?token|api[_ -]?key|authorization|密码|密钥)\s*[:=：]|bearer\s+\S+|(?:sk-|ghp_)[a-z0-9_-]{12,}""")
     private val sectionOrList = Regex("""^(?:#{1,6}\s|[-*>]\s|\d+[.)]\s|\|)""")

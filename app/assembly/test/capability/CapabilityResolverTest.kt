@@ -77,13 +77,13 @@ class CapabilityResolverTest {
             if (withCredential) credentialRef else null, 1))
     }
 
-    private fun request(actor: CapabilityActor = CapabilityActor.STAFF,
+    private fun request(actor: CapabilityActor = CapabilityActor.WORKER,
                         phase: CapabilityPhase = CapabilityPhase.EXECUTE,
                         callId: String = "call-fixture",
                         cancellation: CancelSignal? = null) =
         CapabilityRequest(actor, phase, workspace, host, "exec-gen", "device-gen", "auth-gen", callId, cancellation)
 
-    private fun call(resolution: CapabilityResolution, actor: CapabilityActor = CapabilityActor.STAFF,
+    private fun call(resolution: CapabilityResolution, actor: CapabilityActor = CapabilityActor.WORKER,
                      phase: CapabilityPhase = CapabilityPhase.EXECUTE, callId: String = "call-fixture",
                      cancellation: CancelSignal? = null) = CapabilityCallContext(
         CapabilityId.WEB_SEARCH, actor, phase, workspace, "exec-gen", "device-gen", "auth-gen", host, callId,
@@ -341,11 +341,11 @@ class CapabilityResolverTest {
             val oldRequest = request(callId = "call-old")
             val old = resolver(settings, listOf(factory(http))).resolve(oldRequest)
             val oldVersion = old.effective.bindingVersion!!
-            val bindingRevision = settings.bindingFor(CapabilityActor.STAFF)!!.revision
+            val bindingRevision = settings.bindingFor(CapabilityActor.WORKER)!!.revision
 
             settings.rotateCredential(credentialRef, "ROTATED_SEARCH_SENTINEL", expectedRevision = 1)
             assertEquals("The binding revision is intentionally unchanged", bindingRevision,
-                settings.bindingFor(CapabilityActor.STAFF)!!.revision)
+                settings.bindingFor(CapabilityActor.WORKER)!!.revision)
 
             val stale = old.search!!.service.search(SearchRequest("stale", 3), call(old, callId = "call-old"))
             assertTrue(stale is SearchOutcome.Failure)

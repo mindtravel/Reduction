@@ -130,7 +130,7 @@ class DotToolLifetimeTest {
             val http=Transport { packet,signal ->
                 completed(true,token(packet)).also { if(exit=="cancel-response")signal.cancel() }
             }
-            // Chief's retry boundary buffers complete events before handing them to the loop.
+            // Orchestrator's retry boundary buffers complete events before handing them to the loop.
             val buffered=object:ChatGateway {
                 override fun stream(request:ChatRequest,onEvent:(ChatStreamEvent)->Unit) {
                     buildList { http.gateway.stream(request) { add(it) } }.forEach(onEvent)

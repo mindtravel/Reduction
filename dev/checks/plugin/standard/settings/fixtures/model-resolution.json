@@ -165,7 +165,7 @@
     }
   },
   {
-    "role": "chief",
+    "role": "orchestrator",
     "plugin": "dsh",
     "api": {
       "baseUrl": "",
@@ -199,7 +199,7 @@
     }
   },
   {
-    "role": "staff",
+    "role": "worker",
     "plugin": "dsh",
     "api": {
       "baseUrl": "",
@@ -242,7 +242,7 @@
     },
     "paired": {
       "roles": {
-        "chief": {
+        "orchestrator": {
           "profile": "dsh",
           "model": "paired-fixture"
         }
@@ -267,7 +267,7 @@
     }
   },
   {
-    "role": "chief",
+    "role": "orchestrator",
     "plugin": "dsh",
     "api": {
       "baseUrl": "",
@@ -276,7 +276,7 @@
     },
     "paired": {
       "roles": {
-        "chief": {
+        "orchestrator": {
           "profile": "dsh",
           "model": "paired-fixture"
         }
@@ -310,7 +310,7 @@
     },
     "paired": {
       "roles": {
-        "chief": {
+        "orchestrator": {
           "profile": "dsh",
           "model": "paired-fixture"
         }
@@ -344,7 +344,7 @@
     },
     "paired": {
       "roles": {
-        "chief": {
+        "orchestrator": {
           "profile": "dsh",
           "model": "paired-fixture"
         }
@@ -396,7 +396,7 @@
     }
   },
   {
-    "role": "chief",
+    "role": "orchestrator",
     "plugin": "deepseek",
     "api": {
       "baseUrl": "https://api.deepseek.com",
@@ -423,7 +423,7 @@
     }
   },
   {
-    "role": "staff",
+    "role": "worker",
     "plugin": "deepseek",
     "api": {
       "baseUrl": "https://api.deepseek.com",
@@ -463,7 +463,7 @@
           "profile": "dsh",
           "model": "assistant-fixture"
         },
-        "chief": {
+        "orchestrator": {
           "profile": "dsh",
           "model": "chief-fixture"
         }
@@ -488,7 +488,7 @@
     }
   },
   {
-    "role": "chief",
+    "role": "orchestrator",
     "plugin": "dsh",
     "api": {
       "baseUrl": "",
@@ -501,7 +501,7 @@
           "profile": "dsh",
           "model": "assistant-fixture"
         },
-        "chief": {
+        "orchestrator": {
           "profile": "dsh",
           "model": "chief-fixture"
         }
@@ -526,7 +526,7 @@
     }
   },
   {
-    "role": "staff",
+    "role": "worker",
     "plugin": "deepseek",
     "api": {
       "baseUrl": "https://api.deepseek.com",
@@ -539,7 +539,7 @@
           "profile": "dsh",
           "model": "assistant-fixture"
         },
-        "chief": {
+        "orchestrator": {
           "profile": "dsh",
           "model": "chief-fixture"
         }
@@ -652,7 +652,7 @@
     }
   },
   {
-    "role": "chief",
+    "role": "orchestrator",
     "plugin": "deepseek",
     "api": {
       "baseUrl": "https://api.deepseek.com",
@@ -686,7 +686,7 @@
     }
   },
   {
-    "role": "staff",
+    "role": "worker",
     "plugin": "deepseek",
     "api": {
       "baseUrl": "https://api.deepseek.com",

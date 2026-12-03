@@ -138,7 +138,7 @@ class DiagnosticDeliveryTest {
         }
     }
 
-    @Test fun aSavedHandoffReplyCannotCompleteWhileChiefNotificationIsStillAwaited() {
+    @Test fun aSavedHandoffReplyCannotCompleteWhileOrchestratorNotificationIsStillAwaited() {
         for (fromTool in listOf(false, true)) Fixture().use { fixture ->
             fixture.ordinaryReply()
             if (!fromTool) fixture.root.event("chat.awaiting_chief", JSONObject().put("detail", "handoff recorded"))

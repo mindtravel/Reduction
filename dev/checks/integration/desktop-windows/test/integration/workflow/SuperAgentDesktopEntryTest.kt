@@ -267,7 +267,7 @@ class SuperAgentDesktopEntryTest {
 
             synchronized(h.lock) { h.settings = h.settings.copy(agentDirectories = listOf(
                 AgentDirectory(h.workspace.path, true, projectId = "demo")),
-                roleModels = h.settings.roleModels.copy(chief = RoleModelProfile("deepseek", emptyMap()))) }
+                roleModels = h.settings.roleModels.copy(orchestrator = RoleModelProfile("deepseek", emptyMap()))) }
             h.owner.refresh()
             val msg = PersonalMessage(MessageId.new(), "user", "指定交给 demo", 321)
             h.store.transaction { put(msg) }
@@ -724,7 +724,7 @@ class SuperAgentDesktopEntryTest {
             val sourceTool = h.owner.assistant(saved, "turn", h.owner.assistantAccess()).tools
                 .single { it.spec.name == AssistantTools.SEND_REQUEST }
             val wrongProtocol = assertThrows(ToolProblem::class.java) {
-                sourceTool.execute(JSONObject().put("chief", "demo").put("message", "Legacy dispatch").toString())
+                sourceTool.execute(JSONObject().put("orchestrator", "demo").put("message", "Legacy dispatch").toString())
             }
             assertEquals("SA-B01: SuperAgent must reject legacy direct-ticket arguments", "invalid_arguments", wrongProtocol.code)
             val reference = saved.copy(at = 124)

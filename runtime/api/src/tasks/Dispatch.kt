@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.runtime.api.tasks
 
-/** The immutable delivery that a human or an independent staff member is being asked to review. */
+/** The immutable delivery that a human or an independent worker member is being asked to review. */
 data class ReviewTarget(
     val taskId: String,
     val reviewId: String,

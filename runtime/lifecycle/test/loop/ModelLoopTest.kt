@@ -411,7 +411,7 @@ class ModelLoopTest {
             assertEquals(effects.map { "receipt:" + it }, request.messages.filter { it.role == Role.TOOL }.map { it.content })
             if (effects.size < 40) calls(emit, id = "call-" + requests)
             else {
-                emit(ChatStreamEvent.Content("Chief accepted forty receipts"))
+                emit(ChatStreamEvent.Content("Orchestrator accepted forty receipts"))
                 emit(ChatStreamEvent.Finished("stop")); emit(ChatStreamEvent.Done)
             }
         }
@@ -424,7 +424,7 @@ class ModelLoopTest {
         }, seen).run(input())
         assertEquals(40, effects.size)
         assertEquals(41, requests)
-        assertEquals("Chief accepted forty receipts", seen.completed)
+        assertEquals("Orchestrator accepted forty receipts", seen.completed)
     }
 
     @Test fun userCancellationAfterFortyBatchesPreventsTheNextEffect() {

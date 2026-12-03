@@ -50,8 +50,8 @@ object DesktopPreviewModelKeys {
             return profile.copy(apis = profile.apis + ("deepseek" to api.copy(key = replacement)))
         }
         val source = original.roleModels
-        val roles = RoleModels(replace(source.assistant, preview.assistant), replace(source.chief, preview.chief),
-            replace(source.staff, preview.staff))
+        val roles = RoleModels(replace(source.assistant, preview.assistant), replace(source.orchestrator, preview.orchestrator),
+            replace(source.worker, preview.worker))
         dest.save(original.copy(roleModels = roles), original)
         check(settings(fresh).loadForEdit().roleModels == roles) { "Preview model settings did not persist" }
         println("Preview model settings verified")

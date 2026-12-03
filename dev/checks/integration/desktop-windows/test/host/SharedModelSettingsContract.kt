@@ -36,8 +36,8 @@ object SharedModelSettingsContract {
             ModelPluginOptions("not-installed", JSONObject().put("futureOption", JSONObject().put("keep",true)))))).let { RoleModelProfile.read(it.toJson()) }
     private fun changed(base: AppSettings, name: String, value: RoleModelProfile) = base.copy(roleModels = when(name) {
         "assistant" -> base.roleModels.copy(assistant=value)
-        "chief" -> base.roleModels.copy(chief=value)
-        else -> base.roleModels.copy(staff=value)
+        "orchestrator" -> base.roleModels.copy(orchestrator=value)
+        else -> base.roleModels.copy(worker=value)
     })
     private fun form(original: JSONObject, proposed: AppSettings) = JSONObject().put("original",original).put("settings",proposed.toJson()).toString()
     private fun fails(action: () -> Unit) { var failed=false; try { action() } catch (_: Exception) { failed=true }; check(failed) }
@@ -85,65 +85,65 @@ object SharedModelSettingsContract {
             check(!pcInitialUi.getJSONObject("roleModels").toString().contains("shared-settings-environment-fixture"))
             check(p.pc.load().roleModels.assistant.apis.getValue("deepseek").key=="shared-settings-environment-fixture")
             val start=p.pc.loadForEdit()
-            val all=start.copy(roleModels=RoleModels(role("assistant"),role("chief"),role("staff")),pcHost="local-only")
+            val all=start.copy(roleModels=RoleModels(role("assistant"),role("orchestrator"),role("worker")),pcHost="local-only")
             p.pc.save(all,start)
             check(p.pcLibrary.load(p.pcCipher).roleModels==all.roleModels)
             val trace=JSONArray().put(row("SC01","Local"))
             p.sync()
             check(p.phone().roleModels==all.roleModels)
             check(p.phone().pcHost!="local-only")
-            for(name in listOf("assistant","chief","staff")) check(p.phoneStore.transaction { modelSettings.status(name).syncState }=="synced")
+            for(name in listOf("assistant","orchestrator","worker")) check(p.phoneStore.transaction { modelSettings.status(name).syncState }=="synced")
             val public=PersonalWire.encode(p.pcStore.snapshot()).toString()
-            for(secret in listOf("assistant-key","chief-key","staff-key","assistant.invalid")) {
+            for(secret in listOf("assistant-key","orchestrator-key","worker-key","assistant.invalid")) {
                 check(!public.contains(secret));check(p.packets.none { it.contains(secret) })
             }
             val uiOriginal=JSONObject(p.phoneLibrary.loadForUi(p.phoneCipher))
-            val uiNext=changed(p.phone(),"staff",role("ui-staff"))
+            val uiNext=changed(p.phone(),"worker",role("ui-worker"))
             val receipt=JSONObject(p.phoneLibrary.saveEdit(p.phoneCipher,form(uiOriginal,uiNext)))
             check(receipt.getInt("version")==1&&receipt.getBoolean("ok"))
             val actual=receipt.getJSONObject("settings")
             check(RoleModels.read(actual.getJSONObject("roleModels"))==p.phone().roleModels)
             check(actual.getJSONObject("settingsContext").getString("libraryId")==p.phoneStore.libraryId.value)
-            check(actual.getJSONObject("modelSettings").getJSONObject("roles").getJSONObject("staff").getString("syncState")=="pending")
-            check(p.pc.loadForEdit().roleModels.staff!=p.phone().roleModels.staff)
+            check(actual.getJSONObject("modelSettings").getJSONObject("roles").getJSONObject("worker").getString("syncState")=="pending")
+            check(p.pc.loadForEdit().roleModels.worker!=p.phone().roleModels.worker)
             p.sync()
-            check(p.pc.loadForEdit().roleModels.staff==p.phone().roleModels.staff)
-            check(p.phoneStore.transaction { modelSettings.status("staff").syncState }=="synced")
+            check(p.pc.loadForEdit().roleModels.worker==p.phone().roleModels.worker)
+            check(p.phoneStore.transaction { modelSettings.status("worker").syncState }=="synced")
             trace.put(row("SC02","Synced"))
             val old=JSONObject(p.phoneLibrary.loadForUi(p.phoneCipher))
             val oldSettings=p.phone()
-            val next=changed(p.pc.loadForEdit(),"chief",role("new-chief"))
+            val next=changed(p.pc.loadForEdit(),"orchestrator",role("new-orchestrator"))
             p.pc.save(next,p.pc.loadForEdit());p.sync()
             val before=p.phone()
-            rejected("revision_conflict",p.phoneLibrary.saveEdit(p.phoneCipher,form(old,changed(oldSettings,"chief",role("stale-chief")))))
+            rejected("revision_conflict",p.phoneLibrary.saveEdit(p.phoneCipher,form(old,changed(oldSettings,"orchestrator",role("stale-orchestrator")))))
             check(before==p.phone())
             val other=LibrarySettings(PersonalStore(JdbcLedger(File(out,"other.sqlite3"))))
             other.load(cipher(20))
             rejected("library_changed",other.saveEdit(cipher(20),form(JSONObject(p.phoneLibrary.loadForUi(p.phoneCipher)),p.phone().copy(assistantName="wrong library"))))
             trace.put(row("SC03","Synced"))
             val phoneBefore=p.phone();val pcBefore=p.pc.loadForEdit()
-            p.phoneLibrary.save(p.phoneCipher,changed(phoneBefore,"chief",role("offline-phone")),phoneBefore)
-            p.pc.save(changed(pcBefore,"chief",role("offline-pc")),pcBefore);p.sync()
-            check(p.phoneStore.transaction { modelSettings.status("chief").syncState }=="conflict")
-            check(p.pcStore.transaction { modelSettings.status("chief").syncState }=="conflict")
+            p.phoneLibrary.save(p.phoneCipher,changed(phoneBefore,"orchestrator",role("offline-phone")),phoneBefore)
+            p.pc.save(changed(pcBefore,"orchestrator",role("offline-pc")),pcBefore);p.sync()
+            check(p.phoneStore.transaction { modelSettings.status("orchestrator").syncState }=="conflict")
+            check(p.pcStore.transaction { modelSettings.status("orchestrator").syncState }=="conflict")
             val candidates=listOf(role("offline-phone"),role("offline-pc"))
-            check(p.phone().roleModels.chief in candidates)
-            check(p.phoneStore.transaction { modelSettings.conflicts("chief").all { RoleModelProfile.read(it.configuration()) in candidates } })
+            check(p.phone().roleModels.orchestrator in candidates)
+            check(p.phoneStore.transaction { modelSettings.conflicts("orchestrator").all { RoleModelProfile.read(it.configuration()) in candidates } })
             trace.put(row("SC04","Conflict"))
             val conflict=p.phone();val conflictRaw=p.phoneStore.transaction { meta(PersonalModelSettings.RECORD) }
-            rejected("model_conflict",p.phoneLibrary.saveEdit(p.phoneCipher,form(JSONObject(p.phoneLibrary.loadForUi(p.phoneCipher)),changed(conflict,"chief",role("overwrite")))))
+            rejected("model_conflict",p.phoneLibrary.saveEdit(p.phoneCipher,form(JSONObject(p.phoneLibrary.loadForUi(p.phoneCipher)),changed(conflict,"orchestrator",role("overwrite")))))
             check(conflictRaw==p.phoneStore.transaction { meta(PersonalModelSettings.RECORD) })
             p.phoneLibrary.save(p.phoneCipher,conflict.copy(assistantName="unrelated preference"),conflict)
             check(conflictRaw==p.phoneStore.transaction { meta(PersonalModelSettings.RECORD) })
             trace.put(row("SC05","Conflict"))
             fun request(mode: String, context: JSONObject, id: Any? = null) =
-                JSONObject().put("mode",mode).put("role","chief").put("settingsContext",context).apply {
+                JSONObject().put("mode",mode).put("role","orchestrator").put("settingsContext",context).apply {
                     if(mode=="resolve")put("candidateId",id ?: JSONObject.NULL)
                 }
             fun phoneRead(): JSONObject = JSONObject(p.phoneLibrary.modelSettingsConflict(p.phoneCipher,
                 request("read",JSONObject(p.phoneLibrary.loadForUi(p.phoneCipher)).getJSONObject("settingsContext")).toString()))
             val selection=phoneRead()
-            check(selection.getBoolean("ok")&&selection.getInt("version")==1&&selection.getString("role")=="chief")
+            check(selection.getBoolean("ok")&&selection.getInt("version")==1&&selection.getString("role")=="orchestrator")
             check(RoleModelProfile.read(selection.getJSONObject("current").getJSONObject("configuration")) in candidates)
             check(selection.getJSONArray("candidates").length()>0)
             for(i in 0 until selection.getJSONArray("candidates").length())
@@ -157,13 +157,13 @@ object SharedModelSettingsContract {
             // Explicitly keep the current configuration through the real desktop settings port.
             val desktopRead=JSONObject(p.pc.modelSettingsConflict(request("read",
                 JSONObject(p.pc.loadForUi()).getJSONObject("settingsContext")).toString()))
-            val kept=p.pc.loadForEdit().roleModels.chief
+            val kept=p.pc.loadForEdit().roleModels.orchestrator
             val keptReceipt=JSONObject(p.pc.modelSettingsConflict(request("resolve",desktopRead.getJSONObject("settingsContext")).toString()))
             check(keptReceipt.getBoolean("ok"))
-            check(RoleModels.read(keptReceipt.getJSONObject("settings").getJSONObject("roleModels")).chief==kept)
+            check(RoleModels.read(keptReceipt.getJSONObject("settings").getJSONObject("roleModels")).orchestrator==kept)
             p.sync()
             check(p.phone().roleModels==p.pc.loadForEdit().roleModels)
-            check(p.pcStore.transaction { modelSettings.status("chief").conflictIds.isEmpty() })
+            check(p.pcStore.transaction { modelSettings.status("orchestrator").conflictIds.isEmpty() })
             trace.put(row("SC06","Synced"))
             val afterResolution=p.phoneStore.transaction { meta(PersonalModelSettings.RECORD) }
             rejected("revision_conflict",p.phoneLibrary.modelSettingsConflict(p.phoneCipher,
@@ -172,8 +172,8 @@ object SharedModelSettingsContract {
             trace.put(row("SC13","Synced"))
             // A second real offline conflict exercises selecting an alternative whole configuration.
             val beforePhone=p.phone();val beforePc=p.pc.loadForEdit()
-            p.phoneLibrary.save(p.phoneCipher,changed(beforePhone,"chief",role("choice-phone")),beforePhone)
-            p.pc.save(changed(beforePc,"chief",role("choice-pc")),beforePc);p.sync()
+            p.phoneLibrary.save(p.phoneCipher,changed(beforePhone,"orchestrator",role("choice-phone")),beforePhone)
+            p.pc.save(changed(beforePc,"orchestrator",role("choice-pc")),beforePc);p.sync()
             trace.put(row("SC04","Conflict"))
             val alternatives=phoneRead()
             val options=alternatives.getJSONArray("candidates")
@@ -182,15 +182,15 @@ object SharedModelSettingsContract {
             }
             trace.put(row("SC12","Conflict"))
             val afterRead=p.phone()
-            p.phoneLibrary.save(p.phoneCipher,changed(afterRead,"staff",role("staff-after-conflict-read")),afterRead)
+            p.phoneLibrary.save(p.phoneCipher,changed(afterRead,"worker",role("worker-after-conflict-read")),afterRead)
             val otherRoles=p.phone().roleModels
             val selectedReceipt=JSONObject(p.phoneLibrary.modelSettingsConflict(p.phoneCipher,
                 request("resolve",alternatives.getJSONObject("settingsContext"),selected.getString("id")).toString()))
             check(selectedReceipt.getBoolean("ok"))
             val resolved=RoleModels.read(selectedReceipt.getJSONObject("settings").getJSONObject("roleModels"))
-            check(resolved.chief==RoleModelProfile.read(selected.getJSONObject("configuration")))
-            check(resolved.assistant==otherRoles.assistant&&resolved.staff==otherRoles.staff)
-            check(p.phoneStore.transaction { modelSettings.status("chief").conflictIds.isEmpty() })
+            check(resolved.orchestrator==RoleModelProfile.read(selected.getJSONObject("configuration")))
+            check(resolved.assistant==otherRoles.assistant&&resolved.worker==otherRoles.worker)
+            check(p.phoneStore.transaction { modelSettings.status("orchestrator").conflictIds.isEmpty() })
             p.sync();check(p.phone().roleModels==p.pc.loadForEdit().roleModels)
             trace.put(row("SC06","Synced"))
             traces.put(trace)
@@ -202,17 +202,17 @@ object SharedModelSettingsContract {
                 listOf("assistantName","wakePhrase","voice","autoSpeak","promptLibrary").forEach(::remove)
                 put("pcProject","retired-path")
                 val roles=getJSONObject("roleModels")
-                for(name in listOf("assistant","chief","staff")) roles.getJSONObject(name).apply {
+                for(name in listOf("assistant","orchestrator","worker")) roles.getJSONObject(name).apply {
                     remove("plugin");keys().asSequence().toList().forEach { getJSONObject(it).remove("model") }
                 }
             }
             val oldCipher=key.seal(old.toString())
-            val chief=JSONObject().put("version",1).put("plugin","not-installed").put("models",JSONObject().put("not-installed","private-chief-model"))
-            val chiefCipher=key.seal(chief.toString())
+            val orchestrator=JSONObject().put("version",1).put("plugin","not-installed").put("models",JSONObject().put("not-installed","private-orchestrator-model"))
+            val orchestratorCipher=key.seal(orchestrator.toString())
             store.transaction {
-                setMeta("settings.device.v1",oldCipher);setMeta("settings.device.chief-choices.v1",chiefCipher)
+                setMeta("settings.device.v1",oldCipher);setMeta("settings.device.orchestrator-choices.v1",orchestratorCipher)
                 val portable=preferences().portable.toMutableMap()
-                for((name,profile) in listOf("assistant" to saved.roleModels.assistant,"chief" to saved.roleModels.chief,"staff" to saved.roleModels.staff)) {
+                for((name,profile) in listOf("assistant" to saved.roleModels.assistant,"orchestrator" to saved.roleModels.orchestrator,"worker" to saved.roleModels.worker)) {
                     portable["model.$name.profile"]=profile.plugin
                     for((id,api) in profile.apis)portable["model.$name.name.$id"]=api.model
                 }
@@ -220,14 +220,14 @@ object SharedModelSettingsContract {
             }
             val loaded=lib.load(key)
             check(loaded.pcHost=="kept-host"&&!loaded.toJson().has("pcProject"))
-            check(loaded.roleModels.chief.apis.getValue("not-installed").model=="private-chief-model")
-            check(loaded.roleModels.chief.apis.getValue("not-installed").key=="legacy-c-key")
+            check(loaded.roleModels.orchestrator.apis.getValue("not-installed").model=="private-orchestrator-model")
+            check(loaded.roleModels.orchestrator.apis.getValue("not-installed").key=="legacy-c-key")
             check(store.transaction { meta("settings.device.v1") }==oldCipher)
-            val changed=changed(loaded,"chief",role("shared-replacement"))
+            val changed=changed(loaded,"orchestrator",role("shared-replacement"))
             lib.save(key,changed,loaded)
-            check(lib.load(key).roleModels.chief==role("shared-replacement"))
+            check(lib.load(key).roleModels.orchestrator==role("shared-replacement"))
             check(store.transaction { meta("settings.migration.device-models.v1") }==oldCipher)
-            check(store.transaction { meta("settings.device.chief-choices.v1") }==chiefCipher)
+            check(store.transaction { meta("settings.device.orchestrator-choices.v1") }==orchestratorCipher)
             check(!JSONObject(key.open(store.transaction { meta("settings.device.v1") }!!)).has("roleModels"))
             traces.put(JSONArray().put(row("SC07","Local")))
         }

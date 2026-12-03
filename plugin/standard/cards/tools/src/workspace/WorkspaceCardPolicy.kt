@@ -82,7 +82,7 @@ class WorkspaceCardPolicy(
     override fun requireDelivery(name: String) { requireRead(name); requireCard(CardEffect.DELIVER,name) }
 
     private fun requireCard(effect: CardEffect, raw: String) {
-        if (!roleAllows(effect)) throw ToolProblem("permission", "只有 personal 工作区的 Chief 和 Staff 可以写入卡片")
+        if (!roleAllows(effect)) throw ToolProblem("permission", "只有 personal 工作区的 Orchestrator 和 Staff 可以写入卡片")
         val title = CardNames.cleanName(raw) ?: throw IllegalArgumentException("需要有效的卡名")
         if (!allowed(effect, title)) throw ToolProblem("permission", "工作区没有对该卡执行此动作的权限")
     }

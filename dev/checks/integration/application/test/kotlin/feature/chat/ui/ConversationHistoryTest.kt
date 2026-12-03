@@ -347,7 +347,7 @@ class ConversationHistoryTest {
     }
 
     @Test
-    fun chiefDeliveryCommitsOnceUnderItsOriginalQuestion() {
+    fun orchestratorDeliveryCommitsOnceUnderItsOriginalQuestion() {
         val dir = temp.newFolder()
         seed(dir, JSONArray().put(line("origin", "核对资料")).put(line("later", "后来问的事").put("at", 10)))
         val conversation = open(dir)
@@ -375,7 +375,7 @@ class ConversationHistoryTest {
     }
 
     @Test
-    fun chiefDeliveryAppendsAfterRetentionWithoutRepeatingAfterItsOwnLineAgesOut() {
+    fun orchestratorDeliveryAppendsAfterRetentionWithoutRepeatingAfterItsOwnLineAgesOut() {
         val dir = temp.newFolder()
         val rows = JSONArray()
         repeat(105) { index -> rows.put(line("question-$index", "问题").put("at", index + 1)) }
@@ -804,7 +804,7 @@ class ConversationHistoryTest {
         val idInFilename = cards.create("引用编号", "普通卡").value
         for (name in listOf(named, titleInName, titleInBody)) cards.create(name, "个人卡片内容")
         val checks = LinkedBlockingQueue<List<ToolExecution.Status>>()
-        fun host(folder: File) = open(folder, hasChief = false, inspectTools = { tools ->
+        fun host(folder: File) = open(folder, hasOrchestrator = false, inspectTools = { tools ->
             assertEquals(setOf("search_cards", "read_card"), tools.specs().map { it.name }.toSet())
             val statuses = listOf(named, titleInName, titleInBody, "#card=" + idInFilename).map { name ->
                 tools.executeWithOutcome("read_card", JSONObject().put("card_ref", name).toString()).status
@@ -839,7 +839,7 @@ class ConversationHistoryTest {
         } finally { checker.destroyForcibly() }
     }
 
-    @Test fun assistantAndChiefConsultationCanSearchThenReadWithoutCompanyDispatch() {
+    @Test fun assistantAndOrchestratorConsultationCanSearchThenReadWithoutCompanyDispatch() {
         val dir = temp.newFolder()
         val cards = CardRepository(testLibrary(dir), File(dir, ".cards-render"))
         val selected = cards.create("项目/需求·近期", "READ_BY_STABLE_ID", "当前开发需求").value
@@ -848,7 +848,7 @@ class ConversationHistoryTest {
         val configured = AppSettings(autoSpeak = false).let { cfg ->
             cfg.copy(roleModels = cfg.roleModels.copy(
                 assistant = cfg.roleModels.assistant.copy(plugin = "dot-astra"),
-                chief = cfg.roleModels.chief.copy(plugin = "dot-astra")))
+                orchestrator = cfg.roleModels.orchestrator.copy(plugin = "dot-astra")))
         }
         val engine = object : ChatEngine {
             override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
@@ -861,7 +861,7 @@ class ConversationHistoryTest {
                 callbacks.onCompleted("已读取需求。")
             }
         }
-        val conversation = open(dir, hasChief = false, configured = configured, engineOverride = engine,
+        val conversation = open(dir, hasOrchestrator = false, configured = configured, engineOverride = engine,
             consult = { _, _, _ -> JSONObject().put("scope", "test-workspace") })
         assertTrue(conversation.submit("查一下近期需求"))
         assertEquals("READ_BY_STABLE_ID", reads.poll(5, TimeUnit.SECONDS))
@@ -894,7 +894,7 @@ class ConversationHistoryTest {
                     onEvent(ChatStreamEvent.Done)
                 }
             }
-            val conversation = open(dir, hasChief = false, engineOverride = ChatSession(gateway),
+            val conversation = open(dir, hasOrchestrator = false, engineOverride = ChatSession(gateway),
                 events = { events.add(it); Unit })
             conversation.onWorkspaceDeliveryReady = { finished.countDown() }
             assertTrue("$edge: ordinary conversation submission", conversation.submit("展示测试目录。"))
@@ -955,7 +955,7 @@ class ConversationHistoryTest {
                 onEvent(ChatStreamEvent.Done)
             }
         }
-        val conversation = open(dir, hasChief = false, engineOverride = ChatSession(gateway),
+        val conversation = open(dir, hasOrchestrator = false, engineOverride = ChatSession(gateway),
             events = { event ->
                 when (event) {
                     is NativeEvent.ToolStarted, is NativeEvent.ToolFinished, is NativeEvent.ChatToken,
@@ -979,13 +979,13 @@ class ConversationHistoryTest {
     @Test fun ordinaryPhoneTurnAndConsultationUseTheSelectedRoleAndPreferCompleteLocalSettings() {
         val profile = com.mindtravel.reduction.runtime.api.settings.RoleModelProfile("dsh",mapOf("dsh" to
             com.mindtravel.reduction.runtime.api.settings.ModelApi(model="shared")))
-        val base = AppSettings(autoSpeak=false).let { it.copy(roleModels=it.roleModels.copy(assistant=profile,chief=profile)) }
+        val base = AppSettings(autoSpeak=false).let { it.copy(roleModels=it.roleModels.copy(assistant=profile,orchestrator=profile)) }
         val responses = LinkedBlockingQueue<String>()
         fun remote(cfg: AppSettings, model: com.mindtravel.reduction.runtime.model.PairedApiModel): ChatEngine? {
             check(model.model == "shared")
             val hostProfile = profile.copy(apis=mapOf("dsh" to com.mindtravel.reduction.runtime.api.settings.ModelApi(
                 "http://fixture.invalid/v1","shared","desktop-only")))
-            val hostRoles = cfg.roleModels.copy(assistant=hostProfile,chief=hostProfile)
+            val hostRoles = cfg.roleModels.copy(assistant=hostProfile,orchestrator=hostProfile)
             return com.mindtravel.reduction.runtime.chat.ChatSession(model.gateway { bytes, signal, _, emit ->
                 val body = JSONObject(String(bytes,Charsets.UTF_8))
                 check(!body.toString().contains("desktop-only") && !body.toString().contains("fixture.invalid"))
@@ -1007,7 +1007,7 @@ class ConversationHistoryTest {
         assertTrue(chat.submit("普通手机问题"))
         assertEquals("assistant",responses.poll(5,TimeUnit.SECONDS))
         assertTrue(chat.submit("@demo 主管问题"))
-        assertEquals("chief",responses.poll(5,TimeUnit.SECONDS))
+        assertEquals("orchestrator",responses.poll(5,TimeUnit.SECONDS))
         val localProfile = profile.copy(apis=mapOf("dsh" to com.mindtravel.reduction.runtime.api.settings.ModelApi(
             baseUrl="http://localhost:9000/v1",model="shared",key="local-fixture")))
         val local = open(temp.newFolder(), configured=base.copy(roleModels=base.roleModels.copy(assistant=localProfile)),
@@ -1355,50 +1355,50 @@ class ConversationHistoryTest {
         }
     }
 
-    @Test fun chiefDeliveryRenderReceiptMatchesThePersistedResult() {
+    @Test fun orchestratorDeliveryRenderReceiptMatchesThePersistedResult() {
         val dir = temp.newFolder()
         com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(File(dir, "diagnostics")).use { log ->
-            val (conversation, delivery) = prepareChiefRenderDelivery(dir, log)
-            val receipt = chiefRenderReceipt(delivery, "chief-visible-page")
-            setRenderPage(conversation, "chief-visible-page", visible = true)
-            assertTrue("docs/logging/diagnostics/README.md DL02: an exact visible Chief result must be acknowledged",
+            val (conversation, delivery) = prepareOrchestratorRenderDelivery(dir, log)
+            val receipt = orchestratorRenderReceipt(delivery, "orchestrator-visible-page")
+            setRenderPage(conversation, "orchestrator-visible-page", visible = true)
+            assertTrue("docs/logging/diagnostics/README.md DL02: an exact visible Orchestrator result must be acknowledged",
                 conversation.acknowledgeChatRender(receipt.toString()))
             val recorded = renderedObservations(log, receipt.getString("originMessageId")).single()
             assertEquals(delivery.getString("id"), recorded.getString("messageId"))
             assertEquals(receipt.getString("contentDigest"), recorded.getString("contentDigest"))
-            assertEquals("chief-visible-page", recorded.getString("pageInstanceId"))
+            assertEquals("orchestrator-visible-page", recorded.getString("pageInstanceId"))
             assertEquals("foreground_dom_committed", recorded.getString("observation"))
             assertEquals(delivery.getString("content"), conversation.displayedWorkspaceResult("render-notice"))
         }
     }
 
-    @Test fun chiefDeliveryRenderReceiptRejectsChangedFactsAndUnobservingPages() {
+    @Test fun orchestratorDeliveryRenderReceiptRejectsChangedFactsAndUnobservingPages() {
         val dir = temp.newFolder()
         com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(File(dir, "diagnostics")).use { log ->
-            val (conversation, delivery) = prepareChiefRenderDelivery(dir, log)
-            val receipt = chiefRenderReceipt(delivery, "chief-visible-page")
-            setRenderPage(conversation, "chief-visible-page", visible = true)
+            val (conversation, delivery) = prepareOrchestratorRenderDelivery(dir, log)
+            val receipt = orchestratorRenderReceipt(delivery, "orchestrator-visible-page")
+            setRenderPage(conversation, "orchestrator-visible-page", visible = true)
             for ((field, wrong) in listOf("contentDigest" to "0".repeat(64),
                     "originMessageId" to "another-origin", "conversationId" to "another-conversation",
                     "messageId" to "workspace-result-missing", "pageInstanceId" to "unknown-page")) {
-                assertFalse("docs/logging/diagnostics/README.md DL02: Chief render must reject changed $field",
+                assertFalse("docs/logging/diagnostics/README.md DL02: Orchestrator render must reject changed $field",
                     conversation.acknowledgeChatRender(JSONObject(receipt.toString()).put(field, wrong).toString()))
             }
-            setRenderPage(conversation, "chief-visible-page", visible = false)
-            assertFalse("A hidden page cannot acknowledge a Chief result", conversation.acknowledgeChatRender(receipt.toString()))
-            setRenderPage(conversation, "chief-visible-page", visible = true, subscribed = false)
-            assertFalse("An unsubscribed page cannot acknowledge a Chief result", conversation.acknowledgeChatRender(receipt.toString()))
-            assertTrue("Rejected Chief observations must not append conversation.rendered",
+            setRenderPage(conversation, "orchestrator-visible-page", visible = false)
+            assertFalse("A hidden page cannot acknowledge a Orchestrator result", conversation.acknowledgeChatRender(receipt.toString()))
+            setRenderPage(conversation, "orchestrator-visible-page", visible = true, subscribed = false)
+            assertFalse("An unsubscribed page cannot acknowledge a Orchestrator result", conversation.acknowledgeChatRender(receipt.toString()))
+            assertTrue("Rejected Orchestrator observations must not append conversation.rendered",
                 renderedObservations(log, receipt.getString("originMessageId")).isEmpty())
             assertEquals(delivery.getString("content"), conversation.displayedWorkspaceResult("render-notice"))
         }
     }
 
-    @Test fun chiefDeliveryRenderReceiptSurvivesReopenAndRequiresTheNewPage() {
+    @Test fun orchestratorDeliveryRenderReceiptSurvivesReopenAndRequiresTheNewPage() {
         val dir = temp.newFolder()
         val diagnostics = File(dir, "diagnostics")
         val delivered = com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(diagnostics).use { log ->
-            val (conversation, delivery) = prepareChiefRenderDelivery(dir, log)
+            val (conversation, delivery) = prepareOrchestratorRenderDelivery(dir, log)
             setRenderPage(conversation, "closed-page", visible = true)
             delivery
         }
@@ -1412,10 +1412,10 @@ class ConversationHistoryTest {
             for (field in listOf("conversationId", "originMessageId", "contentDigest"))
                 assertEquals(delivered.getJSONObject("diagnostic").getString(field), actual.getJSONObject("diagnostic").getString(field))
             assertFalse("A restarted host must not reuse a closed page subscription",
-                reopened.acknowledgeChatRender(chiefRenderReceipt(delivered, "closed-page").toString()))
+                reopened.acknowledgeChatRender(orchestratorRenderReceipt(delivered, "closed-page").toString()))
             setRenderPage(reopened, "reopened-page", visible = true)
-            val receipt = chiefRenderReceipt(actual, "reopened-page")
-            assertTrue("docs/logging/diagnostics/README.md DL02: the restored Chief result must accept the new visible page",
+            val receipt = orchestratorRenderReceipt(actual, "reopened-page")
+            assertTrue("docs/logging/diagnostics/README.md DL02: the restored Orchestrator result must accept the new visible page",
                 reopened.acknowledgeChatRender(receipt.toString()))
             val recorded = renderedObservations(log, receipt.getString("originMessageId")).single()
             assertEquals(actual.getString("id"), recorded.getString("messageId"))
@@ -1427,7 +1427,7 @@ class ConversationHistoryTest {
         }
     }
 
-    private fun prepareChiefRenderDelivery(dir: File, log: com.mindtravel.reduction.logging.diagnostics.DiagnosticLog): Pair<Conversation, JSONObject> {
+    private fun prepareOrchestratorRenderDelivery(dir: File, log: com.mindtravel.reduction.logging.diagnostics.DiagnosticLog): Pair<Conversation, JSONObject> {
         seed(dir, JSONArray().put(line("render-origin", "请核对资料并交付结果")))
         val repository = HistoryRepository(testLibrary(dir), File(dir, "context")) { log }
         val conversation = open(dir, history = repository)
@@ -1436,13 +1436,13 @@ class ConversationHistoryTest {
         val rows = JSONArray(conversation.historyJson())
         val delivery = (0 until rows.length()).map(rows::getJSONObject).single { it.getString("id") == "workspace-result-render-notice" }
         assertEquals("主管已核对原件。\n\n采用这份结果吗？", delivery.getString("content"))
-        assertTrue("The displayed Chief result must carry its persisted diagnostic identity", delivery.has("diagnostic"))
-        assertTrue("This fixture must exercise Chief storage, not an ordinary message row",
+        assertTrue("The displayed Orchestrator result must carry its persisted diagnostic identity", delivery.has("diagnostic"))
+        assertTrue("This fixture must exercise Orchestrator storage, not an ordinary message row",
             testLibrary(dir).messages().none { it.id.value == delivery.getString("id") })
         return conversation to delivery
     }
 
-    private fun chiefRenderReceipt(delivery: JSONObject, page: String): JSONObject =
+    private fun orchestratorRenderReceipt(delivery: JSONObject, page: String): JSONObject =
         JSONObject(delivery.getJSONObject("diagnostic").toString()).put("messageId", delivery.getString("id")).put("pageInstanceId", page)
 
     private fun setRenderPage(conversation: Conversation, page: String, visible: Boolean, subscribed: Boolean = true) {
@@ -1596,7 +1596,7 @@ class ConversationHistoryTest {
             assertEquals(body, reloaded.getString("content"))
             assertEquals(digest, reloaded.getJSONObject("diagnostic").getString("contentDigest"))
             setRenderPage(conversation, "speech-digest-page", visible = true)
-            assertTrue(conversation.acknowledgeChatRender(chiefRenderReceipt(reloaded, "speech-digest-page").toString()))
+            assertTrue(conversation.acknowledgeChatRender(orchestratorRenderReceipt(reloaded, "speech-digest-page").toString()))
             val reopened = open(dir, history = HistoryRepository(testLibrary(dir), File(dir, "context")) { log })
             assertEquals(digest, JSONArray(reopened.historyJson()).getJSONObject(1).getJSONObject("diagnostic").getString("contentDigest"))
         }
@@ -1614,7 +1614,7 @@ class ConversationHistoryTest {
             }
         }
         val conversation = open(dir, history = HistoryRepository(testLibrary(dir), File(dir, "context")) { log },
-            hasChief = false, engineOverride = ChatSession(gateway), events = { observed.add(it); Unit })
+            hasOrchestrator = false, engineOverride = ChatSession(gateway), events = { observed.add(it); Unit })
         conversation.onWorkspaceDeliveryReady = { finished.countDown() }
         assertTrue(conversation.submit("请展示完整合同。"))
         assertTrue("The synthetic contract reply must finish", finished.await(5, TimeUnit.SECONDS))
@@ -1626,7 +1626,7 @@ class ConversationHistoryTest {
         return conversation to saved
     }
 
-    @Test fun originalImageFilesSurviveAggregateInlineLimitsInRecentAndChiefRequests() {
+    @Test fun originalImageFilesSurviveAggregateInlineLimitsInRecentAndOrchestratorRequests() {
         val dir = temp.newFolder()
         val originals = (0..2).map { index -> ByteArray(3 * 1024 * 1024) { index.toByte() } }
         val files = JSONArray(originals.mapIndexed { index, bytes -> JSONObject().put("name","image-$index.png")
@@ -1634,8 +1634,8 @@ class ConversationHistoryTest {
         val requests = LinkedBlockingQueue<ChatRequest>()
         val finished = LinkedBlockingQueue<Unit>()
         val settings = AppSettings(autoSpeak=false).let { cfg -> cfg.copy(roleModels=cfg.roleModels.copy(
-            assistant=cfg.roleModels.assistant.copy(plugin="dot-astra"),chief=cfg.roleModels.chief.copy(plugin="dot-astra"))) }
-        val conversation = open(dir,configured=settings,hasChief=false,
+            assistant=cfg.roleModels.assistant.copy(plugin="dot-astra"),orchestrator=cfg.roleModels.orchestrator.copy(plugin="dot-astra"))) }
+        val conversation = open(dir,configured=settings,hasOrchestrator=false,
             consult={ _,_,_ -> JSONObject().put("scope","inline-image-workspace") }) { request, callbacks ->
             requests.add(request); callbacks.onCompleted("原件已保存。")
         }
@@ -1731,7 +1731,7 @@ class ConversationHistoryTest {
         history: HistoryRepository = HistoryRepository(testLibrary(dir), File(dir, "conversation.context")),
         summarize: ((String, String) -> String)? = null,
         inspectTools: ((ToolRegistry) -> Unit)? = null,
-        hasChief: Boolean = inspectTools != null,
+        hasOrchestrator: Boolean = inspectTools != null,
         engineOverride: ChatEngine? = null,
         answerAuthorization: (String) -> (() -> Boolean) = { { true } },
         configured: AppSettings? = null,
@@ -1768,7 +1768,7 @@ class ConversationHistoryTest {
                 runEngine(request, callbacks)
             }
         }
-        val delegate = if (hasChief) object : ChatTool {
+        val delegate = if (hasOrchestrator) object : ChatTool {
             override val spec = ToolSpec("delegate_task", "", listOf(ToolParam("project", "", choices = listOf("demo"))))
             override fun execute(argumentsJson: String): String = error("Unexpected dispatch")
         } else null

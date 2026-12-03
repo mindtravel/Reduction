@@ -47,7 +47,7 @@ class ChatControllerSpeechContractTest {
 
     private inner class Harness(
         autoSpeak: Boolean = true,
-        chief: Boolean = false,
+        orchestrator: Boolean = false,
         private val transport: ((ChatRequest, (ChatStreamEvent) -> Unit) -> Unit)? = null,
         private val model: (ChatCallbacks, Harness) -> Unit
     ) : AutoCloseable {
@@ -65,7 +65,7 @@ class ChatControllerSpeechContractTest {
         private val settingsValue = AppSettings(apiKey = "speech-fixture-key", autoSpeak = autoSpeak, voice = "stella").let {
             it.copy(roleModels = it.roleModels.copy(
                 assistant = it.roleModels.assistant.copy(plugin = "dot-astra"),
-                chief = it.roleModels.chief.copy(plugin = "dot-astra")))
+                orchestrator = it.roleModels.orchestrator.copy(plugin = "dot-astra")))
         }
         private val settings = object : SettingsGateway { override fun load() = settingsValue }
         private val emitter = object : EventSink { override fun emit(event: NativeEvent) { events.add(event) } }
@@ -108,14 +108,14 @@ class ChatControllerSpeechContractTest {
             }
         }
         val controller = ChatController(settings, engine,
-            consultation = if (chief) { _, _, _ -> JSONObject().put("scope", "fixture-chief-scope").put("context", "test") } else null,
+            consultation = if (orchestrator) { _, _, _ -> JSONObject().put("scope", "fixture-orchestrator-scope").put("context", "test") } else null,
             speech = speech, say = {}, emitter = emitter, scope = scope).also {
             it.observer = object : ReplyObserver {
                 override fun onReplyStarted(id: String) = Unit
                 override fun onReplyEnded(id: String, ok: Boolean) { ended.add(ok); settled.countDown() }
             }
         }
-        private val input = if (chief) "@demo 请核对资料" else "请回答"
+        private val input = if (orchestrator) "@demo 请核对资料" else "请回答"
 
         fun run(): Harness {
             assertTrue(controller.send("speech-turn", settingsValue, input, DispatchOrigin("speech-origin", 1L),
@@ -258,13 +258,13 @@ class ChatControllerSpeechContractTest {
         }
     }
 
-    @Test fun chiefConsultationKeepsItsExistingUnsplitReplyRoute() {
-        val chiefReply = "主管原样回答：【口播】是被引用的字样，【正文】也应保留。"
-        Harness(chief = true) { callbacks, _ -> stream(callbacks, chiefReply) }.use { h ->
+    @Test fun orchestratorConsultationKeepsItsExistingUnsplitReplyRoute() {
+        val orchestratorReply = "主管原样回答：【口播】是被引用的字样，【正文】也应保留。"
+        Harness(orchestrator = true) { callbacks, _ -> stream(callbacks, orchestratorReply) }.use { h ->
             h.run()
-            assertEquals(listOf(chiefReply), h.completed.toList())
-            assertEquals(chiefReply, h.visibleTokens())
-            assertEquals(chiefReply, h.tts())
+            assertEquals(listOf(orchestratorReply), h.completed.toList())
+            assertEquals(orchestratorReply, h.visibleTokens())
+            assertEquals(orchestratorReply, h.tts())
             assertFalse(h.records.any { it.first == "chat.speech.contract_failed" })
         }
     }

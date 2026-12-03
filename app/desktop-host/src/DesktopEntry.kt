@@ -14,7 +14,7 @@ import kotlin.system.exitProcess
 import com.mindtravel.reduction.logging.audit.VoiceTrace
 
 /**
- * Reduction on a computer. The conversation — history, prompt, tools, cards, staff,
+ * Reduction on a computer. The conversation — history, prompt, tools, cards, worker,
  * speech — is the very code the phone runs; this file is only its host: a small web
  * server on this machine alone, and a browser page as the screen, the speaker and the
  * microphone.

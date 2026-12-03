@@ -150,8 +150,12 @@ class PersonalModelSettings internal constructor(
 
     companion object {
         const val RECORD = "settings.shared-models.v1"
-        internal val ROLES = setOf("assistant", "chief", "staff")
-        internal fun requireRole(role: String) = require(role in ROLES) { "无效的共享模型角色" }
+        internal val ROLES = setOf("assistant", "orchestrator", "worker")
+        // Shared with the phone, which keeps writing the pre-migration spelling until its own cleanup.
+        // The desktop opening migration rewrites those keys before any desktop read.
+        private val LEGACY_ROLES = setOf("chief", "staff")
+        internal val READABLE_ROLES = ROLES + LEGACY_ROLES
+        internal fun requireRole(role: String) = require(role in READABLE_ROLES) { "无效的共享模型角色" }
     }
 }
 
@@ -175,7 +179,9 @@ internal data class ModelSettingsState(
         .put("conflicts", JSONObject().apply {
             conflicts.filterValues { it.role == role }.forEach { (id, value) -> put(id, JSONObject(value.value)) }
         }).put("resolved", JSONArray(resolved.filterValues { it == role }.keys.sorted()))))
-    fun baseline(): JSONObject = JSONObject().apply { PersonalModelSettings.ROLES.forEach { put(it, revision(it)) } }
+    fun baseline(): JSONObject = JSONObject().apply {
+        (PersonalModelSettings.ROLES + roles.keys).forEach { put(it, revision(it)) }
+    }
 
     companion object {
         fun decode(json: JSONObject): ModelSettingsState = try {

@@ -67,7 +67,7 @@ internal class WorkspaceBash(
             if (args.getBoolean("run_in_background")) throw ToolProblem("permission", "此执行入口没有授权后台作业")
         }
         if (args.has("workspaceWritable")) {
-            if (!canManageWorkspace()) throw ToolProblem("permission", "只有当前工作区的 Chief 可以修改工作区读写设置")
+            if (!canManageWorkspace()) throw ToolProblem("permission", "只有当前工作区的 Orchestrator 可以修改工作区读写设置")
             require(!args.has("command") && !args.has("timeoutSeconds") && args.get("workspaceWritable") is Boolean)
             checkAccess()
             requireNotNull(updateWorkspaceAccess).invoke(args.getBoolean("workspaceWritable"))

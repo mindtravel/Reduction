@@ -37,7 +37,7 @@ interface BoundToolAccess : AutoCloseable {
 fun interface AccessToolHandle { fun invoke(call: AccessCall): AccessOutcome }
 
 enum class AccessSource { BUILTIN, NATIVE, PACKAGE, MATERIAL, CARD, MANAGEMENT, STAGE }
-enum class AccessEntryPoint { CHIEF_STAGE, CHIEF_NODE, STAFF_NODE, PAIRED_CONSULT }
+enum class AccessEntryPoint { ORCHESTRATOR_STAGE, ORCHESTRATOR_NODE, WORKER_NODE, PAIRED_CONSULT }
 enum class AccessValueType { TEXT, INTEGER, BOOLEAN }
 enum class AccessReason {
     PERMISSION, INVALID_CONTEXT, CONTEXT_INVALIDATED, CONFIGURATION_CHANGED,
@@ -56,7 +56,7 @@ data class AccessSchema(
 /** Mutable collection inputs are intentional: composition must defensively freeze them. */
 data class AccessDefinition(
     val id: String,
-    val actors: Set<String> = setOf("ASSISTANT", "CHIEF", "STAFF"),
+    val actors: Set<String> = setOf("ASSISTANT", "ORCHESTRATOR", "WORKER"),
     val executionProfiles: Set<String> = setOf("windows-api"),
     val resourceScopes: Set<String> = setOf("public-research"),
     val stages: Set<String> = setOf("execution"),
@@ -71,7 +71,7 @@ data class AccessDefinition(
 
 /** Same concepts as the service SPI HostIdentity; never populate from model arguments. */
 data class AccessHostIdentity(
-    val actor: String = "CHIEF",
+    val actor: String = "ORCHESTRATOR",
     val executionProfile: String = "windows-api",
     val resourceScope: Set<String> = setOf("public-research"),
     val libraryId: String = "library-a",
@@ -95,7 +95,7 @@ data class AccessConfiguration(
 )
 data class AccessAuthorityState(
     val host: AccessHostIdentity = AccessHostIdentity(),
-    val grantedTools: Set<String> = setOf("fixture_lookup", "chief_control", "staff_only", "probe"),
+    val grantedTools: Set<String> = setOf("fixture_lookup", "orchestrator_control", "worker_only", "probe"),
     val configuration: AccessConfiguration = AccessConfiguration()
 )
 class ControlledAccessAuthority(initial: AccessAuthorityState = AccessAuthorityState()) {

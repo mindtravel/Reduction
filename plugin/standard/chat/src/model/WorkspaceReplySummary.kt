@@ -22,8 +22,8 @@ fun summarizeWorkspaceReply(model: ChatGateway, settings: AppSettings, request: 
     model.stream(ChatRequest(settings.assistantApi?.key.orEmpty(), settings.assistantModel, messages,
         emptyList(), modelPlugin = settings.assistantProfile, apiBase = settings.assistantApi?.baseUrl.orEmpty(),
         pluginOptions = settings.assistantApi?.pluginOptions ?: ModelPluginOptions(), diagnostic = diagnostic, cancellation = cancellation,
-        diagnosticSources = DiagnosticMaterials.snapshot(messages, "chief_delivery_summary_assembly",
-            diagnostic?.businessRefs?.optString("deliveryId")?.takeIf(String::isNotBlank) ?: "assistant/chief-summary"))) {
+        diagnosticSources = DiagnosticMaterials.snapshot(messages, "orchestrator_delivery_summary_assembly",
+            diagnostic?.businessRefs?.optString("deliveryId")?.takeIf(String::isNotBlank) ?: "assistant/orchestrator-summary"))) {
         when (it) {
             is ChatStreamEvent.Content -> text.append(it.text)
             is ChatStreamEvent.Failure -> error(it.message)

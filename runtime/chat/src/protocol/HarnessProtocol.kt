@@ -33,8 +33,8 @@ object HarnessProtocol {
         require(input.get("version") == 1) { "不支持的 harness 协议版本" }
         val profile = when (input.getString("role")) {
             "assistant" -> roles.assistant
-            "chief" -> roles.chief
-            "staff" -> roles.staff
+            "orchestrator" -> roles.orchestrator
+            "worker" -> roles.worker
             else -> throw IllegalArgumentException("未知模型角色")
         }
         val provider = checkNotNull(ModelPlugins.profile(profile.plugin)).provider.id

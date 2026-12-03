@@ -19,22 +19,22 @@ class AppSettingsTest {
         assertEquals(expected,AppSettings())
         assertEquals(expected.roleModels, AppSettings().roleModels)
         assertEquals(listOf("deepseek", "deepseek", "deepseek"),
-            listOf(expected.assistantProfile, expected.chiefProfile, expected.staffProfile))
+            listOf(expected.assistantProfile, expected.orchestratorProfile, expected.workerProfile))
         assertTrue(expected.apiKey.isEmpty() && expected.agentDirectories.isEmpty() && !expected.opencodeWriteEnabled)
     }
 
     @Test fun rolesResolveIndependentEndpointsModelsAndCredentials() {
         val assistant = ModelApi("https://shared.example/v1", "assistant-model", "assistant-fixture")
-        val chief = ModelApi("https://shared.example/v1", "chief-model", "chief-fixture")
-        val staff = ModelApi("https://staff.example/v1", "staff-model", "staff-fixture")
+        val orchestrator = ModelApi("https://shared.example/v1", "orchestrator-model", "orchestrator-fixture")
+        val worker = ModelApi("https://worker.example/v1", "worker-model", "worker-fixture")
         val original = AppSettings().roleModels.assistant
         val selected = AppSettings(apiKey = "voice-fixture", roleModels = RoleModels(
-            original.copy(plugin = "dsh", apis = original.apis + ("dsh" to assistant)), original.copy(plugin = "dsh", apis = original.apis + ("dsh" to chief)),
-            original.copy(plugin = "dsh", apis = original.apis + ("dsh" to staff))))
+            original.copy(plugin = "dsh", apis = original.apis + ("dsh" to assistant)), original.copy(plugin = "dsh", apis = original.apis + ("dsh" to orchestrator)),
+            original.copy(plugin = "dsh", apis = original.apis + ("dsh" to worker))))
         val restored = AppSettings.fromJson(selected.toJson().toString())
         assertEquals(assistant, restored.assistantApi)
-        assertEquals(chief, restored.chiefApi)
-        assertEquals(staff, restored.staffApi)
+        assertEquals(orchestrator, restored.orchestratorApi)
+        assertEquals(worker, restored.workerApi)
         assertEquals("voice-fixture", restored.apiKey)
     }
 
@@ -43,16 +43,16 @@ class AppSettingsTest {
         val direct = ModelApi("https://api.openai.com/v1", "gpt-6.2-astra-dot", "fixture-key")
         val selected = AppSettings(roleModels = RoleModels(
             roles.assistant.copy(plugin = "dot-sol", apis = roles.assistant.apis + ("chatgpt" to direct)),
-            roles.chief.copy(plugin = "chatgpt", apis = roles.chief.apis + ("chatgpt" to direct)),
-            roles.staff.copy(plugin = "dot-astra", apis = roles.staff.apis + ("chatgpt" to direct))))
+            roles.orchestrator.copy(plugin = "chatgpt", apis = roles.orchestrator.apis + ("chatgpt" to direct)),
+            roles.worker.copy(plugin = "dot-astra", apis = roles.worker.apis + ("chatgpt" to direct))))
         val restored = AppSettings.fromJson(selected.toJson().toString())
 
         assertEquals(selected.roleModels, restored.roleModels)
         assertEquals("gpt-6.2-sol-dot", restored.assistantModel)
         assertEquals(null, restored.assistantApi)
-        assertEquals(direct, restored.chiefApi)
-        assertEquals("gpt-6.2-astra-dot", restored.staffModel)
-        assertEquals(null, restored.staffApi)
+        assertEquals(direct, restored.orchestratorApi)
+        assertEquals("gpt-6.2-astra-dot", restored.workerModel)
+        assertEquals(null, restored.workerApi)
         assertEquals(direct, restored.roleModels.assistant.copy(plugin = "chatgpt").api())
     }
 
@@ -86,7 +86,7 @@ class AppSettingsTest {
         val config = AppSettings(promptLibrary = PromptLibrary(listOf(PromptVersion("v1", "model", "我的提示词")), "v1"))
         val original = config.toJson().toString()
         for (change in listOf<(org.json.JSONObject) -> Unit>(
-            { it.getJSONObject("roleModels").apply { put("secretary", remove("assistant")); put("subAgent", remove("staff")) } },
+            { it.getJSONObject("roleModels").apply { put("secretary", remove("assistant")); put("subAgent", remove("worker")) } },
             { it.getJSONObject("promptLibrary").apply { put("secretaryId", remove("assistantId")) } }
         )) {
             val old = config.toJson().also(change)
@@ -105,8 +105,8 @@ class AppSettingsTest {
         for (change in listOf<(org.json.JSONObject) -> Unit>(
             { it.remove("promptLibrary") }, { it.remove("roleModels") }, { it.put("extra", false) },
             { it.put("opencodeWriteEnabled", "true") }, { it.put("pcPort", "22") },
-            { it.getJSONObject("roleModels").getJSONObject("chief").put("plugin", "../invalid") },
-            { it.getJSONObject("roleModels").getJSONObject("staff").put("constructor", org.json.JSONObject()) },
+            { it.getJSONObject("roleModels").getJSONObject("orchestrator").put("plugin", "../invalid") },
+            { it.getJSONObject("roleModels").getJSONObject("worker").put("constructor", org.json.JSONObject()) },
             { it.put("agentDirectories", org.json.JSONArray("""[{"path":"/work"}]""")) }
         )) {
             val snapshot = AppSettings().toJson().also(change)

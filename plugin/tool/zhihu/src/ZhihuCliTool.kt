@@ -99,7 +99,7 @@ class ZhihuCliTool : ChatTool {
 
         const val MAX_BYTES = 4 * 1024 * 1024
         val gate = Any()
-        // Different staff have different JVMs. The lock covers the request and the cooldown.
+        // Different workers have different JVMs. The lock covers the request and the cooldown.
         fun serializedCall(call: () -> Pair<Int, String>): Pair<Int, String> {
             val directory = File(System.getenv("LOCALAPPDATA") ?: System.getProperty("java.io.tmpdir"), "Reduction")
             Files.createDirectories(directory.toPath())

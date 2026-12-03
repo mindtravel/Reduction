@@ -115,7 +115,7 @@ internal interface DesktopPeerAuthority {
     fun <T> withCurrent(action: (String?) -> T): T
 }
 
-/** Actual Desktop assembly. No old Chief office, task ledger or execution scheduler is constructed here. */
+/** Actual Desktop assembly. No old Orchestrator office, task ledger or execution scheduler is constructed here. */
 /** What this product expects a worker to hand back; appended to every worker prompt after the bundled ones. */
 private val WORKER_DELIVERABLES: String by lazy {
     checkNotNull(DesktopSuperAgent::class.java.getResourceAsStream("/prompts/worker-deliverables.md")) {
@@ -657,7 +657,7 @@ internal class DesktopSuperAgent(
                     val ref = AssistantMessageRef(bound.libraryId, DesktopSuperAgentWorkspaceHost.CONVERSATION, id)
                     if (runtime.store.triggers.get(AssistantIngress.triggerId(ref)) != null) return@mapNotNull null
                     JSONObject().put("project", bound.project).put("order", ticket.id).put("version", version)
-                        .put("kind", "input").put("subject", "chief").put("title", ticket.title).put("text", question.question)
+                        .put("kind", "input").put("subject", "orchestrator").put("title", ticket.title).put("text", question.question)
                 }
             }.join().also { checkBinding(bound) }
         }

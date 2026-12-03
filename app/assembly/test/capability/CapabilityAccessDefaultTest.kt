@@ -25,7 +25,7 @@ class CapabilityAccessDefaultTest {
             hostId = "host-a"
         )
 
-    @Test fun chiefSearchIsAllowedForEveryDeclaredPhase() {
+    @Test fun orchestratorSearchIsAllowedForEveryDeclaredPhase() {
         for (phase in listOf(
             CapabilityPhase.PLAN,
             CapabilityPhase.SUPERVISE,
@@ -34,17 +34,17 @@ class CapabilityAccessDefaultTest {
             CapabilityPhase.CONSULT
         )) {
             assertEquals(
-                "Chief $phase must be able to search",
+                "Orchestrator $phase must be able to search",
                 CapabilityReason.READY,
-                access.evaluate(context(CapabilityActor.CHIEF, phase), emptySet()).reason
+                access.evaluate(context(CapabilityActor.ORCHESTRATOR, phase), emptySet()).reason
             )
         }
     }
 
-    @Test fun staffSearchIsAllowedOnlyDuringExecution() {
+    @Test fun workerSearchIsAllowedOnlyDuringExecution() {
         assertEquals(
             CapabilityReason.READY,
-            access.evaluate(context(CapabilityActor.STAFF, CapabilityPhase.EXECUTE), emptySet()).reason
+            access.evaluate(context(CapabilityActor.WORKER, CapabilityPhase.EXECUTE), emptySet()).reason
         )
         for (phase in listOf(
             CapabilityPhase.PLAN,
@@ -53,14 +53,14 @@ class CapabilityAccessDefaultTest {
             CapabilityPhase.CONSULT
         )) {
             assertEquals(
-                "Staff $phase must not inherit a Chief stage",
+                "Staff $phase must not inherit a Orchestrator stage",
                 CapabilityReason.PHASE_NOT_SUPPORTED,
-                access.evaluate(context(CapabilityActor.STAFF, phase), emptySet()).reason
+                access.evaluate(context(CapabilityActor.WORKER, phase), emptySet()).reason
             )
         }
     }
 
-    @Test fun assistantDoesNotGainSearchFromChiefOrStaffRoles() {
+    @Test fun assistantDoesNotGainSearchFromOrchestratorOrStaffRoles() {
         for (phase in CapabilityPhase.entries) {
             assertEquals(
                 "Assistant $phase must not gain search",
@@ -70,12 +70,12 @@ class CapabilityAccessDefaultTest {
         }
     }
 
-    @Test fun workspaceDenialNarrowsAnOtherwiseAllowedChiefSearch() {
+    @Test fun workspaceDenialNarrowsAnOtherwiseAllowedOrchestratorSearch() {
         val phase = CapabilityPhase.EXECUTE
         assertEquals(
             CapabilityReason.DENIED_BY_WORKSPACE,
             access.evaluate(
-                context(CapabilityActor.CHIEF, phase),
+                context(CapabilityActor.ORCHESTRATOR, phase),
                 setOf(CapabilityId.WEB_SEARCH.wire)
             ).reason
         )

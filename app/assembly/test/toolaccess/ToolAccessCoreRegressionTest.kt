@@ -391,7 +391,7 @@ class ToolAccessCoreRegressionTest {
         credential: Boolean = false,
         effect: String = "external_read"
     ) : AutoCloseable {
-        @Volatile var currentHost = ToolAccessHost(ToolActor.CHIEF, "windows-api", setOf("workspace"),
+        @Volatile var currentHost = ToolAccessHost(ToolActor.ORCHESTRATOR, "windows-api", setOf("workspace"),
             "library-a", "workspace-a", "execution", "ticket-a", "node-a", "attempt-a", 1,
             "grant-a", "catalog-0")
         @Volatile var currentConfig = ToolAccessConfiguration("configuration-a")
@@ -443,7 +443,7 @@ class ToolAccessCoreRegressionTest {
 
         init {
             val composed = registry.compose(listOf(ToolManifest(
-                "probe", schema, setOf(ToolActor.CHIEF), setOf("windows-api"), setOf("workspace"),
+                "probe", schema, setOf(ToolActor.ORCHESTRATOR), setOf("windows-api"), setOf("workspace"),
                 setOf("execution"), ToolSource.BUILTIN, "core-regression",
                 "r1", if (credential) "credential-a" else null, effect
             )))

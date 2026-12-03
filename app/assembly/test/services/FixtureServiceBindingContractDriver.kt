@@ -87,7 +87,7 @@ private class ContractSession(private val production: ProductionSession) : Bound
 }
 
 private fun ServiceKind.toProduction(): ServiceCapability = when (this) {
-    ServiceKind.MODEL_CHIEF -> ServiceCapability.MODEL_CHIEF
+    ServiceKind.MODEL_ORCHESTRATOR -> ServiceCapability.MODEL_ORCHESTRATOR
     ServiceKind.SEARCH -> ServiceCapability.SEARCH
     ServiceKind.ASR -> ServiceCapability.ASR
     ServiceKind.TTS -> ServiceCapability.TTS
@@ -95,7 +95,7 @@ private fun ServiceKind.toProduction(): ServiceCapability = when (this) {
 }
 
 private fun ServiceCapability.toContract(): ServiceKind = when (this) {
-    ServiceCapability.MODEL_CHIEF -> ServiceKind.MODEL_CHIEF
+    ServiceCapability.MODEL_ORCHESTRATOR -> ServiceKind.MODEL_ORCHESTRATOR
     ServiceCapability.SEARCH -> ServiceKind.SEARCH
     ServiceCapability.ASR -> ServiceKind.ASR
     ServiceCapability.TTS -> ServiceKind.TTS

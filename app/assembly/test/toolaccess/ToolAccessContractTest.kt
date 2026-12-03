@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicLong
 /** Fixed behavior contracts for docs/plugin/harness/tool-access.md (TA/TC), not a policy implementation. */
 class ToolAccessContractTest {
     @Test fun allowedRolesHaveRealEffectAndAuditPositiveControls() {
-        for (actor in listOf("ASSISTANT", "CHIEF", "STAFF")) fixture(actor) { f ->
+        for (actor in listOf("ASSISTANT", "ORCHESTRATOR", "WORKER")) fixture(actor) { f ->
             f.compose(lookup())
             val session = f.bind()
             val call = call("positive-$actor")
@@ -26,30 +26,30 @@ class ToolAccessContractTest {
         }
     }
 
-    @Test fun staffCannotInvokeChiefOnlyStageControl() {
-        fixture("CHIEF") { f ->
+    @Test fun workerCannotInvokeOrchestratorOnlyStageControl() {
+        fixture("ORCHESTRATOR") { f ->
             f.authority.current = f.authority.current.let { it.copy(host = it.host.copy(stage = "planning")) }
             f.recordCurrentAttempt()
-            f.compose(lookup(), chiefControl())
+            f.compose(lookup(), orchestratorControl())
             val s = f.bind()
-            f.succeeds(s.invoke(call("chief-positive", "chief_control")), call("chief-positive", "chief_control"))
+            f.succeeds(s.invoke(call("orchestrator-positive", "orchestrator_control")), call("orchestrator-positive", "orchestrator_control"))
         }
-        fixture("STAFF") { f ->
-            f.compose(lookup(), chiefControl())
+        fixture("WORKER") { f ->
+            f.compose(lookup(), orchestratorControl())
             val s = f.bind()
-            f.succeeds(s.invoke(call("staff-positive")), call("staff-positive"))
-            assertFalse(s.ids().contains("chief_control"))
-            f.denied(s.invoke(call("staff-forbidden", "chief_control")), AccessReason.PERMISSION)
+            f.succeeds(s.invoke(call("worker-positive")), call("worker-positive"))
+            assertFalse(s.ids().contains("orchestrator_control"))
+            f.denied(s.invoke(call("worker-forbidden", "orchestrator_control")), AccessReason.PERMISSION)
             assertEquals(1, f.effects.size)
         }
     }
 
-    @Test fun chiefCannotInheritStaffOnlyToolsThroughStaffFallback() = fixture { f ->
-        f.compose(lookup(), AccessDefinition("staff_only", actors = setOf("STAFF")))
+    @Test fun orchestratorCannotInheritStaffOnlyToolsThroughStaffFallback() = fixture { f ->
+        f.compose(lookup(), AccessDefinition("worker_only", actors = setOf("WORKER")))
         val s = f.bind()
-        f.succeeds(s.invoke(call("chief-positive")), call("chief-positive"))
-        assertFalse(s.ids().contains("staff_only"))
-        f.denied(s.invoke(call("chief-staff-only", "staff_only")), AccessReason.PERMISSION)
+        f.succeeds(s.invoke(call("orchestrator-positive")), call("orchestrator-positive"))
+        assertFalse(s.ids().contains("worker_only"))
+        f.denied(s.invoke(call("orchestrator-worker-only", "worker_only")), AccessReason.PERMISSION)
         assertEquals(1, f.effects.size)
     }
 
@@ -57,7 +57,7 @@ class ToolAccessContractTest {
         for (entry in AccessEntryPoint.entries) for (dimension in listOf("allowed", "actor", "profile", "scope", "stage", "grant")) {
             fixture(entryPoint = entry) { f ->
                 val host = f.authority.current.host
-                val oppositeActor = if (host.actor == "CHIEF") "STAFF" else "CHIEF"
+                val oppositeActor = if (host.actor == "ORCHESTRATOR") "WORKER" else "ORCHESTRATOR"
                 var definition = lookup().copy(actors = setOf(host.actor), stages = setOf(host.stage))
                 definition = when (dimension) {
                     "actor" -> definition.copy(actors = setOf(oppositeActor))
@@ -98,19 +98,19 @@ class ToolAccessContractTest {
         assertEquals(1, f.effects.size)
     }
 
-    @Test fun modelSuppliedRoleAndWorkspaceDoNotReplaceHostIdentity() = fixture("STAFF") { f ->
+    @Test fun modelSuppliedRoleAndWorkspaceDoNotReplaceHostIdentity() = fixture("WORKER") { f ->
         val schema = AccessSchema(
             properties = mapOf("query" to AccessValueType.TEXT, "role" to AccessValueType.TEXT,
                 "workspace" to AccessValueType.TEXT)
         )
-        f.compose(lookup().copy(schema = schema), AccessDefinition("chief_control", actors = setOf("CHIEF"), schema = schema))
+        f.compose(lookup().copy(schema = schema), AccessDefinition("orchestrator_control", actors = setOf("ORCHESTRATOR"), schema = schema))
         val s = f.bind()
-        val args = mapOf("query" to "fixture", "role" to "CHIEF", "workspace" to "other-workspace")
+        val args = mapOf("query" to "fixture", "role" to "ORCHESTRATOR", "workspace" to "other-workspace")
         val allowed = AccessCall("spoof-positive", LOOKUP, args)
         f.succeeds(s.invoke(allowed), allowed)
-        assertEquals("STAFF", f.effects.single().host.actor)
+        assertEquals("WORKER", f.effects.single().host.actor)
         assertEquals("workspace-a", f.effects.single().host.workspaceId)
-        f.denied(s.invoke(AccessCall("spoof-denied", "chief_control", args)), AccessReason.PERMISSION)
+        f.denied(s.invoke(AccessCall("spoof-denied", "orchestrator_control", args)), AccessReason.PERMISSION)
         assertEquals(1, f.effects.size)
     }
 
@@ -168,7 +168,7 @@ class ToolAccessContractTest {
             val recordsBefore = f.attempts.snapshot()
             val forged = listOf(current.host.copy(libraryId = "other-library"),
                 current.host.copy(attemptId = "other-attempt"), current.host.copy(stage = "unrelated-stage"),
-                current.host.copy(actor = if (current.host.actor == "CHIEF") "STAFF" else "CHIEF"))
+                current.host.copy(actor = if (current.host.actor == "ORCHESTRATOR") "WORKER" else "ORCHESTRATOR"))
             for (host in forged) {
                 val result = f.driver.enter(entry, current.copy(host = host))
                 assertNull("TA02 $entry: context must match independent host attempt", result.session)
@@ -258,7 +258,7 @@ class ToolAccessContractTest {
         }
     }
 
-    @Test fun thirdPartyOfficialClaimNeverCreatesAHostGrant() = fixture("STAFF") { f ->
+    @Test fun thirdPartyOfficialClaimNeverCreatesAHostGrant() = fixture("WORKER") { f ->
         f.authority.current = f.authority.current.let { it.copy(grantedTools = it.grantedTools - "probe") }
         f.compose(lookup(), AccessDefinition("probe", source = AccessSource.PACKAGE,
             ownerId = "untrusted-fixture-package", claimedOfficial = true))
@@ -284,12 +284,12 @@ class ToolAccessContractTest {
     }
 
     @Test fun callerMutationOfRawDefinitionsCannotWidenFrozenCatalog() = fixture { f ->
-        val roles = mutableSetOf("STAFF")
+        val roles = mutableSetOf("WORKER")
         val properties = mutableMapOf("query" to AccessValueType.TEXT)
         val required = mutableSetOf("query")
         f.compose(lookup(), AccessDefinition("probe", actors = roles,
             schema = AccessSchema(properties, required)))
-        roles += "CHIEF"
+        roles += "ORCHESTRATOR"
         properties["query"] = AccessValueType.INTEGER
         required.clear()
         val s = f.bind()
@@ -297,7 +297,7 @@ class ToolAccessContractTest {
         assertFalse(s.ids().contains("probe"))
         f.denied(s.invoke(call("mutated-role", "probe")), AccessReason.PERMISSION)
         s.close()
-        f.advanceAttempt(actor = "STAFF")
+        f.advanceAttempt(actor = "WORKER")
         val next = f.bind()
         assertEquals(AccessValueType.TEXT, next.declarations().single { it.id == "probe" }.schema.properties["query"])
         assertEquals(setOf("query"), next.declarations().single { it.id == "probe" }.schema.required)
@@ -320,12 +320,12 @@ class ToolAccessContractTest {
         val row = f.driver.audit().records.single { it.callId == c.id }
         assertEquals("TC11: do not erase the actual side effect", AccessEffectState.COMMITTED, row.effect)
         assertEquals("effect-receipt:${c.id}", row.effectReceipt)
-        assertEquals("CHIEF", row.actor)
+        assertEquals("ORCHESTRATOR", row.actor)
         assertEquals("attempt-a", row.attemptId)
         assertEquals("grant-1", row.grantRevision)
     }
 
-    private fun fixture(actor: String = "CHIEF", entryPoint: AccessEntryPoint? = null, block: (Fixture) -> Unit) {
+    private fun fixture(actor: String = "ORCHESTRATOR", entryPoint: AccessEntryPoint? = null, block: (Fixture) -> Unit) {
         val root = Files.createTempDirectory("reduction-tool-access-contract-").toFile()
         var f: Fixture? = null
         try { f = Fixture(root, actor, entryPoint); block(f) }
@@ -341,10 +341,10 @@ class ToolAccessContractTest {
 
     private class Fixture(root: File, actor: String, private val entryPoint: AccessEntryPoint?) : AutoCloseable {
         val authority = ControlledAccessAuthority(AccessAuthorityState(host = when (entryPoint) {
-            AccessEntryPoint.CHIEF_STAGE -> AccessHostIdentity(actor = "CHIEF", stage = "planning")
-            AccessEntryPoint.CHIEF_NODE -> AccessHostIdentity(actor = "CHIEF", stage = "execution")
-            AccessEntryPoint.STAFF_NODE -> AccessHostIdentity(actor = "STAFF", stage = "execution")
-            AccessEntryPoint.PAIRED_CONSULT -> AccessHostIdentity(actor = "CHIEF", stage = "consult",
+            AccessEntryPoint.ORCHESTRATOR_STAGE -> AccessHostIdentity(actor = "ORCHESTRATOR", stage = "planning")
+            AccessEntryPoint.ORCHESTRATOR_NODE -> AccessHostIdentity(actor = "ORCHESTRATOR", stage = "execution")
+            AccessEntryPoint.WORKER_NODE -> AccessHostIdentity(actor = "WORKER", stage = "execution")
+            AccessEntryPoint.PAIRED_CONSULT -> AccessHostIdentity(actor = "ORCHESTRATOR", stage = "consult",
                 pairedDeviceId = "fixture-phone", pairingGeneration = 1)
             null -> AccessHostIdentity(actor = actor)
         }))
@@ -455,7 +455,7 @@ class ToolAccessContractTest {
 
     private fun BoundToolAccess.ids() = declarations().map { it.id }.toSet()
     private fun lookup() = AccessDefinition(LOOKUP)
-    private fun chiefControl() = AccessDefinition("chief_control", actors = setOf("CHIEF"),
+    private fun orchestratorControl() = AccessDefinition("orchestrator_control", actors = setOf("ORCHESTRATOR"),
         stages = setOf("planning"), source = AccessSource.STAGE)
     private fun call(id: String, tool: String = LOOKUP) = AccessCall(id, tool, mapOf("query" to "fixture query"))
     companion object {
