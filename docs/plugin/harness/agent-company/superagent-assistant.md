@@ -2,7 +2,7 @@
 
 用户在对话里要求“分析论文”，Assistant 选择已授权工作区。宿主从持久化消息中读取原文、作者、时间和附件，核验当前工作区与配对授权，再交给该工作区的 SuperAgent Source。同一条消息从电脑重试或从手机重送，仍得到同一个 Trigger。后续消息是否进入已有 Ticket，由上游 Subscription、Policy 和 Eval 决定。
 
-助手自己也能查读卡片：问“那张卡里结论是什么”时，它用只读的 `search_cards`、`read_card` 查当前对话本来就能读的个人卡，不必转交工作区。它没有写卡工具；要改卡仍交给工作区处理。电脑和手机拿到的是同一组四个工具：`send_request`、`read_result`、`search_cards`、`read_card`。
+助手自己也能查读卡片：问“那张卡里结论是什么”时，它用只读的 `search_cards`、`read_card` 查当前对话本来就能读的个人卡，不必转交工作区。它没有写卡工具；要改卡仍交给工作区处理。电脑上的助手有四个工具：`send_request`、`read_result`、`search_cards`、`read_card`。配对的手机经电脑转接时仍只拿到前两个；手机上的读卡以后随手机端一起开放。
 
 ## 入站状态
 

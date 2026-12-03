@@ -263,7 +263,8 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
         // The factory only builds a binding. It must use authority inside the actual
         // runtime read/Ingress commit; holding this monitor around execute would deadlock.
         val binding = createWorkspaceTools(current, access, PhoneWorkspaceTurn(phone.source, turn, origin, notify, authority))
-        val registry = ToolRegistry(binding.tools, declaration = { it })
+        // The paired phone speaks the two-tool workspace protocol; the desktop assistant's own card reading stays on the desktop.
+        val registry = ToolRegistry(binding.tools.filter { it.spec.name !in CardReadTools.names }, declaration = { it })
         val declarations = JSONArray(registry.specs().map { spec ->
             require(spec.name in setOf(WorkspaceAssistantProtocol.SEND_REQUEST, WorkspaceAssistantProtocol.READ_RESULT)) { "电脑工作区工具协议不兼容" }
             val declaration = spec.toResponsesJson()
