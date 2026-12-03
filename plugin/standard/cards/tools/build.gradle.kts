@@ -21,5 +21,6 @@ dependencies {
     compileOnly("org.json:json:20240303")
     testImplementation("org.json:json:20240303")
     testImplementation("junit:junit:4.13.2")
+    testImplementation(project(":plugin:tool:workspace"))
 }
 tasks.jar { archiveBaseName.set("card-tools") }

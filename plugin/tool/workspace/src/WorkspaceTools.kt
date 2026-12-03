@@ -39,7 +39,10 @@ class WorkspaceTools(
     override fun registerCard(tool: ChatTool, policy: WorkspaceCardAccess,
                      describe: (JSONObject) -> WorkspaceToolEffect, authorizeCard: (JSONObject) -> Unit) {
         require(tool.spec.name == "card")
-        bind(tool, "builtin", policy::enabled, describe, authorizeCard)
+        // What the model is shown follows the live grant: a read-only workspace sees no write operations or private fields.
+        bind(object : ChatTool by tool {
+            override val spec: ToolSpec get() = policy.declaration(tool.spec)
+        }, "builtin", policy::enabled, describe, authorizeCard)
     }
 
     private fun bind(tool: ChatTool, origin: String, enabled: () -> Boolean, effect: (JSONObject) -> WorkspaceToolEffect,
