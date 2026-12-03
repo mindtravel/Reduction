@@ -21,7 +21,7 @@
         "key": ""
       }
     },
-    "chief": {
+    "orchestrator": {
       "plugin": "deepseek",
       "deepseek": {
         "baseUrl": "https://api.deepseek.com",
@@ -39,7 +39,7 @@
         "key": ""
       }
     },
-    "staff": {
+    "worker": {
       "plugin": "deepseek",
       "deepseek": {
         "baseUrl": "https://api.deepseek.com",

@@ -49,14 +49,14 @@ object WindowsPermissionSaveContract {
         check(!WindowsAttemptTermination.endedBeforeBoot(valid) { null }) // Process, child or unknown snapshot.
         check(!WindowsAttemptTermination.endedBeforeBoot(valid) { error("Host query unavailable") })
         check(!WindowsAttemptTermination.endedBeforeBoot(valid) { Instant.now().plusSeconds(60) })
-        check(!WindowsAttemptTermination.endedBeforeBoot(attempt(shape, pid, current.toString(), "staff")) { boot })
+        check(!WindowsAttemptTermination.endedBeforeBoot(attempt(shape, pid, current.toString(), "worker")) { boot })
         check(!WindowsAttemptTermination.endedBeforeBoot(attempt(shape, pid, "invalid-start-time")) {
             error("Must not probe without a valid identity")
         })
         val starting = attempt(shape, pid, past.toString())
-        File(starting, "staff.tmp").writeText("")
+        File(starting, "worker.tmp").writeText("")
         check(!WindowsAttemptTermination.endedBeforeBoot(starting) { error("A launch identity is still being written") })
-        File(valid, "staff").writeText("$pid\n$current")
+        File(valid, "worker").writeText("$pid\n$current")
         check(!WindowsAttemptTermination.endedBeforeBoot(valid) { error("Conflicting identities") })
         println("PASS Windows restart proof preserves checks for current, live, child, unknown and incomplete identities")
 
@@ -80,7 +80,7 @@ object WindowsPermissionSaveContract {
         check(listOf("stop", "exit", "stop-confirmed", "binding.json").none { File(old, it).exists() })
 
         val self = ProcessHandle.current()
-        val active = attempt(native, self.pid(), self.info().startInstant().orElseThrow().toString(), "staff")
+        val active = attempt(native, self.pid(), self.info().startInstant().orElseThrow().toString(), "worker")
         val blocked = proposed.copy(opencodeEnabled = false)
         val before = settings.load()
         val failure = runCatching { WindowsRunGrants.update(platform, native, proposed, blocked) { settings.save(blocked, before) } }.exceptionOrNull()

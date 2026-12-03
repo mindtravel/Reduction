@@ -22,8 +22,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 enum class PairedModelRole(val wire: String) {
-    ASSISTANT("assistant"), CHIEF("chief");
-    fun select(roles: RoleModels): RoleModelProfile = if (this == ASSISTANT) roles.assistant else roles.chief
+    ASSISTANT("assistant"), ORCHESTRATOR("orchestrator");
+    fun select(roles: RoleModels): RoleModelProfile = if (this == ASSISTANT) roles.assistant else roles.orchestrator
 }
 
 /** The phone forwards opaque continuation envelopes; the desktop owns credentials and provider rules. */

@@ -41,12 +41,13 @@ internal fun verifyDesktopSettingsMigration(temp: File) {
         pcHost = "past-endpoint", pcPort = 2222, pcUser = "past-account", opencodeSessionId = "legacy-session",
         opencodeEnabled = true, opencodeWriteEnabled = true,
         agentDirectories = listOf(AgentDirectory("/fixture/project", true, projectId = "fixture")),
-        roleModels = defaults.roleModels.copy(chief = defaults.roleModels.chief.copy(plugin = "dsh",
-            apis = defaults.roleModels.chief.apis + ("dsh" to provider))))
+        roleModels = defaults.roleModels.copy(orchestrator = defaults.roleModels.orchestrator.copy(plugin = "dsh",
+            apis = defaults.roleModels.orchestrator.apis + ("dsh" to provider))))
     val aliases = old.toJson()
     with(aliases.getJSONObject("roleModels")) {
         put("secretary", remove("assistant"))
-        put("worker", remove("staff"))
+        put("chief", remove("orchestrator"))
+        put("staff", remove("worker"))
     }
     val raw = aliases.toString().toByteArray(Charsets.UTF_8)
     val good = Migration("settings-conversion")
@@ -54,7 +55,7 @@ internal fun verifyDesktopSettingsMigration(temp: File) {
     val preferred = "Library synchronized name"
     prior.transaction {
         setPreferences(preferences().copy(portable = mapOf("assistant.name" to preferred,
-            "model.chief.name.dsh" to "replicated-model", "provider.public-card" to "block-private")))
+            "model.orchestrator.name.dsh" to "replicated-model", "provider.public-card" to "block-private")))
     }
     val previousLibrary = prior.snapshot()
     good.legacy.writeBytes(raw)
@@ -65,11 +66,11 @@ internal fun verifyDesktopSettingsMigration(temp: File) {
     val keyBefore = good.key.readBytes()
     val ciphertext = prior.transaction { meta("settings.device.v1") } ?: error("Missing converted settings")
     check(!ciphertext.contains("fixture-role-secret") && !ciphertext.contains("fixture-device-secret"))
-    val matched = old.copy(assistantName = preferred, roleModels = old.roleModels.copy(chief =
-        old.roleModels.chief.copy(apis = old.roleModels.chief.apis + ("dsh" to provider.copy(model = "replicated-model")))))
+    val matched = old.copy(assistantName = preferred, roleModels = old.roleModels.copy(orchestrator =
+        old.roleModels.orchestrator.copy(apis = old.roleModels.orchestrator.apis + ("dsh" to provider.copy(model = "replicated-model")))))
     fun cipher(path: File) = DesktopSettingsKey.read(path.toPath())
     check(good.library().load(cipher(good.key)) == matched)
-    check(DesktopSettings(good.config, good.library()).load().chiefApi == matched.chiefApi)
+    check(DesktopSettings(good.config, good.library()).load().orchestratorApi == matched.orchestratorApi)
     check(good.library().selection("public-card") == "block-private")
     good.convert()
     check(good.key.readBytes().contentEquals(keyBefore) && prior.transaction { meta("settings.device.v1") } == ciphertext)
@@ -95,7 +96,7 @@ internal fun verifyDesktopSettingsMigration(temp: File) {
     rejected.rollback()
     rejected.legacy.writeBytes(raw)
     rejected.convert()
-    check(rejected.library().load(cipher(rejected.key)).chiefApi == provider)
+    check(rejected.library().load(cipher(rejected.key)).orchestratorApi == provider)
 
     val writeFailure = Migration("settings-conversion-write-failure")
     val libraryBefore = writeFailure.store().snapshot()

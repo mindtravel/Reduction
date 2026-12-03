@@ -110,9 +110,9 @@ class ChatController(
 
     internal fun configurationError(settings: AppSettings, text: String, assistantOnly: Boolean = false): String? {
         val role = if (assistantOnly || mentionIn(text) == null) PairedModelRole.ASSISTANT
-            else PairedModelRole.CHIEF
+            else PairedModelRole.ORCHESTRATOR
         if (selectedEngine(settings,role) != null) return null
-        return if (role == PairedModelRole.CHIEF) "请先配置主管的模型" else "请先配置助手的对话模型"
+        return if (role == PairedModelRole.ORCHESTRATOR) "请先配置主管的模型" else "请先配置助手的对话模型"
     }
     private val workspaceHistory=mutableMapOf<String,List<ChatMessage>>()
 
@@ -183,7 +183,7 @@ class ChatController(
     ): Boolean {
         val mention=if (assistantOnly) null else mentionIn(userText)
         val recipient=mention?.project
-        val role = if (recipient == null) PairedModelRole.ASSISTANT else PairedModelRole.CHIEF
+        val role = if (recipient == null) PairedModelRole.ASSISTANT else PairedModelRole.ORCHESTRATOR
         val selected = role.select(settings.roleModels)
         val profile = selected.plugin
         val api = selected.api()?.takeUnless { selected.missingApi() }

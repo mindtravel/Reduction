@@ -29,7 +29,7 @@ internal fun environmentCredential(saved: AppSettings, key: String): AppSettings
         else value.copy(apis = value.apis + ("deepseek" to api.copy(key = key)))
     }
     return saved.copy(apiKey = saved.apiKey.ifBlank { key },
-        roleModels = saved.roleModels.let { RoleModels(role(it.assistant), role(it.chief), role(it.staff)) })
+        roleModels = saved.roleModels.let { RoleModels(role(it.assistant), role(it.orchestrator), role(it.worker)) })
 }
 
 /** Device metadata and shared model records use this host wrapping key; model sync reseals on the receiving host. */

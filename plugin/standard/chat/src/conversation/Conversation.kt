@@ -126,7 +126,7 @@ class Conversation(
 
     /**
      * As [submit], for a message that does not come from the user's mouth, such as the
-     * report of a finished staff: the assistant is given [raw], the screen shows [shown].
+     * report of a finished worker: the assistant is given [raw], the screen shows [shown].
      */
     @Synchronized
     fun submit(raw: String, shown: String): Boolean = submit(raw, shown, emptyList())

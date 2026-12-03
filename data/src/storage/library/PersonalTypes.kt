@@ -78,9 +78,13 @@ data class PersonalPreferences(val language: String? = null, val skin: String? =
 
     private companion object {
         val pluginId = Regex("[a-z][a-z0-9-]{0,95}")
-        val roleKeys = setOf("model.assistant.profile","model.chief.profile","model.staff.profile")
+        // The phone still writes the pre-migration keys, so this shared value object accepts both
+        // spellings. Desktop reads and writes only the new names after the library opening migration.
+        val roleKeys = setOf(
+            "model.assistant.profile", "model.orchestrator.profile", "model.worker.profile",
+            "model.chief.profile", "model.staff.profile")
         val providerKeys = setOf("provider.public-card","provider.gaze","provider.harness","provider.microphone","provider.reminder")
-        val modelName = Regex("model\\.(assistant|chief|staff)\\.name\\.[a-z][a-z0-9-]{0,95}")
+        val modelName = Regex("model\\.(assistant|orchestrator|worker|chief|staff)\\.name\\.[a-z][a-z0-9-]{0,95}")
     }
 }
 

@@ -22,7 +22,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
         "key": ""
       }
     },
-    "chief": {
+    "orchestrator": {
       "plugin": "deepseek",
       "deepseek": {
         "baseUrl": "https://api.deepseek.com",
@@ -40,7 +40,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
         "key": ""
       }
     },
-    "staff": {
+    "worker": {
       "plugin": "deepseek",
       "deepseek": {
         "baseUrl": "https://api.deepseek.com",

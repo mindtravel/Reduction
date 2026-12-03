@@ -34,14 +34,14 @@ data class AppSettings(
     val assistantApi get() = roleModels.assistant.api()
     val assistantModel get() = roleModels.assistant.model()
     val missingAssistantApi get() = roleModels.assistant.missingApi()
-    val chiefProfile get() = roleModels.chief.plugin
-    val chiefApi get() = roleModels.chief.api()
-    val chiefModel get() = roleModels.chief.model()
-    val missingChiefApi get() = roleModels.chief.missingApi()
-    val staffProfile get() = roleModels.staff.plugin
-    val staffApi get() = roleModels.staff.api()
-    val staffModel get() = roleModels.staff.model()
-    val missingStaffApi get() = roleModels.staff.missingApi()
+    val orchestratorProfile get() = roleModels.orchestrator.plugin
+    val orchestratorApi get() = roleModels.orchestrator.api()
+    val orchestratorModel get() = roleModels.orchestrator.model()
+    val missingOrchestratorApi get() = roleModels.orchestrator.missingApi()
+    val workerProfile get() = roleModels.worker.plugin
+    val workerApi get() = roleModels.worker.api()
+    val workerModel get() = roleModels.worker.model()
+    val missingWorkerApi get() = roleModels.worker.missingApi()
     val effectiveWakePhrase: String get() = wakePhrase.ifBlank {
         if (assistantName.matches(Regex("[A-Za-z]+(?: [A-Za-z]+)*"))) "Hi $assistantName" else "Hi Reduction"
     }

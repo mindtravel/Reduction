@@ -7,7 +7,7 @@ import java.nio.file.Files
 
 /** Config can narrow a role's compiled capability boundary. It cannot register arbitrary commands. */
 enum class WorkflowRole(val id:String, val supported:Set<String>) {
-    ASSISTANT("assistant",setOf("delegate_task")), CHIEF("chief",setOf("web_search")), STAFF("staff",setOf("read","read_workspace","web_search","github_repository","calculator","arxiv_pdf","alphaxiv_discover")),
+    ASSISTANT("assistant",setOf("delegate_task")), ORCHESTRATOR("orchestrator",setOf("web_search")), WORKER("worker",setOf("read","read_workspace","web_search","github_repository","calculator","arxiv_pdf","alphaxiv_discover")),
     WINDOWS_API("windowsApiStaff",setOf("powershell","zhihu_cli")), WINDOWS_CODEX("windowsCodexStaff",setOf("zhihu_cli")),
     PERSONAL("personal",setOf("card","arxiv_pdf","alphaxiv_discover","read_selected_materials","organize_cards"))
 }

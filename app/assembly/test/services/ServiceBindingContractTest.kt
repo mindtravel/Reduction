@@ -30,7 +30,7 @@ class ServiceBindingContractTest {
     @Before fun openRealSutDriver() {
         val fixtures = ServiceFixtures(
             ServiceKind.entries.map { ProviderDefinition(providerIds.getValue(it), setOf(it)) } +
-                ProviderDefinition("fixture-second-model", setOf(ServiceKind.MODEL_CHIEF)) +
+                ProviderDefinition("fixture-second-model", setOf(ServiceKind.MODEL_ORCHESTRATOR)) +
                 ProviderDefinition("fixture-second-search", setOf(ServiceKind.SEARCH)) +
                 ProviderDefinition("fixture-public-search", setOf(ServiceKind.SEARCH), CredentialRequirement.NONE),
             ProviderBackend { request ->
@@ -44,7 +44,7 @@ class ServiceBindingContractTest {
         )
         driver = ProductionServiceBindingDriver.open(temporary.newFolder("service-sut"), fixtures)
         assertEquals("A valid positive-control host scope is required", host.current.libraryId, driver.snapshot().libraryId)
-        assertEquals(setOf("assistant", "chief", "staff"), driver.snapshot().modelRoleRevisions.keys)
+        assertEquals(setOf("assistant", "orchestrator", "worker"), driver.snapshot().modelRoleRevisions.keys)
         ServiceKind.entries.forEach { assertFalse(driver.snapshot().bindingRevisions.getValue(it).isBlank()) }
     }
 
@@ -67,7 +67,7 @@ class ServiceBindingContractTest {
                           reference: String = references.getValue(kind), secret: String = secrets.getValue(kind),
                           endpoint: String = "https://" + provider + ".invalid/v1"): ConfigurationSnapshot {
         putCredential(kind, reference, secret, provider, endpoint)
-        return save(kind, BindingDraft(provider, endpoint, reference, model = if (kind == ServiceKind.MODEL_CHIEF) "fixture-model" else null))
+        return save(kind, BindingDraft(provider, endpoint, reference, model = if (kind == ServiceKind.MODEL_ORCHESTRATOR) "fixture-model" else null))
     }
 
     private fun putCredential(kind: ServiceKind, reference: String, secret: String,
@@ -170,15 +170,15 @@ class ServiceBindingContractTest {
     }
 
     @Test fun changingModelProviderDoesNotRewriteOrBorrowSearchCredentials() {
-        configure(ServiceKind.MODEL_CHIEF)
+        configure(ServiceKind.MODEL_ORCHESTRATOR)
         configure(ServiceKind.SEARCH)
         val searchBefore = driver.snapshot().bindings.getValue(ServiceKind.SEARCH)
         val roleBefore = driver.snapshot().modelRoleRevisions
-        configure(ServiceKind.MODEL_CHIEF, "fixture-second-model", "credential/model-two", "synthetic-model-two-6931")
+        configure(ServiceKind.MODEL_ORCHESTRATOR, "fixture-second-model", "credential/model-two", "synthetic-model-two-6931")
         assertEquals(searchBefore, driver.snapshot().bindings.getValue(ServiceKind.SEARCH))
-        for (role in listOf("assistant", "staff")) assertEquals(roleBefore[role], driver.snapshot().modelRoleRevisions[role])
+        for (role in listOf("assistant", "worker")) assertEquals(roleBefore[role], driver.snapshot().modelRoleRevisions[role])
         val session = bind()
-        ok(call(session, ServiceKind.MODEL_CHIEF, "new-model"))
+        ok(call(session, ServiceKind.MODEL_ORCHESTRATOR, "new-model"))
         ok(call(session, ServiceKind.SEARCH, "unchanged-search"))
         assertEquals("fixture-second-model", backendCalls.first().provider)
         assertEquals("synthetic-model-two-6931", backendCalls.first().credentialUsed)
@@ -272,9 +272,9 @@ class ServiceBindingContractTest {
     }
 
     @Test fun modelOnlyProviderCannotBeUsedAsSearchService() {
-        configure(ServiceKind.MODEL_CHIEF)
+        configure(ServiceKind.MODEL_ORCHESTRATOR)
         val proposed = driver.configure(ConfigurationChange.SaveBinding(ServiceKind.SEARCH,
-            BindingDraft(providerIds.getValue(ServiceKind.MODEL_CHIEF), "https://fixture-model-chief.invalid/v1", references.getValue(ServiceKind.MODEL_CHIEF)),
+            BindingDraft(providerIds.getValue(ServiceKind.MODEL_ORCHESTRATOR), "https://fixture-model-orchestrator.invalid/v1", references.getValue(ServiceKind.MODEL_ORCHESTRATOR)),
             driver.snapshot().bindingRevisions.getValue(ServiceKind.SEARCH)))
         if (!proposed.accepted) assertEquals(FailureReason.UNSUPPORTED_CAPABILITY, proposed.reason)
         val old = bind()
@@ -402,7 +402,7 @@ class ServiceBindingContractTest {
         for ((id,lease) in listOf("user-asr" to recordingLease, "user-tts-preview" to previewLease)) {
             val record = event(id)
             assertEquals(PrincipalKind.USER_INTENT, record.principalKind)
-            assertNull("Direct user action must not be audited as Chief or Staff", record.actor)
+            assertNull("Direct user action must not be audited as Orchestrator or Staff", record.actor)
             assertEquals(lease.id, record.intentLeaseId)
         }
         assertEquals(listOf(ServiceKind.ASR, ServiceKind.TTS), backendCalls.map { it.kind })

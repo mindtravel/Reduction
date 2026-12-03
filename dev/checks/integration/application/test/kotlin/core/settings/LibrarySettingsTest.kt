@@ -55,12 +55,12 @@ class LibrarySettingsTest {
         fun role(name: String, current: RoleModelProfile) = current.copy(plugin = "dsh", apis = current.apis +
             ("dsh" to ModelApi("https://$name.invalid/v1", "$name-$suffix", "fixture-$name-$suffix")))
         return base.copy(roleModels = RoleModels(role("assistant", base.roleModels.assistant),
-            role("chief", base.roleModels.chief), role("staff", base.roleModels.staff)))
+            role("orchestrator", base.roleModels.orchestrator), role("worker", base.roleModels.worker)))
     }
 
     private fun assertUiModels(ui: JSONObject, expected: AppSettings, revisions: Map<String, String>) {
         assertTrue(expected.roleModels.toJson().similar(ui.getJSONObject("roleModels")))
-        for (role in listOf("assistant", "chief", "staff")) {
+        for (role in listOf("assistant", "orchestrator", "worker")) {
             val status = ui.getJSONObject("modelSettings").getJSONObject("roles").getJSONObject(role)
             assertTrue(status.getBoolean("configured"))
             assertEquals(revisions.getValue(role), status.getString("revision"))
@@ -78,7 +78,7 @@ class LibrarySettingsTest {
         val saved = modelChoices(original, "single-read")
         settings.save(key, saved, original)
         val revisions = store.transaction {
-            listOf("assistant", "chief", "staff").associateWith { modelSettings.status(it).revision }
+            listOf("assistant", "orchestrator", "worker").associateWith { modelSettings.status(it).revision }
         }
         meter.reads = 0
         store.transaction { meta("settings.device.v1") }
@@ -109,17 +109,17 @@ class LibrarySettingsTest {
             val before = JSONObject(settings.loadForUi(key)).getJSONObject("settingsContext").getJSONObject("roleRevisions")
             modelSettings.write("assistant", edited.roleModels.assistant.toJson())
             val after = JSONObject(settings.loadForUi(key))
-            val revisions = listOf("assistant", "chief", "staff").associateWith { modelSettings.status(it).revision }
+            val revisions = listOf("assistant", "orchestrator", "worker").associateWith { modelSettings.status(it).revision }
             assertUiModels(after, saved.copy(roleModels = saved.roleModels.copy(assistant = edited.roleModels.assistant)), revisions)
             assertNotEquals(before.getString("assistant"), revisions.getValue("assistant"))
-            assertEquals(before.getString("chief"), revisions.getValue("chief"))
-            assertEquals(before.getString("staff"), revisions.getValue("staff"))
+            assertEquals(before.getString("orchestrator"), revisions.getValue("orchestrator"))
+            assertEquals(before.getString("worker"), revisions.getValue("worker"))
         }
-        store.transaction { modelSettings.write("chief", edited.roleModels.chief.toJson()) }
+        store.transaction { modelSettings.write("orchestrator", edited.roleModels.orchestrator.toJson()) }
         val expected = saved.copy(roleModels = saved.roleModels.copy(
-            assistant = edited.roleModels.assistant, chief = edited.roleModels.chief))
+            assistant = edited.roleModels.assistant, orchestrator = edited.roleModels.orchestrator))
         val revisions = store.transaction {
-            listOf("assistant", "chief", "staff").associateWith { modelSettings.status(it).revision }
+            listOf("assistant", "orchestrator", "worker").associateWith { modelSettings.status(it).revision }
         }
         assertUiModels(JSONObject(settings.loadForUi(key)), expected, revisions)
     }
@@ -201,10 +201,10 @@ class LibrarySettingsTest {
         val original = AppSettings(agentDirectories=listOf(AgentDirectory("/old",true)))
         val current = original.copy(agentDirectories=emptyList(),assistantName="从手机同步")
         val proposed = original.copy(wakePhrase="hello")
-        val readOnly = org.json.JSONObject().put("roles", org.json.JSONObject().put("chief", "untrusted"))
+        val readOnly = org.json.JSONObject().put("roles", org.json.JSONObject().put("orchestrator", "untrusted"))
         val proposedForm = proposed.toJson().put("pairedApi", readOnly)
         assertThrows(IllegalArgumentException::class.java) { SettingsEdit.read(proposedForm.toString()) }
-        val raw = org.json.JSONObject().put("original",original.toJson().put("pairedApi", readOnly).put("settingsContext", JSONObject().put("libraryId", "fixture").put("roleRevisions", JSONObject().put("assistant","a").put("chief","c").put("staff","s")))).put("settings",proposedForm).toString()
+        val raw = org.json.JSONObject().put("original",original.toJson().put("pairedApi", readOnly).put("settingsContext", JSONObject().put("libraryId", "fixture").put("roleRevisions", JSONObject().put("assistant","a").put("orchestrator","c").put("worker","s")))).put("settings",proposedForm).toString()
         assertEquals(current.copy(wakePhrase="hello"), SettingsEdit.read(raw).resolve(current))
     }
 
@@ -385,7 +385,7 @@ class LibrarySettingsTest {
         assertEquals(before, reopenedStore.snapshot())
         assertEquals(portable, reopenedStore.preferences())
         assertEquals(libraryId, reopenedStore.libraryId)
-        assertNull(reopenedStore.transaction { meta("settings.device.chief-choices.v1") })
+        assertNull(reopenedStore.transaction { meta("settings.device.orchestrator-choices.v1") })
         assertThrows(Exception::class.java) { reopened.load(cipher(1)) }
         assertEquals(encrypted, reopenedStore.transaction { meta("settings.device.v1") })
 
@@ -402,7 +402,7 @@ class LibrarySettingsTest {
         assertEquals(edited, reopened.load(key))
         assertEquals(libraryId, reopenedStore.libraryId)
         assertEquals("must remain", reopenedStore.transaction { meta("upgrade.fixture.unrelated") })
-        assertNull(reopenedStore.transaction { meta("settings.device.chief-choices.v1") })
+        assertNull(reopenedStore.transaction { meta("settings.device.orchestrator-choices.v1") })
         assertThrows(Exception::class.java) { reopened.load(cipher(1)) }
         assertEquals(currentEncrypted, reopenedStore.transaction { meta("settings.device.v1") })
     }
@@ -437,7 +437,7 @@ class LibrarySettingsTest {
         put("pcProject", "/retired-ungranted-151")
         listOf("assistantName", "wakePhrase", "voice", "autoSpeak", "promptLibrary").forEach(::remove)
         val roles = getJSONObject("roleModels")
-        for (name in listOf("assistant", "chief", "staff")) {
+        for (name in listOf("assistant", "orchestrator", "worker")) {
             val role = roles.getJSONObject(name)
             role.remove("plugin")
             role.keys().asSequence().toList().forEach { role.getJSONObject(it).remove("model") }

@@ -2,10 +2,10 @@
   "assistant": [
     "delegate_task"
   ],
-  "chief": [
+  "orchestrator": [
     "web_search"
   ],
-  "staff": [
+  "worker": [
     "web_search",
     "github_repository",
     "calculator",

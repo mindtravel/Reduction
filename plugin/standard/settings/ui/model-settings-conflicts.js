@@ -1,7 +1,7 @@
 import {readModelSettingsConflict,resolveModelSettingsConflict,settingsFailure} from './settings-store.js';
 import {registerUpdateBlocker} from '../chat/update-install.js';
 
-const roleTitles={assistant:'助手',chief:'主管',staff:'员工'};
+const roleTitles={assistant:'助手',orchestrator:'主管',worker:'员工'};
 export function createModelConflictView({original,token,draft,isDirty,commit,scopeChanged}) {
   const dialog=document.getElementById('modelSettingsConflict');
   const choices=document.getElementById('modelConflictChoices'),message=document.getElementById('modelConflictMessage');

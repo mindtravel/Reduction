@@ -18,7 +18,7 @@ data class WorkspaceGrant(
     fun permits(effect: String, name: String): Boolean =
         permitsTool("card") && effect in card && (cardNames == null || name in cardNames)
 
-    /** The same effective card scope is shown to the Assistant, Chief and Staff. */
+    /** The same effective card scope is shown to the Assistant, Orchestrator and Staff. */
     fun cardPermissions(): JSONObject = JSONObject()
         .put("card", JSONArray(if (permitsTool("card")) card.sorted() else emptyList<String>()))
         .put("cardNames", cardNames?.let { JSONArray(it.sorted()) } ?: JSONObject.NULL)

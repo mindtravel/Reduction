@@ -7,7 +7,7 @@ import java.io.File
  * of them, but each binding keeps its own endpoint, credential reference and revision.
  */
 enum class ServiceCapability(val id: String) {
-    MODEL_CHIEF("model.chief"),
+    MODEL_ORCHESTRATOR("model.orchestrator"),
     SEARCH("search"),
     ASR("asr"),
     TTS("tts"),
@@ -54,7 +54,7 @@ data class ServiceConfigurationSnapshot(
     /** Includes a non-empty revision for every capability, configured or not. */
     val bindingRevisions: Map<ServiceCapability, String>,
     val bindings: Map<ServiceCapability, ServiceBindingView>,
-    /** Independent assistant/chief/staff model revisions; MODEL_CHIEF never replaces this map. */
+    /** Independent assistant/orchestrator/worker model revisions; MODEL_ORCHESTRATOR never replaces this map. */
     val modelRoleRevisions: Map<String, String>,
     val legacyVoiceKeyPresent: Boolean
 )
@@ -91,7 +91,7 @@ data class ServiceConfigurationResult(
 
 /** Host-authority facts. None of these fields is model supplied. */
 data class ServiceHostIdentity(
-    val actor: String = "CHIEF",
+    val actor: String = "ORCHESTRATOR",
     val executionProfile: String = "windows-api",
     val resourceScope: Set<String> = setOf("public-research"),
     val libraryId: String = "library-a",

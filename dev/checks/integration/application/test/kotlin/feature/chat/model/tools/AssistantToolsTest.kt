@@ -15,7 +15,7 @@ class AssistantToolsTest {
     @Test fun sameWorkspaceReplyExplainsValidContinuationWithoutDispatching() {
         val calls = mutableListOf<JSONObject>()
         val permissions = "实验室只能交付完整卡名精确匹配的 实验室/报销/硬盘报销核对；personal 可交付任意卡名"
-        val chief = object : ChatTool {
+        val orchestrator = object : ChatTool {
             override val spec = ToolSpec("delegate_task", "", listOf(
                 ToolParam("project", permissions, choices = listOf("实验室", "personal")),
                 ToolParam("reportPage", ""), ToolParam("sourceReports", "")))
@@ -26,7 +26,7 @@ class AssistantToolsTest {
                     else """{"ticket":"previous","orderTitle":"原报销核对","status":"done"}"""
             }
         }
-        val tools = ToolRegistry(AssistantTools(chief, { null }, { false }).tools())
+        val tools = ToolRegistry(AssistantTools(orchestrator, { null }, { false }).tools())
         val denied = tools.executeWithOutcome("send_request",
             """{"workspace":"实验室","message":"接续核对","use_reply":"实验室/previous/pinned/0"}""")
         assertEquals(ToolExecution.Status.FAILED, denied.status)
@@ -43,7 +43,7 @@ class AssistantToolsTest {
 
     @Test fun forwardPublishedReplyUsesItsHostVersion() {
         val calls = mutableListOf<JSONObject>()
-        val chief = object : ChatTool {
+        val orchestrator = object : ChatTool {
             override val spec = ToolSpec("delegate_task","",listOf(
                 ToolParam("project","",choices=listOf("demo","personal")),
                 ToolParam("reportPage",""),ToolParam("sourceReports","")))
@@ -54,7 +54,7 @@ class AssistantToolsTest {
                        else """{"ticket":"new","status":"queued"}"""
             }
         }
-        val tools = ToolRegistry(AssistantTools(chief,{ null },{ false }).tools())
+        val tools = ToolRegistry(AssistantTools(orchestrator,{ null },{ false }).tools())
         tools.execute("send_request","""{"workspace":"personal","message":"根据原汇报制卡","use_reply":"demo/report//0"}""")
         val frozen = calls.last().getJSONArray("sourceReports").getJSONObject(0)
         assertEquals("demo", frozen.getString("project"))
@@ -64,7 +64,7 @@ class AssistantToolsTest {
 
     @Test fun publicFunctionsHideDispatchAndKeepResultsReadable() {
         val calls = mutableListOf<JSONObject>()
-        val chief = object : ChatTool {
+        val orchestrator = object : ChatTool {
             override val spec = ToolSpec("delegate_task", "", listOf(
                 ToolParam("project", "", choices = listOf("personal")), ToolParam("reportPage", "")))
             override fun execute(argumentsJson: String): String {
@@ -79,7 +79,7 @@ class AssistantToolsTest {
                 }
             }
         }
-        val host = AssistantTools(chief, { "正文" }, { it == "用户指定" })
+        val host = AssistantTools(orchestrator, { "正文" }, { it == "用户指定" })
         val tools = ToolRegistry(host.tools())
         assertEquals(mapOf("send_request" to listOf("workspace","message"), "read_result" to listOf("reply_ref"),
             "read_card" to listOf("card_ref")), tools.specs().associate { it.name to it.parameters.map { p -> p.name } })

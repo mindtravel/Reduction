@@ -221,15 +221,15 @@ private fun ToolAccessReason.toFixture() = when (this) {
     ToolAccessReason.UNIMPLEMENTED_ENTRYPOINT -> AccessReason.INVALID_CONTEXT
 }
 private fun AccessEntryPoint.toTool() = when (this) {
-    AccessEntryPoint.CHIEF_STAGE -> ToolEntryPoint.CHIEF_STAGE
-    AccessEntryPoint.CHIEF_NODE -> ToolEntryPoint.CHIEF_NODE
-    AccessEntryPoint.STAFF_NODE -> ToolEntryPoint.STAFF_NODE
+    AccessEntryPoint.ORCHESTRATOR_STAGE -> ToolEntryPoint.ORCHESTRATOR_STAGE
+    AccessEntryPoint.ORCHESTRATOR_NODE -> ToolEntryPoint.ORCHESTRATOR_NODE
+    AccessEntryPoint.WORKER_NODE -> ToolEntryPoint.WORKER_NODE
     AccessEntryPoint.PAIRED_CONSULT -> ToolEntryPoint.PAIRED_CONSULT
 }
 private fun ToolEntryPoint.toFixture() = when (this) {
-    ToolEntryPoint.CHIEF_STAGE -> AccessEntryPoint.CHIEF_STAGE
-    ToolEntryPoint.CHIEF_NODE -> AccessEntryPoint.CHIEF_NODE
-    ToolEntryPoint.STAFF_NODE -> AccessEntryPoint.STAFF_NODE
+    ToolEntryPoint.ORCHESTRATOR_STAGE -> AccessEntryPoint.ORCHESTRATOR_STAGE
+    ToolEntryPoint.ORCHESTRATOR_NODE -> AccessEntryPoint.ORCHESTRATOR_NODE
+    ToolEntryPoint.WORKER_NODE -> AccessEntryPoint.WORKER_NODE
     ToolEntryPoint.PAIRED_CONSULT -> AccessEntryPoint.PAIRED_CONSULT
 }
 private fun ToolSessionState.toFixture() = when (this) {

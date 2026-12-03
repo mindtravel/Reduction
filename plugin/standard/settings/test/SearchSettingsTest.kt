@@ -67,7 +67,7 @@ class SearchSettingsTest {
 
         val reopened = SearchSettings(storage, key, host)
         val snapshot = reopened.snapshot()
-        val binding = snapshot.bindingFor(CapabilityActor.STAFF)
+        val binding = snapshot.bindingFor(CapabilityActor.WORKER)
         assertNotNull(binding)
         assertEquals(provider, binding!!.providerId)
         assertEquals(endpointRef, binding.endpointRef)
@@ -89,7 +89,7 @@ class SearchSettingsTest {
         val storage = MemoryStorage()
         storage.values["settings.device.v1"] = JSONObject().put("apiKey", voiceSentinel).toString()
         val settings = SearchSettings(storage, cipher(), host)
-        assertNull(settings.bindingFor(CapabilityActor.STAFF))
+        assertNull(settings.bindingFor(CapabilityActor.WORKER))
         assertTrue(settings.snapshot().configuration.bindings.isEmpty())
         val lease = settings.lease("default", provider, "fixture-v1", true, "search", "AUTH", "WORKSPACE")
         assertEquals(CapabilityReason.MISSING_BINDING, lease.inspection.reason)
@@ -192,10 +192,10 @@ class SearchSettingsTest {
         val settings = SearchSettings(MemoryStorage(), cipher(), host)
         bindAll(settings)
         val before = settings.lease("default", provider, "fixture-v1", true, "search", "AUTH", "WS")
-        val bindingBefore = settings.bindingFor(CapabilityActor.STAFF)!!
+        val bindingBefore = settings.bindingFor(CapabilityActor.WORKER)!!
         val nextSecret = "ROTATED_SEARCH_SENTINEL"
         settings.rotateCredential(credentialRef, nextSecret, expectedRevision = 1)
-        val bindingAfter = settings.bindingFor(CapabilityActor.STAFF)!!
+        val bindingAfter = settings.bindingFor(CapabilityActor.WORKER)!!
         val after = settings.lease("default", provider, "fixture-v1", true, "search", "AUTH", "WS")
 
         assertEquals("The binding revision and reference stay unchanged", bindingBefore.revision, bindingAfter.revision)
@@ -244,7 +244,7 @@ class SearchSettingsTest {
         val reopened = SearchSettings(storage, cipher(), host)
         assertEquals(CapabilityReason.DISABLED_BY_SETTING,
             reopened.lease("default", provider, "fixture-v1", true, "search", "AUTH", "WS").inspection.reason)
-        assertFalse(reopened.snapshot().bindingFor(CapabilityActor.STAFF)!!.enabled)
+        assertFalse(reopened.snapshot().bindingFor(CapabilityActor.WORKER)!!.enabled)
     }
 
     @Test fun unknownFieldsFailClosedAndKeepTheOriginalRecord() {

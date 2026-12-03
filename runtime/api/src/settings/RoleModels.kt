@@ -63,16 +63,16 @@ data class RoleModelProfile(val plugin: String, val apis: Map<String, ModelApi>)
     }
 }
 
-data class RoleModels(val assistant: RoleModelProfile, val chief: RoleModelProfile, val staff: RoleModelProfile) {
-    fun toJson() = JSONObject().put("assistant", assistant.toJson()).put("chief", chief.toJson())
-        .put("staff", staff.toJson())
+data class RoleModels(val assistant: RoleModelProfile, val orchestrator: RoleModelProfile, val worker: RoleModelProfile) {
+    fun toJson() = JSONObject().put("assistant", assistant.toJson()).put("orchestrator", orchestrator.toJson())
+        .put("worker", worker.toJson())
 
     companion object {
         fun read(json: JSONObject): RoleModels {
-            require(json.keys().asSequence().toSet() == setOf("assistant", "chief", "staff"))
+            require(json.keys().asSequence().toSet() == setOf("assistant", "orchestrator", "worker"))
             return RoleModels(RoleModelProfile.read(json.getJSONObject("assistant")),
-                RoleModelProfile.read(json.getJSONObject("chief")),
-                RoleModelProfile.read(json.getJSONObject("staff")))
+                RoleModelProfile.read(json.getJSONObject("orchestrator")),
+                RoleModelProfile.read(json.getJSONObject("worker")))
         }
     }
 }

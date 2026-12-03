@@ -12,7 +12,7 @@ import { openPromptLibrary, promptLibraryValue } from './prompt-library.js';
 import { registerUpdateBlocker } from '../chat/update-install.js';
 
 const field = id => document.getElementById(id);
-const roleSelectors = {assistant: 'assistantProfile', chief: 'chiefProfile', staff: 'staffPlugin'};
+const roleSelectors = {assistant: 'assistantProfile', orchestrator: 'orchestratorProfile', worker: 'workerPlugin'};
 const rolePanels = Array.from(document.querySelectorAll('[data-model-role]'));
 let roleModels;
 function renderRoleSelectors() {

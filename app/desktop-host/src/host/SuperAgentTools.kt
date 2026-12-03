@@ -26,7 +26,7 @@ internal class SuperAgentTools(
     private val settings: () -> AppSettings,
 ) {
     val researchSettings = WorkspaceResearchSettings({ project, name ->
-        toolPlugins.permits(name) && (WorkflowPolicy.allows(WorkflowRole.STAFF, name) ||
+        toolPlugins.permits(name) && (WorkflowPolicy.allows(WorkflowRole.WORKER, name) ||
             WorkflowPolicy.personalProject(project) && WorkflowPolicy.allows(WorkflowRole.PERSONAL, name))
     }) {
         integrationConfig.get(IntegrationConfig.ALPHAXIV_KEY)

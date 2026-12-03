@@ -179,10 +179,10 @@ class ProductionServiceBindings(
     private fun toolAccessAllowed(host: ServiceHostIdentity): Boolean {
         val actor = when (host.actor.lowercase()) {
             "assistant" -> CapabilityActor.ASSISTANT
-            "chief" -> CapabilityActor.CHIEF
-            "staff" -> CapabilityActor.STAFF
-            "windowsapistaff" -> CapabilityActor.WINDOWS_API_STAFF
-            "windowscodexstaff" -> CapabilityActor.WINDOWS_CODEX_STAFF
+            "orchestrator" -> CapabilityActor.ORCHESTRATOR
+            "worker" -> CapabilityActor.WORKER
+            "windowsapiworker" -> CapabilityActor.WINDOWS_API_STAFF
+            "windowscodexworker" -> CapabilityActor.WINDOWS_CODEX_STAFF
             "personal" -> CapabilityActor.PERSONAL
             else -> return false
         }
@@ -491,8 +491,8 @@ class ProductionServiceBindings(
         val credentials = mutableMapOf<String, StoredCredential>()
         val modelRoleRevisions = linkedMapOf(
             "assistant" to "role-assistant-1",
-            "chief" to "role-chief-1",
-            "staff" to "role-staff-1"
+            "orchestrator" to "role-orchestrator-1",
+            "worker" to "role-worker-1"
         )
     }
 

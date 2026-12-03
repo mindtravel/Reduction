@@ -22,7 +22,7 @@ internal class WorkspaceModelDiagnostics(
 
     fun failureDetail(failure: Throwable): String {
         runCatching { roles() }.getOrNull()?.let { roles ->
-            listOf(roles.assistant, roles.chief, roles.staff).flatMap { it.apis.values }
+            listOf(roles.assistant, roles.orchestrator, roles.worker).flatMap { it.apis.values }
                 .map { it.key }.filter(String::isNotBlank).forEach(modelSecrets::add)
         }
         val detail = failure.message ?: failure.javaClass.simpleName

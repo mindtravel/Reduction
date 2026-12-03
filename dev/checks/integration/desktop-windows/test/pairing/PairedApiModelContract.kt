@@ -82,7 +82,7 @@ internal fun verifyPairedApiModels(temp: File) {
         val base = "http://127.0.0.1:" + server.address.port + "/v1"
         fun role(key:String) = RoleModelProfile("dsh",mapOf("dsh" to ModelApi(base,"fixture",key,
             ModelPluginOptions("dsh",JSONObject().put("max_tokens",101)))))
-        var cfg = AppSettings(roleModels=RoleModels(role("desk-assistant"),role("desk-chief"),role("desk-staff")))
+        var cfg = AppSettings(roleModels=RoleModels(role("desk-assistant"),role("desk-orchestrator"),role("desk-worker")))
         fun peer(name:String) = com.mindtravel.reduction.data.sync.SealedPersonalExchange(
             com.mindtravel.reduction.data.storage.library.PersonalStore(com.mindtravel.reduction.data.storage.JdbcLedger(File(temp,"paired-api-$name.sqlite3"))))
         val desk = peer("desktop")
@@ -123,19 +123,19 @@ internal fun verifyPairedApiModels(temp: File) {
         endpoint.manage("grant",endpoint.manage("status").getString("peer"))
         val publicCatalog = send(JSONObject().put("protocol",PhoneAssistantEndpoint.PROTOCOL).put("operation","notifications")
             .put("credential",sender)).getJSONObject("apiModels")
-        check(publicCatalog.keySet() == setOf("assistant","chief") && publicCatalog.keySet().all {
+        check(publicCatalog.keySet() == setOf("assistant","orchestrator") && publicCatalog.keySet().all {
             val entry = publicCatalog.getJSONObject(it)
             entry.keySet() == setOf("profile","model") && entry.getString("model") == "fixture" && entry.getString("profile") == "dsh"
         })
         check(send(start(sample),"c".repeat(64)).has("error"))
-        for (body in listOf(inference("staff","rejected"),inference("chief","rejected").put("model","other"),
+        for (body in listOf(inference("worker","rejected"),inference("orchestrator","rejected").put("model","other"),
             JSONObject(sample.toString()).put("baseUrl",base),JSONObject(sample.toString()).put("key","foreign"),
             JSONObject(sample.toString()).apply { getJSONObject("inference").put("extensions",JSONObject()) },
             JSONObject(sample.toString()).apply { getJSONObject("inference").put("tools",JSONArray().put(
                 ToolSpec("manage_settings","",emptyList()).toJson())) })) check(send(start(body)).has("error"))
         check(seen.isEmpty())
         for (name in listOf("card", "send_request", "manage_settings")) {
-            val denied = inference("chief", "rejected")
+            val denied = inference("orchestrator", "rejected")
             denied.getJSONObject("inference").put("tools", JSONArray().put(ToolSpec(name, "", emptyList()).toJson()))
             check(send(start(denied)).has("error"))
         }
@@ -158,7 +158,7 @@ internal fun verifyPairedApiModels(temp: File) {
                 result=page.opt("result") as? String
             }
             check(!send(packet("close",id)).has("error"))
-            check(!result.contains("desk-assistant") && !result.contains("desk-chief") && !result.contains(base))
+            check(!result.contains("desk-assistant") && !result.contains("desk-orchestrator") && !result.contains(base))
             result
         }
         var calls=0
@@ -182,23 +182,23 @@ internal fun verifyPairedApiModels(temp: File) {
         val continuation = seen.last().second.getJSONArray("messages").objects()
         check(continuation.last().getString("content") == "phone-only tool result")
         check(continuation.single { it.optString("role") == "assistant" }.getString("reasoning_content") == "continuation-fixture")
-        client(PairedModelRole.CHIEF).stream(request) {}
-        check(seen.last().first == "Bearer desk-chief")
-        val chiefReads = ToolRegistry(listOf(readCard, object : ChatTool {
+        client(PairedModelRole.ORCHESTRATOR).stream(request) {}
+        check(seen.last().first == "Bearer desk-orchestrator")
+        val orchestratorReads = ToolRegistry(listOf(readCard, object : ChatTool {
             override val spec = ToolSpec("search_cards", "fixture search", emptyList())
             override fun execute(argumentsJson: String) = "fixture metadata"
         }))
-        val beforeChief = seen.size
+        val beforeOrchestrator = seen.size
         reply = ""
-        ChatSession(client(PairedModelRole.CHIEF), networkAttempts = 1).run(request, chiefReads, object : ChatCallbacks {
+        ChatSession(client(PairedModelRole.ORCHESTRATOR), networkAttempts = 1).run(request, orchestratorReads, object : ChatCallbacks {
             override fun onToken(text: String) {}
             override fun onToolStarted(name: String, summary: String, arguments: String, announce: Boolean) {}
             override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String) {}
             override fun onCompleted(text: String) { reply = text }
             override fun onFailed(message: String) = error(message)
         })
-        check(calls == 2 && reply.contains("完成") && seen.size == beforeChief + 2)
-        check(seen.drop(beforeChief).all { it.first == "Bearer desk-chief" })
+        check(calls == 2 && reply.contains("完成") && seen.size == beforeOrchestrator + 2)
+        check(seen.drop(beforeOrchestrator).all { it.first == "Bearer desk-orchestrator" })
         check(seen.last().second.getJSONArray("messages").objects().last().getString("content") == "phone-only tool result")
         // Three 3-MiB originals exceed the paired 12-MiB request limit if all are inlined.
         val imageStore = com.mindtravel.reduction.data.storage.library.PersonalStore(
@@ -235,14 +235,14 @@ internal fun verifyPairedApiModels(temp: File) {
         }
 
         val changed=UUID.randomUUID().toString()
-        check(!send(start(inference("chief","scope"),changed)).has("error"))
+        check(!send(start(inference("orchestrator","scope"),changed)).has("error"))
         var position=0
         do {
             val frame=send(packet("read",changed).put("offset",position)).getJSONObject("value")
             position += frame.getString("delta").length
             check(!frame.has("error"))
         } while (!frame.has("result"))
-        cfg=cfg.copy(roleModels=cfg.roleModels.copy(chief=role("changed-key")))
+        cfg=cfg.copy(roleModels=cfg.roleModels.copy(orchestrator=role("changed-key")))
         check(send(packet("read",changed).put("offset",0)).has("error"))
         val run=UUID.randomUUID().toString()
         val oldScope = send(start(inference("assistant","hold"),run)).getJSONObject("value").getString("scope")

@@ -31,7 +31,7 @@ class HarnessProtocolTest {
     private fun roles(id: String) = RoleModelProfile(id, ModelPlugins.configurable.associateWith { api })
         .let { RoleModels(it,it,it) }
     private val declaration = JSONObject("""{"type":"function","name":"fixture","parameters":{"type":"object","properties":{"values":{"type":"array","items":{"enum":["a","b"]}}},"additionalProperties":false},"strict":true}""")
-    private fun input() = JSONObject().put("version", 1).put("role", "staff").put("tools", JSONArray().put(declaration))
+    private fun input() = JSONObject().put("version", 1).put("role", "worker").put("tools", JSONArray().put(declaration))
         .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "问")))
     private fun gateway(block: (ChatRequest,(ChatStreamEvent)->Unit)->Unit) = object : ChatGateway {
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent)->Unit) = block(request,onEvent)
