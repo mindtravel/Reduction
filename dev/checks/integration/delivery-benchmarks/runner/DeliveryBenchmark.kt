@@ -63,7 +63,7 @@ private fun runCase(
                     .put("sha256", case.attachment!!.sha256).put("mediaType", "text/markdown")
             } ?: JSONObject.NULL)
             .put("model", MODEL).put("endpoint", DeepSeekHttp.DEFAULT_BASE_URL)
-            .put("roles", "assistant/chief/staff = $MODEL")
+            .put("roles", "assistant/orchestrator/worker = $MODEL")
             .put("workspaceProject", PROJECT)
             .put("startedAt", startedWall.toString()).put("runId", runId))
 
@@ -102,9 +102,10 @@ private fun runCase(
         for (event in digest.interesting.take(4000)) run.trace(JSONObject(event.toString()).put("source", "diagnostics"))
         run.copyWorkspace(chain.workspace, 0L)
         run.copyWorkspace(chain.personalRoot, 0L)
+        val workspaceReports = readWorkspaceReports(File(File(run.dir, "delivery"), "workspace"))
 
         val verdict = verdict(case, chain, delivery, digest, delivered, wallMillis, startedWall, endedWall,
-            deliveredTexts, acknowledgementTexts, cards)
+            deliveredTexts, acknowledgementTexts, cards, workspaceReports)
         run.verdict(verdict)
         val state = delivery.sightings.lastOrNull { it.state.isNotBlank() }?.state ?: "no-ticket"
         BenchmarkSummary.append(runsRoot, "| $runId | ${runId.substringAfter('-')} | ${case.id} | " +
@@ -139,7 +140,12 @@ private fun verdict(
     deliveries: List<String>,
     acknowledgements: List<String>,
     cards: List<com.mindtravel.reduction.runtime.api.materials.Card>,
+    workspaceReports: List<ReportBody>,
 ): String {
+    val cardBodies = cards.map { ReportBody("卡片「${it.title}」", it.document) }
+    val reportBodies = cardBodies + workspaceReports
+    val body = (deliveries + reportBodies.map { it.text }).filter(String::isNotBlank)
+    val pointerOnly = reportBodies.isNotEmpty() && (deliveries.isEmpty() || isPointer(deliveries))
     val last = delivery.sightings.lastOrNull { it.state.isNotBlank() }
     val toDelivery = delivery.deliveredAt?.let { TimeUnit.NANOSECONDS.toMillis(it - delivery.startedNs) }
     val ticket = last?.let { "${it.state}（项目 ${it.project}${if (it.endedReason.isNotBlank()) "，结束原因 ${it.endedReason}" else ""}）" }
@@ -151,7 +157,7 @@ private fun verdict(
         appendLine()
         appendLine("- 入口：桌面对话（${if (case.attachment == null) "用户消息" else "仅附件，无提示词"}）")
         appendLine("- 请求：${case.request?.replace("\n", " ") ?: "附件 ${case.attachment?.localPath?.substringAfterLast('/')}"}")
-        appendLine("- 模型：$MODEL @ ${DeepSeekHttp.DEFAULT_BASE_URL}（assistant / chief / staff 同一档）")
+        appendLine("- 模型：$MODEL @ ${DeepSeekHttp.DEFAULT_BASE_URL}（assistant / orchestrator / worker 同一档）")
         appendLine("- 开始：$startedWall；结束：$endedWall")
         appendLine("- 耗时：总 ${format(wallMillis)}" + (toDelivery?.let { "（提交→交付 ${format(it)}）" } ?: ""))
         appendLine("- 工单终态：$ticket")
@@ -161,8 +167,12 @@ private fun verdict(
         appendLine("- 异常信号：无效模型输出 ${digest.invalidModelOutputs}，空完成 ${digest.emptyCompletions}")
         appendLine("- 首个偏离：$stop")
         chain.errorsSeen().takeIf { it.isNotEmpty() }?.let { appendLine("- 宿主报错：" + it.take(5).joinToString("；")) }
-        val body = (deliveries + cards.map { it.document }).filter(String::isNotBlank)
+        appendLine("- 正文来源：交付正文 ${reportBodies.size} 份（卡片 ${cards.size} 份、workspace ${workspaceReports.size} 份）")
         appendLine("- 质量：${QualityReview.note(case, body)}")
+        if (pointerOnly) {
+            appendLine()
+            appendLine("正文未回到对话，但${if (cards.isNotEmpty()) "卡片" else "报告"}可读。正文摘要：${plainText(reportBodies.joinToString(" ") { it.text }).take(600)}")
+        }
         appendLine()
         appendLine("## 状态序列")
         appendLine()
@@ -182,6 +192,16 @@ private fun verdict(
                 appendLine()
             }
         }
+        if (workspaceReports.isNotEmpty()) {
+            appendLine("## 交付报告（workspace）")
+            appendLine()
+            workspaceReports.forEach { report ->
+                appendLine("### ${report.source}（${report.text.length} 字符）")
+                appendLine()
+                appendLine(report.text.take(4000))
+                appendLine()
+            }
+        }
         appendLine("## 交付摘录")
         appendLine()
         deliveries.take(2).forEach { appendLine(it.take(3000)); appendLine() }
@@ -193,6 +213,36 @@ private fun verdict(
     }
     return text
 }
+
+internal data class ReportBody(val source: String, val text: String)
+
+private val REPORT_SUFFIXES = setOf("md", "markdown", "txt", "html", "htm", "csv", "tsv", "json")
+
+/** Text the worker actually left behind, independent of the sentence it sent back to the chat. */
+private fun readWorkspaceReports(root: File): List<ReportBody> {
+    if (!root.isDirectory) return emptyList()
+    return root.walkTopDown()
+        .onEnter { it.name != ".git" }
+        .filter { it.isFile && it.name != "AGENTS.md" && !it.name.startsWith(".") }
+        .filter { it.extension.lowercase() in REPORT_SUFFIXES && it.length() in 1..(2L * 1024 * 1024) }
+        .sortedBy { it.path }
+        .take(20)
+        .mapNotNull { file ->
+            runCatching { file.readText() }.getOrNull()?.trim()?.takeIf(String::isNotEmpty)
+                ?.let { ReportBody(file.relativeTo(root).path.replace(File.separatorChar, '/'), it) }
+        }
+        .toList()
+}
+
+/** A delivery sentence that only points at a card/report, rather than carrying the report itself. */
+private fun isPointer(deliveries: List<String>): Boolean {
+    val text = deliveries.joinToString(" ").lowercase()
+    if (text.length >= 400) return false
+    return text.length < 120 || listOf("卡片", "card", "read_card", "详见", "查看", "已交付", "见附件", "链接").any { it in text }
+}
+
+private fun plainText(text: String): String =
+    text.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
 
 private fun firstDeviation(last: TicketSighting?, errors: List<String>): String {
     if (last == null || last.state == "no-ticket") {

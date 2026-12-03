@@ -146,8 +146,8 @@ internal class BenchmarkChain(
             nativeWorkspaces = true, speech = speech, say = {}, emitter = events, scope = scope,
         )
         conversation = Conversation(settingsGateway, history, cards, chat, events, { java.time.LocalDate.now().toString() })
-        conversation.onChiefDeliveryReady = { if (!closed.get()) owner.wake() }
-        conversation.onChiefDelivery = { _, text -> deliveries.add(Delivery(System.nanoTime(), text)); answered.incrementAndGet() }
+        conversation.onWorkspaceDeliveryReady = { if (!closed.get()) owner.wake() }
+        conversation.onWorkspaceDelivery = { _, text -> deliveries.add(Delivery(System.nanoTime(), text)); answered.incrementAndGet() }
         owner.refresh()
     }
 
@@ -190,7 +190,7 @@ internal class BenchmarkChain(
     fun savedDeliveries(): List<HistoryRepository.Entry> {
         var saved: HistoryRepository.Snapshot? = null
         HistoryRepository(PersonalStore(JdbcLedger(File(data, "personal.sqlite3"))), File(data, "independent-context")) { log }.load { saved = it }
-        return saved!!.entries.filter { it.id.startsWith("chief-result-") }
+        return saved!!.entries.filter { it.id.startsWith("workspace-result-") || it.id.startsWith("chief-result-") }
     }
 
     /** Cards are a legitimate deliverable: a personal-workspace run reports through the card library. */

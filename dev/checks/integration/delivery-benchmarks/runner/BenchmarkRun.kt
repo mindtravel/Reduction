@@ -159,14 +159,14 @@ internal object DiagnosticDigestReader {
 }
 
 internal object QualityReview {
-    /** A mechanical signal only: whether the delivery is about the request at all. Human judgement still decides. */
-    fun note(case: BenchmarkCase, deliveries: List<String>): String {
-        if (deliveries.isEmpty()) return "未交付，无内容可评。"
-        val text = deliveries.joinToString("\n")
+    /** A mechanical signal only: whether the report/card body is about the request. Human judgement still decides. */
+    fun note(case: BenchmarkCase, bodies: List<String>): String {
+        if (bodies.isEmpty()) return "未交付，无正文可评。"
+        val text = bodies.joinToString("\n")
         val keywords = Regex("[A-Za-z]{3,}|[\\u4e00-\\u9fa5]{2,6}").findAll(case.request.orEmpty())
             .map { it.value.lowercase() }.filter { it.length >= 3 }.distinct().take(8).toList()
         val hits = keywords.filter { text.lowercase().contains(it) }
-        val head = "自动检查（仅作提示，需人工确认）：交付 ${deliveries.size} 段、共 ${text.length} 字符；" +
+        val head = "自动检查（仅作提示，需人工确认）：正文 ${bodies.size} 份、共 ${text.length} 字符（含对话交付、卡片与 workspace 报告）；" +
             "请求关键词命中 ${hits.size}/${keywords.size}" + (if (keywords.isEmpty()) "" else "（${hits.joinToString("、")}）") + "。"
         return head
     }
