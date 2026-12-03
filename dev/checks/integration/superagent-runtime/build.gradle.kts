@@ -20,6 +20,7 @@ dependencies {
     testImplementation(testFixtures(project(":plugin:harness:superagent:core")))
     testImplementation(project(":plugin:harness:superagent:runtime"))
     testImplementation(project(":plugin:harness:superagent:host"))
+    testImplementation(project(":plugin:standard:cards"))
     testImplementation(project(":plugin:model:support"))
     testImplementation(project(":plugin:model:deepseek"))
     testImplementation(project(":plugin:model:chatgpt"))

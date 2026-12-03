@@ -263,7 +263,7 @@ class SuperAgentDesktopEntryTest {
             assertEquals("completed", personal.getJSONArray("tickets").getJSONObject(0).getString("state"))
             val front = h.requests.first { it.model == "front" }
             assertFalse(front.tools.single { it.name == "send_request" }.parameters.single().required)
-            assertEquals(listOf("send_request", "read_result"), front.tools.map { it.name })
+            assertEquals(listOf("send_request", "read_result", "search_cards", "read_card"), front.tools.map { it.name })
 
             synchronized(h.lock) { h.settings = h.settings.copy(agentDirectories = listOf(
                 AgentDirectory(h.workspace.path, true, projectId = "demo")),

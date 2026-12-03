@@ -40,11 +40,12 @@ interface AssistantToolsHost {
 /** Shared directly by local chat and the authenticated Phone tool proxy. */
 typealias AssistantToolsBinding = com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding
 
-/** Turn-bound Source and query tools. Routing and lifecycle decisions stay in Engine. */
+/** Turn-bound Source, result and personal card-reading tools. Routing and lifecycle decisions stay in Engine. */
 class AssistantTools(
     private val reference: AssistantMessageRef,
     workspaces: List<AssistantWorkspaceChoice>,
     private val host: AssistantToolsHost,
+    cardTools: List<ChatTool> = emptyList(),
     private val defaultSubmitProject: String? = null,
     private val requireSubmitProject: Boolean = defaultSubmitProject == null
 ) {
@@ -61,6 +62,9 @@ class AssistantTools(
         project.copy(required = requireSubmitProject,
             description = "Use $default when the user has not specified a workspace. Use an explicitly requested workspace when named.")
     } ?: project
+    private val readableCardTools = cardTools
+        .filter { it.spec.name in CARD_READ_NAMES }
+        .sortedBy { CARD_READ_NAMES.indexOf(it.spec.name) }
 
     val tools: List<ChatTool> = if (choices.isEmpty()) emptyList() else listOf(
         object : ChatTool {
@@ -116,7 +120,7 @@ class AssistantTools(
             }
             override fun describe(argumentsJson: String) = "Read workspace results"
         }
-    )
+    ) + readableCardTools
 
     val binding = AssistantToolsBinding(tools, ::completeReply)
 
@@ -134,6 +138,7 @@ class AssistantTools(
         const val HARNESS_ID = "superagent"
         const val SEND_REQUEST = WorkspaceAssistantProtocol.SEND_REQUEST
         const val READ_RESULT = WorkspaceAssistantProtocol.READ_RESULT
+        val CARD_READ_NAMES = listOf("search_cards", "read_card")
 
         private fun arguments(text: String, allowed: Set<String>): JSONObject {
             val value = try {

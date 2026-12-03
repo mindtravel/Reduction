@@ -3,7 +3,11 @@ package com.mindtravel.reduction.checks.superagentruntime
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Store
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngress
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngressHost
@@ -50,7 +54,7 @@ class SuperAgentAssistantToolsTest {
 
     @Test fun declarationsExposeOnlyWorkspaceSelectionAndReadQuery() = fixture().use { h ->
         val tools = h.adapter.tools
-        assertEquals(listOf("send_request", "read_result"), tools.map { it.spec.name })
+        assertEquals(listOf("send_request", "read_result", "search_cards", "read_card"), tools.map { it.spec.name })
         assertEquals(listOf("project"), tools[0].spec.parameters.map { it.name })
         assertEquals(listOf("project", "query", "reference"), tools[1].spec.parameters.map { it.name })
         assertEquals(listOf("实验室"), tools[0].spec.parameters.single().choices)
@@ -58,6 +62,35 @@ class SuperAgentAssistantToolsTest {
         val answer = "Finished. [A real link](card://original)"
         assertEquals(answer, h.adapter.binding.completeReply(answer))
         assertEquals(0, h.submitCalls)
+    }
+
+    @Test fun superAgentAssistantDeclaresExactlyTheFourReadOnlyConversationTools() = fixture().use { h ->
+        val names = h.adapter.tools.map { it.spec.name }
+        assertEquals(listOf("send_request", "read_result", "search_cards", "read_card"), names)
+        assertTrue("No card write tool may be exposed",
+            names.none { it in setOf("card", "organize_cards", "write_card", "create_card", "import_cards") })
+    }
+
+    @Test fun readCardReturnsAnAuthorizedCardBodyAndLeavesTheLibraryUnchanged() = fixture().use { h ->
+        val before = h.cards.list()
+        val read = JSONObject(h.adapter.tools.single { it.spec.name == "read_card" }
+            .execute(JSONObject().put("card_ref", AUTHORIZED_CARD).toString()))
+        assertEquals("found", read.getString("status"))
+        assertEquals(AUTHORIZED_BODY, read.getString("text"))
+        assertEquals(before, h.cards.list())
+    }
+
+    @Test fun searchAndReadNeverExposeAnUnauthorizedOrPrivateCard() = fixture().use { h ->
+        val search = JSONObject(h.adapter.tools.single { it.spec.name == "search_cards" }
+            .execute(JSONObject().put("query", "私密").toString()))
+        assertEquals("not_found", search.getString("status"))
+        assertFalse(search.toString().contains(PRIVATE_BODY))
+        for (reference in listOf(PRIVATE_CARD, "不存在/无名卡")) {
+            val read = JSONObject(h.adapter.tools.single { it.spec.name == "read_card" }
+                .execute(JSONObject().put("card_ref", reference).toString()))
+            assertEquals("not_found", read.getString("status"))
+            assertFalse(read.toString().contains(PRIVATE_BODY))
+        }
     }
 
     @Test fun at01And04SubmitOnlyTheBoundOriginalAndReturnReceiptNotAcceptance() = fixture().use { h ->
@@ -242,6 +275,8 @@ class SuperAgentAssistantToolsTest {
     private class Fixture(root: File) : AutoCloseable {
         val store = Store(JdbcSqliteDatabase(File(root, "superagent.sqlite")))
         private val messages = JdbcSqliteDatabase(File(root, "source.sqlite"))
+        val cards = CardRepository(PersonalStore(JdbcLedger(File(root, "cards.sqlite"))), File(root, "cards-cache"))
+        val cardTools: List<ChatTool>
         val reference = AssistantMessageRef("library-a", "assistant-main", "original-message-id")
         private val workspace = AssistantWorkspaceRef("research", "binding-1")
         val choices = listOf(AssistantWorkspaceChoice("实验室", workspace))
@@ -253,10 +288,15 @@ class SuperAgentAssistantToolsTest {
         var completedReads = 0
         var submittedReference: AssistantMessageRef? = null
         var lastQuery: String? = null
-        init { messages.transaction { db ->
-            db.execute("CREATE TABLE message(id TEXT PRIMARY KEY,body TEXT,actor TEXT,at INTEGER)")
-            db.execute("INSERT INTO message VALUES(?,?,?,?)", reference.messageId, ORIGINAL, "persisted-owner", 1_796_083_200_000L)
-        } }
+        init {
+            messages.transaction { db ->
+                db.execute("CREATE TABLE message(id TEXT PRIMARY KEY,body TEXT,actor TEXT,at INTEGER)")
+                db.execute("INSERT INTO message VALUES(?,?,?,?)", reference.messageId, ORIGINAL, "persisted-owner", 1_796_083_200_000L)
+            }
+            cards.create(AUTHORIZED_CARD, AUTHORIZED_BODY, "调研结论")
+            cards.create(PRIVATE_CARD, PRIVATE_BODY, "私密资料")
+            cardTools = CardReadTools({ cards }, mayRead = { it != PRIVATE_CARD }).tools()
+        }
         private val engine = Engine(EngineOptions(store, policy = { object : Policy {
             override val version = "test"
             override val paused = false
@@ -309,7 +349,7 @@ class SuperAgentAssistantToolsTest {
                 return result
             }
         }
-        val adapter = AssistantTools(reference, choices, host)
+        val adapter = AssistantTools(reference, choices, host, cardTools)
         val send: ChatTool get() = adapter.tools[0]
         val read: ChatTool get() = adapter.tools[1]
         override fun close() { messages.close(); store.close() }
@@ -318,5 +358,9 @@ class SuperAgentAssistantToolsTest {
     private companion object {
         const val ORIGINAL = "  比较论文 A 和 B。\n保留用户原文 🔬  "
         const val ARGS = "{\"project\":\"实验室\"}"
+        const val AUTHORIZED_CARD = "调研/Orca"
+        const val AUTHORIZED_BODY = "Orca 的调研结论：工作流把任务、输入和输出连起来。"
+        const val PRIVATE_CARD = "私密/隐藏"
+        const val PRIVATE_BODY = "PRIVATE_CARD_BODY_MUST_NOT_LEAK"
     }
 }
