@@ -1,6 +1,6 @@
 # SuperAgent 原对话交付
 
-`SuperAgentConversationDelivery` 是 Assistant Source 的本机交付桥。它保存经宿主核验的原消息路由、不可变的 Source 消息、设备要约与回执，以及待回填的 Core 发送事实。它不读取旧 ChiefOffice 账本，也不保存另一套 Ticket 或 Assignment 状态。
+`SuperAgentConversationDelivery` 是 Assistant Source 的本机交付桥。它保存经宿主核验的原消息路由、不可变的 Source 消息、设备要约与回执，以及待回填的 Core 发送事实。它不读取旧任务账本，也不保存另一套 Ticket 或 Assignment 状态。
 
 ## 身份与授权
 
@@ -31,11 +31,11 @@ send 返回待确认的 CompletionStage，不等待线程或伪造成功。只�
 
 ## 对话、镜像与清空
 
-桌面接点 `ConversationDeliveryDesktop(conversation, history)` 实际调用 `acceptChiefNotification`，随后调用 `workspaceDeliveryReceipt`。单独的 Boolean 返回值不足以确认保存；缺少身份绑定或读回失败时继续等待。
+桌面接点 `ConversationDeliveryDesktop(conversation, history)` 实际调用交付确认接口，随后调用 `workspaceDeliveryReceipt`。单独的 Boolean 返回值不足以确认保存；缺少身份绑定或读回失败时继续等待。
 
 新事件带 `protocol=superagent-conversation-v1`，以及 libraryId、conversationId、originMessageId、originAt、targetSource、recipientSource 和作用域字段。事件保留 Core 的 kind 和正文，不推导旧 Ticket 终态或伪造 reportHref。
 
-原设备新增一条持久回复后，既有 Conversation 的 onChiefDelivery 回调只触发一次。镜像标记为 mirrored，静音且不重复总结。手机发起的消息可先静音镜像到桌面；桌面发起的消息须先由桌面确认，才向手机提供镜像，使用实际保存的 displayed 文本。
+原设备新增一条持久回复后，既有 Conversation 的交付回调只触发一次。镜像标记为 mirrored，静音且不重复总结。手机发起的消息可先静音镜像到桌面；桌面发起的消息须先由桌面确认，才向手机提供镜像，使用实际保存的 displayed 文本。
 
 `chief-result-*` 与其回执是设备本地元数据。个人库快照只同步原消息等共享数据，不能替代这条显式镜像路径。已保存的桌面结果在镜像前还会重新读取清空事实，避免从 Hub 的历史副本复活已清空的内容。已知的设备清空界限也会阻止同一旧原消息的后续结果重新出现。
 

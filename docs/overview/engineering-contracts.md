@@ -73,13 +73,13 @@ Windows 安装时缓存同版本的 `card-runtime` 压缩文件。启动器发�
 
 ## 工具调用在确认前中断
 
-CARD 的每种动作在 [CardAction](../../runtime/api/src/card/CardAction.kt) 声明对正文和外部文件的影响。执行器和 Staff 审计使用同一个动作解码器。读卡可以重复，写入或导出已经发起且结果不确定时，需要先核对已有产物。嵌套对象以 JSON 字符串或对象传入时视作同一动作。回归用例在真实卡库写入表格后中断回执，再模拟两次恢复，检查卡片里只有一张表。[StaffDeliveryContract](../../archive/dev/checks/integration/desktop-windows/test/integration/workflow/StaffDeliveryContract.kt)
+CARD 的每种动作在 [CardAction](../../runtime/api/src/card/CardAction.kt) 声明对正文和外部文件的影响。执行器和 worker 审计使用同一个动作解码器。读卡可以重复，写入或导出已经发起且结果不确定时，需要先核对已有产物。嵌套对象以 JSON 字符串或对象传入时视作同一动作。回归用例在真实卡库写入表格后中断回执，再模拟两次恢复，检查卡片里只有一张表。回执回归记录保存在归档中。
 
 ## 任务写入的提交点
 
 执行主机以带连续序号的 `EVENT64` 帧传输事件。相同帧可重发，序号缺失或已收到帧的正文发生变化时拒绝本次结果。未加帧的旧 JSONL 不再作为执行事件读取。[`AgentEventJournalTest`](../../archive/plugin/harness/legacy/core/test/AgentEventJournalTest.kt)
 
-同名 `提示词/工作流/plan` 的正文在忽略换行格式和首尾空白后相同时，Chief 继续编排。正文不同则在模型调用前暂停，错误列出候选卡片 ID。用户改名移开一个候选后可以续跑原工单，两份原文保留。[工作流冲突回归](../../dev/checks/platform/windows/chief-dag.cjs)
+同名 `提示词/工作流/plan` 的正文在忽略换行格式和首尾空白后相同时，orchestrator 继续编排。正文不同则在模型调用前暂停，错误列出候选卡片 ID。用户改名移开一个候选后可以续跑原工单，两份原文保留。[工作流冲突回归](../../dev/checks/platform/windows/chief-dag.cjs)
 
 SQLite 是任务账本的唯一权威，提交成功即分配任务编号。运行时不读取旧 JSON 账本、不自动写镜像或重试镜像；诊断快照仅显式导出。回放查询同一 SQLite 仓库。发现旧 JSON 且当前数据库缺失时拒绝新建空账本，保留原件供独立转换。检查提交结果、重启读回、过期实例拒写及中断事务回滚。[RunLedgerStorageContract](../../dev/checks/integration/desktop-windows/test/integration/RunLedgerStorageContract.kt)
 
@@ -87,11 +87,11 @@ SQLite 账本要求每次执行都有派发相位。旧记录缺相位时，离�
 
 ## 工作区 GPT-Dot 请求
 
-后台编排、节点执行和汇总使用同一工作区传输入口。选用 GPT-Dot 时，流式请求的整次截止时间为 10 分钟，包含代理恢复和流式传输时间。桌面对话和手机流式转发使用 180 秒，手机非流式查询使用 45 秒。取消工作区任务时关闭正在执行的 HTTP 请求，网络操作按现有上限各自重试。[桌面入口](../../app/desktop-host/src/host/Desktop.kt) · [取消与重试](../../archive/plugin/harness/legacy/host/src/chief/ChiefNetworkRetry.kt)
+后台编排、节点执行和汇总使用同一工作区传输入口。选用 GPT-Dot 时，流式请求的整次截止时间为 10 分钟，包含代理恢复和流式传输时间。桌面对话和手机流式转发使用 180 秒，手机非流式查询使用 45 秒。取消工作区任务时关闭正在执行的 HTTP 请求，网络操作按现有上限各自重试。取消与重试沿用当前工作区执行器的实现。[桌面入口](../../app/desktop-host/src/host/Desktop.kt)
 
 运行 `node dev/checks/platform/windows/storage-isolation.cjs --workspace-dot-budget`，使用隔离桌面实例和本机 SSE 夹具。在第 185 秒收到执行回执后，检查结果持久化且模型没有重试，再发起另一项合成任务并验证取消后连接关闭。[工作区回归](../../dev/checks/platform/windows/workspace-dot-budget.cjs)
 
-## Chief 交付已有卡片
+## orchestrator 交付已有卡片
 
 生成计划时，模型可为交付项建议卡名。指定的卡片 ID 和已选原件按身份核验，用户明确指定的目的路径按原要求核验。原始请求要求查重或复用，并包含交付主题时，同一节点唯一一张标题确实含该主题的已有卡，可以作为该项成果。旧计划的空槽位回执只有在能唯一对应交付项时才可采用。
 
@@ -103,9 +103,9 @@ SQLite 账本要求每次执行都有派发相位。旧记录缺相位时，离�
 
 个人库先交换记录目录和原件摘要，再以独立认证的数据块传送双方缺失的原件，最后提交合并结果。中断后从确认位置继续。受限堆回归在 256 MiB 下双向传输六个不同的 15 MiB 原件，并在重启后逐一核对 ID 和字节。[分块与重试测试](../../data/test/personal/LargeTransferTest.kt)
 
-Assistant、Chief、Staff 的提供方、模型、API 地址、已保存密钥和提供方选项属于同一份个人库配置，任一设备修改后通过配对加密通道同步。每个角色的完整配置作为一份记录保存，冲突时由用户明确选择，不能拼接不同版本的地址和密钥。提示词版本与选择、助手名字、唤醒短语和朗读偏好继续同步；同名提示词版本同时新增时保留两份。电脑连接地址、独立语音凭据、目录绑定、配对材料、工具授权及 CLI 登录缓存仍属于本机。[偏好回归](../../dev/checks/integration/application/test/kotlin/core/settings/LibrarySettingsTest.kt)
+Assistant、orchestrator、worker 的提供方、模型、API 地址、已保存密钥和提供方选项属于同一份个人库配置，任一设备修改后通过配对加密通道同步。每个角色的完整配置作为一份记录保存，冲突时由用户明确选择，不能拼接不同版本的地址和密钥。提示词版本与选择、助手名字、唤醒短语和朗读偏好继续同步；同名提示词版本同时新增时保留两份。电脑连接地址、独立语音凭据、目录绑定、配对材料、工具授权及 CLI 登录缓存仍属于本机。[偏好回归](../../dev/checks/integration/application/test/kotlin/core/settings/LibrarySettingsTest.kt)
 
-手机和电脑分别持有能离线使用的完整个人库。新增个人资料类型时，在 `shared:personal` 中定义记录、附件引用和同步规则。新增 Chief 类型时，在桌面工作区定义。上层业务通过仓库提交意图，SQLite 负责事务，已配对的设备负责全量交换。
+手机和电脑分别持有能离线使用的完整个人库。新增个人资料类型时，在 `shared:personal` 中定义记录、附件引用和同步规则。新增 orchestrator 类型时，在桌面工作区定义。上层业务通过仓库提交意图，SQLite 负责事务，已配对的设备负责全量交换。
 
 卡片、消息、待办和建议由稳定 ID 标识。改名只更新同一张卡的标题和目录。选择同名卡时展示候选并使用选中的 ID。附件挂载由 AttachmentId 标识，原件按 SHA-256 去重。导入、阅读和导出通过仓库读取原件。程序生成的视图根据底层数据重建。
 
@@ -123,7 +123,7 @@ Android 从旧版覆盖升级时，首次启动会读取旧偏好文件里的 `s
 
 手机连接页分别显示 SSH 连接、个人库配对和同步进度。尚未取得远端目录时显示不定进度。进度按本轮待写入的去重原件统计，重试沿用已验真的暂存原件。目录和原件全部验真并提交后才显示个人库已同步。空库和缓存命中也以提交为准。原件拉取失败时提示应用会重试。连接设置改动会弃用旧连接的结果，卡片目录只读取已提交的本机资料。[手机同步回归](../../platform/android/test/sync/PhoneLibraryTransferTest.kt)
 
-用户交给 Chief 的材料在电脑上冻结成只读副本。将工作成果保存为个人卡片时，正文和所需原件一起进入个人库。相关验收见 [SQLite 存储测试](../../data/test/personal/PersonalStoreTest.kt)、[双端交换测试](../../data/test/personal/SyncExchangeTest.kt) 和 [Chief 材料与发布测试](../../dev/checks/integration/superagent-runtime/test/FrozenCardsTest.kt)。
+用户交给 orchestrator 的材料在电脑上冻结成只读副本。将工作成果保存为个人卡片时，正文和所需原件一起进入个人库。相关验收见 [SQLite 存储测试](../../data/test/personal/PersonalStoreTest.kt)、[双端交换测试](../../data/test/personal/SyncExchangeTest.kt) 和 [orchestrator 材料与发布测试](../../dev/checks/integration/superagent-runtime/test/FrozenCardsTest.kt)。
 
 ## 交互会话与桌宠快捷键
 
@@ -143,11 +143,11 @@ Windows 桌宠的普通关窗（包括 `Window.Close`、`WM_CLOSE` 和 Alt+F4）
 
 ## 聊天附件原件
 
-文件先随聊天保存原件，委派 Chief 时自动交给对应任务。PDF 占一个附件位置，不预选页、不转换成 JPEG；Agent 使用已有 Bash 按需读取只读原件，派生文件写入任务工作目录。每条消息最多 4 份、原始字节合计最多 100 MiB。模型接收文件清单，文件正文不自动拼入提示词；小图片仍支持原有视觉输入。宿主接受后清空附件，拒绝时保留重试。手机必须先同步对应消息原件，电脑核验归属、摘要及当前授权后才能派单。[附件保存与委派状态图](../plugin/standard/chat/attachments.md) · [浏览器拖放回归](../../dev/checks/platform/windows/markdown-drop-ui.cjs) · [真实宿主收发回归](../../dev/checks/platform/windows/markdown-drop-host.cjs)
+文件先随聊天保存原件，委派 orchestrator 时自动交给对应任务。PDF 占一个附件位置，不预选页、不转换成 JPEG；Agent 使用已有 Bash 按需读取只读原件，派生文件写入任务工作目录。每条消息最多 4 份、原始字节合计最多 100 MiB。模型接收文件清单，文件正文不自动拼入提示词；小图片仍支持原有视觉输入。宿主接受后清空附件，拒绝时保留重试。手机必须先同步对应消息原件，电脑核验归属、摘要及当前授权后才能派单。[附件保存与委派状态图](../plugin/standard/chat/attachments.md) · [浏览器拖放回归](../../dev/checks/platform/windows/markdown-drop-ui.cjs) · [真实宿主收发回归](../../dev/checks/platform/windows/markdown-drop-host.cjs)
 
 ## 公开仓库资料的来源
 
-公开仓库调研使用 Staff 的 `github_repository`。仓库星数应附采集时刻，发布使用 `published_at`，PR 合并使用 `merged_at`。`issues` 和 `pulls` 按创建顺序列出所有状态的记录，返回作者、标题、状态及 GitHub 原链接。Issue 页过滤掉 PR 后也可能有下一页，使用 `nextPage` 续读直至其为 null。读取嵌套文件时，首页把分支或标签解析为固定提交，并核对 Git blob。后续页沿用该提交。每页带完整正文的字节数和 SHA-256，拼接 PR 或发布说明的多页正文前先核对该摘要。工具回执另外保存本次实际返回内容的摘要。[公开资料回归](../../dev/checks/integration/desktop-windows/test/integrations/PublicRepositorySourceContract.kt)
+公开仓库调研使用 worker 的 `github_repository`。仓库星数应附采集时刻，发布使用 `published_at`，PR 合并使用 `merged_at`。`issues` 和 `pulls` 按创建顺序列出所有状态的记录，返回作者、标题、状态及 GitHub 原链接。Issue 页过滤掉 PR 后也可能有下一页，使用 `nextPage` 续读直至其为 null。读取嵌套文件时，首页把分支或标签解析为固定提交，并核对 Git blob。后续页沿用该提交。每页带完整正文的字节数和 SHA-256，拼接 PR 或发布说明的多页正文前先核对该摘要。工具回执另外保存本次实际返回内容的摘要。[公开资料回归](../../dev/checks/integration/desktop-windows/test/integrations/PublicRepositorySourceContract.kt)
 
 具备公开 GitHub 查询和目标卡编辑、交付权限的工作区可用 `card.do.githubActivity` 填写仓库名。宿主读完 Issue 和 PR 的所有页后，在同一张卡中更新带摘要的自动区。续刷使用原卡 ID，自动区内检测到手改时保留整卡；区外备注原样保留。个人库绑定遵循工作区授权。[卡片回归](../../dev/checks/integration/desktop-windows/test/integrations/GitHubFeedbackCardContract.kt)
 

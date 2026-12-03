@@ -1,6 +1,6 @@
 # Reduction 模型 harness 协议 v1
 
-桌面程序在回环地址提供 `POST /model/v1/responses`。Assistant、Chief、Staff 和本机插件使用同一套消息、工具声明和结果格式。角色设置决定模型、后端地址和认证。一次 HTTP 请求执行一轮推理。响应采用 UTF-8 JSON。
+桌面程序在回环地址提供 `POST /model/v1/responses`。Assistant、orchestrator、worker 和本机插件使用同一套消息、工具声明和结果格式。角色设置决定模型、后端地址和认证。一次 HTTP 请求执行一轮推理。响应采用 UTF-8 JSON。
 
 请求头包含 `Content-Type: application/json`、`X-Reduction: 1` 与当前桌面进程生成的授权头。本机调用示例如下。将请求保存在 `request.json` 后运行：
 
@@ -33,7 +33,7 @@ curl --noproxy '*' -sS -H 'Content-Type: application/json' -H 'X-Reduction: 1' \
 }
 ```
 
-`role` 取 `assistant`、`chief` 或 `staff`。`tool_choice` 默认为 `auto`，可选 `none` 或 `required`。工具支持 Responses 的平铺声明和 Chat Completions 的 `{"type":"function","function":{...}}` 声明。协议保留参数的 JSON Schema、嵌套约束及声明的 `strict` 值。工具名在同一请求中唯一。
+`role` 取 `assistant`、`orchestrator` 或 `worker`。`tool_choice` 默认为 `auto`，可选 `none` 或 `required`。工具支持 Responses 的平铺声明和 Chat Completions 的 `{"type":"function","function":{...}}` 声明。协议保留参数的 JSON Schema、嵌套约束及声明的 `strict` 值。工具名在同一请求中唯一。
 
 ## 回传结果
 

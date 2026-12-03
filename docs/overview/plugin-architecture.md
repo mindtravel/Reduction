@@ -14,8 +14,9 @@
 
 ```mermaid
 flowchart TB
-  App["app/&lt;host&gt; 组装层"] ==> Host["PluginHost"]
+  App["app/{desktop-host, desktop-superagent-host, assembly}"] ==> Host["PluginHost"]
   App ==> Platform["platform/&lt;os&gt;"]
+  Android["platform/android 第二装配根"] ==> Host
   Host ==> Plugins["plugin/&lt;kind&gt;/&lt;id&gt;"]
   Plugins ==> Runtime["runtime/* 契约与引擎"]
   Platform ==> Runtime
@@ -46,7 +47,7 @@ harness 声明自己需要的端口，组装层用其他插件和 platform 的�
 | `ModelPort` | 按角色取模型会话 | PluginHost 中的 model 插件 |
 | `ToolCatalogPort` | worker 可用工具 | PluginHost 中的 tool 插件 |
 
-通用适配沉入 `superagent:runtime` 的端口实现，端绑定上移到 `app/desktop`。
+通用适配沉入 `superagent:runtime` 的端口实现，端绑定上移到 `app/desktop-host`。
 
 ## 助手与 harness 的交流
 
@@ -63,7 +64,7 @@ harness 声明自己需要的端口，组装层用其他插件和 platform 的�
 ## 端与装配
 
 - `platform/{desktop-common,windows,wsl}` 实现 `runtime:platform`。
-- `app/desktop` 是桌面组装层，按 OS 选择 platform。
+- `app/` 共 3 个模块：`desktop-host` 是桌面组装层，按 OS 选择 platform；`desktop-superagent-host` 是 SuperAgent 桌面宿主；`assembly` 是公共装配。
 - Android 目前在 `platform/android` 中静态装配插件，后续拆成 `app/android` 组装层与 `platform/android` 端实现。因此它是临时的第二装配根，不是普通端实现。
 - 门禁为这个第二装配根显式豁免并固定允许清单：`standard:{cards:privacy,cards:format,chat,cards,tasks,voice,settings}`、`skill` 与 `model:{deepseek,chatgpt,chatgpt-dot}`。新增插件必须先更新清单、本页和门禁；测试只允许额外的 `harness:superagent:runtime`。
 - 标准组件已无跨插件例外（`standardPluginExceptions` 为空），`plugin/standard/**` 不再引用 `plugin.skill`；新增同类边会直接失败，按普通插件边界校验。

@@ -26,6 +26,15 @@ function stripCode(markdown) {
     .replace(/~~~[\s\S]*?~~~/g, '');
 }
 
+// Wording checks apply to prose, not code samples, routes, file names or link targets.
+function stripProse(markdown) {
+  return stripCode(markdown)
+    .replace(/`[^`\n]*`/g, '')
+    .replace(/!?\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/^\s*\[[^\]]+\]:.*$/gm, '')
+    .replace(/(?:href|src)\s*=\s*"[^"]*"/g, '');
+}
+
 function linksIn(markdown) {
   const text = stripCode(markdown);
   const links = [];
@@ -101,7 +110,7 @@ function run() {
   for (const file of files) {
     const relativeFile = relative(repository, file);
     if (relativeFile.startsWith('docs/archive/')) continue;
-    const text = stripCode(fs.readFileSync(file, 'utf8'));
+    const text = stripProse(fs.readFileSync(file, 'utf8'));
     const lines = text.split(/\r?\n/);
     lines.forEach((line, index) => {
       if (forbidden.test(line)) forbiddenHits.push(`${relativeFile}:${index + 1}: ${line.trim()}`);
@@ -130,10 +139,10 @@ function run() {
   if (forbiddenHits.length) {
     for (const hit of forbiddenHits) console.error(`FAIL wording: ${hit}`);
   }
-  for (const file of missingTranslations) console.log(`TRANSLATION missing English: ${file}`);
-  console.log(`Checked ${files.length} Markdown files, ${total} relative links, ${broken.length} broken.`);
+  for (const file of missingTranslations) console.log(`WARN translation missing English: ${file}`);
+  console.log(`Checked ${files.length} Markdown files, ${total} relative links, ${broken.length} broken, ${forbiddenHits.length} outdated terms, ${missingTranslations.length} missing translations.`);
   if (!structure.length && !broken.length && !forbiddenHits.length) {
-    console.log('PASS docs: links resolve, first-level paths map to modules, and wording is current.');
+    console.log(`PASS docs: links resolve, first-level paths map to modules, and wording is current${missingTranslations.length ? `; ${missingTranslations.length} translations are reported as warnings` : ''}.`);
   } else {
     process.exitCode = 1;
   }

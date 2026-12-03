@@ -6,8 +6,8 @@ Reduction 按职责分为运行机制、数据、日志、插件、平台端和�
 
 | 目录 | 职责 |
 | --- | --- |
-| `app/` | 宿主装配：桌面宿主、公共装配 |
-| `runtime/` | 与具体插件无关的契约和机制：api、chat、config、http、loading、lifecycle |
+| `app/` | 宿主装配，共 3 个模块：`desktop-host`（桌面宿主）、`desktop-superagent-host`（SuperAgent 桌面宿主）、`assembly`（公共装配） |
+| `runtime/` | 与具体插件无关的契约和机制，共 12 个模块：api、chat、config、http、lifecycle、loading、model、permissions、platform、tokenizer、tool、workspace |
 | `data/` | 个人库、卡片、同步与底层存储 |
 | `logging/` | 诊断、审计和事件保留 |
 | `platform/` | android、windows、wsl、desktop-common |
@@ -23,7 +23,7 @@ Gradle 模块由目录下的 `build.gradle.kts` 自动注册，模块名即路�
 
 ```mermaid
 flowchart TB
-  App["app/&lt;host&gt; 组装层"] ==> Host["PluginHost"]
+  App["app/{desktop-host, desktop-superagent-host, assembly}"] ==> Host["PluginHost"]
   App ==> Platform["platform/&lt;os&gt;"]
   Host ==> Plugins["plugin/&lt;kind&gt;/&lt;id&gt;"]
   Plugins ==> Runtime["runtime/* 契约与引擎"]

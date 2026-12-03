@@ -22,7 +22,7 @@
 
 ## 服务配置与草稿
 
-模型推理与网页搜索、ASR、TTS、Realtime 分别配置，细则见[模型与服务能力配置](../../../archive/plugin/model/service-capabilities.md)。模型继续使用 assistant/chief/staff 各自的配置；独立服务的 serviceId 仅为 search/asr/tts/realtime，不增加共享 model key。服务商相同不代表共用凭据、地址、修订或启用状态。
+模型推理与网页搜索、ASR、TTS、Realtime 分别配置，细则见[模型与服务能力配置](../../../archive/plugin/model/service-capabilities.md)。模型继续使用 assistant/orchestrator/worker 各自的配置；独立服务的 serviceId 仅为 search/asr/tts/realtime，不增加共享 model key。服务商相同不代表共用凭据、地址、修订或启用状态。
 
 每个服务独立显示 provider、endpoint、配置状态和原因。模型角色仍使用已有角色选择与配置；搜索不是新增模型角色。Realtime 默认不开启，显式选择后仍须具备本机独立凭据与可用 adapter。
 

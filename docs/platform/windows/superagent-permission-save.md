@@ -19,7 +19,7 @@ stateDiagram-v2
   Stopped --> [*]
 ~~~
 
-PC01/PC02 必须由现存路由返回 400/403/409，404 不算有效拒绝。拒绝后从独立只读 SQLite 连接读回同一 Ticket，不能出现 human/stopped，原 Shell 仍应推进计数。PC03 检查 /chief/cancel 的实际 HTTP 成功、原 Ticket 的人工停止状态，以及宿主 OS 所见的实际进程退出。
+PC01/PC02 必须由现存路由返回 400/403/409，404 不算有效拒绝。拒绝后从独立只读 SQLite 连接读回同一 Ticket，不能出现 human/stopped，原 Shell 仍应推进计数。PC03 检查 `/chief/cancel` 的实际 HTTP 成功、原 Ticket 的人工停止状态，以及宿主 OS 所见的实际进程退出。
 
 ## 权限保存
 
