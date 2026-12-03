@@ -31,6 +31,8 @@ class ReleaseEntryTest(unittest.TestCase):
         for name in ("prepare_run.py","release_state.py"):
             shutil.copyfile(Path(__file__).with_name(name), self.entry.parent / name)
         (self.root / "dev/build/env.sh").write_text("# Fixture: no machine configuration.\n")
+        # Doctor delegates to the shared checker; this contract test replaces external tools.
+        (self.root / "dev/build/check-toolchain.sh").write_text("#!/bin/sh\nexit 0\n")
         (self.root / "dev/local/keystore.properties").write_text("fixture only\n")
         self.state = self.work / "home/.local/state/reduction/channels"
         self.state.mkdir(parents=True,mode=0o700)

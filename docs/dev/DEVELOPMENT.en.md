@@ -22,13 +22,27 @@ Gradle modules are registered from directories by `build.gradle.kts`; the module
 
 ## Environment
 
-Load the toolchain first:
+Install or repair the repo-owned toolchain (`.venv`, `.tools/node`, Python packages and self-referential links):
+
+```sh
+bash dev/build/bootstrap-dev.sh
+```
+
+Check only, without installing:
+
+```sh
+bash dev/build/bootstrap-dev.sh --check
+```
+
+Versions and packages are declared in `dev/build/toolchain.json`; the Python and Node versions reference `.python-version` and `.node-version`. Missing commands or packages print a runnable repair command, and `release.sh doctor` uses the same manifest.
+
+Load the toolchain in the shell:
 
 ```sh
 . dev/build/env.sh
 ```
 
-JDK 17, Node.js 22 or newer, and the target platform tools are required. Android builds also need the Android SDK. Desktop browser checks use an installed Chrome or Edge.
+The same check verifies JDK 17, Node.js 22 or newer, and the target platform tools. Android builds also need the Android SDK. Desktop browser checks use an installed Chrome or Edge.
 
 ## Build and run
 
