@@ -85,6 +85,11 @@ export function checkLayout(start = import.meta.url) {
       report.ignored.push(relative);
       continue;
     }
+    if (entry.name === 'docs') {
+      if (!directoryExists(path.join(root, 'docs'))) report.errors.push(`${relative}: no matching docs directory`);
+      else report.owners.push('docs');
+      continue;
+    }
     if (exceptions.has(entry.name)) continue;
     const owner = path.join(root, entry.name);
     if (entry.name.startsWith('.') || !directoryExists(owner)) {

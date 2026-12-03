@@ -1,6 +1,6 @@
 # 每工作区的设置与提示词管理
 
-状态：按[固定上游对照](superagent-management-upstream-review.md)实施，等待统一集成回归与 HTTP/Phone 接线。下列 wire 结构对应既有服务事实，不能把源码已实现当作产品已安装。
+状态：按[固定上游对照](../../../archive/plugin/harness/agent-company/superagent-management-upstream-review.md)实施，等待统一集成回归与 HTTP/Phone 接线。下列 wire 结构对应既有服务事实，不能把源码已实现当作产品已安装。
 
 用户打开某个工作区的管理页，读取该工作区已经保存的设置、本机可用模型和提示词版本。保存携带读取时的块版本；其他人改过同一块时返回冲突。提示词保存只影响下一次模型请求，正在执行的请求继续使用原版本。切换工作区或撤销权限后，迟到的管理结果不会交回页面。
 
@@ -75,4 +75,4 @@ HTTP/Phone 所有者负责按当前库和 workspaceBinding 选择 Runtime，并�
 
 外层页面与 Phone 使用当前 authorizationId 作为 workspaceBinding。Desktop 先在同一权限 gate 下核对这个代次，再转换成 Runtime 内部稳定的 AssistantWorkspaceRef.bindingId；适配器始终校验稳定身份，外层回包再换回当前授权代次。权限变化不会另建 Core 数据目录，稳定工作区身份也不能替代当前授权。
 
-实现为 [SuperAgentWorkspaceManagement](../../../../plugin/harness/superagent/desktop/src/SuperAgentWorkspaceManagement.kt)，保存规则沿用[设置服务](superagent-settings.md)与[提示词服务](superagent-prompts.md)。[集成测试](../../../../plugin/harness/superagent/desktop/test/SuperAgentWorkspaceManagementTest.kt)使用真实 SQLite、Engine、RuntimeServices 和 NativeSessions，外部模型、目录及重启端口由明确夹具提供。[状态机门禁](../../../../dev/checks/plugin/harness/superagent/verify-workspace-management.mjs)读取实际回执，拒绝泄露凭据、伪造提示词已采用、未持授权 gate 写入，以及把已提交的失败说成未保存。
+实现为 [SuperAgentWorkspaceManagement](../../../../app/desktop-superagent-host/src/superagent/SuperAgentWorkspaceManagement.kt)，保存规则沿用[设置服务](../../../archive/plugin/harness/agent-company/superagent-settings.md)与[提示词服务](superagent-prompts.md)。[集成测试](../../../../dev/checks/integration/desktop-superagent/test/superagent/SuperAgentWorkspaceManagementTest.kt)使用真实 SQLite、Engine、RuntimeServices 和 NativeSessions，外部模型、目录及重启端口由明确夹具提供。[状态机门禁](../../../../dev/checks/plugin/harness/superagent/verify-workspace-management.mjs)读取实际回执，拒绝泄露凭据、伪造提示词已采用、未持授权 gate 写入，以及把已提交的失败说成未保存。

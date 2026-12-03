@@ -1,78 +1,67 @@
-# 容易回退的工程行为
+# 工程行为约定
 
-模块职责、命名和旧实现删除条件见 [架构规范](architecture.md)。下文记录当前生产行为和回归入口。
+模块职责、命名和旧实现删除条件见 [架构规范](architecture.md)。本页记录容易回退的生产行为；测试从实际界面、模型请求、宿主回执或存储读取结果，不反过来规定文档结构。
 
-## 验证入口
+## 发布与安装
 
-Android 和 JVM 使用根 Gradle 任务 `:verifyRelease`，运行 Android release 单测、lint、桌面 `check` 及共享模块测试。桌面账本、进程和恢复场景属于 `:platform:windows:runLedgerStorageContract`，由 `:platform:windows:check` 调用。Windows 还必须对同一封存 ZIP 运行 `dev/checks/platform/windows/windows-contracts.ps1 -Package <包> -EvidenceDir <隔离目录> -Suite All`。CI 的 Package 和 Interactive 两份结果只有候选摘要一致、全部必需检查通过才能合并，缺 Explorer 不能记为通过。已经封存的候选包按原摘要继续恢复。
+- 内部迭代版、内测版和正式版共用同一份源码归档。已跟踪与未跟踪文件、固定语音模型输入都按同一规则封存。
+- 发布前从读者使用的公网 HTTPS 路径完整读取安装包和补丁，核对长度与 SHA-256；双端发布还读取桌面元数据并核对摘要。
+- 两个发布者共用状态目录或产物目录时，只有一个能进入构建和上传。未完成的发布保留原事务身份，恢复者必须匹配项目目录和更新通道。
+- Windows 安装只校验并复制包内字节，不在用户机器编译。安装、快捷方式和安装记录共用恢复事务；激活失败时恢复原库、原启动器和原快捷方式。
+- 个人库只接受当前 schema。升级前建立检查点，失败时先封存候选期编辑，再恢复原库并逐项核对记录与原件。[发布流程](../dev/release-workflow.md)
 
-本地运行 `bash gradlew :verifyRelease`。该入口包含 `:plugin:standard:cards:format:modelCheck`，统一运行组件能力和正式工具契约、浏览器编辑及复制、公开 ZIP 生命周期，不再只检查 JVM 核心。浏览器检查依赖 JDK 17、Node 22+、Python 3 和 Chrome／Edge；任务自动按锁文件准备浏览器测试依赖。发布脚本本身的并发、失败及恢复测试在 Linux 或 WSL 运行 `python3 -m unittest discover -s dev/release -p 'test_*.py'`，使用临时状态目录和替身更新通道。
+## 个人库与同步
 
-Windows 候选包的运行时与验收编译器分别配置：`REDUCTION_WINDOWS_JAVA_RUNTIME` 指定封包用的 Java 17 JRE 或 JDK；`REDUCTION_WINDOWS_JAVA_HOME` 指定含 `bin/javac.exe` 的 Windows JDK 17。WSL 发布入口将后者转为原生路径并通过 `-JavaHome` 传到候选和 CARD 验收脚本。候选脚本在封包前验证编译器存在且报告 `javac 17`；没有显式配置时，先使用有效的 Windows `JAVA_HOME`，再尝试本身含编译器的打包运行时。缺少编译器直接失败，不跳过 CARD gate，也不把开发 JDK 换入原定 JRE 包。[候选工具链回归](../../dev/release/test_windows_candidate.py)
+- 卡片正文、用途、挂载原件和显式删除记录在同一事务内保存；读取失败或快照缺少原件时整次回滚。
+- 卡片、消息、待办和建议用稳定 ID 标识。改名只更新同一张卡的标题和目录；选择同名卡时展示候选并使用选中的 ID。
+- 同步用上次成功交换的内容摘要判断双方编辑。重发同一交换只保留一份冲突记录；删改冲突保留编辑内容及删除请求。
+- 手机和电脑分别持有完整个人库。新增资料类型时定义记录、附件引用和同步规则，不在业务层另写按名称对齐实体的逻辑。
+- 共享模型配置在各设备以本机密钥加密保存，经配对通道传送后由接收设备重新加密；公开快照和导出不包含凭据。[存储与同步](../data/storage.md)
 
-公开导出通过绑定原卡库的提交接口，把最后复核和文件公开放在同一事务内。Android 仪器用例 `card-export-commit` 在真实 MediaStore pending 行上验证撤权、改稿和并发提交；默认 CARD 导出验收也包含它。[提交规则](../../plugin/standard/cards/format/export-commit.md)
+## 任务、工单与交付
 
-## 本机诊断与历史保留
+- 任务编号在 SQLite 提交成功时分配。运行时只读取当前库，不双读旧 JSON，也不自动写镜像。
+- 同一请求重试复用原操作身份和回执。工具已写入但回执丢失时，按已提交的操作身份核对，最终只有一份副作用。
+- 工单的答复收据、待发送内容、工作区绑定和发起设备授权代次在同一事务写入。会话持久接收后清除待发送内容。
+- 工作区只按当前授权执行工具。撤权立即拒绝新调用和宿主提交；外部进程取得退出证据后才能确认停止。
+- 交付结果回到原对话，并保留原消息身份、原工单和原 harness 归属。查询旧执行不得按工作区当前选择重新解释。[交付与交接](../plugin/harness/superagent-delivery.md)
 
-诊断核心位于独立的 [shared/diagnostics](../../logging/diagnostics/README.md)。[统一规范](../logging/diagnostics/README.md)规定事件目录、必填字段、入口覆盖及 DL01–DL06、PX01–PX04、DR01–DR06 状态机；[维护说明](../logging/diagnostics/maintenance.md)记录存储与读取入口。业务事务保存稳定诊断待投递身份，查询依赖业务所有者独立回读。失败任务可以拥有完整记录；业务成功、通知已确认或文件可读都不能单独证明整条追踪完整。
+## 卡片写入与导出
 
-v2 追加段、证据和报告完整保留，v1 原件显式只读。坏尾行保留原字节并在新段继续；同事件身份冲突、缺附件、错摘要、未停止的取消和缺少已发布通知的确认都必须产生具体缺口。低空间仅告警，不自动清理或迁移。
+- 新建、保存、移动、删除和恢复分别使用稳定操作 ID。发起前持久化原请求；重试携带同一操作 ID 和原请求。
+- 保存并移动允许只保存正文：目标被占用时返回“正文已保存，移动未完成”，用户确认位置后再单独移动。
+- 编辑窗口保存时核对打开时读到的修订。改名遇到占用仍保存正文并明确回执；不能覆盖别处刚完成的移动。
+- 公开导出和文章预览使用同一个公开投影实现，导出落盘前复核共享权限及隐私配置。
+- CARD 的每种动作声明对正文和外部文件的影响。读卡可重复；写入或导出已发起且结果不确定时，先核对已有产物。
+- 交付一张 CARD 时导出 PDF 和超链接附件；ZIP 交付包不含卡片源。[卡片协议](../plugin/standard/cards.md)
 
-根任务 `:verifyRelease` 包含 `:logging:diagnostics:test` 及所属应用、Android 和桌面接入回归。桌面账本入口覆盖事务补送、回执投影、归属核对、取消与通知全集；这些测试读取真实持久化结果，不从诊断的成功文字反推业务提交。[组件测试](../../logging/diagnostics/test/DiagnosticVerifierTest.kt) · [业务投影回归](../../dev/checks/integration/desktop-windows/test/integration/workflow/ChiefDiagnosticProjectionContract.kt)
+## 权限与工作区
 
-工单报告更新可能同时提交状态事实与新版本通知。若在批次首条写入后、待投递确认前退出，重启既要保留已发布事件，也要补送尚未发布的事件；恢复后的身份集合必须恰好等于退出前已发布与持久待投递集合的并集，每个身份一次，事实内容与业务引用不变。批次末条写入后退出才要求恢复时总数不增加。通知被新版本替代也不删除旧版本已经提交的诊断事实。对应既有 DL02/DL03 的[诊断记录正确性测试](../../dev/checks/integration/desktop-windows/test/integration/workflow/RecordTest.kt)覆盖首条、末条、待投递通知被替代及再次重启，逐项读回日志与清空后的待投递账本。
+- 有效权限取角色、工作区、工具、手机委派和系统授权的交集。缓存只供展示，调用时重新核对授权。
+- `allowed` 表示授权，`ready` 表示就绪。有写权限但配置未就绪时显示“已授权，配置待处理”；断线、缺模型或缺资源不能改写授权事实。
+- 保存新目录或收窄原授权时，原执行器须确认受影响任务已经停止。活进程、子进程或无法核实的状态继续等待停机回执。
+- 权限查询返回宿主事实，不创建工单、不调用模型、不执行写探针。
 
-浏览器运行 `node dev/checks/plugin/standard/ui/chat-diagnostics-contract.mjs <隔离回执目录>`，核对草稿原子提交、真实渲染进程崩溃恢复和页面确认。封存桌面分发后运行 `node dev/checks/platform/windows/conversation-diagnostics.cjs`；真实模型加 `--real`。两种运行分别使用全新空资料目录，通过 `REDUCTION_TEST_LIBRARY` 绑定同一候选；脚本保留包摘要、两轮报告、重启与损坏副本负对照。已有业务资料不作为测试写入目标，原始日志前后摘要必须相同。实际覆盖范围和未完成的真机验收写进证据，不能用单条文本链代表所有设备入口。
+## 聊天与附件
 
-## 产品发布渠道
+- 输入框保存草稿和历史消息。宿主接受发送后追加一条并清空输入框；按 ↓ 回到底部恢复暂存的新草稿。
+- 聊天流断开、重新订阅或刷新历史后，用同一快照协议恢复当前回复；发送途中撤销不能抹掉已经发生的送达事实。
+- 文件先随聊天保存原件，派工或交付时自动交给对应任务。每条消息最多 4 份、原始字节合计最多 100 MiB。
+- 模型接收文件清单，文件正文不自动拼入提示词；小图片仍支持原有视觉输入。宿主接受后清空附件，拒绝时保留重试。
+- 图片进入卡片必须使用程序分配的编号；补丁里出现未分配的编号时整份拒绝。
 
-CI 验证和内测构建从同一个工作树生成同一份 `source.tar`。两者共用文件清单、排除规则、原始文件字节和归档权限。已跟踪与未跟踪的文件都要经过这条规则，固定语音模型的已物化输入也按原路径封存。桌面 JAR 的编译清单只用于核对名称和 SHA-256；清单提及已排除、缺失或已变化的文件时，封存失败。[共同归档实现](../../dev/release/source_archive.py) · [CI 与内测归档对照](../../dev/release/test_source_archive.py)
+## 录音与桌宠
 
-Reduction 的发布分为内部迭代版、内测版和正式版。内部迭代版供开发验证，内测版供测试者体验和反馈，正式版面向一般使用者。
+- Windows 后端通过子进程标准输入管道维持录音助手生命周期。管道关闭后助手自行退出，即使设备读取被阻塞。
+- 录音开始、取消、松开发送是不同的操作；验证取消时只检查状态和进程退出，保留用户对发送的控制。
+- 面板与桌宠共用本机输入选择。显式选择已断开的设备时，下一次采集明确报错；重新选择默认或重连后可再次开始。
+- 桌宠普通关窗收起到托盘并保留同一实例；主动退出后注销图标并结束进程。
 
-发布页按指定版本标明渠道。Android 1.0.115（构建号 145）是历史内测版。
+## 诊断与保留
 
-开发内部版由发布机监测源码变化，双端验收通过后才更新用户私有目录里的 `internal/latest.json`。内测版和正式版分别由当前 Windows 桌面用户批准。公开 `manifest.json` 使用已安装 Android 版本支持的字段。双端发布先上传两端安装包和版本化的 `release-<version>.json`，验证后再原子切换清单。通过清单中的版本可找到同版 Windows 发布信息，其中的清单 SHA-256 将两份信息关联。渠道、原清单摘要、版本、固定源码及所有封存摘要绑定到同一次批准。
-
-现有正式渠道只服务 Android 时，`channels.sh prepare stable 版本 --android-only` 可单独封存手机更新。`promote` 使用同样参数，由桌面用户确认手机包，校验原清单并回读 APK 和补丁。已有 Windows 发布信息的渠道继续走双端流程。旧格式封存件仅在清单已上线且对应批准记录存在时才可继续回读。兼容格式封存件回读中断后复用同一份封存件。重启后仍需写入渠道时会再次请求桌面确认。[发布契约测试](../../dev/release/test_channel_promotion.py)
-
-## 发布事务的所有者
-
-切换清单前，从读者使用的公网 HTTPS 路径完整读取 Android APK 和补丁，核对封存文件的长度与 SHA-256。双端发布还读取 Windows 元数据并校验摘要。重新签发公网验收回执时，重新读取发布文件。内部定时器先由 systemd 检查可信分支，再从工作树调用当前发布入口；发布工具移动目录后，重新运行 `dev/release/install-internal-trigger.ps1` 更新用户服务。[手机更新流程](../platform/android/update.md) · [切换回归](../../dev/release/test_channel_promotion.py) · [定时器迁移回归](../../dev/release/test_install_internal_timer.py)
-
-Windows 内测包默认使用独立的安装目录和个人库。从 1.0.129 原位升级到同渠道的新版本时，先检查工作区账本。旧格式的 `workspace-chiefs/tickets.sqlite3` 需要单独离线转换，转换工具读原库、写新文件。含旧 Staff 副作用证据且无法自动判定的账本需要人工核验。安装器停机后给现有 schema 3 个人库建立检查点，再把旧设置的设备部分加密写入个人库。已经同步的个人偏好沿用库内版本。激活失败时，安装器恢复原库、原启动器和原快捷方式，并按升级前的运行状态启动旧程序。原始设置文件保留供旧版本读取。[账本转换工具](../../dev/maintenance/convert-chief-ledger.py) · [设置升级验收](../../dev/checks/platform/windows/windows-settings-upgrade.ps1)
-
-两个发布者共用状态目录，或共用同一份 dist 时，只有一个能进入构建及上传。锁按状态目录、产物目录的顺序取得。未完成的发布在 `dist/.android-release/owner.json` 保留原状态目录和事务身份；上传中断后由原状态目录继续，新的封存件按事务分目录。普通 `dev/build/build-android.sh` 也持有产物锁，已有同名 APK 只接受相同内容。恢复者必须同时匹配创建事务的项目目录和更新通道；即使线上已经切换版本，也先核对归属和已封存的清单摘要。完成回读和本地核验后才删除事务。回归用例在 [发布契约](../../dev/release/test_publish_contract.py)。
-
-## 两端模块与插件
-
-工作区工单把原题中明确要求的文件、ZIP 成员和工作簿条件保存在 `deliveryContract`。主管在计划中用 `requirementId` 指定负责的文件槽；漏项会退回主管补计划一次。Staff 只能提交产物。宿主按当前授权读回实际文件或冻结成果卡中的下载内容，harness 核验当前字节并给出具体缺项。可修复的缺项自动交回同一节点补交一次；权限不足或实际交付仍不完整时进入 Chief 核对与既有暂停控制。恢复沿用原要求，交付前重新核验。原题明确允许标记为未知的外部事实，要在研究结果中如实列明；文件校验只证明它实际检查过的条件。[原始交付条件](../../plugin/harness/legacy/node/src/engine/OriginalDeliveryContract.kt) · [工单回归](../../dev/checks/platform/windows/workspace-delivery-contract.cjs)
-
-- Android 和桌面的生产构建依赖 `:app:assembly` 和各自使用的 `plugin/standard` 模块。`app/assembly` 集中兼容会话、模型路由与工具调用装配；卡片、待办、语音和设置用例分别留在所属标准插件，个人库与底层存储由 `:data` 提供。`dev/checks/integration/application` 是仅用于跨模块回归的测试工程。网页资源按能力归属保存，由 `assembleWebAssets` 按清单装配为 `build/generated/webAssets`，两端从这个固定 URL 布局打包界面；Android 的受管资源暂存和 Windows 的资源接入分别进入宿主构建。旧版桌面工单和待答领域规则位于 `:plugin:harness:legacy:host`。
-- 模型目录来自 `dev/release/config/model-plugins.json`。角色选择、配置校验、流式路由和 Web 设置从同一份定义读取。新工单由 `ChiefOffice` 创建节点尝试，内置模型与选装 Harness 共用工具审计和交付核验。旧执行器只核对已有执行的状态、结果和停止回执，后续工作交办到 Chief 工单。模型和受限 CARD 命令走同一节点的工具目录，重复工具名称在注册时拒绝。
-- 眼动设备的选择与工具启停使用独立声明。设备切换须关闭原会话再开始采集。公开卡片导出和文章预览使用同一个公开投影实现，导出落盘前复核共享权限及隐私配置。桌面待办由宿主明确报告本机提醒能力。
-- 工单库在同一事务内写入答复收据、待发送内容、工作区绑定和发起设备的授权代次。会话持久接收后清除待发送内容。重启可用原请求身份继续；提交模型请求和工具调用前复核授权，进入工具前以数据库事务消耗重试标记。两次恢复竞争同一条答复时，只有一次能执行工具。
-- 同步改名的旧路径从提交前镜像绑定，旧路径被同批新卡占用时仍解析到原卡。
-- 回答主管提问时，「引用卡片」将所选卡的标题和稳定 ID 插入当前光标位置，由用户提交答复。聊天记录和验收意见按 ID 打开卡片，改名后仍指向同一张。选卡只读取目录。[答复引用回归](../../dev/checks/platform/windows/question-card-answer.cjs)
-- 主管按用户要收到的成果填写交付类型。核对卡片历史或回执后交调查报告用 `text`。要求交付可打开的卡片、移动、删除或恢复卡片时，须声明对应卡片交付并核对工作区权限。规划时找不到指定删除回执须保留 `trash_not_found`，授权拒绝使用 `permission`。[卡片动作契约](../../dev/checks/integration/desktop-windows/test/integration/cards/ManagedCardOperationContract.kt)
-- 工具调用与材料读取不设累计次数上限，翻页不会创建或重置隐藏预算。每批工具的协议大小、执行前授权和实际回执检查保持。重复失败仍交还模型，不由固定次数触发停止；节点产出由 Chief 按现有计划、交付核验和汇报路径决定继续、调整或结束。用户停止和撤权及时中止，实际传输与协议失败保留原原因。[继续与结束状态](../plugin/harness/harness-loop-contract.md#chief-控制继续与结束) · [节点尝试](../../plugin/harness/legacy/node/src/engine/WorkspaceNodeAttempt.kt) · [跨页回归](../../dev/checks/platform/windows/workspace-paged-continuation.cjs)
-- 工作区节点模型的材料分页请求须单独返回，并通过宿主已有的引用和偏移边界检查。正文混入未引用的分页对象时，每个节点最多澄清一次，澄清请求不开放工具。明确要求分页后才能读，仍不明或缺少证据时保留交付缺口。代码示例和引用按原文保留。Harness 的工具结果不能冒充模型提出新的分页请求。[节点分页契约](../../dev/checks/integration/desktop-windows/test/integration/workflow/ChiefResponseContract.kt)
-- 新增或卸载模型提供方时，个人库中的角色选择、模型配置和加密凭据可原样保存。设置页显示缺席的提供方。配对手机从桌面获取当前助手工具声明，调用时由桌面按原授权代次复核。手机助手的确认问题按原授权排队，重新连接后送入同一收件箱。
-- 工单验收和退回在票据库的同一事务里保存决定、问题收据及必要的后续工单。主动打断同时撤销当前和排队答复的持久重试标记。[审核回归](../../dev/checks/integration/desktop-windows/test/integration/workflow/ReviewSuccessorContract.kt) · [打断与恢复](../../dev/checks/integration/application/test/kotlin/feature/chat/ui/ConversationHistoryTest.kt)
-- 普通卡片编辑、附件导入和公开导出在提交点复核工作区、执行尝试、稳定卡片 ID 和目的地。同一动作从卡名和 ID 重试须命中同一条预留记录。[工作区提交回归](../../dev/checks/integration/desktop-windows/test/integration/cards/WorkspaceCardCommitContract.kt)
-- 扩展包的声明可随个人库传送。安装、启用和实际运行权限由各设备决定。[扩展包接口](../runtime/loading/capability-packages.md)
-
-## 录音进程的所有者
-
-Windows 后端通过子进程的标准输入管道维持录音助手的生命周期。管道关闭后，助手应自行退出，即使设备读取被阻塞，或父进程来不及发送取消。录音开始、取消、松开发送是不同的操作；验证取消时只检查状态和进程退出，保留用户对发送的控制。无声卡环境通过 [阻塞录音用例](../../dev/checks/integration/desktop-windows/test/capture/RecordingOwnerContract.kt) 验证断开管道后的退出行为。
-
-Windows 面板与桌宠共用本机输入选择。显式选择已断开的设备时，下一次采集明确报错。选择系统默认或重新连接后可再次开始。[输入选择与验收](../platform/windows/microphone.md)
-
-## 一份数据的多个写入入口
-
-- 卡片正文通过直接保存、自动保存、补丁、导出再同步等入口后应保留全文。以超过旧上限且带末尾标记的正文逐字读回。修改某个入口时沿用 [CardRepositoryTest](../../dev/checks/integration/application/test/kotlin/feature/chat/data/CardRepositoryTest.kt) 的 `longBodySurvivesSaveEditorWritePatchAndSync`。
-- 已有历史暂时不可读时，后续写入须保留原件。恢复读取后在同一会话重试。对应 [ConversationHistoryTest](../../dev/checks/integration/application/test/kotlin/feature/chat/ui/ConversationHistoryTest.kt) 的 `unreadableHistoryCannotBeReplacedAndRecoversInSameSession`。
-- 每次采集分配一个录音标识。同会话、同种类、同毫秒的两次录音各有自己的文件，两个日志引用都应读回原始字节。对应 [PersonalLogTest](../../logging/audit/test/PersonalLogTest.kt) 的 `sameClockAndKindKeepDistinctJournalAudio`。
+- 业务事务保存稳定诊断待投递身份；查询依赖业务所有者独立回读。失败任务可以拥有完整记录，业务成功或通知已确认不能单独证明整条追踪完整。
+- 坏尾行保留原字节并在新段继续；同事件身份冲突、缺附件、错摘要、未停止的取消和缺少已发布通知的确认都产生具体缺口。
+- 低空间仅告警，不自动清理或迁移。历史验收记录保留原路径和内容，归档材料不参与现行入口。
 
 ## 已安装程序与开发目录
 

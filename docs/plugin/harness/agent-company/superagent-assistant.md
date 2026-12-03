@@ -34,7 +34,7 @@ AI01 的依据是宿主的原消息与当前授权回读；AI02 不调用核心�
 
 ## 生产适配接口
 
-[AssistantIngress.kt](../../../../plugin/harness/superagent/host/src/assistant/AssistantIngress.kt)是每工作区一个的通信适配类。它接收固定 `AssistantWorkspaceRef(id, bindingId)`、可信宿主端口及该工作区的 receive 函数；运行时可传 `Passes.receive`，只需核心调用时可传 `EngineForSources`。
+[AssistantIngress.kt](../../../../plugin/harness/superagent/runtime/src/host/assistant/AssistantIngress.kt)是每工作区一个的通信适配类。它接收固定 `AssistantWorkspaceRef(id, bindingId)`、可信宿主端口及该工作区的 receive 函数；运行时可传 `Passes.receive`，只需核心调用时可传 `EngineForSources`。
 
 `submit` 只收 `AssistantMessageRef(libraryId, conversationId, messageId)`。这些引用由聊天宿主的当前话轮绑定，不能作为模型可填写的工具字段。它不接受模型改写正文、actor、human、临时 turnId、Ticket ID 或拆单数。
 
@@ -57,7 +57,7 @@ Trigger 的 text、actor、at 和 attachments 来自可信消息。actor 使用�
 
 ## 当前验证及待接线
 
-[入站测试](../../../../tests/plugin/harness/superagent/host/superagent/SuperAgentAssistantIngressTest.kt)使用真实 Kotlin Engine 和 SQLite Store，可信宿主以隔离持久消息库与显式授权替身供给事实。验证精确原文、稳定 ID、跨端重放、原库隔离、同线程补充、Source 过滤、撤权、错误身份和附件拒绝、事务失败，以及重开后的幂等。测试不会构造第二套 Engine 规则。
+[入站测试](../../../../dev/checks/integration/superagent-runtime/test/SuperAgentAssistantIngressTest.kt)使用真实 Kotlin Engine 和 SQLite Store，可信宿主以隔离持久消息库与显式授权替身供给事实。验证精确原文、稳定 ID、跨端重放、原库隔离、同线程补充、Source 过滤、撤权、错误身份和附件拒绝、事务失败，以及重开后的幂等。测试不会构造第二套 Engine 规则。
 
 设置 JVM 属性 `assistantIngressEvidence` 时，已通过的场景输出含实际仓储/回执依据的 AI01–AI07 轨迹，可交给[通用状态机套件](../../../../dev/checks/support/model/README.md)按本文核对。无属性时正常运行同样的断言。
 

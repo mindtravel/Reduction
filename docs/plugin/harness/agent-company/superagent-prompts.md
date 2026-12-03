@@ -62,4 +62,4 @@ stateDiagram-v2
 
 `RuntimeServices` 把核心编排工具直接接到 `RuntimeSettings`、`RuntimePrompts` 和 `RuntimeResources`。工具每次写入沿用当前调用的取消信号，并在异步工作之后重新核对会话、当前派工和工作区授权。文件系统、模型目录、外部 Source 与账户检查由必填宿主端口提供，不能以默认成功替代未接入的能力。
 
-[提示词测试](../../../../plugin/harness/superagent/runtime/test/SuperAgentPromptsTest.kt) 使用真实 SQLite，检查重开、并发冲突、历史恢复、失败回滚、覆盖基线、角色顺序、模板和资源加载。默认资源摘要、组装文本和关键输出另外与固定上游原型对照；模型调用与管理 UI 接线由宿主独立验证。
+[提示词测试](../../../../dev/checks/integration/superagent-runtime/test/SuperAgentPromptsTest.kt) 使用真实 SQLite，检查重开、并发冲突、历史恢复、失败回滚、覆盖基线、角色顺序、模板和资源加载。默认资源摘要、组装文本和关键输出另外与固定上游原型对照；模型调用与管理 UI 接线由宿主独立验证。

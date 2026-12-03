@@ -1,115 +1,69 @@
 # Reduction 开发者文档
 
-Reduction 是一个随身语音助手，帮助人更轻松地控制更多 AI。你用语音表达目标，助手协调不同模型与执行任务的 AI，整理工作结果，把需要你判断的事情交回来。
+Reduction 是一个随身助手：手机收集需求，电脑上的 SuperAgent 工作区接单、派工执行，再把结果交回对话或卡片。当前核心目标是桌面端稳定完成交付任务；与之无关的插件不在迭代范围内。
 
-## 插件化架构
+## SuperAgent 工作区
 
-从[插件协议审阅目录](plugin/README.md)查看现行接口、设计提案与对应测试。文档语言菜单按文章切换，[翻译状态](dev/documentation-languages.md)说明已同步、待核对和缺译内容。
+用户从手机或桌面提出目标，助手保存原始消息和附件，把它交给选定的工作区。工作区里的 orchestrator 决定接单、挂到已有工作还是忽略；worker 使用获准的模型、工具和目录完成一轮工作；结果带着原消息身份回到原对话，必要时由语音播报摘要。
 
-我们把硬件、模型、Harness、工具和 Skill 都做成了插件。各类能力通过各自的接口接入，由宿主按设备能力、用户配置和授权装配。开发者可以围绕一种能力扩展实现，再把它接入助手和工作区。
-
-- **硬件**接入麦克风、摄像头、手写板等输入与设备能力。[设备扩展接口](runtime/loading/capability-packages.md)
-- **模型**为 Assistant、Chief 和 Staff 提供推理能力，统一请求、工具声明和响应格式。[模型协议](plugin/harness/model-harness-protocol.md)
-- **Harness**组织模型与工具的调用，管理任务交接、执行和恢复。[任务执行与验收](plugin/harness/harness.md) · [阶段输入与权限](plugin/harness/harness-loop-contract.md)
-- **工具**向 AI 声明可以执行的操作，由宿主核对参数和授权并执行。[角色工具清单](plugin/tool/agent-tools.md)
-- **Skill**为特定工作提供可复用的操作指南，与工具和任务上下文配合使用。[技能与资源装配](plugin/harness/harness.md#阶段一资源和状态) · [技能源码](../plugin/skill)
-
-插件声明、安装、启用和更新使用各自的接入规则。跨模块的职责与约束可在架构文档中继续查看。[能力包接口](runtime/loading/capability-packages.md) · [架构规范](overview/architecture.md)
+- **一张 CARD 是一个交付单元。** 导出 PDF 和超链接附件；ZIP 交付包只含成品与原件，不含卡片源。
+- 每个工作区有独立的任务记录、设置、提示词、会话和回执。收窄一个工作区的权限不会改写它的历史，也不会擅自停止另一个工作区。
+- 任务、决策和执行绑定稳定身份。重试沿用原操作身份，撤权后的新调用被拒绝，旧结果仍可核对。
+- 工作区状态和交付流程见 [SuperAgent 工作区](plugin/harness/superagent.md) 与 [交付与交接](plugin/harness/superagent-delivery.md)。
 
 ## 系统架构
 
-### 多agent架构—Agent Company
+Reduction 是模块化单体。`runtime/` 放通用契约和运行机制，`data/` 放个人库与存储，`logging/` 放诊断，`plugin/` 放可装配能力，`platform/` 与 `app/` 负责设备端和宿主装配。
 
-Agent Company 定义多个 agent 的分工与协作方式。Assistant 理解人的目标并协调工作区，Chief 制定计划、调度和核验交付，Staff 执行具体任务并交回成果与依据。每次交接都带上完成工作需要的上下文、权限和验收条件。[角色分工](plugin/skill/agent-principles.md) · [工单与交接](overview/agent-workflow.md) · [工作区](platform/windows/chief/workspace-chief.md)
+```mermaid
+flowchart TB
+  Phone["手机采集需求"] ==> Assistant["Assistant 保存原消息"]
+  Assistant ==> Workspace["SuperAgent 工作区<br/>orchestrator / worker"]
+  Workspace ==> Tools["模型、工具、技能、目录权限"]
+  Workspace ==> Result["结果回原对话或卡片"]
+  Result ==> Phone
+```
 
-### 文件管理——CARD协议
+- **插件**按 harness、model、tool、device、skill、skin、standard 分类，只依赖契约，不直接依赖其他插件或具体端。[插件与组装层](overview/plugin-architecture.md)
+- **运行机制**提供模型会话、工具声明、配置、加载和生命周期。[运行机制](runtime/loading.md) · [生命周期](runtime/lifecycle.md)
+- **标准组件**提供对话、卡片、设置、任务和语音。[对话](plugin/standard/chat.md) · [卡片](plugin/standard/cards.md) · [设置](plugin/standard/settings.md) · [任务](plugin/standard/tasks.md)
+- **数据**保存卡片、会话、待办、建议、原件和可同步设置，为事务、版本与同步提供唯一事实。[存储与同步](data/storage.md)
+- **服务**连接账户、电脑和手机配对。[账户与连接](services/account.md)
 
-文件管理以 CARD 协议统一组织内容和原件。文字、表格、PDF、图片和音视频通过统一的正文与附件引用组织在卡片中，支持阅读、编辑、标注和公开交付。比如把论文放进卡片，圈出一段内容交给助手，再把整理结果导出为文件。[正文与组件](plugin/standard/cards/format/html-components.md) · [附件与导出](../plugin/standard/cards/format/routes.md) · [阅读与渲染](../plugin/standard/cards/format/renderer.md)
+## CARD 与文件交付
 
-卡片的保存、移动和回收使用个人库提供的稳定身份与提交回执。具体使用流程从卡片管理文档进入。[卡片管理](data/storage/card-management.md)
+CARD 用统一正文和附件引用组织文字、表格、PDF、图片与音视频。正文是唯一来源，附件按 ID 和摘要保存；阅读、编辑、标注、公开导出和 ZIP 交付都从同一份快照生成。
 
-### 数据与同步
+交付一张 CARD 时，用户收到 PDF 和指向原件的超链接附件。ZIP 交付包包含成品与挂载原件，不包含卡片源。改名、移动和恢复沿用稳定卡片身份，历史链接仍指向同一张卡。[卡片协议](plugin/standard/cards.md)
 
-个人库统一保存卡片、会话、待办、建议、原件和可同步设置，为这些功能提供事务、版本与同步能力。CARD 通过这一层保存内容和附件，设备配对后交换个人资料。本机密钥、硬件选择和实际执行授权由对应设备管理。[个人库同步与卡片保存](overview/architecture.md#个人库同步与卡片保存) · [身份、版本和回执](data/storage/card-management.md#身份版本和回执) · [个人库数据模型](../data/src/storage/library/PersonalTypes.kt)
+## 运行平台
 
-## 支持平台与设备
-
-### 运行平台
-
-- **Android**提供随身语音交互、卡片阅读与编辑，以及手机系统能力的接入。[手机端开发](dev/DEVELOPMENT.md) · [应用更新](platform/android/update.md)
-- **Windows**提供原生桌面界面、桌宠交互和工作区任务执行。[桌面构建与运行](plugin/harness/harness.md#从原生-windows-构建桌面版) · [编程会话](platform/windows/programming-sessions.md)
-- **Linux / WSL**运行桌面后端和 Linux 执行环境，页面可在浏览器中打开。[运行方式](plugin/harness/harness.md) · [启动脚本](../dev/maintenance/start-wsl.sh)
-
-### 外接硬件与交互
-
-- **麦克风与领夹麦，语音输入（Android、Windows）**。通过设备麦克风、有线领夹麦或 USB 接收器说出需求。可以选择录音输入设备，录音结束后将语音交给助手。[Android 麦克风](platform/android/microphone-routing.md) · [Windows 麦克风](platform/windows/microphone.md)
-- **耳机按键与手势，随身语音对话（Android）**。通过耳机的播放/暂停键或语音助手手势开始录音，再按一次结束，也可以在回答播放时打断并开始新一轮。[耳机交互](dev/DEVELOPMENT.md#功能) · [语音交互](dev/DEVELOPMENT.md#交互)
-- **摄像头，眼动输入（Windows）**。选择摄像头、预览画面并完成校准后，通过眼动插件跟踪视线位置。[摄像头与眼动接口](runtime/loading/capability-packages.md)
-- **手写板，圈画与语音批注（Windows）**。在屏幕内容上圈画并同时提问，确认后将带笔迹的截图和语音交给助手。支持板键快捷启动，M6 可选落笔自动启动。[手写板圈画批注](platform/windows/pen-annotation.md)
-- **键盘快捷键，按键说话与口述（Windows）**。通过快捷键开始语音对话、将口述整理成文字，或打开面板和停止朗读。[桌面交互与快捷键](dev/DEVELOPMENT.md#电脑端)
-
-### 设备连接
-
-手机和电脑通过配对建立连接，交换个人资料，并在授权范围内协作执行任务。连接文档说明账户、主机身份、连接码和权限如何建立与撤销。[账户与电脑连接](services/account/account-computer.md) · [手机扫码配对](overview/device-pairing.md)
+- **Android** 提供随身语音、卡片阅读与编辑、设备连接和更新。
+- **Windows** 提供原生桌面界面、桌宠、手写板、麦克风、工作区和本机编程会话。
+- **Linux / WSL** 运行桌面后端和执行环境，页面可在浏览器中打开。
 
 ## 开发指南
 
-从开发说明找到构建和运行入口，再按要修改的模块查看设计、源码与回归用例。[开发说明](dev/DEVELOPMENT.md) · [标准测试与发版流程](dev/release-workflow.md) · [技术选型与改进建议](overview/technology-review.md) · [历史交接 · 2026-11-18](dev/maintenance/HANDOFF.md)
+从 [开发说明](dev/DEVELOPMENT.md) 找到构建和运行入口；按 [测试约定](dev/testing.md) 为自己的模块补回归；按 [文档约定](dev/documentation.md) 维护链接和翻译；发版遵循 [标准测试与发版流程](dev/release-workflow.md)。
 
-### 流程审阅
-
-进入具体功能后，可以沿状态图核对一次操作的成功、失败与重试，再查看对应的实现和实测记录。[全部流程图](overview/README.md) · [CARD 的 14 张子图](overview/card-lifecycle.md) · [CARD 复验记录](dev/verification/card-state-review.md)
-
-### 在网页里读
-
-用 Node.js 20 或更新版本，在仓库根目录运行下面的命令。打开终端给出的地址，左边选文档，右边跳到这一页的章节。
-
-```sh
-npm --prefix dev/docs-site ci
-npm --prefix dev/docs-site run start
-```
-
-改文档时，直接编辑仓库里的 Markdown 和 Mermaid 原图。重新启动预览即可读到最新版。要检查整站能否构建，运行 `npm --prefix dev/docs-site run build`。
-
-### 检查文档
-
-安装浏览器测试依赖后，运行 `npm --prefix dev/docs-site test`。检查使用已安装的 Chrome 或 Edge；`npm ci` 安装驱动，不安装浏览器。非默认位置用 `CHROME_PATH` 或 `REDUCTION_TEST_BROWSER` 指定，例如 Linux 上运行 `CHROME_PATH=/usr/bin/chromium npm --prefix dev/docs-site test`。它会检查文档链接和章节锚点，再用 Chromium 核对 CARD 流程图能否显示、桌面和手机能否跳到目标章节。手机上的宽图还要能在图内横移。
-
-```sh
-npm --prefix dev/checks ci
-npm --prefix dev/docs-site test
-```
-
-核对程序是否按图运行时，从仓库根目录运行 `node dev/checks/integration/chat-and-harness.mjs`。这组用例需要先构建桌面分发包。[状态机测试说明](../dev/checks/support/model/README.md)
-
-大卡打开、桌面导出、工单读写和本机音频有可复跑的响应时间基线。[性能基线](dev/verification/performance-baseline.md)
-
-### 按代码目录找文档
-
-| 你正在看哪个目录 | 可以从这里开始 |
+| 你要改什么 | 从这里开始 |
 | --- | --- |
-| `plugin/skill` | [助手和员工各管什么](plugin/skill/agent-principles.md) · [怎样安装一个能力包](runtime/loading/capability-packages.md) · [历史提示词样例 · 2026-11-21](plugin/prompt/versions/README.md) |
-| `plugin/tool`、`plugin/harness` | [每个角色能用哪些工具](plugin/tool/agent-tools.md) · [模型怎样调用工具](plugin/harness/model-harness-protocol.md) · [一项任务怎样执行](plugin/harness/harness.md) · [每一步应当发生什么](plugin/harness/harness-loop-contract.md) · [已有用例和待解决的问题](plugin/harness/harness-loop-cases.md) |
-| `plugin/standard/cards/format` | [一张卡的正文和附件怎么写](plugin/standard/cards/format/html-components.md) · [怎样运行渲染和导出测试](../plugin/standard/cards/format/renderer.md) |
-| `data` | [卡片怎么保存、移动和找回](data/storage/card-management.md) |
-| `runtime/api`、`app/assembly`、`runtime/lifecycle` | [模型、会话与模块边界](plugin/model/model-harness-boundary.md) · [助手读完卡，下一轮怎样拿到正文](plugin/harness/harness-loop-contract.md#assistant-工具轮次状态机) · [读卡代码](../app/assembly/src/chat/ChatSession.kt) · [对话测试](../dev/checks/integration/application/test/kotlin/feature/chat/ui/ConversationHistoryTest.kt) · [检查模型实际收到的内容](../dev/checks/integration/application/assistant-card-round.mjs) · [什么时候该问用户](overview/user-questions.md) |
-| `plugin/standard/ui` | [输入框怎么找回草稿、编辑历史消息](plugin/standard/chat/chat-composer.md) |
-| `logging/diagnostics` | [事件目录、必填字段与完整性判定](logging/diagnostics/README.md) · [查看、保留与恢复](logging/diagnostics/maintenance.md) |
-| `platform/windows` | [电脑上的工作区怎样执行任务](platform/windows/chief/workspace-chief.md) · [怎样逐张确认卡片整理建议](platform/windows/chief/card-organizer-staff.md) · [怎样启动和恢复编程会话](platform/windows/programming-sessions.md) |
-| `services/account` | [怎样登录账户、连接电脑](services/account/account-computer.md) · [怎样扫码或更换手机](overview/device-pairing.md) |
+| 理解整体职责、依赖和模块边界 | [架构规范](overview/architecture.md) |
+| 判断哪些行为容易回退 | [工程行为约定](overview/engineering-contracts.md) |
+| 改变工作区、派工、交付 | [SuperAgent 工作区](plugin/harness/superagent.md) · [交付与交接](plugin/harness/superagent-delivery.md) |
+| 改变模型、工具、技能或皮肤 | [模型](plugin/model.md) · [工具](plugin/tool.md) · [技能](plugin/skill.md) · [皮肤](plugin/skin.md) |
+| 改变桌面、手机或数据层 | [桌面宿主](app/desktop.md) · [Android](platform/android.md) · [Windows](platform/windows.md) · [存储](data/storage.md) |
+| 查历史设计与验收记录 | 归档目录仅供追溯，入口不链接 |
 
-### 开发与维护
+## 行为规范（状态机）
 
-- **准备改一个流程**，先看[以前改坏过哪些行为](overview/engineering-contracts.md)。涉及助手派活和交付时，看[任务怎样交接](overview/agent-workflow.md)。
-- **给改动补测试**，先按[测试目录约定](dev/checks/test-layout.md)找到所属模块，再查[怎样测试界面操作](dev/checks/ui-interaction-contracts.md)、[怎样从记录查到一次操作](dev/checks/operation-coverage.md)和[怎样用状态图写测试](../dev/checks/support/model/README.md)。
-- **追查一个老问题**，可以看[失败原因怎么查](dev/maintenance/failure-attribution.md)、[已知问题清单](dev/maintenance/failure-ledger.md)、[重构改了什么](dev/maintenance/runtime-contract-redesign.md)和[当时的测试记录](dev/verification/refactor-evidence.md)。有一份具体例子讲的是[为什么交付了三张卡，对话里却缺了链接](dev/verification/card-delivery-links.md)。
-- **维护公开页面**，入口有[产品网站](site/index.html)、[仓库如何被搜索到](dev/maintenance/DISCOVERABILITY.md)和[第三方组件与许可证](overview/THIRD_PARTY.md)。
+下面这些页面是**可执行规范**。`dev/checks` 通过 `readDocumentedMachine` 直接读取其中的 Mermaid 状态图，用稳定的边编号核对真实界面、模型请求、宿主回执或存储证据。修改行为时先改图和示例，保留已有边编号，再改实现与测试。
 
-### 提示词样本与界面参考
+- 对话与卡片：[聊天附件](plugin/standard/chat/attachments.md) · [聊天输入框](plugin/standard/chat/chat-composer.md) · [输入响应](plugin/standard/chat/chat-input-performance.md) · [流式恢复](plugin/standard/chat/chat-stream-recovery.md) · [设备回执](plugin/standard/chat/workspace-delivery-receipts.md) · [卡片目录](plugin/standard/cards/card-directory.md) · [卡片查询](plugin/standard/cards/card-lookup.md) · [卡片页模式](plugin/standard/cards/card-page-mode.md) · [复制选择](plugin/standard/cards/format/copy-selection.md)
+- 任务与工单：[待答面板](plugin/standard/tasks/question-inbox.md) · [工作区界面](plugin/standard/tasks/superagent-workspace-ui.md) · [工作区管理](plugin/standard/tasks/superagent-management.md) · [执行循环契约](plugin/harness/harness-loop-contract.md) · [模型与 Harness 协议](plugin/harness/model-harness-protocol.md) · [OpenCode Harness](plugin/harness/opencode.md)
+- Agent 工作区：[管理与待答](plugin/harness/agent-company/management.md) · [Assistant](plugin/harness/agent-company/superagent-assistant.md) · [Assistant 工具](plugin/harness/agent-company/superagent-assistant-tools.md) · [交付回填](plugin/harness/agent-company/superagent-conversation-delivery.md) · [桌面宿主](plugin/harness/agent-company/superagent-desktop-host.md) · [运行时](plugin/harness/agent-company/superagent-runtime.md) · [会话](plugin/harness/agent-company/superagent-sessions.md) · [工具](plugin/harness/agent-company/superagent-tools.md) · [提示词版本](plugin/harness/agent-company/superagent-prompts.md) · [管理操作](plugin/harness/agent-company/superagent-management.md) · [管理 API](plugin/harness/agent-company/superagent-management-api.md)
+- 模型与设置：[模型边界](plugin/model/model-harness-boundary.md) · [模型选择](plugin/model/model-selection.md) · [模型解析](plugin/standard/settings/model-resolution.md) · [设置草稿](plugin/standard/settings/shared-model-settings.md) · [服务编辑](plugin/standard/settings/plugin-pages.md) · [实时语音](plugin/standard/voice/gpt-realtime.md)
+- 平台与设备：[工作区文件夹](platform/windows/chief/workspace-chief.md) · [Windows 麦克风](platform/windows/microphone.md) · [手写板批注](platform/windows/pen-annotation.md) · [桌宠回复](platform/windows/pet-reply.md) · [权限保存](platform/windows/superagent-permission-save.md) · [工作区入口](platform/windows/superagent-workspaces.md) · [Android 工作区](platform/android/assistant-workspaces.md) · [电脑连接](platform/android/computer-connection.md) · [手机控制重试](platform/android/phone-control-retry.md) · [手机连接](platform/android/phone-link.md) · [SSH 传输](platform/android/ssh-transport.md) · [应用更新](platform/android/update.md)
+- 数据、诊断与发布：[卡片管理](data/storage/card-management.md) · [SQLite 接口](data/storage/sqlite-interface.md) · [模型设置同步](data/sync/model-settings.md) · [诊断完整性](logging/diagnostics/README.md) · [工单流程](overview/agent-workflow.md) · [任务结果交付](overview/task-result-delivery.md) · [发布路由](dev/release-boundary.md) · [发布下载](dev/release-downloads.md) · [发布迁移](dev/release-migration.md) · [任务分支](dev/task-branches.md)
 
-| 资料 | 中文 | English |
-| --- | --- | --- |
-| 比较 2026-11-21 的历史提示词样例 | [版本对照](plugin/prompt/versions/prompt-diff.md) | [Prompt comparison](plugin/prompt/versions/prompt-diff.en.md) |
-| 看卡片里的源码能否逐块复制 | [实测记录](plugin/prompt/versions/source-copy-evidence.md) | [Test results](plugin/prompt/versions/source-copy-evidence.en.md) |
-| 在桌面重跑阅读和导出测试 | [运行步骤](plugin/prompt/versions/verify/README.md) | [Run the checks](plugin/prompt/versions/verify/README.en.md) |
-| 查手机、桌面和网站的界面样式 | [视觉规范](site/skills/reduction-visual-style/SKILL.md) | [Visual style](site/skills/reduction-visual-style/SKILL.en.md) |
+中文是准稿；英文入口只保留已同步内容，未翻译篇目由文档检查标出。

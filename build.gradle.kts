@@ -344,13 +344,8 @@ val installActivityCompiler by tasks.registering(Exec::class) {
     outputs.dir("dev/build/activity-view/node_modules")
     commandLine(HostTools.npm(), "ci", "--ignore-scripts", "--no-audit", "--no-fund")
 }
-val verifyWorkflowDocs by tasks.registering(Exec::class) {
-    inputs.files("dev/checks/plugin/skill/check-role-docs.mjs", "docs/plugin/tool/agent-tools.md", "runtime/permissions/resources/workflow/tools.json")
-    commandLine("node", "dev/checks/plugin/skill/check-role-docs.mjs")
-}
-
 val verifyActivityView by tasks.registering(Exec::class) {
-    dependsOn(installActivityCompiler, verifyWorkflowDocs, assembleWebAssets)
+    dependsOn(installActivityCompiler, assembleWebAssets)
     dependsOn(":plugin:standard:cards:format:prepareCardBrowserDependencies")
     workingDir("dev/build/activity-view")
     environment("REDUCTION_WEB_ASSETS", rootProject.layout.buildDirectory.dir("generated/webAssets").get().asFile.absolutePath)

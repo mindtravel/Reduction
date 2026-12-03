@@ -2,11 +2,11 @@
 
 用户在对话里说「帮我调研交易所和链上数据源，交一份可筛选的工作簿」。Assistant 把需求和资料交给工作区的 Chief。Chief 写明要交付的文件和工作表，把两类数据源拆给不同的 Staff。读图时，从上往下看任务怎么分，从下往上看成果怎么回到用户手里。
 
-![Assistant 在对话层接单，Chief 在工作区制定计划，Staff 在节点执行层分别调研交易所和链上数据源。成果和依据沿原路返回。](agent-company-roles.png)
+![Assistant 在对话层接单，Chief 在工作区制定计划，Staff 在节点执行层分别调研交易所和链上数据源。成果和依据沿原路返回。](../archive/overview/agent-company-roles.png)
 
 **计划漏列工作簿，由 Chief 修正一次。** 只有 Chief 能调整计划。如果 Staff 提交的工作簿缺少指定的表，harness 会指出表名，可修复的缺项交回原节点补交一次。仍有缺项时工单暂停，恢复后沿用原要求。交付前，宿主会重新核验当前版本。[文件交付规则](engineering-contracts.md#两端模块与插件)
 
-图中画的是多节点计划。普通计划只有一个节点时，Chief 可以直接执行。同一条消息也可以发往多个工作区，各自保留独立的工单。Assistant 交办后可继续对话，手机重连后可补收结果。[可缩放的中英角色图](interaction-states-simple.html#role-architecture)
+图中画的是多节点计划。普通计划只有一个节点时，Chief 可以直接执行。同一条消息也可以发往多个工作区，各自保留独立的工单。Assistant 交办后可继续对话，手机重连后可补收结果。[可缩放的中英角色图](../archive/overview/interaction-states-simple.html#role-architecture)
 
 每次交接要携带的资料、失败去向和可重复测试见[三层交接验收规范](../plugin/harness/harness-loop-contract.md#三层交接验收规范)。
 
@@ -36,7 +36,7 @@ stateDiagram-v2
     cancelled --> [*]
 ```
 
-可单独打开[状态图](agent-company-states.svg)或[交接时序图](agent-company-handoff.svg)。
+可单独打开[状态图](../archive/overview/agent-company-states.svg)或[交接时序图](../archive/overview/agent-company-handoff.svg)。
 
 运行 `node dev/checks/platform/windows/chief-dag.cjs --resume-queue-phase` 可按边号复现。测试使用本地模型夹具和已构建的桌面宿主，在隔离工作区交办、重启、恢复和停止工单。它从 SQLite 按提交顺序读取每个事件的状态，并核对重新领取的执行代数、节点尝试次数和最终交付。[工单测试](../../dev/checks/platform/windows/chief-dag.cjs) · [账本与图的对照](../../dev/checks/platform/windows/ticket-lifecycle.mjs)
 
@@ -131,11 +131,11 @@ sequenceDiagram
 
 | 交接 | 由模型决定 | 由程序提供 | 代码入口 |
 | --- | --- | --- | --- |
-| Assistant → Chief | 目标工作区、任务内容、实质性限制 | 交办编号、原消息定位、绑定目录、通知订阅 | [AssistantTools](../../plugin/standard/chat/src/tools/AssistantTools.kt)、[DelegateTaskTool](../../plugin/harness/legacy/node/src/engine/DelegateTaskTool.kt) |
-| Chief → 调度器 | 节点职责、依赖、交付形式和对象 | 节点与交付项的编号、图校验、执行队列和尝试次数 | [ChiefResponseTools](../../plugin/harness/legacy/host/src/chief/ChiefResponseTools.kt)、[ChiefOffice](../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt) |
-| 宿主 → Staff | 选择相关资料与执行方法 | 项目标识、受限的引用目录、直接依赖输出、工具声明、待交付项 | [ChiefContext](../../plugin/harness/legacy/host/src/chief/ChiefContext.kt)、[TicketContext](../../plugin/harness/legacy/host/src/workspace/TicketContext.kt) |
-| Staff → Chief | 成果正文、证据、尚缺什么 | 调用编号、节点归属、可推导的交付目标、快照及摘要哈希 | [StaffCallAudit](../../plugin/harness/legacy/host/src/staff/StaffCallAudit.kt)、[StaffDeliveries](../../plugin/harness/legacy/host/src/staff/StaffDeliveries.kt) |
-| Chief → Assistant → Human | 对原需求的结论、需要人决定的问题 | 最终交付版本、卡片链接、通知目标、去重标识 | [ChiefReports](../../plugin/harness/legacy/host/src/chief/ChiefReports.kt)、[ChiefNotifications](../../plugin/harness/legacy/host/src/chief/ChiefNotifications.kt) |
+| Assistant → Chief | 目标工作区、任务内容、实质性限制 | 交办编号、原消息定位、绑定目录、通知订阅 | [AssistantTools](../../plugin/standard/chat/src/tools/AssistantTools.kt)、DelegateTaskTool（plugin/harness/legacy/node/src/engine/DelegateTaskTool.kt） |
+| Chief → 调度器 | 节点职责、依赖、交付形式和对象 | 节点与交付项的编号、图校验、执行队列和尝试次数 | ChiefResponseTools（plugin/harness/legacy/host/src/chief/ChiefResponseTools.kt）、ChiefOffice（plugin/harness/legacy/host/src/chief/ChiefOffice.kt） |
+| 宿主 → Staff | 选择相关资料与执行方法 | 项目标识、受限的引用目录、直接依赖输出、工具声明、待交付项 | ChiefContext（plugin/harness/legacy/host/src/chief/ChiefContext.kt）、TicketContext（plugin/harness/legacy/host/src/workspace/TicketContext.kt） |
+| Staff → Chief | 成果正文、证据、尚缺什么 | 调用编号、节点归属、可推导的交付目标、快照及摘要哈希 | StaffCallAudit（plugin/harness/legacy/host/src/staff/StaffCallAudit.kt）、StaffDeliveries（plugin/harness/legacy/host/src/staff/StaffDeliveries.kt） |
+| Chief → Assistant → Human | 对原需求的结论、需要人决定的问题 | 最终交付版本、卡片链接、通知目标、去重标识 | ChiefReports（plugin/harness/legacy/host/src/chief/ChiefReports.kt）、ChiefNotifications（plugin/harness/legacy/host/src/chief/ChiefNotifications.kt） |
 
 同一轮向两个 Chief 交办，会得到两份独立回执。接续原回执时，宿主从中提取父任务编号，向新节点提供原需求、汇报和卡片。Assistant 无需复述原任务。要在另一个工作区引用结论，接收方必须拿到有来源、绑定和版本的汇报。通知订阅只说明结果应送回哪条对话。跨项目制卡时，Assistant 在 send_request 的 use_reply 中选择一份汇报。宿主解析引用、校验源工作区和目标工作区权限，冻结汇报版本和正文，再写入接收任务的 sources。
 
@@ -150,6 +150,6 @@ sequenceDiagram
 
 同一条用户消息产生两条订阅。Reduction 工作区核对项目设计，个人工作区负责调研并制卡。第一次交付后，助手选择了 Reduction 的专项回复，把它交给个人工作区继续修订。两张工单分别保留自己的状态；接收方的资料记录含源工作区、源工单和汇报 SHA-256，哈希前八位为 `7a34c233`。上一份报告里使用的 Super 和 Worker 是当时的称呼，当前界面与协议分别称为 Assistant 和 Staff。
 
-实际出现过一次错配。第 04 张卡讲状态图恢复，首次入账的回执却指向研究时用过的一张旧卡。修正后重新核对已保存的快照，首轮六项的目标卡名与回执卡名全部相符。Windows 隔离测试另覆盖两项交付中的零项、一项、重启续做和两项完成，并核对了交付后用户再次修改卡片时的历史版本。[回执回归测试](../../dev/checks/integration/desktop-windows/test/integration/workflow/StaffDeliveryContract.kt) · [桌面对话测试](../../dev/checks/platform/windows/desktop-assistant-smoke.mjs)
+实际出现过一次错配。第 04 张卡讲状态图恢复，首次入账的回执却指向研究时用过的一张旧卡。修正后重新核对已保存的快照，首轮六项的目标卡名与回执卡名全部相符。Windows 隔离测试另覆盖两项交付中的零项、一项、重启续做和两项完成，并核对了交付后用户再次修改卡片时的历史版本。回执回归测试（已归档：archive/dev/checks/integration/desktop-windows/test/integration/workflow/StaffDeliveryContract.kt） · [桌面对话测试](../../dev/checks/platform/windows/desktop-assistant-smoke.mjs)
 
 下载论文与阅读内页有不同的证据。下载记录保存 arXiv 版次与 PDF 哈希；读取非空正文还会保存带 `#page=` 的来源。原文核读及接续反馈两轮合计向 Staff 返回九篇固定版本论文的 50 个不同页面。例如，MetaGPT 的实验设置与 SoftwareDev 结果分别见固定版的第 7、8 页。页码回执说明该页文本送到了模型，作者的实验是否支持卡片结论仍要逐项核对原文。[原页读取](../../plugin/tool/search/src/research/WorkspaceResearchTools.kt)

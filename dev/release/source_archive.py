@@ -35,7 +35,7 @@ ROOT_FILES = {
     "LICENSE",
     "build.gradle.kts", "settings.gradle.kts", "gradle.properties", "version.properties", "dev/release/version.properties",
     "gradlew", "gradlew.bat", "scripts/build-android.sh", "scripts/start-wsl.sh", "build.sh", "desktop.sh",
-    "docs/plugin/tool/agent-tools.md", "docs/overview/interaction-states-simple.html", "docs/overview/mermaid.min.js", "docs/shared/web/chat-composer.md",
+    "docs/overview/interaction-states-simple.html", "docs/overview/mermaid.min.js", "docs/shared/web/chat-composer.md",
     "docs/plugin/harness/harness-loop-contract.md", "docs/overview/agent-workflow.md",
     "docs/plugin/harness/model-harness-protocol.md",
     "docs/plugin/model/model-harness-boundary.md", "docs/plugin/model/model-harness-boundary.en.md",
