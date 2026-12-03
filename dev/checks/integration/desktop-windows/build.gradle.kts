@@ -247,7 +247,7 @@ val cardComponentOperationsCheck by tasks.registering(Exec::class) {
     group = "verification"
     dependsOn(observeCardComponentOperations)
     workingDir(rootProject.projectDir)
-    commandLine("node", "dev/checks/platform/desktop-common/card-component-operations.mjs", "--trace",
+    commandLine("node", "dev/checks/platform/windows/card-component-operations.mjs", "--trace",
         componentOperationsTrace.get().asFile.absolutePath)
 }
 tasks.check { dependsOn(cardComponentOperationsCheck) }
