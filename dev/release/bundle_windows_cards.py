@@ -433,7 +433,7 @@ def verified_build(jar, library=None, source_root=None):
     }
     layout = recorded_layout(hashes)
     release_owners = {
-        "dev/release/config/settings.json": "settings.jar",
+        "dev/release/config/settings.json": "config.jar",
         "dev/release/config/model-plugins.json": "api.jar",
     }
     resources = {}

@@ -348,7 +348,7 @@ class WindowsResourceOwnershipContract(unittest.TestCase):
             sources["dev/release/config/settings.json"] = b"settings of this build"
             sources["dev/release/config/model-plugins.json"] = b"catalog of this build"
             resources["release/settings.json"] = (
-                "settings.jar" if standard else "application.jar", "dev/release/config/settings.json")
+                "config.jar" if standard else "application.jar", "dev/release/config/settings.json")
             resources["release/model-plugins.json"] = (
                 "api.jar" if standard else "application.jar", "dev/release/config/model-plugins.json")
             workflow = "plugin/skill/resources/workflow/" if standard else "plugin/core/src/jvmMain/resources/workflow/"
@@ -414,7 +414,7 @@ class WindowsResourceOwnershipContract(unittest.TestCase):
                     content = jars[owner][resource]
                     if fault == "wrong-owner":
                         # The previous application.jar owner must not be accepted for settings.
-                        wrong = "application.jar" if owner == "settings.jar" else "settings.jar"
+                        wrong = "application.jar" if owner == "config.jar" else "config.jar"
                         jars[owner].pop(resource)
                         jars.setdefault(wrong, {})[resource] = content
                     elif fault == "missing":
@@ -435,7 +435,7 @@ class WindowsResourceOwnershipContract(unittest.TestCase):
             library, jars, _ = self.classpath(root, "grouped")
             content = jars["application.jar"].pop("release/settings.json")
             self.write_jar(library / "application.jar", jars["application.jar"])
-            self.write_jar(library / "settings.jar", {"release/settings.json": content})
+            self.write_jar(library / "config.jar", {"release/settings.json": content})
             with self.assertRaisesRegex(ValueError, "expects a single provider in application.jar"):
                 self.verify(root, library)
 
