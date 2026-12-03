@@ -129,6 +129,10 @@ def selected(name):
         return False
     if name in ROOT_FILES or name in LEGACY_ROOT_FILES or name in MODEL_INPUTS or workflow:
         return True
+    # Live documentation is source: behaviour tests read its state machines. The
+    # archive stays out of the frozen source.
+    if p.parts[0] == "docs" and p.parts[1:2] != ("archive",) and p.suffix in {".md", ".js"}:
+        return True
     if p.parent == PurePosixPath("plugin/core") and p.name.endswith(".gradle.kts"):
         return True
     if p.parent in (PurePosixPath("dev/checks/shared/web/design-baselines"),
