@@ -4,6 +4,7 @@ import com.mindtravel.reduction.app.desktophost.host.DesktopPeerAuthority
 import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktophost.host.DesktopSuperAgent
 import com.mindtravel.reduction.app.desktophost.host.DesktopTaskHarness
+import com.mindtravel.reduction.app.desktophost.host.ProfileTemplate
 import com.mindtravel.reduction.app.desktophost.host.SuperAgentTools
 import com.mindtravel.reduction.app.desktophost.host.desktopSuperAgentHarness
 import com.mindtravel.reduction.data.storage.JdbcLedger
@@ -23,9 +24,6 @@ import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.audio.SpeechController
 import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
-import com.mindtravel.reduction.runtime.api.settings.ModelApi
-import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
-import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
@@ -63,7 +61,7 @@ private class BenchmarkToolPlugins(config: File) : CompanyToolPlugins {
 internal class BenchmarkChain(
     root: File,
     private val projectId: String,
-    private val model: String,
+    private val template: File,
     private val key: String,
 ) : AutoCloseable {
     val data = File(root, "data").apply { mkdirs() }
@@ -84,13 +82,9 @@ internal class BenchmarkChain(
     val modelRequests = AtomicInteger()
     private val answered = AtomicInteger()
 
-    private fun profile() = RoleModelProfile("deepseek", mapOf("deepseek" to ModelApi(DeepSeekHttp.DEFAULT_BASE_URL, model, key)))
-
     @Volatile
-    var settings = AppSettings(
-        autoSpeak = false,
+    var settings = ProfileTemplate.settings(template, key).copy(
         agentDirectories = listOf(AgentDirectory(workspace.path, writable = true, projectId = projectId)),
-        roleModels = RoleModels(profile(), profile(), profile()),
     )
     /**
      * The benchmark profile is throwaway, so the credential is sealed with a local identity rather
@@ -110,14 +104,8 @@ internal class BenchmarkChain(
     }
 
     init {
-        // Same credential the desktop accepts when the user fills in the web-search service.
-        integrationConfig.localApiSettings(JSONObject()
-            .put("id", "search")
-            .put("action", "save")
-            .put("revision", 0)
-            .put("endpoint", DeepSeekHttp.DEFAULT_BASE_URL)
-            .put("credentialAction", "replace")
-            .put("credential", key))
+        // The benchmark profile starts from the same template the Windows preview uses.
+        ProfileTemplate.materializeConfig(template, config, key)
         File(workspace, "AGENTS.md").writeText(
             "Work inside this workspace. Read what you need, run the tools you need, and leave the requested deliverable here.")
         openOwner()

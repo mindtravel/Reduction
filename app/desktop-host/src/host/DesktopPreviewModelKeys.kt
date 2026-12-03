@@ -2,6 +2,7 @@ package com.mindtravel.reduction.app.desktophost.host
 
 import com.mindtravel.reduction.app.desktophost.main
 import com.mindtravel.reduction.runtime.api.settings.ModelApi
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
 import org.json.JSONObject
@@ -35,8 +36,9 @@ object DesktopPreviewModelKeys {
         val preview = settings(previous).loadForEdit().roleModels
         val dest = settings(fresh)
         val original = dest.loadForEdit()
-        fun endpoint(api: ModelApi) = api.baseUrl.trimEnd('/').ifEmpty { "https://api.deepseek.com" }
-        fun official(base: String) = base in setOf("https://api.deepseek.com", "https://api.deepseek.com/v1")
+        val provider = checkNotNull(ModelPlugins.provider("deepseek")) { "模型插件目录缺少 deepseek 声明" }
+        fun endpoint(api: ModelApi) = api.baseUrl.trimEnd('/').ifEmpty { provider.defaultBaseUrl }
+        fun official(base: String) = base in provider.officialBaseUrls
         val assistant = preview.assistant.apis["deepseek"]
         fun replace(profile: RoleModelProfile, prior: RoleModelProfile): RoleModelProfile {
             val api = profile.apis["deepseek"] ?: return profile

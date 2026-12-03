@@ -7,7 +7,15 @@ import org.json.JSONObject
 object ModelPlugins {
     enum class Credential { REQUIRED, OPENAI_HOST, HOST }
 
-    data class Provider(val id: String, val adapter: String, val credential: Credential)
+    data class Provider(
+        val id: String,
+        val adapter: String,
+        val credential: Credential,
+        val defaultBaseUrl: String = "",
+        val defaultModel: String = "",
+        val environmentCredential: String = "",
+        val officialBaseUrls: List<String> = emptyList(),
+    )
     data class Profile(val id: String, val provider: Provider, val model: String?)
 
     private data class Catalog(val providers: List<Provider>, val profiles: Map<String, Profile>)
@@ -29,7 +37,18 @@ object ModelPlugins {
                 "host" -> Credential.HOST
                 else -> error("未知的模型凭据类型")
             }
-            val provider = Provider(id, entry.getString("adapter"), credential)
+            val officialBaseUrls = entry.optJSONArray("officialBaseUrls")?.let { array ->
+                (0 until array.length()).map { array.getString(it).trimEnd('/') }
+            }.orEmpty()
+            val provider = Provider(
+                id = id,
+                adapter = entry.getString("adapter"),
+                credential = credential,
+                defaultBaseUrl = entry.optString("defaultBaseUrl").trimEnd('/'),
+                defaultModel = entry.optString("defaultModel"),
+                environmentCredential = entry.optString("environmentCredential"),
+                officialBaseUrls = officialBaseUrls,
+            )
             check(providers.put(id, provider) == null) { "模型插件 ID 重复：$id" }
             val selections = entry.getJSONArray("profiles")
             check(selections.length() > 0) { "模型插件没有可选项：$id" }
@@ -63,6 +82,7 @@ object ModelPlugins {
         .associate { it.id to Profile(it.id, Provider(it.id, it.adapter, Credential.OPENAI_HOST), null) }
     val providers: List<Provider> get() = catalog.providers + additions().values.map { it.provider }
     val configurable: Set<String> get() = catalog.profiles.values.filter { it.model == null }.map { it.id }.toSet() + additions().keys
+    fun provider(id: String): Provider? = catalog.providers.singleOrNull { it.id == id } ?: additions()[id]?.provider
     fun profile(id: String): Profile? = catalog.profiles[id] ?: additions()[id]
     fun observedPackageEpoch(id: String): String? = if (!InstalledModelPackages.idPattern.matches(id)) null else
         runCatching { packages?.installedModels()?.singleOrNull { it.id==id }?.epoch }.getOrNull()

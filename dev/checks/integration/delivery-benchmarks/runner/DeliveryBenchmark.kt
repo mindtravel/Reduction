@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.checks.deliverybenchmarks
 
+import com.mindtravel.reduction.app.desktophost.host.ProfileTemplate
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.http.DeepSeekHttp
 import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
 import org.json.JSONArray
@@ -13,7 +15,9 @@ import kotlin.system.exitProcess
  * Runs one case end to end: the real desktop conversation entry, the real SuperAgent chain,
  * the official DeepSeek model. Evidence lands under dev/local/delivery-benchmarks/runs.
  */
-private const val MODEL = "deepseek-flash"
+private val provider = checkNotNull(ModelPlugins.provider("deepseek")) { "模型插件目录缺少 deepseek 声明" }
+private val MODEL = provider.defaultModel.ifBlank { error("模型插件目录缺少 deepseek 默认模型") }
+private val BASE = provider.defaultBaseUrl.ifBlank { error("模型插件目录缺少 deepseek 默认地址") }
 private const val PROJECT = "Knowledge"
 
 fun main() {
@@ -26,7 +30,8 @@ fun main() {
         all.singleOrNull { it.matches(selector) }
             ?: error("Unknown case '$selector'; known: " + all.joinToString(", ") { it.id })
     }
-    require(DeepSeekHttp.DEFAULT_BASE_URL == "https://api.deepseek.com") { "The live benchmark only talks to the official DeepSeek endpoint" }
+    require(DeepSeekHttp.DEFAULT_BASE_URL == BASE) { "The live benchmark only talks to the official DeepSeek endpoint" }
+    ProfileTemplate.requireDirectory(File(projectRoot, ProfileTemplate.DIRECTORY))
     val key = DeepSeekCredential.fromEnvironment()
     val runId = utcStamp() + "-" + gitShortSha(projectRoot)
     // Cases share nothing but the model endpoint: each gets its own profile, workspace and run directory.
@@ -53,10 +58,11 @@ private fun runCase(
     key: String,
 ): Boolean {
     val run = BenchmarkRunDirectory(runsRoot, runId, case.id)
+    val template = File(projectRoot, ProfileTemplate.DIRECTORY)
     val root = Files.createTempDirectory("delivery-benchmark-${case.id}-").toFile()
     val attachment = case.attachment?.let { BenchmarkCases.attachmentText(projectRoot, case) }
     println("[${case.id}] profile $root")
-    val chain = BenchmarkChain(root, PROJECT, MODEL, key)
+    val chain = BenchmarkChain(root, PROJECT, template, key)
     try {
         WorkflowPolicy.useConfig(chain.config)
         val startedWall = java.time.Instant.now()
@@ -68,7 +74,7 @@ private fun runCase(
                 JSONObject().put("name", file.name).put("bytes", file.length())
                     .put("sha256", case.attachment!!.sha256).put("mediaType", "text/markdown")
             } ?: JSONObject.NULL)
-            .put("model", MODEL).put("endpoint", DeepSeekHttp.DEFAULT_BASE_URL)
+            .put("model", MODEL).put("endpoint", BASE)
             .put("roles", "assistant/orchestrator/worker = $MODEL")
             .put("workspaceProject", PROJECT)
             .put("startedAt", startedWall.toString()).put("runId", runId))
@@ -165,7 +171,7 @@ private fun verdict(
         appendLine()
         appendLine("- 入口：桌面对话（${when { case.attachment == null -> "用户消息"; case.request.isNullOrBlank() -> "仅附件，无提示词"; else -> "用户消息 + 附件" }}）")
         appendLine("- 请求：${listOfNotNull(case.request?.replace("\n", " "), case.attachment?.localPath?.substringAfterLast('/')?.let { "附件 $it" }).joinToString("；")}")
-        appendLine("- 模型：$MODEL @ ${DeepSeekHttp.DEFAULT_BASE_URL}（assistant / orchestrator / worker 同一档）")
+        appendLine("- 模型：$MODEL @ $BASE（assistant / orchestrator / worker 同一档）")
         appendLine("- 开始：$startedWall；结束：$endedWall")
         appendLine("- 耗时：总 ${format(wallMillis)}" + (toDelivery?.let { "（提交→交付 ${format(it)}）" } ?: ""))
         appendLine("- 工单终态：$ticket")

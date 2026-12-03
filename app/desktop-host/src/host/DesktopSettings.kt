@@ -5,6 +5,7 @@ import com.mindtravel.reduction.plugin.standard.settings.SettingsCipher
 import com.mindtravel.reduction.plugin.standard.settings.SettingsEdit
 
 import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
 
@@ -22,11 +23,18 @@ import java.util.concurrent.TimeUnit
 import javax.crypto.KeyGenerator
 import javax.crypto.spec.SecretKeySpec
 
-internal fun environmentCredential(saved: AppSettings, key: String): AppSettings {
+internal fun environmentCredential(saved: AppSettings, key: String, variable: String = "DEEPSEEK_API_KEY"): AppSettings {
     fun role(value: RoleModelProfile): RoleModelProfile {
-        val api = value.apis["deepseek"] ?: return value
-        return if (api.key.isNotBlank() || api.baseUrl != "https://api.deepseek.com" || key.isBlank()) value
-        else value.copy(apis = value.apis + ("deepseek" to api.copy(key = key)))
+        if (key.isBlank()) return value
+        var apis = value.apis
+        for ((id, api) in value.apis) {
+            if (api.key.isNotBlank()) continue
+            val provider = ModelPlugins.profile(id)?.provider ?: continue
+            if (provider.environmentCredential != variable) continue
+            if (api.baseUrl.trimEnd('/') !in provider.officialBaseUrls) continue
+            apis = apis + (id to api.copy(key = key))
+        }
+        return if (apis === value.apis) value else value.copy(apis = apis)
     }
     return saved.copy(apiKey = saved.apiKey.ifBlank { key },
         roleModels = saved.roleModels.let { RoleModels(role(it.assistant), role(it.orchestrator), role(it.worker)) })

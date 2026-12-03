@@ -5,6 +5,7 @@ import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.NetworkException
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.runtime.api.objectOrNull
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.api.stringOrNull
 import com.mindtravel.reduction.runtime.api.search.SearchSendProgress
 import okhttp3.Call
@@ -31,7 +32,11 @@ class DeepSeekHttp(
     private val httpClient by lazy { client ?: defaultClient() }
 
     companion object {
-        const val DEFAULT_BASE_URL = "https://api.deepseek.com"
+        /** One declaration for every local caller; the provider catalog remains the source. */
+        val DEFAULT_BASE_URL: String
+            get() = checkNotNull(ModelPlugins.provider("deepseek")?.defaultBaseUrl?.takeIf(String::isNotBlank)) {
+                "模型插件目录缺少 deepseek 默认地址"
+            }
         private const val JSON_CONTENT_TYPE = "application/json; charset=utf-8"
         private const val MAX_REDIRECTS = 5
         private val RETRYABLE = setOf(502, 503, 504)

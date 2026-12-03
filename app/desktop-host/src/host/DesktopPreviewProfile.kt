@@ -12,6 +12,7 @@ import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.data.storage.library.lifecycleRevision
 import org.json.JSONObject
 import org.sqlite.SQLiteConnection
+import java.io.File
 import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -56,7 +57,7 @@ object DesktopPreviewProfile {
                     val config = Files.createDirectory(stage.resolve("config"))
                     val target = openStore(data.resolve(databaseName))
                     val result = source?.let { importProfile(it[0], it[1], stage, target, config, desktopSnapshot) }
-                        ?: JSONObject().put("cards",0).put("attachments",0).put("trashedCards",0).put("settingsImported",false)
+                        ?: initializeFromTemplate(target, config)
                     result.put("schema",1).put("profile",destination.fileName.toString()).put("status","ready")
                     Files.writeString(stage.resolve(receiptName), result.toString())
                     Files.move(stage, destination, ATOMIC_MOVE)
@@ -85,6 +86,23 @@ object DesktopPreviewProfile {
             check(number("PRAGMA user_version") == PersonalStore.CURRENT_SCHEMA_VERSION &&
                 number("PRAGMA application_id") == 1347176770) { "Unsupported desktop personal library format." }
         }
+    }
+
+    private fun initializeFromTemplate(target: PersonalStore, config: Path): JSONObject {
+        val directory = System.getenv("REDUCTION_PROFILE_TEMPLATE")?.takeIf(String::isNotBlank)?.let(::File)
+            ?: File(ProfileTemplate.DIRECTORY)
+        val template = ProfileTemplate.requireDirectory(directory.absoluteFile)
+        val credential = ProfileTemplate.fromEnvironment()
+        val settings = ProfileTemplate.settings(template, credential)
+        DesktopSettingsKey.locked(config) { key ->
+            writePrivateText(key, DesktopSettingsKey.generate())
+            val cipher = DesktopSettingsKey.read(key)
+            val destination = LibrarySettings(target)
+            destination.save(cipher, settings, destination.load(cipher))
+            check(destination.load(cipher) == settings) { "Preview settings failed to round-trip." }
+            ProfileTemplate.materializeConfig(template, config.toFile(), credential) { value -> cipher.seal(value) }
+        }
+        return JSONObject().put("cards",0).put("attachments",0).put("trashedCards",0).put("settingsImported",true)
     }
 
     private fun importProfile(data: Path, config: Path, stage: Path, target: PersonalStore, previewConfig: Path,
