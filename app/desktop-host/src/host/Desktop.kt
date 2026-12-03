@@ -346,7 +346,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         workspacesOwner.close()
     }
     /** Optional external interfaces; each has its own tool and its own card. */
-    private val integrations = Integrations(cards, integrationConfig)
+    private val integrations = Integrations(cards, integrationConfig, installedPlugins)
     private fun assistantToolBinding(exposure: AssistantToolExposure): AssistantToolBinding =
         toolPlugins.assistantTools(exposure)
 
