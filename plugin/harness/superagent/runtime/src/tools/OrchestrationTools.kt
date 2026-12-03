@@ -206,7 +206,8 @@ class OrchestrationTools(
                 val report = WorkerReport(args.getString("state"), args.getString("summary"), optional(args, "human_action"), args.has("human_action"),
                     optional(args, "question_for_trigger_id")?.takeIf(String::isNotEmpty), optional(args, "reply_to_trigger_id")?.takeIf(String::isNotEmpty))
                 val updated = runtime.engine.report(ticketId, report)
-                val relay = reportRelay(updated, report)
+                val retried = updated.assignments.any { it.endedReason == "autoRetry" }
+                val relay = if (retried) null else reportRelay(updated, report)
                 if (relay != null) runtime.relay(relay)
                 val receipt=JSONObject().put("reported", true).put("notification", if (relay == null) "internal_only" else "orchestrator")
                     .also { result -> updated.attention?.let { result.put("attention", it.toJson()) } }
