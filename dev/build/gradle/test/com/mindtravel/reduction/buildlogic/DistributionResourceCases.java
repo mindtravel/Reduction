@@ -13,19 +13,22 @@ import java.util.zip.ZipOutputStream;
 /** Mutate isolated installed JARs and check the exact production distribution scanner. */
 public final class DistributionResourceCases {
     private static final String SERVICE = "META-INF/services/fixture.Platform";
+    private static final String PLUGIN_SERVICE = "META-INF/services/fixture.Plugin";
 
     public static void main(String[] args) throws IOException {
         Path lib = Files.createTempDirectory("distribution-resource-cases-");
         try {
-            var good = Map.of(SERVICE, "fixture.Windows\n", "fixture/Windows.class", "fixture", "catalog.json", "{}");
+            var good = Map.of(SERVICE, "fixture.Windows\n", PLUGIN_SERVICE, "fixture.Windows\n",
+                "fixture/Windows.class", "fixture", "catalog.json", "{}");
             jar(lib.resolve("platform.jar"), good);
             verify(lib, true, null);
             jar(lib.resolve("copied.jar"), Map.of("fixture/Windows.class", "shadowed"));
             verify(lib, false, "duplicates");
             jar(lib.resolve("copied.jar"), Map.of("catalog.json", "[]"));
             verify(lib, false, "duplicates");
-            jar(lib.resolve("copied.jar"), Map.of(SERVICE, "fixture.Second\n", "fixture/Second.class", "fixture"));
-            verify(lib, false, "duplicates");
+            // Each plugin JAR carries its own META-INF/services registration file; that is not a duplicate resource.
+            jar(lib.resolve("copied.jar"), Map.of(PLUGIN_SERVICE, "fixture.Second\n", "fixture/Second.class", "fixture"));
+            verify(lib, true, null);
             Files.delete(lib.resolve("copied.jar"));
             jar(lib.resolve("platform.jar"), Map.of(SERVICE, "fixture.Gone\n"));
             verify(lib, false, "missingClasses");
