@@ -1,9 +1,8 @@
 package com.mindtravel.reduction.checks.deliverybenchmarks
 
+import com.mindtravel.reduction.app.desktophost.host.ProfileTemplate
 import org.json.JSONObject
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.Path
 import java.security.MessageDigest
 
 internal data class BenchmarkAttachment(val localPath: String, val sha256: String, val note: String)
@@ -45,30 +44,10 @@ internal object BenchmarkCases {
 
 /** Reads only the official DeepSeek api key; the key never reaches the transcript or an artifact. */
 internal object DeepSeekCredential {
-    fun fromEnvironment(): String = resolve(
-        System.getenv("REDUCTION_TEST_DEEPSEEK_AUTH_FILE"),
-        System.getenv("DEEPSEEK_API_KEY"),
-    )
+    fun fromEnvironment(): String = ProfileTemplate.fromEnvironment()
 
-    fun resolve(authFile: String?, environmentKey: String?): String {
-        if (authFile.isNullOrBlank()) {
-            return requireNotNull(environmentKey?.takeIf(String::isNotBlank)) {
-                "A live run needs REDUCTION_TEST_DEEPSEEK_AUTH_FILE or DEEPSEEK_API_KEY"
-            }
-        }
-        try {
-            val path = Path.of(authFile)
-            require(path.isAbsolute && Files.isRegularFile(path))
-            val rows = JSONObject(Files.readString(path))
-            val entry = requireNotNull(rows.optJSONObject("deepseek")) { "missing deepseek entry" }
-            require(entry.optString("type") == "api") { "deepseek entry is not an api credential" }
-            return requireNotNull(entry.optString("key").takeIf(String::isNotBlank)) { "empty deepseek key" }
-        } catch (_: Exception) {
-            // Parser messages may quote the credential; keep this failure independent of its contents.
-            throw IllegalArgumentException(
-                "The supplied OpenCode auth file needs a readable deepseek entry with type=api and a nonempty key")
-        }
-    }
+    fun resolve(authFile: String?, environmentKey: String?): String =
+        ProfileTemplate.resolve(authFile, environmentKey)
 }
 
 internal fun gitShortSha(projectRoot: File): String = runCatching {

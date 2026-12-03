@@ -34,6 +34,14 @@ async function write(p, bytes) {
 }
 const cfg = await optional(cfgFile, json) ?? {};
 const repo = await f.realpath(args.source ?? launcherRepo);
+const profileTemplate = path.join(repo,'dev/local/profile-template');
+function requireProfileTemplate() {
+  const required = ['integrations.json','workflow/tools.json','workflow/workspaces.json','settings.json'];
+  const missing = required.filter(rel => !fs.existsSync(path.join(profileTemplate,rel)));
+  if (missing.length) throw Error('配置模板缺失：'+profileTemplate+' 缺少 '+missing.join('、')+
+    '。请把 dev/local/profile-template.example 复制为 dev/local/profile-template 并填写凭据。');
+  return profileTemplate;
+}
 let profile = args.profile ?? cfg.profile ?? (await optional(path.join(state, 'current-import-profile.txt'), read))?.trim() ?? 'desktop';
 if (!/^[a-z0-9][a-z0-9_-]{0,62}$/i.test(profile)) throw Error('Invalid preview profile');
 let home = path.join(state, profile);
@@ -83,12 +91,13 @@ async function checkProfile(directory = home, expected = profile) {
   }
 }
 async function createProfile(importData) {
+  const template = importData ? null : requireProfileTemplate();
   const compatible = spawnSync(java,['-cp',path.join(dist,'lib','*'),
     'com.mindtravel.reduction.app.desktophost.host.DesktopPreviewWorkspaces','--version'],{windowsHide:true,encoding:'utf8'});
   const distribution = compatible.status===0 && compatible.stdout.trim()==='preview-workspaces-v1' ? dist : await buildBackend();
   const argv = ['-cp',path.join(distribution,'lib','*'),'com.mindtravel.reduction.app.desktophost.host.DesktopPreviewProfile',home];
   if (importData) argv.push(install.DataDir,install.ConfigDir);
-  await run(java,argv);
+  await run(java,argv,template ? {env:{...process.env, REDUCTION_PROFILE_TEMPLATE:template}} : {});
 }
 const liveDir = path.join(state,'live-web');
 const marker = 'reduction-preview-version.json';
