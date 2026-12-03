@@ -7,10 +7,10 @@ import com.mindtravel.reduction.plugin.device.desktopcapture.DesktopRealtimeCapt
 import com.mindtravel.reduction.runtime.api.desktop.CaptureFailure
 
 import com.mindtravel.reduction.runtime.api.audio.PcmInput
-import com.mindtravel.reduction.plugin.standard.voice.realtime.RealtimeModel
-import com.mindtravel.reduction.plugin.standard.voice.realtime.RealtimeVoiceBinding
-import com.mindtravel.reduction.plugin.standard.voice.realtime.RealtimeVoiceCatalog
-import com.mindtravel.reduction.plugin.standard.voice.realtime.RealtimeVoiceSession
+import com.mindtravel.reduction.runtime.api.audio.RealtimeModel
+import com.mindtravel.reduction.runtime.api.audio.RealtimeVoiceBinding
+import com.mindtravel.reduction.runtime.api.audio.RealtimeVoiceCatalog
+import com.mindtravel.reduction.runtime.api.audio.RealtimeVoiceSession
 import java.util.concurrent.Executors
 import java.util.UUID
 import org.json.JSONObject

@@ -12,7 +12,7 @@ import com.mindtravel.reduction.runtime.api.desktop.CaptureFailure
 
 import com.mindtravel.reduction.plugin.standard.voice.realtime.GptRealtimeSession
 import com.mindtravel.reduction.plugin.standard.voice.realtime.OpenAiRealtimeVoice
-import com.mindtravel.reduction.plugin.standard.voice.realtime.RealtimeVoiceCatalog
+import com.mindtravel.reduction.runtime.api.audio.RealtimeVoiceCatalog
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution

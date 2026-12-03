@@ -15,7 +15,6 @@ dependencies {
     api(project(":runtime:api"))
     api(project(":runtime:platform"))
     api(project(":runtime:loading"))
-    api(project(":plugin:standard:voice"))
     implementation(project(":logging:diagnostics"))
     implementation(project(":logging:runtime-adapter"))
     implementation("org.json:json:20240303")

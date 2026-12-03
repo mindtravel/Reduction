@@ -212,6 +212,22 @@ test('refactor-boundary: a standard plugin cannot hide a platform dependency in 
     'Resolved transitive platform dependencies require the same direction check');
 });
 
+test('refactor-boundary: a device plugin cannot depend on a standard plugin',t=>{
+  const report=fixture(t);
+  const device=additionalProductionModule(report,':plugin:device:desktop-capture','plugin/device/desktop-capture');
+  device.configurations.push({name:'runtimeClasspath',projects:[':plugin:standard:voice'],libraries:[]});
+  assert.throws(()=>verifyReport(report), {message:'BM01: :plugin:device:desktop-capture runtimeClasspath resolves forbidden project :plugin:standard:voice'},
+    'Device plugins may only use runtime, logging, data and their own subtree');
+});
+
+test('refactor-boundary: a device plugin keeps runtime, logging, data and sibling dependencies',t=>{
+  const report=fixture(t);
+  const device=additionalProductionModule(report,':plugin:device:desktop-capture','plugin/device/desktop-capture',
+    [':runtime:api',':logging:diagnostics',':data',':plugin:device:other']);
+  assert.equal(device.configurations[0].projects.length,4);
+  assert.equal(verifyReport(report).status,'passed');
+});
+
 test('refactor-boundary: a new production module must have an explicit rule or composition exemption',t=>{
   const report=fixture(t);
   additionalProductionModule(report,':plugin:unclassified-owner','plugin/unclassified-owner');

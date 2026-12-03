@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.plugin.device.desktopcapture
 
-import com.mindtravel.reduction.plugin.standard.voice.realtime.RealtimePlaybackClock
+import com.mindtravel.reduction.runtime.api.audio.RealtimePlaybackClock
 import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Executor
