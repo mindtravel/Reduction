@@ -58,7 +58,7 @@ object QuestionPresentation {
         val request = fact(handoff?.optString("intentQuote").orEmpty()).ifBlank {
             fact(handoff?.optString("acceptance").orEmpty())
         }.ifBlank { fact(ticket.optString("goal")) }
-        // A Chief explicitly waiting on the user stores its report summary in error. Other
+        // A workspace agent explicitly waiting on the user stores its report summary in error. Other
         // error fields contain runtime diagnostics and do not supply a business description.
         val blocked = if(ticket.optString("phase")=="等用户决定") facts(ticket.optString("error")) else emptyList()
         val lead = facts(summary).ifEmpty { blocked }.ifEmpty {

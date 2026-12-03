@@ -16,8 +16,8 @@ import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.PairedModelRole
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.api.CancelSignal
-import com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment
-import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.OriginAttachment
+import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
@@ -41,7 +41,7 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.Semaphore
 
-internal data class PhoneWorkspaceTurn(val source: String, val turn: String, val origin: ChiefDispatchOrigin,
+internal data class PhoneWorkspaceTurn(val source: String, val turn: String, val origin: DispatchOrigin,
                                       val notify: Boolean, val authorization: WorkspaceAuthorization) {
     val requestTurn get() = "phone-control/" + source.removePrefix("phone/") + "/" + turn
 }
@@ -240,7 +240,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
         }
     }
 
-    private fun select(phone: PairedPhone, turn: String, origin: ChiefDispatchOrigin, notify: Boolean = false): Selection {
+    private fun select(phone: PairedPhone, turn: String, origin: DispatchOrigin, notify: Boolean = false): Selection {
         val activation = harnessActivation()
         val (current, access, library) = withAuthorization(phone) {
             val library = sourceLibraryId()
@@ -280,7 +280,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
         return authority.withCurrent { Selection(scope, authorizationScope(phone, access, library), declarations, registry, authority) }
     }
 
-    private fun original(value: JSONObject): ChiefDispatchOrigin {
+    private fun original(value: JSONObject): DispatchOrigin {
         require(value.keySet() == setOf("libraryId", "conversationId", "messageId", "at", "attachments")) { "原消息身份字段无效" }
         fun text(key: String) = (value.opt(key) as? String)?.also {
             require(it.isNotBlank() && it.length <= 256 && it.none(Char::isISOControl)) { "原消息身份无效" }
@@ -290,10 +290,10 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
         require(library == sourceLibraryId()) { "原消息不属于当前个人库" }
         val at = when (val stamp = value.opt("at")) { is Long -> stamp; is Int -> stamp.toLong(); else -> error("原消息时间必须为整数") }
         val attachments = value.optJSONArray("attachments") ?: error("缺少原消息附件清单")
-        require(attachments.length() <= ChiefAttachment.MAX_FILES) { "消息附件最多四份" }
-        return ChiefDispatchOrigin(message, at, (0 until attachments.length()).map { ChiefAttachment.fromJson(attachments.getJSONObject(it)) }, library, conversation)
+        require(attachments.length() <= OriginAttachment.MAX_FILES) { "消息附件最多四份" }
+        return DispatchOrigin(message, at, (0 until attachments.length()).map { OriginAttachment.fromJson(attachments.getJSONObject(it)) }, library, conversation)
     }
-    private fun originJson(origin: ChiefDispatchOrigin) = JSONObject().put("libraryId", origin.libraryId).put("conversationId", origin.conversationId)
+    private fun originJson(origin: DispatchOrigin) = JSONObject().put("libraryId", origin.libraryId).put("conversationId", origin.conversationId)
         .put("messageId", origin.messageId).put("at", origin.at).put("attachments", origin.attachmentsJson())
     private fun checkedReceipt(receipt: JSONObject): JSONObject {
         when (receipt.opt("outcome")) {

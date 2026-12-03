@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.plugin.standard.chat.history
 
 import com.mindtravel.reduction.runtime.api.model.ChatImage
-import com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment
+import com.mindtravel.reduction.runtime.api.workflow.OriginAttachment
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.util.Base64
@@ -49,9 +49,9 @@ internal class ChatUpload private constructor(
             if (parser.nextClean() != ']') {
                 parser.back()
                 while (true) {
-                    require(files.size < ChiefAttachment.MAX_FILES) { "每条消息最多发送 4 个附件" }
+                    require(files.size < OriginAttachment.MAX_FILES) { "每条消息最多发送 4 个附件" }
                     // Release each encoded JSON object after decoding instead of retaining a whole batch.
-                    val file = decode(parser.nextValue(), ChiefAttachment.MAX_BYTES - totalBytes)
+                    val file = decode(parser.nextValue(), OriginAttachment.MAX_BYTES - totalBytes)
                     totalBytes += file.bytes.size
                     files += file
                     val next = parser.nextClean()

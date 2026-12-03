@@ -139,7 +139,7 @@ class FrozenCards(directory: File) {
     }
 }
 
-/** Chief receives only the version named in the selection and its original files. */
+/** The workspace receives only the version named in the selection and its original files. */
 class SelectedPersonalCards(private val library: WorkspaceCardStore) {
     data class Option(val id: CardId, val path: String)
     fun lifecycleRevision(card: Card): String = library.lifecycleRevision(card)

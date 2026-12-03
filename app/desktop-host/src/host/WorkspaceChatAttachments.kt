@@ -2,8 +2,8 @@ package com.mindtravel.reduction.app.desktophost.host
 
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals
 
-import com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment
-import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.OriginAttachment
+import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAttachmentCapture
 import com.mindtravel.reduction.data.storage.library.MessageId
 import com.mindtravel.reduction.data.storage.library.PersonalStore
@@ -15,12 +15,12 @@ import java.nio.file.Files
 
 /** The host binds the whole saved message, never a model-selected attachment or library path. */
 class WorkspaceChatAttachments(private val store: PersonalStore) : WorkspaceAttachmentCapture {
-    override fun capture(origin: ChiefDispatchOrigin, objects: File, checkAccess: () -> Unit): JSONArray {
+    override fun capture(origin: DispatchOrigin, objects: File, checkAccess: () -> Unit): JSONArray {
         fun current() = requireNotNull(store.transaction { message(MessageId(origin.messageId)) }) {
             "消息原件尚未同步或已经删除，请同步后重试"
         }.also { message ->
             require(message.role == "user" && message.at == origin.at) { "附件来源不是本次用户消息" }
-            val actual = message.attachments.map { ChiefAttachment(it.id.value,it.filename,it.mediaType,it.content.value) }
+            val actual = message.attachments.map { OriginAttachment(it.id.value,it.filename,it.mediaType,it.content.value) }
             require(actual == origin.attachments) { "消息附件清单已变化，请重新交办" }
         }
         checkAccess()
@@ -38,7 +38,7 @@ class WorkspaceChatAttachments(private val store: PersonalStore) : WorkspaceAtta
                         override fun write(value: Int) { write(byteArrayOf(value.toByte()),0,1) }
                         override fun write(bytes: ByteArray, offset: Int, length: Int) {
                             checkAccess()
-                            require(length.toLong() <= ChiefAttachment.MAX_BYTES - total) { "消息原件合计最多 100 MiB" }
+                            require(length.toLong() <= OriginAttachment.MAX_BYTES - total) { "消息原件合计最多 100 MiB" }
                             file.write(bytes,offset,length)
                             total += length
                         }

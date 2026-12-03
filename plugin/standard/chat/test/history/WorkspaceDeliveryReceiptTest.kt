@@ -186,4 +186,26 @@ class WorkspaceDeliveryReceiptTest {
         assertNull(read(history, identity))
         assertNull(read(history, identity.copy(expectedLibraryId = store.libraryId.value)))
     }
+
+    @Test fun preRenameReceiptKeyAndResultPrefixRemainReadable() {
+        val dir = temp.newFolder()
+        val store = PersonalStore(JdbcLedger(File(dir, "personal.sqlite3")))
+        val history = history(store, dir)
+        val identity = identity(store)
+        assertEquals(HistoryRepository.SaveResult.SAVED, history.load {}.save(result(identity), false))
+        val legacyLineId = WorkspaceDeliveryNaming.legacyResultLineId(identity.deliveryId)
+        store.transaction {
+            val header = JSONObject(meta("history.header")!!)
+            header.remove(WorkspaceDeliveryNaming.RECEIPTS_KEY)
+            header.put(WorkspaceDeliveryNaming.LEGACY_RECEIPTS_KEY, JSONArray(listOf(legacyLineId)))
+            setMeta("history.header", header.toString())
+            val results = JSONObject(meta("history.results")!!)
+            val row = results.getJSONObject(identity.lineId)
+            results.remove(identity.lineId)
+            row.put("id", legacyLineId)
+            results.put(legacyLineId, row)
+            setMeta("history.results", results.toString())
+        }
+        assertEquals(text, read(history, identity)!!.getString("displayed"))
+    }
 }

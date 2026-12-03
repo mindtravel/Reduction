@@ -294,7 +294,7 @@ async function main() {
       return ['done','paused','cancelled'].includes(detail.status) ? detail : null;
     },name);
     assert.equal(ticket.status,'done',JSON.stringify({scenario:name,phase:ticket.phase,error:ticket.error}));
-    await wait(async()=>(await history()).find(row=>row.id.startsWith('chief-result-') &&
+    await wait(async()=>(await history()).find(row=>(/^(?:chief|workspace)-result-/.test(row.id)) &&
       row.content.includes(current.answer) && row.content.includes('#chief-report=')),name+' conversation delivery');
     return ticket;
   }

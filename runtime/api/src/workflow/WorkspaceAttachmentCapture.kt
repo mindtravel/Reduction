@@ -5,5 +5,5 @@ import java.io.File
 
 /** Freezes attachments of the saved source message under its live workspace authorization. */
 fun interface WorkspaceAttachmentCapture {
-    fun capture(origin: ChiefDispatchOrigin, objects: File, checkAccess: () -> Unit): JSONArray
+    fun capture(origin: DispatchOrigin, objects: File, checkAccess: () -> Unit): JSONArray
 }

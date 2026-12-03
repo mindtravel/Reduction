@@ -8,7 +8,7 @@ import com.mindtravel.reduction.runtime.api.materials.AttachmentId
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.data.storage.JdbcLedger
-import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.data.storage.library.LibraryId
 import com.mindtravel.reduction.data.storage.library.MessageId
 import com.mindtravel.reduction.data.storage.library.PersonalMessage
@@ -35,8 +35,8 @@ class WorkspaceOriginalSyncTest {
         }
         val origin = HistoryRepository(store, File(root, "context")) { null }.dispatchOrigin(message.id.value, message.at)
         var calls = 0
-        var returned: ChiefDispatchOrigin? = null
-        fun run(origin: ChiefDispatchOrigin = this.origin, signal: CancelSignal = CancelSignal(), sync: () -> Unit = {}): ChiefDispatchOrigin =
+        var returned: DispatchOrigin? = null
+        fun run(origin: DispatchOrigin = this.origin, signal: CancelSignal = CancelSignal(), sync: () -> Unit = {}): DispatchOrigin =
             synchronizeWorkspaceOriginal(store, origin, signal) { calls++; sync() }.also { returned = it }
         fun record(name: String, edge: String) {
             System.getProperty("workspaceReceiptEvidence")?.let { dir ->

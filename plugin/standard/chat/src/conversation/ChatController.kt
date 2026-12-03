@@ -11,7 +11,7 @@ import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
-import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
 import com.mindtravel.reduction.plugin.standard.chat.reply.ReplyContent
 import com.mindtravel.reduction.plugin.standard.chat.reply.ReplySpeechPolicy
@@ -59,9 +59,9 @@ data class AssistantTurnCapabilities(val delegation: ChatTool? = null, val exten
 class ChatController(
     private val settingsRepository: SettingsGateway,
     private val chatEngine: ChatEngine,
-    private val capabilities: (AppSettings, String, String, ChiefDispatchOrigin, com.mindtravel.reduction.runtime.api.CancelSignal) -> AssistantTurnCapabilities = { _, _, _, _, _ -> AssistantTurnCapabilities() },
+    private val capabilities: (AppSettings, String, String, DispatchOrigin, com.mindtravel.reduction.runtime.api.CancelSignal) -> AssistantTurnCapabilities = { _, _, _, _, _ -> AssistantTurnCapabilities() },
     private val consultation: ((AppSettings,String,String)->org.json.JSONObject)? = null,
-    private val onChiefQuestion:(AppSettings,String,String,String,String,String)->Unit = { _, _, _, _, _, _ -> },
+    private val onWorkspaceQuestion:(AppSettings,String,String,String,String,String)->Unit = { _, _, _, _, _, _ -> },
     private val speech: SpeechController,
     /** Says a ready-made cue. A reply that cannot be given is still heard about. */
     private val say: (Cue) -> Unit,
@@ -114,7 +114,7 @@ class ChatController(
         if (selectedEngine(settings,role) != null) return null
         return if (role == PairedModelRole.CHIEF) "请先配置主管的模型" else "请先配置助手的对话模型"
     }
-    private val chiefHistory=mutableMapOf<String,List<ChatMessage>>()
+    private val workspaceHistory=mutableMapOf<String,List<ChatMessage>>()
 
     private val lock = Any()
     private var current: Reply? = null
@@ -160,7 +160,7 @@ class ChatController(
         requestId: String,
         settings: AppSettings,
         userText: String,
-        origin: ChiefDispatchOrigin,
+        origin: DispatchOrigin,
         diagnosticContext: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null,
         images:List<com.mindtravel.reduction.runtime.api.model.ChatImage> = emptyList(),
         attachmentManifest: Lazy<String>? = null,
@@ -246,7 +246,7 @@ class ChatController(
                     val key=briefing.getString("scope")
                     historyKey=key
                     briefing.remove("scope")
-                    val history=synchronized(chiefHistory) { chiefHistory[key].orEmpty() }
+                    val history=synchronized(workspaceHistory) { workspaceHistory[key].orEmpty() }
                     val system=com.mindtravel.reduction.plugin.skill.PromptPack.resource("workflow/consult").body
                     val messages = InlineImageBudget.messages(listOf(ChatMessage(Role.SYSTEM,system))+history+
                         ChatMessage(Role.USER,briefing.put("question",question).apply {
@@ -268,13 +268,13 @@ class ChatController(
                         confirmationInReply(delivered)?.let { prompt ->
                             if (recipient!=null && historyKey!=null) {
                                 val visibleRequest=mentionIn(visibleUserText)?.question ?: visibleUserText
-                                onChiefQuestion(settings,recipient,historyKey,requestId,prompt,visibleRequest)
+                                onWorkspaceQuestion(settings,recipient,historyKey,requestId,prompt,visibleRequest)
                             } else if (recipient==null) available.recordQuestion?.invoke(prompt,visibleUserText)
                         }
                         delivered
                     }, recipient == null, onSpeech) { answer ->
-                        historyKey?.let { key -> synchronized(chiefHistory) {
-                            chiefHistory[key]=(chiefHistory[key].orEmpty()+ChatMessage(Role.USER,question.take(2000))+
+                        historyKey?.let { key -> synchronized(workspaceHistory) {
+                            workspaceHistory[key]=(workspaceHistory[key].orEmpty()+ChatMessage(Role.USER,question.take(2000))+
                                 ChatMessage(Role.ASSISTANT,answer.take(2000))).takeLast(8)
                         } }
                         onCompleted(answer)

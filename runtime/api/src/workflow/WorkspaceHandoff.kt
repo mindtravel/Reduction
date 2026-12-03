@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Host-captured identity of an original belonging to the submitted user message. */
-data class ChiefAttachment(val id: String, val name: String, val mediaType: String, val sha256: String) {
+data class OriginAttachment(val id: String, val name: String, val mediaType: String, val sha256: String) {
     init {
         require(id.isNotBlank() && id.length <= 128 && id.none(Char::isISOControl)) { "附件身份无效" }
         require(name.isNotBlank() && name !in setOf(".", "..") && name.length <= 255 &&
@@ -16,9 +16,9 @@ data class ChiefAttachment(val id: String, val name: String, val mediaType: Stri
     companion object {
         const val MAX_FILES = 4
         const val MAX_BYTES = 100L * 1024 * 1024
-        fun fromJson(value: JSONObject): ChiefAttachment {
+        fun fromJson(value: JSONObject): OriginAttachment {
             require(value.keySet() == setOf("id","name","mediaType","sha256")) { "附件身份字段无效" }
-            return ChiefAttachment(value.getString("id"),value.getString("name"),value.getString("mediaType"),value.getString("sha256"))
+            return OriginAttachment(value.getString("id"),value.getString("name"),value.getString("mediaType"),value.getString("sha256"))
         }
     }
 }
@@ -27,10 +27,10 @@ data class ChiefAttachment(val id: String, val name: String, val mediaType: Stri
 const val ASSISTANT_MAIN_CONVERSATION = "assistant-main"
 
 /** Host-captured original message identity; the optional pair keeps earlier callers readable during replacement. */
-data class ChiefDispatchOrigin(val messageId: String, val at: Long, val attachments: List<ChiefAttachment> = emptyList(),
+data class DispatchOrigin(val messageId: String, val at: Long, val attachments: List<OriginAttachment> = emptyList(),
                                val libraryId: String? = null, val conversationId: String? = null) {
     init {
-        require(attachments.size <= ChiefAttachment.MAX_FILES && attachments.map { it.id }.distinct().size == attachments.size) {
+        require(attachments.size <= OriginAttachment.MAX_FILES && attachments.map { it.id }.distinct().size == attachments.size) {
             "消息附件最多四份，且身份不能重复"
         }
         require((libraryId==null)==(conversationId==null)) { "原库与会话身份必须同时提供" }
@@ -38,10 +38,10 @@ data class ChiefDispatchOrigin(val messageId: String, val at: Long, val attachme
             "原消息来源身份无效"
         }
     }
-    fun attachmentsJson() = JSONArray(attachments.map(ChiefAttachment::toJson))
+    fun attachmentsJson() = JSONArray(attachments.map(OriginAttachment::toJson))
 }
 
-/** Only intent for this project crosses the Assistant-to-Chief boundary. A quotation stays verbatim. */
+/** Only intent for this project crosses the Assistant-to-workspace boundary. A quotation stays verbatim. */
 data class WorkspaceHandoff(val intentQuote:String, val acceptance:String, val constraints:String) {
     fun toJson()=JSONObject().apply {
         if(intentQuote.isNotEmpty())put("intentQuote",intentQuote)

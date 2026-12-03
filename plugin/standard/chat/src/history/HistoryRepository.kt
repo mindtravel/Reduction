@@ -6,8 +6,8 @@ import com.mindtravel.reduction.runtime.api.materials.AttachmentId
 
 import androidx.annotation.CheckResult
 import com.mindtravel.reduction.logging.audit.PersonalLog
-import com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment
-import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.OriginAttachment
+import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.data.storage.library.MessageId
 import com.mindtravel.reduction.data.storage.library.PersonalMessage
 import com.mindtravel.reduction.data.storage.library.PersonalStore
@@ -41,7 +41,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
     data class Entry(val id: String, val role: String, val content: String, val at: Long,
                      val shown: String? = null, val retrySession: String? = null,
                      val authoredText: String? = null, val originals: List<Original> = emptyList(),
-                     val speech: String? = null, val attachments: List<ChiefAttachment> = emptyList()) {
+                     val speech: String? = null, val attachments: List<OriginAttachment> = emptyList()) {
         init {
             require(id.isNotBlank() && role in setOf("user", "assistant"))
             require(retrySession == null || retrySession.isNotBlank())
@@ -55,7 +55,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
             require(deliveryId.isNotBlank() && originMessageId.isNotBlank() && originAt > 0)
             require(expectedLibraryId == null || expectedLibraryId.isNotBlank())
         }
-        internal val lineId get() = "chief-result-" + deliveryId
+        internal val lineId get() = WorkspaceDeliveryNaming.resultLineId(deliveryId)
         internal val receiptKey get() = "history.workspace.delivery.v1." +
             com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.digest(JSONArray(listOf(deliveryId, recipientSource)).toString())
         internal fun matches(value: JSONObject, currentLibrary: String): Boolean =
@@ -67,7 +67,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
             .put("originMessageId", originMessageId).put("originAt", originAt)
             .put("targetSource", targetSource.orEmpty()).put("recipientSource", recipientSource.orEmpty())
     }
-    data class Snapshot(val entries: List<Entry>, val clearedAt: Long, val chiefDeliveryReceipts: Set<String>,
+    data class Snapshot(val entries: List<Entry>, val clearedAt: Long, val workspaceDeliveryReceipts: Set<String>,
                         val delivery: DeliveryIdentity? = null) {
         init { require(entries.map { it.id }.toSet().size == entries.size) { "重复的消息 ID" } }
     }
@@ -248,11 +248,11 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
         // This lets a paired mirror observe clearing without replaying a desktop delivery.
         if (originAt <= header.optLong("clearedAt"))
             return@transaction JSONObject().put("outcome", "cleared").put("clearedAt", header.getLong("clearedAt"))
-        val receipts = header.optJSONArray("chiefDeliveryReceipts") ?: return@transaction null
-        if ((0 until receipts.length()).none { receipts.optString(it) == identity.lineId }) return@transaction null
-        val row = JSONObject(meta("history.results") ?: "{}").optJSONObject(identity.lineId) ?: return@transaction null
+        val receipts = WorkspaceDeliveryNaming.receipts(header)
+        val lineId = receipts.firstOrNull { WorkspaceDeliveryNaming.matches(identity.deliveryId, it) } ?: return@transaction null
+        val row = JSONObject(meta("history.results") ?: "{}").optJSONObject(lineId) ?: return@transaction null
         val text = row.opt("content") as? String ?: return@transaction null
-        if (row.optString("id") != identity.lineId || row.optString("role") != "assistant" ||
+        if (row.optString("id") != lineId || row.optString("role") != "assistant" ||
             text.isBlank() || saved.opt("displayed") != text) return@transaction null
         JSONObject().put("outcome", "saved").put("displayed", text)
     }
@@ -293,7 +293,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
     private fun PersonalTransaction.writeEntry(row: Entry, previous: Entry?) {
         val id = MessageId(row.id)
         val privateKey = "history.local." + row.id
-        if (row.id.startsWith("chief-result-")) {
+        if (WorkspaceDeliveryNaming.isResultLine(row.id)) {
             val results = JSONObject(meta("history.results") ?: "{}")
             results.put(row.id, JSONObject().put("id", row.id).put("role", row.role)
                 .put("content", row.content).put("at", row.at).putOpt("speech", row.speech))
@@ -330,16 +330,16 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
     }
 
     /** Capture identities from the saved message, never from model-supplied tool arguments. */
-    internal fun dispatchOrigin(messageId: String, at: Long): ChiefDispatchOrigin = store.transaction {
+    internal fun dispatchOrigin(messageId: String, at: Long): DispatchOrigin = store.transaction {
         val saved = requireNotNull(message(MessageId(messageId))) { "原消息不存在，请重新发送附件" }
         check(saved.role == "user" && saved.at == at) { "原消息身份已变化" }
-        ChiefDispatchOrigin(messageId, at, saved.attachments.map {
-            ChiefAttachment(it.id.value, it.filename, it.mediaType, it.content.value)
+        DispatchOrigin(messageId, at, saved.attachments.map {
+            OriginAttachment(it.id.value, it.filename, it.mediaType, it.content.value)
         },libraryId=libraryId.value,conversationId=com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION)
     }
 
     /** Models see file identities; workspace agents read the originals through their own tools. */
-    internal fun attachmentManifest(origin: ChiefDispatchOrigin): Lazy<String> = lazy {
+    internal fun attachmentManifest(origin: DispatchOrigin): Lazy<String> = lazy {
         check(origin.attachments.isNotEmpty()) { "消息附件无法读取" }
         "附件原件已随消息保存。以下是文件清单，尚未读取正文；委派工作区时本条消息的全部附件会自动随单提供，" +
             "由 Agent 使用 Bash 按需读取原件。不能仅凭文件名声称已经读过文件。附件清单（JSON）：\n" +
@@ -407,7 +407,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                     shown = message.content.takeIf { modelContent != null || retry != null }, retrySession = retry,
                     authoredText = authored,
                     speech = meta("history.speech." + message.id.value),
-                    attachments = message.attachments.map { ChiefAttachment(it.id.value,it.filename,it.mediaType,it.content.value) })
+                    attachments = message.attachments.map { OriginAttachment(it.id.value,it.filename,it.mediaType,it.content.value) })
             }.toMutableList()
             val results = JSONObject(meta("history.results") ?: "{}")
             for (key in results.keys()) {
@@ -417,9 +417,8 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
             }
             val order = JSONObject(meta("history.tieOrder") ?: "{}")
             val header = JSONObject(meta("history.header") ?: "{}")
-            val receipts = header.optJSONArray("chiefDeliveryReceipts")
             Snapshot(entries.sortedWith(compareBy({ it.at }, { order.optInt(it.id, Int.MAX_VALUE) }, { it.id })),
-                header.optLong("clearedAt"), receipts?.let { (0 until it.length()).map(it::getString).toSet() }.orEmpty())
+                header.optLong("clearedAt"), WorkspaceDeliveryNaming.receipts(header))
         }
         restore(saved)
         var previous = saved.entries.associate { it.id to it.persisted() }
@@ -432,18 +431,23 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                     check(snapshot.clearedAt == committedHeader.optLong("clearedAt") &&
                         identity.originAt > committedHeader.optLong("clearedAt")) { "Conversation was cleared during delivery" }
                     check(identity.expectedLibraryId == null || identity.expectedLibraryId == libraryId.value) { "Delivery library changed" }
-                    requireNotNull(byId[identity.lineId]).also {
-                        check(identity.lineId in snapshot.chiefDeliveryReceipts && it.role == "assistant" && it.content.isNotBlank())
+                    val lineId = listOf(identity.lineId, WorkspaceDeliveryNaming.legacyResultLineId(identity.deliveryId))
+                        .firstOrNull { it in snapshot.workspaceDeliveryReceipts }
+                    requireNotNull(lineId) { "Delivery receipt is missing" }
+                    requireNotNull(byId[lineId]).also {
+                        check(it.role == "assistant" && it.content.isNotBlank())
                     }
                 }
                 val priorReceipt = delivery?.let { meta(it.receiptKey)?.let(::JSONObject) }
-                val hadResult = delivery?.let { JSONObject(meta("history.results") ?: "{}").has(it.lineId) } ?: false
+                val results = JSONObject(meta("history.results") ?: "{}")
+                val hadResult = delivery?.let { results.has(it.lineId) ||
+                    results.has(WorkspaceDeliveryNaming.legacyResultLineId(it.deliveryId)) } ?: false
                 if (priorReceipt != null) check(delivery!!.matches(priorReceipt, libraryId.value) &&
                     priorReceipt.opt("displayed") == deliveryRow!!.content) { "Conflicting delivery identity or text" }
                 if (clear) {
-                    check(snapshot.entries.isEmpty() && snapshot.chiefDeliveryReceipts.isEmpty())
+                    check(snapshot.entries.isEmpty() && snapshot.workspaceDeliveryReceipts.isEmpty())
                     for (id in previous.keys) {
-                        if (!id.startsWith("chief-result-")) deleteMessage(MessageId(id))
+                        if (!WorkspaceDeliveryNaming.isResultLine(id)) deleteMessage(MessageId(id))
                         setMeta("history.local." + id, null)
                         setMeta("history.speech." + id, null)
                     }
@@ -455,7 +459,7 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
                 }
                 setMeta("history.tieOrder", tieOrder(snapshot.entries).toString())
                 setMeta("history.header", JSONObject().put("clearedAt", snapshot.clearedAt)
-                    .put("chiefDeliveryReceipts", JSONArray(snapshot.chiefDeliveryReceipts.sorted())).toString())
+                    .put(WorkspaceDeliveryNaming.RECEIPTS_KEY, JSONArray(snapshot.workspaceDeliveryReceipts.sorted())).toString())
                 // Legacy rows without an identity remain readable, but cannot manufacture a new receipt.
                 if (delivery != null && (priorReceipt != null || !hadResult))
                     setMeta(delivery.receiptKey, delivery.value(libraryId.value).put("displayed", deliveryRow!!.content).toString())

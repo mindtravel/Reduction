@@ -4,8 +4,8 @@ import org.apache.pdfbox.Loader
 import org.apache.pdfbox.text.PDFTextStripper
 import org.json.JSONArray
 import org.json.JSONObject
-import com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment
-import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.OriginAttachment
+import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.file.FileAlreadyExistsException
@@ -87,7 +87,7 @@ class TaskOriginals(private val projectObjects: File, private val ticketFolder: 
                 }
         }
 
-        fun attachmentPath(messageId: String, attachment: ChiefAttachment): String {
+        fun attachmentPath(messageId: String, attachment: OriginAttachment): String {
             var name = attachment.name.replace(Regex("[<>:\"|?*]"),"_").trimEnd('.', ' ').ifEmpty { "attachment" }
             if (name.substringBefore('.').matches(Regex("(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])"))) name = "_" + name
             if (name.toByteArray(Charsets.UTF_8).size > 96) {
@@ -112,15 +112,15 @@ class TaskOriginals(private val projectObjects: File, private val ticketFolder: 
         }
 
         /** Freeze opaque bytes; parsing a PDF or any other document belongs to the Agent's tools. */
-        fun captureAttachment(folder: File, origin: ChiefDispatchOrigin, attachment: ChiefAttachment, captured: File): JSONObject {
-            require(captured.length() <= ChiefAttachment.MAX_BYTES) { "消息原件合计最多 100 MiB" }
+        fun captureAttachment(folder: File, origin: DispatchOrigin, attachment: OriginAttachment, captured: File): JSONObject {
+            require(captured.length() <= OriginAttachment.MAX_BYTES) { "消息原件合计最多 100 MiB" }
             require(hash(captured.toPath()) == attachment.sha256) { "消息原件摘要不匹配" }
             archive(folder,captured,attachment.sha256,captured.length())
             return attachment.toJson().put("messageId",origin.messageId).put("messageAt",origin.at)
                 .put("path",attachmentPath(origin.messageId,attachment)).put("originalSize",captured.length())
         }
 
-        fun attachmentIdentity(value: JSONObject) = ChiefAttachment(value.getString("id"),value.getString("name"),
+        fun attachmentIdentity(value: JSONObject) = OriginAttachment(value.getString("id"),value.getString("name"),
             value.getString("mediaType"),value.getString("sha256"))
 
         private fun readPdf(file: File): String = Loader.loadPDF(file).use { document ->

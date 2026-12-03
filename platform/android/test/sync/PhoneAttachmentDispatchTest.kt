@@ -10,8 +10,8 @@ import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
-import com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment
-import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.OriginAttachment
+import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef
 import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
@@ -85,7 +85,7 @@ class PhoneAttachmentDispatchTest {
         val routes = mutableListOf<String>()
         val calls = mutableListOf<JSONObject>()
         val originalReads = mutableListOf<String>()
-        val acceptedOrigins = mutableListOf<ChiefDispatchOrigin>()
+        val acceptedOrigins = mutableListOf<DispatchOrigin>()
         val catalogs = mutableListOf<JSONObject>()
         var synchronizedMessage: JSONObject? = null
         var scope = "attachments-scope"
@@ -140,19 +140,19 @@ class PhoneAttachmentDispatchTest {
             if (adopt) sync.synchronizeAttachments(profile, "attachment-pin", peer, CancelSignal())
             routes.clear()
         }
-        fun save(bytes: ByteArray? = null, role: String = "user", text: String = "Read the original"): ChiefDispatchOrigin = phoneStore.transaction {
+        fun save(bytes: ByteArray? = null, role: String = "user", text: String = "Read the original"): DispatchOrigin = phoneStore.transaction {
             val attachments = if (bytes == null) emptyList() else listOf(AttachmentRef(AttachmentId.new(), "原始报告.pdf", "application/pdf", putBlob(bytes.inputStream())))
             put(PersonalMessage(MessageId("attachment-message"), role, text, 123, attachments))
-            ChiefDispatchOrigin("attachment-message",123,attachments.map { ChiefAttachment(it.id.value,it.filename,it.mediaType,it.content.value) },
+            DispatchOrigin("attachment-message",123,attachments.map { OriginAttachment(it.id.value,it.filename,it.mediaType,it.content.value) },
                 libraryId.value, ASSISTANT_MAIN_CONVERSATION)
         }
-        fun tools(origin: ChiefDispatchOrigin?, signal: CancelSignal = CancelSignal()) =
+        fun tools(origin: DispatchOrigin?, signal: CancelSignal = CancelSignal()) =
             requireNotNull(control.assistantCapabilities(profile, "attachment-turn", "MODEL TEXT MUST NOT REPLACE THE ORIGINAL", origin, signal) { emptyList() }.workspaceTools)
-        fun sendTool(origin: ChiefDispatchOrigin, signal: CancelSignal = CancelSignal()) = tools(origin, signal).single { it.spec.name == AssistantTools.SEND_REQUEST }
-        private fun fromWire(value: JSONObject) = ChiefDispatchOrigin(value.getString("messageId"), value.getLong("at"),
-            value.getJSONArray("attachments").let { a -> (0 until a.length()).map { ChiefAttachment.fromJson(a.getJSONObject(it)) } },
+        fun sendTool(origin: DispatchOrigin, signal: CancelSignal = CancelSignal()) = tools(origin, signal).single { it.spec.name == AssistantTools.SEND_REQUEST }
+        private fun fromWire(value: JSONObject) = DispatchOrigin(value.getString("messageId"), value.getLong("at"),
+            value.getJSONArray("attachments").let { a -> (0 until a.length()).map { OriginAttachment.fromJson(a.getJSONObject(it)) } },
             value.getString("libraryId"), value.getString("conversationId"))
-        private fun binding(origin: ChiefDispatchOrigin): AssistantToolsBinding {
+        private fun binding(origin: DispatchOrigin): AssistantToolsBinding {
             require(origin.libraryId == desktopStore.libraryId.value && origin.conversationId == ASSISTANT_MAIN_CONVERSATION)
             val reference = AssistantMessageRef(origin.libraryId!!, origin.conversationId!!, origin.messageId)
             val ingress = AssistantIngress(workspace, object : AssistantIngressHost {
@@ -160,7 +160,7 @@ class PhoneAttachmentDispatchTest {
                     require(selected == workspace && actual == reference && libraryId.value == actual.libraryId)
                     val saved = requireNotNull(message(MessageId(actual.messageId))) { "Original missing on desktop" }
                     require(saved.role == "user" && saved.at == origin.at) { "Original is not the captured user message" }
-                    val files = saved.attachments.map { ChiefAttachment(it.id.value,it.filename,it.mediaType,it.content.value) }
+                    val files = saved.attachments.map { OriginAttachment(it.id.value,it.filename,it.mediaType,it.content.value) }
                     require(files == origin.attachments) { "Original manifest changed" }
                     for (file in saved.attachments) require(BlobHash.of(desktopStore.openOriginal(file.id).use { it.readBytes() }) == file.content)
                     originalReads.add(saved.content)

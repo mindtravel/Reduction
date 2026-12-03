@@ -10,8 +10,8 @@ import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION
-import com.mindtravel.reduction.runtime.api.workflow.ChiefAttachment
-import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.OriginAttachment
+import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef
 import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
 import com.mindtravel.reduction.data.storage.library.MessageId
@@ -212,7 +212,7 @@ class PhoneWorkspaceProtocolTest {
                 override fun <T> withAuthorizedMessage(selected:AssistantWorkspaceRef,ref:AssistantMessageRef,accept:(PersistedAssistantMessage)->T):T = personal.transaction {
                     require(selected==workspace&&ref==reference&&libraryId.value==ref.libraryId)
                     val message=requireNotNull(message(MessageId(ref.messageId)))
-                    val attachments=message.attachments.map { ChiefAttachment(it.id.value,it.filename,it.mediaType,it.content.value) }
+                    val attachments=message.attachments.map { OriginAttachment(it.id.value,it.filename,it.mediaType,it.content.value) }
                     require(message.role=="user"&&message.at==turn.origin.at&&attachments==turn.origin.attachments) { "Original identity changed" }
                     originalChecks++
                     accept(PersistedAssistantMessage(ref,AssistantMessageRole.USER,"library-owner",message.at,message.content,

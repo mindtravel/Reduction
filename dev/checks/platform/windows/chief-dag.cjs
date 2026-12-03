@@ -520,13 +520,13 @@ async function main() {
       const pending=initial[0];
       assert.equal(pending.acknowledged,0);
       assert.equal(pending.writes,0);
-      const lineId='chief-result-'+pending.id;
+      const lineId='workspace-result-'+pending.id, legacyLineId='chief-result-'+pending.id;
       async function verifyPending(){
         assert.deepEqual(deliveries.all(delegated),initial);
         const lines=await history();
         assert.equal(lines.find(m=>m.content===dispatchPrompt)?.id,pending.origin);
         assert(lines.some(m=>m.role==='user' && m.content==='while Chief is working'));
-        assert(!lines.some(m=>m.id===lineId || m.content.includes(alphaResult) || m.content==='Assistant can answer a new input'));
+        assert(!lines.some(m=>m.id===lineId || m.id===legacyLineId || m.content.includes(alphaResult) || m.content==='Assistant can answer a new input'));
       }
       await verifyPending();
       // Keep the same assistant turn active across the host's two-second redelivery interval.
@@ -548,8 +548,8 @@ async function main() {
           const replies=lines.filter(m=>m.role==='assistant' && m.content.includes(result));
           assert.equal(replies.length,1);
           assert(lines.indexOf(replies[0])>question && lines.indexOf(replies[0])<newer);
-          assert(replies[0].id.startsWith('chief-result-'));
-          if(result===alphaResult)assert.equal(replies[0].id,lineId);
+          assert((/^(?:chief|workspace)-result-/.test(replies[0].id)));
+          if(result===alphaResult)assert(replies[0].id===lineId || replies[0].id===legacyLineId);
         }
         assert.equal(dispatchRequests,1);
       }

@@ -15,7 +15,7 @@ import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
-import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptChiefNotification
+import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptWorkspaceNotification
 import com.mindtravel.reduction.plugin.standard.voice.ReplyStreamer
 import com.mindtravel.reduction.plugin.standard.voice.SpeechController
 import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
@@ -97,8 +97,8 @@ class PhoneNotificationReceiptTest {
         val chat=ChatController(settings,ChatSession(gateway),speech=speech,say={},emitter=events,scope=scope)
         val conversation=Conversation(settings,h.history,CardRepository(h.personal,File(root,"cards")),chat,events,{"2026-12-01"})
         val announcements=mutableListOf<Pair<String,String>>()
-        conversation.onChiefDelivery={id,text->announcements.add(id to text)}
-        h.realAcceptance=conversation::acceptChiefNotification
+        conversation.onWorkspaceDelivery={id,text->announcements.add(id to text)}
+        h.realAcceptance=conversation::acceptWorkspaceNotification
         val expected="已核对原件，结果可读。"
         h.event.put("assistantSummary",expected)
         try {
@@ -107,7 +107,7 @@ class PhoneNotificationReceiptTest {
             val receipts=h.acks.map { it.getJSONObject("receipt") }
             assertEquals(listOf(expected,expected),receipts.map { it.getString("displayed") })
             assertEquals(expected,h.readReceipt(h.event)!!.getString("displayed"))
-            assertEquals(listOf("chief-result-"+h.event.getString("id") to expected),announcements)
+            assertEquals(listOf("workspace-result-"+h.event.getString("id") to expected),announcements)
             assertEquals("Inbound raw result",h.event.getString("summary"))
         } finally { speech.dispose();scope.cancel() }
     }
@@ -186,11 +186,11 @@ class PhoneNotificationReceiptTest {
                 return history.recordClearedNotification(message.getString("id"),message.getString("originMessageId"),message.getLong("originAt"),
                     message.getString("targetSource"),message.getString("recipientSource"),message.getString("libraryId")) {emptyList()}
             }
-            val line="chief-result-"+message.getString("id")
+            val line="workspace-result-"+message.getString("id")
             val identity=HistoryRepository.DeliveryIdentity(message.getString("id"),message.getString("originMessageId"),message.getLong("originAt"),
                 message.getString("targetSource"),message.getString("recipientSource"),message.getString("libraryId"))
             val next=HistoryRepository.Snapshot(snapshot.entries+HistoryRepository.Entry(line,"assistant","Actual saved display",124),snapshot.clearedAt,
-                snapshot.chiefDeliveryReceipts+line,identity)
+                snapshot.workspaceDeliveryReceipts+line,identity)
             val saved=writer.save(next,false)==HistoryRepository.SaveResult.SAVED
             if(saved)snapshot=next
             return saved

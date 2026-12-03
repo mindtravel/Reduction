@@ -8,7 +8,7 @@ import java.io.File
 import java.util.UUID
 
 /** Unacknowledged questions from a phone conversation, partitioned by the selected SSH profile. */
-internal class PhoneChiefQuestions(private val folder:File) {
+internal class PhoneWorkspaceQuestions(private val folder:File) {
     private fun peer(credential: String) = File(folder,BlobHash.of(credential.toByteArray(Charsets.US_ASCII)).value)
 
     @Synchronized fun save(credential:String,project:String,scope:String,turn:String,prompt:String,subjectContext:String="") {

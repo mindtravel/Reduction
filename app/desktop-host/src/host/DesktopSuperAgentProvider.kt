@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.app.desktophost.host
 
 import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
-import com.mindtravel.reduction.runtime.api.workflow.ChiefDispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.api.workflow.TaskHarness
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAuthorization
 import java.io.File
@@ -15,7 +15,7 @@ internal fun desktopSuperAgentHarness(
 ): DesktopTaskHarness {
     val harness = SuperAgentHarness(questionFile, projects, activePhone, receiveAnswer, createRuntime)
     return object : DesktopTaskHarness, TaskHarness by harness {
-        override fun bindAssistant(origin: ChiefDispatchOrigin?, turn: String, access: AssistantWorkspaceAccess,
+        override fun bindAssistant(origin: DispatchOrigin?, turn: String, access: AssistantWorkspaceAccess,
                                    target: String, notify: Boolean, authority: WorkspaceAuthorization?) =
             harness.runtime.assistant(origin, turn, access, target, notify, authority)
     }

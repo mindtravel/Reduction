@@ -12,7 +12,7 @@ export function writeLayoutControl(root) {
   const sources = {
     'conversation/Conversation.kt': 'class Conversation { fun submit(text: String) = text.isNotBlank() }',
     'conversation/ChatController.kt': 'class ChatController { fun send(text: String) = text.trim() }',
-    'conversation/ChiefNotification.kt': 'fun Conversation.acceptChiefNotification(text: String) = submit(text)',
+    'conversation/WorkspaceNotification.kt': 'fun Conversation.acceptWorkspaceNotification(text: String) = submit(text)',
     'conversation/ChiefConfirmation.kt': 'fun confirmationInReply(text: String): String? = text.takeIf { it.isNotBlank() }',
     'reply/SpeechResponseSplitter.kt': 'class SpeechResponseSplitter { fun append(text: String) = text.trim() }',
     'reply/ReplyContent.kt': 'data class ReplyContent(val text: String)',

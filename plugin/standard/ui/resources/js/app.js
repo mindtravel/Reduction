@@ -371,13 +371,13 @@ ui.els.sendBtn.addEventListener('click', sendFromInput);
 
 document.addEventListener('click', (event) => {
   if (event.defaultPrevented || !(event.target instanceof Element)) return;
-  const link = event.target.closest('a[href^="#card="],a[href^="#chief-report="],a[href^="#task-original="]');
+  const link = event.target.closest('a[href^="#card="],a[href^="#workspace-report="],a[href^="#chief-report="],a[href^="#task-original="]');
   if (!link) return;
   event.preventDefault();
   const href = link.getAttribute('href');
   if (href.startsWith('#card=')) cards.openReference(href);
   else if (event.isTrusted) window.dispatchEvent(new CustomEvent(
-    href.startsWith('#chief-report=') ? 'open-chief-report' : 'open-task-original', {detail:href}));
+    href.startsWith('#workspace-report=') || href.startsWith('#chief-report=') ? 'open-chief-report' : 'open-task-original', {detail:href}));
 });
 
 textInput.addEventListener('input', () => {
