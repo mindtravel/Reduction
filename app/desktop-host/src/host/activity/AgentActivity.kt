@@ -58,7 +58,18 @@ object AgentActivity {
         val kinds = JSONArray()
         for ((kind, count) in counts) kinds.put(JSONObject().put("kind", kind).put("count", count))
         return JSONObject().put("total", live.size).put("kinds", kinds).put("runs", runs)
-            .put("workflows", JSONArray()).put("backlog", "").toString()
+            .put("workflows", JSONArray()).put("backlog", emptyBacklog()).toString()
+    }
+
+    /** The panel's backlog contract: every state present, none of them holding work. */
+    private fun emptyBacklog(): JSONObject {
+        val open = listOf("待执行", "执行中", "受阻", "待返工", "待验收")
+        val counts = JSONObject()
+        val members = JSONObject()
+        for (state in open + listOf("已验收", "已取消")) counts.put(state, 0)
+        for (state in open) members.put(state, JSONArray())
+        return JSONObject().put("counts", counts).put("open", members).put("attempts", 0)
+            .put("unclassifiedLegacyParents", JSONArray())
     }
 
     /** Full bodies are read only when a disclosure is opened. */

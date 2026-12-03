@@ -564,7 +564,9 @@ try {
     if (card) {
       // The page applies its panes once more when it has loaded; open the card after that,
       // so the list does not replace it again.
-      const open = () => cards.openLinkedCard(card, { activatePage: false });
+      // A link to a card is a request to see it; show the cards page even when the
+      // desktop opened on the conversation alone.
+      const open = () => cards.openLinkedCard(card, { activatePage: true });
       if (document.readyState === 'complete') setTimeout(open, 0);
       else window.addEventListener('load', () => setTimeout(open, 0), { once: true });
     }
