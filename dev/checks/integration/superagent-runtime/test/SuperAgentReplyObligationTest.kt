@@ -88,6 +88,7 @@ class SuperAgentReplyObligationTest {
             assertTrue("D10b must clear the obligation when orchestrator_reply runs",h.event("delivery.replied","D10b"))
             assertFalse("A recovered delivery must not send the visible failure",h.observed.any{it.optString("type")=="delivery.failed"})
             assertEquals("A recovered delivery needs one reminder",1,h.reminders.size)
+            assertEquals("The runtime sends exactly one reminder",1,h.observed.count{it.optString("type")=="delivery.retry"})
             val reminder=h.reminders.single()
             assertEquals(ticket.id,reminder.getString("ticket_id"))
             assertTrue("The reminder names the required tool",reminder.getString("text").contains("orchestrator_reply"))
@@ -211,8 +212,9 @@ private class ObligationFixture(private val root:File,private val workspaceId:St
                             if("reply-$id" !in results){call("reply-$id","reply_result",JSONObject().put("ticket_id",id));return}
                         }
                         "delivery_reminder" -> {
-                            reminders.add(value)
                             val id=value.getString("ticket_id")
+                            // A reminder spans the tool-call round and its follow-up round; count it once.
+                            if("reply-$id" !in results)reminders.add(value)
                             if(ignoreReminder){finish();return}
                             if("reply-$id" !in results){call("reply-$id","reply_result",JSONObject().put("ticket_id",id));return}
                         }

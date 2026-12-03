@@ -168,6 +168,21 @@ class SuperAgentOrchestrationToolsTest {
         h.trace("report", "OT01" to "Running", "OT04" to "Reported", proof = JSONObject().put("reported", asked)
             .put("relays", h.relays()).put("ticket", h.ticket(ticket.id).toJson()))
     }
+    /** A failed report may auto-retry once; the ready report of the replacement assignment must still reach the orchestrator. */
+    @Test fun anEarlierAutoRetryDoesNotSwallowTheReplacementAssignmentsReadyRelay() = fixture().use { h ->
+        val ticket = h.acceptHandoff("one")
+        val first = h.worker(ticket)
+        val failed = h.ok(first, "orchestrator_report", report("failed", "Worker hit a defect"))
+        assertEquals("internal_only", failed.getString("notification")); assertEquals(0, h.relays())
+        val replaced = h.ticket(ticket.id)
+        assertEquals("autoRetry", replaced.assignments.first { it.id == latestAssignment(ticket)!!.id }.endedReason)
+        val replacement = h.worker(replaced)
+        val ready = h.ok(replacement, "orchestrator_report", report("ready", "Result ready"))
+        assertEquals("orchestrator", ready.getString("notification")); assertEquals(1, h.relays())
+        assertEquals("completed", h.ticket(ticket.id).ended?.outcome)
+        h.trace("autoRetry", "OT01" to "Running", "OT04" to "Reported", proof = JSONObject().put("ready", ready)
+            .put("relays", h.relays()).put("ticket", h.ticket(ticket.id).toJson()))
+    }
     @Test fun rejectedReportRollsBackTheActualPrClaimAndReportTogether() = fixture().use { h ->
         val ticket = h.accept("one"); val worker = h.worker(ticket)
         val before = h.ticket(ticket.id).toJson().toString()
@@ -405,10 +420,15 @@ class SuperAgentOrchestrationToolsTest {
         fun ticket(id: String) = command { runtime.store.tickets.get(id)!! }
         fun disposition(id: String) = command { runtime.store.triggers.disposition(id)!! }
         fun relays() = command { runtime.store.readSql { it.query("SELECT COUNT(*) FROM effect WHERE kind='relay'").single().long(0).toInt() } }
-        fun trigger(id: String, thread: String = id, explicit: Boolean = true) {
+        fun trigger(id: String, thread: String = id, explicit: Boolean = true, meta: Map<String, String> = emptyMap()) {
             runtime.receive(Trigger(id, "assistant", listOf(ThreadRef("assistant", thread)), ActorRef("assistant", "person"), true,
-                "2026-12-01T00:00:00.000Z", "Original " + id, emptyMap(), addressed = if (explicit) "direct" else null,
+                "2026-12-01T00:00:00.000Z", "Original " + id, meta, addressed = if (explicit) "direct" else null,
                 channel = ChannelRef("assistant", thread, mapOf("message" to id)))).get(5, TimeUnit.SECONDS)
+        }
+        fun acceptHandoff(id: String): Ticket {
+            trigger(id, meta = mapOf("workspaceId" to "workspace", "workspaceBinding" to "binding")); evaluate()
+            val result = ok(main, "orchestrator_route", JSONObject().put("decisions", JSONArray().put(acceptItem(id)))).getJSONArray("results").getJSONObject(0)
+            return ticket(result.getJSONObject("ticket").getString("ticket_id"))
         }
         fun evaluate() = command { runtime.engine.evaluateDue() }
         fun acceptItem(id: String) = JSONObject().put("kind", "accept").put("trigger_id", id).put("title", "Work " + id).put("worktree_name", "work-" + id).put("acknowledgement", "Accepted")

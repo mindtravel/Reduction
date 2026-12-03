@@ -205,8 +205,11 @@ class OrchestrationTools(
                 if (facts != null) services.claimPull(bound, ticketId, facts)?.let { error(it) }
                 val report = WorkerReport(args.getString("state"), args.getString("summary"), optional(args, "human_action"), args.has("human_action"),
                     optional(args, "question_for_trigger_id")?.takeIf(String::isNotEmpty), optional(args, "reply_to_trigger_id")?.takeIf(String::isNotEmpty))
+                val reported = runtime.store.tickets.get(ticketId)?.let(::runningAssignment)?.id
                 val updated = runtime.engine.report(ticketId, report)
-                val retried = updated.assignments.any { it.endedReason == "autoRetry" }
+                // Only this report's own retry suppresses the relay. Earlier retries must not
+                // swallow the relay of a later ready report on the same ticket.
+                val retried = updated.assignments.any { it.id == reported && it.endedReason == "autoRetry" }
                 val relay = if (retried) null else reportRelay(updated, report)
                 if (relay != null) runtime.relay(relay)
                 val receipt=JSONObject().put("reported", true).put("notification", if (relay == null) "internal_only" else "orchestrator")
