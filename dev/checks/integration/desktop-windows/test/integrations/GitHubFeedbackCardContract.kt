@@ -62,7 +62,7 @@ internal fun verifyGitHubFeedbackCards(temp: File) {
             .body(JSONArray().put(row).toString().toResponseBody()).build()
     }.build()
     catalog.register(PublicRepositoryTool(CancelSignal(), http), "github") { githubEnabled }
-    val edit = CardTool(cards, CardFiles(DesktopRuntime.company, cards, File(folder, "exports")), settings, libraryRoot = root)
+    val edit = CardTool(cards, CardFiles(DesktopRuntime.company, cards, File(folder, "exports")), settings, prompts = com.mindtravel.reduction.plugin.skill.PromptPack, libraryRoot = root)
     val delivered = mutableListOf<String>()
     edit.managed(policy).register(catalog, { edit }, { "fixture" }, { id, _ -> delivered += id }, { _, _ -> })
     fun refresh(ref: String) = catalog.invokeWithOutcome("card", JSONObject().put("card", ref)

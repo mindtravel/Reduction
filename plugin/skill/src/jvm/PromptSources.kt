@@ -3,10 +3,13 @@ package com.mindtravel.reduction.plugin.skill
 import com.mindtravel.reduction.runtime.permissions.readWorkflowFile
 
 import com.mindtravel.reduction.runtime.api.materials.BlobHash
+import com.mindtravel.reduction.runtime.api.prompt.PromptCardSources
+import com.mindtravel.reduction.runtime.api.prompt.PromptKind
+import com.mindtravel.reduction.runtime.api.prompt.PromptResource
 import java.io.File
 
 /** Existing user files and editable cards are inputs to the same resource resolver. */
-object PromptSources {
+object PromptSources : PromptCardSources {
     // Installed config files and synced cards can both contain a verbatim copy of a previous default.
     private val retiredDefaults = mapOf(
         "workflow/assistant" to "4b7d8eae7d52a9bb00c3ca81006b006890fa2276b648feb25e11835f22836b6f",
@@ -17,7 +20,7 @@ object PromptSources {
         "workflow/question-wording" to "ce43e3ed0c421055e4daec585392a91cdfb055c19728268f4326a605c9c6d1e7"
     )
 
-    fun isRetiredDefault(resource: PromptResource, text: String): Boolean {
+    override fun isRetiredDefault(resource: PromptResource, text: String): Boolean {
         val digest = retiredDefaults[resource.id] ?: return false
         val normalized = text.replace("\r\n", "\n").replace('\r', '\n').trim()
         return BlobHash.of(normalized.toByteArray(Charsets.UTF_8)).value == digest
@@ -45,7 +48,7 @@ object PromptSources {
         install()
     }
 
-    fun bindCards(reader: (PromptResource)->String?) {
+    override fun bindCards(reader: (PromptResource)->String?) {
         cardText = reader
         install()
     }

@@ -187,7 +187,7 @@ class ConversationSubmissionDiagnosticsTest {
             }
         }
         val controller = ChatController(settings, engine, speech = speech, say = {}, emitter = emitter, scope = scope)
-        val conversation = Conversation(settings, history, CardRepository(store, File(root, "card-cache")), controller, emitter, { "2026-11-28" })
+        val conversation = Conversation(settings, history, CardRepository(store, File(root, "card-cache")), com.mindtravel.reduction.plugin.skill.PromptPack, controller, emitter, { "2026-11-28" })
         return Fixture(root, store, log, history, conversation, calls, replies)
     }
 }

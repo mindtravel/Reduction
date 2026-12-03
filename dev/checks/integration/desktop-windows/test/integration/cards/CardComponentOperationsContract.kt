@@ -451,7 +451,7 @@ object CardComponentOperationsContract {
         private val sources=CardSources(File(root,"mounts").apply { writeText(JSONObject().put("Allowed",root.path).toString()) })
         private val policy=WorkspaceCardPolicy(DesktopRuntime.company, "personal",root,{settings},sources,emptyList()) { grant }
         val catalog=WorkspaceTools({grant}) {}
-        private val tool=CardTool(cards,CardFiles(DesktopRuntime.company, cards,File(root,"exports")),settings,sources=sources,libraryRoot=root)
+        private val tool=CardTool(cards,CardFiles(DesktopRuntime.company, cards,File(root,"exports")),settings,sources=sources,prompts=com.mindtravel.reduction.plugin.skill.PromptPack,libraryRoot=root)
         private val registry:ToolRegistry
         init {
             reset("<p>public</p><a href='https://example.test'>link</a>")

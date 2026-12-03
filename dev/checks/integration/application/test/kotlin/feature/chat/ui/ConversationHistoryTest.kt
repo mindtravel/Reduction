@@ -1776,6 +1776,6 @@ class ConversationHistoryTest {
             onWorkspaceQuestion = { _, _, _, _, _, _ -> error("Unexpected question") },
             speech = speech, say = {}, emitter = emitter, scope = scope)
         return Conversation(settings, history, CardRepository(testLibrary(dir), File(dir, ".cards-render")),
-            chat, emitter, { "2026-11-24" }, summarizeDelivery = summarize?.let { handler -> { request, reply, _ -> handler(request,reply) } }, taskAnswerAuthorization = answerAuthorization)
+            com.mindtravel.reduction.plugin.skill.PromptPack, chat, emitter, { "2026-11-24" }, summarizeDelivery = summarize?.let { handler -> { request, reply, _ -> handler(request,reply) } }, taskAnswerAuthorization = answerAuthorization)
     }
 }

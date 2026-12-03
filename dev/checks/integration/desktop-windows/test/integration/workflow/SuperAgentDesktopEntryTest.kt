@@ -1328,7 +1328,7 @@ class SuperAgentDesktopEntryTest {
                             cardsThroughWorkspace = personalCardTask)
                     }
                 }, nativeWorkspaces = true, speech = speech, say = {}, emitter = events, scope = scope)
-            conversation = Conversation(settingsGateway, history, cards, chat, events, { "2026-12-01" })
+            conversation = Conversation(settingsGateway, history, cards, com.mindtravel.reduction.plugin.skill.PromptPack, chat, events, { "2026-12-01" })
             conversation.onWorkspaceDeliveryReady = { owner.wake() }
             if(spokenSummary) conversation.onWorkspaceDelivery = { id,text -> speech.autoReadIfIdle(id,text,conversation.diagnosticContextForMessage(id)) }
             owner.refresh()

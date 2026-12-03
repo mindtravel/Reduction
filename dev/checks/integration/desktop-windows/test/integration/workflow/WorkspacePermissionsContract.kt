@@ -128,7 +128,7 @@ private fun verifyCardWriteRoleBoundary(temp: File) {
     val grant = WorkspaceGrant(personal = true, card = setOf("read", "edit", "deliver", "export"), usePersonalCards = true)
     val policy = WorkspaceCardPolicy(DesktopRuntime.company, "research", root, { settings }, CardSources(File(root, "mounts")), emptyList()) { grant }
     val catalog = WorkspaceTools({ grant }) {}
-    val card = CardTool(cards, CardFiles(DesktopRuntime.company, cards, File(root, "exports")), settings, libraryRoot = root)
+    val card = CardTool(cards, CardFiles(DesktopRuntime.company, cards, File(root, "exports")), settings, prompts = com.mindtravel.reduction.plugin.skill.PromptPack, libraryRoot = root)
     val managed = card.managed(policy)
     managed.register(catalog, { card }, { "role-boundary" }, { _, _ -> }, { _, _ -> })
     val registry = ToolRegistry(catalog.tools)

@@ -169,6 +169,7 @@ class ChatController(
         readNamedCard: (String) -> String? = { null },
         mayReadCard: (String) -> Boolean = { false },
         cardReadTools: List<ChatTool> = emptyList(),
+        consultPrompt: () -> String = { "" },
         prepare: (List<ToolSpec>, () -> Unit) -> PreparedChat,
         onAccepted: (ContextBudget.Snapshot?) -> Unit,
         onStarted: () -> Unit,
@@ -247,7 +248,7 @@ class ChatController(
                     historyKey=key
                     briefing.remove("scope")
                     val history=synchronized(workspaceHistory) { workspaceHistory[key].orEmpty() }
-                    val system=com.mindtravel.reduction.plugin.skill.PromptPack.resource("workflow/consult").body
+                    val system=consultPrompt()
                     val messages = InlineImageBudget.messages(listOf(ChatMessage(Role.SYSTEM,system))+history+
                         ChatMessage(Role.USER,briefing.put("question",question).apply {
                             attachmentManifest?.let { put("attachmentManifest", it.value) }

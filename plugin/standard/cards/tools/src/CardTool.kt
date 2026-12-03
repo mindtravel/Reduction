@@ -29,24 +29,25 @@ import com.mindtravel.reduction.plugin.standard.cards.format.CardComponents
 import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.api.prompt.PromptCatalog
 import com.mindtravel.reduction.runtime.api.card.cardOperation
 import com.mindtravel.reduction.runtime.api.card.CardAction.*
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-class CardTool(val cards: CardRepository, private val files: CardFileAccess, private val settings: WorkspaceDirectoryGrants, private val sources: CardSources? = null, private val libraryRoot:File?=null) : ChatTool {
+class CardTool(val cards: CardRepository, private val files: CardFileAccess, private val settings: WorkspaceDirectoryGrants, private val sources: CardSources? = null, val prompts: PromptCatalog, private val libraryRoot:File?=null) : ChatTool {
 
     private val libraryEditing=libraryRoot!=null
     private val storage = files.tool(settings)
     private val blocks = CardBlocksTool(cards)
     private var images = emptyList<ChatImage>()
     override fun pictures() = images.also { images = emptyList() }
-    override val spec: ToolSpec get() = if (libraryEditing) workspaceDeclaration() else baseSpec
+    override val spec: ToolSpec get() = if (libraryEditing) workspaceDeclaration(prompts) else baseSpec
 
     companion object {
-        fun workspaceDeclaration(): ToolSpec = baseSpec.copy(
-            description = listOf(baseSpec.description, com.mindtravel.reduction.plugin.skill.PromptPack.resource("workflow/personal-card").body)
+        fun workspaceDeclaration(prompts: PromptCatalog): ToolSpec = baseSpec.copy(
+            description = listOf(baseSpec.description, prompts.resource("workflow/personal-card").body)
                 .filter(String::isNotBlank).joinToString("\n")
         )
 

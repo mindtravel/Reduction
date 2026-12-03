@@ -159,7 +159,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
     init { toolPlugins.bindLibrary(librarySettings) }
     private val cards = CardRepository(personalStore, File(data, ".cards-render"))
     private val cardVersions = CardVersionStore(data,personalStore)
-    init { com.mindtravel.reduction.plugin.standard.cards.WorkflowPromptCards.bind(cards) }
+    init { com.mindtravel.reduction.plugin.standard.cards.WorkflowPromptCards.bind(cards, com.mindtravel.reduction.plugin.skill.PromptSources) }
     /** The author's private log on this machine: exchanges, audio and app actions, by exchange id. */
     private val personalLog = PersonalLog(File(data, "personal-log"))
     /** To-dos, kept as the phone keeps them; a computer has no alarms, so the review card is the reminder. */
@@ -424,6 +424,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         settingsRepository = settings,
         history = historyRepository,
         cards = cards,
+        prompts = com.mindtravel.reduction.plugin.skill.PromptPack,
         chat = chat,
         emitter = page,
         today = { LocalDate.now().toString() },

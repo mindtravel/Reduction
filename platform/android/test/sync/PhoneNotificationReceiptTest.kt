@@ -95,7 +95,7 @@ class PhoneNotificationReceiptTest {
             override fun stream(request:ChatRequest,onEvent:(ChatStreamEvent)->Unit)=error("Mirror and precomputed summary need no model")
         }
         val chat=ChatController(settings,ChatSession(gateway),speech=speech,say={},emitter=events,scope=scope)
-        val conversation=Conversation(settings,h.history,CardRepository(h.personal,File(root,"cards")),chat,events,{"2026-12-01"})
+        val conversation=Conversation(settings,h.history,CardRepository(h.personal,File(root,"cards")),com.mindtravel.reduction.plugin.skill.PromptPack,chat,events,{"2026-12-01"})
         val announcements=mutableListOf<Pair<String,String>>()
         conversation.onWorkspaceDelivery={id,text->announcements.add(id to text)}
         h.realAcceptance=conversation::acceptWorkspaceNotification

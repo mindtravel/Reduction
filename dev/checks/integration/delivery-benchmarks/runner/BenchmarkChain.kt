@@ -134,7 +134,7 @@ internal class BenchmarkChain(
             },
             nativeWorkspaces = true, speech = speech, say = {}, emitter = events, scope = scope,
         )
-        conversation = Conversation(settingsGateway, history, cards, chat, events, { java.time.LocalDate.now().toString() })
+        conversation = Conversation(settingsGateway, history, cards, com.mindtravel.reduction.plugin.skill.PromptPack, chat, events, { java.time.LocalDate.now().toString() })
         conversation.onWorkspaceDeliveryReady = { if (!closed.get()) owner.wake() }
         conversation.onWorkspaceDelivery = { _, text -> deliveries.add(Delivery(System.nanoTime(), text)); answered.incrementAndGet() }
         owner.refresh()
