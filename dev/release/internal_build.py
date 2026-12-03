@@ -31,7 +31,8 @@ QUICK_UI_STAGES_V1 = ("web-contracts", "themed-controls", "phone-connection", "m
 QUICK_UI_STAGES_V2 = (*QUICK_UI_STAGES_V1, "chat-composer")
 QUICK_UI_STAGES = ("preview", "web-contracts", "themed-controls", "phone-connection", "chat-composer",
                    "question-inbox", "shared-model-settings", "mika-settings", "design", "accessibility", "pet-reply")
-QUICK_UI_STAGE_SCHEMAS = {1: QUICK_UI_STAGES_V1, 2: QUICK_UI_STAGES_V2, 3: QUICK_UI_STAGES}
+QUICK_UI_STAGES_V4 = (*QUICK_UI_STAGES, "card-directory")
+QUICK_UI_STAGE_SCHEMAS = {1: QUICK_UI_STAGES_V1, 2: QUICK_UI_STAGES_V2, 3: QUICK_UI_STAGES, 4: QUICK_UI_STAGES_V4}
 
 
 def trusted_branch(repo):
