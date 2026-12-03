@@ -84,7 +84,7 @@ class RoutingChatGateway(gateways: Map<String, ChatGateway>) : ModelSessionGatew
             sendToCodex: ModelTransport? = null,
             streamDot: ModelStreamingTransport? = null,
             sendToDot: ModelTransport? = null,
-        ) = installed(PluginHost.of(RoutingChatGateway::class.java.classLoader).all(ModelPlugin::class.java),
+        ) = installed(PluginHost.shared().all(ModelPlugin::class.java),
             ModelTransports(sendToCodex, streamDot, sendToDot), http)
     }
 }
