@@ -425,11 +425,11 @@ def verified_build(jar, library=None, source_root=None):
     hashes = dict(reversed(line.split("  ", 1)) for line in manifest.decode("utf-8").splitlines())
     resource_prefixes = {
         "dev/release/config/": ("application.jar", "release/"),
-        "plugin/core/src/jvmMain/resources/workflow/": ("core-jvm.jar", "workflow/"),
-        "plugin/skill/resources/workflow/": ("core-jvm.jar", "workflow/"),
+        "plugin/core/src/jvmMain/resources/workflow/": ("core.jar", "workflow/"),
+        "plugin/skill/resources/workflow/": ("core.jar", "workflow/"),
         "runtime/permissions/resources/workflow/": ("permissions.jar", "workflow/"),
-        "plugin/prompt/workflow/": ("core-jvm.jar", "workflow/prompts/"),
-        "plugin/skill/alphaxiv-research/": ("core-jvm.jar", "workflow/skills/alphaxiv-research/"),
+        "plugin/prompt/workflow/": ("core.jar", "workflow/prompts/"),
+        "plugin/skill/alphaxiv-research/": ("core.jar", "workflow/skills/alphaxiv-research/"),
     }
     layout = recorded_layout(hashes)
     release_owners = {
@@ -474,7 +474,7 @@ def verified_build(jar, library=None, source_root=None):
             resource = "workflow/prompts/" + name + ".txt"
             if resource in resources:
                 raise ValueError(f"More than one configuration input maps to {resource}")
-            resources[resource] = ("core-jvm.jar", hashes[source], source)
+            resources[resource] = ("core.jar", hashes[source], source)
 
     if resources:
         if library is None:

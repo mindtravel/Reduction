@@ -355,14 +355,14 @@ class WindowsResourceOwnershipContract(unittest.TestCase):
             if layout == "permissions":
                 workflow = "runtime/permissions/resources/workflow/"
             sources[workflow + "tools.json"] = b"tools of this build"
-            resources["workflow/tools.json"] = ("permissions.jar" if layout == "permissions" else "core-jvm.jar", workflow + "tools.json")
+            resources["workflow/tools.json"] = ("permissions.jar" if layout == "permissions" else "core.jar", workflow + "tools.json")
             skill = "plugin/skill/alphaxiv-research/SKILL.md"
             sources[skill] = b"research skill of this build"
-            resources["workflow/skills/alphaxiv-research/SKILL.md"] = ("core-jvm.jar", skill)
+            resources["workflow/skills/alphaxiv-research/SKILL.md"] = ("core.jar", skill)
             prompt = ("plugin/standard/chat/resources/prompts/workflow/assistant.txt" if standard
                       else "plugin/prompt/workflow/assistant.txt")
             sources[prompt] = b"assistant prompt of this build"
-            resources["workflow/prompts/assistant.txt"] = ("core-jvm.jar", prompt)
+            resources["workflow/prompts/assistant.txt"] = ("core.jar", prompt)
             if standard:
                 sources["plugin/skill/prompt-pack.json"] = json.dumps({
                     "schemaVersion": 1, "workflowPrompts": [{"name": "assistant", "source": prompt}]
