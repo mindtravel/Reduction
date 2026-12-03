@@ -687,18 +687,7 @@ class DesktopSuperAgentWorkspaceHostTest {
             assertTrue(quoted.text,quoted.succeeded)
             assertTrue(quoted.text.contains("sleep"))
             val worker=h.host().modelHost(runtime).tools(h.worker(runtime),CancelSignal())
-            val business = setOf("shell", "read", "card")
-            val mainSpecs = tools.declarations().filter { it.name in business }.associate { it.name to it.toJson().toString() }
-            val workerSpecs = worker.declarations().filter { it.name in business }.associate { it.name to it.toJson().toString() }
-            assertEquals(business, mainSpecs.keys)
-            assertEquals(mainSpecs - "card", workerSpecs - "card")
-            // The orchestrator's grant is read-only, so its card declaration is the read-only part of the worker's (harness-loop-contract.md, WP01).
-            fun cardFields(specs: List<ToolSpec>) = specs.single { it.name == "card" }.parameters.single { it.name == "do" }.fields.map { it.name }.toSet()
-            val mainCard = cardFields(tools.declarations()); val workerCard = cardFields(worker.declarations())
-            assertTrue(workerCard.containsAll(mainCard))
-            assertTrue(mainCard.containsAll(setOf("source", "page", "render")))
-            assertTrue(mainCard.intersect(setOf("create", "replace", "private", "components")).isEmpty())
-            assertTrue(workerCard.containsAll(setOf("create", "replace")))
+            assertRoleToolDeclarations(tools.declarations(), worker.declarations())
         }
     }
     @Test fun roleModelValidationIsPureAndNeverBorrowsAnotherRolesCredentials() {
