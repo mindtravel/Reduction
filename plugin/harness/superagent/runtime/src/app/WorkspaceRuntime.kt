@@ -82,6 +82,8 @@ class WorkspaceRuntime private constructor(
     private val closing=AtomicBoolean()
     private val stopped=AtomicReference<CompletableFuture<Unit>?>()
     private val disposers=mutableListOf<AutoCloseable>()
+    /** Installed by RuntimeServices so startup can sync Source policy through the single Settings service. */
+    private val installedSettings=AtomicReference<RuntimeSettings?>()
     private var quiet=0
     private data class ReplyObligation(val ticketId:String,var relayId:String,var attempts:Int=0,var notified:Boolean=false)
     private val replyObligations=linkedMapOf<String,ReplyObligation>()
@@ -201,6 +203,10 @@ class WorkspaceRuntime private constructor(
                 sessions.ensure(SessionInfo(masterId,lease.directory.path,"dsh-superagent orchestrator",SessionRole.orchestrator))
             }
         }.thenCompose{it}.thenComposeAsync({
+            val settings=installedSettings.get()
+            if(!closing.get()&&host.configured()&&settings!=null) syncSourcePolicies(settings)
+            else CompletableFuture.completedFuture(Unit)
+        },control).thenComposeAsync({
             if(!closing.get()&&host.configured()) {
                 executor.resume()
                 if(sessions.needsResume(masterId))sessions.resume(masterId) else CompletableFuture.completedFuture(Unit)
@@ -221,6 +227,25 @@ class WorkspaceRuntime private constructor(
         }
     }
     fun paused()=!host.configured()||store.settings().paused
+    internal fun attachSettings(settings:RuntimeSettings) { installedSettings.set(settings) }
+    /** Pinned app/runtime.ts:208-217 syncs every syncable Source after session ensure and before executor.resume/passes.start. */
+    private fun syncSourcePolicies(settings:RuntimeSettings):CompletableFuture<Unit> {
+        // sync() records its own failure in health; startup proceeds even when one Source cannot be read.
+        val ids=try{settings.syncable()}catch(failure:Throwable){host.observe("policy.sync_failed",
+            JSONObject().put("message",failure.message.orEmpty()));emptyList()}
+        var chain=CompletableFuture.completedFuture(Unit)
+        for(id in ids) chain=chain.thenCompose{
+            if(closing.get()) CompletableFuture.completedFuture(Unit) else
+                settings.sync(id,SettingsInvocation(lifetime){lifetime.ensureActive()}).handle { _,failure->
+                    if(failure!=null) host.observe("policy.sync_failed",JSONObject().put("source",id)
+                        .put("message",unwrap(failure).message.orEmpty()))
+                    Unit
+                }
+        }
+        return chain
+    }
+    private fun unwrap(error:Throwable):Throwable =
+        if((error is CompletionException||error is ExecutionException)&&error.cause!=null)unwrap(error.cause!!) else error
     private fun checkUsable() {
         check(!closing.get()) { "Orchestrator is stopping" };lease.requireHeld();host.checkWorkspace(config.workspace)
     }

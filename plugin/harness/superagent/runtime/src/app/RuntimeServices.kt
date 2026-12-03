@@ -54,7 +54,7 @@ class RuntimeServices(private val runtime: WorkspaceRuntime, private val host: R
                       maxPromptChars: () -> Int = { 100_000 }) {
     val prompts = RuntimePrompts(runtime.store, maxPromptChars,
         { if (host.configured()) host.environment(null) else null }, { runtime.sources.enabled("feishu") })
-    val settings = RuntimeSettings(runtime, host)
+    val settings = RuntimeSettings(runtime, host).also(runtime::attachSettings)
     private val pages = RuntimeTextCache(4_000_000)
     val resources = RuntimeResources(object : RuntimeResourceHost {
         override val store get() = runtime.store
