@@ -61,7 +61,7 @@ import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptWorkspac
 import com.mindtravel.reduction.app.desktophost.host.activity.AgentActivity
 import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
-import com.mindtravel.reduction.plugin.standard.voice.Cue
+import com.mindtravel.reduction.runtime.api.audio.Cue
 import com.mindtravel.reduction.plugin.standard.voice.EndWords
 import com.mindtravel.reduction.plugin.standard.voice.ReplyStreamer
 import com.mindtravel.reduction.plugin.standard.voice.SpeechController

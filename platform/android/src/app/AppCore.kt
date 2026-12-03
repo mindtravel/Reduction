@@ -35,7 +35,7 @@ import com.mindtravel.reduction.platform.android.pc.ui.PcController
 import com.mindtravel.reduction.platform.android.settings.data.SettingsRepository
 import com.mindtravel.reduction.platform.android.update.ui.UpdateController
 import com.mindtravel.reduction.platform.android.voice.AckCue
-import com.mindtravel.reduction.plugin.standard.voice.Cue
+import com.mindtravel.reduction.runtime.api.audio.Cue
 import com.mindtravel.reduction.platform.android.voice.PushToTalkSession
 import com.mindtravel.reduction.platform.android.voice.RecordingController
 import com.mindtravel.reduction.plugin.standard.voice.ReplyStreamer

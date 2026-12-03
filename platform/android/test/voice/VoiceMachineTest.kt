@@ -2,7 +2,7 @@ package com.mindtravel.reduction.platform.android.voice
 
 import com.mindtravel.reduction.platform.android.voice.VoiceMachine
 import com.mindtravel.reduction.platform.android.voice.VoiceState
-import com.mindtravel.reduction.plugin.standard.voice.Cue
+import com.mindtravel.reduction.runtime.api.audio.Cue
 
 import com.mindtravel.reduction.platform.android.voice.VoiceMachine.Effect
 import com.mindtravel.reduction.platform.android.voice.VoiceMachine.Event
