@@ -29,10 +29,16 @@ fun main() {
     require(DeepSeekHttp.DEFAULT_BASE_URL == "https://api.deepseek.com") { "The live benchmark only talks to the official DeepSeek endpoint" }
     val key = DeepSeekCredential.fromEnvironment()
     val runId = utcStamp() + "-" + gitShortSha(projectRoot)
-    var failures = 0
-    for (case in cases) {
-        if (!runCase(case, projectRoot, runsRoot, runId, timeoutMinutes, key)) failures++
+    // Cases share nothing but the model endpoint: each gets its own profile, workspace and run directory.
+    val pool = java.util.concurrent.Executors.newFixedThreadPool(cases.size.coerceAtLeast(1))
+    val results = cases.map { case ->
+        pool.submit<Boolean> {
+            try { runCase(case, projectRoot, runsRoot, runId, timeoutMinutes, key) }
+            catch (failure: Throwable) { println("[${case.id}] failed: $failure"); false }
+        }
     }
+    val failures = results.count { !it.get() }
+    pool.shutdown()
     if (failures > 0) exitProcess(1)
 }
 
@@ -57,7 +63,7 @@ private fun runCase(
         run.request(JSONObject()
             .put("case", case.id).put("tier", case.tier)
             .put("entry", if (attachment == null) "desktop.chat.submitText" else "desktop.chat.submitWithPictures")
-            .put("text", if (attachment == null) case.request else "")
+            .put("text", case.request ?: "")
             .put("attachment", attachment?.let { file ->
                 JSONObject().put("name", file.name).put("bytes", file.length())
                     .put("sha256", case.attachment!!.sha256).put("mediaType", "text/markdown")
@@ -70,7 +76,7 @@ private fun runCase(
         val delivery = DeliveryRun(chain, run, TimeUnit.MINUTES.toMillis(timeoutMinutes))
         delivery.startedNs = System.nanoTime()
         val submitted = if (attachment == null) chain.submitText(requireNotNull(case.request))
-        else chain.submitAttachment(attachment.name, "text/markdown", attachment.readText())
+        else chain.submitAttachment(case.request.orEmpty(), attachment.name, "text/markdown", attachment.readText())
         check(submitted) { "The desktop conversation refused the message" }
         run.trace(JSONObject().put("source", "conversation").put("elapsedMs", 0).put("note", "user message submitted"))
 
@@ -151,12 +157,13 @@ private fun verdict(
     val ticket = last?.let { "${it.state}（项目 ${it.project}${if (it.endedReason.isNotBlank()) "，结束原因 ${it.endedReason}" else ""}）" }
         ?: "没有工单"
     val stop = if (delivered) "无；工单结束且交付落回原对话。"
-    else firstDeviation(last, chain.errorsSeen())
+    else delivery.declinedText?.let { "主管未受理，且已在对话中给出可见答复：" + plainText(it).take(200) }
+        ?: firstDeviation(last, chain.errorsSeen())
     val text = buildString {
         appendLine("# ${case.id} — 交付：${if (delivered) "是" else "否"}")
         appendLine()
-        appendLine("- 入口：桌面对话（${if (case.attachment == null) "用户消息" else "仅附件，无提示词"}）")
-        appendLine("- 请求：${case.request?.replace("\n", " ") ?: "附件 ${case.attachment?.localPath?.substringAfterLast('/')}"}")
+        appendLine("- 入口：桌面对话（${when { case.attachment == null -> "用户消息"; case.request.isNullOrBlank() -> "仅附件，无提示词"; else -> "用户消息 + 附件" }}）")
+        appendLine("- 请求：${listOfNotNull(case.request?.replace("\n", " "), case.attachment?.localPath?.substringAfterLast('/')?.let { "附件 $it" }).joinToString("；")}")
         appendLine("- 模型：$MODEL @ ${DeepSeekHttp.DEFAULT_BASE_URL}（assistant / orchestrator / worker 同一档）")
         appendLine("- 开始：$startedWall；结束：$endedWall")
         appendLine("- 耗时：总 ${format(wallMillis)}" + (toDelivery?.let { "（提交→交付 ${format(it)}）" } ?: ""))

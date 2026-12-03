@@ -20,7 +20,7 @@ import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
 import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
 import com.mindtravel.reduction.runtime.api.CancelSignal
-import com.mindtravel.reduction.runtime.api.audio.SilentSpeechEngine
+import com.mindtravel.reduction.runtime.api.audio.SpeechController
 import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import com.mindtravel.reduction.runtime.api.settings.ModelApi
@@ -122,7 +122,7 @@ internal class BenchmarkChain(
             "Work inside this workspace. Read what you need, run the tools you need, and leave the requested deliverable here.")
         openOwner()
         val settingsGateway = object : SettingsGateway { override fun load() = settings }
-        val speech = SilentSpeechEngine()
+        val speech = SilentSpeech()
         val chat = ChatController(
             settingsGateway,
             ChatSession(gateway),
@@ -163,8 +163,8 @@ internal class BenchmarkChain(
     fun submitText(text: String): Boolean = conversation.submit(text)
 
     /** A file the user attaches with no words of their own, as the chat composer sends it. */
-    fun submitAttachment(name: String, mime: String, text: String): Boolean =
-        conversation.submitWithPictures("", JSONArray().put(JSONObject().put("name", name).put("mediaType", mime).put("text", text)).toString())
+    fun submitAttachment(request: String, name: String, mime: String, text: String): Boolean =
+        conversation.submitWithPictures(request, JSONArray().put(JSONObject().put("name", name).put("mediaType", mime).put("text", text)).toString())
 
     /** A result or acknowledgement as it reached the user's conversation, with when it arrived. */
     internal data class Delivery(val atNs: Long, val text: String)
@@ -211,4 +211,14 @@ internal class BenchmarkChain(
     companion object {
         fun millis(since: Long): Long = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - since)
     }
+}
+
+/** No device and no synthesis: an utterance ends when it is closed, exactly as with speech turned off. */
+private class SilentSpeech : SpeechController {
+    private val endings = java.util.concurrent.ConcurrentHashMap<String, () -> Unit>()
+    override fun open(id: String, diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?, onEnd: () -> Unit) { endings[id] = onEnd }
+    override fun push(id: String, text: String) = Unit
+    override fun restart(id: String) = Unit
+    override fun close(id: String) { endings.remove(id)?.invoke() }
+    override fun stop(notify: Boolean) { endings.clear() }
 }

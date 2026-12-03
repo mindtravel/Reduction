@@ -29,6 +29,8 @@ internal class DeliveryRun(
 
     /** When the ticket first reached an end state. A result posted afterwards is the delivery. */
     var terminalAtNs: Long? = null
+    /** A visible decline is a result too: the run is over even though no ticket exists. */
+    var declinedText: String? = null
 
     /**
      * Polls the real host. The run is delivered when the ticket has ended and something reached the
@@ -60,6 +62,11 @@ internal class DeliveryRun(
                 lastDeliveryCount = count
                 run.trace(JSONObject().put("source", "conversation").put("elapsedMs", elapsedMs())
                     .put("deliveries", count).put("note", "message reached the desktop conversation"))
+            }
+            chain.deliveriesSoFar().firstOrNull { it.text.startsWith("未受理") }?.let { refused ->
+                declinedText = refused.text
+                finishedAt = System.nanoTime()
+                return false
             }
             val sinceTerminal = terminalAtNs?.let { chain.deliveriesSince(it) }.orEmpty()
             if (sinceTerminal.isNotEmpty()) {

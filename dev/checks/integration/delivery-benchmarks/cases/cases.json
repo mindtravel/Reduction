@@ -8,11 +8,11 @@
     {
       "id": "02-crypto-data-platform",
       "tier": "large",
-      "request": null,
+      "request": "按附件完成调研产生报告",
       "attachment": {
         "localPath": "dev/local/delivery-benchmarks/inputs/crypto_data_platform.md",
         "sha256": "57b4562968cccd3c8a56967f3ff979592b927f1a028a30d925bfd9691d139367",
-        "note": "私人文档，不入库。只发送文件本身，不附加任何提示词。"
+        "note": "私人文档，不入库。随附一句请求一起发送。"
       }
     },
     {
