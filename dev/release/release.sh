@@ -107,7 +107,19 @@ prepare_phase() {
     python3 -B "$ROOT/dev/release/prepare_run.py" "$STATE" "$ROOT/dev/release/release.sh" "${filtered[@]}"
 }
 
+windows_environment() {
+    # A WSL shell started without interop variables still needs the Windows locations
+    # that the Windows distribution and its checks read.
+    [ -n "${SystemRoot:-}" ] && return
+    local cmd=/mnt/c/Windows/System32/cmd.exe values
+    [ -x "$cmd" ] || return
+    values="$(cd /tmp && "$cmd" /c 'echo %SystemRoot%^|%USERPROFILE%^|%APPDATA%^|%LOCALAPPDATA%' 2>/dev/null | tr -d '\r' | tail -1)"
+    IFS='|' read -r SystemRoot USERPROFILE APPDATA LOCALAPPDATA <<<"$values"
+    export SystemRoot USERPROFILE APPDATA LOCALAPPDATA
+}
+
 background() {
+    windows_environment
     local phase="$1" digest unit state
     local -a branch_env=()
     case "$phase" in
@@ -133,7 +145,8 @@ background() {
                 REDUCTION_UPDATE_MANIFEST REDUCTION_UPDATE_HOST REDUCTION_UPDATE_DIR REDUCTION_UPDATE_PUBLIC_DIR \
                 REDUCTION_UPDATE_WINDOWS_INTERFACE REDUCTION_UPDATE_WINDOWS_BIN REDUCTION_UPDATE_HTTPS_ORIGIN_IP \
                 REDUCTION_ANDROID_CERT_SHA256 REDUCTION_ANDROID_KEYSTORE_PROPERTIES \
-                REDUCTION_UPDATE_ROUTE_HELPER REDUCTION_UPDATE_ROUTE_CONFIG_SHA256; do
+                REDUCTION_UPDATE_ROUTE_HELPER REDUCTION_UPDATE_ROUTE_CONFIG_SHA256 \
+                SystemRoot USERPROFILE APPDATA LOCALAPPDATA WSL_INTEROP WSL_DISTRO_NAME; do
         [ -n "${!name:-}" ] && branch_env+=("--setenv=$name=${!name}")
     done
     digest="$(printf '%s\0' "$ROOT" "${branch_env[@]}" "$@" | sha256sum)"
