@@ -33,11 +33,14 @@ flowchart TB
 
 | 层 | 可以依赖 | 不得依赖 |
 | :-- | :-- | :-- |
-| `runtime/*` | `runtime/*` | 插件、端、app |
-| `data`、`logging` | `runtime/api` | 插件、端、app |
+| `runtime/*` | `runtime/*`、`logging` | 插件、端、app |
+| `data` | `runtime/api` | 插件、端、app |
+| `logging` | `runtime/api`、`data`（审计）、同层 `logging/*` | 插件、端、app |
 | `plugin/<kind>/<id>` | `runtime/*`、`data`、`logging`、同 id 子模块 | 其他插件、`platform/*`、`app/*` |
 | `platform/<os>` | `runtime/*` | 插件、app |
 | `app/<host>` | 全部 | — |
+
+`logging` 是基础设施层：运行机制可以依赖它，审计需要的数据契约也显式允许；它本身不得反向依赖功能插件。`platform/android` 目前兼任 Android 组装根，按 `app/<host>` 的装配职责对待，只允许清单内的插件，后续拆出 `app/android` 后恢复普通端边界。
 
 一个职责只由一个模块决定。平台适配器、只读投影和生成文件可以保留；业务规则不能复制到宿主或界面。
 

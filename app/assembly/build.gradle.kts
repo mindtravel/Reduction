@@ -13,7 +13,7 @@ sourceSets.test { resources.setSrcDirs(listOf("test/resources")) }
 base { archivesName.set("assembly") }
 
 dependencies {
-    api(project(":plugin:standard:settings"))
+    implementation(project(":plugin:standard:settings"))
     api(project(":runtime:api"))
     api(project(":runtime:permissions"))
     compileOnly("org.json:json:20240303")

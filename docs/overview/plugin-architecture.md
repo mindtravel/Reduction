@@ -64,7 +64,11 @@ harness 声明自己需要的端口，组装层用其他插件和 platform 的�
 
 - `platform/{desktop-common,windows,wsl}` 实现 `runtime:platform`。
 - `app/desktop` 是桌面组装层，按 OS 选择 platform。
-- Android 目前在 `platform/android` 中静态装配插件，后续拆成 `app/android` 组装层与 `platform/android` 端实现。
+- Android 目前在 `platform/android` 中静态装配插件，后续拆成 `app/android` 组装层与 `platform/android` 端实现。因此它是临时的第二装配根，不是普通端实现。
+- 门禁为这个第二装配根显式豁免并固定允许清单：`standard:{cards:privacy,chat,cards,tasks,voice,settings}` 与 `model:{deepseek,chatgpt,chatgpt-dot}`。新增插件必须先更新清单、本页和门禁；测试只允许额外的 `harness:superagent:runtime`。
+- 标准组件目前仍保留拆分前的跨插件边：`standard:chat → standard:cards`，以及 `standard:{cards,chat,settings,cards:tools} → skill`。这些边由门禁列为已知例外；90 号任务拆分期间新增同类边会直接失败，拆完后收紧为普通插件边界。
+
+`logging` 是基础设施层，`runtime/*` 可以使用它；`logging:audit` 也可以使用 `data` 的数据契约。它仍不得反向依赖插件、端或 app。
 
 ## 最小组装
 

@@ -13,6 +13,24 @@ const portable = value => value.replaceAll('\\', '/');
 const under = (child, parent) => child === parent || child.startsWith(parent + '/');
 const fail = (code, message) => { throw new Error(code + ': ' + message); };
 const pluginOwners = new Set(['core','device','harness','model','skill','skin','standard','tool']);
+// Android is the current second assembly root: platform/android statically wires these plugins
+// until the composition split into app/android and platform/android is complete.
+const androidAssemblyPlugins = new Set([
+  ':plugin:standard:cards:privacy', ':plugin:standard:chat', ':plugin:standard:cards',
+  ':plugin:standard:tasks', ':plugin:standard:voice', ':plugin:standard:settings',
+  ':plugin:model:deepseek', ':plugin:model:chatgpt', ':plugin:model:chatgpt-dot',
+]);
+// Android unit tests exercise the SuperAgent runtime; they are not production composition.
+const androidTestPlugins = new Set([':plugin:harness:superagent:runtime']);
+// Task 90 is splitting the remaining standard-to-standard/skill edges. Keep today's edges
+// visible so any new edge fails the gate before the split lands.
+const standardPluginExceptions = new Set([
+  ':plugin:standard:chat->:plugin:standard:cards',
+  ':plugin:standard:cards->:plugin:skill',
+  ':plugin:standard:chat->:plugin:skill',
+  ':plugin:standard:settings->:plugin:skill',
+  ':plugin:standard:cards:tools->:plugin:skill',
+]);
 // The SuperAgent assembly is a small host, not a second application: it must not pull
 // hardware, voice, task UI, vendor connections, integration tools or the composition root.
 const superAgentHostDependencies = new Set([
@@ -26,7 +44,7 @@ const superAgentHostDependencies = new Set([
   ':plugin:standard:settings', ':plugin:tool:search',
   ':plugin:tool:workspace', ':plugin:tool:support',
 ]);
-function forbiddenProject(from, to) {
+function forbiddenProject(from, to, configuration = '') {
   if (forbiddenImplementation(from, to)) return true;
   if (from === ':app:desktop-superagent-host') return !superAgentHostDependencies.has(to);
   const runtime = to.startsWith(':runtime:');
@@ -34,9 +52,19 @@ function forbiddenProject(from, to) {
     return to !== ':platform:desktop-common' && to !== ':app:desktop-host' && !runtime;
   if (from === ':platform:desktop-common')
     return !runtime;
+  if (from === ':platform:android') {
+    if (to.startsWith(':app:')) return true;
+    if (!to.startsWith(':plugin:')) return false;
+    if (androidAssemblyPlugins.has(to)) return false;
+    return !(/test/i.test(configuration) && androidTestPlugins.has(to));
+  }
   if (from.startsWith(':platform:')) return to.startsWith(':app:');
   if (to.startsWith(':platform:')) return true;
+  // Logging is infrastructure: runtime engines may use it, but it may not reach back into features.
   if (from.startsWith(':runtime:')) return !runtime && !to.startsWith(':logging:') && to !== ':data:contracts';
+  // Logging itself is an infrastructure layer: audit records may use the data contracts.
+  const fromLogging = from === ':logging' || from.startsWith(':logging:');
+  if (fromLogging) return !(to === ':runtime:api' || to === ':data' || to === ':logging' || to.startsWith(':logging:'));
   // Device plugins own hardware integration; they may not depend on another plugin family.
   if (from.startsWith(':plugin:device:')) {
     const family = from.split(':').slice(0, 3).join(':');
@@ -49,7 +77,14 @@ function forbiddenProject(from, to) {
     const family = from.split(':').slice(0, 4).join(':');
     return !runtime && to !== family && !to.startsWith(family + ':') && to !== ':plugin:harness:shared';
   }
-  if (from.startsWith(':plugin:standard:')) return /^:(?:plugin:harness|app):/.test(to);
+  if (from.startsWith(':plugin:standard:')) {
+    if (/^:(?:plugin:harness|app):/.test(to)) return true;
+    const family = from.split(':').slice(0, 4).join(':');
+    const sameStandardFamily = to === family || to.startsWith(family + ':');
+    if (sameStandardFamily) return false;
+    const crossStandardOrSkill = to.startsWith(':plugin:standard:') || to === ':plugin:skill';
+    return crossStandardOrSkill && !standardPluginExceptions.has(from + '->' + to);
+  }
   return false;
 }
 export function forbiddenDependencyEdges(report) {
@@ -61,13 +96,13 @@ export function forbiddenDependencyEdges(report) {
     if (!module) continue;
     for (const configuration of module.declaredProjects ?? []) {
       for (const target of configuration.projects) {
-        if (forbiddenProject(module.id, target) || /compileonly$/i.test(configuration.name))
+        if (forbiddenProject(module.id, target, configuration.name) || /compileonly$/i.test(configuration.name))
           edges.push({from:module.id, configuration:configuration.name, to:target});
       }
     }
     for (const configuration of module.configurations ?? []) {
       for (const target of configuration.directProjects ?? configuration.projects ?? []) {
-        if (forbiddenProject(module.id, target))
+        if (forbiddenProject(module.id, target, configuration.name))
           edges.push({from:module.id, configuration:configuration.name, to:target});
       }
       if (module.id === ':runtime:api' || module.id === ':runtime:lifecycle' || module.id === ':plugin:model:support') {
