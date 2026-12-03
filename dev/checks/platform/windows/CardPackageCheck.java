@@ -222,7 +222,7 @@ public class CardPackageCheck {
                         require(link > lastLink, "Markdown attachment links are missing or out of order");
                         lastLink = link;
                     } else {
-                        require(links.contains(path), "Missing relative PDF attachment link: " + path);
+                        require(links.contains(path), "Missing relative PDF attachment link: " + path + " in " + links);
                     }
                 }
                 require(expected.isEmpty(), "Archive did not retain all originals");

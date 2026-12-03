@@ -124,6 +124,7 @@ try {
       const link = doc.createElement('a');
       link.textContent = file.name;
       if (view === 'interactive') { link.href = file.href; link.download = file.name; }
+      else if (archiveLinks && file.archive) link.href = file.archive;
       p.append(link); doc.body.append(p);
     }
     doc.querySelectorAll('meta,script,base,link,[contenteditable]').forEach(el=>{
