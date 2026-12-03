@@ -90,7 +90,7 @@ ROOT_FILES = {
     "dev/checks/package.json", "dev/checks/package-lock.json",
     # The committed profile example is the shape the desktop and benchmark start from;
     # it is the only tracked path under dev/local (everything else there is secret or local state).
-    "dev/local/profile-template.example/",
+    "dev/local/profile-template.example/integrations.json", "dev/local/profile-template.example/settings.json", "dev/local/profile-template.example/workflow/tools.json", "dev/local/profile-template.example/workflow/workspaces.json",
 }
 APP_MODULE_DIRS = ("app/assembly/", "app/desktop-host/", "app/desktop-superagent-host/")
 SOURCE_DIRS = APP_MODULE_DIRS + (
