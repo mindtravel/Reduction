@@ -6,6 +6,7 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles;
 import com.mindtravel.reduction.app.desktophost.host.DesktopCardLibrary;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.interactive.action.PDActionRemoteGoTo;
+import org.apache.pdfbox.pdmodel.interactive.action.PDActionURI;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
 import org.apache.pdfbox.rendering.PDFRenderer;
 import org.apache.pdfbox.text.PDFTextStripper;
@@ -152,9 +153,14 @@ public class CardPackageCheck {
         try (var pdf = Loader.loadPDF(bytes)) {
             for (var page : pdf.getPages()) {
                 for (var annotation : page.getAnnotations()) {
-                    if (annotation instanceof PDAnnotationLink link && link.getAction() instanceof PDActionRemoteGoTo remote) {
+                    if (!(annotation instanceof PDAnnotationLink link)) continue;
+                    // The exporter rewrites archive links as relative URIs; older packages used remote file actions.
+                    if (link.getAction() instanceof PDActionRemoteGoTo remote) {
                         var file = remote.getFile();
                         if (file != null) links.add(file.getFile());
+                    } else if (link.getAction() instanceof PDActionURI uri) {
+                        var target = java.net.URI.create(uri.getURI());
+                        if (target.getScheme() == null) links.add(java.net.URLDecoder.decode(target.getPath(), StandardCharsets.UTF_8));
                     }
                 }
             }
