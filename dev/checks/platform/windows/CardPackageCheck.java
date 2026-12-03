@@ -175,7 +175,7 @@ public class CardPackageCheck {
         var tool = files.tool(new AppSettings());
         for (var format : new String[] {"zip", "markdown"}) {
             var request = new JSONObject().put("action", "export").put("card", name).put("format", format);
-            var artifact = Path.of(new JSONArray("[" + tool.execute(request.toString()) + "]").getString(0));
+            var artifact = exportedPath(tool.execute(request.toString()));
             require(artifact.startsWith(work) && artifact.toString().endsWith(".zip"), "Missing archive");
             try (var zip = new ZipFile(artifact.toFile())) {
                 var manifest = new JSONArray(readText(zip, "manifest.json"));
@@ -231,14 +231,14 @@ public class CardPackageCheck {
         require(cards.save(name, "<html><body><p>" + text + "</p></body></html>", null),
                 "Could not create unattached CARD");
         var request = new JSONObject().put("action", "export").put("card", name).put("format", "markdown");
-        var path = Path.of(new JSONArray("[" + files.tool(new AppSettings()).execute(request.toString()) + "]").getString(0));
+        var path = exportedPath(files.tool(new AppSettings()).execute(request.toString()));
         require(path.startsWith(work) && path.getFileName().toString().endsWith(".md") &&
                 Files.readString(path).contains(text), "Unattached Markdown did not publish a readable .md file");
     }
 
     private static Path export(CardFiles files, String card, String format) {
         var request = new JSONObject().put("action", "export").put("card", card).put("format", format);
-        return Path.of(new JSONArray("[" + files.tool(new AppSettings()).execute(request.toString()) + "]").getString(0));
+        return exportedPath(files.tool(new AppSettings()).execute(request.toString()));
     }
 
     /** The public file must match a separately authored public baseline, including image pixels. */
@@ -283,6 +283,14 @@ public class CardPackageCheck {
         require(image != null && image.getWidth() == 1000 && image.getHeight() > 8000, "Tall PNG was clipped or scaled");
         checkImage(image.getSubimage(0, image.getHeight() - 250, image.getWidth(), 250), "final PNG segment");
         System.out.println("PASS tall PNG joins all segments and preserves the final component");
+    }
+
+    private static Path exportedPath(String result) {
+        try {
+            return Path.of(new JSONArray("[" + result + "]").getString(0));
+        } catch (org.json.JSONException error) {
+            throw new IllegalStateException("Export did not return a quoted path: " + result, error);
+        }
     }
 
     public static void main(String[] args) throws Exception {
@@ -376,7 +384,7 @@ public class CardPackageCheck {
                 var start = System.nanoTime();
                 var result = tool.execute(req.toString());
                 var elapsed = (System.nanoTime() - start) / 1_000_000.0;
-                var artifact = Path.of(new JSONArray("[" + result + "]").getString(0));
+                var artifact = exportedPath(result);
                 require(artifact.startsWith(work) && Files.size(artifact) > 0, "Missing " + fmt);
                 verifyExport(fmt, artifact, png, wave, cpp);
                 if (report != null && (sample == 0 || sample >= 3)) {
