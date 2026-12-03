@@ -28,7 +28,7 @@ internal object MikaRegistryContract {
                 "cat > \"\$MIKA_TEST_DIR/input\"\nprintf '%s\\n' '{\"status\":\"fixture_ok\"}'\n")
         if (!DesktopRuntime.platform.execution.nativeWorkspacePaths) check(cli.setExecutable(true))
         val java = File(System.getProperty("java.home"), if (DesktopRuntime.platform.execution.nativeWorkspacePaths) "bin/java.exe" else "bin/java")
-        val provider = PluginHost.of(javaClass.classLoader).all(DevicePlugin::class.java).single { it.id == "mika-phone" }
+        val provider = PluginHost.shared().all(DevicePlugin::class.java).single { it.id == "mika-phone" }
         val jar = File(provider.javaClass.protectionDomain.codeSource.location.toURI()).canonicalFile
         check(jar.isFile && jar.name == "mika.jar") { "Mika must come from its own distribution JAR: $jar" }
         val classpath = System.getProperty("java.class.path").split(File.pathSeparator)
@@ -58,7 +58,7 @@ internal object MikaRegistryContract {
         plugins.registerNativeTools(workspace)
         val names = setOf("mika_phone_task", "mika_phone_status", "mika_phone_reply", "mika_phone_cancel")
         if (!args[1].toBooleanStrict()) {
-            check(PluginHost.of(javaClass.classLoader).all(DevicePlugin::class.java).none { it.id == "mika-phone" })
+            check(PluginHost.shared().all(DevicePlugin::class.java).none { it.id == "mika-phone" })
             check(registry.specs().none { it.name in names } && workspace.tools.none { it.spec.name in names })
             check(names.none(plugins::permits))
             check(registry.executeWithOutcome("mika_phone_status", "{}").errorCode == "unknown_tool")

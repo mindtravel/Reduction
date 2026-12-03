@@ -10,7 +10,7 @@ import org.junit.Test
 
 class PluginHostTest {
     @Test fun theHostDiscoversTheMainAndSideHarnesses() {
-        val host = PluginHost.of(PluginHost::class.java.classLoader)
+        val host = PluginHost.shared()
         assertEquals("superagent", host.require(PluginKind.HARNESS, "superagent").id)
         assertTrue(host.require(PluginKind.HARNESS, "superagent") is SuperAgentHarnessPluginContract)
         val side = host.all(HarnessPlugin::class.java).filterIsInstance<SideHarnessFactory>()
@@ -18,7 +18,7 @@ class PluginHostTest {
     }
 
     @Test fun theHostServesTheExistingCatalogueShape() {
-        val catalog = PluginHost.of(PluginHost::class.java.classLoader).catalog("tool")
+        val catalog = PluginHost.shared().catalog("tool")
         assertTrue(catalog!!.contains("\"mika-phone\""))
         assertTrue(catalog.contains("\"mika_phone_task\""))
     }

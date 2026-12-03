@@ -7,7 +7,7 @@ import com.mindtravel.reduction.runtime.platform.WorkspaceSupervisorFactory
 
 /** Host services supplied by the platform launcher that loaded this desktop. */
 object DesktopRuntime {
-    private val host = PluginHost.of(DesktopRuntime::class.java.classLoader)
+    private val host = PluginHost.shared()
     val platform: DesktopPlatform by lazy {
         host.services(DesktopPlatform::class.java).singleOrNull()
             ?: error("The desktop launcher must provide one platform adapter")

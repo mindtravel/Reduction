@@ -80,7 +80,7 @@ class PluginHost internal constructor(
 
         @Volatile private var shared: PluginHost? = null
 
-        fun of(loader: ClassLoader): PluginHost =
+        internal fun of(loader: ClassLoader): PluginHost =
             PluginHost(Plugins(ServiceLoader.load(Plugin::class.java, loader)), loader)
 
         fun shared(): PluginHost = shared ?: synchronized(this) {
