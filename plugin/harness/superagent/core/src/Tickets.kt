@@ -111,6 +111,24 @@ internal class Tickets(options: EngineOptions, private val replies: Replies) : E
         options.executor.start(ticket, assignment)
         return ticket
     }
+    fun retryOrFail(ticketId: String, assignmentId: String, reason: String): Ticket {
+        val ticket = requireTicket(ticketId)
+        if (!liveTicket(ticket)) return ticket
+        val assignment = ticket.assignments.find { it.id == assignmentId } ?: latestAssignment(ticket) ?: return ticket
+        if (ticket.assignments.any { it.endedReason == "autoRetry" }) {
+            end(ticketId, "executor", "failed", now(), reason)
+            return requireTicket(ticketId)
+        }
+        endAssignment(ticket, assignment, "autoRetry")
+        requeueUntaken(ticket, assignment)
+        val next = newAssignment(ticket)
+        ticket.updatedAt = now()
+        repo.tickets.save(ticket)
+        options.executor.stop(ticket, assignment, "autoRetry")
+        options.executor.start(ticket, next)
+        emit("ticket.autoRetried", mapOf("ticketId" to ticketId, "reason" to reason))
+        return requireTicket(ticketId)
+    }
     fun markUnrelated(ticketId: String, thread: String, reason: String) {
         val ticket = requireTicket(ticketId)
         if (source(ticket)?.threads?.any { threadKey(it) == thread } == true) throw UserError("sourceThread")

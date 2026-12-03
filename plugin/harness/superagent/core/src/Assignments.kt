@@ -88,6 +88,10 @@ internal class Assignments(options: EngineOptions, private val tickets: Tickets,
         if (report.state in listOf("blocked", "failed"))
             ticket.undelivered = ticket.undelivered.filter { id -> !automatic(ticket.inputs.find { it.id == id }) }.toMutableList()
         repo.tickets.save(ticket)
+        if (report.state == "failed" && isUserHandoff(ticket)) {
+            tickets.retryOrFail(ticketId, assignment.id, report.summary)
+            return requireTicket(ticketId)
+        }
         val ready = if (ticket.follows.isNullOrEmpty()) "completed" else tickets.followsDone(ticket)?.outcome
         val outcome = when (report.state) {
             "dropped" -> tickets.followsDone(ticket)?.outcome ?: "dropped"
@@ -100,5 +104,11 @@ internal class Assignments(options: EngineOptions, private val tickets: Tickets,
     private fun running(ticketId: String, assignmentId: String): Ticket? {
         val ticket = requireTicket(ticketId)
         return ticket.takeIf { liveTicket(it) && runningAssignment(it)?.id == assignmentId }
+    }
+    private fun isUserHandoff(ticket: Ticket): Boolean {
+        val trigger = source(ticket) ?: return false
+        return trigger.source == "assistant" && trigger.human && trigger.addressed == "direct" && trigger.channel != null &&
+            (trigger.meta["workspaceId"] as? String)?.isNotEmpty() == true &&
+            (trigger.meta["workspaceBinding"] as? String)?.isNotEmpty() == true
     }
 }

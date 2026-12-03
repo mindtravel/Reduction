@@ -6,6 +6,8 @@ import com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceRef
 import com.mindtravel.reduction.runtime.api.storage.SqliteDatabase
 import com.mindtravel.reduction.plugin.harness.superagent.core.Candidate
+import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.Decision
 import com.mindtravel.reduction.plugin.harness.superagent.core.Engine
 import com.mindtravel.reduction.plugin.harness.superagent.core.EngineForExecutor
 import com.mindtravel.reduction.plugin.harness.superagent.core.EngineForMainSession
@@ -18,6 +20,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
 import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
 import com.mindtravel.reduction.plugin.harness.superagent.core.key
 import com.mindtravel.reduction.plugin.harness.superagent.core.latestAssignment
+import com.mindtravel.reduction.plugin.harness.superagent.core.reasonText
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkerBackground
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkerRelay
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkspaceDirectories
@@ -151,11 +154,17 @@ class WorkspaceRuntime private constructor(
                     if(event.type in listOf("trigger.received","ticket.resumed","trigger.followup"))
                         (event.data["triggerId"] as? String)?.let{followupNotice(store,sources,it)}?.let(::relay)
                 }
-                if(event.type=="ticket.ended"&&host.configured()) {
+                if(event.type=="ticket.ended") {
                     (event.data["ticketId"] as? String)?.let(store.tickets::get)?.let{ticket->
-                        val request=store.triggers.get(ticket.origin.triggerId)?.text.orEmpty()
-                        host.terminalMessages(ticket,request).forEach(outbox::send)
+                        terminalMessage(ticket)?.let(outbox::send)
+                        if(host.configured()) {
+                            val request=store.triggers.get(ticket.origin.triggerId)?.text.orEmpty()
+                            host.terminalMessages(ticket,request).forEach(outbox::send)
+                        }
                     }
+                }
+                if(event.type=="decision.recorded") {
+                    (event.data["decisionId"] as? String)?.let(store.decisions::get)?.let(::declineMessage)?.let(outbox::send)
                 }
                 // Logging records the committed fact, not a transaction which may still roll back.
                 store.afterCommit { host.observe(event.type,JSONObject().put("at",event.at).put("data",JSONObject(event.data))) }
@@ -314,6 +323,28 @@ class WorkspaceRuntime private constructor(
 
     fun isResultReply(message: OutboundMessage): Boolean =
         message.kind=="reply" && store.get("result-presentation:"+message.id)==true
+
+    private fun terminalMessage(ticket:Ticket):OutboundMessage? {
+        if(ticket.ended?.outcome!="failed")return null
+        val channel=conversationChannel(ticket) ?: return null
+        val report=ticket.assignments.lastOrNull{it.report!=null}?.report?.summary.orEmpty()
+        val reason=ticket.ended?.reason?.takeIf{it.isNotBlank()} ?: report.ifBlank{"任务执行失败"}
+        return OutboundMessage(key("terminal-failed",ticket.id),channel,"失败：${reason.take(1500)}","failed",ticket.id)
+    }
+
+    private fun declineMessage(decision:Decision):OutboundMessage? {
+        if(decision.kind!="ignore")return null
+        if(decision.reason.any{it.code in NON_DECLINES})return null
+        val trigger=decision.triggerIds.firstNotNullOfOrNull{store.triggers.get(it)} ?: return null
+        val channel=trigger.channel?.takeIf{it.source=="assistant"} ?: return null
+        val reason=reasonText(decision.reason).ifBlank{"主管不受理"}
+        return OutboundMessage(key("terminal-declined",decision.id),channel,"未受理：${reason.take(1500)}","declined",decision.ticketId)
+    }
+
+    private fun conversationChannel(ticket:Ticket):ChannelRef? {
+        val source=store.triggers.get(ticket.origin.triggerId)?.channel
+        return (source ?: ticket.channels.firstOrNull())?.takeIf{it.source=="assistant"}
+    }
     fun pump():CompletableFuture<Unit> = command { passes.pump() }.thenCompose{it}
     fun idle():CompletableFuture<Unit> = passes.idle()
     fun stop():CompletableFuture<Unit> {
@@ -375,6 +406,8 @@ class WorkspaceRuntime private constructor(
         return result
     }
     companion object {
+        private val NON_DECLINES = setOf("startedTicket", "acceptedBefore", "routed", "stopNotExplicit",
+            "stopUnknown", "policyChanged")
         fun open(config:WorkspaceRuntimeConfig,host:WorkspaceRuntimeHost):WorkspaceRuntime {
             host.checkWorkspace(config.workspace)
             val lease=WorkspaceStateLease.acquire(config.stateDirectory)

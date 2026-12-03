@@ -232,6 +232,54 @@ class SuperAgentWorkspaceRuntimeTest {
             assertEquals("completed",runtime.command{runtime.store.tickets.list().single().ended!!.outcome}.get(5,TimeUnit.SECONDS))
         }
     }
+    @Test fun supervisorDeclineReturnsItsReasonToTheConversation() {
+        RuntimeFixture(File(folder.root,"decline"),"decline").use { h->
+            h.declineReason="这件事不属于这个工作区"
+            val runtime=h.open();runtime.ready.get(8,TimeUnit.SECONDS)
+            runtime.submitAssistant(h.reference,h).get(5,TimeUnit.SECONDS)
+            val delivered=h.awaitDelivery{it.optString("kind")=="declined"}
+            assertTrue("Decline must explain the decision",delivered.getString("text").contains("未受理"))
+            assertTrue("Decline must carry the supervisor's reason",delivered.getString("text").contains("这件事不属于这个工作区"))
+            assertTrue("A declined hand-off creates no ticket",
+                runtime.command{runtime.store.tickets.list().isEmpty()}.get(5,TimeUnit.SECONDS))
+        }
+    }
+    @Test fun aWorkerFailureRetriesOnceWithoutAFailureMessageAndThenCompletes() {
+        RuntimeFixture(File(folder.root,"retry-ok"),"retry-ok").use { h->
+            h.workerFailures.set(1)
+            val runtime=h.open();runtime.ready.get(8,TimeUnit.SECONDS)
+            runtime.submitAssistant(h.reference,h).get(5,TimeUnit.SECONDS)
+            val ticket=h.awaitTicket(runtime){it.ended?.outcome=="completed"}
+            assertEquals(2,ticket.assignments.size)
+            assertEquals("autoRetry",ticket.assignments[0].endedReason)
+            assertEquals("failed",ticket.assignments[0].report!!.state)
+            assertEquals("ready",ticket.assignments[1].report!!.state)
+            assertTrue("The first failure must not reach the conversation",
+                h.savedDeliveries().none{it.optString("kind")=="failed"||it.optString("text").startsWith("失败")})
+            h.awaitDelivery{it.optString("text")=="Result for retry-ok"}
+        }
+    }
+    @Test fun theSecondFailureEndsTheTicketAndReturnsItsReasonOnce() {
+        RuntimeFixture(File(folder.root,"retry-fail"),"retry-fail").use { h->
+            h.workerFailures.set(2)
+            val runtime=h.open();runtime.ready.get(8,TimeUnit.SECONDS)
+            runtime.submitAssistant(h.reference,h).get(5,TimeUnit.SECONDS)
+            val ticket=h.awaitTicket(runtime){it.ended?.outcome=="failed"}
+            assertEquals(2,ticket.assignments.size)
+            assertEquals("autoRetry",ticket.assignments[0].endedReason)
+            assertEquals("failed",ticket.assignments[1].report!!.state)
+            assertTrue("The terminal reason must be the last failure",
+                ticket.ended!!.reason!!.contains("第2次出错"))
+            val delivered=h.awaitDelivery{it.optString("kind")=="failed"}
+            assertTrue(delivered.getString("text").contains("失败"))
+            assertTrue(delivered.getString("text").contains("第2次出错"))
+            runtime.idle().get(5,TimeUnit.SECONDS)
+            assertEquals("No further automatic retry after the second failure",
+                2,runtime.command{runtime.store.tickets.list().single().assignments.size}.get(5,TimeUnit.SECONDS))
+            assertEquals("Only one failure message is saved",
+                1,h.savedDeliveries().count{it.optString("kind")=="failed"})
+        }
+    }
     @Test fun anUnconfirmedShutdownKeepsTheLockUntilItsOwningProcessExits() {
         val root=File(folder.root,"unconfirmed")
         val paths=linkedSetOf<String>()
@@ -280,6 +328,9 @@ private class RuntimeFixture(private val root:File,private val workspaceId:Strin
     val stateDirectory=File(root,"runtime")
     val initialSettings=SuperAgentSettings(policy=PolicyConfig(sources=mapOf("assistant" to SourcePolicy(allowed=listOf(AllowedSender("person"))))))
     val delivered=CompletableFuture<OutboundMessage>()
+    val deliveredMessages=CopyOnWriteArrayList<OutboundMessage>()
+    var declineReason:String?=null
+    val workerFailures=java.util.concurrent.atomic.AtomicInteger()
     val writes=AtomicInteger();val modelRequests=AtomicInteger();val closedModels=AtomicInteger();val toolEntered=CountDownLatch(1);val toolCancelled=CountDownLatch(1)
     private val io=Executors.newCachedThreadPool()
     private val source=JdbcSqliteDatabase(File(root,"conversation.sqlite"))
@@ -320,6 +371,7 @@ private class RuntimeFixture(private val root:File,private val workspaceId:Strin
         scope={meta,_->ScopeResult(meta["workspaceId"]==workspaceId)},channel=object:SourceChannel {
             override fun send(message:OutboundMessage):CompletionStage<SendResult> {
                 source.transaction{it.execute("INSERT OR IGNORE INTO delivery VALUES(?,?)",message.id,message.toJson().toString())}
+                deliveredMessages.add(message)
                 delivered.complete(message)
                 return CompletableFuture.completedFuture(SendResult.sent)
             }
@@ -349,13 +401,17 @@ private class RuntimeFixture(private val root:File,private val workspaceId:Strin
                         emit(ChatStreamEvent.ToolCallDelta(0,id,name,args.toString()));emit(ChatStreamEvent.Finished("tool_calls"));emit(ChatStreamEvent.Done)
                     }
                     if(info.role==SessionRole.worker) {
-                        if("file-call" !in results){call("file-call","write_result",JSONObject().put("text","artifact for "+workspaceId));return}
-                        if("report-call" !in results){call("report-call","report_result",JSONObject());return}
+                        val generation=active?.store?.tickets?.list()?.singleOrNull()?.assignments?.size ?: 1
+                        val fileCall="file-call-$generation";val reportCall="report-call-$generation"
+                        if(fileCall !in results){call(fileCall,"write_result",JSONObject().put("text","artifact for "+workspaceId));return}
+                        if(reportCall !in results){call(reportCall,"report_result",JSONObject());return}
                     } else for(message in input.messages.asReversed().filter{it.role==Role.USER}) {
                         val value=runCatching{JSONObject(message.content.orEmpty())}.getOrNull()?:continue
                         if(value.optString("kind")=="candidate") {
                             val id=value.getString("trigger_id")
-                            if("route-"+id !in results){call("route-"+id,"accept_request",JSONObject().put("trigger_id",id));return}
+                            if(declineReason!=null) {
+                                if("ignore-"+id !in results){call("ignore-"+id,"ignore_request",JSONObject().put("trigger_id",id));return}
+                            } else if("route-"+id !in results){call("route-"+id,"accept_request",JSONObject().put("trigger_id",id));return}
                         }
                         if(value.optString("kind")=="worker_report") {
                             val id=value.getJSONObject("ticket").getString("ticket_id")
@@ -369,6 +425,7 @@ private class RuntimeFixture(private val root:File,private val workspaceId:Strin
                 override fun declarations()=if(info.role==SessionRole.worker)listOf(
                     ToolSpec("write_result","Write isolated result",listOf(ToolParam("text","Text"))),ToolSpec("report_result","Report result",emptyList()))
                 else listOf(ToolSpec("accept_request","Accept request",listOf(ToolParam("trigger_id","ID"))),
+                    ToolSpec("ignore_request","Decline request",listOf(ToolParam("trigger_id","ID"))),
                     ToolSpec("reply_result","Reply result",listOf(ToolParam("ticket_id","ID"))))
                 override fun execute(call:ToolCall,executionId:String,requestId:String):HarnessToolResult {
                     cancellation.ensureActive()
@@ -376,6 +433,8 @@ private class RuntimeFixture(private val root:File,private val workspaceId:Strin
                     val output=when(call.name) {
                         "accept_request"->runtime.mainCommand{it.decide(args.getString("trigger_id"),Outcome.Accept(
                             "Write result","Write one isolated result",AssessmentReason.Words("The user requested this"),name="write-result"))}.get(5,TimeUnit.SECONDS).toJson().toString()
+                        "ignore_request"->runtime.mainCommand{it.decide(args.getString("trigger_id"),
+                            Outcome.Ignore(AssessmentReason.Words(requireNotNull(declineReason))))}.get(5,TimeUnit.SECONDS).toJson().toString()
                         "write_result"->{
                             cancellation.onCancel {toolCancelled.countDown()}.use {
                                 toolEntered.countDown();release?.await();cancellation.ensureActive()
@@ -384,9 +443,12 @@ private class RuntimeFixture(private val root:File,private val workspaceId:Strin
                         }
                         "report_result"->runtime.command {
                             runtime.store.atomic {
-                                val report=WorkerReport("ready","Result for "+workspaceId)
-                                val ticket=runtime.engine.report(requireNotNull(ticketOfSession(info.id)),report)
-                                reportRelay(ticket,report)?.let(runtime::relay)
+                                val ticketId=requireNotNull(ticketOfSession(info.id))
+                                val attempt=runtime.store.tickets.get(ticketId)?.assignments?.size ?: 1
+                                val fail=workerFailures.getAndUpdate{ if(it>0) it-1 else 0 }>0
+                                val report=if(fail) WorkerReport("failed","第${attempt}次出错") else WorkerReport("ready","Result for "+workspaceId)
+                                val ticket=runtime.engine.report(ticketId,report)
+                                if(report.state!="failed")reportRelay(ticket,report)?.let(runtime::relay)
                                 ticket.toJson().toString()
                             }
                         }.get(5,TimeUnit.SECONDS)
@@ -400,6 +462,24 @@ private class RuntimeFixture(private val root:File,private val workspaceId:Strin
         }
     }
     fun receiptCount()=source.withSession{it.query("SELECT COUNT(*) FROM delivery").single().long(0).toInt()}
+    fun savedDeliveries():List<JSONObject> = source.withSession{it.query("SELECT value FROM delivery ORDER BY rowid").map{row->JSONObject(row.text(0))}}
+    fun awaitDelivery(predicate:(JSONObject)->Boolean):JSONObject {
+        val end=System.nanoTime()+TimeUnit.SECONDS.toNanos(6)
+        while(System.nanoTime()<end) {
+            savedDeliveries().firstOrNull(predicate)?.let{return it}
+            Thread.sleep(20)
+        }
+        throw AssertionError("No saved conversation message matched; saw "+savedDeliveries())
+    }
+    fun awaitTicket(runtime:WorkspaceRuntime,predicate:(Ticket)->Boolean):Ticket {
+        val end=System.nanoTime()+TimeUnit.SECONDS.toNanos(8)
+        while(System.nanoTime()<end) {
+            val ticket=runtime.command{runtime.store.tickets.list().singleOrNull()}.get(5,TimeUnit.SECONDS)
+            if(ticket!=null&&predicate(ticket))return ticket
+            Thread.sleep(20)
+        }
+        throw AssertionError("The ticket did not reach the expected state")
+    }
     fun observation(event:String,state:String,stop:CompletableFuture<Unit>?=null):JSONObject {
         val available=try{WorkspaceStateLease.acquire(stateDirectory).use{it.requireHeld()};true}catch(_:IllegalStateException){false}
         return JSONObject().put("event",event).put("state",state).put("proof",JSONObject().put("lockAvailable",available).put("stopFailed",stop?.isCompletedExceptionally?:false)
