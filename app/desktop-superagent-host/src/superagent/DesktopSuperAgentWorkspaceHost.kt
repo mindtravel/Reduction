@@ -1,10 +1,10 @@
 package com.mindtravel.reduction.app.desktophost.superagent
 
-import com.mindtravel.reduction.plugin.harness.superagent.desktop.SuperAgentChildren
-import com.mindtravel.reduction.plugin.harness.superagent.desktop.SuperAgentExecutionDirectories
-import com.mindtravel.reduction.plugin.harness.superagent.desktop.SuperAgentShellJobs
-import com.mindtravel.reduction.plugin.harness.superagent.desktop.WorkspaceCommandRequest
-import com.mindtravel.reduction.plugin.harness.superagent.desktop.WorkspaceToolReceipts
+import com.mindtravel.reduction.app.desktophost.superagent.SuperAgentChildren
+import com.mindtravel.reduction.app.desktophost.superagent.SuperAgentExecutionDirectories
+import com.mindtravel.reduction.app.desktophost.superagent.SuperAgentShellJobs
+import com.mindtravel.reduction.app.desktophost.superagent.WorkspaceCommandRequest
+import com.mindtravel.reduction.app.desktophost.superagent.WorkspaceToolReceipts
 
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandRunnerFactory
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAttachmentCapture
@@ -16,9 +16,9 @@ import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.platform.executionFile
 import com.mindtravel.reduction.runtime.platform.shellPath
 
-import com.mindtravel.reduction.plugin.harness.superagent.desktop.BoundWorkspaceHost
-import com.mindtravel.reduction.plugin.harness.superagent.desktop.WorkspaceRoleModels
-import com.mindtravel.reduction.plugin.harness.superagent.desktop.DesktopWorkspaceBinding
+import com.mindtravel.reduction.app.desktophost.superagent.BoundWorkspaceHost
+import com.mindtravel.reduction.app.desktophost.superagent.WorkspaceRoleModels
+import com.mindtravel.reduction.app.desktophost.superagent.DesktopWorkspaceBinding
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.config.AppSettings

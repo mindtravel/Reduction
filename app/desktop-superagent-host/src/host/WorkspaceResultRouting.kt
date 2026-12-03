@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.plugin.standard.agentcompany
+package com.mindtravel.reduction.app.desktophost.host
 
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceRef
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef

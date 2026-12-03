@@ -18,8 +18,8 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandAccess
 
 
 
-import com.mindtravel.reduction.plugin.harness.superagent.desktop.SuperAgentWorkspaceCommands
-import com.mindtravel.reduction.plugin.harness.superagent.desktop.WorkspaceCommandRequest
+import com.mindtravel.reduction.app.desktophost.superagent.SuperAgentWorkspaceCommands
+import com.mindtravel.reduction.app.desktophost.superagent.WorkspaceCommandRequest
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import org.json.JSONArray

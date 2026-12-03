@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.app.desktophost.superagent
 
-import com.mindtravel.reduction.plugin.harness.superagent.desktop.DesktopWorkspaceBinding
+import com.mindtravel.reduction.app.desktophost.superagent.DesktopWorkspaceBinding
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.workflow.OriginAttachment

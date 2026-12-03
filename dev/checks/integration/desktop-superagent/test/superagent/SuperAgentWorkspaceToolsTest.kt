@@ -23,7 +23,7 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceC
 import com.mindtravel.reduction.runtime.tool.ToolCardSnapshot
 import com.mindtravel.reduction.runtime.tool.ToolMaterials
 import com.mindtravel.reduction.runtime.tool.ToolInvocation
-import com.mindtravel.reduction.plugin.harness.superagent.desktop.SuperAgentWorkspaceTools
+import com.mindtravel.reduction.app.desktophost.superagent.SuperAgentWorkspaceTools
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInbox
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo

@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.plugin.harness.superagent.desktop
+package com.mindtravel.reduction.app.desktophost.superagent
 
 import java.io.File
 import java.nio.file.Files

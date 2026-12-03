@@ -24,16 +24,16 @@ import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 
-import com.mindtravel.reduction.plugin.harness.superagent.desktop.ConversationDeliveryAccess
+import com.mindtravel.reduction.app.desktophost.superagent.ConversationDeliveryAccess
 import com.mindtravel.reduction.app.desktophost.superagent.ConversationDeliveryDesktop
-import com.mindtravel.reduction.plugin.harness.superagent.desktop.ConversationDeliveryHost
-import com.mindtravel.reduction.plugin.harness.superagent.desktop.ConversationDeliveryRoute
-import com.mindtravel.reduction.plugin.harness.superagent.desktop.ConversationDeliveryScope
-import com.mindtravel.reduction.plugin.harness.superagent.desktop.DesktopWorkspaceBinding
-import com.mindtravel.reduction.plugin.harness.superagent.desktop.DesktopWorkspaces
-import com.mindtravel.reduction.plugin.harness.superagent.desktop.SuperAgentConversationDelivery
-import com.mindtravel.reduction.plugin.harness.superagent.desktop.SuperAgentRuntimeHttpHost
-import com.mindtravel.reduction.plugin.harness.superagent.desktop.SuperAgentRuntimeServicesHost
+import com.mindtravel.reduction.app.desktophost.superagent.ConversationDeliveryHost
+import com.mindtravel.reduction.app.desktophost.superagent.ConversationDeliveryRoute
+import com.mindtravel.reduction.app.desktophost.superagent.ConversationDeliveryScope
+import com.mindtravel.reduction.app.desktophost.superagent.DesktopWorkspaceBinding
+import com.mindtravel.reduction.app.desktophost.superagent.DesktopWorkspaces
+import com.mindtravel.reduction.app.desktophost.superagent.SuperAgentConversationDelivery
+import com.mindtravel.reduction.app.desktophost.superagent.SuperAgentRuntimeHttpHost
+import com.mindtravel.reduction.app.desktophost.superagent.SuperAgentRuntimeServicesHost
 import com.mindtravel.reduction.app.desktophost.superagent.DesktopSuperAgentWorkspaceHost
 
 import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
@@ -41,7 +41,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.host.SuperAgentWorkspa
 import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
 import com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAuthorization
-import com.mindtravel.reduction.plugin.standard.agentcompany.WorkspaceResultRouting
+import com.mindtravel.reduction.app.desktophost.host.WorkspaceResultRouting
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.config.AppSettings
