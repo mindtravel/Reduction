@@ -15,7 +15,7 @@ const diagram = await readDocumentedMachine(new URL('../../../../../docs/plugin/
 
 // The UI pipeline passes a directory and reads report.json from it; run alone, nothing is written.
 const output = process.argv[2] ? path.resolve(process.argv[2]) : null;
-const report = {schema: 1, status: 'running', specification: 'docs/plugin/standard/cards/card-directory.md', edges: []};
+const report = {schema: 1, status: 'running', negativeControl: null, specification: 'docs/plugin/standard/cards/card-directory.md', edges: []};
 const preview = await openPreview();
 try {
   const page = await preview.newPage({viewport:{width:412, height:915}, deviceScaleFactor:2, isMobile:true, hasTouch:true});
