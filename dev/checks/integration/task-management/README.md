@@ -1,6 +1,6 @@
 # 任务管理验收（CM / MG / CN）
 
-本目录把 `docs/plugin/harness/agent-company/management.md` 的 MG、CN 状态机接到真实观察上。
+本目录把 `docs/archive/plugin/harness/agent-company/management.md` 的 MG、CN 状态机接到真实观察上。
 图只提供边和编号；通过检查所需的 `{event, state}` 必须来自 SQLite 行、进程退出、UI 读回或 owner
 回执。图自身生成的序列、只有 producer 标记的记录和缺失边都会被拒绝。
 
