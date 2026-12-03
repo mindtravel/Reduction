@@ -325,6 +325,9 @@ public class CardPackageCheck {
                 for (var child : children) removeScratch(child);
             }
         }
+        // Stored originals are written read-only; Windows refuses to delete them until the flag is cleared.
+        var dos = Files.getFileAttributeView(path, java.nio.file.attribute.DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        if (dos != null && !attributes.isSymbolicLink() && !attributes.isOther()) dos.setReadOnly(false);
         Files.delete(path);
     }
 
