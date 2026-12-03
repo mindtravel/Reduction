@@ -20,7 +20,7 @@ import com.mindtravel.reduction.runtime.permissions.WorkflowRole
  * the configured web-search binding, and the native/business tools. The desktop host and the
  * delivery benchmark build their runtimes from this one place so workers see the same tools.
  */
-internal class SuperAgentTools(
+class SuperAgentTools(
     private val integrationConfig: IntegrationConfig,
     private val toolPlugins: CompanyToolPlugins,
     private val settings: () -> AppSettings,

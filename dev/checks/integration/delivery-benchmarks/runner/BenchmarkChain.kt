@@ -5,7 +5,6 @@ import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktophost.host.DesktopSuperAgent
 import com.mindtravel.reduction.app.desktophost.host.DesktopTaskHarness
 import com.mindtravel.reduction.app.desktophost.host.SuperAgentTools
-import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 import com.mindtravel.reduction.app.desktophost.host.desktopSuperAgentHarness
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.data.storage.library.PersonalStore
@@ -19,14 +18,9 @@ import com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnC
 import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
-import com.mindtravel.reduction.plugin.standard.voice.ReplyStreamer
-import com.mindtravel.reduction.plugin.standard.voice.SpeechController
-import com.mindtravel.reduction.plugin.standard.voice.model.TtsCache
-import com.mindtravel.reduction.plugin.standard.voice.model.TtsSynthesizer
 import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
 import com.mindtravel.reduction.runtime.api.CancelSignal
-import com.mindtravel.reduction.runtime.api.audio.AudioGateway
-import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
+import com.mindtravel.reduction.runtime.api.audio.SilentSpeechEngine
 import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
 import com.mindtravel.reduction.runtime.api.settings.ModelApi
@@ -36,7 +30,9 @@ import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
 import com.mindtravel.reduction.runtime.http.DeepSeekHttp
-import com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint
+import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
+import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
+import com.mindtravel.reduction.runtime.loading.tool.CompanyToolPlugins
 import com.mindtravel.reduction.runtime.model.DiagnosticChatGateway
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
@@ -51,6 +47,13 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+
+/** The benchmark has no plugin switches; it only needs the installed search plugin to be reachable. */
+private class BenchmarkToolPlugins(config: File) : CompanyToolPlugins {
+    override val packages = CapabilityPackages(config)
+    override fun permits(tool: String): Boolean = true
+    override fun registerNativeTools(catalog: CompanyToolCatalog) = Unit
+}
 
 /**
  * The desktop SuperAgent chain exactly as the host assembles it: one Conversation as the chat entry,
@@ -94,10 +97,7 @@ internal class BenchmarkChain(
      * than the desktop's per-machine key. It never leaves the isolated profile or reaches an artefact.
      */
     private val integrationConfig = IntegrationConfig(File(config, "integrations.json"), { it }, { it })
-    private val toolPlugins = ToolPlugins(config) {
-        val connection = integrationConfig.localApi("mika")
-        ToolEndpoint(connection.endpoint, connection.credential)
-    }
+    private val toolPlugins = BenchmarkToolPlugins(config)
     private val superAgentTools by lazy { SuperAgentTools(integrationConfig, toolPlugins) { settings } }
 
     lateinit var conversation: Conversation
@@ -122,18 +122,7 @@ internal class BenchmarkChain(
             "Work inside this workspace. Read what you need, run the tools you need, and leave the requested deliverable here.")
         openOwner()
         val settingsGateway = object : SettingsGateway { override fun load() = settings }
-        val cache = TtsCache(File(data, "tts"))
-        val audio = object : AudioGateway {
-            override fun transcribe(apiKey: String, wav: ByteArray): String = error("No ASR in the benchmark host")
-            override fun synthesize(apiKey: String, text: String, voice: String): ByteArray = error("Speech is off in the benchmark host")
-        }
-        val output = object : SpeechOutput {
-            override fun start(onStart: () -> Unit, onDone: () -> Unit): Long = 0
-            override suspend fun send(pcm: ByteArray, token: Long): Boolean = false
-            override fun finish(token: Long) = Unit
-            override fun stop() = Unit
-        }
-        val speech = SpeechController(settingsGateway, ReplyStreamer(TtsSynthesizer(audio, cache), output, scope), cache, events)
+        val speech = SilentSpeechEngine()
         val chat = ChatController(
             settingsGateway,
             ChatSession(gateway),
@@ -146,8 +135,8 @@ internal class BenchmarkChain(
             nativeWorkspaces = true, speech = speech, say = {}, emitter = events, scope = scope,
         )
         conversation = Conversation(settingsGateway, history, cards, chat, events, { java.time.LocalDate.now().toString() })
-        conversation.onChiefDeliveryReady = { if (!closed.get()) owner.wake() }
-        conversation.onChiefDelivery = { _, text -> deliveries.add(Delivery(System.nanoTime(), text)); answered.incrementAndGet() }
+        conversation.onWorkspaceDeliveryReady = { if (!closed.get()) owner.wake() }
+        conversation.onWorkspaceDelivery = { _, text -> deliveries.add(Delivery(System.nanoTime(), text)); answered.incrementAndGet() }
         owner.refresh()
     }
 

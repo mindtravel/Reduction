@@ -20,7 +20,7 @@ val platformProject = when {
 }
 
 // The real desktop entry lives in the host application; the runner drives it through the same objects.
-val friendOwners = setOf(":app:desktop-host", ":plugin:standard:chat")
+val friendOwners = setOf(":app:desktop-superagent-host", ":plugin:standard:chat")
 configurations.compileClasspath {
     attributes.attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
 }
@@ -61,10 +61,9 @@ dependencies {
     implementation(project(":plugin:standard:cards:tools"))
     implementation(project(":plugin:standard:chat"))
     implementation(project(":plugin:standard:settings"))
-    implementation(project(":plugin:standard:voice"))
     implementation(project(":plugin:tool:workspace"))
     implementation(project(":plugin:tool:support"))
-    implementation(project(":app:desktop-host"))
+    implementation(project(":app:desktop-superagent-host"))
     implementation("org.json:json:20240303")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
     runtimeOnly("org.xerial:sqlite-jdbc:3.46.1.3")

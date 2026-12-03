@@ -89,7 +89,7 @@ ROOT_FILES = {
     "device/android/build.gradle.kts", "device/android/lint-baseline.xml", "device/windows/build.gradle.kts", "device/windows/chief/build.gradle.kts",
     "dev/checks/package.json", "dev/checks/package-lock.json",
 }
-APP_MODULE_DIRS = ("app/assembly/", "app/desktop-host/")
+APP_MODULE_DIRS = ("app/assembly/", "app/desktop-host/", "app/desktop-superagent-host/")
 SOURCE_DIRS = APP_MODULE_DIRS + (
     "device/android/src/", "config/", "plugin/core/src/",
     "shared/web/", "device/windows/src/",

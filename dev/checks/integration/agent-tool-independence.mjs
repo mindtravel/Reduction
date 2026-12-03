@@ -84,7 +84,8 @@ export function sourceViolations(rows) {
   for (const {owner, file, code} of rows) {
     // Agent-facing adapters also live in the composition project. The factories outside
     // this subtree are the legitimate construction sites for installed tools.
-    const hostAdapter = file.startsWith('app/desktop-host/src/superagent/');
+    const hostAdapter = file.startsWith('app/desktop-host/src/superagent/') ||
+      file.startsWith('app/desktop-superagent-host/src/superagent/');
     const contract = owner === ':runtime:tool' || owner === ':runtime:platform' || owner === ':runtime:workspace';
     if (!implementationSide(owner) && !hostAdapter && !contract) continue;
     for (const [index, line] of code.split('\n').entries()) {

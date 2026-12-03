@@ -24,8 +24,8 @@ import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.runtime.api.NetworkException
 import com.mindtravel.reduction.runtime.api.events.ReplyObserver
-import com.mindtravel.reduction.plugin.standard.voice.Cue
-import com.mindtravel.reduction.plugin.standard.voice.SpeechController
+import com.mindtravel.reduction.runtime.api.audio.Cue
+import com.mindtravel.reduction.runtime.api.audio.SpeechEngine
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
 import com.mindtravel.reduction.runtime.model.ChatRequest
@@ -62,7 +62,7 @@ class ChatController(
     private val capabilities: (AppSettings, String, String, DispatchOrigin, com.mindtravel.reduction.runtime.api.CancelSignal) -> AssistantTurnCapabilities = { _, _, _, _, _ -> AssistantTurnCapabilities() },
     private val consultation: ((AppSettings,String,String)->org.json.JSONObject)? = null,
     private val onWorkspaceQuestion:(AppSettings,String,String,String,String,String)->Unit = { _, _, _, _, _, _ -> },
-    private val speech: SpeechController,
+    private val speech: SpeechEngine,
     /** Says a ready-made cue. A reply that cannot be given is still heard about. */
     private val say: (Cue) -> Unit,
     private val emitter: EventSink,

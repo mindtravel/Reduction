@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.plugin.standard.voice
 
+import com.mindtravel.reduction.runtime.api.audio.SpeechEngine
 import com.mindtravel.reduction.runtime.api.audio.SpeechPlaybackFact
 
 import com.mindtravel.reduction.logging.audit.VoiceTrace
@@ -19,7 +20,7 @@ class SpeechController(
     private val streamer: ReplyStreamer,
     private val cache: TtsCache,
     private val emitter: EventSink
-) {
+) : SpeechEngine {
     private val lock = Any()
     private var activeId: String? = null
     private var onEnd: (() -> Unit)? = null
@@ -33,7 +34,7 @@ class SpeechController(
      * Reserves speech for a streamed reply. Text follows through [push]; [close] marks the end.
      * [onEnd] runs once when this reply has nothing more to say, whether it was spoken or not.
      */
-    fun open(id: String, diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null, onEnd: () -> Unit) {
+    override fun open(id: String, diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?, onEnd: () -> Unit) {
         stop(notify = false)
         synchronized(lock) {
             activeId = id
@@ -46,7 +47,7 @@ class SpeechController(
         }
     }
 
-    fun push(id: String, text: String) {
+    override fun push(id: String, text: String) {
         synchronized(lock) {
             if (id != activeId) return
             if (!streaming) {
@@ -65,7 +66,7 @@ class SpeechController(
     }
 
     /** Drops what was said so far in this reply; text pushed afterwards is spoken afresh. */
-    fun restart(id: String) {
+    override fun restart(id: String) {
         synchronized(lock) {
             if (id != activeId || !streaming) return
             Logs.add("Speech restart id=$id after=${System.currentTimeMillis() - openedAt}ms")
@@ -74,7 +75,7 @@ class SpeechController(
         }
     }
 
-    fun close(id: String) {
+    override fun close(id: String) {
         val spoken = synchronized(lock) {
             if (id != activeId) return
             if (streaming) streamer.finish()
@@ -143,7 +144,7 @@ class SpeechController(
     }
 
     /** Silences the current utterance. [notify] tells the UI the user asked for it. */
-    fun stop(notify: Boolean) {
+    override fun stop(notify: Boolean) {
         val now = System.currentTimeMillis()
         val id = synchronized(lock) {
             val stopping = activeId

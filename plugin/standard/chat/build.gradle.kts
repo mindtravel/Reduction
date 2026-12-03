@@ -18,7 +18,6 @@ dependencies {
     implementation(project(":runtime:lifecycle"))
     api(project(":runtime:loading"))
     api(project(":plugin:standard:cards"))
-    api(project(":plugin:standard:voice"))
     implementation(project(":runtime:tokenizer"))
     api(project(":plugin:skill"))
     api(project(":logging:audit"))

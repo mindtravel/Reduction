@@ -108,8 +108,8 @@ export function inspectModuleLayout(root) {
         return uses(host, qualified) && called;
       }
       const native = byPath.get('plugin/harness/superagent/host/src/SuperAgentHarness.kt');
-      const provider = byPath.get('app/desktop-host/src/host/DesktopSuperAgentProvider.kt');
-      const storeFactory = byPath.get('app/desktop-host/src/host/WorkspaceDatabases.kt');
+      const provider = byPath.get('app/desktop-superagent-host/src/host/DesktopSuperAgentProvider.kt');
+      const storeFactory = byPath.get('app/desktop-superagent-host/src/host/WorkspaceDatabases.kt');
       const bindsQuestionStore = storeFactory && provider?.package === storeFactory.package &&
         storeFactory.names.includes('SuperAgentHarness') &&
         /\bcom\.mindtravel\.reduction\.plugin\.harness\.superagent\.host\.SuperAgentHarness\s*\(\s*com\.mindtravel\.reduction\.plugin\.harness\.shared\.QuestionStore\s*\(\s*JdbcLedger\s*\(\s*questionFile\s*\)\s*\)/.test(storeFactory.code) &&
