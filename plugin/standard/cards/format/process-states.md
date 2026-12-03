@@ -305,7 +305,7 @@ flowchart TD
 
 ## 12 · 选定格式后怎样编码
 
-同一张卡可以导出为图片、网页或归档包。你选一次格式，设备按登记表找到对应的处理程序，先把结果写到临时位置。
+同一张卡可以导出为图片、文档或归档包。你选一次格式，设备按登记表找到对应的处理程序，先把结果写到临时位置。
 
 ```mermaid
 flowchart TD
@@ -320,10 +320,9 @@ flowchart TD
 
 | 选择 | 设备 | 临时文件里有什么 |
 | --- | --- | --- |
-| ZIP | Windows、Android | 公开正文、获准交付的原件和附件清单。 |
+| ZIP | Windows、Android | 一张 CARD 一个交付单位：先用统一渲染器生成 PDF，再放入获准交付的原件和附件清单；PDF 的附件链接使用包内相对路径，不含 card.html 或任何卡片源码。 |
 | Markdown | Windows | 没有随附原件时得到 `.md`。有原件时，文稿和原件装在同一个 ZIP 中。 |
-| HTML | Windows | 保留交互媒体，把离线打开所需的资源装入网页。Windows 的分享入口也使用这个格式。 |
-| PNG、JPG、PDF | PNG、PDF 两端都有。JPG 仅 Windows | 共用静态画面，媒体显示图注或可用的海报。Windows 用 Chromium 打印 PDF。Android 把每页画成位图，再拼成长 PNG 或写成多页 PDF。 |
+| PNG、JPG、PDF | PNG、PDF 两端都有。JPG 仅 Windows | 共用静态画面，媒体显示图注或可用的海报。Windows 用 Chromium 打印 PDF。Android 把每页画成位图，再拼成长 PNG 或写成多页 PDF。Windows 的分享入口使用 PDF。 |
 
 桌面启动视觉编码时，Windows 安装包和 WSL 加载同一具名 Puppeteer 单文件，并从宿主取得同一版 CARD 渲染资源。编码成功时转入图 13 复核并发布，失败时由同一张图说明如何清理。[图 13 交付与清理](#13--编码完成后怎样正式交付) · [格式与模板登记表](resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json) · [完整格式路径图](routes.md)
 

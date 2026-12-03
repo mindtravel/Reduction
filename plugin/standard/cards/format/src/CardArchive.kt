@@ -35,10 +35,11 @@ object CardArchive {
 
     fun markdownAssetPath(attachment: Attachment): String = entryPath("assets", attachment)
 
-    fun writeCard(body: String, attachments: List<Attachment>, output: OutputStream) {
-        require(CardDocument.from(body) == body) { "导出需要 CARD 文档" }
-        write("card.html", body.byteInputStream(), "attachments", attachments, output)
-    }
+    /** The relative path a PDF link must use so it keeps working after the ZIP is extracted. */
+    fun attachmentPath(attachment: Attachment): String = entryPath("attachments", attachment)
+
+    fun writePdf(document: InputStream, attachments: List<Attachment>, output: OutputStream) =
+        write("card.pdf", document, "attachments", attachments, output)
 
     fun writeMarkdown(body: InputStream, attachments: List<Attachment>, output: OutputStream) =
         write("card.md", body, "assets", attachments, output)

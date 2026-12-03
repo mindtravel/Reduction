@@ -6,7 +6,7 @@ When choosing a task attempt, model or skin, or typing in the bottom composer, c
 
 ## Scope
 
-The contract covers native `select`, `textarea` and text-like `input` elements styled by the shared form stylesheet. Examples include `.run-history-select`, model and device selectors in Settings, and the bottom `#textInput`. Controls in application-owned CARD iframes that follow the active skin use the same rules. Independently exported HTML is not automatically given the application skin.
+The contract covers native `select`, `textarea` and text-like `input` elements styled by the shared form stylesheet. Examples include `.run-history-select`, model and device selectors in Settings, and the bottom `#textInput`. Controls in application-owned CARD iframes that follow the active skin use the same rules. Independently exported PDF and PNG files are not automatically given the application skin.
 
 Control interiors must not contain decorative vertical rules, paired vertical rules, diagonal stripes, grids, woven textures or other patterns. The decorative rule inside Letter Paper inputs has been removed. Paper binding rules, quotation borders and skin background artwork belong to their content or layout; they are outside the control interior and are not removed by this contract. The existing spacing between prose and paper rules remains protected by its dedicated check.
 

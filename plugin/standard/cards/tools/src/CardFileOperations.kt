@@ -216,12 +216,19 @@ open class CardFileOperations(
         }
         val archive = archiveAttachments(snapshot)
         if (route.pipeline == CardExportRoutes.Pipeline.ARCHIVE) {
+            val paths = archive.associate { it.id to CardArchive.attachmentPath(it) }
+            val pdfAttachments = attachments(snapshot.attachments, snapshot.body)
+            for (index in 0 until pdfAttachments.length()) {
+                val metadata = pdfAttachments.getJSONObject(index).getJSONObject("metadata")
+                paths[metadata.getString("id")]?.let { metadata.put("archive", it) }
+            }
+            val pdf = renderExport(request.put("format", "pdf").put("attachments", pdfAttachments), staging)
             val cleaned = request.getString("name").replace(Regex("""[\\/:*?"<>|\p{Cc}]"""), "_")
             val title = cleaned.codePoints().limit(100).toArray().let { String(it, 0, it.size) }.ifEmpty { "card" }
             val suffix = UUID.randomUUID().toString().replace("-", "").take(12)
             val path = staging.resolve("$title-$suffix.zip")
-            Files.newOutputStream(path, java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE).use {
-                CardArchive.writeCard(request.getString("text"), archive, it)
+            Files.newOutputStream(path, java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE).use { output ->
+                Files.newInputStream(pdf).use { CardArchive.writePdf(it, archive, output) }
             }
             return path
         }

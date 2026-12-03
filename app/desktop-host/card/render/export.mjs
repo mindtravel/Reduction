@@ -1,5 +1,5 @@
 // Render the same sanitized component document as the card reader, in an isolated browser.
-import {mkdtemp, readFile, writeFile} from 'node:fs/promises';
+import {mkdtemp, readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -64,11 +64,13 @@ try {
   // Interactive HTML embeds downloads. Static output reads attachments when the document uses them.
   const embedDownloads = route.view === 'interactive';
   for (const [id,[,meta]] of Object.entries(task.files)) {
-    files[id] = {name:meta.name};
+    // A packaged PDF links to the archive-relative original so the link survives extraction.
+    files[id] = {name:meta.name, archive:pdfExport ? meta.archive : undefined};
     if (embedDownloads) files[id].href = await attachmentHref(id);
   }
   if (!embedDownloads) await page.exposeFunction('cardAttachmentHref', attachmentHref);
-  const html = await page.evaluate(async (source,files,view,cardName) => {
+  const archiveLinks = pdfExport;
+  const html = await page.evaluate(async (source,files,view,cardName,archiveLinks) => {
     const {mountCard} = await import('/plugins/card/renderer.js');
     const {attachmentId} = await import('/plugins/card/components.js');
     const {prepareStaticMedia} = await import('/plugins/card/static-media.js');
@@ -85,7 +87,8 @@ try {
       used.add(key);
       const file = files[key];
       if (!file.href) file.href = await window.cardAttachmentHref(key);
-      el.setAttribute(el.tagName === 'A' ? 'href' : 'src',file.href);
+      const target = el.tagName === 'A' && archiveLinks && file.archive ? file.archive : file.href;
+      el.setAttribute(el.tagName === 'A' ? 'href' : 'src',target);
       if (view === 'interactive' && el.tagName === 'A') el.download = file.name;
       el.removeAttribute('data-attachment');
     }
@@ -119,30 +122,26 @@ try {
     printStyle.textContent='@media print { thead{display:table-header-group} figure,tr{break-inside:avoid} caption,h1,h2,h3{break-after:avoid} }';
     doc.head.append(printStyle);
     return '<!doctype html>\n'+doc.documentElement.outerHTML;
-  }, task.html, files, route.view, task.name);
+  }, task.html, files, route.view, task.name, archiveLinks);
   const output = name=>path.join(task.dir,name);
-  if (task.format === 'html') {
-    await writeFile(output('output.html'),html);
-  } else {
-    const article = ['png','jpg'].includes(task.format) && /<html\b[^>]*\sdata-card-template="wechat"/i.test(html);
-    const width = article ? 540 : 1000;
-    const scale = task.format === 'jpg' ? (article ? 3 : 2) : (article ? 2 : 1);
-    await page.setViewport({width,height:800,deviceScaleFactor:scale});
-    await page.setContent(html,{waitUntil:'load'});
-    await page.evaluate(async()=>{await document.fonts.ready;await Promise.all([...document.images].map(im=>im.decode()))});
-    if (task.format === 'pdf') {
-      await page.pdf({path:output('output.pdf'),format:'A4',printBackground:true,waitForFonts:false,
-        margin:{top:'12mm',bottom:'12mm',left:'12mm',right:'12mm'}});
-      pdfWritten = true;
-    } else if (route.mime === 'image/png' || route.mime === 'image/jpeg') {
-      const height = await page.evaluate(()=>Math.max(document.body.scrollHeight,document.documentElement.scrollHeight));
-      const limit = 8000 / scale;
-      for (let y=0, i=1;y<height;y+=limit,i++) {
-        const name = height<=limit && task.format!=='jpg'?'output.png':'part-'+String(i).padStart(6,'0')+'.png';
-        await page.screenshot({path:output(name),captureBeyondViewport:true,clip:{x:0,y,width,height:Math.min(limit,height-y)}});
-      }
-    } else throw Error('未知的 CARD 输出编码：' + route.mime);
-  }
+  const article = ['png','jpg'].includes(task.format) && /<html\b[^>]*\sdata-card-template="wechat"/i.test(html);
+  const width = article ? 540 : 1000;
+  const scale = task.format === 'jpg' ? (article ? 3 : 2) : (article ? 2 : 1);
+  await page.setViewport({width,height:800,deviceScaleFactor:scale});
+  await page.setContent(html,{waitUntil:'load'});
+  await page.evaluate(async()=>{await document.fonts.ready;await Promise.all([...document.images].map(im=>im.decode()))});
+  if (task.format === 'pdf') {
+    await page.pdf({path:output('output.pdf'),format:'A4',printBackground:true,waitForFonts:false,
+      margin:{top:'12mm',bottom:'12mm',left:'12mm',right:'12mm'}});
+    pdfWritten = true;
+  } else if (route.mime === 'image/png' || route.mime === 'image/jpeg') {
+    const height = await page.evaluate(()=>Math.max(document.body.scrollHeight,document.documentElement.scrollHeight));
+    const limit = 8000 / scale;
+    for (let y=0, i=1;y<height;y+=limit,i++) {
+      const name = height<=limit && task.format!=='jpg'?'output.png':'part-'+String(i).padStart(6,'0')+'.png';
+      await page.screenshot({path:output(name),captureBeyondViewport:true,clip:{x:0,y,width,height:Math.min(limit,height-y)}});
+    }
+  } else throw Error('未知的 CARD 输出编码：' + route.mime);
 } finally {
   // After writing the PDF, Puppeteer's disconnected cleanup reaps the isolated Windows browser tree.
   // The per-job profile is removed with the export staging directory after that tree exits.

@@ -62,6 +62,7 @@ function verifyMatrix(model, machine, actual) {
 
 test('every attachment kind has one authorized path to each export advertised by the production routers', async t => {
   const model = await loadRoutes();
+  assert.ok(!model.formats.has('html'), 'The HTML export route must not be registered');
   const {nodes, edges} = graph(model);
   const resultDir = path.dirname(process.env.CARD_ATTACHMENT_FIXTURES || path.join(root, 'plugin/standard/cards/format/build/card-suite/attachments.json'));
   const actual = JSON.parse(await readFile(path.join(resultDir,'export-routes-observed.json'), 'utf8'));
@@ -91,7 +92,7 @@ test('every attachment kind has one authorized path to each export advertised by
 });
 
 const gates = [
-  {call:/\bCardArchive\.writeCard\s*\(/, owners:['plugin/standard/cards/tools/src/CardFileOperations.kt', android+'CardExport.kt']},
+  {call:/\bCardArchive\.writePdf\s*\(/, owners:['plugin/standard/cards/tools/src/CardFileOperations.kt', android+'CardExport.kt']},
   {call:/\bCardArchive\.writeMarkdown\s*\(/, owners:['plugin/standard/cards/tools/src/CardFileOperations.kt']},
   {call:/\bfrom\s+markdown_export\s+import\s+convert\b/, owners:['app/desktop-host/card/files.py']},
   {call:/\bpage\.pdf\s*\(/, owners:[renderer], domains:['app/desktop-host/card/','dev/build/article/',assets+'plugins/card/']},
@@ -124,7 +125,7 @@ test('visual encoding requires the host asset set before attempting to launch Ch
 });
 
 function checkHostEntry(file, source, formats) {
-  for (const call of [/CardExportRoutes\.requireFor\s*\(/,/\.publicExportSnapshot\s*\(/,/\.requireCurrent\s*\(/,/CardArchive\.writeCard\s*\(/]) {
+  for (const call of [/CardExportRoutes\.requireFor\s*\(/,/\.publicExportSnapshot\s*\(/,/\.requireCurrent\s*\(/,/CardArchive\.writePdf\s*\(/]) {
     assert.match(source, call, 'Missing mandatory CARD delivery edge in ' + file);
   }
   for (const match of source.matchAll(/\b(?:setOf|listOf|mapOf)\(([^()]+)\)/g)) {
@@ -166,8 +167,14 @@ test('public delivery adapters enter the shared router and snapshot before invok
   assert.match(worker, /attachmentId\(el\.dataset\.attachment\)/);
   assert.doesNotMatch(worker, /new DOMParser\(/, 'The worker must normalize during the shared mount');
   assert.doesNotMatch(worker, /['"]puppeteer-core['"]|\.reduction-puppeteer|task\.modules\s*\?(?!\.)/);
+  assert.match(worker, /file\.archive/, 'PDF anchors must use the archive-relative original path');
+  assert.match(worker, /archiveLinks/);
+  const pythonWorker = await read('app/desktop-host/card/files.py');
+  assert.match(pythonWorker, /def rewrite_pdf_links\s*\(/);
+  assert.match(pythonWorker, /rewrite_pdf_links\(artifact/);
+  assert.match(pythonWorker, /LINK_URI/);
+  assert.match(pythonWorker, /export-routes\.json/);
   assert.match(await read('plugin/standard/cards/tools/src/workspace/CardScript.kt'), /CardExportRoutes\.requireFor\s*\(/);
-  assert.match(await read('app/desktop-host/card/files.py'), /export-routes\.json/);
   assert.match(await read(assets+'card-render.html'), /\bprepareStaticMedia\s*\(doc\)/);
   assert.match(await read(android+'CardPageRenderer.kt'), /window\.drawCard\(/);
   const article = await read(assets+'article/build.js');
@@ -186,7 +193,7 @@ test('public delivery adapters enter the shared router and snapshot before invok
   for (const dir of ["build/generated/webAssets","dev/build/article","logging/audit/src","logging/diagnostics/src","platform/android/resources","platform/android/src","app/desktop-host/card","platform/windows/resources","platform/wsl/resources","platform/desktop-common/src","app/desktop-host/src","plugin/tool/workspace/resources","plugin/tool/workspace/src","app/desktop-superagent-host/src","plugin/harness/opencode/src","runtime/tokenizer/resources","runtime/tokenizer/src","runtime/http/src","runtime/model/src","plugin/model/support/src","plugin/model/deepseek/src","plugin/model/chatgpt/src","plugin/model/chatgpt-dot/src","plugin/harness/shared/src","plugin/standard/cards/tools/src","plugin/standard/cards/format/resources","plugin/standard/cards/format/src","plugin/standard/cards/src","plugin/standard/chat/src","plugin/standard/settings/src","plugin/standard/tasks/src","plugin/standard/voice/src","plugin/tool/article/resources","plugin/tool/article/src","plugin/tool/calculator/src","plugin/tool/search/src","runtime/api/src","app/assembly/src","runtime/lifecycle/src","runtime/loading/src","runtime/permissions/src","plugin/standard/cards/privacy/src"]) {
     await walk(dir, async file => checkOwner(file, await read(file)));
   }
-  assert.throws(() => checkOwner(android+'NewCardShare.kt', 'CardArchive.writeCard(body, refs, stream)'), /Unregistered CARD/);
+  assert.throws(() => checkOwner(android+'NewCardShare.kt', 'CardArchive.writePdf(body, refs, stream)'), /Unregistered CARD/);
   assert.throws(() => checkOwner(assets+'js/features/cards/new-picker.js', "callBridge('saveCardMedia', bytes, ext)"), /Unregistered CARD/);
 });
 

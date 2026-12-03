@@ -67,9 +67,9 @@ def check_originals(worker, root, owned):
 
     rejected = root / "must-not-export"
     result = ask(worker, "export", [{**csv_item, "path":str(root / "missing.csv")}],
-                 format="html", name="missing", exports=str(rejected), text="<html><body>public</body></html>")
+                 format="pdf", name="missing", exports=str(rejected), text="<html><body>public</body></html>")
     assert result.returncode != 0 and "附件缺失或重复" in result.stderr and not (owned / rejected.relative_to(root)).exists(), result.stderr
-    result = ask(worker, "export", [], format="html", name="private", exports=str(rejected),
+    result = ask(worker, "export", [], format="pdf", name="private", exports=str(rejected),
                  text="<html><body><card-private><p>PRIVATE_READER_SENTINEL</p></card-private></body></html>")
     assert result.returncode != 0 and "隐私标记" in result.stderr and not (owned / rejected.relative_to(root)).exists(), result.stderr
     print("PASS CARD export refuses missing originals and unprojected privacy before creating output files")
