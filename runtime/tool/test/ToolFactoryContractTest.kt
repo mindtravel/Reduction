@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.runtime.tool
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.NetworkException
 import com.mindtravel.reduction.runtime.loading.tool.CardSnapshot
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
@@ -15,6 +16,9 @@ import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.runtime.platform.PlatformProcesses
 import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
 import java.io.File
+import java.io.IOException
+import java.nio.file.NoSuchFileException
+import java.util.concurrent.CancellationException
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -150,5 +154,108 @@ class ToolFactoryContractTest {
         assertTrue(recorded[2].second.snapshots.isEmpty())
         assertEquals(listOf("parent", "parent-1", "revoked", "revoked-1"), audited)
         assertEquals(1, sideEffects)
+    }
+
+    private data class FailureCase(val label: String, val error: Exception, val code: String, val duringExecution: Boolean)
+
+    /** L27: every failure a tool invocation can raise is a result the model can act on, never the end of the turn. */
+    @Test fun everyToolInvocationFailureComesBackAsAFailedResultForTheModel() {
+        val cases = listOf(
+            FailureCase("file missing while authorizing", NoSuchFileException("/workspace/_test.md"), "not_found", false),
+            FailureCase("invalid arguments while authorizing", IllegalArgumentException("字段 create 属于 do"), "invalid_arguments", false),
+            FailureCase("permission denied while authorizing", ToolProblem("permission", "工作区未授权"), "permission", false),
+            FailureCase("network failure while executing", NetworkException("连接中断"), "network", true),
+            FailureCase("file missing while executing", NoSuchFileException("/workspace/gone.md"), "not_found", true),
+            FailureCase("unexpected failure inside the tool", IllegalStateException("内部状态错误"), "tool_failure", true)
+        )
+        for (case in cases) {
+            val observed = mutableListOf<ToolResult>()
+            val authority = object : WorkspaceToolAuthority {
+                override fun requireEnabled(name: String) {}
+                override fun authorize(name: String, arguments: JSONObject) { if (!case.duringExecution) throw case.error }
+                override fun effect(name: String, arguments: JSONObject) = WorkspaceToolEffect.REPEATABLE
+                override fun origins() = JSONObject()
+            }
+            var executions = 0
+            val catalog = ProviderToolCatalog(ToolContext(binding { _, result -> observed += result }, platform), listOf(ToolProvider {
+                listOf(object : ChatTool {
+                    override val spec = ToolSpec("probe", "Probe one failure", emptyList())
+                    override fun execute(argumentsJson: String): String {
+                        executions++
+                        if (case.duringExecution) throw case.error
+                        return "ok"
+                    }
+                })
+            }), authority)
+            val result = catalog.execute(ToolCall("call-1", "probe", "{}"), "execution-${case.label}", "request")
+            assertEquals(case.label, ToolExecution.Status.FAILED, result.execution.status)
+            assertEquals(case.label, case.code, result.execution.errorCode)
+            assertTrue(case.label, result.execution.text.contains(case.error.message.orEmpty()))
+            assertEquals(case.label, if (case.duringExecution) 1 else 0, executions)
+            assertEquals(case.label, 1, observed.size)
+        }
+    }
+
+    @Test fun cancellationDuringAuthorizationOrExecutionStillEndsTheTurn() {
+        for (duringExecution in listOf(false, true)) {
+            val authority = object : WorkspaceToolAuthority {
+                override fun requireEnabled(name: String) {}
+                override fun authorize(name: String, arguments: JSONObject) {
+                    if (!duringExecution) throw CancellationException("已取消")
+                }
+                override fun effect(name: String, arguments: JSONObject) = WorkspaceToolEffect.REPEATABLE
+                override fun origins() = JSONObject()
+            }
+            val catalog = ProviderToolCatalog(ToolContext(binding { _, _ -> }, platform), listOf(ToolProvider {
+                listOf(object : ChatTool {
+                    override val spec = ToolSpec("probe", "Probe cancellation", emptyList())
+                    override fun execute(argumentsJson: String): String {
+                        if (duringExecution) throw CancellationException("已取消")
+                        return "ok"
+                    }
+                })
+            }), authority)
+            val failure = assertThrows(CancellationException::class.java) {
+                catalog.execute(ToolCall("call-1", "probe", "{}"), "execution", "request")
+            }
+            assertEquals("已取消", failure.message)
+        }
+    }
+
+    @Test fun aChangedHostBindingStillEndsTheTurnInsteadOfBecomingAToolResult() {
+        val catalog = ProviderToolCatalog(ToolContext(
+            binding { _, _ -> }.copy(checkActive = { throw IllegalStateException("Workspace binding changed") }), platform
+        ), listOf(ToolProvider {
+            listOf(object : ChatTool {
+                override val spec = ToolSpec("probe", "Probe a host abort", emptyList())
+                override fun execute(argumentsJson: String) = "must not run"
+            })
+        }), authority)
+        val failure = assertThrows(RuntimeException::class.java) {
+            catalog.execute(ToolCall("call-1", "probe", "{}"), "execution", "request")
+        }
+        assertEquals("Workspace binding changed", failure.message)
+    }
+
+    @Test fun failureReasonsNeverCarryCredentialHeaders() {
+        val secret = "sk-live-SECRET-123"
+        val authority = object : WorkspaceToolAuthority {
+            override fun requireEnabled(name: String) {}
+            override fun authorize(name: String, arguments: JSONObject) {
+                throw IOException("request failed Authorization: Bearer $secret; api_key=$secret")
+            }
+            override fun effect(name: String, arguments: JSONObject) = WorkspaceToolEffect.REPEATABLE
+            override fun origins() = JSONObject()
+        }
+        val catalog = ProviderToolCatalog(ToolContext(binding { _, _ -> }, platform), listOf(ToolProvider {
+            listOf(object : ChatTool {
+                override val spec = ToolSpec("probe", "Probe a credential-bearing failure", emptyList())
+                override fun execute(argumentsJson: String) = "must not run"
+            })
+        }), authority)
+        val result = catalog.execute(ToolCall("call-1", "probe", "{}"), "execution", "request")
+        assertEquals("network", result.execution.errorCode)
+        assertFalse(result.execution.text.contains(secret))
+        assertTrue(result.execution.text.contains("<redacted>"))
     }
 }

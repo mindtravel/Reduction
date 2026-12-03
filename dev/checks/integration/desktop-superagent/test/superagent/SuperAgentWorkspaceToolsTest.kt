@@ -24,8 +24,24 @@ import com.mindtravel.reduction.runtime.tool.ToolCardSnapshot
 import com.mindtravel.reduction.runtime.tool.ToolMaterials
 import com.mindtravel.reduction.runtime.tool.ToolInvocation
 import com.mindtravel.reduction.plugin.harness.superagent.desktop.SuperAgentWorkspaceTools
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInbox
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionListener
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessions
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionsHost
+import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelBinding
+import com.mindtravel.reduction.runtime.api.model.ModelContinuation
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.ModelPlan
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolEnforcement
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
@@ -225,6 +241,76 @@ class SuperAgentWorkspaceToolsTest {
         val linked=h.call("read",JSONObject().put("ref","workspace/source/path/linked.txt"))
         assertFalse(linked.succeeded);assertFalse(linked.text.contains("PRIVATE-SENTINEL"))
     }
+    @Test fun cardAuthorizationReadingAMissingFileReturnsAFailedResultWithoutWriting() {
+        val h = Fixture()
+        val missing = File(h.workspace, "_test.md")
+        val result = h.card("Research/Missing", JSONObject().put("attach", missing.absolutePath))
+        assertFalse(result.text, result.succeeded)
+        assertEquals("not_found", result.errorCode)
+        assertTrue(result.text, result.text.contains("_test.md") || result.text.contains("不可读") || result.text.contains("已移动"))
+        assertNull(h.reopen().document("Research/Missing"))
+        assertTrue("A rejected authorization must not dispatch the tool", h.outcomes.all { it.second.status == ToolExecution.Status.FAILED })
+    }
+
+    @Test fun aMissingFileFailureReachesTheModelAsAToolResultAndTheTurnContinues() {
+        val h = Fixture()
+        val inbox = SessionInbox(JdbcSqliteDatabase(File(h.state, "session.sqlite")))
+        val control = Executors.newSingleThreadExecutor()
+        val requests = CopyOnWriteArrayList<ModelInput>()
+        val errors = LinkedBlockingQueue<Throwable>()
+        val info = SessionInfo("worker-missing-file", h.workspace.path, "Read a missing file", SessionRole.worker)
+        val missing = File(h.workspace, "_test.md")
+        val callId = "call-missing"
+        val host = object : NativeSessionsHost {
+            override fun openModel(info: SessionInfo): ModelSession = object : ModelSession {
+                override val binding = ModelBinding("fixture", "fixture", "fixture")
+                override fun negotiate(input: ModelInput) = ModelPlan(ToolEnforcement.AUTO)
+                override fun stream(input: ModelInput, emit: (ChatStreamEvent) -> Unit) {
+                    if (input.messages.none { it.role == Role.TOOL }) {
+                        emit(ChatStreamEvent.ToolCallDelta(0, callId, "card",
+                            JSONObject().put("card", "Research/Missing").put("do", JSONObject().put("attach", missing.absolutePath)).toString()))
+                        emit(ChatStreamEvent.Finished("tool_calls"))
+                    } else {
+                        emit(ChatStreamEvent.Content("read the failure"))
+                        emit(ChatStreamEvent.Finished("stop"))
+                    }
+                    emit(ChatStreamEvent.Done)
+                }
+                override fun importContinuation(value: ModelContinuation) {}
+                override fun exportContinuation(): ModelContinuation? = null
+                override fun close() {}
+            }
+            override fun tools(info: SessionInfo, cancellation: CancelSignal) = h.tools
+            override fun systemPrompt(info: SessionInfo) = "Use the workspace tools."
+            override fun checkActive(info: SessionInfo) {}
+            override fun modelRequest(info: SessionInfo, input: ModelInput) { requests.add(input) }
+        }
+        val sessions = NativeSessions(inbox, host, control)
+        val subscription = sessions.subscribe(object : NativeSessionListener {
+            override fun error(sessionId: String, failure: Throwable) { errors.add(failure) }
+        })
+        try {
+            sessions.ensure(info).get(8, TimeUnit.SECONDS)
+            sessions.prompt(info.id, "request-1", "Read the missing file", DeliveryMode.Queue).get(8, TimeUnit.SECONDS)
+            sessions.whenIdle(info.id).get(8, TimeUnit.SECONDS)
+            assertTrue(errors.toString(), errors.isEmpty())
+            assertEquals(2, requests.size)
+            val receipt = requests[1].messages.last { it.role == Role.TOOL }
+            assertEquals(callId, receipt.toolCallId)
+            assertTrue(receipt.content.orEmpty(), receipt.content.orEmpty().contains("工具执行失败"))
+            assertTrue(receipt.content.orEmpty(), receipt.content.orEmpty().contains("_test.md"))
+            assertEquals("read the failure", sessions.lastAssistantText(info.id))
+            assertNull(h.reopen().document("Research/Missing"))
+            assertTrue("A rejected authorization must not dispatch the tool", h.outcomes.all { it.second.status == ToolExecution.Status.FAILED })
+        } finally {
+            subscription.close()
+            sessions.close()
+            control.shutdown()
+            check(control.awaitTermination(8, TimeUnit.SECONDS))
+            inbox.close()
+        }
+    }
+
     @Test fun receiptSinkFailureDoesNotReturnFalseToolSuccess() {
         val h=Fixture();h.outcomeFailure=IllegalStateException("receipt unavailable")
         assertThrows(IllegalStateException::class.java){h.card("Written",JSONObject().put("create","<p>Committed</p>"))}

@@ -10,6 +10,8 @@ import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.tool.ToolFailures
+import com.mindtravel.reduction.runtime.tool.ToolInvocationAborted
 import com.mindtravel.reduction.runtime.api.stringOrNull
 import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ToolParam
@@ -89,34 +91,34 @@ class ToolRegistry(
                     .put("ref",receipt.ref).put("revision",receipt.revision) })),if (result.status == ToolExecution.Status.SUCCEEDED) "ok" else "failed")
             result
         } catch (error: Exception) {
-            if (error is java.util.concurrent.CancellationException)
+            // Cancellation and a no-longer-trustworthy host state end the turn as before. Every other
+            // failure, including authorization and execution exceptions, becomes a result the model
+            // can read and correct. This is the single place a tool invocation turns into a result.
+            if (error is java.util.concurrent.CancellationException) {
                 trace?.event("tool.cancelled", JSONObject().put("reason", error.message.orEmpty())
                     .put("executionStopped", true).put("scope", "tool_invocation").put("elapsedNs", System.nanoTime()-started), "cancelled")
-            else trace?.failure("tool.failed",error,JSONObject().put("elapsedNs",System.nanoTime()-started))
-            throw error
+                throw error
+            }
+            if (error is ToolInvocationAborted) {
+                trace?.failure("tool.aborted",error,JSONObject().put("elapsedNs",System.nanoTime()-started))
+                throw error
+            }
+            trace?.failure("tool.exception",error)
+            trace?.failure("tool.failed",error,JSONObject().put("elapsedNs",System.nanoTime()-started))
+            val failure = ToolFailures.resultFor(error)
+            trace?.event("tool.returned", JSONObject().put("text",failure.text).put("status",failure.status.name)
+                .put("errorCode",failure.errorCode).put("elapsedNs",System.nanoTime()-started)
+                .put("awaitingNotification",failure.awaitingNotification).put("notificationProject",failure.notificationProject)
+                .put("receipts",org.json.JSONArray()),"failed")
+            failure
         }
     }
 
     private fun perform(name: String, argumentsJson: String, trace: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?): ToolExecution {
         val tool = byName[name] ?: return ToolExecution("未知工具：$name", status = ToolExecution.Status.FAILED, errorCode = "unknown_tool")
         trace?.event("tool.executing",JSONObject().put("name",name).put("arguments",argumentsJson).put("declaration",tool.spec.toJson()))
-        val answer = runCatching {
-            if (trace != null && tool is com.mindtravel.reduction.runtime.loading.tool.DiagnosticChatTool) tool.executeWithDiagnostic(argumentsJson, trace)
+        val answer = if (trace != null && tool is com.mindtravel.reduction.runtime.loading.tool.DiagnosticChatTool) tool.executeWithDiagnostic(argumentsJson, trace)
             else tool.executeWithOutcome(argumentsJson)
-        }
-            .getOrElse {
-                trace?.failure("tool.exception",it)
-                if (it is java.util.concurrent.CancellationException) throw it
-                val code = when (it) {
-                    is com.mindtravel.reduction.runtime.loading.tool.ToolProblem -> it.code
-                    is com.mindtravel.reduction.runtime.api.NetworkException, is java.io.IOException -> "network"
-                    is com.mindtravel.reduction.runtime.api.HttpStatusException -> "http_${it.status}"
-                    is SecurityException -> "permission"
-                    is IllegalArgumentException, is org.json.JSONException -> "invalid_arguments"
-                    else -> "tool_failure"
-                }
-                ToolExecution("工具执行失败：${it.message ?: "未知错误"}", status = ToolExecution.Status.FAILED, errorCode = code)
-            }
         // A long answer is handed over a piece at a time and kept whole; the tool that fetches pieces is not itself cut.
         trace?.event("tool.raw_result",JSONObject().put("text",answer.text).put("status",answer.status.name).put("errorCode",answer.errorCode))
         return if (long == null || name == "card" || tool is ReadMoreTool) answer else answer.copy(text = long.first(name, answer.text))

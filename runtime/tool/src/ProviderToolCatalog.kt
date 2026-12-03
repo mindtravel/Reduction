@@ -7,6 +7,7 @@ import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import org.json.JSONObject
+import java.util.concurrent.CancellationException
 
 /** One catalog executes the installed providers; its registration order also defines its stable model declaration order. */
 class ProviderToolCatalog(
@@ -23,9 +24,25 @@ class ProviderToolCatalog(
     override fun origins() = authority.origins()
     override fun effect(name: String, arguments: JSONObject) = authority.effect(name, arguments)
     override fun requireEnabled(name: String) {
-        context.signal.ensureActive()
-        context.binding.checkActive()
-        authority.requireEnabled(name)
+        // Cancellation and a changed binding/assignment are host facts, not tool failures: keep them
+        // as aborts. The authority's own ToolProblem (permission, disabled) is still a model-visible result.
+        try {
+            context.signal.ensureActive()
+            context.binding.checkActive()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            throw ToolInvocationAborted(error.message ?: "工作区状态已变化", error)
+        }
+        try {
+            authority.requireEnabled(name)
+        } catch (denied: ToolProblem) {
+            throw denied
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            throw ToolInvocationAborted(error.message ?: "工作区状态已变化", error)
+        }
     }
     override fun authorize(name: String, arguments: JSONObject) {
         requireEnabled(name)
@@ -41,20 +58,9 @@ class ProviderToolCatalog(
             active.executed = true
             return dispatch(arguments)
         }
-        return try {
-            val around = context.binding.aroundCall
-            if (around == null) authorized(raw) else around(active.invocation, raw, trace, ::authorized)
-        } catch (denied: ToolProblem) {
-            ToolExecution(denied.message.orEmpty(), status = ToolExecution.Status.FAILED, errorCode = denied.code)
-        } catch (denied: SecurityException) {
-            ToolExecution(denied.message.orEmpty(), status = ToolExecution.Status.FAILED, errorCode = "permission")
-        } catch (invalid: org.json.JSONException) {
-            ToolExecution(invalid.message.orEmpty(), status = ToolExecution.Status.FAILED, errorCode = "invalid_arguments")
-        } catch (invalid: IllegalArgumentException) {
-            // Arguments a tool rejects while they are being authorized are the model's to correct (L27), as they
-            // are when the tool rejects them during execution. They must not end the turn.
-            ToolExecution(invalid.message.orEmpty(), status = ToolExecution.Status.FAILED, errorCode = "invalid_arguments")
-        }
+        // Authorization failures are classified once by ToolRegistry, together with execution failures.
+        val around = context.binding.aroundCall
+        return if (around == null) authorized(raw) else around(active.invocation, raw, trace, ::authorized)
     }
 
     @Synchronized override fun execute(call: ToolCall, executionId: String, requestId: String, diagnostic: DiagnosticSpan?): ToolResult {
