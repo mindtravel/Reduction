@@ -217,6 +217,11 @@
       "public": "<ul><li>一<li>二</ul>"
     },
     {
+      "id": "definition-list-parent",
+      "source": "<dl><dt>术语</dt><card-private>秘密</card-private></dl>",
+      "valid": false
+    },
+    {
       "id": "unclosed",
       "source": "<card-private>秘密",
       "valid": false

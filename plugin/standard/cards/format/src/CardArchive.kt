@@ -13,9 +13,7 @@ import java.util.zip.ZipOutputStream
 
 /** The shared layout and integrity checks for a CARD archive. Hosts publish it only after it is complete. */
 object CardArchive {
-    private val standardId = Regex("""[0-9a-f]{32}|m[0-9a-f]{12}\.[a-z0-9]{2,5}""")
-
-    fun isStandardAttachmentId(id: String): Boolean = standardId.matches(id)
+    fun isStandardAttachmentId(id: String): Boolean = CardResourceAddress.isStandardAttachmentId(id)
     private val windowsReserved = Regex("""(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])""", RegexOption.IGNORE_CASE)
     private val windowsSpecial = Regex("""[<>:"|?*]""")
 
@@ -46,7 +44,7 @@ object CardArchive {
 
     private fun entryPath(folder: String, attachment: Attachment): String {
         val id = attachment.id
-        val directory = if (standardId.matches(id)) id else "id-" + MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).hex()
+        val directory = if (isStandardAttachmentId(id)) id else "id-" + MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).hex()
         val leaf = attachment.name.replace(windowsSpecial, "_").trimEnd(' ', '.').ifEmpty { "attachment" }
         val portableName = if (windowsReserved.matches(leaf.substringBefore('.').trimEnd())) "_$leaf" else leaf
         return "$folder/$directory/$portableName"

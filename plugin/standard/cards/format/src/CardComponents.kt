@@ -53,7 +53,7 @@ object CardComponents {
             val entries = items.mapIndexed { index, tag ->
                 val title = labels[index]
                 val result = JSONObject().put("tag", tag.normalName()).put("ref", "$revision.${index + 1}")
-                    .put("private", tag.closest("card-private,span[data-card-privacy]") != null)
+                    .put("private", tag.closest(CardComponentCapabilities.privacyContainers) != null)
                     .put("privacyContainer", CardPrivacyComponents.isContainer(tag))
                     .put("capabilities", CardComponentCapabilities.flags(tag))
                 if (title.isNotEmpty() && title.codePointCount(0, title.length) <= 60 && counts[title] == 1) {

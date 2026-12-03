@@ -6,8 +6,7 @@ import org.jsoup.nodes.Element
 
 /** Authoring adapters for the CARD privacy component. Storage and authorization remain in the host. */
 internal object CardPrivacyComponents {
-    fun isContainer(element: Element): Boolean = element.normalName() == "card-private" ||
-        element.normalName() == "span" && element.hasAttr("data-card-privacy")
+    fun isContainer(element: Element): Boolean = element.`is`(CardComponentCapabilities.privacyContainers)
 
     fun setPrivate(source: String, element: Element, enabled: Boolean): String {
         require(CardComponentCapabilities.supports(element, "privacy")) { "此节点不是可设置隐私的 CARD 组件" }

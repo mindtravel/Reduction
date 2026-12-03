@@ -1,13 +1,14 @@
 import { drawChart } from './chart-table.js';
 import { layoutTextTables } from './text-tables.js';
 import { prepareStaticMedia, isEmbeddedPoster } from './static-media.js';
-import {attachmentId as resourceId} from './resource-address.js';
+import {attachmentId as resourceId, attachmentIdExpression} from './resource-address.js';
 
 const SOURCE = 'pre[data-card-source]';
 
 export function attachmentId(address) {
   // Component ownership still accepts authored media: IDs only, never a host URL.
-  return /^media:(m[0-9a-f]{12}\.[a-z0-9]{2,5}|[0-9a-f]{32})$/.test(address) ? resourceId(address) : undefined;
+  const reference = /^media:(.*)$/.exec(address);
+  return reference && attachmentIdExpression.test(reference[1]) ? resourceId(address) : undefined;
 }
 
 /** Attachment assets encode the existing PersonalStore ID after the opaque `a_` prefix. */
