@@ -21,6 +21,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
+import java.util.Base64
 import java.util.zip.ZipFile
 
 /** Observe the ZIP tool's real projection, staged archive, commit callback and published directory. */
@@ -41,11 +42,13 @@ object CardExportLifecycleFixtures {
         }
     }
 
-    private fun archive(file: File): JSONObject = ZipFile(file).use { zip ->
+    private fun archive(file: File, body: String): JSONObject = ZipFile(file).use { zip ->
         fun read(path: String) = zip.getInputStream(zip.getEntry(path)).bufferedReader(Charsets.UTF_8).use { it.readText() }
         val entries = zip.entries().asSequence().map { it.name }.toList()
         val attachments = entries.filter { it.startsWith("attachments/") }.associate { it.substringAfterLast('/') to read(it) }
-        JSONObject().put("body", read("card.html")).put("attachments", JSONObject(attachments))
+        val pdf = zip.getInputStream(zip.getEntry("card.pdf")).use { it.readBytes() }
+        JSONObject().put("body", body).put("pdf", Base64.getEncoder().encodeToString(pdf))
+            .put("attachments", JSONObject(attachments))
             .put("entries", JSONArray(entries)).put("manifest", JSONArray(read("manifest.json")))
     }
 
@@ -88,6 +91,7 @@ object CardExportLifecycleFixtures {
             mapOf("observe" to ::project)
         )
         val files = CardFiles(DesktopRuntime.company, cards, exports, privacy)
+        val bodies = mutableMapOf<String, String>()
 
         fun record(event: String, vararg facts: Pair<String, Any>) {
             val row = JSONObject().put("event", event).put("deliveryFiles", exports.listFiles().orEmpty().size)
@@ -99,11 +103,13 @@ object CardExportLifecycleFixtures {
 
         fun project(source: String): String {
             val staged = staging().singleOrNull()
+            val body = productionPrivacy.project(source)
             if (staged != null) {
-                record("encode", "archive" to archive(staged.listFiles()!!.single()))
+                val artifact = staged.listFiles()!!.single()
+                bodies[artifact.name] = body
+                record("encode", "archive" to archive(artifact, body))
                 afterEncode()
             }
-            val body = productionPrivacy.project(source)
             if (staged == null) {
                 // Observe the complete production snapshot, including the attachment-hash
                 // closure that the host applies after the textual privacy projection.
@@ -128,7 +134,7 @@ object CardExportLifecycleFixtures {
             }
             val request = JSONObject().put("card", id).put("action", "export").put("format", "zip").put("author", true)
             val result = runCatching { files.tool(settings, commit).execute(request.toString()) }
-            val published = exports.listFiles().orEmpty().map(::archive)
+            val published = exports.listFiles().orEmpty().map { archive(it, bodies[it.name].orEmpty()) }
             val returnedFile = result.getOrNull()?.let { File(JSONArray("[$it]").getString(0)) }
             record("finish", "error" to (result.exceptionOrNull()?.message ?: ""), "stagingDirs" to staging().size,
                 "returnedPublishedFile" to (returnedFile != null && returnedFile == exports.listFiles().orEmpty().singleOrNull()),

@@ -95,14 +95,17 @@ class PublicCardPrivacyContainerTest {
         val allowed = refs.attachmentsForExport(public, public != source)
         assertEquals(listOf(visible), allowed.map { it.id.value })
         val output = ByteArrayOutputStream()
-        CardArchive.writeCard(public, allowed.map {
+        val pdf = "%PDF-1.4\nPUBLIC_DOCUMENT\n%%EOF\n".toByteArray()
+        CardArchive.writePdf(pdf.inputStream(), allowed.map {
             CardArchive.Attachment(it.id.value, it.filename, it.mediaType, it.content.value) { publicBytes.inputStream() }
         }, output)
         val entries = linkedMapOf<String, ByteArray>()
         ZipInputStream(output.toByteArray().inputStream()).use { zip ->
             while (true) { val entry = zip.nextEntry ?: break; entries[entry.name] = zip.readBytes() }
         }
-        assertEquals(setOf("card.html", "manifest.json", "attachments/$visible/public.txt"), entries.keys)
+        assertEquals(setOf("card.pdf", "manifest.json", "attachments/$visible/public.txt"), entries.keys)
+        assertFalse("card.html" in entries)
+        assertArrayEquals(pdf, entries.getValue("card.pdf"))
         assertArrayEquals(publicBytes, entries.getValue("attachments/$visible/public.txt"))
         assertFalse(entries.values.any { it.decodeToString().contains("PRIVATE_") || it.decodeToString().contains(hidden) })
         assertTrue(source.contains("PRIVATE_IMAGE"))
@@ -172,7 +175,8 @@ class PublicCardPrivacyContainerTest {
         assertEquals(listOf(visible.id), snapshot.attachments.map { it.id })
         for (blocked in listOf(a.id.value, b.id.value, staged)) assertFalse(snapshot.body, snapshot.body.contains(blocked))
         val output = ByteArrayOutputStream()
-        CardArchive.writeCard(snapshot.body, snapshot.archiveAttachments(cards::openOriginal) {
+        val pdf = "%PDF-1.4\nPUBLIC_DOCUMENT\n%%EOF\n".toByteArray()
+        CardArchive.writePdf(pdf.inputStream(), snapshot.archiveAttachments(cards::openOriginal) {
             cards.originalCopy(it).inputStream()
         }, output)
         val names = mutableListOf<String>()
@@ -183,7 +187,8 @@ class PublicCardPrivacyContainerTest {
                 assertFalse(zip.readBytes().decodeToString().contains("PRIVATE_ORIGINAL_SAME_BYTES"))
             }
         }
-        assertEquals(setOf("card.html", "manifest.json", "attachments/${visible.id.value}/public.txt"), names.toSet())
+        assertEquals(setOf("card.pdf", "manifest.json", "attachments/${visible.id.value}/public.txt"), names.toSet())
+        assertFalse("card.html" in names)
         assertEquals(source, cards.read(id))
         assertArrayEquals(privateBytes, cards.openOriginal(a.id).use { it.readBytes() })
     }

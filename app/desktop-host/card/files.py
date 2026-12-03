@@ -14,6 +14,7 @@ import sys
 import tempfile
 import uuid
 from pathlib import Path
+from urllib.parse import quote, unquote, urlparse
 from zipfile import ZipFile
 from xml.etree import ElementTree as ET
 
@@ -176,6 +177,45 @@ def read_file(path, meta):
     return {"original": meta, "status": "保留原件"}
 
 
+def rewrite_pdf_links(path, relative_paths):
+    """Make attachment annotations use the same relative paths as the packaged originals.
+
+    The renderer already writes archive-relative hrefs, but Chromium resolves them against
+    the staging page before writing the PDF. Rewrite only annotations that point at one of
+    the known archive entries, leaving external links untouched.
+    """
+    targets = [item for item in relative_paths if item]
+    if not targets:
+        return
+    path = Path(path)
+    import fitz
+    document = fitz.open(path)
+    replacements = []
+    for page in document:
+        for link in page.get_links():
+            destination = link.get("uri") or link.get("file")
+            if not destination:
+                continue
+            parsed = urlparse(destination)
+            candidate = unquote(parsed.path if parsed.scheme else destination).replace("\\", "/")
+            match = next((target for target in targets
+                          if candidate == target or candidate.endswith("/" + target)), None)
+            if match:
+                replacements.append((page, link, match))
+    if not replacements:
+        document.close()
+        return
+    for page, link, target in replacements:
+        page.delete_link(link)
+        page.insert_link({"kind": fitz.LINK_URI, "from": link["from"], "uri": quote(target, safe="/")})
+    temporary = path.with_name(path.name + ".links")
+    try:
+        document.save(str(temporary), garbage=3, deflate=True)
+    finally:
+        document.close()
+    os.replace(temporary, path)
+
+
 def export(req, files, route):
     fmt = req["format"]
     body = req["text"]
@@ -223,6 +263,8 @@ def export(req, files, route):
                         joined.save(artifact, quality=96, subsampling=0)
                     else:
                         joined.save(artifact)
+        if fmt == "pdf":
+            rewrite_pdf_links(artifact, [meta.get("archive") for _, meta in files.values()])
         final = exports / (title + "-" + uuid.uuid4().hex[:12] + artifact.suffix)
         artifact.rename(final)
         return str(final)

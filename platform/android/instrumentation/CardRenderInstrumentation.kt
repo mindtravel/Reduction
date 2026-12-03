@@ -141,8 +141,9 @@ class CardRenderInstrumentation : Instrumentation() {
                     check(file.isFile && file.length() > 0)
                     when (format) {
                         "zip" -> java.util.zip.ZipFile(file).use { archive ->
-                            val body = archive.getInputStream(archive.getEntry("card.html")).bufferedReader().use { it.readText() }
-                            check("hidden-sample" !in body && media in body && "cpp_answer = 42" in body && "Edited" in body)
+                            check(archive.getEntry("card.html") == null)
+                            val pdf = archive.getInputStream(archive.getEntry("card.pdf")).use { it.readBytes() }
+                            check(pdf.size > 4 && pdf.copyOfRange(0, 5).decodeToString() == "%PDF-")
                             val manifest = org.json.JSONArray(archive.getInputStream(archive.getEntry("manifest.json")).bufferedReader().use { it.readText() })
                             val entry = manifest.getJSONObject(0)
                             check(manifest.length() == 1 && entry.getString("id") == media && entry.getString("name") == "sample.png")
@@ -227,8 +228,9 @@ class CardRenderInstrumentation : Instrumentation() {
                     check(pending == 1) { "CARD 13.2 expected a pending download before the last check" }
                     val uri = ContentUris.withAppendedId(collection, row)
                     ZipInputStream(requireNotNull(resolver.openInputStream(uri))).use { archive ->
-                        check(archive.nextEntry?.name == "card.html")
-                        check("Publish check" in archive.readBytes().decodeToString())
+                        check(archive.nextEntry?.name == "card.pdf")
+                        val pdf = archive.readBytes()
+                        check(pdf.size > 4 && pdf.copyOfRange(0, 5).decodeToString() == "%PDF-")
                     }
                     cards.cardTransaction {
                         val policy = sharingPolicy()

@@ -10,7 +10,7 @@ const stages = {
   original:'保存原件与稳定 ID', sidecar:'只挂原件，保留在清单', body:'CARD 正文及原件清单', read:'作者视图（同一渲染核心）',
   public:'公开正文与获准交付的原件', components:'共享组件渲染',
   live:'交互媒体、离线资源', still:'静态媒体、图注与海报',
-  semantic:'从正文转换 Markdown', archive:'写入 CARD 完整归档',
+  semantic:'从正文转换 Markdown', archive:'按 PDF 渲染并打包允许交付的原件',
 };
 
 export async function loadRoutes() {
@@ -80,7 +80,7 @@ export function buildRoutes(input, output) {
         tail = ['components', entry.view === 'interactive' ? 'live' : 'still'];
         break;
       case 'markdown': tail = ['semantic']; break;
-      case 'archive': tail = ['archive']; break;
+      case 'archive': tail = ['components','still','archive']; break;
       default: throw Error('No implementation for pipeline ' + entry.pipeline);
     }
     assert.ok(entry.pipeline === 'visual' || !entry.view, 'Unexpected render view for ' + entry.id);
@@ -168,7 +168,7 @@ export function renderDiagram(model) {
     '',
     '## 同一张卡可以交付什么','',
     '| 请求格式 | 支持的设备 | 公开快照之后的处理 |','| --- | --- | --- |',...outputs,'',
-    'Windows 的分享入口使用 HTML 路径。Markdown 交付含原件时，将转换后的文稿与允许交付的原件装入 ZIP。设备在发布临时文件前再次校验版本和公开范围。Android 使用 WebView 和系统 PDF 写入器，Windows 使用 Chromium 打印与截图。',
+    '一张 CARD 一个交付单位。ZIP 导出先按 PDF 路径渲染，再把 PDF 与允许交付的原件装入压缩包；PDF 的附件链接使用包内相对路径，包内不含卡片源码或 HTML。Markdown 交付含原件时，将转换后的文稿与允许交付的原件装入 ZIP。设备在发布临时文件前再次校验版本和公开范围。Android 使用 WebView 和系统 PDF 写入器，Windows 使用 Chromium 打印与截图。',
     '', '## 维护规则','',
     '给已有组件增加扩展名或 MIME 时，只改[输入匹配表](resources/com/mindtravel/reduction/plugin/standard/cards/format/attachment-routes.json)并加入原件样例。新增交付格式时，在[导出路由表](resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json)登记处理方式、设备和 MIME，并实现及验证最终编码。设备菜单和工具从该表取值。添加一种真正不同的处理阶段时，同时登记它允许调用的出口并加入绕行失败用例。','',
     '执行 ' + code('node plugin/standard/cards/format/routes.mjs --write') + ' 更新本图。' + code('./gradlew :plugin:standard:cards:format:standaloneCheck') + ' 检查登记冲突、公开路径、生产出口与文档一致性，并将 SVG 写入 ' + code('plugin/standard/cards/format/build/card-suite/routes.svg') + '。',''].join('\n');

@@ -52,8 +52,9 @@ internal fun verifyCardExportCommit(context: Context): String {
                 val (row, pending) = downloads().single()
                 check(pending == 1) { "download became public before the commit" }
                 ZipInputStream(requireNotNull(resolver.openInputStream(ContentUris.withAppendedId(collection, row)))).use { zip ->
-                    check(zip.nextEntry?.name == "card.html")
-                    check("COMMIT_ORIGINAL_$name" in zip.readBytes().decodeToString())
+                    check(zip.nextEntry?.name == "card.pdf")
+                    val pdf = zip.readBytes()
+                    check(pdf.size > 4 && pdf.copyOfRange(0, 5).decodeToString() == "%PDF-")
                 }
             }
             fun mutate() {
@@ -108,8 +109,9 @@ internal fun verifyCardExportCommit(context: Context): String {
                     val (row, pending) = downloads().single()
                     check(pending == 0)
                     ZipInputStream(requireNotNull(resolver.openInputStream(ContentUris.withAppendedId(collection, row)))).use { zip ->
-                        check(zip.nextEntry?.name == "card.html")
-                        check("COMMIT_ORIGINAL_$name" in zip.readBytes().decodeToString())
+                        check(zip.nextEntry?.name == "card.pdf")
+                        val pdf = zip.readBytes()
+                        check(pdf.size > 4 && pdf.copyOfRange(0, 5).decodeToString() == "%PDF-")
                     }
                     mutation.get(10, TimeUnit.SECONDS)
                     if (change == "edit") check(cards.read(id) == "CHANGED_AFTER_CAPTURE") else check(cards.privateForSharing(id))

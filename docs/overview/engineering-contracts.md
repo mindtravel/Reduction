@@ -76,7 +76,7 @@ Windows 面板与桌宠共用本机输入选择。显式选择已断开的设备
 
 ## 已安装程序与开发目录
 
-桌面视觉导出使用固定的 Puppeteer 单文件，由宿主 JAR 提供渲染资源。Windows 卡片工具跟随程序包选择运行环境。安装包验收从空工作目录启动，清除开发机解释器路径，以包内 Java 运行 [CardPackageCheck](../../dev/checks/platform/windows/CardPackageCheck.java)，检查真实组件编辑、预览、六种导出以及公开内容的隐私投影。Windows 包的验收回执须含 CARD01。通用 Gradle 检查覆盖源码构建。
+桌面视觉导出使用固定的 Puppeteer 单文件，由宿主 JAR 提供渲染资源。Windows 卡片工具跟随程序包选择运行环境。安装包验收从空工作目录启动，清除开发机解释器路径，以包内 Java 运行 [CardPackageCheck](../../dev/checks/platform/windows/CardPackageCheck.java)，检查真实组件编辑、预览、五种导出以及公开内容的隐私投影。Windows 包的验收回执须含 CARD01。通用 Gradle 检查覆盖源码构建。
 
 桌面 PDF 打印完成后，Windows 导出程序回收本次启动的隔离浏览器进程。导出期间只在正文实际用到附件时才读取其字节，页尾仍会列出其他附件的名称。四页合成卡含中文、表格和图片，旧组件用了 8.2 秒，优化版用了 2.8 秒，逐页渲染完全一致。这组测量未计剪贴板复制。 [桌面渲染器](../../app/desktop-host/card/render/export.mjs) · [剪贴板](../../app/desktop-host/src/host/CardExportClipboard.kt)
 

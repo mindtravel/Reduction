@@ -30,8 +30,11 @@ class CardExport(
         try {
             temp.outputStream().use { output ->
                 when (route.pipeline) {
-                    CardExportRoutes.Pipeline.ARCHIVE -> CardArchive.writeCard(snapshot.body,
-                        snapshot.archiveAttachments(cards::openOriginal), output)
+                    CardExportRoutes.Pipeline.ARCHIVE -> {
+                        val pdf = java.io.ByteArrayOutputStream()
+                        pages(snapshot, CardExportRoutes.requireFor("pdf", CardExportRoutes.Host.ANDROID), pdf)
+                        pdf.inputStream().use { CardArchive.writePdf(it, snapshot.archiveAttachments(cards::openOriginal), output) }
+                    }
                     CardExportRoutes.Pipeline.VISUAL -> pages(snapshot, route, output)
                     CardExportRoutes.Pipeline.MARKDOWN -> error("手机没有 Markdown 导出器")
                 }

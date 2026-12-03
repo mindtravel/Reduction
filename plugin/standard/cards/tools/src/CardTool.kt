@@ -298,7 +298,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
                 check(commit.save(cards,target,edited) == "saved") { "程序生成的卡片只读或正文已变化" }
                 "已保存"
             }
-            SHARE -> { require(op.getBoolean("share")); JSONArray("["+fileAction("export","format","html")+"]").getString(0) }
+            SHARE -> { require(op.getBoolean("share")); JSONArray("["+fileAction("export","format","pdf")+"]").getString(0) }
             SOURCE, RENDER -> {
                 val row = cards.resolve(name)
                 val source = row?.document ?: cards.document(name) ?: throw com.mindtravel.reduction.runtime.loading.tool.ToolProblem("not_found","卡片不存在")
