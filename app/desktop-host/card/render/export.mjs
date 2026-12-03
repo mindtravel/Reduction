@@ -80,9 +80,19 @@ try {
       prepare: document => applyCardPresentation(document, cardName)
     }));
     const used = new Set();
-    for (const el of doc.querySelectorAll('[data-attachment]')) {
-      const key = attachmentId(el.dataset.attachment);
-      if (!key) continue;
+    const assetKey = el => {
+      const asset = el.dataset.asset;
+      if (asset) return /^a_[A-Za-z0-9._-]{1,200}$/.test(asset) ? asset.slice(2) : null;
+      return attachmentId(el.dataset.attachment);
+    };
+    for (const el of doc.querySelectorAll('[data-attachment],[data-asset]')) {
+      const key = assetKey(el);
+      if (!key) {
+        if (el.dataset.asset) el.title = '在当前电脑的工作区';
+        el.removeAttribute('data-asset');
+        el.removeAttribute('data-attachment');
+        continue;
+      }
       if (!files[key]) throw Error('缺失附件 ' + key);
       used.add(key);
       const file = files[key];
@@ -90,6 +100,7 @@ try {
       const target = el.tagName === 'A' && archiveLinks && file.archive ? file.archive : file.href;
       el.setAttribute(el.tagName === 'A' ? 'href' : 'src',target);
       if (view === 'interactive' && el.tagName === 'A') el.download = file.name;
+      el.removeAttribute('data-asset');
       el.removeAttribute('data-attachment');
     }
     for (const link of doc.querySelectorAll('a[data-path]')) {
