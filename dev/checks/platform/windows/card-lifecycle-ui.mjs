@@ -108,6 +108,14 @@ export async function runCardJourney({page, host, step, viewport}) {
     assert.equal(await page.$eval(destination, select => select.value), folder);
   }
 
+  // The trash lives in the directory's collapsed "More" menu.
+  async function openTrash() {
+    await page.waitForSelector('.card-library-more summary', {visible:true});
+    if (!(await page.$eval('.card-library-more', menu => menu.open))) await press('.card-library-more summary');
+    await page.waitForSelector('#openCardTrash', {visible:true});
+    await press('#openCardTrash');
+  }
+
   async function openDirectoryCard() {
     const directory = '#cardList [data-folder="' + folder + '"]';
     await page.waitForSelector(directory, {visible:true});
@@ -163,8 +171,7 @@ export async function runCardJourney({page, host, step, viewport}) {
 
   await step('删除前从目录重开，回收站仍为空', async () => {
     await press('#cardBackToDirectory');
-    await page.waitForSelector('#openCardTrash', {visible:true});
-    await press('#openCardTrash');
+    await openTrash();
     await page.waitForSelector(dialog, {visible:true});
     assert.equal(await page.$eval(dialog + ' > div', rows => rows.innerText.trim()), '回收站为空');
     await assertLive(target);
@@ -175,7 +182,7 @@ export async function runCardJourney({page, host, step, viewport}) {
 
   await step('删除卡片并核对回收站条目', async () => {
     await press('#cardDelete');
-    await page.waitForSelector('#openCardTrash', {visible:true});
+    await page.waitForSelector('.card-library-more summary', {visible:true});
     assert(!(await liveCards()).some(row => row.id === cardId));
     assert.equal(await resolve(source), '');
     assert.equal(await resolve(target), '');
@@ -183,7 +190,7 @@ export async function runCardJourney({page, host, step, viewport}) {
     assert.deepEqual(deleted.map(row => row.path), [target]);
     trashId = deleted[0].trashId;
     assert(trashId);
-    await press('#openCardTrash');
+    await openTrash();
     await page.waitForSelector(dialog + ' > div button', {visible:true});
     assert.deepEqual(await page.$$eval(dialog + ' > div span', labels => labels.map(label => label.innerText)), [target]);
   });
