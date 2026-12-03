@@ -1,16 +1,16 @@
 package com.mindtravel.reduction.checks.deliverybenchmarks
 
-import com.mindtravel.reduction.app.desktophost.host.DesktopPeerAuthority
-import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
-import com.mindtravel.reduction.app.desktophost.host.DesktopSuperAgent
-import com.mindtravel.reduction.app.desktophost.host.DesktopTaskHarness
-import com.mindtravel.reduction.app.desktophost.host.ProfileTemplate
-import com.mindtravel.reduction.app.desktophost.host.SuperAgentTools
-import com.mindtravel.reduction.app.desktophost.host.desktopSuperAgentHarness
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopPeerAuthority
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopSuperAgent
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopTaskHarness
+import com.mindtravel.reduction.app.desktopsuperagent.host.ProfileTemplate
+import com.mindtravel.reduction.app.desktopsuperagent.host.SuperAgentTools
+import com.mindtravel.reduction.app.desktopsuperagent.host.desktopSuperAgentHarness
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.app.desktophost.superagent.SuperAgentConversationDelivery
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentConversationDelivery
 import com.mindtravel.reduction.plugin.model.support.CompletionsGateway
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources

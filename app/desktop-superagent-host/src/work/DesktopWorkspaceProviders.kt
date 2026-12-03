@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktophost.work
+package com.mindtravel.reduction.app.desktopsuperagent.work
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardFileAccess
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources

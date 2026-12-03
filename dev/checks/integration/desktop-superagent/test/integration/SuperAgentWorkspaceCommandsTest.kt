@@ -1,8 +1,8 @@
 package com.mindtravel.reduction.checks.desktopsuperagent.integration
 
-import com.mindtravel.reduction.app.desktophost.work.workspaceCommandRunner
+import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceCommandRunner
 
-import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
 
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 
@@ -18,8 +18,8 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandAccess
 
 
 
-import com.mindtravel.reduction.app.desktophost.superagent.SuperAgentWorkspaceCommands
-import com.mindtravel.reduction.app.desktophost.superagent.WorkspaceCommandRequest
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentWorkspaceCommands
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceCommandRequest
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import org.json.JSONArray

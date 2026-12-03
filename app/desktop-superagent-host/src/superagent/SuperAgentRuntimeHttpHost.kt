@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktophost.superagent
+package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.EffectKind
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.RuntimeServices

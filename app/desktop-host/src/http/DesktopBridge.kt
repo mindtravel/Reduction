@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.app.desktophost.http
 
-import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktophost.host.DesktopSettings
 import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles

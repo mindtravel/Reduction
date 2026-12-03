@@ -1,7 +1,7 @@
 package com.mindtravel.reduction.checks.desktopsuperagent.host
 
 import com.mindtravel.reduction.plugin.harness.superagent.host.SuperAgentWorkspaceHost
-import com.mindtravel.reduction.app.desktophost.host.SuperAgentHarness
+import com.mindtravel.reduction.app.desktopsuperagent.host.SuperAgentHarness
 
 import com.mindtravel.reduction.runtime.api.workflow.TaskHarness
 import com.mindtravel.reduction.data.storage.JdbcLedger

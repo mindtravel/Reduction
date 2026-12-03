@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktophost.host
+package com.mindtravel.reduction.app.desktopsuperagent.host
 
 import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef

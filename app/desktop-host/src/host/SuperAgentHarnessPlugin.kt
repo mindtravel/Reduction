@@ -1,6 +1,10 @@
 package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.app.desktophost.work.WorkspaceResearchSettings
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopSuperAgent
+
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopPeerAuthority
+
+import com.mindtravel.reduction.app.desktopsuperagent.work.WorkspaceResearchSettings
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy

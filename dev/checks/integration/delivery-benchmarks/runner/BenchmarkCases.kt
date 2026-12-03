@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.checks.deliverybenchmarks
 
-import com.mindtravel.reduction.app.desktophost.host.ProfileTemplate
+import com.mindtravel.reduction.app.desktopsuperagent.host.ProfileTemplate
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest

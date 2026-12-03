@@ -77,8 +77,8 @@
     ]
   },
   {
-    "name": "com.mindtravel.reduction.app.desktophost.WorkspaceStartupTest",
-    "owner": ":app:desktop-host",
+    "name": "com.mindtravel.reduction.app.desktopsuperagent.WorkspaceStartupTest",
+    "owner": ":app:desktop-superagent-host",
     "tests": 3,
     "methods": [
       "closedHostCannotReopenAWorkspace",

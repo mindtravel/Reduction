@@ -45,13 +45,20 @@ export function sourceOwnershipProblems(report) {
     }
   }
   record(production, report.sourceOwners);
+  // Check modules may own main sources (for example the delivery-benchmarks runner). These
+  // are real compiler inputs, but they are not production modules of the product.
+  record(production, report.checkSourceOwners ?? []);
   record(tests, report.testOwners ?? []);
-  const modules = [...report.sourceOwners, ...(report.testOwners ?? [])].map(owner =>
+  const modules = [...report.sourceOwners, ...(report.checkSourceOwners ?? []), ...(report.testOwners ?? [])].map(owner =>
     ({id:owner.id, directory:portable(owner.directory)})).sort((a,b) => b.directory.length - a.directory.length);
   for (const file of authoredJvmFiles(root)) {
     const key = portable(file), relative = portable(path.relative(root, file));
     const mirrored = relative.startsWith('tests/');
-    const test = isTestSourcePath(relative);
+    // Report membership is authoritative: a check module's main source set is production
+    // even when its path lives under dev/checks/integration.
+    const productionOwned = production.has(key);
+    const testOwned = tests.has(key);
+    const test = testOwned && !productionOwned ? true : productionOwned ? false : isTestSourcePath(relative);
     const owner = (test ? tests : production).get(key);
     const candidate = mirrored ? root + '/' + relative.slice('tests/'.length) : key;
     const expected = modules.find(module => within(candidate, module.directory));

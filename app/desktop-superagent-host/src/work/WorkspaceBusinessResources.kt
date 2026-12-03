@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktophost.work
+package com.mindtravel.reduction.app.desktopsuperagent.work
 
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.plugin.tool.workspace.FrozenMaterialReader

@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.app.desktophost.superagent
+package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
-import com.mindtravel.reduction.app.desktophost.superagent.SuperAgentChildren
-import com.mindtravel.reduction.app.desktophost.superagent.SuperAgentExecutionDirectories
-import com.mindtravel.reduction.app.desktophost.superagent.SuperAgentShellJobs
-import com.mindtravel.reduction.app.desktophost.superagent.WorkspaceCommandRequest
-import com.mindtravel.reduction.app.desktophost.superagent.WorkspaceToolReceipts
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentChildren
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentExecutionDirectories
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentShellJobs
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceCommandRequest
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceToolReceipts
 
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandRunnerFactory
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAttachmentCapture
@@ -16,9 +16,9 @@ import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.platform.executionFile
 import com.mindtravel.reduction.runtime.platform.shellPath
 
-import com.mindtravel.reduction.app.desktophost.superagent.BoundWorkspaceHost
-import com.mindtravel.reduction.app.desktophost.superagent.WorkspaceRoleModels
-import com.mindtravel.reduction.app.desktophost.superagent.DesktopWorkspaceBinding
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.BoundWorkspaceHost
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceRoleModels
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaceBinding
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.config.AppSettings
@@ -93,7 +93,7 @@ class DesktopSuperAgentWorkspaceHost(
 ) : BoundWorkspaceHost {
     private val access = WorkspaceAccessPolicy(binding, originalStore, repository, checkCurrent, io)
     private val root get() = access.root
-    private val models = WorkspaceRoleModels({ settings().roleModels }, ModelSelections(com.mindtravel.reduction.app.desktophost.host.installedModelPlugins), gateway, diagnostic, observation)
+    private val models = WorkspaceRoleModels({ settings().roleModels }, ModelSelections(com.mindtravel.reduction.app.desktopsuperagent.host.installedModelPlugins), gateway, diagnostic, observation)
     private val executionPaths=ConcurrentHashMap<String,String>()
     private val executionFiles=ConcurrentHashMap<String,File>()
     @Volatile private var owner:WorkspaceRuntime?=null

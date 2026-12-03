@@ -1,8 +1,8 @@
 package com.mindtravel.reduction.app.desktophost
 
 import com.mindtravel.reduction.app.desktophost.host.Desktop
-import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
-import com.mindtravel.reduction.app.desktophost.host.DesktopStartupTiming
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopStartupTiming
 import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
 import com.sun.net.httpserver.HttpServer

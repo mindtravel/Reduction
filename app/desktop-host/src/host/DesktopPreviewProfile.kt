@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.app.desktophost.host
 
+import com.mindtravel.reduction.app.desktopsuperagent.host.ProfileTemplate
+
 
 
 import com.mindtravel.reduction.app.desktophost.main

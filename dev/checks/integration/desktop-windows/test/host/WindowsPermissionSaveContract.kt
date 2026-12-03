@@ -3,7 +3,7 @@ package com.mindtravel.reduction.checks.desktopwindows.host
 import com.mindtravel.reduction.platform.windows.WindowsDesktopPlatform
 
 import com.mindtravel.reduction.app.desktophost.host.DesktopCardLibrary
-import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktophost.host.DesktopSettings
 import com.mindtravel.reduction.platform.windows.WindowsAttemptTermination
 import com.mindtravel.reduction.platform.windows.WindowsRunGrants

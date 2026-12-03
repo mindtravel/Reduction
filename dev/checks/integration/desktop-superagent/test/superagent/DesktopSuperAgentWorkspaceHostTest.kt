@@ -1,11 +1,11 @@
 package com.mindtravel.reduction.checks.desktopsuperagent.superagent
 
-import com.mindtravel.reduction.app.desktophost.work.DesktopWorkspaceRepository
-import com.mindtravel.reduction.app.desktophost.work.workspaceToolFactory
-import com.mindtravel.reduction.app.desktophost.work.workspaceCommandRunner
-import com.mindtravel.reduction.app.desktophost.host.WorkspaceChatAttachments
+import com.mindtravel.reduction.app.desktopsuperagent.work.DesktopWorkspaceRepository
+import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceToolFactory
+import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceCommandRunner
+import com.mindtravel.reduction.app.desktopsuperagent.host.WorkspaceChatAttachments
 
-import com.mindtravel.reduction.app.desktophost.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
 
 import com.mindtravel.reduction.runtime.platform.shellPath
 
@@ -39,10 +39,10 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceSourcePages
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
 
-import com.mindtravel.reduction.app.desktophost.superagent.DesktopWorkspaceBinding
-import com.mindtravel.reduction.app.desktophost.superagent.DesktopWorkspaces
-import com.mindtravel.reduction.app.desktophost.superagent.DesktopSuperAgentWorkspaceHost
-import com.mindtravel.reduction.app.desktophost.superagent.WorkspaceCommandRequest
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaceBinding
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaces
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopSuperAgentWorkspaceHost
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceCommandRequest
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.data.storage.JdbcLedger

@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktophost.superagent
+package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
 import com.mindtravel.reduction.runtime.loading.tool.CardSnapshot
 import com.mindtravel.reduction.runtime.tool.ToolCardSnapshot
