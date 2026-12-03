@@ -147,6 +147,12 @@ class AndroidBridge(
     fun readCard(name: String): String = cards.read(name)
 
     @JavascriptInterface
+    fun readCardForPhone(name: String): String = cards.readForPhone(name)
+
+    @JavascriptInterface
+    fun downloadCardAsset(card: String, assetId: String): String = cards.downloadAsset(card, assetId)
+
+    @JavascriptInterface
     fun canShareCard(name: String): Boolean = cards.canShare(name)
 
     @JavascriptInterface

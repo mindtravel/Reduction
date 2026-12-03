@@ -32,6 +32,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.TextView
 import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.platform.android.cards.PhoneCardAssets
 import kotlin.math.abs
 
 /**
@@ -141,7 +142,9 @@ class CardOverlay(private val context: Context, private val cards: CardRepositor
             if (open && ready && (name != renderedName || text != renderedSource)) {
                 renderedName = name
                 renderedSource = text
-                body?.evaluateJavascript("window.showOverlayCard(" + JSONObject.quote(name) + "," + JSONObject.quote(text) + ")", null)
+                val shown = runCatching { PhoneCardAssets.present(cards.listAttachments(name), text).source }
+                    .getOrDefault(text)
+                body?.evaluateJavascript("window.showOverlayCard(" + JSONObject.quote(name) + "," + JSONObject.quote(shown) + ")", null)
             }
         } catch (t: Throwable) {
             Logs.add("Card overlay failed: ${t.message}")

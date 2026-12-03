@@ -88,7 +88,7 @@ function refreshWindow(name, target) {
     return;
   }
   if (name === PLAN_CARD) { renderPlan(target); return; }
-  const text = String(callBridge('readCard', name) || '');
+  const text = String(callBridge('readCardForPhone', name) || callBridge('readCard', name) || '');
   if (target.cardSource === text) return;
   target.cardSource = text;
   const previous = target.querySelector('iframe')?.contentDocument?.scrollingElement?.scrollTop || 0;
@@ -352,7 +352,8 @@ function renderOpenCard() {
   }
   ui.els.cardPlan.classList.add('hidden');
   ui.els.cardBody.classList.remove('hidden');
-  const text = String(callBridge('readCard', state.cardName) || '').trim();
+  // The phone shows asset placeholders; editing still opens the raw card source.
+  const text = String(callBridge('readCardForPhone', state.cardName) || callBridge('readCard', state.cardName) || '').trim();
   const frame = ui.els.cardBody.querySelector('iframe');
   if (!frame?.boundForEditing && frame?.contentDocument && frame.cardName === state.cardName && frame.cardSource === text) {
     frame.contentDocument.dispatchEvent(new Event('card-suggestions-changed'));

@@ -241,6 +241,8 @@ dependencies {
     implementation("org.bouncycastle:bcprov-jdk15to18:1.87")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.apache.commons:commons-compress:1.27.1")
+    // Phone-side card asset placeholders parse the authored CARD body without loading its bytes.
+    implementation(files(rootProject.file("dev/build/vendor/markdown/jsoup-1.18.3.jar")))
     implementation(files("libs/sherpa-onnx-arm64.aar"))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")
