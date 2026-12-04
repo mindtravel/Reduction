@@ -79,7 +79,7 @@ class HarnessProtocolTest {
     }
     @Test fun rejectsForeignOptionsReservedFieldsAndOrphanOutputsBeforeDispatch() {
         val unused = gateway { _,_ -> fail("invalid request reached a provider") }
-        for (bad in listOf(input().put("version",2), input().put("extensions", JSONObject().put("chatgpt",JSONObject())),
+        for (bad in listOf(input().put("version",2), input().put("extensions", JSONObject().put("removed-provider",JSONObject())),
             input().put("extensions",JSONObject().put("deepseek", JSONObject().put("tools",JSONArray()))),
             input().put("apiKey","other"),input().apply {
                 getJSONArray("messages").put(JSONObject().put("role","tool").put("tool_call_id","unknown").put("content","value"))

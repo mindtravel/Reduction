@@ -79,7 +79,7 @@ async function main(){
     await wait(async()=>(await fetch(host+'/personal/health',{headers:{'X-Reduction':'1'}})).ok);
     async function bridge(method,args){const r=await fetch(host+'/bridge/'+method,{method:'POST',headers:{'X-Reduction':'1','Content-Type':'application/json'},body:JSON.stringify(args||[])});assert.equal(r.status,200);return (await r.json()).result;}
     const cfg=JSON.parse(await bridge('loadSettings'));cfg.autoSpeak=false;cfg.agentDirectories=[];
-    for(const [role,row] of Object.entries(cfg.roleModels)){row.plugin='dsh';row.dsh={model:'fixture-'+role,baseUrl:origin+'/v1',key:'local-fixture'};}
+    for(const [role,row] of Object.entries(cfg.roleModels)){row.plugin='deepseek';row.deepseek={model:'fixture-'+role,baseUrl:origin+'/v1',key:'local-fixture'};}
     assert(await saveSettings(bridge, cfg));
     assert(await bridge('submitText',['生成本机合成测试链接']));
     const saved=await wait(async()=>JSON.parse(await bridge('loadHistory')).find(m=>m.role==='assistant'&&m.content.includes(target)));

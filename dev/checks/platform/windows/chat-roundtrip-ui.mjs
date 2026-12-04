@@ -94,8 +94,8 @@ export async function runChatJourney({page, host, viewport, step, captureChat}) 
     await step('E07、E09 从新草稿发送一条消息并回到空输入框', async () => {
       const settings = JSON.parse(await host.call('loadSettings', []));
       settings.autoSpeak = false;
-      settings.roleModels.assistant.plugin = 'dsh';
-      settings.roleModels.assistant.dsh = {model:modelName, baseUrl:'http://127.0.0.1:' + model.address().port + '/v1', key:''};
+      settings.roleModels.assistant.plugin = 'deepseek';
+      settings.roleModels.assistant.deepseek = {model:modelName, baseUrl:'http://127.0.0.1:' + model.address().port + '/v1', key:'fixture-only'};
       assert.equal(await settingsFixture.saveSettings(host.call.bind(host), settings), true);
       assert.deepEqual(await hostHistory(), []);
       await navigateDocument(page, host.base + '/');

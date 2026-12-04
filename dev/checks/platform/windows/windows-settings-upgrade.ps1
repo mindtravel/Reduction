@@ -88,7 +88,7 @@ function Assert-Settings($Actual,$Expected,[bool]$Legacy = $false) {
     foreach ($role in 'assistant','chief','staff') {
         Assert-True ($Actual.roleModels.$role.plugin -ceq $Expected.roleModels.$role.plugin) ('profile ' + $role)
         foreach ($field in 'key','model','baseUrl') {
-            Assert-True ($Actual.roleModels.$role.dsh.$field -ceq $Expected.roleModels.$role.dsh.$field) ('role setting ' + $role + '/' + $field)
+            Assert-True ($Actual.roleModels.$role.deepseek.$field -ceq $Expected.roleModels.$role.deepseek.$field) ('role setting ' + $role + '/' + $field)
         }
     }
 }
@@ -157,11 +157,11 @@ try {
     $settings.agentDirectories = @(@{projectId='qa-read';path=$workA;writable=$false},@{projectId='qa-write';path=$workB;writable=$true})
     foreach ($role in 'assistant','chief','staff') {
         $p = $settings.roleModels.$role
-        $p.plugin = 'dsh'
-        $p.dsh.key = New-TestKey
-        $p.dsh.model = 'qa-settings-' + $role
-        $p.dsh.baseUrl = "https://$role.settings-fixture.invalid/v1"
-        $secrets += $p.dsh.key
+        $p.plugin = 'deepseek'
+        $p.deepseek.key = New-TestKey
+        $p.deepseek.model = 'qa-settings-' + $role
+        $p.deepseek.baseUrl = "https://$role.settings-fixture.invalid/v1"
+        $secrets += $p.deepseek.key
     }
     Save-Settings $original $settings $true
     $baseline = Load-Settings

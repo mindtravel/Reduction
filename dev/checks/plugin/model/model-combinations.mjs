@@ -63,7 +63,7 @@ export function verifyGeneric(data) {
       assert.equal(row.httpCalls,2);assert.equal(row.toolExecutions,1);
       assert.equal(row.receiptReadback,'HOST_RECEIPT_73');assert.equal(row.answer,row.receiptReadback);
       assert.equal(row.wire.length,2);
-      if(['deepseek','dsh'].includes(row.provider)) {
+      if(row.provider==='deepseek') {
         const reply=row.wire[1].messages.find(message=>message.role==='tool');
         assert.equal(reply.tool_call_id,'call-73');assert.equal(reply.content,row.receiptReadback);
         assert.equal(row.wire[1].messages.find(message=>message.role==='assistant').reasoning_content,'PRIVATE_STATE_73');

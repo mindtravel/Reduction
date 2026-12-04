@@ -161,8 +161,8 @@ async function main() {
     settings.opencodeWriteEnabled = false;
     settings.opencodeSessionId = '';
     settings.agentDirectories = [];
-    settings.roleModels.assistant.plugin = 'dsh';
-    settings.roleModels.assistant.dsh = {baseUrl:'http://127.0.0.1:' + model.address().port,
+    settings.roleModels.assistant.plugin = 'deepseek';
+    settings.roleModels.assistant.deepseek = {baseUrl:'http://127.0.0.1:' + model.address().port,
       model:'opencode-entry-fixture', key:'fixture-only'};
     assert(await saveSettings(host.call.bind(host), settings));
     assert.deepEqual(await host.post('/chief/workspaces', {}), []);

@@ -6,8 +6,8 @@ const {chromium} = require('playwright');
 module.exports = async function verifyChatScroll(host) {
   const settings = JSON.parse(await host.call('loadSettings', []));
   settings.autoSpeak = false;
-  settings.roleModels.assistant.plugin = 'dsh';
-  settings.roleModels.assistant.dsh = {model: 'fixture', key: 'synthetic', baseUrl: 'http://127.0.0.1:1/v1'};
+  settings.roleModels.assistant.plugin = 'deepseek';
+  settings.roleModels.assistant.deepseek = {model: 'fixture', key: 'synthetic', baseUrl: 'http://127.0.0.1:1/v1'};
   assert(await saveSettings(host.call.bind(host), settings));
   const messages = Array.from({length: 120}, (_, i) => ({
     id: 'scroll-' + i,

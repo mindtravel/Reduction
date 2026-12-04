@@ -303,7 +303,7 @@ async function main() {
     settings.autoSpeak=false;settings.apiKey='';settings.agentDirectories=[];
     settings.wakeWordEnabled=false;settings.webSearchEnabled=false;settings.calculatorEnabled=false;
     for(const role of Object.values(settings.roleModels)) {
-      role.plugin='deepseek';delete role.dsh;
+      role.plugin='deepseek';
       role.deepseek={baseUrl:'http://127.0.0.1:'+model.address().port+'/v1',model:modelName,key:'fixture-only'};
     }
     assert.equal(await saveSettings(host.call.bind(host),settings),true);

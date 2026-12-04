@@ -45,7 +45,7 @@ async function readWorkspaceHarnesses() {
 
 function builtinModels() {
   return MODEL_PLUGIN_CATALOG.providers.map(({id, profiles}) => ({
-    id, kind:'model', name:profiles.length === 1 ? profiles[0].label : id === 'codex' ? 'Codex' : (profiles[0]?.group || id),
+    id, kind:'model', name:profiles.length === 1 ? profiles[0].label : (profiles[0]?.group || id),
     mark:'AI', description:profiles.map(profile => profile.label).join('、'),
     availability:'内置', readOnly:true, builtIn:true, enabled:true,
   }));

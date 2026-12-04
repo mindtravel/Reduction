@@ -100,12 +100,12 @@ async function runChecks(evidence, result) {
     fs.mkdirSync(workdir);
     settings.agentDirectories = [{projectId:'alpha',path:workdir,writable:false}];
     for (const [role, item] of Object.entries(settings.roleModels)) {
-      item.plugin = 'dsh';
-      item.dsh = {baseUrl:'http://127.0.0.1:'+modelPort+'/v1',model:'fixture-'+role,key:'fixture-only'};
+      item.plugin = 'deepseek';
+      item.deepseek = {baseUrl:'http://127.0.0.1:'+modelPort+'/v1',model:'fixture-'+role,key:'fixture-only'};
     }
     const edit = process.env.REDUCTION_QUESTION_LEGACY_SETTINGS ? settings : {original,settings};
     await bridge('saveSettings', JSON.stringify(edit));
-    assert.equal(JSON.parse(await bridge('loadSettings')).roleModels.assistant.dsh.model,'fixture-assistant');
+    assert.equal(JSON.parse(await bridge('loadSettings')).roleModels.assistant.deepseek.model,'fixture-assistant');
 
     async function ask(marker) {
       const question = '请核对' + marker + '的卡片？';

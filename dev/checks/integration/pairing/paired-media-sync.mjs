@@ -465,15 +465,15 @@ async function checkPairedAppearance(phone) {
     document.documentElement.dataset.skin === 'handwritten_letter'
   )`));
   console.log('PASS paired Android and desktop exchanged a bundled theme and preserved an unavailable selection');
-  const before = JSON.parse(await phone('Android.loadSettings()')).roleModels.orchestrator.dsh;
+  const before = JSON.parse(await phone('Android.loadSettings()')).roleModels.orchestrator.deepseek;
   const original = JSON.parse(await desktop('loadSettings', []));
   const config = structuredClone(original);
-  config.roleModels.orchestrator.plugin = 'dsh';
-  config.roleModels.orchestrator.dsh = {baseUrl:'https://desk-fixture.invalid/v1',model:'portable-fixture',key:'desktop-only-fixture'};
+  config.roleModels.orchestrator.plugin = 'deepseek';
+  config.roleModels.orchestrator.deepseek = {baseUrl:'https://desk-fixture.invalid/v1',model:'portable-fixture',key:'desktop-only-fixture'};
   assert(await desktop('saveSettings', [JSON.stringify({original,settings:config})]));
   const remote = await until('portable role choice and model name reached Android', async () => {
     const role = JSON.parse(await phone('Android.loadSettings()')).roleModels.orchestrator;
-    return role.plugin === 'dsh' && role.dsh.model === 'portable-fixture' && role.dsh;
+    return role.plugin === 'deepseek' && role.deepseek.model === 'portable-fixture' && role.deepseek;
   },90);
   assert.equal(remote.baseUrl,before.baseUrl);
   assert.equal(remote.key,before.key);
@@ -484,7 +484,7 @@ async function checkPairedAppearance(phone) {
     return value.plugins?.some(p => p.id === 'block-private' && p.enabled);
   },90);
   const local = JSON.parse(await desktop('loadSettings', []));
-  assert.equal(local.roleModels.orchestrator.dsh.key,'desktop-only-fixture');
+  assert.equal(local.roleModels.orchestrator.deepseek.key,'desktop-only-fixture');
   console.log('PASS role choice, model name and privacy profile synchronized; each device kept its own endpoint and credential');
 }
 

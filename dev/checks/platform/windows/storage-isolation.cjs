@@ -235,8 +235,8 @@ async function main(){
       await fs.writeFile(path.join(workspace,'Player.kt'),'data class Player(val '+name+'Score: Int)');
       Object.assign(settings,{assistantName:name,autoSpeak:false,opencodeEnabled:true,agentDirectories:[{projectId:'fixture',path:workspace,writable:false}]});
       for (const role of Object.values(settings.roleModels)) {
-        role.plugin='dsh';
-        role.dsh={model:'fixture-model',baseUrl:'http://127.0.0.1:'+model.address().port+'/'+name+'/v1',key:''};
+        role.plugin='deepseek';
+        role.deepseek={model:'fixture-model',baseUrl:'http://127.0.0.1:'+model.address().port+'/'+name+'/v1',key:'fixture-key'};
       }
       assert(await saveSettings(h.call.bind(h), settings));
       if (i === 0) await h.post('/chief/tool-plugins',{id:'mika-phone',enabled:true});
@@ -275,7 +275,7 @@ async function main(){
     for(const [i,h] of hosts.entries()){
       const name=names[i],other=names[1-i];
       assert.equal(JSON.parse(await h.call('loadSettings',[])).assistantName,name);
-      assert.equal(JSON.parse(await h.call('loadSettings',[])).roleModels.assistant.plugin,'dsh');
+      assert.equal(JSON.parse(await h.call('loadSettings',[])).roleModels.assistant.plugin,'deepseek');
       assert((await h.post('/chief/questions',{})).some(q=>q.text==='待确认资料 '+name && q.subject==='chat'));
       assert((await h.call('readCard',['card-'+name])).includes('fixture body '+name));
       assert.equal(await h.call('readCard',['card-'+other]),'');

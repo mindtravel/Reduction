@@ -60,7 +60,7 @@ async function start(){
   assert(ready,'Isolated host unavailable');
   const cfg=JSON.parse((await post('/bridge/loadSettings',[])).result);
   cfg.autoSpeak=false;cfg.agentDirectories=[{projectId:project,path:folder,writable:false},{projectId:other,path:second,writable:false}];
-  for(const role of Object.values(cfg.roleModels)){role.plugin='dsh';role.dsh={model:'fixture',key:'synthetic',baseUrl:'http://127.0.0.1:1/v1'};}
+  for(const role of Object.values(cfg.roleModels)){role.plugin='deepseek';role.deepseek={model:'fixture',key:'synthetic',baseUrl:'http://127.0.0.1:1/v1'};}
   assert((await saveSettings(async (method,args)=>(await post('/bridge/'+method,args)).result, cfg)));
   const db=new DatabaseSync(path.join(env.REDUCTION_DATA_DIR,'workspace-chiefs','tickets.sqlite3'));
   try{

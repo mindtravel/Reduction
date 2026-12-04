@@ -34,7 +34,7 @@ const mock = http.createServer(async (req, res) => {
     for await (const chunk of req) chunks.push(chunk);
     const packet = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     const route = req.url.split('/')[1];
-    assert(['deepseek','dsh'].includes(route));
+    assert.equal(route,'deepseek');
     assert.equal(req.url, '/' + route + '/v1/chat/completions');
     assert.equal(req.headers.authorization, 'Bearer fixture-' + route);
     observed.push({ route, packet });
@@ -90,8 +90,8 @@ try {
   const cfg=await post('/bridge/loadSettings',[],local);
   assert.equal(cfg.status,200);
   const settings=JSON.parse(cfg.body.result);
-  const roles={deepseek:'assistant',dsh:'worker'};
-  for (const [provider,role] of Object.entries(roles)) {
+  const selections=[{provider:'deepseek',role:'assistant',tools:flat},{provider:'deepseek',role:'worker',tools:nested}];
+  for (const {provider,role} of selections) {
     const config = settings.roleModels[role];
     config.plugin = provider;
     config[provider] = { model:'fixture-'+provider,baseUrl:upstream+'/'+provider+'/v1',key:'fixture-'+provider,
@@ -102,12 +102,13 @@ try {
   const route='/model/v1/responses';
   const authorized={...local, Authorization:auth};
   const infer = packet=>post(route,packet,authorized);
-  const skeleton=provider=>({version:1,role:roles[provider],messages:[{role:'user',content:'fixture lookup'}],
-    tools:[provider==='deepseek'?flat:nested],tool_choice:'required',
-    extensions:{[provider]:{thinking:{type:'enabled'},max_tokens:317}}});
+  const skeleton=selection=>({version:1,role:selection.role,messages:[{role:'user',content:'fixture lookup'}],
+    tools:[selection.tools],tool_choice:'required',
+    extensions:{[selection.provider]:{thinking:{type:'enabled'},max_tokens:317}}});
 
-  for(const provider of Object.keys(roles)){
-    const packet=skeleton(provider);
+  for(const selection of selections){
+    const provider=selection.provider;
+    const packet=skeleton(selection);
     const first=await infer(packet);
     assert.equal(first.status,200,JSON.stringify(first.body));
     assert.equal(first.body.version,1);assert.equal(first.body.model,'fixture-'+provider);assert.equal(first.body.provider,provider);
@@ -146,15 +147,15 @@ try {
     console.log('PASS '+provider+' two real desktop HTTP rounds preserve tool schema, IDs, outputs, reasoning and scoped settings');
   }
   const beforeValidation=observed.length;
-  const unauthenticated=await post(route,skeleton('deepseek'),local);
+  const unauthenticated=await post(route,skeleton(selections[0]),local);
   assert.equal(unauthenticated.status,401);
   assert.match(unauthenticated.headers.get('WWW-Authenticate') || '',/^Bearer\b/i);
-  assert.equal((await post(route,skeleton('deepseek'),{...local,Authorization:'Bearer invalid-fixture'})).status,403);
-  assert.equal((await post(route,skeleton('deepseek'),{'Content-Type':'application/json',Authorization:auth})).status,403);
-  assert.equal((await infer({...skeleton('deepseek'),version:0})).status,400);
-  assert.equal((await infer({...skeleton('deepseek'),extensions:{dsh:{max_tokens:1}}})).status,400);
-  assert.equal((await infer({...skeleton('deepseek'),extensions:{deepseek:{messages:[]}}})).status,400);
-  assert.equal((await infer({...skeleton('deepseek'),tools:[{type:'function_call_output',call_id:'x',output:'no'}]})).status,400);
+  assert.equal((await post(route,skeleton(selections[0]),{...local,Authorization:'Bearer invalid-fixture'})).status,403);
+  assert.equal((await post(route,skeleton(selections[0]),{'Content-Type':'application/json',Authorization:auth})).status,403);
+  assert.equal((await infer({...skeleton(selections[0]),version:0})).status,400);
+  assert.equal((await infer({...skeleton(selections[0]),extensions:{other:{max_tokens:1}}})).status,400);
+  assert.equal((await infer({...skeleton(selections[0]),extensions:{deepseek:{messages:[]}}})).status,400);
+  assert.equal((await infer({...skeleton(selections[0]),tools:[{type:'function_call_output',call_id:'x',output:'no'}]})).status,400);
   assert.equal(observed.length,beforeValidation);
   console.log('PASS HTTP authentication, version, provider scope and declaration validation occur before inference');
 
