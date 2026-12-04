@@ -52,6 +52,9 @@ if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $supervisor -PathType Leaf)
 foreach ($file in @('workspace_command.py', 'workspace_stage.py')) {
     Copy-Item -LiteralPath (Join-Path $native $file) -Destination $output
 }
+# A pinned local copy keeps packaging independent of the upstream download site.
+# Every file is still checked against the lock below, whichever source it came from.
+if (!$WorkspaceDependencyCache) { $WorkspaceDependencyCache = $env:REDUCTION_WINDOWS_SHELL_CACHE }
 $dependencies = Get-Content -Raw -LiteralPath (Join-Path $source 'workspace-shell.lock') | ConvertFrom-Json
 foreach ($dependency in $dependencies) {
     $target = Join-Path $output $dependency.Name

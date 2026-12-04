@@ -96,7 +96,18 @@ def run_native(source, distribution, stage, version, channel):
         value = os.environ.get("REDUCTION_WINDOWS_" + variable)
         if value:
             command.extend(["-" + flag, native(value) if value.startswith("/") else value])
-    subprocess.run(command, cwd=source, check=True)
+    env = dict(os.environ)
+    cache = env.get("REDUCTION_WINDOWS_SHELL_CACHE", "").strip()
+    if cache:
+        # WSL forwards a variable to a Windows process only when WSLENV names it; /w keeps the
+        # value as written, so give PowerShell the Windows form of the directory.
+        require(Path(cache).is_dir(), "REDUCTION_WINDOWS_SHELL_CACHE is not a directory: " + cache)
+        env["REDUCTION_WINDOWS_SHELL_CACHE"] = native(cache) if cache.startswith("/") else cache
+        names = [name for name in env.get("WSLENV", "").split(":") if name]
+        if not any(name.split("/")[0] == "REDUCTION_WINDOWS_SHELL_CACHE" for name in names):
+            names.append("REDUCTION_WINDOWS_SHELL_CACHE/w")
+        env["WSLENV"] = ":".join(names)
+    subprocess.run(command, cwd=source, check=True, env=env)
 
 
 def build_windows(source: Path, distribution: Path, output: Path, version: str, channel: str, *,
