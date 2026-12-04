@@ -8,12 +8,19 @@ import java.security.MessageDigest
 object PaperOriginal {
     private val id = Regex("""(?:(?:\d{2}(?:0[1-9]|1[0-2]))\.\d{4,5}|[a-z][A-Za-z.-]*/\d{2}(?:0[1-9]|1[0-2])\d{3})(?:v[1-9]\d*)?""")
     const val MAX_BYTES = 20 * 1024 * 1024
+    const val HOST = "https://arxiv.org"
+
+    fun abstractUrl(identifier: String) = "$HOST/abs/$identifier"
+
+    fun pdfUrl(identifier: String) = "$HOST/pdf/$identifier"
 
     fun identify(input: String): String {
         val value = input.trim()
+        val abstractPrefix = "$HOST/abs/"
+        val pdfPrefix = "$HOST/pdf/"
         val identifier = when {
-            value.startsWith("https://arxiv.org/abs/") -> value.removePrefix("https://arxiv.org/abs/")
-            value.startsWith("https://arxiv.org/pdf/") -> value.removePrefix("https://arxiv.org/pdf/").removeSuffix(".pdf")
+            value.startsWith(abstractPrefix) -> value.removePrefix(abstractPrefix)
+            value.startsWith(pdfPrefix) -> value.removePrefix(pdfPrefix).removeSuffix(".pdf")
             else -> value.removePrefix("arXiv:")
         }
         require(identifier.length <= 90 && id.matches(identifier)) { "请输入 arXiv 编号或官方摘要、PDF 链接" }

@@ -103,6 +103,7 @@ class WorkspaceResearchTools(
             t.put("papers", JSONArray(if (previous == null) rows + receipt else rows))
             t.put("artifactDir", directory.absolutePath)
         }
-        return receipt.put("deliveryText", "https://arxiv.org/pdf/$id").put("source", "https://arxiv.org/pdf/$id").put("ticket", current.getString("id"))
+        val source = PaperOriginal.pdfUrl(id)
+        return receipt.put("deliveryText", source).put("source", source).put("ticket", current.getString("id"))
     }
 }
