@@ -38,7 +38,8 @@ if ($Suite -in @('Package','All')) {
         [IO.Path]::GetFileName($resolvedScratch) -cnotmatch '^rd-pkg-[a-f0-9]{12}$') {
         throw 'Unexpected Windows package contract scratch directory.'
     }
-    Remove-Item -LiteralPath $resolvedScratch -Recurse -Force
+    # Library snapshot fixtures exceed MAX_PATH; delete through the extended-length form so failures still throw.
+    [IO.Directory]::Delete('\\?\' + $resolvedScratch, $true)
     & (Join-Path $PSScriptRoot 'windows-library-rollback.ps1') -PreviousPackage $Package -Package $Package -ExtractedPackage $archive
     if ($Suite -eq 'Package' -and !$ExtractedPackage) {
         $resolvedArchive = (Resolve-Path -LiteralPath $archive).Path
