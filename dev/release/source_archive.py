@@ -239,8 +239,62 @@ def verify_compiled_inputs(manifest, source_hashes):
     return entries
 
 
+def worktree_identity(repo):
+    """Record the commit and a content digest of every uncommitted path."""
+    try:
+        head = git(repo, "rev-parse", "--verify", "--quiet", "HEAD").decode("utf-8").strip()
+    except subprocess.CalledProcessError:
+        head = ""
+    status = git(repo, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+    records = {}
+    entries = status.split(b"\0")
+    index = 0
+    while index < len(entries):
+        entry = entries[index]
+        index += 1
+        if not entry:
+            continue
+        code = entry[:2].decode("ascii", "replace")
+        name = entry[3:].decode("utf-8", "surrogateescape")
+        if code[:1] in ("R", "C") and index < len(entries):
+            name = entries[index].decode("utf-8", "surrogateescape")
+            index += 1
+        path = Path(repo) / name
+        try:
+            if path.is_symlink():
+                content = hashlib.sha256(b"link\0" + os.readlink(path).encode("utf-8", "surrogateescape")).hexdigest()
+            elif path.is_file():
+                content = sha(path)
+            else:
+                content = None
+        except OSError:
+            content = None
+        records[name] = [code, content]
+    digest = hashlib.sha256(json.dumps(records, sort_keys=True,
+                                       separators=(",", ":")).encode("utf-8")).hexdigest()
+    return {"head": head, "dirty": digest, "paths": records}
+
+
+def changed_worktree_path(before, after):
+    old, new = before.get("paths", {}), after.get("paths", {})
+    for name in sorted(set(old) | set(new)):
+        if old.get(name) != new.get(name):
+            return name
+    return None
+
+
+def require_worktree_identity(repo, identity):
+    current = worktree_identity(repo)
+    if current["head"] == identity["head"] and current["dirty"] == identity["dirty"]:
+        return current
+    changed = changed_worktree_path(identity, current)
+    detail = f" (changed: {changed})" if changed else ""
+    raise ValueError(f"Development inputs changed during capture; retry the new snapshot{detail}")
+
+
 def write_source_archive(repo, archive, records):
     """Publish a reproducible tar only after its bytes and the final worktree inventory agree."""
+    identity = worktree_identity(repo)
     with tempfile.TemporaryDirectory(dir=archive.parent) as temp:
         staged = Path(temp) / "source.tar"
         with source_reader(repo) as read, tarfile.open(staged, "w", format=tarfile.PAX_FORMAT) as tar:
@@ -255,7 +309,9 @@ def write_source_archive(repo, archive, records):
                 info.size, info.mode = len(data), mode
                 tar.addfile(info, io.BytesIO(data))
         require(inventory(repo) == records, "Development inputs changed during capture; retry the new snapshot")
+        require_worktree_identity(repo, identity)
         staged.replace(archive)
+    return identity
 
 
 def unpack_source(archive, target, expected):

@@ -427,15 +427,20 @@ def build_internal(repo: Path, state: Path, timing=None):
         try:
             snapshot = work/"source"
             archive = publish/"source.tar"
+            source_identity = {}
             with (timing.phase("source.archive", parent="internal") if timing else nullcontext()):
                 if resuming:
                     source_hash = stage["sourceTarSha256"]
+                    source_identity = {key: stage.get(key) for key in ("head", "dirty")}
                     require(sha(archive) == source_hash, "Resumable source archive changed")
                 elif recovering:
                     shutil.copyfile(checkpoint / "source.tar", archive)
                     source_hash = stage["sourceTarSha256"]
+                    source_identity = {key: stage.get(key) for key in ("head", "dirty")}
                 else:
+                    source_identity = source_archive.worktree_identity(repo)
                     source_archive.write_source_archive(repo, archive, inputs)
+                    source_archive.require_worktree_identity(repo, source_identity)
                     source_hash = sha(archive)
                     staged = work / "checkpoint"
                     staged.mkdir(mode=0o700)
@@ -444,7 +449,8 @@ def build_internal(repo: Path, state: Path, timing=None):
                         os.fsync(frozen.fileno())
                     atomic_json(staged / "inputs.json", inputs)
                     stage = {"candidate":candidate, "sourceTarSha256":source_hash, "checkout":str(repo),
-                             "branch":branch, "firstWorkerPid":os.getpid(), "attempt":0}
+                             "branch":branch, "firstWorkerPid":os.getpid(), "attempt":0,
+                             "head":source_identity["head"], "dirty":source_identity["dirty"]}
                 trusted_branch(repo)
                 runs = internal / "build-runs" / candidate
                 runs.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -614,6 +620,10 @@ def build_internal(repo: Path, state: Path, timing=None):
                       "sourceTarSha256":sha(publish/"source.tar"),"branch":branch,"desktopJarSha256":jar_hash,
                       "android":{"name":android_target.name,"sha256":sha(android_target)},
                       "windows":{"name":windows_target.name,"sha256":sha(windows_target)}}
+            if source_identity.get("head") is not None:
+                result["head"] = source_identity["head"]
+            if source_identity.get("dirty") is not None:
+                result["dirty"] = source_identity["dirty"]
             require(result["sourceTarSha256"] == source_hash, "Frozen archive changed during internal build")
             result["buildRun"] = run_receipt.relative_to(internal).as_posix()
             atomic_json(publish/"candidate.json", result)

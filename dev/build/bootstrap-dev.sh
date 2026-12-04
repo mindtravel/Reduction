@@ -40,6 +40,10 @@ if [ "$check_only" = 1 ]; then
   exec bash "$ROOT/dev/build/check-toolchain.sh"
 fi
 
+if git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+  git -C "$ROOT" config core.hooksPath .githooks
+fi
+
 if ! command -v uv >/dev/null 2>&1; then
   echo "uv is required to provision Python $PY_VERSION: https://docs.astral.sh/uv/" >&2
   exit 1
