@@ -59,18 +59,21 @@ class ProcessRelayLauncher private constructor(
         }
         val builder = ProcessBuilder(command)
         builder.redirectOutput(ProcessBuilder.Redirect.DISCARD)
-        if (errorLog != null) {
+        val startOffset = if (errorLog != null) {
             errorLog.prepare()
             builder.redirectError(ProcessBuilder.Redirect.appendTo(errorLog.file.toFile()))
+            errorLog.size()
         } else {
             builder.redirectError(ProcessBuilder.Redirect.DISCARD)
+            0L
         }
-        return ProcessChildHandle(builder.start(), errorLog)
+        return ProcessChildHandle(builder.start(), errorLog, startOffset)
     }
 
     private class ProcessChildHandle(
         private val process: Process,
         private val errorLog: ChildErrorLog?,
+        private val errorLogStart: Long,
     ) : ChildHandle {
         override val isAlive: Boolean get() = process.isAlive
         override val pid: Long get() = process.pid()
@@ -97,7 +100,7 @@ class ProcessRelayLauncher private constructor(
             null
         }
 
-        override fun lastErrorLine(): String? = errorLog?.lastNonEmptyLine()
+        override fun lastErrorLine(): String? = errorLog?.lastNonEmptyLine(errorLogStart)
 
         override fun boundErrorLog() {
             errorLog?.bound()

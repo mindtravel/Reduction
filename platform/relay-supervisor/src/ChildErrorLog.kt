@@ -51,15 +51,34 @@ class ChildErrorLog(
         }
     }
 
-    /** The last non-empty line written to the log, or null when the log is empty. */
+    /** Bytes already in the log; captured at launch so a silent child reports no error. */
+    fun size(): Long = try {
+        if (Files.isRegularFile(file)) Files.size(file) else 0L
+    } catch (_: Exception) {
+        0L
+    }
+
+    /**
+     * The last non-empty line the child appended after [sinceBytes], or null when it wrote
+     * nothing. Scoping by the launch offset keeps a silent restart from reporting the
+     * previous child's error as its own.
+     */
     @Synchronized
-    fun lastNonEmptyLine(): String? {
+    fun lastNonEmptyLine(sinceBytes: Long = 0): String? {
         if (!Files.isRegularFile(file)) return null
         return try {
-            String(readTail(), StandardCharsets.UTF_8)
-                .lineSequence()
-                .lastOrNull(String::isNotBlank)
-                ?.trim()
+            val length = Files.size(file)
+            if (length <= sinceBytes) return null
+            val start = maxOf(sinceBytes, (length - keepBytes).coerceAtLeast(0))
+            RandomAccessFile(file.toFile(), "r").use { handle ->
+                handle.seek(start)
+                val bytes = ByteArray((length - start).toInt())
+                handle.readFully(bytes)
+                String(bytes, StandardCharsets.UTF_8)
+                    .lineSequence()
+                    .lastOrNull(String::isNotBlank)
+                    ?.trim()
+            }
         } catch (_: Exception) {
             null
         }

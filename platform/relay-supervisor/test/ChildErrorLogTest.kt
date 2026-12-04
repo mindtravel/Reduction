@@ -8,6 +8,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.nio.file.StandardOpenOption
 
 class ChildErrorLogTest {
     @get:Rule
@@ -38,5 +39,24 @@ class ChildErrorLogTest {
             "banner exchange: refused",
             ChildErrorLog(file).lastNonEmptyLine(),
         )
+    }
+
+    @Test
+    fun `lastNonEmptyLine ignores bytes written before the launch offset`() {
+        val file = temporary.newFile("restarted.err.log").toPath()
+        Files.writeString(file, "old child: refused\n", StandardCharsets.UTF_8)
+        val offset = Files.size(file)
+        Files.writeString(file, "\n", StandardCharsets.UTF_8, StandardOpenOption.APPEND)
+        val log = ChildErrorLog(file)
+
+        assertEquals(null, log.lastNonEmptyLine(offset))
+
+        Files.writeString(
+            file,
+            "  new child: invalid token  \n",
+            StandardCharsets.UTF_8,
+            StandardOpenOption.APPEND,
+        )
+        assertEquals("new child: invalid token", log.lastNonEmptyLine(offset))
     }
 }
