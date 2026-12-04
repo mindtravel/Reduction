@@ -174,4 +174,39 @@ class WorkflowPolicyTest {
         assertTrue(parsed.getValue("valid").permits("read", "任意卡"))
         assertFalse(parsed.containsKey("invalid"))
     }
+
+    private fun repositoryRoot(): File =
+        generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "settings.gradle.kts").isFile }
+
+    private fun previousReleaseConfig(): File =
+        File(repositoryRoot(), "dev/checks/integration/desktop-wsl/test/resources/previous-release-config/1.0.159")
+
+    @Test fun thePreviousReleaseToolsSampleKeepsItsWorkerAndOrchestratorContent() {
+        WorkflowPolicy.useConfig(previousReleaseConfig())
+
+        val expectedWorker = setOf(
+            "web_search", "github_repository", "calculator", "arxiv_pdf", "alphaxiv_discover"
+        )
+        assertEquals(expectedWorker, WorkflowRole.WORKER.supported.filter { WorkflowPolicy.allows(WorkflowRole.WORKER, it) }.toSet())
+        assertEquals(emptySet<String>(),
+            WorkflowRole.ORCHESTRATOR.supported.filter { WorkflowPolicy.allows(WorkflowRole.ORCHESTRATOR, it) }.toSet())
+        assertFalse(WorkflowPolicy.allows(WorkflowRole.ORCHESTRATOR, "web_search"))
+        assertTrue(WorkflowPolicy.allows(WorkflowRole.ASSISTANT, "delegate_task"))
+        assertTrue(WorkflowPolicy.allows(WorkflowRole.PERSONAL, "card"))
+    }
+
+    @Test fun thePreviousReleaseWorkspacesSampleKeepsItsGrants() {
+        WorkflowPolicy.useConfig(previousReleaseConfig())
+
+        val personal = WorkflowPolicy.workspace("personal")
+        assertTrue(personal.personal)
+        assertEquals(setOf("read", "deliver", "export", "edit"), personal.card)
+        assertTrue(personal.usePersonalCards)
+
+        val lab = WorkflowPolicy.workspace("实验室")
+        assertTrue(lab.personal)
+        assertEquals(setOf("read", "edit", "deliver"), lab.card)
+        assertEquals(setOf("实验室/报销/硬盘报销核对"), lab.cardNames)
+        assertTrue(lab.usePersonalCards)
+    }
 }

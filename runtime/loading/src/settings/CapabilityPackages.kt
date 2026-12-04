@@ -4,8 +4,9 @@ import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 
 import com.mindtravel.reduction.runtime.api.services.InstalledModelPackages
 
-import com.mindtravel.reduction.runtime.api.io.installFrom
-import com.mindtravel.reduction.runtime.api.io.readTextIfPresent
+import com.mindtravel.reduction.runtime.api.io.SavePolicy
+import com.mindtravel.reduction.runtime.api.io.UserFile
+import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONArray
@@ -53,9 +54,14 @@ class CapabilityPackages(private val directory: File,
             } }
         }
     }
-    private fun state() = file.readTextIfPresent()?.let(::JSONObject) ?: JSONObject()
+    private fun state(): JSONObject = stateFile.read(file)
     private fun entry(item: JSONObject) = Entry(item.getJSONObject("manifest"),item.getBoolean("enabled"),item.getString("epoch"))
-    private fun entries(state: JSONObject) = state.keys().asSequence().map { entry(state.getJSONObject(it)) }.toList()
+    private fun entries(state: JSONObject) = state.keys().asSequence().mapNotNull { id ->
+        try { entry(state.getJSONObject(id)) } catch (_: Exception) {
+            Logs.add("capability-packages-v1.json：条目 $id 无法读取，已跳过")
+            null
+        }
+    }.toList()
     override fun installedModels() = installed().filter { it.kind == "model" }.map {
         InstalledModelPackages.Model(it.id, it.provider.getString("adapter"), it.enabled, it.epoch)
     }
@@ -143,15 +149,11 @@ class CapabilityPackages(private val directory: File,
             handle.channel.lock().use {
                 val state = state()
                 edit(state)
-                val bytes = state.toString().toByteArray()
-                require(bytes.size <= 2 * 1024 * 1024) { "扩展包总量超过上限" }
-                configurationReceipts.write(observed,action,bytes,JSONObject(state.toString()),
+                val document = stateFile.encodeDocument(file, state)
+                require(document.bytes.size <= 2 * 1024 * 1024) { "扩展包总量超过上限" }
+                configurationReceipts.write(observed,action,document.bytes,JSONObject(document.json.toString()),
                     read={ if(file.isFile)file.readBytes() else null }) {
-                    val temp = File.createTempFile("capability-", ".tmp", directory)
-                    try {
-                        temp.outputStream().use { out -> out.write(bytes); out.fd.sync() }
-                        file.installFrom(temp)
-                    } finally { temp.delete() }
+                    stateFile.writeDocument(file,document)
                 }
             }
         }
@@ -253,6 +255,16 @@ class CapabilityPackages(private val directory: File,
 
     companion object {
         private val lock = Any()
+        private val stateFile = UserFile<JSONObject>(
+            name = "capability-packages-v1.json",
+            writes = 1,
+            reads = 1..1,
+            default = { JSONObject() },
+            parse = { it },
+            render = { it },
+            onUnreadableSave = SavePolicy.Refuse,
+            report = { Logs.add(it) }
+        )
         val idPattern = InstalledModelPackages.idPattern
         private fun JSONObject.exact(vararg names: String) = require(keys().asSequence().toSet() == names.toSet()) { "扩展包字段不匹配" }
         private fun JSONObject.string(key: String,max: Int) = (get(key) as? String)?.takeIf { it.length <= max } ?: error("扩展包文本字段无效")

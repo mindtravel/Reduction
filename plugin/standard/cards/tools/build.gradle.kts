@@ -8,6 +8,7 @@ kotlin {
     sourceSets.main { kotlin.srcDir("src") }
     sourceSets.test { kotlin.srcDir("test") }
 }
+sourceSets.test { resources.srcDir("test/resources") }
 
 dependencies {
     api(project(":runtime:platform"))

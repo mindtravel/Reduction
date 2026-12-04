@@ -2,6 +2,8 @@ package com.mindtravel.reduction.runtime.permissions
 
 import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.runtime.api.card.CardNames
+import com.mindtravel.reduction.runtime.api.io.EntryFile
+import com.mindtravel.reduction.runtime.api.io.SavePolicy
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -30,26 +32,25 @@ data class WorkspaceGrant(
         private val effects = setOf("read", "deliver", "export", "edit")
         private val attributes = setOf("profile", "card", "cardNames", "denyTools", "usePersonalCards")
 
-        /** Each workspace row is an independent override; an invalid row is skipped, not fatal. */
-        fun parse(assignments: JSONObject): Map<String, WorkspaceGrant> =
-            parse(assignments, emptyMap(), "工作区授权文件")
+        /** Each workspace row is an independent entry; an invalid row is skipped, not fatal. */
+        internal val declaration: EntryFile<WorkspaceGrant> = EntryFile(
+            name = "workspaces.json",
+            writes = 1,
+            reads = 1..1,
+            parse = { project, value -> parseRow(project, value as? JSONObject ?: error("不是对象")) },
+            render = ::renderRow,
+            onUnreadableSave = SavePolicy.Refuse,
+            report = { Logs.add(it) }
+        )
 
-        internal fun parse(assignments: JSONObject, bundled: Map<String, WorkspaceGrant>,
-                           source: String): Map<String, WorkspaceGrant> {
-            val grants = linkedMapOf<String, WorkspaceGrant>()
-            for (project in assignments.keys()) {
-                val grant = try {
-                    val row = assignments.opt(project) as? JSONObject ?: error("不是对象")
-                    parseRow(project, row)
-                } catch (error: Exception) {
-                    Logs.add("$source 忽略工作区 $project：${error.message?.take(120) ?: error.javaClass.simpleName}")
-                    null
-                }
-                if (grant != null) grants[project] = grant
-            }
-            // A broken personal row must not remove the bundled personal grant.
-            if (assignments.has("personal") && "personal" !in grants) bundled["personal"]?.let { grants["personal"] = it }
-            return grants
+        fun parse(assignments: JSONObject): Map<String, WorkspaceGrant> = declaration.parseEntries(assignments)
+
+        private fun renderRow(grant: WorkspaceGrant): JSONObject = JSONObject().apply {
+            if (grant.personal) put("profile", "personal")
+            put("card", JSONArray(grant.card.sorted()))
+            grant.cardNames?.let { put("cardNames", JSONArray(it.sorted())) }
+            if (grant.denyTools.isNotEmpty()) put("denyTools", JSONArray(grant.denyTools.sorted()))
+            if (grant.usePersonalCards) put("usePersonalCards", true)
         }
 
         private fun parseRow(project: String, row: JSONObject): WorkspaceGrant {
@@ -87,11 +88,10 @@ internal class WorkspaceGrantSource(private val file: File?, private val bundled
 
     private fun readAssignments(): Map<String, WorkspaceGrant> {
         if (file == null) return bundled
-        val text = readWorkflowFileOrNull(file, "工作区授权文件不可读") ?: return bundled
-        val assignments = try { JSONObject(text) } catch (error: Exception) {
-            Logs.add("工作区授权文件无法解析（${error.javaClass.simpleName}），已使用内置默认值")
-            return bundled
-        }
-        return WorkspaceGrant.parse(assignments, bundled, "工作区授权文件")
+        val document = WorkspaceGrant.declaration.readDocument(file) ?: return bundled
+        val assignments = WorkspaceGrant.declaration.parseEntries(document).toMutableMap()
+        // A broken personal row must not remove the bundled personal grant.
+        if (document.has("personal") && "personal" !in assignments) bundled["personal"]?.let { assignments["personal"] = it }
+        return assignments
     }
 }

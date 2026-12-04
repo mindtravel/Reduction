@@ -6,6 +6,7 @@ import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
 import com.mindtravel.reduction.plugin.tool.support.writePrivateText
 import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.runtime.api.io.RetiredNames
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.nio.channels.FileChannel
@@ -117,9 +118,11 @@ object DesktopSettingsMigration {
         require(reader.nextClean() == '\u0000')
         // The old reader supported these aliases. Never choose between two present profiles.
         val roles = root.getJSONObject("roleModels")
+        val retired = RetiredNames.of("role")
+        fun retiredNamesFor(current: String) = retired.filterValues { it == current }.keys
         renameLegacyRole(roles, "assistant", setOf("assistant", "secretary"))
-        renameLegacyRole(roles, "orchestrator", setOf("orchestrator", "chief"))
-        renameLegacyRole(roles, "worker", setOf("worker", "staff", "subAgent"))
+        renameLegacyRole(roles, "orchestrator", setOf("orchestrator") + retiredNamesFor("orchestrator"))
+        renameLegacyRole(roles, "worker", setOf("worker", "subAgent") + retiredNamesFor("worker"))
         return AppSettings.fromJson(root.toString())
     }
 
