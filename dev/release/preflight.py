@@ -8,6 +8,8 @@ release pipeline used to discover one at a time:
   resource paths) that no longer exist in the built desktop distribution;
 * generated files (release settings, CARD capabilities and contracts) that are
   stale against their sources;
+* packaged Python dependencies that fail to import or write to stdout, which
+  corrupts the card worker's JSON protocol;
 * PowerShell scripts that Windows PowerShell 5.1 cannot parse;
 * packaged files whose installed path would exceed the Windows MAX_PATH budget.
 
@@ -84,6 +86,44 @@ def check_names(distribution, failures):
                 failures.append(f"names: {relative}:{line} references class {name}, which no shipped jar contains")
 
 
+# Distribution names -> the module that must import cleanly in the packaged Python runtime.
+RUNTIME_MODULES = {
+    "beautifulsoup4": "bs4",
+    "soupsieve": "soupsieve",
+    "typing_extensions": "typing_extensions",
+    "pillow": "PIL",
+    "pypandoc_binary": "pypandoc",
+    "pymupdf": "pymupdf",
+}
+REQUIREMENTS = ROOT / "dev/release/windows-runtime-requirements.txt"
+
+
+def check_runtime_imports(failures):
+    """The card worker speaks JSON on stdout; a dependency printing a warning there corrupts it.
+
+    The bundled interpreter is the Windows CPython the packager runs under, so this only
+    applies on that host; elsewhere the packager cannot run either.
+    """
+    if sys.platform != "win32":
+        return
+    if not REQUIREMENTS.is_file():
+        return
+    modules = []
+    for line in REQUIREMENTS.read_text(encoding="utf-8").splitlines():
+        name = re.split(r"[=<>!\[; ]", line.strip(), maxsplit=1)[0].lower()
+        if name in RUNTIME_MODULES:
+            modules.append(RUNTIME_MODULES[name])
+    for module in modules:
+        result = subprocess.run([sys.executable, "-c", f"import {module}"],
+                                capture_output=True, text=True, timeout=120)
+        if result.returncode:
+            failures.append(f"runtime: import {module} failed in the packaged Python: "
+                            f"{result.stderr.strip().splitlines()[-1][:160] if result.stderr.strip() else 'no output'}")
+        elif result.stdout.strip() or result.stderr.strip():
+            failures.append(f"runtime: import {module} writes to stdout/stderr; the card worker's JSON "
+                            f"protocol breaks: {result.stdout.strip()[:80]!r} {result.stderr.strip()[:80]!r}")
+
+
 def check_powershell(failures):
     powershell = shutil.which("powershell.exe") or "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
     if not Path(powershell).exists() and not shutil.which(powershell):
@@ -153,6 +193,7 @@ def main():
     failures = []
     check_names(args.distribution, failures)
     check_generated(failures)
+    check_runtime_imports(failures)
     if not args.skip_powershell:
         check_powershell(failures)
     check_path_budget(args.distribution, failures,

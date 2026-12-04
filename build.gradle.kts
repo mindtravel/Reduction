@@ -29,6 +29,25 @@ tasks.register("verifyDaily") {
         ":dev:checks:integration:superagent-runtime:test", ":platform:windows:installDist", ":platform:android:assembleDebug")
 }
 
+// Compile every source set without running anything. The release pipeline finds a broken
+// caller (Java fixtures, test helpers) only when a downstream suite builds; this task reports
+// the same breakage in minutes, before a candidate is frozen.
+val compileAll by tasks.registering {
+    group = "verification"
+    description = "Compile main, test and testFixtures sources for every module; run no tests."
+}
+gradle.projectsEvaluated {
+    val names = setOf("compileKotlin", "compileJava", "compileTestKotlin", "compileTestJava",
+        "compileTestFixturesKotlin", "compileTestFixturesJava", "compileDebugKotlin", "compileReleaseKotlin")
+    compileAll.configure {
+        dependsOn(provider {
+            subprojects.flatMap { project ->
+                project.tasks.matching { it.name in names }.toList()
+            }.filter { it.enabled }
+        })
+    }
+}
+
 tasks.register("verifyRelease") {
     dependsOn("verifyActivityView")
     dependsOn(":platform:android:checkPairedHarnessDependencies", ":platform:android:verifyConnectionContracts", ":platform:android:verifyUpdateContracts", ":data:verifyModelSettingsContract")
