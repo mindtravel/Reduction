@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.platform.relaysupervisor
 
+import com.mindtravel.reduction.runtime.api.net.LoopbackHosts
+
 enum class Child { Listener, Tunnel }
 
 sealed interface ChildObservation {
@@ -18,13 +20,8 @@ data class Observed(
     val listener: ChildObservation,
     val tunnel: ChildObservation,
     /** The preferred IPv4 source address, or null when the interface currently has none. */
-    val sourceAddress: String? = DEFAULT_SOURCE_ADDRESS,
-) {
-    companion object {
-        /** Keeps decision tests that do not care about the interface non-null by default. */
-        const val DEFAULT_SOURCE_ADDRESS = "127.0.0.1"
-    }
-}
+    val sourceAddress: String? = LoopbackHosts.ipv4,
+)
 
 typealias ObservedChildren = Observed
 

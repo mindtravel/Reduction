@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.platform.relaysupervisor
 
+import com.mindtravel.reduction.runtime.api.net.LoopbackHosts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -51,7 +52,7 @@ class RelayStopOperationTest {
             settings,
             localPort = 18_781,
             listenerProbe = ListenerProbe { _, _ -> true },
-            sourceAddressLookup = SourceAddressLookup { Observed.DEFAULT_SOURCE_ADDRESS },
+            sourceAddressLookup = SourceAddressLookup { LoopbackHosts.ipv4 },
             stopSignal = FileStopSignal(install),
         )
         val executor = Executors.newSingleThreadExecutor()

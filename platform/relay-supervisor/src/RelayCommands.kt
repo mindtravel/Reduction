@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.platform.relaysupervisor
 
+import com.mindtravel.reduction.runtime.api.net.LoopbackHosts
 import org.json.JSONObject
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -72,7 +73,7 @@ class RelayCommandBuilder(
 
     fun tunnelCommand(sourceAddress: String): List<String> {
         val ssh = systemRoot.resolve("System32").resolve("OpenSSH").resolve("ssh.exe")
-        val loopback = LOOPBACK
+        val loopback = LoopbackHosts.ipv4
         val forward = "$loopback:$REMOTE_FORWARD_PORT:$loopback:${config.localPort}"
         return listOf(
             ssh.toString(),
@@ -112,7 +113,6 @@ class RelayCommandBuilder(
         JSONObject(Files.readString(file, StandardCharsets.UTF_8))
 
     companion object {
-        const val LOOPBACK = "127.0.0.1"
         const val REMOTE_FORWARD_PORT = 18_782
     }
 }

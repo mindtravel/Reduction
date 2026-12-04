@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.platform.relaysupervisor
 
+import com.mindtravel.reduction.runtime.api.net.LoopbackHosts
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetSocketAddress
@@ -121,7 +122,7 @@ class SocketListenerProbe(
         return try {
             Socket().use { socket ->
                 socket.connect(
-                    InetSocketAddress(RelayCommandBuilder.LOOPBACK, port),
+                    InetSocketAddress(LoopbackHosts.ipv4, port),
                     connectTimeoutMillis,
                 )
                 true
@@ -157,8 +158,7 @@ class RelaySupervisor(
     private val settings: RelaySettings,
     private val localPort: Int = 0,
     private val listenerProbe: ListenerProbe = ListenerProbe { _, _ -> true },
-    private val sourceAddressLookup: SourceAddressLookup =
-        SourceAddressLookup { Observed.DEFAULT_SOURCE_ADDRESS },
+    private val sourceAddressLookup: SourceAddressLookup = SourceAddressLookup { LoopbackHosts.ipv4 },
     private val stopSignal: StopSignal = NoStopSignal,
 ) {
     private data class ChildRecord(
