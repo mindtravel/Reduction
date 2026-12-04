@@ -21,7 +21,6 @@ dependencies {
     implementation(project(":logging:audit"))
     api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
     compileOnly("org.json:json:20240303")
-    compileOnly("androidx.annotation:annotation-jvm:1.8.1")
 }
 
 // Fixed tests remain colocated with the production module after the source-root move.

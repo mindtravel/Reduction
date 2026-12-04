@@ -15,5 +15,4 @@ dependencies {
     api(project(":plugin:standard:cards:format"))
 
     compileOnly("org.json:json:20240303")
-    compileOnly("androidx.annotation:annotation-jvm:1.8.1")
 }
