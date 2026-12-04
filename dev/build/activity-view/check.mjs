@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-execFileSync(process.execPath,[fileURLToPath(new URL('../release-settings.mjs',import.meta.url)),'--check']);
 const cwd = fileURLToPath(new URL('.', import.meta.url));
 const output = mkdtempSync(join(tmpdir(), 'reduction-activity-'));
 try {

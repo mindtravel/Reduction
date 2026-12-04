@@ -169,7 +169,7 @@ node --test dev/checks/integration/test-components.test.mjs
 node --test dev/checks/support/performance/measurement-validity.test.mjs
 node --test dev/checks/support/desktop/settings-persistence.test.cjs dev/checks/support/performance/reference-status.test.mjs
 
-node dev/checks/support/check-layout.mjs
+node --test dev/checks/support/repository.test.mjs
 node --test dev/checks/integration/module-boundaries.test.mjs dev/checks/integration/module-layout.test.mjs dev/checks/integration/module-report-coverage.test.mjs
 
 # WSL/JDK 环境遵循仓库配置，不能直接使用机器默认 Java 25
