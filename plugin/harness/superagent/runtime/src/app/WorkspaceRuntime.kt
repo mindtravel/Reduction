@@ -31,7 +31,6 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.HealthBo
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.TextLimits
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SettingsPolicy
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
-import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionListener
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessions
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionsHost
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceKind
@@ -85,9 +84,6 @@ class WorkspaceRuntime private constructor(
     /** Installed by RuntimeServices so startup can sync Source policy through the single Settings service. */
     private val installedSettings=AtomicReference<RuntimeSettings?>()
     private var quiet=0
-    private data class ReplyObligation(val ticketId:String,var relayId:String,var attempts:Int=0,var notified:Boolean=false)
-    private val replyObligations=linkedMapOf<String,ReplyObligation>()
-    private val maximumReplyRetries=2
     val masterId:String
     val sources:SourceRegistry
     val effects:Effects
@@ -113,11 +109,6 @@ class WorkspaceRuntime private constructor(
             override fun checkActive(info:SessionInfo) { checkUsable();modelHost.checkActive(info) }
         },control)
         cleanup+={sessions.close()}
-        sessions.subscribe(object:NativeSessionListener {
-            override fun idle(sessionId:String,cancelled:Boolean) {
-                if(sessionId==masterId&&!cancelled)replyTurnEnded()
-            }
-        })
         val runtime=this
         executor=WorkspaceExecutor(object:WorkspaceExecutorHost {
             override val store get()=runtime.store
@@ -182,9 +173,7 @@ class WorkspaceRuntime private constructor(
             }))
         passes=Passes(engine::receive,engine::evaluateDue,effects,runtimeHealth,control,host::configured,closing::get,{lifetime.isCancelled})
         effects.handle(EffectKind.relay,EffectOptions(ordered=true)) { value,id->
-            sessions.prompt(masterId,id,value.getString("text"),DeliveryMode.Steer).thenApply {
-                recordRelayDelivery(id,value.optString("ticketId").takeIf(String::isNotEmpty))
-            }
+            sessions.prompt(masterId,id,value.getString("text"),DeliveryMode.Steer)
         }
         effects.handle(EffectKind.notice,EffectOptions(ordered=true)) { value,name->
             if(!sessions.exists(masterId))CompletableFuture.completedFuture(Unit) else {
@@ -275,58 +264,6 @@ class WorkspaceRuntime private constructor(
     fun relay(value:WorkerRelay) { effects.enqueue(EffectKind.relay,value.id,JSONObject()
         .put("text",value.text).also{payload->if(value.ready&&value.ticketId!=null)payload.put("ticketId",value.ticketId)}) }
     fun notify(value:RuntimeNotice) { effects.enqueue(EffectKind.notice,value.name,JSONObject().put("value",value.value).put("summary",value.summary)) }
-    private fun recordRelayDelivery(relayId:String,ticketId:String?) {
-        if(ticketId==null||closing.get())return
-        synchronized(replyObligations) {
-            val current=replyObligations[ticketId]
-            if(current==null||current.notified)replyObligations[ticketId]=ReplyObligation(ticketId,relayId)
-            else current.relayId=relayId
-        }
-        host.observe("delivery.owed",JSONObject().put("ticketId",ticketId).put("relay",relayId).put("edge","D10a"))
-    }
-    private fun clearReplyObligation(ticketId:String) {
-        val removed=synchronized(replyObligations){replyObligations.remove(ticketId)}
-        if(removed!=null)host.observe("delivery.replied",JSONObject().put("ticketId",ticketId).put("edge","D10b"))
-    }
-    /** A main turn ended: retry a missing result reply a bounded number of times, then notify the conversation. */
-    private fun replyTurnEnded() {
-        if(closing.get()||paused())return
-        val retries=mutableListOf<Triple<String,String,Int>>()
-        val failures=mutableListOf<Pair<String,String>>()
-        synchronized(replyObligations) {
-            for(obligation in replyObligations.values) {
-                if(obligation.notified)continue
-                if(obligation.attempts<maximumReplyRetries) {
-                    obligation.attempts++
-                    retries.add(Triple(obligation.ticketId,obligation.relayId,obligation.attempts))
-                } else {
-                    obligation.notified=true
-                    failures.add(obligation.ticketId to obligation.relayId)
-                }
-            }
-        }
-        for((ticketId,relayId,attempt) in retries) {
-            val edge=if(attempt==1)"D10c" else "D10e"
-            host.observe("delivery.retry",JSONObject().put("ticketId",ticketId).put("attempt",attempt)
-                .put("maximumAttempts",maximumReplyRetries).put("edge",edge))
-            val reminder=JSONObject().put("kind","delivery_reminder").put("ticket_id",ticketId)
-                .put("attempt",attempt).put("maximum_attempts",maximumReplyRetries)
-                .put("text","工单 $ticketId 的结果已经就绪，但还没有回到用户对话。请立即调用 orchestrator_reply：purpose 使用 result，ticket_id 使用 $ticketId，把面向用户的交付结果发回原对话；不要只用普通文字回复。")
-            sessions.prompt(masterId,"delivery-reminder:$ticketId:$relayId:$attempt",reminder.toString(),DeliveryMode.Steer)
-                .whenComplete { _,failure->if(failure!=null)host.observe("delivery.retry_failed",JSONObject()
-                    .put("ticketId",ticketId).put("attempt",attempt).put("message",failure.message.orEmpty())) }
-        }
-        for((ticketId,relayId) in failures) {
-            host.observe("delivery.failed",JSONObject().put("ticketId",ticketId).put("attempts",maximumReplyRetries).put("edge","D10f"))
-            store.tickets.get(ticketId)?.let{deliveryFailureMessage(it,relayId)}?.let(outbox::send)
-        }
-    }
-    private fun deliveryFailureMessage(ticket:Ticket,relayId:String):OutboundMessage? {
-        val channel=conversationChannel(ticket) ?: return null
-        return OutboundMessage(key("delivery-obligation",ticket.id,relayId),channel,
-            "交付失败：工单 ${ticket.id} 的结果已经就绪，但主管连续 $maximumReplyRetries 次没有把它发回这条对话。结果仍保存在工作区，可打开工单查看。",
-            "delivery-failed",ticket.id)
-    }
     /** Presentation metadata shares the result's commit and stays outside the Core wire record. */
     internal fun replyFromMain(request: ReplyRequest, fullReport: Boolean? = null): Reply = store.atomic {
         // An oversized body cannot be a brief, even when an adapter supplied false.
@@ -363,11 +300,9 @@ class WorkspaceRuntime private constructor(
                     .put("caption",supplied ?: reportExcerpt(report.summary)).put("captionProvided",supplied != null)
                 store.set(storageKey,envelope.toString())
             }
-            resultTicket?.let{ticket->store.afterCommit{clearReplyObligation(ticket.id)}}
             return@atomic reply
         }
         val reply = engine.reply(request)
-        resultTicket?.let{ticket->store.afterCommit{clearReplyObligation(ticket.id)}}
         if (request.purpose=="result" && reply.status=="pending") store.set("result-presentation:"+reply.id, true)
         reply
     }

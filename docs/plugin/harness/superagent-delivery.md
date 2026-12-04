@@ -43,26 +43,7 @@ flowchart LR
 - 需要用户决定时的问题和候选；
 - 失败或停止时的明确原因，而不是空回复。
 
-结果为 `ready` 但主会话只读了消息就结束回合时，交付义务会催办 orchestrator 回复，不重新运行工单，也不替模型编造回答。催办有界：最多两次，仍未回复就向原对话写入可见失败通知；迟到的有效回复仍可清理义务。
-
-```mermaid
-stateDiagram-v2
-  direction TB
-  state "无需回复" as Settled
-  state "等待回复" as Owed
-  state "有界催办中" as Retrying
-  state "已通知用户" as Notified
-  [*] --> Settled
-  Settled --> Owed: D10a ready 结果已投递
-  Owed --> Settled: D10b 已回复
-  Owed --> Retrying: D10c 回合结束未回复
-  Retrying --> Retrying: D10e 再次催办
-  Retrying --> Settled: D10d 已回复
-  Retrying --> Notified: D10f 重试耗尽
-  Notified --> Settled: D10g 迟到回复
-```
-
-义务只从 `ready` 的工单结果产生；普通跟进、等待和失败 relay 不建立义务。每次回合结束最多推进一条边。
+主会话收到 ready 结果后由 orchestrator 调用 `orchestrator_reply` 把结果发回原对话。这一层与固定上游 SuperAgent `8c32a9dc` 一致：运行时不额外催办，也不自动写入交付失败通知。
 
 ## 交付物与卡片
 
