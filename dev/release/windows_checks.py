@@ -226,12 +226,26 @@ def run(package, source, *, state=None, evidence=None, only=None, failed=False,
     store = store_dir(state, identity["packageSha256"])
     store.mkdir(mode=0o700, parents=True, exist_ok=True)
     if evidence is None:
-        evidence_root = Path(tempfile.mkdtemp(prefix="windows-checks-evidence-", dir=store))
+        # The checks unpack the ZIP and install fixtures with .NET and Windows tools, which
+        # reject \\wsl.localhost paths; their working files must live on a Windows drive.
+        windows_temp = os.environ.get("REDUCTION_WINDOWS_TEMP", "").strip()
+        scratch_root = Path(windows_temp) if windows_temp else store
+        if windows_temp and not scratch_root.is_dir():
+            raise ValueError("REDUCTION_WINDOWS_TEMP is not a directory: " + windows_temp)
+        evidence_root = Path(tempfile.mkdtemp(prefix="rdc-", dir=scratch_root))
     else:
         evidence_root = Path(evidence)
     evidence_root.mkdir(parents=True, exist_ok=True)
     needed = plan(package, source, state=state)
     selected = _select(only) if only else needed
+    # .NET's ZIP reader rejects UNC paths into WSL, so a package kept in the Linux state
+    # directory is handed to the checks as a verified copy on the Windows drive.
+    staged_package = package
+    if evidence is None and os.name != "nt" and _windows_path(package).startswith("\\\\"):
+        staged_package = evidence_root / package.name
+        shutil.copyfile(package, staged_package)
+        if sha256_file(staged_package) != identity["packageSha256"]:
+            raise ValueError("Staged Windows package differs from the candidate")
     powershell = powershell or os.environ.get("REDUCTION_WINDOWS_POWERSHELL") or "powershell.exe"
     timeout = timeout or int(os.environ.get(TIMEOUT_ENV, DEFAULT_TIMEOUT))
     execute = execute or _execute
@@ -246,13 +260,19 @@ def run(package, source, *, state=None, evidence=None, only=None, failed=False,
         scratch.mkdir()
         scripts_digest = scripts_sha256(source, check.scripts)
         command = [str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                   "-File", _windows_path(contract), "-Package", _windows_path(package),
+                   "-File", _windows_path(contract), "-Package", _windows_path(staged_package),
                    "-EvidenceDir", _windows_path(check_dir), "-Check", check.id]
         if java_home:
             command.extend(["-JavaHome", _windows_path(java_home)])
         child_env = dict(os.environ if env is None else env)
-        child_env["TEMP"] = str(scratch)
-        child_env["TMP"] = str(scratch)
+        # WSL forwards a variable to a Windows process only when WSLENV names it.
+        child_env["TEMP"] = child_env["TMP"] = _windows_path(scratch)
+        if os.name != "nt":
+            names = [name for name in child_env.get("WSLENV", "").split(":") if name]
+            for name in ("TEMP/w", "TMP/w"):
+                if not any(entry.split("/")[0] == name.split("/")[0] for entry in names):
+                    names.append(name)
+            child_env["WSLENV"] = ":".join(names)
         try:
             code, output = execute(check, check_dir, command, child_env, timeout)
         except subprocess.TimeoutExpired as error:
