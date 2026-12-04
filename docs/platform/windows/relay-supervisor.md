@@ -74,17 +74,17 @@ decide(意图, 观察到的子进程状态, 当前时间) → 动作列表
 
 - 模块 `platform/relay-supervisor`，只依赖 Kotlin 标准库和 `org.json`，不依赖 `plugin/` 和 `app/`。
 - 意图文件沿用 `public-sync/owner.json` 的现有字段（`schema`、`identity`、`desired`、`pause`、`completedPause`、`runtime`），已安装用户不需要迁移。
-- 子进程用 Windows 作业对象绑定到守护进程，守护进程退出时子进程随之结束。在非 Windows 上用进程句柄逐个结束，行为等价。
-- 进程身份用"进程号加启动时间"，只看自己拉起的进程，不扫描全机进程表。
+- 包装里的 `ReductionWorkspace.exe` 只提供受限工作区进程的作业模式，没有可供任意子进程使用的"加入 kill-on-close 作业"入口，因此本任务不新增原生代码。守护进程正常退出时靠 shutdown hook 结束自己的后代；被强制杀死时，等待计划任务把守护进程重新拉起来。新守护进程启动后读取 `public-sync/children.json` 里记录的"进程号加启动时间"，只结束启动时间相同的遗留子进程并清空该文件，然后才拉起自己的子进程。计划任务的一分钟重复和失败重启是这段兜底的唯一来源。
+- 进程身份用"进程号加启动时间"，只看自己拉起或记录过的进程，不扫描全机进程表。
 - 监听器就绪由注入的 `isListening(port, ownerPid)` 每轮判断：真实实现向 `127.0.0.1:<LocalPort>` 发起回环 TCP 连接，并确认自己拉起的进程仍存活；JVM 无法证明套接字所有者时，精确的 owner-pid 校验留给 Windows 接入任务。就绪前只等待，不启动隧道。
 - 隧道每轮重新查询注入的 `sourceAddress()`；没有首选 IPv4 地址时只等待，不启动隧道。
 - 停止时先记录监听器的后代进程，再结束后最多等 `drainTimeoutMillis`（默认 68000）让其退出；仍有存活后代就报"未确认"，不声称已停用。
 - Python 运行时先用 `-B -I -c 'import sys; print(sys._base_executable)'` 解析基础可执行文件；命令失败或结果路径不存在都报"Python runtime is unavailable"。
-- `--operation Stop` 写入意图后，在 `public-sync/` 写停止标记，并等待取得 `supervisor.lock`（上限 `stopTimeoutMillis`）；拿不到锁时退出码为 1，并报"Relay supervisor exit is unconfirmed"。
+- `--operation Stop`（以及暂停、移除或恢复到 Stopped）写入意图后，在 `public-sync/` 写停止标记，并等待取得 `supervisor.lock`（上限 `stopTimeoutMillis`）；拿不到锁时退出码为 1，并报"Relay supervisor exit is unconfirmed"。
 - 监听器与隧道的 argv 与 `supervise.ps1` 逐项一致，包含 `-F NUL`、`BatchMode=yes`、`IdentitiesOnly=yes`、`StrictHostKeyChecking=yes`、`UserKnownHostsFile=…`、`ExitOnForwardFailure=yes` 以及后续选项和顺序。
 - 退避时间、关停与排空等待上限、停止标记轮询间隔等数值写在 `public-sync.json`，产品默认值不变；测试传入小值。
 - 守护进程通过包内自带的 JRE 以无窗口方式启动。
-- `owner.ps1` 与 `supervise.ps1` 保留为十几行的入口，只把参数转给守护进程，使已注册的计划任务和安装脚本的调用方式不变。
+- `owner.ps1` 保留七个操作参数，只负责计划任务的注册、启用、停用、启动、注销和状态读取；意图转换、校验与进程停止都交给守护进程。`supervise.ps1` 只保留参数转发：旧的计划任务和旧调用方仍然能按原方式启动或停止。这样已注册的计划任务和安装脚本的调用方式不变。
 
 ## 验收
 

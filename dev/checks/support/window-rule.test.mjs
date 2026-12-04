@@ -10,11 +10,6 @@ const ignoredSegments = new Set(['node_modules', 'archive', 'build']);
 
 const allowList = [
   {
-    path: 'platform/windows/public-sync/owner.ps1',
-    rule: 'scheduled-task-console-host',
-    reason: 'replaced by task/relay-wire',
-  },
-  {
     path: 'dev/checks/platform/windows/pet-tray.ps1',
     reason: 'The real pet window and notification-area icon are the thing under test and need a live Explorer shell, which a private desktop lacks. Runs on the release desktop for now; to be bound to the pet shell contents so it only runs when that code changes.',
   },

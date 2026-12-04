@@ -20,22 +20,98 @@ $workerMutexName='Local\'+$taskName+'-Worker'
 $workerStopName='Local\'+$taskName+'-Stop'
 $workerScript=Join-Path $relayDir 'supervise.ps1'
 $powershell=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-$taskArguments='-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "'+$workerScript+'" -InstallDir "'+$InstallDir+'"'
-function Read-RelayOwner {
-    if(!(Test-Path -LiteralPath $ownerFile)){return $null}
-    $item=Get-Item -LiteralPath $ownerFile
-    if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid relay owner file.'}
-    $value=Get-Content -LiteralPath $ownerFile -Raw -Encoding UTF8|ConvertFrom-Json
-    if($value.schema -ne 1 -or $value.identity -cne $identity -or $value.desired -cnotin @('Running','Stopped') -or
-       ($value.pause -and $value.pause -cnotmatch '^[a-f0-9]{32}$') -or ![IO.Path]::IsPathRooted($value.runtime)) {throw 'Invalid relay owner state.'}
-    return $value
+$relayMainClass='com.mindtravel.reduction.platform.relaysupervisor.RelayMainKt'
+$legacyTaskArguments='-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "'+$workerScript+'" -InstallDir "'+$InstallDir+'"'
+function Get-RelayRuntimePaths {
+    # An explicit -RuntimePath is the receipt this operation is about to store. Otherwise use
+    # the receipt the owner already records, so a task registered for a staged candidate is
+    # still recognised while the transaction has not replaced installation.json yet.
+    $runtimeFile=$RuntimePath
+    if(!$runtimeFile){
+        $runtimeFile=Join-Path $InstallDir 'installation.json'
+        if(Test-Path -LiteralPath $ownerFile -PathType Leaf){
+            try {
+                $ownerState=Get-Content -LiteralPath $ownerFile -Raw -Encoding UTF8|ConvertFrom-Json
+                if($ownerState.PSObject.Properties['runtime'] -and $ownerState.runtime -and
+                   (Test-Path -LiteralPath $ownerState.runtime -PathType Leaf)){
+                    $runtimeFile=[string]$ownerState.runtime
+                }
+            } catch {}
+        }
+    }
+    $java=$null;$library=$null
+    if(Test-Path -LiteralPath $runtimeFile -PathType Leaf){
+        $runtime=Get-Content -LiteralPath $runtimeFile -Raw -Encoding UTF8|ConvertFrom-Json
+        if($runtime.PSObject.Properties['Java'] -and $runtime.Java){$java=[string]$runtime.Java}
+        if($runtime.PSObject.Properties['Library'] -and $runtime.Library){$library=[string]$runtime.Library}
+    }
+    $classpath=$null
+    if($library){$classpath=$library.TrimEnd('\')+'\*'}
+    if(!$java){$java=$env:REDUCTION_RELAY_JAVA}
+    if(!$classpath){$classpath=$env:REDUCTION_RELAY_CLASSPATH}
+    if(!$java -or !$classpath){throw 'Relay supervisor runtime is unavailable.'}
+    return [pscustomobject]@{Java=$java;Classpath=$classpath}
 }
-function Write-RelayOwner($Value) {
-    $temp=$ownerFile+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
+function ConvertTo-RelayArgument([string]$Value) {
+    if($Value.Length -gt 0 -and $Value -notmatch '[\s"]'){return $Value}
+    $builder=[Text.StringBuilder]::new()
+    [void]$builder.Append('"')
+    $slashes=0
+    foreach($character in $Value.ToCharArray()){
+        if($character -eq [char]'\'){$slashes++;continue}
+        if($character -eq [char]'"'){
+            [void]$builder.Append([char]'\',2*$slashes+1)
+            [void]$builder.Append('"')
+        } else {
+            [void]$builder.Append([char]'\',$slashes)
+            [void]$builder.Append($character)
+        }
+        $slashes=0
+    }
+    [void]$builder.Append([char]'\',2*$slashes)
+    [void]$builder.Append('"')
+    return $builder.ToString()
+}
+function Invoke-RelaySupervisor([string[]]$Arguments) {
+    $runtime=Get-RelayRuntimePaths
+    $command=@('-Dfile.encoding=UTF-8','-Dsun.stdout.encoding=UTF-8','-Dsun.stderr.encoding=UTF-8',
+        '-cp',$runtime.Classpath,$relayMainClass,'--install-dir',$InstallDir)+@($Arguments)
+    $start=[Diagnostics.ProcessStartInfo]::new()
+    $start.FileName=$runtime.Java
+    $start.Arguments=($command|ForEach-Object {ConvertTo-RelayArgument ([string]$_)}) -join ' '
+    $start.UseShellExecute=$false
+    $start.CreateNoWindow=$true
+    $start.WorkingDirectory=$InstallDir
+    $start.RedirectStandardOutput=$true
+    $start.RedirectStandardError=$true
+    $start.StandardOutputEncoding=[Text.Encoding]::UTF8
+    $start.StandardErrorEncoding=[Text.Encoding]::UTF8
+    $process=$null
     try {
-        [IO.File]::WriteAllText($temp,($Value|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
-        if(Test-Path -LiteralPath $ownerFile){[IO.File]::Replace($temp,$ownerFile,$temp+'.previous')}else{[IO.File]::Move($temp,$ownerFile)}
-    } finally {[IO.File]::Delete($temp);[IO.File]::Delete($temp+'.previous')}
+        $process=[Diagnostics.Process]::Start($start)
+        $stdout=$process.StandardOutput.ReadToEnd()
+        $stderr=$process.StandardError.ReadToEnd()
+        $process.WaitForExit()
+        $exitCode=$process.ExitCode
+    } finally {if($process){$process.Dispose()}}
+    if($exitCode -eq 2){
+        $reason=$null
+        try {$reason=($stdout|ConvertFrom-Json).reason}catch{}
+        if($reason){throw [string]$reason}
+    }
+    if($exitCode -ne 0){
+        $lines=@($stderr -split "`r?`n"|Where-Object {$_ -ne ''})
+        if($lines.Count){throw [string]$lines[$lines.Count-1]}
+        throw ('Relay supervisor failed with exit code '+$exitCode+'.')
+    }
+    return $stdout
+}
+function Get-RelayTaskAction {
+    $runtime=Get-RelayRuntimePaths
+    $javaw=Join-Path (Split-Path -Parent $runtime.Java) 'javaw.exe'
+    $command=if(Test-Path -LiteralPath $javaw -PathType Leaf){$javaw}else{$runtime.Java}
+    $arguments='-cp "'+$runtime.Classpath+'" '+$relayMainClass+' --install-dir "'+$InstallDir+'"'
+    return [pscustomobject]@{Command=$command;Arguments=$arguments}
 }
 function Get-RelayTask {
     $task=Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
@@ -43,12 +119,26 @@ function Get-RelayTask {
         $actions=@($task.Actions)
         $user=$task.Principal.UserId
         $userSid=try {([Security.Principal.NTAccount]::new($user)).Translate([Security.Principal.SecurityIdentifier]).Value}catch{$user}
-        if($actions.Count -ne 1 -or $actions[0].Execute -ine $powershell -or $actions[0].Arguments -cne $taskArguments -or $userSid -cne $sid){throw 'Relay scheduled task belongs to another owner.'}
+        if($actions.Count -ne 1 -or $userSid -cne $sid){throw 'Relay scheduled task belongs to another owner.'}
+        $expected=Get-RelayTaskAction
+        $action=$actions[0]
+        $isCurrent=($action.Execute -ieq $expected.Command -and $action.Arguments -ceq $expected.Arguments)
+        # The shipped task used to run supervise.ps1 under powershell.exe.
+        $isLegacy=($action.Execute -ieq $powershell -and $action.Arguments -ceq $legacyTaskArguments)
+        if(!$isCurrent -and !$isLegacy){throw 'Relay scheduled task belongs to another owner.'}
     }
     return $task
 }
 function Ensure-RelayTask {
-    if(Get-RelayTask){return}
+    $task=Get-RelayTask
+    if($task){
+        $expected=Get-RelayTaskAction
+        $action=@($task.Actions)[0]
+        if($action.Execute -ieq $expected.Command -and $action.Arguments -ceq $expected.Arguments){return}
+        # Only the exact old supervise.ps1 action reaches this point; replace it in place.
+        Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
+    }
+    $action=Get-RelayTaskAction
     $escape={param($v)[Security.SecurityElement]::Escape($v)}
     $start=[DateTime]::Now.AddMinutes(1).ToString('yyyy-MM-ddTHH:mm:ss')
     $xml=@"
@@ -57,8 +147,8 @@ function Ensure-RelayTask {
  <RegistrationInfo><Description>Reduction phone relay $identity</Description></RegistrationInfo>
  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>$sid</UserId></LogonTrigger><TimeTrigger><Repetition><Interval>PT1M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition><StartBoundary>$start</StartBoundary><Enabled>true</Enabled></TimeTrigger></Triggers>
  <Principals><Principal id="Owner"><UserId>$sid</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
- <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowHardTerminate>true</AllowHardTerminate><StartWhenAvailable>true</StartWhenAvailable><Enabled>false</Enabled><Hidden>true</Hidden><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><RestartOnFailure><Interval>PT1M</Interval><Count>3</Count></RestartOnFailure></Settings>
- <Actions Context="Owner"><Exec><Command>$(& $escape $powershell)</Command><Arguments>$(& $escape $taskArguments)</Arguments></Exec></Actions>
+ <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowHardTerminate>true</AllowHardTerminate><StartWhenAvailable>true</StartWhenAvailable><Enabled>false</Enabled><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><RestartOnFailure><Interval>PT1M</Interval><Count>3</Count></RestartOnFailure><Hidden>true</Hidden></Settings>
+ <Actions Context="Owner"><Exec><Command>$(& $escape $action.Command)</Command><Arguments>$(& $escape $action.Arguments)</Arguments></Exec></Actions>
 </Task>
 "@
     Register-ScheduledTask -TaskName $taskName -Xml $xml -Force | Out-Null
@@ -67,6 +157,8 @@ function Ensure-RelayTask {
 function Stop-RelayWorker {
     $task=Get-RelayTask
     if($task){Disable-ScheduledTask -TaskName $taskName|Out-Null}
+    # A pre-supervisor worker only understands its named event and mutex; keep both so an
+    # upgrade can stop it after the supervisor operation already wrote the new intent.
     try {$signal=[Threading.EventWaitHandle]::OpenExisting($workerStopName)}catch [Threading.WaitHandleCannotBeOpenedException]{$signal=$null}
     if($signal){try{$null=$signal.Set()}finally{$signal.Dispose()}}
     $guard=[Threading.Mutex]::new($false,$workerMutexName)
@@ -89,33 +181,28 @@ $guard=[Threading.Mutex]::new($false,$stateMutexName);$held=$false
 try {
     try{$held=$guard.WaitOne(90000)}catch [Threading.AbandonedMutexException]{$held=$true}
     if(!$held){throw 'Relay owner state is busy.'}
-    $state=Read-RelayOwner
     if($Operation -eq 'Inspect'){
         $task=Get-RelayTask
-        [pscustomobject]@{identity=$identity;taskName=$taskName;desired=if($state){$state.desired}else{'Stopped'};pause=if($state){$state.pause}else{''};runtime=if($state){$state.runtime}else{''};taskState=if($task){[string]$task.State}else{'Absent'}}
+        $state=Invoke-RelaySupervisor @('--operation','Inspect')|ConvertFrom-Json
+        $runtime=if(Test-Path -LiteralPath $ownerFile){[string]$state.runtime}else{''}
+        [pscustomobject]@{identity=$identity;taskName=$taskName;desired=[string]$state.desired;pause=[string]$state.pause;runtime=$runtime;taskState=if($task){[string]$task.State}else{'Absent'}}
         return
     }
-    if(!$state){$state=[pscustomobject]@{schema=1;identity=$identity;desired='Stopped';pause='';completedPause='';runtime=(Join-Path $InstallDir 'installation.json')}}
-    if(!$state.PSObject.Properties['completedPause']){$state|Add-Member -NotePropertyName completedPause -NotePropertyValue ''}
-    if($RuntimePath){$state.runtime=[IO.Path]::GetFullPath($RuntimePath)}
+    $arguments=@('--operation',$Operation)
+    if($Operation -in @('Pause','Resume')){$arguments+=@('--pause-token',[string]$PauseToken)}
+    if($RuntimePath){$arguments+=@('--runtime-path',[IO.Path]::GetFullPath($RuntimePath))}
+    $result=Invoke-RelaySupervisor $arguments
     switch($Operation){
-        Start {
-            if($state.pause){throw 'The relay is paused by an installation transaction.'}
-            $state.desired='Running';Write-RelayOwner $state;Start-RelayWorker
-        }
-        Stop {$state.desired='Stopped';Write-RelayOwner $state;Stop-RelayWorker}
-        Pause {
-            if($PauseToken -cnotmatch '^[a-f0-9]{32}$' -or ($state.pause -and $state.pause -cne $PauseToken)){throw 'Relay pause belongs to another transaction.'}
-            $state.pause=$PauseToken;Write-RelayOwner $state;Stop-RelayWorker
-        }
+        Start {Start-RelayWorker}
+        Stop {Stop-RelayWorker}
+        Pause {Stop-RelayWorker}
         Resume {
-            if($PauseToken -cnotmatch '^[a-f0-9]{32}$' -or ($state.pause -cne $PauseToken -and ($state.pause -or $state.completedPause -cne $PauseToken))){throw 'Relay resume does not own this pause.'}
-            $state.pause='';$state.completedPause=$PauseToken;Write-RelayOwner $state
+            $state=$result|ConvertFrom-Json
             if($state.desired -ceq 'Running'){Start-RelayWorker}else{Stop-RelayWorker}
         }
-        Runtime {Write-RelayOwner $state}
+        Runtime {}
         Remove {
-            $state.desired='Stopped';$state.pause='';$state.completedPause='';Write-RelayOwner $state;Stop-RelayWorker
+            Stop-RelayWorker
             if(Get-RelayTask){Unregister-ScheduledTask -TaskName $taskName -Confirm:$false}
         }
     }

@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Python,[Parameter(Mandatory)][string]$EvidenceDir,[string]$RelaySource,[switch]$LegacyRed)
+param([Parameter(Mandatory)][string]$Python,[Parameter(Mandatory)][string]$EvidenceDir,[string]$RelaySource,[string]$RelayJava,[string]$RelayLibrary,[switch]$LegacyRed)
 $ErrorActionPreference='Stop'
 if (!$RelaySource) { $RelaySource=Join-Path $PSScriptRoot '../../../../platform/windows/public-sync' }
 $RelaySource=(Get-Item -LiteralPath $RelaySource).FullName
@@ -16,9 +16,20 @@ function Await([scriptblock]$Test,[string]$Label,[int]$Seconds=35) {
     do {if (& $Test) { return };Start-Sleep -Milliseconds 250} while([DateTime]::UtcNow -lt $end)
     throw "RL lifecycle: $Label"
 }
+function MatchRelaySupervisor($row,$f) {
+    if($row.ProcessId -eq $PID){return $false}
+    if($row.Name -in @('powershell.exe','pwsh.exe')){
+        return $row.CommandLine -like ('*'+$f.supervisor+'*') -and $row.CommandLine -like ('*'+$f.install+'*')
+    }
+    if($row.Name -in @('java.exe','javaw.exe')){
+        return $row.CommandLine -like '*com.mindtravel.reduction.platform.relaysupervisor.RelayMainKt*' -and
+            $row.CommandLine -match ('--install-dir\s+"?'+[regex]::Escape($f.install)+'"?(?=\s|$)')
+    }
+    return $false
+}
 function Processes($f) {
-    @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe'" | Where-Object {
-        $_.CommandLine -like ('*'+$f.supervisor+'*') -and $_.CommandLine -like ('*'+$f.install+'*') -and $_.ProcessId -ne $PID
+    @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe' OR Name='java.exe' OR Name='javaw.exe'" | Where-Object {
+        MatchRelaySupervisor $_ $f
     })
 }
 function Listener($f) { @(Get-NetTCPConnection -State Listen -LocalPort $f.port -ErrorAction SilentlyContinue | Where-Object LocalAddress -eq '127.0.0.1') }
@@ -43,7 +54,7 @@ function OwnerInspect($f) {
 }
 function ProcessSnapshot {
     $started=[int]$script:watch.Elapsed.TotalMilliseconds
-    $rows=@(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe' OR Name='ssh.exe'" -ErrorAction Stop)
+    $rows=@(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe' OR Name='java.exe' OR Name='javaw.exe' OR Name='ssh.exe'" -ErrorAction Stop)
     $ended=[int]$script:watch.Elapsed.TotalMilliseconds
     @{startedAtMs=$started;endedAtMs=$ended;durationMs=$ended-$started;rows=$rows}
 }
@@ -55,9 +66,7 @@ function ListenerSnapshot {
 }
 function MatchSupervisors($snapshot,$f) {
     @($snapshot.rows | Where-Object {
-        $_.Name -in @('powershell.exe','pwsh.exe') -and
-        $_.CommandLine -like ('*'+$f.supervisor+'*') -and
-        $_.CommandLine -like ('*'+$f.install+'*') -and $_.ProcessId -ne $PID
+        MatchRelaySupervisor $_ $f
     })
 }
 function MatchListeners($snapshot,$f) {
@@ -84,7 +93,10 @@ function Fixture([string]$Name) {
     $loopback=Get-NetIPAddress -IPAddress '127.0.0.1' -AddressFamily IPv4|Select-Object -First 1
     $cfg=@{Host='127.0.0.1';Port=$peerPort;LocalPort=$port;BackendPort=$backendPort;InterfaceAlias=$loopback.InterfaceAlias;IdentityFile=(Join-Path $install 'identity');KnownHostsFile=(Join-Path $install 'known-hosts');TokenFile=$tokenFile}
     [IO.File]::WriteAllText((Join-Path $install 'public-sync.json'),($cfg|ConvertTo-Json),$encoding)
-    [IO.File]::WriteAllText((Join-Path $install 'installation.json'),(@{Python=$Python}|ConvertTo-Json),$encoding)
+    $runtime=@{Python=$Python}
+    if($RelayJava){$runtime.Java=$RelayJava}
+    if($RelayLibrary){$runtime.Library=$RelayLibrary}
+    [IO.File]::WriteAllText((Join-Path $install 'installation.json'),($runtime|ConvertTo-Json),$encoding)
     $backendScript=(Get-Item (Join-Path $PSScriptRoot 'windows-relay-backend.py')).FullName
     $backend=Start-Process -FilePath $Python -ArgumentList ('-B -I "'+$backendScript+'" '+$backendPort+' "'+$install+'"') -WindowStyle Hidden -PassThru
     $peerScript=(Get-Item (Join-Path $PSScriptRoot 'windows-relay-ssh-peer.py')).FullName

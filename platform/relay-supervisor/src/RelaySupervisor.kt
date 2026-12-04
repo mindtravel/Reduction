@@ -160,6 +160,7 @@ class RelaySupervisor(
     private val listenerProbe: ListenerProbe = ListenerProbe { _, _ -> true },
     private val sourceAddressLookup: SourceAddressLookup = SourceAddressLookup { LoopbackHosts.ipv4 },
     private val stopSignal: StopSignal = NoStopSignal,
+    private val childRecords: ChildRecordStore? = null,
 ) {
     private data class ChildRecord(
         val handle: ChildHandle,
@@ -180,6 +181,9 @@ class RelaySupervisor(
             ?: return SupervisorOutcome.ALREADY_RUNNING
         try {
             stopSignal.clear()
+            // A forcibly killed predecessor cannot run its shutdown hook. Its recorded
+            // children are terminated here before this supervisor launches replacements.
+            childRecords?.terminateStale()
             while (true) {
                 if (shouldStop()) return stopAll()
 
@@ -202,17 +206,22 @@ class RelaySupervisor(
         // Capture before termination: the listener's outbound curl requests may outlive it.
         val listenerDescendants = children[Child.Listener]?.handle?.descendants().orEmpty()
 
-        val toStop = children.values.filter { it.handle.isAlive }
-        for (record in toStop) record.handle.terminate()
         val deadline = clock.nowMillis() + settings.stopTimeoutMillis
         var confirmed = true
-        for (record in toStop) {
-            val remaining = (deadline - clock.nowMillis()).coerceAtLeast(0)
-            if (!record.handle.awaitExit(remaining)) confirmed = false
+        for ((child, record) in children) {
+            if (record.handle.isAlive) {
+                record.handle.terminate()
+                val remaining = (deadline - clock.nowMillis()).coerceAtLeast(0)
+                if (!record.handle.awaitExit(remaining)) confirmed = false
+            }
+            if (!record.handle.isAlive) childRecords?.forget(child)
         }
         children.clear()
 
         if (!drain(listenerDescendants)) confirmed = false
+        // When a stop cannot be confirmed the records stay behind so the next supervisor
+        // can finish the job after the scheduled task restarts it.
+        if (confirmed) childRecords?.clear()
         return if (confirmed) SupervisorOutcome.STOPPED else SupervisorOutcome.STOP_UNCONFIRMED
     }
 
@@ -276,21 +285,29 @@ class RelaySupervisor(
     }
 
     private fun startChild(child: Child, sourceAddress: String?) {
-        children[child] = ChildRecord(launcher.start(child, sourceAddress))
+        val handle = launcher.start(child, sourceAddress)
+        children[child] = ChildRecord(handle)
+        childRecords?.record(child, handle.pid, handle.startInstant)
     }
 
     private fun stopChild(child: Child): Boolean {
         val record = children.remove(child) ?: return true
-        if (!record.handle.isAlive) return true
+        if (!record.handle.isAlive) {
+            childRecords?.forget(child)
+            return true
+        }
         record.handle.terminate()
-        return record.handle.awaitExit(settings.stopTimeoutMillis)
+        val exited = record.handle.awaitExit(settings.stopTimeoutMillis)
+        if (exited) childRecords?.forget(child)
+        return exited
     }
 
     companion object {
         /**
-         * A crashed supervisor must not leave its children behind. The Windows-integration
-         * task will additionally bind the process tree to a Windows job object; until then,
-         * forcibly end every descendant from the shutdown hook on every platform.
+         * A supervisor that exits through the JVM must not leave its children behind, so
+         * forcibly end every descendant from the shutdown hook on every platform. A
+         * forcibly killed supervisor cannot run this hook; the scheduled task restarts it
+         * and the next start terminates the children recorded in `public-sync/children.json`.
          */
         fun installShutdownHook() {
             Runtime.getRuntime().addShutdownHook(

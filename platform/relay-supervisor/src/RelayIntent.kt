@@ -56,6 +56,8 @@ data class RelayIntent(
             else -> IntentResult.Applied(copy(pause = "", completedPause = operation.token))
         }
 
+        is Operation.Runtime -> IntentResult.Applied(copy(runtime = operation.path))
+
         Operation.Remove -> IntentResult.Applied(
             copy(desired = Desired.Stopped, pause = "", completedPause = ""),
         )
@@ -137,6 +139,7 @@ sealed interface Operation {
     data object Stop : Operation
     data class Pause(val token: String) : Operation
     data class Resume(val token: String) : Operation
+    data class Runtime(val path: String) : Operation
     data object Remove : Operation
 }
 
