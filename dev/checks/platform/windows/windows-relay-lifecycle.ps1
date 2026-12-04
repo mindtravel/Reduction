@@ -129,7 +129,12 @@ try {
     function Tunnel($f){$supervisors=@(Processes $f);if($supervisors.Count -ne 1){return @()};@(Get-CimInstance Win32_Process -Filter "Name='ssh.exe' AND ParentProcessId=$($supervisors[0].ProcessId)")}
     function TunnelPid($f){$children=@(Tunnel $f);if($children.Count -ne 1){return $null};[int]$children[0].ProcessId}
     Await {$script:oldSsh=TunnelPid $a;$null -ne $script:oldSsh} 'RL03 real SSH child did not start'
-    Stop-Process -Id $script:oldSsh -Force
+    # The ssh child can exit by itself between the observation above and this kill (seen in a
+    # release run: NoProcessFoundForGivenId). That is the event this step provokes anyway: the
+    # child is gone and the supervisor must start a different one. A child that outlives the
+    # kill is still a failure.
+    Stop-Process -Id $script:oldSsh -Force -ErrorAction SilentlyContinue
+    if(Get-Process -Id $script:oldSsh -ErrorAction SilentlyContinue){throw 'RL03 the old SSH child survived termination'}
     Await {$script:newSsh=TunnelPid $a;(Ready $a) -and $null -ne $script:newSsh -and $script:newSsh -ne $script:oldSsh} 'RL03 real SSH child did not recover'
     Record RL03 Running $a
     $same=SupervisorPid $a
