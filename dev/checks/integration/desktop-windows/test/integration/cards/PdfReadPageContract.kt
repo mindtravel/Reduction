@@ -61,7 +61,8 @@ internal fun verifyPdfReading(root:File) {
     researchTools.register(research,{ enabled },{ false })
     val directory = WorkspaceSourcePages(temp, { it.canonicalFile }, {})
     research.register(WorkspaceReadTool({ ref, offset -> directory.page(ref, offset) },
-        paper = { researchTools.paperSource({ enabled }, it) }, filePdf = directory::inspectPdf))
+        paper = { researchTools.paperSource({ enabled }, it) }, filePdf = directory::inspectPdf,
+        imageEncoder = com.mindtravel.reduction.platform.desktopcommon.DesktopRasterImageEncoder()))
     val publicTools = ToolRegistry(research.tools)
     val request = JSONObject().put("id",paperId).put("page",2).toString()
     val page = publicTools.executeWithOutcome("read",request)
@@ -87,7 +88,8 @@ internal fun verifyPdfReading(root:File) {
     fun call(op:JSONObject) = card.execute(JSONObject().put("card",name).put("do",op).toString())
     call(JSONObject().put("create","<html><body><p>Read the chart here.</p><section data-pdf-group=\"test\"><p data-pdf-version><a data-attachment=\"media:$media\">Chart</a></p></section></body></html>"))
     val catalog = WorkspaceTools("fixture") {}
-    catalog.register(WorkspaceReadTool({ ref, offset -> directory.page(ref, offset) }, attachment = card::pdfAttachment))
+    catalog.register(WorkspaceReadTool({ ref, offset -> directory.page(ref, offset) }, attachment = card::pdfAttachment,
+        imageEncoder = com.mindtravel.reduction.platform.desktopcommon.DesktopRasterImageEncoder()))
     val tool = ToolRegistry(catalog.tools)
     val args = JSONObject().put("card",name).put("page",2)
     val result = tool.executeWithOutcome("read",args.toString())

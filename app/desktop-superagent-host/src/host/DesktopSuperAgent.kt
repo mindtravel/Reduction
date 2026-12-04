@@ -216,7 +216,8 @@ internal class DesktopSuperAgent(
         val protectedRoots = listOf(data, config)
         val repository = DesktopWorkspaceRepository(platform, binding.project, binding.root, ::settings,
             { cardGrant(binding.project) }, cards, cardSources, protectedRoots)
-        val factory = workspaceToolFactory(platform, ::settings, cards, CardFiles(platform, cards, File(data, "exports"), privacy),
+        val factory = workspaceToolFactory(platform, ::settings, cards,
+            CardFiles(platform, cards, File(data, "exports"), privacy, com.mindtravel.reduction.platform.desktopcommon.cards.DesktopCardPageSlicer()),
             cardSources, researchSettings, registerNativeTools)
         val contextsForLogs = ConcurrentHashMap<String, DiagnosticSpan>()
         fun diagnostic(info: SessionInfo?) = contextsForLogs.computeIfAbsent(info?.id ?: "workspace") {
