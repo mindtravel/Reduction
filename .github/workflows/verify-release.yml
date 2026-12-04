@@ -43,12 +43,13 @@ jobs:
           node-version-file: .node-version
       - uses: gradle/actions/wrapper-validation@v4
       - uses: gradle/actions/setup-gradle@v4
-      - name: Prepare Android SDK
+      - name: Prepare Android inputs
         run: |
           set -euo pipefail
           SDKMANAGER="${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+          bash dev/build/models/fetch-models.sh
       - name: Compile main, test and testFixtures sources
         run: bash gradlew :compileAll
   ui-interactions:
@@ -57,12 +58,20 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
           cache: npm
           cache-dependency-path: dev/checks/package-lock.json
       - run: npm ci --prefix dev/checks --ignore-scripts --no-audit --no-fund
+      - name: Bundle the SuperAgent panel
+        shell: pwsh
+        run: ./gradlew.bat :plugin:harness:superagent:panel:bundle
       - name: Assemble shared Web assets
         run: node dev/build/assemble-web-assets.mjs build/generated/webAssets
       - run: npm run test:ui:interaction --prefix dev/checks
@@ -73,12 +82,19 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
           cache: npm
           cache-dependency-path: dev/checks/package-lock.json
       - run: npm ci --prefix dev/checks --ignore-scripts --no-audit --no-fund
+      - name: Bundle the SuperAgent panel
+        run: bash gradlew :plugin:harness:superagent:panel:bundle
       - name: Assemble shared Web assets
         run: node dev/build/assemble-web-assets.mjs build/generated/webAssets
       - name: Check shared UI behavior and design in Chrome
@@ -156,19 +172,35 @@ jobs:
         run: bash gradlew -PupdateManifestUrl= :compileCiDebugInputs
       - name: Freeze the compiled inputs and validate the JAR manifest
         run: python3 dev/release/source_archive.py --distribution platform/windows/build/install/reduction --output dist/verification-inputs
+      - name: Stage the unsigned release APK with its checksum
+        run: |
+          set -euo pipefail
+          release=platform/android/build/outputs/apk/release
+          unsigned="$release/android-release-unsigned.apk"
+          signed="$release/android-release.apk"
+          if [ -f "$unsigned" ] && [ -f "$signed" ]; then
+            echo "Both signed and unsigned release APKs exist; refusing to guess which one to publish" >&2
+            exit 1
+          fi
+          if [ -f "$unsigned" ]; then
+            source="$unsigned"
+          elif [ -f "$signed" ]; then
+            source="$signed"
+          else
+            echo "No release APK found in $release" >&2
+            exit 1
+          fi
+          mkdir -p dist/android-release
+          cp "$source" dist/android-release/android-release.apk
+          (cd dist/android-release && sha256sum android-release.apk > SHA256SUMS.txt)
       - name: Record the producer run and every sealed digest
         run: |
           python3 dev/release/ci_pipeline.py producer \
             --inputs dist/verification-inputs \
             --debug-apk platform/android/build/outputs/apk/debug/android-debug.apk \
             --test-apk platform/android/build/outputs/apk/androidTest/debug/android-debug-androidTest.apk \
+            --release-apk dist/android-release/android-release.apk \
             --output dist/ci-receipt.json
-      - name: Stage the unsigned release APK with its checksum
-        run: |
-          set -euo pipefail
-          mkdir -p dist/android-release
-          cp platform/android/build/outputs/apk/release/android-release.apk dist/android-release/android-release.apk
-          (cd dist/android-release && sha256sum android-release.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
           name: ci-producer-receipt
@@ -413,9 +445,9 @@ jobs:
           name: android-update-evidence
           path: ${{ runner.temp }}/android-update
           if-no-files-found: warn
-  # The pinned busybox binaries come from a third-party site. Only this optional, non-gating
-  # job downloads them; the required Windows job restores verified bytes from the cache and
-  # never reaches the upstream site.
+  # The pinned busybox binaries are mirrored on this repository's `build-inputs` release.
+  # Only this optional, non-gating job downloads them; the required Windows job restores
+  # verified bytes from the cache and never reaches the release.
   windows-shell-cache:
     name: Cache the pinned Windows workspace shell
     runs-on: ubuntu-latest
@@ -430,23 +462,32 @@ jobs:
           key: windows-workspace-shell-${{ hashFiles('platform/windows/workspace-shell.lock') }}
       - name: Download the pinned workspace shell
         if: steps.shell-cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY'
           import hashlib
           import json
           from pathlib import Path
-          from urllib.request import urlopen
+          import subprocess
 
           lock = json.loads(Path('platform/windows/workspace-shell.lock').read_text(encoding='utf-8'))
           target = Path('.cache/windows-shell')
           target.mkdir(parents=True, exist_ok=True)
           for row in lock:
-              url = 'https://frippery.org/files/busybox/' + row['file']
-              data = urlopen(url, timeout=90).read()
-              actual = hashlib.sha256(data).hexdigest()
+              name = row['file']
+              destination = target / name
+              result = subprocess.run(
+                  ['gh', 'release', 'download', 'build-inputs', '--pattern', name, '--dir', str(target)],
+                  capture_output=True, text=True)
+              if result.returncode != 0:
+                  raise SystemExit(
+                      f"Missing GitHub Release asset {name!r} on tag 'build-inputs'. "
+                      f"Upload {name} from $REDUCTION_WINDOWS_SHELL_CACHE on the release host. "
+                      f"{result.stderr.strip()}")
+              actual = hashlib.sha256(destination.read_bytes()).hexdigest()
               if actual != row['sha256']:
-                  raise SystemExit(f"checksum mismatch: {row['file']} (got {actual})")
-              (target / row['file']).write_bytes(data)
+                  raise SystemExit(f"checksum mismatch: {name} (got {actual})")
           PY
   windows-build:
     needs: build-freeze

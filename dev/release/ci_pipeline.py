@@ -74,7 +74,8 @@ def apk_source_version(apk):
         return version
 
 
-def write_producer_receipt(inputs, debug_apk, test_apk, output, *, identity, job="build-freeze"):
+def write_producer_receipt(inputs, debug_apk, test_apk, output, *, identity, job="build-freeze",
+                           release_apk=None):
     inputs = Path(inputs).resolve()
     receipt = read_json(inputs / "inputs.json")
     require(receipt.get("schema") == SCHEMA and HASH.fullmatch(str(receipt.get("sourceVersion"))) is not None,
@@ -91,6 +92,10 @@ def write_producer_receipt(inputs, debug_apk, test_apk, output, *, identity, job
         artifacts[name] = _file_identity(path)
     require(apk_source_version(debug_apk) == receipt["sourceVersion"],
             "Debug APK was compiled from a different source")
+    if release_apk is not None:
+        artifacts["android-release.apk"] = {**_file_identity(release_apk), "signed": False}
+        require(apk_source_version(release_apk) == receipt["sourceVersion"],
+                "Release APK was compiled from a different source")
     value = {"schema": SCHEMA, "kind": PRODUCER_KIND, "job": job, **identity,
              "sourceVersion": receipt["sourceVersion"], "artifacts": artifacts}
     write_json(output, value)
@@ -108,7 +113,9 @@ def verify_consumer(receipt, artifacts, *, identity=None):
     for name, path in artifacts.items():
         require(name in sealed, f"Producer did not seal required input: {name}")
         actual = _file_identity(path)
-        require(actual == sealed[name], f"Sealed input differs from the producer: {name}")
+        expected = sealed[name]
+        require(actual["sha256"] == expected.get("sha256") and actual["size"] == expected.get("size"),
+                f"Sealed input differs from the producer: {name}")
     if "inputs.json" in artifacts:
         inputs = read_json(artifacts["inputs.json"])
         require(inputs.get("schema") == SCHEMA and inputs.get("sourceVersion") == receipt.get("sourceVersion"),
@@ -120,6 +127,9 @@ def verify_consumer(receipt, artifacts, *, identity=None):
     if "debug.apk" in artifacts:
         require(apk_source_version(artifacts["debug.apk"]) == receipt.get("sourceVersion"),
                 "Debug APK source differs from the producer")
+    if "android-release.apk" in artifacts:
+        require(apk_source_version(artifacts["android-release.apk"]) == receipt.get("sourceVersion"),
+                "Release APK source differs from the producer")
     return receipt
 
 
@@ -257,7 +267,8 @@ def write_verified_receipt(results, producer_receipt, zip_path, release_apk, out
             f"Missing release artifact: {release_apk}")
     require(apk_source_version(release_apk) == source_version,
             "Release APK was compiled from a different source")
-    artifacts = {path.name: _file_identity(path) for path in (zip_path, release_apk)}
+    artifacts = {zip_path.name: _file_identity(zip_path),
+                 release_apk.name: {**_file_identity(release_apk), "signed": False}}
     value = {"schema": SCHEMA, "kind": VERIFIED_KIND, "commit": commit,
              "sourceVersion": source_version, "artifacts": artifacts,
              "jobs": dict(sorted(results.items()))}
@@ -308,6 +319,7 @@ def main(argv=None):
     producer.add_argument("--inputs", required=True, type=Path)
     producer.add_argument("--debug-apk", required=True, type=Path)
     producer.add_argument("--test-apk", required=True, type=Path)
+    producer.add_argument("--release-apk", type=Path)
     producer.add_argument("--output", required=True, type=Path)
     producer.add_argument("--job", default="build-freeze")
     _identity_args(producer)
@@ -355,7 +367,7 @@ def main(argv=None):
     identity = _identity_from(args)
     if args.command == "producer":
         write_producer_receipt(args.inputs, args.debug_apk, args.test_apk, args.output,
-                               identity=identity, job=args.job)
+                               identity=identity, job=args.job, release_apk=args.release_apk)
     elif args.command == "consumer":
         artifacts = {}
         for row in args.artifact:

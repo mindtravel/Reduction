@@ -78,6 +78,22 @@ class CIPipelineFixture(unittest.TestCase):
 
 
 class ProducerConsumerTest(CIPipelineFixture):
+    def test_producer_marks_the_release_apk_unsigned_and_binds_its_source(self):
+        producer, _ = self.producer_inputs()
+        release = self.root / "android-release-unsigned.apk"
+        make_apk(release, source_version=producer["sourceVersion"])
+        output = self.root / "ci-receipt.json"
+        value = ci_pipeline.write_producer_receipt(
+            self.inputs, self.debug, self.test_apk, output, identity=self.identity, release_apk=release)
+        self.assertIs(value["artifacts"]["android-release.apk"]["signed"], False)
+        ci_pipeline.verify_consumer(output, {"android-release.apk": release}, identity=self.identity)
+        other = self.root / "other-release.apk"
+        make_apk(other, manifest=b"another release source\n")
+        with self.assertRaisesRegex(ValueError, "Release APK was compiled from a different source"):
+            ci_pipeline.write_producer_receipt(
+                self.inputs, self.debug, self.test_apk, self.root / "other-receipt.json",
+                identity=self.identity, release_apk=other)
+
     def test_producer_binds_run_and_all_consumed_digests(self):
         producer, receipt = self.producer_inputs()
         self.assertEqual(producer["sourceVersion"], json.loads((self.inputs / "inputs.json").read_text())["sourceVersion"])
@@ -199,6 +215,7 @@ class FinalGateTest(CIPipelineFixture):
         self.assertEqual(receipt["commit"], self.identity["commit"])
         self.assertEqual(receipt["sourceVersion"], result["verified"]["sourceVersion"])
         self.assertEqual(set(receipt["artifacts"]), {"candidate.zip", "android-release.apk"})
+        self.assertIs(receipt["artifacts"]["android-release.apk"]["signed"], False)
         self.assertEqual(receipt["artifacts"]["candidate.zip"]["sha256"],
                          ci_pipeline.sha(self.root / "candidate.zip"))
         self.assertEqual(receipt["jobs"], {"build-freeze": "success", "linux": "success"})
@@ -271,9 +288,43 @@ class WorkflowStructureTest(unittest.TestCase):
         self.assertIn("-PupdateManifestUrl=", text)
         self.assertIn(":compileCiDebugInputs", text)
         self.assertIn("source_archive.py", text)
+        self.assertIn("--release-apk dist/android-release/android-release.apk", text)
         uploads = {step.get("with", {}).get("name") for step in self.jobs["build-freeze"]["steps"]
                    if step.get("uses", "").startswith("actions/upload-artifact")}
         self.assertTrue({"ci-producer-receipt", "verification-inputs", "android-ui-test-apks"} <= uploads)
+
+    def test_compile_prepares_the_speech_dependency_like_the_producer(self):
+        compile_text = self.runs(self.jobs["compile"])
+        producer_text = self.runs(self.jobs["build-freeze"])
+        self.assertIn("dev/build/models/fetch-models.sh", compile_text)
+        for component in ('platforms;android-35', 'build-tools;35.0.0'):
+            with self.subTest(component=component):
+                self.assertIn(component, compile_text)
+                self.assertIn(component, producer_text)
+        cache_steps = [step for step in self.jobs["compile"]["steps"]
+                       if str(step.get("uses", "")).startswith("actions/cache")]
+        producer_cache_steps = [step for step in self.jobs["build-freeze"]["steps"]
+                                if str(step.get("uses", "")).startswith("actions/cache")]
+        self.assertEqual(cache_steps, producer_cache_steps)
+
+    def test_ui_jobs_build_the_superagent_panel_before_web_assets(self):
+        for name in ("ui-interactions", "ui"):
+            with self.subTest(name=name):
+                steps = self.jobs[name]["steps"]
+                names = [step.get("name") for step in steps]
+                bundle = next(step for step in steps if step.get("name") == "Bundle the SuperAgent panel")
+                self.assertIn(":plugin:harness:superagent:panel:bundle", bundle["run"])
+                self.assertLess(names.index("Bundle the SuperAgent panel"),
+                                names.index("Assemble shared Web assets"))
+                self.assertTrue(any(step.get("uses") == "actions/setup-java@v4" for step in steps))
+                self.assertTrue(any(step.get("uses") == "gradle/actions/setup-gradle@v4" for step in steps))
+        windows = next(step for step in self.jobs["ui-interactions"]["steps"]
+                       if step.get("name") == "Bundle the SuperAgent panel")
+        self.assertEqual(windows.get("shell"), "pwsh")
+        self.assertIn("./gradlew.bat", windows["run"])
+        linux = next(step for step in self.jobs["ui"]["steps"]
+                     if step.get("name") == "Bundle the SuperAgent panel")
+        self.assertIn("bash gradlew", linux["run"])
 
     def test_every_required_consumer_needs_the_same_producer(self):
         for name in ("linux", "android-webview", "android-update", "windows-build"):
@@ -354,6 +405,14 @@ class WorkflowStructureTest(unittest.TestCase):
         download = self.runs(cache)
         self.assertIn("workspace-shell.lock", download)
         self.assertIn("sha256", download)
+        self.assertIn("build-inputs", download)
+        self.assertIn("release", download)
+        self.assertIn("download", download)
+        self.assertIn("REDUCTION_WINDOWS_SHELL_CACHE", download)
+        self.assertNotIn("frippery.org", download)
+        download_step = next(step for step in cache["steps"]
+                             if step.get("name") == "Download the pinned workspace shell")
+        self.assertEqual(download_step.get("env", {}).get("GH_TOKEN"), "${{ github.token }}")
 
         build_steps = self.jobs["windows-build"]["steps"]
         restore = next(step for step in build_steps
@@ -374,6 +433,11 @@ class WorkflowStructureTest(unittest.TestCase):
                                    for step in uploads("build-freeze"))
         self.assertIn("dist/android-release", producer_paths)
         self.assertIn("SHA256SUMS.txt", self.runs(self.jobs["build-freeze"]))
+        staging = next(step for step in self.jobs["build-freeze"]["steps"]
+                       if step.get("name") == "Stage the unsigned release APK with its checksum")["run"]
+        self.assertIn("android-release-unsigned.apk", staging)
+        self.assertIn("android-release.apk", staging)
+        self.assertIn("Both signed and unsigned release APKs exist", staging)
 
         candidate_paths = "\n".join(str(step.get("with", {}).get("path", ""))
                                     for step in uploads("windows-build"))
