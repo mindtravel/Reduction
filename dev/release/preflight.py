@@ -4,8 +4,6 @@
 Catches, before the multi-minute Windows packaging stage, the defects that the
 release pipeline used to discover one at a time:
 
-* names hardcoded in release and Windows scripts (jars, entry classes,
-  resource paths) that no longer exist in the built desktop distribution;
 * generated files (release settings, CARD capabilities and contracts) that are
   stale against their sources;
 * packaged Python dependencies that fail to import or write to stdout, which
@@ -24,7 +22,6 @@ import re
 import shutil
 import subprocess
 import sys
-import zipfile
 from pathlib import Path
 
 import bundle_windows_cards
@@ -33,20 +30,11 @@ from requirements import load_requirements
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DISTRIBUTION = ROOT / "platform/windows/build/install/reduction"
 DEFAULT_KEYSTORE_PROPERTIES = ROOT / "dev/local/keystore.properties"
-SCRIPT_GLOBS = ("dev/release/*.py", "dev/release/*.ps1", "dev/release/*.sh",
-                "platform/windows/*.ps1", "dev/checks/platform/windows/*.ps1",
-                "dev/checks/platform/windows/*.java")
 POWERSHELL_GLOBS = ("dev/release/*.ps1", "platform/windows/*.ps1", "dev/checks/platform/windows/*.ps1")
 # Longest install root the installer uses: %LOCALAPPDATA%\Reduction-<channel>\bundles\<releaseId>\
 INSTALL_ROOT_BUDGET = len(r"C:\Users\aaaaaaaaaaaaaaaaaaaa\AppData\Local\Reduction-internal\bundles\1.0.000-" + "0" * 32 + "\\")
 MAX_PATH = 259
 CERTIFICATE_WARNING_DAYS = 30
-# Historic names the scripts still accept on purpose, so older installs keep working.
-LEGACY_ALLOWED = {"application.jar", "desktop.jar", "card.jar"}
-LEGACY_CLASSES = {"com.mindtravel.reduction.desktop.MainKt", "com.mindtravel.reduction.app.desktop.DesktopEntryKt"}
-
-JAR_NAME = re.compile(r"""["'/\\]([a-z][a-z0-9-]*\.jar)["']""")
-ENTRY_CLASS = re.compile(r"com\\?\.mindtravel\\?\.reduction(?:\\?\.[A-Za-z_][A-Za-z0-9_]*)+Kt\b")
 KEYTOOL_EXPIRY = re.compile(r"Valid from:.*?until:\s*([^\r\n]+)")
 
 
@@ -163,51 +151,6 @@ def check_signing(failures, properties_path=None, keytool=None, now=None):
     return f"{values['keyAlias']} valid until {expiry:%Y-%m-%d}"
 
 
-def script_files():
-    seen = set()
-    for pattern in SCRIPT_GLOBS:
-        for path in sorted(ROOT.glob(pattern)):
-            if path.name.startswith("test_") or path in seen:
-                continue
-            seen.add(path)
-            yield path
-
-
-def distribution_index(distribution):
-    lib = distribution / "lib"
-    jars = {path.name for path in lib.glob("*.jar")}
-    classes = set()
-    for jar in lib.glob("*.jar"):
-        try:
-            with zipfile.ZipFile(jar) as archive:
-                for name in archive.namelist():
-                    if name.endswith("Kt.class") and name.startswith("com/mindtravel/"):
-                        classes.add(name[:-6].replace("/", "."))
-        except zipfile.BadZipFile:
-            continue
-    return jars, classes
-
-
-def check_names(distribution, failures):
-    if not (distribution / "lib").is_dir():
-        failures.append(f"names: no built distribution at {distribution} (run :platform:windows:installDist)")
-        return
-    jars, classes = distribution_index(distribution)
-    for script in script_files():
-        text = script.read_text(encoding="utf-8", errors="replace")
-        relative = script.relative_to(ROOT)
-        for match in JAR_NAME.finditer(text):
-            name = match.group(1)
-            if name not in jars and name not in LEGACY_ALLOWED:
-                line = text.count("\n", 0, match.start()) + 1
-                failures.append(f"names: {relative}:{line} references {name}, which the distribution does not ship")
-        for match in ENTRY_CLASS.finditer(text):
-            name = match.group(0).replace("\\.", ".").replace("\\", "")
-            if name not in classes and name not in LEGACY_CLASSES:
-                line = text.count("\n", 0, match.start()) + 1
-                failures.append(f"names: {relative}:{line} references class {name}, which no shipped jar contains")
-
-
 # Distribution names -> the module that must import cleanly in the packaged Python runtime.
 RUNTIME_MODULES = {
     "beautifulsoup4": "bs4",
@@ -321,7 +264,6 @@ def main():
     parser.add_argument("--skip-powershell", action="store_true")
     args = parser.parse_args()
     failures = []
-    check_names(args.distribution, failures)
     check_generated(failures)
     check_runtime_imports(failures)
     signing = check_signing(failures)

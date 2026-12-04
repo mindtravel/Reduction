@@ -66,7 +66,6 @@ function Start-InstalledReduction {
         if ($java -ne (Join-Path (Split-Path -Parent $lib) 'java/bin/java.exe')) { throw 'Java belongs to another release.' }
         Assert-InstalledFiles $InstallDir $config
     }
-    $class = 'com.mindtravel.reduction.app.desktophost.DesktopEntryKt'
     if ($runtimeData -notmatch '^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)') {
         throw 'REDUCTION_DATA_DIR requires an absolute path.'
     }
@@ -108,6 +107,16 @@ function Start-InstalledReduction {
             return
         }
         if (!$server) {
+            $entryPointsPath = Join-Path (Split-Path -Parent $lib) 'entry-points.json'
+            if (!(Test-Path -LiteralPath $entryPointsPath -PathType Leaf)) {
+                throw "The installed bundle does not declare its entry points: $entryPointsPath"
+            }
+            try { $entryPoints = Get-Content -LiteralPath $entryPointsPath -Raw -Encoding UTF8 | ConvertFrom-Json }
+            catch { throw "Cannot read the installed entry points file: $entryPointsPath" }
+            if ($entryPoints.schema -ne 1 -or !$entryPoints.desktop -or !$entryPoints.desktop.mainClass) {
+                throw "The installed entry points file does not name the desktop program: $entryPointsPath"
+            }
+            $class = [string]$entryPoints.desktop.mainClass
             Test-ProfileLocations
             [IO.Directory]::CreateDirectory($stateDir) | Out-Null
             $arguments = @(('"-Duser.home=' + $dataHome + '"'), '-cp', ('"' + $lib + '\*"'), $class, "$Port", '--phone-endpoint')

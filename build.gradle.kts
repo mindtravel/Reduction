@@ -116,7 +116,13 @@ fun productionSources(module: Project): Pair<List<String>, List<String>> {
 fun declaredModuleProjects(module: Project) = module.configurations.mapNotNull { configuration ->
     val projects = configuration.dependencies.filterIsInstance<ProjectDependency>()
         .map { it.dependencyProject.path }.filter { it != module.path }.distinct().sorted()
-    if (projects.isEmpty()) null else mapOf("name" to configuration.name, "projects" to projects)
+    if (projects.isEmpty()) null else {
+        // A packaging configuration is consumed only by the distribution's copy spec.
+        // It ships a separate program; it does not put that project on a code classpath.
+        val packagingOnly = (module.extensions.extraProperties.properties["packagingConfigurations"] as? Iterable<*>)
+            ?.map { it?.toString() }?.contains(configuration.name) == true
+        mapOf("name" to configuration.name, "projects" to projects, "packaging" to packagingOnly)
+    }
 }
 
 fun testCompilerOwner(module: Project): Map<String, Any> {

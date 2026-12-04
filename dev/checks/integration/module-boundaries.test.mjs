@@ -436,6 +436,18 @@ test('runtime platform contracts have one owner and either launcher can load the
   assert.throws(() => verifyReport(wrong), /BM06.*implementation package/);
 });
 
+test('a distribution-only packaging configuration ships a separate program without a code edge', t => {
+  const report=fixture(t);
+  const windows=additionalProductionModule(report,':platform:windows','platform/windows');
+  sourceOwner(report,':platform:relay-supervisor','platform/relay-supervisor');
+  windows.declaredProjects=[{name:'relaySupervisorProgram',projects:[':platform:relay-supervisor'],packaging:true}];
+  assert.equal(verifyReport(report).status,'passed',
+    'The copy spec may ship a program the backend does not depend on');
+  windows.declaredProjects[0].packaging=false;
+  assert.throws(()=>verifyReport(report),/BM01.*relaySupervisorProgram.*relay-supervisor/,
+    'The same configuration is a forbidden dependency when it is not packaging-only');
+});
+
 test('testImplementation cannot hide a forbidden production module edge', t => {
   const report=fixture(t);
   const workspace=additionalProductionModule(report,':plugin:tool:workspace','plugin/tool/workspace');

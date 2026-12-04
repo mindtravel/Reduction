@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Python,[Parameter(Mandatory)][string]$EvidenceDir,[string]$RelaySource,[string]$RelayJava,[string]$RelayLibrary,[switch]$LegacyRed)
+param([Parameter(Mandatory)][string]$Python,[Parameter(Mandatory)][string]$EvidenceDir,[string]$RelaySource,[string]$RelayJava,[string]$RelayLibrary,[string]$RelayMainClass,[switch]$LegacyRed)
 $ErrorActionPreference='Stop'
 if (!$RelaySource) { $RelaySource=Join-Path $PSScriptRoot '../../../../platform/windows/public-sync' }
 $RelaySource=(Get-Item -LiteralPath $RelaySource).FullName
@@ -28,7 +28,7 @@ function MatchRelaySupervisor($row,$f) {
         return $row.CommandLine -like ('*'+$f.supervisor+'*') -and $row.CommandLine -like ('*'+$f.install+'*')
     }
     if($row.Name -in @('java.exe','javaw.exe')){
-        return $row.CommandLine -like '*com.mindtravel.reduction.platform.relaysupervisor.RelayMainKt*' -and
+        return $row.CommandLine -like ('*'+$RelayMainClass+'*') -and
             $row.CommandLine -match ('--install-dir\s+"?'+[regex]::Escape($f.install)+'"?(?=\s|$)')
     }
     return $false
@@ -149,9 +149,12 @@ function Fixture([string]$Name) {
     $loopback=Get-NetIPAddress -IPAddress '127.0.0.1' -AddressFamily IPv4|Select-Object -First 1
     $cfg=@{Host='127.0.0.1';Port=$peerPort;LocalPort=$port;BackendPort=$backendPort;InterfaceAlias=$loopback.InterfaceAlias;IdentityFile=(Join-Path $install 'identity');KnownHostsFile=(Join-Path $install 'known-hosts');TokenFile=$tokenFile}
     [IO.File]::WriteAllText((Join-Path $install 'public-sync.json'),($cfg|ConvertTo-Json),$encoding)
-    $runtime=@{Python=$Python}
+    $runtime=@{Python=$Python;Library=(Join-Path $install 'lib')}
     if($RelayJava){$runtime.Java=$RelayJava}
-    if($RelayLibrary){$runtime.Library=$RelayLibrary}
+    if($RelayLibrary -and $RelayMainClass){
+        $entryPoints=@{schema=1;relaySupervisor=@{mainClass=$RelayMainClass;lib=$RelayLibrary}}
+        [IO.File]::WriteAllText((Join-Path $install 'entry-points.json'),($entryPoints|ConvertTo-Json),$encoding)
+    }
     [IO.File]::WriteAllText((Join-Path $install 'installation.json'),($runtime|ConvertTo-Json),$encoding)
     $backendScript=(Get-Item (Join-Path $PSScriptRoot 'windows-relay-backend.py')).FullName
     $backend=Start-Process -FilePath $Python -ArgumentList ('-B -I "'+$backendScript+'" '+$backendPort+' "'+$install+'"') -WindowStyle Hidden -PassThru
