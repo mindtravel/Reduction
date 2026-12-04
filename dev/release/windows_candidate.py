@@ -107,7 +107,20 @@ def run_native(source, distribution, stage, version, channel):
         if not any(name.split("/")[0] == "REDUCTION_WINDOWS_SHELL_CACHE" for name in names):
             names.append("REDUCTION_WINDOWS_SHELL_CACHE/w")
         env["WSLENV"] = ":".join(names)
-    subprocess.run(command, cwd=source, check=True, env=env)
+    if os.environ.get("REDUCTION_WINDOWS_CHECKS", "").strip().lower() == "monolithic":
+        subprocess.run(command, cwd=source, check=True, env=env)
+        return
+    subprocess.run(command + ["-BuildOnly"], cwd=source, check=True, env=env)
+    package = stage / f"Reduction-Windows-x64-v{version}.zip"
+    build = json.loads((stage / "windows-build.json").read_text(encoding="utf-8-sig"))
+    java_home = os.environ.get("REDUCTION_WINDOWS_JAVA_HOME") or build.get("javaHome")
+    from windows_checks import run as run_checks, suite_receipts
+    timeout = int(os.environ.get("REDUCTION_WINDOWS_CHECK_TIMEOUT", "3600"))
+    failures = run_checks(package, source, evidence=stage / "checks",
+                          powershell=ps, java_home=java_home, timeout=timeout)
+    if failures:
+        raise RuntimeError("Windows checks failed: " + ", ".join(failures))
+    suite_receipts(package, source, evidence=stage)
 
 
 def build_windows(source: Path, distribution: Path, output: Path, version: str, channel: str, *,

@@ -11,7 +11,8 @@ param(
     [string]$CardPython,
     [string]$CardNode,
     [string]$WebView2Package,
-    [string]$WorkDir = [IO.Path]::GetTempPath()
+    [string]$WorkDir = [IO.Path]::GetTempPath(),
+    [switch]$BuildOnly
 )
 $ErrorActionPreference = 'Stop'
 # WSL can inherit PowerShell 7's module search path from the invoking terminal.
@@ -70,26 +71,30 @@ try {
     & (Join-Path $Source 'dev/release/build-windows-package.ps1') @arguments
     $name = "Reduction-Windows-x64-v$Version.zip"
     $archive = Join-Path $work $name
-    $checkerPath = if (Test-Path -LiteralPath (Join-Path $Source 'platform/windows/build.gradle.kts') -PathType Leaf) {
-        'dev/checks/platform/windows/windows-contracts.ps1'
-    } else { 'dev/checks/device/windows/windows-contracts.ps1' }
-    $checker = Join-Path $Source $checkerPath
-    foreach ($suite in 'Package','Interactive') {
-        $evidence = [IO.Directory]::CreateDirectory((Join-Path $work $suite)).FullName
-        $env:TEMP = $evidence
-        $env:TMP = $evidence
-        & $checker -Package $archive -EvidenceDir $evidence -Suite $suite -JavaHome $JavaHome
-        $receiptName = $suite.ToLowerInvariant() + '.json'
-        [IO.File]::Copy((Join-Path $evidence $receiptName), (Join-Path $OutputDir $receiptName))
-        $resolved = (Resolve-Path -LiteralPath $evidence).Path
-        if ([IO.Path]::GetDirectoryName($resolved) -ne $work -or [IO.Path]::GetFileName($resolved) -cne $suite) {
-            throw 'Unexpected Windows contract scratch directory.'
-        }
-        $env:TEMP = $work
-        $env:TMP = $work
-        Remove-Item -LiteralPath $resolved -Recurse -Force
-    }
     [IO.File]::Copy($archive, (Join-Path $OutputDir $name))
+    if ($BuildOnly) {
+        [IO.File]::WriteAllText((Join-Path $OutputDir 'windows-build.json'), (@{schema=1;archive=$name;javaHome=$JavaHome} | ConvertTo-Json))
+    } else {
+        $checkerPath = if (Test-Path -LiteralPath (Join-Path $Source 'platform/windows/build.gradle.kts') -PathType Leaf) {
+            'dev/checks/platform/windows/windows-contracts.ps1'
+        } else { 'dev/checks/device/windows/windows-contracts.ps1' }
+        $checker = Join-Path $Source $checkerPath
+        foreach ($suite in 'Package','Interactive') {
+            $evidence = [IO.Directory]::CreateDirectory((Join-Path $work $suite)).FullName
+            $env:TEMP = $evidence
+            $env:TMP = $evidence
+            & $checker -Package $archive -EvidenceDir $evidence -Suite $suite -JavaHome $JavaHome
+            $receiptName = $suite.ToLowerInvariant() + '.json'
+            [IO.File]::Copy((Join-Path $evidence $receiptName), (Join-Path $OutputDir $receiptName))
+            $resolved = (Resolve-Path -LiteralPath $evidence).Path
+            if ([IO.Path]::GetDirectoryName($resolved) -ne $work -or [IO.Path]::GetFileName($resolved) -cne $suite) {
+                throw 'Unexpected Windows contract scratch directory.'
+            }
+            $env:TEMP = $work
+            $env:TMP = $work
+            Remove-Item -LiteralPath $resolved -Recurse -Force
+        }
+    }
     $completed = $true
 } finally {
     if ($held) { $lock.ReleaseMutex() }
