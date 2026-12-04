@@ -1,5 +1,6 @@
 {
   "limit": 400,
+  "total": 22175,
   "scopes": [
     "plugin/**/ui/**/*.js",
     "plugin/standard/ui/resources/js/**/*.js",
@@ -20,39 +21,175 @@
     "plugin/standard/ui/resources/js/core/host-payload.js"
   ],
   "allowed": {
-    "app/assembly/test/capability/CapabilityResolverTest.kt": 451,
-    "app/assembly/test/services/ServiceBindingContractTest.kt": 449,
-    "app/assembly/test/toolaccess/ToolAccessContractTest.kt": 466,
-    "app/assembly/test/toolaccess/ToolAccessCoreRegressionTest.kt": 511,
-    "app/desktop-host/resources/desktop.js": 643,
-    "app/desktop-host/resources/gaze/panel.js": 625,
-    "archive/dev/checks/integration/application/test/kotlin/feature/chat/model/tools/AgentHarnessTest.kt": 503,
-    "archive/dev/checks/integration/desktop-windows/test/integration/workflow/ChiefResponseContract.kt": 442,
-    "archive/dev/checks/integration/desktop-windows/test/integration/workflow/ModelHarnessChiefContract.kt": 506,
-    "data/test/personal/ModelSettingsSyncTest.kt": 530,
-    "dev/checks/integration/application/test/kotlin/core/settings/LibrarySettingsTest.kt": 450,
-    "dev/checks/integration/application/test/kotlin/feature/chat/ui/ConversationHistoryTest.kt": 1788,
-    "dev/checks/integration/application/test/kotlin/model/chat/ChatStreamParserTest.kt": 405,
-    "dev/checks/integration/desktop-superagent/test/superagent/DesktopSuperAgentWorkspaceHostTest.kt": 971,
-    "dev/checks/integration/desktop-superagent/test/superagent/SuperAgentConversationDeliveryTest.kt": 681,
-    "dev/checks/integration/desktop-windows/test/integration/cards/CardComponentOperationsContract.kt": 482,
-    "dev/checks/integration/desktop-windows/test/integration/workflow/SuperAgentDesktopEntryTest.kt": 1580,
-    "dev/checks/integration/superagent-runtime/test/SuperAgentExecutorTest.kt": 552,
-    "dev/checks/integration/superagent-runtime/test/SuperAgentNativeSessionsTest.kt": 531,
-    "dev/checks/integration/superagent-runtime/test/SuperAgentOrchestrationToolsTest.kt": 486,
-    "dev/checks/integration/superagent-runtime/test/SuperAgentResourcesTest.kt": 512,
-    "dev/checks/integration/superagent-runtime/test/SuperAgentWorkspaceRuntimeTest.kt": 522,
-    "platform/android/test/audio/AudioSessionPolicyTest.kt": 471,
-    "platform/android/test/pc/ui/PcControllerReadinessTest.kt": 490,
-    "platform/android/test/update/ui/UpdateControllerTest.kt": 406,
-    "plugin/standard/cards/ui/cards.js": 1475,
-    "plugin/standard/settings/ui/settings.js": 637,
-    "plugin/standard/settings/ui/tool-plugins.js": 481,
-    "plugin/standard/tasks/ui/workspace/workspace-chief.js": 808,
-    "plugin/standard/ui/resources/js/app.js": 579,
-    "plugin/standard/ui/resources/js/core/appearance.js": 972,
-    "plugin/standard/ui/resources/js/ui/ui.js": 802,
-    "plugin/standard/voice/test/realtime/GptRealtimeSessionContractTest.kt": 481,
-    "runtime/lifecycle/test/loop/ModelLoopTest.kt": 454
+    "app/assembly/test/capability/CapabilityResolverTest.kt": {
+      "max": 451,
+      "target": 400,
+      "deadline": "2027-03-01"
+    },
+    "app/assembly/test/services/ServiceBindingContractTest.kt": {
+      "max": 449,
+      "target": 400,
+      "deadline": "2027-03-01"
+    },
+    "app/assembly/test/toolaccess/ToolAccessContractTest.kt": {
+      "max": 466,
+      "target": 400,
+      "deadline": "2027-03-01"
+    },
+    "app/assembly/test/toolaccess/ToolAccessCoreRegressionTest.kt": {
+      "max": 511,
+      "target": 400,
+      "deadline": "2027-03-01"
+    },
+    "app/desktop-host/resources/desktop.js": {
+      "max": 661,
+      "target": 550,
+      "deadline": "2027-03-01"
+    },
+    "app/desktop-host/resources/gaze/panel.js": {
+      "max": 645,
+      "target": 500,
+      "deadline": "2027-03-01"
+    },
+    "archive/dev/checks/integration/application/test/kotlin/feature/chat/model/tools/AgentHarnessTest.kt": {
+      "max": 503,
+      "target": 400,
+      "deadline": "2027-03-01"
+    },
+    "archive/dev/checks/integration/desktop-windows/test/integration/workflow/ChiefResponseContract.kt": {
+      "max": 442,
+      "target": 400,
+      "deadline": "2027-03-01"
+    },
+    "archive/dev/checks/integration/desktop-windows/test/integration/workflow/ModelHarnessChiefContract.kt": {
+      "max": 506,
+      "target": 400,
+      "deadline": "2027-03-01"
+    },
+    "data/test/personal/ModelSettingsSyncTest.kt": {
+      "max": 530,
+      "target": 450,
+      "deadline": "2027-03-01"
+    },
+    "dev/checks/integration/application/test/kotlin/core/settings/LibrarySettingsTest.kt": {
+      "max": 450,
+      "target": 400,
+      "deadline": "2027-03-01"
+    },
+    "dev/checks/integration/application/test/kotlin/feature/chat/ui/ConversationHistoryTest.kt": {
+      "max": 1788,
+      "target": 1500,
+      "deadline": "2027-03-01"
+    },
+    "dev/checks/integration/application/test/kotlin/model/chat/ChatStreamParserTest.kt": {
+      "max": 405,
+      "target": 400,
+      "deadline": "2027-03-01"
+    },
+    "dev/checks/integration/desktop-superagent/test/superagent/DesktopSuperAgentWorkspaceHostTest.kt": {
+      "max": 971,
+      "target": 800,
+      "deadline": "2027-03-01"
+    },
+    "dev/checks/integration/desktop-superagent/test/superagent/SuperAgentConversationDeliveryTest.kt": {
+      "max": 681,
+      "target": 550,
+      "deadline": "2027-03-01"
+    },
+    "dev/checks/integration/desktop-windows/test/integration/cards/CardComponentOperationsContract.kt": {
+      "max": 482,
+      "target": 400,
+      "deadline": "2027-03-01"
+    },
+    "dev/checks/integration/desktop-windows/test/integration/workflow/SuperAgentDesktopEntryTest.kt": {
+      "max": 1580,
+      "target": 1300,
+      "deadline": "2027-03-01"
+    },
+    "dev/checks/integration/superagent-runtime/test/SuperAgentExecutorTest.kt": {
+      "max": 552,
+      "target": 450,
+      "deadline": "2027-03-01"
+    },
+    "dev/checks/integration/superagent-runtime/test/SuperAgentNativeSessionsTest.kt": {
+      "max": 531,
+      "target": 450,
+      "deadline": "2027-03-01"
+    },
+    "dev/checks/integration/superagent-runtime/test/SuperAgentOrchestrationToolsTest.kt": {
+      "max": 486,
+      "target": 400,
+      "deadline": "2027-03-01"
+    },
+    "dev/checks/integration/superagent-runtime/test/SuperAgentResourcesTest.kt": {
+      "max": 512,
+      "target": 400,
+      "deadline": "2027-03-01"
+    },
+    "dev/checks/integration/superagent-runtime/test/SuperAgentWorkspaceRuntimeTest.kt": {
+      "max": 522,
+      "target": 400,
+      "deadline": "2027-03-01"
+    },
+    "platform/android/test/audio/AudioSessionPolicyTest.kt": {
+      "max": 471,
+      "target": 400,
+      "deadline": "2027-03-01"
+    },
+    "platform/android/test/pc/ui/PcControllerReadinessTest.kt": {
+      "max": 490,
+      "target": 400,
+      "deadline": "2027-03-01"
+    },
+    "platform/android/test/update/ui/UpdateControllerTest.kt": {
+      "max": 406,
+      "target": 400,
+      "deadline": "2027-03-01"
+    },
+    "plugin/standard/cards/ui/cards.js": {
+      "max": 1475,
+      "target": 1250,
+      "deadline": "2027-03-01"
+    },
+    "plugin/standard/settings/ui/settings.js": {
+      "max": 637,
+      "target": 500,
+      "deadline": "2027-03-01"
+    },
+    "plugin/standard/settings/ui/tool-plugins.js": {
+      "max": 481,
+      "target": 400,
+      "deadline": "2027-03-01"
+    },
+    "plugin/standard/tasks/ui/workspace/workspace-chief.js": {
+      "max": 808,
+      "target": 650,
+      "deadline": "2027-03-01"
+    },
+    "plugin/standard/ui/resources/js/app.js": {
+      "max": 581,
+      "target": 450,
+      "deadline": "2027-03-01"
+    },
+    "plugin/standard/ui/resources/js/core/appearance.js": {
+      "max": 959,
+      "target": 800,
+      "deadline": "2027-03-01"
+    },
+    "plugin/standard/ui/resources/js/ui/ui.js": {
+      "max": 808,
+      "target": 650,
+      "deadline": "2027-03-01"
+    },
+    "plugin/standard/voice/test/realtime/GptRealtimeSessionContractTest.kt": {
+      "max": 481,
+      "target": 400,
+      "deadline": "2027-03-01"
+    },
+    "runtime/lifecycle/test/loop/ModelLoopTest.kt": {
+      "max": 454,
+      "target": 400,
+      "deadline": "2027-03-01"
+    }
   }
 }

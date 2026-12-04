@@ -24,7 +24,7 @@ test('a new file over the limit is rejected', t => {
   assert.match(report.errors.join('\n'), /src\/long\.js: 11 lines exceeds the 10-line limit/);
 });
 
-test('a file on the ledger may not grow', t => {
+test('a number ledger entry is still read as its maximum and may not grow', t => {
   const report = checkLineBudget(fixture(t, {allowed: {'src/long.js': 11}}, {'src/long.js': 12}));
   assert.equal(report.ok, false);
   assert.match(report.errors.join('\n'), /src\/long\.js: 12 lines, ledger allows 11; files on the ledger may only get shorter/);
@@ -42,10 +42,71 @@ test('a ledger entry whose file disappeared must be removed', t => {
   assert.match(report.errors.join('\n'), /src\/gone\.js: ledger entry has no managed file; remove it/);
 });
 
-test('a shorter file that is still over the limit passes and asks for a lower number', t => {
-  const report = checkLineBudget(fixture(t, {allowed: {'src/long.js': 12}}, {'src/long.js': 11}));
+test('a shrunken file below its maximum must lower the ledger in the same change', t => {
+  const report = checkLineBudget(fixture(t, {
+    allowed: {'src/long.js': {max: 12, target: 8, deadline: '2999-01-01'}},
+  }, {'src/long.js': 11}));
+  assert.equal(report.ok, false);
+  assert.match(report.errors.join('\n'), /src\/long\.js: 11 lines, down from 12; lower its ledger max to 11/);
+});
+
+test('an object ledger entry may not grow past its maximum', t => {
+  const report = checkLineBudget(fixture(t, {
+    allowed: {'src/long.js': {max: 11, target: 8, deadline: '2999-01-01'}},
+  }, {'src/long.js': 12}));
+  assert.equal(report.ok, false);
+  assert.match(report.errors.join('\n'), /src\/long\.js: 12 lines, ledger allows 11; files on the ledger may only get shorter/);
+});
+
+test('exceeding the target before the deadline is a hint with the remaining days', t => {
+  const report = checkLineBudget(fixture(t, {
+    allowed: {'src/long.js': {max: 11, target: 8, deadline: '2999-01-01'}},
+  }, {'src/long.js': 11}));
   assert.equal(report.ok, true, report.errors.join('\n'));
-  assert.match(report.hints.join('\n'), /src\/long\.js: 11 lines, down from 12; lower its ledger entry to 11/);
+  assert.match(report.hints.join('\n'), /src\/long\.js: 11 lines is above its 8-line target with \d+ days remaining until 2999-01-01/);
+});
+
+test('reaching the target before the deadline asks for a lower maximum and target', t => {
+  const report = checkLineBudget(fixture(t, {
+    allowed: {'src/long.js': {max: 11, target: 11, deadline: '2999-01-01'}},
+  }, {'src/long.js': 11}));
+  assert.equal(report.ok, true, report.errors.join('\n'));
+  assert.match(report.hints.join('\n'), /src\/long\.js: 11 lines is at or below its 11-line target; lower its ledger max and target/);
+});
+
+test('missing the target after the deadline is an error', t => {
+  const report = checkLineBudget(fixture(t, {
+    allowed: {'src/long.js': {max: 11, target: 8, deadline: '2000-01-01'}},
+  }, {'src/long.js': 11}));
+  assert.equal(report.ok, false);
+  assert.match(report.errors.join('\n'), /src\/long\.js: 11 lines exceeds its 8-line target after the 2000-01-01 deadline/);
+});
+
+test('the total ceiling may not be exceeded by the ledger maximums', t => {
+  const report = checkLineBudget(fixture(t, {
+    total: 23,
+    allowed: {'src/one.js': 12, 'src/two.js': 12},
+  }, {'src/one.js': 12, 'src/two.js': 12}));
+  assert.equal(report.ok, false);
+  assert.match(report.errors.join('\n'), /ledger max total 24 lines exceeds the total ceiling 23/);
+});
+
+test('the total ceiling must be lowered when ledger maximums shrink', t => {
+  const report = checkLineBudget(fixture(t, {
+    total: 25,
+    allowed: {'src/one.js': 12, 'src/two.js': 12},
+  }, {'src/one.js': 12, 'src/two.js': 12}));
+  assert.equal(report.ok, false);
+  assert.match(report.errors.join('\n'), /total ceiling 25 is above the ledger max total 24; lower it to 24/);
+});
+
+test('a total ceiling that matches the ledger maximums passes', t => {
+  const report = checkLineBudget(fixture(t, {
+    total: 24,
+    allowed: {'src/one.js': 12, 'src/two.js': 12},
+  }, {'src/one.js': 12, 'src/two.js': 12}));
+  assert.equal(report.ok, true, report.errors.join('\n'));
+  assert.equal(report.ledgerMaxTotal, 24);
 });
 
 test('third-party, generated, output and minified files are excluded', t => {
