@@ -6,6 +6,8 @@ release pipeline used to discover one at a time:
 
 * names hardcoded in release and Windows scripts (jars, entry classes,
   resource paths) that no longer exist in the built desktop distribution;
+* generated files (release settings, CARD capabilities and contracts) that are
+  stale against their sources;
 * PowerShell scripts that Windows PowerShell 5.1 cannot parse;
 * packaged files whose installed path would exceed the Windows MAX_PATH budget.
 
@@ -121,6 +123,28 @@ def check_path_budget(distribution, failures, extra_roots=()):
                                 f"installed paths allow {budget}")
 
 
+# Generators whose committed output must match their source before anything is frozen.
+GENERATED_CHECKS = (
+    "dev/build/release-settings.mjs",
+    "dev/build/build-card-capabilities.mjs",
+    "dev/build/build-card-resource-identity.mjs",
+    "dev/build/generate-card-write-contract.mjs",
+)
+
+
+def check_generated(failures):
+    node = shutil.which("node")
+    if not node:
+        failures.append("generated: node not found")
+        return
+    for script in GENERATED_CHECKS:
+        result = subprocess.run([node, script, "--check"], cwd=ROOT, capture_output=True, text=True)
+        if result.returncode:
+            first = next((l for l in (result.stderr + result.stdout).splitlines() if "Error" in l or "stale" in l
+                          or "Regenerate" in l), "output differs")
+            failures.append(f"generated: {script} is stale ({first.strip()[:160]}); rerun it without --check")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--distribution", type=Path, default=DEFAULT_DISTRIBUTION)
@@ -128,6 +152,7 @@ def main():
     args = parser.parse_args()
     failures = []
     check_names(args.distribution, failures)
+    check_generated(failures)
     if not args.skip_powershell:
         check_powershell(failures)
     check_path_budget(args.distribution, failures,
