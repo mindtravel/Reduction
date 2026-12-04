@@ -153,12 +153,21 @@ def load_requirements(root):
     root = Path(root)
     values = {}
     sources = {}
-    for path, source in ((root / "dev/release/requirements.env", "template"),
-                         (root / "dev/local/requirements.env", "local")):
-        if path.is_file():
-            for name, value in _read_env(path).items():
-                values[name] = value
-                sources[name] = source
+    # dev/local/local.env is the machine contract the build shell already uses; the release
+    # resolver must read the same file, or exporting defaults would clear its values.
+    sources_in_order = ((root / "dev/release/requirements.env", "template", False),
+                        (root / "dev/local/local.env", "local", True),
+                        (root / "dev/local/requirements.env", "local", False))
+    for path, source, contract_only in sources_in_order:
+        if not path.is_file():
+            continue
+        for name, value in _read_env(path).items():
+            if contract_only and name not in CONTRACT_NAMES:
+                continue
+            if contract_only and not value and values.get(name):
+                continue
+            values[name] = value
+            sources[name] = source
     for name, value in os.environ.items():
         if name in values or name in CONTRACT_NAMES:
             values[name] = value
@@ -178,8 +187,11 @@ def main(argv=None):
     args = parser.parse_args(argv)
     requirements = load_requirements(args.root).require(args.require)
     if args.export:
+        # Empty entries are defaults, not decisions: exporting them would clear a value the
+        # caller already holds (for example from dev/local/local.env).
         for name in sorted(requirements.values):
-            print(f"export {name}={shlex.quote(requirements.values[name])}")
+            if requirements.values[name]:
+                print(f"export {name}={shlex.quote(requirements.values[name])}")
         print(f"REQUIREMENTS_VALUE_COUNT={requirements.value_count}")
         print(f"REQUIREMENTS_LOCAL_COUNT={requirements.local_count}")
     else:
