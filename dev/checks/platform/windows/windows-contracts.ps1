@@ -103,14 +103,16 @@ function Invoke-RelayCheck {
     # installation identities and the sealed package's real owner/supervisor scripts.
     $relayPython=Join-Path $bundle 'card-runtime/python/python.exe'
     $relayJava=Join-Path $bundle 'java/bin/java.exe'
-    $relayLibrary=Join-Path $bundle 'lib'
+    $entryPoints=Get-Content -LiteralPath (Join-Path $bundle 'entry-points.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $relayMainClass=[string]$entryPoints.relaySupervisor.mainClass
+    $relayLibrary=Join-Path $bundle ([string]$entryPoints.relaySupervisor.lib)
     $relaySource=Join-Path $bundle 'public-sync'
     $relayEvidence=Join-Path $evidence 'relay-lifecycle'
-    & (Join-Path $PSScriptRoot 'windows-relay-source-address.ps1') -Java $relayJava -Library $relayLibrary
-    & (Join-Path $PSScriptRoot 'windows-relay-lifecycle.ps1') -Python $relayPython -RelaySource $relaySource -RelayJava $relayJava -RelayLibrary $relayLibrary -EvidenceDir $relayEvidence
+    & (Join-Path $PSScriptRoot 'windows-relay-source-address.ps1') -Java $relayJava -Library $relayLibrary -RelayMainClass $relayMainClass
+    & (Join-Path $PSScriptRoot 'windows-relay-lifecycle.ps1') -Python $relayPython -RelaySource $relaySource -RelayJava $relayJava -RelayLibrary $relayLibrary -RelayMainClass $relayMainClass -EvidenceDir $relayEvidence
     & (Join-Path $bundle 'card-runtime/node/node.exe') (Join-Path $PSScriptRoot 'relay-lifecycle.mjs') (Join-Path $relayEvidence 'report.json')
     if($LASTEXITCODE -ne 0){throw 'Relay lifecycle observations did not satisfy the documented state machine.'}
-    & (Join-Path $PSScriptRoot 'windows-relay-contract.ps1') -Python $relayPython -RelaySource $relaySource -RelayJava $relayJava -RelayLibrary $relayLibrary
+    & (Join-Path $PSScriptRoot 'windows-relay-contract.ps1') -Python $relayPython -RelaySource $relaySource -RelayJava $relayJava -RelayLibrary $relayLibrary -RelayMainClass $relayMainClass
 }
 
 function Invoke-ShellCheck {

@@ -1,7 +1,21 @@
+import groovy.json.JsonOutput
+import org.gradle.api.distribution.DistributionContainer
+import org.gradle.api.plugins.JavaApplication
+import org.gradle.api.tasks.bundling.Jar
+import org.gradle.api.tasks.testing.Test
+
 plugins {
     id("org.jetbrains.kotlin.jvm")
     distribution
 }
+
+// The relay supervisor is a second program shipped in the same package, not a code
+// dependency of the Windows backend. Only the distribution's copy spec resolves it.
+val relaySupervisorProgram by configurations.creating {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+extra["packagingConfigurations"] = listOf("relaySupervisorProgram")
 
 dependencies {
     implementation(project(":runtime:platform"))
@@ -10,7 +24,7 @@ dependencies {
     implementation(project(":runtime:loading"))
     implementation(project(":runtime:permissions"))
     implementation("org.json:json:20240303")
-    runtimeOnly(project(":platform:relay-supervisor"))
+    add(relaySupervisorProgram.name, project(":platform:relay-supervisor"))
     testImplementation("junit:junit:4.13.2")
 }
 
@@ -29,6 +43,45 @@ tasks.processResources {
 tasks.jar { archiveBaseName.set("desktop") }
 
 apply(from = rootProject.file("dev/build/desktop-distribution.gradle.kts"))
+
+// The modules declare their own main classes; this is the only copy the scripts read.
+val entryPointsFile = layout.buildDirectory.file("generated/entry-points/entry-points.json")
+val writeEntryPoints by tasks.registering {
+    group = "build"
+    description = "Write the distribution's program entry points from the Gradle model."
+    outputs.file(entryPointsFile)
+    doLast {
+        fun program(path: String, lib: String): Map<String, Any> {
+            val module = project(path)
+            val mainClass = module.extensions.getByType(JavaApplication::class.java).mainClass.get().toString()
+            val jar = module.tasks.named("jar", Jar::class.java).get().archiveFileName.get()
+            return linkedMapOf("mainClass" to mainClass, "jar" to jar, "lib" to lib)
+        }
+        val entryPoints = linkedMapOf(
+            "schema" to 1,
+            "desktop" to program(":app:desktop-host", "lib"),
+            "relaySupervisor" to program(":platform:relay-supervisor", "relay/lib"),
+        )
+        entryPointsFile.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText(JsonOutput.prettyPrint(JsonOutput.toJson(entryPoints)) + "\n")
+        }
+    }
+}
+
+extensions.configure<DistributionContainer> {
+    named("main") {
+        contents {
+            from(writeEntryPoints)
+            into("relay/lib") { from(relaySupervisorProgram) }
+        }
+    }
+}
+
+tasks.named<Test>("test") {
+    dependsOn(tasks.named("installDist"))
+    systemProperty("reduction.distribution", layout.buildDirectory.dir("install/reduction").get().asFile.absolutePath)
+}
 
 // The development launcher reads all installed skins before the distribution resources.
 tasks.named<JavaExec>("run") {
