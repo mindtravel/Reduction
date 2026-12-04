@@ -42,7 +42,7 @@ internal object SavedIntegrationFields {
             if(!changes.has(f.key))continue
             val raw=changes.get(f.key) as? String ?: error("设置值必须是文本")
             val value=raw.trim()
-            require(value.length<=8192 && value.none(Char::isISOControl)) { "设置值无效" }
+            require(value.length<=MAX_INTEGRATION_VALUE_CHARS && value.none(Char::isISOControl)) { "设置值无效" }
             if(value.isNotEmpty())when(f.type){
                 "url","secret-url" -> parseEndpoint(value)
                 "port" -> require((value.toIntOrNull() ?: 0) in 1..65535) { "SMTP 端口无效" }

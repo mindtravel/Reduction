@@ -25,7 +25,7 @@ class LocalApiConnection private constructor(val id: String, val endpoint: Strin
         require(credential.isEmpty() || next == endpoint || action != "keep") { "更换地址时须替换或清除凭据" }
         val secret = when(action) {
             "replace" -> (input.get("credential") as? String)?.trim()?.takeIf { it.isNotEmpty() &&
-                it.length <= 8192 && it.none(Char::isISOControl) } ?: error("凭据无效")
+                it.length <= MAX_INTEGRATION_VALUE_CHARS && it.none(Char::isISOControl) } ?: error("凭据无效")
             "clear" -> ""
             else -> credential
         }

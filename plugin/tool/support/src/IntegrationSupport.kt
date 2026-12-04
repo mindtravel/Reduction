@@ -23,6 +23,8 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+internal const val MAX_INTEGRATION_VALUE_CHARS = 8192
+
 private fun privateTemp(directory: File): File {
     val parent = directory.toPath()
     val temp = if (Files.getFileAttributeView(parent, PosixFileAttributeView::class.java) != null) {
@@ -126,7 +128,7 @@ class IntegrationConfig(private val file: File, private val sealCredential: ((St
         require(action == "save" || action == "clear") { "未知的研究插件设置操作" }
         val token = if (action == "save") {
             val value = (input.opt("key") as? String)?.trim().orEmpty()
-            require(value.length in 1..8192 && value.all { it.code in 33..126 }) { "请输入有效的 alphaXiv API Key" }
+            require(value.length in 1..MAX_INTEGRATION_VALUE_CHARS && value.all { it.code in 33..126 }) { "请输入有效的 alphaXiv API Key" }
             value
         } else null
         val values = integrationFile.read(file)
