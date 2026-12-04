@@ -39,16 +39,6 @@
       ]
     },
     {
-      "id": "gpt-dot",
-      "adapter": "gpt-dot",
-      "credential": "host",
-      "profiles": [
-        { "id": "dot-astra", "label": "GPT-Dot · GPT-6.2-Astra", "group": "GPT", "model": "gpt-6.2-astra-dot" },
-        { "id": "dot-sol", "label": "GPT-Dot · GPT-6.2-Sol", "group": "GPT", "model": "gpt-6.2-sol-dot" },
-        { "id": "dot-6-astra", "label": "GPT-Dot · GPT-6-Astra (legacy)", "group": "GPT", "model": "gpt-6-astra-dot" }
-      ]
-    },
-    {
       "id": "dsh",
       "adapter": "completions",
       "credential": "openai-host",

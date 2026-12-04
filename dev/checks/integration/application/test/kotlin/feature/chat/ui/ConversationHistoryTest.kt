@@ -847,8 +847,8 @@ class ConversationHistoryTest {
         val reads = LinkedBlockingQueue<String>()
         val configured = AppSettings(autoSpeak = false).let { cfg ->
             cfg.copy(roleModels = cfg.roleModels.copy(
-                assistant = cfg.roleModels.assistant.copy(plugin = "dot-astra"),
-                orchestrator = cfg.roleModels.orchestrator.copy(plugin = "dot-astra")))
+                assistant = cfg.roleModels.assistant.copy(plugin = "codex-astra"),
+                orchestrator = cfg.roleModels.orchestrator.copy(plugin = "codex-astra")))
         }
         val engine = object : ChatEngine {
             override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
@@ -1634,7 +1634,7 @@ class ConversationHistoryTest {
         val requests = LinkedBlockingQueue<ChatRequest>()
         val finished = LinkedBlockingQueue<Unit>()
         val settings = AppSettings(autoSpeak=false).let { cfg -> cfg.copy(roleModels=cfg.roleModels.copy(
-            assistant=cfg.roleModels.assistant.copy(plugin="dot-astra"),orchestrator=cfg.roleModels.orchestrator.copy(plugin="dot-astra"))) }
+            assistant=cfg.roleModels.assistant.copy(plugin="codex-astra"),orchestrator=cfg.roleModels.orchestrator.copy(plugin="codex-astra"))) }
         val conversation = open(dir,configured=settings,hasOrchestrator=false,
             consult={ _,_,_ -> JSONObject().put("scope","inline-image-workspace") }) { request, callbacks ->
             requests.add(request); callbacks.onCompleted("原件已保存。")
@@ -1743,7 +1743,7 @@ class ConversationHistoryTest {
     ): Conversation {
         val settings = object : SettingsGateway {
             override fun load() = configured ?: AppSettings(autoSpeak = false).let {
-                it.copy(roleModels = it.roleModels.copy(assistant = it.roleModels.assistant.copy(plugin = "dot-astra")))
+                it.copy(roleModels = it.roleModels.copy(assistant = it.roleModels.assistant.copy(plugin = "codex-astra")))
             }
         }
         val emitter = object : EventSink {

@@ -23,7 +23,6 @@ dependencies {
     testImplementation(project(":plugin:model:support"))
     testImplementation(project(":plugin:model:deepseek"))
     testImplementation(project(":plugin:model:chatgpt"))
-    testImplementation(project(":plugin:model:chatgpt-dot"))
     testImplementation("org.json:json:20240303")
     testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")
     testImplementation("junit:junit:4.13.2")

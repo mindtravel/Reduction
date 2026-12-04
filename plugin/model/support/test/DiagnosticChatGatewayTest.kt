@@ -269,7 +269,7 @@ class DiagnosticChatGatewayTest {
             row to JSONObject(log.readEvidence(row.getJSONObject("dataRef")).toString(Charsets.UTF_8))
         } }
 
-    @Test fun dotTransportRecordsActualPermissionsImagesAndToolCallsWithoutSecretsOrReasoning() {
+    @Test fun codexTransportRecordsActualImagesAndToolCallsWithoutSecretsOrReasoning() {
         val folder = Files.createTempDirectory("diagnostic-model-").toFile()
         try {
             val log = DiagnosticLog(folder)
@@ -282,7 +282,7 @@ class DiagnosticChatGatewayTest {
                 .put("output", JSONArray().put(JSONObject().put("type", "reasoning").put("text", "HIDDEN_PRIVATE_REASONING"))
                     .put(call))
             var packet: JSONObject? = null
-            val actual = RoutingChatGateway.installed(sendToDot = { bytes, _, diagnostic ->
+            val actual = RoutingChatGateway.installed(sendToCodex = { bytes, _, diagnostic ->
                 assertNotNull(diagnostic)
                 packet = JSONObject(bytes.toString(Charsets.UTF_8))
                 "data: " + JSONObject().put("type", "response.completed").put("response", response) + "\n\n" withStatus 200
@@ -292,10 +292,9 @@ class DiagnosticChatGatewayTest {
                 ChatMessage(Role.USER, "User business text remains complete: $secret", images = listOf(
                     ChatImage("fixture.png", "image/png", Base64.getEncoder().encodeToString(image))))) ,
                 listOf(ToolSpec("write_result", "Only /work/result is writable", "text", "result")),
-                turnId = "turn-1", modelPlugin = "dot-6-astra", diagnostic = trace)
+                turnId = "turn-1", modelPlugin = "codex-6-astra", diagnostic = trace)
             val output = mutableListOf<ChatStreamEvent>()
             DiagnosticChatGateway(actual).stream(request, output::add)
-            assertTrue(packet!!.getString("instructions").contains("separate permission scopes"))
             val events = rows(log, trace.traceId)
             assertTrue(events.all { it.first.getString("traceId") == trace.traceId })
             val prepared = events.single { it.first.getString("eventType") == "model.request" }
@@ -304,9 +303,8 @@ class DiagnosticChatGatewayTest {
             val picture = prepared.second.getJSONArray("messages").getJSONObject(1).getJSONArray("images").getJSONObject(0).getJSONObject("evidence")
             assertArrayEquals(image, log.readEvidence(picture))
             val wire = events.single { it.first.getString("eventType") == "model.wire.request" }.second.getJSONObject("body")
-            assertEquals("gpt-6-astra-dot", wire.getString("model"))
+            assertEquals("gpt-6-astra", wire.getString("model"))
             assertTrue(packet!!.getJSONArray("tools").similar(wire.getJSONArray("tools")))
-            assertEquals(packet!!.getString("instructions"), wire.getString("instructions"))
             val terminal = events.single { it.first.getString("eventType") == "model.response" }
             assertEquals("ok", terminal.first.getString("outcome"))
             assertTrue(terminal.second.getBoolean("streamComplete"))

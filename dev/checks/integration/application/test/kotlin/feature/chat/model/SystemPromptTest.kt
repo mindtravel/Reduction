@@ -19,9 +19,9 @@ class SystemPromptTest {
     @get:Rule val temp = TemporaryFolder()
 
     @Test fun actualConversationReadsTheAssistantCardAndStoredModelChoice() {
-        val stored = AppSettings().toJson().apply { getJSONObject("roleModels").getJSONObject("assistant").put("plugin", "dot-astra") }
+        val stored = AppSettings().toJson().apply { getJSONObject("roleModels").getJSONObject("assistant").put("plugin", "codex-astra") }
         val settings = AppSettings.fromJson(stored.toString())
-        assertEquals("dot-astra",settings.assistantProfile)
+        assertEquals("codex-astra",settings.assistantProfile)
         val root = temp.newFolder()
         val cards = com.mindtravel.reduction.checks.application.feature.chat.data.testCards(root)
         val name = "提示词/工作流/assistant"
@@ -91,8 +91,8 @@ class SystemPromptTest {
     }
     @Test fun assistantPromptSelectionSurvivesChangingTheModel() {
         val snapshot = AppSettings().toJson().apply {
-            getJSONObject("roleModels").getJSONObject("assistant").put("plugin", "dot-astra")
-            put("promptLibrary", org.json.JSONObject("""{"versions":[{"id":"v1","model":"deepseek-flash","text":"默认测试提示"},{"id":"v2","model":"gpt-6.2-astra-dot","text":"专用测试提示"}],"assistantId":"v2"}"""))
+            getJSONObject("roleModels").getJSONObject("assistant").put("plugin", "codex-astra")
+            put("promptLibrary", org.json.JSONObject("""{"versions":[{"id":"v1","model":"deepseek-flash","text":"默认测试提示"},{"id":"v2","model":"gpt-6.2-astra","text":"专用测试提示"}],"assistantId":"v2"}"""))
         }
         val saved = AppSettings.fromJson(snapshot.toString())
         assertEquals("v2", saved.promptLibrary.assistantId)

@@ -16,7 +16,6 @@ import com.mindtravel.reduction.runtime.api.model.ToolRequirement
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.plugin.model.support.CodexModelSession
 import com.mindtravel.reduction.plugin.model.support.CompletionsModelSession
-import com.mindtravel.reduction.plugin.model.chatgptdot.GptDotModelSession
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessHooks
@@ -133,9 +132,6 @@ class ModelHarnessCombinationTest {
         else JSONObject().put("type", "message").put("content", JSONArray().put(JSONObject()
             .put("type", "output_text").put("text", answer)))
         val response = JSONObject().put("output", JSONArray().put(item))
-        packet.optJSONObject("metadata")?.optString("dots_tool_lease")?.takeIf(String::isNotEmpty)?.let {
-            response.put("metadata", JSONObject().put("dots_tool_lease", it))
-        }
         return Reply("data: " + JSONObject().put("type", "response.completed").put("response", response) + "\n\n")
     }
 
@@ -147,17 +143,16 @@ class ModelHarnessCombinationTest {
                 ModelTransportResponse(result.first, body = result.second)
             }
             val binding = ModelBinding(id, "fixture-responses", "fixture-config")
-            if (id == "codex") CodexModelSession(binding, transport) else GptDotModelSession(binding, transport)
+            CodexModelSession(binding, transport)
         }
     }
 
-    @Test fun oneGenericHarnessExecutesTheSameReceiptFlowWithAllFourProductionAdapters() {
-        for (id in listOf("deepseek", "dsh", "codex", "gpt-dot")) {
+    @Test fun oneGenericHarnessExecutesTheSameReceiptFlowWithAllThreeProductionAdapters() {
+        for (id in listOf("deepseek", "dsh", "codex")) {
             val file = File(temporary.newFolder(), "receipt.txt")
             Provider { packet, number ->
                 val completions = id in setOf("deepseek", "dsh")
                 if (number == 1) {
-                    check(!packet.has("dots_release_tool_lease"))
                     if (completions) completion() else responsePacket(packet)
                 } else {
                     check(number == 2)
@@ -234,42 +229,6 @@ class ModelHarnessCombinationTest {
                 assertEquals(1, executions); assertEquals("LIMIT_RECEIPT_73", finalAnswer); assertEquals(2, provider.wire.size)
                 observe(JSONObject().put("case", "tool-free-final").put("httpCalls", provider.wire.size)
                     .put("toolExecutions", executions).put("answer", finalAnswer).put("statePreserved", true))
-            }
-        }
-    }
-
-    @Test fun remoteLeaseCleanupIsObservableAndRepeatedCloseCannotReleaseTwice() {
-        for (cleanupSucceedsInitially in listOf(true, false)) {
-            var releaseSucceeds = cleanupSucceedsInitially
-            Provider { packet, _ ->
-                if (packet.has("dots_release_tool_lease")) Reply("{}", if (releaseSucceeds) 200 else 503)
-                else responsePacket(packet)
-            }.use { provider ->
-                val model = session(provider, "gpt-dot")
-                val result = ModelResponseCollector.collect(model, input())
-                assertEquals("lookup", result.calls.single().name)
-                val failedBeforeRetry = if (releaseSucceeds) {
-                    model.close()
-                    false
-                } else {
-                    val first = assertThrows(ModelFailure::class.java) { model.close() }
-                    assertEquals(ModelFailureKind.CLEANUP_FAILED, first.kind)
-                    assertEquals(1, provider.wire.count { it.has("dots_release_tool_lease") })
-                    releaseSucceeds = true
-                    model.close()
-                    true
-                }
-                val releaseCount = provider.wire.count { it.has("dots_release_tool_lease") }
-                model.close()
-                val acquired = provider.wire.first().getJSONObject("metadata").getString("dots_tool_lease")
-                val releases = provider.wire.filter { it.has("dots_release_tool_lease") }
-                assertEquals(if (cleanupSucceedsInitially) 1 else 2, releaseCount)
-                assertEquals(releaseCount, releases.size)
-                assertTrue(releases.all { it.getString("dots_release_tool_lease") == acquired })
-                assertEquals(ModelFailureKind.CLOSED, assertThrows(ModelFailure::class.java) { model.stream(input()) {} }.kind)
-                observe(JSONObject().put("case", "lease-cleanup").put("releaseCount", releaseCount)
-                    .put("acknowledgedInitially", cleanupSucceedsInitially).put("failureObserved", failedBeforeRetry)
-                    .put("releasesAfterConfirmedClose", releases.size).put("closedRejected", true))
             }
         }
     }

@@ -177,12 +177,6 @@ class AppCore private constructor(context: Context) {
         modelHttp,
         sendToCodex = { body, signal, diagnostic ->
             workspaceControl.codexResponse(settingsRepository.load().pcProfile(), body, signal, diagnostic)
-        },
-        sendToDot = { body, signal, diagnostic ->
-            workspaceControl.dotResponse(settingsRepository.load().pcProfile(), body, signal, diagnostic = diagnostic)
-        },
-        streamDot = { body, signal, diagnostic, delta ->
-            workspaceControl.dotResponse(settingsRepository.load().pcProfile(), body, signal, delta, diagnostic)
         }
     ))
     private val ttsCache = TtsCache(File(context.cacheDir, "tts_cache"))

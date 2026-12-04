@@ -11,7 +11,6 @@
   "pcHost": "localhost",
   "wakeWordEnabled": false,
   "localApi": {
-    "dot": "http://127.0.0.1:8788/v1/responses",
     "mika": "",
     "realtime": "wss://api.openai.com/v1/realtime",
     "asr": "https://api.deepseek.com",

@@ -1,7 +1,6 @@
 package com.mindtravel.reduction.runtime.model
 
 import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
-import com.mindtravel.reduction.runtime.api.model.ModelStreamingTransport
 import com.mindtravel.reduction.runtime.api.model.ModelTransport
 import com.mindtravel.reduction.runtime.api.model.SearchGateway
 import com.mindtravel.reduction.runtime.loading.plugin.ModelPlugin as PluginModelContract
@@ -39,6 +38,4 @@ interface ModelPlugin : PluginModelContract {
 /** The host's connections to model services that are reached through it. Offered to plugins as a service. */
 class ModelTransports(
     val codex: ModelTransport? = null,
-    val dotStream: ModelStreamingTransport? = null,
-    val dot: ModelTransport? = null,
 )

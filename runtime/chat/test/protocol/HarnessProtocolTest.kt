@@ -37,7 +37,7 @@ class HarnessProtocolTest {
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent)->Unit) = block(request,onEvent)
     }
     @Test fun allProfilesCarryOpaqueAdapterContinuationWithoutHarnessProviderBranches() {
-        for ((profile, owner) in listOf("codex-sol" to "codex", "dot-astra" to "gpt-dot", "deepseek" to "deepseek", "dsh" to "dsh")) {
+        for ((profile, owner) in listOf("codex-sol" to "codex", "deepseek" to "deepseek", "dsh" to "dsh")) {
             val data = input()
             var closes = 0
             val g = object : ModelSessionGateway {
@@ -79,7 +79,7 @@ class HarnessProtocolTest {
     }
     @Test fun rejectsForeignOptionsReservedFieldsAndOrphanOutputsBeforeDispatch() {
         val unused = gateway { _,_ -> fail("invalid request reached a provider") }
-        for (bad in listOf(input().put("version",2), input().put("extensions", JSONObject().put("gpt-dot",JSONObject())),
+        for (bad in listOf(input().put("version",2), input().put("extensions", JSONObject().put("chatgpt",JSONObject())),
             input().put("extensions",JSONObject().put("deepseek", JSONObject().put("tools",JSONArray()))),
             input().put("apiKey","other"),input().apply {
                 getJSONArray("messages").put(JSONObject().put("role","tool").put("tool_call_id","unknown").put("content","value"))

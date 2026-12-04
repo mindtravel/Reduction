@@ -11,6 +11,6 @@ class ChatModelRoutingTest {
     fun onlyActualDeepSeekModelsUseTheCacheBudget() {
         assertTrue(usesDeepSeekCache("deepseek-flash"))
         assertTrue(usesDeepSeekCache("deepseek-v4-pro"))
-        assertFalse(usesDeepSeekCache("gpt-6.2-astra-dot"))
+        assertFalse(usesDeepSeekCache("gpt-6.2-astra"))
     }
 }

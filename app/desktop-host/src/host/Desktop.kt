@@ -28,7 +28,6 @@ import com.mindtravel.reduction.app.desktophost.http.DesktopHttpRoutes
 import com.mindtravel.reduction.app.desktophost.http.PageLink
 import com.mindtravel.reduction.app.desktophost.main
 import com.mindtravel.reduction.app.desktophost.pairing.PhoneAssistantEndpoint
-import com.mindtravel.reduction.plugin.model.chatgptdot.DotResponsesHttp
 import com.mindtravel.reduction.plugin.model.chatgpt.codex.NativeCodexResponses
 
 import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
@@ -195,19 +194,11 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
     private val modelPlugins get() = installedModelPlugins
     private val audioGateway: com.mindtravel.reduction.runtime.api.audio.AudioGateway =
         com.mindtravel.reduction.plugin.standard.voice.model.BoundAudioGateway(::audioBinding, voiceSettings::audioHandle, modelHttp)
-    private val dotHttp by lazy { DotResponsesHttp() }
-    private fun sendToDot(body: ByteArray, cancellation: com.mindtravel.reduction.runtime.api.CancelSignal,
-                          timeoutSeconds: Long = 180, onDelta: ((String) -> Unit)? = null,
-                          diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null): com.mindtravel.reduction.runtime.api.model.ModelTransportResponse {
-        return dotHttp.post(integrationConfig.localApi("dot").endpoint, body, cancellation, java.time.Duration.ofSeconds(timeoutSeconds), onDelta, diagnostic)
-    }
     private val codex by lazy { NativeCodexResponses { DesktopRuntime.platform.execution.codexExecutable() } }
-    private fun modelGateway(dotStreamTimeoutSeconds: Long = 180) = com.mindtravel.reduction.runtime.model.DiagnosticChatGateway(
+    private fun modelGateway() = com.mindtravel.reduction.runtime.model.DiagnosticChatGateway(
         com.mindtravel.reduction.runtime.model.RoutingChatGateway.installed(modelPlugins,
             com.mindtravel.reduction.runtime.model.ModelTransports(
-                codex = { body, signal, diagnostic -> codex.post(body, signal, diagnostic) },
-                dotStream = { body, signal, diagnostic, delta -> sendToDot(body, signal, dotStreamTimeoutSeconds, delta, diagnostic) },
-                dot = { body, signal, diagnostic -> sendToDot(body,signal,diagnostic=diagnostic) }), modelHttp
+                codex = { body, signal, diagnostic -> codex.post(body, signal, diagnostic) }), modelHttp
         )
     )
     private val routingGateway = modelGateway()
@@ -217,9 +208,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             modelPlugin = cfg.assistantProfile, apiBase = cfg.assistantApi?.baseUrl.orEmpty(),
             pluginOptions = cfg.assistantApi?.pluginOptions ?: ModelPluginOptions()))
     }
-    // The relay keeps a background turn alive through upstream recovery and sends SSE
-    // keepalives. Give workspace work a bounded budget that can outlast that recovery.
-    private val workspaceGateway = modelGateway(dotStreamTimeoutSeconds = 600)
+    private val workspaceGateway = modelGateway()
     private val ttsCache = TtsCache(File(data, "tts_cache"))
     private val synthesizer = TtsSynthesizer(audioGateway, ttsCache)
     private val onMain: (() -> Unit) -> Unit = { block -> scope.launch { block() } }
@@ -333,8 +322,6 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         pendingNotifications = { workspaces.pending(it) },
         acknowledgeNotification = { source, id, receipt -> workspaces.acknowledge(source, id, receipt) },
         queryCodex = { body, signal, diagnostic -> codex.post(body, signal, diagnostic) },
-        queryDot = { body, signal, diagnostic -> sendToDot(body, signal, timeoutSeconds = 45, diagnostic = diagnostic) },
-        streamDot = { body, signal, diagnostic, delta -> sendToDot(body, signal, onDelta = delta, diagnostic = diagnostic) },
         apiGateway = routingGateway, packages = toolPlugins.packages,
         assistantTools = { AssistantToolBinding(emptyList(), emptyList()) }, taskView = ::phoneTask,
         harnessActivation = { workspaces; workspacesOwner.activation() },

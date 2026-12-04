@@ -233,7 +233,7 @@ test('refactor-boundary: platform/android is a second assembly root with an expl
   const android=additionalProductionModule(report,':platform:android','platform/android',[
     ':plugin:standard:cards:privacy',':plugin:standard:chat',':plugin:standard:cards',
     ':plugin:standard:tasks',':plugin:standard:voice',':plugin:standard:settings',
-    ':plugin:model:deepseek',':plugin:model:chatgpt',':plugin:model:chatgpt-dot',
+    ':plugin:model:deepseek',':plugin:model:chatgpt',
   ]);
   assert.equal(verifyReport(report).status,'passed');
   android.configurations.push({name:'runtimeClasspath',projects:[':plugin:standard:ui'],libraries:[]});

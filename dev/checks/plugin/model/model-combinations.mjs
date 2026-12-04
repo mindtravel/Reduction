@@ -57,7 +57,7 @@ export function verifyGeneric(data) {
     models.push(trace);
   }
   const loops=group('shared-loop');
-  assert.deepEqual(loops.map(row=>row.provider).sort(),['codex','deepseek','dsh','gpt-dot']);
+  assert.deepEqual(loops.map(row=>row.provider).sort(),['codex','deepseek','dsh']);
   for(const row of loops) {
     at(model,'MA11',()=>{
       assert.equal(row.httpCalls,2);assert.equal(row.toolExecutions,1);
@@ -97,17 +97,6 @@ export function verifyGeneric(data) {
   const [cancelled]=group('cancel-held-http');assert.equal(group('cancel-held-http').length,1);
   at(model,'MA10',()=>{assert.equal(cancelled.httpCalls,1);assert.equal(cancelled.toolExecutions,0);assert(cancelled.requestTerminated);assert.equal(cancelled.candidateStateCommitted,false);});
   models.push([...acceptedInput(),step('MA10','Cancelled')]);
-  const leases=group('lease-cleanup');assert.equal(leases.length,2);
-  assert.deepEqual(leases.map(row=>row.acknowledgedInitially).sort(),[false,true]);
-  for(const row of leases) {
-    at(session,'MS07',()=>{
-      assert.equal(row.releaseCount,row.acknowledgedInitially?1:2);
-      assert.equal(row.failureObserved,!row.acknowledgedInitially);
-    });
-    at(session,'MS08',()=>assert.equal(row.releasesAfterConfirmedClose,row.releaseCount));
-    at(session,'MS09',()=>assert(row.closedRejected));
-    sessions.push([step('MS01','Active'),step('MS07','Closed'),step('MS08','Closed'),step('MS09','Closed')]);
-  }
   const [final]=group('tool-free-final');assert.equal(group('tool-free-final').length,1);
   at(model,'MA12',()=>{assert.equal(final.toolExecutions,1);assert.equal(final.httpCalls,2);assert.equal(final.answer,'LIMIT_RECEIPT_73');assert(final.statePreserved);});
   models.push([...acceptedInput(),step('MA05','Tools'),step('MA11','Ready'),step('MA03','Awaiting'),step('MA12','Accepted')]);

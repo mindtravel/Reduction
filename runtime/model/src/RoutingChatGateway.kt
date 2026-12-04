@@ -8,7 +8,6 @@ import com.mindtravel.reduction.runtime.api.model.ModelContinuation
 import com.mindtravel.reduction.runtime.api.model.ModelInput
 import com.mindtravel.reduction.runtime.api.model.ModelPlan
 import com.mindtravel.reduction.runtime.api.model.ModelSession
-import com.mindtravel.reduction.runtime.api.model.ModelStreamingTransport
 import com.mindtravel.reduction.runtime.api.model.ModelTransport
 
 import com.mindtravel.reduction.runtime.api.ApiException
@@ -82,9 +81,7 @@ class RoutingChatGateway(gateways: Map<String, ChatGateway>) : ModelSessionGatew
         fun installed(
             http: DeepSeekHttp? = null,
             sendToCodex: ModelTransport? = null,
-            streamDot: ModelStreamingTransport? = null,
-            sendToDot: ModelTransport? = null,
         ) = installed(PluginHost.shared().all(ModelPlugin::class.java),
-            ModelTransports(sendToCodex, streamDot, sendToDot), http)
+            ModelTransports(sendToCodex), http)
     }
 }

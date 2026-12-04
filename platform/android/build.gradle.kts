@@ -237,7 +237,6 @@ dependencies {
     implementation(project(":plugin:skill"))
     runtimeOnly(project(":plugin:model:deepseek"))
     runtimeOnly(project(":plugin:model:chatgpt"))
-    runtimeOnly(project(":plugin:model:chatgpt-dot"))
     testImplementation(project(":plugin:harness:superagent:runtime"))
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")

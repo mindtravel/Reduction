@@ -19,7 +19,6 @@ import com.mindtravel.reduction.checks.desktopwindows.integrations.verifyPublicR
 import com.mindtravel.reduction.checks.desktopwindows.integrations.verifyStaffResearchTools
 import com.mindtravel.reduction.checks.desktopwindows.pairing.verifyPhoneControlGrant
 import com.mindtravel.reduction.checks.desktopwindows.pairing.verifyPhoneModelRequestClaims
-import com.mindtravel.reduction.checks.desktopwindows.transport.verifyDotResponsesReconnect
 import com.mindtravel.reduction.app.desktophost.http.LocalOrigin
 import com.mindtravel.reduction.app.desktophost.prepareDesktopSockets
 
@@ -38,7 +37,6 @@ object RunLedgerStorageContract {
         verifyWindowsMicrophoneSelection()
         verifyCaptureSessions()
         verifyPageSpeechDiagnostics()
-        verifyDotResponsesReconnect()
         verifyPublicRepositorySources()
         val firstPage = "字".repeat(3999) + "🌠"
         check(TextPages(firstPage).count == 1)

@@ -32,7 +32,6 @@ import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 import org.json.JSONArray
 import org.json.JSONException
 import com.mindtravel.reduction.runtime.api.model.ModelTransport
-import com.mindtravel.reduction.runtime.api.model.ModelStreamingTransport
 import com.mindtravel.reduction.runtime.api.model.ModelTransportResponse
 import org.json.JSONObject
 import java.io.File
@@ -56,8 +55,6 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
     private val pendingNotifications: (String) -> JSONArray = { JSONArray() },
     private val acknowledgeNotification: (String, String, JSONObject?) -> Boolean = { _, _, _ -> false },
     private val queryCodex: ModelTransport? = null,
-    private val queryDot: ModelTransport? = null,
-    private val streamDot: ModelStreamingTransport? = null,
     private val apiGateway: ChatGateway? = null,
     private val packages: com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages? = null,
     private val diagnosticLog: () -> DiagnosticLog? = { DiagnosticLog.current },
@@ -193,7 +190,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
             .put("body", DiagnosticModelData.packet(context, body)).put("serializedBytes", body.toByteArray(Charsets.UTF_8).size))
         val started = System.nanoTime()
         val partial = StringBuilder()
-        fun publicPartial() = if (provider in setOf("gpt-dot", "codex")) com.mindtravel.reduction.plugin.model.support.responsesText(partial.toString()) else partial.toString()
+        fun publicPartial() = if (provider == "codex") com.mindtravel.reduction.plugin.model.support.responsesText(partial.toString()) else partial.toString()
         try {
             val result = query(context) { text -> partial.append(text); delta(text) }
             val transport = runCatching { ModelTransportResponse.fromJson(JSONObject(result)) }.getOrNull()
@@ -312,7 +309,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
         val response = JSONObject().put("protocol", PROTOCOL)
         val operation = payload.opt("operation")
         val limit = when {
-            operation in setOf("dot-response", "dot-start", "codex-start", "api-start") -> MAX_MODEL_BYTES
+            operation in setOf("codex-start", "api-start") -> MAX_MODEL_BYTES
             operation == "task" && payload.optString("action") == "panel" -> WorkspacePanelRequest.MAX_CARRIER_BYTES
             else -> MAX_REQUEST_BYTES
         }
@@ -320,7 +317,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
         return try {
             val phone = authorized(identity, payload) ?: return if (operation == "catalog") response.put("value", JSONObject())
                 else response.put("error", "请在电脑的「手机委派授权」中授权这台手机，再重试")
-            if (operation in setOf("dot-start", "dot-read", "dot-close", "codex-start", "codex-read", "codex-close", "api-start", "api-read", "api-close")) {
+            if (operation in setOf("codex-start", "codex-read", "codex-close", "api-start", "api-read", "api-close")) {
                 val common = setOf("protocol", "operation", "credential", "id")
                 val id = UUID.fromString(payload.getString("id"))
                 require(id.toString() == payload.getString("id"))
@@ -358,38 +355,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
                         }
                         JSONObject().put("responseFormat", ModelTransportResponse.FORMAT)
                     }
-                    "dot-start" -> {
-                        require(payload.keySet() == common + setOf("request", "responseFormat") &&
-                            payload.optString("responseFormat") == ModelTransportResponse.FORMAT) { "模型传输格式不匹配，请更新配对两端" }
-                        val query = requireNotNull(streamDot) { "电脑端暂未启用 GPT-Dot 转发" }
-                        val request = payload.getJSONObject("request")
-                        val original = request.toString()
-                        val lease = scopeDotRequest(request, phone.generation)
-                        val body = request.toString()
-                        withAuthorization(phone) {
-                            phoneDotStreams.start(phone.generation, id, DiagnosticModelData.requestDigest(JSONObject(original)),
-                                checkCurrent = { withAuthorization(phone) {} },
-                                diagnostic = { forwardContext(phone, id, "gpt-dot", original) },
-                                claim = { modelClaims.claim(phone.generation, id, DiagnosticModelData.requestDigest(JSONObject(original))) }) { signal, delta, trace ->
-                                forwardModel(phone, id, "gpt-dot", original, body, delta, trace) { context, received ->
-                                    val fragments = StringBuilder()
-                                    val result = query(body.toByteArray(Charsets.UTF_8), signal, context) { part ->
-                                        fragments.append(part)
-                                        while (true) {
-                                            val end = fragments.indexOf("\n")
-                                            if (end < 0) break
-                                            received(restoreLeaseBody(fragments.substring(0, end), lease) + "\n")
-                                            fragments.delete(0, end + 1)
-                                        }
-                                    }
-                                    if (fragments.isNotEmpty()) received(restoreLeaseBody(fragments.toString(), lease))
-                                    result.withBody(restoreLeaseBody(result.body, lease)).toJson().toString()
-                                }
-                            }
-                        }
-                        JSONObject().put("responseFormat", ModelTransportResponse.FORMAT)
-                    }
-                    "dot-read", "codex-read" -> {
+                    "codex-read" -> {
                         require(payload.keySet() == common + "offset")
                         phoneDotStreams.read(phone.generation, id, payload.getInt("offset"))
                     }
@@ -400,31 +366,6 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
                     }
                 }
                 return withAuthorization(phone) { response.put("value", value) }
-            }
-            if (operation == "dot-response") {
-                require(payload.keySet() == setOf("protocol", "operation", "credential", "request", "responseFormat") &&
-                    payload.optString("responseFormat") == ModelTransportResponse.FORMAT) { "模型传输格式不匹配，请更新配对两端" }
-                val query = requireNotNull(queryDot) { "电脑端暂未启用 GPT-Dot 转发" }
-                val request = payload.getJSONObject("request")
-                val original = request.toString()
-                val lease = scopeDotRequest(request,phone.generation)
-                val signal = withAuthorization(phone) {
-                    check(dotSlot.tryAcquire()) { "电脑上的 GPT-Dot 正在处理手机请求，请稍后重试" }
-                    CancelSignal().also { activeQuery = it }
-                }
-                try {
-                    signal.ensureActive()
-                    val body = request.toString()
-                    val result = forwardModel(phone, null, "gpt-dot", original, body) { context, _ ->
-                        query(body.toByteArray(Charsets.UTF_8), signal, context).toJson().toString()
-                    }
-                    return withAuthorization(phone) { response.put("value", ModelTransportResponse.fromJson(JSONObject(result)).let { it.withBody(restoreLeaseBody(it.body,lease)).toJson().toString() }) }
-                } finally {
-                    synchronized(this) {
-                        activeQuery = null
-                        dotSlot.release()
-                    }
-                }
             }
             if (operation == "task") {
                 require(payload.keySet() == setOf("protocol","operation","credential","action","args"))
@@ -536,7 +477,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
                 else -> response.put("error", "未知的手机委派操作")
             }
         } catch (e: com.mindtravel.reduction.runtime.api.NetworkException) {
-            response.put("error", e.message?.take(240) ?: "电脑无法连接 GPT-Dot")
+            response.put("error", e.message?.take(240) ?: "电脑无法连接模型")
         } catch (_: JSONException) {
             response.put("error", "手机委派参数格式有误")
         } catch (e: IllegalArgumentException) {
@@ -636,56 +577,13 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
         }
     }
 
-    private data class Lease(val phone: String, val upstream: String)
-
-    private fun scopeDotRequest(request:JSONObject, generation:UUID): Lease? {
-        fun lease(token:String): Lease {
-            require(token.matches(Regex("[0-9a-f]{32}"))) { "手机工具会话标识无效" }
-            val scoped=UUID.nameUUIDFromBytes(("workspace-control/"+generation+"/"+token).toByteArray(Charsets.US_ASCII)).toString().replace("-","")
-            return Lease(token,scoped)
-        }
-        if (request.has("dots_release_tool_lease")) {
-            require(request.keySet() == setOf("dots_release_tool_lease"))
-            val entry=lease(request.getString("dots_release_tool_lease"))
-            request.put("dots_release_tool_lease",entry.upstream)
-            return entry
-        }
-        validateModelRequest(request, "gpt-dot")
-        val metadata=request.optJSONObject("metadata") ?: return null
-        require(request.optJSONArray("tools")?.length()?.let { it>0 }==true)
-        if (metadata.keySet()==setOf("dots_tool_lifetime")) {
-            require(metadata.getString("dots_tool_lifetime")=="response")
-            return null
-        }
-        require(metadata.keySet()==setOf("dots_tool_lease"))
-        return lease(metadata.getString("dots_tool_lease")).also { metadata.put("dots_tool_lease",it.upstream) }
-    }
-
-    private fun restoreLeaseBody(raw:String, lease:Lease?):String {
-        if (lease==null || !raw.contains(lease.upstream)) return raw
-        return raw.split('\n').joinToString("\n") { line ->
-            val prefix = if (line.startsWith("data: ")) "data: " else ""
-            val frame=runCatching { JSONObject(line.removePrefix(prefix)) }.getOrNull()
-            val metadata=frame?.optJSONObject("response")?.optJSONObject("metadata") ?: frame?.optJSONObject("metadata")
-            if (metadata?.optString("dots_tool_lease") != lease.upstream) line else {
-                metadata.put("dots_tool_lease",lease.phone)
-                prefix + frame.toString()
-            }
-        }
-    }
-
     private fun validateModelRequest(request: JSONObject, provider: String) {
         val bound = assistantTools()
         val model = request.opt("model") as? String
-        val allowedFields = setOf("model", "stream", "input", "tools", "metadata", "tool_choice", "reasoning") +
-            if (provider == "gpt-dot") setOf("instructions") else emptySet()
+        val allowedFields = setOf("model", "stream", "input", "tools", "metadata", "tool_choice", "reasoning")
         require(request.keySet().all { it in allowedFields } &&
             request.opt("stream") == true && model != null &&
             model in ModelPlugins.hostedModels(provider).values) { "手机只可请求所选插件已安装的模型" }
-        val instructions = com.mindtravel.reduction.app.desktopsuperagent.host.installedModelPlugins.firstOrNull { provider in it.providers }?.hostInstructions
-        if (instructions != null) require(request.opt("instructions") == instructions) {
-            "手机 GPT-Dot 请求缺少当前宿主权限说明"
-        }
         if (request.has("metadata")) request.getJSONObject("metadata")
         if (request.has("tool_choice")) require(request.getString("tool_choice")=="required" && request.has("tools"))
         if (request.has("reasoning")) {

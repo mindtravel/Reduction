@@ -92,7 +92,7 @@ internal fun verifyPairedApiModels(temp: File) {
         val invitation = desk.pairDirect(JSONObject().put("phone",publicKeyHash).put("library",library))
         val pair = phone.saveDirectPairing(invitation,com.mindtravel.reduction.data.storage.library.LibraryId(library),publicKeyHash) { true }
         val sender = pair.identity
-        val routing = RoutingChatGateway.installed(sendToDot={ _,_,_ -> error("wrong upstream") })
+        val routing = RoutingChatGateway.installed(sendToCodex={ _,_,_ -> error("wrong upstream") })
         val gateway = object : ChatGateway {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
                 if (request.messages.last().content == "hold")

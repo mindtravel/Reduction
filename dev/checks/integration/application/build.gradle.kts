@@ -20,7 +20,7 @@ val productionModules = listOf(
     ":data", ":logging:diagnostics", ":logging:audit",
     ":plugin:standard:cards:format", ":plugin:standard:cards", ":plugin:standard:chat",
     ":plugin:standard:tasks", ":plugin:standard:voice", ":plugin:standard:settings",
-    ":plugin:model:support", ":plugin:model:deepseek", ":plugin:model:chatgpt", ":plugin:model:chatgpt-dot", ":plugin:tool:calculator", ":plugin:tool:search", ":plugin:tool:article",
+    ":plugin:model:support", ":plugin:model:deepseek", ":plugin:model:chatgpt", ":plugin:tool:calculator", ":plugin:tool:search", ":plugin:tool:article",
     ":plugin:harness:shared", ":plugin:skill"
 )
 dependencies {
@@ -54,8 +54,7 @@ tasks.test {
     systemProperty("reduction.assistantRoundCheck", roundCheck.absolutePath)
     inputs.files(roundCheck, rootProject.file("dev/checks/support/model/model.mjs"),
         rootProject.file("dev/checks/support/model/documented-machine.mjs"), rootProject.file("docs/plugin/harness/harness-loop-contract.md"))
-    inputs.files(rootProject.file("dev/checks/integration/application/gpt-dot-permissions.mjs"),
-        rootProject.file("docs/plugin/harness/model-harness-protocol.md"))
+    inputs.files(rootProject.file("docs/plugin/harness/model-harness-protocol.md"))
     inputs.files(rootProject.file("dev/checks/integration/application/card-lookup.mjs"),
         rootProject.file("docs/plugin/standard/cards/card-lookup.md"))
     inputs.files(rootProject.file("dev/checks/integration/application/card-export-commit.mjs"),

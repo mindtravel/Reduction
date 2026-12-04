@@ -1,7 +1,6 @@
 package com.mindtravel.reduction.checks.superagentruntime
 
 import com.mindtravel.reduction.plugin.model.support.CompletionsModelSession
-import com.mindtravel.reduction.plugin.model.chatgptdot.GptDotModelSession
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.NetworkException
@@ -19,7 +18,6 @@ import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
 import com.mindtravel.reduction.runtime.api.model.ModelInput
 import com.mindtravel.reduction.runtime.api.model.ModelPlan
 import com.mindtravel.reduction.runtime.api.model.ModelSession
-import com.mindtravel.reduction.runtime.api.model.ModelTransportResponse
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.api.model.ToolEnforcement
@@ -94,28 +92,7 @@ class SuperAgentNativeSessionsTest {
                 HarnessToolResult(JSONObject().put("results",JSONArray().put(row)).toString(),true)
             }
             val releaseAllowed=AtomicBoolean(case!="release-failed")
-            h.factory={
-                val model=GptDotModelSession(ModelBinding("gpt-dot","fixture","binding"),{ bytes,_,_->
-                    val request=JSONObject(bytes.toString(Charsets.UTF_8))
-                    if(request.has("dots_release_tool_lease")) {
-                        leases.incrementAndGet()
-                        ModelTransportResponse(if(releaseAllowed.get())200 else 503,emptyMap(),"{}")
-                    } else {
-                        val first=requests.incrementAndGet()==1
-                        val response=JSONObject().put("status","completed").putOpt("metadata",request.optJSONObject("metadata"))
-                        val output=JSONArray()
-                        if(first && case!="first")output.put(JSONObject().put("type","function_call")
-                            .put("name","orchestrator_route").put("call_id","route").put("arguments","{}"))
-                        else output.put(JSONObject().put("type","message").put("content",JSONArray().put(
-                            if(case=="refusal")JSONObject().put("type","refusal").put("refusal","Cannot process")
-                            else JSONObject().put("type","output_text").put("text",""))))
-                        val terminal=if(!first && case=="incomplete")"response.incomplete" else "response.completed"
-                        ModelTransportResponse(200,emptyMap(),"data: "+JSONObject().put("type",terminal)
-                            .put("response",response.put("output",output))+"\n\n")
-                    }
-                })
-                object:ModelSession by model { override fun close() { model.close();h.closes.incrementAndGet() } }
-            }
+            h.factory={ LeaseFixtureModelSession(case,requests,leases,releaseAllowed){h.closes.incrementAndGet()} }
             try {
                 get(h.sessions.ensure(session))
                 h.send("Candidate","route",DeliveryMode.Steer,session.id)

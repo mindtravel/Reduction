@@ -163,7 +163,7 @@ class ConversationSubmissionDiagnosticsTest {
         val history = HistoryRepository(store, File(root, "conversation.context")) { log }
         val settings = object : SettingsGateway {
             override fun load() = AppSettings(autoSpeak = false).let { value ->
-                value.copy(roleModels = value.roleModels.copy(assistant = value.roleModels.assistant.copy(plugin = "dot-astra"))) }
+                value.copy(roleModels = value.roleModels.copy(assistant = value.roleModels.assistant.copy(plugin = "codex-astra"))) }
         }
         val emitter = object : EventSink { override fun emit(event: NativeEvent) = Unit }
         val scope = CoroutineScope(Dispatchers.Unconfined)

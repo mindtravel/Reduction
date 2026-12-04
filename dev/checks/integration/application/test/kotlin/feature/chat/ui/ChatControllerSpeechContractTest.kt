@@ -64,8 +64,8 @@ class ChatControllerSpeechContractTest {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val settingsValue = AppSettings(apiKey = "speech-fixture-key", autoSpeak = autoSpeak, voice = "stella").let {
             it.copy(roleModels = it.roleModels.copy(
-                assistant = it.roleModels.assistant.copy(plugin = "dot-astra"),
-                orchestrator = it.roleModels.orchestrator.copy(plugin = "dot-astra")))
+                assistant = it.roleModels.assistant.copy(plugin = "codex-astra"),
+                orchestrator = it.roleModels.orchestrator.copy(plugin = "codex-astra")))
         }
         private val settings = object : SettingsGateway { override fun load() = settingsValue }
         private val emitter = object : EventSink { override fun emit(event: NativeEvent) { events.add(event) } }

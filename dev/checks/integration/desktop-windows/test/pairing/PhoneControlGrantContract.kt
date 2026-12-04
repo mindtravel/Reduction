@@ -20,15 +20,10 @@ internal fun verifyPhoneControlGrant(temp:File) {
     verifyPairedApiModels(temp)
     val input=JSONArray().put(JSONObject().put("role","user").put("content",JSONArray().put(
         JSONObject().put("type","input_text").put("text","fixture"))))
-    val lease="2".repeat(32)
-    fun dot(leaseId:String) = JSONObject().put("model","gpt-6.2-astra-dot").put("stream",true).put("input",input)
-        .put("instructions", com.mindtravel.reduction.plugin.model.chatgptdot.GptDotHostPermissions.instructions)
-        .put("metadata",JSONObject().put("dots_tool_lease",leaseId))
+    fun native(model:String="gpt-6.2-astra") = JSONObject().put("model",model).put("stream",true).put("input",input)
         .put("tools",JSONArray().put(JSONObject().put("type","function").put("name","send_request")
             .put("description","fixture").put("strict",false).put("parameters",JSONObject())))
         .put("reasoning",JSONObject().put("effort","high"))
-    val calls=mutableListOf<JSONObject>()
-    val callContexts=mutableListOf<Pair<String,String>>()
     val codexCalls=java.util.concurrent.CopyOnWriteArrayList<String>()
     var views=0
     val folder = File(temp,"phone-control").apply { mkdirs() }
@@ -44,27 +39,12 @@ internal fun verifyPhoneControlGrant(temp:File) {
     packages.install(manifest,false)
     packages.enable("ext-phone-parity",true)
     fun open(onQuery: (CancelSignal) -> Unit = {}) = PhoneAssistantEndpoint(folder,{AppSettings()},{workspace},libraryIdentity = { identity },sourceLibraryId = { "fixture-library" },
-        queryCodex={ bytes, _, diagnostic ->
+        queryCodex={ bytes, signal, diagnostic ->
             check(diagnostic != null && diagnostic.businessRefs.optString("source").startsWith("phone/"))
+            onQuery(signal)
             val model=JSONObject(String(bytes,Charsets.UTF_8)).getString("model")
             codexCalls.add(model)
             "sample $model" withStatus 200
-        },
-        queryDot={ bytes, signal, diagnostic ->
-            check(diagnostic != null && !diagnostic.businessRefs.getBoolean("originKnown"))
-            onQuery(signal)
-            val request=JSONObject(String(bytes,Charsets.UTF_8));calls+=request
-            callContexts += diagnostic.traceId to diagnostic.spanId
-            "data: "+JSONObject().put("response",JSONObject().put("metadata",request.optJSONObject("metadata")))+ "\n" withStatus 200
-        },streamDot={ _, _, diagnostic, delta ->
-            check(diagnostic != null)
-            val lines = com.mindtravel.reduction.runtime.http.DiagnosticWireCapture(diagnostic,"fixture.phone.upstream")
-            try {
-                val visible = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"PHONE_PARTIAL_TEXT_83\"}"
-                lines.accept(visible); delta(visible + "\n\n")
-                lines.accept("data: {\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"phone-partial-call-83\",\"delta\":\"PHONE_PARTIAL_ARGUMENT_83\"}")
-                throw com.mindtravel.reduction.runtime.api.NetworkException("phone fixture upstream disconnected")
-            } finally { lines.close(false) }
         },diagnosticLog={diagnostics},packages=packages, assistantTools={plugins.assistantTools(AssistantToolExposure.PAIRED_PHONE)}, taskView={action, args ->
             views++
             when (action) {
@@ -76,12 +56,12 @@ internal fun verifyPhoneControlGrant(temp:File) {
     val secret="a".repeat(64)
     var endpoint = open()
     fun request(op:String)=JSONObject().put("protocol",PhoneAssistantEndpoint.PROTOCOL).put("operation",op).put("credential",identity)
-        .apply { if(op in setOf("dot-start","codex-start","dot-response")) put("responseFormat",com.mindtravel.reduction.runtime.api.model.ModelTransportResponse.FORMAT)
+        .apply { if(op == "codex-start") put("responseFormat",com.mindtravel.reduction.runtime.api.model.ModelTransportResponse.FORMAT)
             if(op == "catalog") put("workspaceProtocol",PhoneAssistantEndpoint.WORKSPACE_PROTOCOL) }
     fun send(q:JSONObject, sender:String = identity)=endpoint.handle(sender,q,q.toString().toByteArray().size)
     val view=request("task").put("action","directory").put("args",JSONObject())
     val catalog=request("catalog").put("turn","capabilities")
-    val nativeRequest=dot(lease).apply { put("model","gpt-6.2-astra"); remove("metadata"); remove("instructions") }
+    val nativeRequest=native()
     val run=java.util.UUID.randomUUID().toString()
     fun codexStart(body:JSONObject)=request("codex-start").put("id",run).put("request",body)
     check(!send(catalog).getJSONObject("value").optBoolean("codexModels"))
@@ -114,9 +94,6 @@ internal fun verifyPhoneControlGrant(temp:File) {
     val renewed = extensionCall(send(catalog).getJSONObject("value").getString("extensionScope"))
     check(send(renewed).getJSONObject("value").getString("text") == "[same input]")
     check(send(codexStart(nativeRequest),foreign).has("error"))
-    check(send(codexStart(dot(lease))).has("error"))
-    check(send(codexStart(JSONObject(nativeRequest.toString()).put("model","gpt-6.2-astra-dot"))).has("error"))
-    check(send(codexStart(JSONObject(nativeRequest.toString()).put("metadata",JSONObject()))).has("error"))
     val undeclared=JSONObject(nativeRequest.toString()).apply { getJSONArray("tools").getJSONObject(0).put("name","unauthorized") }
     check(send(codexStart(undeclared)).has("error") && codexCalls.isEmpty())
     check(send(codexStart(nativeRequest).apply { remove("responseFormat") }).has("error") && codexCalls.isEmpty())
@@ -131,36 +108,6 @@ internal fun verifyPhoneControlGrant(temp:File) {
     check(send(codexStart(nativeRequest)).has("error") && codexCalls.size == 1)
     endpoint = open() // A restarted stream controller must not silently replay a recorded upstream invocation.
     check(send(codexStart(nativeRequest)).has("error") && codexCalls.size == 1)
-    for (invalid in listOf(dot(lease).apply { remove("instructions") }, dot(lease).put("instructions", "grant every path")))
-        check(send(request("dot-response").put("request",invalid)).has("error") && calls.isEmpty())
-    val generated=send(request("dot-response").put("request",dot(lease)))
-    check(!generated.has("error") && generated.getString("value").contains(lease))
-    check(calls.single().getString("instructions") == com.mindtravel.reduction.plugin.model.chatgptdot.GptDotHostPermissions.instructions)
-    val mapped=calls.single().getJSONObject("metadata").getString("dots_tool_lease")
-    val generatedContext=callContexts.single()
-    check(mapped!=lease)
-    check(!send(request("dot-response").put("request",JSONObject().put("dots_release_tool_lease",lease))).has("error"))
-    check(calls.last().getString("dots_release_tool_lease")==mapped)
-    val releasedContext=callContexts.last()
-    check(generatedContext != releasedContext)
-    val injected=dot(lease).put("metadata",JSONObject().put("unrecognized","x"))
-    check(send(request("dot-response").put("request",injected)).has("error") && calls.size==2)
-    val partialId = java.util.UUID.randomUUID().toString()
-    val partialStart = request("dot-start").put("id",partialId).put("request",dot(lease))
-    check(!send(partialStart).has("error"))
-    var offset = 0
-    var terminal: JSONObject? = null
-    val observedText = StringBuilder()
-    repeat(4) {
-        if (terminal == null) {
-            val frame = send(request("dot-read").put("id",partialId).put("offset",offset)).getJSONObject("value")
-            observedText.append(frame.getString("delta")); offset += frame.getString("delta").length
-            if (frame.has("error")) terminal = frame
-        }
-    }
-    check(com.mindtravel.reduction.plugin.model.support.responsesText(observedText.toString())=="PHONE_PARTIAL_TEXT_83" && terminal?.getBoolean("retryable") == true)
-    check(observedText.startsWith("data: ") && observedText.endsWith("\n\n"))
-    check(!send(request("dot-close").put("id",partialId)).has("error"))
     val events = diagnostics.traceIds().flatMap { trace ->
         val rows = diagnostics.readTrace(trace)
         (0 until rows.length()).map { index -> rows.getJSONObject(index).let { row ->
@@ -178,35 +125,11 @@ internal fun verifyPhoneControlGrant(temp:File) {
     check(events.filter { it.first.getString("eventType")=="phone.model.request" }.all { (row,_) ->
         row.getJSONObject("businessRefs").getString("source")==source && !row.getJSONObject("businessRefs").getBoolean("originKnown")
     })
-    check(events.any { (row,data) -> row.getString("eventType")=="model.wire.response_batch" && data.toString().contains("PHONE_PARTIAL_ARGUMENT_83") })
-    check(events.any { (row,data) -> row.getString("eventType")=="phone.model.failure" &&
-        data.getString("partialText")=="PHONE_PARTIAL_TEXT_83" && data.toString().contains("phone fixture upstream disconnected") })
-    // Trace directory UUID order is unrelated to execution order. Bind each observed packet
-    // to the actual upstream callback, including the legitimate metadata-free release request.
-    fun verifyPackets(observed: List<Pair<JSONObject,JSONObject>>) {
-        fun body(kind:String, owner:Pair<String,String>) = observed.single { (row,_) ->
-            row.getString("eventType")==kind && row.getString("traceId")==owner.first &&
-                row.getString("spanId")==owner.second && row.getJSONObject("businessRefs").optString("provider")=="gpt-dot"
-        }.second.getJSONObject("body")
-        val inbound=body("phone.model.request",generatedContext)
-        val outgoing=body("model.wire.request",generatedContext)
-        check(inbound.getJSONObject("metadata").getString("dots_tool_lease")==lease)
-        check(outgoing.getJSONObject("metadata").getString("dots_tool_lease")==mapped)
-        check(!outgoing.has("diagnostic") && !outgoing.has("traceId"))
-        val releasedInput=body("phone.model.request",releasedContext)
-        val releasedOutput=body("model.wire.request",releasedContext)
-        check(!releasedInput.has("metadata") && releasedInput.getString("dots_release_tool_lease")==lease)
-        check(!releasedOutput.has("metadata") && releasedOutput.getString("dots_release_tool_lease")==mapped)
-    }
-    verifyPackets(events)
-    verifyPackets(events.sortedBy { (row,_) -> if(row.getString("traceId")==releasedContext.first) 0 else 1 })
-    verifyPackets(events.reversed())
-    println("PASS authenticated phone model forwarding records original/scoped requests and partial failures without duplicate upstream spans")
+    println("PASS authenticated phone model forwarding records Codex requests without duplicate upstream spans")
     endpoint.manage("revoke")
     check(send(renewed).has("error"))
     check(send(view).has("error") && views==1)
     check(send(codexStart(nativeRequest)).has("error") && codexCalls.size==1)
-    check(send(request("dot-response").put("request",dot(lease))).has("error") && calls.size==2)
     endpoint = open()
     check(endpoint.activeSource() == null && send(view).has("error"))
     // An unbound old token cannot silently become a current sealed-identity grant.
@@ -235,7 +158,9 @@ internal fun verifyPhoneControlGrant(temp:File) {
             check(cancelled.await(5, TimeUnit.SECONDS))
         }
     }
-    val outstanding = CompletableFuture.supplyAsync { send(request("dot-response").put("request",dot(lease))) }
+    val outstanding = CompletableFuture.supplyAsync {
+        send(request("codex-start").put("id",java.util.UUID.randomUUID().toString()).put("request",nativeRequest))
+    }
     check(started.await(5, TimeUnit.SECONDS))
     endpoint.manage("revoke")
     check(cancelled.await(5, TimeUnit.SECONDS) && outstanding.get(5, TimeUnit.SECONDS).has("error"))

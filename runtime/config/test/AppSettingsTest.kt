@@ -40,18 +40,18 @@ class AppSettingsTest {
 
     @Test fun eachGptRoleCanChooseItsRouteWithoutLosingDirectSettings() {
         val roles = AppSettings().roleModels
-        val direct = ModelApi("https://api.openai.com/v1", "gpt-6.2-astra-dot", "fixture-key")
+        val direct = ModelApi("https://api.openai.com/v1", "gpt-6.2-astra", "fixture-key")
         val selected = AppSettings(roleModels = RoleModels(
-            roles.assistant.copy(plugin = "dot-sol", apis = roles.assistant.apis + ("chatgpt" to direct)),
+            roles.assistant.copy(plugin = "codex-sol", apis = roles.assistant.apis + ("chatgpt" to direct)),
             roles.orchestrator.copy(plugin = "chatgpt", apis = roles.orchestrator.apis + ("chatgpt" to direct)),
-            roles.worker.copy(plugin = "dot-astra", apis = roles.worker.apis + ("chatgpt" to direct))))
+            roles.worker.copy(plugin = "codex-astra", apis = roles.worker.apis + ("chatgpt" to direct))))
         val restored = AppSettings.fromJson(selected.toJson().toString())
 
         assertEquals(selected.roleModels, restored.roleModels)
-        assertEquals("gpt-6.2-sol-dot", restored.assistantModel)
+        assertEquals("gpt-6.2-sol", restored.assistantModel)
         assertEquals(null, restored.assistantApi)
         assertEquals(direct, restored.orchestratorApi)
-        assertEquals("gpt-6.2-astra-dot", restored.workerModel)
+        assertEquals("gpt-6.2-astra", restored.workerModel)
         assertEquals(null, restored.workerApi)
         assertEquals(direct, restored.roleModels.assistant.copy(plugin = "chatgpt").api())
     }

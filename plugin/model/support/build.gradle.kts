@@ -26,6 +26,5 @@ dependencies {
     // The router and its diagnostics are exercised across every vendor plugin.
     testImplementation(project(":plugin:model:deepseek"))
     testImplementation(project(":plugin:model:chatgpt"))
-    testImplementation(project(":plugin:model:chatgpt-dot"))
 }
 tasks.jar { archiveBaseName.set("model-support") }

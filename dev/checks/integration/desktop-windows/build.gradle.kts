@@ -44,7 +44,6 @@ dependencies {
     testImplementation(project(":plugin:model:support"))
     testImplementation(project(":plugin:model:deepseek"))
     testImplementation(project(":plugin:model:chatgpt"))
-    testImplementation(project(":plugin:model:chatgpt-dot"))
     testImplementation(project(":plugin:standard:ui"))
     testImplementation(project(":plugin:tool:workspace"))
     testImplementation(project(":plugin:tool:search"))

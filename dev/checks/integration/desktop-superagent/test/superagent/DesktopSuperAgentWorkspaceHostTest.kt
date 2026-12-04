@@ -19,12 +19,8 @@ import com.mindtravel.reduction.runtime.api.settings.ModelApi
 import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
 import com.mindtravel.reduction.runtime.api.settings.RoleModels
-import com.mindtravel.reduction.plugin.model.chatgptdot.GptDotModelSession
 import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
-import com.mindtravel.reduction.runtime.model.ModelSessionGateway
-import com.mindtravel.reduction.runtime.model.ToolLifetime
-import com.mindtravel.reduction.runtime.model.modelBinding
 import com.mindtravel.reduction.runtime.model.openModelSession
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
@@ -34,7 +30,6 @@ import com.mindtravel.reduction.runtime.api.materials.AttachmentId
 
 
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals
-import com.mindtravel.reduction.runtime.workspace.WorkspaceSourcePages
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
@@ -56,9 +51,6 @@ import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.ModelFailure
 import com.mindtravel.reduction.runtime.api.model.ModelInput
 import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
-import com.mindtravel.reduction.runtime.api.model.ModelSession
-import com.mindtravel.reduction.runtime.api.model.ModelTransport
-import com.mindtravel.reduction.runtime.api.model.ModelTransportResponse
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
@@ -115,7 +107,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.concurrent.*
-import java.util.concurrent.atomic.AtomicBoolean
 
 /** Real PersonalStore, runtime SQLite, native card/file tools and model request bridge. */
 class DesktopSuperAgentWorkspaceHostTest {
@@ -263,69 +254,6 @@ class DesktopSuperAgentWorkspaceHostTest {
         assertSame(replacement,h.open())
         replacement.command { Unit }.get(5,TimeUnit.SECONDS)
         Unit
-    }
-
-    @Test fun nativeDotTurnRetainsItsWireLeaseUntilReleaseSucceeds() = Fixture().use { h ->
-        val packets = CopyOnWriteArrayList<JSONObject>()
-        val releases = CopyOnWriteArrayList<String>()
-        val releaseAttempted = CountDownLatch(1)
-        val allowRelease = AtomicBoolean()
-        val dot = RoleModelProfile("dot-astra", emptyMap())
-        h.settings = h.settings.copy(roleModels = RoleModels(h.model, dot, h.worker))
-        val transport: ModelTransport = { body, _, _ ->
-            val packet = JSONObject(body.toString(Charsets.UTF_8))
-            if (packet.has("dots_release_tool_lease")) {
-                releases += packet.getString("dots_release_tool_lease")
-                releaseAttempted.countDown()
-                ModelTransportResponse(if (allowRelease.get()) 200 else 503, body = "{}")
-            } else {
-                packets += packet
-                if (packets.size == 1) {
-                    val call = JSONObject().put("type", "function_call").put("name", "read")
-                        .put("call_id", "workspace-read").put("arguments", JSONObject().put("ref", WorkspaceSourcePages.ROOT).toString())
-                    val response = JSONObject().put("output", JSONArray().put(call)).put("metadata", packet.getJSONObject("metadata"))
-                    val event = JSONObject().put("type", "response.completed").put("response", response)
-                    ModelTransportResponse(200, body = "data: $event\n\n")
-                } else ModelTransportResponse(403, body = """{"error":{"message":"Fixture stops after one tool call"}}""")
-            }
-        }
-        h.modelGateway = object : ModelSessionGateway {
-            override fun openModelSession(request: ChatRequest): ModelSession =
-                GptDotModelSession(modelBinding(request), transport, request.pluginOptions,
-                    retainToolLease = request.toolLifetime is ToolLifetime.Run)
-
-            override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) =
-                error("Expected a native model session")
-        }
-        val runtime = h.open()
-        try {
-            runtime.sessions.prompt(runtime.masterId, "dot-lease-test", "Inspect the workspace", DeliveryMode.Queue)
-                .toCompletableFuture().get(5, TimeUnit.SECONDS)
-            assertTrue("NS08: expected a release packet from the native model session", releaseAttempted.await(5, TimeUnit.SECONDS))
-            assertEquals(2, packets.size)
-            val lease = packets[0].getJSONObject("metadata").getString("dots_tool_lease")
-            assertEquals(lease, packets[1].getJSONObject("metadata").getString("dots_tool_lease"))
-            val followUp = packets[1].getJSONArray("input")
-            val toolOutput = (0 until followUp.length()).map(followUp::getJSONObject).single {
-                it.optString("type") == "function_call_output" && it.optString("call_id") == "workspace-read"
-            }
-            assertTrue(JSONObject(toolOutput.getString("output")).getString("ref").startsWith("workspace/source"))
-            val idle = runtime.sessions.whenIdle(runtime.masterId).toCompletableFuture()
-            assertFalse(idle.isDone)
-            assertThrows(ExecutionException::class.java) { runtime.stop().get(5, TimeUnit.SECONDS) }
-            assertFalse("NS10: HTTP 503 cannot confirm idle", idle.isDone)
-            assertThrows(IllegalStateException::class.java) { WorkspaceStateLease.acquire(runtime.config.stateDirectory).close() }
-
-            allowRelease.set(true)
-            runtime.stop().get(5, TimeUnit.SECONDS)
-            idle.get(5, TimeUnit.SECONDS)
-            WorkspaceStateLease.acquire(runtime.config.stateDirectory).use { it.requireHeld() }
-            assertTrue(releases.size >= 2)
-            assertEquals(setOf(lease), releases.toSet())
-            assertEquals("NS11: release retry must not restart inference", 2, packets.size)
-        } finally {
-            allowRelease.set(true)
-        }
     }
 
     @Test fun managerKeepsOldLibrariesAndReusesOnlyTheExactBinding() {

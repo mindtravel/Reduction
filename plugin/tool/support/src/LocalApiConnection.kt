@@ -22,7 +22,6 @@ class LocalApiConnection private constructor(val id: String, val endpoint: Strin
                 uri.port in -1..65535 && uri.port != 0) { "服务地址格式无效" }
         }
         require(id == "mika" || next.isNotEmpty()) { "请输入服务地址" }
-        require(id !in setOf("dot") || action == "keep") { "本机中继无需独立凭据" }
         require(credential.isEmpty() || next == endpoint || action != "keep") { "更换地址时须替换或清除凭据" }
         val secret = when(action) {
             "replace" -> (input.get("credential") as? String)?.trim()?.takeIf { it.isNotEmpty() &&
