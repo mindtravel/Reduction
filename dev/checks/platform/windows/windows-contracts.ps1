@@ -27,7 +27,7 @@ $checkScripts = @{
     INSTALL02 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-installation-contract.ps1'), (Join-Path $repo 'platform/windows/windows-release.ps1'), (Join-Path $repo 'platform/windows/windows-installation.ps1'))
     BUILD01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-package-contract.ps1'))
     LIBRARY01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-library-rollback.ps1'))
-    RELAY01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-relay-lifecycle.ps1'), (Join-Path $PSScriptRoot 'relay-lifecycle.mjs'), (Join-Path $PSScriptRoot 'windows-relay-contract.ps1'), (Join-Path $PSScriptRoot 'windows-relay-backend.py'), (Join-Path $PSScriptRoot 'windows-relay-ssh-peer.py'))
+    RELAY01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-relay-lifecycle.ps1'), (Join-Path $PSScriptRoot 'relay-lifecycle.mjs'), (Join-Path $PSScriptRoot 'windows-relay-contract.ps1'), (Join-Path $PSScriptRoot 'windows-relay-backend.py'), (Join-Path $PSScriptRoot 'windows-relay-ssh-peer.py')) + @(Get-ChildItem -LiteralPath (Join-Path $repo 'platform/windows/public-sync') -Filter '*.ps1' | ForEach-Object FullName) + @(Get-ChildItem -LiteralPath (Join-Path $repo 'platform/relay-supervisor/src') -Filter '*.kt' | ForEach-Object FullName)
     SHELL01 = $commonScripts + @((Join-Path $PSScriptRoot 'pet-tray.ps1'), (Join-Path $PSScriptRoot 'PetTrayCheck.cs'))
     REPLY01 = $commonScripts + @((Join-Path $PSScriptRoot 'PetReplyCheck.cs'))
 }
@@ -102,12 +102,14 @@ function Invoke-RelayCheck {
     # Scheduled relay ownership belongs to the logged-in user. Use unique disposable
     # installation identities and the sealed package's real owner/supervisor scripts.
     $relayPython=Join-Path $bundle 'card-runtime/python/python.exe'
+    $relayJava=Join-Path $bundle 'java/bin/java.exe'
+    $relayLibrary=Join-Path $bundle 'lib'
     $relaySource=Join-Path $bundle 'public-sync'
     $relayEvidence=Join-Path $evidence 'relay-lifecycle'
-    & (Join-Path $PSScriptRoot 'windows-relay-lifecycle.ps1') -Python $relayPython -RelaySource $relaySource -EvidenceDir $relayEvidence
+    & (Join-Path $PSScriptRoot 'windows-relay-lifecycle.ps1') -Python $relayPython -RelaySource $relaySource -RelayJava $relayJava -RelayLibrary $relayLibrary -EvidenceDir $relayEvidence
     & (Join-Path $bundle 'card-runtime/node/node.exe') (Join-Path $PSScriptRoot 'relay-lifecycle.mjs') (Join-Path $relayEvidence 'report.json')
     if($LASTEXITCODE -ne 0){throw 'Relay lifecycle observations did not satisfy the documented state machine.'}
-    & (Join-Path $PSScriptRoot 'windows-relay-contract.ps1') -Python $relayPython -RelaySource $relaySource
+    & (Join-Path $PSScriptRoot 'windows-relay-contract.ps1') -Python $relayPython -RelaySource $relaySource -RelayJava $relayJava -RelayLibrary $relayLibrary
 }
 
 function Invoke-ShellCheck {

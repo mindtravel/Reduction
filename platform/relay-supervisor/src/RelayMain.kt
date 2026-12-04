@@ -15,7 +15,12 @@ fun runMain(args: Array<String>): Int = try {
     when (val operation = parsed.operation) {
         null -> runSupervisor(parsed.installDir)
         "Inspect" -> inspect(parsed.installDir)
-        else -> applyOperation(parsed.installDir, operation, parsed.pauseToken ?: "")
+        else -> applyOperation(
+            parsed.installDir,
+            operation,
+            parsed.pauseToken ?: "",
+            parsed.runtimePath,
+        )
     }
 } catch (error: Exception) {
     System.err.println("relay-supervisor: ${error.message ?: error.javaClass.simpleName}")
@@ -26,12 +31,14 @@ private data class Arguments(
     val installDir: Path,
     val operation: String?,
     val pauseToken: String?,
+    val runtimePath: String?,
 )
 
 private fun parseArguments(args: Array<String>): Arguments {
     var installDir: Path? = null
     var operation: String? = null
     var pauseToken: String? = null
+    var runtimePath: String? = null
     var index = 0
     while (index < args.size) {
         val argument = args[index]
@@ -43,17 +50,26 @@ private fun parseArguments(args: Array<String>): Arguments {
             "--install-dir" -> installDir = Paths.get(value())
             "--operation" -> operation = value()
             "--pause-token" -> pauseToken = value()
+            "--runtime-path" -> runtimePath = value()
             else -> throw IllegalArgumentException("Unknown argument: $argument")
         }
         index++
     }
     val directory = installDir ?: throw IllegalArgumentException("Missing --install-dir")
     if (operation != null &&
-        operation !in setOf("Start", "Stop", "Pause", "Resume", "Remove", "Inspect")
+        operation !in setOf("Start", "Stop", "Pause", "Resume", "Runtime", "Remove", "Inspect")
     ) {
         throw IllegalArgumentException("Unknown operation: $operation")
     }
-    return Arguments(directory.toAbsolutePath().normalize(), operation, pauseToken)
+    if (operation == "Runtime" && runtimePath == null) {
+        throw IllegalArgumentException("Missing --runtime-path")
+    }
+    return Arguments(
+        directory.toAbsolutePath().normalize(),
+        operation,
+        pauseToken,
+        runtimePath?.let { Paths.get(it).toAbsolutePath().normalize().toString() },
+    )
 }
 
 private fun inspect(installDir: Path): Int {
@@ -62,21 +78,35 @@ private fun inspect(installDir: Path): Int {
     return 0
 }
 
-private fun applyOperation(installDir: Path, name: String, pauseToken: String): Int {
+private fun applyOperation(
+    installDir: Path,
+    name: String,
+    pauseToken: String,
+    runtimePath: String?,
+): Int {
     val source = FileIntentSource(installDir)
-    val intent = source.read()
+    val stored = source.read()
+    // A caller may hand a new runtime receipt to any operation, exactly like the old
+    // owner.ps1 did before it wrote the intent. Keeping it in this one writer avoids a
+    // second implementation that could race the supervisor.
+    val intent = if (runtimePath != null && name != "Runtime") {
+        stored.copy(runtime = runtimePath)
+    } else {
+        stored
+    }
     val operation = when (name) {
         "Start" -> Operation.Start
         "Stop" -> Operation.Stop
         "Pause" -> Operation.Pause(pauseToken)
         "Resume" -> Operation.Resume(pauseToken)
+        "Runtime" -> Operation.Runtime(runtimePath ?: "")
         "Remove" -> Operation.Remove
         else -> throw IllegalArgumentException("Unknown operation: $name")
     }
     return when (val result = intent.apply(operation)) {
         is IntentResult.Applied -> {
             source.write(result.intent)
-            if (operation is Operation.Stop) {
+            if (!result.intent.isRunning && operation !is Operation.Runtime) {
                 stopRunningSupervisor(installDir, settingsFor(installDir), SystemRelayClock)
             }
             println(stateJson("applied", result.intent, operation = name))
@@ -84,7 +114,7 @@ private fun applyOperation(installDir: Path, name: String, pauseToken: String): 
         }
 
         is IntentResult.Refused -> {
-            println(stateJson("refused", intent, operation = name, reason = result.reason))
+            println(stateJson("refused", stored, operation = name, reason = result.reason))
             2
         }
     }
@@ -116,6 +146,7 @@ private fun stateJson(
 
 private fun runSupervisor(installDir: Path): Int {
     val source = FileIntentSource(installDir)
+    val childRecords = ChildRecordStore(installDir)
     val initial = source.read()
     val settings: RelaySettings
     val launcher: RelayLauncher
@@ -155,6 +186,7 @@ private fun runSupervisor(installDir: Path): Int {
         listenerProbe,
         sourceAddressLookup,
         FileStopSignal(installDir),
+        childRecords,
     )
     return when (supervisor.run()) {
         SupervisorOutcome.ALREADY_RUNNING, SupervisorOutcome.STOPPED -> 0

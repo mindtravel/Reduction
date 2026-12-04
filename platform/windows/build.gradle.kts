@@ -10,6 +10,7 @@ dependencies {
     implementation(project(":runtime:loading"))
     implementation(project(":runtime:permissions"))
     implementation("org.json:json:20240303")
+    runtimeOnly(project(":platform:relay-supervisor"))
     testImplementation("junit:junit:4.13.2")
 }
 

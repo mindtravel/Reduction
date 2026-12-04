@@ -103,6 +103,22 @@ class RelayIntentTest {
     }
 
     @Test
+    fun `Runtime rewrites only the runtime path`() {
+        val paused = RelayIntent(
+            desired = RelayIntent.Desired.Running,
+            pause = token,
+            completedPause = otherToken,
+            runtime = "C:\\old\\installation.json",
+        )
+        val result = paused.apply(Operation.Runtime("C:\\new\\installation.json"))
+        val intent = (result as IntentResult.Applied).intent
+        assertEquals("C:\\new\\installation.json", intent.runtime)
+        assertEquals(paused.desired, intent.desired)
+        assertEquals(paused.pause, intent.pause)
+        assertEquals(paused.completedPause, intent.completedPause)
+    }
+
+    @Test
     fun `refusals leave the serialised intent byte-identical`() {
         val paused = RelayIntent(desired = RelayIntent.Desired.Running, pause = token)
         val completed = RelayIntent(

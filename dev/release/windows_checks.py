@@ -71,7 +71,9 @@ CHECKS = (
         _CHECKDIR + "/relay-lifecycle.mjs",
         _CHECKDIR + "/windows-relay-contract.ps1",
         _CHECKDIR + "/windows-relay-backend.py",
-        _CHECKDIR + "/windows-relay-ssh-peer.py")),
+        _CHECKDIR + "/windows-relay-ssh-peer.py",
+        "platform/windows/public-sync/*.ps1",
+        "platform/relay-supervisor/src/*.kt")),
     Check("SHELL01", "Interactive", _COMMON + (
         _CHECKDIR + "/pet-tray.ps1",
         _CHECKDIR + "/PetTrayCheck.cs")),
@@ -94,11 +96,23 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
+def _script_files(source, scripts):
+    """Resolve literal paths and glob patterns, keeping each file once."""
+    files = {}
+    for entry in scripts:
+        matches = sorted(Path(source).glob(entry))
+        if not matches:
+            matches = [Path(source) / entry]
+        for path in matches:
+            files.setdefault(str(path), path)
+    return list(files.values())
+
+
 def scripts_sha256(source, scripts):
     """Hash the bytes of every executed script, sorted by name."""
     digest = hashlib.sha256()
-    for name in sorted(scripts, key=lambda item: Path(item).name):
-        digest.update((Path(source) / name).read_bytes())
+    for path in sorted(_script_files(source, scripts), key=lambda item: item.name):
+        digest.update(path.read_bytes())
     return digest.hexdigest()
 
 
