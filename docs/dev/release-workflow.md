@@ -129,6 +129,30 @@ trial 的 `versionCode` 在所有公开通道中保持唯一：为 trial 分配�
 
 发布在已有且匹配封存时复用封存件，不再构建；主动再次调用已经完成的发布阶段会重新公网核验，所以无复核需求时直接进入下一阶段。
 
+## 清理发布状态
+
+内部候选、失败构建和旧日志会一直留在 `~/.local/state/reduction/channels`。先运行不删除的预演，确认它列出的路径和字节数：
+
+```bash
+bash dev/release/release.sh prune
+```
+
+确认后再显式加 `--apply`：
+
+```bash
+bash dev/release/release.sh prune --apply
+```
+
+预演和实际删除共用同一份计划。永久保留：任何渠道、任何版本 `seal.json` 命名的候选；`internal/latest.json` 命名的候选；带 `verified.json` 的已发布版本目录；锁文件；按 `candidate.json` 修改时间最新的 3 个内部候选；24 小时内出现的路径；`superseded/`。删除旧候选时，同候选的 `build-runs/`、`frontend-evidence/` 一起删除。只有候选未被 live `.frozen-*/stage.json` 命名时，才删除对应的 `.resume-*`；渠道 `failures/` 和 `internal-validation-*.log` 只删除超过 14 天的部分。
+
+正在发布时入口直接拒绝：它会对 `internal/.build.lock` 和各渠道锁做同样的非阻塞 flock，任意一把锁被持有就列出锁名并退出，不删除任何路径。所有计划路径先解析再检查，符号链接或解析到状态目录之外的路径一律拒绝。删除沿用仓库现有做法：先改名为 `.retired-prune-*`，fsync 父目录，再移除。不要在有发布运行时执行 `--apply`，也不要在真实状态目录上试验删除。
+
+隔离回归使用临时状态树，覆盖封存、最新、已发布、最新三个、24 小时、失败日志、live/stale resume、被持有锁和符号链接：
+
+```bash
+cd dev/release && python3 -m unittest test_state_retention
+```
+
 ## 给执行 Agent 的约定
 
 读取本页，按固定入口运行已经授权的阶段。保存原命令的进程句柄、退出码和日志位置；长时间构建继续跟踪原执行，不靠反复发起新命令判断进度。按候选身份归属检查结果，不把其它工作树或其它包的通过结果混入本次汇报。
