@@ -7,6 +7,35 @@ STATE="${HOME}/.local/state/reduction/channels"
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'release: %s\n' "$*" >&2; exit 1; }
+release_lock_path() {
+    local path
+    path="$(git -C "$ROOT" rev-parse --git-path reduction-release.lock 2>/dev/null || true)"
+    if [ -z "$path" ]; then
+        printf '%s\n' "$ROOT/.git/reduction-release.lock"
+    elif [[ "$path" = /* ]]; then
+        printf '%s\n' "$path"
+    else
+        printf '%s\n' "$ROOT/$path"
+    fi
+}
+release_lock_dir() {
+    local dir
+    dir="$(dirname "$(release_lock_path)")"
+    mkdir -p "$dir" || die "cannot create release lock directory: $dir"
+}
+acquire_release_lock() {
+    local path
+    release_lock_dir
+    path="$(release_lock_path)"
+    exec 9>"$path"
+    flock -n 9 || die "a release is running; do not modify the tree"
+}
+require_release_lock_free() {
+    local path
+    release_lock_dir
+    path="$(release_lock_path)"
+    flock -n "$path" -c true 2>/dev/null || die "a release is running; do not modify the tree"
+}
 env_require() {
     local exported
     local -a require=()
@@ -276,7 +305,10 @@ PY
 
 cmd=${1:-status}
 case "$cmd" in
-    background) shift; [ "$#" -gt 0 ] || die "expected a background phase"; background "$@" ;;
+    internal|prepare|promote|verify|install|release) acquire_release_lock ;;
+esac
+case "$cmd" in
+    background) shift; [ "$#" -gt 0 ] || die "expected a background phase"; require_release_lock_free; background "$@" ;;
     doctor)
         [ "$#" -le 2 ] || die "usage: release.sh doctor [CHANNEL]"
         env_require REDUCTION_WINDOWS_JAVA_HOME REDUCTION_POWERSHELL

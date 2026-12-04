@@ -373,12 +373,16 @@ def build_internal(repo: Path, state: Path, timing=None):
             publish.mkdir(mode=0o700)
             snapshot = work/"source"
             archive = publish/"source.tar"
+            source_identity = {}
             with (timing.phase("source.archive", parent="internal") if timing else nullcontext()):
                 if recovering:
                     shutil.copyfile(checkpoint / "source.tar", archive)
                     source_hash = stage["sourceTarSha256"]
+                    source_identity = {key: stage.get(key) for key in ("head", "dirty")}
                 else:
+                    source_identity = source_archive.worktree_identity(repo)
                     source_archive.write_source_archive(repo, archive, inputs)
+                    source_archive.require_worktree_identity(repo, source_identity)
                     source_hash = sha(archive)
                     staged = work / "checkpoint"
                     staged.mkdir(mode=0o700)
@@ -387,7 +391,8 @@ def build_internal(repo: Path, state: Path, timing=None):
                         os.fsync(frozen.fileno())
                     atomic_json(staged / "inputs.json", inputs)
                     stage = {"candidate":candidate, "sourceTarSha256":source_hash, "checkout":str(repo),
-                             "branch":branch, "firstWorkerPid":os.getpid(), "attempt":0}
+                             "branch":branch, "firstWorkerPid":os.getpid(), "attempt":0,
+                             "head":source_identity["head"], "dirty":source_identity["dirty"]}
                 trusted_branch(repo)
                 runs = internal / "build-runs" / candidate
                 runs.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -484,6 +489,10 @@ def build_internal(repo: Path, state: Path, timing=None):
                       "sourceTarSha256":sha(publish/"source.tar"),"branch":branch,"desktopJarSha256":jar_hash,
                       "android":{"name":f"Reduction-internal-{version}-{code}.apk","sha256":sha(apk)},
                       "windows":{"name":windows.name,"sha256":sha(windows)}}
+            if source_identity.get("head") is not None:
+                result["head"] = source_identity["head"]
+            if source_identity.get("dirty") is not None:
+                result["dirty"] = source_identity["dirty"]
             shutil.move(apk, publish/result["android"]["name"])
             shutil.move(windows, publish/result["windows"]["name"])
             shutil.move(proof, publish/"windows-receipt.json")

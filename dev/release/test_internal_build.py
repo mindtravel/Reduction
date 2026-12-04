@@ -13,6 +13,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 import internal_build as builder
+import source_archive
 from source_archive import inventory, unpack_source, write_ci_inputs, write_source_archive
 
 
@@ -377,6 +378,44 @@ class InternalBuildTest(unittest.TestCase):
         with self.assertRaises((OSError, ValueError)):
             inventory(self.repo)
 
+    def test_worktree_identity_records_head_and_the_dirty_digest(self):
+        head = self.git("rev-parse", "HEAD").stdout.decode().strip()
+        clean = source_archive.worktree_identity(self.repo)
+        self.assertEqual(clean["head"], head)
+        self.write("shared/application/src/main/A.kt", "dirty\r\n")
+        dirty = source_archive.worktree_identity(self.repo)
+        self.assertEqual(dirty["head"], head)
+        self.assertNotEqual(clean["dirty"], dirty["dirty"])
+
+    def test_snapshot_rejects_a_commit_landing_during_capture(self):
+        records = inventory(self.repo)
+        real_inventory = source_archive.inventory
+
+        def inventory_then_commit(repo):
+            value = real_inventory(repo)
+            self.git("-c", "user.name=fixture", "-c", "user.email=fixture@localhost",
+                     "-c", "commit.gpgSign=false", "commit", "--allow-empty", "-m", "raced")
+            return value
+
+        with patch("source_archive.inventory", side_effect=inventory_then_commit):
+            with self.assertRaisesRegex(ValueError, "changed during capture"):
+                write_source_archive(self.repo, self.root/"raced.tar", records)
+        self.assertFalse((self.root/"raced.tar").exists())
+
+    def test_snapshot_rejects_a_dirty_change_and_names_the_file(self):
+        records = inventory(self.repo)
+        real_inventory = source_archive.inventory
+
+        def inventory_then_edit(repo):
+            value = real_inventory(repo)
+            self.write("shared/application/src/main/A.kt", "raced\r\n")
+            return value
+
+        with patch("source_archive.inventory", side_effect=inventory_then_edit):
+            with self.assertRaisesRegex(ValueError, r"changed during capture.*A\.kt"):
+                write_source_archive(self.repo, self.root/"raced-dirty.tar", records)
+        self.assertFalse((self.root/"raced-dirty.tar").exists())
+
     def test_only_configured_local_branch_builds(self):
         self.git("checkout", "-b", "other")
         with self.assertRaisesRegex(ValueError, "trusted local"):
@@ -532,6 +571,8 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
              patch("windows_candidate.build_windows", side_effect=self.fake_windows) as windows:
             first = builder.build_internal(self.repo, self.state)
             self.assertEqual(3, first["verificationSchema"])
+            self.assertEqual(first["head"], self.git("rev-parse", "HEAD").stdout.decode().strip())
+            self.assertRegex(first["dirty"], r"^[0-9a-f]{64}$")
             current = self.state/"internal/latest.json"
             sealed = self.state/"internal"/first['candidate']
             self.assertEqual(first, json.loads((sealed/"candidate.json").read_text()))

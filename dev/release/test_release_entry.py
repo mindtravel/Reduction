@@ -1,4 +1,5 @@
 """Release entry contracts; every channel, HTTP response and state file is a fixture."""
+import fcntl
 import hashlib
 import json
 import os
@@ -200,6 +201,25 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
             result = self.run_entry(action)
             self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.observed(), [["channels", "internal"], ["channels", "status"]])
+
+    def test_release_actions_refuse_while_the_tree_is_frozen(self):
+        lock = self.root / ".git/reduction-release.lock"
+        lock.parent.mkdir()
+        with lock.open("w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            for args in (("internal",),
+                         ("prepare", "beta", self.version, "--candidate", self.candidate),
+                         ("promote", "beta", self.version, "--candidate", self.candidate),
+                         ("verify", "beta", self.version),
+                         ("install", "beta", self.version),
+                         ("background", "internal")):
+                with self.subTest(args=args):
+                    result = self.run_entry(*args)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("a release is running; do not modify the tree", result.stderr)
+            self.assertEqual(self.observed(), [])
+        result = self.run_entry("status")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_doctor_creates_missing_lock_directory(self):
         (self.root / "dist").rmdir()
