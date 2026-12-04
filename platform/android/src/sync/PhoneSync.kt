@@ -47,7 +47,7 @@ class PhoneSync(
     )
 
     @Volatile private var libraryStatus = LibraryStatus(0, LibraryState.WAITING)
-    private var staff: Job? = null
+    private var worker: Job? = null
     private val changes = Channel<Unit>(Channel.CONFLATED)
     private val merging = ThreadLocal<Boolean>()
     private val exchangeLock = ReentrantLock()
@@ -93,8 +93,8 @@ class PhoneSync(
     }
 
     @Synchronized fun start() {
-        if (staff?.isActive == true) return
-        staff = scope.launch(Dispatchers.IO) {
+        if (worker?.isActive == true) return
+        worker = scope.launch(Dispatchers.IO) {
             var lastReconnect: Long? = null
             while (isActive) {
                 val wait = try {

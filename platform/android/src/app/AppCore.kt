@@ -440,7 +440,7 @@ class AppCore private constructor(context: Context) {
 
     private val mediaButtons = MediaButtons(context) { voice.onHeadsetGesture() }
 
-    /** A staff's result reaches the conversation by itself, in a quiet moment. */
+    /** A worker's result reaches the conversation by itself, in a quiet moment. */
     // ── features: pc ────────────────────────────────────────────────────────
     val pc = PcController(
         settingsRepository = settingsRepository,

@@ -82,7 +82,7 @@ class HeadsetMicController internal constructor(
         }
     }
 
-    /** Called on the recording staff when opening a cold route. A held, ready route returns immediately. */
+    /** Called on the recording worker when opening a cold route. A held, ready route returns immediately. */
     fun awaitReady(user: User): Boolean {
         if (ready(user)) return true
         val start = System.nanoTime()

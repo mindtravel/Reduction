@@ -164,7 +164,7 @@ data class SearchStorageLease(
  *   changes the record revision, so an old handle fails its version check before any HTTP call.
  * - Changing an endpoint URL changes its revision; the old credential stays pinned to the old
  *   revision and is incompatible until the user explicitly re-authorises it.
- * - No voice, Orchestrator or Staff model key is read or migrated here.
+ * - No voice, Orchestrator or Worker model key is read or migrated here.
  */
 class SearchSettings(
     private val storage: ProtectedSearchStorage,

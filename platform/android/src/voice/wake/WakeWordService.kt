@@ -105,7 +105,7 @@ class WakeWordService : Service() {
     private var detector: WakeWordDetector? = null
 
     private val main = Handler(Looper.getMainLooper())
-    private val routeStaff = Executors.newSingleThreadExecutor()
+    private val routeWorker = Executors.newSingleThreadExecutor()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val route by lazy { WakeMicrophone(AppCore.get(this).headsetMic, scope, ::switchCapture) }
     private var unwatch: (() -> Unit)? = null
@@ -123,7 +123,7 @@ class WakeWordService : Service() {
         changingRoute = true
         val generation = ++routeGeneration
         detector?.stop()
-        routeStaff.execute {
+        routeWorker.execute {
             WarmHeadsetInput.close()
             if (!destroyed && input == WakeMicrophone.Input.HEADSET) WarmHeadsetInput.open(applicationContext, AppCore.get(this).audioSessions)
             main.post {
@@ -298,8 +298,8 @@ class WakeWordService : Service() {
         scope.cancel()
         route.close()
         detector?.release()
-        routeStaff.execute { WarmHeadsetInput.close() }
-        routeStaff.shutdown()
+        routeWorker.execute { WarmHeadsetInput.close() }
+        routeWorker.shutdown()
         detector = null
         isRunning = false
         deaf = false
