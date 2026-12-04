@@ -14,6 +14,7 @@ dependencies {
     api(project(":runtime:platform"))
     implementation(project(":runtime:api"))
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
 
 kotlin {
