@@ -272,6 +272,36 @@
       "plugin": "deepseek",
       "known": true,
       "pairedCandidate": false,
+      "model": "other",
+      "canServePaired": true,
+      "version": 1,
+      "localReady": true
+    },
+    "expected": {
+      "route": "local",
+      "known": true,
+      "model": "other",
+      "localReady": true
+    },
+    "api": {
+      "baseUrl": "http://local.fixture/v1",
+      "model": "other",
+      "key": "fixture-key"
+    },
+    "paired": {"roles": {"orchestrator": {
+      "profile": "deepseek",
+      "model": "paired-fixture"
+    }}}
+  },
+  {
+    "role": "assistant",
+    "plugin": "deepseek",
+    "response": {
+      "reason": "",
+      "route": "local",
+      "plugin": "deepseek",
+      "known": true,
+      "pairedCandidate": false,
       "model": "deepseek-flash",
       "canServePaired": true,
       "version": 1,

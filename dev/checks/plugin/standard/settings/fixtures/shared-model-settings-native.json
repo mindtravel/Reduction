@@ -15,12 +15,7 @@
               "model": "deepseek-chat",
               "key": "synthetic-phone-choice-key"
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "id": "1b5bacb4cc7975d41d0eb5664adaf88dc1ddaae526dd3856b194225ac129aa72"
         }
@@ -32,12 +27,7 @@
             "model": "deepseek-chat",
             "key": "synthetic-desktop-choice-key"
           },
-          "plugin": "deepseek",
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         },
         "id": null
       },
@@ -77,12 +67,7 @@
             "model": "deepseek-chat",
             "key": "synthetic-phone-choice-key"
           },
-          "plugin": "deepseek",
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         },
         "assistant": {
           "deepseek": {
@@ -90,12 +75,7 @@
             "model": "deepseek-flash",
             "key": ""
           },
-          "plugin": "deepseek",
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         },
         "worker": {
           "deepseek": {
@@ -103,12 +83,7 @@
             "model": "deepseek-flash",
             "key": ""
           },
-          "plugin": "deepseek",
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         }
       },
       "settingsContext": {
@@ -236,12 +211,7 @@
             "model": "deepseek-chat",
             "key": "synthetic-desktop-choice-key"
           },
-          "plugin": "deepseek",
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         },
         "assistant": {
           "deepseek": {
@@ -249,12 +219,7 @@
             "model": "deepseek-flash",
             "key": ""
           },
-          "plugin": "deepseek",
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         },
         "worker": {
           "deepseek": {
@@ -262,12 +227,7 @@
             "model": "deepseek-flash",
             "key": ""
           },
-          "plugin": "deepseek",
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         }
       },
       "settingsContext": {
@@ -355,12 +315,7 @@
               "model": "deepseek-chat",
               "key": "synthetic-phone-choice-key"
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "assistant": {
             "deepseek": {
@@ -368,12 +323,7 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "worker": {
             "deepseek": {
@@ -381,12 +331,7 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           }
         },
         "webSearchEnabled": true,
@@ -419,12 +364,7 @@
               "model": "deepseek-chat",
               "key": "synthetic-phone-choice-key"
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "assistant": {
             "deepseek": {
@@ -432,12 +372,7 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "worker": {
             "deepseek": {
@@ -445,12 +380,7 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           }
         },
         "settingsContext": {
@@ -550,12 +480,7 @@
               "model": "deepseek-chat",
               "key": "synthetic-phone-choice-key"
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "assistant": {
             "deepseek": {
@@ -563,12 +488,7 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "worker": {
             "deepseek": {
@@ -576,12 +496,7 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           }
         },
         "settingsContext": {
@@ -670,12 +585,7 @@
               "model": "deepseek-chat",
               "key": "synthetic-phone-choice-key"
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "assistant": {
             "deepseek": {
@@ -683,12 +593,7 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "worker": {
             "deepseek": {
@@ -696,12 +601,7 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           }
         },
         "settingsContext": {
@@ -790,12 +690,7 @@
               "model": "deepseek-chat",
               "key": "synthetic-unsaved-draft-key"
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "assistant": {
             "deepseek": {
@@ -803,12 +698,7 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "worker": {
             "deepseek": {
@@ -816,12 +706,7 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           }
         },
         "webSearchEnabled": true,
@@ -854,12 +739,7 @@
               "model": "deepseek-chat",
               "key": "synthetic-desktop-choice-key"
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "assistant": {
             "deepseek": {
@@ -867,12 +747,7 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "worker": {
             "deepseek": {
@@ -880,12 +755,7 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           }
         },
         "settingsContext": {
@@ -980,12 +850,7 @@
               "model": "deepseek-chat",
               "key": "synthetic-phone-choice-key"
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "id": "084d6daf985cebcaa9dbc0228d347d2aa78147e685580e6adbc9827bb5126b86"
         }
@@ -997,12 +862,7 @@
             "model": "deepseek-chat",
             "key": "synthetic-desktop-choice-key"
           },
-          "plugin": "deepseek",
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         },
         "id": null
       },
@@ -1042,12 +902,7 @@
             "model": "deepseek-chat",
             "key": "synthetic-desktop-choice-key"
           },
-          "plugin": "deepseek",
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         },
         "assistant": {
           "deepseek": {
@@ -1055,12 +910,7 @@
             "model": "deepseek-flash",
             "key": ""
           },
-          "plugin": "deepseek",
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         },
         "worker": {
           "deepseek": {
@@ -1068,12 +918,7 @@
             "model": "deepseek-flash",
             "key": ""
           },
-          "plugin": "deepseek",
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         }
       },
       "settingsContext": {
@@ -1201,12 +1046,7 @@
             "model": "deepseek-chat",
             "key": "synthetic-desktop-choice-key"
           },
-          "plugin": "deepseek",
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         },
         "assistant": {
           "deepseek": {
@@ -1214,12 +1054,7 @@
             "model": "deepseek-flash",
             "key": ""
           },
-          "plugin": "deepseek",
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         },
         "worker": {
           "deepseek": {
@@ -1227,12 +1062,7 @@
             "model": "deepseek-flash",
             "key": ""
           },
-          "plugin": "deepseek",
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         }
       },
       "settingsContext": {
@@ -1320,12 +1150,7 @@
               "model": "deepseek-chat",
               "key": "synthetic-desktop-choice-key"
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "assistant": {
             "deepseek": {
@@ -1333,12 +1158,7 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "worker": {
             "deepseek": {
@@ -1346,12 +1166,7 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           }
         },
         "webSearchEnabled": true,
@@ -1384,12 +1199,7 @@
               "model": "deepseek-chat",
               "key": "synthetic-desktop-choice-key"
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "assistant": {
             "deepseek": {
@@ -1397,12 +1207,7 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "worker": {
             "deepseek": {
@@ -1410,12 +1215,7 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           }
         },
         "settingsContext": {
@@ -1515,12 +1315,7 @@
               "model": "deepseek-chat",
               "key": "synthetic-desktop-choice-key"
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "assistant": {
             "deepseek": {
@@ -1528,12 +1323,7 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "worker": {
             "deepseek": {
@@ -1541,12 +1331,7 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           }
         },
         "settingsContext": {
@@ -1635,12 +1420,7 @@
               "model": "deepseek-chat",
               "key": "synthetic-desktop-choice-key"
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "assistant": {
             "deepseek": {
@@ -1648,12 +1428,7 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "worker": {
             "deepseek": {
@@ -1661,12 +1436,7 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           }
         },
         "settingsContext": {
@@ -1755,12 +1525,7 @@
               "model": "deepseek-chat",
               "key": "synthetic-unsaved-draft-key"
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "assistant": {
             "deepseek": {
@@ -1768,12 +1533,7 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "worker": {
             "deepseek": {
@@ -1781,12 +1541,7 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           }
         },
         "webSearchEnabled": true,
@@ -1819,12 +1574,7 @@
               "model": "deepseek-chat",
               "key": "synthetic-desktop-choice-key"
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "assistant": {
             "deepseek": {
@@ -1832,12 +1582,7 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "worker": {
             "deepseek": {
@@ -1845,12 +1590,7 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           }
         },
         "settingsContext": {

@@ -30,9 +30,9 @@ try {
   for (const role of ['assistant','orchestrator']) {
     const model = role + '-fixture';
     const draft = settings.roleModels[role];
-    draft.plugin = 'dsh';
-    draft.dsh = {baseUrl:'',key:'',model};
-    pairedFacts.roles[role] = {profile:'dsh',model};
+    draft.plugin = 'deepseek';
+    draft.deepseek = {baseUrl:'',key:'',model};
+    pairedFacts.roles[role] = {profile:'deepseek',model};
   }
   await page.evaluateOnNewDocument(cfg => {
     window.probes = 0;

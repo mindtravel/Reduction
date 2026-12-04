@@ -14,7 +14,7 @@ export function developmentManagementSnapshot(){
    history:{revisions:[{revision:1,changed:['communication'],savedAt:'2026-12-01T00:00:00Z',source:'panel'},{revision:0,changed:[],source:'defaults'}],next_offset:null},
    status:{revision:1,notificationPending:false,sessions:[{sessionId:'orchestrator-fixture',role:'orchestrator',revision:0,running:false}]},defaultChanged:[],
    builtIn:{sections:['communication','scope','delivery'],defaults:config,parts:[{key:'runtime/shared',text:'保留真实证据。',base:'base-shared',roles:['orchestrator','worker'],placeholders:[]},
-    {key:'runtime/environment',text:'环境：{variables}',base:'base-environment',roles:['orchestrator','worker'],placeholders:['{variables}']}],skillName:'^[a-z][a-z0-9-]*$',skillPrefix:'dsh-superagent-',builtin:['github','feishu']}}
+    {key:'runtime/environment',text:'环境：{variables}',base:'base-environment',roles:['orchestrator','worker'],placeholders:['{variables}']}],skillName:'^[a-z][a-z0-9-]*$',skillPrefix:'fixture-superagent-',builtin:['github','feishu']}}
  };
 }
 
