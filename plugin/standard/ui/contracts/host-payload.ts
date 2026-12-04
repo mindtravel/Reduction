@@ -4,6 +4,7 @@ type Decoder<T> = (value: unknown, path: string) => T;
 type Fields = Readonly<Record<string, Decoder<unknown>>>;
 type Decoded<F extends Fields> = { [K in keyof F]: ReturnType<F[K]> };
 
+/** @returns {never} */
 function invalid(path: string, expected: string): never { throw new TypeError(path + ' requires ' + expected); }
 function object(value: unknown, path: string): Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) invalid(path, 'an object');
