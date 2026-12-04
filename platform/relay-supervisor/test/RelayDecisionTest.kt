@@ -39,7 +39,7 @@ class RelayDecisionTest {
     fun `RL03 tunnel exited starts only after the configured backoff`() {
         val running = RelayIntent(desired = RelayIntent.Desired.Running)
         val observed = Observed(
-            ChildObservation.Running(1_000),
+            ChildObservation.Ready(1_000),
             ChildObservation.Exited(5_000),
         )
 
@@ -89,6 +89,68 @@ class RelayDecisionTest {
             ),
             actions,
         )
+    }
+
+    @Test
+    fun `listener alive but not listening does not start the tunnel`() {
+        val running = RelayIntent(desired = RelayIntent.Desired.Running)
+        val actions = decide(
+            running,
+            Observed(ChildObservation.Running(1_000), ChildObservation.Absent),
+            5_000,
+            settings,
+        )
+        assertFalse(actions.any { it is Action.StartTunnel })
+        assertEquals(listOf(Action.WaitUntil(6_000)), actions)
+    }
+
+    @Test
+    fun `listener becoming ready on a later tick starts the tunnel then`() {
+        val running = RelayIntent(desired = RelayIntent.Desired.Running)
+        val before = decide(
+            running,
+            Observed(ChildObservation.Running(1_000), ChildObservation.Absent),
+            5_000,
+            settings,
+        )
+        assertFalse(before.any { it is Action.StartTunnel })
+
+        val ready = decide(
+            running,
+            Observed(ChildObservation.Ready(1_000), ChildObservation.Absent),
+            6_000,
+            settings,
+        )
+        assertTrue(ready.contains(Action.StartTunnel))
+    }
+
+    @Test
+    fun `no source address means wait and never start the tunnel`() {
+        val running = RelayIntent(desired = RelayIntent.Desired.Running)
+        val missing = decide(
+            running,
+            Observed(ChildObservation.Ready(1_000), ChildObservation.Absent, sourceAddress = null),
+            5_000,
+            settings,
+        )
+        assertEquals(listOf(Action.WaitUntil(6_000)), missing)
+        assertFalse(missing.any { it is Action.StartTunnel })
+    }
+
+    @Test
+    fun `a returning source address starts the tunnel again`() {
+        val running = RelayIntent(desired = RelayIntent.Desired.Running)
+        val restored = decide(
+            running,
+            Observed(
+                ChildObservation.Ready(1_000),
+                ChildObservation.Absent,
+                sourceAddress = "192.0.2.10",
+            ),
+            6_000,
+            settings,
+        )
+        assertTrue(restored.contains(Action.StartTunnel))
     }
 
     @Test

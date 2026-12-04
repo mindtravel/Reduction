@@ -90,8 +90,8 @@ class RealProcessSupervisorTest {
         val listenerHandles = CopyOnWriteArrayList<ChildHandle>()
         val tunnelHandles = CopyOnWriteArrayList<ChildHandle>()
 
-        override fun start(child: Child): ChildHandle {
-            val handle = delegate.start(child)
+        override fun start(child: Child, sourceAddress: String?): ChildHandle {
+            val handle = delegate.start(child, sourceAddress)
             when (child) {
                 Child.Listener -> listenerHandles += handle
                 Child.Tunnel -> tunnelHandles += handle

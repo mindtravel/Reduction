@@ -5,15 +5,36 @@ import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 /** Starts the real listener and tunnel processes with [ProcessBuilder]. */
-class ProcessRelayLauncher(
-    private val listenerCommand: List<String>,
-    private val tunnelCommand: List<String>,
-    private val transportErrorFile: Path? = null,
+class ProcessRelayLauncher private constructor(
+    private val listenerCommand: () -> List<String>,
+    private val tunnelCommand: (String?) -> List<String>,
+    private val transportErrorFile: Path?,
 ) : RelayLauncher {
-    override fun start(child: Child): ChildHandle {
+    constructor(
+        commands: RelayCommandBuilder,
+        runtimePath: String,
+        transportErrorFile: Path? = null,
+    ) : this(
+        { commands.listenerCommand(runtimePath) },
+        { source -> commands.tunnelCommand(source ?: throw IllegalStateException("Relay network interface has no IPv4 source address.")) },
+        transportErrorFile,
+    )
+
+    /** Static-command form used by process-level tests that do not need the real builder. */
+    constructor(
+        listenerCommand: List<String>,
+        tunnelCommand: List<String>,
+        transportErrorFile: Path? = null,
+    ) : this(
+        { listenerCommand },
+        { _ -> tunnelCommand },
+        transportErrorFile,
+    )
+
+    override fun start(child: Child, sourceAddress: String?): ChildHandle {
         val command = when (child) {
-            Child.Listener -> listenerCommand
-            Child.Tunnel -> tunnelCommand
+            Child.Listener -> listenerCommand()
+            Child.Tunnel -> tunnelCommand(sourceAddress)
         }
         val builder = ProcessBuilder(command)
         builder.redirectOutput(ProcessBuilder.Redirect.DISCARD)
@@ -42,5 +63,8 @@ class ProcessRelayLauncher(
             Thread.currentThread().interrupt()
             false
         }
+
+        override fun descendants(): List<ProcessHandle> =
+            process.toHandle().descendants().toList()
     }
 }

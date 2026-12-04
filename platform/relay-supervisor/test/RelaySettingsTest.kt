@@ -12,6 +12,8 @@ class RelaySettingsTest {
         assertEquals(1_000L, settings.pollMillis)
         assertEquals(1_000L, settings.restartBackoffMillis)
         assertEquals(75_000L, settings.stopTimeoutMillis)
+        assertEquals(68_000L, settings.drainTimeoutMillis)
+        assertEquals(100L, settings.signalPollMillis)
     }
 
     @Test
@@ -28,11 +30,15 @@ class RelaySettingsTest {
                 .put("KnownHostsFile", "known_hosts")
                 .put("pollMillis", 5)
                 .put("restartBackoffMillis", 7)
-                .put("stopTimeoutMillis", 9),
+                .put("stopTimeoutMillis", 9)
+                .put("drainTimeoutMillis", 11)
+                .put("signalPollMillis", 13),
         )
         assertEquals(5L, settings.pollMillis)
         assertEquals(7L, settings.restartBackoffMillis)
         assertEquals(9L, settings.stopTimeoutMillis)
+        assertEquals(11L, settings.drainTimeoutMillis)
+        assertEquals(13L, settings.signalPollMillis)
     }
 
     @Test

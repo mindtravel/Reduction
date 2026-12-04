@@ -1,16 +1,10 @@
 package com.mindtravel.reduction.platform.relaysupervisor
 
 import org.json.JSONObject
-import java.net.Inet4Address
-import java.net.InetAddress
-import java.net.NetworkInterface
-import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import kotlin.system.exitProcess
-
-private const val REMOTE_FORWARD_PORT = 18_782
 
 fun main(args: Array<String>) {
     exitProcess(runMain(args))
@@ -82,6 +76,9 @@ private fun applyOperation(installDir: Path, name: String, pauseToken: String): 
     return when (val result = intent.apply(operation)) {
         is IntentResult.Applied -> {
             source.write(result.intent)
+            if (operation is Operation.Stop) {
+                stopRunningSupervisor(installDir, settingsFor(installDir), SystemRelayClock)
+            }
             println(stateJson("applied", result.intent, operation = name))
             0
         }
@@ -91,6 +88,11 @@ private fun applyOperation(installDir: Path, name: String, pauseToken: String): 
             2
         }
     }
+}
+
+private fun settingsFor(installDir: Path): RelaySettings {
+    val file = installDir.resolve("public-sync.json")
+    return if (Files.exists(file)) RelaySettings.fromFile(file) else RelaySettings()
 }
 
 private fun stateJson(
@@ -117,104 +119,45 @@ private fun runSupervisor(installDir: Path): Int {
     val initial = source.read()
     val settings: RelaySettings
     val launcher: RelayLauncher
+    var localPort = 0
+    var listenerProbe: ListenerProbe = ListenerProbe { _, _ -> false }
+    var sourceAddressLookup: SourceAddressLookup = SourceAddressLookup { null }
     if (initial.isRunning) {
-        val configFile = installDir.resolve("public-sync.json")
-        val config = RelayServiceConfig.fromFile(configFile)
+        val config = RelayServiceConfig.fromFile(installDir.resolve("public-sync.json"))
         settings = config.settings
+        localPort = config.localPort
         val runtimePath = initial.runtime.takeIf(String::isNotBlank)
             ?: installDir.resolve("installation.json").toString()
+        val systemRoot = System.getenv("SystemRoot")
+            ?: throw IllegalStateException("SystemRoot is unavailable.")
+        val commands = RelayCommandBuilder(config, installDir, Paths.get(systemRoot))
         launcher = ProcessRelayLauncher(
-            listenerCommand(installDir, config, runtimePath),
-            tunnelCommand(config),
+            commands,
+            runtimePath,
             installDir.resolve("public-sync").resolve("transport.err.log"),
         )
+        listenerProbe = SocketListenerProbe()
+        sourceAddressLookup = NetworkInterfaceSourceAddress(config.interfaceAlias)
     } else {
         settings = RelaySettings()
         launcher = object : RelayLauncher {
-            override fun start(child: Child): ChildHandle =
+            override fun start(child: Child, sourceAddress: String?): ChildHandle =
                 throw IllegalStateException("The relay is not running.")
         }
     }
     RelaySupervisor.installShutdownHook()
-    val supervisor = RelaySupervisor(source, launcher, SystemRelayClock, settings)
+    val supervisor = RelaySupervisor(
+        source,
+        launcher,
+        SystemRelayClock,
+        settings,
+        localPort,
+        listenerProbe,
+        sourceAddressLookup,
+        FileStopSignal(installDir),
+    )
     return when (supervisor.run()) {
         SupervisorOutcome.ALREADY_RUNNING, SupervisorOutcome.STOPPED -> 0
         SupervisorOutcome.STOP_UNCONFIRMED -> 1
     }
 }
-
-private fun listenerCommand(
-    installDir: Path,
-    config: RelayServiceConfig,
-    runtimePath: String,
-): List<String> {
-    val runtime = readJson(Paths.get(runtimePath))
-    val python = runtime.optString("Python", "")
-    if (python.isBlank()) throw IllegalArgumentException("Python runtime is unavailable.")
-    val systemRoot = System.getenv("SystemRoot") ?: throw IllegalStateException("SystemRoot is unavailable.")
-    val relay = installDir.resolve("public-sync").resolve("serve.py")
-    val curl = Paths.get(systemRoot, "System32", "curl.exe")
-    return listOf(
-        python,
-        "-B",
-        "-u",
-        relay.toString(),
-        "--curl",
-        curl.toString(),
-        "--listen-port",
-        config.localPort.toString(),
-        "--windows-port",
-        config.backendPort.toString(),
-        "--token-file",
-        config.tokenFile,
-    )
-}
-
-private fun tunnelCommand(config: RelayServiceConfig): List<String> {
-    val systemRoot = System.getenv("SystemRoot") ?: throw IllegalStateException("SystemRoot is unavailable.")
-    val ssh = Paths.get(systemRoot, "System32", "OpenSSH", "ssh.exe")
-    val interfaceAlias = NetworkInterface.getByName(config.interfaceAlias)
-        ?: throw IllegalStateException("Relay network interface is unavailable: ${config.interfaceAlias}")
-    val source = interfaceAlias.inetAddresses.toList()
-        .filterIsInstance<Inet4Address>()
-        .firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
-        ?.hostAddress
-        ?: throw IllegalStateException("Relay network interface has no IPv4 source address: ${config.interfaceAlias}")
-    val loopback = InetAddress.getLoopbackAddress().hostAddress
-    val forward = "$loopback:$REMOTE_FORWARD_PORT:$loopback:${config.localPort}"
-    return listOf(
-        ssh.toString(),
-        "-F",
-        "NUL",
-        "-N",
-        "-T",
-        "-b",
-        source,
-        "-p",
-        config.port.toString(),
-        "-i",
-        config.identityFile,
-        "-R",
-        forward,
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        "IdentitiesOnly=yes",
-        "-o",
-        "StrictHostKeyChecking=yes",
-        "-o",
-        "UserKnownHostsFile=${config.knownHostsFile}",
-        "-o",
-        "ExitOnForwardFailure=yes",
-        "-o",
-        "ConnectTimeout=8",
-        "-o",
-        "ServerAliveInterval=15",
-        "-o",
-        "ServerAliveCountMax=3",
-        "reduction-sync@${config.host}",
-    )
-}
-
-private fun readJson(file: Path): JSONObject =
-    JSONObject(Files.readString(file, StandardCharsets.UTF_8))
