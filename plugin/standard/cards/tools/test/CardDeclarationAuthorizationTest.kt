@@ -1,11 +1,14 @@
 package com.mindtravel.reduction.plugin.standard.cards.tools
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceCardPolicy
-import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceTools
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.prompt.PromptCatalog
 import com.mindtravel.reduction.runtime.api.prompt.PromptResource
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardAccess
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolCatalog
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolEffect
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
@@ -25,6 +28,52 @@ class CardDeclarationAuthorizationTest {
         "table", "column", "url", "import", "importMarkdown", "timeline", "svg", "at", "move"
     )
 
+    /** Only card registration is exercised here; the rest of the workspace catalogue is out of scope. */
+    private class FakeWorkspaceToolCatalog : WorkspaceToolCatalog {
+        private val registered = mutableListOf<ChatTool>()
+
+        override fun registerCard(
+            tool: ChatTool,
+            policy: WorkspaceCardAccess,
+            describe: (JSONObject) -> WorkspaceToolEffect,
+            authorizeCard: (JSONObject) -> Unit
+        ) {
+            registered += object : ChatTool by tool {
+                override val spec: ToolSpec get() = policy.declaration(tool.spec)
+            }
+        }
+
+        override val tools: List<ChatTool> get() = registered
+
+        override fun registerHostedTool(tool: ChatTool, origin: String, repeatable: Boolean, enabled: () -> Boolean) =
+            unsupported("registerHostedTool")
+
+        override fun register(
+            tool: ChatTool,
+            origin: String,
+            effect: (JSONObject) -> WorkspaceToolEffect,
+            enabled: () -> Boolean
+        ) = unsupported("register")
+
+        override fun register(
+            spec: ToolSpec,
+            origin: String,
+            enabled: () -> Boolean,
+            effect: (JSONObject) -> WorkspaceToolEffect,
+            call: (JSONObject) -> String
+        ) = unsupported("register")
+
+        override fun requireEnabled(name: String) = unsupported("requireEnabled")
+        override fun authorize(name: String, arguments: JSONObject) = unsupported("authorize")
+        override fun effect(name: String, arguments: JSONObject): WorkspaceToolEffect = unsupported("effect")
+        override fun origins(): JSONObject = unsupported("origins")
+        override fun invokeWithOutcome(name: String, arguments: JSONObject): ToolExecution =
+            unsupported("invokeWithOutcome")
+
+        private fun unsupported(method: String): Nothing =
+            throw UnsupportedOperationException("FakeWorkspaceToolCatalog does not implement $method")
+    }
+
     private class Fixture(grant: () -> WorkspaceGrant) : AutoCloseable {
         private val root = Files.createTempDirectory("card-declaration-").toFile()
         private val settings = object : WorkspaceDirectoryGrants {
@@ -35,7 +84,7 @@ class CardDeclarationAuthorizationTest {
             override fun resolve(folder: String, relative: String, settings: WorkspaceDirectoryGrants) = File(root, relative)
         }
         private val policy = WorkspaceCardPolicy(PlatformPaths { File(it) }, "personal", root, { settings }, mounts, emptyList(), grant)
-        val catalog = WorkspaceTools(grant) {}
+        val catalog = FakeWorkspaceToolCatalog()
         private val prompts = object : PromptCatalog {
             override fun resource(id: String) = PromptResource.text(id, "")
             override fun assistant(supplement: PromptResource?, canDelegate: Boolean) = emptyList<PromptResource>()
