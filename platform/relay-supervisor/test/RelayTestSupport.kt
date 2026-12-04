@@ -1,0 +1,89 @@
+package com.mindtravel.reduction.platform.relaysupervisor
+
+import org.junit.Assert.fail
+import java.nio.file.Path
+import java.time.Instant
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
+
+class FakeClock(startMillis: Long = 0) : RelayClock {
+    @Volatile
+    private var now = startMillis
+
+    override fun nowMillis(): Long = now
+
+    @Synchronized
+    override fun sleep(millis: Long) {
+        now += millis.coerceAtLeast(0)
+        Thread.yield()
+    }
+
+    @Synchronized
+    fun advance(millis: Long) {
+        now += millis
+    }
+}
+
+class FakeHandle(
+    override val pid: Long,
+    override val startInstant: Instant,
+    @Volatile var exitOnTerminate: Boolean = true,
+) : ChildHandle {
+    @Volatile
+    private var alive = true
+
+    @Volatile
+    var terminated = false
+
+    val awaitTimeouts = CopyOnWriteArrayList<Long>()
+
+    override val isAlive: Boolean get() = alive
+
+    override fun terminate() {
+        terminated = true
+        if (exitOnTerminate) alive = false
+    }
+
+    override fun awaitExit(timeoutMillis: Long): Boolean {
+        awaitTimeouts += timeoutMillis
+        return if (exitOnTerminate) !alive else false
+    }
+
+    fun killExternally() {
+        alive = false
+    }
+}
+
+class FakeLauncher : RelayLauncher {
+    val listenerHandles = CopyOnWriteArrayList<FakeHandle>()
+    val tunnelHandles = CopyOnWriteArrayList<FakeHandle>()
+    private val nextPid = AtomicLong(100)
+
+    override fun start(child: Child): ChildHandle {
+        val pid = nextPid.incrementAndGet()
+        val handle = FakeHandle(pid, Instant.ofEpochMilli(pid))
+        when (child) {
+            Child.Listener -> listenerHandles += handle
+            Child.Tunnel -> tunnelHandles += handle
+        }
+        return handle
+    }
+}
+
+class MutableIntentSource(
+    initial: RelayIntent,
+    override val installationDirectory: Path,
+) : IntentSource {
+    @Volatile
+    var intent: RelayIntent = initial
+
+    override fun read(): RelayIntent = intent
+}
+
+fun awaitUntil(message: String, timeoutMillis: Long = 5_000, condition: () -> Boolean) {
+    val deadline = System.nanoTime() + timeoutMillis * 1_000_000
+    while (!condition()) {
+        if (System.nanoTime() > deadline) fail(message)
+        Thread.sleep(5)
+    }
+}
