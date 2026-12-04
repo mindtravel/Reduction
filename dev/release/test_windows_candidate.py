@@ -208,6 +208,7 @@ $ErrorActionPreference = 'Stop'
         self.env = {key: value for key, value in os.environ.items()
                     if not key.startswith("REDUCTION_WINDOWS_") and key != "JAVA_HOME"}
         self.env.update(REDUCTION_WINDOWS_POWERSHELL=str(self.ps),
+            REDUCTION_WINDOWS_CHECKS="monolithic",
             REDUCTION_WINDOWS_JAVA_RUNTIME=str(self.jre), REDUCTION_WINDOWS_WORK_DIR=str(self.work),
             LOCALAPPDATA=windows.native(self.case / "local-appdata"),
             REDUCTION_TOOLCHAIN_TEST_CAPTURE=windows.native(self.capture),
@@ -295,6 +296,47 @@ throw 'FIXTURE_MATRIX_REACHED'
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("FIXTURE_MATRIX_REACHED", result.stdout + result.stderr)
         self.assertEqual(json.loads(matrix_capture.read_text())["JavaHome"], windows.native(self.jdk))
+
+
+class WindowsCandidateDriverTest(unittest.TestCase):
+    def test_default_path_builds_only_then_runs_independent_checks(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, distribution, stage = root / "source", root / "distribution", root / "stage"
+            for folder in (source, distribution, stage):
+                folder.mkdir()
+            powershell = root / "powershell.exe"
+            powershell.write_bytes(b"fixture")
+            commands = []
+            called = {}
+
+            def fake_run(command, **kwargs):
+                commands.append(command)
+                (stage / "Reduction-Windows-x64-v1.2.3.zip").write_bytes(b"fixture zip")
+                (stage / "windows-build.json").write_text(json.dumps(
+                    {"schema": 1, "archive": "Reduction-Windows-x64-v1.2.3.zip", "javaHome": r"C:\\Windows JDK"}),
+                    encoding="utf-8")
+                return subprocess.CompletedProcess(command, 0)
+
+            def fake_checks(package, source_arg, **kwargs):
+                called["checks"] = (package, source_arg, kwargs)
+                return []
+
+            def fake_suites(package, source_arg, **kwargs):
+                called["suites"] = (package, source_arg, kwargs)
+
+            with patch.dict(os.environ, {"REDUCTION_WINDOWS_POWERSHELL": str(powershell)}, clear=True), \
+                    patch.object(windows, "load_requirements", return_value={"REDUCTION_POWERSHELL": str(powershell)}), \
+                    patch.object(windows, "native", side_effect=str), \
+                    patch.object(windows.subprocess, "run", side_effect=fake_run), \
+                    patch("windows_checks.run", side_effect=fake_checks), \
+                    patch("windows_checks.suite_receipts", side_effect=fake_suites):
+                windows.run_native(source, distribution, stage, "1.2.3", "internal")
+
+            self.assertEqual(commands[0][-1], "-BuildOnly")
+            self.assertEqual(called["checks"][0], stage / "Reduction-Windows-x64-v1.2.3.zip")
+            self.assertEqual(called["checks"][2]["java_home"], r"C:\\Windows JDK")
+            self.assertEqual(called["suites"][0], called["checks"][0])
 
 
 if __name__ == "__main__":
