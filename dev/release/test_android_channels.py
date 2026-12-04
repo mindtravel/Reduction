@@ -35,17 +35,33 @@ class AndroidChannelsTest(unittest.TestCase):
             "REDUCTION_TEST_DEEPSEEK_AUTH_FILE":"",
         }))
         self.enter(patch.multiple(publisher, ROOT=self.project, DIST=self.project/"dist", STATE=self.base/"state"))
+        self.gate = self.make_gate(self.base / ("c" * 64), "c" * 64)
 
     def enter(self, patcher):
         self.addCleanup(patcher.stop)
         return patcher.start()
+
+    def make_gate(self, folder, candidate, source="a" * 64, gate=True, acceptance=False):
+        folder.mkdir(parents=True, exist_ok=True)
+        archive = folder / "source.tar"
+        archive.write_bytes(b"fixture frozen source")
+        receipt = dict(candidate=candidate, sourceVersion=source,
+                       sourceTarSha256=publisher.sha(archive))
+        if gate:
+            receipt["gate"] = {"task": ":verifyRelease", "outcome": "passed"}
+        if acceptance:
+            receipt.update(windowsReceiptSha256="b" * 64, desktopJarSha256="d" * 64,
+                           android={"name": "internal.apk", "sha256": "e" * 64},
+                           windows={"name": "internal.zip", "sha256": "f" * 64})
+        publisher.save(folder / "candidate.json", receipt)
+        return folder / "candidate.json"
 
     def mock_build(self):
         def build(tasks, desired, manifest_url):
             self.assertEqual(manifest_url, channel_manifest_url("stable"))
             if tasks == [publisher.DEEPSEEK_LIVE_TASK]:
                 return
-            self.assertIn(":verifyRelease", tasks)
+            self.assertNotIn(":verifyRelease", tasks)
             layout = publisher.source_layout(self.project)
             variant = "beta" if layout.android_task + ":assembleBeta" in tasks else "release"
             apk = layout.apk(self.project, variant)
@@ -67,13 +83,13 @@ class AndroidChannelsTest(unittest.TestCase):
         with patch.object(publisher, "Transport", side_effect=AssertionError("network")), \
                 patch.object(publisher, "compiled_patch_check") as run_android:
             first = self.base/"first"
-            r1 = publisher.prepare("beta", "1.0.1", 11, first)
+            r1 = publisher.prepare("beta", "1.0.1", 11, first, gate_receipt=self.gate)
             self.assertEqual(r1["manifestUrl"], "https://example.invalid/releases/beta/manifest.json")
             self.assertIsNone(r1["baselineManifestSha256"])
             self.assertNotIn("patch", publisher.read(first/"manifest.json"))
             run_android.assert_not_called()
             nxt = self.base/"second"
-            r2 = publisher.prepare("beta", "1.0.2", 12, nxt, first)
+            r2 = publisher.prepare("beta", "1.0.2", 12, nxt, first, gate_receipt=self.gate)
             self.assertEqual(r2["baselineManifestSha256"], publisher.sha(first/"manifest.json"))
             m = publisher.read(nxt/"manifest.json")
             self.assertEqual(m["patch"]["fromVersionCode"],11)
@@ -83,17 +99,46 @@ class AndroidChannelsTest(unittest.TestCase):
                              "".join(f"{digest}  {name}\n" for name,digest in assets(m)))
             run_android.assert_called_once()
             with self.assertRaisesRegex(ValueError, "empty private"):
-                publisher.prepare("beta", "1.0.2", 12, nxt, first)
+                publisher.prepare("beta", "1.0.2", 12, nxt, first, gate_receipt=self.gate)
             with self.assertRaisesRegex(ValueError, "another channel"):
-                publisher.prepare("stable", "1.0.3", 13, self.base/"cross", first)
+                publisher.prepare("stable", "1.0.3", 13, self.base/"cross", first, gate_receipt=self.gate)
         self.assertFalse((self.project/"dist").exists())
         self.assertFalse((self.base/"state").exists())
+
+    def test_prepare_reuses_the_internal_gate_and_refuses_mismatched_receipts(self):
+        build = self.mock_build()
+        output = self.base/"gate"
+        publisher.prepare("beta", "1.0.1", 11, output, gate_receipt=self.gate)
+        tasks = build.call_args_list[0].args[0]
+        layout = publisher.source_layout(self.project)
+        self.assertNotIn(":verifyRelease", tasks)
+        for task in (layout.windows_task + ":installDist", layout.android_task + ":assembleBeta",
+                     layout.android_task + ":testBetaUnitTest", layout.android_task + ":lintBeta"):
+            self.assertIn(task, tasks)
+        calls = build.call_count
+        mismatch = self.make_gate(self.base/("b"*64), "b"*64)
+        receipt = publisher.read(mismatch)
+        receipt["candidate"] = "d"*64
+        publisher.save(mismatch, receipt)
+        with self.assertRaisesRegex(ValueError, "belongs to candidate"):
+            publisher.prepare("beta", "1.0.1", 11, self.base/"mismatch", gate_receipt=mismatch)
+        self.assertEqual(build.call_count, calls)
+        self.assertFalse((self.base/"mismatch").exists())
+        missing = self.make_gate(self.base/("e"*64), "e"*64, gate=False, acceptance=False)
+        with self.assertRaisesRegex(ValueError, "does not record a passed"):
+            publisher.prepare("beta", "1.0.1", 11, self.base/"missing", gate_receipt=missing)
+        self.assertEqual(build.call_count, calls)
+        self.assertFalse((self.base/"missing").exists())
+        with self.assertRaisesRegex(ValueError, "Missing internal gate receipt"):
+            publisher.prepare("beta", "1.0.1", 11, self.base/"absent",
+                              gate_receipt=self.base/("f"*64)/"candidate.json")
+        self.assertEqual(build.call_count, calls)
 
     def test_stable_historical_baseline_is_preserved_and_bad_apk_is_rejected(self):
         self.mock_build()
         output = self.base/"out"
         with self.assertRaisesRegex(ValueError, "requires its HTTPS baseline"):
-            publisher.prepare("stable", "1.0.2", 12, output)
+            publisher.prepare("stable", "1.0.2", 12, output, gate_receipt=self.gate)
         old = self.base/"old"
         old.mkdir()
         apk = old/"Reduction-v1.0.1.apk"
@@ -101,36 +146,36 @@ class AndroidChannelsTest(unittest.TestCase):
         raw = dict(versionName="1.0.1",versionCode=11,apk=apk.name,sha256=publisher.sha(apk))
         publisher.save(old/"manifest.json",raw)
         with patch.object(publisher,"compiled_patch_check"):
-            r = publisher.prepare("stable","1.0.2",12,output,old)
+            r = publisher.prepare("stable","1.0.2",12,output,old,gate_receipt=self.gate)
         self.assertEqual(r["manifestUrl"],channel_manifest_url("stable"))
         self.assertEqual(r["signingCertificate"],"c"*64)
         apk.write_bytes(b"modified")
         with self.assertRaisesRegex(ValueError,"Baseline APK SHA"):
-            publisher.prepare("stable","1.0.3",13,self.base/"broken",old)
+            publisher.prepare("stable","1.0.3",13,self.base/"broken",old,gate_receipt=self.gate)
         self.assertFalse((self.base/"broken").exists())
 
     def test_compatible_beta_baseline_keeps_its_embedded_channel_check(self):
         self.mock_build()
         first = self.base / "beta"
-        publisher.prepare("beta", "1.0.1", 11, first)
+        publisher.prepare("beta", "1.0.1", 11, first, gate_receipt=self.gate)
         manifest = first / "manifest.json"
         publisher.save(manifest, {key: val for key, val in publisher.read(manifest).items() if key in ANDROID_UPDATE_KEYS})
         with patch.object(publisher, "compiled_patch_check"):
-            result = publisher.prepare("beta", "1.0.2", 12, self.base / "next", first)
+            result = publisher.prepare("beta", "1.0.2", 12, self.base / "next", first, gate_receipt=self.gate)
         self.assertEqual(result["baselineManifestSha256"], publisher.sha(manifest))
         with patch.object(publisher, "embedded_channel", return_value=channel_manifest_url("stable")):
             with self.assertRaisesRegex(ValueError, "Baseline APK belongs to another channel"):
-                publisher.prepare("beta", "1.0.2", 12, self.base / "wrong", first)
+                publisher.prepare("beta", "1.0.2", 12, self.base / "wrong", first, gate_receipt=self.gate)
 
     def test_wrong_embedded_url_and_wrong_signature_leave_no_candidate(self):
         self.mock_build()
         output = self.base/"candidate"
         with patch.object(publisher,"embedded_channel",return_value=channel_manifest_url("stable")):
             with self.assertRaisesRegex(ValueError,"different update channel"):
-                publisher.prepare("beta","1.0.2",12,output)
+                publisher.prepare("beta","1.0.2",12,output,gate_receipt=self.gate)
         with patch.object(publisher,"apk_identity",side_effect=ValueError("wrong signature")):
             with self.assertRaisesRegex(ValueError,"wrong signature"):
-                publisher.prepare("beta","1.0.2",12,output)
+                publisher.prepare("beta","1.0.2",12,output,gate_receipt=self.gate)
         self.assertFalse(output.exists())
 
     def test_failed_product_gate_leaves_nothing_to_promote(self):
@@ -138,7 +183,7 @@ class AndroidChannelsTest(unittest.TestCase):
         build.side_effect = RuntimeError("desktop or shared contract failed")
         output = self.base/"failed"
         with patch.object(publisher, "Transport") as net, self.assertRaisesRegex(RuntimeError, "contract failed"):
-            publisher.prepare("beta", "1.0.1", 11, output)
+            publisher.prepare("beta", "1.0.1", 11, output, gate_receipt=self.gate)
         net.assert_not_called()
         self.assertFalse(output.exists())
         self.assertFalse((self.project/"dist").exists())
@@ -155,7 +200,7 @@ class AndroidChannelsTest(unittest.TestCase):
         build = self.mock_build()
         with patch.dict(os.environ, {"DEEPSEEK_API_KEY": "", "REDUCTION_TEST_DEEPSEEK_AUTH_FILE":
                                      str(self.base/"missing.json")}):
-            result = publisher.prepare("beta", "1.0.1", 11, output)
+            result = publisher.prepare("beta", "1.0.1", 11, output, gate_receipt=self.gate)
         self.assertEqual(result["liveAcceptance"], "not-run")
         self.assertNotIn("superAgentDeepSeekConcurrencySha256", result)
         self.assertFalse((output/publisher.DEEPSEEK_CONCURRENCY_RECEIPT).exists())
@@ -171,7 +216,7 @@ class AndroidChannelsTest(unittest.TestCase):
         publisher.save(report, live)
         output = self.base/"candidate"
         build = self.mock_build()
-        result = publisher.prepare("beta", "1.0.1", 11, output)
+        result = publisher.prepare("beta", "1.0.1", 11, output, gate_receipt=self.gate)
         receipt = output/publisher.DEEPSEEK_CONCURRENCY_RECEIPT
         self.assertEqual(receipt.read_bytes(), report.read_bytes())
         self.assertEqual(result["liveAcceptance"], "passed")
@@ -183,7 +228,7 @@ class AndroidChannelsTest(unittest.TestCase):
         publisher.save(report, dict(status="failed", childOverlapNs=0, modelCalls=[]))
         output = self.base/"candidate"
         self.mock_build()
-        result = publisher.prepare("beta", "1.0.1", 11, output)
+        result = publisher.prepare("beta", "1.0.1", 11, output, gate_receipt=self.gate)
         self.assertEqual(result["liveAcceptance"], "not-run")
         self.assertFalse((output/publisher.DEEPSEEK_CONCURRENCY_RECEIPT).exists())
 

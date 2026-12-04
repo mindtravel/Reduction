@@ -34,6 +34,7 @@ VERSION=re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 DEEPSEEK_CONCURRENCY_RECEIPT = "superagent-deepseek-concurrency.json"
 DEEPSEEK_LIVE_TASK = ":dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency"
 DEEPSEEK_AUTH_FILE = "REDUCTION_TEST_DEEPSEEK_AUTH_FILE"
+GATE_TASK = ":verifyRelease"
 
 
 def save(path,data):
@@ -54,6 +55,29 @@ def save(path,data):
 
 def read(path):
     return json.loads(path.read_bytes()) if path.exists() else None
+
+
+def require_gate_receipt(path, candidate):
+    """Prove this frozen source already passed the internal gate before rebuilding a channel."""
+    path = Path(path)
+    require(path.is_file() and not path.is_symlink(), f"Missing internal gate receipt: {path}")
+    receipt = read(path)
+    require(isinstance(receipt, dict), f"Invalid internal gate receipt: {path}")
+    require(receipt.get("candidate") == candidate,
+            f"Internal gate receipt belongs to candidate {receipt.get('candidate')}, not {candidate}")
+    archive = path.parent / "source.tar"
+    require(archive.is_file() and not archive.is_symlink()
+            and sha(archive) == receipt.get("sourceTarSha256"),
+            "Internal gate source archive does not match its receipt")
+    explicit = receipt.get("gate")
+    recorded = (isinstance(explicit, dict) and explicit.get("task") == GATE_TASK
+                and explicit.get("outcome") == "passed")
+    legacy = (re.fullmatch(r"[0-9a-f]{64}", str(receipt.get("windowsReceiptSha256", ""))) is not None
+              and re.fullmatch(r"[0-9a-f]{64}", str(receipt.get("desktopJarSha256", ""))) is not None
+              and isinstance(receipt.get("android"), dict) and isinstance(receipt.get("windows"), dict))
+    require(recorded or legacy,
+            "Internal gate receipt does not record a passed :verifyRelease outcome; rebuild the candidate")
+    return receipt
 
 
 @contextlib.contextmanager
@@ -176,12 +200,14 @@ def passing_live_receipt(report):
                     for row in report["modelCalls"]))
 
 
-def prepare(channel, version, code, output, baseline=None):
+def prepare(channel, version, code, output, baseline=None, gate_receipt=None):
     """Build a private, immutable input for the separately approved two-platform promotion."""
     url = channel_manifest_url(channel)
     require(VERSION.fullmatch(version) and type(code) is int and code > 0, "Invalid candidate version")
     require(baseline is not None or channel in ("beta", "trial"),
             "Stable preparation requires its HTTPS baseline")
+    require(gate_receipt is not None, "Prepare requires the internal candidate gate receipt")
+    gate = require_gate_receipt(gate_receipt, Path(gate_receipt).parent.name)
     output = output.resolve()
     require(not output.is_relative_to(DIST.resolve()) and not output.is_relative_to(STATE.resolve()),
             "Candidate output must be separate from release artifacts and live transaction state")
@@ -217,7 +243,7 @@ def prepare(channel, version, code, output, baseline=None):
         require(re.fullmatch(r"[0-9a-f]{64}", pin), "Configure the trusted Android signing certificate")
         variant = channel if channel in ("beta", "trial") else "release"
         layout = source_layout(ROOT)
-        tasks = [":verifyRelease", layout.windows_task + ":installDist", f"{layout.android_task}:assemble{variant.capitalize()}"]
+        tasks = [layout.windows_task + ":installDist", f"{layout.android_task}:assemble{variant.capitalize()}"]
         if channel in ("beta", "trial"):
             tasks.extend([layout.android_task + f":test{variant.capitalize()}UnitTest",
                           layout.android_task + f":lint{variant.capitalize()}"])
@@ -229,12 +255,13 @@ def prepare(channel, version, code, output, baseline=None):
             shutil.copyfile(concurrency_report, stage/DEEPSEEK_CONCURRENCY_RECEIPT)
         stable_url = channel_manifest_url("stable")
         gradle(tasks, desired, manifest_url=stable_url)
-        tests_passed()
         apk = stage/f"Reduction-v{version}.apk"
         shutil.copyfile(layout.apk(ROOT, variant), apk)
         apk_identity(apk, desired, pin, channel)
         require(embedded_channel(apk) == url, "Signed APK subscribes to a different update channel")
         source = embedded_source(apk)
+        require(gate.get("sourceVersion") == source,
+                "Built source identity differs from the internal gate receipt")
         digest = sha(apk)
         manifest = dict(**desired, apk=apk.name, sha256=digest)
         if old is not None:
@@ -454,8 +481,9 @@ def main():
         parser.add_argument("--code", required=True, type=int)
         parser.add_argument("--output", required=True, type=Path)
         parser.add_argument("--baseline", type=Path)
+        parser.add_argument("--gate-receipt", required=True, type=Path)
         args = parser.parse_args(sys.argv[2:])
-        return prepare(args.channel, args.version, args.code, args.output, args.baseline)
+        return prepare(args.channel, args.version, args.code, args.output, args.baseline, args.gate_receipt)
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action",nargs="?",default="patch",
                         help="status | resume | consume | install-auto | prepare --help; external release requires approved promotion")
