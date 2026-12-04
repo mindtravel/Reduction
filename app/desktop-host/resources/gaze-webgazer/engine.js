@@ -1,6 +1,6 @@
 (() => {
   const canvas = document.createElement('canvas');
-  const context = canvas.getContext('2d', {alpha: false, willReadFrequently: true});
+  const context = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d', {alpha: false, willReadFrequently: true}));
   let port;
   let stream;
   let tracker;

@@ -374,7 +374,7 @@ document.addEventListener('click', (event) => {
   const link = event.target.closest('a[href^="#card="],a[href^="#workspace-report="],a[href^="#chief-report="],a[href^="#task-original="]');
   if (!link) return;
   event.preventDefault();
-  const href = link.getAttribute('href');
+  const href = /** @type {string} */ (link.getAttribute('href'));
   if (href.startsWith('#card=')) cards.openReference(href);
   else if (event.isTrusted) window.dispatchEvent(new CustomEvent(
     href.startsWith('#workspace-report=') || href.startsWith('#chief-report=') ? 'open-chief-report' : 'open-task-original', {detail:href}));
@@ -454,17 +454,17 @@ ui.els.clearHistory.addEventListener('click', () => {
 });
 ui.els.shareDiagnostics.addEventListener('click', settings.shareDiagnostics);
 
-document.getElementById('settingsPc').addEventListener('click', pc.openPc);
+/** @type {HTMLElement} */ (document.getElementById('settingsPc')).addEventListener('click', pc.openPc);
 ui.els.pcBtn.addEventListener('click', pc.openPc);
 ui.els.pcPill.addEventListener('click', pc.openPc);
-document.getElementById('settingsUpdate').addEventListener('click', () => {
+/** @type {HTMLElement} */ (document.getElementById('settingsUpdate')).addEventListener('click', () => {
   callBridge(callBridge('updateState') === 'ready' ? 'installUpdate' : 'checkUpdate');
 });
 ui.els.updatePill.addEventListener('click', () => callBridge('installUpdate'));
 ui.els.closePc.addEventListener('click', pc.closePc);
 ui.els.pcBackdrop.addEventListener('click', pc.closePc);
 ui.els.pcTest.addEventListener('click', pc.testPc);
-document.getElementById('pcPair').addEventListener('click', pc.pairHost);
+/** @type {HTMLElement} */ (document.getElementById('pcPair')).addEventListener('click', pc.pairHost);
 ui.els.pcCopyKey.addEventListener('click', pc.copyPublicKey);
 ui.els.pcRunCommand.addEventListener('click', pc.runPcCommand);
 ui.els.tabStream.addEventListener('click', () => {
@@ -477,10 +477,12 @@ ui.els.paneToggle.addEventListener('click', ui.togglePanes);
 ui.whenPageShown(cards.onPage);
 ui.whenPanesChanged(cards.onPanesChanged);
 ui.els.cardNew.addEventListener('click', cards.newCard);
-document.getElementById('cardBackToDirectory').addEventListener('click', cards.back);
+/** @type {HTMLElement} */ (document.getElementById('cardBackToDirectory')).addEventListener('click', cards.back);
 ui.els.cardFloat.addEventListener('click', cards.toggleFloat);
 ui.els.cardBody.addEventListener('click', (event) => {
-  if (event.target.closest('a, button, input, img, video, audio, .pdf-pages, .card-margin-notes') || window.getSelection()?.toString()) return;
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  if (target.closest('a, button, input, img, video, audio, .pdf-pages, .card-margin-notes') || window.getSelection()?.toString()) return;
   cards.editCard();
 });
 ui.els.cardEditor.addEventListener('keydown', (event) => {
@@ -520,7 +522,7 @@ function init() {
   }
 
   try {
-    const voiceNow = decodeVoice(JSON.parse(callBridge('voiceState')), 'voiceState');
+    const voiceNow = decodeVoice(JSON.parse(String(callBridge('voiceState'))), 'voiceState');
     if (voiceNow.state) voice.applyVoiceState(voiceNow.state);
   } catch (_) {}
 

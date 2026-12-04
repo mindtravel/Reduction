@@ -89,7 +89,7 @@ function startNative(host, id, stream, callbacks) {
   video.muted = video.playsInline = true;
   video.srcObject = stream;
   const canvas = document.createElement('canvas');
-  const context = canvas.getContext('2d', {alpha:false});
+  const context = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d', {alpha:false}));
   if (!context) throw Error('无法读取摄像头画面用于校准。');
 
   function timeout(message, ms) {
@@ -192,6 +192,9 @@ function cameraError(error) {
   }
 }
 
+/**
+ * @typedef {(host: any, id: string, callbacks: any, provider: any) => Promise<any>} ProviderRuntime
+ */
 const providerRuntimes = new Map([
   ['wasm-gaze', async (_host, _id, callbacks, provider) => {
     const {startWasmGaze} = await import('./wasm-gaze.js');
@@ -204,9 +207,24 @@ const providerRuntimes = new Map([
   }]
 ]);
 
+/**
+ * @typedef {Object} TestState
+ * @property {HTMLElement} screen
+ * @property {string} deviceId
+ * @property {string} id
+ * @property {string} token
+ * @property {HTMLElement|null} focus
+ * @property {HTMLElement} point
+ * @property {HTMLElement} label
+ * @property {boolean} [closing]
+ * @property {boolean} [waiting]
+ * @property {ReturnType<typeof setTimeout>} [openTimeout]
+ * @property {ReturnType<typeof setTimeout>} [expiry]
+ */
+
 export function bindPanelGaze(host) {
-  const section = document.getElementById('cameraDebugSettings');
-  const sheet = document.getElementById('settingsSheet');
+  const section = /** @type {HTMLElement} */ (document.getElementById('cameraDebugSettings'));
+  const sheet = /** @type {HTMLElement} */ (document.getElementById('settingsSheet'));
   if (!section || !sheet) return;
   const target = bindGazeTarget(document);
   const results = bindGazeResults(host);
@@ -219,6 +237,7 @@ export function bindPanelGaze(host) {
   let panelVisible = true;
   let debugVisible = false;
   let notice = 0;
+  /** @type {TestState|null} */
   let test = null;
   let testWindowTokens = false;
   let pendingLegacyWindowReplies = 0;
@@ -269,12 +288,13 @@ export function bindPanelGaze(host) {
     screen.innerHTML = '<p class="gaze-test-status" role="status">正在进入全屏…</p>' +
       '<button type="button" class="gaze-test-exit" data-gaze-test-exit>退出（Esc）</button>' +
       '<span class="gaze-test-point" data-gaze-test-point hidden aria-hidden="true"></span>';
+    /** @type {TestState} */
     const current = test = {
-      screen, deviceId, id:selectedId, token:testWindowTokens ? String(++nativeToken) : '', focus:document.activeElement,
-      point:screen.querySelector('[data-gaze-test-point]'),
-      label:screen.querySelector('[role="status"]')
+      screen, deviceId, id:selectedId, token:testWindowTokens ? String(++nativeToken) : '', focus:/** @type {HTMLElement|null} */ (document.activeElement),
+      point:/** @type {HTMLElement} */ (screen.querySelector('[data-gaze-test-point]')),
+      label:/** @type {HTMLElement} */ (screen.querySelector('[role="status"]'))
     };
-    const exit = screen.querySelector('button');
+    const exit = /** @type {HTMLButtonElement} */ (screen.querySelector('button'));
     exit.onclick = closeTest;
     results.suspend(true);
     document.body.append(screen);
@@ -416,7 +436,7 @@ export function bindPanelGaze(host) {
           }
         };
         if (id !== 'preview') {
-          const provider = providerRuntimes.get(operation.provider.deviceProvider);
+          const provider = /** @type {ProviderRuntime} */ (providerRuntimes.get(operation.provider.deviceProvider));
           report(id, '正在加载' + operation.provider.name + '…');
           const running = await provider(host, id, callbacks, operation.provider);
           cleanup = running.stop;

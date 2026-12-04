@@ -13,7 +13,7 @@ export function resizeText(event) {
   localStorage.setItem(key, String(size));
   document.documentElement.style.setProperty(cssName, size + 'px');
   for (const frame of document.querySelectorAll('iframe.card-html-frame')) {
-    frame.contentDocument?.documentElement.style.setProperty(cssName, size + 'px');
+    /** @type {HTMLIFrameElement} */ (frame).contentDocument?.documentElement.style.setProperty(cssName, size + 'px');
   }
 }
 

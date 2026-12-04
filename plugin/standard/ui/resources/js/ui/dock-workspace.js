@@ -42,14 +42,21 @@ function button(label, title) {
 
 export class DockWorkspace {
   constructor(host, {storageKey, available, title, mount}) {
-    Object.assign(this, {host, storageKey, available, title, mount});
+    this.host = host;
+    this.storageKey = storageKey;
+    this.available = available;
+    this.title = title;
+    this.mount = mount;
     this.views = new Map();
+    this.headers = new Map();
+    this.dividers = new Map();
+    this.rects = new Map();
     this.chrome = document.createElement('div');
     this.preview = document.createElement('div');
     this.preview.className = 'dock-preview';
     this.preview.hidden = true;
     host.append(this.chrome, this.preview);
-    try { this.root = restore(JSON.parse(localStorage.getItem(storageKey)), available); }
+    try { this.root = restore(JSON.parse(String(localStorage.getItem(storageKey))), available); }
     catch { this.root = null; }
     this.rebuild();
     new ResizeObserver(() => this.arrange()).observe(host);
@@ -220,7 +227,14 @@ export class DockWorkspace {
       if (x<b.x || y<b.y || x>b.x+b.w || y>b.y+b.h) continue;
       if (g === drag.from && g.tabs.length === 1) return;
       const dx = (x-b.x)/b.w, dy = (y-b.y)/b.h;
-      const edges = [['left',dx],['right',1-dx],['top',dy],['bottom',1-dy]].sort((a,b)=>a[1]-b[1]);
+      /** @type {Array<[string, number]>} */
+      const edges = [
+        ['left', dx],
+        ['right', 1 - dx],
+        ['top', dy],
+        ['bottom', 1 - dy],
+      ];
+      edges.sort((a, b) => a[1] - b[1]);
       const onHeader = y-b.y < header.offsetHeight;
       const edge = !onHeader && edges[0][1] < 0.28 ? edges[0][0] : 'center';
       const before = onHeader && [...header.querySelectorAll('[data-view]')].find(tab => e.clientX < tab.getBoundingClientRect().right)?.dataset.view;
