@@ -94,14 +94,28 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.parse import urljoin, urlsplit
 import uuid
+from requirements import load_requirements
 from release_protocol import (require, sha, parse_manifest, assets, ANDROID_ASSET_KEYS, ANDROID_UPDATE_KEYS,
     parse_android_update_manifest, windows_release_name, check_windows_package, parse_windows_release,
     sealed_windows_assets, channel_manifest_url, artifact_files, validated_publication,
     validated_route_update, approved_release, verify_route_tools)
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def sandbox_python(helper):
+    """The route helper's interpreter, defaulting to this Python only on this host."""
+    configured = os.environ.get("REDUCTION_SANDBOX_PYTHON", "")
+    if configured:
+        return configured
+    if Path(str(helper)).exists():
+        return sys.executable
+    raise ValueError("REDUCTION_SANDBOX_PYTHON is required when the release route helper runs on another host")
 
 
 def prefix_sha(path, size):
@@ -176,8 +190,11 @@ class Transport:
                       "-o","ServerAliveInterval=15","-o","ServerAliveCountMax=2"]
         if self.windows:
             bind=os.environ["REDUCTION_UPDATE_WINDOWS_INTERFACE"]
-            sysdir=Path(os.environ.get("REDUCTION_UPDATE_WINDOWS_BIN","/mnt/c/Windows/System32"))
-            ps=sysdir/"WindowsPowerShell/v1.0/powershell.exe"
+            requirements=load_requirements(ROOT)
+            sysdir=Path(os.environ.get("REDUCTION_UPDATE_WINDOWS_BIN") or requirements["REDUCTION_UPDATE_WINDOWS_BIN"])
+            ps=Path(os.environ.get("REDUCTION_WINDOWS_POWERSHELL") or requirements["REDUCTION_POWERSHELL"])
+            require(sysdir.is_absolute() and ps.is_absolute(),
+                    "Configure REDUCTION_WINDOWS_CMD and REDUCTION_POWERSHELL for Windows transport")
             require(re.fullmatch(r"[\w .-]+",bind),"Invalid Windows network interface")
             cmd=f"$ErrorActionPreference='Stop';(Get-NetIPConfiguration -InterfaceAlias '{bind}').IPv4Address.IPAddress|Select-Object -First 1"
             address=str(ipaddress.IPv4Address(subprocess.check_output(
@@ -474,7 +491,7 @@ class Transport:
         helper = PurePosixPath(route["helper"])
         evidence = helper.parent / ("preview-" + seal["manifest"])
         guards = [verify_remote_file(str(helper.parent / name), digest) for name, digest in route["tools"].items()]
-        command = ("set -eu; " + "; ".join(guards) + "; /usr/bin/python3.11 -I -B " +
+        command = ("set -eu; " + "; ".join(guards) + "; " + shlex.quote(sandbox_python(helper)) + " -I -B " +
                    shlex.quote(str(helper)) + " --preview --evidence " + shlex.quote(str(evidence)))
         try:
             result = json.loads(self.remote(command, capture=True, input_data=json.dumps(seal).encode()))
@@ -497,7 +514,7 @@ class Transport:
             helper = PurePosixPath(route["helper"])
             evidence = helper.parent / f"route-{self.channel}-{seal['version']}-{release_id}"
             guards = [verify_remote_file(str(helper.parent / name), digest) for name, digest in route["tools"].items()]
-            command = ("set -eu; " + "; ".join(guards) + "; /usr/bin/python3.11 -I -B " +
+            command = ("set -eu; " + "; ".join(guards) + "; " + shlex.quote(sandbox_python(helper)) + " -I -B " +
                        shlex.quote(str(helper)) + (" --initialize" if "downloadProtocol" in seal else " --preflight") +
                        " --transaction " + shlex.quote(release_id) +
                        " --evidence " + shlex.quote(str(evidence)))
@@ -564,7 +581,7 @@ class Transport:
         arguments = ["--seal", str(transaction / "seal.json"), "--approval", str(transaction / "approved.json"),
                      "--manifest", str(transaction / "manifest.json"), "--directory", destination,
                      "--transaction", release_id, "--evidence", str(evidence)]
-        command = (locked + check + "; " + "; ".join(guards) + "; /usr/bin/python3.11 -I -B " +
+        command = (locked + check + "; " + "; ".join(guards) + "; " + shlex.quote(sandbox_python(helper)) + " -I -B " +
                    shlex.quote(str(helper)) + " " + " ".join(shlex.quote(value) for value in arguments))
         self.retry_upload(lambda: self.remote(command))
         return private_records

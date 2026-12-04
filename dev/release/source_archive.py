@@ -109,6 +109,8 @@ def selected(name):
                 "plugin/harness/superagent/panel/ui/.gitattributes"):
         return True  # Preserve the panel's pinned source bytes and checkout rules.
     p = PurePosixPath(name)
+    if name == "dev/release/requirements.env":
+        return True  # The committed contract template is source, not a local .env secret.
     # A mirrored build-tool test directory is source, while its nested build outputs are not.
     workflow = p.parent == PurePosixPath(".github/workflows") and p.suffix in {".yml", ".yaml"}
     if p.parts[:4] == ("dev", "checks", "dev", "build"):

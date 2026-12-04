@@ -247,8 +247,8 @@ class Publication:
     def remote(self, command, capture=False, input_data=None):
         self.remote_calls += 1
         if hasattr(self, "route_launcher"):
-            command=command.replace("/usr/bin/python3.11 -I -B "+shlex.quote(self.route_helper),
-                shlex.quote(sys.executable)+" -I -B "+shlex.quote(str(self.route_launcher)))
+            command=command.replace(" -I -B "+shlex.quote(self.route_helper),
+                " -I -B "+shlex.quote(str(self.route_launcher)))
         result = subprocess.run(["/bin/sh", "-c", command], check=True, capture_output=True,
                                 input=input_data,env=self.server.environment)
         pointer = self.legacy / "manifest.json"

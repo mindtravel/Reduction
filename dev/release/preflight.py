@@ -17,12 +17,15 @@ Usage: python3 dev/release/preflight.py [--distribution DIR] [--skip-powershell]
 Exit code 0 means every check passed; each failure prints one line.
 """
 import argparse
+import os
 import re
 import shutil
 import subprocess
 import sys
 import zipfile
 from pathlib import Path
+
+from requirements import load_requirements
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DISTRIBUTION = ROOT / "platform/windows/build/install/reduction"
@@ -125,8 +128,10 @@ def check_runtime_imports(failures):
 
 
 def check_powershell(failures):
-    powershell = shutil.which("powershell.exe") or "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
-    if not Path(powershell).exists() and not shutil.which(powershell):
+    powershell = (os.environ.get("REDUCTION_POWERSHELL")
+                  or load_requirements(ROOT)["REDUCTION_POWERSHELL"]
+                  or shutil.which("powershell.exe"))
+    if not powershell or (not Path(powershell).exists() and not shutil.which(powershell)):
         failures.append("powershell: Windows PowerShell 5.1 not found; pass --skip-powershell on hosts without it")
         return
     scripts = sorted({path for pattern in POWERSHELL_GLOBS for path in ROOT.glob(pattern)})

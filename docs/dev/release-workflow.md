@@ -55,6 +55,8 @@ trial 的 `versionCode` 在所有公开通道中保持唯一：为 trial 分配�
 3. 执行 `release.sh doctor` 核对本机工具和下载入口。环境来自 `dev/local/local.env` 和仓库固定工具链。不要把密钥、令牌或整份环境打印到日志。
 4. 从成功的内部构建结果取得完整候选摘要，记录候选、源码身份和证据位置。后面的准备和发布都显式传入这个摘要，不依赖可能变化的 `latest`。
 
+发布工具的位置由统一契约解析：已提交的 `dev/release/requirements.env` 列出变量，机器相关的 `dev/local/requirements.env`（已忽略）覆盖模板，进程环境变量优先；可推导的 WSL 路径在值为空时通过 `cmd.exe`/`wslpath` 得到。`release.sh` 在 `doctor`、`internal`、`prepare`、`promote`、`verify`、`install` 和 `background` 开始时统一校验，打印一行 `env: N values, M from local`，缺少必需值会在任何构建前一次性列出。
+
 后台运行调用同一入口的 `background` 子命令，向发布机现有用户服务管理器提交一次性服务。提交成功只表明管理器接单；服务使用固定 checkout 和其中的环境文件，不拷贝终端的临时密钥。
 
 内部冻结包含符合源码归档规则的未提交改动。Git 已推送、工作树检查已通过，都不能单独证明某个候选包含这些改动。冻结后再修改源码不会进入原候选；需要发布新改动时重新取得候选，不改旧封存件。

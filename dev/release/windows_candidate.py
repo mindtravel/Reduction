@@ -10,6 +10,7 @@ from zipfile import ZipFile
 
 from android_transport import require, sha
 from bundle_windows_cards import verified_build
+from requirements import load_requirements
 from source_layout import source_path, recorded_layout
 from source_archive import selected as selected_source
 from verify_windows_receipts import verify
@@ -83,8 +84,8 @@ def inspect_package(package, version, channel, fingerprint, entries, classpath):
 
 
 def run_native(source, distribution, stage, version, channel):
-    ps = Path(os.environ.get("REDUCTION_WINDOWS_POWERSHELL",
-                             "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"))
+    requirements = load_requirements(Path(__file__).resolve().parents[2])
+    ps = Path(os.environ.get("REDUCTION_WINDOWS_POWERSHELL") or requirements["REDUCTION_POWERSHELL"])
     require(ps.is_file(), "Windows candidate verification requires local Windows PowerShell through WSL")
     command = [str(ps), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
                native(source / "dev/release/run-windows-candidate.ps1"),

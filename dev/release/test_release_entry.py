@@ -28,7 +28,7 @@ class ReleaseEntryTest(unittest.TestCase):
             (self.root / name).mkdir(parents=True)
         self.entry = self.root / "dev/release/release.sh"
         shutil.copyfile(Path(__file__).with_name("release.sh"), self.entry)
-        for name in ("prepare_run.py","release_state.py"):
+        for name in ("prepare_run.py", "release_state.py", "requirements.py", "requirements.env"):
             shutil.copyfile(Path(__file__).with_name(name), self.entry.parent / name)
         (self.root / "dev/build/env.sh").write_text("# Fixture: no machine configuration.\n")
         # Doctor delegates to the shared checker; this contract test replaces external tools.
@@ -97,7 +97,9 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
                     "FIXTURE_PUBLIC": str(self.public), "FIXTURE_SEAL": str(self.seal_input),
                     "REDUCTION_UPDATE_ROUTE_HELPER": "/fixture/publish-routes.py",
                     "REDUCTION_UPDATE_ROUTE_CONFIG_SHA256": "c" * 64,
-                    "REDUCTION_WINDOWS_JAVA_HOME": "/fixture/jdk"}
+                    "REDUCTION_WINDOWS_JAVA_HOME": "/fixture/jdk",
+                    "REDUCTION_POWERSHELL": str(self.bin / "powershell"),
+                    "REDUCTION_WINDOWS_TEMP": str(self.work / "installed")}
         for key in ("PYTHONHOME", "PYTHONPATH", "BASH_ENV", "ENV"):
             self.env.pop(key, None)
 
@@ -130,16 +132,6 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         receipt = path.with_name("verified.json")
         receipt.write_text(json.dumps({key: seal[key] for key in
                                        ("candidate", "manifest", "channel", "version", "code")}))
-        # Only external dependency locations change in this copied entry. The
-        # real install/recovery/error control flow remains intact.
-        source = self.entry.read_text()
-        old = 'POWERSHELL="/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"'
-        self.assertIn(old, source)
-        source = source.replace(old, f'POWERSHELL="{self.bin / "powershell"}"')
-        old = 'temp="/mnt/c/Users/mindtravel/AppData/Local/Temp/Reduction-$version"'
-        self.assertIn(old, source)
-        source = source.replace(old, f'temp="{self.work}/installed/Reduction-$version"')
-        self.entry.write_text(source)
         return path, receipt, package
 
     def test_missing_or_invalid_identity_stops_before_external_actions(self):

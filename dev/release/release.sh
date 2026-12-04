@@ -4,10 +4,23 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$ROOT/dev/build/env.sh"
 STATE="${HOME}/.local/state/reduction/channels"
-POWERSHELL="/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'release: %s\n' "$*" >&2; exit 1; }
+env_require() {
+    local exported
+    local -a require=()
+    [ "$#" -gt 0 ] && require=(--require "$@")
+    exported="$("${PYTHON:-python3}" -B "$ROOT/dev/release/requirements.py" --root "$ROOT" --export "${require[@]}")" ||
+        exit 1
+    eval "$exported"
+    say "env: ${REQUIREMENTS_VALUE_COUNT} values, ${REQUIREMENTS_LOCAL_COUNT} from local"
+}
+ENV_INTERNAL=(REDUCTION_WINDOWS_JAVA_HOME REDUCTION_POWERSHELL)
+ENV_PREPARE=(REDUCTION_WINDOWS_JAVA_HOME REDUCTION_POWERSHELL)
+ENV_PROMOTE=(REDUCTION_POWERSHELL)
+ENV_INSTALL=(REDUCTION_POWERSHELL REDUCTION_WINDOWS_TEMP)
+ENV_RELEASE=(REDUCTION_WINDOWS_JAVA_HOME REDUCTION_POWERSHELL REDUCTION_WINDOWS_TEMP)
 seal_path() { printf '%s/%s/%s/seal.json' "$STATE" "$1" "$2"; }
 validate_channel() {
     case "$1" in
@@ -112,7 +125,7 @@ windows_environment() {
     # A WSL shell started without interop variables still needs the Windows locations
     # that the Windows distribution and its checks read.
     [ -n "${SystemRoot:-}" ] && return
-    local cmd=/mnt/c/Windows/System32/cmd.exe values
+    local cmd="${REDUCTION_WINDOWS_CMD}" values
     [ -x "$cmd" ] || return
     values="$(cd /tmp && "$cmd" /c 'echo %SystemRoot%^|%USERPROFILE%^|%APPDATA%^|%LOCALAPPDATA%' 2>/dev/null | tr -d '\r' | tail -1)"
     IFS='|' read -r SystemRoot USERPROFILE APPDATA LOCALAPPDATA <<<"$values"
@@ -123,20 +136,22 @@ windows_environment() {
 }
 
 background() {
-    windows_environment
     local phase="$1" digest unit state
     local -a branch_env=()
     case "$phase" in
         internal)
             [ "$#" -eq 1 ] || die "usage: release.sh background internal"
+            env_require "${ENV_INTERNAL[@]}"
             branch_env+=("--setenv=REDUCTION_INTERNAL_BRANCH=${REDUCTION_INTERNAL_BRANCH:-main}") ;;
         prepare)
             promotion_args "$@"
+            env_require "${ENV_PREPARE[@]}"
             if [ -n "${REDUCTION_TEST_DEEPSEEK_AUTH_FILE:-}" ]; then
                 branch_env+=("--setenv=REDUCTION_TEST_DEEPSEEK_AUTH_FILE")
             fi ;;
         *) die "usage: release.sh background {internal|prepare CHANNEL VERSION --candidate SHA256}" ;;
     esac
+    windows_environment
     # systemd --user does not inherit the developer shell PATH. Carry the
     # resolved toolchain and the machine-specific release settings into the
     # worker so every child sees the same tools. Only variables the build and
@@ -146,6 +161,8 @@ background() {
                 REDUCTION_WINDOWS_JAVA_HOME REDUCTION_WINDOWS_JAVA_RUNTIME \
                 REDUCTION_WINDOWS_POWERSHELL REDUCTION_WINDOWS_CARD_PYTHON REDUCTION_WINDOWS_CARD_NODE \
                 REDUCTION_WINDOWS_WEBVIEW2_PACKAGE REDUCTION_WINDOWS_WORK_DIR \
+                REDUCTION_POWERSHELL REDUCTION_WINDOWS_CMD REDUCTION_WINDOWS_TEMP \
+                REDUCTION_SANDBOX_PYTHON \
                 REDUCTION_UPDATE_MANIFEST REDUCTION_UPDATE_HOST REDUCTION_UPDATE_DIR REDUCTION_UPDATE_PUBLIC_DIR \
                 REDUCTION_UPDATE_WINDOWS_INTERFACE REDUCTION_UPDATE_WINDOWS_BIN REDUCTION_UPDATE_HTTPS_ORIGIN_IP \
                 REDUCTION_ANDROID_CERT_SHA256 REDUCTION_ANDROID_KEYSTORE_PROPERTIES \
@@ -228,20 +245,20 @@ with open(sys.argv[3], "rb") as package:
     for block in iter(lambda: package.read(1024*1024), b""): digest.update(block)
 if digest.hexdigest()!=seal["windows"]: raise SystemExit("Windows ZIP digest differs from seal")
 PY
-    temp="/mnt/c/Users/mindtravel/AppData/Local/Temp/Reduction-$version"
+    temp="${REDUCTION_WINDOWS_TEMP%/}/Reduction-$version"
     rm -rf "$temp" && mkdir -p "$temp"
     unzip -q "$zip" -d "$temp"
     installer="$(wslpath -w "$temp/install-package.ps1")"
     say "install: $channel $version"
-    if ! "$POWERSHELL" -NoProfile -ExecutionPolicy Bypass -File "$installer"; then
+    if ! "$REDUCTION_POWERSHELL" -NoProfile -ExecutionPolicy Bypass -File "$installer"; then
         say "install: activation failed; running recovery once"
-        "$POWERSHELL" -NoProfile -ExecutionPolicy Bypass -File "$installer" -Recover ||
+        "$REDUCTION_POWERSHELL" -NoProfile -ExecutionPolicy Bypass -File "$installer" -Recover ||
             die "desktop activation failed; recovery remains pending"
         die "desktop activation failed; recovery completed but target installation is not complete"
     fi
     install_name="Reduction"
     [ "$channel" = stable ] || install_name="Reduction-$channel"
-    "$POWERSHELL" -NoProfile -NonInteractive -Command "
+    "$REDUCTION_POWERSHELL" -NoProfile -NonInteractive -Command "
         \$dir=Join-Path \$env:LOCALAPPDATA '$install_name'
         \$config=Get-Content (Join-Path \$dir 'installation.json') -Raw | ConvertFrom-Json
         \$port=[int]\$config.BackendPort
@@ -260,7 +277,10 @@ PY
 cmd=${1:-status}
 case "$cmd" in
     background) shift; [ "$#" -gt 0 ] || die "expected a background phase"; background "$@" ;;
-    doctor) [ "$#" -le 2 ] || die "usage: release.sh doctor [CHANNEL]"; doctor "${2:-beta}" ;;
+    doctor)
+        [ "$#" -le 2 ] || die "usage: release.sh doctor [CHANNEL]"
+        env_require REDUCTION_WINDOWS_JAVA_HOME REDUCTION_POWERSHELL
+        doctor "${2:-beta}" ;;
     status)
         if [ "$#" -le 1 ]; then bash "$ROOT/dev/release/channels.sh" status
         else
@@ -268,23 +288,36 @@ case "$cmd" in
             shift; promotion_args "$@"
             python3 -B "$ROOT/dev/release/prepare_run.py" status "$STATE" "$channel" "$version" "$candidate"
         fi ;;
-    internal) [ "$#" -eq 1 ] || die "usage: release.sh internal"; bash "$ROOT/dev/release/channels.sh" internal ;;
+    internal)
+        [ "$#" -eq 1 ] || die "usage: release.sh internal"
+        env_require "${ENV_INTERNAL[@]}"
+        bash "$ROOT/dev/release/channels.sh" internal ;;
     release)
         promotion_args "$@"
+        env_require "${ENV_RELEASE[@]}"
         say "release: $channel $version"
         prepare_phase "$channel" "$version" "${prepare_options[@]}"
         promote_phase "$channel" "$version" "${promotion_options[@]}"
         verify_phase "$channel" "$version"
         install_desktop "$channel" "$version"
         ;;
-    prepare) promotion_args "$@"; prepare_phase "$channel" "$version" "${promotion_options[@]}" ;;
-    promote) promotion_args "$@"; doctor "$channel"; promote_phase "$channel" "$version" "${promotion_options[@]}" ;;
+    prepare)
+        promotion_args "$@"
+        env_require "${ENV_PREPARE[@]}"
+        prepare_phase "$channel" "$version" "${promotion_options[@]}" ;;
+    promote)
+        promotion_args "$@"
+        env_require "${ENV_PROMOTE[@]}"
+        doctor "$channel"
+        promote_phase "$channel" "$version" "${promotion_options[@]}" ;;
     verify|install)
         [ "$#" -eq 3 ] || die "usage: release.sh $cmd CHANNEL VERSION"
         channel="$2" version="$3"; validate_target "$channel" "$version"
         if [ "$cmd" = verify ]; then
+            env_require
             verify_phase "$channel" "$version"
         else
+            env_require "${ENV_INSTALL[@]}"
             install_desktop "$channel" "$version"
         fi
         ;;

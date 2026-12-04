@@ -19,6 +19,7 @@ __pycache__/
 local.env
 /dev/local/*
 !/dev/local/*.example
+/dev/local/requirements.env
 .env
 *.jks
 *.keystore
