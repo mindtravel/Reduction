@@ -2,6 +2,7 @@ package com.mindtravel.reduction.plugin.skill
 
 import com.mindtravel.reduction.runtime.permissions.readWorkflowFile
 
+import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.runtime.api.materials.BlobHash
 import com.mindtravel.reduction.runtime.api.prompt.PromptCardSources
 import com.mindtravel.reduction.runtime.api.prompt.PromptKind
@@ -31,12 +32,8 @@ object PromptSources : PromptCardSources {
 
     fun configure(configDir: File) {
         val prompts = File(configDir,"workflow/prompts")
-        check(listOf("secretary","super").none { File(prompts,"$it.txt").exists() } || File(prompts,"assistant.txt").isFile) {
-            "旧助手提示词须先显式转换，原件未修改"
-        }
-        check(!File(prompts,"worker-skills.txt").exists() || File(prompts,"staff-skills.txt").isFile) {
-            "旧技能提示词须先显式转换，原件未修改"
-        }
+        reportUnconverted(prompts, listOf("secretary","super"), "assistant")
+        reportUnconverted(prompts, listOf("worker-skills"), "staff-skills")
         val loaded = PromptPack.definitions.filter { it.configPath != null }.associate { resource ->
             val path = requireNotNull(resource.configPath)
             val source = readWorkflowFile(File(configDir, path), "工作流提示词文件大小无效：$path") { resource.source }
@@ -46,6 +43,13 @@ object PromptSources : PromptCardSources {
         configured = loaded
         cardText = null
         install()
+    }
+
+    /** A retired file without its converted counterpart is ignored; the bundled prompt is used. */
+    private fun reportUnconverted(prompts: File, retired: List<String>, current: String) {
+        val ignored = retired.map { "$it.txt" }.filter { File(prompts, it).isFile }
+        if (ignored.isEmpty() || File(prompts, "$current.txt").isFile) return
+        Logs.add("旧提示词 ${ignored.joinToString("、")} 未转换，已使用内置 $current.txt；原文件未修改")
     }
 
     override fun bindCards(reader: (PromptResource)->String?) {

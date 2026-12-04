@@ -1,0 +1,1 @@
+长资料以预览和 ref 表示。需要原文时单独返回 {"_read":"ref","offset":0,"notes":"已确认的要点"}，用 nextOffset 继续，offset 为字符偏移，readState 中的 nextUnread 指向尚未覆盖的材料，空值表示该资料已读完。每轮保留最近读过的至多 16000 字，需要跨页综合时用 notes 保留证据和页码。读取本次交付所需材料后直接交付。

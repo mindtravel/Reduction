@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.runtime.permissions
 
+import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.runtime.api.card.CardNames
 import org.json.JSONArray
 import org.json.JSONObject
@@ -29,9 +30,30 @@ data class WorkspaceGrant(
         private val effects = setOf("read", "deliver", "export", "edit")
         private val attributes = setOf("profile", "card", "cardNames", "denyTools", "usePersonalCards")
 
-        fun parse(assignments: JSONObject): Map<String, WorkspaceGrant> = assignments.keys().asSequence().associateWith { project ->
+        /** Each workspace row is an independent override; an invalid row is skipped, not fatal. */
+        fun parse(assignments: JSONObject): Map<String, WorkspaceGrant> =
+            parse(assignments, emptyMap(), "工作区授权文件")
+
+        internal fun parse(assignments: JSONObject, bundled: Map<String, WorkspaceGrant>,
+                           source: String): Map<String, WorkspaceGrant> {
+            val grants = linkedMapOf<String, WorkspaceGrant>()
+            for (project in assignments.keys()) {
+                val grant = try {
+                    val row = assignments.opt(project) as? JSONObject ?: error("不是对象")
+                    parseRow(project, row)
+                } catch (error: Exception) {
+                    Logs.add("$source 忽略工作区 $project：${error.message?.take(120) ?: error.javaClass.simpleName}")
+                    null
+                }
+                if (grant != null) grants[project] = grant
+            }
+            // A broken personal row must not remove the bundled personal grant.
+            if (assignments.has("personal") && "personal" !in grants) bundled["personal"]?.let { grants["personal"] = it }
+            return grants
+        }
+
+        private fun parseRow(project: String, row: JSONObject): WorkspaceGrant {
             require(project.isNotBlank()) { "工作区标识为空" }
-            val row = assignments.getJSONObject(project)
             require(attributes.containsAll(row.keys().asSequence().toSet())) { "工作区权限字段无效" }
             val personal = row.has("profile")
             if (personal) require(row.getString("profile") == "personal") { "未知工作区配置" }
@@ -51,18 +73,25 @@ data class WorkspaceGrant(
             require(denied.none { it == "read" || it == "read_workspace" } && denied.all { it.matches(Regex("[a-z][a-z0-9_]*")) }) { "无法禁用工作区基线或无效工具名" }
             val live = row.opt("usePersonalCards") ?: false
             require(live is Boolean && (!live || personal && card.isNotEmpty())) { "原卡操作需要个人工作区和显式卡库授权" }
-            WorkspaceGrant(personal, card, names, denied, live)
+            return WorkspaceGrant(personal, card, names, denied, live)
         }
     }
 }
 
-/** Reload from the host's config for each decision. A missing or invalid policy fails closed. */
+/** Reload from the host's config for each decision. A missing or invalid policy falls back to the bundled one. */
 internal class WorkspaceGrantSource(private val file: File?, private val bundled: Map<String, WorkspaceGrant>) {
     fun forProject(project: String, default: WorkspaceGrant = WorkspaceGrant()): WorkspaceGrant {
-        val assignments = if (file == null) bundled else {
-            require(file.isFile && file.length() in 1..100000) { "工作区授权文件不可读" }
-            WorkspaceGrant.parse(JSONObject(file.readText()))
+        val assignments = readAssignments()
+        return assignments[project] ?: bundled[project] ?: default
+    }
+
+    private fun readAssignments(): Map<String, WorkspaceGrant> {
+        if (file == null) return bundled
+        val text = readWorkflowFileOrNull(file, "工作区授权文件不可读") ?: return bundled
+        val assignments = try { JSONObject(text) } catch (error: Exception) {
+            Logs.add("工作区授权文件无法解析（${error.javaClass.simpleName}），已使用内置默认值")
+            return bundled
         }
-        return assignments[project] ?: default
+        return WorkspaceGrant.parse(assignments, bundled, "工作区授权文件")
     }
 }

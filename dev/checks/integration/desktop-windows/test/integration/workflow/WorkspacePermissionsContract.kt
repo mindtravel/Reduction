@@ -36,9 +36,9 @@ internal fun verifyWorkspacePermissions(temp: File) {
     val allowedTitle = "实验室/原单"
     val named = WorkspaceGrant(card = full, cardNames = setOf(allowedTitle))
     val deniedTools = setOf("web_search")
-    check(runCatching { WorkspaceGrant.parse(JSONObject().put("fixture", "personal")) }.isFailure)
-    check(runCatching { WorkspaceGrant.parse(JSONObject().put("fixture",
-        JSONObject().put("denyTools", JSONArray(listOf("read_workspace"))))) }.isFailure)
+    check(WorkspaceGrant.parse(JSONObject().put("fixture", "personal")).isEmpty())
+    check(WorkspaceGrant.parse(JSONObject().put("fixture",
+        JSONObject().put("denyTools", JSONArray(listOf("read_workspace"))))).isEmpty())
 
     val project = File(temp, "workspace-permissions").apply { mkdirs() }
     val privateDir = File(project, "host").apply { mkdirs() }
