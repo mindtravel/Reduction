@@ -2,6 +2,7 @@
 package com.mindtravel.reduction.plugin.harness.superagent.runtime.tools
 
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.MAX_RESOURCE_PAGE_CHARS
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.resourceGrammar
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.infra.TextLimits
 import org.json.JSONArray
@@ -29,7 +30,7 @@ internal object OrchestrationSchemas {
         else "Read one page of a resource the resource parameter lists, such as the ticket list or a ticket. Follow next_offset, and next_resource where a page names one.",
         obj("resource", "resource" to text(1).put("description", "The resource, one of: " + resourceGrammar(worker)),
             "offset" to integer(0).put("default", 0).put("description", "Copy next_offset from the previous page; it counts characters of a text and items of a list."),
-            "limit" to integer(1, 8000).put("description", "Characters of a text, 4000 by default and 8000 at most, or items of a list, 20 by default and 50 at most.")))
+            "limit" to integer(1, MAX_RESOURCE_PAGE_CHARS.toLong()).put("description", "Characters of a text, 4000 by default and $MAX_RESOURCE_PAGE_CHARS at most, or items of a list, 20 by default and 50 at most.")))
     fun definitions(worker: Boolean, githubLogin: String): List<OrchestrationDefinition> = if (worker) worker(githubLogin) else main()
     private fun main(): List<OrchestrationDefinition> {
         val routeItem = obj("kind trigger_id", "kind" to enum("accept", "attach", "ignore", "stop"),
