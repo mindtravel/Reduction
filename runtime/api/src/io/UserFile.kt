@@ -46,6 +46,8 @@ class UserFile<T>(
     val parse: (JSONObject) -> T,
     val render: (T) -> JSONObject,
     val migrations: Map<Int, (JSONObject) -> JSONObject> = emptyMap(),
+    /** Turns a document that is not a JSON object (such as a version-1 array) into its version-1 object, or null. */
+    val legacyDocument: ((String) -> JSONObject?)? = null,
     val onUnreadableSave: SavePolicy = SavePolicy.Refuse,
     val maxBytes: Int = DEFAULT_MAX_BYTES,
     val report: (String) -> Unit = {},
@@ -183,7 +185,14 @@ class UserFile<T>(
         val json = try {
             JSONObject(text)
         } catch (_: Exception) {
-            return Load.Bad("不是合法 JSON")
+            val legacy = legacyDocument?.let { hook ->
+                try {
+                    hook(text)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            legacy ?: return Load.Bad("不是合法 JSON")
         }
         val version = if (!json.has("schema")) 1 else when (val raw = json.opt("schema")) {
             is Int -> raw

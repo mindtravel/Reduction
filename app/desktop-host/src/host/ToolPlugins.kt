@@ -25,12 +25,12 @@ import com.mindtravel.reduction.runtime.loading.plugin.DevicePlugin
 import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
 import com.mindtravel.reduction.runtime.loading.tool.ToolEndpointSource
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
-import com.mindtravel.reduction.plugin.tool.support.writePrivateText
+import com.mindtravel.reduction.runtime.api.io.SavePolicy
+import com.mindtravel.reduction.runtime.api.io.UserFile
 import com.mindtravel.reduction.plugin.skill.PromptPack
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.nio.file.Files
 
 /** Install-wide tool switches and selections for exclusive plugin groups. */
 internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> com.mindtravel.reduction.runtime.loading.tool.ToolEndpoint =
@@ -51,11 +51,7 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
     }
 
     /** Stores switches changed from their defaults. All plugins in older installations defaulted on. */
-    private fun overrides(): Set<String> {
-        if (Files.notExists(file.toPath())) return emptySet()
-        val values = JSONArray(file.readText())
-        return (0 until values.length()).map { values.getString(it) }.toSet()
-    }
+    private fun overrides(): Set<String> = overrideFile.read(file)
 
     fun bindLibrary(settings: com.mindtravel.reduction.plugin.standard.settings.LibrarySettings) {
         packages.bindLibrary(settings)
@@ -104,12 +100,12 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
     fun annotationAvailable(): Boolean = annotationEnabled(overrides())
 
     private fun saveOverrides(switches: Set<String>) = nativeConfigurationLock {
-        val state=JSONObject().put("overrides",JSONArray(switches.sorted()))
+        val document = overrideFile.encode(file, switches)
+        val state = JSONObject(document.json.toString())
         val observed=com.mindtravel.reduction.runtime.loading.settings.PluginDiagnostics.configuration(
             com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current,"native-plugin-overrides","native_overrides",state)
-        val text=state.getJSONArray("overrides").toString()
-        try { configurationReceipts.write(observed,"native_overrides",text.toByteArray(Charsets.UTF_8),state,
-            read={if(file.isFile)file.readBytes() else null}) { writePrivateText(file.toPath(),text) } }
+        try { configurationReceipts.write(observed,"native_overrides",document.bytes,state,
+            read={if(file.isFile)file.readBytes() else null}) { overrideFile.writeDocument(file,document) } }
         catch(failure:Throwable) { if(!observed.pendingRegistered)observed.configurationFailed("native_overrides",failure);throw failure }
     }
     private fun <T> nativeConfigurationLock(work: () -> T): T = synchronized(nativeReceiptLock) {
@@ -244,6 +240,32 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
         private val nativeReceiptLock=Any()
         // A local opt-in stored atomically with the two plugin switches. Older settings have no entry.
         private const val PEN_AUTO_START = "pen-input:m6-auto-start"
+
+        // Version 1 was a bare JSON array; version 2 keeps the same ids under "overrides".
+        private val overrideFile = UserFile<Set<String>>(
+            name = "tool-plugins.json",
+            writes = 2,
+            reads = 1..2,
+            default = { emptySet() },
+            parse = { json ->
+                val values = json.optJSONArray("overrides") ?: JSONArray()
+                val ids = linkedSetOf<String>()
+                for (index in 0 until values.length()) {
+                    val id = values.opt(index) as? String
+                    if (id == null) {
+                        com.mindtravel.reduction.logging.diagnostics.Logs.add("tool-plugins.json：条目 $index 无法读取，已跳过")
+                    } else ids += id
+                }
+                ids
+            },
+            render = { switches -> JSONObject().put("overrides", JSONArray(switches.sorted())) },
+            migrations = mapOf(1 to { it }),
+            legacyDocument = { text ->
+                runCatching { JSONObject().put("overrides", JSONArray(text)) }.getOrNull()
+            },
+            onUnreadableSave = SavePolicy.BackupThenOverwrite,
+            report = { com.mindtravel.reduction.logging.diagnostics.Logs.add(it) }
+        )
 
         private fun installed(id: String) = !plugins.getValue(id).optBoolean("classpathProvider") || id in providers
         private val providers by lazy {

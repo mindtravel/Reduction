@@ -30,7 +30,8 @@ class UserFileTest {
 
     private fun declaration(
         policy: SavePolicy = SavePolicy.Refuse,
-        install: (File, File) -> Unit = { from, target -> target.installFrom(from) }
+        install: (File, File) -> Unit = { from, target -> target.installFrom(from) },
+        legacyDocument: ((String) -> JSONObject?)? = null
     ) = UserFile(
         name = "notes.json",
         writes = 2,
@@ -45,6 +46,7 @@ class UserFileTest {
             json.put("lines", json.remove("legacy") ?: JSONArray())
             json
         }),
+        legacyDocument = legacyDocument,
         onUnreadableSave = policy,
         report = { reports += it },
         install = install
@@ -71,6 +73,42 @@ class UserFileTest {
         assertEquals(Note("old", listOf("a", "b")), declaration().read(target))
         assertArrayEquals(before, target.readBytes())
         assertTrue(reports.toString(), reports.isEmpty())
+    }
+
+    @Test fun legacyDocumentTurnsANonObjectDocumentIntoVersionOneForReading() {
+        val target = file().apply { writeText("""["a","b"]""") }
+        val before = target.readBytes()
+        val declaration = declaration(legacyDocument = { text ->
+            JSONObject().put("title", "old").put("legacy", JSONArray(text))
+        })
+
+        assertEquals(Note("old", listOf("a", "b")), declaration.read(target))
+        assertArrayEquals(before, target.readBytes())
+        assertTrue(reports.toString(), reports.isEmpty())
+    }
+
+    @Test fun legacyDocumentAlsoAppliesWhenTheNextSaveIsEncoded() {
+        val target = file().apply { writeText("""["a","b"]""") }
+
+        declaration(legacyDocument = { text ->
+            JSONObject().put("title", "old").put("legacy", JSONArray(text))
+        }).save(target, Note("new", listOf("x")))
+
+        val saved = json(target)
+        assertEquals(2, saved.getInt("schema"))
+        assertEquals("new", saved.getString("title"))
+        assertEquals("x", saved.getJSONArray("lines").getString(0))
+        assertEquals(Note("new", listOf("x")), declaration().read(target))
+    }
+
+    @Test fun aLegacyHookThatReturnsNullLeavesTheFileUnusable() {
+        val target = file().apply { writeText("{ not json") }
+        val before = target.readBytes()
+
+        assertEquals(Note("default", emptyList()),
+            declaration(legacyDocument = { null }).read(target))
+        assertArrayEquals(before, target.readBytes())
+        assertTrue(reports.single().contains("不是合法 JSON"))
     }
 
     @Test fun UF03_aSaveWritesTheCurrentSchemaAndKeepsUnknownTopLevelKeys() {
