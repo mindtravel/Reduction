@@ -24,7 +24,7 @@ def projection_root(legacy_root, public_root):
 
 
 def _legacy_root(directory, channel):
-    return directory.removesuffix("/" + channel) if channel in ("beta", "trial") else directory
+    return directory.removesuffix("/" + channel) if channel == "beta" else directory
 
 
 def published_root(net):
@@ -42,6 +42,8 @@ def descriptor_bytes(public_root):
 
 
 def declaration(seal):
+    require(seal.get("channel") != "trial",
+            "The trial release channel has been removed; trial seals are not supported")
     require(seal.get("downloadProtocol") == PUBLIC_DOWNLOAD_PROTOCOL, "Unknown sealed download protocol")
     legacy = _legacy_root(seal["directory"], seal["channel"])
     public = projection_root(legacy, seal["publicRoot"])

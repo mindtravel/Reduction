@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)][string]$Distribution,
     [Parameter(Mandatory)][string]$OutputDir,
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
-    [Parameter(Mandatory)][ValidateSet('internal','beta','stable','trial')][string]$Channel,
+    [Parameter(Mandatory)][ValidateSet('internal','beta','stable')][string]$Channel,
     [string]$JavaRuntime,
     [string]$JavaHome,
     [string]$CardPython,

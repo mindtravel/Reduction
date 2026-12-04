@@ -24,8 +24,8 @@ ENV_RELEASE=(REDUCTION_WINDOWS_JAVA_HOME REDUCTION_POWERSHELL REDUCTION_WINDOWS_
 seal_path() { printf '%s/%s/%s/seal.json' "$STATE" "$1" "$2"; }
 validate_channel() {
     case "$1" in
-        beta|stable|trial) ;;
-        *) die "channel must be beta, stable or trial" ;;
+        beta|stable) ;;
+        *) die "channel must be beta or stable" ;;
     esac
 }
 validate_target() {
@@ -35,14 +35,13 @@ validate_target() {
 channel_prefix() {
     case "$1" in
         beta) printf 'beta/' ;;
-        trial) printf 'trial/' ;;
         stable) printf '' ;;
-        *) die "channel must be beta, stable or trial" ;;
+        *) die "channel must be beta or stable" ;;
     esac
 }
 promotion_args() {
     [ "$#" -ge 5 ] && [ "$4" = --candidate ] ||
-        die "usage: release.sh $1 CHANNEL VERSION --candidate SHA256 [--minimum-version-code CODE] [--soak-hours HOURS]"
+        die "usage: release.sh $1 CHANNEL VERSION --candidate SHA256 [--minimum-version-code CODE]"
     channel="$2" version="$3" candidate="$5"
     validate_target "$channel" "$version"
     [[ "$candidate" =~ ^[a-f0-9]{64}$ ]] || die "candidate must be an explicit SHA-256"
@@ -58,12 +57,7 @@ promotion_args() {
                 promotion_options+=(--minimum-version-code "$2")
                 prepare_options+=(--minimum-version-code "$2")
                 shift 2 ;;
-            --soak-hours)
-                [ "$#" -ge 2 ] && [[ "$2" =~ ^([0-9]+([.][0-9]+)?|[.][0-9]+)$ ]] ||
-                    die "soak hours must be a non-negative number"
-                promotion_options+=(--soak-hours "$2")
-                shift 2 ;;
-            *) die "usage: release.sh $1 CHANNEL VERSION --candidate SHA256 [--minimum-version-code CODE] [--soak-hours HOURS]" ;;
+            *) die "usage: release.sh $1 CHANNEL VERSION --candidate SHA256 [--minimum-version-code CODE]" ;;
         esac
     done
 }
@@ -206,14 +200,7 @@ prepare_worker() {
 }
 
 prepare_phase() {
-    local -a filtered=() pending=("$@")
-    while [ "${#pending[@]}" -gt 0 ]; do
-        case "${pending[0]}" in
-            --soak-hours) pending=("${pending[@]:2}") ;;
-            *) filtered+=("${pending[0]}"); pending=("${pending[@]:1}") ;;
-        esac
-    done
-    python3 -B "$ROOT/dev/release/prepare_run.py" "$STATE" "$ROOT/dev/release/release.sh" "${filtered[@]}"
+    python3 -B "$ROOT/dev/release/prepare_run.py" "$STATE" "$ROOT/dev/release/release.sh" "$@"
 }
 
 windows_environment() {

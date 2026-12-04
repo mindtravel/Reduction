@@ -17,7 +17,7 @@ NEWEST_CANDIDATES = 3
 YOUNG_SECONDS = 24 * 60 * 60
 FAILURE_SECONDS = 14 * 24 * 60 * 60
 LOG_PATTERN = "internal-validation-*.log"
-CHANNELS = ("beta", "stable", "trial")
+CHANNELS = ("beta", "stable")
 LOCK_PATHS = (
     Path("internal/.build.lock"),
     Path("internal.lock"),

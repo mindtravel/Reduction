@@ -99,7 +99,8 @@ def sealed_windows_assets(net, stage, raw, manifest, seal):
 
 
 def channel_manifest_url(channel):
-    require(channel in ("beta", "stable", "trial"), "Expected beta or stable, or trial channel")
+    require(channel != "trial", "The trial release channel has been removed; trial releases are not supported")
+    require(channel in ("beta", "stable"), "Expected beta or stable channel")
     base = os.environ.get("REDUCTION_UPDATE_MANIFEST", "")
     url = urlsplit(base)
     require(url.scheme == "https" and url.hostname and url.username is None and
@@ -171,12 +172,14 @@ def publication_manifest(net, stage, raw, manifest, seal, *, new_projection=Fals
     prefix = url.path.removesuffix("manifest.json")
     require(re.fullmatch(r"/[A-Za-z0-9_./-]*", prefix) and "//" not in prefix and
             ".." not in PurePosixPath(prefix).parts, "Invalid public release prefix")
-    require(net.channel in ("stable", "beta", "trial"), "Invalid release channel")
-    if net.channel in ("beta", "trial"):
-        require(prefix.endswith("/" + net.channel + "/"),
-                f"{net.channel.capitalize()} artifacts must use their own channel prefix")
+    require(net.channel != "trial",
+            "The trial release channel has been removed; trial seals are not supported")
+    require(net.channel in ("stable", "beta"), "Invalid release channel")
+    if net.channel == "beta":
+        require(prefix.endswith("/beta/"),
+                "Beta artifacts must use their own channel prefix")
     else:
-        require(not prefix.endswith("/beta/") and not prefix.endswith("/trial/"),
+        require(not prefix.endswith("/beta/"),
                 "Stable artifacts cannot use a channel prefix")
     kinds = {manifest["apk"]: "android"}
     if "downloadProtocol" in seal:
@@ -224,7 +227,7 @@ def checked_route_config(net, helper, before):
     from public_projection import published_root
     public_root = getattr(net, "base_directory",
                           net.directory.removesuffix("/" + net.channel)
-                          if net.channel in ("beta", "trial") else net.directory)
+                          if net.channel == "beta" else net.directory)
     path = PurePosixPath(helper)
     require(path.is_absolute() and str(path) == helper and not helper.startswith("//")
             and ".." not in path.parts and path.name == "publish-routes.py"

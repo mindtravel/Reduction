@@ -348,29 +348,6 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         self.assertIn("Windows ZIP digest differs from seal", result.stderr)
         self.assertEqual(self.observed(), [])
 
-    def test_trial_is_valid_and_soak_is_forwarded_only_to_promotion(self):
-        path = self.state / "trial" / self.version / "seal.json"
-        path.parent.mkdir(parents=True)
-        path.write_text(json.dumps({**self.seal, "channel": "trial"}))
-        result = self.run_entry("prepare", "trial", self.version, "--candidate", self.candidate,
-                                "--soak-hours", "0.5")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.observed()[-1], ["channels", "prepare", "trial", self.version,
-                                               "--candidate", self.candidate])
-        result = self.run_entry("promote", "trial", self.version, "--candidate", self.candidate,
-                                "--soak-hours", "0.5")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.observed()[-1], ["channels", "promote", "trial", self.version,
-                                               "--candidate", self.candidate, "--soak-hours", "0.5"])
-
-    def test_invalid_soak_hours_is_rejected_before_external_actions(self):
-        for value in ("-1", "abc", "", "1e3"):
-            with self.subTest(value=value):
-                result = self.run_entry("prepare", "trial", self.version, "--candidate", self.candidate,
-                                        "--soak-hours", value)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertEqual(self.observed(), [])
-
     def test_manifest_without_channel_preserves_exact_bytes(self):
         self.save_seal()
         result = self.run_entry("verify", "beta", self.version)
@@ -408,16 +385,20 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         self.assertIn("Reduction", command)
         self.assertNotIn("Reduction-beta", command)
 
-    def test_trial_and_stable_pass_channel_validation_but_unknown_channels_do_not(self):
-        for channel in ("stable", "trial"):
-            with self.subTest(channel=channel):
-                result = self.run_entry("install", channel, self.version)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("missing Windows ZIP", result.stderr)
-                self.assertNotIn("channel must be", result.stderr)
+    def test_stable_passes_channel_validation_but_unknown_channels_do_not(self):
+        result = self.run_entry("install", "stable", self.version)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing Windows ZIP", result.stderr)
+        self.assertNotIn("channel must be", result.stderr)
         result = self.run_entry("install", "other", self.version)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("channel must be beta, stable or trial", result.stderr)
+        self.assertIn("channel must be beta or stable", result.stderr)
+
+    def test_removed_trial_channel_is_rejected_before_external_actions(self):
+        result = self.run_entry("prepare", "trial", self.version, "--candidate", self.candidate)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("channel must be beta or stable", result.stderr)
+        self.assertEqual(self.observed(), [])
 
     def test_doctor_checks_requested_channel_instead_of_always_beta(self):
         result = self.run_entry("doctor", "stable")
