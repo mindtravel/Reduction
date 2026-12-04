@@ -36,6 +36,12 @@ class FakeHandle(
     @Volatile
     var terminated = false
 
+    @Volatile
+    var exitCodeValue: Int? = null
+
+    @Volatile
+    var lastErrorLineValue: String? = null
+
     val awaitTimeouts = CopyOnWriteArrayList<Long>()
 
     override val isAlive: Boolean get() = alive
@@ -50,7 +56,13 @@ class FakeHandle(
         return if (exitOnTerminate) !alive else false
     }
 
-    fun killExternally() {
+    override fun exitCode(): Int? = exitCodeValue
+
+    override fun lastErrorLine(): String? = lastErrorLineValue
+
+    fun killExternally(code: Int? = null, error: String? = null) {
+        exitCodeValue = code
+        lastErrorLineValue = error
         alive = false
     }
 }

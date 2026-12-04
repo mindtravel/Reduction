@@ -8,16 +8,19 @@ import java.util.concurrent.TimeUnit
 class ProcessRelayLauncher private constructor(
     private val listenerCommand: () -> List<String>,
     private val tunnelCommand: (String?) -> List<String>,
-    private val transportErrorFile: Path?,
+    private val listenerErrorLog: ChildErrorLog?,
+    private val tunnelErrorLog: ChildErrorLog?,
 ) : RelayLauncher {
     constructor(
         commands: RelayCommandBuilder,
         runtimePath: String,
+        listenerErrorFile: Path? = null,
         transportErrorFile: Path? = null,
     ) : this(
         { commands.listenerCommand(runtimePath) },
         { source -> commands.tunnelCommand(source ?: throw IllegalStateException("Relay network interface has no IPv4 source address.")) },
-        transportErrorFile,
+        listenerErrorFile?.let { ChildErrorLog(it) },
+        transportErrorFile?.let { ChildErrorLog(it) },
     )
 
     /** Static-command form used by process-level tests that do not need the real builder. */
@@ -28,7 +31,21 @@ class ProcessRelayLauncher private constructor(
     ) : this(
         { listenerCommand },
         { _ -> tunnelCommand },
-        transportErrorFile,
+        null,
+        transportErrorFile?.let { ChildErrorLog(it) },
+    )
+
+    /** Static-command form that also keeps the listener's stderr for status evidence. */
+    constructor(
+        listenerCommand: List<String>,
+        tunnelCommand: List<String>,
+        listenerErrorFile: Path?,
+        transportErrorFile: Path?,
+    ) : this(
+        { listenerCommand },
+        { _ -> tunnelCommand },
+        listenerErrorFile?.let { ChildErrorLog(it) },
+        transportErrorFile?.let { ChildErrorLog(it) },
     )
 
     override fun start(child: Child, sourceAddress: String?): ChildHandle {
@@ -36,18 +53,25 @@ class ProcessRelayLauncher private constructor(
             Child.Listener -> listenerCommand()
             Child.Tunnel -> tunnelCommand(sourceAddress)
         }
+        val errorLog = when (child) {
+            Child.Listener -> listenerErrorLog
+            Child.Tunnel -> tunnelErrorLog
+        }
         val builder = ProcessBuilder(command)
         builder.redirectOutput(ProcessBuilder.Redirect.DISCARD)
-        if (child == Child.Tunnel && transportErrorFile != null) {
-            transportErrorFile.parent?.let { java.nio.file.Files.createDirectories(it) }
-            builder.redirectError(ProcessBuilder.Redirect.appendTo(transportErrorFile.toFile()))
+        if (errorLog != null) {
+            errorLog.prepare()
+            builder.redirectError(ProcessBuilder.Redirect.appendTo(errorLog.file.toFile()))
         } else {
             builder.redirectError(ProcessBuilder.Redirect.DISCARD)
         }
-        return ProcessChildHandle(builder.start())
+        return ProcessChildHandle(builder.start(), errorLog)
     }
 
-    private class ProcessChildHandle(private val process: Process) : ChildHandle {
+    private class ProcessChildHandle(
+        private val process: Process,
+        private val errorLog: ChildErrorLog?,
+    ) : ChildHandle {
         override val isAlive: Boolean get() = process.isAlive
         override val pid: Long get() = process.pid()
         override val startInstant: Instant =
@@ -66,5 +90,17 @@ class ProcessRelayLauncher private constructor(
 
         override fun descendants(): List<ProcessHandle> =
             process.toHandle().descendants().toList()
+
+        override fun exitCode(): Int? = try {
+            if (process.isAlive) null else process.exitValue()
+        } catch (_: Exception) {
+            null
+        }
+
+        override fun lastErrorLine(): String? = errorLog?.lastNonEmptyLine()
+
+        override fun boundErrorLog() {
+            errorLog?.bound()
+        }
     }
 }
