@@ -70,17 +70,6 @@ class ToolPluginsTest {
         assertArrayEquals(before, file.readBytes())
     }
 
-    @Test fun oneBadVersionTwoEntryIsSkippedAndTheGoodOnesSurvive() {
-        val config = config()
-        val file = file(config).apply { writeText("""{"schema":2,"overrides":["opencode",7,"zhihu"]}""") }
-        val before = file.readBytes()
-        val plugins = plugins(config)
-
-        assertTrue(plugins.permits("opencode"))
-        assertFalse(plugins.permits("zhihu"))
-        assertArrayEquals(before, file.readBytes())
-    }
-
     @Test fun aHandWrittenPreviousReleaseArrayKeepsItsOverrides() {
         val config = config()
         // Hand-written version-1 sample: the whole document is a bare array.
@@ -91,9 +80,9 @@ class ToolPluginsTest {
         assertFalse(plugins.permits("zhihu"))
     }
 
-    @Test fun thePreviousReleaseArrayBecomesVersionTwoAfterOneSaveAndKeepsItsOverrides() {
+    @Test fun aSaveKeepsTheArrayShapeEveryReleaseReads() {
         val config = config()
-        // Hand-written version-1 sample: the whole document is a bare array.
+        // Hand-written previous-release sample: the whole document is a bare array.
         val file = file(config).apply { writeText("""["opencode","zhihu"]""") }
         val plugins = plugins(config)
         assertTrue(plugins.permits("opencode"))
@@ -101,9 +90,8 @@ class ToolPluginsTest {
 
         enableOpenCode(plugins)
 
-        val saved = JSONObject(file.readText())
-        assertEquals(2, saved.getInt("schema"))
-        val overrides = saved.getJSONArray("overrides")
+        // The reader in 1.0.160 and earlier is JSONArray(file.readText()).
+        val overrides = JSONArray(file.readText())
         assertEquals(setOf("opencode", "zhihu"), (0 until overrides.length()).map(overrides::getString).toSet())
         val restored = plugins(config)
         assertTrue(restored.permits("opencode"))
@@ -120,7 +108,7 @@ class ToolPluginsTest {
         val backups = config.listFiles().orEmpty().filter { it.name.startsWith("tool-plugins.json.unreadable-") }
         assertEquals(1, backups.size)
         assertArrayEquals(before, backups.single().readBytes())
-        assertEquals(2, JSONObject(file.readText()).getInt("schema"))
+        assertTrue(JSONArray(file.readText()).length() > 0)
         assertTrue(plugins(config).permits("opencode"))
     }
 
@@ -130,7 +118,7 @@ class ToolPluginsTest {
 
         enableOpenCode(plugins(config))
 
-        assertEquals(2, JSONObject(file.readText()).getInt("schema"))
+        assertTrue(JSONArray(file.readText()).length() > 0)
         assertTrue(receiptHashes(config).contains(digest(file.readBytes())))
     }
 }

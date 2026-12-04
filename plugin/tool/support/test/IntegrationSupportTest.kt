@@ -153,7 +153,7 @@ class IntegrationSupportTest {
             assertEquals(3L, saved.getLong("integration-revision.v1.email"))
             assertEquals("https://api.example", saved.getJSONObject("local-api.v1.search").getString("endpoint"))
             assertEquals("abc", saved.getString(IntegrationConfig.ALPHAXIV_KEY))
-            assertEquals(1, saved.getInt("schema"))
+            assertFalse(saved.has("schema"))
         } finally {
             directory.deleteRecursively()
         }

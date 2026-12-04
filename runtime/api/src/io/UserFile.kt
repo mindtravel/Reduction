@@ -28,7 +28,7 @@ sealed interface UserFileInspection {
     data class Unusable(val reason: String) : UserFileInspection
 }
 
-/** The exact document a [UserFile] is about to install, including its current schema. */
+/** The exact document a [UserFile] is about to install. */
 class UserFileDocument(val json: JSONObject, val bytes: ByteArray)
 
 /**
@@ -48,6 +48,8 @@ class UserFile<T>(
     val migrations: Map<Int, (JSONObject) -> JSONObject> = emptyMap(),
     /** Turns a document that is not a JSON object (such as a version-1 array) into its version-1 object, or null. */
     val legacyDocument: ((String) -> JSONObject?)? = null,
+    /** The inverse of [legacyDocument]: the text of a version-1 document that is not a JSON object. */
+    val legacyText: ((JSONObject) -> String)? = null,
     val onUnreadableSave: SavePolicy = SavePolicy.Refuse,
     val maxBytes: Int = DEFAULT_MAX_BYTES,
     val report: (String) -> Unit = {},
@@ -58,6 +60,18 @@ class UserFile<T>(
         require(writes >= 1) { "writes must be at least 1" }
         require(reads.first >= 1) { "the readable range starts at 1" }
         require(reads.last <= writes) { "a readable version cannot be newer than the written version" }
+        require(legacyText == null || writes == 1) { "only version 1 can be a document that is not a JSON object" }
+    }
+
+    /**
+     * Version 1 is the shape releases wrote before this declaration existed, so it carries no
+     * `schema` field and those releases can still read what this one writes. A version above 1
+     * names itself.
+     */
+    private fun document(body: JSONObject): UserFileDocument {
+        if (writes > 1) body.put("schema", writes)
+        val text = legacyText?.invoke(body) ?: body.toString(2)
+        return UserFileDocument(body, text.toByteArray(Charsets.UTF_8))
     }
 
     private sealed interface Load {
@@ -94,19 +108,28 @@ class UserFile<T>(
         }
     }
 
-    /** Replace the current value, carrying over top-level keys [render] did not produce. */
+    /** Replace the current value. Top-level keys this declaration does not understand are kept. */
     fun save(file: File, value: T) = writeDocument(file, encode(file, value))
 
-    /** Build the document [save] would install, including its schema. */
+    /** Build the document [save] would install. */
     fun encode(file: File, value: T): UserFileDocument = encodeDocument(file, render(value))
 
-    /** Build a document from an already rendered body, including its schema. */
+    /**
+     * Build a document from an already rendered body. A key on disk that [parse] and [render]
+     * do not account for is carried over; a key they do account for and [body] omits is removed,
+     * so deleting an entry or clearing a credential really deletes it.
+     */
     fun encodeDocument(file: File, body: JSONObject): UserFileDocument {
         val base = loadForSave(file).also { it.remove("schema") }
-        val merged = JSONObject(base.toString())
+        val understood = try {
+            render(parse(JSONObject(base.toString()))).keySet()
+        } catch (_: Exception) {
+            emptySet()
+        }
+        val merged = JSONObject()
+        for (key in base.keys()) if (key !in understood) merged.put(key, base.get(key))
         for (key in body.keys()) merged.put(key, body.get(key))
-        merged.put("schema", writes)
-        return UserFileDocument(merged, merged.toString(2).toByteArray(Charsets.UTF_8))
+        return document(merged)
     }
 
     /** Install a document atomically. The previous file survives until the move. */
@@ -152,8 +175,7 @@ class UserFile<T>(
         val base = loadForSave(file).also { it.remove("schema") }
         val merged = JSONObject(base.toString())
         merged.put(key, renderEntry(value) ?: JSONObject.NULL)
-        merged.put("schema", writes)
-        writeDocument(file, UserFileDocument(merged, merged.toString(2).toByteArray(Charsets.UTF_8)))
+        writeDocument(file, document(merged))
     }
 
     private fun fallback(reason: String): T {
@@ -293,8 +315,13 @@ class EntryFile<E>(
 
     fun writeDocument(file: File, value: UserFileDocument) = document.writeDocument(file, value)
 
+    /** Replace the readable entries with [values]; entries this build cannot parse stay as they are. */
     fun save(file: File, values: Map<String, E>) {
         val body = JSONObject()
+        val existing = if (document.inspect(file) is UserFileInspection.Readable) document.readDocument(file) else null
+        if (existing != null) for (key in existing.keys()) {
+            if (key !in values && runCatching { parse(key, existing.opt(key)) }.isFailure) body.put(key, existing.get(key))
+        }
         for ((key, value) in values) body.put(key, render(value) ?: JSONObject.NULL)
         document.save(file, body)
     }
