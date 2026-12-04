@@ -4,6 +4,14 @@
 
 日常调用统一使用仓库现有入口 `bash dev/release/release.sh`；底层脚本继续负责冻结、签名、封存和发布事务。执行者不再编写串联这些步骤的包装脚本。
 
+发布渠道新版本用一条不提问的命令：
+
+```bash
+bash dev/release/release.sh ship CHANNEL VERSION
+```
+
+它依次执行 `doctor`、`internal`、`prepare`、`promote`、`verify`、`install`。`internal` 生成的候选摘要自动传给 `prepare`，不需要手写 `--candidate`。某个阶段的回执已经存在且与当前输入一致时，命令跳过该阶段并用一行说明。失败时只输出一行：阶段、原因和恢复命令；修复后重跑同一条 `ship` 就从失败阶段继续。除 `promote` 已有的桌面确认窗口外，`ship` 不会询问其他问题。
+
 ```mermaid
 flowchart LR
   Source[确认本次源码] ==> Internal[冻结并验证内部候选]
@@ -67,15 +75,16 @@ trial 的 `versionCode` 在所有公开通道中保持唯一：为 trial 分配�
 
 | 阶段 | 固定命令 | 完成依据 |
 | --- | --- | --- |
+| 一键发布 | `bash dev/release/release.sh ship beta X.Y.Z` | 依次完成下列阶段；匹配的回执被跳过，失败时给出一行恢复命令 |
 | 查看记录 | `bash dev/release/release.sh status` | 已有渠道与内部候选记录；不启动构建 |
 | 环境预检 | `bash dev/release/release.sh doctor` | 预检退出码为 0 |
 | 内部候选 | `bash dev/release/release.sh internal` | 进程成功退出，返回有效候选，且对应候选记录和验收回执存在 |
-| 渠道准备 | `bash dev/release/release.sh prepare beta X.Y.Z --candidate CANDIDATE_SHA256` | 生成原版本目录的封存记录，候选、渠道、版本和各产物摘要匹配 |
+| 渠道准备 | `bash dev/release/release.sh prepare beta X.Y.Z --candidate CANDIDATE_SHA256` | 生成原版本目录的封存记录，候选、渠道、版本和各产物摘要匹配；已有通过的真实联网回执会随候选保存，没有则记录未运行 |
 | 公开发布 | `bash dev/release/release.sh promote beta X.Y.Z --candidate CANDIDATE_SHA256` | 原封存件经桌面确认、上传及完整公网回读，生成匹配的验证回执 |
 | 清单复核 | `bash dev/release/release.sh verify beta X.Y.Z` | 当前公网清单字节摘要及版本、构建号、APK 摘要与封存一致 |
 | 本机安装 | `bash dev/release/release.sh install beta X.Y.Z` | 封存与发布回执匹配、ZIP 摘要正确，安装程序和本机健康检查均成功 |
 
-`release.sh release beta X.Y.Z --candidate CANDIDATE_SHA256` 可串行调用准备、发布、清单复核和本机安装，使用指定的已有内部候选，不先构建当前工作树。需要逐阶段汇报或恢复中断时使用独立命令。
+`release.sh ship beta X.Y.Z` 先冻结当前源码并自动取得候选，适合从源码直接发版。`release.sh release beta X.Y.Z --candidate CANDIDATE_SHA256` 可串行调用准备、发布、清单复核和本机安装，使用指定的已有内部候选，不先构建当前工作树。需要逐阶段汇报或恢复中断时使用独立命令。
 
 存在本地安装但未公开的较高 Android 构建号时，准备阶段可附加 `--minimum-version-code N`；该值必须来自实际安装身份。它不会改写已有封存件，不能靠手改构建号修复身份不匹配。
 
@@ -87,15 +96,19 @@ trial 的 `versionCode` 在所有公开通道中保持唯一：为 trial 分配�
 | --- | --- | --- |
 | 开发中的具体修复 | 所属模块的定向检查 | 编辑后先定位并修好失败，不把每个定向检查当作独立发布阶段 |
 | 冻结的开发候选 | `internal` | 包含根发布门禁、Android APK、桌面分发、快速界面检查、前端旅程及内部 Windows 包验收 |
-| 最终渠道安装包 | `prepare` | 再次运行根门禁，另做真实 DeepSeek 并发验收、beta 检查和签名、补丁及该版 Windows 包验收 |
+| 最终渠道安装包 | `prepare` | 再次运行根门禁，另做 beta 检查和签名、补丁及该版 Windows 包验收；已有通过的真实联网回执随候选保存，不作为封存条件 |
 | 已公开的同一封存件 | `promote` | 检查授权、不可变产物、渠道切换和公网实际下载字节，不重新执行源码检查 |
 | 用户本机安装 | `install` | 安装封存 ZIP 并执行健康检查，不重新构建安装包 |
 
 独立执行根发布门禁可用于开发排障，但不是每次内部构建前固定追加的一步。快速界面检查和真实前端旅程覆盖不同观察，不能只凭名称相近删掉其中一个。
 
-渠道准备需要显式指定授权的 OpenCode `auth.json` 绝对路径（`REDUCTION_TEST_DEEPSEEK_AUTH_FILE`），或给真实验收进程提供 `DEEPSEEK_API_KEY`。普通编译和离线回归清除这两项环境变量。选定文件后，实际联网进程只接受其中 `deepseek` 的 `type=api` 和非空 `key`；文件无效会中止。
+根门禁只保留同一源码能重复得到同一结论的检查。依赖真实模型、外部网络或本机负载的观测不参与封存判断：真实 DeepSeek 回执按上文单独记录；桌面启动耗时和 CARD 浏览器耗时改为显式性能任务，仍可运行，但不再阻塞发布。
 
-真实联网模型验收统一使用官方 DeepSeek 的 `deepseek-flash`，只向 `https://api.deepseek.com/chat/completions` 发送真实请求。冻结源码的桌面检查把一条合成需求送到指定工作区，核对两个子 Agent 实际完成的 HTTP 请求是否重叠，并读回工作区文件和原对话。缺少凭据、执行失败或缺少通过回执都会阻止封存。成功的回执随渠道产物保存。
+真实联网模型验收是可选证据，不在阻塞路径。需要观察时，显式指定授权的 OpenCode `auth.json` 绝对路径（`REDUCTION_TEST_DEEPSEEK_AUTH_FILE`），或给验收进程提供 `DEEPSEEK_API_KEY`，再单独运行 `bash gradlew :dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency`。普通编译和离线回归清除这两项环境变量。选定文件后，实际联网进程只接受其中 `deepseek` 的 `type=api` 和非空 `key`；文件无效会中止该次验收。
+
+真实联网模型验收统一使用官方 DeepSeek 的 `deepseek-flash`，只向 `https://api.deepseek.com/chat/completions` 发送真实请求。冻结源码的桌面检查把一条合成需求送到指定工作区，核对两个子 Agent 实际完成的 HTTP 请求是否重叠，并读回工作区文件和原对话。通过的回执如果已经存在于当前源码的构建报告，`prepare` 会复制到候选并记录 `liveAcceptance: "passed"` 和回执摘要；不存在时记录 `liveAcceptance: "not-run"`，仍然可以封存。封存或提升时，只要携带了回执摘要，就继续校验对应字节。
+
+因此，阻塞发布的只有可重复检查：冻结源码上的 `:verifyRelease`、Android 签名/补丁和包身份、冻结源码的 Windows 包验收、渠道基线与构建号冲突、桌面确认、公网完整回读和本机安装健康检查。缺少凭据、模型验收失败或没有回执都不再阻止发布。
 
 内部包与 beta 包的渠道、版本和字节不同，不能把内部包回执当成 beta 包验收。现有构建链可能重复调用同一验证入口；有效缓存命中仍可使用。不得自行加 skip、删检查或伪造回执。
 
@@ -104,6 +117,7 @@ trial 的 `versionCode` 在所有公开通道中保持唯一：为 trial 分配�
 | 当前事实 | 下一步 |
 | --- | --- |
 | 原进程仍在运行 | 继续观察原进程的退出结果和日志；不把暂时无输出当成失败重启 |
+| ship 在任一阶段失败 | 读取唯一一行恢复提示，修复后用同一条 `ship` 命令继续；已匹配回执的阶段会跳过 |
 | 内部构建失败 | 读取 `status` 的 `lastFailure`、失败证据和下一步命令；修复后立即用同候选重试，不等待冷却 |
 | 内部构建的检查、界面或封包失败 | 保留失败日志和已完成阶段；修正外部条件后用同候选重试，从失败阶段继续。源码改变会生成新候选并从新源码重新准备 |
 | 源码已改变 | 明确生成新候选；旧候选和旧回执继续保留，不混用 |

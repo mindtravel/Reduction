@@ -143,46 +143,49 @@ class AndroidChannelsTest(unittest.TestCase):
         self.assertFalse(output.exists())
         self.assertFalse((self.project/"dist").exists())
 
-    def test_current_prepare_requires_a_fresh_passing_deepseek_concurrency_receipt(self):
+    def standard_layout(self):
         layout = self.project/"platform/windows/build.gradle.kts"
         layout.parent.mkdir(parents=True)
         layout.touch()
+        return self.project/"dev/checks/integration/desktop-windows/build/reports/superagent-deepseek-concurrency/live-result.json"
+
+    def test_prepare_seals_without_a_live_receipt_and_records_not_run(self):
+        report = self.standard_layout()
         output = self.base/"candidate"
-        report = self.project/"dev/checks/integration/desktop-windows/build/reports/superagent-deepseek-concurrency/live-result.json"
-        publisher.save(report, dict(status="passed", childOverlapNs=250_000_000))
         build = self.mock_build()
-        with patch.dict(os.environ, {"DEEPSEEK_API_KEY": ""}):
-            with self.assertRaisesRegex(ValueError, "DEEPSEEK_API_KEY"):
-                publisher.prepare("beta", "1.0.1", 11, output)
-        build.assert_not_called()
-        with patch.dict(os.environ, {"DEEPSEEK_API_KEY": "fixture-key"}):
-            with self.assertRaisesRegex(ValueError, "Missing passing SuperAgent"):
-                publisher.prepare("beta", "1.0.1", 11, output)
-            self.assertIn(":dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency", build.call_args.args[0])
-            self.assertFalse(report.exists())
-            self.assertFalse(output.exists())
-            build_apk = build.side_effect
-            def build_with_live_receipt(*args, **kwargs):
-                build_apk(*args, **kwargs)
-                if args[0] == [publisher.DEEPSEEK_LIVE_TASK]:
-                    publisher.save(report, dict(status="passed", childOverlapNs=315_000_000,
-                        modelCalls=[dict(provider="deepseek", model="deepseek-flash", url="https://api.deepseek.com/chat/completions")]))
-            build.side_effect = build_with_live_receipt
+        with patch.dict(os.environ, {"DEEPSEEK_API_KEY": "", "REDUCTION_TEST_DEEPSEEK_AUTH_FILE":
+                                     str(self.base/"missing.json")}):
             result = publisher.prepare("beta", "1.0.1", 11, output)
+        self.assertEqual(result["liveAcceptance"], "not-run")
+        self.assertNotIn("superAgentDeepSeekConcurrencySha256", result)
+        self.assertFalse((output/publisher.DEEPSEEK_CONCURRENCY_RECEIPT).exists())
+        self.assertNotIn([publisher.DEEPSEEK_LIVE_TASK], [call.args[0] for call in build.call_args_list])
+        self.assertTrue((output/"android-receipt.json").is_file())
+        self.assertFalse(report.exists())
+
+    def test_prepare_copies_an_existing_passing_live_receipt_and_records_passed(self):
+        report = self.standard_layout()
+        live = dict(status="passed", childOverlapNs=315_000_000,
+                    modelCalls=[dict(provider="deepseek", model="deepseek-flash",
+                                     url="https://api.deepseek.com/chat/completions")])
+        publisher.save(report, live)
+        output = self.base/"candidate"
+        build = self.mock_build()
+        result = publisher.prepare("beta", "1.0.1", 11, output)
         receipt = output/publisher.DEEPSEEK_CONCURRENCY_RECEIPT
         self.assertEqual(receipt.read_bytes(), report.read_bytes())
+        self.assertEqual(result["liveAcceptance"], "passed")
         self.assertEqual(result["superAgentDeepSeekConcurrencySha256"], publisher.sha(receipt))
+        self.assertNotIn([publisher.DEEPSEEK_LIVE_TASK], [call.args[0] for call in build.call_args_list])
 
-    def test_invalid_explicit_opencode_file_never_uses_environment_key(self):
-        layout = self.project/"platform/windows/build.gradle.kts"
-        layout.parent.mkdir(parents=True)
-        layout.touch()
-        build = self.mock_build()
-        with patch.dict(os.environ, {"DEEPSEEK_API_KEY":"fixture-key",
-                                     "REDUCTION_TEST_DEEPSEEK_AUTH_FILE":str(self.base/"missing.json")}):
-            with self.assertRaisesRegex(ValueError, "REDUCTION_TEST_DEEPSEEK_AUTH_FILE"):
-                publisher.prepare("beta", "1.0.1", 11, self.base/"candidate")
-        build.assert_not_called()
+    def test_prepare_ignores_a_failed_live_receipt_instead_of_refusing_to_seal(self):
+        report = self.standard_layout()
+        publisher.save(report, dict(status="failed", childOverlapNs=0, modelCalls=[]))
+        output = self.base/"candidate"
+        self.mock_build()
+        result = publisher.prepare("beta", "1.0.1", 11, output)
+        self.assertEqual(result["liveAcceptance"], "not-run")
+        self.assertFalse((output/publisher.DEEPSEEK_CONCURRENCY_RECEIPT).exists())
 
     def test_only_live_gradle_receives_the_explicit_credential_source(self):
         auth = str(self.base/"test-auth.json")

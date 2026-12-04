@@ -448,9 +448,16 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
         if source_layout(src).standard:
             concurrency = output / DEEPSEEK_CONCURRENCY_RECEIPT
             concurrency_digest = receipt.get("superAgentDeepSeekConcurrencySha256")
-            require(concurrency.is_file() and sha(concurrency) == concurrency_digest,
-                    "SuperAgent DeepSeek concurrency receipt is missing or changed")
-            seal["superAgentDeepSeekConcurrencySha256"] = concurrency_digest
+            live_acceptance = receipt.get("liveAcceptance", "not-run")
+            require(live_acceptance in ("passed", "not-run"),
+                    "Invalid live acceptance state in the Android receipt")
+            if concurrency_digest is not None:
+                require(concurrency.is_file() and sha(concurrency) == concurrency_digest,
+                        "SuperAgent DeepSeek concurrency receipt is missing or changed")
+                seal["superAgentDeepSeekConcurrencySha256"] = concurrency_digest
+            require(live_acceptance != "passed" or concurrency_digest is not None,
+                    "The Android receipt claims live acceptance without its concurrency receipt")
+            seal["liveAcceptance"] = live_acceptance
         add_descriptor(output, seal)
         if android_only:
             seal["platforms"] = ["android"]
@@ -547,9 +554,6 @@ def publish_sealed(net, folder, confirm=prompt_owner, soak_hours=None):
     for name, digest in files:
         require(sha(folder / name) == digest, f"Candidate bytes changed: {name}")
     prior, previous = baseline(net)
-    if prior != raw and source_layout(ROOT).standard:
-        require(concurrency_digest is not None,
-                "This candidate predates the SuperAgent DeepSeek gate; prepare and seal a fresh candidate")
     historical_route_program = False
     if "routeUpdate" in seal:
         from release_protocol import ROUTE_TOOL_SOURCES

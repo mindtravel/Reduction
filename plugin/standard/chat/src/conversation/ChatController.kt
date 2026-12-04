@@ -232,7 +232,8 @@ class ChatController(
                     com.mindtravel.reduction.plugin.standard.chat.tools.AssistantTools(it, readNamedCard, mayReadCard, replyOrder)
                 }
                 val workspaceTools = available.workspaceTools ?: assistantTools?.tools(includeCardRead = cardReadTools.isEmpty()).orEmpty()
-                val directCardReads = if (available.cardsThroughWorkspace) emptyList() else cardReadTools
+                val directCardReads = if (available.cardsThroughWorkspace) emptyList()
+                    else cardReadTools.filterNot { tool -> workspaceTools.any { it.spec.name == tool.spec.name } }
                 val registry = ToolRegistry(workspaceTools + directCardReads + available.extensions,
                     diagnostic = diagnostic)
                 val tools = registry.specs()

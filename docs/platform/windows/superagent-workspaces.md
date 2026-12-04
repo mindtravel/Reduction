@@ -183,7 +183,7 @@ stateDiagram-v2
 
 集成测试使用隔离个人库、实际 Conversation、Assistant 工具、Engine、原生 Shell、设备回执和 SQLite，核对真实文件及原对话持久化。受控模型只决定工具调用；文件操作、存储和投递均使用生产实现。真实服务模型、物理语音、完整发布门禁和旧数据封存仍需另行验收，编译通过不能替代这些证据。
 
-发版准备会运行真实 DeepSeek 并发验收。Assistant、主管、Worker 和子 Agent 都使用 `deepseek-flash`。两个子 Agent 各自使用工作区工具，成功的 HTTP 流必须在时间上重叠。测试还读回所选工作区生成的文件、原对话结果和另一工作区的工单数。单独验收时，把 `REDUCTION_TEST_DEEPSEEK_AUTH_FILE` 设为已授权 OpenCode 文件在当前系统上的绝对路径。Linux/WSL 运行 `bash gradlew :dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency`；Windows 运行 `.\gradlew.bat :dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency`。JavaExec 根据当前 JVM 加载对应桌面发行版。回执为 `dev/checks/integration/desktop-windows/build/reports/superagent-deepseek-concurrency/live-result.json`。
+真实 DeepSeek 并发验收是可选的联网观察，不在发版阻塞路径。Assistant、主管、Worker 和子 Agent 都使用 `deepseek-flash`。两个子 Agent 各自使用工作区工具，成功的 HTTP 流必须在时间上重叠。测试还读回所选工作区生成的文件、原对话结果和另一工作区的工单数。需要观察时，把 `REDUCTION_TEST_DEEPSEEK_AUTH_FILE` 设为已授权 OpenCode 文件在当前系统上的绝对路径。Linux/WSL 运行 `bash gradlew :dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency`；Windows 运行 `.\gradlew.bat :dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency`。JavaExec 根据当前 JVM 加载对应桌面发行版。回执为 `dev/checks/integration/desktop-windows/build/reports/superagent-deepseek-concurrency/live-result.json`；`prepare` 发现通过的回执时记录为证据，缺少回执时记录 `liveAcceptance: "not-run"`，仍可封存。
 
 
 连续改授权再解绑时，DBI03 与 DBI04 的刷新可以遇到已经被替换的绑定。刷新只回收匹配的所有者，同时等待匹配的在途关闭。显式停止仍校验请求的绑定。测试用不同代次分别执行过期停止和刷新停止，再读回仍在使用的新 Runtime。
