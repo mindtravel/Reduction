@@ -109,11 +109,6 @@ val verifySuperAgentDesktopEntry by tasks.registering(Exec::class) {
     dependsOn(tasks.test)
     workingDir(rootProject.projectDir)
     val report = desktopSuperAgentEvidence.get().asFile
-    // The verifier also reads task-harness-switch.json. That evidence came from
-    // archive/.../TaskHarnessSwitchTest.kt, which was archived with the retired legacy
-    // Chief harness; no current test writes it, so the task stays skipped until the
-    // verifier or its evidence is updated.
-    onlyIf { File(report, "task-harness-switch.json").isFile }
     commandLine("node", "dev/checks/platform/windows/superagent-desktop-entry.mjs", report, report.resolve("verified.json"))
     inputs.dir(report)
     inputs.files(rootProject.file("dev/checks/platform/windows/superagent-desktop-entry.mjs"),

@@ -11,9 +11,9 @@ const bindingLabels = {DBI01:'建立绑定',DBI02:'同绑定重开',DBI03:'根�
 const shutdownLabels = {DS01:'后端收到退出信号',DS02:'模型尚未退出',DS03:'释放模型并确认关闭'};
 const ownerLabels = {DO01:'首次关闭失败',DO02:'重试仍未释放',DO03:'实际释放后重开',DO04:'阻止替换绕过'};
 const referenceLabels = {AR01:'读回原执行器结果',AR02:'拒绝过期调用授权',AR03:'拒绝其他工作区身份',AR04:'原执行器不可用'};
-const harnessLabels = {TH01:'只创建所选 Harness',TH02:'封闭入口并停止当前 Harness',TH03:'会话与资源已释放',
+const harnessLabels = {TH01:'只创建首个 Harness',TH02:'封闭入口并停止当前 Harness',TH03:'会话与资源已释放',
   TH04:'关闭未确认并保留原所有权',TH05:'创建并刷新新 Harness',TH06:'拒绝旧 Harness 的请求和回答',
-  TH07:'选择保存或启动失败并返回错误'};
+  TH07:'保存或启动失败并返回错误'};
 const harness = await readDocumentedMachine(document,{section:'任务 Harness 的宿主边界',labels:harnessLabels});
 const entry = await readDocumentedMachine(document, {section:'从原消息到结果',labels:entryLabels});
 const personalLabels = {PW01:'列出内置 Personal',PW02:'默认提交原消息',PW03:'提交到明确指定的工作区',
@@ -37,9 +37,7 @@ const presentation=await readDocumentedMachine(deliveryDocument,{section:'任务
 }});
 const names = ['original','registered','waiting','working','delivered','result-page','result-page-2','delivery-proof','reopened','reopened-proof','refused','refused-proof','bindings','shutdown','close-retry','replacement-close','result-reference','delegated-result','voice-result','summary-fallback'];
 const observed = Object.fromEntries(await Promise.all(names.map(async name => [name, JSON.parse(await readFile(path.join(directory,name+'.json'),'utf8'))])));
-for (const name of ['task-harness-switch','task-harness-close']) {
-  observed[name] = JSON.parse(await readFile(path.join(directory,name+'.json'),'utf8'));
-}
+observed['task-harness-close'] = JSON.parse(await readFile(path.join(directory,'task-harness-close.json'),'utf8'));
 const personalProof = JSON.parse(await readFile(path.join(directory, 'personal-default.json'), 'utf8'));
 const orcaTrial = JSON.parse(await readFile(path.join(directory, 'orca-release-trial.json'), 'utf8'));
 const gitProof = JSON.parse(await readFile(path.join(directory, 'workspace-git.json'), 'utf8'));
@@ -346,26 +344,58 @@ const traces=validate(observed);
 traces.personal = personalRoute(personalProof);
 assert.throws(() => personalRoute({...personalProof, card: ''}), /PW05/);
 function harnessTrace(data) {
-  const switched=data['task-harness-switch'], close=data['task-harness-close'].observations;
+  const evidence=data['task-harness-close'];
   const trace=[
-    step(harness,'TH01',()=>{assert.equal(switched.initial.active,'superagent');assert.equal(switched.legacyOpenedOnNative,false);return 'Ready';}),
-    step(harness,'TH02',()=>{assert.deepEqual(close.slice(0,2),['create:SUPER_AGENT','close requested']);return 'Stopping';}),
-    step(harness,'TH04',()=>{assert.equal(close[2],'close requested');return 'Stopping';}),
-    step(harness,'TH03',()=>{assert.equal(close[3],'close confirmed');assert.equal(switched.legacyLeaseReleased,true);return 'Stopped';}),
-    step(harness,'TH07',()=>{assert.equal(switched.failureStatus,400);assert.equal(switched.afterFailure.kind,'legacy');
-      assert.equal(switched.afterFailure.active,null);assert.equal(switched.taskStatusAfterFailure,400);return 'Stopped';}),
-    step(harness,'TH05',()=>{assert.deepEqual(close.slice(4),['create:LEGACY','replacement refreshed']);
-      assert.equal(switched.legacy.active,'legacy');assert.equal(switched.legacyReopenedQuestion,switched.legacyOriginalQuestion);return 'Ready';}),
-    step(harness,'TH06',()=>{assert.equal(switched.oldAnswerRejected,'IllegalStateException');return 'Ready';}),
+    step(harness,'TH01',()=>{
+      assert.equal(evidence.createsBeforeFirstClose,1);
+      assert.equal(evidence.observations[0],'create:first');
+      return 'Ready';
+    }),
+    step(harness,'TH02',()=>{
+      assert.equal(evidence.entryClosedDuringStop,true);
+      assert.deepEqual(evidence.observations.slice(0,2),['create:first','close requested']);
+      return 'Stopping';
+    }),
+    step(harness,'TH04',()=>{
+      assert.equal(evidence.closeRequestsBeforeConfirmation,1);
+      assert.equal(evidence.creationsAfterFailedClose,1);
+      assert.equal(evidence.currentErrorAfterFailedClose,'java.lang.IllegalStateException');
+      assert.equal(evidence.oldInstanceIsCurrentAfterFailedClose,false);
+      return 'Stopping';
+    }),
+    step(harness,'TH03',()=>{
+      assert(evidence.closeConfirmed>=1);
+      return 'Stopped';
+    }),
+    step(harness,'TH07',()=>{
+      assert.equal(evidence.failures.length,2);
+      for(const [index,phase] of ['persist','create'].entries()){
+        const failure=evidence.failures[index];
+        assert.equal(failure.phase,phase);
+        assert.equal(failure.error,'java.lang.IllegalStateException');
+        assert.equal(failure.hasCurrent,false);
+        assert.equal(failure.sameErrorFromCurrent,true);
+      }
+      return 'Stopped';
+    }),
+    step(harness,'TH05',()=>{
+      assert.equal(evidence.replacementCreatedAfterConfirmedClose,true);
+      assert.equal(evidence.replacementRefreshed,true);
+      return 'Ready';
+    }),
+    step(harness,'TH06',()=>{
+      assert.equal(evidence.oldInstanceIsCurrentAfterReplacement,false);
+      return 'Ready';
+    }),
   ];
   harness.machine.verifyTrace(trace);
   harness.machine.verifyCoverage([trace]);
   return trace;
 }
 traces.harness = [harnessTrace(observed)];
-const invalidSwitch=structuredClone(observed);
-invalidSwitch['task-harness-switch'].afterFailure.active='superagent';
-assert.throws(()=>harnessTrace(invalidSwitch),/TH07/);
+const invalidHarness=structuredClone(observed);
+invalidHarness['task-harness-close'].oldInstanceIsCurrentAfterReplacement=true;
+assert.throws(()=>harnessTrace(invalidHarness),/TH06/);
 const counterexamples=[
   ['DE01',x=>{x.original.text='substituted original'}],
   ['DE04',x=>{x['delivery-proof'].file=x['delivery-proof'].file.slice(0,-1)}],

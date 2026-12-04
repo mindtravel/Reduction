@@ -25,7 +25,7 @@ stateDiagram-v2
 
 ## 任务 Harness 的宿主边界
 
-桌面设置中的任务 Harness 对当前电脑全局生效，配对手机使用同一个选择。SuperAgent 和旧版 orchestrator 各自拥有任务数据库、待答、工具回执和活动记录。用户切换时先停止当前实例，再保存选择并启动所选实例。关闭、保存、启动或请求失败时，入口返回该阶段的错误。用户可以明确重试同一个选择。
+桌面设置中的任务 Harness 对当前电脑全局生效，配对手机使用同一个 Harness。这一个 Harness 拥有一套任务数据库、待答、工具回执和活动记录。替换实例时先停止当前实例，确认关闭后再创建并刷新同一 Harness 的新实例。关闭未确认时保留原实例的所有权。关闭、保存、创建或刷新失败时，入口返回该阶段的错误。用户可以明确重试同一次替换。
 
 ~~~mermaid
 stateDiagram-v2
@@ -34,16 +34,16 @@ stateDiagram-v2
     state "等待当前 Harness 停止" as Stopping
     state "停止有实际回执" as Stopped
     [*] --> Off
-    Off --> Ready: TH01 只创建所选 Harness
+    Off --> Ready: TH01 只创建首个 Harness
     Ready --> Stopping: TH02 封闭入口并停止当前 Harness
     Stopping --> Stopped: TH03 会话与资源已释放
     Stopping --> Stopping: TH04 关闭未确认并保留原所有权
     Stopped --> Ready: TH05 创建并刷新新 Harness
     Ready --> Ready: TH06 拒绝旧 Harness 的请求和回答
-    Stopped --> Stopped: TH07 选择保存或启动失败并返回错误
+    Stopped --> Stopped: TH07 保存或启动失败并返回错误
 ~~~
 
-切换的证据包括两边的构造与关闭顺序、实际工作区回执、任务与待答统计，以及旧请求未在新 Harness 执行。两边分别保留原有持久数据。SuperAgent 的 Attention 从当前 Ticket 读取，回答作为已保存的人类输入进入原 Source。Assistant 自己提出的问题单独保存，通过同一个宿主问题入口送回原对话。
+替换的证据包括首个实例与替代实例的创建、关闭和刷新顺序、实际工作区回执、任务与待答统计，以及旧实例的请求未在新实例执行。实例替换前后分别保留原有持久数据。SuperAgent 的 Attention 从当前 Ticket 读取，回答作为已保存的人类输入进入原 Source。Assistant 自己提出的问题单独保存，通过同一个宿主问题入口送回原对话。
 
 ## 从原消息到结果
 
