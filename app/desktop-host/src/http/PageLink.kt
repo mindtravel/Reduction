@@ -87,7 +87,9 @@ class PageLink(initialHistoryReader: () -> String = { "[]" }, private val queueC
     internal fun writeTo(subscription: Subscription, out: OutputStream) {
         try {
             while (!subscription.closed) {
-                val bytes = subscription.poll(15_000)
+                // A page that navigated away leaves a dead socket: notice within a beat so the
+                // subscriber cannot hold a request thread for a quarter minute.
+                val bytes = subscription.poll(2_000)
                 if (subscription.closed) break
                 out.write(bytes ?: ": still here\n\n".toByteArray(Charsets.UTF_8))
                 out.flush()

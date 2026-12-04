@@ -106,6 +106,9 @@ async function runSurface(browser, library, profile, dir, result, rejectMove, ru
     page = await context.newPage();
     page.setDefaultTimeout(8500);
     page.setDefaultNavigationTimeout(15000);
+    // The old document's in-flight requests do not all report back after a navigation;
+    // clear them so a later failure names only requests of the document that failed.
+    page._reductionBeforeNavigate = () => pendingRequests.clear();
     page.on('pageerror', error => {
       result.errors.push(error.message);
       result.pageErrorEvents.push({...time(),errorText:error.message});

@@ -546,7 +546,10 @@ try {
     },
     disconnected:chat.handleDisconnected,
   });
-  window.dispatchEvent(new Event('reduction-chat-ready'));
+  // A card deep link is a reader, not a second conversation window: it must not open
+  // another chat event stream, which would outlive the page on the host by a heartbeat.
+  if (new URLSearchParams(location.search).get('view') !== 'card')
+    window.dispatchEvent(new Event('reduction-chat-ready'));
 } finally { requestAnimationFrame(playSplash); }
 
 // A named view, for the desktop capture tool: it loads this very page and asks for one part

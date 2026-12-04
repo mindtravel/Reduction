@@ -475,7 +475,14 @@
       get state() { return {phase, generation, epoch, sequence}; }
     });
 
+    // Embedders may run this script without a full browser globals set.
+    function cardOnlyPage() {
+      const search = typeof location === 'undefined' ? '' : String(location.search || '');
+      return /[?&]view=card(?:&|$)/.test(search);
+    }
     function connect() {
+      // A card deep link reads one card; it never subscribes to the conversation stream.
+      if (cardOnlyPage()) return;
       if (socket || hidden || !window.ReductionChatStream || !window.Native) return;
       clearTimeout(retryTimer);
       retryTimer = null;
