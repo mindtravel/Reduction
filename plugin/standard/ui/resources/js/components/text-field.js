@@ -1,4 +1,5 @@
 /** Static fields in index.html and these native controls share css/text-field.css. */
+/** @param {{ multiline?: boolean, label?: string } & Record<string, any>} [options] */
 export function createTextField({ multiline = false, label, ...properties } = {}) {
   const field = document.createElement(multiline ? 'textarea' : 'input');
   Object.assign(field, properties);

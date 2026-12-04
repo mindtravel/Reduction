@@ -256,7 +256,7 @@ export function bindCameraDebug(section, controller) {
         '<div class="gaze-calibration-actions"><div><p role="status" data-gaze-calibration-step></p>' +
         '<p role="status" data-gaze-calibration-status></p></div>' +
         '<button type="button" class="catalog-action" data-gaze-calibration-cancel>取消校准</button></div>';
-      const cancel = layer.querySelector('[data-gaze-calibration-cancel]');
+      const cancel = /** @type {HTMLButtonElement} */ (layer.querySelector('[data-gaze-calibration-cancel]'));
       calibration = {layer, cancel, previousFocus: document.activeElement,
         target: layer.querySelector('[data-gaze-calibration-target]'),
         label: layer.querySelector('[data-gaze-calibration-step]'),

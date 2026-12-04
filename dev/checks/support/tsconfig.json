@@ -10,12 +10,24 @@
     "module": "es2022",
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
-    "lib": ["dom", "es2022"],
+    "lib": [
+      "dom",
+      "dom.iterable",
+      "es2022"
+    ],
     "types": []
   },
   "include": [
     "../../../plugin/standard/ui/contracts/host-payload.ts",
     "../../../plugin/standard/ui/contracts/bridge-contract.ts",
-    "../../../plugin/standard/ui/contracts/native-events.ts"
+    "../../../plugin/standard/ui/contracts/native-events.ts",
+    "../../../app/desktop-host/resources/**/*.js",
+    "../../../plugin/standard/ui/resources/**/*.js",
+    "./host-globals.d.ts",
+    "./generated-modules.d.ts"
+  ],
+  "exclude": [
+    "../../../app/desktop-host/resources/**/vendor/**",
+    "../../../plugin/standard/ui/resources/**/vendor/**"
   ]
 }

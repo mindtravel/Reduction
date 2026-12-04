@@ -4,7 +4,7 @@
 (() => {
   window.reductionDesktopPaint = new Promise(resolve => {
     document.addEventListener('DOMContentLoaded', () => {
-      requestAnimationFrame(() => requestAnimationFrame(() => post('/startup/painted','{}').then(resolve,resolve)));
+      requestAnimationFrame(() => requestAnimationFrame(() => post('/startup/painted','{}').then(() => resolve(), () => resolve())));
     },{once:true});
   });
   document.addEventListener('DOMContentLoaded', () => {
@@ -163,14 +163,31 @@
     setTimeout(() => post('/audio-done?session=' + session, '{}'), wait * 1000 + 60);
   }
 
+  /**
+   * @typedef {Object} CaptureTake
+   * @property {any} id
+   * @property {any} owner
+   * @property {boolean} ready
+   * @property {string|null} source
+   * @property {MediaStream|null} stream
+   * @property {AudioContext|null} ctx
+   * @property {Float32Array[]} chunks
+   * @property {boolean} cancelled
+   * @property {boolean} [realtime]
+   * @property {Promise<void>} [release]
+   * @property {boolean} [submitting]
+   */
+
   // ── capture/v2: one leased coordinator for native and browser microphones ──
-  let recording = null, captureOwner = null, ownerPromise = null, renewal = null, renewing = false;
+  /** @type {CaptureTake|null} */
+  let recording = null;
+  let captureOwner = null, ownerPromise = null, renewal = null, renewing = false;
   let realtimeModel = null, realtimeOwner = null, changingVoice = false;
   const realtimeSession = (lease,action,extra={}) => captureRequest('/capture/v2/realtime/session',
     {ownerId:lease.ownerId,epoch:lease.epoch,token:lease.token,action,...extra});
 
   document.addEventListener('DOMContentLoaded',async () => {
-    const picker = document.getElementById('voiceModelPicker');
+    const picker = /** @type {HTMLSelectElement} */ (document.getElementById('voiceModelPicker'));
     if (!picker) return;
     const {models=[]} = await captureRequest('/capture/v2/realtime/models',{}).catch(() => ({}));
     if (!models.length) return;
@@ -250,7 +267,7 @@
             const state = await captureRequest('/capture/v2/owners/'+lease.ownerId+'/renew',{epoch:lease.epoch,token:lease.token});
             const take = recording;
             const current = take && state.captures.find(item => item.id === take.id);
-            if (current?.decision === 'Discarded') {
+            if (take && current?.decision === 'Discarded') {
               take.cancelled = true;
               await releaseBrowser(take);
               if (recording === take) recording = null;
@@ -260,7 +277,7 @@
           } catch (error) {
             if (captureOwner === lease) { captureOwner = null; clearInterval(renewal); }
             const take = recording;
-            if (take?.owner === lease) {
+            if (take && take.owner === lease) {
               take.cancelled = true;
               await releaseBrowser(take);
               if (recording === take) recording = null;
@@ -297,6 +314,7 @@
   async function beginCapture(id) {
     if (changingVoice) { native('onAsrResult',id,false,'正在切换语音模型'); return; }
     if (recording) { native('onAsrResult',id,false,'已有录音正在进行'); return; }
+    /** @type {CaptureTake} */
     const take = recording = {id,owner:null,ready:false,source:null,stream:null,ctx:null,chunks:[],cancelled:false};
     try {
       take.owner = await captureConnect();
@@ -349,7 +367,7 @@
   }
   async function discardCapture(id, keepalive = false) {
     const take = recording;
-    if (take?.id !== id) return;
+    if (!take || take.id !== id) return;
     take.cancelled = true;
     await releaseBrowser(take);
     if (recording === take) recording = null;
@@ -372,7 +390,7 @@
   }
   async function submitCapture(id) {
     const take = recording;
-    if (take?.id !== id || take.submitting) return;
+    if (!take || take.id !== id || take.submitting) return;
     take.submitting = true;
     if (!take.ready) { await discardCapture(id); native('onAsrResult',id,false,'麦克风还没准备好，请再试一次'); return; }
     try {
@@ -579,9 +597,9 @@
 })();
 
 document.addEventListener('DOMContentLoaded', () => {
-  const app = document.querySelector('.app');
-  const tasks = document.getElementById('runProgress');
-  const stream = document.getElementById('streamPage');
+  const app = /** @type {HTMLElement} */ (document.querySelector('.app'));
+  const tasks = /** @type {HTMLElement} */ (document.getElementById('runProgress'));
+  const stream = /** @type {HTMLElement} */ (document.getElementById('streamPage'));
 
   function boundary(axis, pane, apply, label) {
     const vertical = axis === 'columns';

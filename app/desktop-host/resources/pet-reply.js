@@ -1,8 +1,8 @@
 import {mountHtml} from './js/components/html/index.js';
 
-const channel = window.chrome.webview;
+const channel = /** @type {WebViewHost} */ (window.chrome?.webview);
 const root = document.documentElement;
-const target = document.querySelector('main');
+const target = /** @type {HTMLElement} */ (document.querySelector('main'));
 const catalog = globalThis.ReductionSkinCatalog;
 const skins = new Map((catalog?.skins || []).map(skin => [skin.id, skin]));
 let activeSkin = catalog?.fallback;

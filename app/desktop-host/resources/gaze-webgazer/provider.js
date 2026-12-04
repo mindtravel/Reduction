@@ -9,7 +9,7 @@ export async function startWebGazer({signal, stream: cameraStream, onPoint, onLo
   if (!cameraStream && !navigator.mediaDevices?.getUserMedia) throw Error('当前面板无法访问摄像头。');
 
   const frame = document.createElement('iframe');
-  frame.src = new URL('./frame.html', import.meta.url);
+  frame.src = new URL('./frame.html', import.meta.url).href;
   frame.setAttribute('sandbox', 'allow-scripts');
   frame.title = 'WebGazer';
   frame.setAttribute('aria-hidden', 'true');
@@ -35,7 +35,7 @@ export async function startWebGazer({signal, stream: cameraStream, onPoint, onLo
   video.playsInline = true;
   video.muted = true;
   const capture = new OffscreenCanvas(1, 1);
-  const pixels = capture.getContext('2d', {alpha: false});
+  const pixels = /** @type {OffscreenCanvasRenderingContext2D} */ (capture.getContext('2d', {alpha: false}));
   const {port1: port, port2} = new MessageChannel();
   let pointIndex = 0;
   let round = 0;
@@ -180,7 +180,7 @@ export async function startWebGazer({signal, stream: cameraStream, onPoint, onLo
     if (stopped) return;
     if (connected) { fail('WebGazer 校准页面已离开。'); return; }
     connected = true;
-    frame.contentWindow.postMessage({kind: 'connect-webgazer'}, '*', [port2]);
+    /** @type {Window} */ (frame.contentWindow).postMessage({kind: 'connect-webgazer'}, '*', [port2]);
   });
   signal.addEventListener('abort', stop, {once: true});
   window.addEventListener('resize', resized);
