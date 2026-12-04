@@ -7,12 +7,12 @@ interface WorkspaceDirectoryGrants {
     val agentDirectories: List<AgentDirectory>
 }
 
-/** Installed Staff access switches governing a native execution lease. */
+/** Installed Worker access switches governing a native execution lease. */
 interface OpenCodeSettings : WorkspaceDirectoryGrants {
     val opencodeSessionId: String
 }
 
-interface StaffRunGrants : WorkspaceDirectoryGrants {
+interface WorkspaceRunGrants : WorkspaceDirectoryGrants {
     val pcHost: String
     val pcPort: Int
     val pcUser: String
@@ -21,7 +21,7 @@ interface StaffRunGrants : WorkspaceDirectoryGrants {
 }
 
 /** Settings read by a workspace ticket when building its model and tool requests. */
-interface WorkspaceOfficeSettings : StaffRunGrants {
+interface WorkspaceOfficeSettings : WorkspaceRunGrants {
     val roleModels: com.mindtravel.reduction.runtime.api.settings.RoleModels
     val webSearchEnabled: Boolean
     val calculatorEnabled: Boolean

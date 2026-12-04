@@ -31,7 +31,7 @@ class ZhihuTool(
     override val spec = ToolSpec(
         name = "zhihu",
         description = "读取知乎公开内容。check 只访问公开地址做连通检查；hot 读取配置的订阅源；read 读取一篇公开文章。" +
-            "知乎官方 CLI 单独提供给 Windows 桌面 Staff。",
+            "知乎官方 CLI 单独提供给 Windows 桌面 Worker。",
         parameters = listOf(
             ToolParam("action", "要做什么", choices = listOf("status", "check", "hot", "read")),
             ToolParam("url", "read 时必填：知乎公开文章地址", required = false),
@@ -190,8 +190,8 @@ class ZhihuTool(
             - 未配置订阅源时 `action=hot` 为模拟模式，不发起网络请求
 
             ## 入口
-            - Windows 桌面 Staff 专用工具：`zhihu_cli`。可查知乎热榜、站内与全网搜索、直答、问题推荐及回答摘要，也可按需读取本人创作、关注和近期收藏。
-            - Staff 可用 `zhihu_cli action=status` 查看版本。凭证由 CLI 管理。
+            - Windows 桌面 Worker 专用工具：`zhihu_cli`。可查知乎热榜、站内与全网搜索、直答、问题推荐及回答摘要，也可按需读取本人创作、关注和近期收藏。
+            - Worker 可用 `zhihu_cli action=status` 查看版本。凭证由 CLI 管理。
             - 网页与 RSS 工具：`zhihu`
             - `action=status`：查看哪几项已配置
             - `action=check`：公开地址连通检查（不读取账户内容）

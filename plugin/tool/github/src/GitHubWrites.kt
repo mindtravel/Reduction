@@ -33,7 +33,7 @@ class GitHubWrites(
                 val message = error.readText()
                 if (missingOK && "HTTP 404" in message) return null
                 val reason = when {
-                    "gh auth login" in message || "HTTP 401" in message -> "请在 WSL 运行 gh auth login 登录 github.com"
+                    "gh auth login" in message || "HTTP 401" in message -> "请在本机终端运行 gh auth login 登录 github.com"
                     "HTTP 403" in message -> "账号缺少写入权限或 GitHub 已限流"
                     "HTTP 409" in message || "HTTP 422" in message -> "目标已变化或参数不被接受，请重新核对"
                     else -> "请检查 GitHub 网络和账号权限；重试前先核对远端状态"

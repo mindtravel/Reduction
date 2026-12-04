@@ -22,6 +22,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import androidx.webkit.WebViewAssetLoader
 import androidx.core.widget.doAfterTextChanged
+import com.mindtravel.reduction.platform.android.web.AppAssets
 import com.mindtravel.reduction.platform.android.web.HotAssetPathHandler
 import com.mindtravel.reduction.platform.android.web.cardMediaResponse
 import org.json.JSONObject
@@ -346,7 +347,7 @@ class CardOverlay(private val context: Context, private val cards: CardRepositor
         title = name
         editButton = action
         body = cardView
-        cardView.loadUrl("https://appassets.androidplatform.net/assets/card-render.html")
+        cardView.loadUrl(AppAssets.CARD_RENDER_PAGE)
         params = layout
         Logs.add("Card overlay shown")
     }

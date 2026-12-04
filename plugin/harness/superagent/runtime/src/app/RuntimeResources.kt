@@ -104,6 +104,8 @@ interface RuntimeResourceHost {
     fun readFeishu(ref: ResourceFeishuRef, resource: String, pageSize: Int, signal: CancelSignal): CompletionStage<Any?>
 }
 
+internal const val MAX_RESOURCE_PAGE_CHARS = 8000
+
 class RuntimeResources(private val host: RuntimeResourceHost) {
     private data class Read(val resource: String, val offset: Long, val limit: Int?, val ticketId: String?, val sessionId: String, val signal: CancelSignal)
     fun read(resource: String, offset: Long = 0, limit: Int? = null, ticketId: String? = null,
@@ -111,7 +113,7 @@ class RuntimeResources(private val host: RuntimeResourceHost) {
         val result = CompletableFuture<Any?>()
         try { host.control.execute { try {
             require(offset >= 0) { "Resource offset must not be negative" }
-            require(limit == null || limit in 1..8000) { "Resource limit must be between 1 and 8000" }
+            require(limit == null || limit in 1..MAX_RESOURCE_PAGE_CHARS) { "Resource limit must be between 1 and $MAX_RESOURCE_PAGE_CHARS" }
             val name = when {
                 resource.startsWith("event/") -> "trigger/" + resource.removePrefix("event/")
                 resource.startsWith("task/") -> "ticket/" + resource.removePrefix("task/")
