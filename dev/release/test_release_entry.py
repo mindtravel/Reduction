@@ -46,7 +46,7 @@ class ReleaseEntryTest(unittest.TestCase):
                      "candidate": self.candidate, "manifest": hashlib.sha256(self.public.read_bytes()).hexdigest()}
         python = shlex.quote(sys.executable)
         stub = self.work / "fixture.py"
-        stub.write_text('''import json,os,pathlib,sys,zipfile
+        stub.write_text('''import hashlib,json,os,pathlib,sys,zipfile
 kind,*args=sys.argv[1:]
 with open(os.environ["FIXTURE_CALLS"],"a") as f: f.write(json.dumps([kind,*args])+"\\n")
 if kind=="curl":
@@ -55,7 +55,16 @@ if kind=="curl":
     elif args[-1].endswith("/downloads-contract.json"): print("{}")
     else: raise SystemExit("Unexpected fixture URL")
 elif kind=="channels":
-    if args[0] in ("internal","status"): print("fixture-"+args[0]); raise SystemExit(0)
+    if args[0]=="status": print("fixture-status"); raise SystemExit(0)
+    if args[0]=="internal":
+        candidate=os.environ.get("FIXTURE_CANDIDATE","a"*64)
+        state=pathlib.Path(os.environ["HOME"])/".local/state/reduction/channels"
+        folder=state/"internal"/candidate
+        folder.mkdir(parents=True,exist_ok=True)
+        record={"candidate":candidate,"versionName":"1.2.3","versionCode":123}
+        (folder/"candidate.json").write_text(json.dumps(record))
+        (state/"internal/latest.json").write_text(json.dumps(record))
+        print(json.dumps(record)); raise SystemExit(0)
     action,channel,version,flag,candidate,*extra=args
     assert flag=="--candidate"
     path=pathlib.Path(os.environ["HOME"])/".local/state/reduction/channels"/channel/version/"seal.json"
@@ -69,6 +78,15 @@ elif kind=="channels":
         path.write_text(json.dumps(seal))
     if action=="promote" and os.environ.get("FIXTURE_FAIL_PROMOTE")=="1":
         raise SystemExit("fixture promotion interrupted")
+    if action=="promote" and os.environ.get("FIXTURE_PROMOTE_COMPLETE")=="1":
+        seal=json.loads(path.read_text())
+        verified={key:seal[key] for key in ("candidate","manifest","channel","version","code")}
+        (path.parent/"verified.json").write_text(json.dumps(verified))
+        package=path.parent/("Reduction-Windows-x64-v"+version+".zip")
+        with zipfile.ZipFile(package,"w") as archive:
+            archive.writestr("install-package.ps1","fixture installer is never interpreted")
+        seal["windows"]=hashlib.sha256(package.read_bytes()).hexdigest()
+        path.write_text(json.dumps(seal))
 elif kind=="unzip":
     destination=pathlib.Path(args[args.index("-d")+1])
     with zipfile.ZipFile(args[1]) as archive:
@@ -165,6 +183,46 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
             self.assertIn("different sealed candidate", result.stderr)
             self.assertEqual(path.read_bytes(), before)
         self.assertFalse(any(row[0] == "channels" and row[1] == "status" for row in self.observed()))
+
+    def test_ship_stops_at_the_first_failed_stage_with_one_resume_line(self):
+        result = self.run_entry("ship", "beta", self.version, FIXTURE_FAIL_PROMOTE="1")
+        self.assertNotEqual(result.returncode, 0)
+        lines = [line for line in result.stderr.splitlines() if line.strip()]
+        self.assertEqual(len(lines), 1, result.stderr)
+        self.assertIn("promote failed", lines[0])
+        self.assertIn("fixture promotion interrupted", lines[0])
+        self.assertIn(f"release.sh ship beta {self.version}", lines[0])
+        self.assertEqual([row[1] for row in self.observed() if row[0] == "channels"],
+                         ["internal", "prepare", "promote"])
+
+    def test_ship_resumes_after_failure_and_skips_matching_receipts(self):
+        first = self.run_entry("ship", "beta", self.version, FIXTURE_FAIL_PROMOTE="1")
+        self.assertNotEqual(first.returncode, 0)
+        before = len(self.observed())
+        second = self.run_entry("ship", "beta", self.version, FIXTURE_PROMOTE_COMPLETE="1")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual([row[1] for row in self.observed()[before:] if row[0] == "channels"],
+                         ["promote"])
+        self.assertIn(f"internal: skipped (seal already names candidate {self.candidate})", second.stdout)
+        self.assertIn(f"prepare: skipped (seal already names candidate {self.candidate})", second.stdout)
+        self.assertIn("promote: ok", second.stdout)
+        self.assertIn("verify: ok", second.stdout)
+        self.assertIn("install: ok", second.stdout)
+        before = len(self.observed())
+        third = self.run_entry("ship", "beta", self.version)
+        self.assertEqual(third.returncode, 0, third.stderr)
+        self.assertEqual([row for row in self.observed()[before:] if row[0] == "channels"], [])
+        self.assertIn("promote: skipped", third.stdout)
+        self.assertIn("verify: skipped", third.stdout)
+        self.assertIn("install: skipped", third.stdout)
+
+    def test_ship_rejects_explicit_candidate_or_extra_arguments_before_external_actions(self):
+        for args in (("ship",), ("ship", "beta"), ("ship", "beta", self.version, "--candidate", self.candidate),
+                     ("ship", "beta", self.version, "extra")):
+            with self.subTest(args=args):
+                result = self.run_entry(*args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.observed(), [])
 
     def test_release_pins_both_phases_and_stops_when_promotion_fails(self):
         result = self.run_entry("release", "beta", self.version, "--candidate", self.candidate,

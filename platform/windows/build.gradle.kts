@@ -37,11 +37,13 @@ tasks.named<JavaExec>("run") {
 val startupPlatform = if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) "windows" else "wsl"
 val desktopStartupPerformance by tasks.registering(Exec::class) {
     group = "verification"
+    description = "Measure desktop startup timing; run explicitly, not in the deterministic release gate."
     dependsOn(":platform:$startupPlatform:installDist",":dev:checks:integration:desktop-windows:testClasses",":plugin:standard:cards:format:prepareCardBrowserDependencies")
     workingDir(rootProject.projectDir)
     commandLine("node","tests/platform/windows/startup/performance.mjs")
 }
-tasks.check { dependsOn(desktopStartupPerformance) }
+// Startup timing depends on the machine and load. The release gate keeps only checks whose
+// verdict is reproducible from the same source; run this task explicitly for performance work.
 
 
 tasks.named("compileTestKotlin") {

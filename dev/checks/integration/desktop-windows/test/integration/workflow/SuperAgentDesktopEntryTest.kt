@@ -573,7 +573,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun assistantRoutesAComplexTaskAndTwoNativeSubagentsReturnVerifiedResults() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         Fixture(temporary.newFolder(), delegate = true).use { h ->
             val text = "@demo 请分别提取 input.txt 的资料标记、复核数值，汇总到 delegated.txt 后回报。"
             h.configureWorkers()

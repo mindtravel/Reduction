@@ -108,7 +108,7 @@ val attachmentFixtures by tasks.registering(JavaExec::class) {
 
 val standaloneCheck by tasks.registering(Exec::class) {
     group = "verification"
-    description = "Check CARD formats, editing and performance without launching either device host."
+    description = "Check CARD formats and editing without launching either device host."
     dependsOn(tasks.check, attachmentFixtures, prepareCardBrowserDependencies)
     // Keep browser timing isolated from concurrently scheduled host and unit-test workers.
     mustRunAfter(":dev:checks:integration:desktop-windows:cardLifecycleCheck", ":platform:windows:check", ":dev:checks:integration:application:test", ":platform:android:testReleaseUnitTest")
@@ -117,6 +117,7 @@ val standaloneCheck by tasks.registering(Exec::class) {
         include("*.test.mjs")
         exclude("chart-values.test.mjs") // Already included in :check.
         exclude("export-lifecycle.test.mjs") // Runs against the desktop exporter in :dev:checks:integration:desktop-windows:cardLifecycleCheck.
+        exclude("performance.test.mjs") // Wall-clock budgets run in the explicit performanceCheck task.
     }
     val reports = attachmentFixtureFile.get().asFile.parentFile
     commandLine(listOf("node", "--test", "--test-concurrency=1",
@@ -124,6 +125,21 @@ val standaloneCheck by tasks.registering(Exec::class) {
         "--test-reporter=junit", "--test-reporter-destination=" + reports.resolve("browser.xml").absolutePath)
         + rootProject.file("dev/checks/support/model/model.test.mjs").absolutePath
         + tests.files.sortedBy { it.name }.map { it.absolutePath })
+    environment("CARD_ATTACHMENT_FIXTURES", attachmentFixtureFile.get().asFile.absolutePath)
+    environment("CARD_PERF_REPORT", reports.resolve("performance.json").absolutePath)
+}
+
+val performanceCheck by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Measure CARD rendering and editing timings; run explicitly, not in the deterministic release gate."
+    dependsOn(tasks.check, attachmentFixtures, prepareCardBrowserDependencies)
+    mustRunAfter(":dev:checks:integration:desktop-windows:cardLifecycleCheck", ":platform:windows:check", ":dev:checks:integration:application:test", ":platform:android:testReleaseUnitTest")
+    workingDir(rootProject.projectDir)
+    val reports = attachmentFixtureFile.get().asFile.parentFile
+    commandLine("node", "--test", "--test-concurrency=1",
+        "--test-reporter=spec", "--test-reporter-destination=stdout",
+        "--test-reporter=junit", "--test-reporter-destination=" + reports.resolve("performance.xml").absolutePath,
+        file("test/js/performance.test.mjs").absolutePath)
     environment("CARD_ATTACHMENT_FIXTURES", attachmentFixtureFile.get().asFile.absolutePath)
     environment("CARD_PERF_REPORT", reports.resolve("performance.json").absolutePath)
 }
