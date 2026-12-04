@@ -365,7 +365,7 @@ val serialTestProjects = setOf(
 allprojects {
     tasks.withType<Test>().configureEach {
         if (project.path !in serialTestProjects)
-            maxParallelForks = (Runtime.getRuntime().availableProcessors() / 4).coerceIn(2, 4)
+            maxParallelForks = 2
         dependsOn(assembleWebAssets)
         environment("REDUCTION_WEB_ASSETS", rootProject.layout.buildDirectory.dir("generated/webAssets").get().asFile.absolutePath)
         systemProperty("reduction.webAssets", rootProject.layout.buildDirectory.dir("generated/webAssets").get().asFile.absolutePath)
