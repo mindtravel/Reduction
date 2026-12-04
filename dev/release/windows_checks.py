@@ -225,23 +225,29 @@ def run(package, source, *, state=None, evidence=None, only=None, failed=False,
     state = _state_root(state)
     store = store_dir(state, identity["packageSha256"])
     store.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if evidence is None:
-        # The checks unpack the ZIP and install fixtures with .NET and Windows tools, which
-        # reject \\wsl.localhost paths; their working files must live on a Windows drive.
-        windows_temp = os.environ.get("REDUCTION_WINDOWS_TEMP", "").strip()
-        scratch_root = Path(windows_temp) if windows_temp else store
-        if windows_temp and not scratch_root.is_dir():
+    # Where the checks work and where the caller wants the results kept are different places.
+    # The checks unpack the ZIP and install fixtures with .NET and Windows tools, which reject
+    # \\wsl.localhost paths, so the working directory is always on a Windows drive when one is
+    # configured; a caller's evidence directory only receives the kept files afterwards.
+    windows_temp = os.environ.get("REDUCTION_WINDOWS_TEMP", "").strip()
+    if windows_temp:
+        if not Path(windows_temp).is_dir():
             raise ValueError("REDUCTION_WINDOWS_TEMP is not a directory: " + windows_temp)
-        evidence_root = Path(tempfile.mkdtemp(prefix="rdc-", dir=scratch_root))
+        evidence_root = Path(tempfile.mkdtemp(prefix="rdc-", dir=windows_temp))
+        owns_root = True
+    elif evidence is None:
+        evidence_root = Path(tempfile.mkdtemp(prefix="rdc-", dir=store))
+        owns_root = True
     else:
         evidence_root = Path(evidence)
+        owns_root = False
     evidence_root.mkdir(parents=True, exist_ok=True)
     needed = plan(package, source, state=state)
     selected = _select(only) if only else needed
     # .NET's ZIP reader rejects UNC paths into WSL, so a package kept in the Linux state
     # directory is handed to the checks as a verified copy on the Windows drive.
     staged_package = package
-    if evidence is None and os.name != "nt" and _windows_path(package).startswith("\\\\"):
+    if owns_root and os.name != "nt" and _windows_path(package).startswith("\\\\"):
         staged_package = evidence_root / package.name
         shutil.copyfile(package, staged_package)
         if sha256_file(staged_package) != identity["packageSha256"]:
@@ -297,7 +303,7 @@ def run(package, source, *, state=None, evidence=None, only=None, failed=False,
             failures.append(check.id)
         if not keep_evidence:
             shutil.rmtree(check_dir, ignore_errors=True)
-    if evidence is None and not keep_evidence:
+    if owns_root and not keep_evidence:
         shutil.rmtree(evidence_root, ignore_errors=True)
     return failures
 
