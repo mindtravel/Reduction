@@ -1,25 +1,28 @@
-package com.mindtravel.reduction.feature.chat.ui
+package com.mindtravel.reduction.checks.application.feature.chat.ui
 
-import com.mindtravel.reduction.blockPersonalWrites
-import com.mindtravel.reduction.core.audio.AudioGateway
-import com.mindtravel.reduction.core.events.EventSink
-import com.mindtravel.reduction.core.events.NativeEvent
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.core.settings.SettingsGateway
-import com.mindtravel.reduction.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.feature.chat.data.CardRepository
-import com.mindtravel.reduction.feature.chat.data.HistoryRepository
-import com.mindtravel.reduction.feature.chat.model.ChatCallbacks
-import com.mindtravel.reduction.feature.chat.model.ChatEngine
-import com.mindtravel.reduction.feature.chat.model.tools.ToolRegistry
-import com.mindtravel.reduction.feature.voice.ReplyStreamer
-import com.mindtravel.reduction.feature.voice.SpeechController
-import com.mindtravel.reduction.hardware.audio.SpeechOutput
-import com.mindtravel.reduction.model.chat.ChatRequest
-import com.mindtravel.reduction.model.voice.TtsCache
-import com.mindtravel.reduction.model.voice.TtsSynthesizer
-import com.mindtravel.reduction.personal.PersonalStore
-import com.mindtravel.reduction.testLibrary
+import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
+import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
+
+import com.mindtravel.reduction.checks.application.blockPersonalWrites
+import com.mindtravel.reduction.runtime.api.audio.AudioGateway
+import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
+import com.mindtravel.reduction.runtime.chat.ChatCallbacks
+import com.mindtravel.reduction.runtime.chat.ChatEngine
+import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
+import com.mindtravel.reduction.plugin.standard.voice.ReplyStreamer
+import com.mindtravel.reduction.plugin.standard.voice.SpeechController
+import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
+import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsCache
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsSynthesizer
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.checks.application.testLibrary
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.json.JSONArray
@@ -160,7 +163,9 @@ class ConversationSubmissionDiagnosticsTest {
         val history = HistoryRepository(store, File(root, "conversation.context")) { log }
         val settings = object : SettingsGateway {
             override fun load() = AppSettings(autoSpeak = false).let { value ->
-                value.copy(roleModels = value.roleModels.copy(assistant = value.roleModels.assistant.copy(plugin = "dot-astra"))) }
+                value.copy(roleModels = value.roleModels.copy(assistant = value.roleModels.assistant.copy(plugin = "deepseek",
+                    apis = value.roleModels.assistant.apis + ("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi(
+                        "https://fixture.invalid/v1", "fixture-model", "fixture-key"))))) }
         }
         val emitter = object : EventSink { override fun emit(event: NativeEvent) = Unit }
         val scope = CoroutineScope(Dispatchers.Unconfined)
@@ -184,7 +189,7 @@ class ConversationSubmissionDiagnosticsTest {
             }
         }
         val controller = ChatController(settings, engine, speech = speech, say = {}, emitter = emitter, scope = scope)
-        val conversation = Conversation(settings, history, CardRepository(store, File(root, "card-cache")), controller, emitter, { "2026-11-28" })
+        val conversation = Conversation(settings, history, CardRepository(store, File(root, "card-cache")), com.mindtravel.reduction.plugin.skill.PromptPack, controller, emitter, { "2026-11-28" })
         return Fixture(root, store, log, history, conversation, calls, replies)
     }
 }

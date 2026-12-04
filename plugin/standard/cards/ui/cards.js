@@ -23,6 +23,7 @@ import { htmlFields } from './html-fields.js';
 import { callBridge } from '../../core/bridge.js';
 import { LEDGER_CARD, state } from '../../core/state.js';
 import * as ui from '../../ui/ui.js';
+import { CARD_PAGE_EVENTS, createCardPageMode } from './card-page-mode.js';
 
 // Memo cards: each is a text collecting one kind of information over time. The app keeps
 // them. The list shows their names and nothing else; an open card takes the whole screen,
@@ -31,14 +32,9 @@ import * as ui from '../../ui/ui.js';
 /** The review card for to-dos: written by the program, drawn by the page from the memo plugin. */
 const PLAN_CARD = '计划';
 
-/** The cards-alone pane's way back is the split mark alone; its name stays on the button for reading aloud. */
-
-/** What the open card page is doing: 'closed', 'read', 'edit', 'new' or 'source'. */
-let mode = 'closed';
+const pageMode = createCardPageMode(); // docs/plugin/standard/cards/card-page-mode.md
 let sourceView = null;
 let disposeSource;
-// The computer's cards-alone view shows the queue even when a card was open in the split view.
-let queueOnly = false;
 const OPEN_CARD_KEY = 'reduction.openCard';
 const PAGE_KEY = 'reduction.lastPage';
 
@@ -49,7 +45,7 @@ export function restoreView() {
   if (pendingCardWrite(CARD_DRAFT_PREFIX)) {
     ui.showPage('cards');
     newCard();
-  } else if (cardId && mode === 'read' && pendingCardWrite(CARD_DRAFT_PREFIX + cardId)) {
+  } else if (cardId && pageMode.state === 'read' && pendingCardWrite(CARD_DRAFT_PREFIX + cardId)) {
     editCard();
   }
 }
@@ -71,14 +67,15 @@ function cardPath(id = state.cardName) {
   return state.cards.find(card => card.id === id)?.name || '';
 }
 
-const CLOSED_KEY = 'reduction_closed_folders';
+// Folders start collapsed; only the ones the user opened are remembered. See docs/plugin/standard/cards/card-directory.md.
+const OPEN_KEY = 'reduction.openCardFolders';
 
 let cardWorkspace;
 const workspaceDialog = document.getElementById('cardWorkspace');
 const addWindow = document.getElementById('dockAdd');
 
 function openTaskOriginalLink(event, href) {
-  const type = href?.startsWith('#chief-report=') ? 'open-chief-report' :
+  const type = href?.startsWith('#workspace-report=') || href?.startsWith('#chief-report=') ? 'open-chief-report' :
     href?.startsWith('#task-original=') ? 'open-task-original' : undefined;
   if (!type) return false;
   if (event.isTrusted) window.dispatchEvent(new CustomEvent(type,{detail:href}));
@@ -91,7 +88,7 @@ function refreshWindow(name, target) {
     return;
   }
   if (name === PLAN_CARD) { renderPlan(target); return; }
-  const text = String(callBridge('readCard', name) || '');
+  const text = String(callBridge('readCardForPhone', name) || callBridge('readCard', name) || '');
   if (target.cardSource === text) return;
   target.cardSource = text;
   const previous = target.querySelector('iframe')?.contentDocument?.scrollingElement?.scrollTop || 0;
@@ -135,6 +132,10 @@ function openWorkspace(current) {
 addWindow.onclick = chooseWindow;
 document.getElementById('dockDone').onclick = () => workspaceDialog.close();
 document.getElementById('openCardWorkspace').onclick = () => openWorkspace();
+// Choosing a secondary library action closes the disclosure that held it.
+for (const item of document.querySelectorAll('.card-library-more-items button')) {
+  item.addEventListener('click', () => item.closest('details')?.removeAttribute('open'));
+}
 document.getElementById('compareCards').onclick = () => openWorkspace(state.cardName);
 const organizeCard = document.getElementById('cardOrganize');
 organizeCard.onclick = () => {
@@ -142,8 +143,8 @@ organizeCard.onclick = () => {
   if (state.cardName) window.dispatchEvent(new CustomEvent('organize-open-card', {detail:{name:state.cardName}}));
 };
 
-function closedFolders() {
-  try { return new Set(decodeClosedFolders(JSON.parse(localStorage.getItem(CLOSED_KEY) ?? '[]'), 'closedFolders')); } catch (_) { return new Set(); }
+function openFolders() {
+  try { return new Set(decodeClosedFolders(JSON.parse(localStorage.getItem(OPEN_KEY) ?? '[]'), 'openFolders')); } catch (_) { return new Set(); }
 }
 
 /** A card's name is a path: every "/" in it is a folder, to any depth; a card with none is at the top. */
@@ -216,7 +217,7 @@ function setTitle(reference, instead = '') {
         input.replaceWith(last);
         if (!value || value === name || state.cardName !== reference) return;
         editCard();
-        if (mode !== 'edit') return;
+        if (pageMode.state !== 'edit') return;
         ui.els.cardNameInput.value = value;
         recordInput();
         autoSave();
@@ -233,14 +234,14 @@ function setTitle(reference, instead = '') {
 /** Back to the list, with [folder] and the folders it lies in open and in view; a blank [folder] is the list as it stands. */
 function backToFolder(folder) {
   if (!canLeaveDocument(true)) return;
-  const closed = closedFolders();
+  const opened = openFolders();
   let path = '';
   for (const part of folder.split('/').filter(Boolean)) {
     path = path ? path + '/' + part : part;
-    closed.delete(path);
+    opened.add(path);
   }
-  localStorage.setItem(CLOSED_KEY, JSON.stringify(Array.from(closed)));
-  show('closed');
+  localStorage.setItem(OPEN_KEY, JSON.stringify(Array.from(opened)));
+  render();
   renderList();
   const head = Array.from(document.querySelectorAll('#cardList .card-folder')).find((el) => el.dataset.folder === folder);
   if (head) head.scrollIntoView({ block: 'start' });
@@ -257,14 +258,14 @@ function refreshListIfNeeded() {
 
 function renderList() {
   listDirty = false;
-  const closed=closedFolders();
+  const opened=openFolders();
   let openedSources;
   try { openedSources=new Set(decodeClosedFolders(JSON.parse(localStorage.getItem(SOURCE_OPEN_KEY) || '[]'),'sourceFolders')); }
   catch { openedSources=new Set(); }
   renderCardList(ui.els.cardList, state.cards, decodeShortcuts(JSON.parse(callBridge('cardSourceShortcuts') ?? '[]'), 'shortcuts'),
-    closed, { openDocument: reference => openDocument(reference, { saveDraft: true, activatePage: false }),
+    opened, { openDocument: reference => openDocument(reference, { saveDraft: true, activatePage: false }),
       readDirectory: readSourceDirectory, openedSources, rememberFolders() {
-      localStorage.setItem(CLOSED_KEY,JSON.stringify([...closed]));
+      localStorage.setItem(OPEN_KEY,JSON.stringify([...opened]));
       localStorage.setItem(SOURCE_OPEN_KEY,JSON.stringify([...openedSources]));
     } });
   ui.refreshCardLibrarySync();
@@ -277,35 +278,33 @@ locateSourceButton.onclick = () => {
   if (callBridge('showCardSource', folder, relative) !== true) ui.toast('此设备无法定位该文件');
 };
 
-function show(next) {
-  const closed = next === 'closed' && mode !== 'closed';
-  if (mode === 'source' && next !== 'source') {
-    disposeSource?.();
-    disposeSource = undefined;
-    sourceView = null;
-  }
-  mode = next;
-  if (next === 'closed' && ui.cardPaneActive()) refreshListIfNeeded();
-  if (closed || next === 'new') localStorage.removeItem(OPEN_CARD_KEY);
-  else if (next !== 'closed' && state.cardName) localStorage.setItem(OPEN_CARD_KEY, state.cardName);
-  const editing = mode === 'edit' || mode === 'new';
+function enter(event) {
+  const before = pageMode.state;
+  const after = pageMode.transition(event);
+  if (before === 'source' && after !== 'source') { disposeSource?.(); disposeSource = undefined; sourceView = null; }
+  if ((after === 'closed' && before !== 'closed') || after === 'new') localStorage.removeItem(OPEN_CARD_KEY);
+  else if (after !== 'closed' && state.cardName) localStorage.setItem(OPEN_CARD_KEY, state.cardName);
+  render();
+}
+function startEditing() { if (pageMode.state === 'edit') render(); else enter(CARD_PAGE_EVENTS.startEdit); }
+function render() {
+  const mode = pageMode.state;
+  if (mode === 'closed' && ui.cardPaneActive()) refreshListIfNeeded();
   // An open card takes the place of the list under the tabs; the tabs, and the way back to speech, stay.
   // On a computer the same card sits in its own pane while the conversation stays in the other.
-  const alone = queueOnly && ui.effectivePaneLayout() === 'cards';
   const open_ = mode !== 'closed';
   const source = mode === 'source';
   const pane = ui.cardPaneActive();
-  ui.els.cardPage.classList.toggle('hidden', alone || !open_ || !pane);
-  ui.els.cardsPage.classList.toggle('hidden', alone ? !pane : (open_ || !pane));
-  document.getElementById('cardCrumbs').classList.toggle('hidden', alone || !open_ || !pane);
-  if (alone) refreshListIfNeeded();
+  ui.els.cardPage.classList.toggle('hidden', !open_ || !pane);
+  ui.els.cardsPage.classList.toggle('hidden', open_ || !pane);
+  document.getElementById('cardCrumbs').classList.toggle('hidden', !open_ || !pane);
   if (open_) document.getElementById('cardCrumbs').scrollLeft = 1e6;
   const plan = state.cardName === PLAN_CARD && mode === 'read';
-  const ledger = mode === 'read' && state.cardName === LEDGER_CARD && !alone && pane;
+  const ledger = mode === 'read' && state.cardName === LEDGER_CARD && pane;
   const liveLedger = setLedgerView(ledger);
   ui.els.cardPlan.classList.toggle('hidden', !plan);
   ui.els.cardBody.classList.toggle('hidden', source ? false : (plan || liveLedger));
-  ui.els.cardEditor.classList.toggle('hidden', !editing);
+  ui.els.cardEditor.classList.toggle('hidden', mode !== 'edit' && mode !== 'new');
   // A card the program writes can be read, copied and floated, not edited.
   const open = state.cards.find((card) => card.id === state.cardName) || {};
   const locked = open.locked === true;
@@ -346,14 +345,15 @@ function show(next) {
 
 function renderOpenCard() {
   setTitle(state.cardName);
-  if (state.cardName === LEDGER_CARD && setLedgerView(ui.cardPaneActive() && !(queueOnly && ui.effectivePaneLayout() === 'cards'))) return;
+  if (state.cardName === LEDGER_CARD && setLedgerView(ui.cardPaneActive())) return;
   if (state.cardName === PLAN_CARD) {
     renderPlan();
     return;
   }
   ui.els.cardPlan.classList.add('hidden');
   ui.els.cardBody.classList.remove('hidden');
-  const text = String(callBridge('readCard', state.cardName) || '').trim();
+  // The phone shows asset placeholders; editing still opens the raw card source.
+  const text = String(callBridge('readCardForPhone', state.cardName) || callBridge('readCard', state.cardName) || '').trim();
   const frame = ui.els.cardBody.querySelector('iframe');
   if (!frame?.boundForEditing && frame?.contentDocument && frame.cardName === state.cardName && frame.cardSource === text) {
     frame.contentDocument.dispatchEvent(new Event('card-suggestions-changed'));
@@ -374,15 +374,15 @@ function renderOpenCard() {
 const livePane = document.getElementById('cardLivePreview');
 const sourcePane = document.getElementById('cardText');
 function launchPdf(groupId, attachment, page) {
-  if (mode === 'source') return;
+  if (pageMode.state === 'source') return;
   const editableCard = () => {
     const card = state.cards.find(item => item.id === state.cardName);
-    return mode === 'new' || (card && !card.locked);
+    return pageMode.state === 'new' || (card && !card.locked);
   };
   const writable = editableCard();
   if (writable && !editing()) editCard();
   const name = state.cardName;
-  const draftName = mode === 'new' && ui.els.cardNameInput.value.trim();
+  const draftName = pageMode.state === 'new' && ui.els.cardNameInput.value.trim();
   const readSource = () => editing() ? sourcePane.value : String(callBridge('readCard', name) || '');
   const parse = () => new DOMParser().parseFromString(readSource(), 'text/html');
   const find = doc => [...doc.querySelectorAll('section[data-pdf-group]')].find(el => el.dataset.pdfGroup === groupId);
@@ -420,7 +420,7 @@ function mountReadingBlocks(doc, target) {
   const name = state.cardName;
   const writable = () => {
     const card = state.cards.find(item => item.id === state.cardName);
-    return mode === 'new' || (card && !card.locked && mode !== 'source');
+    return pageMode.state === 'new' || (card && !card.locked && pageMode.state !== 'source');
   };
   mountCardPdfs(doc, {
     host: target,
@@ -476,7 +476,7 @@ function renderHtmlCard(target, text, pictureIndex, authored, preparedEditor) {
   ui.els.cardBody.querySelector(':scope > .card-margin-notes')?.remove();
   mountHtml(pane, text, doc => {
     preparedEditor?.bindCopies(doc);
-    if (target === ui.els.cardBody && mode === 'read') {
+    if (target === ui.els.cardBody && pageMode.state === 'read') {
       bindSuggestions(doc, state.cardName, suggestionsButton);
     }
     bindFileDrop(doc);
@@ -520,7 +520,7 @@ function renderHtmlCard(target, text, pictureIndex, authored, preparedEditor) {
         }
         if (event.isTrusted && /^https?:\/\//i.test(link.getAttribute('href') || '')) window.open(link.href, '_blank', 'noopener,noreferrer');
       } else if (event.target.closest('audio,video,img')) return;
-      else if (editing() || target === livePane || mode === 'source') return;
+      else if (editing() || target === livePane || pageMode.state === 'source') return;
       else if (!doc.getSelection()?.toString()) {
         const heading = event.target.closest('h1,h2,h3,h4,h5,h6');
         const field = event.target.closest('[data-reduction-field]');
@@ -560,7 +560,7 @@ function renderHtmlCard(target, text, pictureIndex, authored, preparedEditor) {
     if (positionKey) {
       const viewport = doc.scrollingElement;
       const visible = () => doc.defaultView?.frameElement?.getClientRects().length &&
-        target.offsetHeight && (editing() || mode === 'read');
+        target.offsetHeight && (editing() || pageMode.state === 'read');
       const stored = Number(localStorage.getItem(positionKey)) || 0;
       const top = pictureIndex?.scroll ?? stored;
       let restoring = pictureIndex === undefined || typeof pictureIndex === 'object';
@@ -698,7 +698,7 @@ function planRow(item) {
 /** The to-dos changed in the app: the plan card follows if it is open. */
 export function onMemosChanged() {
   if (workspaceDialog.open && cardWorkspace?.views.has(PLAN_CARD)) renderPlan(cardWorkspace.views.get(PLAN_CARD));
-  if (mode === 'read' && state.cardName === PLAN_CARD) renderPlan();
+  if (pageMode.state === 'read' && state.cardName === PLAN_CARD) renderPlan();
 }
 
 export function loadCards() {
@@ -722,7 +722,7 @@ export function onChanged(name = '') {
     const currentChanged = pendingChanges.has('') || pendingChanges.has(state.cardName);
     if (workspaceDialog.open) { load(); refreshWorkspace(pendingChanges); }
     pendingChanges.clear();
-    if (mode === 'closed') {
+    if (pageMode.state === 'closed') {
       if (ui.cardPaneActive()) refreshListIfNeeded();
     } else if (currentChanged) refreshOpenCard();
   });
@@ -730,27 +730,27 @@ export function onChanged(name = '') {
 
 function refreshOpenCard() {
   load();
-  if (mode === 'edit' && !exists(state.cardName) && !hasUnsavedCardDraft()) {
-    show('closed');
+  if (pageMode.state === 'edit' && !exists(state.cardName) && !hasUnsavedCardDraft()) {
+    enter(CARD_PAGE_EVENTS.close);
     return;
   }
-  if (mode === 'read') {
+  if (pageMode.state === 'read') {
     if (exists(state.cardName)) renderOpenCard();
-    else show('closed');
+    else enter(CARD_PAGE_EVENTS.close);
   }
-  if (mode === 'edit' && exists(state.cardName)) {
+  if (pageMode.state === 'edit' && exists(state.cardName)) {
     const snapshot=readEditorSnapshot(state.cardName);
     const latest=snapshot?.content??callBridge('readCard',state.cardName);
     const path=snapshot?.path??cardPath();
     const result=editor.refresh({snapshot,content:latest,path,fields:fields(),containsDraft:includesDraftWithFigures});
-    if(result.pending){showWriteRetry();show(mode);return;}
+    if(result.pending){showWriteRetry();render();return;}
     if(result.accepted){
       if(result.draftIncluded){activeReview=null;saveStatus('已保存');}
       ui.els.cardNameInput.value=path;
       if(result.bodyChanged||result.draftIncluded){ui.els.cardText.value=latest;resetUndo();refreshDraftPreview();}
     }
   }
-  if (mode !== 'closed') show(mode);
+  if (pageMode.state !== 'closed') render();
 }
 
 export function openReference(ref) {
@@ -831,8 +831,7 @@ export function openDocument(reference, options = {}) {
     if (!view) return false;
     sourceView = view;
     state.cardName = '';
-    queueOnly = false;
-    show('source');
+    enter(CARD_PAGE_EVENTS.openSource);
     renderSourceView();
     if (activatePage) ui.showPage('cards');
     return true;
@@ -852,9 +851,8 @@ export function openDocument(reference, options = {}) {
     ui.toast('找不到这张卡片');
     return false;
   }
-  queueOnly = false;
   state.cardName = name;
-  show('read');
+  enter(CARD_PAGE_EVENTS.openCard);
   renderOpenCard();
   if (activatePage) ui.showPage('cards');
   return true;
@@ -868,7 +866,7 @@ function browseAdjacentCard(event) {
   if (event.target.isContentEditable || event.target.closest?.('input, textarea, select, video, audio, [role="slider"]') ||
       document.querySelector('.backdrop:not(.hidden), dialog[open]')) return;
   const onTab = event.target === ui.els.tabStream || event.target === ui.els.tabCards;
-  if (state.page === 'stream' || mode === 'closed' || onTab) {
+  if (state.page === 'stream' || pageMode.state === 'closed' || onTab) {
     const page = event.key === 'ArrowRight' ? 'cards' : 'stream';
     if (state.page !== page) {
       event.preventDefault();
@@ -877,7 +875,7 @@ function browseAdjacentCard(event) {
     }
     return;
   }
-  if (mode !== 'read' && mode !== 'edit') return;
+  if (pageMode.state !== 'read' && pageMode.state !== 'edit') return;
   refreshListIfNeeded();
   const rows = Array.from(ui.els.cardList.querySelectorAll('.card-row[data-name]'));
   const index = rows.findIndex(row => row.dataset.name === state.cardName);
@@ -891,7 +889,7 @@ document.addEventListener('keydown', browseAdjacentCard);
 let saveTimer;
 const editor = new CardEditorSession({storage:()=>localStorage,writes:cardWriteQueue,snapshot:readEditorSnapshot,
   decodeDraft:raw=>decodeDraft(JSON.parse(raw),'draft'),settle:settleAttachments});
-const editing = () => mode === 'edit' || mode === 'new';
+const editing = () => pageMode.state === 'edit' || pageMode.state === 'new';
 const draftKey = () => CARD_DRAFT_PREFIX + state.cardName;
 const saveStatus = (message) => { document.getElementById('cardSaveState').textContent = message; };
 const normalizedName = normalizedCardName;
@@ -906,7 +904,7 @@ function showWriteRetry(submitted = true) {
 }
 
 function showWriteRejection(status, name, text) {
-  const snapshot = mode === 'edit' ? readEditorSnapshot(state.cardName) : null;
+  const snapshot = pageMode.state === 'edit' ? readEditorSnapshot(state.cardName) : null;
   if ((status === 'version_conflict' || status === 'scope_changed') && snapshot) {
     if (status === 'version_conflict' && name === snapshot.path &&
         resolveConcurrentEdit(editor.base.text, text, snapshot.content, snapshot)) return;
@@ -923,7 +921,7 @@ function showWriteRejection(status, name, text) {
     document.getElementById('cardSaveState').append(useLocation);
     return;
   }
-  if (status === 'version_conflict' && !editor.base.revision && mode === 'edit' && name === cardPath() &&
+  if (status === 'version_conflict' && !editor.base.revision && pageMode.state === 'edit' && name === cardPath() &&
       resolveConcurrentEdit(editor.base.text, text, callBridge('readCard', state.cardName))) return;
   const messages = {
     scope_changed: '个人库已变化，原提交需要核对，草稿已保留。',
@@ -944,7 +942,7 @@ function canLeaveDocument(saveDraft) {
     return false;
   }
   if (saveDraft && editing()) autoSave();
-  if (hasUnsavedCardDraft() || (!saveDraft && mode === 'new')) {
+  if (hasUnsavedCardDraft() || (!saveDraft && pageMode.state === 'new')) {
     ui.toast('请先保存当前草稿');
     return false;
   }
@@ -982,7 +980,17 @@ function createCardEditor(text) {
       renderedDraft = null;
       refreshDraftPreview(pictureIndex);
     }
-  }, undoEdit);
+  }, undoEdit, {
+    source: () => sourcePane.value,
+    version: () => JSON.stringify([editor.id,editor.base.revision,editor.base.scope]),
+    apply: (source,change) => JSON.parse(callBridge('cardComponents',JSON.stringify({source,change})) || '{}'),
+    commit: value => {
+      sourcePane.value=value;
+      renderedDraft=null;
+      recordInput();
+      refreshDraftPreview();
+    }
+  });
 }
 // A saved document may already contain the entire draft plus newly inserted figures.
 function includesDraftWithFigures(saved, draft) {
@@ -1170,7 +1178,7 @@ function autoSave(retry = false) {
     ui.els.cardText.value = result.fields.text;
   }
   if (result.reopen) {
-    state.cardName = result.cardId;load();renderList();show('edit');
+    state.cardName = result.cardId;load();renderList();startEditing();
   }
   if (result.retainDraft && document.documentElement.classList.contains('desktop-client'))
     notifyDesktopDraft(result.cardId,editor.base.text,value.text);
@@ -1225,7 +1233,7 @@ function recordInput(remember = true, undo = false) {
   if (!editing()) return;
   clearTimeout(saveTimer);
   const value=fields(), result=editor.record(value,remember,{undo});
-  if (document.documentElement.classList.contains('desktop-client') && mode === 'edit')
+  if (document.documentElement.classList.contains('desktop-client') && pageMode.state === 'edit')
     notifyDesktopDraft(state.cardName,editor.base.text,value.text);
   cancelAnimationFrame(previewFrame);
   if (renderedDraft !== sourcePane.value) previewFrame=requestAnimationFrame(()=>refreshDraftPreview());
@@ -1236,7 +1244,7 @@ function recordInput(remember = true, undo = false) {
 }
 
 ui.els.cardNameInput.addEventListener('input', () => {
-  if (mode === 'read') {
+  if (pageMode.state === 'read') {
     const value = ui.els.cardNameInput.value;
     editCard();
     ui.els.cardNameInput.value = value;
@@ -1249,7 +1257,7 @@ document.addEventListener('click', (event) => {
   if (!editing() || !ui.cardPaneActive()) return;
   if (event.target.closest('dialog, #cardSaveState, .card-folder-menu, .crumb, .crumb-rename, #cardNameField, #cardEditor label, #cardEditor input, #cardText, #cardLivePreview, #cardTools button')) return;
   if (ui.els.cardEditor.contains(document.activeElement)) document.activeElement.blur();
-  if (mode === 'new') back();
+  if (pageMode.state === 'new') back();
   else autoSave();
 }, true);
 
@@ -1258,14 +1266,14 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) autoS
 
 export function editCard(heading) {
   const card = state.cards.find((item) => item.id === state.cardName);
-  if (mode !== 'read' || !card || card.locked) return;
+  if (pageMode.state !== 'read' || !card || card.locked) return;
   const snapshot = readEditorSnapshot(state.cardName);
   ui.els.cardNameInput.value = snapshot?.path ?? cardPath();
   ui.els.cardText.value = snapshot?.content ?? String(callBridge('readCard', state.cardName) || '');
   const position = cardScroll(ui.els.cardBody);
   if (heading?.tag) position.heading = heading;
   beginEditing(position, snapshot);
-  show('edit');
+  startEditing();
 }
 
 export function newCard() {
@@ -1275,32 +1283,27 @@ export function newCard() {
   ui.els.cardNameInput.value = '';
   ui.els.cardText.value = '<!doctype html><html><body><p></p></body></html>';
   beginEditing({scroll:0, left:0});
-  show('new');
+  enter(CARD_PAGE_EVENTS.startNew);
 }
 
 /** Whether a card is open: read, being edited, or being made. */
 export function isOpen() {
-  return mode !== 'closed';
+  return pageMode.state !== 'closed';
 }
 
 /** The page under the tabs changed: the open card shows only on the cards page, and waits there meanwhile. */
 export function onPage() {
-  show(mode);
+  render();
 }
 
-/** The computer changed between the split view and the cards-alone view. */
-export function onPanesChanged(layout, changed) {
-  if (layout === 'cards') {
-    if (changed) queueOnly = true;
-  } else {
-    queueOnly = false;
-  }
-  show(mode);
+/** The computer opened or folded the cards pane beside the conversation. */
+export function onPanesChanged() {
+  render();
 }
 
 /** One step back: from editing to reading, from reading to the list. False when no card is open. */
 function returnToCardList() {
-  show('closed');
+  enter(CARD_PAGE_EVENTS.close);
   const rows = () => [...ui.els.cardList.querySelectorAll('.directory-row[data-name]')];
   let target = rows().find(row => row.dataset.name === state.cardName);
   if (!target && state.cardName && exists(state.cardName)) {
@@ -1313,9 +1316,9 @@ function returnToCardList() {
 }
 
 export function back() {
-  if (mode === 'closed') return false;
+  if (pageMode.state === 'closed') return false;
   if (!canLeaveDocument(true)) return true;
-  if (mode === 'source') {
+  if (pageMode.state === 'source') {
     state.cardName = '';
     returnToCardList();
     return true;
@@ -1334,7 +1337,7 @@ export function toggleFloat() {
   } else {
     ui.toast('请在打开的系统页面里允许“显示在其他应用上层”，再回来点一次');
   }
-  show(mode);
+  render();
 }
 
 /** Draws the pages of the PDF kept as [id] and has the app keep each as a picture. Returns how many. */
@@ -1467,6 +1470,6 @@ export function deleteCard() {
     if (!deleteCardWithReceipt(snapshot, ui.toast)) return;
   } catch { ui.toast('删除失败，请核对当前卡片'); return; }
   loadCards();
-  show('closed');
+  enter(CARD_PAGE_EVENTS.close);
   ui.toast('已将“' + path + '”移入回收站');
 }

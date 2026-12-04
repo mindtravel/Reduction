@@ -1,6 +1,9 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.checks.application.core.settings
 
-import com.mindtravel.reduction.testLibrary
+import com.mindtravel.reduction.plugin.standard.settings.InstalledSkins
+import com.mindtravel.reduction.plugin.standard.settings.LibraryAppearance
+
+import com.mindtravel.reduction.checks.application.testLibrary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -29,7 +32,7 @@ class InstalledSkinsTest {
         assertEquals(jade, updates.single())
         assertEquals(jade, skins().petAppearance(testLibrary(directory).preferences().skin))
 
-        assertTrue(appearance.set("skin", "letter-paper"))
+        assertTrue(appearance.set("skin", "handwritten_letter"))
         assertEquals(listOf(jade, paper), updates)
         assertEquals(paper, skins().petAppearance(testLibrary(directory).preferences().skin))
     }
@@ -40,19 +43,26 @@ class InstalledSkinsTest {
         assertTrue(appearance.set("skin", "unavailable"))
         val stored = store.preferences().skin
         assertEquals("unavailable", stored)
-        assertEquals("letter-paper", skins().resolve(stored))
-        assertEquals(skins().petAppearance("letter-paper"), skins().petAppearance(stored))
-        assertEquals("skins/study-rivers/mountain-seal.webp", skins().petAppearance("study-rivers").illustration)
+        assertEquals("handwritten_letter", skins().resolve(stored))
+        assertEquals(skins().petAppearance("handwritten_letter"), skins().petAppearance(stored))
+        assertEquals("skins/custom-paper/seal.webp", skins().petAppearance("custom-paper").illustration)
+    }
+
+    @Test fun identifiersSavedBeforeTheRenameResolveToTheCurrentSkin() {
+        assertEquals("handwritten_letter", skins().resolve("letter-paper"))
+        assertEquals("custom-jade", skins().resolve("classic"))
+        assertEquals("handwritten_letter", skins().resolve("study-rivers"))
     }
 
     private fun skins(): InstalledSkins = InstalledSkins.read("""
         {
-          "fallback": "letter-paper",
+          "fallback": "handwritten_letter",
+          "renamed": {"letter-paper": "handwritten_letter", "classic": "custom-jade"},
           "skins": [
-            {"id": "letter-paper", "pet": {"shape": "paper", "surface": "#fcf9f0", "ink": "#342b27", "border": "#998c82"}},
+            {"id": "handwritten_letter", "pet": {"shape": "paper", "surface": "#fcf9f0", "ink": "#342b27", "border": "#998c82"}},
             {"id": "custom-jade", "pet": {"surface": "#225544", "ink": "#d9ffe6", "border": "#769c86"}},
-            {"id": "study-rivers", "pet": {"shape": "paper", "surface": "#faf4e4", "ink": "#263b35", "border": "#848f7e",
-              "illustration": "skins/study-rivers/mountain-seal.webp"}}
+            {"id": "custom-paper", "pet": {"shape": "paper", "surface": "#faf4e4", "ink": "#263b35", "border": "#848f7e",
+              "illustration": "skins/custom-paper/seal.webp"}}
           ]
         }
     """.trimIndent().byteInputStream())

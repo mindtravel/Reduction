@@ -1,9 +1,13 @@
-package com.mindtravel.reduction.feature.chat.data
+package com.mindtravel.reduction.checks.application.feature.chat.data
 
-import com.mindtravel.reduction.blockPersonalWrites
-import com.mindtravel.reduction.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.personal.MessageId
-import com.mindtravel.reduction.testLibrary
+import com.mindtravel.reduction.logging.runtimeadapter.span
+
+import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
+
+import com.mindtravel.reduction.checks.application.blockPersonalWrites
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.data.storage.library.MessageId
+import com.mindtravel.reduction.checks.application.testLibrary
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -25,7 +29,7 @@ class HistoryDiagnosticsTest {
         val repository = HistoryRepository(store, File(root, "checkpoint")) { available }
         DiagnosticLog(File(root, "diagnostics"), build = "fixture").use { log ->
             val conversationId = repository.diagnosticConversationId()
-            val context = log.context("origin", "conversation", JSONObject().put("conversationId", conversationId)
+            val context = log.span("origin", "conversation", JSONObject().put("conversationId", conversationId)
                 .put("originMessageId", "origin").put("messageId", "origin").put("inputAttemptId", "stored-input-attempt"))
             val prepared = context.prepare("conversation.input.persisted", JSONObject().put("messageId", "origin")
                 .put("text", "保存后不能重做").put("attachments", JSONArray()), "ok")
@@ -60,7 +64,7 @@ class HistoryDiagnosticsTest {
         val store = testLibrary(root)
         val repository = HistoryRepository(store, File(root, "checkpoint")) { null }
         DiagnosticLog(File(root, "diagnostics")).use { log ->
-            val context = log.context("rejected", "conversation", JSONObject().put("conversationId", repository.diagnosticConversationId())
+            val context = log.span("rejected", "conversation", JSONObject().put("conversationId", repository.diagnosticConversationId())
                 .put("originMessageId", "rejected").put("messageId", "rejected").put("inputAttemptId", "rejected-input-attempt"))
             val prepared = context.prepare("conversation.input.persisted", JSONObject().put("messageId", "rejected")
                 .put("text", "must not commit").put("attachments", JSONArray()), "ok")

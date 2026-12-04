@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.hardware.audio
+package com.mindtravel.reduction.platform.android.audio
 
 import android.content.Context
-import com.mindtravel.reduction.core.audio.PcmInput
+import com.mindtravel.reduction.runtime.api.audio.PcmInput
 
 /** One hardware stream while headset wake listening is enabled. Frames with no listener are discarded. */
 internal object WarmHeadsetInput {

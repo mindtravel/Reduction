@@ -1,9 +1,11 @@
-package com.mindtravel.reduction.feature.voice
+package com.mindtravel.reduction.platform.android.voice
 
-import com.mindtravel.reduction.core.Logs
-import com.mindtravel.reduction.core.audio.AudioGateway
-import com.mindtravel.reduction.hardware.audio.HeadsetMicController
-import com.mindtravel.reduction.model.voice.RollingAsr
+import com.mindtravel.reduction.plugin.standard.voice.EndWords
+
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.audio.AudioGateway
+import com.mindtravel.reduction.platform.android.audio.HeadsetMicController
+import com.mindtravel.reduction.platform.android.model.voice.RollingAsr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -46,7 +48,7 @@ class TurnListener(
         internal val apiKey: String,
         /** The exchange this recording belongs to; the same id the reply will use. */
         val session: String = "",
-        internal val diagnostic: com.mindtravel.reduction.diagnostics.DiagnosticContext? = null
+        internal val diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null
     )
 
     /** The latest live caption: what is kept if the final transcription fails. */

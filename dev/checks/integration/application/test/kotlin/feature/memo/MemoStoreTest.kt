@@ -1,11 +1,15 @@
-package com.mindtravel.reduction.feature.memo
+package com.mindtravel.reduction.checks.application.feature.memo
 
-import com.mindtravel.reduction.core.events.NativeEvent
+import com.mindtravel.reduction.plugin.standard.tasks.MemoCard
+import com.mindtravel.reduction.plugin.standard.tasks.MemoReminders
+import com.mindtravel.reduction.plugin.standard.tasks.MemoView
+import com.mindtravel.reduction.plugin.standard.tasks.tools.MemoTool
+import com.mindtravel.reduction.runtime.api.events.NativeEvent
 
-import com.mindtravel.reduction.core.events.EventSink
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.feature.memo.data.DueParser
-import com.mindtravel.reduction.feature.memo.data.MemoStore
+import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.plugin.standard.tasks.storage.DueParser
+import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -15,8 +19,8 @@ import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import com.mindtravel.reduction.testLibrary
-import com.mindtravel.reduction.blockPersonalWrites
+import com.mindtravel.reduction.checks.application.testLibrary
+import com.mindtravel.reduction.checks.application.blockPersonalWrites
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime

@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.hardware.pc
+package com.mindtravel.reduction.runtime.api.pc
 
-import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.runtime.api.CancelSignal
 
 interface PcGateway {
     fun connect(profile: PcProfile)
@@ -25,7 +25,7 @@ interface PcGateway {
 
     /** Runs [command] on the computer with [input] as its standard input. */
     fun send(profile: PcProfile, command: String, input: ByteArray): String
-    fun send(profile: PcProfile, command:String, input:ByteArray, cancellation:com.mindtravel.reduction.core.CancelSignal):String {
+    fun send(profile: PcProfile, command:String, input:ByteArray, cancellation:com.mindtravel.reduction.runtime.api.CancelSignal):String {
         cancellation.ensureActive()
         return send(profile,command,input).also { cancellation.ensureActive() }
     }

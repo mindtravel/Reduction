@@ -59,12 +59,14 @@ function Start-InstalledReduction {
     if ($config.Browser) { $runtimeEnvironment.CHROME_PATH = $config.Browser }
     $java = (Get-Item -LiteralPath $config.Java).FullName
     $lib = (Get-Item -LiteralPath $config.Library).FullName
+    $runtimeEnvironment.REDUCTION_WORKSPACE_SUPERVISOR = Join-Path (Split-Path -Parent $lib) 'shell/workspace_command.py'
+    $runtimeEnvironment.REDUCTION_WORKSPACE_PYTHON = Join-Path (Split-Path -Parent $lib) 'card-runtime/python/python.exe'
     $dataHome = (Get-Item -LiteralPath $config.DataHome).FullName
     if (!$Stop) {
         if ($java -ne (Join-Path (Split-Path -Parent $lib) 'java/bin/java.exe')) { throw 'Java belongs to another release.' }
         Assert-InstalledFiles $InstallDir $config
     }
-    $class = 'com.mindtravel.reduction.desktop.MainKt'
+    $class = 'com.mindtravel.reduction.app.desktophost.DesktopEntryKt'
     if ($runtimeData -notmatch '^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)') {
         throw 'REDUCTION_DATA_DIR requires an absolute path.'
     }
@@ -88,7 +90,7 @@ function Start-InstalledReduction {
     }
     function Find-Backend {
         $listener = Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue |
-            Where-Object LocalAddress -in @('127.0.0.1','0.0.0.0','::','::1') | Select-Object -First 1
+            Where-Object LocalAddress -in @([Net.IPAddress]::Loopback.ToString(),[Net.IPAddress]::Any.ToString(),[Net.IPAddress]::IPv6Any.ToString(),[Net.IPAddress]::IPv6Loopback.ToString()) | Select-Object -First 1
         if (!$listener) { return }
         $server = @(Get-ActivationBackends $config | Where-Object ProcessId -eq $listener.OwningProcess)
         if ($server.Count -ne 1) { throw "Port $Port is already in use by a different backend (PID $($listener.OwningProcess))." }
@@ -108,7 +110,7 @@ function Start-InstalledReduction {
         if (!$server) {
             Test-ProfileLocations
             [IO.Directory]::CreateDirectory($stateDir) | Out-Null
-            $arguments = @(('"-Duser.home=' + $dataHome + '"'), '-cp', ('"' + $lib + '\*"'), $class, "$Port")
+            $arguments = @(('"-Duser.home=' + $dataHome + '"'), '-cp', ('"' + $lib + '\*"'), $class, "$Port", '--phone-endpoint')
             $stamp = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff')
             $errFile = Join-Path $stateDir "$stamp.err.log"
             $startedBackend = $process = Invoke-InRuntimeEnvironment { Start-Process -FilePath $java -ArgumentList ($arguments -join ' ') -WorkingDirectory $InstallDir -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $stateDir "$stamp.out.log") -RedirectStandardError $errFile }
@@ -120,14 +122,22 @@ function Start-InstalledReduction {
             }
             if (!$server) { $process.Kill(); throw "Backend startup timed out. See $errFile" }
         }
-        $page = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$Port/index.html" -TimeoutSec 10
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $archive = [IO.Compression.ZipFile]::OpenRead((Join-Path $lib 'api.jar'))
+        try {
+            $reader = [IO.StreamReader]::new($archive.GetEntry('desktop-defaults.json').Open())
+            try { $defaults = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+        } finally { $archive.Dispose() }
+        $origin = [UriBuilder]::new('http', [string]$defaults.bindHost, $Port).Uri
+        $page = Invoke-WebRequest -UseBasicParsing -Uri ([Uri]::new($origin, 'index.html')) -TimeoutSec 10
         if ($page.StatusCode -ne 200 -or !$page.Content.Contains('settingsSheet')) { throw 'Reduction page did not load.' }
         if ($config.Package) {
-            $identity = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/runtime-identity.json" -TimeoutSec 10
+            $identity = Invoke-RestMethod -Uri ([Uri]::new($origin, 'runtime-identity.json')) -TimeoutSec 10
             Assert-ReleaseIdentity $config.Package $identity
         }
         if (!$BackendOnly) {
-            $argsForPet = @('--url', "http://localhost:$Port", '--installation-id', $config.InstallationId, '--pet-data', ('"' + $config.PetDataDir + '"'), '--global-keys', [string][int]$config.GlobalKeys)
+            $panelOrigin = [UriBuilder]::new('http', [string]$defaults.pcHost, $Port).Uri.GetLeftPart([UriPartial]::Authority)
+            $argsForPet = @('--url', $panelOrigin, '--installation-id', $config.InstallationId, '--pet-data', ('"' + $config.PetDataDir + '"'), '--global-keys', [string][int]$config.GlobalKeys)
             if ($Panel) { $argsForPet += '--panel','1' }
             $petPath = Join-Path $InstallDir 'ReductionPet.exe'
             $alreadyOpen = Get-Process -Name ReductionPet -ErrorAction SilentlyContinue |

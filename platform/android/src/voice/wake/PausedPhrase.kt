@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.feature.voice.wake
+package com.mindtravel.reduction.platform.android.voice.wake
 
 import kotlin.math.sqrt
 

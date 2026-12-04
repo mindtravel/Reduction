@@ -1,13 +1,12 @@
-package com.mindtravel.reduction.card
+package com.mindtravel.reduction.plugin.standard.cards.format
 
-import com.mindtravel.reduction.card.privacy.CardPrivacy
+import com.mindtravel.reduction.plugin.standard.cards.format.privacy.CardPrivacy
 import org.json.JSONObject
 import org.jsoup.nodes.Element
 
 /** Authoring adapters for the CARD privacy component. Storage and authorization remain in the host. */
 internal object CardPrivacyComponents {
-    fun isContainer(element: Element): Boolean = element.normalName() == "card-private" ||
-        element.normalName() == "span" && element.hasAttr("data-card-privacy")
+    fun isContainer(element: Element): Boolean = element.`is`(CardComponentCapabilities.privacyContainers)
 
     fun setPrivate(source: String, element: Element, enabled: Boolean): String {
         require(CardComponentCapabilities.supports(element, "privacy")) { "此节点不是可设置隐私的 CARD 组件" }

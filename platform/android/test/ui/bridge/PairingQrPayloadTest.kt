@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.ui.bridge
+package com.mindtravel.reduction.platform.android.ui.bridge
 
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap

@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.ui.bridge
+package com.mindtravel.reduction.platform.android.ui.bridge
 
-import com.mindtravel.reduction.feature.update.ui.UpdateController
+import com.mindtravel.reduction.platform.android.update.ui.UpdateController
 
 class UpdateBridge(private val update: UpdateController) {
     fun check() = update.check(userInitiated = true)

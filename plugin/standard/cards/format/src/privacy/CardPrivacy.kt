@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.card.privacy
+package com.mindtravel.reduction.plugin.standard.cards.format.privacy
 
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
@@ -324,7 +324,7 @@ object CardPrivacy {
     private val legacyTypes = setOf("note", "person", "relation", "chat", "uncertain")
     private val rawText = setOf("script", "style", "title", "textarea", "xmp", "iframe", "noembed", "noframes", "noscript", "plaintext")
     private val foreignContexts = setOf("svg", "math")
-    private val restrictedParents = setOf("table", "thead", "tbody", "tfoot", "tr", "colgroup", "select", "option", "optgroup", "ul", "ol")
+    private val restrictedParents = setOf("table", "thead", "tbody", "tfoot", "tr", "colgroup", "select", "option", "optgroup", "ul", "ol", "dl")
     private val voidTags = setOf("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr")
 }
 

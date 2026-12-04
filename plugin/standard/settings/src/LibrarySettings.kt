@@ -1,21 +1,45 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.plugin.standard.settings
 
-import com.mindtravel.reduction.personal.PersonalStore
-import com.mindtravel.reduction.personal.PersonalTransaction
+import com.mindtravel.reduction.runtime.config.AppSettings
+
+import com.mindtravel.reduction.runtime.api.prompt.PromptLibrary
+
+import com.mindtravel.reduction.runtime.api.settings.ModelApi
+import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
+import com.mindtravel.reduction.runtime.api.settings.RoleModels
+import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackagePreferences
+import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
+import com.mindtravel.reduction.runtime.loading.settings.PluginConfigurationReceipts
+import com.mindtravel.reduction.runtime.loading.settings.PluginDiagnostics
+
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.storage.library.PersonalTransaction
+import com.mindtravel.reduction.data.storage.library.RoleNameMigration
+import com.mindtravel.reduction.data.storage.library.RoleNameMigrationReceipt
+import com.mindtravel.reduction.runtime.api.requiredText
 import org.json.JSONObject
 
 /** Model profiles belong to the encrypted personal library; device bindings stay local. */
 class LibrarySettings(private val store: PersonalStore,
-    private val diagnosticLog: () -> com.mindtravel.reduction.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.diagnostics.DiagnosticLog.current },
+    private val diagnosticLog: () -> com.mindtravel.reduction.logging.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current },
     private val configurationBoundary: (String) -> Unit = {}) : CapabilityPackagePreferences {
     init { drainConfigurationDiagnostics() }
-    private val roleNames = listOf("assistant", "chief", "staff")
+    private val roleNames = listOf("assistant", "orchestrator", "worker")
     private val portableFields = setOf("assistantName", "wakePhrase", "voice", "autoSpeak", "promptLibrary")
     private val deviceRecord = "settings.device.v1"
-    private val chiefChoicesRecord = "settings.device.chief-choices.v1"
+    private val orchestratorChoicesRecord = "settings.device.orchestrator-choices.v1"
     private val mikaDeviceRecord = "settings.device.mika.v1"
+    @Volatile var lastRoleNameMigration: RoleNameMigrationReceipt? = null
+        private set
 
     fun bindCipher(cipher: SettingsCipher) = store.bindModelSettingsCipher(cipher)
+
+    /** Runs the desktop database's one-time role rename and returns its receipt. Safe to call again. */
+    fun migrateRoleNames(cipher: SettingsCipher): RoleNameMigrationReceipt {
+        bindCipher(cipher)
+        return store.transaction { RoleNameMigration.migrate(this, cipher::open, cipher::seal) }
+            .also { lastRoleNameMigration = it }
+    }
     fun hasDeviceSettings(): Boolean = store.transaction { meta(deviceRecord) != null }
     fun hasMikaDeviceSettings(): Boolean = store.transaction { meta(mikaDeviceRecord) != null }
     fun hasEncryptedModelSettings(): Boolean = store.transaction { meta("settings.shared-models.v1") != null }
@@ -80,13 +104,13 @@ class LibrarySettings(private val store: PersonalStore,
         val local = decode(raw)
         val prefs = preferences().portable
         val legacy = raw?.let(::JSONObject)?.has("roleModels") == true
-        if (raw == null) check(meta(chiefChoicesRecord) == null) { "旧主管选择缺少配套设备设置；原记录已保留" }
+        if (raw == null) check(meta(orchestratorChoicesRecord) == null) { "旧主管选择缺少配套设备设置；原记录已保留" }
         val roles = local.roleModels.toJson()
         for (name in roleNames) {
             var shared = modelSettings.read(name)
             if (shared == null && (legacy || prefs.keys.any { it.startsWith("model.$name.") })) {
                 var candidate = legacyRole(name, RoleModelProfile.read(roles.getJSONObject(name)), prefs)
-                if (name == "chief") meta(chiefChoicesRecord)?.let { ciphertext ->
+                if (name == "orchestrator") meta(orchestratorChoicesRecord)?.let { ciphertext ->
                     check(legacy) { "旧主管选择缺少配套设备设置；原记录已保留" }
                     val choice = JSONObject(cipher.open(ciphertext))
                     require(choice.keySet() == setOf("version", "plugin", "models") && choice.opt("version") == 1)
@@ -106,7 +130,10 @@ class LibrarySettings(private val store: PersonalStore,
 
     fun load(cipher: SettingsCipher): AppSettings {
         bindCipher(cipher)
-        return store.transaction { readSettings(cipher) }
+        return store.transaction {
+            lastRoleNameMigration = RoleNameMigration.migrate(this, cipher::open, cipher::seal)
+            readSettings(cipher)
+        }
     }
 
     private fun PersonalTransaction.ui(settings: AppSettings): JSONObject {
@@ -123,7 +150,10 @@ class LibrarySettings(private val store: PersonalStore,
 
     fun loadForUi(cipher: SettingsCipher, runtime: (AppSettings) -> AppSettings = { it }): String {
         bindCipher(cipher)
-        return store.transaction { ui(runtime(readSettings(cipher))).toString() }
+        return store.transaction {
+            lastRoleNameMigration = RoleNameMigration.migrate(this, cipher::open, cipher::seal)
+            ui(runtime(readSettings(cipher))).toString()
+        }
     }
 
     private fun PersonalTransaction.checkContext(context: JSONObject, roles: Collection<String>) {
@@ -132,7 +162,7 @@ class LibrarySettings(private val store: PersonalStore,
         if (context.getString("libraryId") != libraryId.value) throw SettingsEdit.WrongLibrary()
         for (name in roles) {
             val status = modelSettings.status(name)
-            if (status.syncState == "unavailable") throw com.mindtravel.reduction.personal.ModelSettingsException(
+            if (status.syncState == "unavailable") throw com.mindtravel.reduction.data.storage.library.ModelSettingsException(
                 status.code ?: "stored_configuration_unavailable", "共享模型设置暂时无法读取")
             if (context.getJSONObject("roleRevisions").getString(name) != status.revision) throw SettingsEdit.Conflict()
         }
@@ -148,6 +178,7 @@ class LibrarySettings(private val store: PersonalStore,
              context: JSONObject? = null, beforeCommit: (AppSettings) -> Unit = {}): String {
         bindCipher(cipher)
         val snapshot = store.transaction {
+            lastRoleNameMigration = RoleNameMigration.migrate(this, cipher::open, cipher::seal)
             val current = readSettings(cipher)
             if (context != null) {
                 val originalRoles = original.roleModels.toJson()
@@ -182,6 +213,7 @@ class LibrarySettings(private val store: PersonalStore,
         val context = request.getJSONObject("settingsContext")
         bindCipher(cipher)
         val result = store.transaction {
+            lastRoleNameMigration = RoleNameMigration.migrate(this, cipher::open, cipher::seal)
             checkContext(context, listOf(role))
             val current = readSettings(cipher)
             if (mode == "read") {
@@ -206,7 +238,7 @@ class LibrarySettings(private val store: PersonalStore,
         bindCipher(cipher)
         return store.transaction {
             if (meta(deviceRecord) != null) return@transaction false
-            check(meta(chiefChoicesRecord) == null) { "旧主管选择缺少配套设备设置；原记录已保留" }
+            check(meta(orchestratorChoicesRecord) == null) { "旧主管选择缺少配套设备设置；原记录已保留" }
             val prefs = preferences().portable
             val roles = saved.roleModels.toJson()
             for (name in roleNames) if (modelSettings.read(name) == null) {
@@ -308,7 +340,7 @@ class LibrarySettings(private val store: PersonalStore,
         } catch(failure:Exception) { observed.configurationFailed(action,failure); throw failure }
     }
 
-    fun drainConfigurationDiagnostics(log: com.mindtravel.reduction.diagnostics.DiagnosticLog? = diagnosticLog()): Int {
+    fun drainConfigurationDiagnostics(log: com.mindtravel.reduction.logging.diagnostics.DiagnosticLog? = diagnosticLog()): Int {
         if(log==null)return 0
         return try {
             val pending=store.transaction { JSONObject(meta("plugin.configuration.outbox.v1") ?: "{}") };var sent=0

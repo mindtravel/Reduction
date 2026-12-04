@@ -7,11 +7,12 @@ import { readSettingsForEdit, saveSettings as persistSettings, settingsFailure }
 import {createModelConflictView} from './model-settings-conflicts.js';
 import { state, uid } from '../../core/state.js';
 import * as ui from '../../ui/ui.js';
+import './local-api-settings.js';
 import { openPromptLibrary, promptLibraryValue } from './prompt-library.js';
 import { registerUpdateBlocker } from '../chat/update-install.js';
 
 const field = id => document.getElementById(id);
-const roleSelectors = {assistant: 'assistantProfile', chief: 'chiefProfile', staff: 'staffPlugin'};
+const roleSelectors = {assistant: 'assistantProfile', orchestrator: 'orchestratorProfile', worker: 'workerPlugin'};
 const rolePanels = Array.from(document.querySelectorAll('[data-model-role]'));
 let roleModels;
 function renderRoleSelectors() {
@@ -447,10 +448,59 @@ export function openSettings() {
   if(window.onAndroidBack!==settingsBack){priorSettingsBack=window.onAndroidBack;window.onAndroidBack=settingsBack;}
   ++formEpoch;markSettings('Reading','正在读取资料库设置…');
   ui.openSheet(ui.els.settingsSheet,ui.els.settingsBackdrop);
+  if (document.documentElement.classList.contains('desktop-client')) readTaskHarness();
   try {populateSettings(readSettingsForEdit());}
   catch {markSettings('Unavailable','共享配置暂时无法读取，草稿已保留。');renderSharedStatus();}
   scheduleStatusRefresh();
 }
+
+async function updateTaskHarness(body) {
+  const response = await fetch('/task-harness', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Reduction': '1' }, body: JSON.stringify(body) });
+  const value = await response.json();
+  if (!response.ok) throw Error(value.error || '任务 Harness 操作失败');
+  return value;
+}
+
+let taskHarnessBusy = false;
+async function readTaskHarness() {
+  if (taskHarnessBusy) return;
+  const select = field('taskHarness');
+  const apply = field('applyTaskHarness');
+  const status = field('taskHarnessStatus');
+  select.disabled = apply.disabled = true;
+  try {
+    const value = await updateTaskHarness({});
+    select.replaceChildren(...value.providers.map(({id, label}) => new Option(label, id)));
+    select.value = value.kind;
+    status.textContent = value.active ? '' : '所选任务助手还没启动好';
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    select.disabled = apply.disabled = !select.options.length;
+  }
+}
+
+field('applyTaskHarness')?.addEventListener('click', async () => {
+  if (taskHarnessBusy) return;
+  taskHarnessBusy = true;
+  const select = field('taskHarness');
+  const apply = field('applyTaskHarness');
+  const status = field('taskHarnessStatus');
+  select.disabled = apply.disabled = true;
+  status.textContent = '正在停止当前 Harness 并启动所选实例…';
+  try {
+    const value = await updateTaskHarness({kind:select.value});
+    select.value = value.kind;
+    status.textContent = '任务 Harness 已就绪';
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    select.disabled = apply.disabled = false;
+    taskHarnessBusy = false;
+    window.dispatchEvent(new Event('reduction-task-harness-changed'));
+  }
+});
 
 function refreshAppInfo() {
   const raw = callBridge('getAppInfo');
@@ -547,10 +597,6 @@ export function saveSettingsForm() {
 export function testTts() {
   const voice = ui.els.voiceSelect.value;
   const apiKey = ui.els.apiKeyInput.value.trim();
-  if (voice !== 'android-system' && !apiKey) {
-    ui.toast('所选朗读声音需要配置语音 API Key');
-    return;
-  }
   ui.toast('正在测试朗读，请确认媒体音量已打开');
   callBridge('previewVoice', uid(), apiKey, voice);
 }

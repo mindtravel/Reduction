@@ -58,7 +58,7 @@ async function openNativeHost({evidence,library=path.join(repo,'platform/windows
   const requestLog=path.join(evidence,'requests.jsonl'),trace=path.join(evidence,'syscalls.log');
   const command=[tracer,'--kill-on-exit','-f','-ttt','-yy','-s','1024','-e','trace=fsync,fdatasync','-o',trace,
     path.join(jdk,'bin/java'),'-javaagent:'+agent,'-Dreduction.perf.httpLog='+requestLog,'-Duser.home='+profile,
-    '-cp',path.join(library,'*'),'com.mindtravel.reduction.desktop.MainKt',String(port)];
+    '-cp',path.join(library,'*'),'com.mindtravel.reduction.app.desktophost.DesktopEntryKt',String(port)];
   const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('REDUCTION_')&&!['DEEPSEEK_API_KEY','JAVA_TOOL_OPTIONS','JDK_JAVA_OPTIONS','_JAVA_OPTIONS'].includes(k)));
   Object.assign(env,{REDUCTION_ROOT:repo,REDUCTION_CONFIG_DIR:path.join(profile,'config'),REDUCTION_DATA_DIR:path.join(profile,'data'),REDUCTION_TOOLS_DIR:path.join(profile,'tools'),LD_LIBRARY_PATH:tracer.startsWith(cachedTracerRoot)?path.join(cachedTracerRoot,'usr/lib/x86_64-linux-gnu'):(env.LD_LIBRARY_PATH||'')});
   const child=spawn(command[0],command.slice(1),{cwd:repo,env,stdio:['ignore','pipe','pipe']});

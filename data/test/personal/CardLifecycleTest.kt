@@ -1,6 +1,17 @@
-package com.mindtravel.reduction.personal
+package com.mindtravel.reduction.data.personal
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
+import com.mindtravel.reduction.data.storage.library.CardLifecycleException
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.storage.library.Record
+import com.mindtravel.reduction.data.storage.library.copyOriginal
+import com.mindtravel.reduction.data.storage.library.lifecycleRevision
+import com.mindtravel.reduction.data.sync.PersonalWire
+import com.mindtravel.reduction.data.sync.SealedPersonalExchange
+import com.mindtravel.reduction.runtime.api.materials.Card
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
+import com.mindtravel.reduction.runtime.api.materials.CardId
+
+import com.mindtravel.reduction.data.storage.JdbcLedger
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule

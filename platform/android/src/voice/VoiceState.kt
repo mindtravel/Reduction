@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.feature.voice
+package com.mindtravel.reduction.platform.android.voice
 
 /** The phases of a hands-free conversation. The UI is told these by name. */
 enum class VoiceState {

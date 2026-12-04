@@ -15,7 +15,8 @@ export async function verifyCardDirectory(browser, host) {
         list.style.cssText='position:fixed;inset:0;z-index:99999;background:var(--bg);overflow:auto';
         document.body.append(list);
         let available=false;
-        const closed=new Set(),openedSources=new Set();
+        // Folders start collapsed; this check works on an already unfolded tree.
+        const opened=new Set(['个人','个人/阅读','个人/阅读/研究方法']),openedSources=new Set();
         const cards=['个人','个人/阅读','个人/阅读/研究方法/布局','个人/阅读/研究方法/布局','个人/阅读/研究方法/'+('多语言笔记'.repeat(15))];
         const actions={openedSources,rememberFolders(){},
           openDocument:reference=>list.dataset.opened=reference.kind==='card'?reference.name:reference.folder+'/'+reference.relative,
@@ -24,7 +25,7 @@ export async function verifyCardDirectory(browser, host) {
             if(path==='空') return [];
             return path ? [{name:'笔记.md',directory:false}] : [{name:'空',directory:true},{name:'阅读',directory:true}];
           }};
-        window.redrawDirectory=()=>renderCardList(list,cards.map((name,i)=>({name,id:"document-"+i})),[{folder:'Knowledge',label:'Knowledge'}],closed,actions);
+        window.redrawDirectory=()=>renderCardList(list,cards.map((name,i)=>({name,id:"document-"+i})),[{folder:'Knowledge',label:'Knowledge'}],opened,actions);
         window.redrawDirectory();
       });
       const tree='#directory-fixture ';

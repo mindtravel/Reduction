@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.ui.overlay
+package com.mindtravel.reduction.platform.android.ui.overlay
 
 import android.content.Context
 import android.util.TypedValue

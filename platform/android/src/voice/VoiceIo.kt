@@ -1,4 +1,6 @@
-package com.mindtravel.reduction.feature.voice
+package com.mindtravel.reduction.platform.android.voice
+
+import com.mindtravel.reduction.runtime.api.audio.Cue
 
 /** Where the recording state's sounds go. */
 interface CueOutput {

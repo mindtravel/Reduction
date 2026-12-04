@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.model
+package com.mindtravel.reduction.platform.android.model
 
 import android.os.Build
 

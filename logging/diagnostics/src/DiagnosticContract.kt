@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.diagnostics
+package com.mindtravel.reduction.logging.diagnostics
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -85,6 +85,9 @@ object DiagnosticContract {
         add("tool.receipt.persisted", fields("status" to Type.ID, "text" to Type.TEXT, "receipts" to Type.ARRAY, "authorizedAtReturn" to Type.BOOLEAN), tool + setOf("operationId"))
         add("shell.launch.requested", fields("command" to Type.ID, "cwd" to Type.ID, "timeoutSeconds" to Type.NUMBER), setOf("executionCallId"), "shell", "start")
         add("shell.started", fields("pid" to Type.NUMBER, "scope" to Type.ID), setOf("executionCallId"))
+        add("shell.launch.rejected", fields("pid" to Type.NUMBER, "supervisorLinuxPid" to Type.NUMBER, "stage" to Type.ID, "workerStarted" to Type.BOOLEAN, "reason" to Type.TEXT), setOf("executionCallId"), "shell", "end")
+        add("shell.sandbox.ready", fields("pid" to Type.NUMBER), setOf("executionCallId"))
+        add("shell.stop.requested", fields("reason" to Type.ID, "pid" to Type.NUMBER), setOf("executionCallId"))
         add("shell.exited", fields("exitCode" to Type.NUMBER, "timedOut" to Type.BOOLEAN), setOf("executionCallId"), "shell", "end")
         add("shell.launch.failed", fields("exception" to Type.ARRAY), setOf("executionCallId"), "shell", "end")
         add("shell.output", fields("evidence" to Type.EVIDENCE, "combinedStreams" to Type.BOOLEAN), setOf("executionCallId"))
@@ -233,8 +236,8 @@ object DiagnosticContract {
                 issue("invalid_task_reuse", "data.sourceExecution", "Reusing a verified report does not claim a new execution or verify historical coverage")
             if (data.optString("originalTraceStatus") == "referenced" && !matches(data.opt("originalTraceId"), Type.ID)) issue("missing_identity", "data.originalTraceId", "Referenced execution needs its original trace identity")
         }
-        if (eventType == "task.context.bound" && data.optString("kind") !in setOf("node", "model", "chief_response"))
-            issue("invalid_context_kind", "data.kind", "Context binding must identify the observed node, model or Chief-response scope")
+        if (eventType == "task.context.bound" && data.optString("kind") !in setOf("node", "model", "orchestrator_response"))
+            issue("invalid_context_kind", "data.kind", "Context binding must identify the observed node, model or Orchestrator-response scope")
         if (eventType in setOf("conversation.reply.persisted", "conversation.delivery.persisted") && (data.has("displayedContentDigest") || data.has("digestScope"))) {
             if (data.opt("displayedContentDigest") !is String || !data.optString("displayedContentDigest").matches(Regex("[a-f0-9]{64}")))
                 issue("invalid_display_digest", "data.displayedContentDigest", "Original displayed source requires a SHA-256 digest")

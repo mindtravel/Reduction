@@ -1,6 +1,8 @@
-package com.mindtravel.reduction.feature.chat.model
+package com.mindtravel.reduction.plugin.standard.chat
 
-import com.mindtravel.reduction.feature.chat.model.BatteryWatch.Device
+import com.mindtravel.reduction.plugin.standard.chat.model.BatteryWatch
+
+import com.mindtravel.reduction.plugin.standard.chat.model.BatteryWatch.Device
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

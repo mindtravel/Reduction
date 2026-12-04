@@ -28,9 +28,13 @@ class _ExactRoutes:
         root = PurePosixPath(self.root)
         require(root.is_absolute() and str(root) == self.root and ".." not in root.parts and
                 not any(c in self.root for c in "\r\n\0{}"), "Invalid public file root")
-        require(publication["channel"] in ("stable", "beta"), "Invalid public route channel")
-        require((self.prefix.endswith("/beta")) == (publication["channel"] == "beta"),
-                "Release route channel prefix differs")
+        require(publication["channel"] in ("stable", "beta", "trial"), "Invalid public route channel")
+        if publication["channel"] == "stable":
+            require(not self.prefix.endswith("/beta") and not self.prefix.endswith("/trial"),
+                    "Release route channel prefix differs")
+        else:
+            require(self.prefix.endswith("/" + publication["channel"]),
+                    "Release route channel prefix differs")
         self.matcher = "@reductionPublic" + publication["channel"].capitalize() + suffix
         entries = publication.get("artifacts") if entries is None else entries
         require(isinstance(entries, list) and entries, "Empty public release artifact list")
@@ -221,7 +225,7 @@ class ReleaseRoutes:
             self.groups = [_ExactRoutes(seal, publication, entries=pointer, suffix="Manifest")]
             for channel, rows in assets.items():
                 group_seal = dict(seal, channel=channel, url=urls[channel],
-                                  directory=legacy + ("/beta" if channel == "beta" else ""))
+                                  directory=legacy + ("/" + channel if channel in ("beta", "trial") else ""))
                 group_publication = dict(schema=1, channel=channel, version=seal["version"],
                                          url=urls[channel], artifacts=list(rows.values()))
                 projected = str(PurePosixPath(public)/urlsplit(urls[channel]).path.lstrip("/")).removesuffix("/manifest.json")
@@ -232,8 +236,11 @@ class ReleaseRoutes:
             self.groups = [_ExactRoutes(seal, publication)]
             self.root = self.groups[0].root
         self.site = self.groups[0].site
-        prefix = self.groups[0].prefix.removesuffix("/beta") if seal["channel"] == "beta" else self.groups[0].prefix
+        prefix = self.groups[0].prefix.removesuffix("/" + seal["channel"]) \
+            if seal["channel"] in ("beta", "trial") else self.groups[0].prefix
         self.denied = [prefix + "/.release-*", prefix + "/beta/.release-*"]
+        if seal["channel"] == "trial":
+            self.denied.append(prefix + "/trial/.release-*")
         self.private_block = "\n".join([
             "    @reductionPrivateDownloads {", "        path " + " ".join(self.denied), "    }",
             "    handle @reductionPrivateDownloads {", '        respond "Not found" 404', "    }", ""]).encode()

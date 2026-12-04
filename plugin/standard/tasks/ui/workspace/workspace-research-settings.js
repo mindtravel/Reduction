@@ -10,8 +10,7 @@ export function bindResearchSettings(request) {
   section.classList.remove('hidden');
   let source='none', busy=false;
   function controls() {
-    const managed=source==='environment';
-    input.disabled=busy || managed;
+    input.disabled=busy;
     save.disabled=input.disabled || !input.value.trim();
     clear.hidden=source!=='file';
     clear.disabled=busy;
@@ -23,7 +22,7 @@ export function bindResearchSettings(request) {
     try {
       const body=action==='save' ? {action,key:input.value.trim()} : {action};
       source=(await request(body)).source;
-      status.textContent=({file:'已保存',environment:'由启动环境配置',none:'未配置'})[source];
+      status.textContent=({file:'已保存',none:'未配置'})[source];
       if(action!=='status')input.value='';
     } catch {
       status.textContent='读取或保存失败，请检查本机插件配置后重试';

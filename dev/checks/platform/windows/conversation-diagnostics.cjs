@@ -1,11 +1,13 @@
 // Two real application turns, including a recoverable tool failure and durable result notification.
-// Default: local synthetic model. --real: configured local GPT-Dot, isolated data only.
+// The default run uses scripted responses. --real sends this isolated profile’s synthetic turns to DeepSeek.
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const http = require('node:http');
 const {once} = require('node:events');
+const {Readable} = require('node:stream');
+const {pipeline} = require('node:stream/promises');
 const {createHash, randomUUID} = require('node:crypto');
 const {DatabaseSync} = require('node:sqlite');
 const {setTimeout: delay} = require('node:timers/promises');
@@ -62,8 +64,9 @@ function delivered(history, row, origin, cardId) {
   assert.equal(row.source,'desktop');
   assert.equal(row.origin_message_id,origin.id);
   assert.equal(row.origin_at,origin.at);
-  const messageId = 'chief-result-'+row.id;
-  const replies = history.filter(message => message.id === messageId && message.role === 'assistant');
+  const messageId = ['workspace-result-','chief-result-'].map(prefix=>prefix+row.id).find(id=>history.some(message=>message.id===id && message.role==='assistant'));
+  if (!messageId) return null;
+  const replies = history.filter(message => message.id === messageId);
   if (!replies.length) return null;
   assert.equal(replies.length,1,'Duplicate final notification');
   const reply = replies[0], links = targets(reply.content);
@@ -319,8 +322,24 @@ function verifyConversationTrace(trace, original, expectedReply, options = {}) {
     conversationId:starts[0].businessRefs.conversationId};
 }
 
+async function liveDeepSeekCredential() {
+  const authFile=process.env.REDUCTION_TEST_DEEPSEEK_AUTH_FILE;
+  if(authFile?.trim()){
+    assert(path.isAbsolute(authFile),'The OpenCode auth path must be absolute');
+    try {
+      const provider=JSON.parse(await fs.readFile(authFile,'utf8')).deepseek;
+      if(provider?.type==='api' && typeof provider.key==='string' && provider.key.trim())return provider.key;
+    }catch{/* A malformed credential file must not reach diagnostic output. */}
+    throw Error('The explicitly supplied OpenCode auth file needs a readable deepseek entry with type=api and a nonempty key');
+  }
+  const key=process.env.DEEPSEEK_API_KEY;
+  assert(key?.trim(),'DeepSeek live diagnostics requires REDUCTION_TEST_DEEPSEEK_AUTH_FILE or DEEPSEEK_API_KEY');
+  return key;
+}
+
 async function main() {
   const real=process.argv.includes('--real');
+  const liveKey = real ? await liveDeepSeekCredential() : null;
   const profile=process.env.REDUCTION_TEST_PROFILE ? path.resolve(process.env.REDUCTION_TEST_PROFILE) : await fs.mkdtemp(path.join(os.tmpdir(),'reduction-diagnostics-'));
   await fs.mkdir(profile,{recursive:true});
   assert.equal((await fs.readdir(profile)).length,0,'Diagnostic fixture requires a fresh empty profile');
@@ -331,7 +350,7 @@ async function main() {
     '完成后返回卡片链接。只操作这张新测试卡，不联网，不读其它资料。';
   const second='请实际读取刚才创建的“'+title+'”，逐字回复卡片中的 DIAGNOSTIC-CARD 标记。请用 read_card 读回，不能只凭上一轮记忆回答，不修改卡片。';
   let host,server,serverFailure;
-  const evidence={mode:real?'real-gpt-dot':'synthetic',profile,marker,title,startedAt:new Date().toISOString()};
+  const evidence={mode:real?'real-deepseek':'synthetic',profile,marker,title,startedAt:new Date().toISOString()};
   const library=path.resolve(process.env.REDUCTION_TEST_LIBRARY||path.join(repo,'platform/windows/build/install/reduction/lib'));
   const jars=(await fs.readdir(library)).filter(name=>name.endsWith('.jar')).sort();
   assert(jars.some(name=>/diagnostics[^/]*\.jar$/.test(name)),'The selected package does not contain the independent diagnostics component');
@@ -371,20 +390,52 @@ async function main() {
     const workflow=path.join(profile,'config','workflow'),workspace=path.join(profile,'workspace');
     await fs.mkdir(workflow,{recursive:true});await fs.mkdir(workspace,{recursive:true});
     await fs.writeFile(path.join(workflow,'workspaces.json'),JSON.stringify({personal:{profile:'personal',card:['read','edit','deliver'],usePersonalCards:true}}));
-    if(!real){
-      server=http.createServer(async(req,res)=>{try{assert.equal(req.url,'/v1/chat/completions');const chunks=[];for await(const bytes of req)chunks.push(bytes);const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));callsObserved.push({model:body.model,tools:(body.tools||[]).map(row=>row.function.name)});const delta=model(body);res.writeHead(200,{'Content-Type':'text/event-stream'});res.end('data: '+JSON.stringify({choices:[{index:0,delta,finish_reason:delta.tool_calls?'tool_calls':'stop'}]})+'\n\ndata: [DONE]\n\n');}catch(error){serverFailure=error;if(!res.headersSent)res.writeHead(500);res.end('{}');}});
-      server.listen(0,'127.0.0.1');await once(server,'listening');
-    }
+    // The child receives a disposable local token. Only the official HTTPS request carries the release credential.
+    server=http.createServer(async(req,res)=>{
+      const cancelled=new AbortController();
+      res.once('close',()=>{if(!res.writableFinished)cancelled.abort();});
+      try {
+        if(req.method!=='POST'||req.url!=='/v1/chat/completions'||req.headers.authorization!=='Bearer '+secret){
+          res.writeHead(403).end();return;
+        }
+        const chunks=[];for await(const bytes of req)chunks.push(bytes);
+        const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if(real){
+          assert.equal(body.model,'deepseek-flash');
+          const upstream=await fetch('https://api.deepseek.com/chat/completions',{
+            method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+liveKey},
+            body:JSON.stringify(body),redirect:'error',signal:cancelled.signal
+          });
+          if(!upstream.ok){
+            await upstream.body?.cancel();
+            throw Error('DeepSeek returned HTTP '+upstream.status);
+          }
+          assert(upstream.body && upstream.headers.get('content-type')?.includes('text/event-stream'),'Expected a DeepSeek stream');
+          res.writeHead(200,{'Content-Type':'text/event-stream'});
+          await pipeline(Readable.fromWeb(upstream.body),res);
+          callsObserved.push({provider:'deepseek',model:body.model,httpStatus:upstream.status});
+        }else{
+          callsObserved.push({model:body.model,tools:(body.tools||[]).map(row=>row.function.name)});
+          const delta=model(body);
+          res.writeHead(200,{'Content-Type':'text/event-stream'});
+          res.end('data: '+JSON.stringify({choices:[{index:0,delta,finish_reason:delta.tool_calls?'tool_calls':'stop'}]})+'\\n\\ndata: [DONE]\\n\\n');
+        }
+      }catch(error){
+        serverFailure=error;
+        if(!res.headersSent)res.writeHead(502);
+        res.end();
+      }
+    });
+    server.listen(0,'127.0.0.1');await once(server,'listening');
     const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith('REDUCTION_')));
     env.REDUCTION_TOOLS_DIR=path.join(profile,'tools');
-    if(real&&process.env.REDUCTION_DOT_RESPONSES_URL)env.REDUCTION_DOT_RESPONSES_URL=process.env.REDUCTION_DOT_RESPONSES_URL;
     host=await open(profile,process.env.REDUCTION_TEST_LIBRARY,env);
     const settings=JSON.parse(await host.call('loadSettings',[]));
     settings.opencodeEnabled=true;settings.opencodeWriteEnabled=false;settings.autoSpeak=false;settings.webSearchEnabled=false;
     settings.agentDirectories=[{projectId:'personal',path:workspace,writable:false}];
     for(const [role,selection]of Object.entries(settings.roleModels)){
-      if(real){selection.plugin=process.env.REDUCTION_TEST_MODEL_PLUGIN||'dot-6-astra';assert(selection.plugin.startsWith('dot-'),'Real diagnostics fixture only accepts hosted GPT-Dot');}
-      else{selection.plugin='dsh';selection.dsh={baseUrl:'http://127.0.0.1:'+server.address().port+'/v1',model:'diagnostic-'+role,key:secret};}
+      selection.plugin='deepseek';
+      selection[selection.plugin]={baseUrl:'http://127.0.0.1:'+server.address().port+'/v1',model:real?'deepseek-flash':'diagnostic-'+role,key:secret};
     }
     assert(await saveSettings(host.call.bind(host),settings));
     assert.equal((await diagnosticApi(host,profile,'status',{},false)).status,403,'Unauthenticated diagnostics must not be readable');
@@ -400,7 +451,7 @@ async function main() {
     const firstReply=await wait(async()=>{const history=JSON.parse(await host.call('loadHistory',[]));return delivered(history,notifications(profile).find(row=>row.ticket===task.id),firstOrigin,card.id);},'original conversation final notification',real?5*60*1000:60_000);
     console.log(JSON.stringify({stage:'notification-persisted',messageId:firstReply.id}));
     assert(await host.call('submitText',[second]));
-    const followup=await wait(async()=>{const history=JSON.parse(await host.call('loadHistory',[]));const index=history.findIndex(row=>row.role==='user'&&row.content===second);if(index<0)return null;const reply=history.slice(index+1).find(row=>row.role==='assistant'&&!row.id.startsWith('chief-result-')&&row.content.includes(marker));return reply&&{origin:history[index],reply};},'follow-up read and answer');
+    const followup=await wait(async()=>{const history=JSON.parse(await host.call('loadHistory',[]));const index=history.findIndex(row=>row.role==='user'&&row.content===second);if(index<0)return null;const reply=history.slice(index+1).find(row=>row.role==='assistant'&&!/^(?:chief|workspace)-result-/.test(row.id)&&row.content.includes(marker));return reply&&{origin:history[index],reply};},'follow-up read and answer');
     const firstChecked=await completeTraceReport(host,profile,firstOrigin.id,wait);
     const secondChecked=await completeTraceReport(host,profile,followup.origin.id,wait);
     const firstTrace=firstChecked.trace,secondTrace=secondChecked.trace;
@@ -433,7 +484,7 @@ async function main() {
     const corrupted={...firstPayload,sha256:'0'.repeat(64)};
     await assert.rejects(()=>readEvidence(path.join(profile,'data','diagnostics'),corrupted));
     evidence.negativeControls=['trace assertions reject missing acknowledgement','evidence reader rejects modified digest'];
-    if(!real)for(const file of await filesBelow(diagnosticDirectory(profile)))assert(!(await fs.readFile(file)).includes(Buffer.from(secret)),'Fixture credential reached diagnostic disk');
+    for(const file of await filesBelow(diagnosticDirectory(profile)))assert(!(await fs.readFile(file)).includes(Buffer.from(secret)),'Fixture credential reached diagnostic disk');
     const beforeCounts=counts(profile);
     const beforeModelCalls=callsObserved.length;
     const originals=await snapshotOriginals(profile);
@@ -477,7 +528,10 @@ async function main() {
     evidence.negativeReports=negative.references;
     evidence.originalFilesVerified=Object.keys(beforeNegative).length;
     evidence.coverageLimit='Complete for the declared headless two-turn text profiles, including actual model/tool boundaries, business readback, publication, persisted notification and acknowledgement. DL03/DL04/DL06 are observed through production verification of deliberately damaged fresh copies. UI rendering, voice, device and remote-device coverage require their own declared profiles and acceptance.';
-    evidence.restartVerified=true;evidence.notificationAcknowledged=true;evidence.retention=status.body.retention;evidence.modelCalls=real?undefined:callsObserved.length;evidence.completedAt=new Date().toISOString();evidence.passed=true;
+    evidence.restartVerified=true;evidence.notificationAcknowledged=true;evidence.retention=status.body.retention;
+    evidence.modelCalls=callsObserved.length;
+    if(real){assert(callsObserved.length>0);evidence.upstream=callsObserved;}
+    evidence.completedAt=new Date().toISOString();evidence.passed=true;
     await fs.writeFile(path.join(profile,'history-after-restart.json'),JSON.stringify(afterHistory,null,2));
     await fs.writeFile(path.join(profile,'diagnostics-evidence.json'),JSON.stringify(evidence,null,2)+'\n');
     if(process.env.REDUCTION_TEST_EVIDENCE_JSON)await fs.writeFile(process.env.REDUCTION_TEST_EVIDENCE_JSON,JSON.stringify(evidence,null,2)+'\n');

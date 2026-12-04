@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.mindtravel.reduction.model.chat.ToolCallAccumulatorTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-21T17:24:14" hostname="zongxiliu" time="0.0">
-  <properties/>
-  <testcase name="missing id fails" classname="com.mindtravel.reduction.model.chat.ToolCallAccumulatorTest" time="0.0"/>
-  <testcase name="arguments are appended across deltas" classname="com.mindtravel.reduction.model.chat.ToolCallAccumulatorTest" time="0.0"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

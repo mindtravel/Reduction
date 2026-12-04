@@ -19,7 +19,7 @@ async function open(profile, library = process.env.REDUCTION_TEST_LIBRARY || pat
   const config = path.join(profile, 'config');
   const classpath = [env.REDUCTION_TEST_CLASSES, path.join(library, '*')].filter(Boolean).join(path.delimiter);
   const child = spawn(java, ['-Duser.home=' + profile, '-cp', classpath,
-    'com.mindtravel.reduction.desktop.MainKt', String(port)], {
+    'com.mindtravel.reduction.app.desktophost.DesktopEntryKt', String(port)], {
     cwd: repo, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: {...env, DEEPSEEK_API_KEY: '', REDUCTION_ROOT: repo, REDUCTION_CONFIG_DIR: config,
       REDUCTION_DATA_DIR: path.join(profile, 'data')}

@@ -1,26 +1,29 @@
-package com.mindtravel.reduction.feature.chat.ui
+package com.mindtravel.reduction.checks.application.feature.chat.ui
 
-import com.mindtravel.reduction.core.audio.AudioGateway
-import com.mindtravel.reduction.core.events.EventSink
-import com.mindtravel.reduction.core.events.NativeEvent
-import com.mindtravel.reduction.core.events.ReplyObserver
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.core.settings.SettingsGateway
-import com.mindtravel.reduction.core.workflow.ChiefDispatchOrigin
-import com.mindtravel.reduction.feature.chat.model.ChatCallbacks
-import com.mindtravel.reduction.feature.chat.model.ChatEngine
-import com.mindtravel.reduction.feature.chat.model.ChatSession
-import com.mindtravel.reduction.feature.chat.model.tools.ToolRegistry
-import com.mindtravel.reduction.feature.voice.ReplyStreamer
-import com.mindtravel.reduction.feature.voice.SpeechController
-import com.mindtravel.reduction.hardware.audio.SpeechOutput
-import com.mindtravel.reduction.model.chat.ChatMessage
-import com.mindtravel.reduction.model.chat.ChatGateway
-import com.mindtravel.reduction.model.chat.ChatRequest
-import com.mindtravel.reduction.model.chat.ChatStreamEvent
-import com.mindtravel.reduction.model.chat.Role
-import com.mindtravel.reduction.model.voice.TtsCache
-import com.mindtravel.reduction.model.voice.TtsSynthesizer
+import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
+import com.mindtravel.reduction.plugin.standard.chat.conversation.PreparedChat
+
+import com.mindtravel.reduction.runtime.api.audio.AudioGateway
+import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.events.ReplyObserver
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
+import com.mindtravel.reduction.runtime.chat.ChatCallbacks
+import com.mindtravel.reduction.runtime.chat.ChatEngine
+import com.mindtravel.reduction.runtime.chat.ChatSession
+import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
+import com.mindtravel.reduction.plugin.standard.voice.ReplyStreamer
+import com.mindtravel.reduction.plugin.standard.voice.SpeechController
+import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsCache
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsSynthesizer
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -44,7 +47,7 @@ class ChatControllerSpeechContractTest {
 
     private inner class Harness(
         autoSpeak: Boolean = true,
-        chief: Boolean = false,
+        orchestrator: Boolean = false,
         private val transport: ((ChatRequest, (ChatStreamEvent) -> Unit) -> Unit)? = null,
         private val model: (ChatCallbacks, Harness) -> Unit
     ) : AutoCloseable {
@@ -61,8 +64,10 @@ class ChatControllerSpeechContractTest {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val settingsValue = AppSettings(apiKey = "speech-fixture-key", autoSpeak = autoSpeak, voice = "stella").let {
             it.copy(roleModels = it.roleModels.copy(
-                assistant = it.roleModels.assistant.copy(plugin = "dot-astra"),
-                chief = it.roleModels.chief.copy(plugin = "dot-astra")))
+                assistant = it.roleModels.assistant.copy(plugin = "deepseek", apis = it.roleModels.assistant.apis +
+                    ("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi("https://fixture.invalid/v1", "fixture-model", "fixture-key"))),
+                orchestrator = it.roleModels.orchestrator.copy(plugin = "deepseek", apis = it.roleModels.orchestrator.apis +
+                    ("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi("https://fixture.invalid/v1", "fixture-model", "fixture-key")))))
         }
         private val settings = object : SettingsGateway { override fun load() = settingsValue }
         private val emitter = object : EventSink { override fun emit(event: NativeEvent) { events.add(event) } }
@@ -105,17 +110,18 @@ class ChatControllerSpeechContractTest {
             }
         }
         val controller = ChatController(settings, engine,
-            consultation = if (chief) { _, _, _ -> JSONObject().put("scope", "fixture-chief-scope").put("context", "test") } else null,
+            consultation = if (orchestrator) { _, _, _ -> JSONObject().put("scope", "fixture-orchestrator-scope").put("context", "test") } else null,
             speech = speech, say = {}, emitter = emitter, scope = scope).also {
             it.observer = object : ReplyObserver {
                 override fun onReplyStarted(id: String) = Unit
                 override fun onReplyEnded(id: String, ok: Boolean) { ended.add(ok); settled.countDown() }
             }
         }
-        private val input = if (chief) "@demo 请核对资料" else "请回答"
+        private val input = if (orchestrator) "@demo 请核对资料" else "请回答"
 
         fun run(): Harness {
-            assertTrue(controller.send("speech-turn", settingsValue, input, ChiefDispatchOrigin("speech-origin", 1L),
+            assertTrue(controller.send("speech-turn", settingsValue, input, DispatchOrigin("speech-origin", 1L),
+                consultPrompt = { "fixture consultation prompt" },
                 prepare = { _, _ -> PreparedChat(listOf(ChatMessage(Role.USER, input))) },
                 onAccepted = {}, onStarted = {}, onFinished = { modelFinished.countDown() },
                 record = { type, detail -> records.add(type to detail) },
@@ -255,13 +261,13 @@ class ChatControllerSpeechContractTest {
         }
     }
 
-    @Test fun chiefConsultationKeepsItsExistingUnsplitReplyRoute() {
-        val chiefReply = "主管原样回答：【口播】是被引用的字样，【正文】也应保留。"
-        Harness(chief = true) { callbacks, _ -> stream(callbacks, chiefReply) }.use { h ->
+    @Test fun orchestratorConsultationKeepsItsExistingUnsplitReplyRoute() {
+        val orchestratorReply = "主管原样回答：【口播】是被引用的字样，【正文】也应保留。"
+        Harness(orchestrator = true) { callbacks, _ -> stream(callbacks, orchestratorReply) }.use { h ->
             h.run()
-            assertEquals(listOf(chiefReply), h.completed.toList())
-            assertEquals(chiefReply, h.visibleTokens())
-            assertEquals(chiefReply, h.tts())
+            assertEquals(listOf(orchestratorReply), h.completed.toList())
+            assertEquals(orchestratorReply, h.visibleTokens())
+            assertEquals(orchestratorReply, h.tts())
             assertFalse(h.records.any { it.first == "chat.speech.contract_failed" })
         }
     }

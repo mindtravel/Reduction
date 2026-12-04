@@ -1,7 +1,15 @@
-package com.mindtravel.reduction.harness.loop
+package com.mindtravel.reduction.runtime.lifecycle.loop
 
-import com.mindtravel.reduction.core.NetworkException
-import com.mindtravel.reduction.model.chat.*
+import com.mindtravel.reduction.runtime.api.NetworkException
+import com.mindtravel.reduction.runtime.api.model.ChatImage
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.model.ToolRequirement
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -24,8 +32,9 @@ class ModelLoop(
         val cancellation = input.cancellation
         cancellation.ensureActive()
         val messages = input.messages.toMutableList()
-        val sources = JSONArray(input.diagnosticSources.toString())
+        var sources = JSONArray(input.diagnosticSources.toString())
         fun append(message: ChatMessage, kind: String, id: String, callId: String? = null) {
+            hooks.messageAppended(message, kind, id, callId)
             messages += message
             hooks.source(messages.lastIndex, message, kind, id, callId)?.let(sources::put)
         }
@@ -46,6 +55,11 @@ class ModelLoop(
         }
         rounds@ while (true) {
             cancellation.ensureActive()
+            hooks.beforeStep()?.let { snapshot ->
+                messages.clear()
+                messages.addAll(snapshot)
+                sources = hooks.diagnosticSourcesForStep(snapshot)?.let { JSONArray(it.toString()) } ?: JSONArray()
+            }
             round++
             var attempt = 1
             var requestId = ""
@@ -75,6 +89,11 @@ class ModelLoop(
                     }
                     break
                 } catch (failure: ModelFailure) {
+                    if (failure.completedWithoutOutput && !visible && failure.suppressed.isEmpty() && policy.acceptEmptyCompletion()) {
+                        cancellation.ensureActive()
+                        hooks.event("model.completed_without_output", round, JSONObject())
+                        return null
+                    }
                     hooks.event("invalid_model_output", round, JSONObject().put("kind", failure.kind.name).put("message", failure.message))
                     if (failure.kind in setOf(ModelFailureKind.INVALID_OUTPUT, ModelFailureKind.MISSING_REQUIRED_TOOL)) {
                         if (correct(failure)) continue@rounds
@@ -110,7 +129,10 @@ class ModelLoop(
                     if (correct(ModelFailure(ModelFailureKind.MISSING_REQUIRED_TOOL, "模型返回中缺少必需工具调用"))) continue
                     return null
                 }
-                if (presented.isBlank()) hooks.onFailed("模型没有返回内容") else hooks.onCompleted(presented.toString())
+                if (presented.isBlank()) hooks.onFailed("模型没有返回内容") else {
+                    hooks.messageAppended(ChatMessage(Role.ASSISTANT, presented.toString()), "model_response", requestId)
+                    hooks.onCompleted(presented.toString())
+                }
                 return presented.toString().takeIf(String::isNotBlank)
             }
             tools.prepare(response.calls)

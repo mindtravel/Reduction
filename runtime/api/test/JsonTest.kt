@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core
+package com.mindtravel.reduction.runtime.api
 
 import org.json.JSONObject
 import org.junit.Assert.assertNull

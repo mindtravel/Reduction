@@ -13,8 +13,9 @@ const SKIN_KEY = 'reduction.skin';
 const LANGS = ['zh', 'en'];
 const catalog = globalThis.ReductionSkinCatalog;
 const skins = new Map(catalog.skins.map(skin => [skin.id, skin]));
-const retiredSkins = new Set(catalog.retired ?? []);
-const isSkinId = value => typeof value === 'string' && value.trim() === value && /^[a-z][a-z0-9-]{0,39}$/.test(value);
+const renamedSkins = catalog.renamed ?? {};
+const currentSkinId = skin => Object.hasOwn(renamedSkins, skin) ? renamedSkins[skin] : skin;
+const isSkinId = value => typeof value === 'string' && value.trim() === value && /^[a-z][a-z0-9_-]{0,39}$/.test(value);
 let selectedSkin = catalog.fallback;
 
 function read(key, allowed, fallback) {
@@ -37,13 +38,13 @@ export function getLanguage() {
 function getSkin() {
   try {
     const selected = localStorage.getItem(SKIN_KEY);
-    if (isSkinId(selected) && !retiredSkins.has(selected)) return selected;
+    if (isSkinId(selected)) return currentSkinId(selected);
   } catch (_) {}
   return catalog.fallback;
 }
 
 function renderSkinOptions() {
-  const select = document.getElementById('skinSelect');
+  const select = /** @type {HTMLSelectElement|null} */ (document.getElementById('skinSelect'));
   if (!select) return;
   const language = document.documentElement.lang === 'en' ? 'en' : 'zh';
   const missing = !skins.has(selectedSkin);
@@ -64,7 +65,7 @@ function renderSkinOptions() {
 }
 
 function applySkin(skin) {
-  selectedSkin = retiredSkins.has(skin) ? catalog.fallback : skin;
+  selectedSkin = currentSkinId(skin);
   const current = skins.get(selectedSkin) || skins.get(catalog.fallback);
   document.documentElement.dataset.skin = current.id;
   const meta = document.querySelector('meta[name="theme-color"]');
@@ -308,7 +309,6 @@ const EN = {
   '该账号只支持同步': 'This account only supports sync',
   '命令执行失败': 'Couldn’t run the command',
   '生成公钥失败': 'Couldn’t generate a public key',
-  '公钥已复制': 'Public key copied',
   '已有发布正在执行': 'A release is already in progress',
   '测试与 lint': 'Tests and lint',
   '构建': 'Building',
@@ -354,15 +354,12 @@ const EN = {
   'PDF · 文档': 'PDF · document',
   '导出卡片': 'Export card',
   '复制正文': 'Copy body',
-  '复制': 'Copy',
-  '添加附件': 'Add attachment',
   '附件': 'Attachment',
   '删除卡片': 'Delete card',
   '删除': 'Delete',
   '名称': 'Name',
   '比如：科研想法/检索（“/”前面是文件夹）': 'e.g. Research ideas/search ("/" creates a folder)',
   '松开发送': 'Release to send',
-  '结束': 'Finish',
   '取消': 'Cancel',
   '长按说话，轻点出键盘': 'Hold to talk; tap for the keyboard',
   '切换到语音': 'Switch to voice',
@@ -378,6 +375,18 @@ const EN = {
   '界面语言': 'Interface language',
   '中文': 'Chinese',
   '界面皮肤': 'Theme',
+  '交互': 'Interaction',
+  '插件分类': 'Plugin categories',
+  '未接入': 'Not integrated',
+  '已运行': 'Running',
+  '已选用，尚未启动': 'Selected, awaiting startup',
+  '可选用': 'Available',
+  '规划中的任务 Harness。': 'Planned task harness.',
+  '按工作区编排任务、派工，并把结果送回原对话。': 'Runs and delegates work per workspace, then returns results to the original conversation.',
+  '处理旧版 Chief 工单、待答和交付。': 'Handles legacy Chief orders, questions and deliverables.',
+  '通过任务 Harness 设置选用。': 'Select in the task harness settings.',
+  '桌面工具由配对电脑管理。': 'Desktop tools are managed on the paired computer.',
+  '安装扩展包': 'Install extension',
   '助手名字': 'Assistant name',
   '安卓唤醒词（英文）': 'Android wake word (English)',
   '主助手': 'Main assistant',
@@ -392,7 +401,6 @@ const EN = {
   '联网搜索': 'Web search',
   '计算器': 'Calculator',
   '免按住模式（实验）': 'Hands-free mode (experimental)',
-  '播放中允许唤醒词打断（需耳机）': 'Allow wake word to interrupt playback (headphones)',
   '麦克风': 'Microphone',
   '系统默认': 'System default',
   '刷新麦克风列表': 'Refresh microphones',
@@ -404,7 +412,6 @@ const EN = {
   '下次录音将使用所选麦克风。': 'The next recording will use the selected microphone.',
   '未能确认麦克风选择，请刷新列表。': 'Couldn’t confirm the selection. Refresh the microphone list.',
   '无法读取麦克风列表，请刷新重试。': 'Couldn’t load microphones. Refresh to try again.',
-  '耳机麦克风（实验）': 'Headset microphone (experimental)',
   '员工 · 执行任务': 'Staff · Task execution',
   '允许 Staff 只读分析项目': 'Allow Staff to analyze projects read-only',
   '允许 Staff 修改代码和执行任务': 'Allow Staff to modify code and run tasks',
@@ -453,9 +460,7 @@ const EN = {
   '执行命令': 'Run command',
   '例如 notepad': 'e.g. notepad',
   '复制': 'Copy',
-  '识别中': 'Recognizing',
   '识别中…': 'Recognizing…',
-  '思考中': 'Thinking',
   '思考中…': 'Thinking…',
   '已连接': 'Connected',
   '已设置': 'Set',
@@ -468,6 +473,9 @@ const EN = {
   '下载中': 'Downloading',
   '下载中 ${progress}%': 'Downloading ${progress}%',
   '进行中': 'In progress',
+  '成功': 'Succeeded',
+  '任务数未知': 'Task counts unavailable',
+  '目录不可用': 'Directory unavailable',
   '失败': 'Failed',
   '工具': 'Tool',
   '输入': 'Input',
@@ -481,7 +489,6 @@ const EN = {
   '设置已保存': 'Settings saved',
   '免按住模式已开启，正在加载唤醒词': 'Hands-free mode is on; loading the wake word',
   '正在测试朗读，请确认媒体音量已打开': 'Testing speech; make sure media volume is up',
-  '已清理音频缓存': 'Audio cache cleared',
   '再点一次即可清空本机聊天记录': 'Tap again to clear the chat history on this device',
   '聊天记录清理未完成，请重试': 'Chat history cleanup is incomplete. Please retry.',
   '音频缓存未全部清除，请重试': 'Some audio cache files could not be cleared. Please retry.',
@@ -511,7 +518,6 @@ const EN = {
   '卡片路径已变化，请核对保存位置': 'The card path changed; check where it is saved',
   '原文 ·': 'Source ·',
   '去掉这张图': 'Remove this image',
-  '取不到': 'Unavailable',
   '可写': 'Writable',
   '可派发': 'Dispatchable',
   '等待上游验收': 'Waiting for dependency approval',
@@ -522,7 +528,6 @@ const EN = {
   '回到分屏': 'Back to split view',
   '回复中…': 'Replying…',
   '图注': 'Caption',
-  '图片': 'Image',
   '图片未保存，请检查大小和格式': 'Image not saved; check its size and format',
   '图片编码失败': 'Image encoding failed',
   '复制图片失败，请检查剪贴板权限。': 'Could not copy the image; check clipboard permission.',
@@ -530,7 +535,7 @@ const EN = {
   '好的': 'OK',
   '完成': 'Done',
   '对话和卡片分屏显示': 'Show conversation and cards side by side',
-  '对话暂时收起，只看卡片队列': 'Hide the conversation and show only the card queue',
+  '收起卡片，只看对话': 'Fold the cards away and show only the conversation',
   '导出失败': 'Export failed',
   '工具失败，继续回答…': 'Tool failed; continuing…',
   '工具完成，继续回答…': 'Tool finished; continuing…',
@@ -538,7 +543,6 @@ const EN = {
   '已保存本机草稿': 'Local draft saved',
   '已保存版本': 'Saved version',
   '已保存的修改': 'Saved changes',
-  '已停止': 'Stopped',
   '已停止朗读': 'Speech stopped',
   '已删除卡片“': 'Deleted card "',
   '已取消': 'Cancelled',
@@ -551,7 +555,6 @@ const EN = {
   '已恢复本机草稿': 'Local draft restored',
   '已挂载': 'Mounted',
   '已放进卡片': 'Added to the card',
-  '已自动保存': 'Autosaved',
   '已解锁，可以再改': 'Unlocked; editing is allowed',
   '已过期': 'Overdue',
   '已锁定为 prompt：之后谁也改不了它，直到你解锁': 'Locked as a prompt: nobody can change it until you unlock it',
@@ -580,7 +583,6 @@ const EN = {
   '本机草稿保存失败，请复制当前内容': 'Could not save the local draft; copy the current content',
   '查看分歧': 'View differences',
   '次': ' times',
-  '正在合并': 'Merging',
   '正在听…': 'Listening…',
   '正在录音…': 'Recording…',
   '正在把 PDF 渲染成页面…': 'Rendering PDF pages…',
@@ -627,7 +629,6 @@ const EN = {
   '播放中允许唤醒词打断（需耳机）': 'Allow wake word to interrupt playback (headphones)',
   '结束': 'Finish',
   '继续编辑': 'Continue editing',
-  '编辑卡片路径': 'Edit card path',
   '耳机麦克风（实验）': 'Headset microphone (experimental)',
   '联网搜索中…': 'Searching the web…',
   '自动连接中…': 'Connecting automatically…',
@@ -710,6 +711,7 @@ const EN = {
 };
 
 // Whole sentences that carry a value or a name, translated without needing every combination.
+/** @type {Array<[RegExp, string]>} */
 const PHRASES = [
   [/^Reduction 电脑端 · 朗读缓存 (.+) MB$/, 'Reduction desktop · Speech cache $1 MB'],
   [/^已复制到剪贴板：(.*)$/, 'Copied to clipboard: $1'],
@@ -767,6 +769,8 @@ const fieldsWithInterfaceLabels = '#textInput, :is(#settingsSheet, #pcSheet, #mo
 function skipped(node) {
   const element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
   if (!element) return true;
+  // Directory permissions and counts are interface labels alongside a user-defined workspace name.
+  if (element.closest('#runRows .chief-native-space :is(.chief-row-name small, .chief-counts)')) return false;
   try { return !!element.closest(SKIP); } catch (_) { return false; }
 }
 
@@ -847,6 +851,7 @@ function walk(root, visit) {
   }
   if (root.nodeType !== Node.ELEMENT_NODE && root.nodeType !== Node.DOCUMENT_NODE) return;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  /** @type {Node|null} */
   let node = walker.currentNode;
   while (node) {
     if (node.nodeType === Node.TEXT_NODE) visit(node);
@@ -910,7 +915,7 @@ export function applyLanguage(language) {
   activeLanguage = LANGS.includes(language) ? language : 'zh';
   document.documentElement.lang = activeLanguage === 'en' ? 'en' : 'zh-CN';
   renderSkinOptions();
-  const select = document.getElementById('languageSelect');
+  const select = /** @type {HTMLSelectElement|null} */ (document.getElementById('languageSelect'));
   if (select && select.value !== activeLanguage) select.value = activeLanguage;
   if (activeLanguage === 'en') {
     translateAll();
@@ -926,8 +931,8 @@ export function applyLanguage(language) {
 }
 
 function bind() {
-  const language = document.getElementById('languageSelect');
-  const skin = document.getElementById('skinSelect');
+  const language = /** @type {HTMLSelectElement|null} */ (document.getElementById('languageSelect'));
+  const skin = /** @type {HTMLSelectElement|null} */ (document.getElementById('skinSelect'));
   if (language) {
     language.value = getLanguage();
     language.addEventListener('change', () => setLanguage(language.value));

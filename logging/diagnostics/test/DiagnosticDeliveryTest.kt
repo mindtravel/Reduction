@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.diagnostics
+package com.mindtravel.reduction.logging.diagnostics
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -41,7 +41,7 @@ class DiagnosticDeliveryTest {
         fun deliver(id: String, target: String = "desktop", recipient: String = "desktop", ack: Boolean = true) {
             val context = this.target(id, target, recipient)
             context.event("notification.received", JSONObject().put("id", id).put("targetSource", target).put("recipientSource", recipient))
-            commit(context, "conversation.delivery.persisted", JSONObject().put("messageId", "chief-result-$id").put("content", "result for $id").put("at", 3))
+            commit(context, "conversation.delivery.persisted", JSONObject().put("messageId", "workspace-result-$id").put("content", "result for $id").put("at", 3))
             if (ack) acknowledge(id, target, recipient)
         }
         fun acknowledge(id: String, target: String, recipient: String) = commit(this.target(id, target, recipient),
@@ -138,7 +138,7 @@ class DiagnosticDeliveryTest {
         }
     }
 
-    @Test fun aSavedHandoffReplyCannotCompleteWhileChiefNotificationIsStillAwaited() {
+    @Test fun aSavedHandoffReplyCannotCompleteWhileOrchestratorNotificationIsStillAwaited() {
         for (fromTool in listOf(false, true)) Fixture().use { fixture ->
             fixture.ordinaryReply()
             if (!fromTool) fixture.root.event("chat.awaiting_chief", JSONObject().put("detail", "handoff recorded"))

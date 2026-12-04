@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.card
+package com.mindtravel.reduction.plugin.standard.cards.format
 
-import com.mindtravel.reduction.feature.chat.data.CardDocument
+
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -13,9 +13,7 @@ import java.util.zip.ZipOutputStream
 
 /** The shared layout and integrity checks for a CARD archive. Hosts publish it only after it is complete. */
 object CardArchive {
-    private val standardId = Regex("""[0-9a-f]{32}|m[0-9a-f]{12}\.[a-z0-9]{2,5}""")
-
-    fun isStandardAttachmentId(id: String): Boolean = standardId.matches(id)
+    fun isStandardAttachmentId(id: String): Boolean = CardResourceAddress.isStandardAttachmentId(id)
     private val windowsReserved = Regex("""(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])""", RegexOption.IGNORE_CASE)
     private val windowsSpecial = Regex("""[<>:"|?*]""")
 
@@ -35,17 +33,18 @@ object CardArchive {
 
     fun markdownAssetPath(attachment: Attachment): String = entryPath("assets", attachment)
 
-    fun writeCard(body: String, attachments: List<Attachment>, output: OutputStream) {
-        require(CardDocument.from(body) == body) { "导出需要 CARD 文档" }
-        write("card.html", body.byteInputStream(), "attachments", attachments, output)
-    }
+    /** The relative path a PDF link must use so it keeps working after the ZIP is extracted. */
+    fun attachmentPath(attachment: Attachment): String = entryPath("attachments", attachment)
+
+    fun writePdf(document: InputStream, attachments: List<Attachment>, output: OutputStream) =
+        write("card.pdf", document, "attachments", attachments, output)
 
     fun writeMarkdown(body: InputStream, attachments: List<Attachment>, output: OutputStream) =
         write("card.md", body, "assets", attachments, output)
 
     private fun entryPath(folder: String, attachment: Attachment): String {
         val id = attachment.id
-        val directory = if (standardId.matches(id)) id else "id-" + MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).hex()
+        val directory = if (isStandardAttachmentId(id)) id else "id-" + MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).hex()
         val leaf = attachment.name.replace(windowsSpecial, "_").trimEnd(' ', '.').ifEmpty { "attachment" }
         val portableName = if (windowsReserved.matches(leaf.substringBefore('.').trimEnd())) "_$leaf" else leaf
         return "$folder/$directory/$portableName"

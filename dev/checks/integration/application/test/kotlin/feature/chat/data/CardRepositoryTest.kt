@@ -1,4 +1,8 @@
-package com.mindtravel.reduction.feature.chat.data
+package com.mindtravel.reduction.checks.application.feature.chat.data
+
+import com.mindtravel.reduction.plugin.standard.cards.CardPatch
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.path
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -56,7 +60,7 @@ class CardRepositoryTest {
         val first = repository.lifecycleRevision(id)
         assertTrue(repository.rename(id,"新目录/掌握",first))
         assertEquals(id,repository.idOf("新目录/掌握").value)
-        org.junit.Assert.assertThrows(com.mindtravel.reduction.personal.CardLifecycleException::class.java) { repository.delete(id,first) }
+        org.junit.Assert.assertThrows(com.mindtravel.reduction.data.storage.library.CardLifecycleException::class.java) { repository.delete(id,first) }
         val current = repository.lifecycleRevision(id)
         assertTrue(repository.save("目的地/占用","占位"))
         assertFalse(repository.rename(id,"目的地/占用",current))

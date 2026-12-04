@@ -28,61 +28,63 @@ def model_input_paths(android):
 
 # The model recipe produces these ignored compiler inputs under either supported checkout layout.
 MODEL_INPUTS = set(model_input_paths("platform/android") + model_input_paths("device/android") + model_input_paths("app"))
+LEGACY_ROOT_FILES = {"build.sh", "desktop.sh", "version.properties", "device/android/build.gradle.kts"}
 ROOT_FILES = {
+    "LICENSE",
+    "build.gradle.kts", "settings.gradle.kts", "gradle.properties", "dev/release/version.properties",
+    "gradlew", "gradlew.bat",
     "docs/plugin/standard/tasks/question-inbox.md", "docs/platform/windows/pet-reply.md",
+    # Read by behaviour checks that build against the frozen source.
+    "docs/plugin/standard/cards/card-directory.md", "docs/overview/mermaid.min.js",
     "docs/plugin/standard/settings/shared-model-settings.md",
     "docs/data/sync/model-settings.md",
-    "LICENSE",
-    "build.gradle.kts", "settings.gradle.kts", "gradle.properties", "version.properties", "dev/release/version.properties",
-    "gradlew", "gradlew.bat", "scripts/build-android.sh", "scripts/start-wsl.sh", "build.sh", "desktop.sh",
-    "docs/plugin/tool/agent-tools.md", "docs/overview/interaction-states-simple.html", "docs/overview/mermaid.min.js", "docs/shared/web/chat-composer.md",
     "docs/plugin/harness/harness-loop-contract.md", "docs/overview/agent-workflow.md",
     "docs/plugin/harness/model-harness-protocol.md",
-    "docs/plugin/model/model-harness-boundary.md", "docs/plugin/model/model-harness-boundary.en.md",
+    "docs/plugin/model/model-harness-boundary.md",
     "docs/plugin/standard/settings/model-resolution.md",
-    "docs/shared/personal/card-management.md", "docs/shared/personal/card-lookup.md",
-    "docs/shared/diagnostics/README.md",
-    "docs/shared/personal/card-role-access.md", "docs/overview/task-result-delivery.md", "docs/plugin/harness/opencode.md",
+    "docs/overview/task-result-delivery.md", "docs/plugin/harness/opencode.md",
     "docs/plugin/standard/chat/chat-composer.md", "docs/plugin/standard/chat/chat-stream-recovery.md",
+    "docs/plugin/standard/chat/attachments.md",
     "docs/plugin/standard/chat/chat-input-performance.md",
     "docs/plugin/standard/voice/gpt-realtime.md",
-    "docs/plugin/harness/tool-access.md",
-    "docs/plugin/model/service-capabilities.md",
     "docs/plugin/standard/settings/plugin-pages.md",
-    "docs/plugin/tool/search.md",
-    "docs/dev/checks/performance-contracts.md", "docs/dev/checks/performance-contracts.en.md",
-    "docs/plugin/skin/form-controls.md", "docs/plugin/skin/form-controls.en.md",
-    "docs/plugin/skin/assets/form-controls-2026-11-30-release-before-after.png",
-    "docs/plugin/skin/assets/form-controls-2026-11-30-all-skins.png",
     "docs/data/storage/card-management.md",
     "docs/plugin/standard/cards/card-lookup.md", "docs/plugin/standard/cards/format/copy-selection.md",
-    "docs/logging/diagnostics/README.md", "docs/plugin/harness/agent-company/card-role-access.md",
+    "docs/logging/diagnostics/README.md",
+    "docs/plugin/harness/agent-company/superagent-sessions.md",
+    "docs/plugin/harness/agent-company/superagent-runtime.md",
+    "docs/plugin/harness/agent-company/superagent-management-api.md",
+    "docs/plugin/harness/agent-company/superagent-management.md",
+    "docs/plugin/standard/tasks/superagent-management.md",
+    "docs/plugin/standard/tasks/superagent-workspace-ui.md",
+    "docs/plugin/harness/agent-company/superagent-desktop-host.md",
+    "docs/plugin/harness/agent-company/superagent-conversation-delivery.md",
+    "docs/plugin/harness/agent-company/superagent-assistant-tools.md",
+    "docs/plugin/harness/agent-company/superagent-tools.md",
+    "docs/platform/windows/superagent-workspaces.md",
+    "docs/platform/android/assistant-workspaces.md",
     "docs/platform/android/update.md", "docs/platform/windows/microphone.md", "docs/platform/windows/pen-annotation.md",
-    "docs/overview/task-originals.md", "docs/device/android/update.md", "docs/device/windows/pen-annotation.md",
-    "docs/device/windows/microphone.md",
-    "shared/card/routes.mjs", "shared/card/routes.md", "shared/card/renderer.md", "shared/card/privacy.md", "shared/card/process-states.md",
-    "shared/card/component-operations.md", "shared/card/export-commit.md", "docs/shared/card/copy-selection.md",
     "services/account/deploy/publish-proxy.py", "services/account/deploy/test_publish_proxy.py",
     "services/account/deploy/Caddyfile.fragment", "dev/deploy/proxy_config.py",
     "docs/dev/release-downloads.md", "docs/dev/release-boundary.md", "docs/dev/release-migration.md",
-    "docs/dev/release-performance-plan.md",
     "docs/platform/android/ssh-transport.md",
     "docs/platform/android/computer-connection.md",
     "docs/platform/android/phone-control-retry.md",
-    "docs/platform/android/audio-session-priority.md",
-    "docs/device/android/ssh-transport.md",
-    "docs/device/android/computer-connection.md",
-    "device/android/build.gradle.kts", "device/android/lint-baseline.xml", "device/windows/build.gradle.kts", "device/windows/chief/build.gradle.kts",
     "dev/checks/package.json", "dev/checks/package-lock.json",
+    # The committed profile example is the shape the desktop and benchmark start from;
+    # it is the only tracked path under dev/local (everything else there is secret or local state).
+    "dev/local/profile-template.example/integrations.json", "dev/local/profile-template.example/settings.json", "dev/local/profile-template.example/workflow/tools.json", "dev/local/profile-template.example/workflow/workspaces.json",
 }
-SOURCE_DIRS = (
-    "device/android/src/", "buildSrc/src/", "gradle/wrapper/", "config/", "plugin/core/src/",
-    "shared/web/", "shared/card/libs/", "device/windows/src/", "device/windows/chief/src/",
+APP_MODULE_DIRS = ("app/assembly/", "app/desktop-host/", "app/desktop-superagent-host/")
+SOURCE_DIRS = APP_MODULE_DIRS + (
+    "device/android/src/", "config/", "plugin/core/src/",
+    "shared/web/", "device/windows/src/",
     "device/windows/card/", "device/windows/public-sync/", "plugin/prompt/", "plugin/skill/",
-    "plugin/harness/", "plugin/tool/", "dev/checks/", "dev/fixtures/", "dev/build/", "dev/release/",
-    "dev/maintenance/", "dev/docs-site/",
-    "platform/android/", "platform/windows/", "platform/apple/",
+    "plugin/harness/", "plugin/tool/", "dev/checks/", "dev/fixtures/", "dev/build/", "dev/release/", "tests/",
+    "dev/maintenance/", "dev/device/", "dev/workflow/",
+    "platform/android/", "platform/windows/", "platform/wsl/", "platform/desktop-common/", "platform/apple/",
     "runtime/", "data/", "logging/", "plugin/standard/", "plugin/model/", "plugin/device/", "plugin/skin/",
+    "docs/overview/", "docs/dev/", "services/account/",
 )
 SKIP_DIRS = {
     "build", "dist", "out", "node_modules", "target", "__pycache__", "backup", "backups", "keystore",
@@ -103,13 +105,22 @@ def safe_name(name):
 
 def selected(name):
     require(safe_name(name), "Invalid Git input path")
+    if name in (".gitattributes", "dev/build/superagent-client/.gitattributes",
+                "plugin/harness/superagent/panel/ui/.gitattributes"):
+        return True  # Preserve the panel's pinned source bytes and checkout rules.
     p = PurePosixPath(name)
+    if name == "dev/release/requirements.env":
+        return True  # The committed contract template is source, not a local .env secret.
     # A mirrored build-tool test directory is source, while its nested build outputs are not.
     workflow = p.parent == PurePosixPath(".github/workflows") and p.suffix in {".yml", ".yaml"}
     if p.parts[:4] == ("dev", "checks", "dev", "build"):
         source_parts = p.parts[4:]
     elif p.parts[:3] == ("dev", "checks", "runtime"):
         source_parts = p.parts[3:]
+    elif p.parts[:4] == ("plugin", "harness", "superagent", "runtime"):
+        source_parts = p.parts[4:]
+    elif p.parts[:5] == ("tests", "plugin", "harness", "superagent", "runtime"):
+        source_parts = p.parts[5:]
     elif re.fullmatch(r"runtime/[^/]+/(?:[^/]*\.gradle\.kts|(?:src|resources|test)/.+)", name):
         # The top-level runtime namespace is production source, not a user runtime-data directory.
         source_parts = p.parts[1:]
@@ -120,7 +131,7 @@ def selected(name):
             or ".local." in p.name.lower() or p.name.lower().startswith(("local.env", ".env"))
             or p.name.lower().endswith(("-wal", "-shm", "-journal"))):
         return False
-    if name in ROOT_FILES or name in MODEL_INPUTS or workflow:
+    if name in ROOT_FILES or name in LEGACY_ROOT_FILES or name in MODEL_INPUTS or workflow:
         return True
     if p.parent == PurePosixPath("plugin/core") and p.name.endswith(".gradle.kts"):
         return True
@@ -137,6 +148,9 @@ def selected(name):
         return True
     if p.parts[:2] == ("device", "windows") and len(p.parts) == 3:
         return p.suffix in {".ps1", ".sh", ".cmd", ".cs", ".py", ".ico", ".lock", ".json"}
+    # settings.gradle.kts discovers app modules by their build files.
+    if re.fullmatch(r"app/[^/]+/(?:(?:build\.gradle(?:\.kts)?)|(?:src|resources|test)/.+)", name):
+        return True
     return name.startswith(SOURCE_DIRS)
 
 
@@ -202,7 +216,7 @@ def inventory(repo):
                 continue
             item = read(name)
             if item is not None:
-                require(not standard or not name.startswith(retired_roots),
+                require(not standard or name.startswith(APP_MODULE_DIRS) or not name.startswith(retired_roots),
                         f"Retired production source still exists beside the standard layout: {name}")
                 data, mode = item
                 records[name] = [hashlib.sha256(data).hexdigest(), mode]

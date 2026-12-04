@@ -3,7 +3,6 @@ import {readFile,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {readDocumentedMachine} from '../../support/model/documented-machine.mjs';
-import {verifyChiefObservations,verifyChiefNegativeControls} from './chief-observations.mjs';
 
 const document=new URL('../../../../docs/plugin/model/model-harness-boundary.md',import.meta.url);
 const model=await readDocumentedMachine(document,{section:'模型调用状态机',labels:{
@@ -12,7 +11,7 @@ const model=await readDocumentedMachine(document,{section:'模型调用状态机
   MA07:'在剩余预算内纠正',MA08:'纠正预算耗尽',MA09:'流未完整结束',MA10:'取消并结束本地请求',
   MA11:'回传实际工具回执',MA12:'接受允许的最终答复',MA13:'接受已验证的终态表单',
 }});
-const session=await readDocumentedMachine(document,{section:'会话与续接',labels:{
+const session=await readDocumentedMachine(document,{section:'会话状态机',labels:{
   MS01:'建立并绑定会话',MS02:'提交完整响应的私有状态',MS03:'导入匹配的续接信息',MS04:'跨查询分页与纠正复用',
   MS05:'丢弃失败或截断的候选状态',MS06:'拒绝不匹配的续接信息',MS07:'结束失败或取消后关闭',
   MS08:'重复关闭不重复释放',MS09:'拒绝关闭后调用',
@@ -58,13 +57,13 @@ export function verifyGeneric(data) {
     models.push(trace);
   }
   const loops=group('shared-loop');
-  assert.deepEqual(loops.map(row=>row.provider).sort(),['codex','deepseek','dsh','gpt-dot']);
+  assert.deepEqual(loops.map(row=>row.provider).sort(),['deepseek']);
   for(const row of loops) {
     at(model,'MA11',()=>{
       assert.equal(row.httpCalls,2);assert.equal(row.toolExecutions,1);
       assert.equal(row.receiptReadback,'HOST_RECEIPT_73');assert.equal(row.answer,row.receiptReadback);
       assert.equal(row.wire.length,2);
-      if(['deepseek','dsh'].includes(row.provider)) {
+      if(row.provider==='deepseek') {
         const reply=row.wire[1].messages.find(message=>message.role==='tool');
         assert.equal(reply.tool_call_id,'call-73');assert.equal(reply.content,row.receiptReadback);
         assert.equal(row.wire[1].messages.find(message=>message.role==='assistant').reasoning_content,'PRIVATE_STATE_73');
@@ -98,13 +97,6 @@ export function verifyGeneric(data) {
   const [cancelled]=group('cancel-held-http');assert.equal(group('cancel-held-http').length,1);
   at(model,'MA10',()=>{assert.equal(cancelled.httpCalls,1);assert.equal(cancelled.toolExecutions,0);assert(cancelled.requestTerminated);assert.equal(cancelled.candidateStateCommitted,false);});
   models.push([...acceptedInput(),step('MA10','Cancelled')]);
-  const leases=group('lease-cleanup');assert.equal(leases.length,2);
-  assert.deepEqual(leases.map(row=>row.acknowledged).sort(),[false,true]);
-  for(const row of leases) {
-    at(session,'MS07',()=>{assert.equal(row.releaseCount,1);assert.equal(row.failureObserved,!row.acknowledged);});
-    at(session,'MS09',()=>assert(row.closedRejected));
-    sessions.push([step('MS01','Active'),step('MS07','Closed'),step('MS08','Closed'),step('MS09','Closed')]);
-  }
   const [final]=group('tool-free-final');assert.equal(group('tool-free-final').length,1);
   at(model,'MA12',()=>{assert.equal(final.toolExecutions,1);assert.equal(final.httpCalls,2);assert.equal(final.answer,'LIMIT_RECEIPT_73');assert(final.statePreserved);});
   models.push([...acceptedInput(),step('MA05','Tools'),step('MA11','Ready'),step('MA03','Awaiting'),step('MA12','Accepted')]);
@@ -115,9 +107,12 @@ export function verifyGeneric(data) {
 
 export const machines={model,session};
 
-export function verifyChief(data) {
-  return verifyChiefObservations(data,machines);
-}
+// The legacy Chief production observation moved to archive/ with that harness. This
+// checker now verifies only the generic adapter/shared-loop observations, which run on
+// every host. SuperAgent supplies the replacement evidence: the desktop Windows suite
+// (:dev:checks:integration:desktop-windows:verifySuperAgentDesktopEntry) records real
+// session/resource edges, and release prepare runs the live DeepSeek acceptance through
+// :dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency.
 if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.meta.url) {
   const at=process.argv.indexOf('--observed');assert(at>=0&&process.argv[at+1],'--observed <generic observations.json> required');
   const input=JSON.parse(await readFile(process.argv[at+1],'utf8'));
@@ -131,21 +126,12 @@ if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.m
   const duplicated=structuredClone(input);duplicated.observations.find(row=>row.case==='shared-loop').toolExecutions=2;
   assert.throws(()=>verifyGeneric(duplicated),error=>error.message.startsWith(model.location('MA11')));
   const negativeControls=['illegal-thinking-required','truncated-state-leak','duplicate-tool-effect'];
-  const chiefAt=process.argv.indexOf('--chief');
-  if(chiefAt>=0) {
-    const chief=JSON.parse(await readFile(process.argv[chiefAt+1],'utf8'));
-    const actual=verifyChief(chief);
-    traces.models.push(...actual.models);traces.sessions.push(...actual.sessions);
-    negativeControls.push(...verifyChiefNegativeControls(chief,verifyChief,machines));
-    model.machine.verifyCoverage(traces.models);
-    session.machine.verifyCoverage(traces.sessions);
-  }
   const report={status:'passed',observations:input.observations.length,
     modelEdges:[...new Set(traces.models.flat().map(row=>row.event))].sort(),
     sessionEdges:[...new Set(traces.sessions.flat().map(row=>row.event))].sort(),negativeControls:negativeControls.length,
     negativeControlCases:negativeControls,
-    completeModelCoverage:chiefAt>=0,
-    note:chiefAt>=0?'Generic and production Chief observations cover both documented machines.':'Generic Harness observations; Chief correction and terminal submission edges are verified separately.'};
-  await writeFile(path.join(path.dirname(process.argv[at+1]),chiefAt>=0?'combined-verification.json':'verification.json'),JSON.stringify(report,null,2)+'\n');
+    completeModelCoverage:false,
+    note:'Generic adapter/shared-loop observations only; SuperAgent session evidence runs in the desktop Windows suite and live DeepSeek acceptance runs in release prepare.'};
+  await writeFile(path.join(path.dirname(process.argv[at+1]),'verification.json'),JSON.stringify(report,null,2)+'\n');
   console.log(JSON.stringify(report));
 }

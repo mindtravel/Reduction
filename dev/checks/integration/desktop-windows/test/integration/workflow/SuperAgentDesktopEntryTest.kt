@@ -1,0 +1,1569 @@
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
+
+import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceCommandRunner
+
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
+
+import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandFailed
+
+import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandResult
+
+import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandMount
+
+import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandAccess
+
+import com.mindtravel.reduction.runtime.api.settings.ModelApi
+import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
+import com.mindtravel.reduction.runtime.api.settings.RoleModels
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ModelSessionGateway
+import com.mindtravel.reduction.runtime.model.openModelSession
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
+
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.path
+import com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities
+import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
+import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
+import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
+
+import com.mindtravel.reduction.runtime.model.DiagnosticChatGateway
+
+import com.mindtravel.reduction.app.desktophost.host.Desktop
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopPeerAuthority
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopPersonalWorkspace
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopSuperAgent
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopTaskHarness
+import com.mindtravel.reduction.app.desktopsuperagent.host.desktopSuperAgentHarness
+import com.mindtravel.reduction.app.desktophost.installDesktopShutdown
+
+import com.mindtravel.reduction.runtime.workspace.WorkspaceSourcePages
+import com.mindtravel.reduction.runtime.workspace.objects
+
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.desktopPublicPrivacy
+
+
+
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
+
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentConversationDelivery
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentWorkspaceCommands
+
+import com.mindtravel.reduction.runtime.api.CancelSignal
+
+import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
+import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
+import com.mindtravel.reduction.runtime.api.workflow.TaskHarnessOwner
+import com.mindtravel.reduction.runtime.api.audio.AudioGateway
+import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
+import com.mindtravel.reduction.runtime.chat.ChatSession
+import com.mindtravel.reduction.plugin.standard.voice.ReplyStreamer
+import com.mindtravel.reduction.plugin.standard.voice.SpeechController
+import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
+
+import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.plugin.model.support.CompletionsGateway
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsCache
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsSynthesizer
+import com.mindtravel.reduction.data.storage.library.MessageId
+import com.mindtravel.reduction.data.storage.library.PersonalMessage
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantTools
+import kotlinx.coroutines.*
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.*
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.net.URI
+import java.net.URLClassLoader
+import java.nio.file.Files
+import java.util.concurrent.*
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
+
+class SuperAgentDesktopEntryTest {
+    @get:Rule val temporary = object : TemporaryFolder() {
+        override fun after() {
+            try {
+                System.getProperty("desktopSuperAgentTraceDirectory")?.let { output ->
+                    root.walkTopDown().filter { file ->
+                        file.isFile && (file.extension == "jsonl" ||
+                            file.relativeTo(root).toPath().any { it.toString() == "diagnostics" })
+                    }
+                        .forEach { it.copyTo(File(output, it.relativeTo(root).path), overwrite = true) }
+                }
+            } finally {
+                super.after()
+            }
+        }
+    }
+    private val policyField = WorkflowPolicy::class.java.getDeclaredField("installed").apply { isAccessible = true }
+    private var originalPolicy: Any? = null
+    @Before fun installIsolatedPolicy() {
+        originalPolicy = policyField.get(null)
+        WorkflowPolicy.useConfig(temporary.newFolder("policy"))
+    }
+    @After fun restorePolicy() { policyField.set(null, originalPolicy) }
+
+    @Test fun releaseTrialResearchesOrcaInsideTheKnowledgeWorkspace() {
+        Fixture(temporary.newFolder(), orcaTrial = true).use { h ->
+            val source = File(h.workspace, "orca-project.md")
+            val facts = "Orca release fixture: a workflow connects tasks, inputs and outputs.\n"
+            source.writeText(facts)
+            java.io.RandomAccessFile(File(h.workspace, "large-reference.bin"), "rw").use {
+                it.setLength(128L * 1024 * 1024)
+            }
+            File(h.workspace, ".env").writeText("fixture-private")
+            h.configureWorkers()
+            val goal = "@Knowledge 调查 Orca 这个 AI workflow 项目"
+            assertTrue(h.conversation.submit(goal))
+            h.await {
+                h.owner.wake()
+                facts in h.savedResults()
+            }
+            val result = h.data.walkTopDown().single { it.name == "orca-research.md" }
+            assertEquals(facts, result.readText())
+            assertEquals(facts, source.readText())
+            assertFalse(File(h.workspace, result.name).exists())
+            assertFalse(File(h.workspace, ".git").exists())
+            val ticketHead = File(result.parentFile, ".git/HEAD").readText()
+            assertTrue(ticketHead.startsWith("ref: refs/heads/"))
+            val view = h.owner.read("Knowledge")
+            assertEquals(goal, view.getJSONArray("triggers").getJSONObject(0).getString("preview"))
+            assertEquals("completed", view.getJSONArray("tickets").getJSONObject(0).getString("state"))
+            assertEquals(0, h.owner.read("personal").getJSONArray("triggers").length())
+            val events = h.shellFailures().objects()
+            val ready = events.single { it.getString("type") == "shell.sandbox.ready" }.getJSONObject("evidence")
+            val exited = events.single { it.getString("type") == "shell.exited" }.getJSONObject("evidence")
+            assertTrue(exited.getBoolean("processTreeExited"))
+            assertEquals(ready.getLong("pid"), exited.getLong("pid"))
+            h.snapshot("orca-release-trial", JSONObject().put("goal", goal).put("view", view)
+                .put("source", facts).put("artifact", result.readText()).put("ready", ready).put("exit", exited)
+                .put("sourceGit", File(h.workspace, ".git").exists()).put("ticketHead", ticketHead)
+                .put("conversation", JSONArray(h.savedResults())))
+        }
+    }
+
+    @Test fun harnessVerifiesExistingGitAndInitializesOnlyAuthorizedDirectories() {
+        val workspace = temporary.newFolder("project").canonicalFile
+        val ticket = temporary.newFolder("ticket").canonicalFile
+        File(workspace, "original.txt").writeText("untouched")
+        val pool = Executors.newSingleThreadExecutor()
+        val signal = CancelSignal()
+        val receipts = mutableListOf<WorkspaceCommandResult>()
+        val commands = SuperAgentWorkspaceCommands(pool, {
+            WorkspaceCommandAccess(listOf(WorkspaceCommandMount(workspace, true), WorkspaceCommandMount(ticket, true)),
+                emptyList(), checkCurrent = signal::ensureActive)
+        }, receipts::add, platform = DesktopRuntime.company, runner = workspaceCommandRunner(DesktopRuntime.company), workspaceRoot = workspace)
+        fun verify() = commands.verifyDirectory(ticket.path, signal).toCompletableFuture().get(15, TimeUnit.SECONDS)
+        fun run(directory: File, command: String) =
+            commands.run(command, directory.path, emptyMap(), signal).toCompletableFuture().get(15, TimeUnit.SECONDS)
+        try {
+            verify()
+            val initialized = JSONObject()
+                .put("workspaceHead", File(workspace, ".git/HEAD").readText())
+                .put("ticketHead", File(ticket, ".git/HEAD").readText())
+                .put("staged", File(workspace, ".git/index").exists())
+                .put("original", File(workspace, "original.txt").readText())
+                .put("exit", receipts.last().exitCode).put("treeExited", receipts.last().processTreeExited)
+
+            // Prepare the Git fixtures with shell builtins. Windows AppContainer can
+            // reject a child launched by BusyBox, while verification launches Git directly.
+            run(workspace, "printf '%s\\n' 'ref: refs/heads/existing' > .git/HEAD")
+            run(ticket, "printf '%s\\n' 'ref: refs/heads/prepared-ticket' > .git/HEAD")
+            verify()
+            val sources = WorkspaceSourcePages(workspace, { it }, signal::ensureActive)
+            val visibleNames = sources.page(WorkspaceSourcePages.ROOT, 0).getJSONArray("entries")
+                .objects().map { it.getString("name") }
+            assertEquals(listOf("original.txt"), visibleNames)
+            val blockedPaths = sources.shellExclusions { true }.objects().map { it.getString("path") }
+            assertEquals(listOf(".git"), blockedPaths)
+            val preserved = JSONObject().put("workspaceHead", File(workspace, ".git/HEAD").readText())
+                .put("ticketHead", File(ticket, ".git/HEAD").readText()).put("exit", receipts.last().exitCode)
+                .put("visibleNames", JSONArray(visibleNames)).put("blockedPaths", JSONArray(blockedPaths))
+
+            val gitFile = File(workspace, ".git")
+            Files.move(gitFile.toPath(), File(workspace, "git-data").toPath())
+            run(workspace, "printf '%s\\n' 'gitdir: git-data' > .git")
+            val linkedBefore = gitFile.readText()
+            verify()
+            val linked = JSONObject().put("before", linkedBefore).put("after", gitFile.readText())
+                .put("exit", receipts.last().exitCode)
+
+            gitFile.writeText("invalid gitfile")
+            assertTrue(assertThrows(ExecutionException::class.java) { verify() }.cause is WorkspaceCommandFailed)
+            val invalidRoot = JSONObject().put("exit", receipts.last().exitCode)
+                .put("marker", gitFile.readText()).put("error", receipts.last().stderr)
+            gitFile.writeText(linkedBefore)
+
+            run(ticket, "printf '\\n%s\\n' '[credential]' 'helper = fixture-local' >> .git/config")
+            val refusal = assertThrows(ExecutionException::class.java) { verify() }.cause
+            val invalidTicket = JSONObject().put("exit", receipts.last().exitCode)
+                .put("head", File(ticket, ".git/HEAD").readText()).put("error", refusal?.message)
+            assertTrue(initialized.getString("workspaceHead").startsWith("ref: refs/heads/"))
+            assertTrue(initialized.getString("ticketHead").startsWith("ref: refs/heads/"))
+            assertFalse(initialized.getBoolean("staged"))
+            assertEquals("untouched", initialized.getString("original"))
+            assertEquals("ref: refs/heads/existing", preserved.getString("workspaceHead").trim())
+            assertEquals("ref: refs/heads/prepared-ticket", preserved.getString("ticketHead").trim())
+            assertEquals(linkedBefore, linked.getString("after"))
+            assertTrue(linkedBefore.startsWith("gitdir: "))
+            assertEquals("invalid gitfile", invalidRoot.getString("marker"))
+            assertTrue(invalidTicket.getString("error").contains("credential.helper"))
+            System.getProperty("desktopSuperAgentEvidence")?.let { out ->
+                File(out).mkdirs()
+                File(out, "workspace-git.json").writeText(JSONObject()
+                    .put("initialized", initialized).put("preserved", preserved).put("linked", linked)
+                    .put("invalidRoot", invalidRoot).put("invalidTicket", invalidTicket).toString(2))
+            }
+        } finally {
+            signal.cancel()
+            pool.shutdown()
+            check(pool.awaitTermination(15, TimeUnit.SECONDS))
+        }
+    }
+
+    @Test fun newLibraryRoutesUnspecifiedCardWorkToPersonalAndKeepsExplicitTargets() {
+        Fixture(temporary.newFolder(), personalCardTask = true).use { h ->
+            h.configureWorkers()
+            assertTrue(h.settings.agentDirectories.isEmpty())
+            val directory = h.taskHarness.workspaces().getJSONArray("workspaces")
+            assertEquals(1, directory.length())
+            assertEquals("personal", directory.getJSONObject(0).getString("project"))
+            assertTrue(directory.getJSONObject(0).getString("scope").isNotBlank())
+            h.await { h.owner.read("personal").getJSONObject("master").optBoolean("exists") }
+            assertTrue(h.conversation.submit("请在个人库创建一张名为默认工作区验收的卡片。", "", emptyList(), trace = "personal-default"))
+            h.await { h.savedResults().any { it.contains("个人卡片已保存") } }
+            val reopened = PersonalStore(JdbcLedger(File(h.data, "personal.sqlite3")))
+            val card = reopened.findByTitle("默认工作区验收").single()
+            assertTrue(card.document.contains("personal-edit-proof"))
+            val personal = h.owner.read("personal")
+            assertEquals(1, personal.getJSONArray("triggers").length())
+            assertEquals("completed", personal.getJSONArray("tickets").getJSONObject(0).getString("state"))
+            val front = h.requests.first { it.model == "front" }
+            assertFalse(front.tools.single { it.name == "send_request" }.parameters.single().required)
+            assertEquals(listOf("send_request", "read_result", "search_cards", "read_card"), front.tools.map { it.name })
+
+            synchronized(h.lock) { h.settings = h.settings.copy(agentDirectories = listOf(
+                AgentDirectory(h.workspace.path, true, projectId = "demo")),
+                roleModels = h.settings.roleModels.copy(orchestrator = RoleModelProfile("deepseek", emptyMap()))) }
+            h.owner.refresh()
+            val msg = PersonalMessage(MessageId.new(), "user", "指定交给 demo", 321)
+            h.store.transaction { put(msg) }
+            val submit = h.owner.assistant(h.history.dispatchOrigin(msg.id.value, msg.at), "explicit", h.owner.assistantAccess())
+                .tools.single { it.spec.name == "send_request" }
+            assertEquals("invalid_arguments", assertThrows(ToolProblem::class.java) {
+                submit.execute("""{"project":"unknown"}""")
+            }.code)
+            val rejected = h.owner.read("demo")
+            assertEquals(0, rejected.getJSONArray("triggers").length())
+            val explicit = JSONObject(submit.execute("""{"project":"demo"}"""))
+            val other = h.owner.read("demo")
+            assertEquals("demo", explicit.getString("project"))
+            assertEquals(1, other.getJSONArray("triggers").length())
+            assertEquals(1, h.owner.read("personal").getJSONArray("triggers").length())
+            h.snapshot("personal-default", JSONObject().put("directory", directory).put("personal", personal)
+                .put("refused", rejected).put("explicit", explicit).put("other", other)
+                .put("card", card.document).put("conversation", JSONArray(h.savedResults())))
+        }
+    }
+
+    @Test fun attentionReplyIsSavedInTheOriginalConversationAndDeliveredToTheSameTicketOnce() {
+        Fixture(temporary.newFolder(), attentionTask = true).use { h ->
+            h.configureWorkers()
+            assertTrue(h.conversation.submit("请核对输入。"))
+            h.await { h.taskHarness.questions().length() == 1 }
+            val question = h.taskHarness.questions().getJSONObject(0)
+            assertEquals("请提供核对范围。", question.getString("text"))
+            val reply = JSONObject(question.toString()).put("decision", "input").put("note", "只核对首行")
+            assertTrue(h.taskHarness.answer(reply, "").getBoolean("ok"))
+            h.await { h.owner.read("demo").getJSONArray("tickets").getJSONObject(0).getString("state") == "completed" }
+            assertTrue(h.taskHarness.answer(reply, "").getBoolean("ok"))
+            assertThrows(CompletionException::class.java) {
+                h.taskHarness.answer(JSONObject(reply.toString()).put("note", "核对末行"), "")
+            }
+            val saved = h.store.messages().filter { it.role == "user" && it.content == "只核对首行" }
+            assertEquals(1, saved.size)
+            assertTrue(saved.single().id.value.startsWith("attention-answer-"))
+            assertEquals(0, h.taskHarness.questions().length())
+            assertEquals(1, h.owner.read("demo").getInt("tickets_total"))
+            assertTrue(h.requests.any { it.model == "worker" && it.messages.any { m -> m.content.orEmpty().contains("只核对首行") } })
+        }
+    }
+
+    @Test fun harnessOwnerKeepsFailedCloseOwnedAndCreatesTheReplacementAfterConfirmedClose() {
+        Fixture(temporary.newFolder()).use { h ->
+            val original = h.taskHarness
+            val observations = mutableListOf<String>()
+            var allowClose = false
+            val owner = TaskHarnessOwner<TaskHarnessKind, DesktopTaskHarness>(DesktopTaskHarness::refresh) { kind ->
+                observations += "create:$kind"
+                when (kind) {
+                    TaskHarnessKind.SUPER_AGENT -> object : DesktopTaskHarness by original {
+                        override fun close() {
+                            observations += "close requested"
+                            check(allowClose) { "Close not confirmed" }
+                            original.close()
+                            observations += "close confirmed"
+                        }
+                    }
+                    TaskHarnessKind.LEGACY -> {
+                        h.openOwner()
+                        val replacement = h.taskHarness
+                        object : DesktopTaskHarness by replacement {
+                            override fun refresh() {
+                                replacement.refresh()
+                                observations += "replacement refreshed"
+                            }
+                        }
+                    }
+                }
+            }
+            val opened = owner.select(TaskHarnessKind.SUPER_AGENT)
+            try {
+                assertSame(opened, owner.select(TaskHarnessKind.SUPER_AGENT))
+                assertThrows(IllegalStateException::class.java) { owner.select(TaskHarnessKind.LEGACY) }
+                assertThrows(IllegalStateException::class.java) { owner.current() }
+                assertFalse(owner.isCurrent(opened))
+                assertEquals(listOf("create:SUPER_AGENT", "close requested"), observations)
+
+                allowClose = true
+                val replacement = owner.select(TaskHarnessKind.LEGACY)
+                assertSame(replacement, owner.current())
+                assertEquals(listOf("create:SUPER_AGENT", "close requested", "close requested", "close confirmed",
+                    "create:LEGACY", "replacement refreshed"), observations)
+                assertEquals("superagent-workspace-v1", replacement.read("demo").getString("protocol"))
+                h.snapshot("task-harness-close", JSONObject().put("observations", JSONArray(observations)))
+            } finally {
+                allowClose = true
+                owner.close()
+            }
+        }
+    }
+
+    @Test fun harnessSwitchRejectsConcurrentRequestsUntilTheOldHarnessCloses() {
+        Fixture(temporary.newFolder()).use { h ->
+            val original = h.taskHarness
+            val closing = CountDownLatch(1)
+            val releaseClose = CountDownLatch(1)
+            val replacementConfirmed = AtomicBoolean(false)
+            val replacements = AtomicInteger()
+            val pool = Executors.newFixedThreadPool(6)
+            TaskHarnessOwner<TaskHarnessKind, DesktopTaskHarness>(DesktopTaskHarness::refresh) { kind ->
+                when (kind) {
+                    TaskHarnessKind.SUPER_AGENT -> object : DesktopTaskHarness by original {
+                        override fun close() {
+                            closing.countDown()
+                            check(releaseClose.await(10, TimeUnit.SECONDS))
+                            original.close()
+                            replacementConfirmed.set(true)
+                        }
+                    }
+                    TaskHarnessKind.LEGACY -> {
+                        check(replacementConfirmed.get()) { "TH03: created replacement before current backend closed" }
+                        replacements.incrementAndGet()
+                        h.openOwner()
+                        h.taskHarness
+                    }
+                }
+            }.use { owner ->
+                val old = owner.select(TaskHarnessKind.SUPER_AGENT)
+                val oldActivation = owner.activation()
+                try {
+                    val first = pool.submit<DesktopTaskHarness> { owner.select(TaskHarnessKind.LEGACY) }
+                    assertTrue("TH02: old backend never entered close", closing.await(10, TimeUnit.SECONDS))
+                    val competingSelection = CountDownLatch(1)
+                    val second = pool.submit<DesktopTaskHarness> {
+                        competingSelection.countDown()
+                        owner.select(TaskHarnessKind.LEGACY)
+                    }
+                    assertTrue(competingSelection.await(10, TimeUnit.SECONDS))
+                    val readers = List(4) {
+                        pool.submit {
+                            assertThrows(IllegalStateException::class.java) { owner.current() }
+                            assertThrows(IllegalStateException::class.java) {
+                                owner.start { error("TH02: attempted to start a fallback backend") }
+                            }
+                            assertFalse("TH02: old request can still use the retired backend", owner.isCurrent(old))
+                        }
+                    }
+                    readers.forEach { it.get(10, TimeUnit.SECONDS) }
+                    assertEquals("TH03: old close still pending", 0, replacements.get())
+                    releaseClose.countDown()
+                    val replacement = first.get(10, TimeUnit.SECONDS)
+                    assertSame(replacement, second.get(10, TimeUnit.SECONDS))
+                    assertSame(replacement, owner.current())
+                    assertEquals(1, replacements.get())
+                    assertNotEquals(oldActivation, owner.activation())
+                    assertFalse("TH06: an old request must remain retired after replacement", owner.isCurrent(old))
+                } finally {
+                    releaseClose.countDown()
+                    pool.shutdown()
+                }
+            }
+        }
+    }
+
+    @Test fun assistantQuestionUsesTheHarnessAndRejectsAQuestionFromAnOldWorkspaceScope() {
+        Fixture(temporary.newFolder()).use { h ->
+            val delivered = mutableListOf<Pair<String, String>>()
+            fun harness(): DesktopTaskHarness = desktopSuperAgentHarness(
+                File(h.data, "native-runtime/question-contract.sqlite3"),
+                projects = { listOf("demo") },
+                activePhone = { null },
+                receiveAnswer = { message, note, id, _ ->
+                    assertTrue(message.contains(note))
+                    delivered += id to note
+                    true
+                },
+            ) { h.owner }
+            fun respond(question: JSONObject, note: String) = JSONObject(question.toString())
+                .put("decision", "input").put("note", note)
+
+            val before = harness()
+            val old = before.ask("demo", "first", "核对哪一版？", emptyList())
+            assertEquals(old.toString(), before.ask("demo", "first", "核对哪一版？", emptyList()).toString())
+            assertEquals(old.getString("version"), before.questions().getJSONObject(0).getString("version"))
+            h.settings = h.settings.copy(agentDirectories = h.settings.agentDirectories.map { it.copy(writable = false) })
+            assertThrows(IllegalStateException::class.java) { before.answer(respond(old, "第一版"), "") }
+            assertTrue(delivered.isEmpty())
+
+            val current = before.ask("demo", "second", "核对哪一版？", emptyList())
+            h.reopen()
+            val reopened = harness()
+            assertEquals(current.getString("version"), reopened.questions().getJSONObject(0).getString("version"))
+            assertTrue(reopened.answer(respond(current, "第二版"), "").getBoolean("ok"))
+            assertTrue(reopened.answer(respond(current, "第二版"), "").getBoolean("ok"))
+            assertEquals(listOf("answer-" + current.getString("version") to "第二版"), delivered)
+            assertEquals(0, reopened.questions().length())
+        }
+    }
+
+    @Test fun panelReturnsOriginalConflictAndReopensTheSameSettingsAfterScopeRotates() {
+        Fixture(temporary.newFolder()).use { h ->
+            val firstScope = h.owner.scope("demo")
+            fun call(method: String, path: String, scope: String, body: JSONObject? = null): JSONObject {
+                val args = JSONObject().put("project", "demo").put("workspaceId", "demo")
+                    .put("workspaceBinding", scope).put("method", method).put("path", path)
+                body?.let { args.put("body", it.toString()) }
+                return h.owner.panel(WorkspacePanelRequest.parse(args))
+            }
+            fun eval(reply: JSONObject): JSONObject {
+                assertEquals(200, reply.getInt("status"))
+                return JSONObject(reply.getString("body")).getJSONObject("blocks").getJSONObject("eval")
+            }
+            val first = eval(call("GET", "settings", firstScope))
+            var revision = first.getLong("revision")
+            val timeouts = 181..183
+            for (timeout in timeouts) {
+                val change = JSONObject().put("value", first.getJSONObject("value").put("timeoutSeconds", timeout))
+                    .put("revision", revision)
+                val accepted = call("PUT", "settings/eval", firstScope, change)
+                assertEquals("HA04: expected save receipt, got $accepted", 200, accepted.getInt("status"))
+                val receipt = JSONObject(accepted.getString("body"))
+                assertTrue(receipt.getBoolean("restarting"))
+                assertEquals(++revision, receipt.getLong("revision"))
+                val stale = call("PUT", "settings/eval", firstScope, change)
+                assertEquals("HA07: stale write during Runtime restart returned $stale", 409, stale.getInt("status"))
+                assertEquals("Settings changed. Reload before saving.", JSONObject(stale.getString("body")).getString("error"))
+            }
+            h.settings = h.settings.copy(agentDirectories = h.settings.agentDirectories.map { it.copy(writable = false) })
+            val nextScope = h.owner.scope("demo")
+            assertNotEquals(firstScope, nextScope)
+            assertThrows(IllegalArgumentException::class.java) { call("GET", "settings", firstScope) }
+            h.reopen()
+            val saved = eval(call("GET", "settings", nextScope))
+            assertEquals(first.getLong("revision") + timeouts.count(), saved.getLong("revision"))
+            assertEquals(timeouts.last, saved.getJSONObject("value").getInt("timeoutSeconds"))
+        }
+    }
+
+    @Test fun assistantOriginalWaitsForConfigurationThenCreatesARealFileAndReturnsToTheOriginalConversation() {
+        Fixture(temporary.newFolder()).use { h ->
+            val text = "@demo 请将 input.txt 原样复制到 result.txt，并给我结果。"
+            assertTrue(h.conversation.submit(text))
+            assertTrue(h.frontDone.await(10, TimeUnit.SECONDS))
+            val waiting = h.owner.read("demo")
+            h.snapshot("directory", h.owner.workspaces())
+            assertEquals(1, waiting.getJSONArray("triggers").length())
+            assertEquals(0, waiting.getInt("tickets_total"))
+            assertFalse(waiting.getJSONObject("master").getBoolean("exists"))
+            assertEquals(0, h.workerCalls.get())
+            assertFalse(File(h.workspace, "result.txt").exists())
+            val original = h.store.messages().single { it.role == "user" }
+            assertEquals(text, original.content)
+            h.snapshot("original", JSONObject().put("id", original.id.value).put("text", original.content).put("at", original.at))
+            h.snapshot("registered", waiting)
+            h.snapshot("waiting", waiting)
+
+            h.configureWorkers()
+            assertTrue(h.workerEntered.await(15, TimeUnit.SECONDS))
+            val working = h.owner.read("demo")
+            assertEquals(1, working.getInt("tickets_total"))
+            assertEquals("working", working.getJSONArray("tickets").getJSONObject(0).getString("state"))
+            assertTrue(h.requests.filter { it.model == "worker" }.all { request ->
+                request.messages.first().content.orEmpty().contains("Entry repository instruction") &&
+                    request.messages.any { it.content.orEmpty().contains(text) }
+            })
+            h.snapshot("working", working)
+            h.workerRelease.countDown()
+            h.await {
+                h.owner.wake()
+                val view = h.owner.read("demo")
+                File(h.workspace, "result.txt").isFile && view.getJSONArray("tickets").optJSONObject(0)?.optString("state") == "completed" &&
+                    !view.getJSONObject("master").getBoolean("running") && view.getInt("waiting_total") == 0 &&
+                    h.input in h.savedResults()
+            }
+            assertEquals(h.input, File(h.workspace, "result.txt").readText())
+            assertEquals(listOf("run"), File(h.workspace, "executions.log").readLines())
+            val delivered = h.owner.read("demo")
+            val ticket = delivered.getJSONArray("tickets").getJSONObject(0)
+            val page = h.owner.read("demo", "ticket/" + ticket.getString("ticket_id") + "/result")
+            assertTrue(page.getString("text").contains("source-marker"))
+            val secondPage = h.owner.read("demo", page.getString("next_query"))
+            assertEquals(h.input, page.getString("text") + secondPage.getString("text"))
+            assertTrue(secondPage.isNull("next_query"))
+            assertEquals(1, h.shellCalls.get())
+            assertEquals("opaque-old-ticket-data", h.legacy.readText())
+            assertFalse(File(h.data, "workspace-chiefs/work-orders.sqlite3").exists())
+            assertTrue(h.requests.filter { it.model == "front" }.first().tools.any { spec ->
+                spec.name == "send_request" && spec.parameters.map { it.name } == listOf("project")
+            })
+            h.snapshot("delivered", delivered);h.snapshot("result-page", page);h.snapshot("result-page-2", secondPage)
+            val before = h.requests.size
+            val results = h.savedResults()
+            h.snapshot("delivery-proof", JSONObject().put("input", h.input).put("file", File(h.workspace, "result.txt").readText())
+                .put("executions", JSONArray(File(h.workspace, "executions.log").readLines())).put("results", JSONArray(results))
+                .put("requests", before).put("shellCalls", h.shellCalls.get()).put("legacy", h.legacy.readText()))
+            h.reopen()
+            val reopened = h.owner.read("demo")
+            assertEquals("completed", reopened.getJSONArray("tickets").getJSONObject(0).getString("state"))
+            assertFalse(reopened.getJSONObject("master").getBoolean("needsResume"))
+            assertEquals(results, h.savedResults());assertEquals(before, h.requests.size)
+            assertEquals(1, h.shellCalls.get());assertEquals(h.input, File(h.workspace, "result.txt").readText())
+            assertEquals(listOf("run"), File(h.workspace, "executions.log").readLines())
+            h.snapshot("reopened", reopened)
+            h.snapshot("reopened-proof", JSONObject().put("file", File(h.workspace, "result.txt").readText())
+                .put("executions", JSONArray(File(h.workspace, "executions.log").readLines())).put("results", JSONArray(h.savedResults()))
+                .put("requests", h.requests.size).put("shellCalls", h.shellCalls.get()).put("legacy", h.legacy.readText()))
+        }
+    }
+
+    @Test fun assistantRoutesAComplexTaskAndTwoNativeSubagentsReturnVerifiedResults() {
+        Fixture(temporary.newFolder(), delegate = true).use { h ->
+            val text = "@demo 请分别提取 input.txt 的资料标记、复核数值，汇总到 delegated.txt 后回报。"
+            h.configureWorkers()
+            assertTrue(h.conversation.submit(text))
+            assertTrue(h.frontDone.await(10, TimeUnit.SECONDS))
+            assertTrue("SA01: both delegated model sessions were not entered", h.childrenEntered.await(15,TimeUnit.SECONDS))
+            assertTrue("SA03: the parent did not queue its additional instruction", h.supplementSent.await(10,TimeUnit.SECONDS))
+            val during = h.owner.read("demo")
+            assertEquals("working",during.getJSONArray("tickets").getJSONObject(0).getString("state"))
+            assertEquals(0,h.owner.read("other").getInt("tickets_total"))
+            h.workerRelease.countDown()
+            h.await(timeoutSeconds = 60) {
+                h.owner.wake()
+                val ticket=h.owner.read("demo").getJSONArray("tickets").optJSONObject(0)
+                if (ticket?.optString("state") == "person/failed") {
+                    val facts = h.shellFailures()
+                    h.snapshot("delegation-failure", JSONObject().put("ticket", ticket).put("shell", facts))
+                    fail("SJ05: delegated task failed before delivering its shell result. Ticket: $ticket. Shell diagnostics: $facts")
+                }
+                h.savedResults().any { it.contains("source-marker 42") } &&
+                    ticket?.optString("state")=="completed" &&
+                    ticket.optJSONObject("worker")?.optJSONObject("turnStatus")?.optString("state")=="completed"
+            }
+            assertEquals("source-marker 42\n",File(h.workspace,"delegated.txt").readText())
+            assertFalse(File(h.other,"delegated.txt").exists())
+            assertEquals("wrong-workspace 9001\n",File(h.other,"input.txt").readText())
+            val original=h.store.messages().single { it.role=="user" }
+            assertEquals(text,original.content)
+            val worker=h.requests.filter { it.model=="worker" }
+            val childRequests=worker.filter { request -> request.tools.none { it.name=="orchestrator_report" } }
+            val childIds=childRequests.mapNotNull { it.diagnostic?.businessRefs?.optString("sessionId") }.toSet()
+            assertEquals("SA01: child work shared a session",2,childIds.size)
+            assertTrue(childIds.all{it.startsWith("subagent-")})
+            assertEquals("SA05: released model sessions did not match the delegated sessions",childIds,h.closedChildSessions.toSet())
+            assertTrue(childRequests.all{it.tools.any{tool->tool.name=="shell"} &&
+                it.diagnostic?.businessRefs?.optString("workspaceId")=="demo"})
+            val supplement="Confirm that you use the first row only."
+            val supplementalRequests=childRequests.filter { request -> request.messages.any { it.content==supplement } }
+            val supplementalSession=supplementalRequests.mapNotNull { it.diagnostic?.businessRefs?.optString("sessionId") }.distinct().single()
+            val supplementalContent=supplementalRequests.first().messages.single { it.content==supplement }.content
+            val parent=worker.filter { it.tools.any { tool->tool.name=="orchestrator_report" } }
+            assertTrue(parent.any { request -> childIds.all { id ->
+                request.messages.any { it.content.orEmpty().contains("Subagent $id completed.") }
+            } })
+            assertTrue(parent.any { request -> request.messages.any { it.content.orEmpty().contains("Shell job ") &&
+                it.content.orEmpty().contains("source-marker 42") } })
+            val rootShell=parent.flatMap { it.messages }.filter { it.role==Role.TOOL }.mapNotNull {
+                runCatching { JSONObject(it.content.orEmpty()) }.getOrNull()
+            }.first { it.optString("status")=="running" && it.has("job_id") }
+            val jobId=rootShell.getString("job_id")
+            val jobEvents=h.log.traceIds().flatMap { trace ->
+                val events=h.log.readTrace(trace)
+                (0 until events.length()).map(events::getJSONObject)
+            }.filter { it.getJSONObject("businessRefs").optString("jobId")==jobId }
+            val resultExit=jobEvents.single { it.optString("eventType")=="shell.exited" }
+            val exit=JSONObject(h.log.readEvidence(resultExit.getJSONObject("dataRef")).toString(Charsets.UTF_8))
+            val resultReady=jobEvents.single { it.optString("eventType")=="shell.sandbox.ready" }
+            val ready=JSONObject(h.log.readEvidence(resultReady.getJSONObject("dataRef")).toString(Charsets.UTF_8))
+            assertEquals("SJ04: promotion changed the underlying process",ready.getLong("pid"),exit.getLong("pid"))
+            assertTrue("SJ05: no physical job exit",exit.getBoolean("processTreeExited"))
+            h.snapshot("delegated-result",JSONObject().put("originalId",original.id.value).put("result",File(h.workspace,"delegated.txt").readText())
+                .put("workspaceId","demo").put("otherTickets",h.owner.read("other").getInt("tickets_total"))
+                .put("agents",JSONArray(childIds)).put("releasedAgents",JSONArray(h.closedChildSessions))
+                .put("job",rootShell).put("jobReady",ready).put("jobExit",exit).put("results",JSONArray(h.savedResults()))
+                .put("parentMessages",JSONArray(parent.last().messages.map { it.content.orEmpty() }))
+                .put("supplementSession",supplementalSession).put("supplementContent",supplementalContent))
+        }
+    }
+
+    @Test fun aVoiceOriginalGetsAnAssistantSummaryAndPlaysItOnce() {
+        Fixture(temporary.newFolder(), spokenSummary=true).use { h ->
+            val captureId="superagent-spoken-original"
+            val original="@demo 把 input.txt 复制到 result.txt，完成后用一句话告诉我。"
+            h.configureWorkers()
+            assertTrue(h.conversation.submitVoice(captureId,original,"[]"))
+            assertTrue(h.frontDone.await(10,TimeUnit.SECONDS))
+            assertTrue(h.workerEntered.await(15,TimeUnit.SECONDS))
+            h.await { h.owner.wake();h.savedResults().contains("已收到原始需求。") }
+            assertTrue(h.summaryRequests.isEmpty())
+            h.settings=h.settings.copy(autoSpeak=true,apiKey="fixture-audio-key",voice="stella")
+            h.workerRelease.countDown()
+            val expected="语音摘要：文件已保存，原件核对完成。"
+            h.await {
+                h.owner.wake()
+                h.savedDeliveries().any { it.content == h.input && it.speech == expected && it.id in h.playedIds }
+            }
+            val delivery = h.savedDeliveries().single { it.content == h.input }
+            val saved=h.store.messages().single { it.role=="user" }
+            assertEquals(HistoryRepository.VoiceSubmission(captureId,"0".repeat(64)).messageId,saved.id.value)
+            assertEquals(original,saved.content)
+            assertEquals(h.input,File(h.workspace,"result.txt").readText())
+            val request=h.summaryRequests.single()
+            val input=JSONObject(request.messages.single { it.role==Role.USER }.content.orEmpty())
+            assertEquals(original,input.getString("用户需求"))
+            assertEquals(h.input,input.getString("Chief回复"))
+            assertTrue(request.tools.isEmpty())
+            assertTrue(h.syntheses.joinToString("").contains("语音摘要"))
+            assertEquals(1,h.playedIds.count { it == delivery.id })
+            assertTrue(h.speechBytes.isNotEmpty() && h.speechBytes.all { it>0 })
+            assertTrue(h.conversation.submitVoice(captureId,original,"[]"))
+            h.reopen()
+            h.owner.wake()
+            assertEquals(1,h.store.messages().count { it.role=="user" })
+            val reopened = h.savedDeliveries().single { it.content == h.input }
+            assertEquals(delivery.id, reopened.id)
+            assertEquals(expected, reopened.speech)
+            assertEquals(1,h.playedIds.count { it == delivery.id })
+            assertEquals(1,h.summaryRequests.size)
+            h.snapshot("voice-result",JSONObject().put("originMessageId",saved.id.value).put("original",original)
+                .put("summaryRequest",input).put("history",JSONArray(h.savedResults())).put("expected",expected)
+                .put("report", reopened.content).put("speech", reopened.speech).put("deliveryId", reopened.id)
+                .put("publishedSpeechIds",JSONArray(h.playedIds.filter { it == delivery.id }))
+                .put("synthesis",JSONArray(h.syntheses)).put("pcmBytes",JSONArray(h.speechBytes))
+                .put("summaryCalls",h.summaryRequests.size).put("originalCount",h.store.messages().count { it.role=="user" }))
+        }
+    }
+
+    @Test fun unavailableSummaryStillDeliversTheOriginalResult() {
+        Fixture(temporary.newFolder(), failSummary=true).use { h ->
+            val original="@demo 复制原件并交回结果。"
+            h.configureWorkers()
+            assertTrue(h.conversation.submit(original))
+            assertTrue(h.frontDone.await(10,TimeUnit.SECONDS))
+            assertTrue(h.workerEntered.await(15,TimeUnit.SECONDS))
+            h.workerRelease.countDown()
+            h.await { h.owner.wake();h.input in h.savedResults() }
+            assertEquals(1,h.summaryRequests.size)
+            val delivery = h.savedDeliveries().single { it.content == h.input }
+            assertEquals("source-marker 中文 42", delivery.speech)
+            assertEquals(h.input,File(h.workspace,"result.txt").readText())
+            h.reopen()
+            val reopened = h.savedDeliveries().single { it.content == h.input }
+            assertEquals(delivery.id, reopened.id)
+            assertEquals(delivery.speech, reopened.speech)
+            assertEquals(1,h.summaryRequests.size)
+            h.snapshot("summary-fallback",JSONObject().put("summaryRequests",h.summaryRequests.size)
+                .put("report",reopened.content).put("speech",reopened.speech).put("history",JSONArray(h.savedResults())))
+        }
+    }
+
+    @Test fun changedOriginIsRejectedBeforeAnyTriggerOrNotificationIsRegistered() {
+        Fixture(temporary.newFolder()).use { h ->
+            val original = PersonalMessage(MessageId.new(), "user", "Original only", 123)
+            h.store.transaction { put(original) }
+            val saved = h.history.dispatchOrigin(original.id.value, original.at)
+            val sourceTool = h.owner.assistant(saved, "turn", h.owner.assistantAccess()).tools
+                .single { it.spec.name == AssistantTools.SEND_REQUEST }
+            val wrongProtocol = assertThrows(ToolProblem::class.java) {
+                sourceTool.execute(JSONObject().put("orchestrator", "demo").put("message", "Legacy dispatch").toString())
+            }
+            assertEquals("SA-B01: SuperAgent must reject legacy direct-ticket arguments", "invalid_arguments", wrongProtocol.code)
+            val reference = saved.copy(at = 124)
+            val tools = h.owner.assistant(reference, "turn", h.owner.assistantAccess()).tools
+            val refused = assertThrows(CompletionException::class.java) {
+                tools.single { it.spec.name == AssistantTools.SEND_REQUEST }.execute(JSONObject().put("project", "demo").toString())
+            }
+            val actual = h.owner.read("demo")
+            assertEquals(0, actual.getJSONArray("triggers").length())
+            assertEquals(0, actual.getInt("waiting_total"))
+            assertEquals("opaque-old-ticket-data", h.legacy.readText())
+            assertTrue(h.savedResults().isEmpty())
+            h.snapshot("refused", actual)
+            h.snapshot("refused-proof", JSONObject().put("failure", refused.cause?.javaClass?.simpleName)
+                .put("results", JSONArray(h.savedResults())))
+        }
+    }
+
+    @Test fun manualStopFencesTheStillRunningModelBeforeItsToolCanWrite() {
+        Fixture(temporary.newFolder()).use { h ->
+            h.configureWorkers()
+            assertTrue(h.conversation.submit("@demo 请复制 input.txt 到 result.txt。"))
+            assertTrue(h.frontDone.await(10, TimeUnit.SECONDS))
+            assertTrue(h.workerEntered.await(15, TimeUnit.SECONDS))
+            val ticket = h.owner.read("demo").getJSONArray("tickets").getJSONObject(0).getString("ticket_id")
+            assertThrows(IllegalArgumentException::class.java) { h.owner.change("demo", ticket, "cancel", "stale-binding") }
+            assertFalse(h.owner.read("demo").getJSONArray("tickets").getJSONObject(0).has("ended"))
+            h.owner.change("demo", ticket, "cancel")
+            val stopping = h.owner.read("demo")
+            assertEquals("human", stopping.getJSONArray("tickets").getJSONObject(0).getJSONObject("ended").getString("by"))
+            assertTrue(stopping.getJSONArray("tickets").getJSONObject(0).getJSONObject("worker").getBoolean("running"))
+            h.snapshot("stopping", stopping)
+            h.workerRelease.countDown()
+            h.await { !h.owner.read("demo").getJSONArray("tickets").getJSONObject(0).getJSONObject("worker").getBoolean("running") }
+            assertFalse(File(h.workspace, "result.txt").exists())
+            assertFalse(File(h.workspace, "executions.log").exists())
+            h.reopen()
+            val reopened = h.owner.read("demo")
+            assertEquals("human", reopened.getJSONArray("tickets").getJSONObject(0).getJSONObject("ended").getString("by"))
+            assertFalse(File(h.workspace, "executions.log").exists())
+            h.snapshot("stopped-reopened", reopened)
+        }
+    }
+
+    @Test fun unbindingAndRebindingChangesTheGenerationWhileOrdinaryReopenKeepsIt() {
+        Fixture(temporary.newFolder()).use { h ->
+            val first = h.owner.scope("demo")
+            h.owner.refresh()
+            h.reopen()
+            val reopened = h.owner.scope("demo")
+            assertEquals(first, reopened)
+            val original = h.settings.agentDirectories
+            h.settings = h.settings.copy(agentDirectories = original.map { it.copy(writable = false) })
+            h.owner.refresh()
+            val changed = h.owner.scope("demo")
+            assertNotEquals(first, changed)
+            h.settings = h.settings.copy(agentDirectories = emptyList())
+            h.owner.refresh()
+            val unbound = h.owner.scope("demo")
+            assertEquals("", unbound)
+            h.settings = h.settings.copy(agentDirectories = original)
+            h.owner.refresh()
+            val next = h.owner.scope("demo")
+            assertNotEquals(first, next)
+            assertNotEquals(changed, next)
+            assertEquals("opaque-old-ticket-data", h.legacy.readText())
+            h.snapshot("bindings", JSONObject().put("first", first).put("reopened", reopened).put("changed", changed)
+                .put("unbound", unbound).put("rebound", next).put("legacy", h.legacy.readText()))
+        }
+    }
+
+    @Test fun backendShutdownWaitsForActualModelExitBeforeReturningAndRejectsLateTools() {
+        // Windows TerminateProcess bypasses hooks; request System.exit there.
+        // POSIX exercises the actual termination signal delivered by Process.destroy.
+        val root = temporary.newFolder("shutdown-process")
+        val paths = linkedSetOf<String>().apply { addAll(System.getProperty("java.class.path").split(File.pathSeparator)) }
+        var loader: ClassLoader? = javaClass.classLoader
+        while (loader != null) {
+            if (loader is URLClassLoader) loader.urLs.filter { it.protocol == "file" }.mapTo(paths) { File(it.toURI()).path }
+            loader = loader.parent
+        }
+        val process = ProcessBuilder(File(System.getProperty("java.home"), "bin/java").path, "-cp", paths.joinToString(File.pathSeparator),
+            javaClass.name, root.path).redirectErrorStream(true).redirectOutput(File(root, "child.log")).start()
+        fun until(test: () -> Boolean) {
+            val limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+            while (System.nanoTime() < limit && !test()) {
+                check(process.isAlive) { "Shutdown child exited early: " + File(root, "child.log").readText() }; Thread.sleep(20)
+            }
+            check(test()) { "Shutdown child timed out: " + File(root, "child.log").readText() }
+        }
+        try {
+            until { File(root, "model-entered").isFile }
+            if (System.getProperty("os.name").startsWith("Windows")) File(root, "request-exit").writeText("exit")
+            else process.destroy()
+            until { File(root, "shutdown-started").isFile }
+            until { File(root, "model-cancelled").isFile }
+            val whileHeld = JSONObject().put("alive", process.isAlive).put("closedReceipt", File(root, "shutdown-closed").exists())
+                .put("resultFile", File(root, "workspace/result.txt").exists()).put("cancellation", File(root, "model-cancelled").readText())
+            assertTrue(whileHeld.getBoolean("alive"));assertFalse(whileHeld.getBoolean("closedReceipt"))
+            File(root, "release-model").writeText("release")
+            assertTrue(process.waitFor(20, TimeUnit.SECONDS))
+            assertEquals("closed", File(root, "shutdown-closed").readText())
+            assertFalse(File(root, "workspace/result.txt").exists())
+            assertFalse(File(root, "workspace/executions.log").exists())
+            val observed = JSONObject().put("held", whileHeld).put("aliveAfter", process.isAlive)
+                .put("closedReceipt", File(root, "shutdown-closed").readText())
+                .put("resultFile", File(root, "workspace/result.txt").exists())
+                .put("executionsFile", File(root, "workspace/executions.log").exists())
+            System.getProperty("desktopSuperAgentEvidence")?.let { out ->
+                File(out).mkdirs()
+                File(out, "shutdown.json").writeText(observed.toString(2))
+            }
+        } finally {
+            File(root, "release-model").writeText("release")
+            if (process.isAlive) process.destroyForcibly()
+            process.waitFor(10, TimeUnit.SECONDS)
+        }
+    }
+
+    companion object {
+        @JvmStatic fun main(args: Array<String>) {
+            val root = File(args.single())
+            WorkflowPolicy.useConfig(File(root, "policy").apply { mkdirs() })
+            val fixture = Fixture(root, holdForShutdown = true)
+            installDesktopShutdown({ File(root, "shutdown-started").writeText("stopping") }, {
+                fixture.close();File(root, "shutdown-closed").writeText("closed")
+            })
+            fixture.configureWorkers()
+            check(fixture.conversation.submit("@demo 请复制 input.txt 到 result.txt。"))
+            while (!File(root, "request-exit").isFile) Thread.sleep(20)
+            kotlin.system.exitProcess(0)
+        }
+    }
+
+    @Test fun failedOwnerCloseCanRetryTheRetainedRuntimeWithoutRepeatingWork() {
+        Fixture(temporary.newFolder(), failWorkerClose = true).use { h ->
+            h.configureWorkers();h.workerRelease.countDown()
+            assertTrue(h.conversation.submit("@demo 请复制 input.txt 到 result.txt。"))
+            assertTrue(h.cleanupAttempted.await(20, TimeUnit.SECONDS))
+            h.await { val view=h.owner.read("demo")
+                !view.getJSONObject("master").getBoolean("running") && view.getInt("waiting_total")==0 &&
+                    h.input in h.savedResults() }
+            try {
+                val firstFailure=assertThrows(CompletionException::class.java) { h.owner.close() }
+                val firstReleased=h.modelReleased.get()
+                assertFalse(firstReleased)
+                val first = h.closeCalls.get()
+                val secondFailure=assertThrows(CompletionException::class.java) { h.owner.close() }
+                val second=h.closeCalls.get()
+                assertTrue("Repeated shutdown must retry the retained resource", h.closeCalls.get() > first)
+                val secondReleased=h.modelReleased.get()
+                assertFalse(secondReleased)
+                h.allowModelClose.set(true)
+                h.owner.close()
+                assertTrue(h.modelReleased.get())
+                val before = h.requests.size
+                h.reopen()
+                h.owner.read("demo")
+                assertEquals(listOf("run"), File(h.workspace, "executions.log").readLines())
+                assertEquals(before, h.requests.size)
+                h.snapshot("close-retry", JSONObject().put("firstCloseCalls",first).put("secondCloseCalls",second)
+                    .put("firstReleased",firstReleased).put("secondReleased",secondReleased)
+                    .put("firstFailure",firstFailure.cause?.javaClass?.simpleName).put("secondFailure",secondFailure.cause?.javaClass?.simpleName)
+                    .put("closeCalls",h.closeCalls.get())
+                    .put("released",h.modelReleased.get()).put("executions",JSONArray(File(h.workspace,"executions.log").readLines()))
+                    .put("requestsBeforeReopen",before).put("requestsAfterReopen",h.requests.size))
+            } finally { h.allowModelClose.set(true) }
+        }
+    }
+
+    @Test fun aSlowOldSettingsReadCannotOverwriteANewerWorkspaceAuthorization() {
+        val oldSnapshot = CountDownLatch(1)
+        val releaseOldRead = CountDownLatch(1)
+        val newSnapshot = CountDownLatch(1)
+        Fixture(temporary.newFolder(), workspaceSettingsRead = { snapshot ->
+            when (Thread.currentThread().name) {
+                "old-binding-read" -> {
+                    oldSnapshot.countDown()
+                    check(releaseOldRead.await(10, TimeUnit.SECONDS))
+                }
+                "new-binding-read" -> newSnapshot.countDown()
+            }
+            snapshot
+        }).use { h ->
+            val original = h.owner.scope("demo")
+            assertTrue(original.isNotBlank())
+            val oldReader = Executors.newSingleThreadExecutor { Thread(it, "old-binding-read") }
+            val newReader = Executors.newSingleThreadExecutor { Thread(it, "new-binding-read") }
+            try {
+                val old = oldReader.submit<String> { h.owner.scope("demo") }
+                assertTrue(oldSnapshot.await(5, TimeUnit.SECONDS))
+                h.settings = h.settings.copy(agentDirectories = h.settings.agentDirectories.map { it.copy(writable = false) })
+                val next = newReader.submit<String> { h.owner.scope("demo") }
+                if (newSnapshot.await(1, TimeUnit.SECONDS)) next.get(5, TimeUnit.SECONDS)
+                releaseOldRead.countDown()
+                assertEquals("DBI03: a delayed read created a second old authorization", original, old.get(5, TimeUnit.SECONDS))
+                val rotated = next.get(5, TimeUnit.SECONDS)
+                assertNotEquals(original, rotated)
+                assertTrue(rotated.isNotBlank())
+                assertEquals("DBI03: authorization changed again after both reads completed", rotated, h.owner.scope("demo"))
+            } finally {
+                releaseOldRead.countDown()
+                oldReader.shutdown()
+                newReader.shutdown()
+                assertTrue(oldReader.awaitTermination(10, TimeUnit.SECONDS))
+                assertTrue(newReader.awaitTermination(10, TimeUnit.SECONDS))
+            }
+        }
+    }
+
+    @Test fun workspaceAuthorizationCanBeReadDuringAPersonalLibraryTransaction() {
+        val inPersonalTransaction = CountDownLatch(1)
+        val allowTransactionRead = CountDownLatch(1)
+        val otherReaderInSettings = CountDownLatch(1)
+        Fixture(temporary.newFolder(), workspaceSettingsRead = { settings ->
+            if (Thread.currentThread().name == "workspace-binding-reader") otherReaderInSettings.countDown()
+            settings
+        }).use { h ->
+            val original = h.owner.scope("demo")
+            assertTrue(original.isNotBlank())
+            val personal = Executors.newSingleThreadExecutor()
+            val other = Executors.newSingleThreadExecutor { Thread(it, "workspace-binding-reader") }
+            try {
+                val nested = personal.submit<String> {
+                    h.store.transaction {
+                        inPersonalTransaction.countDown()
+                        check(allowTransactionRead.await(10, TimeUnit.SECONDS))
+                        h.owner.scope("demo")
+                    }
+                }
+                assertTrue(inPersonalTransaction.await(5, TimeUnit.SECONDS))
+                val outside = other.submit<String> { h.owner.scope("demo") }
+                // The old order reads settings under the registration lock and then waits for SQLite.
+                otherReaderInSettings.await(1, TimeUnit.SECONDS)
+                allowTransactionRead.countDown()
+                assertEquals(original, nested.get(8, TimeUnit.SECONDS))
+                assertEquals("DBI03: concurrent read lost the valid authorization", original, outside.get(8, TimeUnit.SECONDS))
+            } finally {
+                allowTransactionRead.countDown()
+                personal.shutdown()
+                other.shutdown()
+                assertTrue(personal.awaitTermination(10, TimeUnit.SECONDS))
+                assertTrue(other.awaitTermination(10, TimeUnit.SECONDS))
+            }
+        }
+    }
+
+    @Test fun failedRetirementCannotBeHiddenByOpeningAndReadingAReplacementBinding() {
+        Fixture(temporary.newFolder(), failWorkerClose = true).use { h ->
+            h.configureWorkers();h.workerRelease.countDown()
+            assertTrue(h.conversation.submit("@demo 请复制 input.txt 到 result.txt。"))
+            assertTrue(h.cleanupAttempted.await(20,TimeUnit.SECONDS))
+            h.await { val view=h.owner.read("demo")
+                !view.getJSONObject("master").getBoolean("running") && view.getInt("waiting_total")==0 &&
+                    h.input in h.savedResults() }
+            val before = h.owner.read("demo")
+            assertEquals(1, before.getInt("tickets_total"))
+            val originalTicket = before.getJSONArray("tickets").getJSONObject(0)
+            assertEquals("completed", originalTicket.getString("state"))
+            val original=h.owner.scope("demo")
+            try {
+                h.settings=h.settings.copy(agentDirectories=h.settings.agentDirectories.map { it.copy(writable=false) })
+                val replacement=h.owner.scope("demo");assertNotEquals(original,replacement)
+                h.owner.refresh()
+                val first=assertThrows(CompletionException::class.java) { h.owner.read("demo") }
+                val attempts=h.closeCalls.get()
+                repeat(3) { assertThrows(CompletionException::class.java) { h.owner.read("demo") } }
+                val afterReads=h.closeCalls.get();val releasedBeforeClose=h.modelReleased.get()
+                assertEquals(attempts,afterReads);assertFalse(releasedBeforeClose)
+                val requests=h.requests.size
+                h.allowModelClose.set(true);h.owner.close()
+                assertTrue(h.modelReleased.get())
+                h.reopen()
+                val next=h.owner.read("demo")
+                assertEquals(replacement, next.getString("workspaceBinding"))
+                assertEquals(before.getString("workspaceIdentity"), next.getString("workspaceIdentity"))
+                assertEquals(1, next.getInt("tickets_total"))
+                val reopenedTicket = next.getJSONArray("tickets").getJSONObject(0)
+                assertEquals(originalTicket.getString("ticket_id"), reopenedTicket.getString("ticket_id"))
+                assertEquals(originalTicket.getString("state"), reopenedTicket.getString("state"))
+                assertEquals(requests,h.requests.size)
+                assertEquals(listOf("run"),File(h.workspace,"executions.log").readLines())
+                h.snapshot("replacement-close",JSONObject().put("original",original).put("replacement",replacement)
+                    .put("failure",first.cause?.javaClass?.simpleName).put("attemptsBeforeReads",attempts).put("readsRejected",3)
+                    .put("attemptsAfterReads",afterReads).put("releasedBeforeClose",releasedBeforeClose)
+                    .put("released",h.modelReleased.get()).put("finalCloseCalls",h.closeCalls.get())
+                    .put("before",before).put("reopened",next)
+                    .put("requestsBeforeReopen",requests).put("requestsAfterReopen",h.requests.size)
+                    .put("executions",JSONArray(File(h.workspace,"executions.log").readLines())))
+            } finally { h.allowModelClose.set(true) }
+        }
+    }
+
+    @Test fun permissionChangeKeepsTheSameTasksSessionsSourceAndDeliveryHistory() {
+        Fixture(temporary.newFolder()).use { h ->
+            h.configureWorkers();h.workerRelease.countDown()
+            assertTrue(h.conversation.submit("@demo 请复制 input.txt 到 result.txt。"))
+            assertTrue(h.frontDone.await(10,TimeUnit.SECONDS))
+            h.await { val view=h.owner.read("demo")
+                view.getJSONArray("tickets").optJSONObject(0)?.optString("state")=="completed" &&
+                    !view.getJSONObject("master").getBoolean("running") && view.getInt("waiting_total")==0 &&
+                    h.input in h.savedResults() }
+            val before=h.owner.read("demo")
+            val oldScope=h.owner.scope("demo")
+            val beforeRequests=h.requests.size
+            val results=h.savedResults()
+            val stateRoot=File(h.data,"native-runtime/superagent-workspaces")
+            val directories=stateRoot.listFiles()!!.filter(File::isDirectory).map(File::getName).sorted()
+            val original=h.store.messages().single{it.role=="user"}
+            val turn=h.history.dispatchOrigin(original.id.value,original.at)
+            val oldTools=h.owner.assistant(turn,"old-turn",h.owner.assistantAccess()).tools
+            val resultRef = before.getJSONArray("tickets").getJSONObject(0).getJSONObject("resultReference")
+            fun readResult(tools: List<ChatTool>, ref: JSONObject): JSONObject {
+                val request = JSONObject().put("project", "demo").put("reference", ref)
+                return JSONObject(tools.single { it.spec.name == AssistantTools.READ_RESULT }.execute(request.toString()))
+                    .getJSONObject("result")
+            }
+            val firstPage = readResult(oldTools, resultRef)
+            val nextRef = firstPage.getJSONObject("nextReference")
+            assertEquals(h.input, firstPage.getString("text") + readResult(oldTools, nextRef).getString("text"))
+            h.settings=h.settings.copy(agentDirectories=h.settings.agentDirectories.map{it.copy(writable=false)})
+            h.owner.refresh()
+            val nextScope=h.owner.scope("demo");assertNotEquals(oldScope,nextScope)
+            val after=h.owner.read("demo")
+            assertEquals("A permission edit must preserve the workspace Engine, not create an empty store",
+                before.getJSONArray("tickets").getJSONObject(0).getString("ticket_id"),
+                after.getJSONArray("tickets").optJSONObject(0)?.optString("ticket_id"))
+            assertEquals(before.getJSONObject("master").getString("id"),after.getJSONObject("master").getString("id"))
+            assertEquals(before.getJSONArray("triggers").toString(),after.getJSONArray("triggers").toString())
+            assertEquals(directories,stateRoot.listFiles()!!.filter(File::isDirectory).map(File::getName).sorted())
+            assertThrows(Exception::class.java){oldTools.single{it.spec.name==AssistantTools.SEND_REQUEST}.execute("""{"project":"demo"}""")}
+            assertThrows(IllegalArgumentException::class.java){h.owner.change("demo",before.getJSONArray("tickets").getJSONObject(0).getString("ticket_id"),"cancel",oldScope)}
+            val currentTools=h.owner.assistant(turn,"new-turn",h.owner.assistantAccess()).tools
+            val oldRead = assertThrows(IllegalStateException::class.java) { readResult(oldTools, nextRef) }
+            val wrongWorkspace = assertThrows(ToolProblem::class.java) {
+                readResult(currentTools, JSONObject(nextRef.toString()).put("workspaceIdentity", "different-machine"))
+            }
+            val missingHarness = assertThrows(IllegalArgumentException::class.java) {
+                readResult(currentTools, JSONObject(nextRef.toString()).put("harnessId", "unavailable-harness"))
+            }
+            val secondPage = readResult(currentTools, nextRef)
+            assertEquals(firstPage.getString("revision"), secondPage.getString("revision"))
+            assertEquals(h.input, firstPage.getString("text") + secondPage.getString("text"))
+            val receipt=JSONObject(currentTools.single{it.spec.name==AssistantTools.SEND_REQUEST}.execute("""{"project":"demo"}"""))
+            assertEquals("duplicate",receipt.getString("received"))
+            assertEquals(results,h.savedResults());assertEquals(beforeRequests,h.requests.size)
+            assertEquals(listOf("run"),File(h.workspace,"executions.log").readLines())
+            h.reopen()
+            val reopened=h.owner.read("demo")
+            val reopenedTools = h.owner.assistant(turn, "reopened-turn", h.owner.assistantAccess()).tools
+            val reopenedPage = readResult(reopenedTools, nextRef)
+            assertEquals(secondPage.getString("text"), reopenedPage.getString("text"))
+            assertEquals(secondPage.getString("revision"), reopenedPage.getString("revision"))
+            assertEquals(beforeRequests, h.requests.size)
+            assertEquals(before.getJSONObject("master").getString("id"),reopened.getJSONObject("master").getString("id"))
+            assertEquals(before.getJSONArray("tickets").getJSONObject(0).getString("ticket_id"),reopened.getJSONArray("tickets").getJSONObject(0).getString("ticket_id"))
+            h.snapshot("permission-retained",JSONObject().put("before",before).put("after",after).put("reopened",reopened)
+                .put("oldScope",oldScope).put("scope",nextScope).put("receipt",receipt).put("directories",JSONArray(directories))
+                .put("directoriesAfter",JSONArray(stateRoot.listFiles()!!.filter(File::isDirectory).map(File::getName).sorted()))
+                .put("requestsBefore",beforeRequests).put("requestsAfter",h.requests.size)
+                .put("historyBefore",JSONArray(results)).put("historyAfter",JSONArray(h.savedResults()))
+                .put("executions",JSONArray(File(h.workspace,"executions.log").readLines())))
+            h.snapshot("result-reference", JSONObject().put("reference", resultRef).put("next", nextRef)
+                .put("first", firstPage).put("second", secondPage).put("reopened", reopenedPage)
+                .put("original", h.input).put("oldScope", oldScope).put("newScope", nextScope)
+                .put("revoked", oldRead.message).put("wrongWorkspace", wrongWorkspace.code).put("unavailable", missingHarness.message))
+        }
+    }
+
+    private class Fixture(val root: File, val holdForShutdown: Boolean = false, val failWorkerClose: Boolean = false,
+                          val delegate: Boolean = false, val spokenSummary: Boolean = false,
+                          val failSummary: Boolean = false, val liveGateway: ChatGateway? = null,
+                          val workspaceSettingsRead: (AppSettings) -> AppSettings = { it },
+                          val attentionTask: Boolean = false, val liveRoles: RoleModels? = null,
+                          val personalCardTask: Boolean = false, val orcaTrial: Boolean = false) : AutoCloseable {
+        val data = File(root, "data").apply { mkdirs() }
+        val config = File(root, "config").apply { mkdirs() }
+        val workspace = File(root, "workspace").apply { mkdirs() }
+        val other = File(root,"other-workspace")
+        val legacy = File(data, "workspace-chiefs/tickets.sqlite3").apply { parentFile.mkdirs();writeText("opaque-old-ticket-data") }
+        val input = "source-marker 中文 42\n" + "完整原件 ".repeat(1300) + "\nend-marker"
+        val store = PersonalStore(JdbcLedger(File(data, "personal.sqlite3")))
+        val cards = CardRepository(store, File(data, "cards"))
+        val history = HistoryRepository(store, File(data, "context")) { log }
+        val log = DiagnosticLog(File(data, "diagnostics"), "desktop-entry-test", freeSpace = { Long.MAX_VALUE })
+        private fun profile(model: String) = RoleModelProfile("deepseek", mapOf("deepseek" to ModelApi("https://fixture.invalid/v1", model, "fixture-key")))
+        @Volatile var settings = AppSettings(autoSpeak = false, agentDirectories = buildList {
+            if (!personalCardTask) add(AgentDirectory(workspace.path, writable = !orcaTrial,
+                projectId = if (orcaTrial) "Knowledge" else "demo"))
+            if(delegate)add(AgentDirectory(other.path, true, projectId = "other"))
+        },
+            roleModels = if (liveGateway == null)
+                RoleModels(profile("front"),RoleModelProfile("deepseek",emptyMap()),RoleModelProfile("deepseek",emptyMap()))
+            else requireNotNull(liveRoles) { "A live gateway requires explicit role models" })
+        val requests = CopyOnWriteArrayList<ChatRequest>()
+        val summaryRequests = CopyOnWriteArrayList<ChatRequest>()
+        val syntheses = CopyOnWriteArrayList<String>()
+        val speechBytes = CopyOnWriteArrayList<Int>()
+        val playedIds = CopyOnWriteArrayList<String>()
+        val workerCalls = AtomicInteger();val shellCalls = AtomicInteger()
+        val frontDone = CountDownLatch(1)
+        val workerEntered = CountDownLatch(1);val workerRelease = CountDownLatch(1)
+        val childrenEntered = CountDownLatch(2)
+        val supplementSent = CountDownLatch(1)
+        val closedChildSessions = CopyOnWriteArrayList<String>()
+        val cleanupAttempted = CountDownLatch(1)
+        val allowModelClose = AtomicBoolean(!failWorkerClose)
+        val modelReleased = AtomicBoolean()
+        val closeCalls = AtomicInteger()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val lock = Any()
+        lateinit var conversation: Conversation
+        lateinit var owner: DesktopSuperAgent
+        lateinit var taskHarness: DesktopTaskHarness
+        private val scriptedGateway = object : ChatGateway {
+            override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
+                requests.add(request)
+                val calls = request.messages.flatMap { it.toolCalls }
+                val program = request.messages.filter { it.role == Role.USER }.mapNotNull { message ->
+                    runCatching { JSONObject(message.content.orEmpty()) }.getOrNull()
+                }
+                when (request.model) {
+                    "front" -> {
+                        if(request.messages.firstOrNull()?.content.orEmpty().contains("简短总结 Chief 已交付的结果")) {
+                            summaryRequests.add(request)
+                            if(failSummary)error("Summary provider unavailable")
+                            val input=JSONObject(request.messages.single { it.role==Role.USER }.content.orEmpty())
+                            reply(onEvent,if(spokenSummary)"语音摘要：文件已保存，原件核对完成。" else input.getString("Chief回复"))
+                            return
+                        }
+                        if (request.messages.none { it.role == Role.TOOL }) tool(onEvent, "source", "send_request",
+                            JSONObject().apply { if (!personalCardTask) put("project", if (orcaTrial) "Knowledge" else "demo") })
+                        else reply(onEvent, "已将原消息交给 demo。")
+                    }
+                    "main" -> {
+                        val report = program.lastOrNull { it.optString("kind") == "worker_report" && it.optString("state") == "ready" }
+                        val candidate = program.lastOrNull { it.optString("kind") == "candidate" }
+                        if (report != null) {
+                            val id = report.getJSONObject("ticket").getString("ticket_id")
+                            if (calls.none { it.name == "orchestrator_read" }) tool(onEvent, "read-" + id, "orchestrator_read",
+                                JSONObject().put("resource", "ticket/" + id + "/result").put("offset", 0).put("limit", 8000))
+                            else if (calls.none { it.name == "orchestrator_reply" }) {
+                                val text=if(delegate) {
+                                    val raw=request.messages.last { message->message.role==Role.TOOL }.content.orEmpty()
+                                    check(raw.contains("source-marker 42")) { "The orchestrator did not read the delegated result" }
+                                    "已生成 delegated.txt，核对结果 source-marker 42。"
+                                } else if (orcaTrial) "Orca 调查已完成，已核对工作区资料和生成的报告。"
+                                else if (personalCardTask) "个人卡片已保存。"
+                                else "已生成 result.txt；完整原件已核对。"
+                                tool(onEvent, "reply-" + id, "orchestrator_reply",
+                                    JSONObject().put("purpose", "result").put("ticket_id", id).put("text", text))
+                            }
+                            else reply(onEvent, "Result delivered.")
+                        } else if (candidate != null && calls.none { it.name == "orchestrator_route" }) {
+                            tool(onEvent, "route", "orchestrator_route", JSONObject().put("decisions", JSONArray().put(JSONObject()
+                                .put("kind", "accept").put("trigger_id", candidate.getString("trigger_id")).put("title", "复制原件")
+                                .put("worktree_name", "copy-file").put("acknowledgement", "已收到原始需求。"))))
+                        } else reply(onEvent, "Waiting for the worker.")
+                    }
+                    "worker" -> {
+                        workerCalls.incrementAndGet()
+                        if (orcaTrial) {
+                            when {
+                                calls.none { it.name == "shell" } -> tool(onEvent, "orca-shell", "shell",
+                                    JSONObject().put("command", "set -eu; test ! -e /input/large-reference.bin; " +
+                                        "test -f /workspace/large-reference.bin; test ! -s /workspace/.env; test -f /work/.git/HEAD; " +
+                                        "cat /workspace/orca-project.md | tee /work/orca-research.md").put("timeoutSeconds", 30))
+                                calls.none { it.name == "orchestrator_report" } -> {
+                                    val result = JSONObject(request.messages.last { it.role == Role.TOOL }.content.orEmpty())
+                                    check(result.getInt("exit") == 0 && result.getString("output").contains("Orca release fixture"))
+                                    tool(onEvent, "orca-report", "orchestrator_report", JSONObject()
+                                        .put("state", "ready").put("summary", result.getString("output")))
+                                }
+                                else -> reply(onEvent, "Finished.")
+                            }
+                            return
+                        }
+                        if (personalCardTask) {
+                            when {
+                                calls.none { it.name == "card" } -> tool(onEvent, "edit", "card",
+                                    JSONObject().put("card", "默认工作区验收").put("do", JSONObject().put("create", "<p>personal-edit-proof</p>")))
+                                calls.none { it.name == "orchestrator_report" } -> tool(onEvent, "report", "orchestrator_report",
+                                    JSONObject().put("state", "ready").put("summary", "个人卡片已保存。"))
+                                else -> reply(onEvent, "Finished.")
+                            }
+                            return
+                        }
+                        if (attentionTask) {
+                            val answered = request.messages.any { it.content.orEmpty().contains("只核对首行") }
+                            val id = if (answered) "attention-ready" else "attention-ask"
+                            if (calls.any { it.id == id }) reply(onEvent, "Recorded.")
+                            else if (answered) tool(onEvent, id, "orchestrator_report",
+                                JSONObject().put("state", "ready").put("summary", "已按回答核对首行。"))
+                            else tool(onEvent, id, "orchestrator_report",
+                                JSONObject().put("state", "progress").put("summary", "等待核对范围").put("human_action", "请提供核对范围。"))
+                            return
+                        }
+                        if (delegate) {
+                            delegatedWorker(request,onEvent)
+                            return
+                        }
+                        if (calls.none { it.name == "shell" }) {
+                            workerEntered.countDown()
+                            if (holdForShutdown) {
+                                File(root, "model-entered").writeText("entered")
+                                while (!File(root, "release-model").isFile) {
+                                    if (request.cancellation.isCancelled) File(root, "model-cancelled").writeText("cancelled")
+                                    try { Thread.sleep(20) } catch (_: InterruptedException) { /* deliberately uncooperative transport */ }
+                                }
+                            } else check(workerRelease.await(20, TimeUnit.SECONDS))
+                            shellCalls.incrementAndGet()
+                            tool(onEvent, "copy", "shell", JSONObject().put("command",
+                                "set -eu; cat /workspace/input.txt | tee /workspace/result.txt; printf 'run\\n' >> /workspace/executions.log").put("timeoutSeconds", 30))
+                        } else if (calls.none { it.name == "orchestrator_report" }) {
+                            val copied = request.messages.last { it.role == Role.TOOL }.content.orEmpty()
+                            val actual = JSONObject(copied)
+                            check(actual.getInt("exit") == 0 && !actual.getBoolean("truncated")) { "Real Shell did not complete" }
+                            val output = actual.getString("output")
+                            check(output.contains("end-marker")) { "Real Shell output was not complete" }
+                            tool(onEvent, "report", "orchestrator_report", JSONObject().put("state", "ready").put("summary", output))
+                        } else reply(onEvent, "Finished.")
+                    }
+                    else -> error("Unexpected selected model: " + request.model)
+                }
+            }
+        }
+        private val gateway = object : ModelSessionGateway {
+            override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) =
+                (liveGateway ?: scriptedGateway).stream(request,onEvent)
+            override fun openModelSession(request: ChatRequest): ModelSession {
+                val selected = (liveGateway ?: scriptedGateway).openModelSession(request)
+                val child=request.diagnostic?.businessRefs?.optString("sessionId").orEmpty()
+                if(delegate && child.startsWith("subagent-"))return object : ModelSession by selected {
+                    override fun close() { selected.close();closedChildSessions.add(child) }
+                }
+                if (!failWorkerClose || request.model != "worker") return selected
+                return object : ModelSession by selected {
+                    override fun close() {
+                        closeCalls.incrementAndGet();cleanupAttempted.countDown()
+                        if (!allowModelClose.get()) throw ModelFailure(ModelFailureKind.CLEANUP_FAILED,"Held fixture model resource")
+                        selected.close();modelReleased.set(true)
+                    }
+                }
+            }
+        }
+        init {
+            File(workspace, "input.txt").writeText(input)
+            File(workspace, "AGENTS.md").writeText(if(liveGateway==null)
+                "Entry repository instruction: copy only the named input and report the real output."
+                else "Use this workspace's input.txt and the output explicitly requested by the user. Report the values read from the actual file.")
+            if(delegate) { other.mkdirs();File(other,"input.txt").writeText("wrong-workspace 9001\n") }
+            openOwner()
+            val settingsGateway = object : SettingsGateway { override fun load() = settings }
+            val events = object : EventSink {
+                override fun emit(event: NativeEvent) {
+                    if (event is NativeEvent.ChatDone) frontDone.countDown()
+                    if (event is NativeEvent.TtsDone) playedIds.add(event.id)
+                }
+            }
+            val cache = TtsCache(File(data, "tts"))
+            val audio = object : AudioGateway {
+                override fun transcribe(apiKey: String, wav: ByteArray): String = error("No ASR fixture")
+                override fun synthesize(apiKey: String, text: String, voice: String): ByteArray {
+                    check(spokenSummary) { "Auto speech is disabled in this fixture" }
+                    syntheses.add(text)
+                    return ByteArray(2400) { (it % 32).toByte() }
+                }
+            }
+            val output = object : SpeechOutput {
+                private var token=0L
+                private var started: (()->Unit)? = null
+                private var finished: (()->Unit)? = null
+                @Synchronized override fun start(onStart: () -> Unit, onDone: () -> Unit): Long {
+                    check(spokenSummary)
+                    started=onStart;finished=onDone
+                    return ++token
+                }
+                override suspend fun send(pcm: ByteArray, token: Long): Boolean {
+                    val start=synchronized(this) {
+                        if(token!=this.token)return false
+                        speechBytes.add(pcm.size)
+                        started.also { started=null }
+                    }
+                    start?.invoke()
+                    return true
+                }
+                override fun finish(token: Long) {
+                    val done=synchronized(this) { if(token==this.token) finished.also { finished=null } else null }
+                    done?.invoke()
+                }
+                @Synchronized override fun stop() { token++;started=null;finished=null }
+            }
+            val speech = SpeechController(settingsGateway, ReplyStreamer(TtsSynthesizer(audio, cache), output, scope), cache, events)
+            val chat = ChatController(settingsGateway, ChatSession(gateway),
+                capabilities = { current, turn, _, origin, _ ->
+                    taskHarness.bindAssistant(origin, turn, owner.assistantAccess(current),
+                        SuperAgentConversationDelivery.DESKTOP).let {
+                        AssistantTurnCapabilities(workspaceTools = it.tools, completeWorkspaceReply = it.completeReply,
+                            cardsThroughWorkspace = personalCardTask)
+                    }
+                }, nativeWorkspaces = true, speech = speech, say = {}, emitter = events, scope = scope)
+            conversation = Conversation(settingsGateway, history, cards, com.mindtravel.reduction.plugin.skill.PromptPack, chat, events, { "2026-12-01" })
+            conversation.onWorkspaceDeliveryReady = { owner.wake() }
+            if(spokenSummary) conversation.onWorkspaceDelivery = { id,text -> speech.autoReadIfIdle(id,text,conversation.diagnosticContextForMessage(id)) }
+            owner.refresh()
+        }
+        private fun delegatedWorker(request: ChatRequest, emit: (ChatStreamEvent)->Unit) {
+            val calls=request.messages.flatMap { it.toolCalls }
+            if(request.tools.none { it.name=="orchestrator_report" }) {
+                val method=request.messages.any { it.content.orEmpty().contains("Extract the first field from the first row of input.txt.") }
+                if(calls.none { it.name=="shell" }) {
+                    childrenEntered.countDown()
+                    check(workerRelease.await(20,TimeUnit.SECONDS))
+                    val command=if(method) "set -o pipefail; head -n1 /workspace/input.txt | cut -d ' ' -f 1 | tee /work/method.txt"
+                        else "set -o pipefail; head -n1 /workspace/input.txt | rev | cut -d ' ' -f 1 | rev | tee /work/score.txt"
+                    tool(emit,"child-shell","shell",JSONObject().put("command",command))
+                } else {
+                    val result=JSONObject(request.messages.last { it.role==Role.TOOL }.content.orEmpty())
+                    check(result.getInt("exit")==0) { "SA04: child Shell failed: $result" }
+                    reply(emit,result.getString("output").trim())
+                }
+                return
+            }
+            if(calls.none { it.name=="subagent" }) {
+                listOf("Extract the first field from the first row of input.txt.","Cross-check the final numeric field of the first row of input.txt.")
+                    .forEachIndexed { index, task ->
+                        emit(ChatStreamEvent.ToolCallDelta(index,"delegate-$index","subagent",JSONObject().put("task",task).toString()))
+                    }
+                emit(ChatStreamEvent.Finished("tool_calls"));emit(ChatStreamEvent.Done)
+            } else if(calls.none { it.name=="send_message" }) {
+                check(childrenEntered.await(15,TimeUnit.SECONDS)) { "SA03 requires both child turns to be running" }
+                val first=request.messages.single { it.role==Role.TOOL && it.toolCallId=="delegate-0" }
+                val agent=JSONObject(first.content.orEmpty()).getString("agent_id")
+                tool(emit,"supplement","send_message",JSONObject().put("agent_id",agent).put("message","Confirm that you use the first row only."))
+            } else if(calls.count { it.name=="subagent" }==2 && calls.none { it.name=="shell" } &&
+                request.messages.count { it.role==Role.USER && it.content.orEmpty().startsWith("Subagent ") }==2) {
+                tool(emit,"combine","shell",JSONObject().put("command",
+                    "set -e -o pipefail; sleep 6; paste -d ' ' /work/method.txt /work/score.txt | tee /workspace/delegated.txt"))
+            } else if(calls.none { it.name=="orchestrator_report" }) {
+                val ended=request.messages.lastOrNull { it.role==Role.USER && it.content.orEmpty().startsWith("Shell job ") }
+                if(ended==null) reply(emit,"Waiting for the delegated work.")
+                else {
+                    val view=JSONObject(ended.content.orEmpty().substringAfter('\n'))
+                    val output=view.getJSONObject("result").getString("output")
+                    snapshot("delegated-job-model-input",view)
+                    check(view.getString("status")=="completed" && output=="source-marker 42\n") {
+                        "SJ05: parent observed invalid job result $view"
+                    }
+                    tool(emit,"delegated-report","orchestrator_report",JSONObject().put("state","ready").put("summary",output))
+                }
+            } else reply(emit,"Finished.")
+            if(request.messages.any { it.role==Role.TOOL && it.toolCallId=="supplement" && it.content.orEmpty().contains("\"status\":\"running\"") })
+                supplementSent.countDown()
+        }
+        fun openOwner() {
+            owner = DesktopSuperAgent(data, config, { workspaceSettingsRead(settings) }, lock, store, cards, desktopPublicPrivacy(), gateway,
+                CardSources(File(config, "mounts.json")), log, { conversation }, { history }, object : DesktopPeerAuthority {
+                    override fun current(): String? = null
+                    override fun <T> withCurrent(action: (String?) -> T): T = action(null)
+                }, {}, platform = DesktopRuntime.company)
+            taskHarness = desktopSuperAgentHarness(
+                File(data, "native-runtime/assistant-questions.sqlite3"),
+                projects = { DesktopPersonalWorkspace(data).effectiveSettings(settings).agentDirectories.map { it.projectId } },
+                activePhone = { null },
+                receiveAnswer = { message, note, deliveryId, session ->
+                    conversation.submit(message, note, emptyList(), trace = session, deliveryId = deliveryId, privateRouting = true)
+                },
+            ) { owner }
+        }
+        fun configureWorkers() { synchronized(lock) { settings = settings.copy(roleModels = RoleModels(profile("front"), profile("main"), profile("worker"))); owner.refresh() } }
+        fun reopen() { owner.close(); openOwner(); owner.refresh() }
+        fun savedResults(): List<String> = savedDeliveries().map { it.content }
+        fun savedDeliveries(): List<HistoryRepository.Entry> {
+            var saved: HistoryRepository.Snapshot? = null
+            HistoryRepository(PersonalStore(JdbcLedger(File(data, "personal.sqlite3"))), File(data, "independent-context")) { null }.load { saved = it }
+            return saved!!.entries.filter { it.id.startsWith("workspace-result-") }
+        }
+        fun await(timeoutSeconds: Long = 30, condition: () -> Boolean) {
+            val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds)
+            while (System.nanoTime() < until) { if (condition()) return; java.lang.Thread.sleep(30) }
+            fail("Desktop did not settle: " + owner.read(if (orcaTrial) "Knowledge" else if (personalCardTask) "personal" else "demo"))
+        }
+        fun shellFailures(): JSONArray {
+            val failures = log.traceIds().flatMap { trace ->
+                val events = log.readTrace(trace)
+                (0 until events.length()).map(events::getJSONObject)
+            }.filter { it.optString("eventType") in setOf(
+                "tool.exception", "shell.stop.unconfirmed", "shell.output.interrupted", "shell.sandbox.ready", "shell.exited",
+            ) }.map { event ->
+                val evidence = JSONObject(log.readEvidence(event.getJSONObject("dataRef")).toString(Charsets.UTF_8))
+                JSONObject().put("type", event.getString("eventType"))
+                    .put("refs", event.optJSONObject("businessRefs")).put("evidence", evidence)
+            }
+            return JSONArray(failures)
+        }
+        fun snapshot(name: String, value: JSONObject) { System.getProperty("desktopSuperAgentEvidence")?.let { out ->
+            File(out).mkdirs(); File(out, name + ".json").writeText(value.toString(2))
+        } }
+        override fun close() { workerRelease.countDown(); try { owner.close() } finally { scope.cancel(); log.close() } }
+        companion object {
+            fun tool(emit: (ChatStreamEvent) -> Unit, id: String, name: String, args: JSONObject) {
+                emit(ChatStreamEvent.ToolCallDelta(0, id, name, args.toString()));emit(ChatStreamEvent.Finished("tool_calls"));emit(ChatStreamEvent.Done)
+            }
+            fun reply(emit: (ChatStreamEvent) -> Unit, text: String) {
+                emit(ChatStreamEvent.Content(text));emit(ChatStreamEvent.Finished("stop"));emit(ChatStreamEvent.Done)
+            }
+        }
+    }
+
+    object LiveDelegation {
+        @JvmStatic fun main(args: Array<String>) {
+            require(args.size == 2 && args[0] == "--deepseek") { "Use --deepseek <report file>" }
+            val report = File(args[1]).canonicalFile
+            val key = DeepSeekLiveCredential.fromEnvironment()
+            val model = RoleModelProfile("deepseek", mapOf("deepseek" to
+                ModelApi(DeepSeekHttp.DEFAULT_BASE_URL, "deepseek-flash", key)))
+            val gateway = DiagnosticChatGateway(CompletionsGateway(DeepSeekHttp().withoutRedirects()))
+            val workspace = Files.createTempDirectory("reduction-deepseek-concurrency-").toFile()
+            try {
+                run(workspace, report, gateway, RoleModels(model, model, model))
+            } finally {
+                workspace.deleteRecursively()
+            }
+        }
+
+        private fun run(root: File, report: File, gateway: ChatGateway, deepSeek: RoleModels) {
+            WorkflowPolicy.useConfig(File(root,"policy"))
+            val passed = Fixture(root,delegate=true,liveGateway=gateway,liveRoles=deepSeek).use { h->
+                val prompt="请通过 Assistant 将这个需求交给 demo 工作区。demo 和 other 有同名 input.txt。只在 demo 执行。" +
+                    "请在同一轮发出两个 subagent 工具调用，并行核对 demo 的 input.txt 第一行。一个用工具提取第一个字段，另一个用工具核对最后一个数字字段。" +
+                    "收到两人的结果后，把两个值以一个空格连接写到 demo 的 delegated.txt，并把实际核对结果带回本对话。"
+                check(h.conversation.submit(prompt)) { "Live Assistant submission was rejected" }
+                val deadline=System.nanoTime()+TimeUnit.MINUTES.toNanos(8)
+                val result=File(h.workspace,"delegated.txt")
+                fun hasFinalResult() = h.savedResults().any { it.contains("source-marker 42") && it.contains("delegated.txt") }
+                var lastState=""
+                var workspace=JSONObject()
+                while(System.nanoTime()<deadline) {
+                    h.owner.wake()
+                    workspace=h.owner.read("demo")
+                    val ticket=workspace.getJSONArray("tickets").optJSONObject(0)
+                    val phase=ticket?.optString("state") ?: "unassigned"
+                    if(phase!=lastState) { println("Live delegation: $phase");lastState=phase }
+                    val workerState=ticket?.optJSONObject("worker")?.optJSONObject("turnStatus")?.optString("state")
+                    if(phase=="person/failed" || phase=="completed" && workerState=="failed")break
+                    if(phase=="completed" && workerState=="completed" && result.isFile && hasFinalResult())break
+                    java.lang.Thread.sleep(1500)
+                }
+                val events=h.log.traceIds().flatMap { trace->
+                    val events=h.log.readTrace(trace)
+                    (0 until events.length()).map(events::getJSONObject)
+                }
+                val observed=events.filter { it.optString("eventType") in setOf("workspace.tool.started","workspace.tool.completed",
+                    "workspace.model.completed_without_output","workspace.invalid_model_output") }
+                val tools=observed.filter { it.optString("eventType").startsWith("workspace.tool.") }.map { event->
+                    val data=JSONObject(h.log.readEvidence(event.getJSONObject("dataRef")).toString(Charsets.UTF_8))
+                    JSONObject().put("event",event.getString("eventType")).put("session",event.getJSONObject("businessRefs").optString("sessionId"))
+                        .put("executionId",data.optString("executionId")).putOpt("call",data.optJSONObject("call"))
+                        .putOpt("succeeded",data.opt("succeeded")).putOpt("result",data.opt("result"))
+                }
+                val launched=tools.filter { it.optJSONObject("call")?.optJSONObject("function")?.optString("name")=="subagent" }
+                    .map { it.getString("executionId") }.toSet()
+                val children=tools.filter { it.getString("executionId") in launched && it.optBoolean("succeeded") }
+                    .mapNotNull { runCatching { JSONObject(it.getString("result")).getString("agent_id") }.getOrNull() }.toSet()
+                val other=h.owner.read("other")
+                val modelCalls = deepSeekCalls(h.log, events)
+                val childCalls = modelCalls.filter { it.session in children && it.completed }
+                val overlapNs = childCalls.maxOfOrNull { left ->
+                    childCalls.filter { it.session != left.session }.maxOfOrNull { right ->
+                        minOf(left.endNs, right.endNs) - maxOf(left.startNs, right.startNs)
+                    } ?: 0L
+                }?.coerceAtLeast(0) ?: 0L
+                val resultReport = JSONObject().put("status", "failed").put("workspace",workspace)
+                    .put("otherTickets",other.getInt("tickets_total")).put("results",JSONArray(h.savedResults()))
+                    .put("file",if(result.isFile)result.readText() else JSONObject.NULL)
+                    .put("children",JSONArray(children)).put("tools",JSONArray(tools))
+                    .put("emptyCompletions",JSONArray(observed.filter { it.optString("eventType")=="workspace.model.completed_without_output" }
+                        .map { it.getJSONObject("businessRefs").optString("sessionId") }))
+                    .put("invalidModelOutputs",JSONArray(observed.filter { it.optString("eventType")=="workspace.invalid_model_output" }
+                        .map { event ->
+                            JSONObject(h.log.readEvidence(event.getJSONObject("dataRef")).toString(Charsets.UTF_8))
+                                .put("session",event.getJSONObject("businessRefs").optString("sessionId"))
+                        })).put("modelCalls", JSONArray(modelCalls.map { it.toJson() })).put("childOverlapNs", overlapNs)
+                report.parentFile.mkdirs()
+                report.writeText(resultReport.toString(2))
+                check(lastState=="completed" && result.isFile && result.readText().trim()=="source-marker 42") { "Live task did not produce the expected file and completion" }
+                check(workspace.getJSONArray("tickets").getJSONObject(0).getJSONObject("worker").getJSONObject("turnStatus")
+                    .getString("state")=="completed") { "SA05: own completed report was recorded as a failed worker turn" }
+                check(children.size>=2 && children.all { id->tools.any { it.getString("session")==id && it.optBoolean("succeeded") } }) {
+                    "Live Worker did not dispatch two child sessions that executed tools"
+                }
+                check(workspace.getInt("tickets_total") == 1 && other.getInt("tickets_total")==0 &&
+                    !File(h.other,"delegated.txt").exists() && File(h.other, "input.txt").readText() == "wrong-workspace 9001\n")
+                check(hasFinalResult()) { "Live result did not return to the original conversation" }
+                check(modelCalls.isNotEmpty() && modelCalls.all { it.isDeepSeek(deepSeek.assistant.model()) }) {
+                    "All model requests must use official DeepSeek with the selected model"
+                }
+                val completed = modelCalls.filter { it.completed }
+                check(completed.any { it.session.isEmpty() } && completed.any { it.session.startsWith("orchestrator-") } &&
+                    completed.any { it.session.startsWith("worker-") } && childCalls.map { it.session }.toSet() == children) {
+                    "Assistant, orchestrator, Worker and every delegated agent need a completed DeepSeek stream"
+                }
+                check(overlapNs > 0) { "SA03: distinct child agents had no overlapping completed DeepSeek requests" }
+                check(h.closedChildSessions.containsAll(children)) { "SA04: delegated models were not closed" }
+                println("DeepSeek concurrency: ${children.size} child agents, ${TimeUnit.NANOSECONDS.toMillis(overlapNs)} ms HTTP overlap")
+                resultReport
+            }
+            report.writeText(passed.put("status", "passed").toString(2))
+            println("PASS live Assistant routing, child agents, workspace file, and original conversation")
+        }
+
+        private data class ModelCall(
+            val requestId: String, val provider: String, val model: String, val url: String, val session: String,
+            val startNs: Long, val endNs: Long, val status: Int, val done: Boolean
+        ) {
+            val completed get() = status == 200 && done && endNs > startNs
+            fun isDeepSeek(expected: String): Boolean {
+                val endpoint = URI(url)
+                return provider == "deepseek" && model == expected &&
+                    endpoint == URI(DeepSeekHttp.DEFAULT_BASE_URL + "/chat/completions")
+            }
+
+            fun toJson() = JSONObject().put("requestId", requestId).put("provider", provider).put("model", model)
+                .put("url", url).put("session", session).put("startNs", startNs).put("endNs", endNs)
+                .put("httpStatus", status).put("done", done)
+        }
+
+        private fun deepSeekCalls(log: DiagnosticLog, events: List<JSONObject>): List<ModelCall> {
+            fun data(event: JSONObject) = JSONObject(log.readEvidence(event.getJSONObject("dataRef")).toString(Charsets.UTF_8))
+            val requests = events.filter { it.optString("eventType") in
+                setOf("model.request", "model.wire.request", "model.http.response", "model.http.closed") }
+                .groupBy { it.getJSONObject("businessRefs").getString("requestId") }
+            return requests.map { (id, rows) ->
+                fun event(type: String) = rows.singleOrNull { it.getString("eventType") == type }
+                val model = checkNotNull(event("model.request")) { "Missing gateway invocation for request $id" }
+                val refs = model.getJSONObject("businessRefs")
+                val start = event("model.wire.request")
+                val close = event("model.http.closed")
+                ModelCall(id, refs.getString("provider"), start?.let { data(it).getJSONObject("body").getString("model") }
+                    ?: refs.getString("model"), start?.let { data(it).getString("url") }.orEmpty(), refs.optString("sessionId"),
+                    start?.getLong("monotonicOffsetNs") ?: 0, close?.getLong("monotonicOffsetNs") ?: 0,
+                    event("model.http.response")?.let { data(it).getInt("httpStatus") } ?: 0,
+                    close?.let { data(it).getBoolean("doneObserved") } ?: false)
+            }.sortedBy { it.startNs }
+        }
+    }
+}
+
+private enum class TaskHarnessKind(val wire: String) {
+    SUPER_AGENT("superagent"), LEGACY("legacy")
+}

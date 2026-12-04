@@ -2,9 +2,13 @@
 
 在 Windows 的语音设置中明确开启 Realtime 后，用户仍通过现有入口按住说话或开始录音，再松开或点击结束提交；GPT Realtime 直接听取音频并生成语音回答。用户取消录音时不提交，打断回答时立即停播。需要读卡或操作工作区时，工具继续由 Reduction 当前授权的工具流程执行，结果回到同一个 Realtime 会话。
 
-**本页是待 DeepSeek 实现的需求与验收交接，不表示已经接通。** 当前交付先冻结模块责任、协议和测试反例；生产实现、Windows 接线及真实设备验收另行完成。Windows 是首版目标，Android 本轮只保持共享接口兼容。默认继续使用原有语音模式，Realtime 必须由用户显式开启；首版不增加自动常听、自动 VAD 提交或启动时自动打开麦克风。
+Windows 实验入口位于对话顶部的语音模型选择器。默认「普通语音」沿用 ASR、当前对话模型和 TTS。选择「GPT Realtime」会打开双向语音会话，连接成功后长按原麦克风按钮说话，松手提交。按住开始下一轮可以打断当前播放。切回普通语音后，下一次录音使用常规链路。
 
-工具和凭据同时遵守[统一工具授权](../../harness/tool-access.md)与[独立服务配置](../../model/service-capabilities.md)。Realtime 使用独立服务绑定，不借用模型、搜索、ASR 或 TTS 的密钥。宿主从音频 turn 和当前授权签发 ToolAccessContext；远端 function call 的 role、workspace 或旧 call ID 不能替代该身份。普通 Registry、完整 response 校验、上下文失效及实际副作用回执必须一同接通，不能仅把 provider 回调接到裸工具函数后宣称授权完成。
+Windows 在服务设置中保存实时语音端点与独立 OpenAI 凭据后，在语音模型菜单选择 GPT Realtime。当前适配器使用 gpt-realtime。更新或清除连接配置后，需要重新选择会话。Android 继续使用普通 ASR 和 TTS。
+
+顶部选项由 `RealtimeVoiceCatalog` 提供。每个 `RealtimeVoiceBinding` 用提供方和模型两个字段标识，并创建实现 `RealtimeVoiceSession` 的会话。采集租约、提交、取消和 UI 只操作这组公共接口。OpenAI 的 WebSocket 事件与鉴权由其适配器处理。接入 Google 等服务时注册自己的适配器，按该服务的音频格式、会话恢复和打断规则做协议测试。现有自动化观测来自本地测试，公网鉴权、真实麦克风与实际听感需要使用者在目标机器验证。
+
+工具和凭据同时遵守[统一工具授权](../../../archive/plugin/harness/tool-access.md)与[独立服务配置](../../../archive/plugin/model/service-capabilities.md)。Realtime 使用独立服务绑定，不借用模型、搜索、ASR 或 TTS 的密钥。宿主从音频 turn 和当前授权签发 ToolAccessContext；远端 function call 的 role、workspace 或旧 call ID 不能替代该身份。普通 Registry、完整 response 校验、上下文失效及实际副作用回执必须一同接通，不能仅把 provider 回调接到裸工具函数后宣称授权完成。
 
 ## 模块责任与实施范围
 
@@ -26,17 +30,17 @@ flowchart TB
 | --- | --- | --- |
 | 语音会话与模式选择 | [SpeechController](../../../../plugin/standard/voice/src/SpeechController.kt)、[ReplyStreamer](../../../../plugin/standard/voice/src/ReplyStreamer.kt)、[AudioGateway](../../../../runtime/api/src/audio/AudioGateway.kt) | `plugin/standard/voice` 拥有 Realtime provider/session 的生命周期、手动轮次、播放和转写关联；保留旧 ASR/TTS 模式。现有整 WAV/整段 TTS API 不冒充双向流式接口。 |
 | 共享类型边界 | [MicrophoneCapture](../../../../runtime/api/src/audio/MicrophoneCapture.kt)、[SpeechOutput](../../../../runtime/api/src/audio/SpeechOutput.kt)、[ModelSession](../../../../runtime/api/src/model/ModelSession.kt) | `runtime/api` 只放宿主无关的音频格式、会话身份、帧、事件和端口契约；协议 JSON、平台类与凭据存储不泄漏到上层。具体签名由契约测试冻结。 |
-| OpenAI 协议适配 | [现有模型适配模块](../../../../plugin/model/adapters/build.gradle.kts)、[ModelTransport](../../../../runtime/api/src/model/chat/ModelTransport.kt) | `plugin/model/adapters` 负责 GA WebSocket 编解码、连接 epoch、response/item/call 关联与错误映射；由语音模块装配。持续连接不硬塞进现有一次请求、一次最终返回的 `ModelTransport`。 |
-| Windows 采集 | [CaptureCoordinator](../../../../platform/windows/src/capture/CaptureCoordinator.kt)、[ProcessCaptureRecording](../../../../platform/windows/src/capture/ProcessCaptureRecording.kt)、[WindowsPcm](../../../../platform/windows/src/capture/WindowsPcm.kt) | `platform/windows/src/capture` 在现有 owner/epoch/租约和设备互斥下提供持续帧；保留父进程管道断开即退出、取消不提交及资源退出证明。不能另开一个不受协调器管理的麦克风。 |
-| Windows 输出 | [SystemAudio](../../../../platform/windows/src/capture/SystemAudio.kt)、[PageSpeech](../../../../platform/windows/src/capture/PageSpeech.kt) | 复用播放 token 与取消语义，补足原生实际已播放帧回执。现在 `SystemAudio` 的时长估算不能用于精确截断。 |
-| 工具与工作区授权 | [Desktop](../../../../platform/windows/src/host/Desktop.kt) 的 `capabilities/assistantToolBinding`、[AssistantToolBinding](../../../../platform/windows/src/host/tools/AssistantToolBinding.kt)、[ChatSession](../../../../runtime/assembly/src/chat/ChatSession.kt)、[ModelLoop](../../../../runtime/lifecycle/src/loop/ModelLoop.kt) | 复用同源能力快照、工具声明、工作区守卫、逐次授权、参数校验、取消、调用身份和回执。provider 不得到工具执行器；不另建一套工具列表或直接调用 shell。 |
+| OpenAI 协议适配 | [现有模型适配模块](../../../../plugin/model/support/build.gradle.kts)、[ModelTransport](../../../../runtime/api/src/model/ModelTransport.kt) | `plugin/model/support` 负责 GA WebSocket 编解码、连接 epoch、response/item/call 关联与错误映射；由语音模块装配。持续连接不硬塞进现有一次请求、一次最终返回的 `ModelTransport`。 |
+| Windows 采集 | [CaptureCoordinator](../../../../plugin/device/desktop-capture/src/CaptureCoordinator.kt)、[ProcessCaptureRecording](../../../../plugin/device/desktop-capture/src/ProcessCaptureRecording.kt)、[WindowsPcm](../../../../platform/windows/src/WindowsPcm.kt) | `platform/desktop-common/src/capture` 在现有 owner/epoch/租约和设备互斥下提供持续帧；保留父进程管道断开即退出、取消不提交及资源退出证明。不能另开一个不受协调器管理的麦克风。 |
+| Windows 输出 | [SystemAudio](../../../../plugin/device/desktop-capture/src/SystemAudio.kt)、[PageSpeech](../../../../app/desktop-host/src/capture/PageSpeech.kt) | 复用播放 token 与取消语义，补足原生实际已播放帧回执。现在 `SystemAudio` 的时长估算不能用于精确截断。 |
+| 工具与工作区授权 | [Desktop](../../../../app/desktop-host/src/host/Desktop.kt) 的 `capabilities/assistantToolBinding`、[AssistantToolBinding](../../../../app/desktop-host/src/host/tools/AssistantToolBinding.kt)、[ChatSession](../../../../runtime/chat/src/ChatSession.kt)、[ModelLoop](../../../../runtime/lifecycle/src/loop/ModelLoop.kt) | 复用同源能力快照、工具声明、工作区守卫、逐次授权、参数校验、取消、调用身份和回执。provider 不得到工具执行器；不另建一套工具列表或直接调用 shell。 |
 | 对话记账与展示 | [Conversation](../../../../plugin/standard/chat/src/conversation/Conversation.kt)、[ChatController](../../../../plugin/standard/chat/src/conversation/ChatController.kt) | 提取同源的语音 turn 入口，沿用 generation、提交去重和保存失败语义。`submitVoice` 会启动普通 Assistant，不能当作仅保存 Realtime 转写的入口。 |
-| 设置与凭据 | [AppSettings](../../../../plugin/standard/settings/src/AppSettings.kt)、[LibrarySettings](../../../../plugin/standard/settings/src/LibrarySettings.kt)、[SettingsEdit](../../../../plugin/standard/settings/src/SettingsEdit.kt) | 独立 Realtime provider 配置和本机加密 key；模式切换、并发编辑、配置校验与日志脱敏一起验收。不得借用 DeepSeek 语音 key、GptDot/CLI 登录或配对宿主凭据。 |
+| 设置与凭据 | [AppSettings](../../../../runtime/config/src/AppSettings.kt)、[LibrarySettings](../../../../plugin/standard/settings/src/LibrarySettings.kt)、[SettingsEdit](../../../../plugin/standard/settings/src/SettingsEdit.kt) | 独立 Realtime provider 配置和本机加密 key；模式切换、并发编辑、配置校验与日志脱敏一起验收。不得借用 DeepSeek 语音 key、CLI 登录或配对宿主凭据。 |
 | Android 兼容 | [AppCore](../../../../platform/android/src/app/AppCore.kt)、[PcmCapture](../../../../platform/android/src/audio/PcmCapture.kt)、[AudioQueue](../../../../platform/android/src/audio/AudioQueue.kt) | 现有 16 kHz 输入与 24 kHz 输出边界保持兼容；本轮不增加 Android Realtime UI 或生产接线。 |
 
 共享 typed ports 至少表达：当前会话与连接 epoch、输入 turn 与明确 commit/cancel、带采样率和序号的 PCM 帧、response/item/content 身份、实际播放帧、完整工具请求和带 call ID 的结果、持久化提交回执、实际关闭结果。网络重试、关闭和迟到回调都必须能从这些类型区分。公开身份不得含 key；凭据只在宿主绑定 provider 时读取。端口契约与测试入口在本页末尾对齐，不能为了编译测试而加入返回固定成功值的生产桩。
 
-依赖方向必须保持为宿主/assembly 向语音模块注入能力：纯 port 可位于 `runtime/api` 或语音模块自身，`plugin/standard/voice` 不反向依赖 `runtime/assembly` 或 `ChatController`。一种可行的窄适配是 `RealtimeModelSession` 加 audio side port，继续让 `ModelLoop` 成为唯一工具循环；实现方也可按现有依赖采用同源抽取，但必须保留完整 response 校验、逐次授权和真实历史回执，不能只调用裸 `ToolRegistry.execute`。
+依赖方向必须保持为宿主/assembly 向语音模块注入能力：纯 port 可位于 `runtime/api` 或语音模块自身，`plugin/standard/voice` 不反向依赖 `app/assembly` 或 `ChatController`。一种可行的窄适配是 `RealtimeModelSession` 加 audio side port，继续让 `ModelLoop` 成为唯一工具循环；实现方也可按现有依赖采用同源抽取，但必须保留完整 response 校验、逐次授权和真实历史回执，不能只调用裸 `ToolRegistry.execute`。
 
 ## 设置和用户操作
 
@@ -50,7 +54,7 @@ flowchart TB
 
 ## 冻结的 GA 协议
 
-以下依据 2026-11-30 核对的 OpenAI 官方文档。首版默认模型为 `gpt-realtime-2.1`，原生宿主连接 `wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1`，使用 `Authorization: Bearer ...`，不发送旧 `OpenAI-Beta` 头。模型由连接 URL 选择；模型变化要新建会话。参见 [模型说明](https://developers.openai.com/api/docs/models/gpt-realtime-2.1)、[WebSocket 接入](https://developers.openai.com/api/docs/guides/voice-websockets?api=realtime)。
+OpenAI 适配器按所选模型构造 `wss://api.openai.com/v1/realtime?model=…`，使用 `Authorization: Bearer ...`。协议测试固定使用 `gpt-realtime-2.1`；实验宿主也可通过上述模型配置选用它。更换模型时新建会话。[GPT Realtime](https://developers.openai.com/api/docs/models/gpt-realtime) · [GPT Realtime 2.1](https://developers.openai.com/api/docs/models/gpt-realtime-2.1) · [WebSocket 接入](https://developers.openai.com/api/docs/guides/voice-websockets?api=realtime)
 
 应用发送的关键配置如下；工具声明由当前授权快照提供，示例中的空数组只表示配置形状，不是最终工具列表。正式提示词沿用用户定稿流程，不在实现时改写现有正式卡片。
 
@@ -261,13 +265,13 @@ val isReady: Boolean
 新增契约代码是 [GptRealtimeSessionContractTest](../../../../plugin/standard/voice/test/realtime/GptRealtimeSessionContractTest.kt)，直接编译引用计划生产类，不使用反射、跳过或仅实现于测试目录的通过桩。在仓库根目录运行已有 Gradle 任务：
 
 ```powershell
-.\gradlew.bat :plugin:standard:voice:test --tests "com.mindtravel.reduction.feature.voice.realtime.GptRealtimeSessionContractTest"
+.\gradlew.bat :plugin:standard:voice:test --tests "com.mindtravel.reduction.plugin.standard.voice.realtime.GptRealtimeSessionContractTest"
 ```
 
 Linux/WSL 使用相同参数的 `./gradlew`。生产类尚未实现时，预期在 `compileTestKotlin` 因该类型缺失而 RED；环境、依赖下载或无效命令失败不能冒充这个 RED。执行结果和完整嵌套类型以本轮测试交接清单为准。
 
 协议资产检查入口为 [realtime-assets.test.mjs](../../../../dev/checks/plugin/standard/voice/realtime-assets.test.mjs)，运行 `node --test dev/checks/plugin/standard/voice/realtime-assets.test.mjs`。它检查合成事件、图结构和负对照；即使 GREEN，也不代表生产会话或全部 RT 行为已通过。
 
-其余已存在的基础任务包括 `:plugin:model:adapters:test`、`:runtime:lifecycle:test`、`:dev:checks:integration:application:test` 和 `:platform:windows:runLedgerStorageContract`；它们本身不代表新增 Realtime 或 Windows 真实验收。本页不虚构尚未注册的任务。
+其余已存在的基础任务包括 `:plugin:model:support:test`、`:runtime:lifecycle:test`、`:dev:checks:integration:application:test` 和 `:platform:windows:runLedgerStorageContract`；它们本身不代表新增 Realtime 或 Windows 真实验收。本页不虚构尚未注册的任务。
 
-现有可复用夹具：[CaptureSessionContract](../../../../platform/windows/test/capture/CaptureSessionContract.kt)、[PageSpeechDiagnosticContract](../../../../platform/windows/test/capture/PageSpeechDiagnosticContract.kt)、[SpeechDiagnosticsTest](../../../../dev/checks/integration/application/test/kotlin/feature/voice/SpeechDiagnosticsTest.kt)、[ModelLoopTest](../../../../runtime/lifecycle/test/loop/ModelLoopTest.kt)。测试归属遵循[测试目录约定](../../../dev/checks/test-layout.md)，新增模块内测试就近，跨工具/历史/语音旅程放 `dev/checks/integration/application`。
+现有可复用夹具：[CaptureSessionContract](../../../../dev/checks/integration/desktop-windows/test/capture/CaptureSessionContract.kt)、[PageSpeechDiagnosticContract](../../../../dev/checks/integration/desktop-windows/test/capture/PageSpeechDiagnosticContract.kt)、[SpeechDiagnosticsTest](../../../../dev/checks/integration/application/test/kotlin/feature/voice/SpeechDiagnosticsTest.kt)、[ModelLoopTest](../../../../runtime/lifecycle/test/loop/ModelLoopTest.kt)。测试归属遵循[测试目录约定](../../../archive/dev/checks/test-layout.md)，新增模块内测试就近，跨工具/历史/语音旅程放 `dev/checks/integration/application`。

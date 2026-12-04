@@ -11,8 +11,7 @@ sourceSets.main { resources.setSrcDirs(listOf("resources")) }
 
 dependencies {
     api(project(":runtime:api"))
-    api(project(":data"))
-    api(project(":plugin:skill"))
+
 
     compileOnly("org.json:json:20240303")
     compileOnly("androidx.annotation:annotation-jvm:1.8.1")

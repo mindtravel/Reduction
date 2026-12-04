@@ -1,16 +1,23 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.checks.application.model.chat
 
-import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.NetworkException
-import com.mindtravel.reduction.feature.chat.model.ChatCallbacks
-import com.mindtravel.reduction.feature.chat.model.ChatSession
-import com.mindtravel.reduction.feature.chat.model.ToolCallAccumulator
-import com.mindtravel.reduction.feature.chat.model.tools.CalculatorTool
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.feature.chat.model.tools.ToolRegistry
-import com.mindtravel.reduction.model.chat.ChatStreamParser
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatRequest
+
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.NetworkException
+import com.mindtravel.reduction.runtime.chat.ChatCallbacks
+import com.mindtravel.reduction.runtime.chat.ChatSession
+import com.mindtravel.reduction.runtime.lifecycle.loop.ToolCallAccumulator
+import com.mindtravel.reduction.plugin.tool.calculator.CalculatorTool
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
+import com.mindtravel.reduction.plugin.model.support.ChatStreamParser
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import java.util.concurrent.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -237,7 +244,7 @@ class ChatSessionTest {
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
             if (++asked <= failures) {
                 if (failAfterContent) onEvent(ChatStreamEvent.Content("半句"))
-                throw com.mindtravel.reduction.core.NetworkException("网络错误：断了")
+                throw com.mindtravel.reduction.runtime.api.NetworkException("网络错误：断了")
             }
             onEvent(ChatStreamEvent.Content("通了"))
             onEvent(ChatStreamEvent.Finished("stop"))
@@ -271,7 +278,7 @@ class ChatSessionTest {
         try {
             ask(gateway, callbacks)
             fail("expected NetworkException")
-        } catch (_: com.mindtravel.reduction.core.NetworkException) {
+        } catch (_: com.mindtravel.reduction.runtime.api.NetworkException) {
         }
         assertEquals(ChatSession.ATTEMPTS, gateway.asked)
         assertEquals(null, callbacks.completed)
@@ -284,7 +291,7 @@ class ChatSessionTest {
         try {
             ask(gateway, callbacks)
             fail("expected NetworkException")
-        } catch (_: com.mindtravel.reduction.core.NetworkException) {
+        } catch (_: com.mindtravel.reduction.runtime.api.NetworkException) {
         }
         assertEquals(1, gateway.asked)
         assertEquals(listOf("半句"), callbacks.tokens)

@@ -1,4 +1,6 @@
 .gradle/
+/.venv
+/.tools
 build/
 !/dev/build/
 !/dev/checks/dev/build/
@@ -17,6 +19,7 @@ __pycache__/
 local.env
 /dev/local/*
 !/dev/local/*.example
+/dev/local/requirements.env
 .env
 *.jks
 *.keystore
@@ -51,3 +54,6 @@ review-question.json
 agent-workflow.json
 
 turn-replay/
+
+# Per-task agent reports
+RESULT.md

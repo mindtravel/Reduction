@@ -31,6 +31,10 @@ ACTIVE=STATE/"transaction.json"
 LAST=STATE/"last.json"
 UNIT="reduction-android-release.service"
 VERSION=re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+DEEPSEEK_CONCURRENCY_RECEIPT = "superagent-deepseek-concurrency.json"
+DEEPSEEK_LIVE_TASK = ":dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency"
+DEEPSEEK_AUTH_FILE = "REDUCTION_TEST_DEEPSEEK_AUTH_FILE"
+GATE_TASK = ":verifyRelease"
 
 
 def save(path,data):
@@ -53,6 +57,29 @@ def read(path):
     return json.loads(path.read_bytes()) if path.exists() else None
 
 
+def require_gate_receipt(path, candidate):
+    """Prove this frozen source already passed the internal gate before rebuilding a channel."""
+    path = Path(path)
+    require(path.is_file() and not path.is_symlink(), f"Missing internal gate receipt: {path}")
+    receipt = read(path)
+    require(isinstance(receipt, dict), f"Invalid internal gate receipt: {path}")
+    require(receipt.get("candidate") == candidate,
+            f"Internal gate receipt belongs to candidate {receipt.get('candidate')}, not {candidate}")
+    archive = path.parent / "source.tar"
+    require(archive.is_file() and not archive.is_symlink()
+            and sha(archive) == receipt.get("sourceTarSha256"),
+            "Internal gate source archive does not match its receipt")
+    explicit = receipt.get("gate")
+    recorded = (isinstance(explicit, dict) and explicit.get("task") == GATE_TASK
+                and explicit.get("outcome") == "passed")
+    legacy = (re.fullmatch(r"[0-9a-f]{64}", str(receipt.get("windowsReceiptSha256", ""))) is not None
+              and re.fullmatch(r"[0-9a-f]{64}", str(receipt.get("desktopJarSha256", ""))) is not None
+              and isinstance(receipt.get("android"), dict) and isinstance(receipt.get("windows"), dict))
+    require(recorded or legacy,
+            "Internal gate receipt does not record a passed :verifyRelease outcome; rebuild the candidate")
+    return receipt
+
+
 @contextlib.contextmanager
 def locked(path):
     path.parent.mkdir(parents=True,exist_ok=True)
@@ -66,10 +93,16 @@ def locked(path):
 
 def gradle(args,m,extra_env=None,manifest_url=None):
     command=shlex.split(os.environ["GRADLE"])
+    env = {**os.environ, **(extra_env or {})}
+    if args != [DEEPSEEK_LIVE_TASK]:
+        env.pop("DEEPSEEK_API_KEY", None)
+        env.pop(DEEPSEEK_AUTH_FILE, None)
+    elif env.get(DEEPSEEK_AUTH_FILE, "").strip():
+        env.pop("DEEPSEEK_API_KEY", None)
     subprocess.run([*command,"--console=plain","-PappVersionName="+m["versionName"],
                     "-PappVersionCode="+str(m["versionCode"]),
                     "-PupdateManifestUrl="+(manifest_url if manifest_url is not None else os.environ["REDUCTION_UPDATE_MANIFEST"]),*args],
-                   cwd=ROOT,env={**os.environ,**(extra_env or {})},check=True)
+                   cwd=ROOT,env=env,check=True)
 
 
 def tests_passed():
@@ -87,7 +120,7 @@ def compiled_patch_check(old,folder,m,manifest_url=None):
     if not m.get("patch"):
         return
     name="verifiedReleaseFilesApplyToTheInstalledApk"
-    variant = "Beta" if m.get("channel") == "beta" else "Release"
+    variant = {"beta": "Beta", "trial": "Trial"}.get(m.get("channel"), "Release")
     gradle([f"{source_layout(ROOT).android_task}:test{variant}UnitTest","--rerun","--tests","*UpdateFlowTest."+name],m,
            {"REDUCTION_INSTALLED_APK":str(old),"REDUCTION_RELEASE_FILES":str(folder)}, manifest_url=manifest_url)
     files=list((ROOT/source_layout(ROOT).android/f"build/test-results/test{variant}UnitTest").glob("TEST-*UpdateFlowTest.xml"))
@@ -113,8 +146,9 @@ def signer(apk):
 def apk_identity(apk,m,cert,channel="stable"):
     actual=subprocess.check_output([tool("aapt"),"dump","badging",str(apk)],text=True)
     line=actual.splitlines()[0]
-    require(channel in ("beta", "stable"), "Invalid public Android application identity")
-    package = "com.mindtravel.deepseekassistant" + (".beta" if channel == "beta" else "")
+    require(channel in ("beta", "stable", "trial"), "Invalid public Android application identity")
+    package = "com.mindtravel.deepseekassistant" + (
+        "." + channel if channel in ("beta", "trial") else "")
     require(f"name='{package}'" in line
             and f"versionName='{m['versionName']}'" in line and f"versionCode='{m['versionCode']}'" in line,
             "APK package/version differs from manifest")
@@ -158,11 +192,22 @@ def embedded_source(apk):
     return digest
 
 
-def prepare(channel, version, code, output, baseline=None):
+def passing_live_receipt(report):
+    return bool(report and report.get("status") == "passed" and report.get("childOverlapNs", 0) > 0
+                and report.get("modelCalls") and all(
+                    row.get("provider") == "deepseek" and row.get("model") == "deepseek-flash"
+                    and row.get("url") == "https://api.deepseek.com/chat/completions"
+                    for row in report["modelCalls"]))
+
+
+def prepare(channel, version, code, output, baseline=None, gate_receipt=None):
     """Build a private, immutable input for the separately approved two-platform promotion."""
     url = channel_manifest_url(channel)
     require(VERSION.fullmatch(version) and type(code) is int and code > 0, "Invalid candidate version")
-    require(baseline is not None or channel == "beta", "Stable preparation requires its HTTPS baseline")
+    require(baseline is not None or channel in ("beta", "trial"),
+            "Stable preparation requires its HTTPS baseline")
+    require(gate_receipt is not None, "Prepare requires the internal candidate gate receipt")
+    gate = require_gate_receipt(gate_receipt, Path(gate_receipt).parent.name)
     output = output.resolve()
     require(not output.is_relative_to(DIST.resolve()) and not output.is_relative_to(STATE.resolve()),
             "Candidate output must be separate from release artifacts and live transaction state")
@@ -193,22 +238,30 @@ def prepare(channel, version, code, output, baseline=None):
             require(sha(old) == live["sha256"], "Baseline APK SHA-256 mismatch")
             pin = pin or signer(old)
             apk_identity(old, live, pin, channel)
-            if android_wire and channel == "beta":
+            if android_wire and channel in ("beta", "trial"):
                 require(embedded_channel(old) == url, "Baseline APK belongs to another channel")
         require(re.fullmatch(r"[0-9a-f]{64}", pin), "Configure the trusted Android signing certificate")
-        variant = "beta" if channel == "beta" else "release"
+        variant = channel if channel in ("beta", "trial") else "release"
         layout = source_layout(ROOT)
-        tasks = [":verifyRelease", layout.windows_task + ":installDist", f"{layout.android_task}:assemble{variant.capitalize()}"]
-        if channel == "beta":
-            tasks.extend([layout.android_task + ":testBetaUnitTest", layout.android_task + ":lintBeta"])
+        tasks = [layout.windows_task + ":installDist", f"{layout.android_task}:assemble{variant.capitalize()}"]
+        if channel in ("beta", "trial"):
+            tasks.extend([layout.android_task + f":test{variant.capitalize()}UnitTest",
+                          layout.android_task + f":lint{variant.capitalize()}"])
+        concurrency_report = (ROOT/"dev/checks/integration/desktop-windows/build/reports/"
+                                   "superagent-deepseek-concurrency/live-result.json")
+        concurrency = read(concurrency_report) if layout.standard else None
+        live_passed = layout.standard and passing_live_receipt(concurrency)
+        if live_passed:
+            shutil.copyfile(concurrency_report, stage/DEEPSEEK_CONCURRENCY_RECEIPT)
         stable_url = channel_manifest_url("stable")
         gradle(tasks, desired, manifest_url=stable_url)
-        tests_passed()
         apk = stage/f"Reduction-v{version}.apk"
         shutil.copyfile(layout.apk(ROOT, variant), apk)
         apk_identity(apk, desired, pin, channel)
         require(embedded_channel(apk) == url, "Signed APK subscribes to a different update channel")
         source = embedded_source(apk)
+        require(gate.get("sourceVersion") == source,
+                "Built source identity differs from the internal gate receipt")
         digest = sha(apk)
         manifest = dict(**desired, apk=apk.name, sha256=digest)
         if old is not None:
@@ -227,6 +280,10 @@ def prepare(channel, version, code, output, baseline=None):
         receipt = dict(schema=1, channel=channel, manifestUrl=url, **desired, sourceVersion=source,
                        apkSha256=digest, signingCertificate=pin, manifestSha256=sha(stage/"manifest.json"),
                        baselineManifestSha256=baseline_hash)
+        if layout.standard:
+            receipt["liveAcceptance"] = "passed" if live_passed else "not-run"
+            if live_passed:
+                receipt["superAgentDeepSeekConcurrencySha256"] = sha(stage/DEEPSEEK_CONCURRENCY_RECEIPT)
         save(stage/"android-receipt.json", receipt)
         stage.rename(output)
     print(f"Prepared private {channel} Android {version} ({code}) in {output}", flush=True)
@@ -419,13 +476,14 @@ def install_auto():
 def main():
     if sys.argv[1:2] == ["prepare"]:
         parser = argparse.ArgumentParser(description=prepare.__doc__)
-        parser.add_argument("--channel", required=True, choices=("beta", "stable"))
+        parser.add_argument("--channel", required=True, choices=("beta", "stable", "trial"))
         parser.add_argument("--version", required=True)
         parser.add_argument("--code", required=True, type=int)
         parser.add_argument("--output", required=True, type=Path)
         parser.add_argument("--baseline", type=Path)
+        parser.add_argument("--gate-receipt", required=True, type=Path)
         args = parser.parse_args(sys.argv[2:])
-        return prepare(args.channel, args.version, args.code, args.output, args.baseline)
+        return prepare(args.channel, args.version, args.code, args.output, args.baseline, args.gate_receipt)
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action",nargs="?",default="patch",
                         help="status | resume | consume | install-auto | prepare --help; external release requires approved promotion")

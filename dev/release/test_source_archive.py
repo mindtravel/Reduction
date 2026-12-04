@@ -10,14 +10,18 @@ from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 
-from source_archive import inventory, unpack_source, write_ci_inputs, write_source_archive
+from source_archive import (LEGACY_ROOT_FILES, ROOT_FILES, inventory, selected, unpack_source,
+                            write_ci_inputs, write_source_archive)
+
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class SourceArchiveTest(unittest.TestCase):
     maxDiff = None
     definitions = {
         "settings.gradle.kts": b'rootProject.name = "fixture"\n',
-        "version.properties": b"versionName=1.0.0\nversionCode=1\n",
+        "dev/release/version.properties": b"versionName=1.0.0\nversionCode=1\n",
     }
 
     def setUp(self):
@@ -98,29 +102,24 @@ class SourceArchiveTest(unittest.TestCase):
         self.write(tracked_source, dirty_source, mode=0o755)
 
         untracked = {
-            "shared/card/routes.mjs": (b"// CARD route verifier\n", 0o644),
-            "shared/card/routes.md": (b"# Generated CARD routes\n", 0o644),
-            "shared/card/renderer.md": (b"# Standalone renderer\n", 0o644),
-            "shared/card/process-states.md": (b"# CARD recovery state contracts\n", 0o644),
-            "shared/card/export-commit.md": (b"# CARD atomic public commit\n", 0o644),
-            "shared/card/component-operations.md": (b"# CARD registered component operations\n", 0o644),
-            "docs/shared/card/copy-selection.md": (b"# CARD source-bound copy\n", 0o644),
-            "docs/overview/mermaid.min.js": (b"/* offline diagram renderer */", 0o644),
+            "docs/plugin/standard/cards/format/copy-selection.md": (b"# CARD source-bound copy\n", 0o644),
+            "docs/overview/architecture.md": (b"# Standard architecture\n", 0o644),
             "docs/plugin/standard/chat/chat-stream-recovery.md": (b"# Chat stream recovery state contract\n", 0o644),
+            "docs/plugin/standard/chat/attachments.md": (b"# AF01-AF08 original attachment state contract\n", 0o644),
+            ".gitattributes": (b"plugin/standard/cards/ui/card-write-contract.js text eol=lf\n", 0o644),
             "services/account/deploy/publish-proxy.py": (b"# Release metadata route helper\n", 0o644),
             "dev/release/public_projection.py": (b"# Approved public projection\n", 0o644),
             "dev/release/publish-routes.py": (b"# Reviewed exact route deployment\n", 0o644),
             "dev/deploy/proxy_config.py": (b"# Neutral proxy transaction\n", 0o644),
             "docs/dev/release-downloads.md": (b"# Publication state machine\n", 0o644),
             "docs/dev/release-boundary.md": (b"# Exact route state machine\n", 0o644),
-            "docs/device/android/ssh-transport.md": (b"# SSH transport states\n", 0o644),
-            "docs/device/android/computer-connection.md": (b"# Computer readiness states\n", 0o644),
+            "docs/platform/android/ssh-transport.md": (b"# SSH transport states\n", 0o644),
+            "docs/platform/android/computer-connection.md": (b"# Computer readiness states\n", 0o644),
             "dev/checks/device/android/ssh-transport.mjs": (b"// SSH trace adapter\n", 0o644),
             "dev/checks/device/android/computer-connection-contract.mjs": (b"// Readiness trace adapter\n", 0o644),
             "device/windows/public-sync/README.md": (b"# Relay owner lifecycle\n", 0o644),
             "dev/checks/device/windows/relay-lifecycle.mjs": (b"// Relay trace verifier\n", 0o644),
             f"{android}/src/main/Added.kt": (b"new device source\r\n", 0o644),
-            "scripts/build-android.sh": (b"#!/bin/sh\r\nexit 0\r\n", 0o755),
             "dev/release/verify-extra.py": (b"#!/usr/bin/env python3\r\n", 0o755),
             "dev/release/windows-runtime-requirements.txt": (b"fixture-runtime==1\r\n", 0o644),
             "dev/checks/device/windows/windows-contracts.ps1": (b"exit 0\r\n", 0o644),
@@ -135,14 +134,14 @@ class SourceArchiveTest(unittest.TestCase):
             "plugin/core/src/jvmMain/kotlin/ModelPort.kt": (b"// provider-neutral contract\n", 0o644),
             "dev/checks/shared/web/README.md": (b"# Browser checks\n", 0o644),
             "shared/web/contracts/bridge-contract.ts": (b"export const methods = {};\n", 0o644),
-            "docs/shared/web/chat-composer.md": (b"# Chat composer contract\n", 0o644),
-            "docs/device/windows/pen-annotation.md": (b"# Pen annotation contract\n", 0o644),
+            "docs/plugin/standard/chat/chat-composer.md": (b"# Chat composer contract\n", 0o644),
+            "docs/platform/windows/pen-annotation.md": (b"# Pen annotation contract\n", 0o644),
             "docs/plugin/harness/harness-loop-contract.md": (b"# Assistant tool rounds\n", 0o644),
             "docs/plugin/harness/model-harness-protocol.md": (b"# Model permission contract\n", 0o644),
             "docs/plugin/model/model-harness-boundary.md": (b"# Model and harness boundary\n", 0o644),
             "docs/plugin/standard/settings/model-resolution.md": (b"# Model settings resolution\n", 0o644),
-            "docs/shared/personal/card-management.md": (b"# Native card save contract\n", 0o644),
-            "docs/shared/personal/card-lookup.md": (b"# Card lookup contract\n", 0o644),
+            "docs/data/storage/card-management.md": (b"# Native card save contract\n", 0o644),
+            "docs/plugin/standard/cards/card-lookup.md": (b"# Card lookup contract\n", 0o644),
             "docs/overview/agent-workflow.md": (b"# Work order lifecycle\n", 0o644),
             "dev/checks/shared/web/design-baselines/narrow-classic-send-control.png":
                 (b"\x89PNG\r\n\x1a\nfixture", 0o644),
@@ -163,6 +162,7 @@ class SourceArchiveTest(unittest.TestCase):
             "dev/checks/integration/evidence/report.json",
             "dev/checks/device/windows/screenshots/last.png",
             "dev/verification/unsaved-result.json",
+            "docs/plugin/standard/chat/unrelated-draft.md",
             f"{android}/src/main/assets/local.properties",
         ):
             self.write(name, b"synthetic excluded input\n")
@@ -202,16 +202,22 @@ class SourceArchiveTest(unittest.TestCase):
             write_ci_inputs(self.repo, distribution, self.root / "missing")
 
     def test_relocated_build_owner_and_version_survive_capture_without_generated_outputs(self):
-        (self.repo / "version.properties").unlink()
         production = {
             "settings.gradle.kts": self.definitions["settings.gradle.kts"],
-            "dev/release/version.properties": self.definitions["version.properties"],
+            "dev/release/version.properties": self.definitions["dev/release/version.properties"],
             "platform/android/build.gradle.kts": b"// current Android owner\n",
             "dev/build/gradle/build.gradle.kts": b"// included build\n",
             "dev/build/gradle/settings.gradle.kts": b"// included build settings\n",
             "dev/build/gradle/src/main/kotlin/BuildInputs.kt": b"// source ownership checks\n",
             "dev/build/gradle/wrapper/gradle-wrapper.properties": b"distributionUrl=synthetic\n",
             "dev/build/gradle/wrapper/gradle-wrapper.jar": b"\0synthetic wrapper binary\r\n",
+            "plugin/harness/superagent/runtime/build.gradle.kts": b"// execution runtime\n",
+            "plugin/harness/superagent/runtime/src/Store.kt": b"// source\n",
+            "tests/plugin/harness/superagent/core/fixtures/replay.json": b"{}\n",
+            "tests/plugin/harness/superagent/runtime/test/StoreTest.kt": b"// test\n",
+            "dev/build/superagent-client/.gitattributes": b"* text eol=lf\n",
+            "plugin/harness/superagent/panel/ui/.gitattributes": b"upstream/** -text\n",
+            "plugin/harness/superagent/panel/ui/upstream/LICENSE": b"synthetic license\n",
             "gradlew": b"#!/bin/sh\nexec synthetic-wrapper\n",
             "gradlew.bat": b"@echo synthetic-wrapper\r\n",
             "dev/build/build-android.sh": b"#!/bin/sh\nexit 0\n",
@@ -222,6 +228,8 @@ class SourceArchiveTest(unittest.TestCase):
             "dev/build/gradle/build/generated/Generated.kt",
             "dev/build/gradle/.gradle/build-state.bin",
             "dev/build/gradle/.kotlin/compiler-state.bin",
+            "plugin/harness/superagent/runtime/build/state.json",
+            "tests/plugin/harness/superagent/runtime/runtime-data/state.json",
             "dev/local/fixture.json",
             "dev/local/local.env",
             "dev/local/keystore.properties",
@@ -255,64 +263,10 @@ class SourceArchiveTest(unittest.TestCase):
             write_ci_inputs(self.repo, distribution, self.root / "changed-wrapper")
 
     def test_ignored_current_version_cannot_fall_back_to_a_stale_root_version(self):
-        self.write("dev/release/version.properties", self.definitions["version.properties"])
+        self.write("dev/release/version.properties", self.definitions["dev/release/version.properties"])
         self.write(".gitignore", b"/dev/release/version.properties\n")
         with self.assertRaisesRegex(ValueError, "Incomplete Reduction sources"):
             inventory(self.repo)
-
-    def test_docs_site_owner_sources_survive_archive_and_gitless_layout_check(self):
-        if shutil.which("node") is None:
-            self.skipTest("The production layout checker requires Node.js")
-        current = Path(__file__).resolve().parents[2]
-        production = {
-            "dev/docs-site/package.json": b'{"private":true,"type":"module"}',
-            "dev/docs-site/package-lock.json": b'{"lockfileVersion":3}',
-            "dev/docs-site/docusaurus.config.mjs": b'export default {title: "fixture"};\n',
-            "dev/docs-site/prepare.mjs": b'export const fixture = true;\n',
-            "dev/docs-site/localization.mjs": b'export const locales = ["zh","en"];\n',
-            "dev/docs-site/theme.css": b':root { color: black; }\n',
-            "dev/docs-site/translations.json": b'{"translations":[]}',
-            "dev/docs-site/src/theme/MDXComponents/A/index.jsx": b'export default function A() { return null; }\n',
-            "dev/checks/dev/docs-site/docs-site-contract.mjs": b'// Checks belong to the actual docs-site source module.\n',
-        }
-        for name, data in production.items():
-            self.write(name, data)
-        for name in ("dev/checks/support/check-layout.mjs", "dev/checks/support/repository.cjs"):
-            self.write(name, (current / name).read_bytes())
-        excluded = (
-            "dev/docs-site/build/index.html",
-            "dev/docs-site/node_modules/vendor/index.js",
-            "dev/docs-site/.docusaurus/generated.json",
-            "dev/docs-site/.cache/compiled.js",
-            "dev/docs-site/secrets/password.txt",
-            "dev/docs-site/auth.json",
-            "dev/docs-site/local.env",
-            "dev/docs-site/client.key",
-            "dev/docs-site/output.log",
-        )
-        for name in excluded:
-            self.write(name, b'fixture excluded data')
-        self.commit()  # Even force-indexed generated files and credentials remain excluded.
-        records = inventory(self.repo)
-        archive = self.root / "docs-owner-source.tar"
-        write_source_archive(self.repo, archive, records)
-        restored = self.root / "without-git"
-        unpack_source(archive, restored, hashlib.sha256(archive.read_bytes()).hexdigest())
-        self.assertFalse((restored / ".git").exists())
-        for name, data in production.items():
-            self.assertEqual((restored / name).read_bytes(), data)
-        for name in excluded:
-            self.assertNotIn(name, records)
-            self.assertFalse((restored / name).exists())
-        checker = restored / "dev/checks/support/check-layout.mjs"
-        result = subprocess.run(["node", str(checker)], cwd=self.root, text=True, capture_output=True)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("PASS test layout", result.stdout)
-        # The real gate must still reject a missing owner; no placeholder or weakened rule hides it.
-        shutil.rmtree(restored / "dev/docs-site")
-        missing = subprocess.run(["node", str(checker)], cwd=self.root, text=True, capture_output=True)
-        self.assertNotEqual(missing.returncode, 0)
-        self.assertIn("no matching repository module dev/docs-site", missing.stderr)
 
     def test_trace_cannot_add_excluded_files(self):
         self.write(".gitignore", b"ignored-fixture.cjs\n")
@@ -363,6 +317,49 @@ class SourceArchiveTest(unittest.TestCase):
         self.write("scripts/build-android.sh", legacy["build.sh"])
         with self.assertRaisesRegex(ValueError, "Build input changed after compilation: build.sh"):
             write_ci_inputs(self.repo, distribution, self.root / "rejected")
+
+    def test_retained_root_files_exist_and_are_selected(self):
+        self.assertEqual(sorted(name for name in ROOT_FILES if not (ROOT / name).is_file()), [])
+        self.assertEqual(sorted(name for name in ROOT_FILES if not selected(name)), [])
+        self.assertEqual(LEGACY_ROOT_FILES, {
+            "build.sh", "desktop.sh", "version.properties", "device/android/build.gradle.kts"})
+        self.assertEqual(sorted(name for name in LEGACY_ROOT_FILES if not selected(name)), [])
+
+    def test_retained_root_files_enter_the_frozen_archive(self):
+        retained = ROOT_FILES | LEGACY_ROOT_FILES
+        for name in retained:
+            self.write(name, b"retained fixture\n")
+        records = inventory(self.repo)
+        archive = self.root / "root-files/source.tar"
+        archive.parent.mkdir(parents=True)
+        write_source_archive(self.repo, archive, records)
+        members = self.members(archive)
+        self.assertEqual(sorted(retained - set(members)), [])
+
+    def test_current_account_sources_and_process_documents_are_frozen(self):
+        required = {}
+        for directory in ("services/account", "docs/overview", "docs/dev"):
+            for path in sorted((ROOT / directory).rglob("*")):
+                if path.is_file() and not path.is_symlink():
+                    name = path.relative_to(ROOT).as_posix()
+                    if selected(name):
+                        required[name] = f"fixture {name}\n".encode()
+        for name, data in required.items():
+            self.write(name, data)
+        records = inventory(self.repo)
+        archive = self.root / "account/source.tar"
+        archive.parent.mkdir(parents=True)
+        write_source_archive(self.repo, archive, records)
+        members = self.members(archive)
+        self.assertEqual(sorted(set(required) - set(members)), [])
+        for name in (
+            "services/account/main.go", "services/account/http.go", "services/account/go.mod",
+            "services/account/go.sum", "services/account/account_test.go",
+            "services/account/deploy/prepare-host.py", "services/account/deploy/reduction-account.service",
+            "docs/overview/architecture.md", "docs/overview/engineering-contracts.md",
+            "docs/dev/DEVELOPMENT.md", "docs/dev/release-workflow.md",
+        ):
+            self.assertIn(name, members)
 
 
 if __name__ == "__main__":

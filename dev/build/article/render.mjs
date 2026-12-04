@@ -33,7 +33,7 @@ if (htmlOnly && !htmlOut) throw Error('--html-only 需要 --html 输出路径');
 const source = args[0];
 if (!source) { console.error('usage: render.mjs <article.md|.html> [-o out.png] [--media <dir>] [--html out.html] [--template t.html] [--style s.css]'); process.exit(2); }
 const catalog = JSON.parse(fs.readFileSync(path.resolve(here,
-  '../../../plugin/standard/cards/format/resources/com/mindtravel/reduction/card/export-routes.json'), 'utf8'));
+  '../../../plugin/standard/cards/format/resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json'), 'utf8'));
 const profile = catalog.profiles.find(row => row.id === 'article');
 const format = catalog.formats.find(row => row.id === profile?.format);
 if (format?.pipeline !== 'visual' || format.view !== 'static' || format.mime !== 'image/png') {

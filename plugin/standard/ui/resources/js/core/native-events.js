@@ -30,6 +30,7 @@ export const events = {
     onCardExport: ['string'],
     onCardsChanged: ['string'],
     onAgentActivity: ['string'],
+    onTasksChanged: [],
     onOpenCard: ['string'],
     onHistoryChanged: [],
     onMemosChanged: [],

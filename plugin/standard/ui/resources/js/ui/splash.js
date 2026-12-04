@@ -32,12 +32,13 @@ export function playSplash() {
   };
   setTimeout(() => {
     try {
-      const drawing = splash.querySelector('svg');
+      const drawing = /** @type {SVGSVGElement} */ (splash.querySelector('svg'));
       const from = drawing.getBoundingClientRect();
-      const to = logo.querySelector('svg').getBoundingClientRect();
+      const to = /** @type {SVGSVGElement} */ (logo.querySelector('svg')).getBoundingClientRect();
       const scale = (to.width / LOGO_UNITS) / (from.width / SPLASH_UNITS);
       const dx = (to.left + to.width / 2) - (from.left + from.width / 2);
       const dy = (to.top + to.height / 2) - (from.top + from.height / 2);
+      /** @type {KeyframeAnimationOptions} */
       const timing = { duration: LANDING_MS, easing: 'cubic-bezier(0.5, 0, 0.2, 1)', fill: 'forwards' };
       splash.classList.add('landing');
       const landing = drawing.animate(

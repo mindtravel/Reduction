@@ -1,3 +1,27 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+*.png binary
+*.gif binary
+*.webp binary
+*.woff2 binary
+*.aar binary
+*.jar binary
+*.onnx binary
+*.wasm binary
+*.pdf binary
+*.zip binary
+*.ico binary
+*.wav binary
 plugin/standard/tasks/ui/activity/activity-entries.js text eol=lf
+plugin/standard/ui/resources/js/core/bridge-contract.js text eol=lf
+plugin/standard/ui/resources/js/core/native-events.js text eol=lf
+plugin/standard/ui/resources/js/core/host-payload.js text eol=lf
+plugin/standard/cards/ui/card-write-contract.js text eol=lf
+plugin/standard/cards/src/CardWriteContract.kt text eol=lf
 *.sh text eol=lf
+plugin/tool/workspace/resources/card-cli/reduction text eol=lf
 /gradlew text eol=lf
+plugin/harness/superagent/core/testFixtures/resources/superagent/upstream-conformance.json text eol=lf
+plugin/harness/superagent/runtime/test/resources/superagent/management-reference.json text eol=lf

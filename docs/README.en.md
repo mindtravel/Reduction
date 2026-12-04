@@ -1,112 +1,57 @@
 # Reduction developer documentation
 
-Reduction is a portable voice assistant that helps people control more AI with less effort. You describe a goal by voice; the assistant coordinates models and task executors, organizes their results, and returns decisions that need your judgment.
+Reduction is a personal assistant: the phone collects a request, a SuperAgent workspace on the desktop accepts it, dispatches workers, and returns the result to the conversation or a card. The current focus is reliable desktop delivery; plugins unrelated to that goal are not being iterated.
 
-## Plugin architecture
+## SuperAgent workspace
 
-Hardware, models, Harnesses, tools, and Skills connect through their own interfaces. The host assembles them according to device capabilities, user settings, and permissions. Start with the [plugin protocol review](plugin/README.md).
+A user states a goal from the phone or desktop. The assistant saves the original message and attachments and hands them to the selected workspace. The orchestrator decides whether to accept, attach to existing work, or ignore; a worker uses the approved model, tools, and directories for one round; the result returns to the original conversation with the original message identity, and voice may read a summary.
 
-- **Hardware** provides microphones, cameras, pen input, and other device capabilities. [Device extension API](runtime/loading/capability-packages.md)
-- **Models** provide inference for Assistant, Chief, and Staff using shared messages, tool declarations, and response formats. [Model protocol](plugin/harness/model-harness-protocol.md)
-- **Harnesses** organize model and tool calls, task handoff, execution, and recovery. [Execution and acceptance](plugin/harness/harness.md) · [Stage inputs and permissions](plugin/harness/harness-loop-contract.md)
-- **Tools** declare operations available to the model; the host validates arguments and authorization before execution. [Roles and tools](plugin/tool/agent-tools.md)
-- **Skills** are reusable instructions for particular work. [Resource assembly](plugin/harness/harness.md#阶段一资源和状态) · [Skill sources](../plugin/skill)
+- **A CARD is one delivery unit.** Export a PDF plus hyperlinked attachments; the ZIP delivery package contains only the finished product and originals, not the card source.
+- Each workspace owns its task records, settings, prompts, sessions, and receipts. Narrowing one workspace's permissions does not rewrite its history or stop another workspace.
+- Tasks, decisions, and executions keep stable identities. Retries reuse the original operation; calls after revocation are rejected while old results remain checkable.
+- See [SuperAgent workspace](plugin/harness/superagent.md) and [Delivery and handoff](plugin/harness/superagent-delivery.md).
 
-Declarations, installation, activation, and updates follow the rules of each interface. [Capability packages](runtime/loading/capability-packages.md) · [Architecture](overview/architecture.md)
+## Architecture
 
-## System architecture
+Reduction is a modular monolith. `runtime/` holds shared contracts and mechanisms, `data/` holds the personal library and storage, `logging/` holds diagnostics, `plugin/` holds composable capabilities, and `platform/` plus `app/` hold device ends and host composition.
 
-### Multi-agent architecture — Agent Company
-
-Assistant understands the user's goal and coordinates workspaces. Chief plans, schedules, and verifies delivery. Staff executes assigned work and returns results with evidence. Each handoff carries the necessary context, permissions, and acceptance criteria. [Role responsibilities](plugin/skill/agent-principles.md) · [Work orders](overview/agent-workflow.md) · [Workspaces](platform/windows/chief/workspace-chief.md)
-
-### File management — the CARD protocol
-
-CARD organizes text, tables, PDFs, images, and audiovisual originals through a shared document body and attachment references. It supports reading, editing, annotation, and public delivery. For example, attach a paper, circle a passage while asking a question, and export the resulting work. [Body and components](plugin/standard/cards/format/html-components.md) · [Attachments and export](../plugin/standard/cards/format/routes.md) · [Reading and rendering](../plugin/standard/cards/format/renderer.md)
-
-Saving, moving, and recovering cards uses stable identities and commit receipts from the personal library. [Card management](data/storage/card-management.md)
-
-### Data and synchronization
-
-The personal library stores cards, conversations, tasks, suggestions, originals, and synchronizable settings with transactions and versions. Paired devices exchange this data. Local credentials, hardware choices, and execution grants remain under the relevant device's control. [Synchronization and saving](overview/architecture.md#个人库同步与卡片保存) · [Identity, versions, and receipts](data/storage/card-management.md#身份版本和回执) · [Data model](../data/storage/src/library/PersonalTypes.kt)
-
-## Supported platforms and devices
-
-### Platforms
-
-- **Android** provides mobile voice interaction, card reading and editing, and phone system capabilities. [Development](dev/DEVELOPMENT.md) · [Updates](platform/android/update.md)
-- **Windows** provides the native desktop interface, companion pet, and workspace execution. [Build and run](plugin/harness/harness.md#从原生-windows-构建桌面版) · [Programming sessions](platform/windows/programming-sessions.md)
-- **Linux / WSL** runs the desktop backend and Linux execution environment; its page can open in a browser. [Runtime](plugin/harness/harness.md) · [Launcher](../dev/maintenance/start-wsl.sh)
-
-### External hardware and interaction
-
-- **Microphones and lavalier microphones (Android, Windows).** Select the device input, wired microphone, or USB receiver; recorded speech is then passed to the assistant. [Android microphones](platform/android/microphone-routing.md) · [Windows microphones](platform/windows/microphone.md)
-- **Headset buttons and gestures (Android).** Start and stop recording through the play/pause button or assistant gesture, including interruption during spoken replies. [Headset interaction](dev/DEVELOPMENT.md#功能) · [Voice interaction](dev/DEVELOPMENT.md#交互)
-- **Cameras and gaze input (Windows).** Select a camera, preview it, and calibrate before tracking gaze. [Camera and gaze API](runtime/loading/capability-packages.md)
-- **Pen tablets and spoken annotation (Windows).** Mark screen content and ask a question; confirm the annotated image and audio before submission. Tablet buttons can start capture, and M6 supports optional pen-down activation. [Pen annotation](platform/windows/pen-annotation.md)
-- **Keyboard shortcuts (Windows).** Start a conversation or dictation, open the panel, and stop speech. [Desktop shortcuts](dev/DEVELOPMENT.md#电脑端)
-
-### Device connections
-
-Pair phones and computers to synchronize personal data and collaborate within granted scopes. The connection documents explain accounts, host identity, connection codes, permissions, and revocation. [Account and computer](services/account/account-computer.md) · [Phone pairing](overview/device-pairing.md)
-
-## Development guides
-
-Start with build and runtime instructions, then follow the relevant module's design, source, and regression checks. [Development](dev/DEVELOPMENT.md) · [Historical handoff · 2026-11-18](dev/maintenance/HANDOFF.md)
-
-### Workflow review
-
-State diagrams describe success, failure, and retry before linking to implementation and observed evidence. [All workflows](overview/README.md) · [CARD diagrams](overview/card-lifecycle.md) · [CARD review evidence](dev/verification/card-state-review.md)
-
-### Reading on the web
-
-With Node.js 20 or later, run these commands from the repository root. Open the printed address, choose a document in the sidebar, and use the page outline for sections.
-
-```sh
-npm --prefix dev/docs-site ci
-npm --prefix dev/docs-site run start
+```mermaid
+flowchart TB
+  Phone["Phone collects a request"] ==> Assistant["Assistant saves the original message"]
+  Assistant ==> Workspace["SuperAgent workspace<br/>orchestrator / worker"]
+  Workspace ==> Tools["Models, tools, skills, directory permissions"]
+  Workspace ==> Result["Result returns to chat or a card"]
+  Result ==> Phone
 ```
 
-Edit the repository Markdown and Mermaid sources, not generated files. Rebuild with `npm --prefix dev/docs-site run build`. The language menu preserves the document identity. Translation notices distinguish reviewed, outdated, and missing English text.
+- **Plugins** are grouped as harness, model, tool, device, skill, skin, and standard. They depend on contracts, not on other plugins or a specific end. [Plugin architecture](overview/plugin-architecture.md)
+- **Runtime** provides model sessions, tool declarations, configuration, loading, and lifecycle. [Loading](runtime/loading.en.md) · [Lifecycle](runtime/lifecycle.md)
+- **Standard components** provide chat, cards, settings, tasks, and voice. [Chat](plugin/standard/chat.md) · [Cards](plugin/standard/cards.en.md) · [Settings](plugin/standard/settings.md) · [Tasks](plugin/standard/tasks.md)
+- **Data** stores cards, conversations, todos, suggestions, originals, and syncable settings, and is the single source for transactions, versions, and sync. [Storage and sync](data/storage.md)
+- **Services** connect accounts, computers, and phone pairing. [Account and connection](services/account.md)
 
-### Checking documentation
+## CARD and file delivery
 
-Install browser test dependencies and run the site tests. The runner uses an installed Chrome or Edge; `npm ci` installs the driver, not the browser. For another executable location, set `CHROME_PATH` or `REDUCTION_TEST_BROWSER` (for example, `CHROME_PATH=/usr/bin/chromium npm --prefix dev/docs-site test` on Linux). They check links and section anchors, both languages, and CARD diagram rendering on desktop and mobile. Wide mobile diagrams must scroll inside their own container.
+CARD organizes text, tables, PDFs, images, and media through one body plus attachment references. The body is the only source; attachments are stored by ID and digest. Reading, editing, annotation, public export, and ZIP delivery all use the same snapshot.
 
-```sh
-npm --prefix dev/checks ci
-npm --prefix dev/docs-site test
-```
+Delivering a CARD gives the user a PDF and hyperlinked original attachments. The ZIP delivery package contains the product and mounted originals, not the card source. Rename, move, and restore keep a stable card identity, so old links still open the same card. [Card protocol](plugin/standard/cards.en.md)
 
-Run `node dev/checks/integration/chat-and-harness.mjs` from the root to compare implementation behavior with state diagrams. It requires a desktop distribution. [State-machine tests](../dev/checks/support/model/README.md)
+## Platforms
 
-Large cards, exports, task I/O, and local audio have repeatable timing baselines. [Performance baseline](dev/verification/performance-baseline.md)
+- **Android** provides handheld voice, card reading and editing, device connection, and updates.
+- **Windows** provides the native desktop UI, pet, pen input, microphone, workspaces, and local programming sessions.
+- **Linux / WSL** runs the desktop backend and execution environment; the page opens in a browser.
 
-### Find documentation by source directory
+## Development
 
-| Source area | Starting points |
+Start with [Development](dev/DEVELOPMENT.en.md) to build and run; use [Testing](dev/testing.en.md) when adding regressions; follow [Documentation](dev/documentation.en.md) for links and translations; release through the [release workflow](dev/release-workflow.md).
+
+| What you are changing | Start here |
 | --- | --- |
-| `plugin/skill` | [Role responsibilities](plugin/skill/agent-principles.md) · [Capability packages](runtime/loading/capability-packages.md) · [Historical prompt samples · 2026-11-21](plugin/prompt/versions/README.md) |
-| `plugin/tool`, `plugin/harness` | [Roles and tools](plugin/tool/agent-tools.md) · [Model protocol](plugin/harness/model-harness-protocol.md) · [Execution](plugin/harness/harness.md) · [Stage contracts](plugin/harness/harness-loop-contract.md) · [Known cases](plugin/harness/harness-loop-cases.md) |
-| `plugin/standard/cards/format` | [CARD body and components](plugin/standard/cards/format/html-components.md) · [Rendering tests](../plugin/standard/cards/format/renderer.md) |
-| `data` | [Saving, moving, and recovering cards](data/storage/card-management.md) |
-| `runtime/api`, `runtime/assembly`, `runtime/lifecycle` | [Model, session and module boundaries](plugin/model/model-harness-boundary.en.md) · [Assistant tool rounds](plugin/harness/harness-loop-contract.md#assistant-工具轮次状态机) · [ChatSession](../runtime/assembly/src/chat/ChatSession.kt) · [Conversation tests](../dev/checks/integration/application/test/kotlin/feature/chat/ui/ConversationHistoryTest.kt) · [Request capture](../dev/checks/integration/application/assistant-card-round.mjs) · [When to ask users](overview/user-questions.md) |
-| `plugin/standard/ui` | [Composer state](plugin/standard/chat/chat-composer.md) |
-| `platform/windows` | [Workspace Chief](platform/windows/chief/workspace-chief.md) · [Card organization](platform/windows/chief/card-organizer-staff.md) · [Programming sessions](platform/windows/programming-sessions.md) |
-| `services/account` | [Account and computer](services/account/account-computer.md) · [Pairing](overview/device-pairing.md) |
+| Overall responsibilities, dependencies, and module boundaries | [Architecture](overview/architecture.md) |
+| Behavior that easily regresses | [Engineering contracts](overview/engineering-contracts.md) |
+| Workspace, dispatch, and delivery | [SuperAgent workspace](plugin/harness/superagent.md) · [Delivery and handoff](plugin/harness/superagent-delivery.md) |
+| Models, tools, skills, or skins | [Models](plugin/model.en.md) · [Tools](plugin/tool.md) · [Skills](plugin/skill.en.md) · [Skins](plugin/skin.en.md) |
+| Desktop, phone, or data layer | [Desktop host](app/desktop.md) · [Android](platform/android.md) · [Windows](platform/windows.md) · [Storage](data/storage.md) |
 
-### Development and maintenance
-
-- Before changing a workflow, read [engineering behavior contracts](overview/engineering-contracts.md) and [task handoffs](overview/agent-workflow.md).
-- For tests, first locate the owning module with the [test layout convention](dev/checks/test-layout.md), then use [UI interaction contracts](dev/checks/ui-interaction-contracts.md), [operation evidence](dev/checks/operation-coverage.md), and [state-machine testing](../dev/checks/support/model/README.md).
-- For previous failures, see [attribution](dev/maintenance/failure-attribution.md), [failure ledger](dev/maintenance/failure-ledger.md), [runtime redesign](dev/maintenance/runtime-contract-redesign.md), and [verification evidence](dev/verification/refactor-evidence.md). [Missing card links](dev/verification/card-delivery-links.md) is a concrete example.
-- Public pages have their own [site](site/index.html), [discoverability guide](dev/maintenance/DISCOVERABILITY.md), and [licenses](overview/THIRD_PARTY.md).
-
-### Prompt samples and interface references
-
-| Material | Entry |
-| --- | --- |
-| Compare historical prompt samples from 2026-11-21 | [Prompt comparison](plugin/prompt/versions/prompt-diff.md) |
-| Check block-by-block source copying | [Source-copy evidence](plugin/prompt/versions/source-copy-evidence.md) |
-| Repeat reading and export checks | [Run the checks](plugin/prompt/versions/verify/README.md) |
-| Review phone, desktop, and website styling | [Visual style](site/skills/reduction-visual-style/SKILL.md) |
+Chinese is the source of truth. The English entry keeps only synchronized content; the documentation check reports pages that are not translated.

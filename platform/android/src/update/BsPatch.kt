@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.hardware.update
+package com.mindtravel.reduction.platform.android.update
 
-import com.mindtravel.reduction.core.ApiException
+import com.mindtravel.reduction.runtime.api.ApiException
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import org.apache.commons.compress.utils.BoundedSeekableByteChannelInputStream
 import java.io.BufferedInputStream

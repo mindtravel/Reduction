@@ -1,4 +1,4 @@
-package com.mindtravel.reduction;
+package com.mindtravel.reduction.platform.android;
 
 import android.app.Activity;
 import android.graphics.Canvas;

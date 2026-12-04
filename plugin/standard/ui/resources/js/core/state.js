@@ -3,6 +3,42 @@ import { DEFAULT_SETTINGS } from './settings-defaults.js';
 export const LONG_PRESS_MS = 360;
 export { LEDGER_CARD } from '../features/cards/card-presentation.js';
 
+/**
+ * @typedef {Object} ChatMessage
+ * @property {string} [role]
+ * @property {string} [content]
+ * @property {boolean} [retryTaskAnswer]
+ * @property {any} [id]
+ */
+
+/**
+ * @typedef {Object} AppState
+ * @property {any} settings
+ * @property {ChatMessage[]} messages
+ * @property {boolean} loadingAttachments
+ * @property {string} page
+ * @property {Array<{locked?: boolean}>} cards
+ * @property {string} cardName
+ * @property {boolean} busy
+ * @property {boolean} recording
+ * @property {boolean} speaking
+ * @property {boolean} micGranted
+ * @property {string} voice
+ * @property {any} recId
+ * @property {any} chatId
+ * @property {number} recStartedAt
+ * @property {any} recTimer
+ * @property {any} assistantMsg
+ * @property {any} assistantBubble
+ * @property {any} assistantTrace
+ * @property {boolean} textMode
+ * @property {any} longPressTimer
+ * @property {boolean} longPressTriggered
+ * @property {boolean} micPressed
+ * @property {any[]} [pictures]
+ */
+
+/** @type {AppState} */
 export const state = {
   settings: { ...DEFAULT_SETTINGS },
   messages: [],

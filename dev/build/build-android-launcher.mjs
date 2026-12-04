@@ -6,8 +6,8 @@ import {skinAssets} from './build-skins.mjs';
 const skinDirectory = fileURLToPath(new URL('../../plugin/skin/', import.meta.url));
 const logo = readFileSync(new URL('../../platform/android/resources/android/drawable/ic_launcher_foreground.xml', import.meta.url), 'utf8');
 const android = 'http://schemas.android.com/apk/res/android';
-const componentPrefix = 'com.mindtravel.reduction.ui.launcher.Skin_';
-const mainActivity = 'com.mindtravel.reduction.ui.activity.MainActivity';
+const componentPrefix = 'com.mindtravel.reduction.platform.android.ui.launcher.Skin_';
+const mainActivity = 'com.mindtravel.reduction.platform.android.ui.activity.MainActivity';
 const [resources, manifest, channel] = process.argv.slice(2);
 if (!resources || !manifest || !channel) {
   throw new Error('Usage: node dev/build/build-android-launcher.mjs <resource directory> <manifest file> <internal|release>');

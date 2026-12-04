@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.ui.overlay
+package com.mindtravel.reduction.platform.android.ui.overlay
 
 internal enum class PetAction(val label: String) {
     RECORD("语音"), CAPTURE("截屏"), STOP("停止"), CANCEL("取消录音")

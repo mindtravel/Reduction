@@ -1,7 +1,14 @@
-package com.mindtravel.reduction.feature.chat.data
+package com.mindtravel.reduction.checks.application.feature.chat.data
 
-import com.mindtravel.reduction.personal.*
-import com.mindtravel.reduction.core.journal.JdbcLedger
+import com.mindtravel.reduction.runtime.api.materials.Card
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
+import com.mindtravel.reduction.runtime.api.materials.AttachmentId
+
+import com.mindtravel.reduction.plugin.standard.cards.CardPatch
+
+import com.mindtravel.reduction.data.storage.library.Record
+import com.mindtravel.reduction.data.sync.SealedPersonalExchange
+import com.mindtravel.reduction.data.storage.JdbcLedger
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
@@ -144,7 +151,7 @@ class CardLibraryCutoverTest {
         assertEquals("image/png", cards.heldMediaType("file/$key"))
         assertArrayEquals(bytes, requireNotNull(cards.heldFile("file/$key")).readBytes())
         assertNull(cards.attachment(key))
-        val isPublic = com.mindtravel.reduction.feature.article.PublicCardPrivacy.mediaReferenceFilter(document)
+        val isPublic = com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy.mediaReferenceFilter(document)
         assertTrue(isPublic(key))
         assertFalse(isPublic("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
         assertFalse(isPublic("maaaaaaaaaaaa.png"))

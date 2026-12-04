@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.diagnostics
+package com.mindtravel.reduction.logging.diagnostics
 
 /**
  * Incremental redaction with bounded lookahead. Credential values are consumed in a state (without

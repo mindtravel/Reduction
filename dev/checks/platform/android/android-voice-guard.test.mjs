@@ -7,8 +7,8 @@ import {activeVoiceServices, after, audioRunning, before} from './android-voice-
 
 const target = {adb:'fake-adb', port:25037, serial:'fixture-android', package:'com.mindtravel.deepseekassistant.debug'};
 const classes = {
-  wake:'com.mindtravel.reduction.feature.voice.wake.WakeWordService',
-  pet:'com.mindtravel.reduction.ui.overlay.PetMicrophoneService'
+  wake:'com.mindtravel.reduction.platform.android.voice.wake.WakeWordService',
+  pet:'com.mindtravel.reduction.platform.android.ui.overlay.PetMicrophoneService'
 };
 const serviceDump = 'ACTIVITY MANAGER SERVICES (dumpsys activity services)\n';
 

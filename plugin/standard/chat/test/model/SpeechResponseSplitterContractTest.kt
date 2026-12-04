@@ -1,4 +1,6 @@
-package com.mindtravel.reduction.feature.chat.model
+package com.mindtravel.reduction.plugin.standard.chat.model
+
+import com.mindtravel.reduction.plugin.standard.chat.reply.SpeechResponseSplitter
 
 import org.junit.Assert.*
 import org.junit.Test

@@ -1,6 +1,6 @@
 # 任务管理验收（CM / MG / CN）
 
-本目录把 `docs/plugin/harness/agent-company/management.md` 的 MG、CN 状态机接到真实观察上。
+本目录把 `docs/archive/plugin/harness/agent-company/management.md` 的 MG、CN 状态机接到真实观察上。
 图只提供边和编号；通过检查所需的 `{event, state}` 必须来自 SQLite 行、进程退出、UI 读回或 owner
 回执。图自身生成的序列、只有 producer 标记的记录和缺失边都会被拒绝。
 
@@ -23,18 +23,13 @@ node dev/checks/plugin/harness/agent-company/management.mjs --evidence <evidence
 
 ## JUnit 观察生产者
 
-新增测试位于 `plugin/harness/agent-company/jvm/test/management/`，使用真实临时 SQLite；
+新增测试位于 `archive/dev/checks/integration/desktop-windows/test/legacy/management/`（旧执行器已归档，不再编译），使用真实临时 SQLite；
 `ManagementEvidenceExportTest` 把 CN 观察写到
 `-Dreduction.managementEvidence=<目录>/evidence.json`（未指定时写到系统临时目录并保留库文件）。
 它们尚未接入 Gradle 运行（主线程负责 Gradle）：
 
 ```sh
-./gradlew :plugin:harness:agent-company:jvm:test \
-  --tests '*ManagementQuestionBatchTest' \
-  --tests '*ManagementCancellationFactsTest' \
-  --tests '*ManagementCrashRecoveryTest' \
-  --tests '*ManagementEvidenceExportTest' \
-  --tests '*ChiefCancellationNotificationTest'
+# 归档测试不再随构建运行；如需重新核对，先把对应文件移回测试源码目录。
 ```
 
 `ManagementServiceContractTest` 在管理服务集成前会红：它要求 `TaskManager`、`ManagementJournal`、

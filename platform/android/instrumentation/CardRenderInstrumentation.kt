@@ -1,4 +1,4 @@
-package com.mindtravel.reduction
+package com.mindtravel.reduction.platform.android
 
 import android.app.Instrumentation
 import android.app.Activity
@@ -10,13 +10,13 @@ import android.content.ContentResolver
 import android.content.ContentUris
 import android.os.Build
 import android.provider.MediaStore
-import com.mindtravel.reduction.core.card.CardExportSource
-import com.mindtravel.reduction.hardware.web.CardExport
+import com.mindtravel.reduction.plugin.standard.cards.privacy.CardExportSource
+import com.mindtravel.reduction.platform.android.web.CardExport
 import java.util.UUID
 import java.util.zip.ZipInputStream
-import com.mindtravel.reduction.card.CardExportRoutes
-import com.mindtravel.reduction.feature.chat.data.CardRepository
-import com.mindtravel.reduction.hardware.web.CardPageRenderer
+import com.mindtravel.reduction.plugin.standard.cards.format.CardExportRoutes
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.platform.android.web.CardPageRenderer
 import java.nio.file.Files
 import java.util.Base64
 import kotlin.math.abs
@@ -24,7 +24,8 @@ import kotlin.math.abs
 class CardRenderInstrumentation : Instrumentation() {
     private var deviceTest = false
     private var audioTest = false
-    private var ledgerTest = false
+    private var typedSqliteTest = false
+    private var typedSqliteReceipt = ""
     private var settingsMigrationTest = false
     private var settingsMigrationReceipt = ""
     private var relayTest = false
@@ -43,7 +44,7 @@ class CardRenderInstrumentation : Instrumentation() {
         super.onCreate(arguments)
         deviceTest = arguments?.getString("case") == "capability-devices"
         audioTest = arguments?.getString("case") == "warm-audio"
-        ledgerTest = arguments?.getString("case") == "ledger-store"
+        typedSqliteTest = arguments?.getString("case") == "typed-sqlite"
         settingsMigrationTest = arguments?.getString("case") == "settings-migration"
         relayTest = arguments?.getString("case") == "paired-directory"
         dockTest = arguments?.getString("case") == "pet-dock"
@@ -55,6 +56,10 @@ class CardRenderInstrumentation : Instrumentation() {
     }
     override fun onStart() {
         val test = runCatching {
+            if (typedSqliteTest) {
+                typedSqliteReceipt = verifyTypedSqlite(targetContext)
+                return@runCatching
+            }
             jointSyncArgs?.let {
                 jointSyncReceipt = checkJointDesktopSync(targetContext, it).toString()
                 return@runCatching
@@ -72,20 +77,16 @@ class CardRenderInstrumentation : Instrumentation() {
                 return@runCatching
             }
             if (relayTest) {
-                val loaded = java.util.concurrent.FutureTask { com.mindtravel.reduction.app.AppCore.get(targetContext) }
+                val loaded = java.util.concurrent.FutureTask { com.mindtravel.reduction.platform.android.app.AppCore.get(targetContext) }
                 runOnMainSync(loaded)
                 val core = loaded.get()
                 val cfg = core.settingsRepository.load()
-                val profile = com.mindtravel.reduction.hardware.pc.PcProfile(cfg.pcHost,cfg.pcPort,cfg.pcUser)
+                val profile = com.mindtravel.reduction.runtime.api.pc.PcProfile(cfg.pcHost,cfg.pcPort,cfg.pcUser)
                 relayReceipt = core.phoneSync.verifyRelay(profile).toJson().toString()
                 return@runCatching
             }
             if (dockTest) {
                 dockReceipt = verifyPetDock(this)
-                return@runCatching
-            }
-            if (ledgerTest) {
-                verifyAndroidLedger(targetContext)
                 return@runCatching
             }
             if (settingsMigrationTest) {
@@ -103,8 +104,8 @@ class CardRenderInstrumentation : Instrumentation() {
             }
             val root = Files.createTempDirectory(targetContext.cacheDir.toPath(), "card-render").toFile()
             try {
-                val library = com.mindtravel.reduction.personal.PersonalStore(
-                    com.mindtravel.reduction.app.AndroidLedger(java.io.File(root, "personal.sqlite3")))
+                val library = com.mindtravel.reduction.data.storage.library.PersonalStore(
+                    com.mindtravel.reduction.platform.android.app.AndroidLedger(java.io.File(root, "personal.sqlite3")))
                 val cards = CardRepository(library, java.io.File(root, "cards"))
                 val renderer = CardPageRenderer(targetContext, cards::heldFile)
                 verifySingleAttachment(cards, renderer)
@@ -120,7 +121,7 @@ class CardRenderInstrumentation : Instrumentation() {
                 }) { "SVG missing; sampled colors " + (0 until bitmap.height step 10).flatMap { y -> (0 until bitmap.width step 10).map { x -> bitmap.getPixel(x,y) } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(8) }
                 val (last, count) = renderer.render("Test", source, pages)
                 check(pages == count && first.base64 != last.base64)
-                val articles = com.mindtravel.reduction.feature.article.ArticleBuilder(
+                val articles = com.mindtravel.reduction.plugin.standard.cards.export.ArticleBuilder(
                     { path -> targetContext.assets.open(path).bufferedReader().use { it.readText() } },
                     { path -> targetContext.assets.open(path).use { it.readBytes() } }, cards::read)
                 val exports = CardExport(targetContext, cards, articles::publicSource)
@@ -140,13 +141,14 @@ class CardRenderInstrumentation : Instrumentation() {
                     check(file.isFile && file.length() > 0)
                     when (format) {
                         "zip" -> java.util.zip.ZipFile(file).use { archive ->
-                            val body = archive.getInputStream(archive.getEntry("card.html")).bufferedReader().use { it.readText() }
-                            check("hidden-sample" !in body && media in body && "cpp_answer = 42" in body && "Edited" in body)
+                            check(archive.getEntry("card.html") == null)
+                            val pdf = archive.getInputStream(archive.getEntry("card.pdf")).use { it.readBytes() }
+                            check(pdf.size > 4 && pdf.copyOfRange(0, 5).decodeToString() == "%PDF-")
                             val manifest = org.json.JSONArray(archive.getInputStream(archive.getEntry("manifest.json")).bufferedReader().use { it.readText() })
                             val entry = manifest.getJSONObject(0)
                             check(manifest.length() == 1 && entry.getString("id") == media && entry.getString("name") == "sample.png")
                             check(entry.getString("type") == "image/png" && entry.getLong("size") == png.size.toLong())
-                            check(entry.getString("sha256") == com.mindtravel.reduction.personal.BlobHash.of(png).value)
+                            check(entry.getString("sha256") == com.mindtravel.reduction.runtime.api.materials.BlobHash.of(png).value)
                             val path = entry.getString("path")
                             check(path == "attachments/$media/sample.png")
                             check(archive.getInputStream(archive.getEntry(path)).use { it.readBytes() }.contentEquals(png))
@@ -180,13 +182,13 @@ class CardRenderInstrumentation : Instrumentation() {
         }
         finish(if (test.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED,
             Bundle().apply { putString("result", test.exceptionOrNull()?.stackTraceToString() ?: when {
+                typedSqliteTest -> typedSqliteReceipt
                 jointSyncArgs != null -> jointSyncReceipt
                 skinPhase != null -> skinReceipt
                 webViewTest -> webViewReceipt
                 exportCommitTest -> exportCommitReceipt
                 relayTest -> relayReceipt
                 dockTest -> "Pet docking verified · $dockReceipt"
-                ledgerTest -> "Android SQLite migration, large evidence, replay and approval verified"
                 settingsMigrationTest -> settingsMigrationReceipt
                 deviceTest -> "Android microphone/reminder registration, switching, persistence and projected system clipboard verified"
                 audioTest -> "one recorder, wake to turn verified"
@@ -226,8 +228,9 @@ class CardRenderInstrumentation : Instrumentation() {
                     check(pending == 1) { "CARD 13.2 expected a pending download before the last check" }
                     val uri = ContentUris.withAppendedId(collection, row)
                     ZipInputStream(requireNotNull(resolver.openInputStream(uri))).use { archive ->
-                        check(archive.nextEntry?.name == "card.html")
-                        check("Publish check" in archive.readBytes().decodeToString())
+                        check(archive.nextEntry?.name == "card.pdf")
+                        val pdf = archive.readBytes()
+                        check(pdf.size > 4 && pdf.copyOfRange(0, 5).decodeToString() == "%PDF-")
                     }
                     cards.cardTransaction {
                         val policy = sharingPolicy()
@@ -251,12 +254,12 @@ class CardRenderInstrumentation : Instrumentation() {
         val bytes = imageBytes(color)
         val id = cards.stageAttachment("独卡.png", "image/png", bytes)
         val attachment = org.json.JSONObject().put("id", id).put("type", "image/png").put("name", "独卡.png")
-        val prepared = com.mindtravel.reduction.card.CardComponentBridge.prepare(
+        val prepared = com.mindtravel.reduction.plugin.standard.cards.format.CardComponentBridge.prepare(
             org.json.JSONObject().put("attachment", attachment).toString())
         val document = "<!doctype html><html><body>" + org.json.JSONObject(prepared).getString("html") + "</body></html>"
         val card = cards.create("单附件独卡", document)
         check(cards.listAttachments(card.value).single().id.value == id)
-        check(cards.openOriginal(com.mindtravel.reduction.personal.AttachmentId(id)).use { it.readBytes() }.contentEquals(bytes))
+        check(cards.openOriginal(com.mindtravel.reduction.runtime.api.materials.AttachmentId(id)).use { it.readBytes() }.contentEquals(bytes))
         val (image, pages) = renderer.render("单附件独卡", requireNotNull(cards.document(card.value)), 1)
         check(pages == 1)
         val rendered = Base64.getDecoder().decode(image.base64)

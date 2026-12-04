@@ -137,21 +137,16 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
       assert.equal(await accessibleName('#closeSettings'),labels.close);
       assert((await accessibleName('#languageSelect')).includes(labels.language));
       for(const selector of ['#assistantProfile','#chiefProfile','#staffPlugin']) {
-        const values=await page.$$eval(selector+' optgroup[label="GPT"] option',os=>os.map(o=>[o.value,o.textContent]));
-        assert.deepEqual(values,[
-          ['chatgpt','GPT · API'], ['codex-sol','GPT-6.2-Sol'], ['codex-astra','GPT-6.2-Astra'],
-          ['codex-6-1-terra','GPT-6.1 Terra'], ['codex-6-1-sol','GPT-6.1 Sol'],
-          ['codex-6-astra','GPT-6 Astra'], ['codex-6-sol','GPT-6 Sol'], ['codex-6-luna','GPT-6 Luna'],
-          ['codex-5-6-sol','GPT-5.6 Sol'], ['codex-5-6-terra','GPT-5.6 Terra'], ['codex-5-6-luna','GPT-5.6 Luna'],
-          ['dot-astra','GPT-Dot · GPT-6.2-Astra'], ['dot-sol','GPT-Dot · GPT-6.2-Sol'],
-          ['dot-6-astra','GPT-Dot · GPT-6-Astra (legacy)']
-        ]);
+        const values=await page.$$eval(selector+' option',os=>os.map(o=>[o.value,o.textContent]));
+        assert.deepEqual(values,[['deepseek','DeepSeek · API']]);
       }
     }
     async function openSkinPlugin() {
       await page.click('#settings-page-tab-1');
-      await page.waitForSelector('#settings-page-1 #skinSelect',{visible:true});
+      await page.click('input[name="pluginGroup"][value="tools"]');
       await page.waitForSelector('[data-import-paper]',{visible:true});
+      await page.click('input[name="pluginGroup"][value="interaction"]');
+      await page.waitForSelector('#settings-page-1 #skinSelect',{visible:true});
     }
     async function selectSkin(skin) {
       await openSkinPlugin();
@@ -172,7 +167,7 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
         const channels=rgb(color);
         assert(Math.max(...channels)-Math.min(...channels)<=3,device+' tinted settings '+color);
       }
-      const light=skin==='minimal', surface=rgb(palette.surface)[0], ink=rgb(palette.ink)[0];
+      const light=skin==='white_minimal', surface=rgb(palette.surface)[0], ink=rgb(palette.ink)[0];
       assert(light?surface>=240 && ink<=50:surface<=45 && ink>=210,JSON.stringify(palette));
     }
     async function checkCircles(skin) {
@@ -197,7 +192,7 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
           assert.equal(state.fill,'rgba(0, 0, 0, 0)');
           assert(state.label>=44,id+' label');
           const channels=state.border.match(/\d+/g).slice(0,3).map(Number);
-          assert(Math.max(...channels)-Math.min(...channels)<=3 && (skin==='minimal'?channels[0]<100:channels[0]>180),id+' outline');
+          assert(Math.max(...channels)-Math.min(...channels)<=3 && (skin==='white_minimal'?channels[0]<100:channels[0]>180),id+' outline');
           if(state.checked){
             assert.equal(state.content,'""');
             assert.equal(state.diameter,state.dotHeight);
@@ -238,12 +233,12 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
       await page.click('#settings-page-tab-0');
       assert.equal(await page.$eval(advanced,d=>d.open),false);
       assert.deepEqual(await page.$$eval('[data-model-role]',ds=>ds.map(d=>[d.dataset.modelRole,d.open])),
-        [['assistant',true],['chief',false],['staff',false]]);
+        [['assistant',true],['orchestrator',false],['worker',false]]);
       await page.select('#languageSelect','en');
       await checkLanguage('en');
-      await checkPalette('minimal');
+      await checkPalette('white_minimal');
       await capture('en-white');
-      await page.select('#assistantProfile','chatgpt');
+      await page.select('#assistantProfile','deepseek');
       await type('#assistantBase','https://fixture.example/v1');
       await type('#assistantModel','');
       await waitText(status,copy.en.pending);
@@ -251,7 +246,7 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
       await page.select('#languageSelect','zh');
       await checkLanguage('zh');
       await waitText(status,copy.zh.pending);
-      await checkPalette('classic');
+      await checkPalette('black_minimal');
       await capture('zh-black');
       await type('#assistantModel','待配置');
       await page.select('#languageSelect','en');
@@ -261,10 +256,10 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
       assert.equal(await get('#assistantName'),'保存');
       await page.click(advanced+' > summary');
       await page.waitForSelector('#promptText',{visible:true});
-      await checkCircles('classic');
-      await selectSkin('minimal');
-      await checkCircles('minimal');
-      await selectSkin('classic');
+      await checkCircles('black_minimal');
+      await selectSkin('white_minimal');
+      await checkCircles('white_minimal');
+      await selectSkin('black_minimal');
       await type('#promptText','设置 / Save');
       const speak=await page.$eval('#autoSpeakInput',e=>e.checked);
       await page.click('#autoSpeakInput');
@@ -287,7 +282,7 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
       const saved=await loadSettings();
       assert.equal(saved.assistantName,'保存');
       assert.equal(saved.autoSpeak,!speak);
-      assert.equal(saved.roleModels.assistant.chatgpt.model,'待配置');
+      assert.equal(saved.roleModels.assistant.deepseek.model,'待配置');
       assert.equal(saved.promptLibrary.versions.find(v=>v.id===saved.promptLibrary.assistantId)?.text,'设置 / Save');
       await open();
       await checkLanguage('en');
@@ -296,7 +291,7 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
       await open();
       await checkLanguage('en');
       await openSkinPlugin();
-      assert.equal(await get('#skinSelect'),'classic');
+      assert.equal(await get('#skinSelect'),'black_minimal');
       await page.click('#settings-page-tab-0');
       assert.equal(await text(status),'待配置');
       await page.click(advanced+' > summary');

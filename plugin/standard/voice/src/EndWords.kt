@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.feature.voice
+package com.mindtravel.reduction.plugin.standard.voice
 
 /**
  * The words that close a turn when said last: "完毕" and "over". They are not part of

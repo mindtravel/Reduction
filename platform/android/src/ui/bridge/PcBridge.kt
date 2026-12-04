@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.ui.bridge
+package com.mindtravel.reduction.platform.android.ui.bridge
 
-import com.mindtravel.reduction.core.journal.PersonalLog
-import com.mindtravel.reduction.feature.pc.ui.PcController
+import com.mindtravel.reduction.logging.audit.PersonalLog
+import com.mindtravel.reduction.platform.android.pc.ui.PcController
 
 class PcBridge(
     private val pc: PcController,
@@ -28,7 +28,7 @@ class PcBridge(
     }
 
     fun confirmHostKey(id: String, host: String, port: Int, user: String, expected: String) =
-        pc.confirmHostKey(id, com.mindtravel.reduction.hardware.pc.PcProfile(host, port, user), expected)
+        pc.confirmHostKey(id, com.mindtravel.reduction.runtime.api.pc.PcProfile(host, port, user), expected)
 
     fun publicKey(): String = pc.publicKey()
 

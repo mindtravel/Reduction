@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.core.account
+package com.mindtravel.reduction.plugin.standard.settings.account
 
-import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.runtime.api.CancelSignal
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.net.URI
@@ -9,6 +9,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
+
+private const val ACCOUNT_HOST = "ai.7-sunday.com"
 
 /** The service credential and device proof never form part of a presentation or browser URL. */
 class AccountDeviceClient(
@@ -85,7 +87,7 @@ class AccountDeviceClient(
         val userCode = data.getString("user_code")
         require(userCode.matches(Regex("[A-Za-z0-9-]{4,40}")))
         val url = URI(data.getString("verification_uri_complete"))
-        require(url.scheme == "https" && url.rawAuthority == "ai.7-sunday.com" &&
+        require(url.scheme == "https" && url.rawAuthority == ACCOUNT_HOST &&
             url.rawPath == "/Reduction/account/device" && url.rawQuery == null && url.fragment == userCode)
         val interval = data.getLong("interval").also { require(it in 1..60) } * 1_000
         val current = now()
@@ -232,7 +234,7 @@ class AccountResponse(val status: Int, private val body: String = "", val retryA
 }
 
 private fun accountRequest(route: String, payload: JSONObject?, token: String?, signal: CancelSignal? = null): AccountResponse {
-    return accountRequestAt("https://ai.7-sunday.com/Reduction/account/api/$route", route, payload, token, signal)
+    return accountRequestAt("https://$ACCOUNT_HOST/Reduction/account/api/$route", route, payload, token, signal)
 }
 
 private val accountHttp = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS)

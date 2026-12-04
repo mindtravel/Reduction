@@ -1,15 +1,17 @@
-import com.mindtravel.reduction.card.CardComponentBridge;
-import com.mindtravel.reduction.card.CardExportRoutes;
-import com.mindtravel.reduction.core.settings.AppSettings;
-import com.mindtravel.reduction.desktop.CardBlocksTool;
-import com.mindtravel.reduction.desktop.CardFiles;
-import com.mindtravel.reduction.desktop.DesktopCardLibrary;
+import com.mindtravel.reduction.plugin.standard.cards.format.CardComponentBridge;
+import com.mindtravel.reduction.plugin.standard.cards.format.CardExportRoutes;
+import com.mindtravel.reduction.runtime.config.AppSettings;
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardBlocksTool;
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles;
+import com.mindtravel.reduction.app.desktophost.host.DesktopCardLibrary;
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.interactive.action.PDActionRemoteGoTo;
+import org.apache.pdfbox.pdmodel.interactive.action.PDActionURI;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
 import org.apache.pdfbox.rendering.PDFRenderer;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.json.JSONArray;
 import org.json.JSONObject;
-import org.jsoup.Jsoup;
 
 import javax.imageio.ImageIO;
 import java.awt.Color;
@@ -28,6 +30,7 @@ import java.util.Base64;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.ZipFile;
 
 /** Compile against the shipped lib directory. Run with the bundle JRE in an empty working directory. */
@@ -78,14 +81,32 @@ public class CardPackageCheck {
         }
     }
 
+    private static void checkMagic(byte[] bytes, String signature) {
+        byte[] expected = HexFormat.of().parseHex(signature);
+        require(Arrays.equals(expected, Arrays.copyOf(bytes, expected.length)), "Wrong container signature");
+    }
+
     private static void checkMixedArchive(Path path, String format, Map<String, byte[]> originals) throws Exception {
         checkMagic(path, "504b0304");
         try (var zip = new ZipFile(path.toFile())) {
             var markdown = format.equals("markdown");
-            var body = readText(zip, markdown ? "card.md" : "card.html");
-            checkPublic(body);
-            require(body.contains("sample.cpp") && body.contains("cpp_answer = 42") &&
-                    body.contains("Edited") && body.contains("Audio sample"), "Archive lost source, chart or audio label");
+            String body;
+            var links = new HashSet<String>();
+            if (markdown) {
+                body = readText(zip, "card.md");
+                checkPublic(body);
+                require(body.contains("sample.cpp") && body.contains("cpp_answer = 42") &&
+                        body.contains("Edited") && body.contains("Audio sample"), "Archive lost source, chart or audio label");
+            } else {
+                require(zip.getEntry("card.html") == null, "ZIP must not contain the CARD source");
+                var pdf = readBytes(zip, "card.pdf");
+                checkMagic(pdf, "255044462d");
+                body = pdfText(pdf);
+                links.addAll(pdfLinks(pdf));
+                checkPublic(body);
+                require(body.contains("sample.cpp") && body.contains("cpp_answer = 42") &&
+                        body.contains("Edited") && body.contains("Audio sample"), "Archive PDF lost source, chart or audio label");
+            }
             var manifest = new JSONArray(readText(zip, "manifest.json"));
             require(manifest.length() == originals.size() && zip.size() == originals.size() + 2,
                     "Archive lost an original or included a private one");
@@ -99,7 +120,8 @@ public class CardPackageCheck {
                 require(bytes != null && found.add(name) && id.matches("[0-9a-f]{32}") &&
                         originalPath.equals((markdown ? "assets/" : "attachments/") + id + "/" + name),
                         "Unexpected file or reference in archive: " + name);
-                require(body.contains(markdown ? originalPath : "media:" + id), "Missing attachment link: " + name);
+                if (markdown) require(body.contains(originalPath), "Missing attachment link: " + name);
+                else require(links.contains(originalPath), "Missing relative PDF attachment link: " + name + " in " + links);
                 require(entry.getLong("size") == bytes.length &&
                         entry.getString("sha256").equals(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))),
                         "Incorrect original metadata: " + name);
@@ -111,12 +133,42 @@ public class CardPackageCheck {
     }
 
     private static String readText(ZipFile zip, String path) throws Exception {
+        return new String(readBytes(zip, path), StandardCharsets.UTF_8);
+    }
+
+    private static byte[] readBytes(ZipFile zip, String path) throws Exception {
         try (var input = zip.getInputStream(zip.getEntry(path))) {
-            return new String(input.readAllBytes(), StandardCharsets.UTF_8);
+            return input.readAllBytes();
         }
     }
 
-    private static void checkArchives(Path work, CardFiles files, com.mindtravel.reduction.feature.chat.data.CardRepository cards) throws Exception {
+    private static String pdfText(byte[] bytes) throws Exception {
+        try (var pdf = Loader.loadPDF(bytes)) {
+            return new PDFTextStripper().getText(pdf);
+        }
+    }
+
+    private static Set<String> pdfLinks(byte[] bytes) throws Exception {
+        var links = new HashSet<String>();
+        try (var pdf = Loader.loadPDF(bytes)) {
+            for (var page : pdf.getPages()) {
+                for (var annotation : page.getAnnotations()) {
+                    if (!(annotation instanceof PDAnnotationLink link)) continue;
+                    // The exporter rewrites archive links as relative URIs; older packages used remote file actions.
+                    if (link.getAction() instanceof PDActionRemoteGoTo remote) {
+                        var file = remote.getFile();
+                        if (file != null) links.add(file.getFile());
+                    } else if (link.getAction() instanceof PDActionURI uri) {
+                        var target = java.net.URI.create(uri.getURI());
+                        if (target.getScheme() == null) links.add(java.net.URLDecoder.decode(target.getPath(), StandardCharsets.UTF_8));
+                    }
+                }
+            }
+        }
+        return links;
+    }
+
+    private static void checkArchives(Path work, CardFiles files, com.mindtravel.reduction.plugin.standard.cards.CardRepository cards) throws Exception {
         var name = "Archive attachments";
         var source = "<!doctype html><html><body><p>Attachment package</p></body></html>";
         require(cards.save(name, source, null), "Could not create archive card");
@@ -129,7 +181,7 @@ public class CardPackageCheck {
         var tool = files.tool(new AppSettings());
         for (var format : new String[] {"zip", "markdown"}) {
             var request = new JSONObject().put("action", "export").put("card", name).put("format", format);
-            var artifact = Path.of(new JSONArray("[" + tool.execute(request.toString()) + "]").getString(0));
+            var artifact = exportedPath(tool.execute(request.toString()));
             require(artifact.startsWith(work) && artifact.toString().endsWith(".zip"), "Missing archive");
             try (var zip = new ZipFile(artifact.toFile())) {
                 var manifest = new JSONArray(readText(zip, "manifest.json"));
@@ -140,7 +192,17 @@ public class CardPackageCheck {
                         HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(second)),
                         HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(third))));
                 var prefix = "markdown".equals(format) ? "assets/" : "attachments/";
-                var body = readText(zip, "markdown".equals(format) ? "card.md" : "card.html");
+                var markdown = "markdown".equals(format);
+                String body;
+                var links = new HashSet<String>();
+                if (markdown) {
+                    body = readText(zip, "card.md");
+                } else {
+                    require(zip.getEntry("card.html") == null, "ZIP must not contain the CARD source");
+                    var pdf = readBytes(zip, "card.pdf");
+                    body = pdfText(pdf);
+                    links.addAll(pdfLinks(pdf));
+                }
                 require(body.contains("Attachment package"), "Missing archive document");
                 int lastLink = -1;
                 for (int index = 0; index < manifest.length(); index++) {
@@ -155,10 +217,12 @@ public class CardPackageCheck {
                                 HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)).equals(sha) &&
                                 expected.remove(sha), "Archive did not preserve original bytes");
                     }
-                    if ("markdown".equals(format)) {
+                    if (markdown) {
                         int link = body.indexOf(prefix + entry.getString("id") + "/");
                         require(link > lastLink, "Markdown attachment links are missing or out of order");
                         lastLink = link;
+                    } else {
+                        require(links.contains(path), "Missing relative PDF attachment link: " + path + " in " + links);
                     }
                 }
                 require(expected.isEmpty(), "Archive did not retain all originals");
@@ -167,25 +231,25 @@ public class CardPackageCheck {
     }
 
     private static void checkUnattachedMarkdown(Path work, CardFiles files,
-            com.mindtravel.reduction.feature.chat.data.CardRepository cards) throws Exception {
+            com.mindtravel.reduction.plugin.standard.cards.CardRepository cards) throws Exception {
         var name = "Unattached Markdown";
         var text = "This card carries no original files.";
         require(cards.save(name, "<html><body><p>" + text + "</p></body></html>", null),
                 "Could not create unattached CARD");
         var request = new JSONObject().put("action", "export").put("card", name).put("format", "markdown");
-        var path = Path.of(new JSONArray("[" + files.tool(new AppSettings()).execute(request.toString()) + "]").getString(0));
+        var path = exportedPath(files.tool(new AppSettings()).execute(request.toString()));
         require(path.startsWith(work) && path.getFileName().toString().endsWith(".md") &&
                 Files.readString(path).contains(text), "Unattached Markdown did not publish a readable .md file");
     }
 
     private static Path export(CardFiles files, String card, String format) {
         var request = new JSONObject().put("action", "export").put("card", card).put("format", format);
-        return Path.of(new JSONArray("[" + files.tool(new AppSettings()).execute(request.toString()) + "]").getString(0));
+        return exportedPath(files.tool(new AppSettings()).execute(request.toString()));
     }
 
     /** The public file must match a separately authored public baseline, including image pixels. */
     private static void checkPrivacyProjection(CardFiles files,
-            com.mindtravel.reduction.feature.chat.data.CardRepository cards) throws Exception {
+            com.mindtravel.reduction.plugin.standard.cards.CardRepository cards) throws Exception {
         var beginning = "<!doctype html><html><body><p>PUBLIC_PRIVACY_START</p><pre>data-card-privacy &lt;card-private&gt;example&lt;/card-private&gt;</pre>";
         var end = "<p>PUBLIC_PRIVACY_END</p></body></html>";
         var secret = "<card-private><p>PRIVATE_CANARY_743</p><table><tr><td>PRIVATE_TABLE_743</td></tr></table>"
@@ -193,7 +257,7 @@ public class CardPackageCheck {
         var author = beginning + secret + end;
         require(cards.save("Privacy author", author, null), "Could not create privacy fixture");
         require(cards.save("Privacy expected", beginning + end, null), "Could not create public baseline");
-        for (String format : new String[] {"html", "markdown", "pdf"}) {
+        for (String format : new String[] {"markdown", "pdf"}) {
             var artifact = export(files, "Privacy author", format);
             String text;
             if (format.equals("pdf")) {
@@ -212,12 +276,12 @@ public class CardPackageCheck {
                 expected.getRGB(0, 0, expected.getWidth(), expected.getHeight(), null, 0, expected.getWidth())),
                 "Public PNG differs from the independent public-only baseline");
         require(cards.document("Privacy author").equals(author), "Privacy export changed the author card");
-        System.out.println("PASS privacy projection HTML, Markdown, PDF text and exact PNG pixels");
+        System.out.println("PASS privacy projection Markdown, PDF text and exact PNG pixels");
     }
 
     /** A marker on the final segment proves that joining tall PNG tiles retained the tail. */
     private static void checkTallPng(CardFiles files,
-            com.mindtravel.reduction.feature.chat.data.CardRepository cards) throws Exception {
+            com.mindtravel.reduction.plugin.standard.cards.CardRepository cards) throws Exception {
         var tail = "<figure><svg width=\"64\" height=\"64\" viewBox=\"0 0 64 64\"><rect width=\"64\" height=\"64\" fill=\"#13d65b\"/></svg></figure>";
         var body = "<!doctype html><html><body>" + "<p>TALL_CARD_LINE</p>".repeat(320) + tail + "</body></html>";
         require(cards.save("Tall public card", body, null), "Could not create tall CARD");
@@ -225,6 +289,14 @@ public class CardPackageCheck {
         require(image != null && image.getWidth() == 1000 && image.getHeight() > 8000, "Tall PNG was clipped or scaled");
         checkImage(image.getSubimage(0, image.getHeight() - 250, image.getWidth(), 250), "final PNG segment");
         System.out.println("PASS tall PNG joins all segments and preserves the final component");
+    }
+
+    private static Path exportedPath(String result) {
+        try {
+            return Path.of(new JSONArray("[" + result + "]").getString(0));
+        } catch (org.json.JSONException error) {
+            throw new IllegalStateException("Export did not return a quoted path: " + result, error);
+        }
     }
 
     public static void main(String[] args) throws Exception {
@@ -236,6 +308,10 @@ public class CardPackageCheck {
         var work = Files.createTempDirectory("Reduction CARD ");
         try {
             verifyPackage(work, report, repetitions);
+        } catch (Exception error) {
+            // PowerShell keeps only the first stderr line; print the whole trace on stdout for the log.
+            error.printStackTrace(System.out);
+            throw error;
         } finally {
             removeScratch(work);
         }
@@ -249,12 +325,15 @@ public class CardPackageCheck {
                 for (var child : children) removeScratch(child);
             }
         }
+        // Stored originals are written read-only; Windows refuses to delete them until the flag is cleared.
+        var dos = Files.getFileAttributeView(path, java.nio.file.attribute.DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        if (dos != null && !attributes.isSymbolicLink() && !attributes.isOther()) dos.setReadOnly(false);
         Files.delete(path);
     }
 
     private static void verifyPackage(Path work, Path report, int repetitions) throws Exception {
         var cards = DesktopCardLibrary.open(work.toFile());
-        var files = new CardFiles(cards, work.resolve("exports").toFile());
+        var files = new CardFiles(com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime.INSTANCE.getCompany(), cards, work.resolve("exports").toFile());
         var name = "Package check";
         var png = samplePng();
         var wave = Base64.getDecoder().decode("UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==");
@@ -318,7 +397,7 @@ public class CardPackageCheck {
                 var start = System.nanoTime();
                 var result = tool.execute(req.toString());
                 var elapsed = (System.nanoTime() - start) / 1_000_000.0;
-                var artifact = Path.of(new JSONArray("[" + result + "]").getString(0));
+                var artifact = exportedPath(result);
                 require(artifact.startsWith(work) && Files.size(artifact) > 0, "Missing " + fmt);
                 verifyExport(fmt, artifact, png, wave, cpp);
                 if (report != null && (sample == 0 || sample >= 3)) {
@@ -351,19 +430,6 @@ public class CardPackageCheck {
 
     private static void verifyExport(String fmt, Path artifact, byte[] png, byte[] wave, byte[] cpp) throws Exception {
         switch (fmt) {
-            case "html" -> {
-                var html = Files.readString(artifact);
-                checkPublic(html);
-                var saved = Jsoup.parse(html);
-                require(saved.selectFirst(".card-source-path").text().equals("sample.cpp") &&
-                        saved.selectFirst(".reduction-chart-output").text().contains("Edited · 7"),
-                        "HTML lost source heading or chart rendering");
-                require(saved.selectFirst("img[alt='Green sample']").attr("src").equals(
-                        "data:image/png;base64," + Base64.getEncoder().encodeToString(png)) &&
-                        saved.selectFirst("audio[controls]").attr("src").equals(
-                        "data:audio/wav;base64," + Base64.getEncoder().encodeToString(wave)),
-                        "HTML did not retain its interactive media originals");
-            }
             case "pdf" -> {
                 checkMagic(artifact, "255044462d");
                 try (var pdf = Loader.loadPDF(artifact.toFile())) {

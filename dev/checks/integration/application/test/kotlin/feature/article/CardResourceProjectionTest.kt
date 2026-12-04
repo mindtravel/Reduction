@@ -1,10 +1,12 @@
-package com.mindtravel.reduction.feature.article
+package com.mindtravel.reduction.checks.application.feature.article
 
-import com.mindtravel.reduction.card.CardArchive
-import com.mindtravel.reduction.card.CardComponentBridge
-import com.mindtravel.reduction.core.card.publicExportSnapshot
-import com.mindtravel.reduction.feature.chat.data.CardRepository
-import com.mindtravel.reduction.feature.chat.data.testCards
+import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
+
+import com.mindtravel.reduction.plugin.standard.cards.format.CardArchive
+import com.mindtravel.reduction.plugin.standard.cards.format.CardComponentBridge
+import com.mindtravel.reduction.plugin.standard.cards.privacy.publicExportSnapshot
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.checks.application.feature.chat.data.testCards
 import org.json.JSONObject
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
@@ -20,16 +22,21 @@ class CardResourceProjectionTest {
     private fun policy() = PublicCardPrivacy.builtIn({ path ->
         requireNotNull(javaClass.classLoader.getResourceAsStream(path)).bufferedReader().use { it.readText() }
     })
-    private fun archive(cards: CardRepository, id: String): Map<String, ByteArray> {
+    private class ObservedArchive(val body: String, val entries: Map<String, ByteArray>)
+
+    private fun archive(cards: CardRepository, id: String): ObservedArchive {
         val snapshot = cards.publicExportSnapshot(id, policy()::project)
         val bytes = ByteArrayOutputStream()
-        CardArchive.writeCard(snapshot.body, snapshot.archiveAttachments(cards::openOriginal), bytes)
+        val pdf = "%PDF-1.4\nPUBLIC_DOCUMENT\n%%EOF\n".toByteArray()
+        CardArchive.writePdf(pdf.inputStream(), snapshot.archiveAttachments(cards::openOriginal), bytes)
         snapshot.requireCurrent()
         val entries = linkedMapOf<String, ByteArray>()
         ZipInputStream(bytes.toByteArray().inputStream()).use { zip ->
             while (true) { val entry = zip.nextEntry ?: break; entries[entry.name] = zip.readBytes() }
         }
-        return entries
+        assertFalse("card.html" in entries)
+        assertArrayEquals(pdf, entries.getValue("card.pdf"))
+        return ObservedArchive(snapshot.body, entries)
     }
 
     @Test fun browserEquivalentPrivateUrlsBlockSameContentAliasesInTheActualArchive() {
@@ -50,10 +57,11 @@ class CardResourceProjectionTest {
                 <a href="media:${alias.id.value}">alias</a><a href="media:${visible.id.value}">PUBLIC LINK</a>
                 <pre><code>media:${hidden.id.value}</code></pre></body></html>"""
             assertTrue(cards.save(id, source))
-            val entries = archive(cards, id)
-            assertEquals(setOf("card.html", "manifest.json", "attachments/${visible.id.value}/public.txt"), entries.keys)
+            val observed = archive(cards, id)
+            val entries = observed.entries
+            assertEquals(setOf("card.pdf", "manifest.json", "attachments/${visible.id.value}/public.txt"), entries.keys)
             assertArrayEquals("PUBLIC".toByteArray(), entries.getValue("attachments/${visible.id.value}/public.txt"))
-            val doc = Jsoup.parse(entries.getValue("card.html").decodeToString())
+            val doc = Jsoup.parse(observed.body)
             assertEquals(listOf("PUBLIC LINK"), doc.select("a").map { it.text() })
             assertEquals("media:${hidden.id.value}", doc.selectFirst("code")!!.wholeText())
             assertFalse(entries.values.any { it.decodeToString().contains("PRIVATE_ORIGINAL_BYTES") })
@@ -79,10 +87,11 @@ class CardResourceProjectionTest {
                 assertEquals("file/${visible.id.value}", path)
                 cards.openOriginal(visible.id).use { it.readBytes() }
             })
-            val entries = archive(cards, id)
-            assertEquals(setOf("card.html", "manifest.json", "attachments/${visible.id.value}/public.png"), entries.keys)
+            val observed = archive(cards, id)
+            val entries = observed.entries
+            assertEquals(setOf("card.pdf", "manifest.json", "attachments/${visible.id.value}/public.png"), entries.keys)
             assertArrayEquals(bytes, entries.getValue("attachments/${visible.id.value}/public.png"))
-            val public = entries.getValue("card.html").decodeToString()
+            val public = observed.body
             assertFalse(public.contains("PRIVATE_NOTE"))
             assertEquals(address, Jsoup.parse(public).selectFirst("img")!!.attr("src"))
             assertEquals(source, cards.read(id))
@@ -107,9 +116,9 @@ class CardResourceProjectionTest {
         val safeExcerpt = """<figure data-card-derived-from="${ref.id.value}"><p>Public summary</p></figure>"""
         val source = "<!doctype html><html><body>${marked.body().html()}$imported$safeExcerpt<pre>data-card-privacy media:${ref.id.value}</pre></body></html>"
         assertTrue(cards.save(id, source))
-        val entries = archive(cards, id)
-        assertEquals(setOf("card.html", "manifest.json"), entries.keys)
-        val public = entries.getValue("card.html").decodeToString()
+        val observed = archive(cards, id)
+        assertEquals(setOf("card.pdf", "manifest.json"), observed.entries.keys)
+        val public = observed.body
         val doc = Jsoup.parse(public)
         assertEquals(listOf("Public summary", "Public ending", "Public summary"), doc.select("figure p").map { it.text() }.filter(String::isNotBlank))
         assertEquals(2, doc.select("figure").size)

@@ -1,7 +1,12 @@
-package com.mindtravel.reduction.core.account
+package com.mindtravel.reduction.checks.application.core.account
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.settings.SettingsCipher
+import com.mindtravel.reduction.plugin.standard.settings.account.AccountAction
+import com.mindtravel.reduction.plugin.standard.settings.account.AccountDeviceClient
+import com.mindtravel.reduction.plugin.standard.settings.account.AccountResponse
+import com.mindtravel.reduction.plugin.standard.settings.account.AccountSessionStore
+import com.mindtravel.reduction.plugin.standard.settings.account.EncryptedAccountSession
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.plugin.standard.settings.SettingsCipher
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

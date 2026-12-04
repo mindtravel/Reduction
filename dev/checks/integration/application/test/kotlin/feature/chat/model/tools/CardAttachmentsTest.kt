@@ -1,15 +1,18 @@
-package com.mindtravel.reduction.feature.chat.model.tools
+package com.mindtravel.reduction.checks.application.feature.chat.model.tools
 
-import com.mindtravel.reduction.core.events.NativeEvent
+import com.mindtravel.reduction.plugin.standard.cards.reading.ReadCardTool
 
-import com.mindtravel.reduction.feature.chat.data.CardRepository
-import com.mindtravel.reduction.feature.chat.model.ChatCallbacks
-import com.mindtravel.reduction.feature.chat.model.ChatSession
-import com.mindtravel.reduction.model.chat.ChatGateway
-import com.mindtravel.reduction.model.chat.ChatMessage
-import com.mindtravel.reduction.model.chat.ChatRequest
-import com.mindtravel.reduction.model.chat.ChatStreamEvent
-import com.mindtravel.reduction.model.chat.Role
+import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
+import com.mindtravel.reduction.runtime.api.events.NativeEvent
+
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.runtime.chat.ChatCallbacks
+import com.mindtravel.reduction.runtime.chat.ChatSession
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.Role
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,7 +26,7 @@ class CardAttachmentsTest {
     @get:Rule
     val temporary = TemporaryFolder()
 
-    private val cards by lazy { com.mindtravel.reduction.feature.chat.data.testCards(temporary.newFolder()) }
+    private val cards by lazy { com.mindtravel.reduction.checks.application.feature.chat.data.testCards(temporary.newFolder()) }
 
     private fun read(tool: ReadCardTool, vararg pairs: Pair<String, String>) = tool.execute(JSONObject(pairs.toMap()).toString())
 

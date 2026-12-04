@@ -1,9 +1,13 @@
-package com.mindtravel.reduction.feature.chat.model.tools
+package com.mindtravel.reduction.checks.application.feature.chat.model.tools
 
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.feature.chat.data.CardRepository
-import com.mindtravel.reduction.testLibrary
+import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
+import com.mindtravel.reduction.plugin.standard.cards.reading.SearchCardsTool
+
+import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.checks.application.testLibrary
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -16,6 +20,18 @@ import java.util.concurrent.TimeUnit
 class CardReadToolsTest {
     @get:Rule val temporary = TemporaryFolder()
 
+    @Test
+    fun aSearchOfTheCardsGivesEveryHitAndEveryLineInFull() {
+        val folder = java.nio.file.Files.createTempDirectory("cards").toFile()
+        val cards = com.mindtravel.reduction.checks.application.feature.chat.data.testCards(folder)
+        val wide = "关键词 " + "很长的一行".repeat(100) + " 行尾"
+        cards.save("一", (1..90).joinToString("\n") { "关键词 第 $it 条" } + "\n" + wide)
+        val said = SearchCardsTool(cards).execute("""{"query":"关键词"}""")
+        assertTrue(said, said.startsWith("命中 91 行，在 1 张卡片里（搜了 1 张）\n"))
+        assertTrue(said.contains("关键词 第 90 条") && said.contains(wide) && !said.contains("…"))
+        folder.deleteRecursively()
+    }
+
     @Test fun discoveryAndStableIdReadingFollowDocumentedStatesWithoutWriting() {
         val folder = temporary.newFolder()
         val repository = CardRepository(testLibrary(folder), File(folder, "render"))
@@ -25,7 +41,7 @@ class CardReadToolsTest {
         val unrelated = repository.create("私人/其他", "UNREAD_BODY", "无关资料").value
         val original = repository.list()
         var active = true
-        val registry = ToolRegistry(CardReadTools(repository, checkAccess = {
+        val registry = ToolRegistry(CardReadTools({ repository }, checkAccess = {
             if (!active) throw ToolProblem("permission", "测试读取授权已撤销")
         }).tools())
         fun call(tool: String, field: String, value: String) = registry.executeWithOutcome(tool, JSONObject().put(field, value).toString())
@@ -50,7 +66,7 @@ class CardReadToolsTest {
         assertEquals("found", selected.getString("status"))
         assertEquals(second, selected.getJSONObject("card").getString("id"))
         assertEquals("SECOND_BODY", selected.getString("text"))
-        assertEquals(com.mindtravel.reduction.card.CardComponents.revision("SECOND_BODY"), selected.getString("revision"))
+        assertEquals(com.mindtravel.reduction.plugin.standard.cards.format.CardComponents.revision("SECOND_BODY"), selected.getString("revision"))
         assertTrue(selected.getString("sha256").matches(Regex("[a-f0-9]{64}")))
         val sourceReceipt = call("read_card", "card_ref", second).receipts.single()
         assertEquals(selected.getString("sha256"), sourceReceipt.revision)
@@ -107,7 +123,7 @@ class CardReadToolsTest {
         repeat(45) { repository.create("可读/笔记$it", "BODY_$it", "查询范围") }
         repository.create("其他/隐藏", "HIDDEN_BODY", "查询范围")
         repository.publishTaskLedger("<p>PROGRAM_BODY</p>", "任务状态")
-        val registry = ToolRegistry(CardReadTools(repository, mayRead = { it.startsWith("可读/") || it == CardRepository.TASK_LEDGER_ID }).tools())
+        val registry = ToolRegistry(CardReadTools({ repository }, mayRead = { it.startsWith("可读/") || it == CardRepository.TASK_LEDGER_ID }).tools())
         val first = JSONObject(registry.execute("search_cards", """{"query":"查询范围"}"""))
         assertEquals(45, first.getInt("total"))
         assertEquals(40, first.getJSONArray("cards").length())
@@ -126,7 +142,7 @@ class CardReadToolsTest {
         val folder = temporary.newFolder()
         val repository = CardRepository(testLibrary(folder), File(folder, "render"))
         val original = repository.create("原目录/需求", "ORIGINAL_BODY").value
-        val registry = ToolRegistry(CardReadTools(repository).tools())
+        val registry = ToolRegistry(CardReadTools({ repository }).tools())
         fun read(ref: String) = JSONObject(registry.execute("read_card", JSONObject().put("card_ref", ref).toString()))
         assertTrue(repository.rename(original, "归档/原需求", repository.lifecycleRevision(original)))
         repository.create("原目录/需求", "REPLACEMENT_BODY", original)
@@ -137,7 +153,7 @@ class CardReadToolsTest {
         assertEquals("not_found", read("#card=原目录%2F需求").getString("status"))
         assertEquals("not_found", read("#card=REPLACEMENT_BODY").getString("status"))
         assertEquals("REPLACEMENT_BODY", read("原目录/需求").getString("text"))
-        val legacy = repository.create("旧格式身份", "LEGACY_BODY", id = com.mindtravel.reduction.personal.CardId("legacy-card")).value
+        val legacy = repository.create("旧格式身份", "LEGACY_BODY", id = com.mindtravel.reduction.runtime.api.materials.CardId("legacy-card")).value
         assertTrue(repository.delete(legacy, repository.lifecycleRevision(legacy)))
         repository.create("其他候选", "OTHER_BODY", legacy)
         assertEquals("not_found", read(legacy).getString("status"))

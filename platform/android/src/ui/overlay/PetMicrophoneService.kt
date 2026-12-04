@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.ui.overlay
+package com.mindtravel.reduction.platform.android.ui.overlay
 
 import android.app.Activity
 import android.app.Notification
@@ -12,8 +12,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.os.ResultReceiver
-import com.mindtravel.reduction.app.AppCore
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.platform.android.app.AppCore
+import com.mindtravel.reduction.logging.diagnostics.Logs
 
 class PetMicrophoneService : Service() {
     companion object {

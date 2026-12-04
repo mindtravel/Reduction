@@ -78,6 +78,8 @@ Reduction回答一个问题：我们有可能轻松地、可靠地控制比从�
 
 ```bash
 cp dev/local/local.env.example dev/local/local.env     # 填 JDK 17 和 Android SDK 的位置
+bash dev/build/bootstrap-dev.sh       # 固定 Python 3.12 和 Node 22
+bash dev/build/check-toolchain.sh     # 核对本机工具链
 dev/build/models/fetch-models.sh       # 取语音运行库和唤醒词模型（有几十 MB，不入库）
 ./dev/build/build-android.sh                       # 得到 dist/Reduction-v<版本>.apk
 ```

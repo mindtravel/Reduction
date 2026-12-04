@@ -28,9 +28,15 @@ class ReleaseEntryTest(unittest.TestCase):
             (self.root / name).mkdir(parents=True)
         self.entry = self.root / "dev/release/release.sh"
         shutil.copyfile(Path(__file__).with_name("release.sh"), self.entry)
+        for name in ("prepare_run.py", "release_state.py", "requirements.py", "requirements.env"):
+            shutil.copyfile(Path(__file__).with_name(name), self.entry.parent / name)
         (self.root / "dev/build/env.sh").write_text("# Fixture: no machine configuration.\n")
+        # Doctor delegates to the shared checker; this contract test replaces external tools.
+        (self.root / "dev/build/check-toolchain.sh").write_text("#!/bin/sh\nexit 0\n")
+        (self.root / "dev/release/preflight.py").write_text("import sys\nsys.exit(0)\n")
         (self.root / "dev/local/keystore.properties").write_text("fixture only\n")
         self.state = self.work / "home/.local/state/reduction/channels"
+        self.state.mkdir(parents=True,mode=0o700)
         self.calls = self.work / "calls.jsonl"
         self.public = self.work / "public-manifest.json"
         self.manifest = {"versionName": self.version, "versionCode": 123, "sha256": "b" * 64,
@@ -40,7 +46,7 @@ class ReleaseEntryTest(unittest.TestCase):
                      "candidate": self.candidate, "manifest": hashlib.sha256(self.public.read_bytes()).hexdigest()}
         python = shlex.quote(sys.executable)
         stub = self.work / "fixture.py"
-        stub.write_text('''import json,os,pathlib,sys,zipfile
+        stub.write_text('''import hashlib,json,os,pathlib,sys,zipfile
 kind,*args=sys.argv[1:]
 with open(os.environ["FIXTURE_CALLS"],"a") as f: f.write(json.dumps([kind,*args])+"\\n")
 if kind=="curl":
@@ -49,7 +55,16 @@ if kind=="curl":
     elif args[-1].endswith("/downloads-contract.json"): print("{}")
     else: raise SystemExit("Unexpected fixture URL")
 elif kind=="channels":
-    if args[0] in ("internal","status"): print("fixture-"+args[0]); raise SystemExit(0)
+    if args[0]=="status": print("fixture-status"); raise SystemExit(0)
+    if args[0]=="internal":
+        candidate=os.environ.get("FIXTURE_CANDIDATE","a"*64)
+        state=pathlib.Path(os.environ["HOME"])/".local/state/reduction/channels"
+        folder=state/"internal"/candidate
+        folder.mkdir(parents=True,exist_ok=True)
+        record={"candidate":candidate,"versionName":"1.2.3","versionCode":123}
+        (folder/"candidate.json").write_text(json.dumps(record))
+        (state/"internal/latest.json").write_text(json.dumps(record))
+        print(json.dumps(record)); raise SystemExit(0)
     action,channel,version,flag,candidate,*extra=args
     assert flag=="--candidate"
     path=pathlib.Path(os.environ["HOME"])/".local/state/reduction/channels"/channel/version/"seal.json"
@@ -63,6 +78,15 @@ elif kind=="channels":
         path.write_text(json.dumps(seal))
     if action=="promote" and os.environ.get("FIXTURE_FAIL_PROMOTE")=="1":
         raise SystemExit("fixture promotion interrupted")
+    if action=="promote" and os.environ.get("FIXTURE_PROMOTE_COMPLETE")=="1":
+        seal=json.loads(path.read_text())
+        verified={key:seal[key] for key in ("candidate","manifest","channel","version","code")}
+        (path.parent/"verified.json").write_text(json.dumps(verified))
+        package=path.parent/("Reduction-Windows-x64-v"+version+".zip")
+        with zipfile.ZipFile(package,"w") as archive:
+            archive.writestr("install-package.ps1","fixture installer is never interpreted")
+        seal["windows"]=hashlib.sha256(package.read_bytes()).hexdigest()
+        path.write_text(json.dumps(seal))
 elif kind=="unzip":
     destination=pathlib.Path(args[args.index("-d")+1])
     with zipfile.ZipFile(args[1]) as archive:
@@ -87,10 +111,14 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         (self.bin / "python3").symlink_to(sys.executable)
         self.env = {**os.environ, "HOME": str(self.work / "home"),
                     "PATH": str(self.bin) + ":/usr/bin:/bin", "FIXTURE_CALLS": str(self.calls),
+                    "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
                     "FIXTURE_PUBLIC": str(self.public), "FIXTURE_SEAL": str(self.seal_input),
                     "REDUCTION_UPDATE_ROUTE_HELPER": "/fixture/publish-routes.py",
+                    "REDUCTION_SANDBOX_PYTHON": "/fixture/python3",
                     "REDUCTION_UPDATE_ROUTE_CONFIG_SHA256": "c" * 64,
-                    "REDUCTION_WINDOWS_JAVA_HOME": "/fixture/jdk"}
+                    "REDUCTION_WINDOWS_JAVA_HOME": "/fixture/jdk",
+                    "REDUCTION_POWERSHELL": str(self.bin / "powershell"),
+                    "REDUCTION_WINDOWS_TEMP": str(self.work / "installed")}
         for key in ("PYTHONHOME", "PYTHONPATH", "BASH_ENV", "ENV"):
             self.env.pop(key, None)
 
@@ -107,26 +135,22 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         path.write_text(json.dumps({**self.seal, **changes}))
         return path
 
-    def install_fixture(self):
-        path = self.save_seal()
+    def save_seal_at(self, channel, **changes):
+        path = self.state / channel / self.version / "seal.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({**self.seal, "channel": channel, **changes}))
+        return path
+
+    def install_fixture(self, channel="beta"):
+        path = self.save_seal_at(channel)
         package = path.with_name(f"Reduction-Windows-x64-v{self.version}.zip")
         with ZipFile(package, "w") as archive:
             archive.writestr("install-package.ps1", "fixture installer is never interpreted")
-        seal = {**self.seal, "windows": hashlib.sha256(package.read_bytes()).hexdigest()}
+        seal = {**self.seal, "channel": channel, "windows": hashlib.sha256(package.read_bytes()).hexdigest()}
         path.write_text(json.dumps(seal))
         receipt = path.with_name("verified.json")
         receipt.write_text(json.dumps({key: seal[key] for key in
                                        ("candidate", "manifest", "channel", "version", "code")}))
-        # Only external dependency locations change in this copied entry. The
-        # real install/recovery/error control flow remains intact.
-        source = self.entry.read_text()
-        old = 'POWERSHELL="/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"'
-        self.assertIn(old, source)
-        source = source.replace(old, f'POWERSHELL="{self.bin / "powershell"}"')
-        old = 'temp="/mnt/c/Users/mindtravel/AppData/Local/Temp/Reduction-$version"'
-        self.assertIn(old, source)
-        source = source.replace(old, f'temp="{self.work}/installed/Reduction-$version"')
-        self.entry.write_text(source)
         return path, receipt, package
 
     def test_missing_or_invalid_identity_stops_before_external_actions(self):
@@ -160,6 +184,46 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
             self.assertIn("different sealed candidate", result.stderr)
             self.assertEqual(path.read_bytes(), before)
         self.assertFalse(any(row[0] == "channels" and row[1] == "status" for row in self.observed()))
+
+    def test_ship_stops_at_the_first_failed_stage_with_one_resume_line(self):
+        result = self.run_entry("ship", "beta", self.version, FIXTURE_FAIL_PROMOTE="1")
+        self.assertNotEqual(result.returncode, 0)
+        lines = [line for line in result.stderr.splitlines() if line.strip()]
+        self.assertEqual(len(lines), 1, result.stderr)
+        self.assertIn("promote failed", lines[0])
+        self.assertIn("fixture promotion interrupted", lines[0])
+        self.assertIn(f"release.sh ship beta {self.version}", lines[0])
+        self.assertEqual([row[1] for row in self.observed() if row[0] == "channels"],
+                         ["internal", "prepare", "promote"])
+
+    def test_ship_resumes_after_failure_and_skips_matching_receipts(self):
+        first = self.run_entry("ship", "beta", self.version, FIXTURE_FAIL_PROMOTE="1")
+        self.assertNotEqual(first.returncode, 0)
+        before = len(self.observed())
+        second = self.run_entry("ship", "beta", self.version, FIXTURE_PROMOTE_COMPLETE="1")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual([row[1] for row in self.observed()[before:] if row[0] == "channels"],
+                         ["promote"])
+        self.assertIn(f"internal: skipped (seal already names candidate {self.candidate})", second.stdout)
+        self.assertIn(f"prepare: skipped (seal already names candidate {self.candidate})", second.stdout)
+        self.assertIn("promote: ok", second.stdout)
+        self.assertIn("verify: ok", second.stdout)
+        self.assertIn("install: ok", second.stdout)
+        before = len(self.observed())
+        third = self.run_entry("ship", "beta", self.version)
+        self.assertEqual(third.returncode, 0, third.stderr)
+        self.assertEqual([row for row in self.observed()[before:] if row[0] == "channels"], [])
+        self.assertIn("promote: skipped", third.stdout)
+        self.assertIn("verify: skipped", third.stdout)
+        self.assertIn("install: skipped", third.stdout)
+
+    def test_ship_rejects_explicit_candidate_or_extra_arguments_before_external_actions(self):
+        for args in (("ship",), ("ship", "beta"), ("ship", "beta", self.version, "--candidate", self.candidate),
+                     ("ship", "beta", self.version, "extra")):
+            with self.subTest(args=args):
+                result = self.run_entry(*args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.observed(), [])
 
     def test_release_pins_both_phases_and_stops_when_promotion_fails(self):
         result = self.run_entry("release", "beta", self.version, "--candidate", self.candidate,
@@ -195,6 +259,12 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
             result = self.run_entry(action)
             self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.observed(), [["channels", "internal"], ["channels", "status"]])
+
+    def test_doctor_requires_the_update_host_interpreter_for_a_remote_helper(self):
+        self.env.pop("REDUCTION_SANDBOX_PYTHON")
+        result = self.run_entry("doctor")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("REDUCTION_SANDBOX_PYTHON", result.stderr)
 
     def test_doctor_creates_missing_lock_directory(self):
         (self.root / "dist").rmdir()
@@ -278,6 +348,29 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         self.assertIn("Windows ZIP digest differs from seal", result.stderr)
         self.assertEqual(self.observed(), [])
 
+    def test_trial_is_valid_and_soak_is_forwarded_only_to_promotion(self):
+        path = self.state / "trial" / self.version / "seal.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({**self.seal, "channel": "trial"}))
+        result = self.run_entry("prepare", "trial", self.version, "--candidate", self.candidate,
+                                "--soak-hours", "0.5")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.observed()[-1], ["channels", "prepare", "trial", self.version,
+                                               "--candidate", self.candidate])
+        result = self.run_entry("promote", "trial", self.version, "--candidate", self.candidate,
+                                "--soak-hours", "0.5")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.observed()[-1], ["channels", "promote", "trial", self.version,
+                                               "--candidate", self.candidate, "--soak-hours", "0.5"])
+
+    def test_invalid_soak_hours_is_rejected_before_external_actions(self):
+        for value in ("-1", "abc", "", "1e3"):
+            with self.subTest(value=value):
+                result = self.run_entry("prepare", "trial", self.version, "--candidate", self.candidate,
+                                        "--soak-hours", value)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.observed(), [])
+
     def test_manifest_without_channel_preserves_exact_bytes(self):
         self.save_seal()
         result = self.run_entry("verify", "beta", self.version)
@@ -300,18 +393,75 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(message, result.stderr)
 
-    def test_stable_verify_uses_existing_root_url_but_install_is_beta_only(self):
+    def test_stable_uses_root_manifest_and_installs_into_stable_directory(self):
         path = self.state / "stable" / self.version / "seal.json"
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps({**self.seal, "channel": "stable"}))
         result = self.run_entry("verify", "stable", self.version)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.observed()[-1][-1], "https://ai.7-sunday.com/Reduction/manifest.json")
-        before = self.observed()
+        self.install_fixture("stable")
         result = self.run_entry("install", "stable", self.version)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        health = [row for row in self.observed() if row[0] == "powershell" and "-Command" in row][-1]
+        command = " ".join(health)
+        self.assertIn("Reduction", command)
+        self.assertNotIn("Reduction-beta", command)
+
+    def test_trial_and_stable_pass_channel_validation_but_unknown_channels_do_not(self):
+        for channel in ("stable", "trial"):
+            with self.subTest(channel=channel):
+                result = self.run_entry("install", channel, self.version)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("missing Windows ZIP", result.stderr)
+                self.assertNotIn("channel must be", result.stderr)
+        result = self.run_entry("install", "other", self.version)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("installs beta only", result.stderr)
-        self.assertEqual(self.observed(), before)
+        self.assertIn("channel must be beta, stable or trial", result.stderr)
+
+    def test_doctor_checks_requested_channel_instead_of_always_beta(self):
+        result = self.run_entry("doctor", "stable")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        urls = [row[-1] for row in self.observed() if row[0] == "curl"]
+        self.assertIn("https://ai.7-sunday.com/Reduction/manifest.json", urls)
+        self.assertIn("https://ai.7-sunday.com/Reduction/downloads-contract.json", urls)
+        self.assertFalse(any("/beta/" in url for url in urls))
+
+    def test_background_forwards_toolchain_windows_and_browser_environment(self):
+        calls = self.work / "systemd-run-calls"
+        systemd_run = self.bin / "systemd-run"
+        systemd_run.write_text('#!/bin/bash\nprintf "%s\\n" "$@" > "$FIXTURE_SYSTEMD_CALLS"\n')
+        systemd_run.chmod(0o755)
+        systemctl = self.bin / "systemctl"
+        systemctl.write_text("#!/bin/sh\necho inactive\n")
+        systemctl.chmod(0o755)
+        expected = {
+            "REDUCTION_WINDOWS_JAVA_RUNTIME": "/fixture/jre",
+            "REDUCTION_WINDOWS_CARD_PYTHON": "/fixture/card-python",
+            "REDUCTION_WINDOWS_CARD_NODE": "/fixture/card-node",
+            "REDUCTION_WINDOWS_POWERSHELL": "/fixture/powershell",
+            "CHROME_PATH": "/fixture/chrome",
+            "GRADLE_USER_HOME": "/fixture/gradle-home",
+            "REDUCTION_TEST_JAVA": "/fixture/java",
+            "REDUCTION_MODEL_CACHE": "/fixture/models",
+            "REDUCTION_UPDATE_PUBLIC_DIR": "/fixture/published",
+            "REDUCTION_ANDROID_KEYSTORE_PROPERTIES": "/fixture/keystore.properties",
+        }
+        result = self.run_entry("background", "internal", FIXTURE_SYSTEMD_CALLS=str(calls), **expected)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        setenv = {row.removeprefix("--setenv=") for row in calls.read_text().splitlines()
+                  if row.startswith("--setenv=")}
+        for name, value in expected.items():
+            with self.subTest(name=name):
+                self.assertIn(f"{name}={value}", setenv)
+
+    def test_install_rejects_a_version_code_sealed_by_another_channel(self):
+        self.install_fixture("beta")
+        self.save_seal_at("stable", code=self.seal["code"])
+        result = self.run_entry("install", "beta", self.version)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("same version code cannot appear in two channels", result.stderr)
+        self.assertEqual(self.observed(), [])
 
 
 if __name__ == "__main__":

@@ -4,8 +4,13 @@
       <div class="library-sync-count hidden" id="cardLibraryProgressCount" data-platform="android"><span>已校验原件</span> <span translate="no"></span></div>
       <div class="card-list" id="cardList"></div>
       <div class="card-library-actions">
-        <button type="button" id="openCardTrash">回收站</button>
-        <button type="button" id="openCardWorkspace">卡片工作区</button>
+        <details class="card-library-more">
+          <summary>更多</summary>
+          <div class="card-library-more-items">
+            <button type="button" id="openCardTrash">回收站</button>
+            <button type="button" id="openCardWorkspace">卡片工作区</button>
+          </div>
+        </details>
         <button type="button" id="cardNew" class="add-action add-action-card">新增卡片</button>
       </div>
     </section>

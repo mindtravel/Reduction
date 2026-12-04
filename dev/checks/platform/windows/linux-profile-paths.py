@@ -24,7 +24,7 @@ with TemporaryDirectory() as tmp:
     data = base / "profile data"
     tools = base / 'tools "version" 100%'
     def start(**paths):
-        subprocess.run(["bash", str(ROOT / "platform/windows/start.sh"), "start"], check=True, env=env | paths)
+        subprocess.run(["bash", str(ROOT / "platform/wsl/start.sh"), "start"], check=True, env=env | paths)
     start(REDUCTION_DATA_DIR=str(data), REDUCTION_TOOLS_DIR=str(tools))
     conf = base / "unit-config/systemd/user/reduction-desktop.service.d"
     saved = (conf / "50-REDUCTION_TOOLS_DIR.conf").read_text()
@@ -61,14 +61,14 @@ with TemporaryDirectory() as tmp:
     assert str(data) in (conf / "50-REDUCTION_DATA_DIR.conf").read_text()
     assert (base / "calls").read_text().count("daemon-reload") == 2
     overlap = base / "overlap"
-    bad = subprocess.run(["bash",str(ROOT/"platform/windows/start.sh"),"--serve"],env=env | {
+    bad = subprocess.run(["bash",str(ROOT/"platform/wsl/start.sh"),"--serve"],env=env | {
         "REDUCTION_DATA_DIR":str(overlap), "REDUCTION_CONFIG_DIR":str(overlap/"config")
     },capture_output=True,text=True,timeout=5)
     assert bad.returncode == 2 and "separate directories" in bad.stderr and not overlap.exists()
     print("PASS overlapping profile rejected before creating any logs")
     print("PASS Linux service retains per-profile path overrides and updates only explicitly changed paths")
 
-    sys.path.insert(0, str(ROOT / "platform/windows/card"))
+    sys.path.insert(0, str(ROOT / "app/desktop-host/card"))
     sys.dont_write_bytecode = True
     reader = importlib.import_module("files")
     legacy = data / "card-readers"
@@ -101,7 +101,7 @@ if "--serve" in sys.argv:
         desktop=program/"device/windows"
         (desktop/"build/install").mkdir(parents=True)
         (program/"dev/build").mkdir(parents=True)
-        shutil.copy2(ROOT/"platform/windows/start.sh",desktop/"start.sh")
+        shutil.copy2(ROOT/"platform/wsl/start.sh",desktop/"start.sh")
         shutil.copy2(ROOT/"dev/build/env.sh",program/"dev/build/env.sh")
         (desktop/"build/install/reduction").symlink_to(ROOT/"platform/windows/build/install/reduction",target_is_directory=True)
         data=base/"data"

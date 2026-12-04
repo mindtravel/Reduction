@@ -1,7 +1,10 @@
-package com.mindtravel.reduction.model.voice
+package com.mindtravel.reduction.platform.android.model.voice
+
+
+
 
 import android.speech.tts.TextToSpeech
-import com.mindtravel.reduction.hardware.audio.WavPcm
+import com.mindtravel.reduction.data.files.media.WavPcm
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame

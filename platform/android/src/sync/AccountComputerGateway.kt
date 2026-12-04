@@ -1,12 +1,12 @@
-package com.mindtravel.reduction.feature.sync
+package com.mindtravel.reduction.platform.android.sync
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.account.AccountDeviceClient
-import com.mindtravel.reduction.hardware.pc.PcGateway
-import com.mindtravel.reduction.hardware.pc.PcProfile
-import com.mindtravel.reduction.hardware.pc.PcCommandResult
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.plugin.standard.settings.account.AccountDeviceClient
+import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
+import com.mindtravel.reduction.runtime.api.pc.PcCommandResult
 import org.json.JSONObject
 import java.util.concurrent.CancellationException
 
@@ -225,16 +225,8 @@ class AccountComputerGateway internal constructor(private val choices: SharedPre
         if (profile != PROFILE) return ssh.sendToPinnedHost(profile, hostKey, command, input, cancellation)
         cancellation?.ensureActive()
         val session = checkNotNull(currentSession()?.takeIf { it.owner == hostKey }) { "账户电脑连接已停止，请重新连接" }
-        val path = localRequest.matchEntire(command.substringAfterLast(' '))?.groupValues?.get(1)
+        val route = PhoneBackendEndpoint.relayAction(command.substringAfterLast(' '))
             ?: error("账户连接只支持个人库和工作区协议")
-        val route = when (path) {
-            "personal/health" -> "health"
-            "personal/join" -> "join"
-            "personal/exchange" -> "exchange"
-            "personal/parts" -> "parts"
-            "control/exchange" -> "control"
-            else -> error("账户连接不支持此电脑请求")
-        }
         val payload = if (route == "health") null else JSONObject(input.toString(Charsets.UTF_8))
         val combined = CancelSignal()
         val lifetime = session.cancellation.onCancel(combined::cancel)
@@ -256,6 +248,5 @@ class AccountComputerGateway internal constructor(private val choices: SharedPre
         val PROFILE = PcProfile("account-computer.invalid", 443, "reduction-sync")
         const val PREFERENCES = "reduction-computer-transport"
         const val OWNER = "account-computer-owner"
-        private val localRequest = Regex("http://127\\.0\\.0\\.1:(?:8780|8781)/([a-z/]+)")
     }
 }

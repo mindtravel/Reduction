@@ -1,11 +1,13 @@
-package com.mindtravel.reduction.feature.article
+package com.mindtravel.reduction.checks.application.feature.article
 
-import com.mindtravel.reduction.card.CardArchive
-import com.mindtravel.reduction.card.CardComponentBridge
-import com.mindtravel.reduction.core.card.attachmentsForExport
-import com.mindtravel.reduction.personal.AttachmentId
-import com.mindtravel.reduction.personal.AttachmentRef
-import com.mindtravel.reduction.personal.BlobHash
+import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
+
+import com.mindtravel.reduction.plugin.standard.cards.format.CardArchive
+import com.mindtravel.reduction.plugin.standard.cards.format.CardComponentBridge
+import com.mindtravel.reduction.plugin.standard.cards.privacy.attachmentsForExport
+import com.mindtravel.reduction.runtime.api.materials.AttachmentId
+import com.mindtravel.reduction.runtime.api.materials.AttachmentRef
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
 import org.json.JSONObject
 import org.jsoup.Jsoup
 import org.junit.Assert.*
@@ -43,7 +45,8 @@ class DerivedAttachmentPrivacyTest {
         val allowed = files.attachmentsForExport(projected, projected != source)
         assertEquals(listOf(visible), allowed.map { it.id.value })
         val bytes = ByteArrayOutputStream()
-        CardArchive.writeCard(projected, allowed.map {
+        val pdf = "%PDF-1.4\nPUBLIC_DOCUMENT\n%%EOF\n".toByteArray()
+        CardArchive.writePdf(pdf.inputStream(), allowed.map {
             CardArchive.Attachment(it.id.value, it.filename, it.mediaType, it.content.value) { publicBytes.inputStream() }
         }, bytes)
         val archive = mutableMapOf<String, ByteArray>()
@@ -53,7 +56,9 @@ class DerivedAttachmentPrivacyTest {
                 archive[entry.name] = zip.readBytes()
             }
         }
-        assertEquals(setOf("card.html", "manifest.json", "attachments/$visible/readme.txt"), archive.keys)
+        assertEquals(setOf("card.pdf", "manifest.json", "attachments/$visible/readme.txt"), archive.keys)
+        assertFalse("card.html" in archive)
+        assertArrayEquals(pdf, archive.getValue("card.pdf"))
         assertArrayEquals(publicBytes, archive.getValue("attachments/$visible/readme.txt"))
         val manifest = archive.getValue("manifest.json").decodeToString()
         assertFalse(manifest.contains(hidden) || manifest.contains("memo.txt"))

@@ -1,13 +1,15 @@
-package com.mindtravel.reduction.feature.voice
+package com.mindtravel.reduction.platform.android.voice
 
-import com.mindtravel.reduction.core.VoiceTrace
+import com.mindtravel.reduction.plugin.standard.voice.EndWords
 
-import com.mindtravel.reduction.core.Logs
-import com.mindtravel.reduction.core.audio.AudioGateway
-import com.mindtravel.reduction.core.audio.MicrophoneAccess
-import com.mindtravel.reduction.core.audio.WavCapture
-import com.mindtravel.reduction.core.events.EventSink
-import com.mindtravel.reduction.core.settings.SettingsGateway
+import com.mindtravel.reduction.logging.audit.VoiceTrace
+
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.audio.AudioGateway
+import com.mindtravel.reduction.runtime.api.audio.MicrophoneAccess
+import com.mindtravel.reduction.runtime.api.audio.WavCapture
+import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.config.SettingsGateway
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -21,7 +23,7 @@ class PushToTalkSession(
     private val keepRecording: (session: String, kind: String, wav: ByteArray, heard: String) -> Unit,
     private val emitter: EventSink,
     private val scope: CoroutineScope,
-    private val diagnosticLog: () -> com.mindtravel.reduction.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.diagnostics.DiagnosticLog.current }
+    private val diagnosticLog: () -> com.mindtravel.reduction.logging.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current }
 ) {
     private class Take(val id: String, val captureEnded: () -> Unit, val diagnostics: VoiceDiagnostics) {
         var finishing = false

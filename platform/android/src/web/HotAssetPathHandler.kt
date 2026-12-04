@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.hardware.web
+package com.mindtravel.reduction.platform.android.web
 
 import android.content.Context
 import android.webkit.WebResourceResponse
 import androidx.webkit.WebViewAssetLoader
-import com.mindtravel.reduction.hardware.update.AssetUpdater
+import com.mindtravel.reduction.platform.android.update.AssetUpdater
 import java.io.FileInputStream
 
 class HotAssetPathHandler(

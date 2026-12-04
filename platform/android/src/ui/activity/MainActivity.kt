@@ -1,6 +1,7 @@
-package com.mindtravel.reduction.ui.activity
+package com.mindtravel.reduction.platform.android.ui.activity
 
 import android.annotation.SuppressLint
+import com.mindtravel.reduction.platform.android.app.startupPhase
 import android.Manifest
 import android.content.Intent
 import android.media.AudioDeviceInfo
@@ -29,19 +30,19 @@ import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
 import com.mindtravel.reduction.BuildConfig
 import com.mindtravel.reduction.R
-import com.mindtravel.reduction.core.Logs
-import com.mindtravel.reduction.core.host.PermissionHost
-import com.mindtravel.reduction.core.host.ToolApprovalHost
-import com.mindtravel.reduction.core.host.UpdateHost
-import com.mindtravel.reduction.hardware.update.UpdateInstaller
-import com.mindtravel.reduction.hardware.web.HotAssetPathHandler
-import com.mindtravel.reduction.hardware.web.cardMediaResponse
-import com.mindtravel.reduction.ui.di.AppGraph
-import com.mindtravel.reduction.feature.settings.data.SettingsRepository
-import com.mindtravel.reduction.ui.bridge.AndroidBridge
-import com.mindtravel.reduction.ui.bridge.PairingScanWebMessages
-import com.mindtravel.reduction.feature.voice.wake.WakeWordBus
-import com.mindtravel.reduction.feature.voice.wake.WakeWordService
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.host.PermissionHost
+import com.mindtravel.reduction.runtime.api.host.ToolApprovalHost
+import com.mindtravel.reduction.runtime.api.host.UpdateHost
+import com.mindtravel.reduction.platform.android.update.UpdateInstaller
+import com.mindtravel.reduction.platform.android.web.HotAssetPathHandler
+import com.mindtravel.reduction.platform.android.web.cardMediaResponse
+import com.mindtravel.reduction.platform.android.ui.di.AppGraph
+import com.mindtravel.reduction.platform.android.settings.data.SettingsRepository
+import com.mindtravel.reduction.platform.android.ui.bridge.AndroidBridge
+import com.mindtravel.reduction.platform.android.ui.bridge.PairingScanWebMessages
+import com.mindtravel.reduction.platform.android.voice.wake.WakeWordBus
+import com.mindtravel.reduction.platform.android.voice.wake.WakeWordService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -163,7 +164,7 @@ class MainActivity : AppCompatActivity(), PermissionHost, UpdateHost, ToolApprov
             splashScreen.setOnExitAnimationListener { it.remove() }
         }
 
-        webView = WebView(this).apply {
+        webView = startupPhase("WebView") { WebView(this) }.apply {
             setBackgroundColor(Color.parseColor("#000000"))
             overScrollMode = View.OVER_SCROLL_NEVER
             settings.apply {
@@ -183,16 +184,18 @@ class MainActivity : AppCompatActivity(), PermissionHost, UpdateHost, ToolApprov
         setContentView(webView)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
 
-        graph = AppGraph(this, webView, uiScope)
+        graph = startupPhase("AppGraph") { AppGraph(this, webView, uiScope) }
         settingsRepository = graph.core.settingsRepository
         settingsRepository.upgradeWarning?.let { message ->
             android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show()
         }
         bridge = graph.bridge
-        webView.addJavascriptInterface(bridge, "Android")
-        com.mindtravel.reduction.ui.bridge.AccountWebMessages.install(this, webView, uiScope, graph.core::refreshAccountComputer)
-        PairingScanWebMessages.install(this, webView)
-        graph.onStartup()
+        startupPhase("bridge") {
+            webView.addJavascriptInterface(bridge, "Android")
+            com.mindtravel.reduction.platform.android.ui.bridge.AccountWebMessages.install(this, webView, uiScope, graph.core::refreshAccountComputer)
+            PairingScanWebMessages.install(this, webView)
+        }
+        startupPhase("onStartup") { graph.onStartup() }
 
         if (settingsRepository.load().wakeWordEnabled) {
             setWakeWordEnabled(true)

@@ -1,14 +1,13 @@
-package com.mindtravel.reduction.card
+package com.mindtravel.reduction.plugin.standard.cards.format
 
-import com.mindtravel.reduction.feature.chat.data.CardAnnotation
-import com.mindtravel.reduction.card.privacy.CardPrivacy
+
+import com.mindtravel.reduction.plugin.standard.cards.format.privacy.CardPrivacy
 import org.json.JSONObject
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.TextNode
 
 /** Scoped authoring uses the same privacy-marker grammar as standalone public projection. */
 internal object CardComponentAnnotations {
-    private const val privateTags = "card-private,span[data-card-privacy]"
 
     /** Plain historical annotations remain editable after containers become directory entries. */
     fun replaceSelected(source: String, selected: Element, change: JSONObject): String? {
@@ -42,7 +41,7 @@ internal object CardComponentAnnotations {
     fun replace(source: String, body: Element, change: JSONObject, label: String): String? {
         if (label.isEmpty() || !change.has("text") || change.keys().asSequence().any { it !in setOf("target", "old", "text") })
             return null
-        val candidates = body.select(privateTags).filter {
+        val candidates = body.select(CardComponentCapabilities.privacyContainers).filter {
             it.childNodes().singleOrNull() is TextNode && it.wholeText().contains(label)
         }
         val exact = candidates.filter { it.wholeText() == label }

@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.ui.overlay
+package com.mindtravel.reduction.platform.android.ui.overlay
 
-import com.mindtravel.reduction.feature.chat.data.CardDocument
-import com.mindtravel.reduction.feature.chat.data.CardRepository
-import com.mindtravel.reduction.personal.BlobHash
-import com.mindtravel.reduction.personal.CardId
+import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
+import com.mindtravel.reduction.runtime.api.materials.CardId
 import org.json.JSONObject
 import java.util.UUID
 

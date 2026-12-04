@@ -1,6 +1,8 @@
-package com.mindtravel.reduction.model
+package com.mindtravel.reduction.checks.application.model
 
-import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+
+import com.mindtravel.reduction.runtime.api.CancelSignal
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertFalse

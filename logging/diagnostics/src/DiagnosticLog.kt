@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.diagnostics
+package com.mindtravel.reduction.logging.diagnostics
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -17,16 +17,24 @@ import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executor
 
 /** The original directory remains read-only. New, append-only records live in its v2 generation. */
-class DiagnosticLog(
+class DiagnosticLog private constructor(
     val directory: File,
-    private val build: String = "",
-    private val freeSpace: () -> Long = { directory.usableSpace },
-    private val warning: (JSONObject) -> Unit = {},
-    private val lowSpaceBytes: Long = 256L * 1024 * 1024,
-    private val clock: () -> Long = System::currentTimeMillis
+    private val build: String,
+    private val freeSpace: () -> Long,
+    private val warning: (JSONObject) -> Unit,
+    private val lowSpaceBytes: Long,
+    private val clock: () -> Long,
+    recoveryExecutor: Executor?
 ) : Closeable {
+    constructor(directory: File, build: String = "", freeSpace: () -> Long = { directory.usableSpace },
+                warning: (JSONObject) -> Unit = {}, lowSpaceBytes: Long = 256L * 1024 * 1024,
+                clock: () -> Long = System::currentTimeMillis) :
+        this(directory, build, freeSpace, warning, lowSpaceBytes, clock, null)
+
+    private var historyRecovery = "pending"
     val storageDirectory = File(directory, "v2")
     private val lock = locks.computeIfAbsent(directory.absoluteFile.normalize().path) { Any() }
     private val redactor = DiagnosticRedactor()
@@ -80,14 +88,39 @@ class DiagnosticLog(
                     .put("processInstanceId", processId).put("startedAtUtc", now()).toString().toByteArray())
                 initialized = true
                 space()
-                recoverInterruptedRecorders()
-                recoverDamagedSegments()
-                refreshReferenceIndex()
+                if (recoveryExecutor == null) {
+                    recoverInterruptedRecorders()
+                    recoverDamagedSegments()
+                    refreshReferenceIndex()
+                    historyRecovery = "complete"
+                }
             } catch (error: Exception) {
                 recorderLock?.release(); recorderChannel?.close()
                 recorderLock = null; recorderChannel = null; initialized = false
+                historyRecovery = "failed"
                 failed(null, "initialize_failed", error)
             }
+        }
+        if (initialized && recoveryExecutor != null) {
+            try { recoveryExecutor.execute(::recoverHistory) }
+            catch (error: Exception) { recoveryFailed(error) }
+        }
+    }
+
+    private fun recoverHistory() {
+        try {
+            if (synchronized(lock) { closed }) return
+            recoverInterruptedRecorders()
+            recoverDamagedSegments()
+            // findTraces catches the derived index up to the journal before serving a lookup.
+            synchronized(lock) { if (!closed) historyRecovery = "complete" }
+        } catch (error: Exception) { recoveryFailed(error) }
+    }
+
+    private fun recoveryFailed(error: Exception) = synchronized(lock) {
+        if (!closed) {
+            historyRecovery = "failed"
+            failed(null, "history_recovery_failed", error)
         }
     }
 
@@ -223,7 +256,11 @@ class DiagnosticLog(
                     .put("legacy",true).put("storageComplete",false).put("complete",false).put("status","legacy_unverified")
             }
         } else if (!initialized) issues.put(JSONObject().put("code","store_unavailable").put("detail","Recorder metadata is unavailable or unsupported"))
-        val files = synchronized(lock) { traceFiles(traceId, schemaVersion).map { it to it.length() } }
+        val files = synchronized(lock) {
+            if (schemaVersion == VERSION && historyRecovery != "complete")
+                issues.put(JSONObject().put("code","history_recovery_$historyRecovery"))
+            traceFiles(traceId, schemaVersion).map { it to it.length() }
+        }
         if (schemaVersion == VERSION && synchronized(lock) { traceId in incomplete }) {
             issues.put(JSONObject().put("code", "recording_gap").put("traceId", traceId)
                 .put("detail", "The recorder persisted a write, identity or contract failure for this trace"))
@@ -420,7 +457,8 @@ class DiagnosticLog(
         JSONObject().put("schemaVersion", VERSION).put("directory", directory.absolutePath).put("storageDirectory", storageDirectory.absolutePath)
             .put("retention", "retain_all").put("automaticDeletion", false).put("initialized", initialized && !closed)
             .put("availableBytes", availableBytes).put("migrationRequired", warnings.containsKey("low_space"))
-            .put("complete", initialized && !closed && incomplete.isEmpty() && warnings.keys.none { it != "low_space" })
+            .put("historyRecovery", historyRecovery)
+            .put("complete", initialized && !closed && historyRecovery == "complete" && incomplete.isEmpty() && warnings.keys.none { it != "low_space" })
             .put("meaning", "recorder_health_only").put("incompleteTraces", JSONArray(incomplete.toList()))
             .put("warnings", JSONArray(warnings.values.map { JSONObject(it.toString()) }))
     }
@@ -447,34 +485,55 @@ class DiagnosticLog(
             } } catch (_: IOException) { false }
             if (!inactive) continue
             for (traceId in traceIds()) {
-                val original = traceFiles(traceId, VERSION).firstOrNull { it.name.contains(previous) } ?: continue
+                val parts = synchronized(lock) {
+                    if (closed) return
+                    traceFiles(traceId, VERSION).map { it to it.length() }
+                }
+                if (parts.none { it.first.name.contains(previous) }) continue
                 val issues = JSONArray()
                 var finished = false
-                for (part in traceFiles(traceId, VERSION)) scan(part, part.length(), traceId, VERSION, issues) {
+                for ((part,length) in parts) scan(part, length, traceId, VERSION, issues) {
                     if (it.optString("eventType") == "trace.finished") finished = true
                 }
                 if (finished && issues.length() == 0) continue
                 val id = "recovery-" + digest("$previous:$traceId".toByteArray())
-                context(traceId, "diagnostics.recovery", spanId = id).event("recovery.observed",
+                synchronized(lock) {
+                    if (closed) return
+                    context(traceId, "diagnostics.recovery", spanId = id).event("recovery.observed",
                     JSONObject().put("previousProcessInstanceId", previous).put("recoveredFrom", previous)
                         .put("reason", "recorder_interrupted").put("externalEffects", "not_observed").put("issues", issues),
                     "incomplete", eventId = id)
+                }
             }
         }
     }
     private fun recoverDamagedSegments() {
         for (traceId in traceIds()) for (file in traceFiles(traceId, VERSION)) {
+            inspectSegment(traceId, file)
+        }
+    }
+
+    private fun inspectSegment(traceId: String, file: File) {
+        while (true) {
             val issues = JSONArray()
             var previousProcess = "not_recorded"
-            scan(file, file.length(), traceId, VERSION, issues) { previousProcess = it.optString("processInstanceId", "not_recorded") }
-            if (issues.length() == 0) continue
-            markIncomplete(traceId)
-            val id = "recovery-" + digest((file.name + ":" + digest(file)).toByteArray())
-            context(traceId, "diagnostics.recovery", spanId = id).event("recovery.observed",
-                JSONObject().put("previousProcessInstanceId", previousProcess)
-                    .put("recoveredFrom", JSONObject().put("segmentId", file.nameWithoutExtension).put("sha256", digest(file)))
-                    .put("reason", "segment_damaged").put("externalEffects", "not_observed").put("issues", issues),
-                "incomplete", eventId = id)
+            val length = synchronized(lock) { if (closed) return; file.length() }
+            scan(file, length, traceId, VERSION, issues) { previousProcess = it.optString("processInstanceId", "not_recorded") }
+            if (issues.length() == 0) return
+            val hash = digest(file)
+            val id = "recovery-" + digest((file.name + ":" + hash).toByteArray())
+            synchronized(lock) {
+                if (closed) return
+                if (file.length() == length) {
+                    markIncomplete(traceId)
+                    context(traceId, "diagnostics.recovery", spanId = id).event("recovery.observed",
+                        JSONObject().put("previousProcessInstanceId", previousProcess)
+                            .put("recoveredFrom", JSONObject().put("segmentId", file.nameWithoutExtension).put("sha256", hash))
+                            .put("reason", "segment_damaged").put("externalEffects", "not_observed").put("issues", issues),
+                        "incomplete", eventId = id)
+                    return
+                }
+            }
         }
     }
     private fun segment(traceId: String): File {
@@ -596,12 +655,16 @@ class DiagnosticLog(
         private val DISCARD = object : OutputStream() { override fun write(value: Int) {}; override fun write(bytes: ByteArray, offset: Int, length: Int) {} }
         @Volatile var current: DiagnosticLog? = null
             private set
-        @Synchronized fun configure(directory: File, build: String = "", warning: (JSONObject) -> Unit = {}): DiagnosticLog {
+        fun configure(directory: File, build: String = "", warning: (JSONObject) -> Unit = {}): DiagnosticLog =
+            configure(directory, build, null, warning)
+
+        @Synchronized fun configure(directory: File, build: String, recoveryExecutor: Executor?, warning: (JSONObject) -> Unit): DiagnosticLog {
             if (!shutdownRegistered) {
                 Runtime.getRuntime().addShutdownHook(Thread({ current?.close() }, "diagnostic-recorder-close"))
                 shutdownRegistered = true
             }
-            return DiagnosticLog(directory, build, warning = warning).also { current = it }
+            return DiagnosticLog(directory, build, { directory.usableSpace }, warning, 256L * 1024 * 1024,
+                System::currentTimeMillis, recoveryExecutor).also { current = it }
         }
         private fun requireId(value: String) { require(value.matches(ID)) { "Invalid diagnostic identity" } }
         private fun requireHash(value: String) { require(value.matches(Regex("[a-f0-9]{64}"))) { "Invalid diagnostic evidence identity" } }

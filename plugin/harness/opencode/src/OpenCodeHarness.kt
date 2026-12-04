@@ -1,12 +1,18 @@
-package com.mindtravel.reduction.desktop
+package com.mindtravel.reduction.plugin.harness.opencode
 
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.model.chat.JsonType
-import com.mindtravel.reduction.model.chat.ToolParam
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.platform.PlatformProcesses
+import com.mindtravel.reduction.runtime.platform.SideHarness
+import com.mindtravel.reduction.runtime.platform.SideHarnessContext
+import com.mindtravel.reduction.runtime.platform.SideHarnessFactory
+import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
+import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
+import com.mindtravel.reduction.runtime.permissions.OpenCodeSettings
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.runtime.api.model.JsonType
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -16,11 +22,13 @@ import java.util.concurrent.TimeUnit
 /** OpenCode owns its sessions and subprocesses independently of Company work orders. */
 class OpenCodeHarness(
     data: File,
-    private val settings: () -> AppSettings,
+    private val settings: () -> OpenCodeSettings,
     private val enabled: () -> Boolean,
     private val privateRoots: List<File> = emptyList(),
-    private val platform: OpenCodePlatform = OpenCodePlatform.installed()
-) {
+    private val platform: PlatformProcesses
+) : SideHarness {
+    override val id = "opencode"
+
     private val directories = OpenCodeDirectories(data, privateRoots, platform)
     private val root = directories.root
     private val driver by lazy {
@@ -28,7 +36,7 @@ class OpenCodeHarness(
             .bufferedReader(Charsets.UTF_8).use { it.readText() }
     }
 
-    fun tools(): List<ChatTool> = listOf(object : ChatTool {
+    override fun tools(): List<ChatTool> = listOf(object : ChatTool {
         override val spec = ToolSpec("opencode",
             "在独立 OpenCode 会话中执行任务。start 返回运行编号，status 分页读取结果，stop 停止该运行。" +
                 "OpenCode 使用自己的模型和登录。默认使用软件内部工作区，外部目录须来自宿主授权，write 默认 false。", listOf(
@@ -90,12 +98,12 @@ class OpenCodeHarness(
         if (needsSupervisor) invoke(JSONObject().put("action", "stop_all"))
     }
 
-    fun <T> updatePermissions(current: AppSettings, proposed: AppSettings, save: () -> T): T = synchronized(this) {
+    override fun <T> updatePermissions(current: WorkspaceDirectoryGrants, proposed: WorkspaceDirectoryGrants, save: () -> T): T = synchronized(this) {
         if (current.agentDirectories != proposed.agentDirectories) stopAll()
         save()
     }
 
-    fun <T> changePermissions(change: () -> T): T = synchronized(this) {
+    override fun <T> changePermissions(change: () -> T): T = synchronized(this) {
         stopAll()
         change()
     }
@@ -103,7 +111,7 @@ class OpenCodeHarness(
     @Synchronized private fun invoke(request: JSONObject): JSONObject {
         directories.prepareRoot()
         request.put("root", root.absolutePath)
-        val python = listOf("/usr/bin/python3", "-I", "-c", driver)
+        val python = listOf(DesktopDefaults.linuxTool("python"), "-I", "-c", driver)
         val command = platform.linuxCommand(python, rootDirectory = false)
         val process = try { ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start() }
             catch (error: Exception) { throw ToolProblem("executor_unavailable", "OpenCode 执行端不可用：" + error.message) }
@@ -123,4 +131,18 @@ class OpenCodeHarness(
             if (process.isAlive) process.destroyForcibly()
         }
     }
+}
+
+/** Registered as a [HarnessPlugin] so the desktop host loads OpenCode without naming it. */
+class OpenCodeHarnessFactory : SideHarnessFactory {
+    override val id = "opencode"
+    override val capabilities = setOf("side-harness")
+    override val tools = listOf("opencode")
+    override val defaultEnabled = false
+    override val exclusiveGroup = "harness"
+
+    override fun create(context: SideHarnessContext): SideHarness = OpenCodeHarness(
+        context.data,
+        { context.grants() as? OpenCodeSettings ?: error("OpenCode needs host settings that carry its session") },
+        { context.enabled("opencode") }, context.privateRoots, context.platform)
 }

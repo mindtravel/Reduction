@@ -1,12 +1,15 @@
-package com.mindtravel.reduction.model.voice
+package com.mindtravel.reduction.platform.android.model.voice
+
+import com.mindtravel.reduction.runtime.api.audio.SpeechVoice
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsCache
 
 import android.content.Context
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
-import com.mindtravel.reduction.core.Logs
-import com.mindtravel.reduction.hardware.audio.WavPcm
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.data.files.media.WavPcm
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File

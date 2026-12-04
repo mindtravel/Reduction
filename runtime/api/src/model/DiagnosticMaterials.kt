@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.runtime.api.model
 
 import org.json.JSONArray
 import org.json.JSONObject

@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.card
+package com.mindtravel.reduction.plugin.standard.cards.format
 
-import com.mindtravel.reduction.feature.chat.model.tools.cardSvg
+
 import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.nodes.Element
@@ -38,9 +38,12 @@ internal fun compactCardComponent(element: Element): Element {
 
 private fun element(name: String, text: String): Element = Element(name).appendText(text)
 
+val cardTextStyles: List<String> = listOf("p", "h1", "h2", "h3", "blockquote", "routine")
+
 private fun buildText(change: JSONObject): Element {
     val name = change.cardStringOr("style", "p")
     val text = change.cardString("text")
+    require(name in cardTextStyles) { "不支持的文字样式" }
     if (name == "routine") {
         val aside = Element("aside").attr("data-card-routine", "")
         text.split(reductionRepository).forEachIndexed { index, part ->
@@ -49,7 +52,6 @@ private fun buildText(change: JSONObject): Element {
         }
         return aside
     }
-    require(name in setOf("p", "h1", "h2", "h3", "blockquote")) { "不支持的文字样式" }
     return element(name, text)
 }
 
@@ -93,6 +95,7 @@ private fun buildTable(change: JSONObject): Element {
     val body = table.appendElement("tbody")
     for (index in 0 until rows.length()) body.appendChild(tableRow(rows.optJSONArray(index), width, "td"))
     setCardChart(table, change.cardStringOr("view", "table"))
+    CardTableEdits.identifyNew(table)
     return table
 }
 
@@ -134,7 +137,8 @@ private fun buildMedia(change: JSONObject, files: JSONObject): Element {
 internal fun cardMedia(id: String, mediaType: String, alt: String, caption: String?): Element {
     val mime = mediaType.substringBefore('/')
     require(mime in setOf("image", "audio", "video")) { "需要已挂载的图片、音频或视频 ID" }
-    val media = Element(if (mime == "image") "img" else mime).attr("data-attachment", "media:$id")
+    val media = Element(if (mime == "image") "img" else mime)
+        .attr("data-asset", CardAssetIds.forStore(id)).attr("data-attachment", "media:$id")
     if (mime == "image") media.attr("alt", alt) else media.attr("controls", "")
     val figure = Element("figure").appendChild(media)
     if (caption != null) figure.appendChild(element("figcaption", caption))
@@ -188,7 +192,7 @@ internal fun namedCardCell(items: List<Element>, change: JSONObject): Pair<Int, 
             val cells = cardCells(row)
             val first = cells.firstOrNull() ?: continue
             if (CardComponents.text(first, "") != label) continue
-            require(table.selectFirst("[rowspan],[colspan],table table") == null) { "复杂表格需要按原文核对" }
+            requireEditableCardTable(table)
             val col = if (column == null) {
                 require(cells.size == 2) { "请指定列名" }
                 1

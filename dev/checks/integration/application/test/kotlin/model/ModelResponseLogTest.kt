@@ -1,7 +1,9 @@
-package com.mindtravel.reduction.model
+package com.mindtravel.reduction.checks.application.model
 
-import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.logging.diagnostics.Logs
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -13,8 +15,8 @@ import java.time.Instant
 class ModelResponseLogTest {
     @Test fun recordsEachRequestTimeHostAndStatusWithoutPrivatePayloads() {
         val server = ServerSocket(0,2,InetAddress.getByName("127.0.0.1"))
-        val staff = Executors.newSingleThreadExecutor()
-        val responses = staff.submit {
+        val worker = Executors.newSingleThreadExecutor()
+        val responses = worker.submit {
             for (status in listOf(401,200)) server.accept().use { client ->
                 client.soTimeout=5000
                 val input=client.getInputStream().bufferedReader()
@@ -47,6 +49,6 @@ class ModelResponseLogTest {
                 assertFalse(event.contains("private-path"))
             }
             responses.get(5,java.util.concurrent.TimeUnit.SECONDS)
-        } finally { server.close();staff.shutdownNow() }
+        } finally { server.close();worker.shutdownNow() }
     }
 }

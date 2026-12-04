@@ -13,8 +13,8 @@ export async function verifyRoleModelSettings(host, loadSettings, screenshot) {
   });
   const roles = [
     ['assistant', 'assistantProfile', 'https://same.example/v1', 'assistant-demo', 'fixture-assistant-key'],
-    ['chief', 'chiefProfile', 'https://same.example/v1', 'chief-demo', 'fixture-chief-key'],
-    ['staff', 'staffPlugin', 'https://staff.example/v1', 'staff-demo', 'fixture-staff-key']
+    ['orchestrator', 'orchestratorProfile', 'https://same.example/v1', 'orchestrator-demo', 'fixture-orchestrator-key'],
+    ['worker', 'workerPlugin', 'https://worker.example/v1', 'worker-demo', 'fixture-worker-key']
   ];
   try {
     const page = await browser.newPage();
@@ -43,22 +43,20 @@ export async function verifyRoleModelSettings(host, loadSettings, screenshot) {
     await openSettings();
     await page.click('#advancedSettings > summary');
     for (const [role, select, baseUrl, model, key] of roles) {
-      await page.select('#' + select, 'dsh');
+      await page.select('#' + select, 'deepseek');
       await setField(role + 'Base', baseUrl);
       await setField(role + 'Model', model);
       await setField(role + 'Key', key);
     }
     await setField('promptText', 'Fixture assistant instructions');
-    await page.select('#chiefProfile', 'dot-astra');
-    await page.waitForSelector('[data-model-role="chief"] [data-model-api]', {hidden:true});
-    await page.select('#chiefProfile', 'dsh');
-    assert.equal(await page.$eval('#chiefModel', input => input.value), 'chief-demo');
+    await page.select('#orchestratorProfile', 'deepseek');
+    assert.equal(await page.$eval('#orchestratorModel', input => input.value), 'orchestrator-demo');
     await save();
 
     let settings = await loadSettings();
     for (const [role, , baseUrl, model, key] of roles) {
-      assert.equal(settings.roleModels[role].plugin, 'dsh');
-      assert.deepEqual(settings.roleModels[role].dsh, {baseUrl, model, key});
+      assert.equal(settings.roleModels[role].plugin, 'deepseek');
+      assert.deepEqual(settings.roleModels[role].deepseek, {baseUrl, model, key});
     }
     const assistantVersion = settings.promptLibrary.assistantId;
     assert(assistantVersion);
@@ -72,54 +70,19 @@ export async function verifyRoleModelSettings(host, loadSettings, screenshot) {
     assert.equal(await page.$eval('#promptVersion', select => select.value), assistantVersion);
     await save();
     settings = await loadSettings();
-    assert.equal(settings.roleModels.assistant.dsh.model, 'assistant-demo-updated');
-    assert.equal(settings.roleModels.chief.dsh.model, 'chief-demo');
-    assert.equal(settings.roleModels.staff.dsh.model, 'staff-demo');
+    assert.equal(settings.roleModels.assistant.deepseek.model, 'assistant-demo-updated');
+    assert.equal(settings.roleModels.orchestrator.deepseek.model, 'orchestrator-demo');
+    assert.equal(settings.roleModels.worker.deepseek.model, 'worker-demo');
     assert.equal(settings.promptLibrary.assistantId, assistantVersion);
     await openSettings();
-    for (const [, select] of roles) {
-      const options = await page.$$eval('#' + select + ' optgroup[label="GPT"] option',
-        entries => entries.map(option => option.value));
-      assert.deepEqual(options, [
-        'chatgpt', 'codex-sol', 'codex-astra', 'codex-6-1-terra', 'codex-6-1-sol',
-        'codex-6-astra', 'codex-6-sol', 'codex-6-luna',
-        'codex-5-6-sol', 'codex-5-6-terra', 'codex-5-6-luna',
-        'dot-astra', 'dot-sol', 'dot-6-astra'
-      ]);
+    for (const [role, select] of roles) {
+      const options = await page.$$eval('#' + select + ' option', entries => entries.map(option => option.value));
+      assert.deepEqual(options, ['deepseek']);
+      await page.select('#' + select, 'deepseek');
     }
-    await page.select('#assistantProfile', 'codex-sol');
-    await page.select('#chiefProfile', 'codex-astra');
     await save();
     const plain = await loadSettings();
-    assert.equal(plain.roleModels.assistant.plugin, 'codex-sol');
-    assert.equal(plain.roleModels.chief.plugin, 'codex-astra');
-    await openSettings();
-    for (const [role, select] of roles) {
-      await page.select('#' + select, 'dot-6-astra');
-      await page.waitForSelector('[data-model-role="' + role + '"] [data-model-api]', {hidden:true});
-    }
-    await save();
-    const legacy = await loadSettings();
-    for (const [role] of roles) assert.equal(legacy.roleModels[role].plugin, 'dot-6-astra');
-    await openSettings();
-    await page.select('#assistantProfile', 'dot-sol');
-    await page.select('#chiefProfile', 'dot-astra');
-    for (const role of ['assistant', 'chief']) {
-      await page.waitForSelector('[data-model-role="' + role + '"] [data-model-api]', {hidden:true});
-    }
-    await page.select('#staffPlugin', 'chatgpt');
-    await setField('staffBase', 'https://api.openai.com/v1');
-    await setField('staffModel', 'fixture-direct-gpt');
-    await setField('staffKey', 'fixture-direct-key');
-    await page.select('#staffPlugin', 'dot-sol');
-    await page.select('#staffPlugin', 'chatgpt');
-    assert.equal(await page.$eval('#staffModel', input => input.value), 'fixture-direct-gpt');
-    await save();
-    settings = await loadSettings();
-    assert.equal(settings.roleModels.assistant.plugin, 'dot-sol');
-    assert.equal(settings.roleModels.chief.plugin, 'dot-astra');
-    assert.equal(settings.roleModels.staff.plugin, 'chatgpt');
-    assert.equal(settings.roleModels.staff.chatgpt.model, 'fixture-direct-gpt');
+    for (const [role] of roles) assert.equal(plain.roleModels[role].plugin, 'deepseek');
     assert.deepEqual(failures, []);
     if (screenshot) {
       await openSettings();

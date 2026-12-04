@@ -121,7 +121,7 @@ static class PetTrayCheck {
           string first = reader.ReadLine(), line;
           while (!String.IsNullOrEmpty(line = reader.ReadLine())) { }
           bool state = first != null && first.StartsWith("GET /pet ", StringComparison.Ordinal);
-          string body = state ? "{\"state\":\"idle\",\"lineId\":0,\"line\":\"\",\"skin\":\"letter-paper\"}" : "<!doctype html><title>Reduction tray fixture</title><p>Synthetic tray check</p>";
+          string body = state ? "{\"state\":\"idle\",\"lineId\":0,\"line\":\"\",\"skin\":\"handwritten_letter\"}" : "<!doctype html><title>Reduction tray fixture</title><p>Synthetic tray check</p>";
           byte[] payload = Encoding.UTF8.GetBytes(body);
           byte[] header = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: " + (state ? "application/json" : "text/html") + "; charset=utf-8\r\nContent-Length: " + payload.Length + "\r\n\r\n");
           stream.Write(header, 0, header.Length); stream.Write(payload, 0, payload.Length);
@@ -246,7 +246,7 @@ static class PetTrayCheck {
           }
         };
         timer.Start();
-        type.GetMethod("Run", Any).Invoke(pet, new object[] { new[] { "--url", fixture.Origin, "--skin", "letter-paper", "--global-keys", "0", "--pet-data", petData } });
+        type.GetMethod("Run", Any).Invoke(pet, new object[] { new[] { "--url", fixture.Origin, "--skin", "handwritten_letter", "--global-keys", "0", "--pet-data", petData } });
         if (failure != null) throw failure;
         Require(phase == 5 && icon.window != IntPtr.Zero, "Shell exited before the checks completed");
         Require(Query(icon) != 0 && Icons().Count == 0, "Explicit quit left a Shell notification icon behind");

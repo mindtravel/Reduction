@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.diagnostics
+package com.mindtravel.reduction.logging.diagnostics
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -14,6 +14,54 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class DiagnosticRecoveryTest {
+    @Test fun deferredHistoryRetainsEvidenceAndRecordsBeforeRecoveryRuns() {
+        val root = temporary.newFolder()
+        lateinit var recorded: JSONObject
+        log(root).use { first ->
+            recorded = requireNotNull(first.context("earlier","fixture").event("trace.finished",JSONObject().put("result","ok"),"ok"))
+        }
+        val storage = File(root,"v2")
+        val owner = recorded.getString("processInstanceId")
+        // Recreate an interrupted recorder with a partial final line.
+        check(File(storage,"recorders/$owner.closed.json").delete())
+        val segment = File(storage,"traces/earlier").listFiles()!!.single()
+        segment.appendText("{")
+        val original = segment.readBytes()
+        val queue = java.util.ArrayDeque<Runnable>()
+        val evidence=JSONObject()
+        DiagnosticLog.configure(root,"test",java.util.concurrent.Executor(queue::addLast)) {}.use { next ->
+            evidence.put("pending",next.status())
+            assertEquals("pending",next.status().getString("historyRecovery"))
+            assertFalse(next.status().getBoolean("complete"))
+            assertNotNull(next.context("new","fixture").event("trace.finished",JSONObject().put("result","ok"),"ok"))
+            assertEquals(1,next.readTrace("new").length())
+            evidence.put("newEvents",next.readTrace("new").length())
+            assertTrue(next.readTraceReport("earlier").getJSONArray("issues").toString().contains("history_recovery_pending"))
+            queue.removeFirst().run()
+            assertEquals("complete",next.status().getString("historyRecovery"))
+            assertFalse(next.status().getBoolean("complete"))
+            val rows=next.readTrace("earlier")
+            val reasons=(0 until rows.length()).map(rows::getJSONObject).filter { it.optString("eventType")=="recovery.observed" }
+                .map { JSONObject(next.readEvidence(it.getJSONObject("dataRef")).toString(Charsets.UTF_8)).getString("reason") }
+            assertEquals(setOf("recorder_interrupted","segment_damaged"),reasons.toSet())
+            assertEquals(2,reasons.size)
+            assertArrayEquals(original,segment.readBytes())
+            evidence.put("checked",next.status()).put("reasons",JSONArray(reasons)).put("originalIntact",original.contentEquals(segment.readBytes()))
+        }
+        val early = DiagnosticLog.configure(root,"test",java.util.concurrent.Executor(queue::addLast)) {}
+        early.close()
+        val files = storage.walkTopDown().filter(File::isFile).associate { it.relativeTo(storage) to sha(it.readBytes()) }
+        queue.removeFirst().run()
+        val after=storage.walkTopDown().filter(File::isFile).associate { it.relativeTo(storage) to sha(it.readBytes()) }
+        assertEquals(files,after)
+        evidence.put("closed",early.status()).put("noLateWrites",files==after)
+        val report=temporary.newFile("recovery.json").also { it.writeText(evidence.toString()) }
+        val checker=File(System.getProperty("reduction.repository"),"dev/checks/logging/diagnostics/diagnostics.mjs")
+        val process=ProcessBuilder("node",checker.absolutePath,"--history-recovery",report.absolutePath).redirectErrorStream(true).start()
+        val message=process.inputStream.bufferedReader().use { it.readText() }
+        assertEquals(message,0,process.waitFor())
+    }
+
     @get:Rule val temporary = TemporaryFolder()
     private fun log(root: File = temporary.newFolder()) = DiagnosticLog(root, "fixture", freeSpace = { Long.MAX_VALUE })
     private fun completed(context: DiagnosticContext, text: String = "done") =

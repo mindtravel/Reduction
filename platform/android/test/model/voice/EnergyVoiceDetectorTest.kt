@@ -1,4 +1,6 @@
-package com.mindtravel.reduction.model.voice
+package com.mindtravel.reduction.platform.android.model.voice
+
+
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

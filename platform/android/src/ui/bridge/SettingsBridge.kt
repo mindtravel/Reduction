@@ -1,15 +1,15 @@
-package com.mindtravel.reduction.ui.bridge
+package com.mindtravel.reduction.platform.android.ui.bridge
 
-import com.mindtravel.reduction.core.Logs
-import com.mindtravel.reduction.core.journal.PersonalLog
-import com.mindtravel.reduction.feature.chat.ui.Conversation
-import com.mindtravel.reduction.feature.settings.data.SettingsRepository
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.logging.audit.PersonalLog
+import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
+import com.mindtravel.reduction.platform.android.settings.data.SettingsRepository
 
 class SettingsBridge(
     private val settings: SettingsRepository,
     private val conversation: Conversation,
     private val journal: PersonalLog? = null,
-    private val appearance: com.mindtravel.reduction.core.settings.LibraryAppearance,
+    private val appearance: com.mindtravel.reduction.plugin.standard.settings.LibraryAppearance,
     private val pairedModels: () -> org.json.JSONObject? = { null }
 ) {
     fun loadAppearance() = appearance.export().toString()
@@ -21,12 +21,12 @@ class SettingsBridge(
     fun loadSettings(): String = settings.loadForUi()
 
     fun resolveModelProfile(role: String, draft: String): String =
-        com.mindtravel.reduction.core.settings.ModelProfileResolver.preview(
+        com.mindtravel.reduction.runtime.api.settings.ModelProfileResolver.preview(
             role, draft, try { pairedModels() } catch (_: Exception) { null })
 
     fun saveSettings(json: String): String {
         val result = try { settings.saveEdit(json) } catch (failure: Exception) {
-            com.mindtravel.reduction.core.settings.SettingsSaveReceipt.capture { throw failure }
+            com.mindtravel.reduction.plugin.standard.settings.SettingsSaveReceipt.capture { throw failure }
         }
         val receipt = org.json.JSONObject(result)
         if (receipt.opt("ok") == true) journal?.action("settings.save")
@@ -36,7 +36,7 @@ class SettingsBridge(
 
     fun modelSettingsConflict(raw: String): String {
         val result = try { settings.modelSettingsConflict(raw) } catch (failure: Exception) {
-            com.mindtravel.reduction.core.settings.SettingsSaveReceipt.capture { throw failure }
+            com.mindtravel.reduction.plugin.standard.settings.SettingsSaveReceipt.capture { throw failure }
         }
         if (org.json.JSONObject(result).opt("ok") == true && org.json.JSONObject(raw).optString("mode") == "resolve")
             journal?.action("settings.model_conflict.resolve")

@@ -1,15 +1,15 @@
-package com.mindtravel.reduction.app
+package com.mindtravel.reduction.platform.android.app
 
-import com.mindtravel.reduction.core.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.events.NativeEvent
 
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
-import com.mindtravel.reduction.core.Logs
-import com.mindtravel.reduction.core.events.EventSink
-import com.mindtravel.reduction.core.host.PermissionHost
-import com.mindtravel.reduction.core.host.ToolApprovalHost
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.host.PermissionHost
+import com.mindtravel.reduction.runtime.api.host.ToolApprovalHost
 
 /**
  * The core's view of the screen, which may or may not be there. While a UI is attached,

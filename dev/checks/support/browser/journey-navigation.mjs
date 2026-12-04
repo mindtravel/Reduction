@@ -20,6 +20,10 @@ export async function describeDocument(page) {
 // Let Puppeteer follow the main frame if Chromium swaps targets. An empty lifecycle
 // list waits for navigation and its response without waiting for embedded PDF/media frames.
 export async function navigateDocument(page, url) {
+  // A new document aborts the old page's requests; Puppeteer does not report every such
+  // abort, so the tracker would keep listing them as pending. Whoever owns the tracker
+  // can reset it through this hook before the navigation starts.
+  page._reductionBeforeNavigate?.();
   const previous = await page.evaluate(() => performance.timeOrigin);
   let phase = 'main-frame navigation response';
   try {

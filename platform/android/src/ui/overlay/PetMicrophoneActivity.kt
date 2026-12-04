@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.ui.overlay
+package com.mindtravel.reduction.platform.android.ui.overlay
 
 import android.app.Activity
 import android.content.Intent
@@ -7,7 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ResultReceiver
 import android.widget.TextView
-import com.mindtravel.reduction.app.AppCore
+import com.mindtravel.reduction.platform.android.app.AppCore
 
 /** Start the microphone service while this user-initiated window is visible. */
 class PetMicrophoneActivity : Activity() {

@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.ui.bridge
+package com.mindtravel.reduction.platform.android.ui.bridge
 
 import android.webkit.JavascriptInterface
-import com.mindtravel.reduction.card.CardExportRoutes
-import com.mindtravel.reduction.core.journal.PersonalLog
-import com.mindtravel.reduction.feature.memo.MemoView
-import com.mindtravel.reduction.feature.memo.data.MemoStore
+import com.mindtravel.reduction.plugin.standard.cards.format.CardExportRoutes
+import com.mindtravel.reduction.logging.audit.PersonalLog
+import com.mindtravel.reduction.plugin.standard.tasks.MemoView
+import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
 
 class AndroidBridge(
     private val onTaskRead: (String,String,String) -> Unit,
@@ -16,11 +16,11 @@ class AndroidBridge(
     private val readPcLibraryState: () -> String,
     private val readPcLibraryStatus: () -> String,
     private val update: UpdateBridge,
-    private val pdfTranslation: com.mindtravel.reduction.feature.cards.model.PdfTranslation,
+    private val pdfTranslation: com.mindtravel.reduction.plugin.standard.cards.model.PdfTranslation,
     private val conflictReview: (String,String) -> Unit,
     private val system: SystemBridge,
     private val memos: MemoStore,
-    private val alarms: com.mindtravel.reduction.feature.memo.MemoReminders,
+    private val alarms: com.mindtravel.reduction.plugin.standard.tasks.MemoReminders,
     private val manageCapabilities: (String) -> String,
     private val manageMika: (String) -> String,
     private val modelProviders: () -> String,
@@ -131,10 +131,10 @@ class AndroidBridge(
     fun listCards(): String = cards.list()
 
     @JavascriptInterface
-    fun importCard(source: String): String = com.mindtravel.reduction.feature.chat.data.CardDocument.from(source)
+    fun importCard(source: String): String = com.mindtravel.reduction.plugin.standard.cards.format.CardDocument.from(source)
 
     @JavascriptInterface
-    fun cardComponents(request: String): String = com.mindtravel.reduction.card.CardComponentBridge.prepare(request)
+    fun cardComponents(request: String): String = com.mindtravel.reduction.plugin.standard.cards.format.CardComponentBridge.prepare(request)
 
     @JavascriptInterface
     fun cardSuggestions(name: String): String = cards.suggestions(name)
@@ -145,6 +145,12 @@ class AndroidBridge(
 
     @JavascriptInterface
     fun readCard(name: String): String = cards.read(name)
+
+    @JavascriptInterface
+    fun readCardForPhone(name: String): String = cards.readForPhone(name)
+
+    @JavascriptInterface
+    fun downloadCardAsset(card: String, assetId: String): String = cards.downloadAsset(card, assetId)
 
     @JavascriptInterface
     fun canShareCard(name: String): Boolean = cards.canShare(name)

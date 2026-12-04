@@ -1,8 +1,22 @@
-package com.mindtravel.reduction.harness.loop
+package com.mindtravel.reduction.runtime.lifecycle.loop
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.NetworkException
-import com.mindtravel.reduction.model.chat.*
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.NetworkException
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelBinding
+import com.mindtravel.reduction.runtime.api.model.ModelContinuation
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.ModelPlan
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.ModelToolLimits
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.model.ToolEnforcement
+import com.mindtravel.reduction.runtime.api.model.ToolRequirement
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -397,7 +411,7 @@ class ModelLoopTest {
             assertEquals(effects.map { "receipt:" + it }, request.messages.filter { it.role == Role.TOOL }.map { it.content })
             if (effects.size < 40) calls(emit, id = "call-" + requests)
             else {
-                emit(ChatStreamEvent.Content("Chief accepted forty receipts"))
+                emit(ChatStreamEvent.Content("Orchestrator accepted forty receipts"))
                 emit(ChatStreamEvent.Finished("stop")); emit(ChatStreamEvent.Done)
             }
         }
@@ -410,7 +424,7 @@ class ModelLoopTest {
         }, seen).run(input())
         assertEquals(40, effects.size)
         assertEquals(41, requests)
-        assertEquals("Chief accepted forty receipts", seen.completed)
+        assertEquals("Orchestrator accepted forty receipts", seen.completed)
     }
 
     @Test fun userCancellationAfterFortyBatchesPreventsTheNextEffect() {

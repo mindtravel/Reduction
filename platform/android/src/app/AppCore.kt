@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.app
+package com.mindtravel.reduction.platform.android.app
 
 
-import com.mindtravel.reduction.core.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.events.NativeEvent
 
 import android.Manifest
 import android.content.Context
@@ -11,72 +11,71 @@ import androidx.core.content.ContextCompat
 import android.os.Handler
 import android.os.Looper
 import com.mindtravel.reduction.R
-import com.mindtravel.reduction.core.Logs
-import com.mindtravel.reduction.core.events.EventSink
-import com.mindtravel.reduction.feature.chat.data.CardRepository
-import com.mindtravel.reduction.feature.article.ArticleBuilder
-import com.mindtravel.reduction.feature.chat.data.HistoryRepository
-import com.mindtravel.reduction.personal.SealedPersonalExchange
-import com.mindtravel.reduction.feature.sync.PhoneSync
-import com.mindtravel.reduction.feature.sync.PhoneWorkspaceControl
-import com.mindtravel.reduction.feature.chat.ui.acceptChiefNotification
-import com.mindtravel.reduction.feature.chat.model.ChatEngine
-import com.mindtravel.reduction.feature.chat.model.ChatSession
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.hardware.pc.PcProfile
-import com.mindtravel.reduction.feature.chat.ui.ChatController
-import com.mindtravel.reduction.feature.chat.ui.Conversation
-import com.mindtravel.reduction.model.chat.openModelSession
-import com.mindtravel.reduction.feature.mika.MikaPhoneSettings
-import com.mindtravel.reduction.feature.memo.MemoCard
-import com.mindtravel.reduction.feature.memo.data.MemoStore
-import com.mindtravel.reduction.feature.memo.data.MemoStoreProvider
-import com.mindtravel.reduction.feature.pc.ui.PcController
-import com.mindtravel.reduction.feature.settings.data.SettingsRepository
-import com.mindtravel.reduction.feature.update.ui.UpdateController
-import com.mindtravel.reduction.feature.voice.AckCue
-import com.mindtravel.reduction.feature.voice.Cue
-import com.mindtravel.reduction.feature.voice.PushToTalkSession
-import com.mindtravel.reduction.feature.voice.RecordingController
-import com.mindtravel.reduction.feature.voice.ReplyStreamer
-import com.mindtravel.reduction.feature.voice.SpeechController
-import com.mindtravel.reduction.feature.voice.SpokenCues
-import com.mindtravel.reduction.feature.voice.TurnListener
-import com.mindtravel.reduction.feature.voice.TurnRecorder
-import com.mindtravel.reduction.feature.voice.VoiceRuntime
-import com.mindtravel.reduction.feature.voice.WakeControl
-import com.mindtravel.reduction.feature.voice.wake.WakeWordBus
-import com.mindtravel.reduction.feature.voice.wake.WakeWordService
-import com.mindtravel.reduction.hardware.audio.AndroidAudioSessionCoordinator
-import com.mindtravel.reduction.hardware.audio.AudioQueue
-import com.mindtravel.reduction.hardware.audio.AudioRoutes
-import com.mindtravel.reduction.hardware.audio.AudioSessionPolicy
-import com.mindtravel.reduction.hardware.audio.AudioTrackSink
-import com.mindtravel.reduction.hardware.audio.HeadsetMicController
-import com.mindtravel.reduction.hardware.audio.MediaButtons
-import com.mindtravel.reduction.hardware.audio.PcmPlayer
-import com.mindtravel.reduction.hardware.audio.RecordingArchive
-import com.mindtravel.reduction.hardware.audio.WavPcm
-import com.mindtravel.reduction.core.audio.PcmInput
-import com.mindtravel.reduction.hardware.audio.WavRecorder
-import com.mindtravel.reduction.hardware.pc.PcGateway
-import com.mindtravel.reduction.hardware.pc.SshPcClient
-import com.mindtravel.reduction.model.ModelGraph
-import com.mindtravel.reduction.model.voice.RollingAsr
-import com.mindtravel.reduction.model.voice.TtsCache
-import com.mindtravel.reduction.model.voice.TtsSynthesizer
-import com.mindtravel.reduction.model.voice.VoiceDetector
-import com.mindtravel.reduction.model.wake.KeywordSpotterModel
-import com.mindtravel.reduction.ui.launcher.LauncherSkinIcon
-import com.mindtravel.reduction.ui.overlay.CardOverlay
-import com.mindtravel.reduction.ui.overlay.PetCardAccess
-import com.mindtravel.reduction.ui.overlay.PetGestures
-import com.mindtravel.reduction.ui.overlay.PetOverlay
-import com.mindtravel.reduction.ui.overlay.PetCaptureActivity
-import com.mindtravel.reduction.ui.overlay.PetHost
-import com.mindtravel.reduction.ui.overlay.PetMicrophoneAccess
-import com.mindtravel.reduction.ui.overlay.PetMicrophoneActivity
-import com.mindtravel.reduction.ui.overlay.PetMicrophoneService
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.export.ArticleBuilder
+import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
+import com.mindtravel.reduction.data.sync.SealedPersonalExchange
+import com.mindtravel.reduction.platform.android.sync.PhoneSync
+import com.mindtravel.reduction.platform.android.sync.PhoneWorkspaceControl
+import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptWorkspaceNotification
+import com.mindtravel.reduction.runtime.chat.ChatEngine
+import com.mindtravel.reduction.runtime.chat.ChatSession
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
+import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
+import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
+import com.mindtravel.reduction.runtime.model.openModelSession
+import com.mindtravel.reduction.platform.android.mika.MikaPhoneSettings
+import com.mindtravel.reduction.plugin.standard.tasks.MemoCard
+import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
+import com.mindtravel.reduction.platform.android.memo.data.MemoStoreProvider
+import com.mindtravel.reduction.platform.android.pc.ui.PcController
+import com.mindtravel.reduction.platform.android.settings.data.SettingsRepository
+import com.mindtravel.reduction.platform.android.update.ui.UpdateController
+import com.mindtravel.reduction.platform.android.voice.AckCue
+import com.mindtravel.reduction.runtime.api.audio.Cue
+import com.mindtravel.reduction.platform.android.voice.PushToTalkSession
+import com.mindtravel.reduction.platform.android.voice.RecordingController
+import com.mindtravel.reduction.plugin.standard.voice.ReplyStreamer
+import com.mindtravel.reduction.plugin.standard.voice.SpeechController
+import com.mindtravel.reduction.plugin.standard.voice.SpokenCues
+import com.mindtravel.reduction.platform.android.voice.TurnListener
+import com.mindtravel.reduction.platform.android.voice.TurnRecorder
+import com.mindtravel.reduction.platform.android.voice.VoiceRuntime
+import com.mindtravel.reduction.platform.android.voice.WakeControl
+import com.mindtravel.reduction.platform.android.voice.wake.WakeWordBus
+import com.mindtravel.reduction.platform.android.voice.wake.WakeWordService
+import com.mindtravel.reduction.platform.android.audio.AndroidAudioSessionCoordinator
+import com.mindtravel.reduction.platform.android.audio.AudioQueue
+import com.mindtravel.reduction.platform.android.audio.AudioRoutes
+import com.mindtravel.reduction.platform.android.audio.AudioSessionPolicy
+import com.mindtravel.reduction.platform.android.audio.AudioTrackSink
+import com.mindtravel.reduction.platform.android.audio.HeadsetMicController
+import com.mindtravel.reduction.platform.android.audio.MediaButtons
+import com.mindtravel.reduction.platform.android.audio.PcmPlayer
+import com.mindtravel.reduction.platform.android.audio.RecordingArchive
+import com.mindtravel.reduction.data.files.media.WavPcm
+import com.mindtravel.reduction.runtime.api.audio.PcmInput
+import com.mindtravel.reduction.platform.android.audio.WavRecorder
+import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.platform.android.pc.SshPcClient
+import com.mindtravel.reduction.platform.android.model.voice.RollingAsr
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsCache
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsSynthesizer
+import com.mindtravel.reduction.platform.android.model.voice.VoiceDetector
+import com.mindtravel.reduction.platform.android.model.wake.KeywordSpotterModel
+import com.mindtravel.reduction.platform.android.ui.launcher.LauncherSkinIcon
+import com.mindtravel.reduction.platform.android.ui.overlay.CardOverlay
+import com.mindtravel.reduction.platform.android.ui.overlay.PetCardAccess
+import com.mindtravel.reduction.platform.android.ui.overlay.PetGestures
+import com.mindtravel.reduction.platform.android.ui.overlay.PetOverlay
+import com.mindtravel.reduction.platform.android.ui.overlay.PetCaptureActivity
+import com.mindtravel.reduction.platform.android.ui.overlay.PetHost
+import com.mindtravel.reduction.platform.android.ui.overlay.PetMicrophoneAccess
+import com.mindtravel.reduction.platform.android.ui.overlay.PetMicrophoneActivity
+import com.mindtravel.reduction.platform.android.ui.overlay.PetMicrophoneService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -95,8 +94,8 @@ import java.time.LocalDate
 class AppCore private constructor(context: Context) {
     init {
         val config = File(context.filesDir,"config")
-        com.mindtravel.reduction.core.settings.WorkflowPolicy.useConfig(config)
-        com.mindtravel.reduction.core.settings.PromptSources.configure(config)
+        com.mindtravel.reduction.runtime.permissions.WorkflowPolicy.useConfig(config)
+        com.mindtravel.reduction.plugin.skill.PromptSources.configure(config)
     }
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -110,21 +109,23 @@ class AppCore private constructor(context: Context) {
         }
     }
 
-    private val packages = com.mindtravel.reduction.core.settings.CapabilityPackages(File(context.filesDir,"config")).also {
-        com.mindtravel.reduction.core.settings.ModelPlugins.usePackages(it)
+    private val packages = com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages(File(context.filesDir,"config")).also {
+        com.mindtravel.reduction.runtime.api.settings.ModelPlugins.usePackages(it)
     }
     /** One process-wide audio-session coordinator: input, output focus and communication route. */
     internal val audioSessions = AndroidAudioSessionCoordinator()
-    val devices = com.mindtravel.reduction.hardware.audio.AndroidDeviceProviders(context,packages,audioSessions)
+    val devices = com.mindtravel.reduction.platform.android.audio.AndroidDeviceProviders(context,packages,audioSessions)
     private val personalStore = context.filesDir.let { directory ->
-        com.mindtravel.reduction.core.card.openPersonalLibrary(directory) { AndroidLedger(File(directory, "personal.sqlite3")) }
+        startupPhase("personalLibrary") {
+            com.mindtravel.reduction.plugin.standard.cards.openPersonalLibrary(directory) { AndroidLedger(File(directory, "personal.sqlite3")) }
+        }
     }
-    val librarySettings = com.mindtravel.reduction.core.settings.LibrarySettings(personalStore)
-    val settingsRepository = SettingsRepository(context, librarySettings)
+    val librarySettings = com.mindtravel.reduction.plugin.standard.settings.LibrarySettings(personalStore)
+    val settingsRepository = startupPhase("settings") { SettingsRepository(context, librarySettings) }
     private val mika = MikaPhoneSettings(settingsRepository, scope)
     init { packages.bindLibrary(librarySettings) }
     val cardRepository = CardRepository(personalStore, File(context.filesDir, ".cards-render"))
-    init { com.mindtravel.reduction.feature.chat.data.WorkflowPromptCards.bind(cardRepository) }
+    init { com.mindtravel.reduction.plugin.standard.cards.WorkflowPromptCards.bind(cardRepository, com.mindtravel.reduction.plugin.skill.PromptSources) }
 
     /** To-dos, their times and their reminders: the memo plugin, and the only place they are kept. */
     val memoStore = MemoStore(personalStore)
@@ -146,34 +147,36 @@ class AppCore private constructor(context: Context) {
     private val audioQueue = AudioQueue(AudioTrackSink()) { callback -> mainHandler.post(callback) }
     private val pcmPlayer = PcmPlayer(context, audioQueue, scope, audioSessions)
     private val sshGateway: PcGateway = SshPcClient(context)
-    private val accountComputer = com.mindtravel.reduction.feature.sync.AccountComputerGateway(
-        context, sshGateway, com.mindtravel.reduction.ui.bridge.AccountWebMessages.client(context))
+    private val accountComputer = com.mindtravel.reduction.platform.android.sync.AccountComputerGateway(
+        context, sshGateway, com.mindtravel.reduction.platform.android.ui.bridge.AccountWebMessages.client(context))
     private val pcGateway: PcGateway = accountComputer
     private val recordings = RecordingArchive(File(context.filesDir, "recordings"))
     /** The author's private log: exchanges, the audio of each, and what the app did. */
-    val diagnosticLog = com.mindtravel.reduction.diagnostics.DiagnosticLog.configure(File(context.filesDir, "diagnostics"),
-        build = javaClass.getResourceAsStream("/reduction-source-version.txt")?.bufferedReader()?.use { it.readText().trim() } ?: "unknown",
-        warning = { warning -> ui.onError("diagnostic-storage", warning.optString("message", "诊断日志空间不足或保存失败，请迁移日志目录；已有记录不会自动删除。")) })
-    val personalLog = com.mindtravel.reduction.core.journal.PersonalLog(File(context.filesDir, "personal-log"))
+    val diagnosticLog = startupPhase("diagnostics") {
+        com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.configure(
+            File(context.filesDir, "diagnostics"),
+            build = javaClass.getResourceAsStream("/reduction-source-version.txt")?.bufferedReader()?.use { it.readText().trim() } ?: "unknown",
+            recoveryExecutor = java.util.concurrent.Executor { recovery ->
+                kotlin.concurrent.thread(isDaemon = true, name = "diagnostic-history") {
+                    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                    startupPhase("diagnosticHistory") { recovery.run() }
+                }
+            },
+            warning = { warning -> ui.onError("diagnostic-storage", warning.optString("message", "诊断日志空间不足或保存失败，请迁移日志目录；已有记录不会自动删除。")) }
+        )
+    }
+    val personalLog = com.mindtravel.reduction.logging.audit.PersonalLog(File(context.filesDir, "personal-log"))
 
     // ── models ──────────────────────────────────────────────────────────────
     private fun AppSettings.pcProfile() = accountComputer.profile(PcProfile(pcHost, pcPort, pcUser))
 
-    private val models = ModelGraph()
-    private val routingGateway = com.mindtravel.reduction.model.chat.DiagnosticChatGateway(com.mindtravel.reduction.model.chat.RoutingChatGateway.builtIn(
-        models.chatGateway,
-        sendToCodex = { body, signal, diagnostic ->
-            workspaceControl.codexResponse(settingsRepository.load().pcProfile(), body, signal, diagnostic)
-        },
-        sendToDot = { body, signal, diagnostic ->
-            workspaceControl.dotResponse(settingsRepository.load().pcProfile(), body, signal, diagnostic = diagnostic)
-        },
-        streamDot = { body, signal, diagnostic, delta ->
-            workspaceControl.dotResponse(settingsRepository.load().pcProfile(), body, signal, delta, diagnostic)
-        }
-    ))
+    private val modelHttp = com.mindtravel.reduction.runtime.http.DeepSeekHttp(log = com.mindtravel.reduction.logging.diagnostics.Logs::add)
+    private val audioGateway: com.mindtravel.reduction.runtime.api.audio.AudioGateway =
+        com.mindtravel.reduction.plugin.standard.voice.model.DeepSeekAudioApi(modelHttp)
+    private val routingGateway = com.mindtravel.reduction.runtime.model.DiagnosticChatGateway(
+        com.mindtravel.reduction.runtime.model.RoutingChatGateway.installed(modelHttp))
     private val ttsCache = TtsCache(File(context.cacheDir, "tts_cache"))
-    private val ttsSynthesizer = TtsSynthesizer(models.audioGateway, ttsCache)
+    private val ttsSynthesizer = TtsSynthesizer(audioGateway, ttsCache)
 
     // ── features: voice ─────────────────────────────────────────────────────
     private val spokenCues = SpokenCues(
@@ -201,10 +204,10 @@ class AppCore private constructor(context: Context) {
         scope = scope,
         describeOutput = { AudioRoutes.describe(context) }
     )
-    val speech = SpeechController(settingsRepository, ReplyStreamer(ttsSynthesizer, pcmPlayer, scope, com.mindtravel.reduction.model.voice.AndroidTts(context, ttsCache)::openVoice), ttsCache, ui)
+    val speech = SpeechController(settingsRepository, ReplyStreamer(ttsSynthesizer, pcmPlayer, scope, com.mindtravel.reduction.platform.android.model.voice.AndroidTts(context, ttsCache)::openVoice), ttsCache, ui)
     private val pushToTalk = PushToTalkSession(
         settingsRepository = settingsRepository,
-        audioGateway = models.audioGateway,
+        audioGateway = audioGateway,
         wavRecorder = WavRecorder(microphone(AudioSessionPolicy.Owner.PUSH_TO_TALK)),
         keepRecording = ::keepAudioForLog,
         emitter = voiceEvents,
@@ -213,24 +216,24 @@ class AppCore private constructor(context: Context) {
     val recording = RecordingController(ui, pushToTalk, voiceEvents)
 
     // ── features: chat ──────────────────────────────────────────────────────
-    private val cardSessions = com.mindtravel.reduction.feature.cards.model.CardModelSessionFactory { cfg ->
-        routingGateway.openModelSession(com.mindtravel.reduction.model.chat.ChatRequest(
+    private val cardSessions = com.mindtravel.reduction.plugin.standard.cards.model.CardModelSessionFactory { cfg ->
+        routingGateway.openModelSession(com.mindtravel.reduction.runtime.model.ChatRequest(
             apiKey = cfg.assistantApi?.key.orEmpty(), model = cfg.assistantModel, messages = emptyList(), tools = emptyList(),
             modelPlugin = cfg.assistantProfile, apiBase = cfg.assistantApi?.baseUrl.orEmpty(),
-            pluginOptions = cfg.assistantApi?.pluginOptions ?: com.mindtravel.reduction.model.chat.ModelPluginOptions()))
+            pluginOptions = cfg.assistantApi?.pluginOptions ?: com.mindtravel.reduction.runtime.api.model.ModelPluginOptions()))
     }
-    val pdfTranslation = com.mindtravel.reduction.feature.cards.model.PdfTranslation(cardSessions, settingsRepository::load)
+    val pdfTranslation = com.mindtravel.reduction.plugin.standard.cards.model.PdfTranslation(cardSessions, settingsRepository::load)
 
     fun reviewCardConflict(id: String, changes: String) {
         scope.launch(Dispatchers.IO) {
-            val result = runCatching { com.mindtravel.reduction.feature.cards.model.reviewCardConflict(cardSessions,settingsRepository.load(),changes) }
+            val result = runCatching { com.mindtravel.reduction.plugin.standard.cards.model.reviewCardConflict(cardSessions,settingsRepository.load(),changes,com.mindtravel.reduction.plugin.skill.PromptPack) }
             ui.onCardConflictReview(id,result.getOrDefault("AI 暂不可用，请直接对照原文。"))
         }
     }
 
     private val chatEngine: ChatEngine = ChatSession(routingGateway)
     /** Sets cards as articles: for the assistant's tool, and for the page's preview, which asks for the template in use. */
-    private val publicProjection = com.mindtravel.reduction.feature.article.PublicCardPrivacy.builtIn(
+    private val publicProjection = com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy.builtIn(
         { path -> context.assets.open(path).bufferedReader().use { it.readText() } },
         { packages.selected("public-card",null) }, packages
     )
@@ -316,18 +319,19 @@ class AppCore private constructor(context: Context) {
     }
 
     private val chatController:ChatController = ChatController(
+        nativeWorkspaces = true,
         capabilities = { cfg,turn,text,origin,signal ->
-            val available = workspaceControl.assistantCapabilities(cfg.pcProfile(),turn,text,origin,signal) { packages.tools() }
+            val available = workspaceControl.assistantCapabilities(cfg.pcProfile(),turn,text,origin,signal) { packages.tools(packages.installed()) }
             val local = mika.tools()
             val names = local.map { it.spec.name }.toSet()
             available.copy(extensions = available.extensions.filterNot { it.spec.name in names } + local)
         },
-        consultation = { cfg,workspace,question -> workspaceControl.chiefBriefing(cfg.pcProfile(),workspace,question) },
-        onChiefQuestion = { cfg,workspace,binding,turn,question,request ->
-            workspaceControl.rememberChiefQuestion(cfg.pcProfile(),workspace,binding,turn,question,request)
+        consultation = { cfg,workspace,question -> workspaceControl.workspaceBriefing(cfg.pcProfile(),workspace,question) },
+        onWorkspaceQuestion = { cfg,workspace,binding,turn,question,request ->
+            workspaceControl.rememberWorkspaceQuestion(cfg.pcProfile(),workspace,binding,turn,question,request)
         },
         settingsRepository = settingsRepository,
-        pairedApi = { cfg, model -> workspaceControl.apiGateway(cfg.pcProfile(),model)?.let { ChatSession(com.mindtravel.reduction.model.chat.DiagnosticChatGateway(it)) } },
+        pairedApi = { cfg, model -> workspaceControl.apiGateway(cfg.pcProfile(),model)?.let { ChatSession(com.mindtravel.reduction.runtime.model.DiagnosticChatGateway(it)) } },
         pairedModelAvailability = { workspaceControl.modelAvailability() },
         chatEngine = chatEngine,
         speech = speech,
@@ -339,6 +343,7 @@ class AppCore private constructor(context: Context) {
         settingsRepository = settingsRepository,
         history = historyRepository,
         cards = cardRepository,
+        prompts = com.mindtravel.reduction.plugin.skill.PromptPack,
         chat = chatController,
         emitter = ui,
         today = { LocalDate.now().toString() },
@@ -346,7 +351,7 @@ class AppCore private constructor(context: Context) {
     )
 
     private val installedSkins by lazy {
-        context.assets.open("skin-catalog.json").use(com.mindtravel.reduction.core.settings.InstalledSkins::read)
+        context.assets.open("skin-catalog.json").use(com.mindtravel.reduction.plugin.standard.settings.InstalledSkins::read)
     }
     private val launcherSkinIcon by lazy { LauncherSkinIcon(context) }
     internal val petGestures = PetGestures(context)
@@ -389,7 +394,7 @@ class AppCore private constructor(context: Context) {
     }
 
     private val turnListener = TurnListener(
-        audioGateway = models.audioGateway,
+        audioGateway = audioGateway,
         recorder = TurnRecorder(
             capture = microphone(AudioSessionPolicy.Owner.TURN),
             voice = VoiceDetector.create(context),
@@ -398,7 +403,7 @@ class AppCore private constructor(context: Context) {
         ),
         headsetMic = headsetMic,
         keepRecording = ::keepAudioForLog,
-        rollingAsr = RollingAsr(models.audioGateway, scope),
+        rollingAsr = RollingAsr(audioGateway, scope),
         scope = scope
     )
 
@@ -427,7 +432,7 @@ class AppCore private constructor(context: Context) {
     fun updateInstallBlockReason(): String? = when {
         cardOverlay.hasUnfinishedEdit() -> "悬浮卡片仍在编辑，请先保存或结束编辑，再安装更新"
         pushToTalk.isActive() -> "正在录音或识别语音，请结束后再点安装更新"
-        voice.state.phase != com.mindtravel.reduction.feature.voice.VoiceState.IDLE ->
+        voice.state.phase != com.mindtravel.reduction.platform.android.voice.VoiceState.IDLE ->
             "正在进行语音对话，请结束后再点安装更新"
         conversation.isBusy() -> "正在发送或处理回复，请结束后再点安装更新"
         else -> null
@@ -435,7 +440,7 @@ class AppCore private constructor(context: Context) {
 
     private val mediaButtons = MediaButtons(context) { voice.onHeadsetGesture() }
 
-    /** A staff's result reaches the conversation by itself, in a quiet moment. */
+    /** A worker's result reaches the conversation by itself, in a quiet moment. */
     // ── features: pc ────────────────────────────────────────────────────────
     val pc = PcController(
         settingsRepository = settingsRepository,
@@ -449,13 +454,27 @@ class AppCore private constructor(context: Context) {
     )
 
     /** The conversation, cards and to-dos, shared with the computer whenever the phone is connected to it. */
-    val appearance = com.mindtravel.reduction.core.settings.LibraryAppearance(personalStore)
+    val appearance = com.mindtravel.reduction.plugin.standard.settings.LibraryAppearance(personalStore)
     private val sealedExchange = SealedPersonalExchange(personalStore)
     private val workspaceControl: PhoneWorkspaceControl = PhoneWorkspaceControl(
         sealedExchange, pcGateway, { settingsRepository.load().pcProfile() },
         File(context.filesDir,"workspace-questions"),
-        conversation::acceptChiefNotification, { phoneSync.changed() },
-        connectionGeneration = pc::generation, connectionFailed = pc::requestFailed
+        { event ->
+            if (event.optString("protocol") == "superagent-conversation-v1" &&
+                event.optString("conversationId") != com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION) false
+            else conversation.acceptWorkspaceNotification(event)
+        }, { phoneSync.changed() },
+        connectionGeneration = pc::generation, connectionFailed = pc::requestFailed,
+        notificationReceipt = { event ->
+            if (event.optString("protocol") != "superagent-conversation-v1") null
+            else historyRepository.workspaceDeliveryReceipt(event.getString("id"), event.getString("originMessageId"),
+                event.getLong("originAt"), event.getString("targetSource"), event.getString("recipientSource"), event.getString("libraryId"))
+        },
+        synchronizeOriginal = { profile, hostKey, peer, origin, signal ->
+            com.mindtravel.reduction.plugin.standard.chat.history.synchronizeWorkspaceOriginal(personalStore, origin, signal) {
+                phoneSync.synchronizeAttachments(profile, hostKey, peer, signal)
+            }
+        }
     )
     internal val phoneSync: PhoneSync = PhoneSync(
         sealedExchange, pcGateway, settingsRepository, scope,
@@ -490,7 +509,7 @@ class AppCore private constructor(context: Context) {
     }
 
     private fun writeMemoCard() {
-        cardRepository.writeProgramCard(MemoCard.CARD, com.mindtravel.reduction.feature.chat.data.CardDocument.from(MemoCard.render(memoStore)), MemoCard.PURPOSE)
+        cardRepository.writeProgramCard(MemoCard.CARD, com.mindtravel.reduction.plugin.standard.cards.format.CardDocument.from(MemoCard.render(memoStore)), MemoCard.PURPOSE)
     }
 
     init {
@@ -509,7 +528,7 @@ class AppCore private constructor(context: Context) {
             writeMemos()
             ui.onMemosChanged()
         }
-        writeMemos()
+        startupPhase("memo") { writeMemos() }
         // A change made on the card is the user's own: the to-dos are read again afterwards.
         cardRepository.onChange = { name ->
             cardOverlay.onCardChanged(name)
@@ -520,7 +539,7 @@ class AppCore private constructor(context: Context) {
         }
         audioSessions.permissionAllowed = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
-        mediaButtons.start()
+        startupPhase("mediaButtons") { mediaButtons.start() }
         appearance.onChange = {
             mainHandler.post {
                 val snapshot = appearance.export()
@@ -531,19 +550,26 @@ class AppCore private constructor(context: Context) {
             }
         }
         launcherSkinIcon.apply(installedSkins.resolve(personalStore.preferences().skin))
-        conversation.onChiefDeliveryReady = phoneSync::changed
+        conversation.onWorkspaceDeliveryReady = phoneSync::changed
+        conversation.onWorkspaceDelivery = { id, text ->
+            mainHandler.post {
+                if (!pushToTalk.isActive() && !conversation.isBusy() &&
+                    voice.state.phase == com.mindtravel.reduction.platform.android.voice.VoiceState.IDLE)
+                    speech.autoReadIfIdle(id, text, conversation.diagnosticContextForMessage(id))
+            }
+        }
         settingsRepository.onPcProfileChanged = { pc.profileChanged(); phoneSync.pcProfileChanged() }
         personalStore.observe(phoneSync::changed)
         pc.onConnectionReady = phoneSync::changed
-        phoneSync.start()
+        startupPhase("phoneSyncSchedule") { phoneSync.start() }
         WakeWordBus.clipSink = { wav, keyword -> recordings.keep("wake", wav, keyword) }
-        spokenCues.prepare()
+        startupPhase("spokenCuesSchedule") { spokenCues.prepare() }
         Logs.add("Core started")
     }
 
     /** A recording the user made: handed to the computer as before, and kept privately under its exchange. */
     private fun keepAudioForLog(session: String, kind: String, wav: ByteArray, heard: String) {
-        val recording = com.mindtravel.reduction.core.journal.RecordingFiles.allocate(System.currentTimeMillis(),kind)
+        val recording = com.mindtravel.reduction.data.files.RecordingFiles.allocate(System.currentTimeMillis(),kind)
         recordings.keep(recording, wav, heard)
         personalLog.audio(session, recording, wav, heard)
     }

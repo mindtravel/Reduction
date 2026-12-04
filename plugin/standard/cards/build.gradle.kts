@@ -1,49 +1,36 @@
 plugins {
+    `java-test-fixtures`
     kotlin("jvm")
     `java-library`
 }
 
 kotlin {
     jvmToolchain(17)
+    sourceSets.named("testFixtures") { kotlin.setSrcDirs(listOf("testFixtures")) }
     sourceSets.named("main") { kotlin.setSrcDirs(listOf("src")) }
 }
 sourceSets.main { resources.setSrcDirs(listOf("resources")) }
 
 dependencies {
-    api(project(":plugin:standard:settings"))
+    testFixturesImplementation(project(":data"))
+    api(project(":runtime:config"))
     api(project(":runtime:api"))
-    api(project(":runtime:lifecycle"))
+    implementation(project(":runtime:lifecycle"))
     api(project(":runtime:loading"))
-    api(project(":runtime:permissions"))
-    api(project(":runtime:privacy"))
-    api(project(":plugin:standard:cards:format"))
+    api(project(":plugin:standard:cards:privacy"))
+    implementation(project(":plugin:standard:cards:format"))
     api(project(":data"))
-    api(project(":logging:audit"))
 
     implementation("com.google.code.gson:gson:2.10.1")
     compileOnly("org.json:json:20240303")
-    compileOnly("androidx.annotation:annotation-jvm:1.8.1")
 }
 
 // Prompt source files are compiled centrally into PromptPack and the original workflow resource paths.
 sourceSets.main { resources.exclude("prompts/**") }
 
-val checkCardWriteContract by tasks.registering(Exec::class) {
-    group = "verification"
-    workingDir(rootProject.projectDir)
-    commandLine("node", "dev/build/generate-card-write-contract.mjs", "--check")
-    inputs.files(
-        rootProject.file("plugin/standard/cards/contracts/card-write-contract.json"),
-        rootProject.file("dev/build/generate-card-write-contract.mjs"),
-        file("ui/card-write-contract.js"), file("src/CardWriteContract.kt")
-    )
-}
-tasks.named("compileKotlin") { dependsOn(checkCardWriteContract) }
-rootProject.tasks.named("assembleWebAssets") { dependsOn(checkCardWriteContract) }
-
 val checkCardEditorWeb by tasks.registering(Exec::class) {
     group = "verification"
-    dependsOn(checkCardWriteContract, rootProject.tasks.named("assembleWebAssets"))
+    dependsOn(rootProject.tasks.named("assembleWebAssets"))
     workingDir(rootProject.projectDir)
     inputs.dir("ui")
     inputs.dir(rootProject.file("dev/checks/plugin/standard/cards"))

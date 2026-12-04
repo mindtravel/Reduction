@@ -1,0 +1,228 @@
+package com.mindtravel.reduction.app.desktopsuperagent.superagent
+
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentChildren
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentExecutionDirectories
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentShellJobs
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceCommandRequest
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceToolReceipts
+
+import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandRunnerFactory
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAttachmentCapture
+
+import com.mindtravel.reduction.runtime.tool.ToolFactory
+import com.mindtravel.reduction.runtime.workspace.WorkspaceRepository
+import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandAccess
+import com.mindtravel.reduction.runtime.platform.CompanyPlatform
+import com.mindtravel.reduction.runtime.platform.executionFile
+import com.mindtravel.reduction.runtime.platform.shellPath
+
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.BoundWorkspaceHost
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceRoleModels
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaceBinding
+
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.model.ModelSelections
+import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
+import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.PromptVariable
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngressHost
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.core.latestAssignment
+import com.mindtravel.reduction.plugin.harness.superagent.core.liveTicket
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.NativeWorkerBackground
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkerBackground
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkerChildren
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkerJobs
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.WorkspaceDirectories
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.ticketOfSession
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.RoleModel
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionsHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SessionToolIntent
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.Localized
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceChannel
+import java.io.File
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionStage
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executor as IoExecutor
+import org.json.JSONObject
+
+/** Concrete native assembly. All platform authority is supplied by Desktop, never discovered globally. */
+class DesktopSuperAgentWorkspaceHost(
+    override val binding:DesktopWorkspaceBinding,
+    private val settings:()->AppSettings,
+    private val grants:()->WorkspaceGrant,
+    checkCurrent:(DesktopWorkspaceBinding)->Unit,
+    originalStore:PersonalStore,
+    private val ingress:AssistantIngressHost,
+    private val gateway:ChatGateway,
+    private val platform: CompanyPlatform,
+    commandRunner: WorkspaceCommandRunnerFactory,
+    attachments: WorkspaceAttachmentCapture,
+    repository: WorkspaceRepository,
+    toolFactory: ToolFactory,
+    private val protectedRoots:List<File>,
+    private val conversation:(WorkspaceRuntime)->SourceChannel,
+    private val prompt:(WorkspaceRuntime,SessionInfo)->String,
+    orchestrationTools:(WorkspaceRuntime,SessionInfo,CancelSignal)->HarnessTools,
+    commandAccess:(WorkspaceRuntime,WorkspaceCommandRequest)->WorkspaceCommandAccess,
+    private val io:IoExecutor,
+    private val workerEnvironment:Map<String,String>,
+    private val jobs:WorkerJobs?,
+    private val children:WorkerChildren?,
+    private val diagnostic:(SessionInfo)->DiagnosticSpan,
+    private val observation:(SessionInfo?,String,JSONObject)->Unit,
+    private val validateImText:(String)->String,
+    private val enableShellJobs: Boolean = false,
+    private val enableSubagents: Boolean = false,
+) : BoundWorkspaceHost {
+    private val access = WorkspaceAccessPolicy(binding, originalStore, repository, checkCurrent, io)
+    private val root get() = access.root
+    private val models = WorkspaceRoleModels({ settings().roleModels }, ModelSelections(com.mindtravel.reduction.app.desktopsuperagent.host.installedModelPlugins), gateway, diagnostic, observation)
+    private val executionPaths=ConcurrentHashMap<String,String>()
+    private val executionFiles=ConcurrentHashMap<String,File>()
+    @Volatile private var owner:WorkspaceRuntime?=null
+    private val receipts = WorkspaceToolReceipts(binding, root, ::executionFile)
+    private val source = WorkspaceConversationSource(binding,originalStore,ingress,conversation,attachments,::checkWorkspace)
+    private val toolBindings = WorkspaceToolBindings(
+        binding, repository::current, toolFactory, grants, originalStore, protectedRoots,
+        source, receipts, ::ticket, ::executionFile, ::environmentVariables, orchestrationTools, diagnostic
+    )
+    private var shellJobs: SuperAgentShellJobs? = null
+    private var subagents: SuperAgentChildren? = null
+
+    override fun checkWorkspace(workspace: AssistantWorkspaceRef) = access.checkWorkspace(workspace)
+    override fun openDatabase(file:File)=JdbcSqliteDatabase(file)
+
+    /** The source owner authenticates the caller; this layer additionally checks the actual injected library. */
+    override val assistantIngress get() = source.assistantIngress
+
+    override fun validateRoleModel(runtime: WorkspaceRuntime, role: SessionRole, candidate: RoleModel) {
+        checkWorkspace(runtime.config.workspace)
+        check(owner == null || owner === runtime) { "Model validation targets another runtime" }
+        models.validate(role, candidate)
+    }
+
+    override fun modelsView(provider: String?): JSONObject {
+        checkWorkspace(binding.workspace)
+        return models.catalog(provider)
+    }
+
+    override fun configured() = models.configured(owner)
+
+    private fun ticket(runtime:WorkspaceRuntime,info:SessionInfo):Ticket? {
+        checkWorkspace(runtime.config.workspace)
+        if(info.role==SessionRole.orchestrator) {
+            require(info.id==runtime.masterId && executionFile(info.directory)==runtime.config.stateDirectory.canonicalFile) { "Invalid orchestrator session binding" }
+            return null
+        }
+        val child = subagents?.binding(info.id)
+        child?.authorize?.invoke()
+        val value=requireNotNull(ticketOfSession(child?.root ?: info.id)?.let(runtime.store.tickets::get)) { "Worker has no persisted Ticket" }
+        if (child != null) check(liveTicket(value) && latestAssignment(value)?.id==child.assignment) { "Subagent assignment ended or changed" }
+        require(value.execution?.directory?.let(::executionFile)==executionFile(info.directory)) { "Worker directory differs from Ticket" }
+        check(value.ended?.by!="human") { "Ticket was stopped by a person" }
+        return value
+    }
+    override fun modelHost(runtime:WorkspaceRuntime):NativeSessionsHost {
+        check(owner==null || owner===runtime) { "One host cannot own multiple runtimes" };owner=runtime
+        return object:NativeSessionsHost {
+            override fun checkActive(info:SessionInfo) { ticket(runtime,info) }
+            override fun systemPrompt(info:SessionInfo): String =
+                if (subagents?.binding(info.id)==null) prompt(runtime,info)
+                else "Complete the delegated task in this workspace using the granted tools. Give the parent agent your findings in the final message."
+            override fun failureDetail(info:SessionInfo,failure:Throwable) = models.failureDetail(failure)
+            override fun openModel(info:SessionInfo):ModelSession {
+                ticket(runtime,info)
+                return models.open(runtime, info) { ticket(runtime, info) }
+            }
+            override fun tools(info:SessionInfo,cancellation:CancelSignal):HarnessTools=toolBindings.bind(runtime,info,cancellation,shellJobs,subagents)
+            override fun recoverToolResult(info:SessionInfo,intent:SessionToolIntent):HarnessToolResult? {
+                ticket(runtime,info)
+                return receipts.recover(runtime,info,intent)
+            }
+            override fun observe(info:SessionInfo,type:String,data:JSONObject)=observation(info,type,JSONObject(data.toString()))
+            override fun modelRequest(info:SessionInfo,input:ModelInput) = models.modelRequest(info,input)
+        }
+    }
+
+    override fun sourceKinds(runtime: WorkspaceRuntime) = source.sourceKinds(runtime)
+
+    private val executionDirectories = SuperAgentExecutionDirectories(
+        platform, commandRunner, binding.project, root, protectedRoots, settings, grants, { checkWorkspace(binding.workspace) },
+        ::executionFile, ::environmentVariables, commandAccess, io, ::observe,
+    )
+
+    override fun directories(runtime: WorkspaceRuntime): WorkspaceDirectories = executionDirectories.bind(runtime)
+
+    override fun background(runtime:WorkspaceRuntime): WorkerBackground {
+        if(enableShellJobs) shellJobs=SuperAgentShellJobs(io,runtime.control)
+        if(enableSubagents) subagents=SuperAgentChildren(runtime) { owner ->
+            shellJobs?.stopOwner(owner) ?: CompletableFuture.completedFuture(Unit)
+        }
+        return NativeWorkerBackground(runtime.sessions,shellJobs ?: jobs,subagents ?: children,runtime.control,requireConfirmedStop=shellJobs!=null)
+    }
+    override fun stopNativeWork(runtime: WorkspaceRuntime): CompletionStage<Unit> =
+        CompletableFuture.allOf(shellJobs?.stop()?.toCompletableFuture() ?: CompletableFuture.completedFuture(Unit),
+            subagents?.stop()?.toCompletableFuture() ?: CompletableFuture.completedFuture(Unit)).thenApply { Unit }
+    private fun executionFile(path:String)=executionFiles.computeIfAbsent(path){platform.executionFile(it)}.canonicalFile
+    /** Platform assembly uses the same real Windows/WSL conversion as tools and preparation. */
+    fun executionDirectory(path:String):File { checkWorkspace(binding.workspace);return executionFile(path) }
+    /** Upstream declared public values only; ambient worker process variables never enter prompt text. */
+    override fun publicEnvironment(runtime:WorkspaceRuntime,ticket:Ticket?):List<PromptVariable> {
+        checkWorkspace(runtime.config.workspace)
+        val config=runtime.store.settings()
+        val variables=mutableListOf<PromptVariable>()
+        if(ticket!=null) {
+            val directory=ticket.execution?.directory.orEmpty()
+            val mapped=if(directory.isEmpty())"" else executionPaths.computeIfAbsent(executionFile(directory).path) {
+                platform.shellPath(it)
+            }
+            variables+=PromptVariable("DSH_SUPERAGENT_DIR",mapped,Localized("这个工单的执行目录；执行器 Session 在其中工作","This ticket's directory; the executor Session works in it"),"executor")
+            variables+=PromptVariable("DSH_SUPERAGENT_NAME",ticket.execution?.name.orEmpty(),Localized("工单的短名，也是执行目录的名字","The ticket's short name, also its directory's name"),"executor")
+            variables+=PromptVariable("DSH_SUPERAGENT_TICKET",ticket.id,Localized("工单 id","The ticket id"),"executor")
+        }
+        variables+=PromptVariable("DSH_SUPERAGENT_BLOCKED_COMMANDS",config.executor.blockedCommands.joinToString(" "),
+            Localized("这个执行环境禁止调用的命令，以空格分隔；不要运行它们","Commands blocked in this execution environment, separated by spaces; never run them"),"executor")
+        val trigger=ticket?.origin?.triggerId?.let(runtime.store.triggers::get)
+        for((kind,instance) in runtime.sources.environments(config)) {
+            val environment=requireNotNull(kind.environment);val values=environment.values(instance.config,trigger)
+            variables+=environment.variables.map{PromptVariable(it.key,values[it.key].orEmpty(),it.description,kind.kind)}
+        }
+        return variables.filter{publicVariableName(it.key)}.also { values->require(values.none{it.value.contains('\u0000')}) }
+    }
+    /** Physical process environment shares the public facts and additionally receives explicit host-owned ambient values. */
+    fun environmentVariables(runtime:WorkspaceRuntime,ticket:Ticket?=null):Map<String,String> =
+        (workerEnvironment+publicEnvironment(runtime,ticket).associate{it.key to it.value}).filterKeys(::publicVariableName)
+            .also { values->require(values.values.none{it.contains('\u0000')}) }
+    override fun environment(ticket:Ticket)=environmentVariables(requireNotNull(owner) { "Workspace host has not been bound" },ticket)
+    override fun sourceLink(trigger: Trigger) = source.sourceLink(trigger)
+    override fun readRepository(path: String, directory: Boolean, signal: CancelSignal) =
+        access.readRepository(path, directory, signal)
+    override fun checkedImText(text:String)=validateImText(text)
+    override fun terminalMessages(ticket:Ticket,request:String)=emptyList<OutboundMessage>()
+    override fun observe(type:String,data:JSONObject)=observation(null,type,JSONObject(data.toString()))
+    companion object {
+        const val CONVERSATION="assistant-main"
+        private fun publicVariableName(name:String):Boolean {
+            require(name.matches(Regex("[A-Za-z_][A-Za-z0-9_]*"))) { "Invalid environment variable name" }
+            return !Regex("KEY|PASSWORD|SECRET|TOKEN",RegexOption.IGNORE_CASE).containsMatchIn(name)
+        }
+
+    }
+}

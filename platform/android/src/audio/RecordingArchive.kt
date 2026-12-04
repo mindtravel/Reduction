@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.hardware.audio
+package com.mindtravel.reduction.platform.android.audio
 
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.logging.diagnostics.Logs
 import java.io.File
-import com.mindtravel.reduction.core.journal.RecordingFiles
+import com.mindtravel.reduction.data.files.RecordingFiles
 
 /**
  * Keeps what the microphone recorded until it has been handed over to the computer.

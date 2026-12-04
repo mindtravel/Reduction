@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.feature.cards.model
+package com.mindtravel.reduction.plugin.standard.cards.model
 
-import com.mindtravel.reduction.core.settings.AppSettings
-import com.mindtravel.reduction.model.chat.ModelSession
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.runtime.api.model.ModelSession
 
 fun interface CardModelSessionFactory {
     fun open(settings: AppSettings): ModelSession

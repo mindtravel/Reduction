@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.plugin.standard.settings
 
 import java.util.Base64
 import javax.crypto.Cipher
@@ -6,7 +6,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** The host owns the wrapping key for local metadata and shared model records at rest. */
-class SettingsCipher(private val key: SecretKey) : com.mindtravel.reduction.personal.PersonalModelSettingsCipher {
+class SettingsCipher(private val key: SecretKey) : com.mindtravel.reduction.data.storage.library.PersonalModelSettingsCipher {
     private val context = "reduction-device-settings-v1".toByteArray(Charsets.UTF_8)
 
     override fun seal(value: String): String {

@@ -25,9 +25,9 @@ const collected=await collectWebAssets();
 const skinFiles=skinAssets();
 const catalog=JSON.parse(skinFiles['skin-catalog.json']);
 const assets=new Map([...collected.assets,...Object.entries(skinFiles),...Object.entries(documentCatalog())]);
-for(const name of ['pet-reply.html','pet-reply.js']) assets.set(name,await readFile(path.join(root,'platform/windows/resources',name)));
-const inputs=['platform/windows/resources/pet-reply.html','platform/windows/resources/pet-reply.js',
-  'platform/windows/src/host/Desktop.kt','platform/windows/src/http/DesktopHttpRoutes.kt',
+for(const name of ['pet-reply.html','pet-reply.js']) assets.set(name,await readFile(path.join(root,'app/desktop-host/resources',name)));
+const inputs=['app/desktop-host/resources/pet-reply.html','app/desktop-host/resources/pet-reply.js',
+  'app/desktop-host/src/host/Desktop.kt','app/desktop-host/src/http/DesktopHttpRoutes.kt',
   'plugin/standard/settings/src/InstalledSkins.kt','plugin/standard/cards/ui/render/components/index.js',
   'docs/platform/windows/pet-reply.md','dev/build/build-skins.mjs','dev/build/web-layout.json',
   'dev/checks/platform/windows/pet-reply-theme.mjs'];
@@ -129,12 +129,12 @@ try{
   await send({type:'skin',skin:'',version:0});await record('RP09','idle');
   for(const value of [null,{},[],{version:0,words:'ignored'},{version:-1,words:'ignored'},
     {version:'1',words:'ignored'},{version:Number.MAX_SAFE_INTEGER+1,words:'ignored'},
-    {type:'skin',version:1,skin:'classic'}])await send(value);
+    {type:'skin',version:1,skin:'black_minimal'}])await send(value);
   assert.equal(imported.length,0);
   await send({version:1,words:'FIRST',skin:catalog.fallback});await record('RP01','loading');
-  await send({type:'skin',skin:'classic',version:1});await record('RP08','loading');
+  await send({type:'skin',skin:'black_minimal',version:1});await record('RP08','loading');
   await release('FIRST');await shown(1,'FIRST');await record('RP02','shown');
-  assert.equal(await page.$eval('html',root=>root.dataset.skin),'classic');
+  assert.equal(await page.$eval('html',root=>root.dataset.skin),'black_minimal');
   // A normal CARD is the oracle for package-specific paper/ink overrides.
   // The pet shell must match its catalogue palette, while its reader must match the actual installed CARD style.
   await page.evaluate(async html=>{
@@ -206,20 +206,20 @@ try{
   await send({type:'skin',skin:'not-installed-fixture',version:1});await settle();
   assert.equal(await page.$eval('html',root=>root.dataset.skin),catalog.fallback);
   assert.equal(imported.length,1);await record('RP07','shown');
-  for(const value of [{version:1,words:'ignored',skin:'classic'},{type:'skin',version:0,skin:'classic'},
-    {type:'skin',version:2,skin:'classic'}])await send(value);
+  for(const value of [{version:1,words:'ignored',skin:'black_minimal'},{type:'skin',version:0,skin:'black_minimal'},
+    {type:'skin',version:2,skin:'black_minimal'}])await send(value);
   await settle();assert.equal(imported.length,1);
   assert.equal(await page.$eval('html',root=>root.dataset.skin),catalog.fallback);
   await send({version:2,words:'SLOW',skin:catalog.fallback});await record('RP04','loading');
-  await send({type:'skin',skin:'classic',version:2});await record('RP08','loading');
-  await send({version:3,words:'NEWER',skin:'minimal'});await record('RP06','loading');
+  await send({type:'skin',skin:'black_minimal',version:2});await record('RP08','loading');
+  await send({version:3,words:'NEWER',skin:'white_minimal'});await record('RP06','loading');
   await release('NEWER');await shown(3,'NEWER');await record('RP02','shown');
   const beforeLate=await page.evaluate(()=>window.__petMessages.length);
   await release('SLOW');await new Promise(resolve=>setTimeout(resolve,80));await settle();
   assert(await page.$eval('iframe',frame=>frame.contentDocument.body.textContent.includes('NEWER')));
   assert(!(await page.$eval('iframe',frame=>frame.contentDocument.body.textContent.includes('SLOW'))));
   assert(!(await page.evaluate(start=>window.__petMessages.slice(start),beforeLate)).some(value=>/^(height|fallback):2:/.test(value)||value==='fallback:2'));
-  await send({version:4,words:'FAIL',skin:'minimal'});await record('RP04','loading');
+  await send({version:4,words:'FAIL',skin:'white_minimal'});await record('RP04','loading');
   await release('FAIL');await record('RP03','fallback');
   assert((await page.evaluate(()=>window.__petMessages)).includes('fallback:4'));
   const failedImports=imported.length;

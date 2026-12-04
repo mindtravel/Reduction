@@ -61,8 +61,8 @@ module.exports = async function verifyChatJournal(open, profile) {
     const settings = JSON.parse(await host.call('loadSettings', []));
     settings.autoSpeak = false;
     const assistant = settings.roleModels.assistant;
-    assistant.plugin = 'dsh';
-    assistant.dsh = {model: 'journal-fixture', baseUrl: 'http://127.0.0.1:' + model.address().port + '/v1', key: ''};
+    assistant.plugin = 'deepseek';
+    assistant.deepseek = {model: 'journal-fixture', baseUrl: 'http://127.0.0.1:' + model.address().port + '/v1', key: 'fixture-only'};
     assert.equal(await saveSettings(host.call.bind(host), settings), true);
     const log = async () => JSON.parse(await host.call('personalLog', ['*'])).entries;
     const completedBy = async (marker, name) => {

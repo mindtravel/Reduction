@@ -1,6 +1,10 @@
-package com.mindtravel.reduction.feature.memo.data
+package com.mindtravel.reduction.plugin.standard.tasks.storage
 
-import com.mindtravel.reduction.personal.*
+import com.mindtravel.reduction.data.storage.library.MemoId
+import com.mindtravel.reduction.data.storage.library.PersonalMemo
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.storage.library.PersonalTransaction
+import com.mindtravel.reduction.runtime.api.workflow.MemoMaterialSource
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -28,7 +32,7 @@ class MemoStore(
     private val store: PersonalStore,
     private val now: () -> Long = System::currentTimeMillis,
     private val zone: ZoneId = ZoneId.systemDefault()
-) {
+) : MemoMaterialSource {
     data class Memo(
         /** The number it is called by. It may change once, when two devices gave out the same number. */
         var id: Int,
@@ -97,7 +101,12 @@ class MemoStore(
         put("updatedAt", memo.updatedAt)
     }
 
-    fun snapshot(uid: String): JSONObject? = all().find { it.uid == uid }?.let(::write)
+    override fun materialOptions(): List<MemoMaterialSource.Option> = all().map { memo ->
+        val label = listOfNotNull(memo.text, memo.due?.toString(), memo.part?.label, "已完成".takeIf { memo.done })
+        MemoMaterialSource.Option(memo.uid, label.joinToString(" · "))
+    }
+
+    override fun snapshot(uid: String): JSONObject? = all().find { it.uid == uid }?.let(::write)
     fun all(): List<Memo> = store.transaction { rows() }
     fun open(): List<Memo> = all().filter { !it.done }
     fun find(id: Int): Memo? = all().find { it.id == id }

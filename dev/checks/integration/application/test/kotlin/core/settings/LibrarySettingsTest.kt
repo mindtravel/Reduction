@@ -1,13 +1,27 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.checks.application.core.settings
 
-import com.mindtravel.reduction.personal.PersonalBaseline
-import com.mindtravel.reduction.personal.PersonalMerge
-import com.mindtravel.reduction.personal.PersonalWire
-import com.mindtravel.reduction.testLibrary
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.core.journal.LedgerConnection
-import com.mindtravel.reduction.core.journal.LedgerSql
-import com.mindtravel.reduction.personal.PersonalStore
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings
+import com.mindtravel.reduction.plugin.standard.settings.SettingsCipher
+import com.mindtravel.reduction.plugin.standard.settings.SettingsEdit
+
+import com.mindtravel.reduction.runtime.api.prompt.PromptLibrary
+import com.mindtravel.reduction.runtime.api.prompt.PromptVersion
+
+import com.mindtravel.reduction.runtime.api.settings.ModelApi
+import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
+import com.mindtravel.reduction.runtime.api.settings.RoleModels
+import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+
+import com.mindtravel.reduction.data.sync.PersonalBaseline
+import com.mindtravel.reduction.data.sync.PersonalMerge
+import com.mindtravel.reduction.data.sync.PersonalWire
+import com.mindtravel.reduction.checks.application.testLibrary
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.runtime.api.storage.LedgerConnection
+import com.mindtravel.reduction.runtime.api.storage.LedgerSql
+import com.mindtravel.reduction.data.storage.library.PersonalStore
 import javax.crypto.spec.SecretKeySpec
 import java.io.File
 import java.util.Base64
@@ -38,15 +52,15 @@ class LibrarySettingsTest {
     }
 
     private fun modelChoices(base: AppSettings, suffix: String): AppSettings {
-        fun role(name: String, current: RoleModelProfile) = current.copy(plugin = "dsh", apis = current.apis +
-            ("dsh" to ModelApi("https://$name.invalid/v1", "$name-$suffix", "fixture-$name-$suffix")))
+        fun role(name: String, current: RoleModelProfile) = current.copy(plugin = "deepseek", apis = current.apis +
+            ("deepseek" to ModelApi("https://$name.invalid/v1", "$name-$suffix", "fixture-$name-$suffix")))
         return base.copy(roleModels = RoleModels(role("assistant", base.roleModels.assistant),
-            role("chief", base.roleModels.chief), role("staff", base.roleModels.staff)))
+            role("orchestrator", base.roleModels.orchestrator), role("worker", base.roleModels.worker)))
     }
 
     private fun assertUiModels(ui: JSONObject, expected: AppSettings, revisions: Map<String, String>) {
         assertTrue(expected.roleModels.toJson().similar(ui.getJSONObject("roleModels")))
-        for (role in listOf("assistant", "chief", "staff")) {
+        for (role in listOf("assistant", "orchestrator", "worker")) {
             val status = ui.getJSONObject("modelSettings").getJSONObject("roles").getJSONObject(role)
             assertTrue(status.getBoolean("configured"))
             assertEquals(revisions.getValue(role), status.getString("revision"))
@@ -64,7 +78,7 @@ class LibrarySettingsTest {
         val saved = modelChoices(original, "single-read")
         settings.save(key, saved, original)
         val revisions = store.transaction {
-            listOf("assistant", "chief", "staff").associateWith { modelSettings.status(it).revision }
+            listOf("assistant", "orchestrator", "worker").associateWith { modelSettings.status(it).revision }
         }
         meter.reads = 0
         store.transaction { meta("settings.device.v1") }
@@ -95,17 +109,17 @@ class LibrarySettingsTest {
             val before = JSONObject(settings.loadForUi(key)).getJSONObject("settingsContext").getJSONObject("roleRevisions")
             modelSettings.write("assistant", edited.roleModels.assistant.toJson())
             val after = JSONObject(settings.loadForUi(key))
-            val revisions = listOf("assistant", "chief", "staff").associateWith { modelSettings.status(it).revision }
+            val revisions = listOf("assistant", "orchestrator", "worker").associateWith { modelSettings.status(it).revision }
             assertUiModels(after, saved.copy(roleModels = saved.roleModels.copy(assistant = edited.roleModels.assistant)), revisions)
             assertNotEquals(before.getString("assistant"), revisions.getValue("assistant"))
-            assertEquals(before.getString("chief"), revisions.getValue("chief"))
-            assertEquals(before.getString("staff"), revisions.getValue("staff"))
+            assertEquals(before.getString("orchestrator"), revisions.getValue("orchestrator"))
+            assertEquals(before.getString("worker"), revisions.getValue("worker"))
         }
-        store.transaction { modelSettings.write("chief", edited.roleModels.chief.toJson()) }
+        store.transaction { modelSettings.write("orchestrator", edited.roleModels.orchestrator.toJson()) }
         val expected = saved.copy(roleModels = saved.roleModels.copy(
-            assistant = edited.roleModels.assistant, chief = edited.roleModels.chief))
+            assistant = edited.roleModels.assistant, orchestrator = edited.roleModels.orchestrator))
         val revisions = store.transaction {
-            listOf("assistant", "chief", "staff").associateWith { modelSettings.status(it).revision }
+            listOf("assistant", "orchestrator", "worker").associateWith { modelSettings.status(it).revision }
         }
         assertUiModels(JSONObject(settings.loadForUi(key)), expected, revisions)
     }
@@ -146,8 +160,8 @@ class LibrarySettingsTest {
         fun choice(name: String, endpoint: String, key: String, prompt: String): AppSettings {
             val role = original.roleModels.assistant
             return original.copy(assistantName=name, pcHost="private-host", agentDirectories=listOf(AgentDirectory("/local-binding",true)),
-                apiKey=key, roleModels=original.roleModels.copy(assistant=role.copy(plugin="dsh", apis=role.apis +
-                    ("dsh" to ModelApi(endpoint, "preferred-model", key)))),
+                apiKey=key, roleModels=original.roleModels.copy(assistant=role.copy(plugin="deepseek", apis=role.apis +
+                    ("deepseek" to ModelApi(endpoint, "preferred-model", key)))),
                 promptLibrary=PromptLibrary(listOf(PromptVersion("v1","preferred-model",prompt)),"v1"))
         }
         val fromPhone = choice("助手","https://phone.invalid/v1","phone-secret","手机稿")
@@ -187,10 +201,10 @@ class LibrarySettingsTest {
         val original = AppSettings(agentDirectories=listOf(AgentDirectory("/old",true)))
         val current = original.copy(agentDirectories=emptyList(),assistantName="从手机同步")
         val proposed = original.copy(wakePhrase="hello")
-        val readOnly = org.json.JSONObject().put("roles", org.json.JSONObject().put("chief", "untrusted"))
+        val readOnly = org.json.JSONObject().put("roles", org.json.JSONObject().put("orchestrator", "untrusted"))
         val proposedForm = proposed.toJson().put("pairedApi", readOnly)
         assertThrows(IllegalArgumentException::class.java) { SettingsEdit.read(proposedForm.toString()) }
-        val raw = org.json.JSONObject().put("original",original.toJson().put("pairedApi", readOnly).put("settingsContext", JSONObject().put("libraryId", "fixture").put("roleRevisions", JSONObject().put("assistant","a").put("chief","c").put("staff","s")))).put("settings",proposedForm).toString()
+        val raw = org.json.JSONObject().put("original",original.toJson().put("pairedApi", readOnly).put("settingsContext", JSONObject().put("libraryId", "fixture").put("roleRevisions", JSONObject().put("assistant","a").put("orchestrator","c").put("worker","s")))).put("settings",proposedForm).toString()
         assertEquals(current.copy(wakePhrase="hello"), SettingsEdit.read(raw).resolve(current))
     }
 
@@ -216,8 +230,8 @@ class LibrarySettingsTest {
         val key = cipher()
         val initial = settings.load(key)
         fun api(base: AppSettings, endpoint: String, model: String) = base.copy(roleModels=base.roleModels.copy(
-            assistant=base.roleModels.assistant.copy(plugin="dsh",apis=base.roleModels.assistant.apis +
-                ("dsh" to ModelApi(endpoint,model,"local-secret")))))
+            assistant=base.roleModels.assistant.copy(plugin="deepseek",apis=base.roleModels.assistant.apis +
+                ("deepseek" to ModelApi(endpoint,model,"local-secret")))))
         val original = api(initial,"https://first.invalid/v1","first-model")
         settings.save(key,original,initial)
         val other = api(original,"https://second.invalid/v1","first-model")
@@ -285,8 +299,8 @@ class LibrarySettingsTest {
         val saved = original.copy(assistantName="portable-name",wakePhrase="portable-wake",apiKey="device-secret",pcHost="device-host",
             voice=if (original.voice == "tide") "stella" else "tide", autoSpeak=!original.autoSpeak,
             promptLibrary=PromptLibrary(listOf(PromptVersion("portable-version","portable-prompt-model","portable-prompt-body")),"portable-version"),
-            roleModels=original.roleModels.copy(assistant=role.copy(plugin="dsh",apis=role.apis +
-                ("dsh" to ModelApi("https://device.invalid/v1","portable-model","role-secret")))))
+            roleModels=original.roleModels.copy(assistant=role.copy(plugin="deepseek",apis=role.apis +
+                ("deepseek" to ModelApi("https://device.invalid/v1","portable-model","role-secret")))))
         settings.save(key,saved,original)
         val encrypted = requireNotNull(store.transaction { meta("settings.device.v1") })
         assertFalse(encrypted.contains("device-secret"))
@@ -347,8 +361,8 @@ class LibrarySettingsTest {
             assistantName = "saved assistant", wakePhrase = "saved wake", apiKey = "api-151-secret",
             pcHost = "phone-151.invalid", pcPort = 2207, pcUser = "saved-user",
             opencodeSessionId = "ses_saved151", agentDirectories = listOf(AgentDirectory("/granted-151", false, projectId = "kept-project")),
-            roleModels = original.roleModels.copy(assistant = original.roleModels.assistant.copy(plugin = "dsh",
-                apis = original.roleModels.assistant.apis + ("dsh" to ModelApi("https://saved.invalid/v1", "saved-model", "model-151-secret"))))
+            roleModels = original.roleModels.copy(assistant = original.roleModels.assistant.copy(plugin = "deepseek",
+                apis = original.roleModels.assistant.apis + ("deepseek" to ModelApi("https://saved.invalid/v1", "saved-model", "model-151-secret"))))
         )
         settings.save(key, saved, original)
         val legacy = legacy151Device(saved)
@@ -371,7 +385,7 @@ class LibrarySettingsTest {
         assertEquals(before, reopenedStore.snapshot())
         assertEquals(portable, reopenedStore.preferences())
         assertEquals(libraryId, reopenedStore.libraryId)
-        assertNull(reopenedStore.transaction { meta("settings.device.chief-choices.v1") })
+        assertNull(reopenedStore.transaction { meta("settings.device.orchestrator-choices.v1") })
         assertThrows(Exception::class.java) { reopened.load(cipher(1)) }
         assertEquals(encrypted, reopenedStore.transaction { meta("settings.device.v1") })
 
@@ -388,7 +402,7 @@ class LibrarySettingsTest {
         assertEquals(edited, reopened.load(key))
         assertEquals(libraryId, reopenedStore.libraryId)
         assertEquals("must remain", reopenedStore.transaction { meta("upgrade.fixture.unrelated") })
-        assertNull(reopenedStore.transaction { meta("settings.device.chief-choices.v1") })
+        assertNull(reopenedStore.transaction { meta("settings.device.orchestrator-choices.v1") })
         assertThrows(Exception::class.java) { reopened.load(cipher(1)) }
         assertEquals(currentEncrypted, reopenedStore.transaction { meta("settings.device.v1") })
     }
@@ -423,7 +437,7 @@ class LibrarySettingsTest {
         put("pcProject", "/retired-ungranted-151")
         listOf("assistantName", "wakePhrase", "voice", "autoSpeak", "promptLibrary").forEach(::remove)
         val roles = getJSONObject("roleModels")
-        for (name in listOf("assistant", "chief", "staff")) {
+        for (name in listOf("assistant", "orchestrator", "worker")) {
             val role = roles.getJSONObject(name)
             role.remove("plugin")
             role.keys().asSequence().toList().forEach { role.getJSONObject(it).remove("model") }

@@ -6,13 +6,10 @@ const destination = fileURLToPath(import.meta.url);
 const packages = fileURLToPath(new URL('../../plugin/skin', import.meta.url));
 const paperVector = new URL('../../platform/android/resources/android/drawable/pet_paper_logo.xml', import.meta.url);
 const paperGeometry = new URL('../../platform/android/resources/android/values/pet_paper_geometry.xml', import.meta.url);
-const fallback = 'letter-paper';
-const releaseSkins = [fallback, 'minimal', 'classic'];
-const retiredSkins = [
-  'aurora', 'sea-salt',
-  'study-cyanotype', 'study-herbarium', 'study-lacquer', 'study-letterpress',
-  'study-phosphor', 'study-poster', 'study-radio', 'study-risograph'
-];
+const fallback = 'handwritten_letter';
+const releaseSkins = [fallback, 'white_minimal', 'black_minimal'];
+// Identifiers saved by earlier versions keep working after the 2026-12 rename.
+const renamedSkins = { classic: 'black_minimal', minimal: 'white_minimal', 'letter-paper': 'handwritten_letter' };
 
 const fieldColors = {
   surface: 'surface', ink: 'ink', border: 'border', focus: 'focus', arrow: 'arrow',
@@ -121,18 +118,12 @@ export function skinAssets(directory = packages, channel = 'internal') {
   let fieldTokenNames;
   const entries = channel === 'release' ? releaseSkins :
     readdirSync(directory, { withFileTypes: true })
-      .filter(entry => entry.isDirectory() && !retiredSkins.includes(entry.name))
+      .filter(entry => entry.isDirectory())
       .map(entry => entry.name).sort();
-  const studyStyles = join(directory, 'studies.css');
-  if (entries.some(id => id.startsWith('study-')) && existsSync(studyStyles)) {
-    const css = readFileSync(studyStyles, 'utf8').trimEnd();
-    if (/--field-[a-z-]+\s*:/.test(css)) throw new Error('Declare control tokens only in skin.json: studies.css');
-    styles.push(css);
-  }
   for (const id of entries) {
     const folder = join(directory, id);
     const { zh, en, themeColor, order = 100, controls, pet } = JSON.parse(readFileSync(join(folder, 'skin.json'), 'utf8'));
-    if (!/^[a-z][a-z0-9-]{0,39}$/.test(id) ||
+    if (!/^[a-z][a-z0-9_-]{0,39}$/.test(id) ||
         typeof zh !== 'string' || !zh.trim() || typeof en !== 'string' || !en.trim() ||
         typeof themeColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(themeColor) ||
         !Number.isSafeInteger(order)) {
@@ -170,7 +161,7 @@ export function skinAssets(directory = packages, channel = 'internal') {
   if (!definitions.some(skin => skin.id === fallback)) throw new Error('Missing default skin: ' + fallback);
   const skins = definitions.sort((left, right) => left.order - right.order)
     .map(({ order, ...skin }) => skin);
-  const catalogue = JSON.stringify({ fallback, retired: retiredSkins, skins });
+  const catalogue = JSON.stringify({ fallback, renamed: renamedSkins, skins });
   return {
     ...assets,
     'skin-catalog.json': catalogue + '\n',

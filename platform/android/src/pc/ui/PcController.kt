@@ -1,11 +1,11 @@
-package com.mindtravel.reduction.feature.pc.ui
+package com.mindtravel.reduction.platform.android.pc.ui
 
-import com.mindtravel.reduction.core.Logs
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.core.events.EventSink
-import com.mindtravel.reduction.core.settings.SettingsGateway
-import com.mindtravel.reduction.hardware.pc.PcGateway
-import com.mindtravel.reduction.hardware.pc.PcProfile
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.runtime.api.pc.PcGateway
+import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -277,11 +277,11 @@ class PcController(
                     setState(access.wire)
                     requestId?.let {
                         if (access == ComputerAccess.READY) emitter.onPcInfo(it,
-                            com.mindtravel.reduction.hardware.pc.PcInfo(
+                            com.mindtravel.reduction.runtime.api.pc.PcInfo(
                                 hostname = if (accountSelected()) "账户中的已配对电脑" else target.host,
                                 user = if (accountSelected()) "" else target.user,
                                 hostKey = if (accountSelected()) "" else selectedKey.orEmpty(),
-                                relay = com.mindtravel.reduction.hardware.pc.RelayCheck(checkedAt!!)).toJson().toString())
+                                relay = com.mindtravel.reduction.runtime.api.pc.RelayCheck(checkedAt!!)).toJson().toString())
                         else emitter.onPcError(it,
                             if (access == ComputerAccess.PAIRING_REQUIRED) "请先配对个人库" else "请在电脑授权这台手机")
                     }
@@ -330,8 +330,8 @@ class PcController(
                     emitter.onPcExec(requestId, it)
                 }
                 .onFailure {
-                    if (it is com.mindtravel.reduction.hardware.pc.PcTransportException ||
-                        it is com.mindtravel.reduction.core.NetworkException || it is java.io.IOException) {
+                    if (it is com.mindtravel.reduction.runtime.api.pc.PcTransportException ||
+                        it is com.mindtravel.reduction.runtime.api.NetworkException || it is java.io.IOException) {
                         requestFailed(profile, generation, it)
                     }
                     emitter.onPcError(requestId, it.message ?: "命令执行失败")

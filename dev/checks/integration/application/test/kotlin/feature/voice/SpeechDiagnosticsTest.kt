@@ -1,10 +1,17 @@
-package com.mindtravel.reduction.feature.voice
+package com.mindtravel.reduction.checks.application.feature.voice
 
-import com.mindtravel.reduction.core.audio.AudioGateway
-import com.mindtravel.reduction.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.hardware.audio.SpeechOutput
-import com.mindtravel.reduction.model.voice.TtsCache
-import com.mindtravel.reduction.model.voice.TtsSynthesizer
+import com.mindtravel.reduction.logging.runtimeadapter.span
+
+import com.mindtravel.reduction.plugin.standard.voice.ReplyStreamer
+import com.mindtravel.reduction.plugin.standard.voice.SpeechController
+
+import com.mindtravel.reduction.runtime.api.audio.SpeechPlaybackFact
+import com.mindtravel.reduction.runtime.api.audio.SpeechPlaybackFacts
+import com.mindtravel.reduction.runtime.api.audio.AudioGateway
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsCache
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsSynthesizer
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -44,13 +51,13 @@ class SpeechDiagnosticsTest {
         val output=Output();val cache=TtsCache(temporary.newFolder())
         // An absent global log makes losing the explicitly supplied context observable.
         val streamer=ReplyStreamer(TtsSynthesizer(api { ByteArray(2400) },cache),output,scope,diagnosticLog={null})
-        val settings=object:com.mindtravel.reduction.core.settings.SettingsGateway {
-            override fun load()=com.mindtravel.reduction.core.settings.AppSettings(apiKey="secret",autoSpeak=true,voice="stella")
+        val settings=object:com.mindtravel.reduction.runtime.config.SettingsGateway {
+            override fun load()=com.mindtravel.reduction.runtime.config.AppSettings(apiKey="secret",autoSpeak=true,voice="stella")
         }
-        val controller=SpeechController(settings,streamer,cache,object:com.mindtravel.reduction.core.events.EventSink {
-            override fun emit(event:com.mindtravel.reduction.core.events.NativeEvent) {}
+        val controller=SpeechController(settings,streamer,cache,object:com.mindtravel.reduction.runtime.api.events.EventSink {
+            override fun emit(event:com.mindtravel.reduction.runtime.api.events.NativeEvent) {}
         })
-        val origin=log.context("actual-user-trace","notification",JSONObject().put("conversationId","actual-conversation")
+        val origin=log.span("actual-user-trace","notification",JSONObject().put("conversationId","actual-conversation")
             .put("originMessageId","actual-user-message").put("deliveryId","actual-delivery"))
         try {
             origin.event("trace.started",JSONObject().put("profile","system").put("profileVersion",2)

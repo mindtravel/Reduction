@@ -18,11 +18,11 @@
 
 页面标题至少 16 px，状态至少 12 px。状态如「已启用」「未配置」「设备离线」「此设备不支持」，详细原因展开后仍可访问；状态不只靠颜色表达。
 
-三个正式皮肤 letter-paper、minimal、classic 都沿用[表单控件规范](../../skin/form-controls.md)：纯色背景、1 px 实线、6 px 基础圆角，键盘焦点为 2 px 单圈实线、内偏移 −2 px。按键保留可见键盘焦点，不新增装饰纹理。
+三个正式皮肤 handwritten_letter、minimal、classic 都沿用[表单控件规范](../../../archive/plugin/skin/form-controls.md)：纯色背景、1 px 实线、6 px 基础圆角，键盘焦点为 2 px 单圈实线、内偏移 −2 px。按键保留可见键盘焦点，不新增装饰纹理。
 
 ## 服务配置与草稿
 
-模型推理与网页搜索、ASR、TTS、Realtime 分别配置，细则见[模型与服务能力配置](../../model/service-capabilities.md)。模型继续使用 assistant/chief/staff 各自的配置；独立服务的 serviceId 仅为 search/asr/tts/realtime，不增加共享 model key。服务商相同不代表共用凭据、地址、修订或启用状态。
+模型推理与网页搜索、ASR、TTS、Realtime 分别配置，细则见[模型与服务能力配置](../../../archive/plugin/model/service-capabilities.md)。模型继续使用 assistant/orchestrator/worker 各自的配置；独立服务的 serviceId 仅为 search/asr/tts/realtime，不增加共享 model key。服务商相同不代表共用凭据、地址、修订或启用状态。
 
 每个服务独立显示 provider、endpoint、配置状态和原因。模型角色仍使用已有角色选择与配置；搜索不是新增模型角色。Realtime 默认不开启，显式选择后仍须具备本机独立凭据与可用 adapter。
 
@@ -53,7 +53,7 @@
 | [settings-pages.css](../../../../plugin/standard/settings/ui/settings-pages.css) | 紧凑 row、换行导航、三皮肤表单；不改变授权逻辑。 |
 | 现有插件目录与安装宿主 | 给出可信来源、adapter 类型、运行状态；扩展包自报字段不可提升来源。 |
 | 各服务 adapter 与凭据存储 | 校验地址/能力，原子保存绑定与修订，读取仅给脱敏状态。 |
-| [统一工具访问](../../harness/tool-access.md) | Manifest、Registry、角色及工作区授权；UI 开关不能绕过逐次校验。 |
+| [统一工具访问](../../../archive/plugin/harness/tool-access.md) | Manifest、Registry、角色及工作区授权；UI 开关不能绕过逐次校验。 |
 
 ## 浏览器宿主契约
 

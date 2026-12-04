@@ -14,6 +14,8 @@
 #userQuestionButton .question-count { min-inline-size:1.3em; font-size:12px; font-variant-numeric:tabular-nums; text-align:center; color:var(--muted); }
 #userQuestionButton:focus-visible { outline:2px solid var(--field-focus,var(--accent)); outline-offset:2px; }
 #userQuestionButton:disabled { cursor:default; opacity:.65; }
+/* Nothing is waiting: the entry takes no room in the header and returns when a question arrives. */
+#userQuestionButton[data-empty="true"] { display:none; }
 
 #userQuestionPopover {
   position:fixed; inset:auto; z-index:40; margin:0; padding:12px;

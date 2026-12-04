@@ -1,7 +1,7 @@
 // Standalone contract audit: node --test dev/checks/platform/windows/gaze-result-contract.mjs
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {bindGazeResults} from '../../../../platform/windows/resources/gaze/results.js';
+import {bindGazeResults} from '../../../../app/desktop-host/resources/gaze/results.js';
 import {compareTraces} from '../../support/model/ui-contract-traces.mjs';
 
 const preferenceKey = 'reduction.gaze.resultOverlay.v1';

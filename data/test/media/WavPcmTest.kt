@@ -1,4 +1,6 @@
-package com.mindtravel.reduction.hardware.audio
+package com.mindtravel.reduction.data.media
+
+import com.mindtravel.reduction.data.files.media.WavPcm
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals

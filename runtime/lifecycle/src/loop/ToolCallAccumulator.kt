@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.harness.loop
+package com.mindtravel.reduction.runtime.lifecycle.loop
 
-import com.mindtravel.reduction.model.chat.ChatStreamEvent
-import com.mindtravel.reduction.model.chat.ModelFailure
-import com.mindtravel.reduction.model.chat.ModelFailureKind
-import com.mindtravel.reduction.model.chat.ToolCall
-import com.mindtravel.reduction.model.chat.ModelToolLimits
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.model.ModelToolLimits
 import java.util.TreeMap
 
 /** Accumulates one response; observe its terminal event before dispatching the calls. */

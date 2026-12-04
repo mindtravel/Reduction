@@ -49,6 +49,8 @@ export const bridgeMethods = {
   addCardSuggestion: ['string', 'string', 'string'],
   resolveCardSuggestion: ['boolean', 'string', 'string'],
   readCard: ['string', 'string'],
+  readCardForPhone: ['string', 'string'],
+  downloadCardAsset: ['string', 'string', 'string'],
   canShareCard: ['boolean', 'string'],
   cardPurpose: ['string', 'string'],
   reviewCardConflict: ['void', 'string', 'string'],
@@ -125,7 +127,7 @@ export const desktopOnlyMethods = [
 /** Android capabilities with no equivalent desktop action. */
 export const androidOnlyMethods = [
   'publicCardPrivacy', 'capabilitySettings', 'mikaPhoneSettings',
-  'getPetLongPressSettings', 'setPetLongPress', 'hasMicPermission',
+  'getPetLongPressSettings', 'setPetLongPress', 'hasMicPermission', 'readCardForPhone', 'downloadCardAsset',
   'taskRead', 'askForExactAlarms', 'askForNotifications', 'pcInfo', 'pcExec', 'pcConfirmHostKey', 'pcLibraryState', 'pcLibraryStatus', 'pcConnectionStatus',
 ] as const satisfies readonly BridgeMethod[];
 

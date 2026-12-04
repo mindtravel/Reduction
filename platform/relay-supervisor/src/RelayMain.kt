@@ -1,0 +1,163 @@
+package com.mindtravel.reduction.platform.relaysupervisor
+
+import org.json.JSONObject
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    exitProcess(runMain(args))
+}
+
+fun runMain(args: Array<String>): Int = try {
+    val parsed = parseArguments(args)
+    when (val operation = parsed.operation) {
+        null -> runSupervisor(parsed.installDir)
+        "Inspect" -> inspect(parsed.installDir)
+        else -> applyOperation(parsed.installDir, operation, parsed.pauseToken ?: "")
+    }
+} catch (error: Exception) {
+    System.err.println("relay-supervisor: ${error.message ?: error.javaClass.simpleName}")
+    1
+}
+
+private data class Arguments(
+    val installDir: Path,
+    val operation: String?,
+    val pauseToken: String?,
+)
+
+private fun parseArguments(args: Array<String>): Arguments {
+    var installDir: Path? = null
+    var operation: String? = null
+    var pauseToken: String? = null
+    var index = 0
+    while (index < args.size) {
+        val argument = args[index]
+        fun value(): String {
+            if (index + 1 >= args.size) throw IllegalArgumentException("Missing value for $argument")
+            return args[++index]
+        }
+        when (argument) {
+            "--install-dir" -> installDir = Paths.get(value())
+            "--operation" -> operation = value()
+            "--pause-token" -> pauseToken = value()
+            else -> throw IllegalArgumentException("Unknown argument: $argument")
+        }
+        index++
+    }
+    val directory = installDir ?: throw IllegalArgumentException("Missing --install-dir")
+    if (operation != null &&
+        operation !in setOf("Start", "Stop", "Pause", "Resume", "Remove", "Inspect")
+    ) {
+        throw IllegalArgumentException("Unknown operation: $operation")
+    }
+    return Arguments(directory.toAbsolutePath().normalize(), operation, pauseToken)
+}
+
+private fun inspect(installDir: Path): Int {
+    val intent = FileIntentSource(installDir).read()
+    println(stateJson("inspected", intent))
+    return 0
+}
+
+private fun applyOperation(installDir: Path, name: String, pauseToken: String): Int {
+    val source = FileIntentSource(installDir)
+    val intent = source.read()
+    val operation = when (name) {
+        "Start" -> Operation.Start
+        "Stop" -> Operation.Stop
+        "Pause" -> Operation.Pause(pauseToken)
+        "Resume" -> Operation.Resume(pauseToken)
+        "Remove" -> Operation.Remove
+        else -> throw IllegalArgumentException("Unknown operation: $name")
+    }
+    return when (val result = intent.apply(operation)) {
+        is IntentResult.Applied -> {
+            source.write(result.intent)
+            if (operation is Operation.Stop) {
+                stopRunningSupervisor(installDir, settingsFor(installDir), SystemRelayClock)
+            }
+            println(stateJson("applied", result.intent, operation = name))
+            0
+        }
+
+        is IntentResult.Refused -> {
+            println(stateJson("refused", intent, operation = name, reason = result.reason))
+            2
+        }
+    }
+}
+
+private fun settingsFor(installDir: Path): RelaySettings {
+    val file = installDir.resolve("public-sync.json")
+    return if (Files.exists(file)) RelaySettings.fromFile(file) else RelaySettings()
+}
+
+private fun stateJson(
+    result: String,
+    intent: RelayIntent,
+    operation: String? = null,
+    reason: String? = null,
+): String {
+    val fields = mutableListOf<String>()
+    fields += "\"result\":" + JSONObject.quote(result)
+    if (operation != null) fields += "\"operation\":" + JSONObject.quote(operation)
+    if (reason != null) fields += "\"reason\":" + JSONObject.quote(reason)
+    fields += "\"schema\":" + intent.schema
+    fields += "\"identity\":" + JSONObject.quote(intent.identity)
+    fields += "\"desired\":" + JSONObject.quote(intent.desired.name)
+    fields += "\"pause\":" + JSONObject.quote(intent.pause)
+    fields += "\"completedPause\":" + JSONObject.quote(intent.completedPause)
+    fields += "\"runtime\":" + JSONObject.quote(intent.runtime)
+    return fields.joinToString(prefix = "{", postfix = "}", separator = ",")
+}
+
+private fun runSupervisor(installDir: Path): Int {
+    val source = FileIntentSource(installDir)
+    val initial = source.read()
+    val settings: RelaySettings
+    val launcher: RelayLauncher
+    var localPort = 0
+    var listenerProbe: ListenerProbe = ListenerProbe { _, _ -> false }
+    var sourceAddressLookup: SourceAddressLookup = SourceAddressLookup { null }
+    if (initial.isRunning) {
+        val config = RelayServiceConfig.fromFile(installDir.resolve("public-sync.json"))
+        settings = config.settings
+        localPort = config.localPort
+        val runtimePath = initial.runtime.takeIf(String::isNotBlank)
+            ?: installDir.resolve("installation.json").toString()
+        val systemRoot = System.getenv("SystemRoot")
+            ?: throw IllegalStateException("SystemRoot is unavailable.")
+        val commands = RelayCommandBuilder(config, installDir, Paths.get(systemRoot))
+        launcher = ProcessRelayLauncher(
+            commands,
+            runtimePath,
+            installDir.resolve("public-sync").resolve("transport.err.log"),
+        )
+        listenerProbe = SocketListenerProbe()
+        sourceAddressLookup = NetworkInterfaceSourceAddress(config.interfaceAlias)
+    } else {
+        settings = RelaySettings()
+        launcher = object : RelayLauncher {
+            override fun start(child: Child, sourceAddress: String?): ChildHandle =
+                throw IllegalStateException("The relay is not running.")
+        }
+    }
+    RelaySupervisor.installShutdownHook()
+    val supervisor = RelaySupervisor(
+        source,
+        launcher,
+        SystemRelayClock,
+        settings,
+        localPort,
+        listenerProbe,
+        sourceAddressLookup,
+        FileStopSignal(installDir),
+    )
+    return when (supervisor.run()) {
+        SupervisorOutcome.ALREADY_RUNNING, SupervisorOutcome.STOPPED -> 0
+        SupervisorOutcome.STOP_UNCONFIRMED -> 1
+    }
+}

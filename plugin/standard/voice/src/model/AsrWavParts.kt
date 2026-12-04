@@ -1,4 +1,7 @@
-package com.mindtravel.reduction.hardware.audio
+package com.mindtravel.reduction.plugin.standard.voice.model
+
+import com.mindtravel.reduction.data.files.media.WavEncoder
+import com.mindtravel.reduction.data.files.media.WavPcm
 
 /** Split only the provider requests. The capture and its archive retain the complete WAV. */
 fun asrWavParts(original: ByteArray, maxSeconds: Int): Sequence<ByteArray> = sequence {

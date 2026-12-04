@@ -8,8 +8,8 @@ CONFIG = "/etc/reduction-public-sync/phone-curl.conf"
 HEADERS = ["-H", "X-Reduction: 1"]
 JSON_BODY = ["-H", "Content-Type: application/json", "--data-binary", "@-"]
 PREFIX = ["curl", "-s", "-m", "60", "--noproxy", "*", *HEADERS]
-HOST = "http://127.0.0.1:8780"
-RELAY = "http://127.0.0.1:18782"
+HOST = os.environ.get("REDUCTION_BACKEND_URL", "http://127.0.0.1:" + os.environ.get("REDUCTION_PORT", "8780"))
+RELAY = os.environ.get("REDUCTION_RELAY_URL", "http://127.0.0.1:" + os.environ.get("REDUCTION_RELAY_PORT", "18782"))
 
 def command(args):
     # /personal/pair is direct SSH only. Neither the key nor the clear library crosses this relay.

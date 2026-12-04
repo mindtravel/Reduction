@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.runtime.permissions
 
-import com.mindtravel.reduction.core.card.CardNames
+import com.mindtravel.reduction.runtime.api.card.CardNames
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -18,7 +18,7 @@ data class WorkspaceGrant(
     fun permits(effect: String, name: String): Boolean =
         permitsTool("card") && effect in card && (cardNames == null || name in cardNames)
 
-    /** The same effective card scope is shown to the Assistant, Chief and Staff. */
+    /** The same effective card scope is shown to the Assistant, Orchestrator and Staff. */
     fun cardPermissions(): JSONObject = JSONObject()
         .put("card", JSONArray(if (permitsTool("card")) card.sorted() else emptyList<String>()))
         .put("cardNames", cardNames?.let { JSONArray(it.sorted()) } ?: JSONObject.NULL)
@@ -58,11 +58,11 @@ data class WorkspaceGrant(
 
 /** Reload from the host's config for each decision. A missing or invalid policy fails closed. */
 internal class WorkspaceGrantSource(private val file: File?, private val bundled: Map<String, WorkspaceGrant>) {
-    fun forProject(project: String): WorkspaceGrant {
+    fun forProject(project: String, default: WorkspaceGrant = WorkspaceGrant()): WorkspaceGrant {
         val assignments = if (file == null) bundled else {
             require(file.isFile && file.length() in 1..100000) { "工作区授权文件不可读" }
             WorkspaceGrant.parse(JSONObject(file.readText()))
         }
-        return assignments[project] ?: WorkspaceGrant()
+        return assignments[project] ?: default
     }
 }

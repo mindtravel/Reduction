@@ -100,7 +100,7 @@ dev_inputs = {"build", "checks", "fixtures", "release"}
 top = {"build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradlew", "gradlew.bat",
        "README.md", "README.en.md", "LICENSE"}
 build_tools = {"dev/build/build-skins.mjs", "dev/build/build-android-launcher.mjs", "dev/build/build-document-catalog.mjs",
-               "dev/build/release-settings.mjs", "dev/checks/plugin/skill/check-role-docs.mjs", "dev/release/build-windows-package.ps1",
+               "dev/build/release-settings.mjs", "dev/release/build-windows-package.ps1",
                "dev/release/build-windows-shell.ps1", "dev/release/bundle_windows_cards.py"}
 excluded_dirs = {".git", ".gradle", ".kotlin", ".idea", "build", "dist", "dev/verification", "node_modules", "__pycache__", "keystore"}
 excluded_types = {".jks", ".keystore", ".p12", ".pfx", ".key", ".pem", ".sqlite", ".sqlite3", ".db", ".log", ".apk", ".aab"}

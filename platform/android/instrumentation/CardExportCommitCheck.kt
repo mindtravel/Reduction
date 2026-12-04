@@ -1,4 +1,4 @@
-package com.mindtravel.reduction
+package com.mindtravel.reduction.platform.android
 
 import android.content.ContentResolver
 import android.content.ContentUris
@@ -6,10 +6,10 @@ import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
-import com.mindtravel.reduction.core.card.CardExportSource
-import com.mindtravel.reduction.core.card.PublicExportSnapshot
-import com.mindtravel.reduction.feature.chat.data.CardRepository
-import com.mindtravel.reduction.hardware.web.CardExport
+import com.mindtravel.reduction.plugin.standard.cards.privacy.CardExportSource
+import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicExportSnapshot
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.platform.android.web.CardExport
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -35,8 +35,8 @@ internal fun verifyCardExportCommit(context: Context): String {
             val directory = "Commit-$name"
             val ref = "$directory/$name"
             val folder = File(root, name).apply { mkdirs() }
-            val cards = CardRepository(com.mindtravel.reduction.personal.PersonalStore(
-                com.mindtravel.reduction.app.AndroidLedger(File(folder, "library.sqlite3"))), File(folder, "render"))
+            val cards = CardRepository(com.mindtravel.reduction.data.storage.library.PersonalStore(
+                com.mindtravel.reduction.platform.android.app.AndroidLedger(File(folder, "library.sqlite3"))), File(folder, "render"))
             val original = "<html><body><p>COMMIT_ORIGINAL_$name</p></body></html>"
             val id = cards.create(ref, original).value
             val filter = Bundle().apply {
@@ -52,8 +52,9 @@ internal fun verifyCardExportCommit(context: Context): String {
                 val (row, pending) = downloads().single()
                 check(pending == 1) { "download became public before the commit" }
                 ZipInputStream(requireNotNull(resolver.openInputStream(ContentUris.withAppendedId(collection, row)))).use { zip ->
-                    check(zip.nextEntry?.name == "card.html")
-                    check("COMMIT_ORIGINAL_$name" in zip.readBytes().decodeToString())
+                    check(zip.nextEntry?.name == "card.pdf")
+                    val pdf = zip.readBytes()
+                    check(pdf.size > 4 && pdf.copyOfRange(0, 5).decodeToString() == "%PDF-")
                 }
             }
             fun mutate() {
@@ -108,8 +109,9 @@ internal fun verifyCardExportCommit(context: Context): String {
                     val (row, pending) = downloads().single()
                     check(pending == 0)
                     ZipInputStream(requireNotNull(resolver.openInputStream(ContentUris.withAppendedId(collection, row)))).use { zip ->
-                        check(zip.nextEntry?.name == "card.html")
-                        check("COMMIT_ORIGINAL_$name" in zip.readBytes().decodeToString())
+                        check(zip.nextEntry?.name == "card.pdf")
+                        val pdf = zip.readBytes()
+                        check(pdf.size > 4 && pdf.copyOfRange(0, 5).decodeToString() == "%PDF-")
                     }
                     mutation.get(10, TimeUnit.SECONDS)
                     if (change == "edit") check(cards.read(id) == "CHANGED_AFTER_CAPTURE") else check(cards.privateForSharing(id))

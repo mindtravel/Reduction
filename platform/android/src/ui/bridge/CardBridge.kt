@@ -1,10 +1,11 @@
-package com.mindtravel.reduction.ui.bridge
+package com.mindtravel.reduction.platform.android.ui.bridge
 
-import com.mindtravel.reduction.core.journal.PersonalLog
-import com.mindtravel.reduction.feature.chat.data.attachFile
-import com.mindtravel.reduction.feature.article.ArticleBuilder
-import com.mindtravel.reduction.feature.chat.data.CardRepository
-import com.mindtravel.reduction.ui.overlay.CardOverlay
+import com.mindtravel.reduction.logging.audit.PersonalLog
+import com.mindtravel.reduction.plugin.standard.cards.attachFile
+import com.mindtravel.reduction.plugin.standard.cards.export.ArticleBuilder
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.platform.android.cards.PhoneCardAssets
+import com.mindtravel.reduction.platform.android.ui.overlay.CardOverlay
 
 class CardBridge(
     private val cards: CardRepository,
@@ -34,6 +35,24 @@ class CardBridge(
     fun read(name: String): String {
         journal?.action("card.read", name)
         return cards.openDocument(name)?.text.orEmpty()
+    }
+
+    /**
+     * The phone reads the same card body, but attachment and workspace assets become placeholders
+     * because their bytes live on the paired computer. Editing keeps using [read] and its raw source.
+     */
+    fun readForPhone(name: String): String {
+        journal?.action("card.read", name)
+        val document = cards.openDocument(name)?.text.orEmpty()
+        if (document.isBlank()) return document
+        return PhoneCardAssets.present(cards.listAttachments(name), document).source
+    }
+
+    /** An explicit tap on one attachment. Reports an unsupported protocol instead of faking a file. */
+    fun downloadAsset(card: String, assetId: String): String {
+        val result = PhoneCardAssets.download(cards.listAttachments(card), assetId)
+        journal?.action("card.asset.download", "$card/$assetId/${result.status}")
+        return result.toJson().toString()
     }
 
     fun purpose(name: String): String = cards.purpose(name)

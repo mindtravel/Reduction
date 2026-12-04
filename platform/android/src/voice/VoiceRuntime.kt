@@ -1,13 +1,13 @@
-package com.mindtravel.reduction.feature.voice
+package com.mindtravel.reduction.platform.android.voice
 
-import com.mindtravel.reduction.core.VoiceTrace
-import com.mindtravel.reduction.core.Logs
-import com.mindtravel.reduction.core.events.EventSink
-import com.mindtravel.reduction.core.events.ReplyObserver
-import com.mindtravel.reduction.core.host.PermissionHost
-import com.mindtravel.reduction.core.settings.SettingsGateway
-import com.mindtravel.reduction.feature.voice.VoiceMachine.Effect
-import com.mindtravel.reduction.feature.voice.VoiceMachine.Event
+import com.mindtravel.reduction.logging.audit.VoiceTrace
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.events.ReplyObserver
+import com.mindtravel.reduction.runtime.api.host.PermissionHost
+import com.mindtravel.reduction.runtime.config.SettingsGateway
+import com.mindtravel.reduction.platform.android.voice.VoiceMachine.Effect
+import com.mindtravel.reduction.platform.android.voice.VoiceMachine.Event
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

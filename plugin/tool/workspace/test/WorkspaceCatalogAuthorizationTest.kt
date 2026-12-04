@@ -1,0 +1,43 @@
+package com.mindtravel.reduction.plugin.tool.workspace
+
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class WorkspaceCatalogAuthorizationTest {
+    @Test fun declarationsRemainStableWhileTheSameToolHandleChecksLiveAccess() {
+        var grants = WorkspaceGrant()
+        var configured = false
+        var configurationReads = 0
+        var effects = 0
+        val catalog = WorkspaceTools({ grants }) {}
+        val installed = object : ChatTool {
+            override val spec = ToolSpec("lookup", "Lookup", "query", "Search query")
+            override fun execute(argumentsJson: String): String = (++effects).toString()
+        }
+        catalog.registerHostedTool(installed, "provider", repeatable = true) {
+            configurationReads++
+            configured
+        }
+        val handle = catalog.tools.single()
+        val declaration = installed.spec.toJson().toString()
+        fun checkDeclaration() {
+            assertEquals(declaration, catalog.tools.single().spec.toJson().toString())
+            assertEquals("provider", catalog.origins().getString("lookup"))
+        }
+        checkDeclaration()
+        assertEquals(0, configurationReads)
+        assertEquals("permission", assertThrows(ToolProblem::class.java) { handle.execute("{}") }.code)
+        assertEquals(0, effects)
+        configured = true
+        assertEquals("1", handle.execute("{}"))
+        grants = grants.copy(denyTools = setOf("lookup"))
+        checkDeclaration()
+        assertEquals("permission", assertThrows(ToolProblem::class.java) { handle.execute("{}") }.code)
+        assertEquals(1, effects)
+    }
+}

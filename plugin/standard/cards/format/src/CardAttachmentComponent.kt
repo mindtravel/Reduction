@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.card
+package com.mindtravel.reduction.plugin.standard.cards.format
 
-import com.mindtravel.reduction.feature.chat.data.CardDocument
+
 import org.json.JSONObject
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
@@ -11,9 +11,11 @@ internal class CardAttachmentComponent(input: JSONObject) {
     private val id = input.cardString("id")
     private val name = input.cardString("name")
     private val text = if (input.has("text")) input.cardString("text") else null
+    private val assetId = input.optString("assetId").takeIf { it.isNotEmpty() } ?: CardAssetIds.forStore(id)
 
     init {
         require(CardArchive.isStandardAttachmentId(id)) { "无效的 CARD 附件 ID" }
+        require(CardAssetIds.isValid(assetId)) { "无效的 CARD 资产 ID" }
         require(name.isNotBlank() && name !in setOf(".", "..") &&
             name.none { it == '/' || it == '\\' || it.isISOControl() }) { "附件文件名无效" }
     }
@@ -23,7 +25,9 @@ internal class CardAttachmentComponent(input: JSONObject) {
     val wantsText: Boolean get() = text == null && kind.takesText
 
     fun block(): Element {
-        val link = Element("a").attr("data-attachment", "media:$id").text(name)
+        // data-asset is the stable, authored identity. The legacy media: mirror keeps existing
+        // PersonalStore, PDF and pre-migration readers working until the asset manifest is stored.
+        val link = Element("a").attr("data-asset", assetId).attr("data-attachment", "media:$id").text(name)
         val mediaGroup = kind.mediaGroup
         val result = when {
             mediaGroup != null -> cardMedia(id, "$mediaGroup/*", name, null)

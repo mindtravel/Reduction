@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.search
+package com.mindtravel.reduction.runtime.api.search
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

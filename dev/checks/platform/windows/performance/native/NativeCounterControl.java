@@ -2,7 +2,7 @@ package com.mindtravel.reduction.perftest;
 import java.nio.file.*;
 import java.util.*;
 import org.json.JSONObject;
-import com.mindtravel.reduction.feature.chat.ui.Conversation;
+import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation;
 
 /** Positive controls execute real encoding/digest paths; no product method is replaced. */
 public final class NativeCounterControl {

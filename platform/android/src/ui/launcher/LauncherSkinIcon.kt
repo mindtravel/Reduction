@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.ui.launcher
+package com.mindtravel.reduction.platform.android.ui.launcher
 
 import android.content.ComponentName
 import android.content.Context
@@ -7,7 +7,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import com.mindtravel.reduction.R
-import com.mindtravel.reduction.core.Logs
+import com.mindtravel.reduction.logging.diagnostics.Logs
 
 /** Updates the one launcher entry using aliases generated from this APK's skin catalogue. */
 internal class LauncherSkinIcon(context: Context) {
@@ -15,7 +15,7 @@ internal class LauncherSkinIcon(context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private val aliases by lazy {
         app.resources.getStringArray(R.array.launcher_skin_ids).associateWith { skin ->
-            ComponentName(app.packageName, "com.mindtravel.reduction.ui.launcher.Skin_${skin.replace('-', '_')}")
+            ComponentName(app.packageName, "com.mindtravel.reduction.platform.android.ui.launcher.Skin_${skin.replace('-', '_')}")
         }
     }
 

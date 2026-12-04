@@ -1,4 +1,6 @@
-package com.mindtravel.reduction.hardware.audio
+package com.mindtravel.reduction.platform.android.audio
+
+import com.mindtravel.reduction.logging.runtimeadapter.span
 
 import android.content.Context
 import android.media.AudioDeviceCallback
@@ -7,11 +9,11 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import com.mindtravel.reduction.core.audio.PcmInput
-import com.mindtravel.reduction.core.settings.CapabilityPackages
-import com.mindtravel.reduction.feature.memo.MemoReminders
-import com.mindtravel.reduction.feature.memo.alarm.MemoAlarms
-import com.mindtravel.reduction.feature.memo.data.MemoStore
+import com.mindtravel.reduction.runtime.api.audio.PcmInput
+import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
+import com.mindtravel.reduction.plugin.standard.tasks.MemoReminders
+import com.mindtravel.reduction.platform.android.memo.alarm.MemoAlarms
+import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -157,7 +159,7 @@ class AndroidDeviceProviders(
                 failed = onFailure
                 val effective = preferred ?: route
                 val generation=stamp.second ?: java.util.UUID.randomUUID().toString()
-                val trace=com.mindtravel.reduction.diagnostics.DiagnosticLog.current?.context("plugin-device-"+java.util.UUID.randomUUID(),
+                val trace=com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current?.span("plugin-device-"+java.util.UUID.randomUUID(),
                     "plugin.microphone",org.json.JSONObject().put("pluginId",stamp.first).put("generation",generation))
                 fun detail()=org.json.JSONObject().put("identity",stamp.first).put("generation",generation).put("scope","microphone_resource_owner")
                 trace?.event("trace.started",org.json.JSONObject().put("profile","plugin").put("profileVersion",2)
@@ -165,7 +167,7 @@ class AndroidDeviceProviders(
                 trace?.event("plugin.requested",detail().put("route",effective.name))
                 val terminal=java.util.concurrent.atomic.AtomicBoolean(false)
                 val first=java.util.concurrent.atomic.AtomicBoolean(true)
-                if (device.access(effective) != com.mindtravel.reduction.core.audio.MicrophoneAccess.AVAILABLE) {
+                if (device.access(effective) != com.mindtravel.reduction.runtime.api.audio.MicrophoneAccess.AVAILABLE) {
                     current = null
                     trace?.event("plugin.failed",detail().put("reason","microphone_access_unavailable"),"failed")
                     return@synchronized false
@@ -240,7 +242,7 @@ class AndroidDeviceProviders(
                 sessions.mapNotNull { it.obsoleteBinding(force=true) }
             }
             close.forEach { runCatching(it) }
-            com.mindtravel.reduction.core.Logs.add("无法复核同步后的设备提供方：" + error.javaClass.simpleName)
+            com.mindtravel.reduction.logging.diagnostics.Logs.add("无法复核同步后的设备提供方：" + error.javaClass.simpleName)
         }
     }
     private val unavailableReminders = object : MemoReminders {

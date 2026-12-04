@@ -10,7 +10,7 @@ export function previewSettings(overrides = {}) {
 
 // Explicit local-only metadata for browser hosts. This makes no claim of remote delivery.
 function withSharedMetadata(settings) {
-  const roles=['assistant','chief','staff'];
+  const roles=['assistant','orchestrator','worker'];
   const roleRevisions=Object.fromEntries(roles.map(role=>[role,'fixture-'+role+'-1']));
   return {...settings,settingsContext:{libraryId:'fixture-shared-library',roleRevisions},
     modelSettings:{scope:'personal_library',roles:Object.fromEntries(roles.map(role=>[role,{

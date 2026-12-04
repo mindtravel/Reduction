@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.card
+package com.mindtravel.reduction.runtime.api.card
 
 /** Shared card path validation for grants and repository operations. */
 object CardNames {

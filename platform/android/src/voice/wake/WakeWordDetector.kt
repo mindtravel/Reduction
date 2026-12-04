@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.feature.voice.wake
+package com.mindtravel.reduction.platform.android.voice.wake
 
-import com.mindtravel.reduction.core.Logs
-import com.mindtravel.reduction.core.audio.PcmInput
-import com.mindtravel.reduction.hardware.audio.WavEncoder
-import com.mindtravel.reduction.model.wake.KeywordSpotterModel
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.audio.PcmInput
+import com.mindtravel.reduction.data.files.media.WavEncoder
+import com.mindtravel.reduction.platform.android.model.wake.KeywordSpotterModel
 
 /**
  * Feeds the microphone into the keyword spotter while the assistant is idle.

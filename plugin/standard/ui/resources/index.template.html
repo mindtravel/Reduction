@@ -71,6 +71,7 @@
         <div class="status" id="status"></div>
       </div>
       <div class="topbar-right">
+        <select id="voiceModelPicker" hidden aria-label="语音对话模型" title="语音对话模型"></select>
         <button class="pc-pill offline" id="pcPill" aria-labelledby="pcPillText pcPillLabel">
           <span class="pc-dot"></span>
           <span id="pcPillText">未连接</span>
@@ -82,7 +83,7 @@
           <span id="updatePillLabel" hidden>软件更新</span>
         </button>
         <div class="header-actions">
-      <button class="pane-toggle icon-btn" id="paneToggle" type="button" aria-label="只看卡片" aria-pressed="false">
+      <button class="pane-toggle icon-btn" id="paneToggle" type="button" aria-label="对话和卡片分屏显示" aria-pressed="false">
         <svg class="pane-mark" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path class="pane-split-line" d="M12 4v16"/></svg>
       </button>
         <button class="icon-btn" id="pcBtn" aria-label="电脑">
@@ -105,7 +106,7 @@
 
 <!-- reduction:include settings.sheet --><!-- reduction:include settings.connection --><!-- reduction:include chat.message-menu -->  <div class="toast hidden" id="toast"></div>
 
-<!-- reduction:include cards.pdf-pages --><script src="./vendor/marked.umd.js"></script>
+<script src="./vendor/marked.umd.js"></script>
 <script src="./vendor/purify.min.js"></script>
 <script src="./vendor/katex/katex.min.js"></script>
 <script src="./js/components/html/markdown-renderer.js"></script>

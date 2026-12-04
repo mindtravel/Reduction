@@ -1,4 +1,6 @@
-package com.mindtravel.reduction.feature.voice
+package com.mindtravel.reduction.platform.android.voice
+
+import com.mindtravel.reduction.runtime.api.audio.Cue
 
 /**
  * The hands-free conversation as a pure state machine.

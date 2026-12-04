@@ -10,6 +10,7 @@ java {
 }
 
 sourceSets {
+    named("test") { java.setSrcDirs(listOf("test")) }
     named("main") {
         java.setSrcDirs(listOf("src"))
     }
@@ -22,4 +23,10 @@ gradlePlugin {
             implementationClass = "com.mindtravel.reduction.buildlogic.ReductionBuildPlugin"
         }
     }
+}
+
+val verifyDistributionResourceControls by tasks.registering(JavaExec::class) {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.mindtravel.reduction.buildlogic.DistributionResourceCases")
 }

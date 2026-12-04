@@ -6,7 +6,8 @@ import { createMessageMenu } from './message-menu.js';
 import { state } from '../core/state.js';
 import { observeRenderedMessage, refreshRenderedDiagnostics } from '../features/chat/diagnostics.js';
 
-const byId = (id) => document.getElementById(id);
+/** @param {string} id @returns {HTMLElement} */
+const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
 export const els = {
   status: byId('status'),
@@ -16,8 +17,10 @@ export const els = {
   voiceMode: byId('voiceMode'),
   textMode: byId('textMode'),
   voiceBtn: byId('voiceBtn'),
-  textInput: byId('textInput'),
-  sendBtn: byId('sendBtn'),
+  /** @type {HTMLTextAreaElement} */
+  textInput: /** @type {HTMLTextAreaElement} */ (byId('textInput')),
+  /** @type {HTMLButtonElement} */
+  sendBtn: /** @type {HTMLButtonElement} */ (byId('sendBtn')),
   composerHint: byId('composerHint'),
   recordingBar: byId('recordingBar'),
   recordingTime: byId('recordingTime'),
@@ -46,7 +49,8 @@ export const els = {
   pcBtn: byId('pcBtn'),
   pcPill: byId('pcPill'),
   pcPillText: byId('pcPillText'),
-  updatePill: byId('updatePill'),
+  /** @type {HTMLButtonElement} */
+  updatePill: /** @type {HTMLButtonElement} */ (byId('updatePill')),
   updatePillText: byId('updatePillText'),
   tabStream: byId('tabStream'),
   tabCards: byId('tabCards'),
@@ -87,6 +91,7 @@ export const els = {
 };
 
 let toastTimer = null;
+/** @type {(text: string) => void} */
 let readHandler = () => {};
 
 export function setReadHandler(handler) {
@@ -130,42 +135,40 @@ export function whenPanesChanged(told) {
 
 const PANE_CHOICE_KEY = 'reduction.desktopPanes';
 const PANE_SPLIT_MIN = 900;
-let paneChoice = 'split';
+let paneChoice = 'single';
 let appliedPaneLayout = null;
 
 function isDesktopClient() {
   return document.documentElement.classList.contains('desktop-client');
 }
 
-/** 'single' is the ordinary tabs; 'split' is conversation beside cards; 'cards' is cards alone. */
+/** 'single' is the ordinary tabs, the conversation first; 'split' is the conversation beside the cards. */
 export function effectivePaneLayout() {
-  if (!isDesktopClient()) return 'single';
-  if (paneChoice === 'cards') return 'cards';
+  if (!isDesktopClient() || paneChoice !== 'split') return 'single';
   return window.matchMedia(`(min-width: ${PANE_SPLIT_MIN}px)`).matches ? 'split' : 'single';
 }
 
-/** Whether the cards page belongs on screen, either beside the conversation or on its own. */
+/** Whether the cards page belongs on screen, either beside the conversation or as the shown tab. */
 export function cardPaneActive() {
   return effectivePaneLayout() !== 'single' || state.page === 'cards';
 }
 
 function paintPaneButton() {
   if (!els.paneToggle) return;
-  const alone = effectivePaneLayout() === 'cards';
-  els.paneToggle.title = alone ? '对话和卡片分屏显示' : '对话暂时收起，只看卡片队列';
+  const split = paneChoice === 'split';
+  els.paneToggle.title = split ? '收起卡片，只看对话' : '对话和卡片分屏显示';
   els.paneToggle.setAttribute('aria-label', els.paneToggle.title);
-  els.paneToggle.setAttribute('aria-pressed', alone ? 'true' : 'false');
+  els.paneToggle.setAttribute('aria-pressed', split ? 'true' : 'false');
 }
 
 function paintPages() {
   const layout = effectivePaneLayout();
   const split = layout === 'split';
-  const cardsOnly = layout === 'cards';
   const cards = state.page === 'cards';
-  els.streamPage.classList.toggle('hidden', !split && (cards || cardsOnly));
-  if (!split && !cardsOnly) els.cardsPage.classList.toggle('hidden', !cards);
-  els.tabStream.classList.toggle('active', !cards && !cardsOnly);
-  els.tabCards.classList.toggle('active', cards || cardsOnly);
+  els.streamPage.classList.toggle('hidden', !split && cards);
+  if (!split) els.cardsPage.classList.toggle('hidden', !cards);
+  els.tabStream.classList.toggle('active', !cards);
+  els.tabCards.classList.toggle('active', cards);
 
 }
 
@@ -177,11 +180,9 @@ export function applyPanes() {
   const app = document.querySelector('.app');
   if (app) {
     app.classList.toggle('panes-split', layout === 'split');
-    app.classList.toggle('panes-cards', layout === 'cards');
     app.classList.toggle('panes-single', layout === 'single');
   }
-  if (layout === 'cards') state.page = 'cards';
-  else if (changed) state.page = localStorage.getItem('reduction.lastPage') === 'cards' ? 'cards' : 'stream';
+  if (changed) state.page = localStorage.getItem('reduction.lastPage') === 'cards' ? 'cards' : 'stream';
   paintPages();
   paintPaneButton();
   if (changed && onPanesChanged) onPanesChanged(layout, changed);
@@ -194,7 +195,7 @@ export function applyPanes() {
 // app is kept to the part that can be seen, so the one input stays at the bottom, above it.
 
 function fitUsableHeight() {
-  const app = document.querySelector('.app');
+  const app = /** @type {HTMLElement|null} */ (document.querySelector('.app'));
   if (!app) return;
   const view = window.visualViewport;
   const windowHeight = window.innerHeight || 0;
@@ -256,7 +257,7 @@ export function initViewport() {
 export function initPanes() {
   try {
     const saved = localStorage.getItem(PANE_CHOICE_KEY);
-    if (saved === 'cards' || saved === 'split') paneChoice = saved;
+    if (saved === 'split') paneChoice = saved;
   } catch (_) {}
   applyPanes();
   window.addEventListener('resize', applyPanes);
@@ -265,18 +266,20 @@ export function initPanes() {
 }
 
 export function setPaneChoice(choice) {
-  paneChoice = choice === 'cards' ? 'cards' : 'split';
+  paneChoice = choice === 'split' ? 'split' : 'single';
   try { localStorage.setItem(PANE_CHOICE_KEY, paneChoice); } catch (_) {}
   applyPanes();
 }
 
 export function togglePanes() {
-  setPaneChoice(effectivePaneLayout() === 'cards' ? 'split' : 'cards');
+  const split = paneChoice !== 'split';
+  setPaneChoice(split ? 'split' : 'single');
+  if (!split) showPage('stream');
 }
 
 /** Shows one of the two pages: 'stream', what is being said, or 'cards', what is kept. */
 export function showPage(name) {
-  state.page = effectivePaneLayout() === 'cards' || name === 'cards' ? 'cards' : 'stream';
+  state.page = name === 'cards' ? 'cards' : 'stream';
   localStorage.setItem('reduction.lastPage',state.page);
   paintPages();
   if (onPageShown) onPageShown();
@@ -330,7 +333,7 @@ function showSyncStatus(id, text) {
 }
 
 function showLibraryProgress(id, visible) {
-  const bar = byId(id);
+  const bar = /** @type {HTMLProgressElement} */ (byId(id));
   const count = byId(id + 'Count');
   if (!bar || !count) return;
   const syncing = pcLibraryState === 'syncing';
@@ -338,7 +341,7 @@ function showLibraryProgress(id, visible) {
   const showCount = visible && syncing && total > 0;
   bar.classList.toggle('hidden', !visible);
   count.classList.toggle('hidden', !showCount);
-  count.lastElementChild.textContent = showCount ? verified + ' / ' + total : '';
+  /** @type {HTMLElement} */ (count.lastElementChild).textContent = showCount ? verified + ' / ' + total : '';
   if (visible && pcLibraryState === 'synced') {
     bar.max = 1;
     bar.value = 1;
@@ -375,7 +378,7 @@ export function setPcLibraryState(next, progress) {
 }
 
 export function setUpdateState(state, version, progress) {
-  const button = document.getElementById('settingsUpdate');
+  const button = /** @type {HTMLButtonElement|null} */ (document.getElementById('settingsUpdate'));
   if (button && /Android/i.test(navigator.userAgent) && window.Android?.checkUpdate) {
     button.classList.remove('hidden');
     button.disabled = ['checking', 'available', 'downloading', 'installing'].includes(state);
@@ -421,6 +424,7 @@ els.messages.addEventListener('scroll', () => {
 
 let bottomScrollFrame = 0;
 let autoScrollPending = false;
+/** @param {boolean} [force] @param {ScrollBehavior} [behavior] */
 export function scrollToBottom(force = false, behavior = force ? 'instant' : 'auto') {
   const box = els.messages;
   if (!force && autoScrollPending) return;
@@ -459,7 +463,7 @@ import { assistantConfigured, pairedApiRoute } from '../core/settings-defaults.j
 
 export function updateHint() {
   const chiefOnly = !assistantConfigured(state.settings)
-    && pairedApiRoute('chief', state.settings.roleModels.chief) === 'desktop';
+    && pairedApiRoute('orchestrator', state.settings.roleModels.orchestrator) === 'desktop';
   els.composerHint.textContent = chiefOnly ? '使用 @工作区 向主管提问' : '';
 }
 
@@ -519,7 +523,7 @@ export function openSheet(sheet, backdrop) {
     (activeSheet === els.pcSheet ? els.pcBackdrop : els.settingsBackdrop).classList.add('hidden');
   }
   activeSheet = sheet;
-  document.querySelector('.app').inert = true;
+  /** @type {HTMLElement} */ (document.querySelector('.app')).inert = true;
   backdrop.classList.remove('hidden');
   sheet.classList.remove('hidden');
   sheet.addEventListener('keydown', handleSheetKey);
@@ -530,7 +534,7 @@ export function closeSheets() {
   if (activeSheet) {
     activeSheet.removeEventListener('keydown', handleSheetKey);
     activeSheet = null;
-    document.querySelector('.app').inert = false;
+    /** @type {HTMLElement} */ (document.querySelector('.app')).inert = false;
   }
   for (const element of [
     els.settingsSheet,

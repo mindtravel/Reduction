@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.runtime.loading.settings
 
-import com.mindtravel.reduction.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import org.json.JSONObject
 import java.io.File
 import java.io.RandomAccessFile

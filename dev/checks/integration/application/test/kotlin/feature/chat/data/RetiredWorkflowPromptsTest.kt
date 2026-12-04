@@ -1,7 +1,10 @@
-package com.mindtravel.reduction.feature.chat.data
+package com.mindtravel.reduction.checks.application.feature.chat.data
 
-import com.mindtravel.reduction.core.settings.PromptSources
-import com.mindtravel.reduction.harness.prompts.PromptPack
+import com.mindtravel.reduction.plugin.standard.cards.WorkflowPromptCards
+import com.mindtravel.reduction.plugin.standard.cards.path
+
+import com.mindtravel.reduction.plugin.skill.PromptSources
+import com.mindtravel.reduction.plugin.skill.PromptPack
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
@@ -31,7 +34,7 @@ class RetiredWorkflowPromptsTest {
             val path = "提示词/工作流/$name"
             val document = "<!doctype html><html><body><pre>$old</pre></body></html>"
             val oldCard = cards.create(path, document)
-            WorkflowPromptCards.bind(cards)
+            WorkflowPromptCards.bind(cards, PromptSources)
             assertEquals("synced card for $id", expected, PromptPack.resource(id).body)
             val editedCard = cards.create(path, expected)
             assertEquals("both defaults for $id", expected, PromptPack.resource(id).body)
@@ -57,7 +60,7 @@ class RetiredWorkflowPromptsTest {
         val cards = testCards(temp.newFolder())
         cards.create("提示词/工作流/chat", oldChat)
         PromptSources.configure(config)
-        WorkflowPromptCards.bind(cards)
+        WorkflowPromptCards.bind(cards, PromptSources)
         assertEquals("我的聊天配置", PromptPack.resource("workflow/chat").body)
         assertEquals(oldChat, PromptPack.resource("workflow/consult").body)
         cards.create("提示词/工作流/consult", previousDefaults.getValue("report"))

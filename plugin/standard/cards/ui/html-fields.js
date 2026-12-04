@@ -1,3 +1,4 @@
+import { bindTableSelection } from './table-selection.js';
 import { bindCaretNavigation } from './caret-navigation.js';
 import { bindTextFormat } from './text-format.js';
 import { bindImagePaste } from './image-paste.js';
@@ -9,7 +10,7 @@ import { preparePrivacyControls, bindPrivacyControls } from './privacy-controls.
 import { prepareEditorCopyTargets } from '../../components/html/copy-targets.js';
 
 // Keep the authored document separate from edit handles and generated chart markup.
-export function htmlFields(source, commit, undo) {
+export function htmlFields(source, commit, undo, tables) {
   validateHtml(source);
   const doc = new DOMParser().parseFromString(source, 'text/html');
   const preview = doc.cloneNode(true);
@@ -36,6 +37,7 @@ export function htmlFields(source, commit, undo) {
     node.replaceWith(handle);
     handle.append(node);
   });
+  Array.from(preview.body.querySelectorAll("table")).forEach((table,i)=>{ table.dataset.reductionTableIndex=String(i); });
   preparePictures(preview);
   const privacyTargets = preparePrivacyControls(doc, preview);
   // Drop positions refer to the authored top-level blocks, before the reader adds labels and table wrappers.
@@ -51,6 +53,7 @@ export function htmlFields(source, commit, undo) {
     },
     bind(frame) {
       bindCopyTargets(frame);
+      if(tables) bindTableSelection(frame,tables);
       // Native Chromium selections cannot leave the contenteditable that owns their start.
       // Drag in the document, then restore field editing for a simple caret placement.
       const fields = () => frame.querySelectorAll('[data-reduction-field]');

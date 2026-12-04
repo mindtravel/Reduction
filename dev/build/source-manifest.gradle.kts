@@ -6,11 +6,14 @@ val traceSources = rootProject.fileTree(".") {
     include(
         "platform/android/src/**", "platform/android/resources/**", "platform/android/libs/*.aar",
         "platform/android/*.gradle.kts", "platform/android/*.xml",
+        "platform/desktop-common/src/**", "platform/desktop-common/resources/**", "platform/desktop-common/card/**", "platform/desktop-common/*.gradle.kts",
+        "platform/wsl/src/**", "platform/wsl/resources/**", "platform/wsl/*.gradle.kts", "platform/wsl/*.sh",
         "platform/windows/src/**", "platform/windows/resources/**", "platform/windows/native/**",
         "platform/windows/card/**", "platform/windows/public-sync/**", "platform/windows/*.gradle.kts",
         "platform/windows/*.ps1", "platform/windows/*.sh", "platform/windows/*.cmd",
         "platform/windows/*.cs", "platform/windows/*.py", "platform/windows/*.ico",
         "platform/windows/*.lock", "platform/windows/*.json",
+        "app/desktop-host/card/**", "app/**/src/**", "app/**/resources/**", "app/**/*.gradle.kts",
         "runtime/**/src/**", "runtime/**/resources/**", "runtime/**/*.gradle.kts",
         "data/*/src/**", "data/*/resources/**", "data/resources/**", "data/**/*.gradle.kts",
         "logging/**/src/**", "logging/**/resources/**", "logging/**/*.gradle.kts",
@@ -18,7 +21,7 @@ val traceSources = rootProject.fileTree(".") {
         "plugin/**/libs/*.jar", "plugin/**/libs/*.aar", "plugin/**/*.gradle.kts",
         "plugin/skill/**", "plugin/skin/**",
         "plugin/standard/cards/format/*.mjs", "plugin/standard/cards/format/*.md",
-        "dev/build/**", "dev/release/config/**",
+        "dev/build/**", "dev/release/config/settings.json", "dev/release/config/model-plugins.json",
         "dev/release/build-windows-package.ps1", "dev/release/build-windows-shell.ps1", "dev/release/bundle_windows_cards.py",
         "dev/release/source_layout.py", "dev/release/version.properties",
         "dev/maintenance/start-wsl.sh",
@@ -26,7 +29,7 @@ val traceSources = rootProject.fileTree(".") {
     )
     exclude(
         "**/node_modules/**", "**/.gradle/**", "**/.kotlin/**", "**/__pycache__/**",
-        "platform/**/build/**", "runtime/**/build/**", "data/**/build/**", "logging/**/build/**",
+        "app/**/build/**", "platform/**/build/**", "runtime/**/build/**", "data/**/build/**", "logging/**/build/**",
         "plugin/**/build/**", "dev/build/**/build/**",
         "**/test/**", "**/tests/**", "**/instrumentation/**", "platform/android/src/androidTest/**",
         "**/*.test.*", "**/*.type-test.*",

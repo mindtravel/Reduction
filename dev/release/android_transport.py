@@ -94,14 +94,32 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.parse import urljoin, urlsplit
 import uuid
+from requirements import load_requirements
 from release_protocol import (require, sha, parse_manifest, assets, ANDROID_ASSET_KEYS, ANDROID_UPDATE_KEYS,
     parse_android_update_manifest, windows_release_name, check_windows_package, parse_windows_release,
     sealed_windows_assets, channel_manifest_url, artifact_files, validated_publication,
     validated_route_update, approved_release, verify_route_tools)
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def sandbox_python(helper):
+    """The route helper's interpreter, defaulting to this Python only on this host."""
+    configured = os.environ.get("REDUCTION_SANDBOX_PYTHON", "")
+    if configured:
+        return configured
+    try:
+        local = Path(str(helper)).exists()
+    except OSError:
+        local = False  # an unreadable parent means the helper is not this user's local file
+    if local:
+        return sys.executable
+    raise ValueError("REDUCTION_SANDBOX_PYTHON is required when the release route helper runs on another host")
 
 
 def prefix_sha(path, size):
@@ -167,7 +185,7 @@ class Transport:
         require(self.directory.startswith("/") and self.directory!="/" and ".." not in Path(self.directory).parts,
                 "Configure an absolute REDUCTION_UPDATE_DIR")
         self.base_directory = self.directory.rstrip("/")
-        self.directory = self.base_directory + ("/beta" if channel == "beta" else "")
+        self.directory = self.base_directory + ("/" + channel if channel in ("beta", "trial") else "")
         self.windows=bool(os.environ.get("REDUCTION_UPDATE_WINDOWS_INTERFACE"))
         self.curl=["curl","--proto","=https","--proto-redir","=https","-fsS","--connect-timeout","12",
                    "--retry","2","-H","Cache-Control: no-cache"]
@@ -176,8 +194,11 @@ class Transport:
                       "-o","ServerAliveInterval=15","-o","ServerAliveCountMax=2"]
         if self.windows:
             bind=os.environ["REDUCTION_UPDATE_WINDOWS_INTERFACE"]
-            sysdir=Path(os.environ.get("REDUCTION_UPDATE_WINDOWS_BIN","/mnt/c/Windows/System32"))
-            ps=sysdir/"WindowsPowerShell/v1.0/powershell.exe"
+            requirements=load_requirements(ROOT)
+            sysdir=Path(os.environ.get("REDUCTION_UPDATE_WINDOWS_BIN") or requirements["REDUCTION_UPDATE_WINDOWS_BIN"])
+            ps=Path(os.environ.get("REDUCTION_WINDOWS_POWERSHELL") or requirements["REDUCTION_POWERSHELL"])
+            require(sysdir.is_absolute() and ps.is_absolute(),
+                    "Configure REDUCTION_WINDOWS_CMD and REDUCTION_POWERSHELL for Windows transport")
             require(re.fullmatch(r"[\w .-]+",bind),"Invalid Windows network interface")
             cmd=f"$ErrorActionPreference='Stop';(Get-NetIPConfiguration -InterfaceAlias '{bind}').IPv4Address.IPAddress|Select-Object -First 1"
             address=str(ipaddress.IPv4Address(subprocess.check_output(
@@ -185,6 +206,8 @@ class Transport:
             self.ssh=str(sysdir/"OpenSSH/ssh.exe");self.sftp=str(sysdir/"OpenSSH/sftp.exe")
             self.options+=["-o","BindAddress="+address]
             self.curl[0]=str(sysdir/"curl.exe")
+            # Schannel fails closed when the CRL server is unreachable; certificates are still verified.
+            self.curl.insert(1,"--ssl-revoke-best-effort")
             self.public_curl = self.curl.copy()
             origin=os.environ.get("REDUCTION_UPDATE_HTTPS_ORIGIN_IP")
             if origin:
@@ -199,14 +222,14 @@ class Transport:
         return raw,parse_manifest(raw)
 
     def manifest_or_none(self):
-        """Only a real HTTPS 404 may bootstrap the independent beta channel."""
-        if self.channel != "beta":
+        """Only a real HTTPS 404 may bootstrap an independent beta or trial channel."""
+        if self.channel not in ("beta", "trial"):
             return self.manifest()
         result = self.http(self.manifest_url, "--no-fail", "--write-out", "\n%{http_code}")
         raw, status = result.rsplit(b"\n", 1)
         if status == b"404":
             return None
-        require(status == b"200", f"Beta manifest HTTP status {status!r}")
+        require(status == b"200", f"{self.channel.capitalize()} manifest HTTP status {status!r}")
         return raw, parse_manifest(raw)
 
     def windows_release(self, raw, manifest):
@@ -472,7 +495,7 @@ class Transport:
         helper = PurePosixPath(route["helper"])
         evidence = helper.parent / ("preview-" + seal["manifest"])
         guards = [verify_remote_file(str(helper.parent / name), digest) for name, digest in route["tools"].items()]
-        command = ("set -eu; " + "; ".join(guards) + "; /usr/bin/python3.11 -I -B " +
+        command = ("set -eu; " + "; ".join(guards) + "; " + shlex.quote(sandbox_python(helper)) + " -I -B " +
                    shlex.quote(str(helper)) + " --preview --evidence " + shlex.quote(str(evidence)))
         try:
             result = json.loads(self.remote(command, capture=True, input_data=json.dumps(seal).encode()))
@@ -495,7 +518,7 @@ class Transport:
             helper = PurePosixPath(route["helper"])
             evidence = helper.parent / f"route-{self.channel}-{seal['version']}-{release_id}"
             guards = [verify_remote_file(str(helper.parent / name), digest) for name, digest in route["tools"].items()]
-            command = ("set -eu; " + "; ".join(guards) + "; /usr/bin/python3.11 -I -B " +
+            command = ("set -eu; " + "; ".join(guards) + "; " + shlex.quote(sandbox_python(helper)) + " -I -B " +
                        shlex.quote(str(helper)) + (" --initialize" if "downloadProtocol" in seal else " --preflight") +
                        " --transaction " + shlex.quote(release_id) +
                        " --evidence " + shlex.quote(str(evidence)))
@@ -562,7 +585,7 @@ class Transport:
         arguments = ["--seal", str(transaction / "seal.json"), "--approval", str(transaction / "approved.json"),
                      "--manifest", str(transaction / "manifest.json"), "--directory", destination,
                      "--transaction", release_id, "--evidence", str(evidence)]
-        command = (locked + check + "; " + "; ".join(guards) + "; /usr/bin/python3.11 -I -B " +
+        command = (locked + check + "; " + "; ".join(guards) + "; " + shlex.quote(sandbox_python(helper)) + " -I -B " +
                    shlex.quote(str(helper)) + " " + " ".join(shlex.quote(value) for value in arguments))
         self.retry_upload(lambda: self.remote(command))
         return private_records
@@ -592,7 +615,7 @@ class Transport:
         stage=stage.resolve()
         release_id=session or uuid.uuid4().hex
         require(re.fullmatch(r"[0-9a-f]{32}",release_id) and
-                ((self.channel == "beta" and baseline_hash is None) or
+                ((self.channel in ("beta", "trial") and baseline_hash is None) or
                  isinstance(baseline_hash, str) and re.fullmatch(r"[0-9a-f]{64}",baseline_hash)),
                 "Invalid release transaction")
         require(parse_android_update_manifest(raw) == manifest and seal.get("channel") == self.channel and
@@ -621,8 +644,9 @@ class Transport:
         check = (f'echo "{baseline_hash}  manifest.json" | sha256sum --status -c -' if baseline_hash is not None
                  else "test ! -e manifest.json; test ! -L manifest.json")
         begin = f"set -eu; cd {shlex.quote(self.base_directory)}; "
-        if self.channel == "beta":
-            begin += "mkdir -p -- beta; test ! -L beta; cd -- beta; "
+        if self.channel in ("beta", "trial"):
+            begin += (f"mkdir -p -- {self.channel}; test ! -L {self.channel}; "
+                      f"cd -- {self.channel}; ")
         locked=begin+"exec 9<.; flock -w 45 9; "
         private_root = shlex.quote(self.base_directory + ".staging")
         private_channel = shlex.quote(self.staging_directory)

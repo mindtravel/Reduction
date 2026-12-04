@@ -1,10 +1,11 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.plugin.standard.settings
 
 import org.json.JSONObject
 import java.io.InputStream
 
 /** Resolves the native appearance from the same channel catalogue as the WebView. */
-class InstalledSkins private constructor(private val fallback: String, private val available: Map<String, PetAppearance>) {
+class InstalledSkins private constructor(private val fallback: String, private val available: Map<String, PetAppearance>,
+                                         private val renamed: Map<String, String>) {
     data class PetAppearance(
         val surface: Int,
         val ink: Int,
@@ -13,7 +14,7 @@ class InstalledSkins private constructor(private val fallback: String, private v
         val illustration: String?
     )
 
-    fun resolve(selected: String?): String = selected?.takeIf { it in available } ?: fallback
+    fun resolve(selected: String?): String = selected?.let { renamed[it] ?: it }?.takeIf { it in available } ?: fallback
 
     fun petAppearance(selected: String?): PetAppearance = available.getValue(resolve(selected))
 
@@ -34,7 +35,8 @@ class InstalledSkins private constructor(private val fallback: String, private v
             }
             val fallback = catalog.getString("fallback")
             require(fallback in appearances) { "Fallback skin is missing" }
-            return InstalledSkins(fallback, appearances)
+            val renamed = catalog.optJSONObject("renamed")?.let { names -> names.keys().asSequence().associateWith(names::getString) }.orEmpty()
+            return InstalledSkins(fallback, appearances, renamed)
         }
 
         private fun JSONObject.color(key: String): Int = getString(key).substring(1).toInt(16) or 0xff000000.toInt()

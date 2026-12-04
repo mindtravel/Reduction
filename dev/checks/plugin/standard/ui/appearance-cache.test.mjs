@@ -10,10 +10,10 @@ const source = readFileSync(new URL('../../../../../build/generated/webAssets/js
   '\nglobalThis.api = {setSkin, setLanguage, restoreAppearance};';
 
 function fixture(saved, accepted = true) {
-  const cache = new Map([['reduction.lang','en'],['reduction.skin','classic']]);
+  const cache = new Map([['reduction.lang','en'],['reduction.skin','black_minimal']]);
   const calls = [];
   const body = {nodeType:1, closest:()=>null, matches:()=>false, getAttribute:()=>null, querySelectorAll:()=>[]};
-  const root = {lang:'en', dataset:{skin:'classic'}};
+  const root = {lang:'en', dataset:{skin:'black_minimal'}};
   const context = {
     decodeAppearance,
     callBridge(name,...args) {
@@ -23,9 +23,9 @@ function fixture(saved, accepted = true) {
       checkBridgeResult(name,result);
       return result;
     },
-    ReductionSkinCatalog: {fallback:'minimal',skins:[
-      {id:'minimal',zh:'白色',en:'White',themeColor:'#ffffff'},
-      {id:'classic',zh:'黑色',en:'Black',themeColor:'#000000'}]},
+    ReductionSkinCatalog: {fallback:'white_minimal',skins:[
+      {id:'white_minimal',zh:'白色',en:'White',themeColor:'#ffffff'},
+      {id:'black_minimal',zh:'黑色',en:'Black',themeColor:'#000000'}]},
     document:{documentElement:root,body,getElementById:()=>null,querySelector:()=>null,
       createTreeWalker:node=>({currentNode:node,nextNode:()=>null})},
     localStorage:{getItem:key=>cache.get(key),setItem:(key,value)=>cache.set(key,value)},
@@ -41,29 +41,29 @@ test('an empty library replaces stale display cache without seeding it back to s
   const page = fixture({});
   assert.deepEqual(page.calls,[['loadAppearance']]);
   assert.equal(page.root.lang,'zh-CN');
-  assert.equal(page.root.dataset.skin,'minimal');
+  assert.equal(page.root.dataset.skin,'white_minimal');
   assert.equal(page.cache.get('reduction.lang'),'zh');
-  assert.equal(page.cache.get('reduction.skin'),'minimal');
+  assert.equal(page.cache.get('reduction.skin'),'white_minimal');
 });
 
 test('a rejected save changes neither the confirmed appearance nor its first-paint cache',()=>{
-  const page = fixture({language:{value:'zh'},skin:{value:'classic'}},false);
-  assert.equal(page.api.setSkin('minimal'),false);
+  const page = fixture({language:{value:'zh'},skin:{value:'black_minimal'}},false);
+  assert.equal(page.api.setSkin('white_minimal'),false);
   assert.equal(page.api.setLanguage('en'),'zh');
-  assert.equal(page.root.dataset.skin,'classic');
+  assert.equal(page.root.dataset.skin,'black_minimal');
   assert.equal(page.root.lang,'zh-CN');
-  assert.equal(page.cache.get('reduction.skin'),'classic');
+  assert.equal(page.cache.get('reduction.skin'),'black_minimal');
   assert.equal(page.cache.get('reduction.lang'),'zh');
-  assert.deepEqual(page.calls.slice(1),[['setAppearance','skin','minimal'],['setAppearance','language','en']]);
+  assert.deepEqual(page.calls.slice(1),[['setAppearance','skin','white_minimal'],['setAppearance','language','en']]);
 });
 
 test('only a successful host save advances the cache and old seed arguments are rejected',()=>{
-  const page = fixture({language:{value:'zh'},skin:{value:'classic'}});
-  assert.equal(page.api.setSkin('minimal'),true);
+  const page = fixture({language:{value:'zh'},skin:{value:'black_minimal'}});
+  assert.equal(page.api.setSkin('white_minimal'),true);
   assert.equal(page.api.setLanguage('en'),'en');
-  assert.equal(page.root.dataset.skin,'minimal');
-  assert.equal(page.cache.get('reduction.skin'),'minimal');
+  assert.equal(page.root.dataset.skin,'white_minimal');
+  assert.equal(page.cache.get('reduction.skin'),'white_minimal');
   assert.equal(page.root.lang,'en');
   assert.equal(page.cache.get('reduction.lang'),'en');
-  assert.throws(()=>checkBridgeArgs('setAppearance',['skin','classic',true]),/Invalid arguments/);
+  assert.throws(()=>checkBridgeArgs('setAppearance',['skin','black_minimal',true]),/Invalid arguments/);
 });

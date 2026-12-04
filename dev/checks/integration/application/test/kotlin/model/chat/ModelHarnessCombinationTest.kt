@@ -1,12 +1,26 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.checks.application.model.chat
 
-import com.mindtravel.reduction.core.CancelSignal
-import com.mindtravel.reduction.harness.loop.HarnessHooks
-import com.mindtravel.reduction.harness.loop.HarnessToolResult
-import com.mindtravel.reduction.harness.loop.HarnessTools
-import com.mindtravel.reduction.harness.loop.ModelLoop
-import com.mindtravel.reduction.harness.loop.ModelResponseCollector
-import com.mindtravel.reduction.model.DeepSeekHttp
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ModelBinding
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
+import com.mindtravel.reduction.runtime.api.model.ModelSession
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.model.ToolEnforcement
+import com.mindtravel.reduction.runtime.api.model.ToolRequirement
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.plugin.model.support.CompletionsModelSession
+
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessHooks
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
+import com.mindtravel.reduction.runtime.lifecycle.loop.ModelLoop
+import com.mindtravel.reduction.runtime.lifecycle.loop.ModelResponseCollector
+import com.mindtravel.reduction.runtime.http.DeepSeekHttp
 import com.sun.net.httpserver.HttpServer
 import okhttp3.OkHttpClient
 import org.json.JSONArray
@@ -106,57 +120,26 @@ class ModelHarnessCombinationTest {
         val fields = JSONObject()
         if (mode != null) fields.put("thinking", JSONObject().put("type", mode))
         val http = DeepSeekHttp(OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build(), provider.url)
-        return DeepSeekModelSession(ModelBinding(identity, model, "fixture-config-$mode"), http, "synthetic-key", ModelPluginOptions(identity, fields))
+        return CompletionsModelSession(ModelBinding(identity, model, "fixture-config-$mode"), http, "synthetic-key", ModelPluginOptions(identity, fields))
     }
 
-    private fun responsePacket(packet: JSONObject, answer: String? = null): Reply {
-        val item = if (answer == null) JSONObject().put("type", "function_call").put("call_id", "call-73")
-            .put("name", "lookup").put("arguments", """{"topic":"ITEM_73"}""")
-        else JSONObject().put("type", "message").put("content", JSONArray().put(JSONObject()
-            .put("type", "output_text").put("text", answer)))
-        val response = JSONObject().put("output", JSONArray().put(item))
-        packet.optJSONObject("metadata")?.optString("dots_tool_lease")?.takeIf(String::isNotEmpty)?.let {
-            response.put("metadata", JSONObject().put("dots_tool_lease", it))
-        }
-        return Reply("data: " + JSONObject().put("type", "response.completed").put("response", response) + "\n\n")
-    }
+    private fun session(provider: Provider, id: String): ModelSession = deepSeek(provider, identity = id)
 
-    private fun session(provider: Provider, id: String): ModelSession = when (id) {
-        "deepseek", "dsh" -> deepSeek(provider, identity = id)
-        else -> {
-            val transport: ModelTransport = { bytes, signal, _ ->
-                val result = provider.post(JSONObject(bytes.toString(Charsets.UTF_8)), "/responses", signal)
-                ModelTransportResponse(result.first, body = result.second)
-            }
-            val binding = ModelBinding(id, "fixture-responses", "fixture-config")
-            if (id == "codex") CodexModelSession(binding, transport) else GptDotModelSession(binding, transport)
-        }
-    }
-
-    @Test fun oneGenericHarnessExecutesTheSameReceiptFlowWithAllFourProductionAdapters() {
-        for (id in listOf("deepseek", "dsh", "codex", "gpt-dot")) {
+    @Test fun oneGenericHarnessExecutesTheSameReceiptFlowWithDeepSeek() {
+        for (id in listOf("deepseek")) {
             val file = File(temporary.newFolder(), "receipt.txt")
             Provider { packet, number ->
-                val completions = id in setOf("deepseek", "dsh")
                 if (number == 1) {
-                    check(!packet.has("dots_release_tool_lease"))
-                    if (completions) completion() else responsePacket(packet)
+                    completion()
                 } else {
                     check(number == 2)
-                    val receipt = if (completions) {
-                        val messages = packet.getJSONArray("messages")
-                        check(messages.getJSONObject(1).getString("reasoning_content") == "PRIVATE_STATE_73")
-                        val result = messages.getJSONObject(2)
-                        check(result.getString("tool_call_id") == "call-73")
-                        result.getString("content")
-                    } else {
-                        val rows = packet.getJSONArray("input")
-                        val result = (0 until rows.length()).map(rows::getJSONObject).single { it.optString("type") == "function_call_output" }
-                        check(result.getString("call_id") == "call-73")
-                        result.getString("output")
-                    }
+                    val messages = packet.getJSONArray("messages")
+                    check(messages.getJSONObject(1).getString("reasoning_content") == "PRIVATE_STATE_73")
+                    val result = messages.getJSONObject(2)
+                    check(result.getString("tool_call_id") == "call-73")
+                    val receipt = result.getString("content")
                     check(receipt == "HOST_RECEIPT_73" && file.readText() == receipt)
-                    if (completions) completion(name = null, answer = receipt) else responsePacket(packet, receipt)
+                    completion(name = null, answer = receipt)
                 }
             }.use { provider ->
                 session(provider, id).use { model ->
@@ -216,30 +199,6 @@ class ModelHarnessCombinationTest {
                 assertEquals(1, executions); assertEquals("LIMIT_RECEIPT_73", finalAnswer); assertEquals(2, provider.wire.size)
                 observe(JSONObject().put("case", "tool-free-final").put("httpCalls", provider.wire.size)
                     .put("toolExecutions", executions).put("answer", finalAnswer).put("statePreserved", true))
-            }
-        }
-    }
-
-    @Test fun remoteLeaseCleanupIsObservableAndRepeatedCloseCannotReleaseTwice() {
-        for (cleanupSucceeds in listOf(true, false)) {
-            Provider { packet, _ ->
-                if (packet.has("dots_release_tool_lease")) Reply("{}", if (cleanupSucceeds) 200 else 503)
-                else responsePacket(packet)
-            }.use { provider ->
-                val model = session(provider, "gpt-dot")
-                val result = ModelResponseCollector.collect(model, input())
-                assertEquals("lookup", result.calls.single().name)
-                var cleanupFailed = false
-                try { model.close() } catch (_: ModelFailure) { cleanupFailed = true }
-                model.close()
-                assertEquals(!cleanupSucceeds, cleanupFailed)
-                val acquired = provider.wire.first().getJSONObject("metadata").getString("dots_tool_lease")
-                val releases = provider.wire.filter { it.has("dots_release_tool_lease") }
-                assertEquals(1, releases.size)
-                assertEquals(acquired, releases.single().getString("dots_release_tool_lease"))
-                assertEquals(ModelFailureKind.CLOSED, assertThrows(ModelFailure::class.java) { model.stream(input()) {} }.kind)
-                observe(JSONObject().put("case", "lease-cleanup").put("releaseCount", releases.size)
-                    .put("acknowledged", cleanupSucceeds).put("failureObserved", cleanupFailed).put("closedRejected", true))
             }
         }
     }
@@ -305,7 +264,7 @@ class ModelHarnessCombinationTest {
                 restored.importContinuation(state)
                 assertEquals("RESTORED_73", ModelResponseCollector.collect(restored, next).content)
             }
-            for (foreign in listOf(deepSeek(provider, identity = "dsh"), deepSeek(provider, model = "other-model"), deepSeek(provider, mode = "enabled"))) foreign.use {
+            for (foreign in listOf(deepSeek(provider, identity = "other"), deepSeek(provider, model = "other-model"), deepSeek(provider, mode = "enabled"))) foreign.use {
                 val mismatch = assertThrows(ModelFailure::class.java) { it.importContinuation(state) }
                 assertEquals(ModelFailureKind.CONTINUATION_MISMATCH, mismatch.kind)
             }
@@ -378,7 +337,7 @@ class ModelHarnessCombinationTest {
     @Test fun unsupportedOptionsAndPreCancelledCallsNeverOpenHttp() {
         Provider { _, _ -> completion() }.use { provider ->
             for (options in listOf(JSONObject().put("unknown_option", true), JSONObject().put("reasoning_effort", "medium"))) {
-                val invalid = DeepSeekModelSession(ModelBinding("deepseek", "fixture-flash", "invalid"),
+                val invalid = CompletionsModelSession(ModelBinding("deepseek", "fixture-flash", "invalid"),
                     DeepSeekHttp(baseUrl = provider.url), "synthetic-key", ModelPluginOptions("deepseek", options))
                 invalid.use { assertEquals(ModelFailureKind.UNSUPPORTED, assertThrows(ModelFailure::class.java) { it.stream(input()) {} }.kind) }
             }

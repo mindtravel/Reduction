@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.card
+package com.mindtravel.reduction.plugin.standard.cards.format
 
 import org.json.JSONObject
 import org.jsoup.Jsoup
@@ -60,6 +60,14 @@ class CardComponentCapabilityTest {
         assertTrue(CardComponentCapabilities.supports(doc.selectFirst("td")!!,"text"))
         assertFalse(CardComponentCapabilities.supports(doc.selectFirst("td")!!,"directory"))
         assertTrue(entries(doc.outerHtml()).any { it.getString("tag")=="details" })
+    }
+
+    @Test fun privacyContainersUseTheSharedDeclarationInsteadOfASecondSelector() {
+        val doc=Jsoup.parse(card("<card-private>a</card-private><span data-card-privacy='note'>b</span><span data-other='x'>c</span>"))
+        val containers=doc.select(CardComponentCapabilities.privacyContainers)
+        assertEquals(2,containers.size)
+        assertTrue(containers.all(CardPrivacyComponents::isContainer))
+        assertFalse(CardPrivacyComponents.isContainer(doc.selectFirst("[data-other]")!!))
     }
 
     @Test fun directoryChangesInvalidateReferencesFromTheOldCapabilityVersion() {

@@ -35,7 +35,7 @@ test('a rejected Mika toggle is detected at the enablement step', async () => {
 test('removing the send icon trips the pixel comparison in every reviewed layout', async () => {
   const {report, dir} = await inject('../plugin/standard/ui/design-regression.mjs', '--hide-send-icon');
   assert.deepEqual(report.scenarios.map(s => s.id).sort(),
-    ['wide','narrow'].flatMap(view => ['letter-paper','minimal','classic'].map(theme => view + '-' + theme)).sort());
+    ['wide','narrow'].flatMap(view => ['handwritten_letter','white_minimal','black_minimal'].map(theme => view + '-' + theme)).sort());
   for (const scenario of report.scenarios) {
     assert.equal(scenario.failures.length, 1, scenario.id + ': ' + scenario.failures.join(', '));
     assert.match(scenario.failures[0], /^#sendBtn design changed:/);

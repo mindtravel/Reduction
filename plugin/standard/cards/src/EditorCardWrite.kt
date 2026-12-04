@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.feature.chat.data
+package com.mindtravel.reduction.plugin.standard.cards
 
-import com.mindtravel.reduction.personal.BlobHash
-import com.mindtravel.reduction.personal.CardId
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
+import com.mindtravel.reduction.runtime.api.materials.CardId
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID

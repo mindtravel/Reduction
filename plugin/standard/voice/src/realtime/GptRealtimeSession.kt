@@ -1,7 +1,9 @@
-package com.mindtravel.reduction.feature.voice.realtime
+package com.mindtravel.reduction.plugin.standard.voice.realtime
 
-import com.mindtravel.reduction.core.audio.PcmInput
-import com.mindtravel.reduction.hardware.audio.SpeechOutput
+import com.mindtravel.reduction.runtime.api.audio.PcmInput
+import com.mindtravel.reduction.runtime.api.audio.RealtimePlaybackClock
+import com.mindtravel.reduction.runtime.api.audio.RealtimeVoiceSession
+import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -12,20 +14,25 @@ class GptRealtimeSession(
     private val config: Config,
     private val microphone: PcmInput,
     private val output: SpeechOutput,
-    private val playbackClock: PlaybackClock,
+    private val playbackClock: RealtimePlaybackClock,
     private val transport: TransportFactory,
     private val host: Host,
     private val diagnostics: DiagnosticSink,
     private val scope: CoroutineScope
-) : AutoCloseable {
+) : RealtimeVoiceSession {
 
     class Config(
         val apiKey: String,
         val model: String,
         val voice: String,
         val instructions: String,
-        val tools: List<ToolDefinition>
+        val tools: List<ToolDefinition>,
+        val endpoint: String
     ) {
+        init {
+            require(endpoint.isNotBlank()) { "Realtime endpoint must not be blank" }
+        }
+
         override fun toString(): String =
             "Config(model=$model, voice=$voice, tools=${tools.size}, apiKey=${if (apiKey.isBlank()) "<empty>" else "<redacted>"})"
     }
@@ -54,9 +61,7 @@ class GptRealtimeSession(
         fun onClosed(code: Int, reason: String)
     }
 
-    interface PlaybackClock {
-        fun playedFrames(token: Long): Long?
-    }
+    interface PlaybackClock : RealtimePlaybackClock
 
     interface Host {
         suspend fun executeAuthorized(call: ToolCall): ToolResult
@@ -130,6 +135,7 @@ class GptRealtimeSession(
     private var responseCompleted = false
     private var awaitingResponseCancel = false
     private var awaitingTruncate = false
+    private var truncateAtMs: Int? = null
 
     private var playbackToken: Long? = null
     private var playbackHeardRecorded = false
@@ -138,11 +144,13 @@ class GptRealtimeSession(
     private val resampler = Pcm16Resampler()
     private val terminalResponses = mutableSetOf<String>()
     private val executedCalls = mutableSetOf<String>()
+    private var toolWork: kotlinx.coroutines.Job? = null
 
-    val isReady: Boolean
+    override val isReady: Boolean
         get() = phase == Phase.READY
+    override val isFailed: Boolean get() = phase == Phase.FAILED
 
-    fun connect() {
+    override fun connect() {
         if (config.apiKey.isBlank()) {
             diagnostic("missing_credential", "Realtime API key is not configured")
             return
@@ -153,7 +161,7 @@ class GptRealtimeSession(
         val current = ++epoch
         phase = Phase.CONNECTING
         val request = ConnectRequest(
-            url = "wss://api.openai.com/v1/realtime?model=${config.model}",
+            url = config.endpoint.replaceFirst("https://","wss://")+"?model="+java.net.URLEncoder.encode(config.model,"UTF-8"),
             headers = mapOf("Authorization" to "Bearer ${config.apiKey}")
         )
         try {
@@ -164,11 +172,11 @@ class GptRealtimeSession(
         }
     }
 
-    fun beginTurn(turnId: String): Boolean {
+    override fun beginTurn(turnId: String): Boolean {
         if (phase != Phase.READY) return false
         if (activeTurnId != null) return false
         if (connection == null) return false
-        if (microphone.access(PcmInput.Route.DEFAULT) != com.mindtravel.reduction.core.audio.MicrophoneAccess.AVAILABLE) {
+        if (microphone.access(PcmInput.Route.DEFAULT) != com.mindtravel.reduction.runtime.api.audio.MicrophoneAccess.AVAILABLE) {
             diagnostic("microphone_unavailable", "Microphone is not available")
             return false
         }
@@ -201,7 +209,7 @@ class GptRealtimeSession(
         return true
     }
 
-    fun finishTurn(turnId: String) {
+    override fun finishTurn(turnId: String) {
         if (activeTurnId != turnId || phase != Phase.CAPTURING) return
         stopMicrophone()
         if (!inputHasAudio) {
@@ -217,7 +225,7 @@ class GptRealtimeSession(
         sendEvent(JSONObject().put("type", "input_audio_buffer.commit"))
     }
 
-    fun cancelTurn(turnId: String) {
+    override fun cancelTurn(turnId: String) {
         if (activeTurnId != turnId) return
         if (phase != Phase.CAPTURING && phase != Phase.COMMITTING) return
         stopMicrophone()
@@ -227,8 +235,8 @@ class GptRealtimeSession(
         sendEvent(JSONObject().put("type", "input_audio_buffer.clear"))
     }
 
-    fun interrupt() {
-        if (phase == Phase.INTERRUPTING) return
+    override fun interrupt() {
+        if (phase != Phase.RESPONDING && phase != Phase.DRAINING) return
         val responseId = activeResponseId
         val itemId = activeItemId
         val token = playbackToken
@@ -243,12 +251,14 @@ class GptRealtimeSession(
             endMs = (played * 1000L / SAMPLE_RATE).toInt()
         }
         responseInterrupted = true
+        toolWork?.cancel()
         output.stop()
         playbackToken = null
-        awaitingResponseCancel = responseId != null
+        awaitingResponseCancel = responseId != null && responseId !in terminalResponses
         awaitingTruncate = itemId != null && endMs != null
+        truncateAtMs = endMs
         phase = Phase.INTERRUPTING
-        if (responseId != null) {
+        if (awaitingResponseCancel) {
             sendEvent(JSONObject().put("type", "response.cancel").put("response_id", responseId))
         }
         if (itemId != null && endMs != null) {
@@ -262,6 +272,7 @@ class GptRealtimeSession(
 
     override fun close() {
         userClosed = true
+        toolWork?.cancel()
         epoch++
         phase = Phase.STOPPING
         stopMicrophone()
@@ -324,7 +335,7 @@ class GptRealtimeSession(
             "response.function_call_arguments.done" -> Unit
             "response.output_item.done" -> Unit
             "response.done" -> handleResponseDone(bound, event)
-            "conversation.item.truncated" -> handleItemTruncated()
+            "conversation.item.truncated" -> handleItemTruncated(event)
             "error" -> handleError(event)
             else -> Unit
         }
@@ -359,7 +370,7 @@ class GptRealtimeSession(
         if (phase != Phase.CONNECTING) return
         val session = event.optJSONObject("session") ?: return
         if (!isDesiredSession(session)) {
-            diagnostic("configuration_rejected", "session.updated did not echo the requested configuration")
+            failSession(epoch,"configuration_rejected", "session.updated did not echo the requested configuration")
             return
         }
         phase = Phase.READY
@@ -369,7 +380,8 @@ class GptRealtimeSession(
     private fun isDesiredSession(session: JSONObject): Boolean {
         if (session.optString("type") != "realtime") return false
         val model = session.optString("model")
-        if (model.isNotBlank() && model != config.model) return false
+        if (model.isNotBlank() && model != config.model &&
+            !model.matches(Regex(Regex.escape(config.model) + "-[0-9]{4}-[0-9]{2}-[0-9]{2}"))) return false
         val modalities = session.optJSONArray("output_modalities") ?: return false
         if (modalities.length() != 1 || modalities.optString(0) != "audio") return false
         val audio = session.optJSONObject("audio") ?: return false
@@ -388,10 +400,14 @@ class GptRealtimeSession(
         if (!pendingCommit) return
         pendingCommit = false
         val turnId = activeTurnId
+        val bound = epoch
         scope.launch {
-            host.onTurnFact(TurnFact(FactKind.INPUT_COMMITTED, turnId = turnId))
+            if (!isCurrent(bound) || activeTurnId != turnId) return@launch
+            val saved = host.onTurnFact(TurnFact(FactKind.INPUT_COMMITTED, turnId = turnId))
+            if (isCurrent(bound) && activeTurnId == turnId) {
+                if (saved) requestResponse() else failSession(bound, "history_receipt_rejected", "Input history receipt was rejected")
+            }
         }
-        requestResponse()
     }
 
     private fun handleInputCleared() {
@@ -454,9 +470,14 @@ class GptRealtimeSession(
             diagnostic("invalid_audio_delta", "Audio delta was not valid base64")
             return
         }
-        val token = ensurePlayback() ?: return
-        scope.launch {
-            output.send(pcm, token)
+        val bound = epoch
+        val token = try { ensurePlayback() ?: return } catch (e: Exception) {
+            failSession(bound, "playback_failed", e.message)
+            return
+        }
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            if (!runCatching { output.send(pcm, token) }.getOrDefault(false) && playbackToken == token)
+                failSession(bound, "playback_failed", "Playback stopped accepting audio")
         }
     }
 
@@ -474,7 +495,7 @@ class GptRealtimeSession(
     }
 
     private fun onPlaybackDone(responseId: String?, turnId: String?) {
-        if (playbackHeardRecorded) return
+        if (playbackHeardRecorded || responseId != activeResponseId || turnId != activeTurnId || responseInterrupted || userClosed) return
         playbackHeardRecorded = true
         val fact = TurnFact(FactKind.PLAYBACK_HEARD, turnId = turnId, responseId = responseId)
         scope.launch {
@@ -524,8 +545,12 @@ class GptRealtimeSession(
                 responseCompleted = true
                 val turnId = activeTurnId
                 val text = responseText(response).ifEmpty { transcript.toString() }
-                val tools = toolCalls(response, id, turnId.orEmpty())
+                val tools = try { toolCalls(response, id, turnId.orEmpty()) } catch (error: Exception) {
+                    failSession(bound, "invalid_tool_response", error.message)
+                    return
+                }
                 scope.launch {
+                    if (!isCurrent(bound) || activeTurnId != turnId || responseInterrupted) return@launch
                     val accepted = host.onTurnFact(TurnFact(
                         FactKind.RESPONSE_COMPLETED,
                         turnId = turnId,
@@ -538,14 +563,14 @@ class GptRealtimeSession(
                         return@launch
                     }
                     if (tools.isEmpty()) {
-                        if (playbackToken == null) {
+                        if (playbackToken == null || playbackHeardRecorded) {
                             resetTurn()
                             phase = Phase.READY
                         } else {
                             phase = Phase.DRAINING
                         }
                     } else {
-                        executeTools(bound, tools)
+                        toolWork = scope.launch { executeTools(bound, tools) }
                     }
                 }
             }
@@ -568,16 +593,18 @@ class GptRealtimeSession(
 
     private suspend fun executeTools(bound: Long, calls: List<ToolCall>) {
         for (call in calls) {
-            if (!stillActive(bound)) return
+            if (!stillActive(bound,call)) return
             if (!executedCalls.add(call.callId)) continue
             val result = try {
                 host.executeAuthorized(call)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (error: Throwable) {
                 diagnostic("tool_execution_failed", error.message.orEmpty())
                 failSession(bound, "tool_execution_failed", error.message)
                 return
             }
-            if (!stillActive(bound)) return
+            if (!stillActive(bound,call)) return
             when (result.status) {
                 ToolStatus.SUCCESS -> {
                     val item = JSONObject()
@@ -613,8 +640,9 @@ class GptRealtimeSession(
         }
     }
 
-    private fun handleItemTruncated() {
-        if (!awaitingTruncate) return
+    private fun handleItemTruncated(event: JSONObject) {
+        if (!awaitingTruncate || event.optString("item_id") != activeItemId ||
+            event.optInt("content_index",-1) != activeContentIndex || event.optInt("audio_end_ms",-1) != truncateAtMs) return
         awaitingTruncate = false
         completeInterruptIfConfirmed()
     }
@@ -622,7 +650,7 @@ class GptRealtimeSession(
     private fun handleError(event: JSONObject) {
         val error = event.optJSONObject("error") ?: return
         val message = redact(error.optString("message"))
-        diagnostic("provider_error", message)
+        failSession(epoch,"provider_error",message)
     }
 
     private fun completeInterruptIfConfirmed() {
@@ -636,26 +664,27 @@ class GptRealtimeSession(
     private fun toolCalls(response: JSONObject, responseId: String, turnId: String): List<ToolCall> {
         val output = response.optJSONArray("output") ?: return emptyList()
         val calls = mutableListOf<ToolCall>()
+        val rawCalls = mutableListOf<com.mindtravel.reduction.runtime.api.model.ToolCall>()
         for (index in 0 until output.length()) {
             val item = output.optJSONObject(index) ?: continue
             if (item.optString("type") != "function_call") continue
             val callId = item.optString("call_id")
             val name = item.optString("name")
-            if (callId.isBlank() || name.isBlank()) continue
-            val arguments = parseArguments(item.optString("arguments"))
+            require(callId.isNotBlank() && name.isNotBlank() && callId !in executedCalls)
+            require(item.optString("status", "completed") == "completed")
+            val raw = item.getString("arguments")
+            rawCalls += com.mindtravel.reduction.runtime.api.model.ToolCall(callId,name,raw)
+            val arguments = toValueMap(JSONObject(raw))
             calls.add(ToolCall(callId, name, arguments, responseId, turnId))
         }
-        return calls
-    }
-
-    private fun parseArguments(raw: String): Map<String, Any?> {
-        if (raw.isBlank()) return emptyMap()
-        val parsed = try {
-            JSONObject(raw)
-        } catch (_: Throwable) {
-            return emptyMap()
+        if (calls.isNotEmpty()) {
+            val specs = config.tools.map { tool ->
+                com.mindtravel.reduction.runtime.api.model.ToolSpec.fromDeclaration(JSONObject().put("type","function")
+                    .put("name",tool.name).put("description",tool.description).put("parameters",JSONObject(tool.parameters)))
+            }
+            com.mindtravel.reduction.runtime.api.model.validateModelCalls(rawCalls,specs,com.mindtravel.reduction.runtime.api.model.ToolRequirement.AUTO)
         }
-        return toValueMap(parsed)
+        return calls
     }
 
     private fun toValueMap(json: JSONObject): Map<String, Any?> {
@@ -757,7 +786,8 @@ class GptRealtimeSession(
         resampler.reset()
     }
 
-    private fun stillActive(bound: Long): Boolean = bound == epoch && !userClosed && connection != null && phase != Phase.FAILED
+    private fun stillActive(bound: Long, call: ToolCall) = isCurrent(bound) && !responseInterrupted &&
+        activeTurnId == call.turnId && activeResponseId == call.responseId
 
     private fun failSession(bound: Long, event: String, message: String?) {
         if (bound != epoch || userClosed) return

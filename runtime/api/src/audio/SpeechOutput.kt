@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.hardware.audio
+package com.mindtravel.reduction.runtime.api.audio
 
 /**
  * Where synthesised speech goes to be heard: the phone's audio queue, or a browser on

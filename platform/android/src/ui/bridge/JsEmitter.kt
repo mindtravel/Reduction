@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.ui.bridge
+package com.mindtravel.reduction.platform.android.ui.bridge
 
-import com.mindtravel.reduction.core.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.events.NativeEvent
 
 import android.webkit.WebView
-import com.mindtravel.reduction.core.events.EventSink
+import com.mindtravel.reduction.runtime.api.events.EventSink
 import org.json.JSONObject
 
 class JsEmitter(private val webView: WebView) : EventSink {

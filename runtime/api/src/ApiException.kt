@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core
+package com.mindtravel.reduction.runtime.api
 
 open class ApiException(message: String, cause: Throwable? = null) : Exception(message, cause)
 

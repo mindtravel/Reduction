@@ -1,23 +1,23 @@
-package com.mindtravel.reduction.feature.chat.data
+package com.mindtravel.reduction.plugin.standard.cards
 
 import org.jsoup.Jsoup
-import com.mindtravel.reduction.core.settings.PromptSources
-import com.mindtravel.reduction.harness.prompts.PromptKind
+import com.mindtravel.reduction.runtime.api.prompt.PromptCardSources
+import com.mindtravel.reduction.runtime.api.prompt.PromptKind
 
 /** Prompt cards are edited by the user. Read them at request time, after ordinary autosave or device sync. */
 object WorkflowPromptCards {
-    fun bind(cards:CardRepository) {
-        PromptSources.bindCards { resource ->
+    fun bind(cards:CardRepository, sources:PromptCardSources) {
+        sources.bindCards { resource ->
             val name = when(resource.kind) {
                 PromptKind.WORKFLOW -> "提示词/工作流/" + resource.id.removePrefix("workflow/")
                 PromptKind.SKILL -> "提示词/技能/" + resource.id.removePrefix("skill/")
                 PromptKind.TEXT -> "提示词/Harness/" + resource.id
             }
             if (cards.isProgramCard(name)) return@bindCards cards.read(name)?.let(::decode)
-                ?.takeUnless { PromptSources.isRetiredDefault(resource, it) }
+                ?.takeUnless { sources.isRetiredDefault(resource, it) }
             val candidates = cards.store.findByTitle(name.substringAfterLast('/')).filter { it.path == name }
                 .map { it.id to decode(it.document) }
-                .filterNot { (_, text) -> PromptSources.isRetiredDefault(resource, text) }
+                .filterNot { (_, text) -> sources.isRetiredDefault(resource, text) }
             val variants = candidates.map { it.second }.distinctBy {
                 if (resource.kind == PromptKind.WORKFLOW) it.replace("\r\n","\n").trim() else it
             }

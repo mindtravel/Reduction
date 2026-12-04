@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.card
+package com.mindtravel.reduction.plugin.standard.cards.format
 
-import com.mindtravel.reduction.card.CardExportRoutes.Host
-import com.mindtravel.reduction.card.CardExportRoutes.View
+import com.mindtravel.reduction.plugin.standard.cards.format.CardExportRoutes.Host
+import com.mindtravel.reduction.plugin.standard.cards.format.CardExportRoutes.View
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -18,13 +18,16 @@ class CardExportRoutesTest {
         for (invalid in listOf("missing", "zip", "html", "markdown")) {
             assertThrows(IllegalArgumentException::class.java) { CardExportRoutes.readProfiles(JSONArray().put(row(invalid)), routes) }
         }
+        for (removed in listOf("html")) {
+            assertThrows(IllegalArgumentException::class.java) { CardExportRoutes.requireFor(removed, Host.WINDOWS) }
+        }
         val duplicate = JSONArray().put(row("png")).put(row("pdf"))
         assertThrows(IllegalArgumentException::class.java) { CardExportRoutes.readProfiles(duplicate, routes) }
     }
 
     @Test fun menusAndWritersResolveTheSameOrderedFormats() {
         val expected = mapOf(
-            Host.WINDOWS to listOf("zip", "png", "jpg", "pdf", "html", "markdown"),
+            Host.WINDOWS to listOf("zip", "png", "jpg", "pdf", "markdown"),
             Host.ANDROID to listOf("zip", "png", "pdf")
         )
         for ((host, ids) in expected) {
@@ -39,7 +42,6 @@ class CardExportRoutesTest {
             assertThrows(IllegalArgumentException::class.java) { CardExportRoutes.requireFor(id, Host.ANDROID) }
         }
         assertThrows(IllegalArgumentException::class.java) { CardExportRoutes.requireFor("jpeg", Host.WINDOWS) }
-        assertEquals(View.INTERACTIVE, CardExportRoutes.requireFor("html", Host.WINDOWS).view)
         for (id in listOf("png", "jpg", "pdf")) assertEquals(View.STATIC, CardExportRoutes.requireFor(id, Host.WINDOWS).view)
     }
 }

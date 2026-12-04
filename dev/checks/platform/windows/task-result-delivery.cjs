@@ -56,7 +56,7 @@ async function main() {
     const href = '#chief-report='+first.ticket+'&project=alpha&revision='+stored.revision;
     const trace = [{event:'D01',state:'Published'}];
     const delivered = await waitFor(async()=>JSON.parse(await host.call('loadHistory',[])).find(row=>row.role==='assistant' && row.content.includes(href)));
-    assert(delivered.id.startsWith('chief-result-'),location('D02'));
+    assert((/^(?:chief|workspace)-result-/.test(delivered.id)),location('D02'));
     host = await restart();
     const history = JSON.parse(await host.call('loadHistory',[]));
     assert(history.findIndex(row=>row.id===delivered.id)>history.findIndex(row=>row.id===first.origin),location('D02'));

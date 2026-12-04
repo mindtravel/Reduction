@@ -81,7 +81,9 @@ export function generate(root, outputDirectory) {
   const routes = Object.entries(profiles).map(([role, ids]) => '    ' + literal(role) + ' to listOf(' + ids.map(literal).join(', ') + '),');
   const output = [
     '// Generated from the unchanged prompt pack and workflow source files.',
-    'package com.mindtravel.reduction.harness.prompts', '',
+    'package com.mindtravel.reduction.plugin.skill', '',
+    'import com.mindtravel.reduction.runtime.api.prompt.PromptKind',
+    'import com.mindtravel.reduction.runtime.api.prompt.PromptResource', '',
     'internal val packagedResources = listOf(', ...objects, ')', '',
     'internal val packagedProfiles = mapOf(', ...routes, ')', '',
     'internal val packagedSkillIds = listOf(' + skills.map(literal).join(', ') + ')', '',

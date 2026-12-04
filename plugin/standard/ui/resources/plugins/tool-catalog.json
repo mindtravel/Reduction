@@ -13,6 +13,7 @@
     "mark": "知",
     "description": "查询知乎热榜、问题和回答。由 Windows 执行端调用本机知乎 CLI。",
     "tools": [
+      "zhihu",
       "zhihu_cli"
     ]
   },

@@ -13,7 +13,7 @@ const sources = [
   controller,
   'runtime/api/src/pc/PcGateway.kt',
   'runtime/api/src/pc/PcCommandResult.kt',
-  'platform/android/test/feature/pc/ui/PcControllerReadinessTest.kt',
+  'platform/android/test/pc/ui/PcControllerReadinessTest.kt',
   'docs/platform/android/computer-connection.md',
 ];
 assert.equal(report.sourceHash, report.sourceHashes?.[controller]);

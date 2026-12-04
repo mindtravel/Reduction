@@ -10,7 +10,7 @@ import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 import internal_build as builder
 from source_archive import inventory, unpack_source, write_ci_inputs, write_source_archive
@@ -46,6 +46,21 @@ def frontend_fixture(jar_sha, schema=1):
                              {"id": "2", "role": "assistant", "content": "Received"}]
             scene.update(chat=chat, screenshots=[name + "-restored.png", name + "-chat.png"])
     return {"schema": schema, "status": "passed", "desktopJarSha256": jar_sha, "negativeControl": None, "scenarios": scenarios}
+
+
+class InternalBuildEnvironmentTest(unittest.TestCase):
+    def test_workspace_scope_can_find_user_bus_without_inheriting_credentials(self):
+        with patch.dict(os.environ, {
+            "XDG_RUNTIME_DIR": "/run/user/1000",
+            "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",
+            "DEEPSEEK_API_KEY": "fixture",
+            "REDUCTION_DATA_DIR": "/personal",
+        }, clear=True):
+            env = builder.build_environment(Path("/candidate/work"), Path("/candidate"))
+        self.assertEqual(env["XDG_RUNTIME_DIR"], "/run/user/1000")
+        self.assertEqual(env["DBUS_SESSION_BUS_ADDRESS"], "unix:path=/run/user/1000/bus")
+        self.assertEqual(env["REDUCTION_DATA_DIR"], "/candidate/work/data")
+        self.assertNotIn("DEEPSEEK_API_KEY", env)
 
 
 class FrontendReportTest(unittest.TestCase):
@@ -327,7 +342,7 @@ class InternalBuildTest(unittest.TestCase):
             self.write(path, "local only")
         self.write("plugin/core/prompt-resources.gradle.kts", "compiled resource recipe")
         plugin_files = ["plugin/tool/mika/build.gradle.kts", "plugin/tool/mika/src/main/kotlin/Mika.kt",
-                        "plugin/tool/mika/src/main/resources/META-INF/services/com.mindtravel.reduction.core.tool.ChatToolProvider"]
+                        "plugin/tool/mika/src/main/resources/META-INF/services/com.mindtravel.reduction.runtime.loading.tool.ChatToolProvider"]
         for name in plugin_files:
             self.write(name, "frozen plugin input")
         frontend_files = ["dev/checks/package.json", "dev/checks/package-lock.json",
@@ -396,6 +411,74 @@ class InternalBuildTest(unittest.TestCase):
             z.writestr("bundle/release-manifest.json", json.dumps(manifest))
         (out/"windows-receipt.json").write_text(json.dumps({"sourceVersion":source_version}))
         return package
+
+    def frontend_evidence(self, snapshot, distribution, evidence, env):
+        jar_sha = builder.sha(distribution/"lib/desktop.jar")
+        report = frontend_fixture(jar_sha, 2)
+        for scenario in report["scenarios"]:
+            for image in scenario["screenshots"]:
+                (evidence/image).write_bytes(PNG)
+        (evidence/"report.json").write_text(json.dumps(report))
+        quick = evidence.with_name("ui-regression")
+        quick.mkdir()
+        (quick/"report.json").write_text(json.dumps(quick_ui_fixture()))
+        return builder.verify_frontend_report(evidence, jar_sha), builder.verify_quick_report(quick)
+
+    @staticmethod
+    def stable_zip(path, entries):
+        with ZipFile(path, "w") as archive:
+            for name, data in entries.items():
+                info = ZipInfo(name, date_time=(2020, 1, 1, 0, 0, 0))
+                info.compress_type = 8
+                archive.writestr(info, data)
+
+    def stable_gradle(self, snapshot, version, code, env, log):
+        names = ("device/android/build.gradle.kts", "version.properties")
+        manifest = "\n".join(builder.sha(snapshot/n)+"  "+n for n in names).encode()
+        fingerprint = hashlib.sha256(manifest).hexdigest()
+        for relative in ("device/android/build/outputs/apk/internal/app-internal.apk",
+                         "device/windows/build/install/reduction/lib/desktop.jar"):
+            target = snapshot/relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            self.stable_zip(target, {"reduction-source-manifest.txt": manifest,
+                                     "reduction-source-version.txt": fingerprint})
+
+    def stable_windows(self, source, dist, out, version, channel, *, source_version):
+        jar = dist/"lib/desktop.jar"
+        package = out/"fixture.zip"
+        release_id = version + "-" + "a"*32
+        manifest = dict(schema=2, releaseId=release_id, sourceVersion=source_version,
+                        channel=channel, files={"lib/desktop.jar":builder.sha(jar)})
+        self.stable_zip(package, {"bundle/lib/desktop.jar": jar.read_bytes(),
+                                  "bundle/release-id.txt": release_id.encode(),
+                                  "bundle/release-manifest.json": json.dumps(manifest).encode()})
+        (out/"windows-receipt.json").write_text(json.dumps({"sourceVersion":source_version}))
+        return package
+
+    def build_resumable(self, state, fail_windows, calls):
+        def materialize(snapshot, repo):
+            calls["materialize"] += 1
+            return {}
+        def gradle(snapshot, version, code, env, log):
+            calls["gradle"] += 1
+            self.fake_gradle(snapshot, version, code, env, log)
+        def verify_android(*args):
+            calls["platformVerification"] += 1
+            return "a"*64
+        def frontend(snapshot, distribution, evidence, env):
+            calls["frontend"] += 1
+            return self.frontend_evidence(snapshot, distribution, evidence, env)
+        def windows(*args, **kwargs):
+            calls["windows"] += 1
+            if fail_windows[0]:
+                raise RuntimeError("Windows check failed")
+            return self.fake_windows(*args, **kwargs)
+        with patch.object(builder, "materialize_inputs", side_effect=materialize), \
+                patch.object(builder, "gradle", side_effect=gradle), \
+                patch.object(builder, "verify_android_desktop", side_effect=verify_android), \
+                patch.object(builder, "verify_frontend", side_effect=frontend), \
+                patch("windows_candidate.build_windows", side_effect=windows):
+            return builder.build_internal(self.repo, state)
 
     @unittest.skipUnless(shutil.which("npm") and shutil.which("node"), "requires npm and Node")
     def test_frontend_runs_frozen_npm_entry_in_empty_evidence_directory(self):
@@ -577,10 +660,14 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
             with self.assertRaisesRegex(RuntimeError, "Windows check"):
                 builder.build_internal(self.repo, self.state)
             self.assertEqual(raw,current.read_bytes())
-            self.assertFalse((self.state/"internal/.work").exists())
-            again = builder.build_internal(self.repo, self.state)
-            self.assertEqual("retry-later", again["status"])
+            failed_candidate = json.loads((self.state/"internal/last-failure.json").read_text())["candidate"]
+            resume = self.state/"internal"/(".resume-" + failed_candidate)
+            self.assertTrue(resume.is_dir())
+            self.assertEqual("frontend", builder.receipt(resume/"stage.json")["phase"])
+            with self.assertRaisesRegex(RuntimeError, "Windows check"):
+                builder.build_internal(self.repo, self.state)
             self.assertEqual(2, gradle.call_count)
+            self.assertEqual(2, frontend.call_count)
             self.write("device/android/src/main/N.kt", "revised")
             windows.side_effect = self.fake_windows
             second = builder.build_internal(self.repo, self.state)
@@ -611,9 +698,8 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
             failure_path = self.state / "internal/last-failure.json"
             failed = json.loads(failure_path.read_text())
             self.assertFalse((self.state / "internal" / failed["candidate"]).exists())
-            with patch.object(builder.time, "time", return_value=failed["retryAt"] + 1):
-                with self.assertRaises(subprocess.CalledProcessError):
-                    builder.build_internal(self.repo, self.state)
+            with self.assertRaises(subprocess.CalledProcessError):
+                builder.build_internal(self.repo, self.state)
             retried = json.loads(failure_path.read_text())
             self.assertNotEqual(failed["frontendEvidence"], retried["frontendEvidence"])
             for attempt in [failed, retried]:
@@ -639,6 +725,62 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
             self.assertFalse((self.state / "internal" / failed["candidate"]).exists())
             self.assertEqual(windows_calls, windows.call_count)
             self.assertEqual(second, json.loads(current.read_text()))
+
+    def test_abrupt_exit_resumes_frozen_source_and_rejects_a_damaged_checkpoint(self):
+        # This worker exits in the real process after archive commit, without a Python finally.
+        import multiprocessing
+        context = multiprocessing.get_context("fork")
+        def interrupted():
+            with patch.object(builder, "materialize_inputs", return_value={}), \
+                    patch.object(builder, "gradle", side_effect=lambda *args: os._exit(23)):
+                builder.build_internal(self.repo, self.state)
+        worker = context.Process(target=interrupted)
+        worker.start()
+        try:
+            worker.join(15)
+            self.assertEqual(worker.exitcode, 23)
+        finally:
+            if worker.is_alive():
+                worker.kill()
+                worker.join()
+        previous, = builder.pending_internal(self.state)
+        self.assertFalse(previous["workerRunning"])
+        self.assertEqual(previous["workerPid"], worker.pid)
+        self.assertEqual(previous["phase"], "materialize")
+        self.write("shared/application/src/main/A.kt", "edited after interruption")
+        internal = self.state / "internal"
+        archive, = internal.glob(".frozen-*/source.tar")
+        original = archive.read_bytes()
+        archive.write_bytes(original + b"damaged")
+        with self.assertRaisesRegex(ValueError, "frozen source archive changed"):
+            builder.build_internal(self.repo, self.state)
+        archive.write_bytes(original)
+        manifest = archive.parent / "inputs.json"
+        manifest_bytes = manifest.read_bytes()
+        manifest.write_text("{}")
+        with self.assertRaisesRegex(ValueError, "checkpoint inventory changed"):
+            builder.build_internal(self.repo, self.state)
+        manifest.write_bytes(manifest_bytes)
+
+        def check_recovered(snapshot, *args):
+            self.assertEqual((snapshot / "shared/application/src/main/A.kt").read_text(), "before\n")
+            recovered, = builder.pending_internal(self.state)
+            self.assertEqual(recovered["candidate"], previous["candidate"])
+            self.assertEqual(recovered["firstWorkerPid"], worker.pid)
+            self.assertNotEqual(recovered["runReceipt"], previous["runReceipt"])
+            self.assertTrue(recovered["workerRunning"])
+            raise subprocess.CalledProcessError(29, "fixture")
+        with patch.object(builder, "materialize_inputs", return_value={}), \
+                patch.object(builder, "gradle", side_effect=check_recovered), \
+                self.assertRaises(subprocess.CalledProcessError):
+            builder.build_internal(self.repo, self.state)
+        self.assertEqual(builder.pending_internal(self.state), [])
+        self.assertEqual(json.loads(Path(previous["runReceipt"]).read_bytes())["outcome"], "interrupted")
+        runs = [json.loads(path.read_bytes()) for path in (internal/"build-runs"/previous["candidate"]).glob("*/run.json")]
+        failed, = [row for row in runs if row["outcome"] == "failed"]
+        self.assertEqual(failed["exitCode"], 29)
+        self.assertTrue(Path(failed["log"]).samefile(internal / "last-build.log"))
+        self.assertFalse(Path(previous["log"]).samefile(internal / "last-build.log"))
 
     def test_materialize_uses_recipe_checksums_and_isolates_unpack(self):
         import io
@@ -682,6 +824,107 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
         hashes["version.properties"] = "0" * 64
         with self.assertRaisesRegex(ValueError, "Build input changed after compilation: version.properties"):
             builder.verify_android_desktop(self.repo,apk,jar,"1.2.3",73,{},hashes)
+
+    def test_windows_failure_keeps_the_finished_phases_for_the_next_run(self):
+        calls = {"materialize":0, "gradle":0, "platformVerification":0, "frontend":0, "windows":0}
+        fail_windows = [True]
+        with self.assertRaisesRegex(RuntimeError, "Windows check failed"):
+            self.build_resumable(self.state, fail_windows, calls)
+        internal = self.state/"internal"
+        failed = json.loads((internal/"last-failure.json").read_text())
+        resume = internal/(".resume-" + failed["candidate"])
+        self.assertTrue(resume.is_dir())
+        stage = builder.receipt(resume/"stage.json")
+        self.assertEqual("frontend", stage["phase"])
+        for name in ("versionName", "versionCode", "sealedInputs", "androidSource", "frontendReportSha256",
+                     "uiRegressionReportSha256", "frontendEvidence"):
+            self.assertIn(name, stage)
+        finished = dict(calls)
+        fail_windows[0] = False
+        result = self.build_resumable(self.state, fail_windows, calls)
+        self.assertEqual(failed["candidate"], result["candidate"])
+        self.assertEqual(finished["materialize"], calls["materialize"])
+        self.assertEqual(finished["gradle"], calls["gradle"])
+        self.assertEqual(finished["platformVerification"], calls["platformVerification"])
+        self.assertEqual(finished["frontend"], calls["frontend"])
+        self.assertEqual(finished["windows"] + 1, calls["windows"])
+        self.assertFalse(resume.exists())
+
+    def test_changed_source_archive_discards_the_resume_directory_and_starts_clean(self):
+        calls = {"materialize":0, "gradle":0, "platformVerification":0, "frontend":0, "windows":0}
+        fail_windows = [True]
+        with self.assertRaisesRegex(RuntimeError, "Windows check failed"):
+            self.build_resumable(self.state, fail_windows, calls)
+        internal = self.state/"internal"
+        failed = json.loads((internal/"last-failure.json").read_text())
+        resume = internal/(".resume-" + failed["candidate"])
+        stage = json.loads((resume/"stage.json").read_text())
+        stage["sourceTarSha256"] = "0"*64
+        (resume/"stage.json").write_text(json.dumps(stage))
+        finished = dict(calls)
+        fail_windows[0] = False
+        result = self.build_resumable(self.state, fail_windows, calls)
+        self.assertEqual(failed["candidate"], result["candidate"])
+        self.assertEqual(finished["materialize"] + 1, calls["materialize"])
+        self.assertEqual(finished["gradle"] + 1, calls["gradle"])
+        self.assertEqual(finished["frontend"] + 1, calls["frontend"])
+        self.assertFalse(resume.exists())
+
+    def test_doctored_resumed_snapshot_fails_the_frozen_input_check(self):
+        calls = {"materialize":0, "gradle":0, "platformVerification":0, "frontend":0, "windows":0}
+        fail_windows = [True]
+        with self.assertRaisesRegex(RuntimeError, "Windows check failed"):
+            self.build_resumable(self.state, fail_windows, calls)
+        internal = self.state/"internal"
+        failed = json.loads((internal/"last-failure.json").read_text())
+        resume = internal/(".resume-" + failed["candidate"])
+        self.assertTrue((resume/"source/version.properties").is_file())
+        (resume/"source/version.properties").write_text("versionName=9.9.9\nversionCode=999\n")
+        fail_windows[0] = False
+        with self.assertRaisesRegex(ValueError, "Frozen input was modified by a build step: version.properties"):
+            self.build_resumable(self.state, fail_windows, calls)
+        self.assertTrue(resume.is_dir())
+        self.assertFalse((internal/failed["candidate"]).exists())
+
+    def test_resumed_receipt_fields_match_a_clean_build_for_the_same_source(self):
+        calls = {"materialize":0, "gradle":0, "platformVerification":0, "frontend":0, "windows":0}
+        fail_windows = [False]
+        def materialize(snapshot, repo):
+            calls["materialize"] += 1
+            return {}
+        def gradle(snapshot, version, code, env, log):
+            calls["gradle"] += 1
+            self.stable_gradle(snapshot, version, code, env, log)
+        def verify_android(*args):
+            calls["platformVerification"] += 1
+            return "a"*64
+        def frontend(snapshot, distribution, evidence, env):
+            calls["frontend"] += 1
+            return self.frontend_evidence(snapshot, distribution, evidence, env)
+        def windows(*args, **kwargs):
+            calls["windows"] += 1
+            if fail_windows[0]:
+                raise RuntimeError("Windows check failed")
+            return self.stable_windows(*args, **kwargs)
+        with patch.object(builder, "materialize_inputs", side_effect=materialize), \
+                patch.object(builder, "gradle", side_effect=gradle), \
+                patch.object(builder, "verify_android_desktop", side_effect=verify_android), \
+                patch.object(builder, "verify_frontend", side_effect=frontend), \
+                patch("windows_candidate.build_windows", side_effect=windows):
+            clean = builder.build_internal(self.repo, self.root/"clean-state")
+            fail_windows[0] = True
+            with self.assertRaisesRegex(RuntimeError, "Windows check failed"):
+                builder.build_internal(self.repo, self.root/"resume-state")
+            fail_windows[0] = False
+            resumed = builder.build_internal(self.repo, self.root/"resume-state")
+        self.assertEqual(clean["candidate"], resumed["candidate"])
+        volatile = {"buildRun", "frontendEvidence", "uiRegressionEvidence"}
+        def fields(receipt):
+            return {name:value for name,value in receipt.items() if name not in volatile}
+        self.assertEqual(fields(clean), fields(resumed))
+        self.assertEqual(json.dumps(fields(clean), sort_keys=True, separators=(",", ":")),
+                         json.dumps(fields(resumed), sort_keys=True, separators=(",", ":")))
+
 
 if __name__ == "__main__":
     unittest.main()

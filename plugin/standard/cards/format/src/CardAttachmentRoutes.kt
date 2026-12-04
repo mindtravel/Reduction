@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.card
+package com.mindtravel.reduction.plugin.standard.cards.format
 
 import org.json.JSONObject
 

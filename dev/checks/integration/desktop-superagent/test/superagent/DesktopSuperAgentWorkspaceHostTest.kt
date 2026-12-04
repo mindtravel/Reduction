@@ -1,0 +1,971 @@
+package com.mindtravel.reduction.checks.desktopsuperagent.superagent
+
+import com.mindtravel.reduction.app.desktopsuperagent.work.DesktopWorkspaceRepository
+import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceToolFactory
+import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceCommandRunner
+import com.mindtravel.reduction.app.desktopsuperagent.host.WorkspaceChatAttachments
+
+import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
+
+import com.mindtravel.reduction.runtime.platform.shellPath
+
+import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandMount
+
+import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandAccess
+
+import com.mindtravel.reduction.logging.runtimeadapter.span
+
+import com.mindtravel.reduction.runtime.api.settings.ModelApi
+import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
+import com.mindtravel.reduction.runtime.api.settings.RoleModelProfile
+import com.mindtravel.reduction.runtime.api.settings.RoleModels
+import com.mindtravel.reduction.runtime.model.ChatGateway
+import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.openModelSession
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
+
+import com.mindtravel.reduction.runtime.api.materials.AttachmentRef
+import com.mindtravel.reduction.runtime.api.materials.AttachmentId
+
+
+import com.mindtravel.reduction.runtime.workspace.TaskOriginals
+
+import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
+import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
+
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaceBinding
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaces
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopSuperAgentWorkspaceHost
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceCommandRequest
+
+import com.mindtravel.reduction.runtime.api.CancelSignal
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.runtime.config.AppSettings
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelInput
+import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.data.storage.library.MessageId
+import com.mindtravel.reduction.data.storage.library.PersonalMessage
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SendResult
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceStateLease
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.environmentLines
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngress
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngressHost
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRef
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRole
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantOriginal
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantReceiveResult
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.PersistedAssistantMessage
+import com.mindtravel.reduction.plugin.harness.superagent.core.ActorRef
+import com.mindtravel.reduction.plugin.harness.superagent.core.Assignment
+import com.mindtravel.reduction.plugin.harness.superagent.core.Attention
+import com.mindtravel.reduction.plugin.harness.superagent.core.Execution
+import com.mindtravel.reduction.plugin.harness.superagent.core.Mandate
+import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
+import com.mindtravel.reduction.plugin.harness.superagent.core.Origin
+import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
+import com.mindtravel.reduction.plugin.harness.superagent.core.Report
+import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.TicketInput
+import com.mindtravel.reduction.plugin.harness.superagent.core.key
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.AllowedSender
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.EvalConfig
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.PolicyConfig
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.RoleModel
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SourcePolicy
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.SuperAgentSettings
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionListener
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.NativeSessionsHost
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.session.SessionToolIntent
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.ChannelLink
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.Localized
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceChannel
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceEnvironment
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.SourceKind
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.sources.VariableSpec
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.util.concurrent.*
+
+/** Real PersonalStore, runtime SQLite, native card/file tools and model request bridge. */
+class DesktopSuperAgentWorkspaceHostTest {
+    @get:Rule val folder=TemporaryFolder()
+    private val emptyTools=object:HarnessTools {
+        override fun declarations()=emptyList<ToolSpec>()
+        override fun execute(call:ToolCall,executionId:String,requestId:String)=error("No fixture core tool")
+    }
+    private inner class Fixture(val name:String="one"):AutoCloseable {
+        val root=folder.newFolder(name)
+        val workspace=File(root,"workspace").apply{mkdirs()}
+        val state=File(root,"state").apply{mkdirs()}
+        val source=PersonalStore(JdbcLedger(File(state,"personal.sqlite3")))
+        val cards=CardRepository(source,File(state,"cache"))
+        val io=Executors.newCachedThreadPool()
+        val log=DiagnosticLog(File(state,"diagnostics"),"host-test",freeSpace={Long.MAX_VALUE})
+        var workspaceRef=AssistantWorkspaceRef(name,"binding-1")
+        var authorized=true
+        var forged=false
+        val model=RoleModelProfile("deepseek",mapOf("deepseek" to ModelApi("https://fixture.invalid/v1","orchestrator-model","orchestrator-secret")))
+        val worker=RoleModelProfile("deepseek",mapOf("deepseek" to ModelApi("https://worker.invalid/v1","worker-model","worker-secret")))
+        var settings=AppSettings(agentDirectories=listOf(AgentDirectory(workspace.path,true,projectId="personal")),
+            roleModels=RoleModels(model,model,worker))
+        var grant=WorkspaceGrant(personal=true,card=setOf("read","edit","deliver"),usePersonalCards=true)
+        var initial=SuperAgentSettings(paused=true,policy=PolicyConfig(sources=mapOf("assistant" to SourcePolicy(allowed=listOf(AllowedSender("person"))))))
+        val requests=CopyOnWriteArrayList<ChatRequest>()
+        val observed=CopyOnWriteArrayList<String>()
+        val modelEntered=CountDownLatch(1)
+        @Volatile var modelRelease:CountDownLatch?=null
+        @Volatile var modelFailure:Throwable?=null
+        var ambientEnvironment:Map<String,String> = emptyMap()
+        var authorizeCommand:((WorkspaceRuntime,WorkspaceCommandRequest)->WorkspaceCommandAccess)?=null
+        var rolePrompt:(WorkspaceRuntime,SessionInfo)->String = {_,_->"Fixture role instruction"}
+        var modelGateway: ChatGateway? = null
+        var enableJobs = false
+        lateinit var openedHost: DesktopSuperAgentWorkspaceHost
+        val reference=AssistantMessageRef(source.libraryId.value,DesktopSuperAgentWorkspaceHost.CONVERSATION,"user-message")
+        init { source.transaction { put(PersonalMessage(MessageId(reference.messageId),"user","Research original",123456)) } }
+        val trusted=object:AssistantIngressHost {
+            override fun <T> withAuthorizedMessage(workspace:AssistantWorkspaceRef,reference:AssistantMessageRef,accept:(PersistedAssistantMessage)->T):T {
+                check(authorized && workspace==workspaceRef)
+                val saved=source.transaction { requireNotNull(message(MessageId(reference.messageId))) }
+                return accept(PersistedAssistantMessage(reference,AssistantMessageRole.USER,"person",saved.at,
+                    if(forged)"fabricated" else saved.content,saved.attachments.map{AssistantOriginal(it.id.value,it.filename,it.mediaType,it.content.value)}))
+            }
+        }
+        val outbound=object:SourceChannel {
+            override fun allowed(address:Map<String,String>,config:NativeData)=authorized && address["libraryId"]==source.libraryId.value
+            override fun send(message:OutboundMessage):CompletionStage<SendResult> {
+                check(allowed(message.channel.address,emptyMap()))
+                source.transaction {
+                    val id=MessageId("outbound-"+message.id)
+                    if(message(id)==null)put(PersonalMessage(id,"assistant",message.text,123457))
+                }
+                return CompletableFuture.completedFuture(SendResult.sent)
+            }
+            override fun link(address:Map<String,String>,links:Map<String,String>)=ChannelLink("#conversation",Localized("原对话","Original conversation"))
+        }
+        fun host():DesktopSuperAgentWorkspaceHost {
+            val binding=DesktopWorkspaceBinding("personal",workspaceRef,workspace,source.libraryId.value)
+            val platform = DesktopRuntime.company
+            val sources = CardSources(File(state, "mounts.json"))
+            val repository = DesktopWorkspaceRepository(platform, "personal", workspace, { settings }, { grant }, cards, sources, listOf(state))
+            val factory = workspaceToolFactory(platform, { settings }, cards, CardFiles(platform, cards, File(state, "exports")), sources) { _, _ -> }
+            return DesktopSuperAgentWorkspaceHost(binding,{settings},{grant},{ saved->check(authorized && saved.workspace==workspaceRef) },source,trusted,
+                modelGateway ?: object:ChatGateway { override fun stream(request:ChatRequest,onEvent:(ChatStreamEvent)->Unit) {
+                    requests+=request;modelEntered.countDown()
+                    modelRelease?.let{check(it.await(10,TimeUnit.SECONDS)) { "Fixture model was not released" }}
+                    request.cancellation.ensureActive()
+                    modelFailure?.let{throw it}
+                    onEvent(ChatStreamEvent.Content("Acknowledged"));onEvent(ChatStreamEvent.Finished("stop"));onEvent(ChatStreamEvent.Done)
+                } },platform,workspaceCommandRunner(platform),WorkspaceChatAttachments(source),repository,factory,listOf(state),{outbound},
+                {runtime,info->rolePrompt(runtime,info)},{_,_,_->emptyTools},{runtime,request->
+                    requireNotNull(authorizeCommand) { "No command authorized in this fixture" }.invoke(runtime,request)
+                },io,ambientEnvironment,null,null,
+                { info->log.span("trace-"+info.id,"workspace.model",JSONObject().put("workspace",name)) },
+                {_,type,_->observed+=type},{text->require(text.length<=1000);text}, enableShellJobs=enableJobs)
+        }
+        val manager=DesktopWorkspaces(state,{host().also { openedHost=it }},{initial},io)
+        fun open()=manager.runtime(workspaceRef).get(10,TimeUnit.SECONDS)
+        fun main(runtime:WorkspaceRuntime)=SessionInfo(runtime.masterId,runtime.config.stateDirectory.path,"main",SessionRole.orchestrator)
+        fun worker(runtime:WorkspaceRuntime):SessionInfo {
+            val execution=File(runtime.config.stateDirectory,"work/sample").apply{mkdirs()}
+            val at="2026-12-01T00:00:00.000Z"
+            val ticket=Ticket("ticket","Sample","decision",Mandate("explicit","version",emptyMap(),ActorRef("assistant","person"),"scope"),
+                mutableListOf(),mutableListOf(Assignment("assignment","running",at)),mutableListOf(),mutableListOf(),at,at,
+                Origin("source",listOf("source")),execution=Execution("sample",execution.path,""))
+            runtime.command{runtime.store.tickets.save(ticket)}.get(5,TimeUnit.SECONDS)
+            return SessionInfo("worker-ticket",execution.path,"Sample",SessionRole.worker)
+        }
+        override fun close() { manager.shutdown().get(10,TimeUnit.SECONDS);io.shutdownNow();assertTrue(io.awaitTermination(5,TimeUnit.SECONDS)) }
+    }
+
+    @Test fun nativeShellJobRejectsOtherOwnersAndStopsItsLinuxProcessTree() = Fixture().use { h ->
+        h.enableJobs=true
+        val runtime=h.open()
+        val info=h.worker(runtime)
+        val modelHost=h.openedHost.modelHost(runtime)
+        val worker=modelHost.tools(info,CancelSignal())
+        val main=modelHost.tools(h.main(runtime),CancelSignal())
+        fun call(tools:HarnessTools,id:String,name:String,args:JSONObject=JSONObject()):HarnessToolResult =
+            tools.execute(ToolCall(id,name,args.toString()),id,"native-jobs-test")
+        val foreground=call(worker,"short","shell",JSONObject().put("command","printf short"))
+        assertTrue(foreground.text,foreground.succeeded)
+        assertEquals("short",JSONObject(foreground.text).getString("output"))
+        val started=call(worker,"background","shell",JSONObject().put("run_in_background",true)
+            .put("command","printf before-stop; /bin/bash -c '/bin/sleep 20; printf late > /work/late' & printf ready > /work/started; wait"))
+        assertTrue(started.text,started.succeeded)
+        val jobId=JSONObject(started.text).getString("job_id")
+        val marker=File(info.directory,"started")
+        val till=System.nanoTime()+TimeUnit.SECONDS.toNanos(5)
+        while(!marker.exists() && System.nanoTime()<till) java.lang.Thread.sleep(20)
+        assertEquals("ready",marker.readText())
+        val id=JSONObject().put("job_id",jobId)
+        assertEquals(0,JSONObject(call(main,"list","job_list").text).getJSONArray("jobs").length())
+        assertEquals("permission",call(main,"foreign-read","job_output",id).errorCode)
+        assertEquals("permission",call(main,"foreign-kill","job_kill",id).errorCode)
+        assertEquals("running",JSONObject(call(worker,"owner-read","job_output",id).text).getString("status"))
+        val requested=call(worker,"owner-kill","job_kill",id)
+        assertTrue(requested.text,requested.succeeded)
+        val ended=call(worker,"owner-await","job_output",id.put("wait",true))
+        assertTrue(ended.text,ended.succeeded)
+        val view=JSONObject(ended.text)
+        assertEquals("cancelled",view.getString("status"))
+        assertEquals("before-stop",view.getJSONObject("result").getString("output"))
+        assertFalse(File(info.directory,"late").exists())
+        val events=h.log.readTrace("trace-"+info.id)
+        val rows=(0 until events.length()).map(events::getJSONObject).filter { it.getJSONObject("businessRefs").optString("jobId")==jobId }
+        val requestedIndex=rows.indexOfFirst{it.optString("eventType")=="shell.stop.requested"}
+        val exitedIndex=rows.indexOfFirst{it.optString("eventType")=="shell.exited"}
+        assertTrue("SJ06/SJ07: stop and exit were not observed in order",requestedIndex>=0 && exitedIndex>requestedIndex)
+        val exit=JSONObject(h.log.readEvidence(rows[exitedIndex].getJSONObject("dataRef")).toString(Charsets.UTF_8))
+        assertTrue(exit.getBoolean("processTreeExited"))
+        assertTrue(exit.getBoolean("cancelRequested"))
+    }
+
+    @Test fun refreshOfAnAlreadyRetiredBindingDoesNotStopItsReplacement() = Fixture().use { h ->
+        val first=h.open()
+        val retired=h.openedHost.binding
+        h.workspaceRef=AssistantWorkspaceRef(h.name,"binding-replacement")
+        val replacement=h.open()
+        assertNotSame(first,replacement)
+        assertThrows(IllegalArgumentException::class.java) { h.manager.stop(retired) }
+        h.manager.stopIfOwned(retired).get(5,TimeUnit.SECONDS)
+        assertSame(replacement,h.open())
+        replacement.command { Unit }.get(5,TimeUnit.SECONDS)
+        Unit
+    }
+
+    @Test fun managerKeepsOldLibrariesAndReusesOnlyTheExactBinding() {
+        Fixture().use { h->
+            val legacy=File(h.state,"workspace-chiefs.sqlite").apply{writeBytes(byteArrayOf(1,2,3,4))}
+            val first=h.open();assertSame(first,h.open())
+            assertEquals("superagent-workspaces",first.config.stateDirectory.parentFile.name)
+            h.workspaceRef=h.workspaceRef.copy(bindingId="binding-2")
+            val second=h.open();assertNotSame(first,second);assertNotEquals(first.config.stateDirectory,second.config.stateDirectory)
+            WorkspaceStateLease.acquire(first.config.stateDirectory).use{it.requireHeld()}
+            assertArrayEquals(byteArrayOf(1,2,3,4),legacy.readBytes())
+            trace("bindings",listOf("DH01" to "Opening","DH02" to "Ready","DH04" to "Ready","DH05" to "Stopping","DH06" to "Closed"),JSONObject().put("first",first.config.stateDirectory.path)
+                .put("second",second.config.stateDirectory.path).put("legacy",legacy.readBytes().toList()))
+        }
+    }
+    @Test fun sourceChecksActualPersonalMessageAndReturnsToItsOriginalConversation() {
+        Fixture().use { h->
+            val runtime=h.open()
+            val first=h.manager.submit(h.workspaceRef,h.reference).get(5,TimeUnit.SECONDS)
+            assertEquals(AssistantReceiveResult.stored,first.received)
+            assertEquals(AssistantReceiveResult.duplicate,h.manager.submit(h.workspaceRef,h.reference).get(5,TimeUnit.SECONDS).received)
+            val trigger=runtime.store.triggers.get(first.triggerId)!!
+            assertEquals("Research original",trigger.text)
+            val message=OutboundMessage("result-1",trigger.channel!!,"Stored result","reply")
+            runtime.command {
+                runtime.store.saveSettings(h.initial.copy(paused=false,eval=EvalConfig(mode="off")))
+                runtime.outbox.send(message)
+            }.get(5,TimeUnit.SECONDS)
+            runtime.outbox.sent().get(5,TimeUnit.SECONDS)
+            assertEquals("sent",runtime.outbox.status(message.id))
+            runtime.sources.send(message).toCompletableFuture().get(5,TimeUnit.SECONDS)
+            assertEquals(1,h.source.messages().count{it.id.value=="outbound-result-1"})
+            assertEquals("Stored result",h.source.messages().single{it.role=="assistant"}.content)
+            trace("source",listOf("DH08" to "Received"),JSONObject().put("trigger",trigger.toJson()).put("originalReply",h.source.messages().single{it.role=="assistant"}.content))
+        }
+    }
+    @Test fun forgedSourceWrongLibraryAndRevokedMountNeverEnterRuntime() {
+        Fixture().use { h->
+            val runtime=h.open();h.forged=true
+            assertThrows(ExecutionException::class.java){h.manager.submit(h.workspaceRef,h.reference).get(5,TimeUnit.SECONDS)}
+            h.forged=false
+            assertThrows(ExecutionException::class.java){h.manager.submit(h.workspaceRef,h.reference.copy(libraryId="another-library")).get(5,TimeUnit.SECONDS)}
+            h.authorized=false
+            assertThrows(ExecutionException::class.java){h.manager.submit(h.workspaceRef,h.reference).get(5,TimeUnit.SECONDS)}
+            assertTrue(runtime.store.read.recentTriggers().isEmpty())
+            trace("refused",listOf("DH09" to "Refused"),JSONObject().put("triggerCount",runtime.store.read.recentTriggers().size))
+            trace("revoked",listOf("DH01" to "Opening","DH02" to "Ready","DH07" to "Ready"),JSONObject().put("triggerCount",runtime.store.read.recentTriggers().size))
+        }
+    }
+    @Test fun invalidInitialModelClosesTheRuntimeBeforeReleasingItsLease() {
+        Fixture().use { h->
+            h.initial=h.initial.copy(eval=EvalConfig(model=RoleModel("missing-provider","missing-model")))
+            assertThrows(ExecutionException::class.java){h.open()}
+            h.manager.stop(h.workspaceRef).get(10,TimeUnit.SECONDS)
+            val directory=File(File(h.state,"superagent-workspaces"),DesktopWorkspaces.identity(h.host().binding))
+            WorkspaceStateLease.acquire(directory).use{it.requireHeld()}
+            trace("initialization-failed",listOf("DH01" to "Opening","DH03" to "Closed"),JSONObject().put("leaseReacquired",true).put("modelRequests",h.requests.size))
+        }
+    }
+    @Test fun modelUsesActualRoleSettingsAndPreservesDiagnosticContextOnRequests() {
+        Fixture().use { h->
+            val runtime=h.open();val host=h.host();val bridge=host.modelHost(runtime)
+            bridge.openModel(h.main(runtime)).use { it.stream(ModelInput(listOf(ChatMessage(Role.USER,"test")),emptyList())){} }
+            bridge.openModel(h.worker(runtime)).use { it.stream(ModelInput(listOf(ChatMessage(Role.USER,"test")),emptyList())){} }
+            assertEquals(listOf("orchestrator-model","worker-model"),h.requests.map{it.model})
+            assertEquals(listOf("orchestrator-secret","worker-secret"),h.requests.map{it.apiKey})
+            assertEquals(listOf("https://fixture.invalid/v1","https://worker.invalid/v1"),h.requests.map{it.apiBase})
+            assertTrue(h.requests.all{it.diagnostic!=null})
+        }
+    }
+    @Test fun coreModelOverrideKeepsProviderSpecificCredentialsAndOptions() {
+        Fixture().use { h->
+            h.initial=h.initial.copy(eval=EvalConfig(model=RoleModel("deepseek","override-model","high")))
+            val runtime=h.open();val bridge=h.host().modelHost(runtime)
+            bridge.openModel(h.main(runtime)).use { it.stream(ModelInput(emptyList(),emptyList())){} }
+            assertEquals("override-model",h.requests.single().model)
+            assertEquals("orchestrator-secret",h.requests.single().apiKey)
+            assertEquals("high",h.requests.single().pluginOptions.fieldsFor("deepseek").getString("reasoning_effort"))
+            runtime.command{runtime.store.saveSettings(h.initial.copy(eval=EvalConfig(model=RoleModel("not-installed","wrong"))))}.get(5,TimeUnit.SECONDS)
+            assertThrows(IllegalStateException::class.java){bridge.openModel(h.main(runtime))}
+            assertEquals(1,h.requests.size)
+        }
+    }
+    @Test fun actualCardResultIsIndependentlyDurableAndRecoveredWithoutReexecution() {
+        Fixture().use { h->
+            val runtime=h.open();h.manager.submit(h.workspaceRef,h.reference).get(5,TimeUnit.SECONDS)
+            val info=h.worker(runtime);val bridge=h.host().modelHost(runtime)
+            val call=ToolCall("create-card","card",JSONObject().put("card","Research/Result").put("do",JSONObject().put("create","<p>Actual card</p>")).toString())
+            val result=bridge.tools(info,CancelSignal()).execute(call,"execution-1","request-1")
+            assertTrue(result.text,result.succeeded)
+            assertTrue(h.cards.document("Research/Result")!!.contains("Actual card"))
+            val persisted=runtime.store.get("native-tool-receipt:execution-1") as JSONObject
+            assertEquals(1,persisted.getJSONArray("snapshots").length())
+            assertEquals(result,bridge.recoverToolResult(info,SessionToolIntent("execution-1","request-1",call)))
+            assertThrows(IllegalArgumentException::class.java){bridge.recoverToolResult(info,SessionToolIntent("execution-1","request-1",call.copy(arguments="{}")))}
+            h.manager.stop(h.workspaceRef).get(10,TimeUnit.SECONDS)
+            val reopened=h.open();val recovery=h.host().modelHost(reopened)
+            assertEquals(result,recovery.recoverToolResult(info,SessionToolIntent("execution-1","request-1",call)))
+            assertEquals(1,h.source.transaction{cards().count{it.title=="Result"}})
+            trace("receipt",listOf("DH08" to "Received","DH10" to "Returned","DH11" to "Returned","DH12" to "Refused"),JSONObject().put("receipt",persisted).put("readBack",h.cards.document("Research/Result")))
+        }
+    }
+    @Test fun picturesAndAttachmentOriginalsSurviveToolReceiptRecovery() {
+        Fixture().use { h->
+            val bytes="Original attachment bytes".toByteArray()
+            h.source.transaction {
+                val digest=putBlob(bytes.inputStream())
+                put(PersonalMessage(MessageId(h.reference.messageId),"user","Research original",123456,
+                    listOf(AttachmentRef(AttachmentId("attachment"),"source.txt","text/plain",digest))))
+            }
+            val runtime=h.open();h.manager.submit(h.workspaceRef,h.reference).get(5,TimeUnit.SECONDS)
+            val paper=File(h.workspace,"paper.pdf")
+            org.apache.pdfbox.pdmodel.PDDocument().use { doc->doc.addPage(org.apache.pdfbox.pdmodel.PDPage());doc.save(paper) }
+            val info=h.main(runtime);val bridge=h.host().modelHost(runtime)
+            val call=ToolCall("pdf","read","{\"ref\":\"workspace/source/path/paper.pdf\",\"page\":1}")
+            val result=bridge.tools(info,CancelSignal()).execute(call,"pdf-execution","pdf-request")
+            assertTrue(result.text,result.succeeded);assertEquals(1,result.pictures.size)
+            assertEquals(result.pictures,bridge.recoverToolResult(info,SessionToolIntent("pdf-execution","pdf-request",call))!!.pictures)
+            assertTrue(File(runtime.config.stateDirectory,"originals").walkTopDown().filter{it.isFile}.any{it.readBytes().contentEquals(bytes)})
+            val material=runtime.store.get("native-material:"+AssistantIngress.triggerId(h.reference)) as JSONObject
+            assertEquals(h.reference.messageId,material.getString("messageId"))
+            assertEquals(1,material.getJSONArray("chatAttachments").length())
+        }
+    }
+    @Test fun toolInstanceFencesReplacedAssignmentBeforeItsNextEffect() {
+        Fixture().use { h->
+            val runtime=h.open();val worker=h.worker(runtime);val bridge=h.host().modelHost(runtime)
+            val tools=bridge.tools(worker,CancelSignal())
+            runtime.command {
+                val ticket=runtime.store.tickets.get("ticket")!!
+                ticket.assignments+=Assignment("replacement","pending",ticket.createdAt)
+                runtime.store.tickets.save(ticket)
+            }.get(5,TimeUnit.SECONDS)
+            assertThrows(IllegalStateException::class.java){tools.execute(ToolCall("create","card","{\"card\":\"No\",\"do\":{\"create\":\"<p>No</p>\"}}"),"old-assignment","request")}
+            assertNull(h.cards.document("No"));assertNull(runtime.store.get("native-tool-receipt:old-assignment"))
+        }
+    }
+    @Test fun independentWorkspacesNeverShareSourceContextOrReceipts() {
+        Fixture("alpha").use { a->Fixture("beta").use { b->
+            val one=a.open();val two=b.open()
+            a.manager.submit(a.workspaceRef,a.reference).get(5,TimeUnit.SECONDS)
+            assertEquals(1,a.manager.read(a.workspaceRef).get(5,TimeUnit.SECONDS).getJSONArray("triggers").length())
+            assertEquals(0,b.manager.read(b.workspaceRef).get(5,TimeUnit.SECONDS).getJSONArray("triggers").length())
+            assertNotEquals(one.config.stateDirectory,two.config.stateDirectory)
+            assertNull(two.store.triggers.get(AssistantIngress.triggerId(a.reference)))
+        } }
+    }
+    @Test fun shutdownCancelsAQueuedOpenBeforeAnyDatabaseIsCreated() {
+        Fixture().use { h->
+            val tasks=java.util.ArrayDeque<Runnable>()
+            val manager=DesktopWorkspaces(File(h.state,"queued"),{h.host()},{h.initial},java.util.concurrent.Executor{tasks.add(it)})
+            val pending=manager.runtime(h.workspaceRef)
+            assertFalse(pending.isDone)
+            val stopping=manager.shutdown();assertFalse(stopping.isDone)
+            while(tasks.isNotEmpty())tasks.removeFirst().run()
+            stopping.get(5,TimeUnit.SECONDS)
+            assertThrows(ExecutionException::class.java){pending.get(5,TimeUnit.SECONDS)}
+            assertFalse(File(h.state,"queued/superagent-workspaces").exists())
+            trace("cancel-open",listOf("DH01" to "Opening","DH13" to "Closed"),JSONObject().put("shutdownComplete",stopping.isDone)
+                .put("stateDirectoryExists",File(h.state,"queued/superagent-workspaces").exists()))
+        }
+    }
+    @Test fun stateDirectoryLinkCannotRedirectANewIdentityIntoAnOldLibrary() {
+        Fixture().use { h->
+            val old=File(h.root,"old-library").apply{mkdirs()}
+            val sentinel=File(old,"keep").apply{writeText("unchanged")}
+            java.nio.file.Files.createSymbolicLink(File(h.state,"superagent-workspaces").toPath(),old.toPath())
+            assertThrows(ExecutionException::class.java){h.open()}
+            assertEquals("unchanged",sentinel.readText())
+            assertEquals(listOf("keep"),old.listFiles()!!.map{it.name})
+        }
+    }
+    @Test fun readSeparatesEngineEvaluationFromActualMasterExecutionAndSilentNotices() {
+        Fixture().use { h->
+            h.initial=h.initial.copy(paused=false)
+            val release=CountDownLatch(1);h.modelRelease=release
+            val runtime=h.open()
+            val failures=CopyOnWriteArrayList<String>()
+            runtime.sessions.subscribe(object:NativeSessionListener { override fun error(sessionId:String,failure:Throwable) { failures+=failure.toString() } })
+            try {
+                h.manager.submit(h.workspaceRef,h.reference).get(5,TimeUnit.SECONDS)
+                val entered=h.modelEntered.await(5,TimeUnit.SECONDS)
+                assertTrue("Native failures=$failures; snapshot="+h.manager.read(h.workspaceRef).get(5,TimeUnit.SECONDS),entered)
+                val active=h.manager.read(h.workspaceRef).get(5,TimeUnit.SECONDS)
+                snapshotEvidence("running",active)
+                val master=active.getJSONObject("master")
+                assertTrue(master.getBoolean("exists"));assertTrue(master.getBoolean("persisted"));assertTrue(master.getBoolean("running"))
+                assertEquals("running",master.getJSONObject("turnStatus").getString("state"))
+                assertFalse(master.getBoolean("needsResume"));assertFalse(master.getJSONObject("recovery").getBoolean("needed"))
+                assertEquals(1,active.getJSONObject("engine").getInt("evaluatingCount"))
+                assertEquals(0,active.getJSONArray("tickets").length())
+            } finally { release.countDown() }
+            runtime.sessions.whenIdle(runtime.masterId).toCompletableFuture().get(5,TimeUnit.SECONDS)
+            runtime.sessions.inject(runtime.masterId,"silent-observation","Persisted silent notice","notice").get(5,TimeUnit.SECONDS)
+            val idle=h.manager.read(h.workspaceRef).get(5,TimeUnit.SECONDS)
+            snapshotEvidence("idle-with-evaluation-and-notice",idle)
+            val master=idle.getJSONObject("master")
+            assertEquals(1,idle.getJSONObject("engine").getInt("evaluatingCount"))
+            assertEquals("ready",idle.getJSONObject("health").getJSONObject("runtime").getString("state"))
+            assertFalse(master.getBoolean("running"));assertFalse(master.getBoolean("needsResume"))
+            assertEquals("completed",master.getJSONObject("turnStatus").getString("state"))
+            assertEquals(0,master.getJSONObject("pending").getInt("nextTurn"));assertEquals(0,master.getJSONObject("pending").getInt("nextStep"))
+            assertEquals(1,h.requests.size)
+        }
+    }
+    @Test fun readExposesModelOpenFailureBeforeAnyTicketAndRetainsRecoveryAcrossRestart() {
+        Fixture().use { h->
+            var runtime=h.open()
+            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(orchestrator=h.model.copy(apis=emptyMap())))
+            runtime.sessions.prompt(runtime.masterId,"model-config-failure","Read this pending input",DeliveryMode.Queue).toCompletableFuture().get(5,TimeUnit.SECONDS)
+            runtime.sessions.whenIdle(runtime.masterId).toCompletableFuture().get(5,TimeUnit.SECONDS)
+            var snapshot=h.manager.read(h.workspaceRef).get(5,TimeUnit.SECONDS)
+            snapshotEvidence("failed-before-model-request",snapshot)
+            var master=snapshot.getJSONObject("master")
+            assertFalse(master.getBoolean("running"));assertTrue(master.getBoolean("needsResume"))
+            assertEquals("failed",master.getJSONObject("turnStatus").getString("state"))
+            assertEquals(1,master.getJSONObject("pending").getInt("nextTurn"))
+            assertEquals(0,snapshot.getJSONArray("tickets").length());assertTrue(h.requests.isEmpty())
+            val error=master.getJSONObject("lastError")
+            assertEquals("IllegalStateException",error.getString("type"))
+            assertTrue(error.getString("message").isNotBlank())
+            h.manager.stop(h.workspaceRef).get(10,TimeUnit.SECONDS)
+            runtime=h.open()
+            snapshot=h.manager.read(h.workspaceRef).get(5,TimeUnit.SECONDS);master=snapshot.getJSONObject("master")
+            snapshotEvidence("unconfigured-after-restart",snapshot)
+            assertFalse(master.getBoolean("exists"));assertTrue(master.getBoolean("persisted"));assertFalse(master.getBoolean("running"))
+            assertTrue(master.getBoolean("needsResume"));assertTrue(error.similar(master.getJSONObject("lastError")))
+            h.manager.stop(h.workspaceRef).get(10,TimeUnit.SECONDS)
+            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(orchestrator=h.model))
+            runtime=h.open();runtime.sessions.whenIdle(runtime.masterId).toCompletableFuture().get(5,TimeUnit.SECONDS)
+            master=h.manager.read(h.workspaceRef).get(5,TimeUnit.SECONDS).getJSONObject("master")
+            snapshotEvidence("recovered",master)
+            assertEquals("completed",master.getJSONObject("turnStatus").getString("state"))
+            assertFalse(master.getBoolean("running"));assertFalse(master.getBoolean("needsResume"));assertTrue(master.isNull("lastError"))
+            assertEquals(1,h.requests.size)
+        }
+    }
+    @Test fun readBoundsQueriesAndReturnsTheNewestTicketsAndPendingReplies() {
+        Fixture().use { h->
+            val runtime=h.open();h.worker(runtime)
+            val receipt=h.manager.submit(h.workspaceRef,h.reference).get(5,TimeUnit.SECONDS)
+            val channel=runtime.store.triggers.get(receipt.triggerId)!!.channel!!
+            val large="Long report 中文🙂\n".repeat(2500)
+            runtime.command {
+                val original=runtime.store.tickets.get("ticket")!!
+                for(index in 0 until 35) {
+                    runtime.store.tickets.save(original.copy(id="ticket-$index",title="Newest sample $index "+large,
+                        assignments=mutableListOf(original.assignments.single().copy(report=Report("progress",large,original.createdAt))),
+                        attention=Attention("attention-$index",large),inputs=mutableListOf(TicketInput("input-$index","note",original.createdAt,note=large))))
+                    runtime.outbox.send(OutboundMessage("pending-$index",channel,large,"reply"))
+                }
+            }.get(5,TimeUnit.SECONDS)
+            val snapshot=h.manager.read(h.workspaceRef).get(5,TimeUnit.SECONDS)
+            snapshotEvidence("bounded-records",snapshot)
+            assertEquals(30,snapshot.getJSONArray("tickets").length());assertEquals("ticket-34",snapshot.getJSONArray("tickets").getJSONObject(0).getString("ticket_id"))
+            assertTrue(snapshot.toString().length.toString(),snapshot.toString().length<100_000)
+            val card=snapshot.getJSONArray("tickets").getJSONObject(0)
+            assertFalse(card.has("inputs"));assertFalse(card.has("assignments"));assertEquals(large.length,card.getInt("result_chars"))
+            assertEquals("ticket/ticket-34/result",card.getString("read"))
+            assertEquals(large,runtime.store.tickets.get("ticket-34")!!.assignments.single().report!!.summary)
+            assertTrue(snapshot.getJSONObject("limits").getBoolean("ticketsHasMore"))
+            assertEquals(30,snapshot.getJSONArray("waiting").length());assertTrue(snapshot.getJSONObject("limits").getBoolean("waitingHasMore"))
+            assertEquals(1,h.manager.read(h.workspaceRef,"ticket-0").get(5,TimeUnit.SECONDS).getJSONArray("tickets").length())
+            assertThrows(ExecutionException::class.java){h.manager.read(h.workspaceRef,"x".repeat(1025)).get(5,TimeUnit.SECONDS)}
+        }
+    }
+    @Test fun reportPagesReassembleTheOriginalAndPreserveOffsetsBeyondTheEnd() {
+        Fixture().use { h->
+            val runtime=h.open();h.worker(runtime)
+            val original="Original line 中文🙂\r\n".repeat(1800)+"The final line"
+            runtime.command {
+                val ticket=runtime.store.tickets.get("ticket")!!
+                ticket.assignments.single().report=Report("progress",original,ticket.createdAt)
+                runtime.store.tickets.save(ticket)
+            }.get(5,TimeUnit.SECONDS)
+            var query:String?="ticket/ticket/result"
+            var offset=0L;val reconstructed=StringBuilder();val queries=mutableSetOf<String>();var count=0
+            while(query!=null) {
+                assertTrue(queries.add(query))
+                val page=h.manager.read(h.workspaceRef,query).get(5,TimeUnit.SECONDS)
+                assertEquals(original.length,page.getInt("total_chars"));assertEquals(offset,page.getLong("offset"))
+                val text=page.getString("text");assertTrue(text.length<=4000)
+                assertFalse(text.lastOrNull()?.isHighSurrogate()==true)
+                reconstructed.append(text);offset+=text.length;count++
+                query=if(page.isNull("next_query"))null else page.getString("next_query")
+            }
+            assertTrue(count>2);assertEquals(original,reconstructed.toString())
+            val past=h.manager.read(h.workspaceRef,"ticket/ticket/result#9223372036854775807").get(5,TimeUnit.SECONDS)
+            assertEquals(Long.MAX_VALUE,past.getLong("offset"));assertEquals("",past.getString("text"));assertTrue(past.isNull("next_query"))
+            assertEquals(original.length,past.getInt("total_chars"))
+            snapshotEvidence("report-paging",JSONObject().put("pages",count).put("total_chars",original.length)
+                .put("reassembledExactly",original==reconstructed.toString()).put("pastEnd",past))
+        }
+    }
+    @Test fun invalidPageOffsetsAndChangedReportRevisionsAreRefused() {
+        Fixture().use { h->
+            val runtime=h.open();h.worker(runtime)
+            fun report(text:String)=runtime.command {
+                val ticket=runtime.store.tickets.get("ticket")!!
+                ticket.assignments.single().report=Report("progress",text,ticket.createdAt);runtime.store.tickets.save(ticket)
+            }.get(5,TimeUnit.SECONDS)
+            report("🙂"+"A".repeat(7000))
+            val next=h.manager.read(h.workspaceRef,"ticket/ticket/result").get(5,TimeUnit.SECONDS).getString("next_query")
+            for(query in listOf("ticket/ticket/result#-1","ticket/ticket/result#bad","ticket/ticket/result#1",
+                "ticket/ticket/result#9223372036854775808","ticket/ticket/result#0#2")) {
+                assertThrows(ExecutionException::class.java){h.manager.read(h.workspaceRef,query).get(5,TimeUnit.SECONDS)}
+            }
+            report("A different report".repeat(400))
+            assertThrows(ExecutionException::class.java){h.manager.read(h.workspaceRef,next).get(5,TimeUnit.SECONDS)}
+            assertTrue(h.manager.read(h.workspaceRef,"ticket/ticket/result").get(5,TimeUnit.SECONDS).getString("text").startsWith("A different report"))
+        }
+    }
+    @Test fun displayedMasterFailureUsesTheRegisteredDiagnosticSecretRedactor() {
+        Fixture().use { h->
+            val runtime=h.open()
+            h.modelFailure=IllegalStateException("provider rejected orchestrator-secret; detail remains useful")
+            runtime.sessions.prompt(runtime.masterId,"redacted-failure","Request",DeliveryMode.Queue).toCompletableFuture().get(5,TimeUnit.SECONDS)
+            runtime.sessions.whenIdle(runtime.masterId).toCompletableFuture().get(5,TimeUnit.SECONDS)
+            val snapshot=h.manager.read(h.workspaceRef).get(5,TimeUnit.SECONDS)
+            snapshotEvidence("redacted-error",snapshot)
+            val detail=snapshot.getJSONObject("master").getJSONObject("lastError").getString("message")
+            assertTrue(detail,detail.contains("provider rejected"))
+            assertTrue(detail,detail.contains("detail remains useful"))
+            assertFalse(snapshot.toString().contains("orchestrator-secret"))
+            assertFalse(runtime.inbox.state(runtime.masterId,"last-error")!!.contains("orchestrator-secret"))
+        }
+    }
+    @Test fun mainCardAndItsShellCliCanReadButCannotMutateTheAuthorizedLibrary() {
+        Fixture().use { h->
+            val runtime=h.open();h.cards.create("Existing","<p>Preserved</p>")
+            val tools=h.host().modelHost(runtime).tools(h.main(runtime),CancelSignal())
+            val read=tools.execute(ToolCall("read-card","card","{\"card\":\"Existing\",\"do\":{\"source\":true}}"),"main-read","request")
+            assertTrue(read.text,read.succeeded);assertTrue(read.text.contains("Preserved"))
+            val create=tools.execute(ToolCall("write-card","card","{\"card\":\"Forbidden\",\"do\":{\"create\":\"<p>No</p>\"}}"),"main-write","request")
+            assertFalse(create.succeeded);assertEquals("permission",create.errorCode);assertNull(h.cards.document("Forbidden"))
+            val cli=tools.execute(ToolCall("cli-write","shell",JSONObject().put("command","printf '<p>No</p>' | reduction card create ForbiddenCli").put("timeoutSeconds",30).toString()),"main-cli","request")
+            assertFalse(cli.text,cli.succeeded);assertNull(h.cards.document("ForbiddenCli"))
+            assertTrue(h.cards.document("Existing")!!.contains("Preserved"))
+            val nested=runtime.store.keys("native-tool-receipt:").map{runtime.store.get(it) as JSONObject}
+                .filter{it.getJSONObject("identity").getJSONObject("call").getJSONObject("function").getString("name")=="card"}
+            assertTrue(nested.any{it.getJSONObject("result").optString("errorCode")=="permission"})
+        }
+    }
+    @Test fun mainShellRefusesSleepAndLongOrDefaultWaitsBeforeLaunching() {
+        Fixture().use { h->
+            val runtime=h.open();val tools=h.host().modelHost(runtime).tools(h.main(runtime),CancelSignal())
+            val shell=tools.declarations().single{it.name=="shell"}
+            assertFalse(shell.parameters.single{it.name=="timeoutSeconds"}.required)
+            val cases=listOf(JSONObject().put("command","printf forbidden > /work/default.txt"),
+                JSONObject().put("command","printf forbidden > /work/long.txt").put("timeoutSeconds",31),
+                JSONObject().put("command","sleep 1; printf forbidden > /work/sleep.txt").put("timeoutSeconds",30),
+                JSONObject().put("command","if true; then /usr/bin/sleep 1; fi").put("timeoutSeconds",30))
+            for((index,args) in cases.withIndex()) {
+                val result=tools.execute(ToolCall("refuse-$index","shell",args.toString()),"main-refuse-$index","request")
+                assertFalse(result.succeeded);assertEquals("permission",result.errorCode)
+            }
+            assertTrue(File(runtime.config.stateDirectory,"orchestrator-work").listFiles().orEmpty().isEmpty())
+            val quoted=tools.execute(ToolCall("quoted-sleep","shell","{\"command\":\"printf sleep\",\"timeoutSeconds\":30}"),"main-quoted","request")
+            assertTrue(quoted.text,quoted.succeeded)
+            assertTrue(quoted.text.contains("sleep"))
+            val worker=h.host().modelHost(runtime).tools(h.worker(runtime),CancelSignal())
+            assertRoleToolDeclarations(tools.declarations(), worker.declarations())
+        }
+    }
+    @Test fun roleModelValidationIsPureAndNeverBorrowsAnotherRolesCredentials() {
+        Fixture().use { h->
+            val runtime=h.open();val host=h.host()
+            val before=runtime.store.settings().encode();val history=runtime.store.settingsHistory().size;val keys=runtime.store.keys("").toSet()
+            host.validateRoleModel(runtime,SessionRole.orchestrator,RoleModel("deepseek","candidate-orchestrator","high"))
+            host.validateRoleModel(runtime,SessionRole.worker,RoleModel("deepseek","candidate-worker","low"))
+            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(worker=h.worker.copy(apis=emptyMap())))
+            assertThrows(IllegalArgumentException::class.java){host.validateRoleModel(runtime,SessionRole.worker,RoleModel("deepseek","candidate-worker"))}
+            host.validateRoleModel(runtime,SessionRole.orchestrator,RoleModel("deepseek","candidate-orchestrator"))
+            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(worker=h.worker,
+                orchestrator=h.model.copy(apis=mapOf("deepseek" to h.model.apis.getValue("deepseek").copy(key="")))))
+            assertThrows(IllegalStateException::class.java){host.validateRoleModel(runtime,SessionRole.orchestrator,RoleModel("deepseek","candidate-orchestrator"))}
+            host.validateRoleModel(runtime,SessionRole.worker,RoleModel("deepseek","candidate-worker"))
+            assertEquals(before,runtime.store.settings().encode());assertEquals(history,runtime.store.settingsHistory().size)
+            assertEquals(keys,runtime.store.keys("").toSet());assertTrue(h.requests.isEmpty())
+            h.authorized=false
+            assertThrows(IllegalStateException::class.java){host.validateRoleModel(runtime,SessionRole.worker,RoleModel("deepseek","candidate-worker"))}
+        }
+    }
+    @Test fun roleModelValidationRejectsUnknownModelsUnsupportedReasoningAndInvalidSavedOptions() {
+        Fixture().use { h->
+            val runtime=h.open();val host=h.host()
+            val before=runtime.store.settings().encode()
+            for(candidate in listOf(RoleModel("not-installed","model"),RoleModel("deepseek",""),
+                RoleModel("deepseek","model","medium"))) {
+                assertThrows(RuntimeException::class.java){host.validateRoleModel(runtime,SessionRole.orchestrator,candidate)}
+            }
+            val invalid=h.model.apis.getValue("deepseek").copy(pluginOptions=ModelPluginOptions("deepseek",JSONObject().put("reasoning_effort","invalid")))
+            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(orchestrator=h.model.copy(apis=mapOf("deepseek" to invalid))))
+            assertThrows(ModelFailure::class.java){host.validateRoleModel(runtime,SessionRole.orchestrator,RoleModel("deepseek","model"))}
+            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(orchestrator=h.model.copy(apis=mapOf("deepseek" to invalid.copy(
+                baseUrl="https://user:password@fixture.invalid/v1",pluginOptions=ModelPluginOptions())))))
+            assertThrows(IllegalStateException::class.java){host.validateRoleModel(runtime,SessionRole.orchestrator,RoleModel("deepseek","model"))}
+            assertEquals(before,runtime.store.settings().encode());assertTrue(h.requests.isEmpty())
+        }
+    }
+    @Test fun modelCatalogContainsOnlyPublicLocalFactsAndExplicitUnavailableReasons() {
+        Fixture().use { h->
+            val host=h.host()
+            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(
+                orchestrator=h.model.copy(apis=h.model.apis+("deepseek" to ModelApi("https://api.deepseek.com/v1","saved-deepseek-model",""))),
+                worker=h.worker.copy(apis=h.worker.apis+("deepseek" to ModelApi("https://worker.invalid/v1","worker-model","")))))
+            val view=host.modelsView("deepseek")
+            assertTrue(view.getBoolean("known"));assertFalse(view.getBoolean("available"))
+            assertFalse(view.getBoolean("probed"));assertFalse(view.getBoolean("exhaustive"))
+            val row=view.getJSONArray("models").getJSONObject(0)
+            assertEquals("saved-deepseek-model",row.getString("model"));assertEquals("missing_credential",row.getString("reason"))
+            assertEquals("orchestrator",row.getString("role"));assertFalse(row.getBoolean("localReady"))
+            val unknown=host.modelsView("not-installed")
+            assertFalse(unknown.getBoolean("known"));assertFalse(unknown.getBoolean("available"));assertEquals("not_installed",unknown.getString("reason"))
+            assertEquals(0,unknown.getJSONArray("models").length())
+            val all=host.modelsView()
+            fun publicFields(value:Any?) {
+                if(value is JSONObject)for(name in value.keySet()) {
+                    assertFalse(name,name in setOf("key","apiKey","apiBase","base","baseUrl","options","pluginOptions","credential"))
+                    publicFields(value.get(name))
+                } else if(value is JSONArray)for(index in 0 until value.length())publicFields(value.get(index))
+            }
+            publicFields(all)
+            for(secret in listOf("orchestrator-secret","worker-secret","https://fixture.invalid","https://worker.invalid"))assertFalse(all.toString().contains(secret))
+            val deepseek=host.modelsView("deepseek").getJSONArray("models")
+            assertEquals(setOf("saved-deepseek-model","worker-model"),(0 until deepseek.length()).map{deepseek.getJSONObject(it).getString("model")}.toSet())
+            assertTrue(h.requests.isEmpty())
+            snapshotEvidence("public-model-catalog",all)
+        }
+    }
+    @Test fun workerShellStartsInTheActualPreparedExecutionTree() {
+        Fixture().use { h->
+            val runtime=h.open();val info=h.worker(runtime)
+            File(info.directory,"prepared-tree.txt").writeText("prepared-root-sentinel")
+            val command="set -eu; cat prepared-tree.txt; printf '\\nCWD=%s\\n' \"\$PWD\""
+            val result=h.host().modelHost(runtime).tools(info,CancelSignal()).execute(
+                ToolCall("prepared-tree","shell",JSONObject().put("command",command).toString()),
+                "prepared-tree-execution","request")
+            snapshotEvidence("prepared-tree",JSONObject().put("directory",info.directory).put("result",result.text).put("succeeded",result.succeeded))
+            assertTrue("Worker Shell cannot read the prepared root: "+result.text,result.succeeded)
+            assertTrue(JSONObject(result.text).getString("output").contains("prepared-root-sentinel"))
+            assertTrue(JSONObject(result.text).getString("output").contains("CWD="+DesktopRuntime.company.shellPath(info.directory)))
+            assertEquals("prepared-root-sentinel",File(info.directory,"prepared-tree.txt").readText())
+        }
+    }
+    @Test fun workerShellReceivesTheTicketExecutionEnvironment() {
+        Fixture().use { h->
+            h.initial=h.initial.copy(executor=h.initial.executor.copy(blockedCommands=listOf("curl","wget")))
+            val runtime=h.open();val info=h.worker(runtime)
+            val command="printf 'DIR=%s\\nNAME=%s\\nTICKET=%s\\nBLOCKED=%s\\n' \"\${DSH_SUPERAGENT_DIR-}\" \"\${DSH_SUPERAGENT_NAME-}\" \"\${DSH_SUPERAGENT_TICKET-}\" \"\${DSH_SUPERAGENT_BLOCKED_COMMANDS-}\""
+            val result=h.host().modelHost(runtime).tools(info,CancelSignal()).execute(
+                ToolCall("ticket-env","shell",JSONObject().put("command",command).toString()),"ticket-env-execution","request")
+            snapshotEvidence("ticket-environment",JSONObject().put("directory",info.directory).put("result",result.text))
+            assertTrue(result.text,result.succeeded)
+            val output=JSONObject(result.text).getString("output")
+            assertTrue(output,output.contains("DIR="+DesktopRuntime.company.shellPath(info.directory)));assertTrue(output,output.contains("NAME=sample"))
+            assertTrue(output,output.contains("TICKET=ticket"));assertTrue(output,output.contains("BLOCKED=curl wget"))
+        }
+    }
+    @Test fun blockedCommandsAreRealShimsAndTheNextInvocationReadsTheChangedPolicy() {
+        Fixture().use { h ->
+            h.initial=h.initial.copy(executor=h.initial.executor.copy(blockedCommands=listOf("python3")))
+            val runtime=h.open();val info=h.worker(runtime)
+            val tools=h.host().modelHost(runtime).tools(info,CancelSignal())
+            val command="python3 -c 'open(\"executed\", \"w\").write(\"yes\")'"
+            val blocked=tools.execute(ToolCall("blocked","shell",JSONObject().put("command",command).toString()),"blocked-execution","request")
+            assertFalse(blocked.text,blocked.succeeded)
+            assertTrue(JSONObject(blocked.text).getString("output").contains("blocked in this workspace"))
+            assertFalse(File(info.directory,"executed").exists())
+            runtime.command { runtime.store.saveSettings(runtime.store.settings().let { it.copy(executor=it.executor.copy(blockedCommands=emptyList())) }) }.get(5,TimeUnit.SECONDS)
+            val enabled=tools.execute(ToolCall("enabled","shell",JSONObject().put("command",command).toString()),"enabled-execution","request")
+            assertTrue(enabled.text,enabled.succeeded)
+            assertEquals("yes",File(info.directory,"executed").readText())
+            snapshotEvidence("blocked-command-change",JSONObject().put("blocked",JSONObject(blocked.text)).put("enabled",JSONObject(enabled.text)))
+        }
+    }
+    @Test fun actualPrepareShellAndPromptUseTheSameDeclaredEnvironment() {
+        Fixture().use { h->
+            val prepare="mkdir -p \"\$DSH_SUPERAGENT_DIR\"; printf '%s|%s|%s' \"\$DSH_SUPERAGENT_NAME\" \"\$DSH_SUPERAGENT_TICKET\" \"\$DSH_SUPERAGENT_BLOCKED_COMMANDS\" > \"\$DSH_SUPERAGENT_DIR/prepared.txt\""
+            h.initial=h.initial.copy(executor=h.initial.executor.copy(prepare=prepare,blockedCommands=listOf("curl","wget")))
+            h.ambientEnvironment=mapOf("ALLOWED_AMBIENT" to "ambient-value","PRIVATE_TOKEN" to "must-not-enter-process-or-prompt")
+            File(h.workspace,"source.txt").writeText("input-original")
+            val runtime=h.open();val info=h.worker(runtime);java.nio.file.Files.delete(File(info.directory).toPath())
+            h.authorizeCommand={ owner,request->
+                val work=File(owner.config.stateDirectory,"work").canonicalFile
+                check(DesktopRuntime.company.localPath(request.directory).canonicalFile.toPath().startsWith(work.toPath()))
+                WorkspaceCommandAccess(listOf(WorkspaceCommandMount(work,true)),emptyList(),checkCurrent={check(h.authorized)})
+            }
+            val registration=runtime.sources.register(SourceKind("fixture",Localized("夹具","Fixture"),Localized("环境","Environment"),parseConfig={it},
+                environment=SourceEnvironment(listOf(VariableSpec("DECLARED_PUBLIC",Localized("来源变量","Source value"))),
+                    {_,_->mapOf("DECLARED_PUBLIC" to "source-value","UNDECLARED_PRIVATE" to "not-declared")})))
+            try {
+                val host=h.host();val bridge=host.modelHost(runtime);val ticket=runtime.store.tickets.get("ticket")!!
+                val environment=host.environment(ticket)
+                host.directories(runtime).prepare(info.directory,prepare,environment,CancelSignal(),10_000).toCompletableFuture().get(20,TimeUnit.SECONDS)
+                assertEquals("sample|ticket|curl wget",File(info.directory,"prepared.txt").readText())
+                val privateFile=File(runtime.config.stateDirectory,"private-env-receipt").apply{writeText("private-original")}
+                val hidden="'"+DesktopRuntime.company.shellPath(privateFile.path).replace("'","'\"'\"'")+"'"
+                val command="set -eu; cat prepared.txt; test \"\$PWD\" = \"\$DSH_SUPERAGENT_DIR\"; "+
+                    "test ! -e $hidden; if printf damaged > $hidden; then exit 91; fi; "+
+                    "test ! -e /input/source.txt; if printf damaged > /input/source.txt; then exit 92; fi; "+
+                    "test \"\$(cat /workspace/source.txt)\" = input-original; "+
+                    "printf '\\nDIR=%s\\nNAME=%s\\nTICKET=%s\\nBLOCKED=%s\\nPUBLIC=%s\\nAMBIENT=%s\\nTOKEN=%s\\n' \"\$DSH_SUPERAGENT_DIR\" \"\$DSH_SUPERAGENT_NAME\" \"\$DSH_SUPERAGENT_TICKET\" \"\$DSH_SUPERAGENT_BLOCKED_COMMANDS\" \"\$DECLARED_PUBLIC\" \"\$ALLOWED_AMBIENT\" \"\${PRIVATE_TOKEN-}\""
+                val result=bridge.tools(info,CancelSignal()).execute(ToolCall("after-prepare","shell",JSONObject().put("command",command).toString()),"after-prepare-execution","request")
+                assertTrue(result.text,result.succeeded)
+                val output=JSONObject(result.text).getString("output")
+                assertFalse(JSONObject(result.text).has("variables"))
+                assertTrue(output,output.contains("sample|ticket|curl wget"));assertTrue(output,output.contains("PUBLIC=source-value"))
+                assertTrue(output,output.contains("DIR="+environment.getValue("DSH_SUPERAGENT_DIR")));assertTrue(output,output.contains("NAME=sample"))
+                assertTrue(output,output.contains("TICKET=ticket"));assertTrue(output,output.contains("BLOCKED=curl wget"))
+                assertTrue(output,output.contains("AMBIENT=ambient-value"));assertTrue(output,output.contains("TOKEN=\n"))
+                assertEquals("private-original",privateFile.readText());assertEquals("input-original",File(h.workspace,"source.txt").readText())
+                val displayed=host.publicEnvironment(runtime,ticket)
+                assertEquals(setOf("DSH_SUPERAGENT_DIR","DSH_SUPERAGENT_NAME","DSH_SUPERAGENT_TICKET","DSH_SUPERAGENT_BLOCKED_COMMANDS","DECLARED_PUBLIC"),displayed.map{it.key}.toSet())
+                assertTrue(displayed.all{environment[it.key]==it.value})
+                assertFalse(environment.containsKey("PRIVATE_TOKEN"));assertFalse(displayed.any{it.key=="ALLOWED_AMBIENT"})
+                assertFalse(displayed.any{it.key=="UNDECLARED_PRIVATE"})
+                assertEquals(setOf("DSH_SUPERAGENT_BLOCKED_COMMANDS","DECLARED_PUBLIC"),host.publicEnvironment(runtime).map{it.key}.toSet())
+                h.rolePrompt={owner,session->environmentLines(host.publicEnvironment(owner,ticketOfSessionForTest(owner,session)))}
+                runtime.sessions.ensure(info).toCompletableFuture().get(5,TimeUnit.SECONDS)
+                runtime.sessions.prompt(info.id,"environment-instructions","Read the prepared environment",DeliveryMode.Queue).toCompletableFuture().get(5,TimeUnit.SECONDS)
+                runtime.sessions.whenIdle(info.id).toCompletableFuture().get(5,TimeUnit.SECONDS)
+                val actualPrompt=h.requests.last{it.diagnostic?.traceId=="trace-"+info.id}.messages.first{it.role==Role.SYSTEM}.content!!
+                assertEquals(environmentLines(displayed),actualPrompt)
+                assertFalse(actualPrompt.contains("ALLOWED_AMBIENT"));assertFalse(actualPrompt.contains("PRIVATE_TOKEN"));assertFalse(actualPrompt.contains("UNDECLARED_PRIVATE"))
+                assertEquals(2,h.observed.count{it=="workspace.command"})
+                snapshotEvidence("prepare-shell-prompt",JSONObject().put("prepared",File(info.directory,"prepared.txt").readText())
+                    .put("shell",JSONObject(result.text)).put("modelSystemPrompt",actualPrompt)
+                    .put("prompt",JSONArray(displayed.map{JSONObject().put("key",it.key).put("value",it.value).put("owner",it.owner)})))
+            } finally { registration.close() }
+        }
+    }
+    @Test fun nativeWorkRootCannotReadOrWritePrivateToolStateOrFrozenInputs() {
+        Fixture().use { h->
+            File(h.workspace,"source.txt").writeText("input-original")
+            val runtime=h.open();val info=h.worker(runtime);val bridge=h.host().modelHost(runtime);val tools=bridge.tools(info,CancelSignal())
+            val created=tools.execute(ToolCall("private-card","card","{\"card\":\"PrivatePackage\",\"do\":{\"create\":\"<p>Frozen</p>\"}}"),"private-card-execution","request")
+            assertTrue(created.text,created.succeeded)
+            val receipt=runtime.store.get("native-tool-receipt:private-card-execution") as JSONObject
+            val privateDirectory=File(receipt.getString("toolDirectory"))
+            assertFalse(privateDirectory.canonicalFile.toPath().startsWith(File(info.directory).canonicalFile.toPath()))
+            val sentinel=File(privateDirectory,"host-receipt-sentinel").apply{writeText("private-original")}
+            fun frozen()=File(privateDirectory,"deliveries").walkTopDown().filter{it.isFile}.associate {
+                it.relativeTo(privateDirectory).path to java.security.MessageDigest.getInstance("SHA-256").digest(it.readBytes()).toList()
+            }
+            val before=frozen();assertTrue(before.isNotEmpty())
+            java.nio.file.Files.createSymbolicLink(File(info.directory,"private-link").toPath(),sentinel.toPath())
+            runtime.store.set("private-work-test","unchanged")
+            fun quote(text:String)="'"+text.replace("'","'\"'\"'")+"'"
+            val hidden=quote(DesktopRuntime.company.shellPath(sentinel.path))
+            val database=quote(DesktopRuntime.company.shellPath(File(runtime.config.stateDirectory,"orchestrator.sqlite").path))
+            val command="set -eu\ntest ! -e $hidden\nif printf damaged > $hidden; then exit 71; fi\n"+
+                "if printf damaged > private-link; then exit 72; fi\nif printf damaged > /input/source.txt; then exit 73; fi\n"+
+                "if printf damaged > $database; then exit 74; fi\ntest ! -e /input/source.txt\n"+
+                "test \"\$(cat /workspace/source.txt)\" = input-original\nprintf work-ok > produced.txt\nprintf private-isolated"
+            val result=tools.execute(ToolCall("private-attempt","shell",JSONObject().put("command",command).toString()),"private-attempt-execution","request")
+            assertTrue(result.text,result.succeeded);assertTrue(JSONObject(result.text).getString("output").contains("private-isolated"))
+            assertEquals("private-original",sentinel.readText());assertEquals(before,frozen())
+            assertEquals("unchanged",runtime.store.get("private-work-test"));assertEquals("work-ok",File(info.directory,"produced.txt").readText())
+            assertEquals("input-original",File(h.workspace,"source.txt").readText())
+            assertFalse(File(info.directory,"deliveries").exists());assertFalse(File(info.directory,"originals").exists())
+            assertTrue(File(info.directory).listFiles().orEmpty().none{it.name.startsWith(".shell-input-")})
+            snapshotEvidence("private-tool-isolation",JSONObject().put("shell",JSONObject(result.text)).put("privateFile",sentinel.readText())
+                .put("frozenPackagesUnchanged",before==frozen()).put("storeSentinel",runtime.store.get("private-work-test")))
+        }
+    }
+    @Test fun configuredExecutionRootUsesTheRealWindowsOrLinuxPath() {
+        Fixture().use { h->
+            val external=File(h.workspace,"external root 空间").apply{mkdirs()}
+            h.initial=h.initial.copy(executor=h.initial.executor.copy(directory=DesktopRuntime.company.shellPath(external.path)))
+            val runtime=h.open();h.worker(runtime)
+            val logical=File(h.initial.executor.directory,"external-sample").path
+            val actual=File(external,"external-sample").apply{mkdirs()}
+            File(actual,"external-prepared.txt").writeText("external-prepared-sentinel")
+            runtime.command {
+                val ticket=runtime.store.tickets.get("ticket")!!
+                ticket.execution=Execution("external-sample",logical,"");runtime.store.tickets.save(ticket)
+            }.get(5,TimeUnit.SECONDS)
+            val info=SessionInfo("worker-ticket",logical,"External",SessionRole.worker)
+            val host=h.host();val bridge=host.modelHost(runtime)
+            assertTrue(host.directories(runtime).exists(logical).toCompletableFuture().get(5,TimeUnit.SECONDS))
+            val command="set -eu; cat external-prepared.txt; test \"\$PWD\" = \"\$DSH_SUPERAGENT_DIR\"; printf '\\nDIR=%s\\n' \"\$DSH_SUPERAGENT_DIR\""
+            val result=bridge.tools(info,CancelSignal()).execute(ToolCall("external-root","shell",JSONObject().put("command",command).toString()),"external-root-execution","request")
+            assertTrue(result.text,result.succeeded)
+            assertEquals(DesktopRuntime.company.shellPath(actual.path),JSONObject(result.text).getString("cwd"))
+            assertTrue(JSONObject(result.text).getString("output").contains("external-prepared-sentinel"))
+            snapshotEvidence("external-execution-root",JSONObject().put("logical",logical).put("actual",actual.path).put("shell",JSONObject(result.text)))
+        }
+    }
+    @Test fun frozenChatMaterialRemainsUsableAfterItsOriginalMessageIsCleared() {
+        Fixture().use { h->
+            val bytes="Previously frozen attachment".toByteArray()
+            val attachment=h.source.transaction {
+                val hash=putBlob(bytes.inputStream())
+                val value=AttachmentRef(AttachmentId("frozen-attachment"),"frozen.txt","text/plain",hash)
+                put(PersonalMessage(MessageId(h.reference.messageId),"user","Research original",123456,listOf(value)));value
+            }
+            val runtime=h.open();val received=h.manager.submit(h.workspaceRef,h.reference).get(5,TimeUnit.SECONDS)
+            val info=h.worker(runtime)
+            runtime.command { runtime.store.tickets.save(runtime.store.tickets.get("ticket")!!.copy(origin=Origin(received.triggerId,listOf(received.triggerId)))) }.get(5,TimeUnit.SECONDS)
+            val bridge=h.host().modelHost(runtime)
+            bridge.tools(info,CancelSignal()).declarations()
+            assertNotNull(runtime.store.get("native-material:"+received.triggerId))
+            trace("frozen-captured",listOf("FM01" to "Ready"),JSONObject().put("snapshotSaved",true))
+            h.source.transaction{deleteMessage(MessageId(h.reference.messageId))}
+            assertNull(h.source.transaction{message(MessageId(h.reference.messageId))})
+            val relative=TaskOriginals.attachmentPath(h.reference.messageId,com.mindtravel.reduction.runtime.api.workflow.OriginAttachment(
+                attachment.id.value,attachment.filename,attachment.mediaType,attachment.content.value))
+            val result=bridge.tools(info,CancelSignal()).execute(ToolCall("read-frozen","shell",JSONObject().put("command","cat /input/$relative").toString()),"read-frozen-execution","request")
+            assertTrue("FM02: deleted chat must not invalidate an independently verified frozen object: "+result.text,result.succeeded)
+            assertTrue(JSONObject(result.text).getString("output").contains(bytes.toString(Charsets.UTF_8)))
+            trace("frozen-cleared",listOf("FM02" to "Ready"),JSONObject().put("sourceMissing",true).put("output",JSONObject(result.text).getString("output")))
+        }
+    }
+    @Test fun missingUnfrozenHistoricalMaterialDoesNotDisableMainButRefusesItsWorker() {
+        Fixture().use { h->
+            val runtime=h.open();val received=h.manager.submit(h.workspaceRef,h.reference).get(5,TimeUnit.SECONDS)
+            val worker=h.worker(runtime)
+            runtime.command { runtime.store.tickets.save(runtime.store.tickets.get("ticket")!!.copy(origin=Origin(received.triggerId,listOf(received.triggerId)))) }.get(5,TimeUnit.SECONDS)
+            assertNull(runtime.store.get("native-material:"+received.triggerId))
+            h.source.transaction{deleteMessage(MessageId(h.reference.messageId))}
+            val bridge=h.host().modelHost(runtime)
+            assertTrue("FM03: unrelated missing history must not disable main tools",bridge.tools(h.main(runtime),CancelSignal()).declarations().any{it.name=="read"})
+            trace("unfrozen-main",listOf("FM03" to "Omitted"),JSONObject().put("sourceMissing",true).put("snapshotMissing",true).put("mainReadAvailable",true))
+            assertThrows("FM04: required unfrozen material must not be invented",IllegalStateException::class.java){bridge.tools(worker,CancelSignal()).declarations()}
+            trace("unfrozen-worker",listOf("FM04" to "Refused"),JSONObject().put("sourceMissing",true).put("snapshotMissing",true).put("workerRefused",true))
+        }
+    }
+    private fun frozenFixture(h:Fixture):Triple<WorkspaceRuntime,SessionInfo,NativeSessionsHost> {
+        h.source.transaction {
+            val hash=putBlob("Frozen cached bytes".byteInputStream())
+            put(PersonalMessage(MessageId(h.reference.messageId),"user","Research original",123456,
+                listOf(AttachmentRef(AttachmentId("cache-object"),"cached.txt","text/plain",hash))))
+        }
+        val runtime=h.open();val received=h.manager.submit(h.workspaceRef,h.reference).get(5,TimeUnit.SECONDS)
+        val info=h.worker(runtime)
+        runtime.command{runtime.store.tickets.save(runtime.store.tickets.get("ticket")!!.copy(origin=Origin(received.triggerId,listOf(received.triggerId))))}.get(5,TimeUnit.SECONDS)
+        val bridge=h.host().modelHost(runtime);bridge.tools(info,CancelSignal()).declarations()
+        return Triple(runtime,info,bridge)
+    }
+    @Test fun frozenCacheChecksEverySourceIdentityAndTheActualObjectAfterChatClear() {
+        Fixture().use { h->
+            val (runtime,info,bridge)=frozenFixture(h)
+            val cacheKey="native-material:"+AssistantIngress.triggerId(h.reference)
+            val original=(runtime.store.get(cacheKey) as JSONObject).toString()
+            val objectHash=JSONObject(original).getJSONArray("chatAttachments").getJSONObject(0).getString("sha256")
+            val objectFile=File(runtime.config.stateDirectory,"originals/$objectHash")
+            val bytes=objectFile.readBytes()
+            h.source.transaction{deleteMessage(MessageId(h.reference.messageId))}
+            assertTrue(bridge.tools(info,CancelSignal()).declarations().isNotEmpty())
+            val mutations:List<Pair<String,(JSONObject)->Unit>> = listOf(
+                "library" to {it.put("libraryId","another-library")},
+                "workspace" to {it.put("workspaceId","another-workspace")},
+                "binding" to {it.put("workspaceBinding","another-binding")},
+                "trigger" to {it.put("triggerId","another-trigger")},
+                "message" to {it.put("messageId","another-message")},
+                "time" to {it.put("at",123457L)},
+                "digest" to {it.put("textDigest","wrong-digest")},
+                "attachment-id" to {it.getJSONArray("chatAttachments").getJSONObject(0).put("id","other")},
+                "attachment-name" to {it.getJSONArray("chatAttachments").getJSONObject(0).put("name","other.txt")},
+                "attachment-type" to {it.getJSONArray("chatAttachments").getJSONObject(0).put("mediaType","application/pdf")},
+                "attachment-sha" to {it.getJSONArray("chatAttachments").getJSONObject(0).put("sha256","0".repeat(64))},
+                "attachment-message" to {it.getJSONArray("chatAttachments").getJSONObject(0).put("messageId","other")},
+                "attachment-time" to {it.getJSONArray("chatAttachments").getJSONObject(0).put("messageAt",123457L)},
+                "attachment-path" to {it.getJSONArray("chatAttachments").getJSONObject(0).put("path","../outside")},
+                "attachment-size" to {it.getJSONArray("chatAttachments").getJSONObject(0).put("originalSize",bytes.size+1)},
+                "attachment-count" to {it.put("chatAttachments",JSONArray())})
+            for((label,mutate) in mutations) {
+                runtime.store.set(cacheKey,JSONObject(original).also(mutate))
+                assertThrows(label,RuntimeException::class.java){bridge.tools(info,CancelSignal()).declarations()}
+                trace("frozen-tampered-$label",listOf("FM05" to "Refused"),JSONObject().put("case",label).put("sourceMissing",true).put("refused",true))
+            }
+            runtime.store.set(cacheKey,JSONObject(original))
+            objectFile.writeBytes(ByteArray(bytes.size){0})
+            assertThrows(IllegalArgumentException::class.java){bridge.tools(info,CancelSignal()).declarations()}
+            trace("frozen-tampered-object-hash",listOf("FM05" to "Refused"),JSONObject().put("case","object-hash").put("refused",true))
+            objectFile.writeBytes(bytes);java.nio.file.Files.delete(objectFile.toPath())
+            assertThrows(IllegalArgumentException::class.java){bridge.tools(info,CancelSignal()).declarations()}
+            trace("frozen-tampered-object-missing",listOf("FM05" to "Refused"),JSONObject().put("case","object-missing").put("refused",true))
+            objectFile.writeBytes(bytes);h.authorized=false
+            assertThrows(IllegalStateException::class.java){bridge.tools(info,CancelSignal()).declarations()}
+        }
+    }
+    @Test fun aPresentOrRecreatedMessageStillUsesTheTrustedLiveValidationPath() {
+        Fixture().use { h->
+            val (_,info,bridge)=frozenFixture(h)
+            val original=h.source.transaction{message(MessageId(h.reference.messageId))!!}
+            h.forged=true
+            assertThrows(IllegalArgumentException::class.java){bridge.tools(info,CancelSignal()).declarations()}
+            h.forged=false
+            val tools=bridge.tools(info,CancelSignal());tools.declarations()
+            h.source.transaction{put(original.copy(content="Edited while still present"))}
+            assertThrows(IllegalArgumentException::class.java){tools.declarations()}
+            h.source.transaction{put(original);deleteMessage(original.id)}
+            assertTrue(tools.declarations().isNotEmpty())
+            h.source.transaction{putBlob("Frozen cached bytes".byteInputStream());put(original.copy(content="Recreated with different content"))}
+            assertThrows(IllegalArgumentException::class.java){tools.declarations()}
+            trace("frozen-present-mismatch",listOf("FM05" to "Refused"),JSONObject().put("liveAuthorizationChecked",true).put("changedSourceRefused",true).put("recreatedSourceRefused",true))
+        }
+    }
+    private fun ticketOfSessionForTest(runtime:WorkspaceRuntime,info:SessionInfo)=
+        com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.ticketOfSession(info.id)?.let(runtime.store.tickets::get)
+    private fun snapshotEvidence(name:String,evidence:JSONObject) {
+        System.getProperty("superagentDesktopHostEvidence")?.let { path->
+            File(path).mkdirs()
+            File(path,"snapshot-$name.json").writeText(evidence.toString(2))
+        }
+    }
+    private fun trace(name:String,edges:List<Pair<String,String>>,evidence:JSONObject) {
+        System.getProperty("superagentDesktopHostEvidence")?.let { path->
+            val output=File(path).apply{mkdirs()}
+            File(output,"$name.json").writeText(JSONObject().put("trace",JSONArray(edges.map{JSONObject().put("event",it.first).put("state",it.second)})).put("evidence",evidence).toString(2))
+        }
+    }
+}

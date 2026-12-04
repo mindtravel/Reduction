@@ -1,3 +1,5 @@
+import com.mindtravel.reduction.buildlogic.HostTools
+
 plugins {
     kotlin("jvm")
     `java-library`
@@ -27,7 +29,7 @@ tasks.test {
 val verifyChartValues by tasks.registering(Exec::class) {
     group = "verification"
     val testScript = file("test/js/chart-values.test.mjs")
-    inputs.files(testScript, file("test/resources/com/mindtravel/reduction/card/chart-values.json"),
+    inputs.files(testScript, file("test/resources/com/mindtravel/reduction/plugin/standard/cards/format/chart-values.json"),
         webAssets.map { it.file("plugins/card/chart-table.js") })
     commandLine("node", "--test", testScript)
 }
@@ -51,23 +53,12 @@ val verifyPrivacyStates by tasks.registering(Exec::class) {
 }
 tasks.check { dependsOn(verifyPrivacyStates) }
 
-val verifyComponentCapabilities by tasks.registering(Exec::class) {
-    group = "verification"
-    inputs.files("resources/com/mindtravel/reduction/card/component-capabilities.json",
-        webAssets.map { it.file("plugins/card/component-capabilities.js") },
-        rootProject.file("dev/build/build-card-capabilities.mjs"))
-    workingDir(rootProject.projectDir)
-    commandLine("node", "dev/build/build-card-capabilities.mjs", "--check")
-}
-tasks.check { dependsOn(verifyComponentCapabilities) }
-
 val dependencyPreparation = rootProject.file("dev/release/dependency_preparation.py")
 val checksDirectory = rootProject.file("dev/checks")
-val windowsBuildHost = System.getProperty("os.name").startsWith("Windows")
-val dependencyPython = providers.environmentVariable("PYTHON").orElse(if (windowsBuildHost) "python" else "python3")
+val dependencyPython = providers.environmentVariable("PYTHON").orElse(HostTools.python())
 val dependencyNodeVersion = providers.exec { commandLine("node", "--version") }.standardOutput.asText.map { it.trim() }
 val dependencyNpmVersion = providers.exec {
-    commandLine(if (windowsBuildHost) "npm.cmd" else "npm", "--version")
+    commandLine(HostTools.npm(), "--version")
 }.standardOutput.asText.map { it.trim() }
 
 val prepareCardBrowserDependencies by tasks.registering(Exec::class) {
@@ -77,7 +68,7 @@ val prepareCardBrowserDependencies by tasks.registering(Exec::class) {
     inputs.files(checksDirectory.resolve("package.json"), checksDirectory.resolve("package-lock.json"), dependencyPreparation)
     inputs.property("nodeVersion", dependencyNodeVersion)
     inputs.property("npmVersion", dependencyNpmVersion)
-    inputs.property("platform", System.getProperty("os.name") + "-" + System.getProperty("os.arch"))
+    inputs.property("platform", HostTools.cacheKey())
     outputs.dir(checksDirectory.resolve("node_modules"))
     outputs.upToDateWhen { false }
     commandLine(dependencyPython.get(), dependencyPreparation.absolutePath, "ensure",
@@ -88,7 +79,7 @@ val attachmentFixtureFile = layout.buildDirectory.file("card-suite/attachments.j
 val attachmentFixtures by tasks.registering(JavaExec::class) {
     description = "Convert the format test corpus to CARD using the production JVM library."
     classpath = sourceSets.test.get().runtimeClasspath
-    mainClass.set("com.mindtravel.reduction.card.CardAttachmentFixtures")
+    mainClass.set("com.mindtravel.reduction.plugin.standard.cards.format.CardAttachmentFixtures")
     args(attachmentFixtureFile.get().asFile.absolutePath)
     outputs.file(attachmentFixtureFile)
     outputs.file(layout.buildDirectory.file("card-suite/export-routes-observed.json"))
@@ -96,15 +87,16 @@ val attachmentFixtures by tasks.registering(JavaExec::class) {
 
 val standaloneCheck by tasks.registering(Exec::class) {
     group = "verification"
-    description = "Check CARD formats, editing and performance without launching either device host."
+    description = "Check CARD formats and editing without launching either device host."
     dependsOn(tasks.check, attachmentFixtures, prepareCardBrowserDependencies)
     // Keep browser timing isolated from concurrently scheduled host and unit-test workers.
-    mustRunAfter(":platform:windows:cardLifecycleCheck", ":platform:windows:check", ":dev:checks:integration:application:test", ":platform:android:testReleaseUnitTest")
+    mustRunAfter(":dev:checks:integration:desktop-windows:cardLifecycleCheck", ":platform:windows:check", ":dev:checks:integration:application:test", ":platform:android:testReleaseUnitTest")
     workingDir(rootProject.projectDir)
     val tests = fileTree("test/js") {
         include("*.test.mjs")
         exclude("chart-values.test.mjs") // Already included in :check.
-        exclude("export-lifecycle.test.mjs") // Runs against the desktop exporter in :platform:windows:cardLifecycleCheck.
+        exclude("export-lifecycle.test.mjs") // Runs against the desktop exporter in :dev:checks:integration:desktop-windows:cardLifecycleCheck.
+        exclude("performance.test.mjs") // Wall-clock budgets run in the explicit performanceCheck task.
     }
     val reports = attachmentFixtureFile.get().asFile.parentFile
     commandLine(listOf("node", "--test", "--test-concurrency=1",
@@ -116,10 +108,25 @@ val standaloneCheck by tasks.registering(Exec::class) {
     environment("CARD_PERF_REPORT", reports.resolve("performance.json").absolutePath)
 }
 
+val performanceCheck by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Measure CARD rendering and editing timings; run explicitly, not in the deterministic release gate."
+    dependsOn(tasks.check, attachmentFixtures, prepareCardBrowserDependencies)
+    mustRunAfter(":dev:checks:integration:desktop-windows:cardLifecycleCheck", ":platform:windows:check", ":dev:checks:integration:application:test", ":platform:android:testReleaseUnitTest")
+    workingDir(rootProject.projectDir)
+    val reports = attachmentFixtureFile.get().asFile.parentFile
+    commandLine("node", "--test", "--test-concurrency=1",
+        "--test-reporter=spec", "--test-reporter-destination=stdout",
+        "--test-reporter=junit", "--test-reporter-destination=" + reports.resolve("performance.xml").absolutePath,
+        file("test/js/performance.test.mjs").absolutePath)
+    environment("CARD_ATTACHMENT_FIXTURES", attachmentFixtureFile.get().asFile.absolutePath)
+    environment("CARD_PERF_REPORT", reports.resolve("performance.json").absolutePath)
+}
+
 tasks.register("modelCheck") {
     group = "verification"
     description = "Verify the test model, all standalone CARD contracts, and the real export lifecycle."
-    dependsOn(standaloneCheck, ":platform:windows:cardLifecycleCheck", ":platform:windows:cardComponentOperationsCheck")
+    dependsOn(standaloneCheck, ":dev:checks:integration:desktop-windows:cardLifecycleCheck", ":dev:checks:integration:desktop-windows:cardComponentOperationsCheck")
 }
 
 val rendererZip by tasks.registering(Zip::class) {
@@ -144,7 +151,8 @@ val rendererZip by tasks.registering(Zip::class) {
 tasks.assemble { dependsOn(rendererZip) }
 
 dependencies {
-    api(fileTree("libs") { include("*.jar") })
+    implementation(project(":runtime:api"))
+    api(fileTree(rootProject.file("dev/build/vendor/markdown")) { include("*.jar") })
     compileOnly("org.json:json:20240303")
     testImplementation("org.json:json:20240303")
     testImplementation("junit:junit:4.13.2")

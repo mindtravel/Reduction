@@ -1,3 +1,4 @@
+import savedApi from '../../support/desktop/saved-api-fixture.cjs';
 // Drives Reduction's computer version end to end in a headless browser, against a stand-in
 // The fixture model runs locally. Build the Linux or WSL host with dev/maintenance/start-wsl.sh first.
 import http from 'node:http';
@@ -11,8 +12,12 @@ const require = createRequire(new URL('../../package.json', import.meta.url));
 const puppeteer = require('puppeteer-core');
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../../..');
+const executable = process.env.REDUCTION_TEST_EXECUTABLE || ['wsl','linux']
+  .map(platform=>path.join(root,'platform',platform,'build/install/reduction/bin/reduction'))
+  .find(candidate=>fs.existsSync(candidate));
+if (!executable) throw Error('Build the Linux or WSL desktop distribution, or pass REDUCTION_TEST_EXECUTABLE');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'reduction-desktop-'));
-const asked = { chat: [], tts: [], asr: 0 };
+const asked = { chat: [], tts: [], asr: 0, credentials:[] };
 
 // The stand-in: answers a chat with a tool call and then words, speech with a tone, recognition with text.
 const model = http.createServer((req, res) => {
@@ -20,6 +25,7 @@ const model = http.createServer((req, res) => {
   req.on('data', (c) => chunks.push(c));
   req.on('end', () => {
     const body = Buffer.concat(chunks);
+    asked.credentials.push(req.headers.authorization === 'Bearer sk-test-key');
     if (req.url === '/chat/completions') {
       const request = JSON.parse(body.toString());
       asked.chat.push(request);
@@ -50,8 +56,8 @@ const model = http.createServer((req, res) => {
   });
 }).listen(8791);
 
-const app = spawn(path.join(root, 'platform/windows/build/install/reduction/bin/reduction'), ['8792'], {
-  env: { ...process.env, HOME: home, JAVA_OPTS: '-Duser.home=' + home, REDUCTION_API_BASE: 'http://127.0.0.1:8791', DEEPSEEK_API_KEY: '' }
+const app = spawn(executable, ['8792'], {
+  env: { ...process.env, HOME: home, JAVA_OPTS: '-Duser.home=' + home, DEEPSEEK_API_KEY: '' }
 });
 let log = '';
 app.stdout.on('data', (d) => { log += d; });
@@ -83,11 +89,15 @@ try {
   check('orders without the page\'s header are refused', foreign === 403, foreign);
 
   // No key yet: the settings sheet is offered; confirm the saved value through the current bridge.
-  check('settings are offered when there is no key', await page.evaluate(() => !document.getElementById('settingsSheet').classList.contains('hidden')));
+  if (await page.$eval('#settingsSheet', e=>e.classList.contains('hidden'))) await page.click('#settingsBtn');
+  await page.waitForSelector('#settingsSheet:not(.hidden)');
+  await page.$eval('#advancedSettings', e=>{e.open=true;});
   await page.type('#apiKeyInput', 'sk-test-key');
-  await page.type('#assistantKey', 'sk-test-key');
+  await page.$eval('#assistantBase',e=>{e.value='http://127.0.0.1:8791';e.dispatchEvent(new Event('input',{bubbles:true}));});
+  await page.type('#assistantKey','sk-test-key');
   await page.click('#saveSettings');
   await wait(300);
+  await savedApi.saveAudio(savedApi.postTo('http://127.0.0.1:8792'),'http://127.0.0.1:8791','sk-test-key');
   const persisted = await page.evaluate(async () => {
     const response = await fetch('/bridge/loadSettings',{method:'POST',headers:{'X-Reduction':'1'},body:'[]'});
     return JSON.parse((await response.json()).result);
@@ -96,6 +106,27 @@ try {
     !fs.existsSync(path.join(home, '.config/reduction/settings.json')));
 
   // A typed question: answered, shown, and spoken through the browser.
+  if (process.argv.includes('--saved-endpoints')) {
+    const origin='http://127.0.0.1:8792';
+    const post=savedApi.postTo(origin);
+    await post('/bridge/previewVoice',[randomUUID(),'ignored-form-draft','tide']);
+    await post('/bridge/submitText',['你好']);
+    const owner=await post('/capture/v2/owners',{protocol:2,ownerId:randomUUID(),kind:'Page'});
+    const captureId=randomUUID(),lease={ownerId:owner.ownerId,epoch:owner.epoch,token:owner.token};
+    let sequence=0;
+    const command=(action,extra={})=>post('/capture/v2/commands',{...lease,commandId:randomUUID(),sequence:++sequence,action,captureId,...extra});
+    await command('Begin',{source:'BrowserStream',purpose:'Chat'});
+    const ticket=(await command('PrepareSend',{resourceStopped:true})).capture.ticket;
+    const wav=Buffer.alloc(3244);
+    wav.write('RIFF');wav.writeUInt32LE(3236,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);
+    wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(16000,24);wav.writeUInt32LE(32000,28);
+    wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(3200,40);
+    const upload=await fetch(origin+'/capture/v2/audio/'+ticket,{method:'PUT',headers:{'Content-Type':'audio/wav','X-Reduction':'1','X-Capture-Owner':lease.ownerId,'X-Capture-Token':lease.token,'X-Capture-Epoch':lease.epoch},body:wav});
+    check('local host accepted generated WAV',upload.ok);await command('CommitSend');
+    for(let i=0;i<100&&!(asked.chat.length&&asked.tts.length&&asked.asr);i++)await wait(100);
+    check('saved model, ASR and TTS endpoints received the expected credentials',asked.chat.length>0 && asked.tts.length>0 &&
+      asked.asr===1 && asked.credentials.every(Boolean));
+  } else {
   await page.click('#micBtn');
   await page.type('#textInput', '你好');
   await page.keyboard.press('Enter');
@@ -168,6 +199,7 @@ try {
   await page.reload({ waitUntil: 'networkidle2' });
   await wait(2000);
   check('the conversation is still there after reloading', (await page.evaluate(() => document.querySelectorAll('.msg-row').length)) >= 6);
+  }
 } catch (error) {
   errors.push(String(error));
 }
@@ -175,12 +207,12 @@ await browser.close();
 app.kill();
 
 // ── with the computer's own loudspeakers and microphone ───────────────────
-// Only where the audio tools are installed (platform/windows/install.sh). A short, quiet tone is really played.
+// Only where the audio tools are installed (platform/wsl/install.sh). A short, quiet tone is really played.
 const tools = process.env.REDUCTION_AUDIO_DIR || path.join(os.homedir(), '.local/share/reduction/audio');
-if (fs.existsSync(path.join(tools, 'usr/bin/pacat'))) {
+if (!process.argv.includes('--saved-endpoints') && fs.existsSync(path.join(tools, 'usr/bin/pacat'))) {
   log = '';
-  const own = spawn(path.join(root, 'platform/windows/build/install/reduction/bin/reduction'), ['8793'], {
-    env: { ...process.env, JAVA_OPTS: '-Duser.home=' + home, REDUCTION_AUDIO_DIR: tools, REDUCTION_API_BASE: 'http://127.0.0.1:8791', DEEPSEEK_API_KEY: 'sk-test' }
+  const own = spawn(executable, ['8793'], {
+    env: { ...process.env, JAVA_OPTS: '-Duser.home=' + home, REDUCTION_AUDIO_DIR: tools, DEEPSEEK_API_KEY: '' }
   });
   own.stdout.on('data', (d) => { log += d; });
   await new Promise((resolve) => { const t = setInterval(() => { if (log.includes('已启动')) { clearInterval(t); resolve(); } }, 100); setTimeout(resolve, 20000); });
@@ -190,6 +222,7 @@ if (fs.existsSync(path.join(tools, 'usr/bin/pacat'))) {
   (async () => { const reader = stream.body.getReader(); const text = new TextDecoder(); for (;;) { const { done, value } = await reader.read(); if (done) break; for (const line of text.decode(value).split('\n')) if (line.startsWith('data: ')) seen.push({ at: Date.now(), ...JSON.parse(line.slice(6)) }); } })().catch(() => {});
   const order = (method, args) => fetch('http://127.0.0.1:8793/bridge/' + method, { method: 'POST', headers: { 'X-Reduction': '1' }, body: JSON.stringify(args) }).then((r) => r.json());
   check('the page is told not to use its own', (await order('nativeAudio', [])).result === true);
+  await savedApi.saveAudio(savedApi.postTo('http://127.0.0.1:8793'),'http://127.0.0.1:8791','sk-test-key');
   const ttsBefore = asked.tts.length;
   await order('speak', ['s1', '第一句话。第二句话。']);
   await wait(2500);

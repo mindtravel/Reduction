@@ -1,6 +1,9 @@
-package com.mindtravel.reduction.feature.chat.data
+package com.mindtravel.reduction.checks.application.feature.chat.data
 
-import com.mindtravel.reduction.testLibrary
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.path
+
+import com.mindtravel.reduction.checks.application.testLibrary
 
 import com.sun.net.httpserver.HttpServer
 import org.json.JSONObject

@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.feature.update.ui
+package com.mindtravel.reduction.platform.android.update.ui
 
-import com.mindtravel.reduction.hardware.update.UpdateInstaller
+import com.mindtravel.reduction.platform.android.update.UpdateInstaller
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption

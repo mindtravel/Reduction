@@ -1,13 +1,19 @@
 import { drawChart } from './chart-table.js';
 import { layoutTextTables } from './text-tables.js';
 import { prepareStaticMedia, isEmbeddedPoster } from './static-media.js';
-import {attachmentId as resourceId} from './resource-address.js';
+import {attachmentId as resourceId, attachmentIdExpression} from './resource-address.js';
 
 const SOURCE = 'pre[data-card-source]';
 
 export function attachmentId(address) {
   // Component ownership still accepts authored media: IDs only, never a host URL.
-  return /^media:(m[0-9a-f]{12}\.[a-z0-9]{2,5}|[0-9a-f]{32})$/.test(address) ? resourceId(address) : undefined;
+  const reference = /^media:(.*)$/.exec(address);
+  return reference && attachmentIdExpression.test(reference[1]) ? resourceId(address) : undefined;
+}
+
+/** Attachment assets encode the existing PersonalStore ID after the opaque `a_` prefix. */
+export function assetStoreId(assetId) {
+  return /^a_[A-Za-z0-9._-]{1,200}$/.test(assetId ?? '') ? assetId.slice(2) : undefined;
 }
 
 const resourceElements = 'img,audio,video,source,a';
@@ -15,11 +21,13 @@ const inertElements = 'template,script,style,title,textarea,noscript,iframe,noem
 
 function resourceAddress(node) {
   if (node.closest(inertElements)) return null;
-  return node.getAttribute('data-attachment') || node.getAttribute(node.localName === 'a' ? 'href' : 'src');
+  return node.getAttribute('data-asset') || node.getAttribute('data-attachment') ||
+    node.getAttribute(node.localName === 'a' ? 'href' : 'src');
 }
 
 function normalizeResource(node) {
   if (!node.matches?.(resourceElements)) return;
+  if (node.hasAttribute('data-asset')) return;
   const attr = node.localName === 'a' ? 'href' : 'src';
   const raw = node.getAttribute(attr);
   const reference = resourceAddress(node);
@@ -34,10 +42,16 @@ export function normalizeAttachmentReferences(root) {
 }
 
 export function attachmentReferences(source) {
-  if (!source?.includes('media:') && !source?.includes('&')) return [];
+  if (!source?.includes('media:') && !source?.includes('data-asset') && !source?.includes('&')) return [];
   const doc = new DOMParser().parseFromString(source, 'text/html');
   const ids = new Set();
   for (const node of doc.querySelectorAll(resourceElements)) {
+    const asset = node.getAttribute('data-asset');
+    if (asset) {
+      const storeId = assetStoreId(asset);
+      if (storeId) ids.add(storeId);
+      continue;
+    }
     const id = attachmentId(resourceAddress(node));
     if (id) ids.add(id);
   }
@@ -51,7 +65,8 @@ function keepEmbeddedPoster(node, attr) {
 export function sanitizeCard(html, wholeDocument, purifier) {
   // DOMPurify normally drops data URLs on poster. Only allow the same embedded raster form used by static output.
   const keepPoster = /poster\s*=/i.test(html) && purifier.addHook && purifier.removeHook;
-  const media = (html.includes('media:') || html.includes('&')) && purifier.addHook && purifier.removeHook;
+  const media = (html.includes('media:') || html.includes('data-asset') || html.includes('&')) &&
+    purifier.addHook && purifier.removeHook;
   if (media) purifier.addHook('beforeSanitizeAttributes', normalizeResource);
   if (keepPoster) purifier.addHook('uponSanitizeAttribute', keepEmbeddedPoster);
   let fragment;
@@ -110,10 +125,43 @@ export function renderCardContents(root, options = {}) {
     if (!link.textContent.trim()) link.textContent = link.dataset.path;
   }
   for (const node of root.querySelectorAll('img[data-attachment],audio[data-attachment],video[data-attachment],source[data-attachment],a[data-attachment]')) {
+    if (node.hasAttribute('data-asset')) continue;
     const id = attachmentId(node.dataset.attachment);
     if (!id) continue;
     const url = options.resolveAttachment?.(id);
     if (!url) continue;
+    if (node.localName === 'a') {
+      node.href = url;
+      if (!node.closest('[data-pdf-group]') && !node.download) {
+        const source = node.closest('figcaption')?.parentElement.querySelector(':scope > pre[data-card-source]');
+        node.download = source?.dataset.cardSource.split(/[\\/]/).pop() || node.textContent.trim();
+      }
+    } else node.src = url;
+  }
+  for (const node of root.querySelectorAll('img[data-asset],audio[data-asset],video[data-asset],source[data-asset],a[data-asset]')) {
+    const id = node.dataset.asset;
+    const asset = options.assets?.[id];
+    let url;
+    if (asset) {
+      if (asset.state === 'missing') {
+        node.dataset.assetState = 'missing';
+        node.title = '资产缺失';
+        continue;
+      }
+      url = asset.kind === 'workspace-ref'
+        ? (asset.link ?? options.resolveWorkspace?.(asset))
+        : options.resolveAttachment?.(asset.storeId);
+    } else {
+      const storeId = assetStoreId(id);
+      if (storeId) url = options.resolveAttachment?.(storeId);
+    }
+    if (!url) {
+      // No workspace implementation means availability is unknown, never a fabricated path.
+      node.dataset.assetState = 'unknown';
+      node.title = '在当前电脑的工作区';
+      continue;
+    }
+    node.removeAttribute('data-asset-state');
     if (node.localName === 'a') {
       node.href = url;
       if (!node.closest('[data-pdf-group]') && !node.download) {

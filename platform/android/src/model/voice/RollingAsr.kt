@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.model.voice
+package com.mindtravel.reduction.platform.android.model.voice
 
-import com.mindtravel.reduction.core.Logs
-import com.mindtravel.reduction.core.audio.AudioGateway
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.audio.AudioGateway
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.feature.voice.wake
+package com.mindtravel.reduction.platform.android.voice.wake
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -10,23 +10,23 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import com.mindtravel.reduction.app.AppCore
-import com.mindtravel.reduction.hardware.audio.WakeMicrophone
+import com.mindtravel.reduction.platform.android.app.AppCore
+import com.mindtravel.reduction.platform.android.audio.WakeMicrophone
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import android.os.Handler
 import android.os.Looper
-import com.mindtravel.reduction.hardware.audio.AudioSessionPolicy
-import com.mindtravel.reduction.hardware.audio.HeadsetMicController
-import com.mindtravel.reduction.hardware.audio.WarmHeadsetInput
+import com.mindtravel.reduction.platform.android.audio.AudioSessionPolicy
+import com.mindtravel.reduction.platform.android.audio.HeadsetMicController
+import com.mindtravel.reduction.platform.android.audio.WarmHeadsetInput
 import java.util.concurrent.Executors
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import com.mindtravel.reduction.core.Logs
-import com.mindtravel.reduction.model.wake.KeywordSpotterModel
-import com.mindtravel.reduction.ui.activity.EXTRA_OPEN_FULL_APP
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.platform.android.model.wake.KeywordSpotterModel
+import com.mindtravel.reduction.platform.android.ui.activity.EXTRA_OPEN_FULL_APP
 
 class WakeWordService : Service() {
 
@@ -105,11 +105,11 @@ class WakeWordService : Service() {
     private var detector: WakeWordDetector? = null
 
     private val main = Handler(Looper.getMainLooper())
-    private val routeStaff = Executors.newSingleThreadExecutor()
+    private val routeWorker = Executors.newSingleThreadExecutor()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val route by lazy { WakeMicrophone(AppCore.get(this).headsetMic, scope, ::switchCapture) }
     private var unwatch: (() -> Unit)? = null
-    private val settings by lazy { com.mindtravel.reduction.app.AppCore.get(this).settingsRepository }
+    private val settings by lazy { com.mindtravel.reduction.platform.android.app.AppCore.get(this).settingsRepository }
     private var paused = false
     private var started = false
     @Volatile private var destroyed = false
@@ -123,7 +123,7 @@ class WakeWordService : Service() {
         changingRoute = true
         val generation = ++routeGeneration
         detector?.stop()
-        routeStaff.execute {
+        routeWorker.execute {
             WarmHeadsetInput.close()
             if (!destroyed && input == WakeMicrophone.Input.HEADSET) WarmHeadsetInput.open(applicationContext, AppCore.get(this).audioSessions)
             main.post {
@@ -298,8 +298,8 @@ class WakeWordService : Service() {
         scope.cancel()
         route.close()
         detector?.release()
-        routeStaff.execute { WarmHeadsetInput.close() }
-        routeStaff.shutdown()
+        routeWorker.execute { WarmHeadsetInput.close() }
+        routeWorker.shutdown()
         detector = null
         isRunning = false
         deaf = false

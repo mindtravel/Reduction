@@ -1,11 +1,14 @@
-package com.mindtravel.reduction.feature.mika
+package com.mindtravel.reduction.platform.android.mika
 
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.core.tool.ToolProblem
-import com.mindtravel.reduction.model.chat.JsonType
-import com.mindtravel.reduction.model.chat.ToolParam
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.api.net.LoopbackHosts
+
+import com.mindtravel.reduction.BuildConfig
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.runtime.api.model.JsonType
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -20,7 +23,7 @@ import java.util.concurrent.TimeUnit
 
 /** Access Mika's task API on this Android device. The credentials never leave loopback. */
 internal object MikaPhonePlugin {
-    const val DEFAULT_PORT = 8765
+    const val DEFAULT_PORT = BuildConfig.MIKA_PHONE_PORT
     private const val CHECK_TIMEOUT_SECONDS = 5
     private const val MAX_RESPONSE_BYTES = 512L * 1024
     private val uuid = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -41,6 +44,12 @@ internal object MikaPhonePlugin {
         require(port in 1024..65535) { "Mika 端口应为 1024 至 65535 的整数" }
         return port
     }
+
+    fun endpoint(port: Int): String = "http://" + BuildConfig.PHONE_BACKEND_HOST + ":" + validatePort(port)
+
+    fun isLocalHost(host: String?): Boolean =
+        host.equals(LoopbackHosts.name, ignoreCase = true) ||
+            host?.removeSurrounding("[", "]") == BuildConfig.PHONE_BACKEND_HOST.removeSurrounding("[", "]")
 
     fun validateToken(token: String): String = token.trim().also {
         require(bearer.matches(it)) { "请输入从 Mika 复制的访问令牌" }
@@ -114,7 +123,7 @@ internal object MikaPhonePlugin {
     }
 
     private class Connection(port: Int, token: String, private val checkEnabled: () -> Unit = {}) {
-        private val base = "http://127.0.0.1:${validatePort(port)}/api/v1"
+        private val base = endpoint(port) + "/api/v1"
         private val secret = validateToken(token)
 
         fun check(): JSONObject {

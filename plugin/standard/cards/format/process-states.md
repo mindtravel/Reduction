@@ -31,7 +31,7 @@ flowchart TD
 
 **什么时候停下来？** 文件超限、读取失败、插入位置失效或暂存失败，本次插入就停止。原件已经暂存，但转换或插入出错时，应用会请求释放它。PDF 的缩略图是在插入后生成的，即使缩略图失败，原件仍在。
 
-**只想把文件随卡带上？** 在文件工具里选挂载。权限和文件检查通过后，原件会进入附件清单，正文保持原样。[格式规则](routes.md) · [附件转换](../ui/attachment-insertion.js) · [编辑器插入](../ui/cards.js) · [文件挂载](../../../harness/agent-company/jvm/src/cards/CardFiles.kt)
+**只想把文件随卡带上？** 在文件工具里选挂载。权限和文件检查通过后，原件会进入附件清单，正文保持原样。[格式规则](routes.md) · [附件转换](../ui/attachment-insertion.js) · [编辑器插入](../ui/cards.js) · [文件挂载](../tools/src/workspace/CardFiles.kt)
 
 ## 02 · 暂存原件何时归卡或释放
 
@@ -154,7 +154,7 @@ flowchart TD
 
 **等待时还能继续写。** 应用在本机记下所属卡库、操作 ID 和完整请求，再发给宿主。保存、移动、删除和恢复都用这个提交入口。本机记录写入失败时，这次请求停在发送前。重试沿用原 ID 和请求内容。宿主已处理过就返回原回执，同一编号换参数会被拒绝。等待期间新写的文字留在草稿里，原回执应用后再单独保存。
 
-**结果只确认到哪一步，就显示到哪一步。** 正文已存但改名被拒时，卡片留在原路径，名称仍待处理。新建成功却暂时找不到原卡时，编辑器保留草稿和原请求。切换了卡库，可以回到原库重试，也可以选“保留草稿，停止重试”。通常要等编辑器应用了回执，才清除原请求。[请求冻结](../ui/card-write.js) · [应用回执](../ui/cards.js) · [持久化回执](../../../../data/storage/src/library/PersonalTransaction.kt)
+**结果只确认到哪一步，就显示到哪一步。** 正文已存但改名被拒时，卡片留在原路径，名称仍待处理。新建成功却暂时找不到原卡时，编辑器保留草稿和原请求。切换了卡库，可以回到原库重试，也可以选“保留草稿，停止重试”。通常要等编辑器应用了回执，才清除原请求。[请求冻结](../ui/card-write.js) · [应用回执](../ui/cards.js) · [持久化回执](../../../../data/src/storage/library/PersonalTransaction.kt)
 
 ## 07 · 本机草稿遇到较新的卡片版本
 
@@ -250,7 +250,7 @@ flowchart TD
 
 **删除与恢复各查什么？** 删除时核对卡片版本和原件完整性。任一项未通过，这次删除不会更改卡库。恢复时核对本次删除凭据、目标路径和原件。目标被占时，恢复请求可以指定另一个可用位置。原件不完整则保留回收站条目。
 
-**等不到回执怎么办？** 可以从回收站重试原来的删除或恢复，宿主先查这次操作的回执。卡片恢复后再次删除，会得到新的删除凭据。此时重放第一次恢复只会拿到第一次的结果。另起一次恢复也必须使用当前有效的删除凭据。[删除与恢复事务](../../../../data/storage/src/library/PersonalTransaction.kt) · [旧凭据、目标占用与损坏原件用例](../../../../data/test/personal/CardLifecycleTest.kt)
+**等不到回执怎么办？** 可以从回收站重试原来的删除或恢复，宿主先查这次操作的回执。卡片恢复后再次删除，会得到新的删除凭据。此时重放第一次恢复只会拿到第一次的结果。另起一次恢复也必须使用当前有效的删除凭据。[删除与恢复事务](../../../../data/src/storage/library/PersonalTransaction.kt) · [旧凭据、目标占用与损坏原件用例](../../../../data/test/personal/CardLifecycleTest.kt)
 
 ## 10 · 整理建议与逐卡确认
 
@@ -276,7 +276,7 @@ flowchart TD
 
 **确认时查什么？** 系统核对当前批次、权限、卡片保护、未保存的草稿和正文。库中正文仍与提案原文一致才写入修改。已经是建议结果时，登记确认即可。正文另有变化时，保留作者当前版本。要求重新拟定后，旧批次的建议失效。
 
-**同批有好几张卡呢？** 一次只确认一张，其余卡片仍可单独审阅。重复确认同一项会读取已有回执，重启后也能核对原确认结果。[桌面审批](../../../harness/agent-company/jvm/src/chief/ChiefOffice.kt) · [审批与重放用例](../../../../dev/checks/platform/windows/card-organization-approval.cjs)
+**同批有好几张卡呢？** 一次只确认一张，其余卡片仍可单独审阅。重复确认同一项会读取已有回执，重启后也能核对原确认结果。[桌面审批](../../tasks/ui/workspace/workspace-organization-review.js) · [审批与重放用例](../../../../dev/checks/platform/windows/card-organization-approval.cjs)
 
 ## 11 · 从作者视图取得公开快照
 
@@ -301,11 +301,11 @@ flowchart TD
 
 **草稿算哪一份？** 在界面点导出，先尝试保存。草稿还需要处理时，停在编辑器。桌面工具可以读取当前草稿，并记下它用到的暂存原件，留到交付前再核对。
 
-**哪些原件会随卡交付？** 正文无需删减时，快照保留允许随卡交付的原件。隐私规则删减了正文时，只保留公开部分仍引用的原件。例如，只公开 PDF 里的一段摘录时，还要检查原 PDF 本身能否随摘录交付。[公开快照](../../../../runtime/privacy/src/CardExportSource.kt) · [隐私投影](../../../../runtime/privacy/src/PublicCardPrivacy.kt)
+**哪些原件会随卡交付？** 正文无需删减时，快照保留允许随卡交付的原件。隐私规则删减了正文时，只保留公开部分仍引用的原件。例如，只公开 PDF 里的一段摘录时，还要检查原 PDF 本身能否随摘录交付。[公开快照](../../../../plugin/standard/cards/privacy/src/CardExportSource.kt) · [隐私投影](../../../../plugin/standard/cards/privacy/src/PublicCardPrivacy.kt)
 
 ## 12 · 选定格式后怎样编码
 
-同一张卡可以导出为图片、网页或归档包。你选一次格式，设备按登记表找到对应的处理程序，先把结果写到临时位置。
+同一张卡可以导出为图片、文档或归档包。你选一次格式，设备按登记表找到对应的处理程序，先把结果写到临时位置。
 
 ```mermaid
 flowchart TD
@@ -320,12 +320,11 @@ flowchart TD
 
 | 选择 | 设备 | 临时文件里有什么 |
 | --- | --- | --- |
-| ZIP | Windows、Android | 公开正文、获准交付的原件和附件清单。 |
+| ZIP | Windows、Android | 一张 CARD 一个交付单位：先用统一渲染器生成 PDF，再放入获准交付的原件和附件清单；PDF 的附件链接使用包内相对路径，不含 card.html 或任何卡片源码。 |
 | Markdown | Windows | 没有随附原件时得到 `.md`。有原件时，文稿和原件装在同一个 ZIP 中。 |
-| HTML | Windows | 保留交互媒体，把离线打开所需的资源装入网页。Windows 的分享入口也使用这个格式。 |
-| PNG、JPG、PDF | PNG、PDF 两端都有。JPG 仅 Windows | 共用静态画面，媒体显示图注或可用的海报。Windows 用 Chromium 打印 PDF。Android 把每页画成位图，再拼成长 PNG 或写成多页 PDF。 |
+| PNG、JPG、PDF | PNG、PDF 两端都有。JPG 仅 Windows | 共用静态画面，媒体显示图注或可用的海报。Windows 用 Chromium 打印 PDF。Android 把每页画成位图，再拼成长 PNG 或写成多页 PDF。Windows 的分享入口使用 PDF。 |
 
-桌面启动视觉编码时，Windows 安装包和 WSL 加载同一具名 Puppeteer 单文件，并从宿主取得同一版 CARD 渲染资源。编码成功时转入图 13 复核并发布，失败时由同一张图说明如何清理。[图 13 交付与清理](#13--编码完成后怎样正式交付) · [格式与模板登记表](resources/com/mindtravel/reduction/card/export-routes.json) · [完整格式路径图](routes.md)
+桌面启动视觉编码时，Windows 安装包和 WSL 加载同一具名 Puppeteer 单文件，并从宿主取得同一版 CARD 渲染资源。编码成功时转入图 13 复核并发布，失败时由同一张图说明如何清理。[图 13 交付与清理](#13--编码完成后怎样正式交付) · [格式与模板登记表](resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json) · [完整格式路径图](routes.md)
 
 ## 13 · 编码完成后怎样正式交付
 
@@ -353,7 +352,7 @@ flowchart TD
 
 **Android。** 编码完成先核对一次，把文件写入待发布的位置后再核对一次。Android 10 及以上通过 MediaStore 把待发布下载项设为可见。旧系统把临时副本移到下载目录。失败时清理本次暂存文件和待发布项。
 
-用户重新导出时，从图 11 取得新快照。桌面 ZIP 的九个真实场景覆盖了成功交付、撤权、快照过期、编码失败和重试。[Windows 提交](../../../harness/agent-company/jvm/src/cards/CardFiles.kt) · [Android 提交](../../../../platform/android/src/web/CardExport.kt) · [桌面 ZIP 时序](test/js/export-lifecycle.test.mjs)
+用户重新导出时，从图 11 取得新快照。桌面 ZIP 的九个真实场景覆盖了成功交付、撤权、快照过期、编码失败和重试。[Windows 提交](../tools/src/workspace/CardFiles.kt) · [Android 提交](../../../../platform/android/src/web/CardExport.kt) · [桌面 ZIP 时序](test/js/export-lifecycle.test.mjs)
 
 ## 14 · 文章预览与长图
 

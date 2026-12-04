@@ -12,13 +12,13 @@
 
 ## 模块边界
 
-隐私是 CARD 的子组件。JVM 核心位于 `com.mindtravel.reduction.card.privacy`，浏览器及独立文章适配位于 `plugins/card/privacy.js`，Python 导出适配位于 `card_privacy.py`。各运行时遵守本协议，并运行同一份合成案例。宿主负责授权、卡库版本和文件交付，核心只分析、校验和投影传入正文；编辑器通过 CARD 组件操作包裹和解除容器。
+隐私是 CARD 的子组件。JVM 核心位于 `com.mindtravel.reduction.plugin.standard.cards.format.privacy`，浏览器及独立文章适配位于 `plugins/card/privacy.js`，Python 导出适配位于 `card_privacy.py`。各运行时遵守本协议，并运行同一份合成案例。宿主负责授权、卡库版本和文件交付，核心只分析、校验和投影传入正文；编辑器通过 CARD 组件操作包裹和解除容器。
 
 输入格式必须明确。CARD 正文及 HTML 片段按 HTML 处理；独立 Markdown 入口先按既有 Markdown 规则区分代码和 HTML，再生成规范 HTML 进行投影。禁止对原文全局解码 HTML 实体，禁止以全文是否包含属性名判定私密。
 
 ## 识别与编辑
 
-- `<card-private>` 可包含一个或多个合法 CARD 组件，允许多行和嵌套。容器及所有后代继承私密范围；标记完整表格时包在表格外，标记单元格正文时放在 `td/th` 内。不得把自定义容器插入 `table/tbody/tr` 等限定子节点的位置，SVG 等非 HTML 上下文同样不能任意嵌入该容器。
+- `<card-private>` 可包含一个或多个合法 CARD 组件，允许多行和嵌套。容器及所有后代继承私密范围；标记完整表格时包在表格外，标记单元格正文时放在 `td/th` 内。不得把自定义容器插入 `table/tbody/tr`、`dl` 等限定子节点的位置，SVG 等非 HTML 上下文同样不能任意嵌入该容器。
 - 旧版 `span[data-card-privacy]` 继续识别，类型仅限 `note/person/relation/chat/uncertain`。标签和属性名遵守 HTML 大小写规则，合法空白及引号变体等价。类型值仍为这些确定值。未知类型、重复隐私属性、错误宿主或与保留标记冲突的形态必须拒绝。
 - 容器和旧版 `span` 可以带普通 HTML 属性，活动内容仍由既有净化规则限制；`card-private` 同时带 `data-card-privacy` 属于冲突标记，拒绝处理。
 - 只识别实际标签和属性。文字、其他属性值、注释及 raw-text 中的同名字样不构成标注；这些内容仍受原有 HTML 净化规则约束。`pre/code` 内未转义的真实 HTML 元素仍按结构识别。

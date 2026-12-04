@@ -57,7 +57,9 @@ function publicArchive(archive) {
   const [ref] = archive.manifest;
   assert.match(ref.id, /^[0-9a-f]{32}$/);
   assert.ok(archive.body.includes('media:' + ref.id));
-  assert.deepEqual(archive.entries.toSorted(), ['card.html', 'attachments/' + ref.id + '/public.txt', 'manifest.json'].sort());
+  assert.deepEqual(archive.entries.toSorted(), ['card.pdf', 'attachments/' + ref.id + '/public.txt', 'manifest.json'].sort());
+  assert.ok(!archive.entries.includes('card.html'), 'ZIP must not contain the CARD source');
+  assert.match(Buffer.from(archive.pdf, 'base64').subarray(0, 5).toString(), /^%PDF-/);
 }
 
 // Map evidence read from the host to model states. The fixture records files, permissions and results.
@@ -136,6 +138,7 @@ test('the public ZIP export follows the lifecycle through snapshot changes, fail
       if (name === 'draft-and-retry') {
         assert.match(encoded[0].body, /first edition/);
         assert.match(published[0].body, /second edition/);
+        assert.notEqual(encoded[0].pdf, published[0].pdf);
       }
     });
   }

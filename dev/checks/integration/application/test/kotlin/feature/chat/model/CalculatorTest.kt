@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.feature.chat.model
+package com.mindtravel.reduction.checks.application.feature.chat.model
 
-import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.feature.chat.model.tools.Calculator
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.plugin.tool.calculator.Calculator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test

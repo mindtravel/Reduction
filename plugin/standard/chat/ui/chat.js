@@ -37,8 +37,7 @@ export function sendText(raw, voiceId) {
   }
   // Shown in the bubble of the message they go with, once the app says it has begun.
   state.sentPictures = going.filter(attachment => attachment.url).map(attachment => attachment.url);
-  const payload = JSON.stringify(going.map(({ name, mediaType, base64, text }) =>
-    mediaType === 'text/markdown' ? { name, mediaType, text } : { name, mediaType, base64 }));
+  const payload = JSON.stringify(going.map(({ name, mediaType, base64 }) => ({ name, mediaType, base64 })));
   const sent = voiceId ? callBridge('submitVoice', voiceId, text, payload) : callBridge('submitPictures', text, payload);
   if (sent !== true) {
     state.sentPictures = null;

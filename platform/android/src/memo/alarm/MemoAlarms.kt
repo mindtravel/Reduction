@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.feature.memo.alarm
+package com.mindtravel.reduction.platform.android.memo.alarm
 
 import android.app.AlarmManager
 import android.app.NotificationChannel
@@ -9,10 +9,10 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.mindtravel.reduction.R
-import com.mindtravel.reduction.core.Logs
-import com.mindtravel.reduction.feature.memo.MemoReminders
-import com.mindtravel.reduction.feature.memo.data.DueParser
-import com.mindtravel.reduction.feature.memo.data.MemoStore
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.plugin.standard.tasks.MemoReminders
+import com.mindtravel.reduction.plugin.standard.tasks.storage.DueParser
+import com.mindtravel.reduction.plugin.standard.tasks.storage.MemoStore
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId

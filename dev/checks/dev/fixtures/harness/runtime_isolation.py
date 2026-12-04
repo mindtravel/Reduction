@@ -6,7 +6,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import time
 
-LAUNCHER = next(parent for parent in Path(__file__).resolve().parents if (parent / 'settings.gradle.kts').is_file()) / "dev/fixtures/harness/legacy-run-agent.sh"
+LAUNCHER = next(parent for parent in Path(__file__).resolve().parents if (parent / 'settings.gradle.kts').is_file()) / "dev/fixtures/harness/run-agent-fixture.sh"
 MOUNT_PROBE = """#!/bin/sh
 set -eu
 while read -r mid parent dev root mount flags rest; do

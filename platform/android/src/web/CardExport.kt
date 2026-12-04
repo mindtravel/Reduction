@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.hardware.web
+package com.mindtravel.reduction.platform.android.web
 
 import android.content.ContentValues
 import android.content.Context
@@ -9,11 +9,11 @@ import android.graphics.pdf.PdfDocument
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import com.mindtravel.reduction.card.CardArchive
-import com.mindtravel.reduction.card.CardExportRoutes
-import com.mindtravel.reduction.core.card.CardExportSource
-import com.mindtravel.reduction.core.card.PublicExportSnapshot
-import com.mindtravel.reduction.core.card.publicExportSnapshot
+import com.mindtravel.reduction.plugin.standard.cards.format.CardArchive
+import com.mindtravel.reduction.plugin.standard.cards.format.CardExportRoutes
+import com.mindtravel.reduction.plugin.standard.cards.privacy.CardExportSource
+import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicExportSnapshot
+import com.mindtravel.reduction.plugin.standard.cards.privacy.publicExportSnapshot
 import java.io.File
 import java.io.OutputStream
 import java.util.Base64
@@ -30,8 +30,11 @@ class CardExport(
         try {
             temp.outputStream().use { output ->
                 when (route.pipeline) {
-                    CardExportRoutes.Pipeline.ARCHIVE -> CardArchive.writeCard(snapshot.body,
-                        snapshot.archiveAttachments(cards::openOriginal), output)
+                    CardExportRoutes.Pipeline.ARCHIVE -> {
+                        val pdf = java.io.ByteArrayOutputStream()
+                        pages(snapshot, CardExportRoutes.requireFor("pdf", CardExportRoutes.Host.ANDROID), pdf)
+                        pdf.toByteArray().inputStream().use { CardArchive.writePdf(it, snapshot.archiveAttachments(cards::openOriginal), output) }
+                    }
                     CardExportRoutes.Pipeline.VISUAL -> pages(snapshot, route, output)
                     CardExportRoutes.Pipeline.MARKDOWN -> error("手机没有 Markdown 导出器")
                 }

@@ -7,30 +7,38 @@ const general=document.createElement('section');
 general.append(...body.children);
 const plugins=document.createElement('section');
 const authors=document.createElement('section');
-plugins.innerHTML=`<h2>插件清单</h2>
-<p data-phone-plugins hidden>桌面工具由配对电脑管理。本机可配置 Mika、麦克风和提醒、安装扩展包或直接导入 PaperHelper。</p>
-<button type="button" class="secondary-btn" data-install-capability>安装扩展包</button>
-<input type="file" accept=".json,application/json" hidden data-capability-file>
-<div class="plugin-catalog">
+plugins.innerHTML=`<fieldset class="catalog-switch" aria-label="插件分类">
+  <label><input type="radio" name="pluginGroup" value="all" aria-controls="interactionPlugins toolPlugins agentPlugins" checked><span>全部</span></label>
+  <label><input type="radio" name="pluginGroup" value="interaction" aria-controls="interactionPlugins"><span id="pluginsInteraction">交互</span></label>
+  <label><input type="radio" name="pluginGroup" value="tools" aria-controls="toolPlugins"><span id="pluginsTools">工具</span></label>
+  <label><input type="radio" name="pluginGroup" value="agent" aria-controls="agentPlugins"><span id="pluginsAgent">Agent</span></label>
+</fieldset>
+<section class="catalog-group" id="interactionPlugins" data-catalog-group="interaction" aria-labelledby="pluginsInteraction">
   <section class="catalog-card" data-windows-microphones hidden>
     <h3><label for="windowsMicrophone">麦克风</label></h3>
-    <div class="field"><select id="windowsMicrophone" aria-describedby="windowsMicrophoneStatus" disabled></select></div>
-    <button type="button" class="catalog-action" data-refresh-microphones>刷新麦克风列表</button>
+    <div class="catalog-actions">
+      <select id="windowsMicrophone" aria-describedby="windowsMicrophoneStatus" disabled></select>
+      <button type="button" class="catalog-action" data-refresh-microphones>刷新麦克风列表</button>
+    </div>
     <p id="windowsMicrophoneStatus" role="status"></p>
   </section>
+</section>
+<section class="catalog-group" id="toolPlugins" data-catalog-group="tools" aria-labelledby="pluginsTools">
+  <p data-phone-plugins hidden>桌面工具由配对电脑管理。</p>
   <section class="catalog-card">
-    <div class="catalog-heading">
-      <span class="catalog-icon catalog-paper" aria-hidden="true"></span>
-      <h3>PaperHelper</h3>
-    </div>
-    <p>将 PaperHelper 归档的原文、译本、对照 PDF 和阅读笔记导入卡片。</p>
-    <button type="button" class="catalog-action" data-import-paper>导入论文目录</button>
+    <details class="catalog-info"><summary class="catalog-heading">
+      <span class="catalog-icon catalog-paper" aria-hidden="true"></span><h3>PaperHelper</h3>
+    </summary><p class="catalog-description">将 PaperHelper 归档的原文、译本、对照 PDF 和阅读笔记导入卡片。</p></details>
+    <div class="catalog-actions"><button type="button" class="catalog-action" data-import-paper>导入论文目录</button></div>
     <input type="file" webkitdirectory multiple hidden data-paper-files>
     <p role="status" data-import-status></p><a data-open-paper hidden>打开卡片</a>
   </section>
-</div>
+</section>
+<section class="catalog-group" id="agentPlugins" data-catalog-group="agent" aria-labelledby="pluginsAgent"></section>
 <p data-plugin-status role="status"></p>
-<button type="button" class="secondary-btn" data-retry-plugins hidden>重新读取</button>`;
+<button type="button" class="secondary-btn" data-retry-plugins hidden>重新读取</button>
+<button type="button" class="catalog-install" data-install-capability>安装扩展包</button>
+<input type="file" accept=".json,application/json" hidden data-capability-file>`;
 authors.innerHTML=`<h2><a href="https://github.com/mindtravel/Reduction" target="_blank" rel="noopener noreferrer">Reduction</a></h2>
 <p>用语音让AI辅助一切</p>
 <h2>开发团队</h2><h2>北京大学数据结构实验室</h2>
@@ -39,13 +47,20 @@ authors.innerHTML=`<h2><a href="https://github.com/mindtravel/Reduction" target=
 <p>本地论文阅读器，中英双语对照，AI功能，苹果可用</p>
 <h3><a href="https://github.com/TomRita999/MixHarness" target="_blank" rel="noopener noreferrer">MixHarness</a> by TomRita999</h3>
 <p>让 Gemini 和 GPT 在同一个本地会话里分工，协作开发、验证和撰写报告的跨平台桌面工作台。</p>`;
-const catalog=plugins.querySelector('.plugin-catalog');
-catalog.prepend(general.querySelector('#skinPlugin'));
+plugins.querySelector('[data-windows-microphones]').before(general.querySelector('#skinPlugin'));
 const research=general.querySelector('#researchSettings');
 const desktop=document.documentElement.classList.contains('desktop-client');
-if(desktop && research)catalog.append(research);
+if(desktop && research)plugins.querySelector('[data-catalog-group="tools"]').append(research);
+const catalogGroups=plugins.querySelectorAll('[data-catalog-group]');
+plugins.querySelector('.catalog-switch').onchange=event=>{
+  const selected = event.target.value;
+  for(const group of catalogGroups)group.hidden=selected!=='all' && group.dataset.catalogGroup!==selected;
+};
 plugins.querySelector('[data-phone-plugins]').hidden=desktop;
 const refreshPlugins=bindToolPlugins(plugins,research,desktop);
+if (desktop) window.addEventListener('reduction-task-harness-changed', () => {
+  if (plugins.getClientRects().length) refreshPlugins();
+});
 const microphones=plugins.querySelector('[data-windows-microphones]');
 const microphone=microphones.querySelector('select');
 const microphoneStatus=microphones.querySelector('[role="status"]');

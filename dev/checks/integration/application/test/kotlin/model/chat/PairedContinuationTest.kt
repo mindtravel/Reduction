@@ -1,4 +1,21 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.checks.application.model.chat
+
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
+import com.mindtravel.reduction.runtime.api.model.ModelBinding
+import com.mindtravel.reduction.runtime.api.model.ModelContinuation
+import com.mindtravel.reduction.runtime.api.model.ModelFailure
+import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ToolCall
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.api.model.readModelContinuation
+import com.mindtravel.reduction.runtime.api.model.writeModelContinuation
+import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.PairedApiModel
+import com.mindtravel.reduction.runtime.model.PairedModelRole
+import com.mindtravel.reduction.runtime.model.openModelSession
+import com.mindtravel.reduction.runtime.model.toModelInput
 
 import org.json.JSONArray
 import org.json.JSONObject

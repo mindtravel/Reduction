@@ -131,11 +131,11 @@ export const cardStyles = `
     font-family: var(--font-body);
     line-height: var(--type-leading-prose, 1.65);
   }
-  html[data-card-live-theme="letter-paper"] body { line-height: 1.75; }
+  html[data-card-live-theme="handwritten_letter"] body { line-height: 1.75; }
   html[data-card-live-theme] :where(h1,h2,h3,h4,h5,h6) {
     font-family: var(--font-heading);
   }
-  html[data-card-live-theme="letter-paper"] :where(h1,h2,h3,h4,h5,h6) { font-weight: 400; }
+  html[data-card-live-theme="handwritten_letter"] :where(h1,h2,h3,h4,h5,h6) { font-weight: 400; }
   html[data-card-live-theme] h2 { font-size: calc(var(--type-size-heading, 1.125rem) * 4 / 3); }
   html[data-card-live-theme] h3 { font-size: var(--type-size-heading, 1.125rem); }
   html[data-card-live-theme] :where(blockquote, details) {

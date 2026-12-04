@@ -1,9 +1,12 @@
-package com.mindtravel.reduction.feature.chat.model.tools
+package com.mindtravel.reduction.checks.application.feature.chat.model.tools
 
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.tool.ToolExecution
-import com.mindtravel.reduction.model.chat.ToolParam
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.plugin.standard.chat.tools.AssistantTools
+
+import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.api.model.ToolParam
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -12,7 +15,7 @@ class AssistantToolsTest {
     @Test fun sameWorkspaceReplyExplainsValidContinuationWithoutDispatching() {
         val calls = mutableListOf<JSONObject>()
         val permissions = "实验室只能交付完整卡名精确匹配的 实验室/报销/硬盘报销核对；personal 可交付任意卡名"
-        val chief = object : ChatTool {
+        val orchestrator = object : ChatTool {
             override val spec = ToolSpec("delegate_task", "", listOf(
                 ToolParam("project", permissions, choices = listOf("实验室", "personal")),
                 ToolParam("reportPage", ""), ToolParam("sourceReports", "")))
@@ -23,15 +26,15 @@ class AssistantToolsTest {
                     else """{"ticket":"previous","orderTitle":"原报销核对","status":"done"}"""
             }
         }
-        val tools = ToolRegistry(AssistantTools(chief, { null }, { false }).tools())
+        val tools = ToolRegistry(AssistantTools(orchestrator, { null }, { false }).tools())
         val denied = tools.executeWithOutcome("send_request",
-            """{"chief":"实验室","message":"接续核对","use_reply":"实验室/previous/pinned/0"}""")
+            """{"workspace":"实验室","message":"接续核对","use_reply":"实验室/previous/pinned/0"}""")
         assertEquals(ToolExecution.Status.FAILED, denied.status)
-        assertTrue(denied.text.contains("把该回复引用填入 chief"))
+        assertTrue(denied.text.contains("把该回复引用填入 workspace"))
         assertTrue(denied.text.contains("省略 use_reply"))
         assertTrue(denied.text.contains(permissions))
         assertTrue(calls.isEmpty())
-        tools.execute("send_request", """{"chief":"实验室/previous/pinned/0","message":"接续核对"}""")
+        tools.execute("send_request", """{"workspace":"实验室/previous/pinned/0","message":"接续核对"}""")
         assertEquals("实验室", calls.last().getString("project"))
         assertEquals("previous", calls.last().getString("parentTicket"))
         assertEquals("原报销核对", calls.last().getString("orderTitle"))
@@ -40,7 +43,7 @@ class AssistantToolsTest {
 
     @Test fun forwardPublishedReplyUsesItsHostVersion() {
         val calls = mutableListOf<JSONObject>()
-        val chief = object : ChatTool {
+        val orchestrator = object : ChatTool {
             override val spec = ToolSpec("delegate_task","",listOf(
                 ToolParam("project","",choices=listOf("demo","personal")),
                 ToolParam("reportPage",""),ToolParam("sourceReports","")))
@@ -51,8 +54,8 @@ class AssistantToolsTest {
                        else """{"ticket":"new","status":"queued"}"""
             }
         }
-        val tools = ToolRegistry(AssistantTools(chief,{ null },{ false }).tools())
-        tools.execute("send_request","""{"chief":"personal","message":"根据原汇报制卡","use_reply":"demo/report//0"}""")
+        val tools = ToolRegistry(AssistantTools(orchestrator,{ null },{ false }).tools())
+        tools.execute("send_request","""{"workspace":"personal","message":"根据原汇报制卡","use_reply":"demo/report//0"}""")
         val frozen = calls.last().getJSONArray("sourceReports").getJSONObject(0)
         assertEquals("demo", frozen.getString("project"))
         assertEquals("report", frozen.getString("ticket"))
@@ -61,7 +64,7 @@ class AssistantToolsTest {
 
     @Test fun publicFunctionsHideDispatchAndKeepResultsReadable() {
         val calls = mutableListOf<JSONObject>()
-        val chief = object : ChatTool {
+        val orchestrator = object : ChatTool {
             override val spec = ToolSpec("delegate_task", "", listOf(
                 ToolParam("project", "", choices = listOf("personal")), ToolParam("reportPage", "")))
             override fun execute(argumentsJson: String): String {
@@ -76,11 +79,11 @@ class AssistantToolsTest {
                 }
             }
         }
-        val host = AssistantTools(chief, { "正文" }, { it == "用户指定" })
+        val host = AssistantTools(orchestrator, { "正文" }, { it == "用户指定" })
         val tools = ToolRegistry(host.tools())
-        assertEquals(mapOf("send_request" to listOf("chief","message"), "read_result" to listOf("reply_ref"),
+        assertEquals(mapOf("send_request" to listOf("workspace","message"), "read_result" to listOf("reply_ref"),
             "read_card" to listOf("card_ref")), tools.specs().associate { it.name to it.parameters.map { p -> p.name } })
-        val response = JSONObject(tools.execute("send_request", """{"chief":"personal","message":"比较两页"}"""))
+        val response = JSONObject(tools.execute("send_request", """{"workspace":"personal","message":"比较两页"}"""))
         assertEquals(setOf("project","goal"), calls.single().keys().asSequence().toSet())
         assertEquals(ToolExecution.Status.FAILED, tools.executeWithOutcome("read_card", """{"card_ref":"私密"}""").status)
         assertEquals("正文", tools.execute("read_card", """{"card_ref":"用户指定"}"""))
@@ -99,6 +102,6 @@ class AssistantToolsTest {
         assertEquals("正文", tools.execute("read_card", """{"card_ref":"#card=published-id"}"""))
         assertEquals(ToolExecution.Status.FAILED, tools.executeWithOutcome("read_card", """{"card_ref":"尚未发布"}""").status)
         assertEquals(ToolExecution.Status.FAILED, tools.executeWithOutcome("send_request",
-            """{"chief":"personal","message":"查看","action":"cancel"}""").status)
+            """{"workspace":"personal","message":"查看","action":"cancel"}""").status)
     }
 }

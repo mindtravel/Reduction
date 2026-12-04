@@ -21,7 +21,7 @@ const {machine} = await readDocumentedMachine(path.join(root, 'docs/platform/win
   labels:{WF01:'宿主接受打开请求后卡片让位', WF02:'打开请求失败并显示错误', WF03:'返回原全屏卡片'},
 });
 const {assets} = await collectWebAssets();
-const desktop = path.join(root, 'platform/windows/resources');
+const desktop = path.join(root, 'app/desktop-host/resources');
 assets.set('desktop.js', await readFile(path.join(desktop, 'desktop.js')));
 assets.set('desktop.css', await readFile(path.join(desktop, 'desktop.css')));
 assets.set('index.html', assets.get('index.html').toString('utf8').replace('</head>',

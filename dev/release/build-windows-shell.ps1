@@ -3,10 +3,12 @@
 param(
     [Parameter(Mandatory)][string]$OutputDirectory,
     [Parameter(Mandatory)][string]$WebView2Package,
-    [string]$SourceDirectory = (Join-Path $PSScriptRoot '../../platform/windows'),
-    [string]$NativeDirectory
+    [string]$SourceDirectory,
+    [string]$NativeDirectory,
+    [string]$WorkspaceDependencyCache
 )
 $ErrorActionPreference = 'Stop'
+if (!$SourceDirectory) { $SourceDirectory = Join-Path $PSScriptRoot '../../platform/windows' }
 $source = (Resolve-Path -LiteralPath $SourceDirectory).Path
 if (!$NativeDirectory) {
     $NativeDirectory = if (Test-Path -LiteralPath (Join-Path $source 'native') -PathType Container) { Join-Path $source 'native' } else { $source }
@@ -38,6 +40,28 @@ $references = @('WPF/PresentationCore.dll','WPF/PresentationFramework.dll','WPF/
 $references += @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wpf.dll') |
     ForEach-Object { '/r:' + (Join-Path $output $_) }
 $sources = @('pet.cs','pet-capture.cs','pet-gestures.cs','pet-gaze.cs','pet-annotation.cs','pet-annotation-media.cs','pet-m6-input.cs') | ForEach-Object { Join-Path $native $_ }
+$defaults = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../runtime/api/resources/desktop-defaults.json')).Path
 $exe = Join-Path $output 'ReductionPet.exe'
-& (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ "/out:$exe" "/win32icon:$(Join-Path $output 'reduction.ico')" @references @sources
+& (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ "/out:$exe" "/resource:$defaults,Reduction.desktop-defaults.json" "/win32icon:$(Join-Path $output 'reduction.ico')" @references @sources
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Native shell compilation failed.' }
+
+$supervisor = Join-Path $output 'ReductionWorkspace.exe'
+& (Join-Path $framework 'csc.exe') /nologo /target:exe /platform:x64 /optimize+ "/out:$supervisor" "/r:$(Join-Path $framework 'System.Web.Extensions.dll')" (Join-Path $native 'workspace-command.cs')
+if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $supervisor -PathType Leaf)) { throw 'Native workspace supervisor compilation failed.' }
+
+foreach ($file in @('workspace_command.py', 'workspace_stage.py')) {
+    Copy-Item -LiteralPath (Join-Path $native $file) -Destination $output
+}
+# A pinned local copy keeps packaging independent of the upstream download site.
+# Every file is still checked against the lock below, whichever source it came from.
+if (!$WorkspaceDependencyCache) { $WorkspaceDependencyCache = $env:REDUCTION_WINDOWS_SHELL_CACHE }
+$dependencies = Get-Content -Raw -LiteralPath (Join-Path $source 'workspace-shell.lock') | ConvertFrom-Json
+foreach ($dependency in $dependencies) {
+    $target = Join-Path $output $dependency.Name
+    if ($WorkspaceDependencyCache) {
+        Copy-Item -LiteralPath (Join-Path $WorkspaceDependencyCache $dependency.File) -Destination $target
+    } else {
+        Invoke-WebRequest -UseBasicParsing -Uri ('https://frippery.org/files/busybox/' + $dependency.File) -OutFile $target -TimeoutSec 90
+    }
+    if ((Get-FileHash -LiteralPath $target).Hash -ine $dependency.sha256) { throw "Windows workspace dependency checksum mismatch: $($dependency.File)" }
+}

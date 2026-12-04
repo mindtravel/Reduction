@@ -12,10 +12,14 @@ module.exports = async function verifyMarkdownDrop(page) {
   const firstPath = path.join(folder, 'first.MD');
   const secondPath = path.join(folder, 'second.markdown');
   const picturePath = path.join(folder, 'pixel.png');
+  const picture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAE0lEQVR4nGMM7bjLAANMcBZeDgBW0AHC4KytUgAAAABJRU5ErkJggg==', 'base64');
+  const firstFile = {name:'first.MD',mediaType:'text/markdown',base64:Buffer.from(first,'utf8').toString('base64')};
+  const secondFile = {name:'second.markdown',mediaType:'text/markdown',base64:Buffer.from(second,'utf8').toString('base64')};
+  const pictureFile = {name:'pixel.png',mediaType:'image/png',base64:picture.toString('base64')};
   try {
     await Promise.all([
       writeFile(firstPath, first), writeFile(secondPath, second),
-      writeFile(picturePath, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAE0lEQVR4nGMM7bjLAANMcBZeDgBW0AHC4KytUgAAAABJRU5ErkJggg==', 'base64'))
+      writeFile(picturePath, picture)
     ]);
     await page.evaluate(async () => {
       const ui = await import('./js/ui/ui.js');
@@ -58,10 +62,11 @@ module.exports = async function verifyMarkdownDrop(page) {
     assert.equal(calls[1][0], 'submitPictures');
     assert.equal(calls[1][1], 'keep this draft');
     const payload = JSON.parse(calls[1][2]);
-    assert.deepEqual(payload[0], {name:'first.MD',mediaType:'text/markdown',text:first});
+    assert.deepEqual(payload[0], firstFile);
     assert.equal(payload.length, 2);
-    assert.equal(payload[1].mediaType, 'image/jpeg');
-    assert(payload[1].base64);
+    assert.deepEqual(payload[1], pictureFile);
+    assert.deepEqual(Buffer.from(payload[0].base64,'base64'),Buffer.from(first,'utf8'));
+    assert.deepEqual(Buffer.from(payload[1].base64,'base64'),picture);
     assert.equal(await input.inputValue(), '');
     assert.equal(await page.locator('#pictureStrip button').count(), 0);
     await drop([secondPath]);
@@ -70,7 +75,8 @@ module.exports = async function verifyMarkdownDrop(page) {
     await send.click();
     const last = await page.evaluate(() => window.dropCalls.at(-1));
     assert.equal(last[1], '');
-    assert.deepEqual(JSON.parse(last[2]), [{name:'second.markdown',mediaType:'text/markdown',text:second}]);
+    assert.deepEqual(JSON.parse(last[2]), [secondFile]);
+    assert.deepEqual(Buffer.from(JSON.parse(last[2])[0].base64,'base64'),Buffer.from(second,'utf8'));
     await drop([firstPath,picturePath]);
     await page.waitForFunction(() => document.querySelectorAll('#pictureStrip button').length === 2);
     await input.fill('typed draft stays separate');
@@ -96,9 +102,9 @@ module.exports = async function verifyMarkdownDrop(page) {
     assert.deepEqual(voiceCalls[0],voiceCalls[1]);
     assert.deepEqual(voiceCalls[1].slice(0,3),['submitVoice',submission,'识别出的文字']);
     const voiceAttachments = JSON.parse(voiceCalls[1][3]);
-    assert.deepEqual(voiceAttachments[0],{name:'first.MD',mediaType:'text/markdown',text:first});
-    assert.equal(voiceAttachments[1].mediaType,'image/jpeg');
-    assert(voiceAttachments[1].base64);
+    assert.deepEqual(voiceAttachments,[firstFile,pictureFile]);
+    assert.deepEqual(Buffer.from(voiceAttachments[0].base64,'base64'),Buffer.from(first,'utf8'));
+    assert.deepEqual(Buffer.from(voiceAttachments[1].base64,'base64'),picture);
     assert.equal(await page.locator('#pictureStrip button').count(),0);
     assert.equal(await input.inputValue(),'typed draft stays separate');
     console.log('PASS Markdown drop and captured voice share complete attachment submission, rejection retention, and idempotent transcript delivery');

@@ -22,7 +22,7 @@ function Read-ReleaseManifest([string]$Bundle, [switch]$VerifyFiles, [switch]$Le
     $manifest = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
     $releaseId = (Get-Content -LiteralPath (Join-Path $Bundle 'release-id.txt') -Raw).Trim()
     $channel = if ($manifest.PSObject.Properties['channel']) { $manifest.channel } else { 'stable' }
-    if ($channel -cnotin @('internal','beta','stable')) { throw 'Invalid Windows installation channel.' }
+    if ($channel -cnotin @('internal','beta','stable','trial')) { throw 'Invalid Windows installation channel.' }
     # A previous packaged 1.0.129 installation compiled its shell from the sealed source.
     # Only the converter reads that layout. The incoming package always needs its sealed executable.
     $validLayout = if ($LegacyInstallation) {
@@ -63,11 +63,14 @@ function Read-ReleaseManifest([string]$Bundle, [switch]$VerifyFiles, [switch]$Le
         }
         if ($listed.Count -ne 0) { throw "Package files are missing: $($listed.Keys -join ', ')" }
     }
+    $desktopHostJarSha256 = $null
+    if ($manifest.files.PSObject.Properties['lib/desktop-host.jar']) { $desktopHostJarSha256 = $manifest.files.'lib/desktop-host.jar' }
     [pscustomobject]@{
         channel = $channel
         releaseId = $releaseId
         sourceVersion = $manifest.sourceVersion
         desktopJarSha256 = $manifest.files.'lib/desktop.jar'
+        desktopHostJarSha256 = $desktopHostJarSha256
         manifestSha256 = Get-FileSha256 $path
     }
 }
@@ -88,7 +91,7 @@ function Get-ActivationBackends($Runtime) {
     $homeArg = '(?:^|\s)"?' + [regex]::Escape('-Duser.home=' + $Runtime.DataHome) + '"?(?=\s|$)'
     $libArg = '\s(?:-cp|-classpath)\s+"?' + [regex]::Escape(([string]$Runtime.Library).TrimEnd('\') + '\*') + '"?(?=\s|$)'
     $port = [int]$Runtime.BackendPort
-    $mainArg = '\scom\.mindtravel\.reduction\.desktop\.MainKt\s+' + $port + '(?=\s|$)'
+    $mainArg = '\scom\.mindtravel\.reduction\.(?:desktop\.MainKt|app\.desktop\.DesktopEntryKt|app\.desktophost\.DesktopEntryKt)\s+' + $port + '(?=\s|$)'
     $listenerOwners = $null
     foreach ($seen in @(Get-CimInstance Win32_Process -Filter "Name='$name'" -ErrorAction Stop)) {
         $row = $seen

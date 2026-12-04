@@ -1,6 +1,18 @@
-package com.mindtravel.reduction.personal
+package com.mindtravel.reduction.data.personal
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
+import com.mindtravel.reduction.data.storage.library.ModelSettingsException
+import com.mindtravel.reduction.data.storage.library.PersonalModelSettings
+import com.mindtravel.reduction.data.storage.library.PersonalModelSettingsCipher
+import com.mindtravel.reduction.data.storage.library.PersonalPreferences
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.storage.library.modelJson
+import com.mindtravel.reduction.data.sync.ModelSettingsSync
+import com.mindtravel.reduction.data.sync.PersonalExchange
+import com.mindtravel.reduction.data.sync.PersonalWire
+import com.mindtravel.reduction.data.sync.SealedPersonalExchange
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
+
+import com.mindtravel.reduction.data.storage.JdbcLedger
 import org.json.JSONObject
 import org.json.JSONArray
 import org.junit.Assert.*
@@ -76,9 +88,9 @@ class ModelSettingsSyncTest {
             }
         }
     }
-    private val roles = listOf("assistant", "chief", "staff")
+    private val roles = listOf("assistant", "orchestrator", "worker")
     private fun profile(role: String, suffix: String): JSONObject = JSONObject().put("plugin", "$role-plugin-$suffix")
-        .put("dsh", JSONObject().put("baseUrl", "https://api-endpoint-$role-$suffix.invalid/v1")
+        .put("deepseek", JSONObject().put("baseUrl", "https://api-endpoint-$role-$suffix.invalid/v1")
             .put("model", "$role-model-$suffix").put("key", "private-key-$role-$suffix")
             .put("pluginOptions", JSONObject().put("note", "private-options-$role-$suffix").put("fraction", 0.25)))
         .put("uninstalled-provider", JSONObject().put("baseUrl", "").put("model", "kept").put("key", "private-key-unused"))
@@ -120,23 +132,23 @@ class ModelSettingsSyncTest {
 
     @Test fun editsToDifferentRolesSurviveBothDirectionsAndInFlightLocalEdits() {
         val f = Fixture(); f.transfer()
-        f.pc.write("assistant", profile("assistant", "desktop")); f.phone.write("staff", profile("staff", "phone"))
+        f.pc.write("assistant", profile("assistant", "desktop")); f.phone.write("worker", profile("worker", "phone"))
         f.transfer()
         assertTrue(f.equalRoles())
         assertEquals(modelJson(profile("assistant", "desktop")), f.phone.read("assistant"))
-        assertEquals(modelJson(profile("staff", "phone")), f.pc.read("staff"))
+        assertEquals(modelJson(profile("worker", "phone")), f.pc.read("worker"))
         var edited = false
         val applied = f.transfer(transport = { packet, part ->
             val before = f.pc.transaction { meta("sync.received") }
             val reply = f.server.acceptTransfer(packet, part).payload
             if (!edited && before != f.pc.transaction { meta("sync.received") }) {
                 edited = true
-                f.phone.write("chief", profile("chief", "in-flight"))
+                f.phone.write("orchestrator", profile("orchestrator", "in-flight"))
             }
             reply
         })
         assertTrue(applied.more)
-        assertEquals(modelJson(profile("chief", "in-flight")), f.phone.read("chief"))
+        assertEquals(modelJson(profile("orchestrator", "in-flight")), f.phone.read("orchestrator"))
         f.transfer(); assertTrue(f.equalRoles()); f.assertNoCleartext()
         evidence("different-roles", "SM01" to "Sending", "SM05" to "Synced", "SM09" to "Local",
             "SM01" to "Sending", "SM05" to "Synced")
@@ -144,22 +156,22 @@ class ModelSettingsSyncTest {
 
     @Test fun sameRoleConflictNeverMixesEndpointKeyOrOptionsAndRetainsEncryptedAlternative() {
         val f = Fixture(); f.transfer()
-        f.pc.write("chief", profile("chief", "desktop")); f.phone.write("chief", profile("chief", "phone"))
+        f.pc.write("orchestrator", profile("orchestrator", "desktop")); f.phone.write("orchestrator", profile("orchestrator", "phone"))
         f.transfer()
         assertTrue(f.equalRoles())
-        assertEquals(modelJson(profile("chief", "desktop")), f.phone.read("chief"))
-        for (store in listOf(f.pc, f.phone)) assertEquals(listOf(modelJson(profile("chief", "phone"))),
-            store.transaction { modelSettings.conflicts("chief").map { modelJson(it.configuration()) } })
+        assertEquals(modelJson(profile("orchestrator", "desktop")), f.phone.read("orchestrator"))
+        for (store in listOf(f.pc, f.phone)) assertEquals(listOf(modelJson(profile("orchestrator", "phone"))),
+            store.transaction { modelSettings.conflicts("orchestrator").map { modelJson(it.configuration()) } })
         val before = f.pc.encrypted()
         repeat(3) { f.transfer() }
-        assertEquals(before, f.pc.encrypted()); assertEquals(1, f.phone.transaction { modelSettings.conflicts("chief").size })
+        assertEquals(before, f.pc.encrypted()); assertEquals(1, f.phone.transaction { modelSettings.conflicts("orchestrator").size })
         f.assertNoCleartext()
         evidence("conflict", "SM01" to "Sending", "SM06" to "Synced", "SM08" to "Synced")
     }
 
     @Test fun lossBeforeCommitAndAfterCommitRemainsRetryableAcrossRestart() {
         val f = Fixture(); f.transfer()
-        f.phone.write("staff", profile("staff", "later"))
+        f.phone.write("worker", profile("worker", "later"))
         val old = f.pc.encrypted()
         assertThrows(IOException::class.java) { f.transfer(transport = { _, _ -> throw IOException("offline") }) }
         assertEquals(old, f.pc.encrypted())
@@ -172,10 +184,10 @@ class ModelSettingsSyncTest {
                 reply
             })
         }
-        assertTrue(lost); assertEquals(modelJson(profile("staff", "later")), f.pc.read("staff"))
+        assertTrue(lost); assertEquals(modelJson(profile("worker", "later")), f.pc.read("worker"))
         f.restart(); f.phone.write("assistant", profile("assistant", "after-restart")); f.transfer()
         assertTrue(f.equalRoles())
-        assertEquals(modelJson(profile("staff", "later")), f.phone.read("staff"))
+        assertEquals(modelJson(profile("worker", "later")), f.phone.read("worker"))
         assertEquals(modelJson(profile("assistant", "after-restart")), f.pc.read("assistant"))
         f.assertNoCleartext()
         evidence("loss", "SM01" to "Sending", "SM03" to "Retry", "SM04" to "Sending",
@@ -183,7 +195,7 @@ class ModelSettingsSyncTest {
     }
 
     @Test fun revokedPairAndCorruptPacketNeverCommitCredentials() {
-        val f = Fixture(); f.transfer(); f.phone.write("chief", profile("chief", "must-not-commit"))
+        val f = Fixture(); f.transfer(); f.phone.write("orchestrator", profile("orchestrator", "must-not-commit"))
         val before = f.pc.encrypted()
         assertThrows(Exception::class.java) { f.transfer(transport = { packet, part ->
             val body = packet.getString("body")
@@ -212,7 +224,7 @@ class ModelSettingsSyncTest {
         assertEquals(before, f.pc.encrypted()); assertEquals(receipt, f.pc.transaction { meta("sync.received") })
         assertThrows(IllegalStateException::class.java) { f.pc.transaction {
             setMeta("test-before-failure", "rollback")
-            try { modelSettings.write("chief", profile("chief", "failed")) } catch (_: IllegalStateException) {}
+            try { modelSettings.write("orchestrator", profile("orchestrator", "failed")) } catch (_: IllegalStateException) {}
         } }
         assertNull(f.pc.transaction { meta("test-before-failure") })
         f.pcCipher.failSeal = false; f.transfer(); assertTrue(f.equalRoles()); f.assertNoCleartext()
@@ -245,7 +257,7 @@ class ModelSettingsSyncTest {
 
     @Test fun actualSqliteWriteFailureRollsBackImportedModelsAndCommittedSequence() {
         val f = Fixture(); f.transfer()
-        f.phone.write("chief", profile("chief", "sqlite-failure"))
+        f.phone.write("orchestrator", profile("orchestrator", "sqlite-failure"))
         val before = f.pc.encrypted()
         val sequence = f.pc.transaction { meta("sync.received") }
         val sql = JdbcLedger(f.pcFile)
@@ -258,7 +270,7 @@ class ModelSettingsSyncTest {
         } finally { sql.transaction { it.execute("DROP TRIGGER fail_model_settings") } }
         f.transfer()
         assertTrue(f.equalRoles())
-        assertEquals(modelJson(profile("chief", "sqlite-failure")), f.pc.read("chief"))
+        assertEquals(modelJson(profile("orchestrator", "sqlite-failure")), f.pc.read("orchestrator"))
         f.assertNoCleartext()
     }
 
@@ -292,7 +304,7 @@ class ModelSettingsSyncTest {
         assertEquals(ciphertext, f.pc.encrypted())
         f.transfer()
         assertEquals(ciphertext, f.pc.encrypted())
-        f.pc.write("chief", profile("chief", "current-envelope"))
+        f.pc.write("orchestrator", profile("orchestrator", "current-envelope"))
         assertEquals(2, JSONObject(f.pcCipher.open(requireNotNull(f.pc.encrypted()))).getInt("version"))
         f.transfer(); f.transfer()
         assertTrue(f.equalRoles())
@@ -305,15 +317,15 @@ class ModelSettingsSyncTest {
         val replacement = HostCipher(f.pcCipher.key)
         f.pc.bindModelSettingsCipher(replacement)
         assertEquals(before, f.pc.encrypted())
-        assertEquals(modelJson(profile("chief", "initial")), f.pc.read("chief"))
+        assertEquals(modelJson(profile("orchestrator", "initial")), f.pc.read("orchestrator"))
         val rejected = assertThrows(ModelSettingsException::class.java) { f.pc.bindModelSettingsCipher(HostCipher()) }
         assertEquals("cipher_mismatch", rejected.code)
         assertNull(rejected.cause)
         assertEquals(before, f.pc.encrypted())
         // Prove the successful replacement is active and the rejected key did not replace it.
         f.pcCipher.failSeal = true
-        f.pc.write("chief", profile("chief", "reopened"))
-        assertEquals(modelJson(profile("chief", "reopened")), f.pc.read("chief"))
+        f.pc.write("orchestrator", profile("orchestrator", "reopened"))
+        assertEquals(modelJson(profile("orchestrator", "reopened")), f.pc.read("orchestrator"))
         f.pcCipher.failSeal = false
         f.transfer(); assertTrue(f.equalRoles()); f.assertNoCleartext()
         evidence("rebind", "SM10" to "Local", "SM11" to "Local")
@@ -321,19 +333,19 @@ class ModelSettingsSyncTest {
 
     @Test fun localSaveAndLostReplyAreNotPeerAcknowledgementAndUnavailableIsExplicit() {
         val local = PersonalStore(JdbcLedger(File(temporary.root, "local.sqlite3")))
-        val unavailable = local.status("chief")
+        val unavailable = local.status("orchestrator")
         assertEquals("unavailable", unavailable.syncState)
         assertEquals("cipher_unavailable", unavailable.code)
         assertEquals("", unavailable.revision)
         local.bindModelSettingsCipher(HostCipher())
-        local.write("chief", profile("chief", "standalone"))
-        assertEquals("local", local.status("chief").syncState)
+        local.write("orchestrator", profile("orchestrator", "standalone"))
+        assertEquals("local", local.status("orchestrator").syncState)
         val f = Fixture()
-        assertEquals("pending", f.phone.status("chief").syncState)
+        assertEquals("pending", f.phone.status("orchestrator").syncState)
         f.transfer()
-        assertEquals("synced", f.phone.status("chief").syncState)
-        f.phone.write("chief", profile("chief", "awaiting-ack"))
-        assertEquals("pending", f.phone.status("chief").syncState)
+        assertEquals("synced", f.phone.status("orchestrator").syncState)
+        f.phone.write("orchestrator", profile("orchestrator", "awaiting-ack"))
+        assertEquals("pending", f.phone.status("orchestrator").syncState)
         assertThrows(IOException::class.java) {
             f.transfer(transport = { packet, part ->
                 val before = f.pc.transaction { meta("sync.received") }
@@ -342,27 +354,27 @@ class ModelSettingsSyncTest {
                 reply
             })
         }
-        assertEquals("pending", f.phone.status("chief").syncState)
-        assertEquals(modelJson(profile("chief", "awaiting-ack")), f.pc.read("chief"))
+        assertEquals("pending", f.phone.status("orchestrator").syncState)
+        assertEquals(modelJson(profile("orchestrator", "awaiting-ack")), f.pc.read("orchestrator"))
         f.transfer()
-        assertEquals("synced", f.phone.status("chief").syncState)
+        assertEquals("synced", f.phone.status("orchestrator").syncState)
         val wrong = PersonalStore(JdbcLedger(f.pcFile)).also { it.bindModelSettingsCipher(HostCipher()) }
-        assertEquals("unavailable", wrong.status("chief").syncState)
-        assertEquals("stored_configuration_unavailable", wrong.status("chief").code)
-        assertThrows(ModelSettingsException::class.java) { wrong.read("chief") }
-        assertFalse(f.phone.status("chief").toJson().toString().contains("private-key-"))
+        assertEquals("unavailable", wrong.status("orchestrator").syncState)
+        assertEquals("stored_configuration_unavailable", wrong.status("orchestrator").code)
+        assertThrows(ModelSettingsException::class.java) { wrong.read("orchestrator") }
+        assertFalse(f.phone.status("orchestrator").toJson().toString().contains("private-key-"))
         f.assertNoCleartext()
     }
 
     @Test fun perRoleCompareAndSetRejectsStaleSavesButIgnoresAnotherRolesEdit() {
         val f = Fixture(); f.transfer()
-        val chiefRevision = f.phone.status("chief").revision
+        val orchestratorRevision = f.phone.status("orchestrator").revision
         f.phone.write("assistant", profile("assistant", "separate-role"))
-        assertEquals(chiefRevision, f.phone.status("chief").revision)
-        f.phone.transaction { modelSettings.write("chief", profile("chief", "cas"), chiefRevision) }
+        assertEquals(orchestratorRevision, f.phone.status("orchestrator").revision)
+        f.phone.transaction { modelSettings.write("orchestrator", profile("orchestrator", "cas"), orchestratorRevision) }
         val before = f.phone.encrypted()
         val rejection = assertThrows(ModelSettingsException::class.java) {
-            f.phone.transaction { modelSettings.write("chief", profile("chief", "stale-cas"), chiefRevision) }
+            f.phone.transaction { modelSettings.write("orchestrator", profile("orchestrator", "stale-cas"), orchestratorRevision) }
         }
         assertEquals("revision_conflict", rejection.code)
         assertEquals(before, f.phone.encrypted())
@@ -371,29 +383,29 @@ class ModelSettingsSyncTest {
 
     @Test fun staleConflictSelectionFailsAndExplicitResolutionChangesOneCompleteRole() {
         val f = Fixture(); f.transfer()
-        val oldRevision = f.phone.status("chief").revision
-        f.pc.write("chief", profile("chief", "desktop-choice"))
-        f.phone.write("chief", profile("chief", "phone-choice"))
+        val oldRevision = f.phone.status("orchestrator").revision
+        f.pc.write("orchestrator", profile("orchestrator", "desktop-choice"))
+        f.phone.write("orchestrator", profile("orchestrator", "phone-choice"))
         f.transfer()
-        assertEquals("conflict", f.phone.status("chief").syncState)
-        val candidate = f.phone.transaction { modelSettings.conflicts("chief").single() }
+        assertEquals("conflict", f.phone.status("orchestrator").syncState)
+        val candidate = f.phone.transaction { modelSettings.conflicts("orchestrator").single() }
         assertFalse(candidate.toString().contains("private-key-"))
-        assertEquals(modelJson(profile("chief", "phone-choice")), modelJson(candidate.configuration()))
+        assertEquals(modelJson(profile("orchestrator", "phone-choice")), modelJson(candidate.configuration()))
         val before = f.phone.encrypted()
         val rejected = assertThrows(ModelSettingsException::class.java) {
-            f.phone.transaction { modelSettings.resolve("chief", candidate.id, oldRevision) }
+            f.phone.transaction { modelSettings.resolve("orchestrator", candidate.id, oldRevision) }
         }
         assertEquals("revision_conflict", rejected.code)
         assertEquals(before, f.phone.encrypted())
-        val revision = f.phone.status("chief").revision
-        val saved = f.phone.transaction { modelSettings.resolve("chief", candidate.id, revision) }
+        val revision = f.phone.status("orchestrator").revision
+        val saved = f.phone.transaction { modelSettings.resolve("orchestrator", candidate.id, revision) }
         assertEquals("pending", saved.syncState)
         assertTrue(saved.conflictIds.isEmpty())
-        assertEquals(modelJson(profile("chief", "phone-choice")), f.phone.read("chief"))
+        assertEquals(modelJson(profile("orchestrator", "phone-choice")), f.phone.read("orchestrator"))
         f.transfer(); f.transfer()
         assertTrue(f.equalRoles())
-        assertTrue(f.pc.status("chief").conflictIds.isEmpty())
-        assertEquals("synced", f.phone.status("chief").syncState)
+        assertTrue(f.pc.status("orchestrator").conflictIds.isEmpty())
+        assertEquals("synced", f.phone.status("orchestrator").syncState)
         f.assertNoCleartext()
         evidence("resolve", "SM01" to "Sending", "SM06" to "Synced", "SM13" to "Synced", "SM12" to "Local",
             "SM01" to "Sending", "SM02" to "Synced")
@@ -422,43 +434,43 @@ class ModelSettingsSyncTest {
         }
         thirdTransfer()
         f.pc.write("assistant", profile("assistant", "first-device"))
-        third.write("staff", profile("staff", "third-device"))
+        third.write("worker", profile("worker", "third-device"))
         converge(); assertThree()
         assertEquals(modelJson(profile("assistant", "first-device")), third.read("assistant"))
-        assertEquals(modelJson(profile("staff", "third-device")), f.pc.read("staff"))
-        assertEquals(setOf("desktop", "phone"), f.phone.status("chief").confirmedPeers)
-        assertEquals("synced", f.phone.status("chief").syncState)
+        assertEquals(modelJson(profile("worker", "third-device")), f.pc.read("worker"))
+        assertEquals(setOf("desktop", "phone"), f.phone.status("orchestrator").confirmedPeers)
+        assertEquals("synced", f.phone.status("orchestrator").syncState)
 
-        f.pc.write("chief", profile("chief", "first-choice"))
-        third.write("chief", profile("chief", "third-choice"))
+        f.pc.write("orchestrator", profile("orchestrator", "first-choice"))
+        third.write("orchestrator", profile("orchestrator", "third-choice"))
         converge(); assertThree()
-        val candidate = third.transaction { modelSettings.conflicts("chief").single() }
-        val revision = third.status("chief").revision
-        assertEquals("pending", third.transaction { modelSettings.resolve("chief", candidate.id, revision) }.syncState)
+        val candidate = third.transaction { modelSettings.conflicts("orchestrator").single() }
+        val revision = third.status("orchestrator").revision
+        assertEquals("pending", third.transaction { modelSettings.resolve("orchestrator", candidate.id, revision) }.syncState)
         // The first library is still offline with the old unresolved candidate when the middle receives resolution.
         thirdTransfer()
-        assertTrue(f.pc.status("chief").conflictIds.contains(candidate.id))
+        assertTrue(f.pc.status("orchestrator").conflictIds.contains(candidate.id))
         converge(); assertThree()
         for (store in listOf(f.pc, f.phone, third)) {
-            assertTrue(store.status("chief").conflictIds.isEmpty())
-            assertEquals(modelJson(profile("chief", "third-choice")), store.read("chief"))
-            assertEquals("synced", store.status("chief").syncState)
+            assertTrue(store.status("orchestrator").conflictIds.isEmpty())
+            assertEquals(modelJson(profile("orchestrator", "third-choice")), store.read("orchestrator"))
+            assertEquals("synced", store.status("orchestrator").syncState)
         }
         // A future independent edit with the same old contents must get a fresh conflict identity.
-        f.pc.write("chief", profile("chief", "reset-baseline")); converge()
-        f.pc.write("chief", profile("chief", "first-choice"))
-        third.write("chief", profile("chief", "third-choice"))
+        f.pc.write("orchestrator", profile("orchestrator", "reset-baseline")); converge()
+        f.pc.write("orchestrator", profile("orchestrator", "first-choice"))
+        third.write("orchestrator", profile("orchestrator", "third-choice"))
         converge(); assertThree()
-        val future = third.transaction { modelSettings.conflicts("chief").single() }
+        val future = third.transaction { modelSettings.conflicts("orchestrator").single() }
         assertNotEquals(candidate.id, future.id)
-        assertEquals(modelJson(profile("chief", "third-choice")), modelJson(future.configuration()))
+        assertEquals(modelJson(profile("orchestrator", "third-choice")), modelJson(future.configuration()))
     }
 
     @Test fun plaintextExportAndDiagnosticLeakNegativeControlsKeepCredentialsOutOfActualRows() {
         val f = Fixture(); f.transfer()
-        val value = profile("chief", "never-public")
+        val value = profile("orchestrator", "never-public")
         assertThrows(IllegalArgumentException::class.java) {
-            PersonalPreferences(portable = mapOf("model.chief.key" to "private-key-never-public"))
+            PersonalPreferences(portable = mapOf("model.orchestrator.key" to "private-key-never-public"))
         }
         val public = PersonalWire.encode(f.pc.snapshot()).put("modelSettings", value)
         assertThrows(IllegalArgumentException::class.java) { PersonalWire.decode(public) }
@@ -472,7 +484,7 @@ class ModelSettingsSyncTest {
             }
         }
         f.pc.bindModelSettingsCipher(failing)
-        val failed = assertThrows(ModelSettingsException::class.java) { f.pc.write("chief", value) }
+        val failed = assertThrows(ModelSettingsException::class.java) { f.pc.write("orchestrator", value) }
         assertEquals("encryption_failed", failed.code)
         assertNull(failed.cause)
         assertFalse(failed.stackTraceToString().contains(rawFailure))
@@ -488,8 +500,8 @@ class ModelSettingsSyncTest {
 
     @Test fun optionalJsonEscapesNeverCreateAFalseModelEditAcrossPlatforms() {
         val f = Fixture(); f.transfer()
-        val a = JSONObject("{\"plugin\":\"dsh\",\"label\":\"<\\/script>\\u4e2d\\u6587\",\"key\":\"private-key-escaped\"}")
-        val b = JSONObject("{\"key\":\"private-key-escaped\",\"label\":\"</script>中文\",\"plugin\":\"dsh\"}")
+        val a = JSONObject("{\"plugin\":\"deepseek\",\"label\":\"<\\/script>\\u4e2d\\u6587\",\"key\":\"private-key-escaped\"}")
+        val b = JSONObject("{\"key\":\"private-key-escaped\",\"label\":\"</script>中文\",\"plugin\":\"deepseek\"}")
         f.phone.write("assistant", a)
         val ciphertext = f.phone.encrypted()
         f.phone.write("assistant", b)

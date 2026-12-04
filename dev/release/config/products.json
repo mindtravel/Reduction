@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "note": "Which plugins each product ships.",
+  "libraries": ["model/support", "tool/support", "harness/shared"],
+  "products": {
+    "desktop": {
+      "build": "app/desktop-host/build.gradle.kts",
+      "plugins": {
+        "harness": ["superagent", "opencode"],
+        "model": ["deepseek"],
+        "tool": ["calculator", "github", "search", "article", "workspace", "zhihu", "wechat", "email"],
+        "device": ["desktop-capture", "mika"],
+        "standard": ["cards", "chat", "settings", "tasks", "ui", "voice"],
+        "skill": ["skill"]
+      }
+    },
+    "android": {
+      "build": "platform/android/build.gradle.kts",
+      "plugins": {
+        "harness": [],
+        "model": ["deepseek"],
+        "standard": ["cards", "chat", "settings", "tasks", "voice"],
+        "skill": ["skill"]
+      }
+    }
+  },
+  "skins": ["black_minimal", "white_minimal", "handwritten_letter"]
+}

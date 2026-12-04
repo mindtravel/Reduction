@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {setTimeout as delay} from 'node:timers/promises';
 
-export async function checkPhoneDot({phone, until, host, liveDot, sshRelay, dotRequests, finishDotReply, answerAfterRestart, liveEvidence}) {
+export async function checkPhoneDot({phone, until, host, sshRelay, dotRequests, finishDotReply, answerAfterRestart}) {
   async function authority(action, peer) {
     const response=await fetch(host+'/chief/phone-assistant-settings',{method:'POST',
       headers:{'X-Reduction':'1','Content-Type':'application/json'},body:JSON.stringify({action,peer})});
@@ -44,25 +44,17 @@ export async function checkPhoneDot({phone, until, host, liveDot, sshRelay, dotR
   const denied=await send('fixture connectivity check');
   assert.match(denied.error,/授权|获准/);
   assert.equal(dotRequests.length,0);
-  if(liveEvidence) assert.equal((await liveEvidence.events()).length,0);
   const state=await authority('status');
   assert.match(state.peer,/^[a-f0-9]{64}$/);
   assert((await authority('grant',state.peer)).paired);
   for(const family of ['astra','sol']) {
     await select('dot-'+family);
-    const reply=await send(liveDot?'Reply with exactly: Reduction relay OK':'fixture connectivity check', liveDot ? '' : family);
-    if(liveDot) {
-      assert.match(reply.text||'',/Reduction relay OK/i,reply.error);
-      if(liveEvidence) assert((await liveEvidence.events()).some(e=>
-        e.model==='gpt-6.2-'+family+'-dot' && e.phase==='chat' && e.event==='upstream' && e.status===200));
-    }
-    else {
-      assert.equal(reply.text,'relayed gpt-6.2-'+family+'-dot',reply.error);
-      const tokens=await phone('window.dotTokens');
-      assert.equal(tokens[0],'relayed ');
-      assert.equal(tokens.join(''),reply.text);
-    }
-    console.log('PASS Android settings selected '+family+' and ordinary chat returned its '+(liveDot?'live GPT-Dot':'fixture')+' reply');
+    const reply=await send('fixture connectivity check',family);
+    assert.equal(reply.text,'relayed gpt-6.2-'+family+'-dot',reply.error);
+    const tokens=await phone('window.dotTokens');
+    assert.equal(tokens[0],'relayed ');
+    assert.equal(tokens.join(''),reply.text);
+    console.log('PASS Android settings selected '+family+' and ordinary chat returned its fixture reply');
     if(family==='astra') {
       sshRelay.disconnect();
       await until('Android observes disconnect',()=>phone('!Android.pcConnected()'),35);
@@ -71,18 +63,11 @@ export async function checkPhoneDot({phone, until, host, liveDot, sshRelay, dotR
       await until('same paired phone reconnected',()=>phone('Android.pcConnected()'),60);
     }
   }
-  if(!liveDot) {
-    assert.deepEqual(dotRequests,['gpt-6.2-astra-dot','gpt-6.2-sol-dot']);
-  }
-  if(!liveDot || liveEvidence) await answerAfterRestart(send);
-  const beforeRevocation = liveEvidence && (await liveEvidence.events()).length;
+  assert.deepEqual(dotRequests,['gpt-6.2-astra-dot','gpt-6.2-sol-dot']);
+  await answerAfterRestart(send);
+  const callsBeforeRevocation=dotRequests.length;
   assert.equal((await authority('revoke')).paired,false);
   assert.match((await send('fixture connectivity check')).error,/授权|获准/);
-  if(liveEvidence) {
-    const audit=await liveEvidence.events();
-    assert.equal(audit.length,beforeRevocation);
-    const receipts=audit.filter(e=>e.event==='end').map(e=>({model:e.model,phase:e.phase,status:e.status,terminal:e.terminal}));
-    console.log('PASS real Windows Dot receipts and zero upstream calls after revocation',JSON.stringify(receipts));
-  }
+  assert.equal(dotRequests.length,callsBeforeRevocation);
   console.log('PASS denied before authorization and after revocation, reply survived reconnect and model change');
 }

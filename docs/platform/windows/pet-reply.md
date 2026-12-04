@@ -69,7 +69,7 @@ stateDiagram-v2
 
 ## 实现与验收
 
-[回复网页](../../../platform/windows/resources/pet-reply.html)与[消息处理](../../../platform/windows/resources/pet-reply.js)复用[现有 CARD 挂载与主题绑定](../../../plugin/standard/cards/ui/render/components/index.js)。[宿主颜色快照](../../../platform/windows/src/host/Desktop.kt)提供目录解析后的原生颜色，由 [HTTP 路由](../../../platform/windows/src/http/DesktopHttpRoutes.kt)返回；[原生桌宠](../../../platform/windows/native/pet.cs)负责显示前应用颜色及窗口测量、定位。
+[回复网页](../../../app/desktop-host/resources/pet-reply.html)与[消息处理](../../../app/desktop-host/resources/pet-reply.js)复用[现有 CARD 挂载与主题绑定](../../../plugin/standard/cards/ui/render/components/index.js)。[宿主颜色快照](../../../app/desktop-host/src/host/Desktop.kt)提供目录解析后的原生颜色，由 [HTTP 路由](../../../app/desktop-host/src/http/DesktopHttpRoutes.kt)返回；[原生桌宠](../../../platform/windows/native/pet.cs)负责显示前应用颜色及窗口测量、定位。
 
 浏览器回归使用 mock WebView 消息桥、真实 `mountHtml` 和安装皮肤全包，读取实际样式、iframe 身份、选区、滚动、请求次数与点击回执。原生回归使用可注入的桌宠边界和工作区，在隔离窗口中读取实际测量结果，不依赖已折叠控件的缓存尺寸。验收不安装、启动或重启用户正在使用的桌宠，也不读取或写入用户私人卡库。
 

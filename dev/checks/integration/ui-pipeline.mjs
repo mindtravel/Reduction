@@ -23,7 +23,7 @@ if (output) {
   output = await fs.mkdtemp(path.join(os.tmpdir(), 'reduction-ui-'));
 }
 const report = {
-  schema:3, mode:quick ? 'quick' : 'full', status:'running', startedAt:new Date().toISOString(),
+  schema:4, mode:quick ? 'quick' : 'full', status:'running', startedAt:new Date().toISOString(),
   platform:process.platform, node:process.version, stages:[]
 };
 const reportPath = path.join(output, 'report.json');
@@ -90,6 +90,7 @@ await stage('web-contracts', (_, log) => runNode(['--test', 'dev/checks/dev/buil
 for (const [id, script] of [
   ['themed-controls', '../plugin/standard/ui/control-contract.mjs'], ['phone-connection', '../plugin/standard/ui/phone-connection-contract.mjs'],
   ['chat-composer', '../plugin/standard/ui/chat-composer-contract.mjs'],
+  ['card-directory', '../plugin/standard/ui/card-directory-folding.mjs'],
   ['question-inbox', '../plugin/standard/tasks/question-inbox-contract.mjs'],
   ['shared-model-settings', '../plugin/standard/settings/shared-model-settings-ui.mjs'],
   ['mika-settings', './application/plugin-tools/mika-settings-contract.mjs'], ['design', '../plugin/standard/ui/design-regression.mjs'],
@@ -106,6 +107,9 @@ for (const [id, script] of [
         ['resilience', 'chat-resilience-contract.mjs'],
         ['input-performance', 'chat-input-performance-contract.mjs'],
       ]) {
+        // Wall-clock budgets do not belong in the quick release gate; the full UI
+        // pipeline and the dedicated performance contracts still measure them.
+        if (quick && name === 'input-performance') continue;
         const evidence = path.join(dir, name);
         await fs.mkdir(evidence, {recursive:true});
         const item = {id:name, status:'running', report:name + '/report.json'};
@@ -123,7 +127,7 @@ for (const [id, script] of [
       await fs.writeFile(path.join(dir, 'report.json'), JSON.stringify(result, null, 2) + '\n');
     }
     if (id === 'themed-controls') {
-      for (const skin of ['letter-paper', 'minimal', 'classic']) assert(result.skins.some(s => s.id === skin), skin);
+      for (const skin of ['handwritten_letter', 'white_minimal', 'black_minimal']) assert(result.skins.some(s => s.id === skin), skin);
     } else if (id === 'phone-connection') {
       assert(result.layouts.length >= 6 && result.behaviors.length >= 2, 'Missing phone layouts or behavior checks');
     } else {

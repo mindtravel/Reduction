@@ -106,7 +106,7 @@ async function main() {
     const java=process.env.REDUCTION_TEST_JAVA || 'java';
     const cp=[process.env.REDUCTION_TEST_CLASSES,path.join(library,'*')].filter(Boolean).join(path.delimiter);
     const cleanEnv=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('REDUCTION_')&&k!=='DEEPSEEK_API_KEY'));
-    const startDesktop=()=>spawn(java,['-Duser.home='+path.join(temp,'home'),'-cp',cp,'com.mindtravel.reduction.desktop.MainKt',String(port)],{
+    const startDesktop=()=>spawn(java,['-Duser.home='+path.join(temp,'home'),'-cp',cp,'com.mindtravel.reduction.app.desktophost.DesktopEntryKt',String(port)],{
       cwd:repo,windowsHide:true,stdio:'ignore',env:{...cleanEnv,REDUCTION_ROOT:repo,REDUCTION_CONFIG_DIR:config,REDUCTION_DATA_DIR:data,REDUCTION_TOOLS_DIR:path.join(temp,'tools')}
     });
     async function start() {
@@ -132,7 +132,7 @@ async function main() {
     if (feedback) settings.webSearchEnabled=true;
     settings.agentDirectories=[{path:workspace,projectId:'links',writable:false}];
     for(const [name,role] of Object.entries(settings.roleModels)){
-      role.plugin='dsh'; role.dsh={baseUrl:'http://127.0.0.1:'+api.address().port+'/v1',model:'fixture-'+name,key:'local-fixture'};
+      role.plugin='deepseek'; role.deepseek={baseUrl:'http://127.0.0.1:'+api.address().port+'/v1',model:'fixture-'+name,key:'local-fixture'};
     }
     assert((await saveSettings(async (method,args)=>(await post('/bridge/'+method,args)).result, settings)));
     if (references) return await references.verify({base,post,wait,start,stop,evidence});

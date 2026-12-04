@@ -407,8 +407,8 @@ class PetReplyCheck {
     string state=type.GetField("renderState",Fields).GetValue(box).ToString();
     double width=window.Width;
     var colors=new Dictionary<string,object>{{"surface","#F7F1E7"},{"ink","#352A24"},{"border","#BDAE9D"}};
-    apply.Invoke(box,new object[]{"letter-paper",colors});
-    await WaitFor(async()=>await web.ExecuteScriptAsync("document.documentElement.dataset.skin==='letter-paper'")=="true","Skin-only message was not applied");
+    apply.Invoke(box,new object[]{"handwritten_letter",colors});
+    await WaitFor(async()=>await web.ExecuteScriptAsync("document.documentElement.dataset.skin==='handwritten_letter'")=="true","Skin-only message was not applied");
     var expectedSurface=(Color)ColorConverter.ConvertFromString((string)colors["surface"]);
     var expectedInk=(Color)ColorConverter.ConvertFromString((string)colors["ink"]);
     var expectedBorder=(Color)ColorConverter.ConvertFromString((string)colors["border"]);
@@ -430,7 +430,7 @@ class PetReplyCheck {
     receive.Invoke(box,new object[]{"fallback:"+version});
     draft.Text="fallback draft";text.Select(1,3);
     colors=new Dictionary<string,object>{{"surface","#152431"},{"ink","#E9F1F7"},{"border","#53778A"}};
-    apply.Invoke(box,new object[]{"study-rivers",colors});
+    apply.Invoke(box,new object[]{"black_minimal",colors});
     if(web.IsVisible || !preview.IsVisible || (int)versionField.GetValue(box)!=version || text.Text!=words ||
        text.SelectionStart!=1 || text.SelectionLength!=3 || draft.Text!="fallback draft" || options.Children.Count!=1 ||
        type.GetField("renderState",Fields).GetValue(box).ToString()!="Fallback")

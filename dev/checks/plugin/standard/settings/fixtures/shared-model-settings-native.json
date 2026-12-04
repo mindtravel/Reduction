@@ -7,27 +7,19 @@
       "version": 1
     },
     "readResponse": {
-      "candidates": [{
-        "configuration": {
-          "deepseek": {
-            "baseUrl": "https://synthetic-phone-choice.invalid/v1",
-            "model": "deepseek-chat",
-            "key": "synthetic-phone-choice-key"
+      "candidates": [
+        {
+          "configuration": {
+            "deepseek": {
+              "baseUrl": "https://synthetic-phone-choice.invalid/v1",
+              "model": "deepseek-chat",
+              "key": "synthetic-phone-choice-key"
+            },
+            "plugin": "deepseek"
           },
-          "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
-        },
-        "id": "1b5bacb4cc7975d41d0eb5664adaf88dc1ddaae526dd3856b194225ac129aa72"
-      }],
+          "id": "1b5bacb4cc7975d41d0eb5664adaf88dc1ddaae526dd3856b194225ac129aa72"
+        }
+      ],
       "current": {
         "configuration": {
           "deepseek": {
@@ -35,27 +27,17 @@
             "model": "deepseek-chat",
             "key": "synthetic-desktop-choice-key"
           },
-          "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         },
         "id": null
       },
-      "role": "chief",
+      "role": "orchestrator",
       "settingsContext": {
         "libraryId": "8bacd3cc-8a44-4f89-a7bf-54c17ad65f89",
         "roleRevisions": {
-          "chief": "f1e34d7e494b38164a4054dec9b72ae27161c1c411a31bdc40b4960a32830131",
+          "orchestrator": "f1e34d7e494b38164a4054dec9b72ae27161c1c411a31bdc40b4960a32830131",
           "assistant": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1",
-          "staff": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
+          "worker": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
         }
       },
       "ok": true,
@@ -79,23 +61,13 @@
       "assistantName": "Synthetic shared model fixture",
       "pcUser": "",
       "roleModels": {
-        "chief": {
+        "orchestrator": {
           "deepseek": {
             "baseUrl": "https://synthetic-phone-choice.invalid/v1",
             "model": "deepseek-chat",
             "key": "synthetic-phone-choice-key"
           },
-          "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         },
         "assistant": {
           "deepseek": {
@@ -103,43 +75,23 @@
             "model": "deepseek-flash",
             "key": ""
           },
-          "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         },
-        "staff": {
+        "worker": {
           "deepseek": {
             "baseUrl": "https://api.deepseek.com",
             "model": "deepseek-flash",
             "key": ""
           },
-          "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         }
       },
       "settingsContext": {
         "libraryId": "8bacd3cc-8a44-4f89-a7bf-54c17ad65f89",
         "roleRevisions": {
-          "chief": "e5df0b332287582aceafd33c1eca8f4c0b6c2f0ed373fc030ece91fe083b11cf",
+          "orchestrator": "e5df0b332287582aceafd33c1eca8f4c0b6c2f0ed373fc030ece91fe083b11cf",
           "assistant": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1",
-          "staff": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
+          "worker": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
         }
       },
       "webSearchEnabled": true,
@@ -151,10 +103,12 @@
       "modelSettings": {
         "scope": "personal_library",
         "roles": {
-          "chief": {
+          "orchestrator": {
             "configured": true,
-            "confirmedPeers": ["desktop"],
-            "role": "chief",
+            "confirmedPeers": [
+              "desktop"
+            ],
+            "role": "orchestrator",
             "code": null,
             "pendingPeers": [],
             "syncState": "synced",
@@ -164,7 +118,9 @@
           },
           "assistant": {
             "configured": false,
-            "confirmedPeers": ["desktop"],
+            "confirmedPeers": [
+              "desktop"
+            ],
             "role": "assistant",
             "code": null,
             "pendingPeers": [],
@@ -173,10 +129,12 @@
             "confirmationState": "synced",
             "revision": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
           },
-          "staff": {
+          "worker": {
             "configured": false,
-            "confirmedPeers": ["desktop"],
-            "role": "staff",
+            "confirmedPeers": [
+              "desktop"
+            ],
+            "role": "worker",
             "code": null,
             "pendingPeers": [],
             "syncState": "synced",
@@ -194,13 +152,13 @@
     },
     "readRequest": {
       "mode": "read",
-      "role": "chief",
+      "role": "orchestrator",
       "settingsContext": {
         "libraryId": "8bacd3cc-8a44-4f89-a7bf-54c17ad65f89",
         "roleRevisions": {
-          "chief": "f1e34d7e494b38164a4054dec9b72ae27161c1c411a31bdc40b4960a32830131",
+          "orchestrator": "f1e34d7e494b38164a4054dec9b72ae27161c1c411a31bdc40b4960a32830131",
           "assistant": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1",
-          "staff": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
+          "worker": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
         }
       }
     },
@@ -212,25 +170,25 @@
     },
     "wrongLibraryReadRequest": {
       "mode": "read",
-      "role": "chief",
+      "role": "orchestrator",
       "settingsContext": {
         "libraryId": "05a65028-fe12-4822-8272-c731c2b8f827",
         "roleRevisions": {
-          "chief": "f1e34d7e494b38164a4054dec9b72ae27161c1c411a31bdc40b4960a32830131",
+          "orchestrator": "f1e34d7e494b38164a4054dec9b72ae27161c1c411a31bdc40b4960a32830131",
           "assistant": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1",
-          "staff": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
+          "worker": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
         }
       }
     },
     "unknownCandidateRequest": {
       "mode": "resolve",
-      "role": "chief",
+      "role": "orchestrator",
       "settingsContext": {
         "libraryId": "8bacd3cc-8a44-4f89-a7bf-54c17ad65f89",
         "roleRevisions": {
-          "chief": "f1e34d7e494b38164a4054dec9b72ae27161c1c411a31bdc40b4960a32830131",
+          "orchestrator": "f1e34d7e494b38164a4054dec9b72ae27161c1c411a31bdc40b4960a32830131",
           "assistant": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1",
-          "staff": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
+          "worker": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
         }
       },
       "candidateId": "missing-synthetic-candidate"
@@ -247,23 +205,13 @@
       "assistantName": "Synthetic shared model fixture",
       "pcUser": "",
       "roleModels": {
-        "chief": {
+        "orchestrator": {
           "deepseek": {
             "baseUrl": "https://synthetic-desktop-choice.invalid/v1",
             "model": "deepseek-chat",
             "key": "synthetic-desktop-choice-key"
           },
-          "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         },
         "assistant": {
           "deepseek": {
@@ -271,43 +219,23 @@
             "model": "deepseek-flash",
             "key": ""
           },
-          "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         },
-        "staff": {
+        "worker": {
           "deepseek": {
             "baseUrl": "https://api.deepseek.com",
             "model": "deepseek-flash",
             "key": ""
           },
-          "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         }
       },
       "settingsContext": {
         "libraryId": "8bacd3cc-8a44-4f89-a7bf-54c17ad65f89",
         "roleRevisions": {
-          "chief": "f1e34d7e494b38164a4054dec9b72ae27161c1c411a31bdc40b4960a32830131",
+          "orchestrator": "f1e34d7e494b38164a4054dec9b72ae27161c1c411a31bdc40b4960a32830131",
           "assistant": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1",
-          "staff": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
+          "worker": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
         }
       },
       "webSearchEnabled": true,
@@ -319,20 +247,26 @@
       "modelSettings": {
         "scope": "personal_library",
         "roles": {
-          "chief": {
+          "orchestrator": {
             "configured": true,
-            "confirmedPeers": ["desktop"],
-            "role": "chief",
+            "confirmedPeers": [
+              "desktop"
+            ],
+            "role": "orchestrator",
             "code": null,
             "pendingPeers": [],
             "syncState": "conflict",
-            "conflictIds": ["1b5bacb4cc7975d41d0eb5664adaf88dc1ddaae526dd3856b194225ac129aa72"],
+            "conflictIds": [
+              "1b5bacb4cc7975d41d0eb5664adaf88dc1ddaae526dd3856b194225ac129aa72"
+            ],
             "confirmationState": "synced",
             "revision": "f1e34d7e494b38164a4054dec9b72ae27161c1c411a31bdc40b4960a32830131"
           },
           "assistant": {
             "configured": false,
-            "confirmedPeers": ["desktop"],
+            "confirmedPeers": [
+              "desktop"
+            ],
             "role": "assistant",
             "code": null,
             "pendingPeers": [],
@@ -341,10 +275,12 @@
             "confirmationState": "synced",
             "revision": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
           },
-          "staff": {
+          "worker": {
             "configured": false,
-            "confirmedPeers": ["desktop"],
-            "role": "staff",
+            "confirmedPeers": [
+              "desktop"
+            ],
+            "role": "worker",
             "code": null,
             "pendingPeers": [],
             "syncState": "synced",
@@ -373,23 +309,13 @@
         "assistantName": "Synthetic ordinary save",
         "pcUser": "",
         "roleModels": {
-          "chief": {
+          "orchestrator": {
             "deepseek": {
               "baseUrl": "https://synthetic-phone-choice.invalid/v1",
               "model": "deepseek-chat",
               "key": "synthetic-phone-choice-key"
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "assistant": {
             "deepseek": {
@@ -397,35 +323,15 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
-          "staff": {
+          "worker": {
             "deepseek": {
               "baseUrl": "https://api.deepseek.com",
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           }
         },
         "webSearchEnabled": true,
@@ -452,23 +358,13 @@
         "assistantName": "Synthetic shared model fixture",
         "pcUser": "",
         "roleModels": {
-          "chief": {
+          "orchestrator": {
             "deepseek": {
               "baseUrl": "https://synthetic-phone-choice.invalid/v1",
               "model": "deepseek-chat",
               "key": "synthetic-phone-choice-key"
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "assistant": {
             "deepseek": {
@@ -476,43 +372,23 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
-          "staff": {
+          "worker": {
             "deepseek": {
               "baseUrl": "https://api.deepseek.com",
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           }
         },
         "settingsContext": {
           "libraryId": "8bacd3cc-8a44-4f89-a7bf-54c17ad65f89",
           "roleRevisions": {
-            "chief": "e5df0b332287582aceafd33c1eca8f4c0b6c2f0ed373fc030ece91fe083b11cf",
+            "orchestrator": "e5df0b332287582aceafd33c1eca8f4c0b6c2f0ed373fc030ece91fe083b11cf",
             "assistant": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1",
-            "staff": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
+            "worker": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
           }
         },
         "webSearchEnabled": true,
@@ -524,10 +400,12 @@
         "modelSettings": {
           "scope": "personal_library",
           "roles": {
-            "chief": {
+            "orchestrator": {
               "configured": true,
-              "confirmedPeers": ["desktop"],
-              "role": "chief",
+              "confirmedPeers": [
+                "desktop"
+              ],
+              "role": "orchestrator",
               "code": null,
               "pendingPeers": [],
               "syncState": "synced",
@@ -537,7 +415,9 @@
             },
             "assistant": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "assistant",
               "code": null,
               "pendingPeers": [],
@@ -546,10 +426,12 @@
               "confirmationState": "synced",
               "revision": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
             },
-            "staff": {
+            "worker": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
-              "role": "staff",
+              "confirmedPeers": [
+                "desktop"
+              ],
+              "role": "worker",
               "code": null,
               "pendingPeers": [],
               "syncState": "synced",
@@ -568,13 +450,13 @@
     },
     "resolveRequest": {
       "mode": "resolve",
-      "role": "chief",
+      "role": "orchestrator",
       "settingsContext": {
         "libraryId": "8bacd3cc-8a44-4f89-a7bf-54c17ad65f89",
         "roleRevisions": {
-          "chief": "f1e34d7e494b38164a4054dec9b72ae27161c1c411a31bdc40b4960a32830131",
+          "orchestrator": "f1e34d7e494b38164a4054dec9b72ae27161c1c411a31bdc40b4960a32830131",
           "assistant": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1",
-          "staff": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
+          "worker": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
         }
       },
       "candidateId": "1b5bacb4cc7975d41d0eb5664adaf88dc1ddaae526dd3856b194225ac129aa72"
@@ -592,23 +474,13 @@
         "assistantName": "Synthetic shared model fixture",
         "pcUser": "",
         "roleModels": {
-          "chief": {
+          "orchestrator": {
             "deepseek": {
               "baseUrl": "https://synthetic-phone-choice.invalid/v1",
               "model": "deepseek-chat",
               "key": "synthetic-phone-choice-key"
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "assistant": {
             "deepseek": {
@@ -616,43 +488,23 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
-          "staff": {
+          "worker": {
             "deepseek": {
               "baseUrl": "https://api.deepseek.com",
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           }
         },
         "settingsContext": {
           "libraryId": "8bacd3cc-8a44-4f89-a7bf-54c17ad65f89",
           "roleRevisions": {
-            "chief": "e5df0b332287582aceafd33c1eca8f4c0b6c2f0ed373fc030ece91fe083b11cf",
+            "orchestrator": "e5df0b332287582aceafd33c1eca8f4c0b6c2f0ed373fc030ece91fe083b11cf",
             "assistant": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1",
-            "staff": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
+            "worker": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
           }
         },
         "webSearchEnabled": true,
@@ -664,12 +516,14 @@
         "modelSettings": {
           "scope": "personal_library",
           "roles": {
-            "chief": {
+            "orchestrator": {
               "configured": true,
               "confirmedPeers": [],
-              "role": "chief",
+              "role": "orchestrator",
               "code": null,
-              "pendingPeers": ["desktop"],
+              "pendingPeers": [
+                "desktop"
+              ],
               "syncState": "pending",
               "conflictIds": [],
               "confirmationState": "pending",
@@ -677,7 +531,9 @@
             },
             "assistant": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "assistant",
               "code": null,
               "pendingPeers": [],
@@ -686,10 +542,12 @@
               "confirmationState": "synced",
               "revision": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
             },
-            "staff": {
+            "worker": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
-              "role": "staff",
+              "confirmedPeers": [
+                "desktop"
+              ],
+              "role": "worker",
               "code": null,
               "pendingPeers": [],
               "syncState": "synced",
@@ -721,23 +579,13 @@
         "assistantName": "Synthetic ordinary save",
         "pcUser": "",
         "roleModels": {
-          "chief": {
+          "orchestrator": {
             "deepseek": {
               "baseUrl": "https://synthetic-phone-choice.invalid/v1",
               "model": "deepseek-chat",
               "key": "synthetic-phone-choice-key"
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "assistant": {
             "deepseek": {
@@ -745,43 +593,23 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
-          "staff": {
+          "worker": {
             "deepseek": {
               "baseUrl": "https://api.deepseek.com",
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           }
         },
         "settingsContext": {
           "libraryId": "8bacd3cc-8a44-4f89-a7bf-54c17ad65f89",
           "roleRevisions": {
-            "chief": "e5df0b332287582aceafd33c1eca8f4c0b6c2f0ed373fc030ece91fe083b11cf",
+            "orchestrator": "e5df0b332287582aceafd33c1eca8f4c0b6c2f0ed373fc030ece91fe083b11cf",
             "assistant": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1",
-            "staff": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
+            "worker": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
           }
         },
         "webSearchEnabled": true,
@@ -793,10 +621,12 @@
         "modelSettings": {
           "scope": "personal_library",
           "roles": {
-            "chief": {
+            "orchestrator": {
               "configured": true,
-              "confirmedPeers": ["desktop"],
-              "role": "chief",
+              "confirmedPeers": [
+                "desktop"
+              ],
+              "role": "orchestrator",
               "code": null,
               "pendingPeers": [],
               "syncState": "synced",
@@ -806,7 +636,9 @@
             },
             "assistant": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "assistant",
               "code": null,
               "pendingPeers": [],
@@ -815,10 +647,12 @@
               "confirmationState": "synced",
               "revision": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
             },
-            "staff": {
+            "worker": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
-              "role": "staff",
+              "confirmedPeers": [
+                "desktop"
+              ],
+              "role": "worker",
               "code": null,
               "pendingPeers": [],
               "syncState": "synced",
@@ -850,23 +684,13 @@
         "assistantName": "Synthetic shared model fixture",
         "pcUser": "",
         "roleModels": {
-          "chief": {
+          "orchestrator": {
             "deepseek": {
               "baseUrl": "https://synthetic-unsaved-draft.invalid/v1",
               "model": "deepseek-chat",
               "key": "synthetic-unsaved-draft-key"
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "assistant": {
             "deepseek": {
@@ -874,35 +698,15 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
-          "staff": {
+          "worker": {
             "deepseek": {
               "baseUrl": "https://api.deepseek.com",
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           }
         },
         "webSearchEnabled": true,
@@ -929,23 +733,13 @@
         "assistantName": "Synthetic shared model fixture",
         "pcUser": "",
         "roleModels": {
-          "chief": {
+          "orchestrator": {
             "deepseek": {
               "baseUrl": "https://synthetic-desktop-choice.invalid/v1",
               "model": "deepseek-chat",
               "key": "synthetic-desktop-choice-key"
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "assistant": {
             "deepseek": {
@@ -953,43 +747,23 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
-          "staff": {
+          "worker": {
             "deepseek": {
               "baseUrl": "https://api.deepseek.com",
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           }
         },
         "settingsContext": {
           "libraryId": "8bacd3cc-8a44-4f89-a7bf-54c17ad65f89",
           "roleRevisions": {
-            "chief": "f1e34d7e494b38164a4054dec9b72ae27161c1c411a31bdc40b4960a32830131",
+            "orchestrator": "f1e34d7e494b38164a4054dec9b72ae27161c1c411a31bdc40b4960a32830131",
             "assistant": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1",
-            "staff": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
+            "worker": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
           }
         },
         "webSearchEnabled": true,
@@ -1001,20 +775,26 @@
         "modelSettings": {
           "scope": "personal_library",
           "roles": {
-            "chief": {
+            "orchestrator": {
               "configured": true,
-              "confirmedPeers": ["desktop"],
-              "role": "chief",
+              "confirmedPeers": [
+                "desktop"
+              ],
+              "role": "orchestrator",
               "code": null,
               "pendingPeers": [],
               "syncState": "conflict",
-              "conflictIds": ["1b5bacb4cc7975d41d0eb5664adaf88dc1ddaae526dd3856b194225ac129aa72"],
+              "conflictIds": [
+                "1b5bacb4cc7975d41d0eb5664adaf88dc1ddaae526dd3856b194225ac129aa72"
+              ],
               "confirmationState": "synced",
               "revision": "f1e34d7e494b38164a4054dec9b72ae27161c1c411a31bdc40b4960a32830131"
             },
             "assistant": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "assistant",
               "code": null,
               "pendingPeers": [],
@@ -1023,10 +803,12 @@
               "confirmationState": "synced",
               "revision": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
             },
-            "staff": {
+            "worker": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
-              "role": "staff",
+              "confirmedPeers": [
+                "desktop"
+              ],
+              "role": "worker",
               "code": null,
               "pendingPeers": [],
               "syncState": "synced",
@@ -1060,27 +842,19 @@
       "version": 1
     },
     "readResponse": {
-      "candidates": [{
-        "configuration": {
-          "deepseek": {
-            "baseUrl": "https://synthetic-phone-choice.invalid/v1",
-            "model": "deepseek-chat",
-            "key": "synthetic-phone-choice-key"
+      "candidates": [
+        {
+          "configuration": {
+            "deepseek": {
+              "baseUrl": "https://synthetic-phone-choice.invalid/v1",
+              "model": "deepseek-chat",
+              "key": "synthetic-phone-choice-key"
+            },
+            "plugin": "deepseek"
           },
-          "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
-        },
-        "id": "084d6daf985cebcaa9dbc0228d347d2aa78147e685580e6adbc9827bb5126b86"
-      }],
+          "id": "084d6daf985cebcaa9dbc0228d347d2aa78147e685580e6adbc9827bb5126b86"
+        }
+      ],
       "current": {
         "configuration": {
           "deepseek": {
@@ -1088,27 +862,17 @@
             "model": "deepseek-chat",
             "key": "synthetic-desktop-choice-key"
           },
-          "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         },
         "id": null
       },
-      "role": "chief",
+      "role": "orchestrator",
       "settingsContext": {
         "libraryId": "7d390d12-972a-4130-994b-42138c2b5cbe",
         "roleRevisions": {
-          "chief": "0c299c2e083602f0a5056b9167b69d5e670d32aa943b71f7532c6baf8114064d",
+          "orchestrator": "0c299c2e083602f0a5056b9167b69d5e670d32aa943b71f7532c6baf8114064d",
           "assistant": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1",
-          "staff": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
+          "worker": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
         }
       },
       "ok": true,
@@ -1132,23 +896,13 @@
       "assistantName": "Synthetic shared model fixture",
       "pcUser": "",
       "roleModels": {
-        "chief": {
+        "orchestrator": {
           "deepseek": {
             "baseUrl": "https://synthetic-desktop-choice.invalid/v1",
             "model": "deepseek-chat",
             "key": "synthetic-desktop-choice-key"
           },
-          "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         },
         "assistant": {
           "deepseek": {
@@ -1156,43 +910,23 @@
             "model": "deepseek-flash",
             "key": ""
           },
-          "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         },
-        "staff": {
+        "worker": {
           "deepseek": {
             "baseUrl": "https://api.deepseek.com",
             "model": "deepseek-flash",
             "key": ""
           },
-          "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         }
       },
       "settingsContext": {
         "libraryId": "7d390d12-972a-4130-994b-42138c2b5cbe",
         "roleRevisions": {
-          "chief": "9c97689785c6ae75cd078eff8101e04d03b84a66add68555eeeb65f96ee635cd",
+          "orchestrator": "9c97689785c6ae75cd078eff8101e04d03b84a66add68555eeeb65f96ee635cd",
           "assistant": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1",
-          "staff": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
+          "worker": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
         }
       },
       "webSearchEnabled": true,
@@ -1204,10 +938,12 @@
       "modelSettings": {
         "scope": "personal_library",
         "roles": {
-          "chief": {
+          "orchestrator": {
             "configured": true,
-            "confirmedPeers": ["desktop"],
-            "role": "chief",
+            "confirmedPeers": [
+              "desktop"
+            ],
+            "role": "orchestrator",
             "code": null,
             "pendingPeers": [],
             "syncState": "synced",
@@ -1217,7 +953,9 @@
           },
           "assistant": {
             "configured": false,
-            "confirmedPeers": ["desktop"],
+            "confirmedPeers": [
+              "desktop"
+            ],
             "role": "assistant",
             "code": null,
             "pendingPeers": [],
@@ -1226,10 +964,12 @@
             "confirmationState": "synced",
             "revision": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
           },
-          "staff": {
+          "worker": {
             "configured": false,
-            "confirmedPeers": ["desktop"],
-            "role": "staff",
+            "confirmedPeers": [
+              "desktop"
+            ],
+            "role": "worker",
             "code": null,
             "pendingPeers": [],
             "syncState": "synced",
@@ -1247,13 +987,13 @@
     },
     "readRequest": {
       "mode": "read",
-      "role": "chief",
+      "role": "orchestrator",
       "settingsContext": {
         "libraryId": "7d390d12-972a-4130-994b-42138c2b5cbe",
         "roleRevisions": {
-          "chief": "0c299c2e083602f0a5056b9167b69d5e670d32aa943b71f7532c6baf8114064d",
+          "orchestrator": "0c299c2e083602f0a5056b9167b69d5e670d32aa943b71f7532c6baf8114064d",
           "assistant": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1",
-          "staff": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
+          "worker": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
         }
       }
     },
@@ -1265,25 +1005,25 @@
     },
     "wrongLibraryReadRequest": {
       "mode": "read",
-      "role": "chief",
+      "role": "orchestrator",
       "settingsContext": {
         "libraryId": "e3138d01-7bec-4247-81f2-3e55fb5eaa93",
         "roleRevisions": {
-          "chief": "0c299c2e083602f0a5056b9167b69d5e670d32aa943b71f7532c6baf8114064d",
+          "orchestrator": "0c299c2e083602f0a5056b9167b69d5e670d32aa943b71f7532c6baf8114064d",
           "assistant": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1",
-          "staff": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
+          "worker": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
         }
       }
     },
     "unknownCandidateRequest": {
       "mode": "resolve",
-      "role": "chief",
+      "role": "orchestrator",
       "settingsContext": {
         "libraryId": "7d390d12-972a-4130-994b-42138c2b5cbe",
         "roleRevisions": {
-          "chief": "0c299c2e083602f0a5056b9167b69d5e670d32aa943b71f7532c6baf8114064d",
+          "orchestrator": "0c299c2e083602f0a5056b9167b69d5e670d32aa943b71f7532c6baf8114064d",
           "assistant": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1",
-          "staff": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
+          "worker": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
         }
       },
       "candidateId": "missing-synthetic-candidate"
@@ -1300,23 +1040,13 @@
       "assistantName": "Synthetic shared model fixture",
       "pcUser": "",
       "roleModels": {
-        "chief": {
+        "orchestrator": {
           "deepseek": {
             "baseUrl": "https://synthetic-desktop-choice.invalid/v1",
             "model": "deepseek-chat",
             "key": "synthetic-desktop-choice-key"
           },
-          "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         },
         "assistant": {
           "deepseek": {
@@ -1324,43 +1054,23 @@
             "model": "deepseek-flash",
             "key": ""
           },
-          "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         },
-        "staff": {
+        "worker": {
           "deepseek": {
             "baseUrl": "https://api.deepseek.com",
             "model": "deepseek-flash",
             "key": ""
           },
-          "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
+          "plugin": "deepseek"
         }
       },
       "settingsContext": {
         "libraryId": "7d390d12-972a-4130-994b-42138c2b5cbe",
         "roleRevisions": {
-          "chief": "0c299c2e083602f0a5056b9167b69d5e670d32aa943b71f7532c6baf8114064d",
+          "orchestrator": "0c299c2e083602f0a5056b9167b69d5e670d32aa943b71f7532c6baf8114064d",
           "assistant": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1",
-          "staff": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
+          "worker": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
         }
       },
       "webSearchEnabled": true,
@@ -1372,20 +1082,26 @@
       "modelSettings": {
         "scope": "personal_library",
         "roles": {
-          "chief": {
+          "orchestrator": {
             "configured": true,
-            "confirmedPeers": ["desktop"],
-            "role": "chief",
+            "confirmedPeers": [
+              "desktop"
+            ],
+            "role": "orchestrator",
             "code": null,
             "pendingPeers": [],
             "syncState": "conflict",
-            "conflictIds": ["084d6daf985cebcaa9dbc0228d347d2aa78147e685580e6adbc9827bb5126b86"],
+            "conflictIds": [
+              "084d6daf985cebcaa9dbc0228d347d2aa78147e685580e6adbc9827bb5126b86"
+            ],
             "confirmationState": "synced",
             "revision": "0c299c2e083602f0a5056b9167b69d5e670d32aa943b71f7532c6baf8114064d"
           },
           "assistant": {
             "configured": false,
-            "confirmedPeers": ["desktop"],
+            "confirmedPeers": [
+              "desktop"
+            ],
             "role": "assistant",
             "code": null,
             "pendingPeers": [],
@@ -1394,10 +1110,12 @@
             "confirmationState": "synced",
             "revision": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
           },
-          "staff": {
+          "worker": {
             "configured": false,
-            "confirmedPeers": ["desktop"],
-            "role": "staff",
+            "confirmedPeers": [
+              "desktop"
+            ],
+            "role": "worker",
             "code": null,
             "pendingPeers": [],
             "syncState": "synced",
@@ -1426,23 +1144,13 @@
         "assistantName": "Synthetic ordinary save",
         "pcUser": "",
         "roleModels": {
-          "chief": {
+          "orchestrator": {
             "deepseek": {
               "baseUrl": "https://synthetic-desktop-choice.invalid/v1",
               "model": "deepseek-chat",
               "key": "synthetic-desktop-choice-key"
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "assistant": {
             "deepseek": {
@@ -1450,35 +1158,15 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
-          "staff": {
+          "worker": {
             "deepseek": {
               "baseUrl": "https://api.deepseek.com",
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           }
         },
         "webSearchEnabled": true,
@@ -1505,23 +1193,13 @@
         "assistantName": "Synthetic shared model fixture",
         "pcUser": "",
         "roleModels": {
-          "chief": {
+          "orchestrator": {
             "deepseek": {
               "baseUrl": "https://synthetic-desktop-choice.invalid/v1",
               "model": "deepseek-chat",
               "key": "synthetic-desktop-choice-key"
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "assistant": {
             "deepseek": {
@@ -1529,43 +1207,23 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
-          "staff": {
+          "worker": {
             "deepseek": {
               "baseUrl": "https://api.deepseek.com",
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           }
         },
         "settingsContext": {
           "libraryId": "7d390d12-972a-4130-994b-42138c2b5cbe",
           "roleRevisions": {
-            "chief": "9c97689785c6ae75cd078eff8101e04d03b84a66add68555eeeb65f96ee635cd",
+            "orchestrator": "9c97689785c6ae75cd078eff8101e04d03b84a66add68555eeeb65f96ee635cd",
             "assistant": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1",
-            "staff": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
+            "worker": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
           }
         },
         "webSearchEnabled": true,
@@ -1577,10 +1235,12 @@
         "modelSettings": {
           "scope": "personal_library",
           "roles": {
-            "chief": {
+            "orchestrator": {
               "configured": true,
-              "confirmedPeers": ["desktop"],
-              "role": "chief",
+              "confirmedPeers": [
+                "desktop"
+              ],
+              "role": "orchestrator",
               "code": null,
               "pendingPeers": [],
               "syncState": "synced",
@@ -1590,7 +1250,9 @@
             },
             "assistant": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "assistant",
               "code": null,
               "pendingPeers": [],
@@ -1599,10 +1261,12 @@
               "confirmationState": "synced",
               "revision": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
             },
-            "staff": {
+            "worker": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
-              "role": "staff",
+              "confirmedPeers": [
+                "desktop"
+              ],
+              "role": "worker",
               "code": null,
               "pendingPeers": [],
               "syncState": "synced",
@@ -1621,13 +1285,13 @@
     },
     "resolveRequest": {
       "mode": "resolve",
-      "role": "chief",
+      "role": "orchestrator",
       "settingsContext": {
         "libraryId": "7d390d12-972a-4130-994b-42138c2b5cbe",
         "roleRevisions": {
-          "chief": "0c299c2e083602f0a5056b9167b69d5e670d32aa943b71f7532c6baf8114064d",
+          "orchestrator": "0c299c2e083602f0a5056b9167b69d5e670d32aa943b71f7532c6baf8114064d",
           "assistant": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1",
-          "staff": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
+          "worker": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
         }
       },
       "candidateId": null
@@ -1645,23 +1309,13 @@
         "assistantName": "Synthetic shared model fixture",
         "pcUser": "",
         "roleModels": {
-          "chief": {
+          "orchestrator": {
             "deepseek": {
               "baseUrl": "https://synthetic-desktop-choice.invalid/v1",
               "model": "deepseek-chat",
               "key": "synthetic-desktop-choice-key"
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "assistant": {
             "deepseek": {
@@ -1669,43 +1323,23 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
-          "staff": {
+          "worker": {
             "deepseek": {
               "baseUrl": "https://api.deepseek.com",
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           }
         },
         "settingsContext": {
           "libraryId": "7d390d12-972a-4130-994b-42138c2b5cbe",
           "roleRevisions": {
-            "chief": "9c97689785c6ae75cd078eff8101e04d03b84a66add68555eeeb65f96ee635cd",
+            "orchestrator": "9c97689785c6ae75cd078eff8101e04d03b84a66add68555eeeb65f96ee635cd",
             "assistant": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1",
-            "staff": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
+            "worker": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
           }
         },
         "webSearchEnabled": true,
@@ -1717,12 +1351,14 @@
         "modelSettings": {
           "scope": "personal_library",
           "roles": {
-            "chief": {
+            "orchestrator": {
               "configured": true,
               "confirmedPeers": [],
-              "role": "chief",
+              "role": "orchestrator",
               "code": null,
-              "pendingPeers": ["desktop"],
+              "pendingPeers": [
+                "desktop"
+              ],
               "syncState": "pending",
               "conflictIds": [],
               "confirmationState": "pending",
@@ -1730,7 +1366,9 @@
             },
             "assistant": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "assistant",
               "code": null,
               "pendingPeers": [],
@@ -1739,10 +1377,12 @@
               "confirmationState": "synced",
               "revision": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
             },
-            "staff": {
+            "worker": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
-              "role": "staff",
+              "confirmedPeers": [
+                "desktop"
+              ],
+              "role": "worker",
               "code": null,
               "pendingPeers": [],
               "syncState": "synced",
@@ -1774,23 +1414,13 @@
         "assistantName": "Synthetic ordinary save",
         "pcUser": "",
         "roleModels": {
-          "chief": {
+          "orchestrator": {
             "deepseek": {
               "baseUrl": "https://synthetic-desktop-choice.invalid/v1",
               "model": "deepseek-chat",
               "key": "synthetic-desktop-choice-key"
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "assistant": {
             "deepseek": {
@@ -1798,43 +1428,23 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
-          "staff": {
+          "worker": {
             "deepseek": {
               "baseUrl": "https://api.deepseek.com",
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           }
         },
         "settingsContext": {
           "libraryId": "7d390d12-972a-4130-994b-42138c2b5cbe",
           "roleRevisions": {
-            "chief": "9c97689785c6ae75cd078eff8101e04d03b84a66add68555eeeb65f96ee635cd",
+            "orchestrator": "9c97689785c6ae75cd078eff8101e04d03b84a66add68555eeeb65f96ee635cd",
             "assistant": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1",
-            "staff": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
+            "worker": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
           }
         },
         "webSearchEnabled": true,
@@ -1846,10 +1456,12 @@
         "modelSettings": {
           "scope": "personal_library",
           "roles": {
-            "chief": {
+            "orchestrator": {
               "configured": true,
-              "confirmedPeers": ["desktop"],
-              "role": "chief",
+              "confirmedPeers": [
+                "desktop"
+              ],
+              "role": "orchestrator",
               "code": null,
               "pendingPeers": [],
               "syncState": "synced",
@@ -1859,7 +1471,9 @@
             },
             "assistant": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "assistant",
               "code": null,
               "pendingPeers": [],
@@ -1868,10 +1482,12 @@
               "confirmationState": "synced",
               "revision": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
             },
-            "staff": {
+            "worker": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
-              "role": "staff",
+              "confirmedPeers": [
+                "desktop"
+              ],
+              "role": "worker",
               "code": null,
               "pendingPeers": [],
               "syncState": "synced",
@@ -1903,23 +1519,13 @@
         "assistantName": "Synthetic shared model fixture",
         "pcUser": "",
         "roleModels": {
-          "chief": {
+          "orchestrator": {
             "deepseek": {
               "baseUrl": "https://synthetic-unsaved-draft.invalid/v1",
               "model": "deepseek-chat",
               "key": "synthetic-unsaved-draft-key"
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "assistant": {
             "deepseek": {
@@ -1927,35 +1533,15 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
-          "staff": {
+          "worker": {
             "deepseek": {
               "baseUrl": "https://api.deepseek.com",
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           }
         },
         "webSearchEnabled": true,
@@ -1982,23 +1568,13 @@
         "assistantName": "Synthetic shared model fixture",
         "pcUser": "",
         "roleModels": {
-          "chief": {
+          "orchestrator": {
             "deepseek": {
               "baseUrl": "https://synthetic-desktop-choice.invalid/v1",
               "model": "deepseek-chat",
               "key": "synthetic-desktop-choice-key"
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
           "assistant": {
             "deepseek": {
@@ -2006,43 +1582,23 @@
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           },
-          "staff": {
+          "worker": {
             "deepseek": {
               "baseUrl": "https://api.deepseek.com",
               "model": "deepseek-flash",
               "key": ""
             },
-            "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
-            "chatgpt": {
-              "baseUrl": "https://api.openai.com/v1",
-              "model": "",
-              "key": ""
-            }
+            "plugin": "deepseek"
           }
         },
         "settingsContext": {
           "libraryId": "7d390d12-972a-4130-994b-42138c2b5cbe",
           "roleRevisions": {
-            "chief": "0c299c2e083602f0a5056b9167b69d5e670d32aa943b71f7532c6baf8114064d",
+            "orchestrator": "0c299c2e083602f0a5056b9167b69d5e670d32aa943b71f7532c6baf8114064d",
             "assistant": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1",
-            "staff": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
+            "worker": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
           }
         },
         "webSearchEnabled": true,
@@ -2054,20 +1610,26 @@
         "modelSettings": {
           "scope": "personal_library",
           "roles": {
-            "chief": {
+            "orchestrator": {
               "configured": true,
-              "confirmedPeers": ["desktop"],
-              "role": "chief",
+              "confirmedPeers": [
+                "desktop"
+              ],
+              "role": "orchestrator",
               "code": null,
               "pendingPeers": [],
               "syncState": "conflict",
-              "conflictIds": ["084d6daf985cebcaa9dbc0228d347d2aa78147e685580e6adbc9827bb5126b86"],
+              "conflictIds": [
+                "084d6daf985cebcaa9dbc0228d347d2aa78147e685580e6adbc9827bb5126b86"
+              ],
               "confirmationState": "synced",
               "revision": "0c299c2e083602f0a5056b9167b69d5e670d32aa943b71f7532c6baf8114064d"
             },
             "assistant": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "assistant",
               "code": null,
               "pendingPeers": [],
@@ -2076,10 +1638,12 @@
               "confirmationState": "synced",
               "revision": "0cb2add2873ab6b302d605a50b5500c6f4fd13d91b644e2bece5683a58cfc0d1"
             },
-            "staff": {
+            "worker": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
-              "role": "staff",
+              "confirmedPeers": [
+                "desktop"
+              ],
+              "role": "worker",
               "code": null,
               "pendingPeers": [],
               "syncState": "synced",

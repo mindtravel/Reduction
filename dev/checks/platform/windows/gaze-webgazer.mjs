@@ -11,7 +11,7 @@ const workspace = repositoryRoot(import.meta.url);
 const dependencies = process.env.REDUCTION_TEST_REPO || workspace;
 const require = createRequire(join(dependencies, 'dev/checks/package.json'));
 const puppeteer = require('puppeteer-core');
-const resources = join(workspace, 'platform/windows/resources');
+const resources = join(workspace, 'app/desktop-host/resources');
 const executablePath = [process.env.REDUCTION_TEST_BROWSER, process.env.CHROME_PATH, process.env.CHROME,
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium']
   .find(path => path && existsSync(path));

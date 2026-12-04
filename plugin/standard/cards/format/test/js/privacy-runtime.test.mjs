@@ -9,7 +9,7 @@ import {spawnSync} from 'node:child_process';
 import {inspectHtml, projectHtml, inspectMarkdown, projectMarkdown} from '../../../../../../build/generated/webAssets/plugins/card/privacy.js';
 
 const root = fileURLToPath(new URL('../../../../../../', import.meta.url));
-const fixturePath = path.join(root, 'plugin/standard/cards/format/test/resources/com/mindtravel/reduction/card/privacy-cases.json');
+const fixturePath = path.join(root, 'plugin/standard/cards/format/test/resources/com/mindtravel/reduction/plugin/standard/cards/format/privacy-cases.json');
 const cases = JSON.parse(readFileSync(fixturePath, 'utf8')).cases;
 const marked = createRequire(import.meta.url)(path.join(root, 'build/generated/webAssets/vendor/marked.umd.js'));
 const inspect = row => row.format === 'markdown' ? inspectMarkdown(row.source, marked) : inspectHtml(row.source);
@@ -33,7 +33,7 @@ test('CARD privacy JS follows every shared accepted and rejected case', () => {
 
 test('Python adapter uses the same cases and preserves Unicode audit locations', () => {
   const program = `import json,sys\nfrom pathlib import Path\nsys.path.insert(0,sys.argv[1])\nfrom card_privacy import _inspect\nfrom privacy import project\nrows=json.loads(Path(sys.argv[2]).read_text(encoding='utf-8'))['cases']\nfor row in rows:\n try:\n  result=_inspect(row['source'],format=row.get('format','html'))\n except ValueError:\n  assert not row['valid'],row['id']\n else:\n  assert row['valid'],row['id']\n  assert result['public']==row['public'] and result['hasPrivate']==row['hasPrivate'],row['id']\ntext='😀 visible\\n<card-private><p>hidden</p></card-private>tail'\npublic,audit=project(text)\nassert public=='😀 visible\\ntail' and audit==[{'line':2,'original':'<p>hidden</p>'}],audit\nprint('PASS',len(rows),'shared Python cases and Unicode audit')`;
-  const result = spawnSync(python, ['-B', '-c', program, path.join(root, 'platform/windows/card'), fixturePath],
+  const result = spawnSync(python, ['-B', '-c', program, path.join(root, 'app/desktop-host/card'), fixturePath],
     {encoding:'utf8', env:{...process.env, REDUCTION_NODE:process.execPath}, timeout:60000});
   assert.equal(result.status, 0, result.error?.message || result.stdout + result.stderr);
 });
@@ -43,7 +43,7 @@ test('standalone Python rejection does not create public or audit files', () => 
   try {
     const source = path.join(directory, 'input.html'), output = path.join(directory, 'public.html'), audit = path.join(directory, 'audit.json');
     writeFileSync(source, '<p>visible</p><card-private>unclosed');
-    const result = spawnSync(python, ['-B', path.join(root, 'platform/windows/card/privacy.py'), source, output, audit],
+    const result = spawnSync(python, ['-B', path.join(root, 'app/desktop-host/card/privacy.py'), source, output, audit],
       {encoding:'utf8', env:{...process.env, REDUCTION_NODE:process.execPath}, timeout:20000});
     assert.notEqual(result.status, 0);
     assert(!existsSync(output) && !existsSync(audit));
@@ -75,7 +75,7 @@ test('Python projection runs from the packaged layout in an empty working direct
   try {
     const runtime = path.join(directory, 'card-runtime'), scripts = path.join(runtime, 'desktop/card');
     mkdirSync(scripts, {recursive:true});
-    for (const file of ['card_privacy.py', 'privacy.py']) copyFileSync(path.join(root, 'platform/windows/card', file), path.join(scripts, file));
+    for (const file of ['card_privacy.py', 'privacy.py']) copyFileSync(path.join(root, 'app/desktop-host/card', file), path.join(scripts, file));
     for (const file of ['plugins/card/privacy-cli.mjs', 'plugins/card/privacy.js', 'plugins/card/privacy-parser.js', 'plugins/card/resource-address.js',
       'plugins/card/package.json', 'vendor/marked.umd.js']) {
       const output = path.join(runtime, 'shared/web/assets', file);
@@ -135,7 +135,7 @@ test('standalone HTML and Markdown producers reject reused private originals wit
       const rendered = spawnSync(process.execPath, [path.join(root, 'dev/build/article/render.mjs'), source, '--html', article, '--html-only'], {encoding:'utf8', timeout:20000});
       assert.notEqual(rendered.status, 0, row.id + ': article must reject');
       assert.match(rendered.stderr, /应用内/);
-      const copied = spawnSync(python, ['-B', path.join(root, 'platform/windows/card/privacy.py'), source, publicFile, audit],
+      const copied = spawnSync(python, ['-B', path.join(root, 'app/desktop-host/card/privacy.py'), source, publicFile, audit],
         {encoding:'utf8', env:{...process.env, REDUCTION_NODE:process.execPath}, timeout:20000});
       assert.notEqual(copied.status, 0, row.id + ': public-file CLI must reject');
       assert.match(copied.stderr, /应用内/);
@@ -151,7 +151,7 @@ test('standalone HTML and Markdown producers reject reused private originals wit
       const rendered = spawnSync(process.execPath, [path.join(root, 'dev/build/article/render.mjs'), source, '--html', output, '--html-only'], {encoding:'utf8', timeout:20000});
       assert.equal(rendered.status, 0, rendered.stderr);
       assert(readFileSync(output, 'utf8').includes(Buffer.from(JSON.stringify({source:expected,media:{}})).toString('base64')));
-      const copied = spawnSync(python, ['-B', path.join(root, 'platform/windows/card/privacy.py'), source, publicFile, audit],
+      const copied = spawnSync(python, ['-B', path.join(root, 'app/desktop-host/card/privacy.py'), source, publicFile, audit],
         {encoding:'utf8', env:{...process.env, REDUCTION_NODE:process.execPath}, timeout:20000});
       assert.equal(copied.status, 0, copied.stderr);
       assert.deepEqual(readFileSync(publicFile), Buffer.from(expected));
@@ -166,7 +166,7 @@ test('standalone HTML and Markdown producers reject reused private originals wit
       const rendered = spawnSync(process.execPath, [path.join(root, 'dev/build/article/render.mjs'), source, '--html', output, '--html-only'], {encoding:'utf8', timeout:20000});
       assert.equal(rendered.status, 0, rendered.stderr);
       assert(readFileSync(output, 'utf8').includes(Buffer.from(JSON.stringify({source:body,media:{}})).toString('base64')));
-      const copied = spawnSync(python, ['-B', path.join(root, 'platform/windows/card/privacy.py'), source, publicFile, audit],
+      const copied = spawnSync(python, ['-B', path.join(root, 'app/desktop-host/card/privacy.py'), source, publicFile, audit],
         {encoding:'utf8', env:{...process.env, REDUCTION_NODE:process.execPath}, timeout:20000});
       assert.equal(copied.status, 0, copied.stderr);
       assert.deepEqual(readFileSync(publicFile), Buffer.from(body));

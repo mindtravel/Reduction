@@ -10,7 +10,7 @@ const chatRoot = 'plugin/standard/chat/src/';
 const requiredMoves = [
   ['conversation/Conversation.kt', 'Conversation.kt', 'Conversation'],
   ['conversation/ChatController.kt', 'ChatController.kt', 'ChatController'],
-  ['conversation/ChiefNotification.kt', 'ChiefNotification.kt', 'acceptChiefNotification'],
+  ['conversation/WorkspaceNotification.kt', 'WorkspaceNotification.kt', 'acceptWorkspaceNotification'],
   ['conversation/ChiefConfirmation.kt', 'ChiefConfirmation.kt', 'confirmationInReply'],
   ['reply/SpeechResponseSplitter.kt', 'model/SpeechResponseSplitter.kt', 'SpeechResponseSplitter'],
   ['reply/ReplyContent.kt', 'model/ReplyContent.kt', 'ReplyContent'],
@@ -20,59 +20,15 @@ const requiredMoves = [
   ['prompt/SystemPrompt.kt', 'model/SystemPrompt.kt', 'SystemPrompt'],
   ['diagnostics/ConversationDiagnostics.kt', 'ConversationDiagnostics.kt', 'ConversationDiagnostics'],
 ];
-const assemblySymbols = ['ChatSession', 'ChatEngine', 'ChatCallbacks',
-  'ToolCallAccumulator', 'ToolRegistry', 'LongResults', 'ChatGateway', 'ChatRequest'];
+// Each runtime declaration and the one module that owns it.
+const runtimeOwners = {ChatSession: 'runtime/chat/src/', ChatEngine: 'runtime/chat/src/', ChatCallbacks: 'runtime/chat/src/',
+  ToolRegistry: 'runtime/tool/src/', LongResults: 'runtime/tool/src/', ChatGateway: 'runtime/model/src/', ChatRequest: 'runtime/model/src/'};
 const portable = value => value.replaceAll('\\', '/');
 const escaped = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const ignored = new Set(['build', '.gradle', '.git', 'node_modules', 'test', 'tests', 'androidTest', 'resources']);
 
-// A small lexical pass, not a Kotlin compiler. Keep executable interpolation
-// expressions, but remove comment/string contents (including nested comments).
-export function kotlinCode(source, keepStrings = false) {
-  const out = source.split('');
-  const blank = (start, end) => { for (let n = start; n < end; n++) if (out[n] !== '\n' && out[n] !== '\r') out[n] = ' '; };
-  function code(start, interpolation = false) {
-    let i = start, depth = 0;
-    while (i < source.length) {
-      if (source.startsWith('//', i)) {
-        const end = source.indexOf('\n', i); const next = end < 0 ? source.length : end;
-        blank(i, next); i = next; continue;
-      }
-      if (source.startsWith('/*', i)) {
-        const begin = i; i += 2; let nesting = 1;
-        while (i < source.length && nesting) {
-          if (source.startsWith('/*', i)) { nesting++; i += 2; }
-          else if (source.startsWith('*/', i)) { nesting--; i += 2; }
-          else i++;
-        }
-        blank(begin, i); continue;
-      }
-      if (source[i] === '"' || source[i] === "'") {
-        const begin = i, quote = source.startsWith('"""', i) ? '"""' : source[i];
-        i += quote.length;
-        if (!keepStrings) blank(begin, i);
-        while (i < source.length) {
-          if (source.startsWith(quote, i)) { if (!keepStrings) blank(i, i + quote.length); i += quote.length; break; }
-          if (quote !== "'" && source.startsWith('${', i)) {
-            if (!keepStrings) blank(i, i + 2);
-            i = code(i + 2, true); continue;
-          }
-          if (quote !== '"""' && source[i] === '\\') { if (!keepStrings) blank(i, i + 2); i += 2; }
-          else { if (!keepStrings) blank(i, i + 1); i++; }
-        }
-        continue;
-      }
-      if (interpolation) {
-        if (source[i] === '{') depth++;
-        if (source[i] === '}') { if (depth === 0) { if (!keepStrings) blank(i, i + 1); return i + 1; } depth--; }
-      }
-      i++;
-    }
-    return i;
-  }
-  code(0);
-  return out.join('');
-}
+import {kotlinCode} from './module-inventory.mjs';
+export {kotlinCode};
 
 function walk(root, relative = '') {
   const directory = path.join(root, relative);
@@ -116,7 +72,7 @@ function hasImplementation(row, name) {
 }
 
 export function inspectModuleLayout(root) {
-  const rows = ['plugin', 'runtime', 'platform', 'data'].flatMap(name => walk(root, name))
+  const rows = ['app', 'plugin', 'runtime', 'platform', 'data'].flatMap(name => walk(root, name))
     .filter(name => name.endsWith('.kt')).map(name => describe(root, name));
   const byPath = new Map(rows.map(row => [row.relative, row]));
   const errors = [];
@@ -129,8 +85,9 @@ export function inspectModuleLayout(root) {
       if (other.names.includes(symbol)) fail('ML01', symbol + ' is still declared outside its agreed owner: ' + other.relative);
   }
 
-  const deliveryPath = 'plugin/harness/agent-company/jvm/src/delivery/TaskAnswerDelivery.kt';
-  const service = byPath.get(deliveryPath), desktop = byPath.get('platform/windows/src/host/Desktop.kt');
+  const deliveryPath = 'plugin/harness/shared/src/TaskAnswerDelivery.kt';
+  const service = byPath.get(deliveryPath);
+  const desktop = byPath.get('app/desktop-host/src/host/Desktop.kt');
   if (!hasImplementation(service, 'TaskAnswerDelivery')) fail('ML02', deliveryPath + ' must implement task-answer delivery');
   if (!desktop) fail('ML02', 'Desktop source is missing');
   if (desktop) {
@@ -140,14 +97,32 @@ export function inspectModuleLayout(root) {
       fail('ML02', 'Desktop still implements the delivery queue, acknowledgement, authorization or delivery identity');
     if (service) {
       const qualified = service.package + '.TaskAnswerDelivery';
-      const aliases = ['TaskAnswerDelivery', qualified, ...desktop.imports.filter(item => item.name === qualified && item.alias).map(item => item.alias)];
-      const typePattern = aliases.map(escaped).join('|');
-      const binding = new RegExp('\\b(?:val|var)\\s+(\\w+)\\s*(?::\\s*(?:' + typePattern + ')\\b|(?:=|by\\s+lazy\\s*\\{)\\s*(?:' + typePattern + ')\\s*\\()', 'g');
-      const names = [...desktop.code.matchAll(binding)].map(match => match[1]);
-      if (/\bobject\s+TaskAnswerDelivery\b/.test(service.code)) names.push(...aliases);
-      const methods = [...service.code.matchAll(/\bfun\s+(\w+)\s*\(/g)].map(match => match[1]);
-      const called = names.some(name => methods.some(method => new RegExp('\\b' + escaped(name) + '\\s*(?:\\.\\s*' + escaped(method) + '\\s*\\(|::\\s*' + escaped(method) + '\\b)').test(desktop.code)));
-      if (!uses(desktop, qualified) || !called) fail('ML02', 'Desktop must invoke the extracted delivery service; an unused import or marker instance is insufficient');
+      function invokesDelivery(host) {
+        const aliases = ['TaskAnswerDelivery', qualified, ...host.imports.filter(item => item.name === qualified && item.alias).map(item => item.alias)];
+        const typePattern = aliases.map(escaped).join('|');
+        const binding = new RegExp('\\b(?:val|var)\\s+(\\w+)\\s*(?::\\s*(?:' + typePattern + ')\\b|(?:=|by\\s+lazy\\s*\\{)\\s*(?:' + typePattern + ')\\s*\\()', 'g');
+        const names = [...host.code.matchAll(binding)].map(match => match[1]);
+        if (/\bobject\s+TaskAnswerDelivery\b/.test(service.code)) names.push(...aliases);
+        const methods = [...service.code.matchAll(/\bfun\s+(\w+)\s*\(/g)].map(match => match[1]);
+        const called = names.some(name => methods.some(method => new RegExp('\\b' + escaped(name) + '\\s*(?:\\.\\s*' + escaped(method) + '\\s*\\(|::\\s*' + escaped(method) + '\\b)').test(host.code)));
+        return uses(host, qualified) && called;
+      }
+      const native = byPath.get('plugin/harness/superagent/runtime/src/host/SuperAgentHarness.kt');
+      const provider = byPath.get('app/desktop-superagent-host/src/host/DesktopSuperAgentProvider.kt');
+      const storeFactory = byPath.get('app/desktop-superagent-host/src/host/WorkspaceDatabases.kt');
+      const bindsQuestionStore = storeFactory && provider?.package === storeFactory.package &&
+        storeFactory.names.includes('SuperAgentHarness') &&
+        /\bcom\.mindtravel\.reduction\.plugin\.harness\.superagent\.host\.SuperAgentHarness\s*\(\s*com\.mindtravel\.reduction\.plugin\.harness\.shared\.QuestionStore\s*\(\s*JdbcLedger\s*\(\s*questionFile\s*\)\s*\)/.test(storeFactory.code) &&
+        /\bSuperAgentHarness\s*\(\s*questionFile\s*,/.test(provider.code) &&
+        native && /\bval\s+assistantQuestions\s*:\s*QuestionStore\b/.test(native.code) &&
+        /\bTaskAnswerDelivery\s*\(\s*assistantQuestions\s*,/.test(native.code);
+      const viaHarness = /\bharness\s*\.\s*deliverQueuedAnswers\s*\(/.test(desktop.code)
+        && desktop.code.includes('desktopSuperAgentHarness(')
+        && provider?.code.includes('SuperAgentHarness(') && /TaskHarness\s+by\s+harness\b/.test(provider.code)
+        && native && invokesDelivery(native)
+        && /\boverride\s+fun\s+deliverQueuedAnswers\s*\(\s*\)\s*=\s*\w+\.deliverAll\(\)/.test(native.code)
+        && bindsQuestionStore && !/\bWorkOrders\b/.test(native.code);
+      if (!invokesDelivery(desktop) && !viaHarness) fail('ML02','Desktop must delegate queued answers to the delivery service through each selected harness');
       for (const operation of ['pendingDeliveries', 'finishDelivery'])
         if (!new RegExp('\\.\\s*' + operation + '\\s*\\(').test(service.code)) fail('ML02', 'TaskAnswerDelivery must own ' + operation + ' rather than leave it in Desktop');
     }
@@ -156,7 +131,7 @@ export function inspectModuleLayout(root) {
   for (const [file, symbol] of [['PdfTranslation.kt', 'PdfTranslation'], ['CardConflictReview.kt', 'reviewCardConflict']]) {
     const owner = 'plugin/standard/cards/src/model/' + file, row = byPath.get(owner);
     if (!hasImplementation(row, symbol)) { fail('ML03', owner + ' must retain its card implementation'); continue; }
-    for (const forbidden of rows.filter(value => value.relative.startsWith('runtime/assembly/src/')))
+    for (const forbidden of rows.filter(value => value.relative.startsWith('runtime/chat/src/') || value.relative.startsWith('runtime/model/src/') || value.relative.startsWith('app/assembly/src/')))
       for (const name of forbidden.names.filter(name => ['ChatGateway', 'ChatRequest'].includes(name)))
         if (uses(row, forbidden.package + '.' + name)) fail('ML03', owner + ' references assembly-owned ' + forbidden.package + '.' + name);
   }
@@ -179,22 +154,33 @@ export function inspectModuleLayout(root) {
     fail('ML05', 'data must remain a single existing Gradle module');
   for (const file of walk(root, 'data')) if (/\/build\.gradle(?:\.kts)?$/.test(file) && !['data/build.gradle.kts', 'data/build.gradle'].includes(file))
     fail('ML05', 'this migration must not introduce a data child Gradle module: ' + file);
-  for (const rootName of ['storage', 'files', 'sync']) if (!rows.some(row => row.relative.startsWith('data/' + rootName + '/src/')))
-    fail('ML05', 'data/' + rootName + '/src must retain real production source');
+  for (const rootName of ['storage', 'files', 'sync']) if (!rows.some(row => row.relative.startsWith('data/src/' + rootName + '/')))
+    fail('ML05', 'data/src/' + rootName + ' must retain real production source');
 
-  const assemblyRows = rows.filter(row => row.relative.startsWith('runtime/assembly/src/'));
-  for (const symbol of assemblySymbols) {
-    if (!assemblyRows.some(row => row.names.includes(symbol)))
-      fail('ML06', 'assembly declaration ' + symbol + ' must remain owned by runtime/assembly/src');
-    for (const other of rows.filter(value => value.relative.startsWith(chatRoot)))
-      if (other.names.includes(symbol)) fail('ML06', 'assembly declaration ' + symbol + ' was copied/moved into chat: ' + other.relative);
+  const accumulators = rows.filter(row => row.names.includes('ToolCallAccumulator'));
+  if (accumulators.length !== 1 || !accumulators[0].relative.startsWith('runtime/lifecycle/src/'))
+    fail('ML06', 'ToolCallAccumulator must have one owner in runtime/lifecycle/src');
+  for (const [symbol, owner] of Object.entries(runtimeOwners)) {
+    if (!rows.some(row => row.relative.startsWith(owner) && row.names.includes(symbol)))
+      fail('ML06', symbol + ' must be owned by ' + owner.slice(0, -1));
+    for (const other of rows.filter(row => row.relative.startsWith(chatRoot) || row.relative.startsWith('app/assembly/src/')))
+      if (other.names.includes(symbol)) fail('ML06', symbol + ' has a second owner: ' + other.relative);
   }
-  const assemblyBuild = path.join(root, 'runtime/assembly/build.gradle.kts');
-  if (!fs.existsSync(assemblyBuild)) fail('ML06', 'assembly Gradle module is missing');
-  else if (/project\s*\(\s*":plugin:standard:chat"/.test(kotlinCode(fs.readFileSync(assemblyBuild, 'utf8'), true)))
-    fail('ML06', 'assembly must not gain a reverse Gradle dependency on chat');
+  const forbidden = [
+    ['runtime/chat/build.gradle.kts', /project\s*\(\s*":(?:plugin|app):/],
+    ['app/assembly/build.gradle.kts', /project\s*\(\s*":plugin:standard:chat"/],
+    ['plugin/harness/superagent/runtime/build.gradle.kts', /project\s*\(\s*":plugin:standard:(?:chat|workspace-tools)"/],
+  ];
+  for (const [file, pattern] of forbidden) {
+    const target = path.join(root, file);
+    if (!fs.existsSync(target)) {
+      fail('ML06', file + ' is missing');
+    } else if (pattern.test(kotlinCode(fs.readFileSync(target, 'utf8'), true))) {
+      fail('ML06', file + ' depends on a higher-layer module');
+    }
+  }
   const chatSymbols = rows.filter(row => row.relative.startsWith(chatRoot));
-  for (const row of rows.filter(value => value.relative.startsWith('runtime/assembly/src/')))
+  for (const row of rows.filter(value => value.relative.startsWith('app/assembly/src/')))
     for (const owner of chatSymbols) for (const name of owner.names)
       if (owner.package && uses(row, owner.package + '.' + name)) fail('ML06', row.relative + ' references chat-owned declaration ' + name);
   return {root: path.resolve(root), sourceFiles: rows.length, errors};
@@ -203,11 +189,11 @@ export function inspectModuleLayout(root) {
 const observed = inspectModuleLayout(process.env.REDUCTION_MODULE_LAYOUT_ROOT || repositoryRoot(import.meta.url));
 for (const [edge, description] of [
   ['ML01', 'chat responsibilities have real implementations at the agreed paths without duplicate old owners'],
-  ['ML02', 'Windows delegates task-answer delivery to agent-company'],
+  ['ML02', 'Windows delegates task-answer delivery to the selected Harness'],
   ['ML03', 'card model features remain in cards without assembly model calls'],
   ['ML04', 'reply policies remain independent of database, HTTP, voice and UI implementations'],
   ['ML05', 'data keeps its three production roots in one Gradle module'],
-  ['ML06', 'assembly retains orchestration and never reverses its dependency on chat'],
+  ['ML06', 'runtime owns chat orchestration and the host dependency directions are enforced'],
 ]) test('MODULE-LAYOUT ' + edge + ': ' + description, () => {
   assert.deepEqual(observed.errors.filter(message => message.startsWith(edge + ':')), [],
     'MODULE-LAYOUT ' + edge + '\n' + observed.errors.filter(message => message.startsWith(edge + ':')).join('\n'));
@@ -235,22 +221,22 @@ test('MODULE-LAYOUT controls: empty destination, marker declaration, package-onl
   fails(t, 'ML01', (_root, put) => put(chatRoot + 'renamed/Other.kt', 'package changed\nclass Conversation { fun send() = Unit }'));
 });
 test('MODULE-LAYOUT controls: unused delivery marker and retained Desktop queue logic fail', t => {
-  fails(t, 'ML02', (_root, put) => put('platform/windows/src/host/Desktop.kt', 'package fixture.host\nimport fixture.company.TaskAnswerDelivery\nclass Desktop { val answers = TaskAnswerDelivery() }'));
-  fails(t, 'ML02', (root) => fs.appendFileSync(path.join(root, 'platform/windows/src/host/Desktop.kt'), '\nfun hidden(orders: Orders) = orders . finishDelivery(1)'));
+  fails(t, 'ML02', (_root, put) => put('app/desktop-host/src/host/Desktop.kt', 'package fixture.host\nimport fixture.company.TaskAnswerDelivery\nclass Desktop { val answers = TaskAnswerDelivery() }'));
+  fails(t, 'ML02', (root) => fs.appendFileSync(path.join(root, 'app/desktop-host/src/host/Desktop.kt'), '\nfun hidden(orders: Orders) = orders . finishDelivery(1)'));
 });
 test('MODULE-LAYOUT controls: card imports, wildcard imports, old same-package symbols and qualified calls are rejected', t => {
   for (const source of [
-    'import com.mindtravel.reduction.model.chat.ChatGateway as Model\nclass PdfTranslation(val model: Model) { fun run() = Unit }',
-    'import com.mindtravel.reduction.model.chat.*\nclass PdfTranslation { fun run() = ChatRequest("x") }',
-    'class PdfTranslation { fun run() = com.mindtravel.reduction.model.chat.ChatRequest("x") }',
-  ]) fails(t, 'ML03', (_root, put) => put('plugin/standard/cards/src/model/PdfTranslation.kt', 'package com.mindtravel.reduction.feature.chat.model\n' + source));
-  fails(t, 'ML03', (_root, put) => put('plugin/standard/cards/src/model/PdfTranslation.kt', 'package com.mindtravel.reduction.model.chat\nclass PdfTranslation { fun run() = ChatRequest("x") }'));
+    'import com.mindtravel.reduction.runtime.model.ChatGateway as Model\nclass PdfTranslation(val model: Model) { fun run() = Unit }',
+    'import com.mindtravel.reduction.runtime.model.*\nclass PdfTranslation { fun run() = ChatRequest("x") }',
+    'class PdfTranslation { fun run() = com.mindtravel.reduction.runtime.model.ChatRequest("x") }',
+  ]) fails(t, 'ML03', (_root, put) => put('plugin/standard/cards/src/model/PdfTranslation.kt', 'package com.mindtravel.reduction.plugin.standard.cards.model\n' + source));
+  fails(t, 'ML03', (_root, put) => put('plugin/standard/cards/src/model/PdfTranslation.kt', 'package com.mindtravel.reduction.runtime.model\nclass PdfTranslation { fun run() = ChatRequest("x") }'));
 });
 test('MODULE-LAYOUT controls: reply import aliases, star imports, qualified calls and interpolation cannot hide effects', t => {
   for (const body of [
     'import java.sql.DriverManager as DB\nfun forbidden() = DB.getConnection("x")',
     'import fixture.storage.*\nfun forbidden() = Entry()',
-    'fun forbidden() = com.mindtravel.reduction.feature.voice.SpeechController().speak("x")',
+    'fun forbidden() = com.mindtravel.reduction.plugin.standard.voice.SpeechController().speak("x")',
     'fun forbidden() = "${java.sql.DriverManager.getConnection("x")}"',
     'import fixture.ui.View as Widget\nfun forbidden() = Widget().show()',
     'fun forbidden() = okhttp3.OkHttpClient()',
@@ -260,13 +246,13 @@ test('MODULE-LAYOUT controls: documentation, strings, nested comments and string
   const report = control(t, (_root, put) => put(chatRoot + 'reply/Documentation.kt',
     'package fixture.reply\n/* outer /* import java.sql.DriverManager */ still comment */\n' +
     '// import fixture.ui.View\nval example = "http://example.invalid/java.sql.DriverManager"\n' +
-    'val documentation = """com.mindtravel.reduction.feature.voice.SpeechController()"""\n' +
+    'val documentation = """com.mindtravel.reduction.plugin.standard.voice.SpeechController()"""\n' +
     'val quoted = "escaped \\" words"\n'));
   assert.deepEqual(report.errors, []);
 });
 test('MODULE-LAYOUT controls: child data module and lost production root fail', t => {
   fails(t, 'ML05', (_root, put) => put('data/storage/build.gradle.kts', 'plugins { kotlin("jvm") }'));
-  fails(t, 'ML05', root => fs.unlinkSync(path.join(root, 'data/sync/src/Entry.kt')));
+  fails(t, 'ML05', root => fs.unlinkSync(path.join(root, 'data/src/sync/Entry.kt')));
 });
 test('MODULE-LAYOUT controls: equivalent Gradle source-root spellings preserve data ownership', t => {
   for (const body of [
@@ -274,11 +260,11 @@ test('MODULE-LAYOUT controls: equivalent Gradle source-root spellings preserve d
     'plugins { kotlin("jvm") }\nkotlin.sourceSets.getByName("main").kotlin.setSrcDirs(listOf("storage/src", "files/src", "sync/src"))',
   ]) assert.deepEqual(control(t, (_root, put) => put('data/build.gradle.kts', body)).errors, []);
 });
-test('MODULE-LAYOUT controls: assembly implementation files may move or be renamed within their module', t => {
+test('MODULE-LAYOUT controls: runtime chat files may move or be renamed within their module', t => {
   const report = control(t, root => {
-    const source = path.join(root, 'runtime/assembly/src');
+    const source = path.join(root, 'runtime/chat/src');
     const destination = path.join(source, 'reorganized');
-    const files = walk(root, 'runtime/assembly/src');
+    const files = walk(root, 'runtime/chat/src');
     fs.mkdirSync(destination, {recursive: true});
     for (const [index, file] of files.entries()) fs.renameSync(path.join(root, file), path.join(destination, 'Unit' + index + '.kt'));
   });
@@ -286,12 +272,12 @@ test('MODULE-LAYOUT controls: assembly implementation files may move or be renam
 });
 test('MODULE-LAYOUT controls: assembly copy, missing implementation and reverse dependencies fail', t => {
   fails(t, 'ML06', (_root, put) => put(chatRoot + 'hidden/Engine.kt', 'package fixture.hidden\nclass ChatSession { fun run() = Unit }'));
-  fails(t, 'ML06', (root) => fs.unlinkSync(path.join(root, 'runtime/assembly/src/chat/ChatSession.kt')));
+  fails(t, 'ML06', (root) => fs.unlinkSync(path.join(root, 'runtime/chat/src/ChatSession.kt')));
   fails(t, 'ML06', (root, put) => {
-    const source = path.join(root, 'runtime/assembly/src/chat/ChatSession.kt');
+    const source = path.join(root, 'runtime/chat/src/ChatSession.kt');
     put(chatRoot + 'hidden/Engine.kt', fs.readFileSync(source, 'utf8'));
     fs.unlinkSync(source);
   });
-  fails(t, 'ML06', (root) => fs.appendFileSync(path.join(root, 'runtime/assembly/build.gradle.kts'), '\ndependencies { api(project(":plugin:standard:chat")) }'));
-  fails(t, 'ML06', (_root, put) => put('runtime/assembly/src/chat/Hidden.kt', 'package fixture.assembly\nimport fixture.chat.Conversation as Chat\nfun hidden() = Chat()'));
+  fails(t, 'ML06', (root) => fs.appendFileSync(path.join(root, 'app/assembly/build.gradle.kts'), '\ndependencies { api(project(":plugin:standard:chat")) }'));
+  fails(t, 'ML06', (_root, put) => put('app/assembly/src/chat/Hidden.kt', 'package fixture.assembly\nimport fixture.chat.Conversation as Chat\nfun hidden() = Chat()'));
 });

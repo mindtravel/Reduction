@@ -6,10 +6,36 @@ if [ -f "$ROOT/dev/local/local.env" ]; then
 elif [ -f "$ROOT/local.env" ]; then
   . "$ROOT/local.env"
 fi
+# The repo-local interpreter is the normal path. It also makes `python3` in
+# Gradle/Exec and release helpers point at the same version as CI.
+if [ -x "$ROOT/.venv/bin/python3" ]; then
+  PYTHON="$ROOT/.venv/bin/python3"
+elif [ -z "${PYTHON:-}" ]; then
+  if command -v python3.12 >/dev/null 2>&1; then
+    PYTHON="$(command -v python3.12)"
+  else
+    PYTHON="$(command -v python3 2>/dev/null || true)"
+  fi
+fi
+if [ -n "${PYTHON:-}" ]; then
+  export PYTHON
+  export PATH="$(dirname "$PYTHON"):$PATH"
+fi
 [ -n "${JAVA_HOME:-}" ] && export JAVA_HOME && export PATH="$JAVA_HOME/bin:$PATH"
 [ -n "${ANDROID_HOME:-}" ] && export ANDROID_HOME && export ANDROID_SDK_ROOT="$ANDROID_HOME"
-# Gradle: the one named in local.env, else the wrapper that comes with the sources.
+if [ -x "$ROOT/.tools/node/node_modules/.bin/node" ]; then
+  NODE="$ROOT/.tools/node/node_modules/.bin/node"
+elif [ -z "${NODE:-}" ]; then
+  NODE="$(command -v node 2>/dev/null || true)"
+fi
+if [ -n "${NODE:-}" ]; then
+  export NODE
+  export PATH="$(dirname "$NODE"):$PATH"
+fi
+# Gradle: the wrapper is the canonical version; local.env may select a different
+# executable only for an explicit experiment.
 GRADLE="${GRADLE:-$ROOT/gradlew}"
+export GRADLE
 # Where the phone app looks for updates; empty means it does not look.
 export REDUCTION_UPDATE_MANIFEST="${REDUCTION_UPDATE_MANIFEST:-}"
 # A native Windows JDK compiles acceptance fixtures; the packaged Windows runtime can be a JRE.

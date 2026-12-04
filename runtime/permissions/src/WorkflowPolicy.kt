@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.runtime.permissions
 
 import org.json.JSONObject
 import java.io.File
@@ -7,7 +7,7 @@ import java.nio.file.Files
 
 /** Config can narrow a role's compiled capability boundary. It cannot register arbitrary commands. */
 enum class WorkflowRole(val id:String, val supported:Set<String>) {
-    ASSISTANT("assistant",setOf("delegate_task")), CHIEF("chief",setOf("web_search")), STAFF("staff",setOf("read","read_workspace","web_search","github_repository","calculator","arxiv_pdf","alphaxiv_discover")),
+    ASSISTANT("assistant",setOf("delegate_task")), ORCHESTRATOR("orchestrator",setOf("web_search")), WORKER("worker",setOf("read","read_workspace","web_search","github_repository","calculator","arxiv_pdf","alphaxiv_discover")),
     WINDOWS_API("windowsApiStaff",setOf("powershell","zhihu_cli")), WINDOWS_CODEX("windowsCodexStaff",setOf("zhihu_cli")),
     PERSONAL("personal",setOf("card","arxiv_pdf","alphaxiv_discover","read_selected_materials","organize_cards"))
 }
@@ -37,7 +37,8 @@ object WorkflowPolicy {
         installed=load(File(configDir,"workflow"))
     }
     fun workspace(project: String) = (installed ?: defaults).workspaces.forProject(project)
-    fun cardGrant(project: String): WorkspaceGrant = workspace(project).let { grant ->
+    fun cardGrant(project: String, default: WorkspaceGrant = WorkspaceGrant()): WorkspaceGrant =
+        (installed ?: defaults).workspaces.forProject(project, default).let { grant ->
         when {
             !allows(WorkflowRole.PERSONAL, "card") -> grant.copy(card = emptySet())
             project != "personal" -> grant.copy(card = grant.card - "edit")
@@ -48,7 +49,7 @@ object WorkflowPolicy {
     fun allows(role:WorkflowRole,tool:String) = tool in (installed ?: defaults).tools.getValue(role)
 }
 
-internal fun readWorkflowFile(file: File, invalidSizeMessage: String, defaultSource: () -> String): String {
+fun readWorkflowFile(file: File, invalidSizeMessage: String, defaultSource: () -> String): String {
     if (!file.isFile) {
         Files.createDirectories(file.parentFile.toPath())
         val temporary = Files.createTempFile(file.parentFile.toPath(), ".seed-", ".tmp")

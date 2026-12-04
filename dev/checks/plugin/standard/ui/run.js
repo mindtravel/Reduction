@@ -12,7 +12,7 @@ const screenshots = process.env.REDUCTION_UI_EVIDENCE || path.resolve(here, '../
 
 fs.mkdirSync(screenshots, { recursive: true });
 
-const preview = await openPreview();
+const preview = await openPreview({sourceAssets:process.env.REDUCTION_TEST_SOURCE_ASSETS === '1'});
 try {
 const page = await preview.newPage();
 await page.setViewport({ width: 412, height: 915, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
@@ -376,7 +376,7 @@ if (!cardsShown.streamFirst || !cardsShown.onCards || cardsShown.before.join() !
     cardsEdited.after.join() !== '备忘,科研想法·检索,科研想法·评测' || !cardsEdited.backToStream || !cardsEdited.nothingLeft) {
   throw new Error('cards did not behave: ' + JSON.stringify(cardsShown) + JSON.stringify(cardsEdited));
 }
-// A picture in the input box: it waits in the strip, goes out with the message, and shows in its bubble.
+// Original PNG and text files wait in the strip; sending keeps their bytes and the image preview.
 const sentPicture = await page.evaluate(async () => {
   const pictures = await import('./js/features/chat/pictures.js');
   document.getElementById('tabChat') && document.getElementById('tabChat').click();
@@ -384,6 +384,7 @@ const sentPicture = await page.evaluate(async () => {
   canvas.width = 3200; canvas.height = 1600;
   const ctx = canvas.getContext('2d'); ctx.fillStyle = '#c33'; ctx.fillRect(0, 0, 3200, 1600);
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  const original = new Uint8Array(await blob.arrayBuffer());
   await pictures.add([new File([blob], '截图.png', { type: 'image/png' }), new File(['x'], 'a.txt', { type: 'text/plain' })]);
   const waiting = document.querySelectorAll('#pictureStrip .picture-thumb').length;
   const stripShown = !document.getElementById('pictureStrip').classList.contains('hidden');
@@ -391,14 +392,18 @@ const sentPicture = await page.evaluate(async () => {
   document.getElementById('sendBtn').click();
   await new Promise((resolve) => setTimeout(resolve, 60));
   const sent = window.__sentPictures || [];
-  const size = await new Promise((resolve) => { const i = new Image(); i.onload = () => resolve([i.width, i.height]); i.src = 'data:image/jpeg;base64,' + sent[0].base64; });
+  const size = await new Promise((resolve,reject) => { const i = new Image(); i.onload = () => resolve([i.width, i.height]); i.onerror = reject; i.src = 'data:'+sent[0].mediaType+';base64,' + sent[0].base64; });
+  const actual = Uint8Array.from(atob(sent[0].base64),c=>c.charCodeAt(0));
   const bubbles = document.querySelectorAll('.msg-row.user .bubble-pictures img').length;
   return { waiting, stripShown, canSend, count: sent.length, type: sent[0] && sent[0].mediaType, name: sent[0] && sent[0].name, size,
-           after: document.querySelectorAll('#pictureStrip .picture-thumb').length, bubbles };
+           unchanged:actual.length===original.length && actual.every((value,index)=>value===original[index]),
+           textFile:sent[1],after: document.querySelectorAll('#pictureStrip .picture-thumb').length, bubbles };
 });
 console.log('picture in the input box:', JSON.stringify(sentPicture));
-if (sentPicture.waiting !== 1 || !sentPicture.stripShown || !sentPicture.canSend || sentPicture.count !== 1 || sentPicture.type !== 'image/jpeg' ||
-    sentPicture.name !== '截图' || sentPicture.size.join() !== '1600,800' || sentPicture.after !== 0 || sentPicture.bubbles !== 1) {
+if (sentPicture.waiting !== 2 || !sentPicture.stripShown || !sentPicture.canSend || sentPicture.count !== 2 || sentPicture.type !== 'image/png' ||
+    sentPicture.name !== '截图.png' || sentPicture.size.join() !== '3200,1600' || !sentPicture.unchanged ||
+    JSON.stringify(sentPicture.textFile)!==JSON.stringify({name:'a.txt',mediaType:'text/plain',base64:Buffer.from('x').toString('base64')}) ||
+    sentPicture.after !== 0 || sentPicture.bubbles !== 1) {
   throw new Error('a picture in the input box did not behave: ' + JSON.stringify(sentPicture));
 }
 const headerAndCards = await page.evaluate(() => {
@@ -436,18 +441,26 @@ const folders = await page.evaluate(async () => {
   window.__cards['科研/评测'] = { purpose: '评测', text: '指标' };
   window.Native.onCardsChanged('');
   await new Promise(resolve => setTimeout(resolve, 80));
+  // Folders start collapsed; coming back from the card just opened has unfolded this one (card-directory.md CD03).
   const rows = () => Array.from(document.querySelectorAll('#cardList > *')).map((el) => (el.classList.contains('card-folder') ? '[' + el.firstChild.textContent + ' ' + el.lastChild.textContent + ']' : (el.classList.contains('inside') ? '  ' : '') + el.textContent));
   const open = rows();
-  document.querySelector('#cardList .card-folder').click();
+  document.querySelector('#cardList .card-folder[data-folder="科研"]').click();
   await new Promise(resolve => setTimeout(resolve, 40));
   const closed = rows();
-  document.querySelector('#cardList .card-folder').click();
+  // Open again for the nested folders below.
+  document.querySelector('#cardList .card-folder[data-folder="科研"]').click();
   await new Promise(resolve => setTimeout(resolve, 40));
+  if (document.querySelector('#cardList .card-folder[data-folder="科研"]').getAttribute('aria-expanded') !== 'true')
+    throw new Error('the folder under test should be open here');
   // Every "/" is a folder: a folder inside a folder is drawn inside it, and closes on its own.
   window.__cards['科研/基准/代码/SWE'] = { purpose: '', text: '' };
   window.__cards['科研/基准/综述'] = { purpose: '', text: '' };
   window.Native.onCardsChanged('');
   await new Promise(resolve => setTimeout(resolve, 80));
+  for (const folder of ['科研/基准', '科研/基准/代码']) {
+    document.querySelector('#cardList .card-folder[data-folder="' + folder + '"]').click();
+    await new Promise(resolve => setTimeout(resolve, 40));
+  }
   const tree = () => Array.from(document.querySelectorAll('#cardList > *')).map((el) => {
     const pad = Math.round((parseFloat(getComputedStyle(el).paddingLeft) || 0) / 18);
     return '>'.repeat(pad) + (el.classList.contains('card-folder') ? '[' + el.firstChild.textContent + ' ' + el.lastChild.textContent + ']' : el.textContent);
@@ -471,7 +484,7 @@ const folders = await page.evaluate(async () => {
   choices.find(button => button.textContent === '评测').click();
   const crumbPicker = siblings && document.getElementById('cardCrumbs').title === '科研/评测';
   cards.openDocument({kind:'card',name:movedId});
-  localStorage.setItem('reduction_closed_folders', JSON.stringify(['科研']));
+  localStorage.setItem('reduction.openCardFolders', '[]');
   window.Native.onCardsChanged('');
   document.getElementById('cardBackToDirectory').click();
   const crumbBack = document.getElementById('cardPage').classList.contains('hidden') && !document.getElementById('cardsPage').classList.contains('hidden') &&

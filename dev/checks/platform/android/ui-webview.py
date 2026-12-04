@@ -12,7 +12,7 @@ def check_skin_samples(first, second, pull_png):
     if first["pid"] == second["pid"]:
         raise ValueError("The restart phase reused the first app process")
     rows = first["samples"] + second["samples"]
-    labels = ["paper", "minimal", "classic", "restart-classic", "restored-paper"]
+    labels = ["paper", "white_minimal", "black_minimal", "restart-classic", "restored-paper"]
     if [row["label"] for row in rows] != labels:
         raise ValueError("The two skin phases did not return the expected samples")
     if len({row["launcher"] for row in rows[:3]}) != 3:
@@ -166,7 +166,7 @@ def main():
             nonlocal voice_owned
             voice_owned = True
             text = adb("shell", "am", "instrument", "-w", "-e", "case", case,
-                       f"{package}.test/com.mindtravel.reduction.CardRenderInstrumentation")
+                       f"{package}.test/com.mindtravel.reduction.platform.android.CardRenderInstrumentation")
             (args.output / log).write_text(text, encoding="utf-8")
             result = re.search(r"^INSTRUMENTATION_RESULT: result=(\{[^\r\n]*\})$", text, re.MULTILINE)
             if not result or not re.search(r"^INSTRUMENTATION_CODE: -1$", text, re.MULTILINE):

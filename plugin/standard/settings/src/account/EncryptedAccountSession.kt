@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.core.account
+package com.mindtravel.reduction.plugin.standard.settings.account
 
-import com.mindtravel.reduction.core.settings.SettingsCipher
+import com.mindtravel.reduction.plugin.standard.settings.SettingsCipher
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS

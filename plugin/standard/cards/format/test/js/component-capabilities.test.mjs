@@ -5,7 +5,7 @@ import {withCardPage} from './browser-test.mjs';
 import {componentCapabilities,capabilitySelector} from '../../../../../../build/generated/webAssets/plugins/card/component-capabilities.js';
 
 test('browser capability declarations match the JVM resource and keep distinct operation sets', async () => {
-  const source=JSON.parse(await readFile(new URL('../../resources/com/mindtravel/reduction/card/component-capabilities.json',import.meta.url),'utf8'));
+  const source=JSON.parse(await readFile(new URL('../../resources/com/mindtravel/reduction/plugin/standard/cards/format/component-capabilities.json',import.meta.url),'utf8'));
   assert.deepEqual(componentCapabilities,source);
   assert.notEqual(capabilitySelector('copy'),capabilitySelector('privacy'));
   assert.notEqual(capabilitySelector('move'),capabilitySelector('directory'));

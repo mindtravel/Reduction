@@ -1,5 +1,8 @@
-package com.mindtravel.reduction.feature.article
+package com.mindtravel.reduction.plugin.standard.cards.export
 
+import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
+
+import com.mindtravel.reduction.runtime.loading.article.ArticlePage
 import org.json.JSONObject
 import java.util.Base64
 
@@ -22,17 +25,17 @@ class ArticleBuilder(
     /** A card's text, or null when there is no such card. */
     private val card: (String) -> String?,
     private val privacy: PublicCardPrivacy = PublicCardPrivacy.builtIn(asset)
-) {
+) : ArticlePage {
     /** The template in use: the user's card when it holds one that can be used, the bundled one otherwise. */
     fun template(): String = own(TEMPLATE_CARD)?.takeIf { usable(it) } ?: asset("article/template.html")
 
     fun style(): String = own(STYLE_CARD) ?: asset("article/article.css")
 
     /** A bundled file as it comes with the app, whatever the cards say. */
-    fun bundled(path: String): String = asset(path)
+    override fun bundled(path: String): String = asset(path)
 
     /** Why the template card cannot be used, or null when there is none or it can. */
-    fun templateProblem(): String? {
+    override fun templateProblem(): String? {
         val text = own(TEMPLATE_CARD) ?: return null
         return if (usable(text)) null else "卡片「$TEMPLATE_CARD」里 {{style}}、{{body}} 要各出现一次，{{title}} 两次；现在用的是自带模板"
     }
@@ -57,12 +60,12 @@ class ArticleBuilder(
      * The page that builds the article of [source]. [media] maps the ids of the pictures it
      * refers to onto data: addresses, so that the page carries its pictures with it.
      */
-    fun publicSource(source: String): String = privacy.project(source)
+    override fun publicSource(source: String): String = privacy.project(source)
 
     fun publicClipboard(request: String, requireShareable: (String) -> Unit): String =
         privacy.clipboard(request, requireShareable)
 
-    fun page(source: String, media: Map<String, String> = emptyMap()): String {
+    override fun page(source: String, media: Map<String, String>): String {
         val public = publicSource(source)
         val images = media.filterKeys(PublicCardPrivacy.mediaReferenceFilter(public))
         val data = JSONObject().put("source", public).put("media", JSONObject(images)).toString()
@@ -116,8 +119,8 @@ class ArticleBuilder(
     }
 
     companion object {
-        const val TEMPLATE_CARD = "文章模板/template.html"
-        const val STYLE_CARD = "文章模板/article.css"
+        const val TEMPLATE_CARD = ArticlePage.TEMPLATE_CARD
+        const val STYLE_CARD = ArticlePage.STYLE_CARD
         private val FENCE = Regex("^```[a-zA-Z]*\\n([\\s\\S]*?)\\n```$")
         private val FONT = Regex("url\\(([^)]+)\\)")
     }

@@ -166,7 +166,7 @@ def check(adb, serial, port, check_send):
                      if row.lstrip().startswith("session:") and f"pack:{PACKAGE} " in row), "")
 
     def foreground():
-        services = device("shell", "dumpsys", "activity", "services", PACKAGE + "/com.mindtravel.reduction.ui.overlay.PetMicrophoneService")
+        services = device("shell", "dumpsys", "activity", "services", PACKAGE + "/com.mindtravel.reduction.platform.android.ui.overlay.PetMicrophoneService")
         return "isForeground=true" in services
 
     def audio_log():
@@ -263,7 +263,7 @@ def check(adb, serial, port, check_send):
                 readable += min(rgb(x, y)) > 200
         assert readable >= 15, "Recording prompt text is not visible"
 
-    device("shell", "am", "start", "-W", "-n", PACKAGE + "/com.mindtravel.reduction.ui.activity.MainActivity")
+    device("shell", "am", "start", "-W", "-n", PACKAGE + "/com.mindtravel.reduction.platform.android.ui.activity.MainActivity")
     device("shell", "input", "keyevent", "KEYCODE_HOME")
     takes = []
     try:

@@ -49,6 +49,8 @@ module.exports = async function verifyOrganizerUI(host, post) {
     await tasks.getByText('已通过验收',{exact:true}).waitFor();
     await page.locator('#tabCards').click();
     await page.locator('#settingsBtn').click();
+    await page.locator('#settings-page-tab-1').click();
+    await page.locator('input[name="pluginGroup"][value="tools"]').check();
     const research=page.locator('#alphaXivSettings');
     await research.locator('summary').click();
     await page.locator('#alphaXivStatus').getByText('未配置',{exact:true}).waitFor();

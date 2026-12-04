@@ -13,9 +13,9 @@ async function open(route = '', speechReady = false) {
   const settings = structuredClone(DEFAULT_SETTINGS);
   settings.apiKey = speechReady ? 'fixture-speech-key' : '';
   const assistant = settings.roleModels.assistant;
-  assistant.plugin = 'dsh';
-  assistant.dsh = {baseUrl:route === 'local' ? 'http://model.invalid/v1' : '', model:route ? fixtureModel : '', key:''};
-  const pairedFacts = route === 'desktop' ? {roles:{assistant:{profile:'dsh',model:fixtureModel}}} : null;
+  assistant.plugin = 'deepseek';
+  assistant.deepseek = {baseUrl:route === 'local' ? 'http://model.invalid/v1' : '', model:route ? fixtureModel : '', key:''};
+  const pairedFacts = route === 'desktop' ? {roles:{assistant:{profile:'deepseek',model:fixtureModel}}} : null;
   const page = await preview.newPage();
   await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
   await page.evaluateOnNewDocument(({settings,route,fixtureCard,speechReady}) => {

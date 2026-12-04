@@ -64,7 +64,7 @@ async function runChecks(evidence, result) {
     const environment = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('REDUCTION_') && k !== 'DEEPSEEK_API_KEY'));
     desktop = spawn(process.env.REDUCTION_TEST_JAVA || 'java', [
       '-Duser.home=' + path.join(dir,'home'), '-cp', [process.env.REDUCTION_TEST_WEB_ASSETS,path.join(library,'*')].filter(Boolean).join(path.delimiter),
-      'com.mindtravel.reduction.desktop.MainKt', String(port)
+      'com.mindtravel.reduction.app.desktophost.DesktopEntryKt', String(port)
     ], {cwd:repo,windowsHide:true,stdio:['ignore','ignore','pipe'],env:{
       ...environment, REDUCTION_ROOT:repo, REDUCTION_DATA_DIR:path.join(dir,'data'),
       REDUCTION_CONFIG_DIR:path.join(dir,'config'), REDUCTION_TOOLS_DIR:path.join(dir,'tools')
@@ -100,12 +100,12 @@ async function runChecks(evidence, result) {
     fs.mkdirSync(workdir);
     settings.agentDirectories = [{projectId:'alpha',path:workdir,writable:false}];
     for (const [role, item] of Object.entries(settings.roleModels)) {
-      item.plugin = 'dsh';
-      item.dsh = {baseUrl:'http://127.0.0.1:'+modelPort+'/v1',model:'fixture-'+role,key:'fixture-only'};
+      item.plugin = 'deepseek';
+      item.deepseek = {baseUrl:'http://127.0.0.1:'+modelPort+'/v1',model:'fixture-'+role,key:'fixture-only'};
     }
     const edit = process.env.REDUCTION_QUESTION_LEGACY_SETTINGS ? settings : {original,settings};
     await bridge('saveSettings', JSON.stringify(edit));
-    assert.equal(JSON.parse(await bridge('loadSettings')).roleModels.assistant.dsh.model,'fixture-assistant');
+    assert.equal(JSON.parse(await bridge('loadSettings')).roleModels.assistant.deepseek.model,'fixture-assistant');
 
     async function ask(marker) {
       const question = '请核对' + marker + '的卡片？';

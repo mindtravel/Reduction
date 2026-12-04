@@ -1,9 +1,30 @@
-package com.mindtravel.reduction.feature.chat.data
+package com.mindtravel.reduction.plugin.standard.cards
 
-import com.mindtravel.reduction.core.card.CardExportSource
-import com.mindtravel.reduction.core.card.PublicExportSnapshot
-import com.mindtravel.reduction.core.card.authoredAttachmentAddresses
-import com.mindtravel.reduction.personal.*
+import com.mindtravel.reduction.runtime.api.materials.Card
+import com.mindtravel.reduction.runtime.api.materials.AttachmentRef
+import com.mindtravel.reduction.runtime.api.materials.BlobHash
+import com.mindtravel.reduction.runtime.api.materials.AttachmentId
+import com.mindtravel.reduction.runtime.api.materials.CardId
+
+import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
+
+import com.mindtravel.reduction.plugin.standard.cards.format.CardExportRoutes
+import com.mindtravel.reduction.plugin.standard.cards.privacy.publicExportSnapshot
+import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
+import com.mindtravel.reduction.runtime.loading.article.ArticleCards
+import com.mindtravel.reduction.runtime.loading.article.ArticleDocument
+import com.mindtravel.reduction.runtime.loading.article.ArticleRenderSnapshot
+import java.util.Base64
+
+import com.mindtravel.reduction.plugin.standard.cards.privacy.CardExportSource
+import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicExportSnapshot
+import com.mindtravel.reduction.plugin.standard.cards.privacy.authoredAttachmentAddresses
+import com.mindtravel.reduction.data.storage.library.CardLifecycleException
+import com.mindtravel.reduction.data.storage.library.LibraryId
+import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.data.storage.library.PersonalTransaction
+import com.mindtravel.reduction.data.storage.library.SharingPolicy
+import com.mindtravel.reduction.data.storage.library.lifecycleRevision
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -17,9 +38,13 @@ private fun Card.withPath(path: String) = copy(title = path.substringAfterLast('
 class CardRepository(
     internal val store: PersonalStore,
     private val cache: File
-) : CardExportSource {
+) : ArticleCards, CardExportSource, com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardLibrary,
+    com.mindtravel.reduction.runtime.loading.tool.ConversationCardAccess {
+    override fun normalizeDocument(value: String) = CardDocument.from(value)
+    override fun documentFromMarkdown(value: String) = CardDocument.fromMarkdown(value)
+
     data class Info(val id: String, val name: String, val purpose: String, val chars: Int, val updatedAt: Long, val label: String? = null)
-    data class OpenedCard(val name: String, val text: String)
+    data class OpenedCard(override val name: String, override val text: String) : ArticleDocument
     data class ReadSnapshot(val info: Info, val text: String)
     private data class Generated(val info: Info, val body: String)
     private val generated = java.util.concurrent.ConcurrentHashMap<String, Generated>()
@@ -41,10 +66,11 @@ class CardRepository(
         val path = cleanName(reference) ?: return null
         return resolve(path,findByTitle(path.substringAfterLast('/')))
     }
-    fun resolve(reference: String): Card? = store.transaction { findCard(reference) }
+    override fun resolve(reference: String): Card? = store.transaction { findCard(reference) }
 
     /** A host-checked card operation may commit its receipt and the card in one transaction. */
     fun <T> cardTransaction(action: PersonalTransaction.() -> T): T = store.transaction(action)
+    override fun <T> withCardTransaction(action: com.mindtravel.reduction.runtime.api.materials.CardPublishTransaction.() -> T): T = store.withCardTransaction(action)
 
     override fun <T> commitPublicExport(snapshot: PublicExportSnapshot, publish: () -> T): T = store.transaction {
         snapshot.requireCurrent()
@@ -64,10 +90,10 @@ class CardRepository(
     }
 
     fun idOf(reference: String): CardId = requireNotNull(resolve(reference)) { "卡片不存在" }.id
-    fun pathOf(reference: String): String = generated[reference]?.info?.name ?: resolve(reference)?.path ?: reference
-    fun isProgramCard(reference: String) = reference == TASK_LEDGER_ID || generated.containsKey(reference)
+    override fun pathOf(reference: String): String = generated[reference]?.info?.name ?: resolve(reference)?.path ?: reference
+    override fun isProgramCard(reference: String) = reference == TASK_LEDGER_ID || generated.containsKey(reference)
     override fun exportId(reference: String): String = if (isProgramCard(reference)) reference else idOf(reference).value
-    fun agentEditable(reference: String, creatingDraft: Boolean = false) =
+    override fun agentEditable(reference: String, creatingDraft: Boolean) =
         WorkflowPromptCards.requireAgentEditable(pathOf(reference), creatingDraft)
 
     fun publishTaskLedger(document: String, purpose: String) = publish(TASK_LEDGER_ID, document, purpose, "任务账本")
@@ -130,6 +156,26 @@ class CardRepository(
         val card = resolve(name)
         return scope(store.sharingPolicy(),card?.id,card?.path ?: name) == "整卡私密"
     }
+    override fun articleNames() = list().map { it.name }
+
+    override fun saveTemplate(name: String, markdown: String, purpose: String) =
+        save(name, CardDocument.from(markdown), purpose)
+
+    override fun snapshotForArticle(name: String, publicSource: (String) -> String): ArticleRenderSnapshot {
+        val route = CardExportRoutes.profile("article")
+        require(route.pipeline == CardExportRoutes.Pipeline.VISUAL && route.view == CardExportRoutes.View.STATIC &&
+            route.mime == "image/png") { "文章出图需要静态 PNG 路由" }
+        val snapshot = publicExportSnapshot(name, publicSource)
+        val visible = PublicCardPrivacy.mediaReferenceFilter(snapshot.body)
+        val media = LinkedHashMap<String, String>()
+        for (ref in snapshot.attachments.filter { visible(it.id.value) }) {
+            val bytes = openOriginal(ref.id).use { it.readBytes() }
+            check(BlobHash.of(bytes) == ref.content) { "附件内容已变化，请重新出图" }
+            media[ref.id.value] = "data:${ref.mediaType};base64," + Base64.getEncoder().encodeToString(bytes)
+        }
+        return ArticleRenderSnapshot(snapshot.body, media, snapshot::requireCurrent)
+    }
+
     override fun requireShareable(name: String) { require(!privateForSharing(name)) { "这张卡属于私人范围，只能查看作者画面" } }
     fun promptDirectory(): List<String> {
         val policy = store.sharingPolicy()
@@ -139,9 +185,12 @@ class CardRepository(
                 if (sharing.isEmpty()) "" else "【$sharing】"
         }
     }
-    fun read(name: String): String? = generated[name]?.body ?: resolve(name)?.document
+    override fun read(name: String): String? = generated[name]?.body ?: resolve(name)?.document
+    override fun mayRead(reference: String): Boolean = findCards(reference).isNotEmpty()
+    override fun readTools(checkAccess: () -> Unit): List<com.mindtravel.reduction.runtime.loading.tool.ChatTool> =
+        com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools({ this }, checkAccess = checkAccess).tools()
     override fun document(name: String): String? = read(name)?.let(CardDocument::from)
-    fun openDocument(name: String): OpenedCard? = generated[name]?.let { OpenedCard(it.info.id, CardDocument.from(it.body)) }
+    override fun openDocument(name: String): OpenedCard? = generated[name]?.let { OpenedCard(it.info.id, CardDocument.from(it.body)) }
         ?: resolve(name)?.let { OpenedCard(it.id.value, CardDocument.from(it.document)) }
     fun purpose(name: String): String = generated[name]?.info?.purpose ?: resolve(name)?.purpose.orEmpty()
     private fun normalize(text: String) = text.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim().take(MAX_PURPOSE)
@@ -190,7 +239,7 @@ class CardRepository(
         return BlobHash.of(JSONArray(listOf(generation, library.value)).toString().toByteArray(Charsets.UTF_8)).value
     }
 
-    fun cardWriteScope(): String = store.transaction { editorCardScope(libraryId) }
+    override fun cardWriteScope(): String = store.transaction { editorCardScope(libraryId) }
 
     fun cardEditorSnapshot(cardId: String): String = store.transaction {
         val id = runCatching { CardId(cardId) }.getOrNull() ?: return@transaction ""
@@ -200,7 +249,7 @@ class CardRepository(
             .put("scope", editorCardScope(libraryId)).put("content", CardDocument.from(row.document)).toString()
     }
 
-    fun submitCardWrite(requestJson: String): String {
+    override fun submitCardWrite(requestJson: String): String {
         val request = try {
             EditorCardWrite.parse(requestJson)
         } catch (_: org.json.JSONException) {
@@ -485,7 +534,7 @@ class CardRepository(
         put(row.copy(document=document, attachments=attachments))
     }
     override fun mediaIn(body: String): List<String> = mediaReferences(body, MEDIA_REF)
-    fun saveMedia(bytes: ByteArray, extension: String): String? {
+    override fun saveMedia(bytes: ByteArray, extension: String): String? {
         val kind = extension.lowercase().trim('.')
         if (kind !in MEDIA_KINDS || bytes.isEmpty() || bytes.size > MAX_MEDIA_BYTES) return null
         val id = "m" + UUID.randomUUID().toString().replace("-","").take(12) + "." + kind
@@ -551,7 +600,7 @@ class CardRepository(
     override fun heldMediaType(name: String): String? = previewAttachment(name.removePrefix("file/"))?.mediaType
     companion object {
         const val TASK_LEDGER_ID = "/task-ledger"
-        const val MAX_NAME = com.mindtravel.reduction.core.card.CardNames.MAX_LENGTH
+        const val MAX_NAME = com.mindtravel.reduction.runtime.api.card.CardNames.MAX_LENGTH
         const val MAX_MEDIA_BYTES = 20 * 1024 * 1024
         val MEDIA_KINDS = setOf("jpg", "jpeg", "png", "webp", "gif", "svg", "m4a", "mp3", "wav", "ogg", "aac", "webm", "flac", "pdf", "json", "mp4", "mov")
         /** What is shown as a picture. */
@@ -576,6 +625,6 @@ class CardRepository(
         const val MAX_PURPOSE = 120
 
         /** A usable card name, or null: one line, not blank, not too long. */
-        fun cleanName(raw: String): String? = com.mindtravel.reduction.core.card.CardNames.cleanName(raw)
+        fun cleanName(raw: String): String? = com.mindtravel.reduction.runtime.api.card.CardNames.cleanName(raw)
     }
 }

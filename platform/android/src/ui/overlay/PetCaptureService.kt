@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.ui.overlay
+package com.mindtravel.reduction.platform.android.ui.overlay
 
 import android.app.Activity
 import android.app.Notification
@@ -24,8 +24,8 @@ import android.util.Base64
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import android.widget.Toast
-import com.mindtravel.reduction.app.AppCore
-import com.mindtravel.reduction.model.chat.ChatImage
+import com.mindtravel.reduction.platform.android.app.AppCore
+import com.mindtravel.reduction.runtime.api.model.ChatImage
 import java.io.ByteArrayOutputStream
 
 /** The explicit system grant is consumed once. Release projection before delivering the still. */

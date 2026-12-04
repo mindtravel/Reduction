@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.feature.chat.data
+package com.mindtravel.reduction.plugin.standard.chat.context
 
-import com.mindtravel.reduction.core.io.installFrom
+import com.mindtravel.reduction.runtime.api.io.installFrom
 
-import com.mindtravel.reduction.core.Logs
-import com.mindtravel.reduction.feature.chat.model.ContextBudget
+import com.mindtravel.reduction.logging.diagnostics.Logs
+
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File

@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.search
+package com.mindtravel.reduction.runtime.api.search
 
-import com.mindtravel.reduction.capability.CapabilityCallContext
-import com.mindtravel.reduction.core.CancelSignal
+import com.mindtravel.reduction.runtime.api.capability.CapabilityCallContext
+import com.mindtravel.reduction.runtime.api.CancelSignal
 import java.security.MessageDigest
 
 /** A search result is data, not a capability. The old chat value types migrate to this package. */
@@ -252,6 +252,6 @@ sealed interface SearchOutcome {
         val httpStatus: Int? = null,
         val requestSent: Boolean = false,
         val progress: SearchSendProgress = SearchSendProgress(),
-        val reason: com.mindtravel.reduction.capability.CapabilityReason? = null
+        val reason: com.mindtravel.reduction.runtime.api.capability.CapabilityReason? = null
     ) : SearchOutcome
 }

@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.toolaccess
+package com.mindtravel.reduction.runtime.api.toolaccess
 
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 
 /** The only actors a host attempt may represent. Profiles and resource scopes are separate facts. */
-enum class ToolActor { ASSISTANT, CHIEF, STAFF }
+enum class ToolActor { ASSISTANT, ORCHESTRATOR, WORKER }
 
 enum class ToolSource { BUILTIN, NATIVE, PACKAGE, MATERIAL, CARD, MANAGEMENT, STAGE }
 
@@ -83,7 +83,7 @@ data class ToolAccessContext(
     fun freeze() = ToolAccessContext(host.freeze(), configuration.freeze())
 }
 
-enum class ToolEntryPoint { CHIEF_STAGE, CHIEF_NODE, STAFF_NODE, PAIRED_CONSULT }
+enum class ToolEntryPoint { ORCHESTRATOR_STAGE, ORCHESTRATOR_NODE, WORKER_NODE, PAIRED_CONSULT }
 
 data class ToolAttemptRecord(
     val recordId: String,

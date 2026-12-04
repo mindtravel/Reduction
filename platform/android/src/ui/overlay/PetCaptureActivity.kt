@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.ui.overlay
+package com.mindtravel.reduction.platform.android.ui.overlay
 
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
@@ -8,7 +8,7 @@ import androidx.core.view.doOnDetach
 import java.lang.ref.WeakReference
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
-import com.mindtravel.reduction.app.AppCore
+import com.mindtravel.reduction.platform.android.app.AppCore
 
 class PetCaptureActivity : ComponentActivity() {
     companion object {

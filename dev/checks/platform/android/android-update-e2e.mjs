@@ -328,10 +328,10 @@ async function runScenario(name,urlPort,filename) {
     const oldCard = await readCard();
     assert.equal(oldCard[0],created);
     assert(oldCard[1].includes(body),'The old app did not persist the test card');
-    assert.equal(await debugEvaluate('Android.setAppearance("skin","classic")'),true);
+    assert.equal(await debugEvaluate('Android.setAppearance("skin","black_minimal")'),true);
     const readAppearance = () => debugEvaluate('JSON.parse(Android.loadAppearance()).skin.value');
     assert.equal(await readAppearance(),'classic');
-    result.dataBefore = {cardId:created,cardContent:oldCard[1],skin:'classic'};
+    result.dataBefore = {cardId:created,cardContent:oldCard[1],skin:'black_minimal'};
     await shell('am','force-stop',packageName);
     offered = true;
     const start = requests.length;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {bindGazeTarget, gazeSelection} from '../../../../platform/windows/resources/gaze/panel.js';
+import {bindGazeTarget, gazeSelection} from '../../../../app/desktop-host/resources/gaze/panel.js';
 
 const nextTurn = () => new Promise(resolve => setImmediate(resolve));
 function gate() {

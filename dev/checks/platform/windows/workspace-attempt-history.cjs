@@ -54,13 +54,13 @@ async function start(){
   const reserve=http.createServer();reserve.listen(0,'127.0.0.1');await once(reserve,'listening');
   const port=reserve.address().port;await new Promise(r=>reserve.close(r));origin='http://127.0.0.1:'+port;
   host=spawn(process.env.REDUCTION_TEST_JAVA||'java',['-XX:-UsePerfData','-Djava.io.tmpdir='+env.TEMP,'-Duser.home='+env.USERPROFILE,
-    '-cp',cp,'com.mindtravel.reduction.desktop.MainKt',String(port)],{env,cwd:root,stdio:['ignore','ignore','pipe'],windowsHide:true});
+    '-cp',cp,'com.mindtravel.reduction.app.desktophost.DesktopEntryKt',String(port)],{env,cwd:root,stdio:['ignore','ignore','pipe'],windowsHide:true});
   host.stderr.on('data',b=>stderr=(stderr+b).slice(-1200));
   let ready=false;for(let n=0;n<150;n++){try{if((await fetch(origin+'/personal/health',{headers:{'X-Reduction':'1'}})).ok){ready=true;break;}}catch{}if(host.exitCode!==null)throw Error(stderr);await sleep(100);}
   assert(ready,'Isolated host unavailable');
   const cfg=JSON.parse((await post('/bridge/loadSettings',[])).result);
   cfg.autoSpeak=false;cfg.agentDirectories=[{projectId:project,path:folder,writable:false},{projectId:other,path:second,writable:false}];
-  for(const role of Object.values(cfg.roleModels)){role.plugin='dsh';role.dsh={model:'fixture',key:'synthetic',baseUrl:'http://127.0.0.1:1/v1'};}
+  for(const role of Object.values(cfg.roleModels)){role.plugin='deepseek';role.deepseek={model:'fixture',key:'synthetic',baseUrl:'http://127.0.0.1:1/v1'};}
   assert((await saveSettings(async (method,args)=>(await post('/bridge/'+method,args)).result, cfg)));
   const db=new DatabaseSync(path.join(env.REDUCTION_DATA_DIR,'workspace-chiefs','tickets.sqlite3'));
   try{
@@ -214,7 +214,7 @@ async function exerciseStandaloneActivity() {
     const panel=page.locator('#runProgress.ledger-full');
     const disclosure=task.locator('details.run-record');
     const toggle=disclosure.locator(':scope > summary');
-    for(const skin of ['minimal','original']){
+    for(const skin of ['white_minimal','original']){
       await page.evaluate(skin=>{document.documentElement.dataset.skin=skin;},skin);
       if(await disclosure.evaluate(d=>d.open))await toggle.click();
       assert.equal(await disclosure.evaluate(d=>d.open),false);

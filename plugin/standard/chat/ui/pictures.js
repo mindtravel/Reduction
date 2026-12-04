@@ -1,11 +1,13 @@
-import { base64Of, shrunk } from '../../core/pictures.js';
+import { base64Of } from '../../core/pictures.js';
 import { state } from '../../core/state.js';
-import { withPdf } from '../../core/pdf.js';
 import * as ui from '../../ui/ui.js';
 
 // Attachments stay in the composer until the host accepts the message.
 
 const MOST = 4;
+const MAX_BYTES = 100 * 1024 * 1024;
+const PREVIEW_BYTES = 4 * 1024 * 1024;
+const PREVIEW_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 state.pictures = [];
 
 function draw() {
@@ -15,7 +17,7 @@ function draw() {
   state.pictures.forEach((picture, index) => {
     const item = document.createElement('div');
     item.className = 'picture-thumb';
-    if (picture.mediaType === 'text/markdown') {
+    if (!picture.url) {
       const name = document.createElement('span');
       name.className = 'attachment-name';
       name.textContent = picture.name;
@@ -58,92 +60,31 @@ export function add(files) {
   return result;
 }
 
-function isPdf(file) {
-  return file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
-}
-
-function choosePages(name, total, slots) {
-  const dialog = document.getElementById('pdfPages');
-  const field = document.getElementById('pdfNumbers');
-  const error = document.getElementById('pdfError');
-  document.getElementById('pdfHint').textContent = name + ' 共 ' + total + ' 页，可添加 ' + slots + ' 页';
-  field.value = '1';
-  error.textContent = '';
-  let selected = [];
-  function submit(event) {
-    if (event.submitter?.value === 'cancel') return;
-    const tokens = field.value.trim().split(/[,，\s]+/);
-    const pages = [...new Set(tokens.map(Number))];
-    if (tokens.some(token => !/^\d+$/.test(token)) || pages.some(n => n < 1 || n > total) || pages.length > slots) {
-      event.preventDefault();
-      error.textContent = '请输入 1 至 ' + total + ' 的页码，最多选 ' + slots + ' 页';
-      return;
-    }
-    selected = pages;
-  }
-  dialog.showModal();
-  return new Promise(resolve => {
-    dialog.addEventListener('submit', submit);
-    dialog.addEventListener('close', () => {
-      dialog.removeEventListener('submit', submit);
-      resolve(selected);
-    }, { once: true });
-  });
-}
-
 async function addBatch(files) {
   for (const file of Array.from(files || [])) {
-    const markdown = isMarkdown(file);
-    if (!markdown && !isPdf(file) && !file.type.startsWith('image/')) continue;
     if (state.pictures.length >= MOST) {
-      ui.toast('每条消息最多添加 4 个附件');
+      ui.toast('每条消息最多添加 4 个附件，其余文件未添加');
       break;
     }
     try {
-      if (markdown) {
-        if (file.size > 1024 * 1024) {
-          ui.toast('Markdown 附件不能超过 1 MiB');
-          continue;
-        }
-        state.pictures.push({name: file.name, mediaType: 'text/markdown', text: await readText(file)});
+      const available = () => MAX_BYTES - state.pictures.reduce((total, item) => total + originalBytes(item), 0);
+      if (file.size > available()) {
+        ui.toast(file.name + ' 未添加：附件原始大小合计不能超过 100 MiB');
         continue;
       }
-      if (isPdf(file)) {
-        await withPdf(await file.arrayBuffer(), async (total, render) => {
-          const pages = await choosePages(file.name, total, MOST - state.pictures.length);
-          for (const page of pages) {
-            const name = file.name + ' 第 ' + page + ' 页';
-            try {
-              const base64 = await render(page);
-              if (base64.length > 6 * 1024 * 1024) {
-                ui.toast(name + ' 超过大小限制，未添加');
-                continue;
-              }
-              state.pictures.push({ name, mediaType: 'image/jpeg', base64, url: 'data:image/jpeg;base64,' + base64 });
-            } catch {
-              ui.toast(name + ' 渲染失败，未添加');
-            }
-          }
-        });
+      const buffer = await file.arrayBuffer();
+      if (buffer.byteLength > available()) {
+        ui.toast(file.name + ' 未添加：附件原始大小合计不能超过 100 MiB');
         continue;
       }
-      const kept = await shrunk(file);
-      state.pictures.push({
-        name: (file.name || '图片').replace(/\.[^.]*$/, ''),
-        mediaType: 'image/jpeg',
-        base64: base64Of(kept.buffer),
-        url: URL.createObjectURL(kept.blob)
-      });
+      const mediaType = isMarkdown(file) ? 'text/markdown' : file.type || 'application/octet-stream';
+      const attachment = {name: file.name || '附件', mediaType, base64: base64Of(buffer), byteLength: buffer.byteLength};
+      if (PREVIEW_TYPES.has(mediaType) && buffer.byteLength <= PREVIEW_BYTES) {
+        attachment.url = URL.createObjectURL(new Blob([buffer], {type: mediaType}));
+      }
+      state.pictures.push(attachment);
     } catch (error) {
-      if (markdown) {
-        ui.toast('这个 Markdown 文件读不了');
-        continue;
-      }
-      if (isPdf(file)) {
-        ui.toast(file.name + ' 无法打开，未添加 PDF 页面');
-        continue;
-      }
-      ui.toast('这张图读不了');
+      ui.toast((file.name || '附件') + ' 读取失败，未添加，请重试');
     }
   }
 }
@@ -157,10 +98,10 @@ function isMarkdown(file) {
   return file.type === 'text/markdown' || /\.(md|markdown|mdown|mkd)$/i.test(file.name || '');
 }
 
-async function readText(file) {
-  const bytes = await file.arrayBuffer();
-  // Retain a leading UTF-8 BOM so downloading the original reproduces the selected bytes.
-  return new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(bytes);
+function originalBytes(attachment) {
+  if (Number.isSafeInteger(attachment.byteLength)) return attachment.byteLength;
+  if (typeof attachment.base64 === 'string') return attachment.base64.length * 3 / 4 - (attachment.base64.match(/=+$/)?.[0].length || 0);
+  return new TextEncoder().encode(attachment.text || '').byteLength;
 }
 
 function bindFileDrop() {

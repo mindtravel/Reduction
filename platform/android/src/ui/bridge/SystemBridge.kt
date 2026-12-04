@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.ui.bridge
+package com.mindtravel.reduction.platform.android.ui.bridge
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -9,9 +9,9 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import com.mindtravel.reduction.BuildConfig
-import com.mindtravel.reduction.core.Logs
-import com.mindtravel.reduction.feature.settings.data.SettingsRepository
-import com.mindtravel.reduction.ui.activity.MainActivity
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.platform.android.settings.data.SettingsRepository
+import com.mindtravel.reduction.platform.android.ui.activity.MainActivity
 import org.json.JSONObject
 
 class SystemBridge(
@@ -87,7 +87,7 @@ class SystemBridge(
             appendLine("TTS cache: %.1f MB".format(voice.cacheSizeMb()))
             appendLine("--- logs ---")
             append(Logs.dump())
-            com.mindtravel.reduction.diagnostics.DiagnosticLog.current?.let { log ->
+            com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current?.let { log ->
                 appendLine()
                 appendLine("--- persistent diagnostics ---")
                 append(log.status().toString())

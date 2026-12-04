@@ -1,8 +1,10 @@
-package com.mindtravel.reduction.core.journal
+package com.mindtravel.reduction.logging.audit
+
+import com.mindtravel.reduction.data.files.RecordingFiles
 
 import org.json.JSONArray
 import org.json.JSONObject
-import com.mindtravel.reduction.core.io.installFrom
+import com.mindtravel.reduction.runtime.api.io.installFrom
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
@@ -24,7 +26,7 @@ import java.util.UUID
 class PersonalLog(
     private val directory: File,
     private val clock: () -> Long = System::currentTimeMillis
-) {
+) : com.mindtravel.reduction.runtime.api.workflow.SessionMaterialSource {
     private val journal = File(directory, "journal.jsonl")
     private val audioDirectory = File(directory, "audio")
     private val safe = Regex("[^A-Za-z0-9._-]")
@@ -148,13 +150,13 @@ class PersonalLog(
         return value
     }
 
-    /** A session started by the already-working Codex entry, and what it is doing. */
+    /** A worker session and what it is doing. */
     @Synchronized
-    fun codex(kind: String, job: String = "", session: String = currentSession, result: String = "") {
+    fun worker(kind: String, job: String = "", session: String = currentSession, result: String = "") {
         write(JSONObject()
             .put("at", clock())
             .put("session", normalise(session))
-            .put("type", "codex")
+            .put("type", "worker")
             .put("kind", clean(kind))
             .put("job", clean(job))
             .put("result", clean(result)))
@@ -214,7 +216,7 @@ class PersonalLog(
 
     /** Which exchanges there are, and how much each holds. */
     @Synchronized
-    fun sessions(): String {
+    override fun sessions(): String {
         class Span(var count: Int, var first: Long, var last: Long)
         val spans = LinkedHashMap<String, Span>()
         eachEntry { entry,_ ->
@@ -244,7 +246,7 @@ class PersonalLog(
     fun location(): String = directory.path
 
     /** Freeze one explicitly selected session for a workspace. Wildcard reads belong to the owner's log viewer. */
-    @Synchronized fun copySession(session:String,write:(String)->Unit):Int {
+    @Synchronized override fun copySession(session:String,write:(String)->Unit):Int {
         require(session.isNotBlank() && session!=ALL && normalise(session)==session) { "请选择一段已保存的会话日志" }
         var count=0
         eachEntry { entry,line -> if(entry.optString("session")==session){ write(line);count++ } }

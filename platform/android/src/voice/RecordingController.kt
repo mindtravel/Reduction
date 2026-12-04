@@ -1,7 +1,7 @@
-package com.mindtravel.reduction.feature.voice
+package com.mindtravel.reduction.platform.android.voice
 
-import com.mindtravel.reduction.core.events.EventSink
-import com.mindtravel.reduction.core.host.PermissionHost
+import com.mindtravel.reduction.runtime.api.events.EventSink
+import com.mindtravel.reduction.runtime.api.host.PermissionHost
 
 /** Push-to-talk recording, guarded by the microphone permission. */
 class RecordingController(

@@ -1,3 +1,4 @@
+import savedApi from '../../support/desktop/saved-api-fixture.cjs';
 import assert from 'node:assert/strict';
 import {createHash, randomUUID} from 'node:crypto';
 import {once} from 'node:events';
@@ -129,9 +130,9 @@ test('圈画设备与批注 Skill 经真实宿主发送一条图文消息', {tim
   const home = await mkdtemp(join(await realpath(parent), 'rd-pen-'));
   let host;
   try {
-    const openHost = () => hostFixture.open(home, undefined, {...process.env, HOME:home, USERPROFILE:home,
-      CODEX_HOME:join(home,'.codex'), REDUCTION_API_BASE:origin, REDUCTION_DOT_RESPONSES_URL:origin + '/v1/responses'});
+    const openHost = () => hostFixture.open(home, undefined, {...process.env, HOME:home, USERPROFILE:home});
     host = await openHost();
+    await savedApi.saveAudio(host.post.bind(host),origin,'synthetic-voice-key');
     const annotation = request => host.post('/pet/annotation', request);
     const available = () => annotation({action:'available'});
     const enable = (id, enabled) => host.post('/chief/tool-plugins', {id, enabled});
@@ -141,6 +142,7 @@ test('圈画设备与批注 Skill 经真实宿主发送一条图文消息', {tim
       return catalog.plugins.find(plugin => plugin.id === deviceId);
     };
     const settings = JSON.parse(await host.call('loadSettings', []));
+    delete settings.modelSettings;
     settings.apiKey = 'synthetic-voice-key';
     settings.autoSpeak = false;
     settings.roleModels.assistant.plugin = 'dot-astra';
@@ -224,7 +226,7 @@ test('圈画设备与批注 Skill 经真实宿主发送一条图文消息', {tim
     assert.equal(asrCalls, 2);
     assert.equal(seen.length, 2);
     const history = JSON.parse(await host.call('loadHistory', []));
-    assert.deepEqual(history.filter(row => row.role === 'user').map(row => row.content), [spoken, typed]);
+    assert.deepEqual(history.filter(row => row.role === 'user').map(row => row.content), [spoken, typed].map(text=>text+'\n［附件：圈画.png］'));
     assert.deepEqual(history.filter(row => row.role === 'assistant').map(row => row.content), seen.map(call => call.answer));
     for (const row of history.filter(row => row.role === 'user')) {
       assert.equal(row.attachments.length, 1, 'The user message must retain its image');

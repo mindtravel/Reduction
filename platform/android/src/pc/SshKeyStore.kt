@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.hardware.pc
+package com.mindtravel.reduction.platform.android.pc
 
 import android.content.Context
 import com.jcraft.jsch.JSch

@@ -1,8 +1,8 @@
-package com.mindtravel.reduction.feature.chat.model.tools
+package com.mindtravel.reduction.plugin.tool.calculator
 
-import com.mindtravel.reduction.core.tool.ChatTool
-import com.mindtravel.reduction.core.stringOrNull
-import com.mindtravel.reduction.model.chat.ToolSpec
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.api.stringOrNull
+import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 
 class CalculatorTool : ChatTool {

@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.core.settings
+package com.mindtravel.reduction.runtime.permissions
 
-import com.mindtravel.reduction.capability.CapabilityActor
-import com.mindtravel.reduction.capability.CapabilityContext
-import com.mindtravel.reduction.capability.CapabilityId
-import com.mindtravel.reduction.capability.CapabilityPhase
-import com.mindtravel.reduction.capability.CapabilityReason
+import com.mindtravel.reduction.runtime.api.capability.CapabilityActor
+import com.mindtravel.reduction.runtime.api.capability.CapabilityContext
+import com.mindtravel.reduction.runtime.api.capability.CapabilityId
+import com.mindtravel.reduction.runtime.api.capability.CapabilityPhase
+import com.mindtravel.reduction.runtime.api.capability.CapabilityReason
 import java.security.MessageDigest
 
 /**
@@ -51,18 +51,18 @@ class CapabilityAccess(
 
     companion object {
         /**
-         * First version: authorised Chief planning/supervision/reporting/execution/consultation and
+         * First version: authorised Orchestrator planning/supervision/reporting/execution/consultation and
          * Staff execution. Assistant delegation does not gain search merely because this feature exists.
          */
         val DEFAULT_PHASES: Map<Pair<CapabilityActor, CapabilityId>, Set<CapabilityPhase>> = mapOf(
-            (CapabilityActor.CHIEF to CapabilityId.WEB_SEARCH) to setOf(
+            (CapabilityActor.ORCHESTRATOR to CapabilityId.WEB_SEARCH) to setOf(
                 CapabilityPhase.PLAN,
                 CapabilityPhase.SUPERVISE,
                 CapabilityPhase.REPORT,
                 CapabilityPhase.EXECUTE,
                 CapabilityPhase.CONSULT
             ),
-            (CapabilityActor.STAFF to CapabilityId.WEB_SEARCH) to setOf(CapabilityPhase.EXECUTE)
+            (CapabilityActor.WORKER to CapabilityId.WEB_SEARCH) to setOf(CapabilityPhase.EXECUTE)
         )
 
         /** Workspace generation covers exactly the facts that can revoke a search call. */
@@ -79,8 +79,8 @@ class CapabilityAccess(
 
 fun CapabilityActor.workflowRole(): WorkflowRole? = when (this) {
     CapabilityActor.ASSISTANT -> WorkflowRole.ASSISTANT
-    CapabilityActor.CHIEF -> WorkflowRole.CHIEF
-    CapabilityActor.STAFF -> WorkflowRole.STAFF
+    CapabilityActor.ORCHESTRATOR -> WorkflowRole.ORCHESTRATOR
+    CapabilityActor.WORKER -> WorkflowRole.WORKER
     CapabilityActor.WINDOWS_API_STAFF -> WorkflowRole.WINDOWS_API
     CapabilityActor.WINDOWS_CODEX_STAFF -> WorkflowRole.WINDOWS_CODEX
     CapabilityActor.PERSONAL -> WorkflowRole.PERSONAL

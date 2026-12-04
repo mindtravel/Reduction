@@ -11,29 +11,17 @@ const project = repositoryRoot(import.meta.url);
 const pkg = 'com.mindtravel.reduction.feature.chat.model.tools';
 const contracts = {
   'the Assistant card round follows the documented success and denial paths through the visible reply': [
-    'com.mindtravel.reduction.feature.chat.ui.ConversationHistoryTest.cardBodyReachesOnlyTheNextAssistantRequestWithItsCallId',
+    'com.mindtravel.reduction.checks.application.feature.chat.ui.ConversationHistoryTest.cardBodyReachesOnlyTheNextAssistantRequestWithItsCallId',
   ],
   'streamed Markdown preserves whitespace in the visible reply and reopened history': [
-    'com.mindtravel.reduction.feature.chat.ui.ConversationHistoryTest.streamedMarkdownPreservesWhitespaceThroughCompletionAndHistoryRestart',
-  ],
-  'the ledger preserves unresolved originals and delivery evidence under retention pressure': [
-    'AcceptanceQueueTest.failedOriginalSurvivesHistoryPressure',
-  ],
-  'activity groups attempts and reads full reports only when requested': [
-    'AgentActivityTest.taskPanelGroupsRetriesWithoutMergingIndependentTasksOfTheSameName',
-    'AgentActivityTest.ledgerListsOldRunsAndReadsOnlyRequestedReceiptInFull',
-  ],
-  'the monitor records terminal receipts and attachments once': [
-    'AgentRunMonitorTest.monitorsExistingRunAndPersistsOneTerminalDelivery',
+    'com.mindtravel.reduction.checks.application.feature.chat.ui.ConversationHistoryTest.streamedMarkdownPreservesWhitespaceThroughCompletionAndHistoryRestart',
   ],
   'execution event decoding and chat replay preserve evidence': [
-    'AgentEventJournalTest.incompleteFrameIsDeferredAndUnnumberedOrInconsistentEventsAreRejected',
-    'com.mindtravel.reduction.core.journal.TurnReplayTest.recordsDispatchedInputAndIndexesTaskWithoutCredentials',
+    'com.mindtravel.reduction.runtime.chat.TurnReplayTest.recordsDispatchedInputAndIndexesTaskWithoutCredentials',
   ],
 };
 const testOwners = {
-  [pkg + '.AgentEventJournalTest']: ':plugin:harness:agent-company',
-  'com.mindtravel.reduction.core.journal.TurnReplayTest': ':runtime:assembly',
+  'com.mindtravel.reduction.runtime.chat.TurnReplayTest': ':app:assembly',
 };
 
 const results = new Map();
@@ -70,7 +58,7 @@ before(() => {
     '  }',
     '}',
     'GROOVY',
-    '"$GRADLE" --console=plain --init-script "$hook" :platform:windows:runLedgerStorageContract "$@"',
+    '"$GRADLE" --console=plain --init-script "$hook" :dev:checks:integration:desktop-windows:runLedgerStorageContract "$@"',
     '',
   ].join('\n');
   const filters = [...suites].flatMap(([owner, names]) => [owner + ':test', '--rerun',

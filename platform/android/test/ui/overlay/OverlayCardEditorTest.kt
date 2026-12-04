@@ -1,10 +1,10 @@
-package com.mindtravel.reduction.ui.overlay
+package com.mindtravel.reduction.platform.android.ui.overlay
 
-import com.mindtravel.reduction.core.journal.JdbcLedger
-import com.mindtravel.reduction.feature.chat.data.CardDocument
-import com.mindtravel.reduction.feature.chat.data.CardRepository
-import com.mindtravel.reduction.feature.chat.data.CardWriteGeneration
-import com.mindtravel.reduction.personal.PersonalStore
+import com.mindtravel.reduction.data.storage.JdbcLedger
+import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
+import com.mindtravel.reduction.plugin.standard.cards.CardRepository
+import com.mindtravel.reduction.plugin.standard.cards.CardWriteGeneration
+import com.mindtravel.reduction.data.storage.library.PersonalStore
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*

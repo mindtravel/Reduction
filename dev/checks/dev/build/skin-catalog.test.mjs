@@ -15,53 +15,37 @@ function generated(assets) {
 }
 
 const catalog = assets => generated(assets).ReductionSkinCatalog;
-const validControls = JSON.parse(readFileSync(new URL('../../../../plugin/skin/classic/skin.json', import.meta.url),'utf8')).controls;
+const validControls = JSON.parse(readFileSync(new URL('../../../../plugin/skin/black_minimal/skin.json', import.meta.url),'utf8')).controls;
 const webAssets = process.env.REDUCTION_WEB_ASSETS ? resolve(process.env.REDUCTION_WEB_ASSETS) :
   fileURLToPath(new URL('../../../../build/generated/webAssets/', import.meta.url));
 
-test('the internal catalogue defaults to Letter Paper and excludes retired skins', () => {
-  const assets = skinAssets();
-  const { skins, fallback, retired } = catalog(assets);
-  assert.equal(fallback, 'letter-paper');
-  assert.equal(skins.find(skin => skin.id === fallback).zh, '手写信笺');
-  assert.deepEqual(Array.from(retired), [
-    'aurora', 'sea-salt',
-    'study-cyanotype', 'study-herbarium', 'study-lacquer', 'study-letterpress',
-    'study-phosphor', 'study-poster', 'study-radio', 'study-risograph'
-  ]);
-  for (const id of ['study-airmail', 'study-darkroom']) {
-    assert.ok(skins.some(skin => skin.id === id));
-  }
-  const rivers = skins.find(skin => skin.id === 'study-rivers');
-  assert.equal(rivers.pet.shape, 'paper');
-  assert.equal(rivers.pet.illustration, 'skins/study-rivers/mountain-seal.webp');
-  assert.ok(assets[rivers.pet.illustration].length > 0);
-  assert.ok(assets['skin-logos/study-rivers.svg'].includes(assets[rivers.pet.illustration].toString('base64')));
-  assert.ok(assets['css/skins.css'].includes('url("../skin-logos/study-rivers.svg")'));
-  for (const id of retired) {
-    assert.equal(skins.some(skin => skin.id === id), false);
-    assert.equal(assets['css/skins.css'].includes(`data-skin="${id}"`), false);
-    assert.equal(Object.keys(assets).some(path => path.startsWith(`skins/${id}/`)), false);
+test('both channels install the three kept skins and map identifiers saved before the rename', () => {
+  for (const channel of ['internal', 'release']) {
+    const { skins, fallback, renamed } = catalog(skinAssets(undefined, channel));
+    assert.equal(fallback, 'handwritten_letter');
+    assert.deepEqual(Array.from(skins, skin => skin.zh), ['白色主题', '黑色主题', '手写信笺']);
+    assert.deepEqual({...renamed}, { classic: 'black_minimal', minimal: 'white_minimal', 'letter-paper': 'handwritten_letter' });
+    for (const id of Object.values(renamed)) assert.ok(skins.some(skin => skin.id === id), id);
   }
 });
 
 test('release assets contain Letter Paper, White Theme and Black Theme', () => {
   const assets = skinAssets(undefined, 'release');
   const { fallback, skins } = catalog(assets);
-  assert.equal(fallback, 'letter-paper');
+  assert.equal(fallback, 'handwritten_letter');
   const ids = Array.from(skins, skin => skin.id);
-  assert.deepEqual(ids.sort(), ['classic', 'letter-paper', 'minimal']);
-  assert.ok(assets['skins/letter-paper/letter-hand.woff2'].length > 0);
+  assert.deepEqual(ids.sort(), ['black_minimal', 'handwritten_letter', 'white_minimal']);
+  assert.ok(assets['skins/handwritten_letter/letter-hand.woff2'].length > 0);
   const pet = id => skins.find(skin => skin.id === id).pet;
-  assert.equal(pet('letter-paper').shape, 'paper');
-  assert.equal(pet('minimal').surface, '#FFFFFF');
-  assert.equal(pet('minimal').ink, '#000000');
-  assert.equal(pet('classic').surface, '#0e0e0e');
-  assert.equal(pet('classic').ink, '#f2f2f2');
+  assert.equal(pet('handwritten_letter').shape, 'paper');
+  assert.equal(pet('white_minimal').surface, '#FFFFFF');
+  assert.equal(pet('white_minimal').ink, '#000000');
+  assert.equal(pet('black_minimal').surface, '#0e0e0e');
+  assert.equal(pet('black_minimal').ink, '#f2f2f2');
   const geometry = readFileSync(new URL('../../../../platform/android/resources/android/values/pet_paper_geometry.xml', import.meta.url), 'utf8');
   const outline = geometry.match(/name="pet_paper_outline"[^>]*>([^<]+)/)[1];
-  assert.ok(assets['skin-logos/letter-paper.svg'].includes(`d="${outline}"`));
-  assert.deepEqual(Object.keys(assets).filter(path => path.startsWith('skin-logos/')), ['skin-logos/letter-paper.svg']);
+  assert.ok(assets['skin-logos/handwritten_letter.svg'].includes(`d="${outline}"`));
+  assert.deepEqual(Object.keys(assets).filter(path => path.startsWith('skin-logos/')), ['skin-logos/handwritten_letter.svg']);
   for (const id of ids) {
     const css = readFileSync(new URL('../../../../plugin/skin/'+id+'/skin.css',import.meta.url),'utf8').trimEnd();
     assert.ok(assets['css/skins.css'].includes(css));
@@ -82,7 +66,7 @@ test('shared application and field styles do not depend on any skin ID', () => {
 test('an additional package needs only its directory, manifest, stylesheet and resources', context => {
   const source = mkdtempSync(join(tmpdir(), 'reduction-skin-catalog-'));
   context.after(() => rmSync(source, { recursive: true, force: true }));
-  for (const id of ['classic', 'letter-paper', 'minimal', 'study-sample', 'study-other', 'study-herbarium']) {
+  for (const id of ['black_minimal', 'handwritten_letter', 'white_minimal', 'study-sample', 'study-other', 'study-herbarium']) {
     const directory = join(source, id);
     mkdirSync(directory);
     const controls = id === 'study-sample' ? { ...validControls, surface: '#17262e', border: '#889999', muted: '#b6bdc2' } : validControls;
@@ -93,14 +77,12 @@ test('an additional package needs only its directory, manifest, stylesheet and r
   mkdirSync(resources, { recursive: true });
   writeFileSync(join(resources, 'example.txt'), 'asset');
 
-  const shared = 'html[data-skin^="study-"] { color: #AABBCC; }';
-  writeFileSync(join(source, 'studies.css'), shared);
   const styles = { 'study-sample': 'h1 { color: #AB23CD; }', 'study-herbarium': 'h1 { color: #F0138F; }' };
   for (const [id, css] of Object.entries(styles)) writeFileSync(join(source, id, 'card.css'), css);
   const assets = skinAssets(source);
   const custom = catalog(assets).skins.find(skin => skin.id === 'study-sample');
   assert.deepEqual(JSON.parse(JSON.stringify(custom.pet)), { surface: '#17262e', ink: '#f2f2f2', border: '#889999' });
-  assert.deepEqual(Object.entries(generated(assets).ReductionCardSkinStyles), [['study-sample', styles['study-sample']]]);
+  assert.deepEqual(Object.entries(generated(assets).ReductionCardSkinStyles), Object.entries(styles).sort(([a],[b]) => a < b ? -1 : 1));
   assert.equal(assets['css/skins.css'].includes(styles['study-sample']), false);
   assert.equal(assets['skin-catalog.json'].includes(styles['study-sample']), false);
   const release = skinAssets(source, 'release');
@@ -108,15 +90,12 @@ test('an additional package needs only its directory, manifest, stylesheet and r
   assert.deepEqual(Object.keys(generated(release).ReductionCardSkinStyles), []);
   assert.equal(assets['skins/study-sample/icons/example.txt'].toString(), 'asset');
   assert.match(assets['css/skins.css'], /html\[data-skin="study-sample"\]/);
-  assert.ok(assets['css/skins.css'].startsWith(shared));
-  assert.equal(assets['css/skins.css'].split(shared).length, 2);
-  assert.equal(skinAssets(source, 'release')['css/skins.css'].includes(shared), false);
 });
 
 function controlFixture(context) {
   const source = mkdtempSync(join(tmpdir(),'reduction-control-contract-'));
   context.after(()=>rmSync(source,{recursive:true,force:true}));
-  for(const id of ['letter-paper','minimal','classic']) {
+  for(const id of ['handwritten_letter','white_minimal','black_minimal']) {
     const folder=join(source,id);mkdirSync(folder);
     writeFileSync(join(folder,'skin.json'),JSON.stringify({zh:id,en:id,themeColor:'#112233',controls:validControls}));
     writeFileSync(join(folder,'skin.css'),'html[data-skin="'+id+'"] {}');
@@ -155,12 +134,12 @@ test('new skin packages cannot reintroduce textures, decorative edges or a diffe
 
 test('pet illustrations must come from the same skin package', context => {
   const source = controlFixture(context);
-  const directory = join(source, 'letter-paper');
+  const directory = join(source, 'handwritten_letter');
   const path = join(directory, 'skin.json');
   const manifest = JSON.parse(readFileSync(path, 'utf8'));
-  for (const illustration of ['../classic/same.webp', 'missing.webp', 'https://example.com/pet.webp']) {
+  for (const illustration of ['../black_minimal/same.webp', 'missing.webp', 'https://example.com/pet.webp']) {
     writeFileSync(path, JSON.stringify({ ...manifest, pet: { shape: 'paper', illustration } }));
-    assert.throws(() => skinAssets(source, 'release'), /Invalid pet illustration for letter-paper/);
+    assert.throws(() => skinAssets(source, 'release'), /Invalid pet illustration for handwritten_letter/);
   }
 });
 
@@ -189,7 +168,7 @@ test('every installed skin explicitly supplies the same validated semantic field
 
 test('incomplete, invalid and unreadable control palettes fail generation instead of inheriting browser white',context=>{
   const source=controlFixture(context);
-  const manifestPath=join(source,'letter-paper','skin.json');
+  const manifestPath=join(source,'handwritten_letter','skin.json');
   const original=JSON.parse(readFileSync(manifestPath,'utf8'));
   for(const mutate of [
     value=>delete value.controls,
@@ -205,9 +184,9 @@ test('incomplete, invalid and unreadable control palettes fail generation instea
   ]) {
     const manifest=structuredClone(original);mutate(manifest);
     writeFileSync(manifestPath,JSON.stringify(manifest));
-    assert.throws(()=>skinAssets(source,'release'),/Invalid control tokens for letter-paper/);
+    assert.throws(()=>skinAssets(source,'release'),/Invalid control tokens for handwritten_letter/);
   }
   writeFileSync(manifestPath,JSON.stringify(original));
-  writeFileSync(join(source,'letter-paper','skin.css'),'html[data-skin="letter-paper"] {--field-surface: white;}');
+  writeFileSync(join(source,'handwritten_letter','skin.css'),'html[data-skin="handwritten_letter"] {--field-surface: white;}');
   assert.throws(()=>skinAssets(source,'release'),/Declare control tokens only in skin.json/);
 });

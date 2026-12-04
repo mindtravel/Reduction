@@ -1,30 +1,14 @@
-package com.mindtravel.reduction.feature.voice
+package com.mindtravel.reduction.plugin.standard.voice
 
-import com.mindtravel.reduction.core.Logs
-import com.mindtravel.reduction.core.settings.SettingsGateway
-import com.mindtravel.reduction.hardware.audio.Loudness
-import com.mindtravel.reduction.model.voice.TtsSynthesizer
+import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.audio.Cue
+import com.mindtravel.reduction.runtime.config.SettingsGateway
+
+import com.mindtravel.reduction.plugin.standard.voice.model.TtsSynthesizer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
-
-/** The short things the assistant says by itself, without the model: an acknowledgement, and why there is no answer. */
-enum class Cue(val text: String) {
-    OK("好的。"),
-
-    /** The request did not get through; it is being sent again. */
-    RETRYING("网络不太好，正在重试。"),
-
-    /** The request did not get through at all. */
-    NO_NETWORK("网络不通，没能回答，请稍后再说一遍。"),
-
-    /** The answer failed for another reason. */
-    FAILED("出错了，没能回答。"),
-
-    /** Nothing intelligible was recorded. */
-    NOT_HEARD("没听清，请再说一遍。")
-}
 
 /**
  * The cues as sound, ready before they are needed — they are what is heard when the
@@ -46,20 +30,22 @@ class SpokenCues(
     /** What to play now. Never waits, never fails. */
     fun sound(cue: Cue): ByteArray {
         val voice = settingsRepository.load().voice
-        return spoken[key(voice, cue)] ?: bundled.getValue(cue).also { prepare() }
+        val handle = settingsRepository.audioHandle("tts")
+        return spoken[key("$handle/$voice", cue)] ?: bundled.getValue(cue).also { prepare() }
     }
 
     /** Gets every cue ready in the current voice, if it is not already. */
     fun prepare() {
         val settings = settingsRepository.load()
         val voice = settings.voice
-        if (voice == "android-system" || settings.apiKey.isBlank()) return
+        val handle = settingsRepository.audioHandle("tts")
+        if (voice == "android-system" || handle.isBlank()) return
         for (cue in Cue.entries) {
-            val key = key(voice, cue)
+            val key = key("$handle/$voice", cue)
             if (spoken.containsKey(key) || !asked.add(key)) continue
             scope.launch(Dispatchers.IO) {
                 try {
-                    val pcm = Loudness.trimmed(synthesizer.synthesize(settings.apiKey, voice, cue.text), sampleRate)
+                    val pcm = Loudness.trimmed(synthesizer.synthesize(handle, voice, cue.text), sampleRate)
                     val millis = pcm.size / 2 * 1000L / sampleRate
                     check(millis in MIN_MS..(MS_PER_CHAR * cue.text.length)) { "it came out ${millis}ms long" }
                     spoken[key] = Loudness.leveled(pcm)

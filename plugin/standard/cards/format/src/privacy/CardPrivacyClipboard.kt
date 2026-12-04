@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.card.privacy
+package com.mindtravel.reduction.plugin.standard.cards.format.privacy
 
 import org.commonmark.node.Block
 import org.commonmark.parser.IncludeSourceSpans

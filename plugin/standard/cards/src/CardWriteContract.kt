@@ -1,5 +1,5 @@
 // Generated from card-write-contract.json by dev/build/generate-card-write-contract.mjs.
-package com.mindtravel.reduction.feature.chat.data
+package com.mindtravel.reduction.plugin.standard.cards
 
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken

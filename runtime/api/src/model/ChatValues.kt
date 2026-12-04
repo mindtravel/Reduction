@@ -1,9 +1,9 @@
-package com.mindtravel.reduction.model.chat
+package com.mindtravel.reduction.runtime.api.model
 
-import com.mindtravel.reduction.core.ApiException
-import com.mindtravel.reduction.core.objects
-import com.mindtravel.reduction.core.TextSanitizer
-import com.mindtravel.reduction.core.stringOrNull
+import com.mindtravel.reduction.runtime.api.ApiException
+import com.mindtravel.reduction.runtime.api.objects
+import com.mindtravel.reduction.runtime.api.TextSanitizer
+import com.mindtravel.reduction.runtime.api.stringOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -149,7 +149,7 @@ data class ChatMessage(
     }
 }
 
-enum class JsonType(val wire: String) { Text("string"), Boolean("boolean"), Integer("integer"), Object("object"), Array("array") }
+enum class JsonType(val wire: String) { Text("string"), Boolean("boolean"), Integer("integer"), Number("number"), Object("object"), Array("array") }
 
 /** One argument of a tool. [choices], when given, are the only values allowed. */
 data class ToolParam(
@@ -159,17 +159,25 @@ data class ToolParam(
     val choices: List<String> = emptyList(),
     val jsonType: JsonType = JsonType.Text,
     val fields: List<ToolParam> = emptyList(),
-    val items: JsonType? = null
+    val items: JsonType? = null,
+    val otherTypes: List<JsonType> = emptyList(),
+    val otherItemTypes: List<JsonType> = emptyList(),
+    /** Optional JSON Schema alternatives for discriminated object arguments. */
+    val alternatives: List<String> = emptyList()
 )
 
+private fun jsonTypeWire(type: JsonType, alternatives: List<JsonType>): Any =
+    if (alternatives.isEmpty()) type.wire else JSONArray((listOf(type) + alternatives).distinct().map { it.wire })
+
 private fun ToolParam.schema(): JSONObject = JSONObject().apply {
-    put("type", jsonType.wire)
+    if (alternatives.isNotEmpty()) put("oneOf",JSONArray(alternatives.map(::JSONObject)))
+    put("type", jsonTypeWire(jsonType, otherTypes))
     put("description", description)
     if (choices.isNotEmpty()) put("enum", JSONArray(choices))
     if (jsonType == JsonType.Array) {
         val itemType = requireNotNull(items)
         require(fields.isEmpty() || itemType == JsonType.Object)
-        put("items", JSONObject().put("type", itemType.wire).apply { if (fields.isNotEmpty()) putFields(fields) })
+        put("items", JSONObject().put("type", jsonTypeWire(itemType, otherItemTypes)).apply { if (fields.isNotEmpty()) putFields(fields) })
     } else if (fields.isNotEmpty()) {
         require(jsonType == JsonType.Object)
         putFields(fields)

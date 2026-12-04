@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.model.voice
+package com.mindtravel.reduction.plugin.standard.voice.model
 
 import java.io.File
 import java.io.IOException

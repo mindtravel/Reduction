@@ -10,10 +10,9 @@ flowchart LR
   read["作者视图（同一渲染核心）"]
   public["公开正文与获准交付的原件"]
   components["共享组件渲染"]
-  live["交互媒体、离线资源"]
   still["静态媒体、图注与海报"]
   semantic["从正文转换 Markdown"]
-  archive["写入 CARD 完整归档"]
+  archive["按 PDF 渲染并打包允许交付的原件"]
   in_pdf["PDF · .pdf"]
   in_image["图片 · .png / .jpg"]
   in_audio["音频 · .mp3 / .m4a"]
@@ -26,7 +25,6 @@ flowchart LR
   out_png["PNG · 长图"]
   out_jpg["JPG · 高清长图"]
   out_pdf["PDF · 文档"]
-  out_html["HTML · 网页"]
   out_markdown["Markdown · 文本（含附件时为 ZIP）"]
   template_article["模板 · article"]
   profile_article["文章长图 PNG"]
@@ -47,15 +45,13 @@ flowchart LR
   original --> in_file
   in_file --> body
   body --> public
-  public --> archive
-  archive --> out_zip
   public --> components
   components --> still
+  still --> archive
+  archive --> out_zip
   still --> out_png
   still --> out_jpg
   still --> out_pdf
-  components --> live
-  live --> out_html
   public --> semantic
   semantic --> out_markdown
   still --> template_article
@@ -68,7 +64,7 @@ flowchart LR
   classDef output fill:#e8f4ec,stroke:#6b9679,color:#214b32
   class in_pdf,in_image,in_audio,in_video,in_markdown,in_source,in_text,in_file input
   class public,body policy
-  class out_zip,out_png,out_jpg,out_pdf,out_html,out_markdown,profile_article output
+  class out_zip,out_png,out_jpg,out_pdf,out_markdown,profile_article output
 ```
 
 ## 附件如何进入 CARD
@@ -95,18 +91,17 @@ flowchart LR
 
 | 请求格式 | 支持的设备 | 公开快照之后的处理 |
 | --- | --- | --- |
-| `zip` | Windows、Android | 写入 CARD 完整归档 |
+| `zip` | Windows、Android | 共享组件渲染 → 静态媒体、图注与海报 → 按 PDF 渲染并打包允许交付的原件 |
 | `png` | Windows、Android | 共享组件渲染 → 静态媒体、图注与海报 |
 | `jpg` | Windows | 共享组件渲染 → 静态媒体、图注与海报 |
 | `pdf` | Windows、Android | 共享组件渲染 → 静态媒体、图注与海报 |
-| `html` | Windows | 共享组件渲染 → 交互媒体、离线资源 |
 | `markdown` | Windows | 从正文转换 Markdown |
 | 文章长图 PNG | 独立模板 `article` | 共享组件渲染 → 静态媒体、图注与海报 → 模板 → `png` |
 
-Windows 的分享入口使用 HTML 路径。Markdown 交付含原件时，将转换后的文稿与允许交付的原件装入 ZIP。设备在发布临时文件前再次校验版本和公开范围。Android 使用 WebView 和系统 PDF 写入器，Windows 使用 Chromium 打印与截图。
+一张 CARD 一个交付单位。ZIP 导出先按 PDF 路径渲染，再把 PDF 与允许交付的原件装入压缩包；PDF 的附件链接使用包内相对路径，包内不含卡片源码或 HTML。Markdown 交付含原件时，将转换后的文稿与允许交付的原件装入 ZIP。设备在发布临时文件前再次校验版本和公开范围。Android 使用 WebView 和系统 PDF 写入器，Windows 使用 Chromium 打印与截图。
 
 ## 维护规则
 
-给已有组件增加扩展名或 MIME 时，只改[输入匹配表](resources/com/mindtravel/reduction/card/attachment-routes.json)并加入原件样例。新增交付格式时，在[导出路由表](resources/com/mindtravel/reduction/card/export-routes.json)登记处理方式、设备和 MIME，并实现及验证最终编码。设备菜单和工具从该表取值。添加一种真正不同的处理阶段时，同时登记它允许调用的出口并加入绕行失败用例。
+给已有组件增加扩展名或 MIME 时，只改[输入匹配表](resources/com/mindtravel/reduction/plugin/standard/cards/format/attachment-routes.json)并加入原件样例。新增交付格式时，在[导出路由表](resources/com/mindtravel/reduction/plugin/standard/cards/format/export-routes.json)登记处理方式、设备和 MIME，并实现及验证最终编码。设备菜单和工具从该表取值。添加一种真正不同的处理阶段时，同时登记它允许调用的出口并加入绕行失败用例。
 
 执行 `node plugin/standard/cards/format/routes.mjs --write` 更新本图。`./gradlew :plugin:standard:cards:format:standaloneCheck` 检查登记冲突、公开路径、生产出口与文档一致性，并将 SVG 写入 `plugin/standard/cards/format/build/card-suite/routes.svg`。

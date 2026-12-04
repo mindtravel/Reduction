@@ -38,7 +38,8 @@ function rememberCurrentRow(event) {
 }
 
 // The visible rows are kept in reading order, including files from mounted directories.
-export function renderCardList(list, cards, shortcuts, closed, actions) {
+/** [opened] holds the folder paths the user expanded; every other folder is drawn collapsed. */
+export function renderCardList(list, cards, shortcuts, opened, actions) {
   const { openDocument, readDirectory, openedSources, rememberFolders } = actions;
   const active = list.contains(document.activeElement);
   const oldTop = list.scrollTop;
@@ -137,8 +138,8 @@ export function renderCardList(list, cards, shortcuts, closed, actions) {
     }
     for(const name of [...folder.folders.keys()].sort((a,b)=>a.localeCompare(b,'zh'))) {
       const inner = folder.folders.get(name);
-      const head = branch(parent,name,depth,'folder:'+inner.path,!closed.has(inner.path),expand=>{
-        if(expand) closed.delete(inner.path); else closed.add(inner.path);
+      const head = branch(parent,name,depth,'folder:'+inner.path,opened.has(inner.path),expand=>{
+        if(expand) opened.add(inner.path); else opened.delete(inner.path);
         rememberFolders();
       },target=>draw(target,inner,depth+1));
       head.dataset.folder = inner.path;

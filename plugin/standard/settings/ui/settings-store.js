@@ -4,7 +4,7 @@ import {decodeSettings,decodeSettingsSaveReceipt,decodeModelSettingsConflict,dec
 
 export {DEFAULT_SETTINGS};
 export let settingsNeedConfiguration=false;
-const roles=new Set(['assistant','chief','staff']);
+const roles=new Set(['assistant','orchestrator','worker']);
 export function settingsFailure(code='unavailable') {
   const messages={
     library_changed:'个人资料库已切换，请保留草稿并重新打开设置。',

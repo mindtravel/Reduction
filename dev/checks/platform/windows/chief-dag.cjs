@@ -1,3 +1,4 @@
+const savedApi = require('../../support/desktop/saved-api-fixture.cjs');
 const { postCards } = require('../../support/card-write-fixture.cjs');
 const {seedMemos} = require('../../support/desktop/personal-fixture.cjs');
 const {saveSettings} = require('../../support/desktop/settings-fixture.cjs');
@@ -458,12 +459,13 @@ async function main() {
   }
   async function start(researchKey='',profile=temp){
     stderr='';
-    service=spawn(java,['-Duser.home='+path.join(profile,'state'),'-cp',path.join(library,'*'),'com.mindtravel.reduction.desktop.MainKt',String(port)],{cwd:repo,windowsHide:true,stdio:['ignore','ignore','pipe'],env:{...process.env,REDUCTION_ALPHAXIV_API_KEY:researchKey,DEEPSEEK_API_KEY:'',REDUCTION_DOT_RESPONSES_URL:'http://127.0.0.1:'+api.address().port+'/v1/responses',REDUCTION_ROOT:repo,REDUCTION_CONFIG_DIR:path.join(profile,'config'),REDUCTION_DATA_DIR:path.join(profile,'data')}});
+    service=spawn(java,['-Duser.home='+path.join(profile,'state'),'-cp',path.join(library,'*'),'com.mindtravel.reduction.app.desktophost.DesktopEntryKt',String(port)],{cwd:repo,windowsHide:true,stdio:['ignore','ignore','pipe'],env:{...process.env,REDUCTION_ALPHAXIV_API_KEY:researchKey,DEEPSEEK_API_KEY:'',REDUCTION_ROOT:repo,REDUCTION_CONFIG_DIR:path.join(profile,'config'),REDUCTION_DATA_DIR:path.join(profile,'data')}});
     service.stderr.setEncoding('utf8').on('data',chunk=>{stderr=(stderr+chunk).slice(-4000);});
     await wait(async()=>{
       if(service.exitCode!==null || service.signalCode!==null)throw Error('Desktop exited during startup: '+(service.exitCode ?? service.signalCode)+'\n'+stderr);
       try{return (await fetch(host,{headers:{Connection:'close'}})).ok;}catch{return false;}
     });
+    await savedApi.saveLocalApi(savedApi.postTo(host),'dot','http://127.0.0.1:'+api.address().port+'/v1/responses');
   }
   async function stop(){if(service && service.exitCode===null && service.signalCode===null){const end=once(service,'exit');service.kill();await end;}}
   async function post(url,data,code=200){
@@ -518,13 +520,13 @@ async function main() {
       const pending=initial[0];
       assert.equal(pending.acknowledged,0);
       assert.equal(pending.writes,0);
-      const lineId='chief-result-'+pending.id;
+      const lineId='workspace-result-'+pending.id, legacyLineId='chief-result-'+pending.id;
       async function verifyPending(){
         assert.deepEqual(deliveries.all(delegated),initial);
         const lines=await history();
         assert.equal(lines.find(m=>m.content===dispatchPrompt)?.id,pending.origin);
         assert(lines.some(m=>m.role==='user' && m.content==='while Chief is working'));
-        assert(!lines.some(m=>m.id===lineId || m.content.includes(alphaResult) || m.content==='Assistant can answer a new input'));
+        assert(!lines.some(m=>m.id===lineId || m.id===legacyLineId || m.content.includes(alphaResult) || m.content==='Assistant can answer a new input'));
       }
       await verifyPending();
       // Keep the same assistant turn active across the host's two-second redelivery interval.
@@ -546,8 +548,8 @@ async function main() {
           const replies=lines.filter(m=>m.role==='assistant' && m.content.includes(result));
           assert.equal(replies.length,1);
           assert(lines.indexOf(replies[0])>question && lines.indexOf(replies[0])<newer);
-          assert(replies[0].id.startsWith('chief-result-'));
-          if(result===alphaResult)assert.equal(replies[0].id,lineId);
+          assert((/^(?:chief|workspace)-result-/.test(replies[0].id)));
+          if(result===alphaResult)assert(replies[0].id===lineId || replies[0].id===legacyLineId);
         }
         assert.equal(dispatchRequests,1);
       }
@@ -572,8 +574,8 @@ async function main() {
     const cases=[
       ['dot-astra','dot-sol','dot-astra'],
       ['dot-sol','dot-astra','dot-sol'],
-      ['chatgpt','dot-sol','chatgpt'],
-      ['dot-sol','chatgpt','dot-sol']
+      ['deepseek','dot-sol','deepseek'],
+      ['dot-sol','deepseek','dot-sol']
     ];
     try{
       for(const plugins of cases){
@@ -583,7 +585,7 @@ async function main() {
           const model=plugin==='dot-astra'?'gpt-6.2-astra-dot':'gpt-6.2-sol-dot';
           roleProbe[role]={plugin,model};
           cfg.roleModels[role].plugin=plugin;
-          cfg.roleModels[role].chatgpt={model,key:'fixture-'+role,baseUrl:'http://127.0.0.1:'+api.address().port+'/'+role+'/v1'};
+          cfg.roleModels[role][plugin]={model,key:'fixture-'+role,baseUrl:'http://127.0.0.1:'+api.address().port+'/'+role+'/v1'};
         }
         assert((await saveSettings(async (method,args)=>(await post('/bridge/'+method,args)).result, cfg)));
         assert((await post('/bridge/submitText',[roleProbe.goal])).result);
@@ -631,13 +633,13 @@ async function main() {
     }
     assert(!(await post('/bridge/loadSettings',[])).result.includes(placeholder));
     await stop();await start('environment-fixture');
-    assert.deepEqual(await research({action:'status'}),{source:'environment'});
-    await post('/chief/research-settings',{action:'save',key:'ignored-fixture'},400);
+    assert.deepEqual(await research({action:'status'}),{source:'file'});
+    assert.deepEqual(await research({action:'save',key:'second-private-fixture'}),{source:'file'});
     await stop();await start();
     assert.deepEqual(await research({action:'status'}),{source:'file'});
     assert.deepEqual(await research({action:'clear'}),{source:'none'});
-    assert.deepEqual(JSON.parse(fs.readFileSync(configFile,'utf8')),{other:'retained-fixture'});
-    console.log('PASS private research credential save, restart, environment override, write-only UI response and isolated sync route');
+    assert.equal(JSON.parse(fs.readFileSync(configFile,'utf8')).other,'retained-fixture');
+    console.log('PASS private research credential save, restart, ignored environment credential, write-only UI response and isolated sync route');
     seedMemos(path.join(temp,'data','personal.sqlite3'),[selectedMemo,otherMemo]);
     const cfg=JSON.parse((await post('/bridge/loadSettings',[])).result);
     configureStaffExpectations(cfg);
@@ -645,8 +647,8 @@ async function main() {
     cfg.opencodeWriteEnabled=false;
     const modelOrigin='http://127.0.0.1:'+api.address().port;
     for(const [role,{model,key,path}] of Object.entries(routes)){
-      cfg.roleModels[role].plugin='dsh';
-      cfg.roleModels[role].dsh={model,baseUrl:modelOrigin+path,key};
+      cfg.roleModels[role].plugin='deepseek';
+      cfg.roleModels[role].deepseek={model,baseUrl:modelOrigin+path,key};
     }
     cfg.promptLibrary={versions:[
       {id:'selected',model:routes.assistant.model,text:assistantPromptVersion},
@@ -872,7 +874,7 @@ async function main() {
     assert.equal(dotRequests,2);
     console.log('PASS Assistant exposed the three assigned tools on both protocols, deduplicated requests, and refused unauthorized tools and cards');
     console.log('PASS explicit handoff, idempotence, two isolated Chief lanes, upstream evidence, cycle rejection, restart/resume and artifact delivery');
-    cfg.roleModels.assistant.plugin='dsh';
+    cfg.roleModels.assistant.plugin='deepseek';
     await saveSettings(async (method,args)=>(await post('/bridge/'+method,args)).result, cfg);
     const {DatabaseSync}=require('node:sqlite');
     const orderDb=new DatabaseSync(path.join(temp,'data','workspace-chiefs','work-orders.sqlite3'));
@@ -1353,7 +1355,7 @@ async function main() {
     console.log('PASS a reply binds to the question the user saw; stale wording refused, original retained for audit and retry deduplicated after restart');
     console.log('PASS personal policy disabled all four host capabilities while Assistant retained its three-tool contract');
     cfg.opencodeEnabled=true;
-    cfg.roleModels.assistant.plugin='dsh';
+    cfg.roleModels.assistant.plugin='deepseek';
     await saveSettings(async (method,args)=>(await post('/bridge/'+method,args)).result, cfg);
     await post('/bridge/submitText',['round boundary first']);
     await wait(()=>Boolean(releaseFirstRound));
@@ -1372,7 +1374,7 @@ async function main() {
     const unchangedAssistant=structuredClone(cfg.roleModels.assistant);
     const unchangedStaff=structuredClone(cfg.roleModels.staff);
     routes.chief={model:'chief-replacement-test',key:'chief-replacement-key',path:'/chief-only/v1'};
-    cfg.roleModels.chief.dsh={model:routes.chief.model,key:routes.chief.key,baseUrl:modelOrigin+routes.chief.path};
+    cfg.roleModels.chief.deepseek={model:routes.chief.model,key:routes.chief.key,baseUrl:modelOrigin+routes.chief.path};
     assert((await saveSettings(async (method,args)=>(await post('/bridge/'+method,args)).result, cfg)));
     const savedModels=JSON.parse((await post('/bridge/loadSettings',[])).result).roleModels;
     assert.deepEqual(savedModels.assistant,unchangedAssistant);

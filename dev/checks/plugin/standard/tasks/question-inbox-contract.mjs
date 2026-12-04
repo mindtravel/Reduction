@@ -93,7 +93,7 @@ async function poll(update) {
   await page.waitForFunction(before=>window.questionFixture.reads.length>before,{},before);
   await frame();
 }
-async function setup(id,{desktop=false,width=390,height=844,skin='letter-paper',questions=questionSamples()}={}) {
+async function setup(id,{desktop=false,width=390,height=844,skin='handwritten_letter',questions=questionSamples()}={}) {
   if(page)await finishScene();
   page=await preview.newPage();page.setDefaultTimeout(12000);
   await page.setViewport({width,height,isMobile:!desktop,hasTouch:!desktop,deviceScaleFactor:1});
@@ -102,7 +102,7 @@ async function setup(id,{desktop=false,width=390,height=844,skin='letter-paper',
   await page.goto(preview.origin+'/?capture=1',{waitUntil:'networkidle0'});
   if(desktop) {
     // The Windows HTTP resource handler adds this production stylesheet to the assembled page on the desktop host.
-    const css=await fs.readFile(new URL('../../../../../platform/windows/resources/desktop.css',import.meta.url));
+    const css=await fs.readFile(new URL('../../../../../app/desktop-host/resources/desktop.css',import.meta.url));
     await page.addStyleTag({content:css.toString('utf8')});
     report.assets['desktop.css']=createHash('sha256').update(css).digest('hex');
   }
@@ -359,7 +359,7 @@ try {
     report.assets[name]=createHash('sha256').update(bytes).digest('hex');
   }
   for(const desktop of [false,true]){await navigation(desktop);await submissions(desktop);await reviewsAndArchive(desktop);await changedQuestion(desktop);await taskEntries(desktop);await sameIdentityChanges(desktop);}
-  for(const width of [320,390,1440])for(const skin of ['letter-paper','study-darkroom'])await layout({desktop:width===1440,width,skin});
+  for(const width of [320,390,1440])for(const skin of ['handwritten_letter','black_minimal'])await layout({desktop:width===1440,width,skin});
   await finishScene();
   report.coverage=diagram.machine.verifyCoverage(report.traces).sort();
   const invalid=structuredClone(report.traces.find(t=>t.some(e=>e.event==='QI05')));

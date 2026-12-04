@@ -1,6 +1,6 @@
-package com.mindtravel.reduction.core.tool
+package com.mindtravel.reduction.runtime.permissions
 
-import com.mindtravel.reduction.core.settings.AgentDirectory
+
 import org.json.JSONArray
 import java.util.Locale
 

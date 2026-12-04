@@ -11,7 +11,7 @@ import unittest
 import uuid
 
 
-SCRIPT = next(parent for parent in Path(__file__).resolve().parents if (parent / 'settings.gradle.kts').is_file()) / "dev/fixtures/harness/legacy-run-agent.sh"
+SCRIPT = next(parent for parent in Path(__file__).resolve().parents if (parent / 'settings.gradle.kts').is_file()) / "dev/fixtures/harness/run-agent-fixture.sh"
 
 
 @unittest.skipUnless(shutil.which("bwrap"), "requires the Linux execution host with bubblewrap")

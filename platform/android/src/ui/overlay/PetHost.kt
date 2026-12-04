@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.ui.overlay
+package com.mindtravel.reduction.platform.android.ui.overlay
 
 internal enum class PetMicrophoneAccess { READY, MISSING_KEY, NO_PERMISSION, UNAVAILABLE }
 internal enum class PetCardAccess { OPENED, EMPTY, NO_PERMISSION }

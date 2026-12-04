@@ -1,0 +1,61 @@
+{
+  "python": {
+    "version": ".python-version",
+    "packages": [
+      "pymupdf==1.28.2"
+    ]
+  },
+  "node": {
+    "version": ".node-version",
+    "packages": []
+  },
+  "commands": [
+    {
+      "name": "git",
+      "check": ["git", "--version"],
+      "repair": "install Git"
+    },
+    {
+      "name": "curl",
+      "check": ["curl", "--version"],
+      "repair": "install curl"
+    },
+    {
+      "name": "unzip",
+      "check": ["unzip", "-v"],
+      "repair": "install unzip"
+    },
+    {
+      "name": "flock",
+      "check": ["flock", "--version"],
+      "repair": "install util-linux so flock is available"
+    },
+    {
+      "name": "uv",
+      "check": ["uv", "--version"],
+      "repair": "install uv from https://docs.astral.sh/uv/"
+    },
+    {
+      "name": "npm",
+      "check": ["npm", "--version"],
+      "repair": "install Node.js with npm"
+    },
+    {
+      "name": "google-chrome",
+      "check": ["google-chrome", "--version"],
+      "repair": "install Google Chrome or set CHROME_PATH for browser checks"
+    },
+    {
+      "name": "powershell",
+      "check": ["/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe", "-NoProfile", "-Command", "exit 0"],
+      "required": false,
+      "repair": "install Windows PowerShell (needed only on the WSL release host)"
+    },
+    {
+      "name": "go",
+      "check": ["go", "version"],
+      "required": false,
+      "repair": "install Go to test or build the services/account service"
+    }
+  ]
+}

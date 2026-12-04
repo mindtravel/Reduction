@@ -167,8 +167,8 @@ async function capture(host, view, skin, sample, change, catalog) {
   assert.equal(bounds.label, 'Reduction');
   assert(bounds.width >= 24 && bounds.height >= 24 && bounds.x >= 0 && bounds.y >= 0);
   const {label, image, ...clip} = bounds;
-  const paper = skin === 'letter-paper';
-  if (paper) assert.match(image, /\/skin-logos\/letter-paper\.svg/);
+  const paper = skin === 'handwritten_letter';
+  if (paper) assert.match(image, /\/skin-logos\/handwritten_letter\.svg/);
   else assert.equal(image, 'none');
   const {data} = await view.command('Page.captureScreenshot',
     {format: 'png', clip: {...clip, scale: 1}, fromSurface: true});
@@ -211,8 +211,8 @@ async function main() {
     report.desktopJarSha256 = createHash('sha256').update(await fs.readFile(path.join(library, 'desktop.jar'))).digest('hex');
     report.shellSha256 = createHash('sha256').update(await fs.readFile(shell)).digest('hex');
     const sets = [
-      [['letter-paper', 'paper', true], ['minimal', 'minimal', true], ['classic', 'classic', true]],
-      [['classic', 'restart-classic', false], ['letter-paper', 'restored-paper', true]]
+      [['handwritten_letter', 'paper', true], ['white_minimal', 'white_minimal', true], ['black_minimal', 'black_minimal', true]],
+      [['black_minimal', 'restart-classic', false], ['handwritten_letter', 'restored-paper', true]]
     ];
     for (const [index, samples] of sets.entries()) {
       const host = await open(profile, library, scopedEnv);
@@ -221,7 +221,7 @@ async function main() {
         const response = await fetch(host.base + '/skin-catalog.json');
         assert(response.ok, 'Missing packaged Windows skin catalogue');
         const {skins} = await response.json();
-        const paper = await fetch(host.base + '/skin-logos/letter-paper.svg');
+        const paper = await fetch(host.base + '/skin-logos/handwritten_letter.svg');
         assert(paper.ok && paper.headers.get('content-type')?.startsWith('image/svg+xml'),
           'The Windows host did not serve the packaged paper artwork as SVG');
         const paperSha = createHash('sha256').update(Buffer.from(await paper.arrayBuffer())).digest('hex');

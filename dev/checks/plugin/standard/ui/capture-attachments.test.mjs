@@ -10,7 +10,7 @@ function moduleSource(path, exports) {
 
 test('captured Page speech submits current image and Markdown attachments once and retains them on rejection',()=>{
   const markdown = '\uFEFF# 资料\r\n原始文字 <sample> 🐈';
-  const original = [{name:'notes.md',mediaType:'text/markdown',text:markdown},
+  const original = [{name:'notes.md',mediaType:'text/markdown',base64:Buffer.from(markdown).toString('base64')},
     {name:'image.jpg',mediaType:'image/jpeg',base64:'AQID',url:'blob:fixture'}];
   const state = {recId:'capture-id',pictures:[...original],loadingAttachments:false,settings:{}};
   let accepted=false,cleared=0;
@@ -35,7 +35,7 @@ test('captured Page speech submits current image and Markdown attachments once a
   assert.deepEqual(calls[0],calls[1]);
   assert.deepEqual(calls[1].slice(0,3),['submitVoice','submission-id','spoken words']);
   assert.deepEqual(JSON.parse(calls[1][3]),[
-    {name:'notes.md',mediaType:'text/markdown',text:markdown},
+    {name:'notes.md',mediaType:'text/markdown',base64:Buffer.from(markdown).toString('base64')},
     {name:'image.jpg',mediaType:'image/jpeg',base64:'AQID'}]);
   assert.equal(cleared,1);
   assert.deepEqual(state.pictures,[]);

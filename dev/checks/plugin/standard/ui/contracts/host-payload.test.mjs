@@ -88,8 +88,8 @@ test('settings reject coercions, missing grants and invalid version selections',
   const settings = { ...DEFAULT_SETTINGS, promptLibrary: {versions:[], assistantId:''} };
   assert.equal(decodeSettings(settings).pcPort, 22);
   for (const change of [{pcPort:'22'}, {pcPort:65536}, {opencodeWriteEnabled:1},
-    {agentDirectories:[{path:'/project'}]}, {roleModels:{...settings.roleModels, chief:{...settings.roleModels.chief,plugin:'../bad'}}},
-    {roleModels:{...settings.roleModels, staff:{...settings.roleModels.staff,plugin:'constructor'}}},
+    {agentDirectories:[{path:'/project'}]}, {roleModels:{...settings.roleModels, orchestrator:{...settings.roleModels.orchestrator,plugin:'../bad'}}},
+    {roleModels:{...settings.roleModels, worker:{...settings.roleModels.worker,plugin:'constructor'}}},
     {promptLibrary:{versions:[],assistantId:'missing'}}]) {
     assert.throws(() => decodeSettings({...settings,...change}), TypeError);
   }
@@ -150,24 +150,24 @@ test('saving settings at phone and desktop widths never requests or publishes th
 });
 test('uninstalled model settings stay dormant and new configurable providers start empty', () => {
   const settings = structuredClone(DEFAULT_SETTINGS);
-  const role = settings.roleModels.chief;
+  const role = settings.roleModels.orchestrator;
   role.plugin = 'offline-provider';
   role[role.plugin] = {baseUrl:'https://example.invalid/v1',model:'saved',key:'fixture-only'};
-  delete role.dsh;
-  const decoded = decodeSettings(settings).roleModels.chief;
+  delete role.deepseek;
+  const decoded = decodeSettings(settings).roleModels.orchestrator;
   assert.equal(decoded.plugin, role.plugin);
   assert.deepEqual(decoded[role.plugin], role[role.plugin]);
-  assert.deepEqual(decoded.dsh, {baseUrl:'',model:'',key:''});
+  assert.deepEqual(decoded.deepseek, {baseUrl:'',model:'',key:''});
 });
 test('three roles retain separate model configurations for the same provider and address', () => {
   const settings = structuredClone(DEFAULT_SETTINGS);
   for (const [name, role] of Object.entries(settings.roleModels)) {
-    role.plugin = 'dsh';
-    role.dsh = {baseUrl:'https://shared.example/v1', model:name + '-model', key:name + '-fixture-key'};
+    role.plugin = 'deepseek';
+    role.deepseek = {baseUrl:'https://shared.example/v1', model:name + '-model', key:name + '-fixture-key'};
   }
   assert.deepEqual(decodeSettings(settings), settings);
-  delete settings.roleModels.chief.dsh.key;
-  assert.throws(() => decodeSettings(settings), /settings.roleModels.chief.dsh.key/);
+  delete settings.roleModels.orchestrator.deepseek.key;
+  assert.throws(() => decodeSettings(settings), /settings.roleModels.orchestrator.deepseek.key/);
 });
 test('history preserves user content verbatim and rejects invalid roles or timestamps', () => {
   const row = {id:'one',role:'assistant',at:0,content:'nullnull文本'};
@@ -184,52 +184,40 @@ test('history retains only typed host diagnostic identities for persisted render
 });
 test('role API options round trip inside their selected provider slot', () => {
   const settings = structuredClone(DEFAULT_SETTINGS);
-  const profile = settings.roleModels.chief;
-  profile.plugin = 'dsh';
-  profile.dsh.pluginOptions = {thinking:{type:'enabled'},reasoning_effort:'low',stop:['done']};
+  const profile = settings.roleModels.orchestrator;
+  profile.plugin = 'deepseek';
+  profile.deepseek.pluginOptions = {thinking:{type:'enabled'},reasoning_effort:'low',stop:['done']};
+  profile['offline-provider'] = {baseUrl:'',model:'',key:''};
   const result = decodeSettings(settings);
-  assert.deepEqual(result.roleModels.chief.dsh.pluginOptions,profile.dsh.pluginOptions);
-  assert.equal(result.roleModels.chief.deepseek.pluginOptions,undefined);
-  profile.dsh.pluginOptions = [];
+  assert.deepEqual(result.roleModels.orchestrator.deepseek.pluginOptions,profile.deepseek.pluginOptions);
+  assert.equal(result.roleModels.orchestrator['offline-provider'].pluginOptions,undefined);
+  profile.deepseek.pluginOptions = [];
   assert.throws(()=>decodeSettings(settings),TypeError);
-});
-
-test('direct GPT API settings survive independent opt-ins to either Dot model', () => {
-  const settings = structuredClone(DEFAULT_SETTINGS);
-  const {assistant, chief, staff} = settings.roleModels;
-  assistant.plugin = 'dot-sol';
-  assistant.chatgpt = {baseUrl: 'https://api.openai.com/v1', model: 'gpt-6.2-sol-dot', key: 'fixture-key'};
-  chief.plugin = 'dot-astra';
-  staff.plugin = 'chatgpt';
-  assert.deepEqual(decodeSettings(settings), settings);
-  assert.equal(assistantConfigured(settings), true);
-  assistant.plugin = 'chatgpt';
-  assert.equal(assistantConfigured(settings), true);
-  assistant.chatgpt.key = '';
-  assert.equal(assistantConfigured(settings), false);
 });
 
 test('paired phone model readiness displays the host snapshot without network probes', () => {
   const settings = structuredClone(DEFAULT_SETTINGS);
   const assistant = settings.roleModels.assistant;
-  assistant.plugin = 'dsh';
-  assistant.dsh = { baseUrl:'', key:'', model:'paired-fixture' };
+  assistant.plugin = 'deepseek';
+  assistant.deepseek = { baseUrl:'', key:'', model:'paired-fixture' };
   try {
     assert.equal(assistantConfigured(settings), false);
     setPairedApiAvailability({});
     assert.equal(assistantConfigured(settings), true);
     assert.equal(pairedApiRoute('assistant',assistant), 'check');
-    setPairedApiAvailability({roles:{assistant:{profile:'dsh',model:'paired-fixture'}}});
+    setPairedApiAvailability({roles:{assistant:{profile:'deepseek',model:'paired-fixture'}}});
     assert.equal(pairedApiRoute('assistant',assistant), 'desktop');
-    assert.equal(pairedApiRoute('chief',assistant), '');
-    assert.equal(pairedApiRoute('staff',assistant), '');
-    settings.roleModels.chief = structuredClone(assistant);
-    setPairedApiAvailability({roles:{chief:{profile:'dsh',model:'paired-fixture'}}});
+    assert.equal(pairedApiRoute('orchestrator',assistant), '');
+    assert.equal(pairedApiRoute('worker',assistant), '');
+    settings.roleModels.orchestrator = structuredClone(assistant);
+    setPairedApiAvailability({roles:{orchestrator:{profile:'deepseek',model:'paired-fixture'}}});
     assert.equal(assistantConfigured(settings), false);
-    assert.equal(pairedApiRoute('chief', settings.roleModels.chief), 'desktop');
-    assistant.dsh.model = 'other';
+    assert.equal(pairedApiRoute('orchestrator', settings.roleModels.orchestrator), 'desktop');
+    assistant.deepseek.model = 'other';
     assert.equal(assistantConfigured(settings), false);
-    assistant.dsh.baseUrl = 'http://local.fixture/v1';
+    assistant.deepseek.baseUrl = 'http://local.fixture/v1';
+    assert.equal(assistantConfigured(settings), false);
+    assistant.deepseek.key = 'fixture-key';
     assert.equal(assistantConfigured(settings), true);
     assert.equal(pairedApiRoute('assistant',assistant), '');
   } finally {
@@ -242,16 +230,16 @@ test('shared model metadata preserves scope and per-role status without acceptin
   const settings=sharedSettingsFixture();
   assert.deepEqual(decodeSettings(settings).settingsContext,settings.settingsContext);
   const synced=structuredClone(settings);
-  Object.assign(synced.modelSettings.roles.chief,{syncState:'synced',confirmationState:'synced',confirmedPeers:['peer-a']});
-  assert.equal(decodeSettings(synced).modelSettings.roles.chief.syncState,'synced');
+  Object.assign(synced.modelSettings.roles.orchestrator,{syncState:'synced',confirmationState:'synced',confirmedPeers:['peer-a']});
+  assert.equal(decodeSettings(synced).modelSettings.roles.orchestrator.syncState,'synced');
   for(const mutate of [
     x=>{x.settingsContext.libraryId='';},
-    x=>{x.settingsContext.roleRevisions.staff=7;},
-    x=>{x.modelSettings.roles.chief.role='staff';},
-    x=>{x.modelSettings.roles.chief.revision='another-revision';},
-    x=>{x.modelSettings.roles.chief.syncState='synced';},
-    x=>{x.modelSettings.roles.chief.key='must-not-be-in-status';},
-    x=>{x.modelSettings.roles.staff.syncState='connected';},
+    x=>{x.settingsContext.roleRevisions.worker=7;},
+    x=>{x.modelSettings.roles.orchestrator.role='worker';},
+    x=>{x.modelSettings.roles.orchestrator.revision='another-revision';},
+    x=>{x.modelSettings.roles.orchestrator.syncState='synced';},
+    x=>{x.modelSettings.roles.orchestrator.key='must-not-be-in-status';},
+    x=>{x.modelSettings.roles.worker.syncState='connected';},
     x=>{delete x.settingsContext;}
   ]){const broken=structuredClone(settings);mutate(broken);assert.throws(()=>decodeSettings(broken),TypeError);}
 });
@@ -269,7 +257,7 @@ test('settings receipts require versioned actual snapshots and reject Boolean or
 test('explicit conflict reads carry complete atomic configurations and strictly typed role identities',()=>{
   const settings=sharedSettingsFixture(),configuration={plugin:'ext-other-device',
     'ext-other-device':{baseUrl:'https://fixture.invalid/v1',model:'remote-model',key:'synthetic-candidate-key',pluginOptions:{thinking:{type:'enabled'}}}};
-  const input={version:1,ok:true,role:'staff',current:{id:null,configuration:settings.roleModels.staff},
+  const input={version:1,ok:true,role:'worker',current:{id:null,configuration:settings.roleModels.worker},
     candidates:[{id:'candidate-1',configuration}],settingsContext:settings.settingsContext};
   assert.deepEqual(decodeModelSettingsConflict(input).candidates[0].configuration,configuration);
   for(const mutate of [

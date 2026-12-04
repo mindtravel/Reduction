@@ -1,19 +1,21 @@
-package com.mindtravel.reduction.feature.chat.ui
+package com.mindtravel.reduction.plugin.standard.chat.diagnostics
 
-import com.mindtravel.reduction.diagnostics.DiagnosticContext
-import com.mindtravel.reduction.diagnostics.DiagnosticLog
-import com.mindtravel.reduction.feature.chat.data.HistoryRepository
-import com.mindtravel.reduction.feature.chat.data.ChatUpload
+import com.mindtravel.reduction.logging.runtimeadapter.span
+
+import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
+import com.mindtravel.reduction.plugin.standard.chat.history.ChatUpload
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
 /** Conversation ownership and transaction preparation; storage and validation belong to diagnostics. */
 internal class ConversationDiagnostics(private val history: HistoryRepository, private val notificationSource: () -> String? = { null }) {
-    private val contexts = mutableMapOf<String, DiagnosticContext>()
-    private val inputs = mutableMapOf<String, DiagnosticContext>()
+    private val contexts = mutableMapOf<String, DiagnosticSpan>()
+    private val inputs = mutableMapOf<String, DiagnosticSpan>()
 
-    @Synchronized fun context(originId: String, turnId: String? = null): DiagnosticContext? {
+    @Synchronized fun context(originId: String, turnId: String? = null): DiagnosticSpan? {
         contexts[originId]?.let { return it }
         val log = history.diagnosticLog() ?: return null
         val refs = JSONObject().put("originMessageId", originId).putOpt("turnId", turnId)
@@ -38,7 +40,7 @@ internal class ConversationDiagnostics(private val history: HistoryRepository, p
         if (turnId != null) runCatching { log.findTraces("submissionId", turnId) }.getOrDefault(emptyList()).filter { it != originId }.forEach { audio ->
             links.put(JSONObject().put("relation", "voice_input").put("traceId", audio).put("submissionId", turnId))
         }
-        return log.context(originId, "conversation", refs, links = links).also { context ->
+        return log.span(originId, "conversation", refs, links = links).also { context ->
             contexts[originId] = context
             if (anchor != null) context.event("conversation.resumed", JSONObject().put("reason", "context_reopened")
                 .put("previousEventId", anchor.getString("eventId")).put("previousSpanId", anchor.getString("spanId"))
@@ -48,7 +50,7 @@ internal class ConversationDiagnostics(private val history: HistoryRepository, p
         }
     }
 
-    private fun declare(context: DiagnosticContext, profile: String, uiSubscribed: Boolean, speechExpected: Boolean): JSONArray {
+    private fun declare(context: DiagnosticSpan, profile: String, uiSubscribed: Boolean, speechExpected: Boolean): JSONArray {
         val log = history.diagnosticLog() ?: return JSONArray()
         return synchronized(log) {
             val prior = runCatching { log.readTrace(context.traceId) }.getOrDefault(JSONArray())
@@ -80,7 +82,7 @@ internal class ConversationDiagnostics(private val history: HistoryRepository, p
         return Submission(originId, turnId, attempt)
     }
 
-    class Submission internal constructor(val originId: String, val turnId: String, private val context: DiagnosticContext?) {
+    class Submission internal constructor(val originId: String, val turnId: String, private val context: DiagnosticSpan?) {
         private var ended = false
         fun parsed(files: List<ChatUpload>) {
             runCatching { context?.event("conversation.submission.parsed", JSONObject().put("attachmentCount", files.size)
@@ -99,7 +101,7 @@ internal class ConversationDiagnostics(private val history: HistoryRepository, p
     }
 
     fun begin(originId: String, turnId: String, profile: String, raw: String, shown: String,
-              attachments: (DiagnosticContext) -> JSONArray, uiSubscribed: Boolean, speechExpected: Boolean): DiagnosticContext? {
+              attachments: (DiagnosticSpan) -> JSONArray, uiSubscribed: Boolean, speechExpected: Boolean): DiagnosticSpan? {
         val context = context(originId, turnId) ?: return null
         val prior = declare(context, profile, uiSubscribed, speechExpected)
         val submitted = (0 until prior.length()).any { prior.getJSONObject(it).optString("eventType") == "conversation.input.submitted" }
@@ -119,7 +121,7 @@ internal class ConversationDiagnostics(private val history: HistoryRepository, p
             else root.child("conversation.commit", identities)
         val payload = JSONObject(data.toString())
         if (type in setOf("conversation.reply.persisted", "conversation.delivery.persisted"))
-            payload.put("displayedContentDigest", com.mindtravel.reduction.model.chat.DiagnosticMaterials.digest(payload.getString("content")))
+            payload.put("displayedContentDigest", com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.digest(payload.getString("content")))
                 .put("digestScope", "original_displayed_text")
         return listOf(context.prepare(type, payload, "ok",
             occurredAtUtc = java.time.Instant.ofEpochMilli(occurredAt).toString()))

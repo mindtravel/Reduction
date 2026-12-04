@@ -130,7 +130,7 @@ export async function checkJointSync({adb, library, java, output, connection, li
     // Never write the ephemeral invitation or encrypted envelopes to the report.
     const outputText = await adb(['shell','am','instrument','-w','-e','case','joint-desktop-sync',
       '-e','port',reversePort,'-e','run',example,'-e','invitation',invitation.code,
-      'com.mindtravel.deepseekassistant.debug.test/com.mindtravel.reduction.CardRenderInstrumentation']);
+      'com.mindtravel.deepseekassistant.debug.test/com.mindtravel.reduction.platform.android.CardRenderInstrumentation']);
     const match = outputText.match(/^INSTRUMENTATION_RESULT: result=(\{[^\r\n]+\})\r?$/m);
     if (!match || !/^INSTRUMENTATION_CODE: -1\s*$/m.test(outputText)) {
       throw Error('Android sync test failed: ' + outputText.replaceAll(invitation.code,'[invitation]').slice(-2200));

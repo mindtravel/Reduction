@@ -10,7 +10,7 @@ import {fileURLToPath} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
 import {readDocumentedMachine} from '../../../support/model/documented-machine.mjs';
 
-const document = new URL('../../../../../docs/plugin/harness/agent-company/management.md', import.meta.url);
+const document = new URL('../../../../../docs/archive/plugin/harness/agent-company/management.md', import.meta.url);
 
 export const managementSection = '批量管理状态机';
 export const cancellationSection = '取消事实与通知状态机';

@@ -1,7 +1,0 @@
-外链、收起与恢复技术复核证据
-详细需求原工单 8e77aa57-30ad-4716-9931-4c709358e911。相关历史单 c6b73bab-551f-4e95-ae5c-713fe37afa57、57262829-dc11-4b6d-86cb-eb8372de8894；27800b0c-af7d-4f9f-ba04-1554b066f819 已交付，不重复派发。
-用当前 desktop/pet.cs、pet-gestures.cs 编译独立未安装的 Windows WPF 原生 Pet/Panel，加载当前 WebView2 页面及 pet-reply.js。临时后端、浏览器配置、合成回复及草稿均与用户资料隔离。
-tools/desktop-check/PetReplyCheck.cs 从浏览器输入层送出真实点击。窄回复框内的 HTTPS 长链接折行后，旧测试取总包围矩形中心，诊断显示该点实际命中 P 段落；本次唯一代码改动是让测试通过 getClientRects 和 elementFromPoint 选择实际 anchor 绘制行，生产代码没有改动。
-主面板点击 HTTP 和回复点击 HTTPS 均传递准确 URI（路径、编码查询、fragment 均保留）。测试启动的独立真实 Edge 两次命中对应 127.0.0.1 目标页面并收到 HTTP 200，核实实际页面地址与预期一字不差。截图及 SHA-256 见同目录 external-links.json。
-假设默认浏览器启动失败时，面板与回复继续可见；成功移交时相应窗口收起，桌宠仍可见。点击桌宠后恢复先前面板、原消息 DOM 和未完成草稿；卡片内部链接留在应用，不支持的协议不跳转。
-HTTP/HTTPS 在本机均注册给 Edge。本试验把生产浏览器启动回调接到临时独立 Edge 配置，避免操作用户正在用的浏览器。本次没有调用用户默认浏览器 ShellExecute 去打开实际标签，也没有点击用户私人外链；此项、用户原截图或原卡特有条件不能当作已验收。

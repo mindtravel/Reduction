@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.hardware.update
+package com.mindtravel.reduction.platform.android.update
 
 import android.content.Context
 import android.content.Intent
@@ -8,7 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
-import com.mindtravel.reduction.core.ApiException
+import com.mindtravel.reduction.runtime.api.ApiException
 import java.io.File
 import java.security.MessageDigest
 

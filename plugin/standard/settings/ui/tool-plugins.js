@@ -1,9 +1,61 @@
 import { callBridge } from '../../core/bridge.js';
 import { refreshModelProfiles } from '../../core/settings-defaults.js';
+import { MODEL_PLUGIN_CATALOG } from '../../core/settings-template.js';
 
 const mikaId = 'mika-phone';
 const mikaDefaultUrl = 'http://127.0.0.1:8765';
 const penAutoStartLabel = 'M6 落笔自动启动';
+const workspaceHarnessDetails = {
+  superagent: { name:'SuperAgent', mark:'SA', description:'按工作区编排任务、派工，并把结果送回原对话。' },
+  legacy: { name:'旧版 Chief', mark:'LC', description:'处理旧版 Chief 工单、待答和交付。' },
+  hermes: { name:'Hermes', mark:'HE', description:'规划中的任务 Harness。' },
+};
+
+async function readWorkspaceHarnesses() {
+  let state;
+  try {
+    const response = await fetch('/task-harness', {
+      method:'POST', headers:{'Content-Type':'application/json','X-Reduction':'1'}, body:'{}', cache:'no-store',
+    });
+    if (!response.ok) throw Error();
+    const value = await response.json();
+    if (!Array.isArray(value.providers) || value.providers.some(item =>
+      typeof item.id !== 'string' || typeof item.label !== 'string')) throw Error();
+    const ids = new Set(value.providers.map(item => item.id));
+    if (ids.size !== value.providers.length || !ids.has(value.kind) ||
+        value.active !== null && !ids.has(value.active)) throw Error();
+    state = value;
+  } catch { /* Display the rest of the catalog if the workspace-status route is unavailable. */ }
+  const providers = new Map(state?.providers.map(provider => [provider.id, provider.label]) ||
+    [['superagent',workspaceHarnessDetails.superagent.name],['legacy',workspaceHarnessDetails.legacy.name]]);
+  const rows = [];
+  if (!providers.has('hermes')) providers.set('hermes',workspaceHarnessDetails.hermes.name);
+  for (const [id, label] of providers) {
+    const details = workspaceHarnessDetails[id];
+    const known = state?.providers.some(provider => provider.id === id);
+    const availability = id === 'hermes' && !known ? '未接入' : !state ? '状态待确认' :
+      state.active === id ? '已运行' : state.kind === id ? '已选用，尚未启动' : '可选用';
+    rows.push({id,kind:'harness', name:details?.name || label, mark:details?.mark || 'H',
+      description:id === 'hermes' && known ? '通过任务 Harness 设置选用。' :
+        details?.description || '通过任务 Harness 设置选用。', availability, readOnly:true,
+      enabled:state?.active === id});
+  }
+  return rows;
+}
+
+function builtinModels() {
+  return MODEL_PLUGIN_CATALOG.providers.map(({id, profiles}) => ({
+    id, kind:'model', name:profiles.length === 1 ? profiles[0].label : (profiles[0]?.group || id),
+    mark:'AI', description:profiles.map(profile => profile.label).join('、'),
+    availability:'内置', readOnly:true, builtIn:true, enabled:true,
+  }));
+}
+
+function catalogGroup(item) {
+  if (item.kind === 'harness' || item.kind === 'agent' || item.kind === 'model' || item.id === mikaId) return 'agent';
+  if (item.kind === 'device' || item.id === 'pen-annotation') return 'interaction';
+  return 'tools';
+}
 
 function mikaSettings(change = {action:'status'}) {
   const raw = callBridge('mikaPhoneSettings', JSON.stringify(change));
@@ -17,7 +69,8 @@ function mikaSettings(change = {action:'status'}) {
 
 // The library carries provider choices. Each host grants its installed packages access locally.
 export function bindToolPlugins(section, research, desktop) {
-  const catalog = section.querySelector('.plugin-catalog');
+  const groups = new Map(Array.from(section.querySelectorAll('[data-catalog-group]'),
+    group => [group.dataset.catalogGroup, group]));
   const message = section.querySelector('[data-plugin-status]');
   const retry = section.querySelector('[data-retry-plugins]');
   const desktopPanel = desktop && window.chrome?.webview;
@@ -54,7 +107,7 @@ export function bindToolPlugins(section, research, desktop) {
           ...item, kind, enabled:mika.enabled, mika,
           description:'从 Reduction 对话交办这部手机上的 Mika 任务，查询进度、回答追问或取消任务。',
         } : {...item,kind,enabled:item.builtIn === true || kind === 'privacy' && item.id === selection});
-      }))).flat().concat(additions);
+      }))).flat().concat(additions, builtinModels());
     }
     const url = '/chief/tool-plugins';
     const options = {method:'POST', headers:{'Content-Type':'application/json','X-Reduction':'1'},
@@ -68,16 +121,20 @@ export function bindToolPlugins(section, research, desktop) {
         desktop && typeof item.enabled !== 'boolean') || new Set(entries.map(item => item.id)).size !== entries.length) {
       throw Error('插件清单格式无效');
     }
-    return entries;
+    const catalog = new Map(entries.map(item => [item.id,item]));
+    for (const item of [...await readWorkspaceHarnesses(), ...builtinModels()]) {
+      const packagedHermes = item.id === 'hermes' && item.availability === '未接入' && catalog.has('ext-hermes');
+      if (!catalog.has(item.id) && !packagedHermes) catalog.set(item.id,item);
+    }
+    return [...catalog.values()];
   }
 
   const officialMarks = new Set(['zhihu', 'arxiv', 'alphaxiv']);
 
-  function makeMikaConnection(card, row) {
-    const details = element('details', 'plugin-config');
-    details.innerHTML = `
-      <summary><span class="catalog-action">连接设置<span class="catalog-chevron" aria-hidden="true"></span></span></summary>
-      <form class="settings-fields">
+  function makeMikaConnection(info, row) {
+    info.classList.add('plugin-config');
+    const form = element('form', 'settings-fields');
+    form.innerHTML = `
         <small class="settings-wide settings-help">在 Mika 中打开「设置 → 高级 → 连接电脑 → Wi-Fi / VPN」，点「开启网络访问」，再点「复制令牌」。</small>
         <label class="field settings-wide"><span>本机地址</span><input name="baseUrl" type="url" autocomplete="off" spellcheck="false" required></label>
         <label class="field settings-wide"><span>访问令牌</span><input name="token" type="password" autocomplete="off" spellcheck="false"></label>
@@ -86,10 +143,8 @@ export function bindToolPlugins(section, research, desktop) {
           <button type="button" class="secondary-btn" data-mika-check>检查连接</button>
           <button type="button" class="secondary-btn" data-mika-clear>清除连接</button>
         </div>
-        <p class="settings-wide" role="status" data-mika-status></p>
-      </form>`;
-    card.append(details);
-    const form = details.querySelector('form');
+        <p class="settings-wide" role="status" data-mika-status></p>`;
+    info.append(form);
     const url = /** @type {HTMLInputElement} */ (form.querySelector('[name=baseUrl]'));
     const token = /** @type {HTMLInputElement} */ (form.querySelector('[name=token]'));
     const save = /** @type {HTMLButtonElement} */ (form.querySelector('[data-mika-save]'));
@@ -157,13 +212,15 @@ export function bindToolPlugins(section, research, desktop) {
       icon = card.querySelector('.catalog-icon');
       description = card.querySelector('.catalog-description');
     } else {
-      const title = element('div', 'catalog-heading');
+      const info = element('details', 'catalog-info');
+      const title = element('summary', 'catalog-heading');
       icon = element('span', 'catalog-icon catalog-tool');
       icon.setAttribute('aria-hidden','true');
       heading = element('h3');
-      title.append(icon,heading);
       description = element('p','catalog-description');
-      card.append(title,description);
+      title.append(icon,heading);
+      info.append(title,description);
+      card.append(info);
     }
     if (officialMarks.has(item.id) && icon.tagName !== 'IMG') {
       const image = element('img', 'catalog-icon catalog-brand');
@@ -174,12 +231,19 @@ export function bindToolPlugins(section, research, desktop) {
     }
     card.dataset.toolPlugin = item.id;
     card.dataset.kind = item.kind;
+    const info = card.querySelector('.catalog-info');
+    const actions = element('div','catalog-actions');
+    info.after(actions);
     const row = {card,heading,icon,description};
+    if (item.availability) {
+      row.availability = element('span','catalog-availability',item.availability);
+      actions.append(row.availability);
+    }
     if (desktop && item.id === 'opencode') {
       const settings = document.getElementById('opencodeSessionSettings');
       if (settings) {
         settings.hidden = false;
-        card.append(settings);
+        info.append(settings);
       }
     }
     if (!item.package && item.setupUrl) {
@@ -187,16 +251,16 @@ export function bindToolPlugins(section, research, desktop) {
       guide.href = item.setupUrl;
       guide.target = '_blank';
       guide.rel = 'noopener noreferrer';
-      card.append(guide);
+      actions.append(guide);
     }
-    if (item.mika) makeMikaConnection(card, row);
-    if (!item.builtIn && !item.sharedOnly && (desktop || item.kind === 'privacy' || item.package || item.local || item.mika)) {
+    if (item.mika) makeMikaConnection(info, row);
+    if (!item.readOnly && !item.builtIn && !item.sharedOnly && (desktop || item.kind === 'privacy' || item.package || item.local || item.mika)) {
       row.toggle = element('button','catalog-action tool-plugin-switch');
       row.toggle.type = 'button';
       row.toggle.setAttribute('role','switch');
       row.toggle.onclick = () => item.mika ? updateMika(row, {action:'toggle', enabled:!row.enabled})
         : update({id:item.id, enabled:!row.enabled, ...(item.package ? {manifestDigest:item.manifestDigest} : {})});
-      card.append(row.toggle);
+      actions.append(row.toggle);
       if (desktop && item.id === 'pen-input' && typeof item.autoStart === 'boolean') {
         const label = element('label','switch-row');
         row.autoStartInput = element('input');
@@ -207,18 +271,18 @@ export function bindToolPlugins(section, research, desktop) {
         const help = element('p','catalog-description','开启后，在其他应用用 M6 落笔也会打开圈画并开始本地录音。');
         help.id = 'pen-auto-start-help';
         row.autoStartInput.setAttribute('aria-describedby', help.id);
-        card.append(label,help);
+        info.append(label,help);
       }
       if (item.package) {
         const remove = element('button','catalog-action','卸载');
         remove.type = 'button';
         remove.onclick = () => { if (window.confirm('卸载 ' + item.name + '？')) update({action:'uninstall',id:item.id}); };
-        card.append(remove);
+        actions.append(remove);
         if (item.exclusiveGroup) {
           row.revoke = element('button','catalog-action','撤销本机授权');
           row.revoke.type = 'button';
           row.revoke.onclick = () => update({id:item.id,enabled:false,manifestDigest:item.manifestDigest});
-          card.append(row.revoke);
+          actions.append(row.revoke);
         }
       }
       if (item.kind === 'device' && item.exclusiveGroup === 'gaze') {
@@ -226,7 +290,7 @@ export function bindToolPlugins(section, research, desktop) {
           const camera = element('button', 'catalog-action', '摄像头调试');
           camera.type = 'button';
           camera.onclick = () => document.querySelector('[aria-controls="cameraDebugSettings"]')?.click();
-          card.append(camera);
+          actions.append(camera);
           row.camera = camera;
         }
         row.runtime = element('p', 'catalog-description gaze-plugin-status');
@@ -238,7 +302,7 @@ export function bindToolPlugins(section, research, desktop) {
           row.setup.hidden = true;
           row.setup.setAttribute('aria-label', '安装 ' + item.name + ' 运行环境');
           row.setup.onclick = () => desktopPanel.postMessage('gaze:setup:' + item.id);
-          card.append(row.setup);
+          actions.append(row.setup);
         }
         card.append(row.runtime);
       }
@@ -251,16 +315,16 @@ export function bindToolPlugins(section, research, desktop) {
         acquire.type = 'button';
         acquire.disabled = item.supported === false;
         acquire.onclick = () => sharedAction(item.sharedOnly ? 'install-shared' : 'update-shared');
-        card.append(acquire);
+        actions.append(acquire);
       }
       if (item.libraryVersion) {
         const forget = element('button','catalog-action','移除库中副本');
         forget.type = 'button';
         forget.onclick = () => { if (window.confirm('从个人库移除 ' + item.name + ' 的共享副本？')) sharedAction('forget-shared'); };
-        card.append(forget);
+        actions.append(forget);
       }
     }
-    catalog.append(card);
+    groups.get(catalogGroup(item)).append(card);
     return row;
   }
 
@@ -314,11 +378,13 @@ export function bindToolPlugins(section, research, desktop) {
     const current = new Set();
     for (const item of entries) {
       let row = rows.get(item.id);
-      const revision = [item.sharedOnly,item.version,item.manifestDigest,item.libraryDigest,item.supported,Boolean(item.mika),typeof item.autoStart].join('|');
+      const revision = [item.kind,item.sharedOnly,item.version,item.manifestDigest,item.libraryDigest,item.supported,
+        Boolean(item.mika),typeof item.autoStart,Boolean(item.readOnly),Boolean(item.availability)].join('|');
       if (row && revision !== row.revision) { row.card.remove(); rows.delete(item.id); row = null; }
       row ??= makeRow(item);
       row.revision = revision;
       row.heading.textContent = item.name;
+      if (row.availability) row.availability.textContent = item.availability;
       row.description.textContent = item.description + (item.package ? ' · v' + item.version + (item.sharedOnly ? ' · 个人库副本' : '') : '');
       row.packaged = item.package;
       row.locallyEnabled = item.locallyEnabled;

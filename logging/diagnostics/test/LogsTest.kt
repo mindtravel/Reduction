@@ -1,4 +1,6 @@
-package com.mindtravel.reduction.core
+package com.mindtravel.reduction.logging.diagnostics
+
+
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

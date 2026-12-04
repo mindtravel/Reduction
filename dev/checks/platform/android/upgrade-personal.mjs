@@ -49,7 +49,7 @@ export async function verifyPersonalUpgrade({adb,until,openPhone,packageName,avd
   try {
     adb('reverse','tcp:'+port,'tcp:'+port);
     const config={baseUrl:'http://127.0.0.1:'+port+'/v1',model:'upgrade-fixture',key:''};
-    assert(await phone('(()=>{const s=JSON.parse(Android.loadSettings());s.autoSpeak=false;s.roleModels.assistant.plugin="dsh";s.roleModels.assistant.dsh='+txt(config)+';return Android.saveSettings(JSON.stringify(s))})()'));
+    assert(await phone('(()=>{const s=JSON.parse(Android.loadSettings());s.autoSpeak=false;s.roleModels.assistant.plugin="deepseek";s.roleModels.assistant.deepseek='+txt(config)+';return Android.saveSettings(JSON.stringify(s))})()'));
     assert(await phone('Android.submitText('+txt(user)+')'));
     await until('legacy history persisted',()=>phone('JSON.parse(Android.loadHistory()).some(m=>m.content==='+txt(assistant)+')'));
   } finally {

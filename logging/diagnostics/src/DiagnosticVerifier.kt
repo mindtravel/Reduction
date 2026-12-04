@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.diagnostics
+package com.mindtravel.reduction.logging.diagnostics
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -263,8 +263,8 @@ class DiagnosticVerifier(private val log: DiagnosticLog) {
             if (started != null && started.refs.optString("inputAttemptId") != ended.refs.optString("inputAttemptId")) gap("input_attempt_identity_conflict", "Input terminal changed its attempt identity", ended.event)
         }
         stage("submission", submissionStarts.isNotEmpty(), submissionStarts.all { started -> submissionEnds.count { it.refs.optString("submissionAttemptId") == started.refs.optString("submissionAttemptId") } == 1 }, "Every actual submission/parse attempt needs its own observed result")
-        val awaitingChief = has("chat.awaiting_chief") || rows.any { it.type == "tool.returned" && it.data.opt("awaitingNotification") == true }
-        val task = profile == "background_task" || has("task.accepted", "task.reused") || awaitingChief
+        val awaitingOrchestrator = has("chat.awaiting_chief") || rows.any { it.type == "tool.returned" && it.data.opt("awaitingNotification") == true }
+        val task = profile == "background_task" || has("task.accepted", "task.reused") || awaitingOrchestrator
         val taskStates = rows.filter { it.type == "task.state.persisted" }
         val acceptedTasks = rows.filter { it.type == "task.accepted" }.map { it.refs.optString("ticket") }.filter(String::isNotBlank).toSet()
         val reusedTasks = rows.filter { it.type == "task.reused" }.groupBy { it.refs.optString("ticket") }
@@ -317,7 +317,7 @@ class DiagnosticVerifier(private val log: DiagnosticLog) {
             }
         }
         stage("voice", profile == "voice_chat" && !earlySubmissionClosed, linkedVoiceComplete || listOf("voice.capture.requested", "voice.capture.started", "voice.capture.stopped", "voice.capture.released", "voice.recording.persisted", "voice.transcription").all { name -> has(name) }, "Voice input requires acquisition, actual release, original recording and transcription, directly or through a verified local capture link")
-        val taskDeliveryExpected = (taskStatuses.values.any { it == "done" } || awaitingChief) && conditions.optBoolean("notificationExpected", true)
+        val taskDeliveryExpected = (taskStatuses.values.any { it == "done" } || awaitingOrchestrator) && conditions.optBoolean("notificationExpected", true)
         val displayedMessages = rows.filter { it.type in setOf("conversation.reply.persisted", "conversation.delivery.persisted") }
         val renderedMessages = rows.filter { it.type == "conversation.rendered" }
         val uiRequired = conditions.optBoolean("uiSubscribed") && !rejected

@@ -8,7 +8,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 export async function checkPetCapture(phone,adb,until,pkg) {
   assert.match(adb('get-serialno'), /^emulator-\d+$/, 'Use a disposable emulator');
   assert.equal(adb('shell','getprop','ro.kernel.qemu'),'1');
-  const pattern=pkg+'.test/com.mindtravel.reduction.PetCapturePatternActivity';
+  const pattern=pkg+'.test/com.mindtravel.reduction.platform.android.PetCapturePatternActivity';
   let receipt, failure, requests=0;
   const model=http.createServer(async(req,res)=>{
     try {
@@ -62,7 +62,7 @@ export async function checkPetCapture(phone,adb,until,pkg) {
   try {
     adb('reverse','tcp:'+port,'tcp:'+port);
     const api={baseUrl:'http://127.0.0.1:'+port+'/v1',model:'fixture-vision',key:''};
-    assert(await phone('(()=>{const s=JSON.parse(Android.loadSettings());s.autoSpeak=false;s.roleModels.assistant.plugin="dsh";s.roleModels.assistant.dsh='+JSON.stringify(api)+';return Android.saveSettings(JSON.stringify(s))})()'));
+    assert(await phone('(()=>{const s=JSON.parse(Android.loadSettings());s.autoSpeak=false;s.roleModels.assistant.plugin="deepseek";s.roleModels.assistant.deepseek='+JSON.stringify(api)+';return Android.saveSettings(JSON.stringify(s))})()'));
     adb('shell','am','start','-W','-n',pattern);
     await until('foreground test pattern',()=>adb('shell','dumpsys','activity','activities').split('\n').some(s=>s.includes('ResumedActivity')&&s.includes('PetCapturePatternActivity')));
     await delay(450);
@@ -114,7 +114,7 @@ export async function checkPetCapture(phone,adb,until,pkg) {
       }
     };
     const captureServiceActive = () => adb('shell','dumpsys','activity','services',
-      pkg+'/com.mindtravel.reduction.ui.overlay.PetCaptureService').includes('isForeground=true');
+      pkg+'/com.mindtravel.reduction.platform.android.ui.overlay.PetCaptureService').includes('isForeground=true');
     const dialog=()=>uiNodes().filter(n=>n.package==='com.android.systemui');
     const consentShowing=()=>dialog().some(n=>n['resource-id']==='android:id/button1' || /single app|entire screen/i.test(n.text));
     await chooseCapture(false);

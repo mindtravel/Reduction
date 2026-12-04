@@ -1,8 +1,9 @@
-package com.mindtravel.reduction.card.privacy
+package com.mindtravel.reduction.plugin.standard.cards.format.privacy
 
-import com.mindtravel.reduction.card.CardArchive
-import com.mindtravel.reduction.card.CardResourceAddress
-import com.mindtravel.reduction.feature.chat.data.CardDocument
+import com.mindtravel.reduction.plugin.standard.cards.format.CardArchive
+import com.mindtravel.reduction.plugin.standard.cards.format.CardComponentCapabilities
+import com.mindtravel.reduction.plugin.standard.cards.format.CardResourceAddress
+import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
@@ -10,7 +11,6 @@ import org.jsoup.nodes.TextNode
 
 /** Pure CARD projection: an original hidden by a container cannot re-enter through another reference. */
 object CardPrivacyAttachments {
-    private const val PRIVATE = "card-private,[data-card-privacy]"
     private const val ORIGIN = "data-card-derived-from"
     private const val RESOURCES = "img,audio,video,source,a"
     private val fullHtml = Regex("""^\s*(?:<!doctype\s+html\b|<html\b)""", RegexOption.IGNORE_CASE)
@@ -26,7 +26,7 @@ object CardPrivacyAttachments {
         val blocked = linkedSetOf<String>()
         val entirelyPrivate = linkedSetOf<String>()
         for (element in author.select(RESOURCES)) {
-            if (element.closest(PRIVATE) == null) continue
+            if (element.closest(CardComponentCapabilities.privacyContainers) == null) continue
             for (key in listOf("data-attachment", "src", "href")) {
                 CardResourceAddress.attachmentId(element.attr(key))?.let { blocked += it; entirelyPrivate += it }
             }
@@ -34,7 +34,7 @@ object CardPrivacyAttachments {
         for ((id, copies) in originalGroups) {
             if (!CardArchive.isStandardAttachmentId(id)) continue
             if (copies.map(Element::outerHtml) != publicGroups[id].orEmpty().map(Element::outerHtml)) blocked += id
-            if (copies.any { it.closest(PRIVATE) != null }) { blocked += id; entirelyPrivate += id }
+            if (copies.any { it.closest(CardComponentCapabilities.privacyContainers) != null }) { blocked += id; entirelyPrivate += id }
         }
         if (blocked.isEmpty()) return public
         val privateHashes = blocked.mapNotNull(originalHashes::get).toSet()
@@ -46,8 +46,8 @@ object CardPrivacyAttachments {
         for (id in blocked) {
             // Only a figure that actually carried a privacy boundary proves what may remain.
             // A text search cannot recognize a privately marked image, SVG or media component.
-            val safeCopies = originalGroups[id].orEmpty().filter { it.select(PRIVATE).isNotEmpty() }.map { original ->
-                original.clone().apply { select(PRIVATE).remove() }
+            val safeCopies = originalGroups[id].orEmpty().filter { it.select(CardComponentCapabilities.privacyContainers).isNotEmpty() }.map { original ->
+                original.clone().apply { select(CardComponentCapabilities.privacyContainers).remove() }
             }
             for (copy in publicGroups[id].orEmpty()) {
                 if (id in entirelyPrivate || safeCopies.isNotEmpty() && safeCopies.none { provenExcerpt(copy, it) }) {
