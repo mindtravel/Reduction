@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
+import subprocess
 import unittest
 from zipfile import ZipFile
 
@@ -403,8 +404,12 @@ class WorkflowStructureTest(unittest.TestCase):
     def test_every_named_gradle_task_script_and_npm_script_exists(self):
         repo = self.path.parents[2]
         gradle_tasks = set()
-        for build in list(repo.rglob("*.gradle.kts")) + list(repo.rglob("*.gradle")):
-            if build.relative_to(repo).parts[0] == "archive":
+        # Tracked build scripts only: walking the checkout also visits build outputs and caches.
+        tracked = subprocess.run(["git", "-C", str(repo), "ls-files", "-z", "--", "*.gradle.kts", "*.gradle"],
+                                 capture_output=True, check=True).stdout.decode().split("\0")
+        for name in filter(None, tracked):
+            build = repo / name
+            if Path(name).parts[0] == "archive" or not build.is_file():
                 continue
             text = build.read_text(encoding="utf-8")
             gradle_tasks.update(re.findall(r'tasks\.register(?:<[^>]+>)?\("([^"]+)"\)', text))
