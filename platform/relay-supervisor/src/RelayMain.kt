@@ -15,6 +15,7 @@ fun runMain(args: Array<String>): Int = try {
     when (val operation = parsed.operation) {
         null -> runSupervisor(requireInstallDir(parsed))
         "Inspect" -> inspect(requireInstallDir(parsed))
+        "Status" -> status(requireInstallDir(parsed))
         "SourceAddress" -> sourceAddress(parsed.interfaceAlias)
         else -> applyOperation(
             requireInstallDir(parsed),
@@ -63,7 +64,10 @@ private fun parseArguments(args: Array<String>): Arguments {
         index++
     }
     if (operation != null &&
-        operation !in setOf("Start", "Stop", "Pause", "Resume", "Runtime", "Remove", "Inspect", "SourceAddress")
+        operation !in setOf(
+            "Start", "Stop", "Pause", "Resume", "Runtime", "Remove",
+            "Inspect", "Status", "SourceAddress",
+        )
     ) {
         throw IllegalArgumentException("Unknown operation: $operation")
     }
@@ -87,6 +91,12 @@ private fun parseArguments(args: Array<String>): Arguments {
 private fun inspect(installDir: Path): Int {
     val intent = FileIntentSource(installDir).read()
     println(stateJson("inspected", intent))
+    return 0
+}
+
+/** One line of persisted supervisor state; never asks the running process directly. */
+private fun status(installDir: Path): Int {
+    println(statusJson(readStatus(installDir)).toString())
     return 0
 }
 
@@ -186,7 +196,8 @@ private fun runSupervisor(installDir: Path): Int {
         launcher = ProcessRelayLauncher(
             commands,
             runtimePath,
-            installDir.resolve("public-sync").resolve("transport.err.log"),
+            listenerErrorFile = installDir.resolve("public-sync").resolve(ChildErrorLog.LISTENER_FILE_NAME),
+            transportErrorFile = installDir.resolve("public-sync").resolve(ChildErrorLog.TUNNEL_FILE_NAME),
         )
         listenerProbe = SocketListenerProbe()
         sourceAddressLookup = CachingSourceAddressLookup(
@@ -212,6 +223,7 @@ private fun runSupervisor(installDir: Path): Int {
         sourceAddressLookup,
         FileStopSignal(installDir),
         childRecords,
+        RelayStatusStore(installDir),
     )
     return when (supervisor.run()) {
         SupervisorOutcome.ALREADY_RUNNING, SupervisorOutcome.STOPPED -> 0

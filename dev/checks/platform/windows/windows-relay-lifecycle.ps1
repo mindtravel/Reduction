@@ -1,6 +1,11 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Python,[Parameter(Mandatory)][string]$EvidenceDir,[string]$RelaySource,[string]$RelayJava,[string]$RelayLibrary,[string]$RelayMainClass,[switch]$LegacyRed)
 $ErrorActionPreference='Stop'
+# The Kotlin supervisor is addressed by three values that come from the bundle's entry-points.json;
+# a caller that supplies some of them has made a mistake that would otherwise surface much later.
+if(@($RelayJava,$RelayLibrary,$RelayMainClass|Where-Object{$_}).Count -notin 0,3){
+    throw 'Pass -RelayJava, -RelayLibrary and -RelayMainClass together, or none of them for the PowerShell supervisor.'
+}
 if (!$RelaySource) { $RelaySource=Join-Path $PSScriptRoot '../../../../platform/windows/public-sync' }
 $RelaySource=(Get-Item -LiteralPath $RelaySource).FullName
 $EvidenceDir=[IO.Directory]::CreateDirectory($EvidenceDir).FullName
@@ -10,6 +15,10 @@ $ps=Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
 $encoding=[Text.UTF8Encoding]::new($false)
 $traces=[Collections.Generic.List[object]]::new();$fixtures=@();$status='failed';$failure=$null
 $foreign=@();$samples=@();$bPid=$null;$readyA=0;$readyC=0;$readyD=0;$windowStart=0;$windowEnd=0;$cleanupErrors=@()
+# The LegacyRed baseline starts supervise.ps1 directly, so it has no status operation.
+$script:relayStatusEnabled=[bool]$RelayJava -and !$LegacyRed
+$script:statusEvidence=@()
+if($script:relayStatusEnabled -and !$RelayLibrary){throw 'Relay status requires -RelayLibrary.'}
 function Port { $s=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0);try{$s.Start();[int]$s.LocalEndpoint.Port}finally{$s.Stop()} }
 function Await([scriptblock]$Test,[string]$Label,[int]$Seconds=35) {
     $end=[DateTime]::UtcNow.AddSeconds($Seconds)
@@ -18,6 +27,8 @@ function Await([scriptblock]$Test,[string]$Label,[int]$Seconds=35) {
 }
 function MatchRelaySupervisor($row,$f) {
     if($row.ProcessId -eq $PID){return $false}
+    # The check spawns a short-lived Java process for --operation Status; it is not a supervisor.
+    if($row.CommandLine -like '*--operation Status*'){return $false}
     if($row.Name -in @('powershell.exe','pwsh.exe')){
         return $row.CommandLine -like ('*'+$f.supervisor+'*') -and $row.CommandLine -like ('*'+$f.install+'*')
     }
@@ -33,9 +44,58 @@ function Processes($f) {
     })
 }
 function Listener($f) { @(Get-NetTCPConnection -State Listen -LocalPort $f.port -ErrorAction SilentlyContinue | Where-Object LocalAddress -eq '127.0.0.1') }
-function SupervisorPid($f) { $p=@(Processes $f);if($p.Count -ne 1){return $null};[int]$p[0].ProcessId }
-function ListenerPid($f) { $l=@(Listener $f);if($l.Count -ne 1){return $null};[int]$l[0].OwningProcess }
+# The PowerShell supervisor path has no status operation. This is the old process-table
+# inference, kept in one place so it can still be checked until that path is deleted.
+function ProcessTableIdentities($f) {
+    $supervisors=@(Processes $f)
+    if($supervisors.Count -ne 1){return @{supervisor=$null;listener=$null;tunnel=$null}}
+    $supervisorPid=[int]$supervisors[0].ProcessId
+    $listeners=@(Listener $f)
+    $listenerPid=if($listeners.Count -eq 1){[int]$listeners[0].OwningProcess}else{$null}
+    $children=@(Get-CimInstance Win32_Process -Filter "Name='ssh.exe' AND ParentProcessId=$supervisorPid")
+    $tunnelPid=if($children.Count -eq 1){[int]$children[0].ProcessId}else{$null}
+    return @{supervisor=$supervisorPid;listener=$listenerPid;tunnel=$tunnelPid}
+}
+function RelayStatusRow($f) {
+    if(!$script:relayStatusEnabled){throw 'Relay status is unavailable for the PowerShell supervisor.'}
+    $classpath=$RelayLibrary.TrimEnd('\')+'\*'
+    $output=@(& $RelayJava '-Dfile.encoding=UTF-8' '-Dsun.stdout.encoding=UTF-8' '-cp' $classpath 'com.mindtravel.reduction.platform.relaysupervisor.RelayMainKt' '--install-dir' $f.install '--operation' 'Status')
+    if($LASTEXITCODE -ne 0){throw ("Relay status failed with exit code $LASTEXITCODE for '$($f.install)'.")}
+    $lines=@($output | Where-Object {"$_" -ne ''})
+    if(!$lines.Count){throw ("Relay status printed nothing for '$($f.install)'.")}
+    try {$parsed=$lines[-1] | ConvertFrom-Json} catch {throw ("Relay status printed invalid JSON for '$($f.install)': " + $lines[-1])}
+    foreach($field in 'schema','desired','paused','supervisor','listener','tunnel','sourceAddress'){
+        if($null -eq $parsed.PSObject.Properties[$field]){throw ("Relay status omitted $field for '$($f.install)'.")}
+    }
+    if([int]$parsed.schema -ne 1){throw ("Relay status schema is not 1 for '$($f.install)'.")}
+    foreach($role in 'listener','tunnel'){
+        $child=$parsed.$role
+        if($child.state -notin @('absent','running','ready','exited')){throw ("Relay status $role state is invalid for '$($f.install)'.")}
+        if($null -eq $child.PSObject.Properties['starts'] -or [int]$child.starts -lt 0){throw ("Relay status $role starts is invalid for '$($f.install)'.")}
+    }
+    return $parsed
+}
+function RecordStatus([string]$Event,$f) {
+    if(!$script:relayStatusEnabled){return}
+    try {$script:statusEvidence+=@{event=$Event;atMs=[int]$script:watch.Elapsed.TotalMilliseconds;status=(RelayStatusRow $f)}}
+    catch {$script:statusEvidence+=@{event=$Event;atMs=[int]$script:watch.Elapsed.TotalMilliseconds;error=$_.Exception.Message}}
+}
+function SupervisorPid($f) {
+    if($script:relayStatusEnabled){$s=RelayStatusRow $f;if($null -eq $s.supervisor){return $null};return [int]$s.supervisor.pid}
+    return (ProcessTableIdentities $f).supervisor
+}
+function ListenerPid($f) {
+    if($script:relayStatusEnabled){$s=RelayStatusRow $f;if($s.listener.state -ceq 'absent' -or $null -eq $s.listener.pid){return $null};return [int]$s.listener.pid}
+    return (ProcessTableIdentities $f).listener
+}
+function ReadyFromStatus($f,$status) {
+    if($null -eq $status.supervisor -or $status.listener.state -cne 'ready'){return $false}
+    # Keep the socket and health observations independent of the supervisor's self-report.
+    if(@(Listener $f).Count -ne 1){return $false}
+    try {return (Invoke-RestMethod -Uri ('http://127.0.0.1:'+$f.port+'/personal/health') -Headers @{'X-Reduction'='1';Authorization=('Bearer '+$f.token)} -TimeoutSec 2).protocol -ceq 'personal-library-v3'} catch{return $false}
+}
 function Ready($f) {
+    if($script:relayStatusEnabled){return ReadyFromStatus $f (RelayStatusRow $f)}
     if(@(Processes $f).Count -ne 1 -or @(Listener $f).Count -ne 1){return $false}
     try {return (Invoke-RestMethod -Uri ('http://127.0.0.1:'+$f.port+'/personal/health') -Headers @{'X-Reduction'='1';Authorization=('Bearer '+$f.token)} -TimeoutSec 2).protocol -ceq 'personal-library-v3'} catch{return $false}
 }
@@ -45,6 +105,7 @@ function Owner($f,[string]$Operation,[string]$Token='') {
     & $f.owner @args | Out-Null
 }
 function Record([string]$Event,[string]$State,$f) {
+    RecordStatus $Event $f
     $f.trace += @{event=$Event;state=$State;at=[DateTime]::UtcNow.ToString('o');monotonicMs=[int]$script:watch.Elapsed.TotalMilliseconds;supervisors=@(Processes $f|ForEach-Object ProcessId);listeners=@(Listener $f|ForEach-Object OwningProcess)}
     Write-Output "PASS $Event $State"
 }
@@ -134,23 +195,65 @@ try {
     Await { $script:oldPid=SupervisorPid $a; $null -ne $script:oldPid } 'RL02 supervisor identity missing'
     Await { $script:oldListener=ListenerPid $a; $null -ne $script:oldListener } 'RL02 listener identity missing'
     Stop-Process -Id $script:oldPid -Force
-    Await { $script:newPid=SupervisorPid $a; (Ready $a) -and $null -ne $script:newPid -and $script:newPid -ne $script:oldPid } 'RL02 scheduled owner did not recover supervisor' 95
+    if($script:relayStatusEnabled){
+        Await {
+            $script:recoveredStatus=RelayStatusRow $a
+            $script:newPid=if($null -ne $script:recoveredStatus.supervisor){[int]$script:recoveredStatus.supervisor.pid}else{$null}
+            $null -ne $script:newPid -and $script:newPid -ne $script:oldPid -and (ReadyFromStatus $a $script:recoveredStatus)
+        } 'RL02 scheduled owner did not recover supervisor' 95
+    } else {
+        Await { $script:newPid=SupervisorPid $a; (Ready $a) -and $null -ne $script:newPid -and $script:newPid -ne $script:oldPid } 'RL02 scheduled owner did not recover supervisor' 95
+    }
     Await { -not (Get-Process -Id $script:oldListener -ErrorAction SilentlyContinue) } 'RL02 old child survived supervisor death' 10
     Record RL02 Running $a
-    Await { $script:oldListener=ListenerPid $a; $null -ne $script:oldListener } 'RL03 listener identity missing'
-    Stop-Process -Id $script:oldListener -Force
-    Await { $script:newListener=ListenerPid $a; (Ready $a) -and $null -ne $script:newListener -and $script:newListener -ne $script:oldListener } 'RL03 listener did not recover'
+    if($script:relayStatusEnabled){
+        $listenerBefore=RelayStatusRow $a
+        if($listenerBefore.listener.state -cne 'ready' -or $null -eq $listenerBefore.listener.pid){throw 'RL03 listener identity missing'}
+        $oldListener=[int]$listenerBefore.listener.pid
+        $listenerStarts=[int]$listenerBefore.listener.starts
+        Stop-Process -Id $oldListener -Force -ErrorAction SilentlyContinue
+        Await { -not (Get-Process -Id $oldListener -ErrorAction SilentlyContinue) } 'RL03 the old listener survived termination' 10
+        Await {
+            $script:listenerStatus=RelayStatusRow $a
+            $script:listenerStatus.listener.state -ceq 'ready' -and
+                [int]$script:listenerStatus.listener.starts -gt $listenerStarts -and
+                [int]$script:listenerStatus.listener.pid -ne $oldListener
+        } 'RL03 listener did not recover'
+    } else {
+        Await { $script:oldListener=ListenerPid $a; $null -ne $script:oldListener } 'RL03 listener identity missing'
+        Stop-Process -Id $script:oldListener -Force
+        Await { $script:newListener=ListenerPid $a; (Ready $a) -and $null -ne $script:newListener -and $script:newListener -ne $script:oldListener } 'RL03 listener did not recover'
+    }
     Record RL03 Running $a
-    function Tunnel($f){$supervisors=@(Processes $f);if($supervisors.Count -ne 1){return @()};@(Get-CimInstance Win32_Process -Filter "Name='ssh.exe' AND ParentProcessId=$($supervisors[0].ProcessId)")}
-    function TunnelPid($f){$children=@(Tunnel $f);if($children.Count -ne 1){return $null};[int]$children[0].ProcessId}
-    Await {$script:oldSsh=TunnelPid $a;$null -ne $script:oldSsh} 'RL03 real SSH child did not start'
-    # The ssh child can exit by itself between the observation above and this kill (seen in a
-    # release run: NoProcessFoundForGivenId). That is the event this step provokes anyway: the
-    # child is gone and the supervisor must start a different one. Termination is not instant,
-    # so the exit is awaited; a child that outlives that wait is still a failure.
-    Stop-Process -Id $script:oldSsh -Force -ErrorAction SilentlyContinue
-    Await { -not (Get-Process -Id $script:oldSsh -ErrorAction SilentlyContinue) } 'RL03 the old SSH child survived termination' 10
-    Await {$script:newSsh=TunnelPid $a;(Ready $a) -and $null -ne $script:newSsh -and $script:newSsh -ne $script:oldSsh} 'RL03 real SSH child did not recover'
+    if($script:relayStatusEnabled){
+        # The tunnel only starts once the supervisor has a source address; name that cause.
+        Await { [bool](RelayStatusRow $a).sourceAddress } 'RL03 supervisor found no source address for the configured interface'
+        Await {
+            $script:tunnelStatus=RelayStatusRow $a
+            [int]$script:tunnelStatus.tunnel.starts -ge 1 -and $null -ne $script:tunnelStatus.tunnel.pid
+        } 'RL03 real SSH child did not start'
+        $tunnelStatus=RelayStatusRow $a
+        $oldSsh=[int]$tunnelStatus.tunnel.pid
+        $tunnelStarts=[int]$tunnelStatus.tunnel.starts
+        # The child is real; the pid the status reports is a live process, and the next tick's
+        # launch count proves a replacement even when the failure is a short-lived exit.
+        Stop-Process -Id $oldSsh -Force -ErrorAction SilentlyContinue
+        Await { -not (Get-Process -Id $oldSsh -ErrorAction SilentlyContinue) } 'RL03 the old SSH child survived termination' 10
+        Await {
+            $script:tunnelStatus=RelayStatusRow $a
+            [int]$script:tunnelStatus.tunnel.starts -gt $tunnelStarts -and
+                [int]$script:tunnelStatus.tunnel.pid -ne $oldSsh
+        } 'RL03 real SSH child did not recover'
+    } else {
+        # The ssh child can exit by itself between the observation above and this kill (seen in a
+        # release run: NoProcessFoundForGivenId). That is the event this step provokes anyway: the
+        # child is gone and the supervisor must start a different one. Termination is not instant,
+        # so the exit is awaited; a child that outlives that wait is still a failure.
+        Await { $script:oldSsh=(ProcessTableIdentities $a).tunnel; $null -ne $script:oldSsh } 'RL03 real SSH child did not start'
+        Stop-Process -Id $script:oldSsh -Force -ErrorAction SilentlyContinue
+        Await { -not (Get-Process -Id $script:oldSsh -ErrorAction SilentlyContinue) } 'RL03 the old SSH child survived termination' 10
+        Await { $script:newSsh=(ProcessTableIdentities $a).tunnel; (Ready $a) -and $null -ne $script:newSsh -and $script:newSsh -ne $script:oldSsh } 'RL03 real SSH child did not recover'
+    }
     Record RL03 Running $a
     $same=SupervisorPid $a
     if($null -eq $same){throw 'RL04 supervisor missing'}
@@ -313,7 +416,8 @@ try {
         taskName=$controlEvidence.taskName;identity=$controlEvidence.identity;taskState=$controlEvidence.taskState;desired=$controlEvidence.desired};
       observationBudget=@{intervalMs=$sampleIntervalMs;sampleCount=$samples.Count;maxGapMs=$maxGap;
         maxCollectionMs=$maxCollection;cimCallsPerTick=1;tcpCallsPerTick=1;healthCallsPerTick=1}}
-    @{schema=3;status=$status;failure=$failure;legacyRed=[bool]$LegacyRed;fixture=$root;
-      trace=@($a.trace);traces=$allTraces;owners=$owners;window=$window;foreignTokens=$foreign;cleanup=$cleanup} |
+    @{schema=4;status=$status;failure=$failure;legacyRed=[bool]$LegacyRed;fixture=$root;
+      trace=@($a.trace);traces=$allTraces;owners=$owners;window=$window;foreignTokens=$foreign;cleanup=$cleanup;
+      relayStatus=@($script:statusEvidence)} |
       ConvertTo-Json -Depth 14 | Set-Content -LiteralPath (Join-Path $EvidenceDir 'report.json') -Encoding utf8
 }

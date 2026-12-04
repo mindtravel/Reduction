@@ -66,6 +66,15 @@ interface ChildHandle {
 
     /** Snapshot taken before termination so draining can follow children that outlive them. */
     fun descendants(): List<ProcessHandle> = emptyList()
+
+    /** Exit code once the process has exited, or null when the platform does not report it. */
+    fun exitCode(): Int? = null
+
+    /** Last non-empty stderr line the child wrote, or null when its launcher keeps no log. */
+    fun lastErrorLine(): String? = null
+
+    /** Trim the child's stderr log once it is safe to touch (the process has exited). */
+    fun boundErrorLog() {}
 }
 
 /** Confirms that the listener the supervisor launched owns the loopback port. */
@@ -149,6 +158,7 @@ class RelaySupervisor(
     private val sourceAddressLookup: SourceAddressLookup = SourceAddressLookup { LoopbackHosts.ipv4 },
     private val stopSignal: StopSignal = NoStopSignal,
     private val childRecords: ChildRecordStore? = null,
+    private val statusStore: RelayStatusStore? = null,
 ) {
     private data class ChildRecord(
         val handle: ChildHandle,
@@ -156,6 +166,15 @@ class RelaySupervisor(
     )
 
     private val children = linkedMapOf<Child, ChildRecord>()
+    private val childStarts = linkedMapOf<Child, Int>()
+    private val lastExits = linkedMapOf<Child, ChildExit>()
+    private val supervisorStatus = SupervisorStatus(
+        pid = ProcessHandle.current().pid(),
+        startedAt = Instant.now(),
+    )
+
+    @Volatile
+    private var lastPublished: RelayStatus? = null
 
     @Volatile
     private var stopRequested = false
@@ -165,7 +184,7 @@ class RelaySupervisor(
     }
 
     fun run(): SupervisorOutcome {
-        val lock = SupervisorLock.tryAcquire(intentSource.installationDirectory)
+        val lock = acquireSupervisorLock(intentSource.installationDirectory)
             ?: return SupervisorOutcome.ALREADY_RUNNING
         try {
             stopSignal.clear()
@@ -177,6 +196,7 @@ class RelaySupervisor(
 
                 val intent = intentSource.read()
                 val observed = observe()
+                publishStatus(intent, observed)
                 val actions = decide(intent, observed, clock.nowMillis(), settings)
                 if (!intent.isRunning) return stopAll()
 
@@ -238,7 +258,16 @@ class RelaySupervisor(
                     ChildObservation.Running(since)
                 }
             }
-            val exitedAt = record.exitedAtMillis ?: now.also { record.exitedAtMillis = it }
+            val exitedAt = record.exitedAtMillis ?: now.also {
+                record.exitedAtMillis = it
+                lastExits[child] = ChildExit(
+                    at = Instant.ofEpochMilli(it),
+                    code = record.handle.exitCode(),
+                    error = sanitizedExitError(record.handle.lastErrorLine()),
+                )
+                // The process is gone, so its append handle cannot race this trim.
+                record.handle.boundErrorLog()
+            }
             return ChildObservation.Exited(exitedAt)
         }
         val tunnelWasExited = children[Child.Tunnel]?.exitedAtMillis != null
@@ -251,6 +280,52 @@ class RelaySupervisor(
             listener = observation(Child.Listener),
             tunnel = tunnel,
             sourceAddress = sourceAddressLookup.sourceAddress(),
+        )
+    }
+
+    /**
+     * Persist what a reader should see. Writes only when the snapshot changes, so a 250 ms
+     * reader never depends on catching a short-lived child alive: the launch count and the
+     * last exit remain after the process is gone.
+     */
+    private fun publishStatus(intent: RelayIntent, observed: Observed) {
+        val store = statusStore ?: return
+        val status = RelayStatus(
+            desired = intent.desired,
+            paused = intent.pause.isNotEmpty(),
+            supervisor = supervisorStatus,
+            listener = childStatus(Child.Listener, observed.listener),
+            tunnel = childStatus(Child.Tunnel, observed.tunnel),
+            sourceAddress = observed.sourceAddress,
+        )
+        if (status == lastPublished) return
+        try {
+            store.write(status)
+            lastPublished = status
+        } catch (_: Exception) {
+            // Status is a report; losing it must not stop supervision.
+        }
+    }
+
+    private fun childStatus(child: Child, observation: ChildObservation): ChildStatus {
+        val record = children[child]
+            ?: return ChildStatus(
+                state = ChildStatus.STATE_ABSENT,
+                starts = childStarts[child] ?: 0,
+                lastExit = lastExits[child],
+            )
+        val state = when (observation) {
+            ChildObservation.Absent -> ChildStatus.STATE_ABSENT
+            is ChildObservation.Running -> ChildStatus.STATE_RUNNING
+            is ChildObservation.Ready -> ChildStatus.STATE_READY
+            is ChildObservation.Exited -> ChildStatus.STATE_EXITED
+        }
+        return ChildStatus(
+            state = state,
+            pid = record.handle.pid,
+            startedAt = record.handle.startInstant,
+            starts = childStarts[child] ?: 0,
+            lastExit = lastExits[child],
         )
     }
 
@@ -281,6 +356,7 @@ class RelaySupervisor(
     private fun startChild(child: Child, sourceAddress: String?) {
         val handle = launcher.start(child, sourceAddress)
         children[child] = ChildRecord(handle)
+        childStarts[child] = (childStarts[child] ?: 0) + 1
         childRecords?.record(child, handle.pid, handle.startInstant)
     }
 
