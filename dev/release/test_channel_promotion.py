@@ -473,6 +473,7 @@ class ChannelPromotion(unittest.TestCase):
             code = int(command[command.index("--code") + 1])
             allocated.append(code)
             self.assertEqual(code, expected)
+            self.assertEqual(Path(command[command.index("--gate-receipt") + 1]), internal / "candidate.json")
             baseline = Path(command[command.index("--baseline") + 1])
             self.assertEqual((baseline / "manifest.json").read_bytes(), host.live)
             self.assertEqual((baseline / old["apk"]).read_bytes(), host.files[old["apk"]])

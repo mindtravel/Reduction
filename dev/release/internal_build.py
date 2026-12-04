@@ -477,6 +477,7 @@ def build_internal(repo: Path, state: Path, timing=None):
                     "Quick UI report changed during the candidate build")
             proof = output/"windows-receipt.json"
             result = {"windowsReceiptSha256":sha(proof),"candidate":candidate,"versionName":version,"versionCode":code,"sourceVersion":source,
+                      "gate":{"task":":verifyRelease","outcome":"passed"},
                       "verificationSchema":3, "frontendEvidence":frontend_evidence.relative_to(internal).as_posix(),
                       "frontendReportSha256":frontend_report_sha,
                       "uiRegressionEvidence":frontend_evidence.with_name("ui-regression").relative_to(internal).as_posix(),

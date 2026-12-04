@@ -414,7 +414,8 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
         route = sealed_route_update(net, src)
         output = temp / "output"
         command = ["python3", "-B", str(src / "dev/release/android_publish.py"), "prepare",
-                   "--channel", net.channel, "--version", version, "--code", str(code), "--output", str(output)]
+                   "--channel", net.channel, "--version", version, "--code", str(code), "--output", str(output),
+                   "--gate-receipt", str(internal / "candidate.json")]
         if old:
             base = temp / "baseline"
             base.mkdir()
