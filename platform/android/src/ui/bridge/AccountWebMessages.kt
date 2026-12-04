@@ -9,6 +9,7 @@ import android.security.keystore.KeyProperties
 import android.webkit.WebView
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.mindtravel.reduction.platform.android.web.AppAssets
 import com.mindtravel.reduction.plugin.standard.settings.account.AccountDeviceClient
 import com.mindtravel.reduction.plugin.standard.settings.account.EncryptedAccountSession
 import com.mindtravel.reduction.plugin.standard.settings.SettingsCipher
@@ -24,8 +25,8 @@ import javax.crypto.SecretKey
 
 /** Installed only on the application WebView, and only its own top-level page may send commands. */
 internal object AccountWebMessages {
-    private const val ORIGIN = "https://appassets.androidplatform.net"
-    private const val PAGE = "$ORIGIN/assets/index.html"
+    private const val ORIGIN = AppAssets.ORIGIN
+    private const val PAGE = AppAssets.INDEX_PAGE
     private const val KEY_ALIAS = "reduction-account-session-v1"
     private var account: AccountDeviceClient? = null
 

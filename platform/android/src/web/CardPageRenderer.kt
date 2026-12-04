@@ -100,7 +100,7 @@ class CardPageRenderer(private val context: Context, private val heldFile: (Stri
                         poll()
                     }
                 }
-                web.loadUrl("https://appassets.androidplatform.net/assets/card-render.html")
+                web.loadUrl(AppAssets.CARD_RENDER_PAGE)
             }.onFailure { result.completeExceptionally(it) }
         }
         return try { result.get(30, TimeUnit.SECONDS) } finally {

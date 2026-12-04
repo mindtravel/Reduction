@@ -35,6 +35,7 @@ import com.mindtravel.reduction.runtime.api.host.PermissionHost
 import com.mindtravel.reduction.runtime.api.host.ToolApprovalHost
 import com.mindtravel.reduction.runtime.api.host.UpdateHost
 import com.mindtravel.reduction.platform.android.update.UpdateInstaller
+import com.mindtravel.reduction.platform.android.web.AppAssets
 import com.mindtravel.reduction.platform.android.web.HotAssetPathHandler
 import com.mindtravel.reduction.platform.android.web.cardMediaResponse
 import com.mindtravel.reduction.platform.android.ui.di.AppGraph
@@ -270,7 +271,7 @@ class MainActivity : AppCompatActivity(), PermissionHost, UpdateHost, ToolApprov
                 request: WebResourceRequest
             ): Boolean {
                 val url = request.url
-                if (url.host == "appassets.androidplatform.net") return false
+                if (url.host == AppAssets.HOST) return false
                 if (url.scheme == "http" || url.scheme == "https") {
                     runCatching {
                         startActivity(Intent(Intent.ACTION_VIEW, url))
@@ -280,7 +281,7 @@ class MainActivity : AppCompatActivity(), PermissionHost, UpdateHost, ToolApprov
                 return true
             }
         }
-        webView.loadUrl("https://appassets.androidplatform.net/assets/index.html")
+        webView.loadUrl(AppAssets.INDEX_PAGE)
     }
 
     override fun hasMicPermission(): Boolean =

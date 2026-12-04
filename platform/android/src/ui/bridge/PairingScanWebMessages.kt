@@ -9,12 +9,13 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import com.mindtravel.reduction.platform.android.web.AppAssets
 import org.json.JSONObject
 
 /** The scanner is available only on Reduction's own top-level page. It never returns a scanned URI. */
 internal object PairingScanWebMessages {
-    private const val ORIGIN = "https://appassets.androidplatform.net"
-    private const val PAGE = "$ORIGIN/assets/index.html"
+    private const val ORIGIN = AppAssets.ORIGIN
+    private const val PAGE = AppAssets.INDEX_PAGE
     private val requestId = Regex("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}")
     private data class Request(val id: String, val reply: JavaScriptReplyProxy)
 
