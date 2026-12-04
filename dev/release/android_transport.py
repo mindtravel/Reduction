@@ -185,6 +185,8 @@ class Transport:
             self.ssh=str(sysdir/"OpenSSH/ssh.exe");self.sftp=str(sysdir/"OpenSSH/sftp.exe")
             self.options+=["-o","BindAddress="+address]
             self.curl[0]=str(sysdir/"curl.exe")
+            # Schannel fails closed when the CRL server is unreachable; certificates are still verified.
+            self.curl.insert(1,"--ssl-revoke-best-effort")
             self.public_curl = self.curl.copy()
             origin=os.environ.get("REDUCTION_UPDATE_HTTPS_ORIGIN_IP")
             if origin:
