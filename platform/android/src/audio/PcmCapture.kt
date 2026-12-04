@@ -45,7 +45,7 @@ internal class PcmCapture(
     private var record: AudioRecord? = null
 
     @Volatile
-    private var staff: Thread? = null
+    private var worker: Thread? = null
 
     @Volatile
     private var running = false
@@ -86,7 +86,7 @@ internal class PcmCapture(
     override fun resourceReleased(): Boolean = !running && !shared && resourceWorkers.get() == 0 && record == null && !releaseFailed
 
     override fun start(route: Route, onFrame: (ShortArray) -> Unit, onFailure: (String) -> Unit): Boolean {
-        if (running || staff?.isAlive == true) return false
+        if (running || worker?.isAlive == true) return false
         if (access(route) != MicrophoneAccess.AVAILABLE) return false
         // A current RECORD_AUDIO grant is a live host fact, not a value captured at process start.
         sessions?.permissionAllowed = true
@@ -125,7 +125,7 @@ internal class PcmCapture(
         leaseRequestId = requestId
         running = true
         resourceWorkers.incrementAndGet()
-        staff = Thread { loop(current, requestId, source, preferredInput, onFrame, onFailure) }
+        worker = Thread { loop(current, requestId, source, preferredInput, onFrame, onFailure) }
             .also { thread -> try { thread.start() } catch (failure: Throwable) { resourceWorkers.decrementAndGet(); throw failure } }
         return true
     }
@@ -143,19 +143,19 @@ internal class PcmCapture(
 
     override fun stop() {
         requestStop()
-        if (Thread.currentThread() === staff) return
+        if (Thread.currentThread() === worker) return
         record?.let { runCatching { it.stop() } }
-        staff?.let { runCatching { it.join(1_500) } }
-        staff = null
+        worker?.let { runCatching { it.join(1_500) } }
+        worker = null
     }
 
     override fun cancel() {
         requestStop()
         generation++
         record?.let { runCatching { it.stop() } }
-        if (Thread.currentThread() !== staff) {
-            staff?.let { runCatching { it.join(1_500) } }
-            staff = null
+        if (Thread.currentThread() !== worker) {
+            worker?.let { runCatching { it.join(1_500) } }
+            worker = null
         }
     }
 
@@ -268,7 +268,7 @@ internal class PcmCapture(
             // Only after AudioRecord is gone may the coordinator treat the old handle as released.
             sessions?.inputReleased(current.toLong())
             notifyReleased()
-            if (Thread.currentThread() === staff) staff = null
+            if (Thread.currentThread() === worker) worker = null
         }
 
         if (errorMessage != null && current == generation) {
