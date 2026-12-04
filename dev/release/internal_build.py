@@ -364,8 +364,6 @@ def build_internal(repo: Path, state: Path, timing=None):
             forget_checkpoint()
             return existing
         failure = receipt(failure_path) or {}
-        if failure.get("candidate") == candidate and time.time() < failure.get("retryAt", 0):
-            return {"status":"retry-later", "candidate":candidate, "retryAt":failure["retryAt"]}
         work.mkdir(mode=0o700)
         frontend_evidence = None
         run_receipt = None
@@ -508,8 +506,7 @@ def build_internal(repo: Path, state: Path, timing=None):
             return result
         except Exception as error:
             attempts = failure.get("attempts", 0) + 1 if failure.get("candidate") == candidate else 1
-            delay = min(4*3600, 900 * 2**min(attempts-1, 4))
-            failure_record = {"candidate":candidate,"attempts":attempts,"retryAt":int(time.time())+delay,
+            failure_record = {"candidate":candidate,"attempts":attempts,
                               "error":f"Subprocess exited {error.returncode}" if isinstance(error, subprocess.CalledProcessError) else str(error)[:500]}
             if frontend_evidence is not None:
                 attempt = frontend_evidence.parent

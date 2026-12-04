@@ -593,9 +593,9 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
                 builder.build_internal(self.repo, self.state)
             self.assertEqual(raw,current.read_bytes())
             self.assertFalse((self.state/"internal/.work").exists())
-            again = builder.build_internal(self.repo, self.state)
-            self.assertEqual("retry-later", again["status"])
-            self.assertEqual(2, gradle.call_count)
+            with self.assertRaisesRegex(RuntimeError, "Windows check"):
+                builder.build_internal(self.repo, self.state)
+            self.assertEqual(3, gradle.call_count)
             self.write("device/android/src/main/N.kt", "revised")
             windows.side_effect = self.fake_windows
             second = builder.build_internal(self.repo, self.state)
@@ -613,7 +613,7 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
             second_report.write_bytes(second_bytes)
             self.assertEqual(second,builder.build_internal(self.repo,self.state))
             self.assertEqual(second,json.loads(current.read_bytes()))
-            self.assertEqual(3,gradle.call_count)
+            self.assertEqual(4,gradle.call_count)
             windows_calls = windows.call_count
             def failed_frontend(*args):
                 frontend_gate(*args)
@@ -626,9 +626,8 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
             failure_path = self.state / "internal/last-failure.json"
             failed = json.loads(failure_path.read_text())
             self.assertFalse((self.state / "internal" / failed["candidate"]).exists())
-            with patch.object(builder.time, "time", return_value=failed["retryAt"] + 1):
-                with self.assertRaises(subprocess.CalledProcessError):
-                    builder.build_internal(self.repo, self.state)
+            with self.assertRaises(subprocess.CalledProcessError):
+                builder.build_internal(self.repo, self.state)
             retried = json.loads(failure_path.read_text())
             self.assertNotEqual(failed["frontendEvidence"], retried["frontendEvidence"])
             for attempt in [failed, retried]:

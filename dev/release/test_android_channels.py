@@ -1,4 +1,6 @@
 """Android channel build and transport contracts use private temporary projects and a local web root."""
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -10,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import android_publish as publisher
+import channels
 from android_transport import (ANDROID_UPDATE_KEYS, Transport, assets, channel_manifest_url,
                                parse_android_update_manifest, windows_release_name)
 
@@ -216,6 +219,8 @@ class AndroidChannelsTest(unittest.TestCase):
         ssh.write_text('#!/bin/sh\nshift\nexec /bin/sh -c "$1"\n')
         sftp = self.base/"fixture-sftp"
         sftp.write_text(f"#!{sys.executable}\n" + '''
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -502,3 +507,53 @@ else:
         stable = Transport("stable")
         with self.assertRaisesRegex(ValueError,"Invalid release transaction"):
             stable.upload(stage, None, raw, m, seal=self.seal)
+
+
+class ChannelStatusTest(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.state = self.root / "state"
+        self.state.mkdir(mode=0o700)
+        patcher = patch.object(channels, "STATE", self.state)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def status(self):
+        output = io.StringIO()
+        with patch.object(sys, "argv", ["channels.py", "status"]), \
+                patch.object(channels.os, "umask"), contextlib.redirect_stdout(output):
+            channels.main()
+        return json.loads(output.getvalue())
+
+    def test_status_reports_last_failure_and_the_single_next_command(self):
+        candidate = "a" * 64
+        evidence = self.state / "beta/failures/1.2.3/20260101T000000"
+        failure = {"version": "1.2.3", "candidate": candidate, "at": "2026-01-01T00:00:00+00:00",
+                   "error": "Subprocess exited 7", "stage": "android",
+                   "failingTests": [{"module": "shared/application", "classname": "Fixture",
+                                     "name": "fails", "message": "boom"}]}
+        publisher.save(evidence / "failure.json", failure)
+        status = self.status()
+        self.assertEqual(status["beta"]["lastFailure"],
+                         {key: failure[key] for key in ("version", "candidate", "at", "error", "failingTests")}
+                         | {"evidence": str(evidence)})
+        self.assertEqual(status["beta"]["next"],
+                         f"release.sh prepare beta 1.2.3 --candidate {candidate}")
+        self.assertEqual(status["next"], status["beta"]["next"])
+
+        shutil.rmtree(self.state / "beta")
+        publisher.save(self.state / "beta/1.2.4/seal.json",
+                       {"channel": "beta", "version": "1.2.4", "candidate": candidate, "code": 21})
+        status = self.status()
+        self.assertIsNone(status["beta"]["lastFailure"])
+        self.assertEqual(status["beta"]["next"],
+                         f"release.sh promote beta 1.2.4 --candidate {candidate}")
+        self.assertEqual(status["next"], status["beta"]["next"])
+
+        publisher.save(self.state / "beta/latest.json",
+                       {"channel": "beta", "version": "1.2.4", "candidate": candidate, "code": 21})
+        status = self.status()
+        self.assertEqual(status["beta"]["next"], "release.sh install beta 1.2.4")
+        self.assertEqual(status["next"], status["beta"]["next"])

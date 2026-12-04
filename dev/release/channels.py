@@ -1,7 +1,7 @@
 """Release verified Android and Windows packages from the same private development snapshot."""
 import argparse
-from contextlib import nullcontext
-from datetime import datetime, timezone
+from contextlib import contextmanager, nullcontext
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -16,7 +16,8 @@ import subprocess
 import sys
 import tempfile
 import uuid
-from release_state import sync_directory
+from xml.etree import ElementTree
+from release_state import atomic_json, sync_directory
 import trial_soak
 
 from android_publish import DEEPSEEK_CONCURRENCY_RECEIPT, locked, read, save
@@ -51,6 +52,190 @@ def parse_minimum_version_code(raw):
 
 def timestamp():
     return datetime.now(timezone.utc).isoformat()
+
+
+def _private_directory(path):
+    path = Path(path)
+    missing = []
+    current = path
+    while not current.exists():
+        missing.append(current)
+        current = current.parent
+    for directory in reversed(missing):
+        directory.mkdir(mode=0o700)
+        os.chmod(directory, 0o700)
+    os.chmod(path, 0o700)
+    return path
+
+
+def _copy_private_file(source, destination):
+    if source.is_symlink() or not source.is_file():
+        return
+    _private_directory(destination.parent)
+    shutil.copyfile(source, destination)
+    os.chmod(destination, 0o600)
+
+
+def _copy_private_tree(source, destination):
+    if source.is_symlink() or not source.is_dir():
+        return
+    _private_directory(destination)
+    for child in source.iterdir():
+        if child.is_symlink():
+            continue
+        if child.is_dir():
+            _copy_private_tree(child, destination / child.name)
+        elif child.is_file():
+            _copy_private_file(child, destination / child.name)
+
+
+def _test_results(staged):
+    if not staged.is_dir():
+        return []
+    results = []
+    for path in staged.rglob("*.xml"):
+        if path.is_symlink() or not path.is_file():
+            continue
+        parts = path.relative_to(staged).parts
+        for index in range(len(parts) - 1):
+            if parts[index:index + 2] == ("build", "test-results"):
+                results.append((path, parts[:index]))
+                break
+    return results
+
+
+def _failing_tests(staged):
+    failures = []
+    for path, module in _test_results(staged):
+        try:
+            root = ElementTree.parse(path).getroot()
+        except (ElementTree.ParseError, OSError):
+            continue
+        for case in root.iter("testcase"):
+            for kind in ("failure", "error"):
+                for problem in case.findall(kind):
+                    message = problem.get("message") or problem.text or ""
+                    failures.append({"module": "/".join(module),
+                                     "classname": case.get("classname", ""),
+                                     "name": case.get("name", ""),
+                                     "message": message[:500]})
+    return failures
+
+
+def _preserve_prepare_failure(temp, folder, version, candidate, stage, error):
+    temp = Path(temp)
+    stamp = datetime.now(timezone.utc)
+    destination = folder.parent / "failures" / version / stamp.strftime("%Y%m%dT%H%M%S")
+    while destination.exists():
+        stamp += timedelta(seconds=1)
+        destination = folder.parent / "failures" / version / stamp.strftime("%Y%m%dT%H%M%S")
+    _private_directory(destination)
+    staged = temp / "source"
+    atomic_json(destination / "failure.json", {
+        "error": f"Subprocess exited {error.returncode}" if isinstance(error, subprocess.CalledProcessError) else str(error)[:500],
+        "stage": stage,
+        "version": version,
+        "candidate": candidate,
+        "at": timestamp(),
+        "failingTests": _failing_tests(staged),
+    })
+    output = temp / "output"
+    if output.is_dir() and not output.is_symlink():
+        _copy_private_tree(output, destination / "output")
+    for path, module in _test_results(staged):
+        target = destination / "test-results"
+        for part in module:
+            target = target / part
+        _copy_private_file(path, target / path.name)
+    for path in temp.rglob("*.log"):
+        if path.is_symlink() or not path.is_file():
+            continue
+        _copy_private_file(path, destination / "logs" / path.relative_to(temp))
+    return destination
+
+
+@contextmanager
+def _preserve_on_error(handler):
+    try:
+        yield
+    except BaseException as error:
+        handler(error)
+        raise
+
+
+def _last_failure(channel):
+    paths = [path for path in (STATE / channel / "failures").glob("*/*/failure.json")
+             if path.is_file() and not path.is_symlink()]
+    if not paths:
+        return None
+    path = max(paths, key=lambda item: (item.parent.name, item.stat().st_mtime_ns))
+    record = read(path) or {}
+    return {"version": record.get("version", path.parents[1].name),
+            "candidate": record.get("candidate"),
+            "at": record.get("at"),
+            "error": record.get("error"),
+            "failingTests": record.get("failingTests", []),
+            "evidence": str(path.parent)}
+
+
+def _seal_records(channel):
+    records = []
+    for path in (STATE / channel).glob("*/seal.json"):
+        version = path.parent.name
+        if not VERSION.fullmatch(version) or not path.is_file() or path.is_symlink():
+            continue
+        seal = read(path)
+        if isinstance(seal, dict):
+            records.append((path.stat().st_mtime_ns, version, seal))
+    return sorted(records, key=lambda item: item[0])
+
+
+def _next_command(channel, failure=None):
+    latest_path = STATE / channel / "latest.json"
+    latest = read(latest_path)
+    latest_time = latest_path.stat().st_mtime_ns if latest_path.is_file() else 0
+    failure_path = None
+    failure_time = 0
+    if failure:
+        paths = list((STATE / channel / "failures").glob(f"{failure['version']}/*/failure.json"))
+        if paths:
+            failure_path = max(paths, key=lambda item: item.stat().st_mtime_ns)
+            failure_time = failure_path.stat().st_mtime_ns
+    seals = _seal_records(channel)
+    newest = seals[-1] if seals else None
+    if failure_time and failure_time >= max(latest_time, newest[0] if newest else 0):
+        for _, version, seal in reversed(seals):
+            if version == failure["version"] and seal.get("candidate") == failure.get("candidate"):
+                return f"release.sh promote {channel} {version} --candidate {failure['candidate']}"
+        if failure.get("candidate") and failure.get("version"):
+            return f"release.sh prepare {channel} {failure['version']} --candidate {failure['candidate']}"
+    if latest and latest.get("version"):
+        if newest and latest.get("version") == newest[1] and latest.get("candidate") == newest[2].get("candidate"):
+            return f"release.sh install {channel} {latest['version']}"
+        if not newest or latest_time >= newest[0]:
+            return f"release.sh install {channel} {latest['version']}"
+    if newest:
+        _, version, seal = newest
+        if seal.get("candidate"):
+            return f"release.sh promote {channel} {version} --candidate {seal['candidate']}"
+        return f"release.sh promote {channel} {version}"
+    source = failure
+    if not source:
+        try:
+            from prepare_run import latest as prepare_latest
+            source = prepare_latest(STATE, channel)
+        except (OSError, ValueError, KeyError):
+            source = None
+    candidate = (source or {}).get("candidate")
+    version = (source or {}).get("version") or (source or {}).get("versionName")
+    if not (candidate and version):
+        internal = read(STATE / "internal/latest.json")
+        if internal:
+            candidate = candidate or internal.get("candidate")
+            version = version or internal.get("versionName")
+    if candidate and version:
+        return f"release.sh prepare {channel} {version} --candidate {candidate}"
+    return None
 
 
 def fingerprint(data):
@@ -153,7 +338,11 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
     require(VERSION.fullmatch(version), "Expected version X.Y.Z")
     require(not android_only or net.channel == "stable", "Android-only publication requires the stable phone channel")
     folder = STATE / net.channel / version
-    progress("candidate")
+    stage = ["candidate"]
+    def mark(phase, staging=None):
+        stage[0] = phase
+        progress(phase, staging)
+    mark("candidate")
     existing = read(folder / "seal.json")
     if existing:
         require(migration_request is None or existing.get("migration", {}).get("requestSha256") == sha(migration_request),
@@ -171,7 +360,7 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
             require(existing["code"] >= minimum_version_code,
                     "Existing sealed version code is below requested minimum; use a new version")
         if "publication" in existing:
-            progress("verify-seal")
+            mark("verify-seal")
             raw = (folder / "manifest.json").read_bytes()
             require(fingerprint(raw) == existing["manifest"], "Sealed manifest changed")
             validated_publication(net, folder, raw, parse_manifest(raw), existing)
@@ -181,6 +370,9 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
                 require(proof.is_file() and not proof.is_symlink()
                         and sha(proof) == existing["superAgentDeepSeekConcurrencySha256"],
                         "Sealed SuperAgent DeepSeek concurrency receipt is missing or changed")
+        failures = folder.parent / "failures" / version
+        if failures.is_dir() and not failures.is_symlink():
+            shutil.rmtree(failures)
         return folder
     latest = read(STATE / "internal/latest.json")
     if candidate_id is None:
@@ -190,7 +382,7 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
     internal = STATE / "internal" / candidate_id
     candidate = read(internal / "candidate.json")
     require(candidate and candidate.get("candidate") == candidate_id, "Unknown internal candidate")
-    progress("baseline")
+    mark("baseline")
     raw, old = baseline(net)
     if android_only:
         require(old is not None and net.windows_release(raw, old) is None,
@@ -204,11 +396,13 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
     code = next_version_code(net, minimum)
     base_hash = fingerprint(raw) if raw is not None else None
     folder.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=folder.parent, prefix=".prepare-") as name:
+    with tempfile.TemporaryDirectory(dir=folder.parent, prefix=".prepare-") as name, \
+            _preserve_on_error(lambda error: _preserve_prepare_failure(
+                name, folder, version, candidate_id, stage[0], error)):
         temp = Path(name)
         src = temp / "source"
         src.mkdir()
-        progress("unpack", temp)
+        mark("unpack", temp)
         unpack_source(internal / "source.tar", src, candidate["sourceTarSha256"])
         required = ["dev/release/android_publish.py"] + ([] if android_only else ["dev/release/run-windows-candidate.ps1"])
         require(all((src / name).is_file() and not (src / name).is_symlink() for name in required),
@@ -225,7 +419,7 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
             save(base / "manifest.json", raw)
             prepare_baseline_apk(net, old, base_hash, base / old["apk"])
             command.extend(["--baseline", str(base)])
-        progress("android")
+        mark("android")
         subprocess.run(command, cwd=src, check=True)
         receipt = read(output / "android-receipt.json")
         require(receipt["baselineManifestSha256"] == base_hash and receipt["sourceVersion"] == candidate["sourceVersion"]
@@ -259,7 +453,7 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
         if android_only:
             seal["platforms"] = ["android"]
         else:
-            progress("windows")
+            mark("windows")
             from windows_candidate import build_windows
             distribution = source_layout(src).distribution(src)
             package = build_windows(src, distribution, output, version, net.channel,
@@ -279,7 +473,7 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
             require(route is not None, "Migration requires this seal's frozen route program and configuration baseline")
             from public_migration import prepare_plan
             seal["migration"] = prepare_plan(migration_request, seal)
-        progress("seal")
+        mark("seal")
         save(output / "seal.json", seal)
         # All receipts and artifacts reach stable storage before the final name is exposed.
         for base, directories, names in os.walk(output, topdown=False):
@@ -298,6 +492,9 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
             output.rename(folder)
         sync_directory(temp)
         sync_directory(folder.parent)
+    failures = folder.parent / "failures" / version
+    if failures.is_dir() and not failures.is_symlink():
+        shutil.rmtree(failures)
     return folder
 
 
@@ -459,6 +656,25 @@ def main():
             previous = read(LAST)
             if previous and previous.get("verified") is True:
                 records["stable"] = {"legacyAndroid": previous}
+        primary = None
+        for channel in ("beta", "stable", "trial"):
+            channel_failure = _last_failure(channel)
+            command = _next_command(channel, channel_failure)
+            items = []
+            for pattern in ("latest.json", "failures/*/*/failure.json", "*/seal.json"):
+                items.extend(path for path in (STATE / channel).glob(pattern)
+                             if path.is_file() and not path.is_symlink())
+            activity = max((path.stat().st_mtime_ns for path in items), default=0)
+            record = records.get(channel)
+            if isinstance(record, dict):
+                record["lastFailure"] = channel_failure
+                record["next"] = command
+            elif channel_failure is not None or command is not None:
+                records[channel] = {"lastFailure": channel_failure, "next": command}
+            if command and (primary is None or activity > primary[0]):
+                primary = (activity, channel_failure, command)
+        records["lastFailure"] = primary[1] if primary else None
+        records["next"] = primary[2] if primary else None
         print(json.dumps(records, indent=2, ensure_ascii=False))
         return
     if args.command == "internal":

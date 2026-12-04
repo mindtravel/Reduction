@@ -33,6 +33,7 @@ class ReleaseEntryTest(unittest.TestCase):
         (self.root / "dev/build/env.sh").write_text("# Fixture: no machine configuration.\n")
         # Doctor delegates to the shared checker; this contract test replaces external tools.
         (self.root / "dev/build/check-toolchain.sh").write_text("#!/bin/sh\nexit 0\n")
+        (self.root / "dev/release/preflight.py").write_text("import sys\nsys.exit(0)\n")
         (self.root / "dev/local/keystore.properties").write_text("fixture only\n")
         self.state = self.work / "home/.local/state/reduction/channels"
         self.state.mkdir(parents=True,mode=0o700)
@@ -92,6 +93,7 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         (self.bin / "python3").symlink_to(sys.executable)
         self.env = {**os.environ, "HOME": str(self.work / "home"),
                     "PATH": str(self.bin) + ":/usr/bin:/bin", "FIXTURE_CALLS": str(self.calls),
+                    "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
                     "FIXTURE_PUBLIC": str(self.public), "FIXTURE_SEAL": str(self.seal_input),
                     "REDUCTION_UPDATE_ROUTE_HELPER": "/fixture/publish-routes.py",
                     "REDUCTION_UPDATE_ROUTE_CONFIG_SHA256": "c" * 64,
