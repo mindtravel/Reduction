@@ -48,7 +48,8 @@ class WindowsWorkspaceCommandTest {
     }
 
     @Test fun nativeVerifyUsesGitAndRejectsLocalCredentials() {
-        assumeTrue(File.separatorChar == '\\')
+        assumeTrue("needs a Windows host: native drive-letter workspace paths and the Windows Git verification runner",
+            File.separatorChar == '\\')
         val root = temporary.newFolder("工作区").canonicalFile
         val ticket = File(root, "ticket").apply { mkdir() }
         val receipts = mutableListOf<WorkspaceCommandResult>()

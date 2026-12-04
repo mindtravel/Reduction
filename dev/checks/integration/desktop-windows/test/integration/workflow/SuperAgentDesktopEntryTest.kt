@@ -89,7 +89,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.*
-import org.junit.Assume.assumeTrue
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.net.URI
@@ -124,7 +123,6 @@ class SuperAgentDesktopEntryTest {
     @After fun restorePolicy() { policyField.set(null, originalPolicy) }
 
     @Test fun releaseTrialResearchesOrcaInsideTheKnowledgeWorkspace() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         Fixture(temporary.newFolder(), orcaTrial = true).use { h ->
             val source = File(h.workspace, "orca-project.md")
             val facts = "Orca release fixture: a workflow connects tasks, inputs and outputs.\n"
@@ -164,7 +162,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun harnessVerifiesExistingGitAndInitializesOnlyAuthorizedDirectories() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         val workspace = temporary.newFolder("project").canonicalFile
         val ticket = temporary.newFolder("ticket").canonicalFile
         File(workspace, "original.txt").writeText("untouched")
@@ -244,7 +241,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun newLibraryRoutesUnspecifiedCardWorkToPersonalAndKeepsExplicitTargets() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         Fixture(temporary.newFolder(), personalCardTask = true).use { h ->
             h.configureWorkers()
             assertTrue(h.settings.agentDirectories.isEmpty())
@@ -290,7 +286,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun attentionReplyIsSavedInTheOriginalConversationAndDeliveredToTheSameTicketOnce() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         Fixture(temporary.newFolder(), attentionTask = true).use { h ->
             h.configureWorkers()
             assertTrue(h.conversation.submit("请核对输入。"))
@@ -501,7 +496,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun assistantOriginalWaitsForConfigurationThenCreatesARealFileAndReturnsToTheOriginalConversation() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         Fixture(temporary.newFolder()).use { h ->
             val text = "@demo 请将 input.txt 原样复制到 result.txt，并给我结果。"
             assertTrue(h.conversation.submit(text))
@@ -643,7 +637,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun aVoiceOriginalGetsAnAssistantSummaryAndPlaysItOnce() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         Fixture(temporary.newFolder(), spokenSummary=true).use { h ->
             val captureId="superagent-spoken-original"
             val original="@demo 把 input.txt 复制到 result.txt，完成后用一句话告诉我。"
@@ -692,7 +685,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun unavailableSummaryStillDeliversTheOriginalResult() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         Fixture(temporary.newFolder(), failSummary=true).use { h ->
             val original="@demo 复制原件并交回结果。"
             h.configureWorkers()
@@ -743,7 +735,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun manualStopFencesTheStillRunningModelBeforeItsToolCanWrite() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         Fixture(temporary.newFolder()).use { h ->
             h.configureWorkers()
             assertTrue(h.conversation.submit("@demo 请复制 input.txt 到 result.txt。"))
@@ -797,7 +788,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun backendShutdownWaitsForActualModelExitBeforeReturningAndRejectsLateTools() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         // Windows TerminateProcess bypasses hooks; request System.exit there.
         // POSIX exercises the actual termination signal delivered by Process.destroy.
         val root = temporary.newFolder("shutdown-process")
@@ -834,7 +824,10 @@ class SuperAgentDesktopEntryTest {
                 .put("closedReceipt", File(root, "shutdown-closed").readText())
                 .put("resultFile", File(root, "workspace/result.txt").exists())
                 .put("executionsFile", File(root, "workspace/executions.log").exists())
-            System.getProperty("desktopSuperAgentEvidence")?.let { File(it, "shutdown.json").writeText(observed.toString(2)) }
+            System.getProperty("desktopSuperAgentEvidence")?.let { out ->
+                File(out).mkdirs()
+                File(out, "shutdown.json").writeText(observed.toString(2))
+            }
         } finally {
             File(root, "release-model").writeText("release")
             if (process.isAlive) process.destroyForcibly()
@@ -858,7 +851,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun failedOwnerCloseCanRetryTheRetainedRuntimeWithoutRepeatingWork() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         Fixture(temporary.newFolder(), failWorkerClose = true).use { h ->
             h.configureWorkers();h.workerRelease.countDown()
             assertTrue(h.conversation.submit("@demo 请复制 input.txt 到 result.txt。"))
@@ -972,7 +964,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun failedRetirementCannotBeHiddenByOpeningAndReadingAReplacementBinding() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         Fixture(temporary.newFolder(), failWorkerClose = true).use { h ->
             h.configureWorkers();h.workerRelease.countDown()
             assertTrue(h.conversation.submit("@demo 请复制 input.txt 到 result.txt。"))
@@ -1019,7 +1010,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun permissionChangeKeepsTheSameTasksSessionsSourceAndDeliveryHistory() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         Fixture(temporary.newFolder()).use { h ->
             h.configureWorkers();h.workerRelease.countDown()
             assertTrue(h.conversation.submit("@demo 请复制 input.txt 到 result.txt。"))
