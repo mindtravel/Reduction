@@ -1,4 +1,4 @@
-#!/usr/bin/python3 -I
+#!/usr/bin/env python3
 """Only the surrounding Reduction process owns the node and its receipts."""
 import fcntl
 import json

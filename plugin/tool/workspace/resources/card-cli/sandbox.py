@@ -7,6 +7,7 @@ import resource
 import re
 import select
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -25,9 +26,19 @@ class UnavailableDirectory(ValueError):
         self.field = field
 
 
+def host_tool(variable, name):
+    configured = os.environ.get(variable)
+    if configured:
+        return configured
+    found = shutil.which(name)
+    if found:
+        return found
+    raise RuntimeError(name + " is unavailable; set " + variable + " to its executable path")
+
+
 def host_directory(raw, field="mount"):
     if not os.path.isabs(raw):
-        raw = subprocess.check_output(["/usr/bin/wslpath", "-a", raw], text=True).rstrip("\n")
+        raw = subprocess.check_output([host_tool("REDUCTION_WSLPATH", "wslpath"), "-a", raw], text=True).rstrip("\n")
     path = Path(raw)
     if not path.is_absolute() or not path.is_dir() or path.is_symlink():
         raise UnavailableDirectory(field)
@@ -69,7 +80,7 @@ def prepare(initial):
         raise RuntimeError("An unprivileged Linux account is required for per-user process limits")
     if ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) != 0:
         raise OSError(ctypes.get_errno(), "Cannot adopt orphaned sandbox descendants")
-    wrapper = "/usr/bin/bwrap"
+    wrapper = host_tool("REDUCTION_BWRAP", "bwrap")
     if not os.access(wrapper, os.X_OK):
         raise RuntimeError("Bubblewrap is unavailable")
     inputs = host_directory(initial["input"], "input")
