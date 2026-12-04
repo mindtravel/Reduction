@@ -1,5 +1,4 @@
 import { MODEL_PROFILES } from './settings-defaults.js';
-/** @returns {never} */
 function invalid(path, expected) { throw new TypeError(path + ' requires ' + expected); }
 function object(value, path) {
     if (value === null || typeof value !== 'object' || Array.isArray(value))
