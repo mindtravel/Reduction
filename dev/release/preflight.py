@@ -10,6 +10,7 @@ release pipeline used to discover one at a time:
   stale against their sources;
 * packaged Python dependencies that fail to import or write to stdout, which
   corrupts the card worker's JSON protocol;
+* the Android signing keystore, alias and certificate expiry;
 * PowerShell scripts that Windows PowerShell 5.1 cannot parse;
 * packaged files whose installed path would exceed the Windows MAX_PATH budget.
 
@@ -17,6 +18,7 @@ Usage: python3 dev/release/preflight.py [--distribution DIR] [--skip-powershell]
 Exit code 0 means every check passed; each failure prints one line.
 """
 import argparse
+from datetime import datetime, timedelta, timezone
 import os
 import re
 import shutil
@@ -25,10 +27,12 @@ import sys
 import zipfile
 from pathlib import Path
 
+import bundle_windows_cards
 from requirements import load_requirements
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DISTRIBUTION = ROOT / "platform/windows/build/install/reduction"
+DEFAULT_KEYSTORE_PROPERTIES = ROOT / "dev/local/keystore.properties"
 SCRIPT_GLOBS = ("dev/release/*.py", "dev/release/*.ps1", "dev/release/*.sh",
                 "platform/windows/*.ps1", "dev/checks/platform/windows/*.ps1",
                 "dev/checks/platform/windows/*.java")
@@ -36,12 +40,127 @@ POWERSHELL_GLOBS = ("dev/release/*.ps1", "platform/windows/*.ps1", "dev/checks/p
 # Longest install root the installer uses: %LOCALAPPDATA%\Reduction-<channel>\bundles\<releaseId>\
 INSTALL_ROOT_BUDGET = len(r"C:\Users\aaaaaaaaaaaaaaaaaaaa\AppData\Local\Reduction-internal\bundles\1.0.000-" + "0" * 32 + "\\")
 MAX_PATH = 259
+CERTIFICATE_WARNING_DAYS = 30
 # Historic names the scripts still accept on purpose, so older installs keep working.
 LEGACY_ALLOWED = {"application.jar", "desktop.jar", "card.jar"}
 LEGACY_CLASSES = {"com.mindtravel.reduction.desktop.MainKt", "com.mindtravel.reduction.app.desktop.DesktopEntryKt"}
 
 JAR_NAME = re.compile(r"""["'/\\]([a-z][a-z0-9-]*\.jar)["']""")
 ENTRY_CLASS = re.compile(r"com\\?\.mindtravel\\?\.reduction(?:\\?\.[A-Za-z_][A-Za-z0-9_]*)+Kt\b")
+KEYTOOL_EXPIRY = re.compile(r"Valid from:.*?until:\s*([^\r\n]+)")
+
+
+def properties(path):
+    """Read the simple Java properties file Gradle uses for the signing identity."""
+    values = {}
+    pending = ""
+    for raw in Path(path).read_text(encoding="latin-1").splitlines():
+        line = pending + raw
+        pending = ""
+        if line.endswith("\\") and not line.endswith("\\\\"):
+            pending = line[:-1]
+            continue
+        stripped = line.lstrip()
+        if not stripped or stripped[0] in "#!":
+            continue
+        match = re.match(r"((?:\\.|[^=:\s])+)\s*[=:\s]\s*(.*)$", stripped)
+        if not match:
+            continue
+        key, value = match.group(1), match.group(2)
+        key = re.sub(r"\\(.)", lambda m: {"t": "\t", "n": "\n", "r": "\r"}.get(m.group(1), m.group(1)), key)
+        value = re.sub(r"\\(u[0-9a-fA-F]{4}|.)", lambda m: (chr(int(m.group(1)[1:], 16))
+                       if m.group(1).startswith("u") else
+                       {"t": "\t", "n": "\n", "r": "\r"}.get(m.group(1), m.group(1))), value)
+        values[key] = value
+    return values
+
+
+def signing_properties_path():
+    configured = os.environ.get("REDUCTION_ANDROID_KEYSTORE_PROPERTIES", "").strip()
+    return Path(configured).expanduser() if configured else DEFAULT_KEYSTORE_PROPERTIES, bool(configured)
+
+
+def keytool_path():
+    java_home = os.environ.get("JAVA_HOME", "")
+    bundled = Path(java_home) / "bin/keytool" if java_home else None
+    if bundled and bundled.is_file() and os.access(bundled, os.R_OK | os.X_OK):
+        return str(bundled)
+    return shutil.which("keytool")
+
+
+def redact(text, password):
+    return text.replace(password, "<redacted>") if password else text
+
+
+def parse_expiry(text):
+    match = KEYTOOL_EXPIRY.search(text)
+    if not match:
+        return None
+    value = " ".join(match.group(1).split())
+    for pattern in ("%a %b %d %H:%M:%S %Z %Y", "%a %b %d %H:%M:%S %z %Y"):
+        try:
+            parsed = datetime.strptime(value, pattern)
+        except ValueError:
+            continue
+        return parsed.replace(tzinfo=parsed.tzinfo or timezone.utc)
+    return None
+
+
+def check_signing(failures, properties_path=None, keytool=None, now=None):
+    """Verify the configured keystore before Gradle spends a channel version signing with it."""
+    configured_path, explicit = signing_properties_path()
+    path = Path(properties_path) if properties_path else configured_path
+    if not path.is_file():
+        # doctor owns the "configure signing at all" check for the default location.
+        if explicit or properties_path:
+            failures.append(f"signing: keystore properties not found at {path}")
+        return None
+    try:
+        values = properties(path)
+    except OSError as error:
+        failures.append(f"signing: cannot read keystore properties at {path}: {error.strerror}")
+        return None
+    missing = [name for name in ("storeFile", "storePassword", "keyAlias") if not values.get(name)]
+    if missing:
+        failures.append(f"signing: {path.name} is missing {', '.join(missing)}")
+        return None
+    store = Path(values["storeFile"]).expanduser()
+    if not store.is_absolute():
+        store = path.parent / store
+    if not store.is_file():
+        failures.append(f"signing: keystore file not found: {store}")
+        return None
+    if not os.access(store, os.R_OK):
+        failures.append(f"signing: keystore file is not readable: {store}")
+        return None
+    tool = keytool or keytool_path()
+    if not tool:
+        failures.append("signing: keytool not found on PATH or under JAVA_HOME")
+        return None
+    command = [tool, "-J-Duser.language=en", "-J-Duser.country=US", "-J-Duser.timezone=UTC",
+               "-list", "-v", "-keystore", str(store), "-storepass", values["storePassword"],
+               "-alias", values["keyAlias"]]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        failures.append(f"signing: keytool could not run: {error}")
+        return None
+    if result.returncode:
+        detail = (result.stderr or result.stdout).strip().splitlines()
+        message = redact(detail[-1], values["storePassword"]) if detail else "no output"
+        failures.append(f"signing: keytool rejected {store.name}: {message[:200]}")
+        return None
+    expiry = parse_expiry(result.stdout)
+    if expiry is None:
+        failures.append(f"signing: keytool did not report a certificate expiry for alias {values['keyAlias']}")
+        return None
+    current = now or datetime.now(timezone.utc)
+    remaining = (expiry - current).days
+    if expiry <= current + timedelta(days=CERTIFICATE_WARNING_DAYS):
+        failures.append(f"signing: certificate {values['keyAlias']} expires {expiry:%Y-%m-%d} "
+                        f"({remaining} days); renew it before packaging")
+        return None
+    return f"{values['keyAlias']} valid until {expiry:%Y-%m-%d}"
 
 
 def script_files():
@@ -156,16 +275,22 @@ def check_powershell(failures):
 
 
 def check_path_budget(distribution, failures, extra_roots=()):
-    roots = [distribution, *extra_roots]
     budget = MAX_PATH - INSTALL_ROOT_BUDGET
-    for root in roots:
+    roots = [(distribution, ""), *((root, bundle_windows_cards.CARD_RUNTIME_DESKTOP + "/")
+                                   for root in extra_roots)]
+    for root, prefix in roots:
         if not root.is_dir():
             continue
         for path in root.rglob("*"):
-            relative = path.relative_to(root).as_posix()
+            relative = prefix + path.relative_to(root).as_posix()
             if len(relative) > budget:
-                failures.append(f"paths: {root.name}/{relative} is {len(relative)} chars; "
+                failures.append(f"paths: {relative} is {len(relative)} chars; "
                                 f"installed paths allow {budget}")
+    for relative in sorted(bundle_windows_cards.bundle_paths()):
+        if len(relative) > budget:
+            failures.append(f"paths: {relative} is {len(relative)} chars; "
+                            f"installed paths allow {budget}")
+
 
 
 # Generators whose committed output must match their source before anything is frozen.
@@ -199,6 +324,9 @@ def main():
     check_names(args.distribution, failures)
     check_generated(failures)
     check_runtime_imports(failures)
+    signing = check_signing(failures)
+    if signing and not failures:
+        print(f"signing: {signing}")
     if not args.skip_powershell:
         check_powershell(failures)
     check_path_budget(args.distribution, failures,

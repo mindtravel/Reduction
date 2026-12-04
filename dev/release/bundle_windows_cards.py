@@ -362,6 +362,32 @@ SHELL_OUTPUTS = ("ReductionPet.exe", "Microsoft.Web.WebView2.Core.dll", "Microso
                  "WebView2Loader.dll", "reduction.ico", "gaze-native.json", "gaze-provider.py", "install-gaze-plugins.ps1")
 PACKAGING_INPUTS = ("dev/release/build-windows-package.ps1", "dev/release/bundle_windows_cards.py",
                     "dev/release/build-windows-shell.ps1", "dev/release/source_layout.py")
+CARD_RUNTIME_BUNDLE = "card-runtime"
+CARD_RUNTIME_DESKTOP = CARD_RUNTIME_BUNDLE + "/desktop/card"
+SHELL_BUNDLE = "shell"
+WORKSPACE_HELPERS = ("workspace_command.py", "workspace_stage.py")
+
+
+def bundle_paths():
+    """Bundle-relative destinations owned by the Windows packager.
+
+    Preflight imports this list instead of keeping a second copy of the staging
+    layout, so a new bundled file cannot silently escape the MAX_PATH budget.
+    """
+    paths = {
+        "release-id.txt", "release-manifest.json",
+        f"{CARD_RUNTIME_BUNDLE}/{EXPORT_ROUTES_BUNDLE}",
+        *SHELL_FILES,
+        *[f"{CARD_RUNTIME_DESKTOP}/{name}" for name in CARD_FILES],
+        *[f"{CARD_RUNTIME_DESKTOP}/render/build/{name}" for name in RENDER_OUTPUTS],
+        *[f"{CARD_RUNTIME_BUNDLE}/shared/web/assets/{name}" for name in PRIVACY_ASSETS],
+        f"{CARD_RUNTIME_BUNDLE}/pandoc/pandoc.exe", f"{CARD_RUNTIME_BUNDLE}/pandoc/COPYRIGHT.txt",
+        f"{CARD_RUNTIME_BUNDLE}/python/python.exe", f"{CARD_RUNTIME_BUNDLE}/node/node.exe",
+        *[f"{SHELL_BUNDLE}/{name}" for name in SHELL_OUTPUTS],
+        *[f"{SHELL_BUNDLE}/{name}" for name in WORKSPACE_HELPERS],
+        f"{SHELL_BUNDLE}/ReductionWorkspace.exe",
+    }
+    return paths
 
 
 def digest(data):
@@ -504,10 +530,10 @@ def stage_build_inputs(bundle, jar, source):
         card_source = "platform/desktop-common/card"
     targets = {
         # Installed CARD workers retain their stable internal runtime layout.
-        layout.export_routes: bundle / "card-runtime" / EXPORT_ROUTES_BUNDLE,
+        layout.export_routes: bundle / CARD_RUNTIME_BUNDLE / EXPORT_ROUTES_BUNDLE,
         **{f"{layout.windows}/{name}": bundle / name for name in SHELL_FILES},
         layout.windows + "/install-package.ps1": bundle.parent / "install-package.ps1",
-        **{f"{card_source}/{name}": bundle / "card-runtime/desktop/card" / name for name in CARD_FILES},
+        **{f"{card_source}/{name}": bundle / CARD_RUNTIME_DESKTOP / name for name in CARD_FILES},
         **{f"{card_source}/render/{name}": source / "render" / name for name in RENDER_INPUTS},
         **{layout.native_source(name): source / layout.native_source(name) for name in NATIVE_INPUTS},
         **{name: source / name for name in PACKAGING_INPUTS},
@@ -520,7 +546,7 @@ def stage_build_inputs(bundle, jar, source):
         targets[supervisor] = source / supervisor
         lock = layout.windows + "/workspace-shell.lock"
         targets[lock] = source / lock
-        for name in ("workspace_command.py", "workspace_stage.py"):
+        for name in WORKSPACE_HELPERS:
             helper = Path(supervisor).parent.as_posix() + "/" + name
             targets[helper] = source / helper
     # Copy only the exact bytes bound by the compiled manifest.
@@ -536,8 +562,8 @@ def stage_build_inputs(bundle, jar, source):
 
 
 def bundle_cards(bundle, node, source, jar):
-    runtime = bundle / "card-runtime"
-    card = runtime / "desktop/card"
+    runtime = bundle / CARD_RUNTIME_BUNDLE
+    card = bundle / CARD_RUNTIME_DESKTOP
     # Public export workers use the same packaged CARD privacy parser as standalone commands.
     _, hashes = verified_build(jar, bundle / "lib")
     layout = recorded_layout(hashes)
