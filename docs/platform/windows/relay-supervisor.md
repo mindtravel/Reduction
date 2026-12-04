@@ -76,7 +76,13 @@ decide(意图, 观察到的子进程状态, 当前时间) → 动作列表
 - 意图文件沿用 `public-sync/owner.json` 的现有字段（`schema`、`identity`、`desired`、`pause`、`completedPause`、`runtime`），已安装用户不需要迁移。
 - 子进程用 Windows 作业对象绑定到守护进程，守护进程退出时子进程随之结束。在非 Windows 上用进程句柄逐个结束，行为等价。
 - 进程身份用"进程号加启动时间"，只看自己拉起的进程，不扫描全机进程表。
-- 退避时间、关停等待上限等数值写在 `public-sync.json`，产品默认值不变；测试传入小值。
+- 监听器就绪由注入的 `isListening(port, ownerPid)` 每轮判断：真实实现向 `127.0.0.1:<LocalPort>` 发起回环 TCP 连接，并确认自己拉起的进程仍存活；JVM 无法证明套接字所有者时，精确的 owner-pid 校验留给 Windows 接入任务。就绪前只等待，不启动隧道。
+- 隧道每轮重新查询注入的 `sourceAddress()`；没有首选 IPv4 地址时只等待，不启动隧道。
+- 停止时先记录监听器的后代进程，再结束后最多等 `drainTimeoutMillis`（默认 68000）让其退出；仍有存活后代就报"未确认"，不声称已停用。
+- Python 运行时先用 `-B -I -c 'import sys; print(sys._base_executable)'` 解析基础可执行文件；命令失败或结果路径不存在都报"Python runtime is unavailable"。
+- `--operation Stop` 写入意图后，在 `public-sync/` 写停止标记，并等待取得 `supervisor.lock`（上限 `stopTimeoutMillis`）；拿不到锁时退出码为 1，并报"Relay supervisor exit is unconfirmed"。
+- 监听器与隧道的 argv 与 `supervise.ps1` 逐项一致，包含 `-F NUL`、`BatchMode=yes`、`IdentitiesOnly=yes`、`StrictHostKeyChecking=yes`、`UserKnownHostsFile=…`、`ExitOnForwardFailure=yes` 以及后续选项和顺序。
+- 退避时间、关停与排空等待上限、停止标记轮询间隔等数值写在 `public-sync.json`，产品默认值不变；测试传入小值。
 - 守护进程通过包内自带的 JRE 以无窗口方式启动。
 - `owner.ps1` 与 `supervise.ps1` 保留为十几行的入口，只把参数转给守护进程，使已注册的计划任务和安装脚本的调用方式不变。
 
@@ -84,10 +90,12 @@ decide(意图, 观察到的子进程状态, 当前时间) → 动作列表
 
 | 检查 | 位置 | 覆盖 |
 | --- | --- | --- |
-| 决策单元测试 | `platform/relay-supervisor/test` | RL01、RL04–RL09 的全部转换与拒绝，RL03 的退避 |
-| 进程看护集成测试 | 同上，用假子进程 | RL02 的子进程随守护进程结束、RL03 的替换、RL05 的退出确认、关停时排空在途请求 |
+| 决策单元测试 | `platform/relay-supervisor/test` | RL01、RL04–RL09 的全部转换与拒绝，RL03 的退避，监听器就绪与未就绪，源地址消失与恢复 |
+| 进程看护集成测试 | 同上，用假子进程与真实孙进程 | RL02 的子进程随守护进程结束、RL03 的替换、RL05 的退出确认；停止等待孙进程退出，排空超时报未确认 |
+| 命令构造测试 | 同上 | Python 基础可执行文件解析成功、非零退出和路径缺失；监听器与隧道 argv 与 `supervise.ps1` 逐项相等 |
+| 停止操作测试 | 同上，用运行中的守护进程 | `--operation Stop` 在一秒内停住运行中的守护进程并等它退出；锁被占住时报未确认 |
 | Windows 接入冒烟 | `dev/checks/platform/windows/windows-relay-task.ps1` | 任务注册为隐藏、登录触发、读回与注销；只用一次性身份 |
 
-前两项进入每次提交的门禁。Windows 接入冒烟只在 `platform/windows/public-sync/` 或 `platform/relay-supervisor/` 有改动时阻塞发版，其余时候沿用上一次的回执。
+前四项进入每次提交的门禁。Windows 接入冒烟只在 `platform/windows/public-sync/` 或 `platform/relay-supervisor/` 有改动时阻塞发版，其余时候沿用上一次的回执。
 
 原 `windows-relay-lifecycle.ps1` 的九条边全部有对应的新测试之后才删除，删除前两套并行运行一轮并比对结论。

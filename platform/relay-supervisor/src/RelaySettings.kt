@@ -13,17 +13,23 @@ data class RelaySettings(
     val pollMillis: Long = DEFAULT_POLL_MILLIS,
     val restartBackoffMillis: Long = DEFAULT_RESTART_BACKOFF_MILLIS,
     val stopTimeoutMillis: Long = DEFAULT_STOP_TIMEOUT_MILLIS,
+    val drainTimeoutMillis: Long = DEFAULT_DRAIN_TIMEOUT_MILLIS,
+    val signalPollMillis: Long = DEFAULT_SIGNAL_POLL_MILLIS,
 ) {
     init {
         require(pollMillis > 0) { "pollMillis must be a positive integer" }
         require(restartBackoffMillis >= 0) { "restartBackoffMillis must be zero or positive" }
         require(stopTimeoutMillis >= 0) { "stopTimeoutMillis must be zero or positive" }
+        require(drainTimeoutMillis >= 0) { "drainTimeoutMillis must be zero or positive" }
+        require(signalPollMillis > 0) { "signalPollMillis must be a positive integer" }
     }
 
     companion object {
         const val DEFAULT_POLL_MILLIS = 1_000L
         const val DEFAULT_RESTART_BACKOFF_MILLIS = 1_000L
         const val DEFAULT_STOP_TIMEOUT_MILLIS = 75_000L
+        const val DEFAULT_DRAIN_TIMEOUT_MILLIS = 68_000L
+        const val DEFAULT_SIGNAL_POLL_MILLIS = 100L
 
         private val CONFIG_KEYS = setOf(
             "Host",
@@ -37,6 +43,8 @@ data class RelaySettings(
             "pollMillis",
             "restartBackoffMillis",
             "stopTimeoutMillis",
+            "drainTimeoutMillis",
+            "signalPollMillis",
         )
 
         fun fromFile(file: Path): RelaySettings =
@@ -65,6 +73,18 @@ data class RelaySettings(
                     "stopTimeoutMillis",
                     DEFAULT_STOP_TIMEOUT_MILLIS,
                     minimum = 0,
+                ),
+                drainTimeoutMillis = millis(
+                    value,
+                    "drainTimeoutMillis",
+                    DEFAULT_DRAIN_TIMEOUT_MILLIS,
+                    minimum = 0,
+                ),
+                signalPollMillis = millis(
+                    value,
+                    "signalPollMillis",
+                    DEFAULT_SIGNAL_POLL_MILLIS,
+                    minimum = 1,
                 ),
             )
         }

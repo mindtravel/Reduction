@@ -4,6 +4,7 @@ import org.junit.Assert.fail
 import java.nio.file.Path
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 class FakeClock(startMillis: Long = 0) : RelayClock {
@@ -59,7 +60,7 @@ class FakeLauncher : RelayLauncher {
     val tunnelHandles = CopyOnWriteArrayList<FakeHandle>()
     private val nextPid = AtomicLong(100)
 
-    override fun start(child: Child): ChildHandle {
+    override fun start(child: Child, sourceAddress: String?): ChildHandle {
         val pid = nextPid.incrementAndGet()
         val handle = FakeHandle(pid, Instant.ofEpochMilli(pid))
         when (child) {
@@ -67,6 +68,28 @@ class FakeLauncher : RelayLauncher {
             Child.Tunnel -> tunnelHandles += handle
         }
         return handle
+    }
+}
+
+class MutableListenerProbe(
+    @Volatile var listening: Boolean = false,
+) : ListenerProbe {
+    val calls = AtomicInteger()
+
+    override fun isListening(port: Int, ownerPid: Long): Boolean {
+        calls.incrementAndGet()
+        return listening
+    }
+}
+
+class MutableSourceAddress(
+    @Volatile var address: String?,
+) : SourceAddressLookup {
+    val calls = AtomicInteger()
+
+    override fun sourceAddress(): String? {
+        calls.incrementAndGet()
+        return address
     }
 }
 

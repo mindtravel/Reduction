@@ -1,13 +1,14 @@
 package com.mindtravel.reduction.platform.relaysupervisor
 
-import java.nio.channels.FileChannel
-import java.nio.channels.FileLock
-import java.nio.channels.OverlappingFileLockException
+import java.io.IOException
+import java.net.Inet4Address
+import java.net.InetSocketAddress
+import java.net.NetworkInterface
+import java.net.Socket
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
-import java.nio.file.StandardOpenOption
 import java.time.Instant
 
 interface IntentSource {
@@ -54,7 +55,7 @@ class FileIntentSource(
 }
 
 interface RelayLauncher {
-    fun start(child: Child): ChildHandle
+    fun start(child: Child, sourceAddress: String? = null): ChildHandle
 }
 
 interface ChildHandle {
@@ -63,6 +64,19 @@ interface ChildHandle {
     val startInstant: Instant
     fun terminate()
     fun awaitExit(timeoutMillis: Long): Boolean
+
+    /** Snapshot taken before termination so draining can follow children that outlive them. */
+    fun descendants(): List<ProcessHandle> = emptyList()
+}
+
+/** Confirms that the listener the supervisor launched owns the loopback port. */
+fun interface ListenerProbe {
+    fun isListening(port: Int, ownerPid: Long): Boolean
+}
+
+/** Resolved again on every tick, like `Get-NetIPAddress ... AddressState -eq Preferred`. */
+fun interface SourceAddressLookup {
+    fun sourceAddress(): String?
 }
 
 interface RelayClock {
@@ -93,6 +107,45 @@ enum class SupervisorOutcome {
 }
 
 /**
+ * Real listener readiness probe: a loopback TCP connect plus a check that the launched
+ * process is still alive. The JVM cannot reliably prove that the listening socket belongs
+ * to that exact pid; exact owner-pid verification is delegated to the Windows-integration
+ * task, which can query `Get-NetTCPConnection ... OwningProcess`.
+ */
+class SocketListenerProbe(
+    private val connectTimeoutMillis: Int = 250,
+) : ListenerProbe {
+    override fun isListening(port: Int, ownerPid: Long): Boolean {
+        val alive = ProcessHandle.of(ownerPid).map { it.isAlive }.orElse(false)
+        if (!alive) return false
+        return try {
+            Socket().use { socket ->
+                socket.connect(
+                    InetSocketAddress(RelayCommandBuilder.LOOPBACK, port),
+                    connectTimeoutMillis,
+                )
+                true
+            }
+        } catch (_: IOException) {
+            false
+        }
+    }
+}
+
+/** Preferred IPv4 address of the configured interface, or null when it has none. */
+class NetworkInterfaceSourceAddress(
+    private val interfaceAlias: String,
+) : SourceAddressLookup {
+    override fun sourceAddress(): String? {
+        val networkInterface = NetworkInterface.getByName(interfaceAlias) ?: return null
+        return networkInterface.inetAddresses.toList()
+            .filterIsInstance<Inet4Address>()
+            .firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+            ?.hostAddress
+    }
+}
+
+/**
  * Observes the two children it started itself, asks [decide] what to do and performs it.
  * Children are identified by the handles and pid/start instants returned by [launcher];
  * the supervisor never enumerates the system process table.
@@ -102,6 +155,11 @@ class RelaySupervisor(
     private val launcher: RelayLauncher,
     private val clock: RelayClock,
     private val settings: RelaySettings,
+    private val localPort: Int = 0,
+    private val listenerProbe: ListenerProbe = ListenerProbe { _, _ -> true },
+    private val sourceAddressLookup: SourceAddressLookup =
+        SourceAddressLookup { Observed.DEFAULT_SOURCE_ADDRESS },
+    private val stopSignal: StopSignal = NoStopSignal,
 ) {
     private data class ChildRecord(
         val handle: ChildHandle,
@@ -118,26 +176,32 @@ class RelaySupervisor(
     }
 
     fun run(): SupervisorOutcome {
-        val lock = tryAcquireLock() ?: return SupervisorOutcome.ALREADY_RUNNING
+        val lock = SupervisorLock.tryAcquire(intentSource.installationDirectory)
+            ?: return SupervisorOutcome.ALREADY_RUNNING
         try {
+            stopSignal.clear()
             while (true) {
-                if (stopRequested) return stopAll()
+                if (shouldStop()) return stopAll()
 
                 val intent = intentSource.read()
                 val observed = observe()
                 val actions = decide(intent, observed, clock.nowMillis(), settings)
                 if (!intent.isRunning) return stopAll()
 
-                perform(actions)
-                if (stopRequested) return stopAll()
+                perform(actions, observed)
             }
         } finally {
             lock.close()
         }
     }
 
-    /** Terminate every child first, then confirm exit within one shared stop timeout. */
+    private fun shouldStop(): Boolean = stopRequested || stopSignal.isRequested()
+
+    /** Terminate every child first, then confirm exit and drain the listener's descendants. */
     private fun stopAll(): SupervisorOutcome {
+        // Capture before termination: the listener's outbound curl requests may outlive it.
+        val listenerDescendants = children[Child.Listener]?.handle?.descendants().orEmpty()
+
         val toStop = children.values.filter { it.handle.isAlive }
         for (record in toStop) record.handle.terminate()
         val deadline = clock.nowMillis() + settings.stopTimeoutMillis
@@ -147,7 +211,20 @@ class RelaySupervisor(
             if (!record.handle.awaitExit(remaining)) confirmed = false
         }
         children.clear()
+
+        if (!drain(listenerDescendants)) confirmed = false
         return if (confirmed) SupervisorOutcome.STOPPED else SupervisorOutcome.STOP_UNCONFIRMED
+    }
+
+    private fun drain(descendants: List<ProcessHandle>): Boolean {
+        if (descendants.isEmpty()) return true
+        val deadline = clock.nowMillis() + settings.drainTimeoutMillis
+        while (true) {
+            if (descendants.none { it.isAlive }) return true
+            val remaining = deadline - clock.nowMillis()
+            if (remaining <= 0) return false
+            clock.sleep(minOf(settings.signalPollMillis, remaining))
+        }
     }
 
     private fun observe(): Observed {
@@ -155,31 +232,51 @@ class RelaySupervisor(
         fun observation(child: Child): ChildObservation {
             val record = children[child] ?: return ChildObservation.Absent
             if (record.handle.isAlive) {
-                return ChildObservation.Running(record.handle.startInstant.toEpochMilli())
+                val since = record.handle.startInstant.toEpochMilli()
+                return if (child == Child.Listener &&
+                    listenerProbe.isListening(localPort, record.handle.pid)
+                ) {
+                    ChildObservation.Ready(since)
+                } else {
+                    ChildObservation.Running(since)
+                }
             }
             val exitedAt = record.exitedAtMillis ?: now.also { record.exitedAtMillis = it }
             return ChildObservation.Exited(exitedAt)
         }
-        return Observed(observation(Child.Listener), observation(Child.Tunnel))
+        return Observed(
+            listener = observation(Child.Listener),
+            tunnel = observation(Child.Tunnel),
+            sourceAddress = sourceAddressLookup.sourceAddress(),
+        )
     }
 
-    private fun perform(actions: List<Action>) {
+    private fun perform(actions: List<Action>, observed: Observed) {
         var waitUntil: Long? = null
         for (action in actions) {
             when (action) {
-                Action.StartListener -> startChild(Child.Listener)
-                Action.StartTunnel -> startChild(Child.Tunnel)
+                Action.StartListener -> startChild(Child.Listener, null)
+                Action.StartTunnel -> startChild(Child.Tunnel, observed.sourceAddress)
                 is Action.Stop -> stopChild(action.child)
                 is Action.WaitUntil -> waitUntil = maxOf(waitUntil ?: action.millis, action.millis)
             }
         }
         waitUntil?.let { until ->
-            clock.sleep((until - clock.nowMillis()).coerceAtLeast(0))
+            waitWithoutMissingStop(until)
         }
     }
 
-    private fun startChild(child: Child) {
-        children[child] = ChildRecord(launcher.start(child))
+    /** Wait in bounded slices so a file stop signal does not have to wait for the next poll. */
+    private fun waitWithoutMissingStop(untilMillis: Long) {
+        while (!shouldStop()) {
+            val remaining = untilMillis - clock.nowMillis()
+            if (remaining <= 0) return
+            clock.sleep(minOf(settings.signalPollMillis, remaining))
+        }
+    }
+
+    private fun startChild(child: Child, sourceAddress: String?) {
+        children[child] = ChildRecord(launcher.start(child, sourceAddress))
     }
 
     private fun stopChild(child: Child): Boolean {
@@ -187,39 +284,6 @@ class RelaySupervisor(
         if (!record.handle.isAlive) return true
         record.handle.terminate()
         return record.handle.awaitExit(settings.stopTimeoutMillis)
-    }
-
-    private fun tryAcquireLock(): FileLockHandle? {
-        val directory = intentSource.installationDirectory.resolve("public-sync")
-        Files.createDirectories(directory)
-        val channel = FileChannel.open(
-            directory.resolve("supervisor.lock"),
-            StandardOpenOption.CREATE,
-            StandardOpenOption.WRITE,
-        )
-        val lock: FileLock? = try {
-            channel.tryLock()
-        } catch (_: OverlappingFileLockException) {
-            null
-        }
-        if (lock == null) {
-            channel.close()
-            return null
-        }
-        return FileLockHandle(channel, lock)
-    }
-
-    private class FileLockHandle(
-        private val channel: FileChannel,
-        private val lock: FileLock,
-    ) : AutoCloseable {
-        override fun close() {
-            try {
-                lock.release()
-            } finally {
-                channel.close()
-            }
-        }
     }
 
     companion object {
