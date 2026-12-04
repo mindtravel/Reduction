@@ -113,7 +113,11 @@ def sandbox_python(helper):
     configured = os.environ.get("REDUCTION_SANDBOX_PYTHON", "")
     if configured:
         return configured
-    if Path(str(helper)).exists():
+    try:
+        local = Path(str(helper)).exists()
+    except OSError:
+        local = False  # an unreadable parent means the helper is not this user's local file
+    if local:
         return sys.executable
     raise ValueError("REDUCTION_SANDBOX_PYTHON is required when the release route helper runs on another host")
 

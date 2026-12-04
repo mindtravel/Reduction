@@ -181,6 +181,9 @@ doctor() {
     command -v python3 >/dev/null || die "python3 is required"
     [ -n "${REDUCTION_UPDATE_ROUTE_HELPER:-}" ] || die "set REDUCTION_UPDATE_ROUTE_HELPER in dev/local/local.env"
     [ -n "${REDUCTION_UPDATE_ROUTE_CONFIG_SHA256:-}" ] || die "set REDUCTION_UPDATE_ROUTE_CONFIG_SHA256 in dev/local/local.env"
+    # The helper normally lives on the update host; publishing then needs that host's interpreter.
+    [ -e "$REDUCTION_UPDATE_ROUTE_HELPER" ] 2>/dev/null || [ -n "${REDUCTION_SANDBOX_PYTHON:-}" ] ||
+        die "set REDUCTION_SANDBOX_PYTHON in dev/local/local.env (the update host's Python for the route helper)"
     [ -f "${REDUCTION_ANDROID_KEYSTORE_PROPERTIES:-$ROOT/dev/local/keystore.properties}" ] ||
         die "missing configured Android keystore properties"
     mkdir -p "$ROOT/dist" || die "cannot create release lock directory: $ROOT/dist"

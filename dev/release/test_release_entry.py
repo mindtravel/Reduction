@@ -114,6 +114,7 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
                     "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
                     "FIXTURE_PUBLIC": str(self.public), "FIXTURE_SEAL": str(self.seal_input),
                     "REDUCTION_UPDATE_ROUTE_HELPER": "/fixture/publish-routes.py",
+                    "REDUCTION_SANDBOX_PYTHON": "/fixture/python3",
                     "REDUCTION_UPDATE_ROUTE_CONFIG_SHA256": "c" * 64,
                     "REDUCTION_WINDOWS_JAVA_HOME": "/fixture/jdk",
                     "REDUCTION_POWERSHELL": str(self.bin / "powershell"),
@@ -258,6 +259,12 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
             result = self.run_entry(action)
             self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.observed(), [["channels", "internal"], ["channels", "status"]])
+
+    def test_doctor_requires_the_update_host_interpreter_for_a_remote_helper(self):
+        self.env.pop("REDUCTION_SANDBOX_PYTHON")
+        result = self.run_entry("doctor")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("REDUCTION_SANDBOX_PYTHON", result.stderr)
 
     def test_doctor_creates_missing_lock_directory(self):
         (self.root / "dist").rmdir()
