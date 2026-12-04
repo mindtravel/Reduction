@@ -487,5 +487,14 @@ case "$cmd" in
             install_desktop "$channel" "$version"
         fi
         ;;
-    *) die "usage: release.sh {doctor|status|internal|ship|release|prepare|promote|verify|install|background}" ;;
+    prune)
+        [ "$#" -le 2 ] || die "usage: release.sh prune [--apply]"
+        prune_args=()
+        case "${2:-}" in
+            "") ;;
+            --apply) prune_args+=(--apply) ;;
+            *) die "usage: release.sh prune [--apply]" ;;
+        esac
+        python3 -B "$ROOT/dev/release/state_retention.py" "${prune_args[@]}" "$STATE" ;;
+    *) die "usage: release.sh {doctor|status|internal|ship|release|prepare|promote|verify|install|prune|background}" ;;
 esac
