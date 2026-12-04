@@ -118,7 +118,9 @@ internal fun verifyWorkflowPromptCards(temp:File){
         .any { it.id == "roles/staff" && it.body == "新的执行提示" })
     check(cards.delete(name) && PromptPack.resource("workflow/work").body==fallback)
     val research = PromptPack.resource("skill/alphaxiv-research")
-    check(research.source == File(config,"workflow/skills/alphaxiv-research/SKILL.md").readText())
+    // A missing config file means the bundled text is used and no copy is written to the user's folder.
+    check(research.source == PromptPack.definitions.single { it.id == research.id }.source)
+    check(!File(config,"workflow/skills/alphaxiv-research/SKILL.md").exists())
     check(cards.save("提示词/技能/alphaxiv-research","  用户调研技能\n---\n保留分隔内容  "))
     check(PromptPack.resource("skill/alphaxiv-research").source == "用户调研技能\n---\n保留分隔内容")
     check(PromptPack.skills.none { it.id == research.id })
