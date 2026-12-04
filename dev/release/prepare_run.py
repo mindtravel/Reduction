@@ -25,7 +25,7 @@ def load(path):
 
 
 def run_dir(state, channel, version, candidate, run_id):
-    if (channel not in ("stable", "beta", "trial") or not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version)
+    if (channel not in ("stable", "beta") or not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version)
             or not re.fullmatch(r"[0-9a-f]{64}", candidate) or not re.fullmatch(r"[0-9a-f]{32}", run_id)):
         raise ValueError("Invalid prepare run identity")
     path = state / "prepare-runs" / channel / version / candidate / run_id
@@ -117,7 +117,7 @@ def supervise(state, entry, args):
     channel, version, flag, candidate, *options = args
     parsed = []
     while options:
-        if len(options) < 2 or options[0] not in ("--minimum-version-code", "--soak-hours"):
+        if len(options) < 2 or options[0] not in ("--minimum-version-code",):
             raise ValueError("Expected an explicit prepare candidate")
         parsed.append((options[0], options[1]))
         options = options[2:]

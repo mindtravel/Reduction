@@ -11,7 +11,7 @@ if ($null -ne $review.platforms -and (-not $androidOnly -or $review.channel -cne
         $null -ne $review.windows -or $null -ne $review.windowsMetadata)) {
     throw 'Invalid platform selection.'
 }
-if ($review.channel -cnotin @('beta','stable','trial') -or $review.version -notmatch '^\d+\.\d+\.\d+$' -or
+if ($review.channel -cnotin @('beta','stable') -or $review.version -notmatch '^\d+\.\d+\.\d+$' -or
     $review.android -cnotmatch '^[0-9a-f]{64}$' -or (-not $androidOnly -and ($review.windows -cnotmatch '^[0-9a-f]{64}$' -or
         $review.windowsMetadata -cnotmatch '^[0-9a-f]{64}$')) -or
     $review.manifest -cnotmatch '^[0-9a-f]{64}$' -or $review.candidate -cnotmatch '^[0-9a-f]{64}$' -or
@@ -26,7 +26,7 @@ $explorer=@(Get-CimInstance Win32_Process -Filter "Name='explorer.exe' AND Sessi
 })
 if ($owner -notin $explorer) {throw 'Approval requires the signed-in Windows desktop owner.'}
 Add-Type -AssemblyName System.Windows.Forms
-$channelName=switch ($review.channel) { 'beta' {'内测版'} 'trial' {'试用版'} default {'正式版'} }
+$channelName=switch ($review.channel) { 'beta' {'内测版'} default {'正式版'} }
 $parts=@("发布 Reduction $($review.version) 到$channelName？","",
     "渠道地址    $($review.url)","Android 构建号    $($review.code)",
     "开发候选    $($review.candidate)","构建源码 SHA-256    $($review.source)","Android SHA-256    $($review.android)",

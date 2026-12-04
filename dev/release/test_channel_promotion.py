@@ -679,6 +679,13 @@ class ChannelPromotion(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Invalid release reservation"):
                 channels.next_version_code(host, 182)
 
+    def test_removed_trial_seal_is_rejected_with_a_clear_message(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(channels, "STATE", Path(temp)):
+            save(Path(temp) / "trial/1.0.142/seal.json",
+                 dict(channel="trial", version="1.0.142", code=182))
+            with self.assertRaisesRegex(ValueError, "trial release channel has been removed"):
+                channels.next_version_code(TestHost("beta"), 182)
+
     def test_version_code_allocation_skips_codes_already_sealed_in_another_channel(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(channels, "STATE", Path(temp)):
             host = TestHost("beta")

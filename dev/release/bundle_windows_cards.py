@@ -600,7 +600,7 @@ def bundle_cards(bundle, node, source, jar):
 
 
 def seal_bundle(bundle, channel="stable"):
-    if channel not in ("internal", "beta", "stable", "trial"):
+    if channel not in ("internal", "beta", "stable"):
         raise ValueError("Invalid Windows installation channel")
     for name in SHELL_OUTPUTS:
         path = bundle / "shell" / name
