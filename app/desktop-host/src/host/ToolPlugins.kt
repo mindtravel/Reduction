@@ -241,11 +241,11 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
         // A local opt-in stored atomically with the two plugin switches. Older settings have no entry.
         private const val PEN_AUTO_START = "pen-input:m6-auto-start"
 
-        // Version 1 was a bare JSON array; version 2 keeps the same ids under "overrides".
+        // The file is a bare JSON array of ids, as every release has written it.
         private val overrideFile = UserFile<Set<String>>(
             name = "tool-plugins.json",
-            writes = 2,
-            reads = 1..2,
+            writes = 1,
+            reads = 1..1,
             default = { emptySet() },
             parse = { json ->
                 val values = json.optJSONArray("overrides") ?: JSONArray()
@@ -259,10 +259,10 @@ internal class ToolPlugins(configDir: File, private val readMikaEndpoint: () -> 
                 ids
             },
             render = { switches -> JSONObject().put("overrides", JSONArray(switches.sorted())) },
-            migrations = mapOf(1 to { it }),
             legacyDocument = { text ->
                 runCatching { JSONObject().put("overrides", JSONArray(text)) }.getOrNull()
             },
+            legacyText = { it.getJSONArray("overrides").toString() },
             onUnreadableSave = SavePolicy.BackupThenOverwrite,
             report = { com.mindtravel.reduction.logging.diagnostics.Logs.add(it) }
         )

@@ -253,6 +253,52 @@ class UserFileTest {
         assertEquals("b", saved.getString("good"))
         assertEquals(7, saved.getInt("bad"))
         assertTrue(saved.getJSONObject("object").getBoolean("nested"))
-        assertEquals(1, saved.getInt("schema"))
+        assertFalse(saved.has("schema"))
+    }
+
+    @Test fun versionOneKeepsTheShapeEarlierReleasesWroteSoTheyCanStillReadIt() {
+        val target = file("plain.json")
+        val plain = UserFile<JSONObject>(name = "plain.json", writes = 1, reads = 1..1,
+            default = { JSONObject() }, parse = { it }, render = { it })
+
+        plain.save(target, JSONObject().put("a", 1))
+
+        assertEquals(setOf("a"), json(target).keySet())
+        assertEquals(1, plain.read(target).getInt("a"))
+    }
+
+    @Test fun aSaveRemovesWhatTheCallerRemovedAndKeepsWhatTheDeclarationDoesNotUnderstand() {
+        val target = file("plain.json").apply { writeText("""{"keep":1,"drop":2}""") }
+        val plain = UserFile<JSONObject>(name = "plain.json", writes = 1, reads = 1..1,
+            default = { JSONObject() }, parse = { it }, render = { it })
+
+        plain.save(target, plain.read(target).also { it.remove("drop") })
+
+        assertEquals(setOf("keep"), json(target).keySet())
+
+        val entries = EntryFile<String>(name = "entries.json", writes = 1, reads = 1..1,
+            parse = { _, value -> value as? String ?: throw IllegalArgumentException("not text") },
+            render = { it }, report = { reports += it })
+        val file = file("entries.json").apply { writeText("""{"a":"x","b":"y","unreadable":7}""") }
+
+        entries.save(file, entries.readEntries(file) - "b")
+
+        assertEquals(setOf("a", "unreadable"), json(file).keySet())
+    }
+
+    @Test fun aVersionOneDocumentThatIsNotAnObjectIsWrittenBackInItsOwnShape() {
+        val target = file("list.json").apply { writeText("""["b","a"]""") }
+        val list = UserFile<List<String>>(name = "list.json", writes = 1, reads = 1..1,
+            default = { emptyList() },
+            parse = { json -> json.getJSONArray("items").let { items -> (0 until items.length()).map(items::getString) } },
+            render = { JSONObject().put("items", JSONArray(it)) },
+            legacyDocument = { text -> JSONObject().put("items", JSONArray(text)) },
+            legacyText = { it.getJSONArray("items").toString() })
+
+        assertEquals(listOf("b", "a"), list.read(target))
+        list.save(target, listOf("c"))
+
+        assertEquals("""["c"]""", target.readText())
+        assertEquals(listOf("c"), list.read(target))
     }
 }

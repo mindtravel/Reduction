@@ -23,14 +23,13 @@ object WorkflowPolicy {
 
     private val retiredRoleNames = RetiredNames.of("role")
 
-    /** 1.0.159 wrote chief/staff; the retired-names table supplies the 1→2 rename. */
+    /** The user edits this file; the program only reads it. 1.0.159 samples use chief/staff. */
     private val toolsFile = EntryFile<Set<String>>(
         name = "tools.json",
-        writes = 2,
-        reads = 1..2,
+        writes = 1,
+        reads = 1..1,
         parse = { key, value -> parseRole(key, value, "工作流工具配置") },
         render = { JSONArray(it.sorted()) },
-        migrations = mapOf(1 to ::renameRetiredRoles),
         onUnreadableSave = SavePolicy.Refuse,
         report = { Logs.add(it) }
     )
@@ -72,7 +71,8 @@ object WorkflowPolicy {
 
     private fun loadTools(dir:File?):Map<WorkflowRole,Set<String>> {
         if (dir == null) return bundledTools
-        val parsed = toolsFile.readEntries(File(dir, "tools.json"))
+        val document = toolsFile.readDocument(File(dir, "tools.json")) ?: return bundledTools
+        val parsed = toolsFile.parseEntries(renameRetiredRoles(document))
         return WorkflowRole.entries.associateWith { role -> parsed[role.id] ?: bundledTools[role] ?: emptySet() }
     }
 

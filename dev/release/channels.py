@@ -388,6 +388,12 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
     internal = STATE / "internal" / candidate_id
     candidate = read(internal / "candidate.json")
     require(candidate and candidate.get("candidate") == candidate_id, "Unknown internal candidate")
+    if net.channel == "beta":
+        # CH04: Stable is the fallback, so it must already read everything this release writes.
+        import formats
+        refused = formats.refused_for_beta(STATE, internal / "source.tar")
+        require(not refused, "Stable cannot read what this release writes; ship the reader to Stable first: "
+                + "; ".join(refused))
     mark("baseline")
     raw, old = baseline(net)
     if android_only:

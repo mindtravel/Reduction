@@ -15,7 +15,7 @@ class AppearancePreferencesTest {
 
     private fun target() = File(temporary.root, "appearance.json")
 
-    @Test fun absentFileReadsAsEmptyAndTheFirstSaveWritesTheCurrentSchema() {
+    @Test fun absentFileReadsAsEmptyAndTheFirstSaveKeepsThePreviousReleaseShape() {
         val file = target()
         val preferences = AppearancePreferences(file) { 100L }
 
@@ -23,7 +23,7 @@ class AppearancePreferencesTest {
         assertTrue(preferences.set("language", "zh"))
 
         val saved = JSONObject(file.readText())
-        assertEquals(1, saved.getInt("schema"))
+        assertFalse(saved.has("schema"))
         assertEquals("zh", saved.getJSONObject("language").getString("value"))
         assertEquals(100L, saved.getJSONObject("language").getLong("at"))
         assertFalse(preferences.export().has("schema"))
@@ -84,7 +84,7 @@ class AppearancePreferencesTest {
             .filter { it.name.startsWith("appearance.json.unreadable-") }
         assertEquals(1, backups.size)
         assertArrayEquals(before, backups.single().readBytes())
-        assertEquals(1, JSONObject(file.readText()).getInt("schema"))
+        assertFalse(JSONObject(file.readText()).has("schema"))
     }
 
     @Test fun mergeKeepsTheNewerEntryAndTheTieBreakConverges() {
