@@ -1,6 +1,9 @@
 package com.mindtravel.reduction.runtime.permissions
 
 import com.mindtravel.reduction.logging.diagnostics.Logs
+import com.mindtravel.reduction.runtime.api.io.EntryFile
+import com.mindtravel.reduction.runtime.api.io.RetiredNames
+import com.mindtravel.reduction.runtime.api.io.SavePolicy
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -15,15 +18,50 @@ enum class WorkflowRole(val id:String, val supported:Set<String>) {
 object WorkflowPolicy {
     private data class Loaded(val tools:Map<WorkflowRole,Set<String>>, val workspaces:WorkspaceGrantSource)
 
-    // 1.0.159 wrote these role names. 1.0.160 renamed them to orchestrator and worker.
-    private val retiredRoleNames = mapOf("chief" to WorkflowRole.ORCHESTRATOR, "staff" to WorkflowRole.WORKER)
-
     private fun bundled(path:String) = requireNotNull(javaClass.getResourceAsStream("/workflow/$path")) { "缺少工作流默认配置 $path" }
         .bufferedReader(Charsets.UTF_8).use { it.readText() }
-    private fun read(dir:File?, path:String): String = if (dir == null) bundled(path)
-        else readWorkflowFile(File(dir, path), "工作流配置文件大小无效：$path") { bundled(path) }
 
-    private val bundledTools by lazy { tools(JSONObject(bundled("tools.json")), null, "内置工具配置") }
+    private val retiredRoleNames = RetiredNames.of("role")
+
+    /** 1.0.159 wrote chief/staff; the retired-names table supplies the 1→2 rename. */
+    private val toolsFile = EntryFile<Set<String>>(
+        name = "tools.json",
+        writes = 2,
+        reads = 1..2,
+        parse = { key, value -> parseRole(key, value, "工作流工具配置") },
+        render = { JSONArray(it.sorted()) },
+        migrations = mapOf(1 to ::renameRetiredRoles),
+        onUnreadableSave = SavePolicy.Refuse,
+        report = { Logs.add(it) }
+    )
+
+    private fun renameRetiredRoles(json: JSONObject): JSONObject {
+        for ((retired, current) in retiredRoleNames) {
+            if (!json.has(retired)) continue
+            val value = json.remove(retired)
+            if (!json.has(current)) json.put(current, value)
+        }
+        return json
+    }
+
+    /** One role is one entry: a missing or invalid entry falls back to the bundled list for that role. */
+    private fun parseRole(key:String, value:Any?, source:String):Set<String> {
+        val role = WorkflowRole.entries.firstOrNull { it.id == key } ?: throw IllegalArgumentException("未知角色")
+        val array = value as? JSONArray ?: throw IllegalArgumentException("不是工具数组")
+        val values = (0 until array.length()).map { array.opt(it) as? String ?: throw IllegalArgumentException("含非字符串工具") }
+        if (values.any { it.isBlank() } || values.distinct().size != values.size) throw IllegalArgumentException("含空值或重复项")
+        val accepted = values.filter { it in role.supported }
+        val dropped = values - accepted.toSet()
+        if (dropped.isNotEmpty()) Logs.add("$source 的 $key 忽略此角色不支持的工具：${dropped.joinToString("、")}")
+        return accepted.toSet()
+    }
+
+    private val bundledTools by lazy {
+        val config = JSONObject(bundled("tools.json"))
+        WorkflowRole.entries.associateWith { role ->
+            if (!config.has(role.id)) emptySet() else parseRole(role.id, config.get(role.id), "内置工具配置")
+        }
+    }
     private val bundledWorkspaces by lazy {
         try { WorkspaceGrant.parse(JSONObject(bundled("workspaces.json"))) }
         catch (error: Exception) {
@@ -32,48 +70,14 @@ object WorkflowPolicy {
         }
     }
 
-    /** One role is one override: a missing or invalid list falls back to the bundled list. */
-    private fun tools(config:JSONObject, fallback:Map<WorkflowRole,Set<String>>?, source:String):Map<WorkflowRole,Set<String>> {
-        val known = WorkflowRole.entries.map { it.id }.toSet() + retiredRoleNames.keys
-        val unknown = config.keys().asSequence().filter { it !in known }.toList()
-        if (unknown.isNotEmpty()) Logs.add("$source 忽略未知角色：${unknown.joinToString("、")}")
-        return WorkflowRole.entries.associateWith { role ->
-            val alias = retiredRoleNames.entries.firstOrNull { it.value == role }?.key
-            val key = when {
-                config.has(role.id) -> role.id
-                alias != null && config.has(alias) -> alias
-                else -> null
-            }
-            val default = fallback?.get(role) ?: emptySet()
-            if (key == null) default else roleTools(config.opt(key), role, key, default, source)
-        }
-    }
-
-    private fun roleTools(value:Any?, role:WorkflowRole, key:String, fallback:Set<String>, source:String):Set<String> {
-        val array = value as? JSONArray ?: run {
-            Logs.add("$source 的 $key 不是工具数组，已使用内置默认值")
-            return fallback
-        }
-        val values = (0 until array.length()).map { array.opt(it) as? String }
-        if (values.any { it == null || it.isBlank() } || values.distinct().size != values.size) {
-            Logs.add("$source 的 $key 含空值或重复项，已使用内置默认值")
-            return fallback
-        }
-        val ids = values.filterNotNull()
-        val accepted = ids.filter { it in role.supported }
-        val dropped = ids - accepted.toSet()
-        if (dropped.isNotEmpty()) Logs.add("$source 的 $key 忽略此角色不支持的工具：${dropped.joinToString("、")}")
-        return accepted.toSet()
+    private fun loadTools(dir:File?):Map<WorkflowRole,Set<String>> {
+        if (dir == null) return bundledTools
+        val parsed = toolsFile.readEntries(File(dir, "tools.json"))
+        return WorkflowRole.entries.associateWith { role -> parsed[role.id] ?: bundledTools[role] ?: emptySet() }
     }
 
     private fun load(dir:File?):Loaded {
-        val tools = if (dir == null) bundledTools else {
-            val config = try { JSONObject(read(dir, "tools.json")) } catch (error: Exception) {
-                Logs.add("工作流工具配置无法解析（${error.javaClass.simpleName}），已使用内置默认值")
-                null
-            }
-            if (config == null) bundledTools else tools(config, bundledTools, "工作流工具配置")
-        }
+        val tools = loadTools(dir)
         val workspaces = WorkspaceGrantSource(dir?.let { File(it, "workspaces.json") }, bundledWorkspaces)
         return Loaded(tools,workspaces)
     }

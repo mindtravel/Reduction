@@ -2,6 +2,7 @@ package com.mindtravel.reduction.data.storage.library
 
 import com.mindtravel.reduction.data.sync.ModelSettingsSync
 import com.mindtravel.reduction.data.sync.PersonalWire
+import com.mindtravel.reduction.runtime.api.io.RetiredNames
 import com.mindtravel.reduction.runtime.api.materials.BlobHash
 
 import org.json.JSONArray
@@ -153,7 +154,7 @@ class PersonalModelSettings internal constructor(
         internal val ROLES = setOf("assistant", "orchestrator", "worker")
         // Shared with the phone, which keeps writing the pre-migration spelling until its own cleanup.
         // The desktop opening migration rewrites those keys before any desktop read.
-        private val LEGACY_ROLES = setOf("chief", "staff")
+        private val LEGACY_ROLES = RetiredNames.of("role").keys
         internal val READABLE_ROLES = ROLES + LEGACY_ROLES
         internal fun requireRole(role: String) = require(role in READABLE_ROLES) { "无效的共享模型角色" }
     }

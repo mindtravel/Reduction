@@ -9,6 +9,7 @@ kotlin {
     sourceSets.named("main") { kotlin.setSrcDirs(listOf("src")) }
     sourceSets.named("test") { kotlin.setSrcDirs(listOf("test")) }
 }
+sourceSets.test { resources.srcDir("test/resources") }
 
 dependencies {
     api(project(":runtime:api"))
