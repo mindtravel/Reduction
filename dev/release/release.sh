@@ -445,11 +445,15 @@ case "$cmd" in
     internal)
         [ "$#" -eq 1 ] || die "usage: release.sh internal"
         env_require "${ENV_INTERNAL[@]}"
+        windows_environment
         bash "$ROOT/dev/release/channels.sh" internal ;;
     ship)
         [ "$#" -eq 3 ] || die "usage: release.sh ship CHANNEL VERSION"
         channel="$2" version="$3"; validate_target "$channel" "$version"
         env_require "${ENV_RELEASE[@]}"
+        # The frontend journey starts the Windows desktop host; a foreground run needs the
+        # same Windows locations the background submitter passes to its unit.
+        windows_environment
         ship "$channel" "$version" ;;
     release)
         promotion_args "$@"
