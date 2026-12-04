@@ -47,6 +47,8 @@ tasks.named<KotlinCompile>("compileTestKotlin") {
 }
 tasks.processTestResources { filePermissions { unix("rw-r--r--") } }
 tasks.test {
+    // The attachment boundary test builds a wire string too large for the default 512 MiB worker heap.
+    maxHeapSize = "1536m"
     dependsOn(":plugin:standard:cards:format:prepareCardBrowserDependencies")
     dependsOn(rootProject.tasks.named("assembleWebAssets"))
     systemProperty("reduction.webAssets", rootProject.layout.buildDirectory.dir("generated/webAssets").get().asFile.absolutePath)

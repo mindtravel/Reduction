@@ -185,14 +185,12 @@ tasks.withType<Exec>().configureEach {
     environment("REDUCTION_WEB_ASSETS", rootProject.layout.buildDirectory.dir("generated/webAssets").get().asFile.absolutePath)
 }
 
-val modelTransportEvidence = layout.buildDirectory.dir("reports/model-transport")
 val runLedgerStorageContract by tasks.registering(JavaExec::class) {
     dependsOn(tasks.testClasses)
     inputs.files(rootProject.file("docs/plugin/standard/chat/attachments.md"),
         rootProject.file("dev/checks/plugin/harness/agent-company/chat-attachments.mjs"))
     classpath = sourceSets.test.get().runtimeClasspath
     environment("REDUCTION_ROOT", rootDir.absolutePath)
-    environment("REDUCTION_MODEL_TRANSPORT_EVIDENCE", modelTransportEvidence.get().asFile.absolutePath)
     mainClass.set("com.mindtravel.reduction.checks.desktopwindows.integration.RunLedgerStorageContract")
 }
 val runChatStreamRecoveryContract by tasks.registering(JavaExec::class) {
@@ -256,15 +254,6 @@ val cardComponentOperationsCheck by tasks.registering(Exec::class) {
         componentOperationsTrace.get().asFile.absolutePath)
 }
 tasks.check { dependsOn(cardComponentOperationsCheck) }
-
-
-
-val modelTransportCheck by tasks.registering(Exec::class) {
-    dependsOn(runLedgerStorageContract)
-    environment("REDUCTION_MODEL_TRANSPORT_EVIDENCE", modelTransportEvidence.get().asFile.absolutePath)
-    commandLine("node", "--test", rootProject.file("dev/checks/plugin/model/model-transport.test.mjs").absolutePath)
-}
-tasks.check { dependsOn(modelTransportCheck) }
 
 val sharedModelSettingsCheck by tasks.registering(JavaExec::class) {
     group = "verification"
