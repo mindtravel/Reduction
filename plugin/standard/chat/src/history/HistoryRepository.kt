@@ -4,7 +4,6 @@ import com.mindtravel.reduction.plugin.standard.chat.context.ContextCheckpoint
 import com.mindtravel.reduction.runtime.api.materials.AttachmentRef
 import com.mindtravel.reduction.runtime.api.materials.AttachmentId
 
-import androidx.annotation.CheckResult
 import com.mindtravel.reduction.logging.audit.PersonalLog
 import com.mindtravel.reduction.runtime.api.workflow.OriginAttachment
 import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
@@ -73,8 +72,8 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
     }
 
     interface Writer {
-        @CheckResult fun save(snapshot: Snapshot, clear: Boolean, diagnosticEvents: List<JSONObject> = emptyList()): SaveResult
-        @CheckResult fun saveVoice(snapshot: Snapshot, submission: VoiceSubmission, diagnosticEvents: List<JSONObject> = emptyList()): VoiceSaveResult
+        fun save(snapshot: Snapshot, clear: Boolean, diagnosticEvents: List<JSONObject> = emptyList()): SaveResult
+        fun saveVoice(snapshot: Snapshot, submission: VoiceSubmission, diagnosticEvents: List<JSONObject> = emptyList()): VoiceSaveResult
     }
 
     /** This device's conversation identity is stable across process restarts and never synced. */
