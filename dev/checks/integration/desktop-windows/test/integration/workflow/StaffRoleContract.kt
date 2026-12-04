@@ -17,11 +17,11 @@ internal fun verifyHistoricalStaffMcpAuthorization(temp: File) {
         for (enabled in listOf(true, false)) {
             val home = File(temp, "worker-mcp-$enabled").apply { mkdirs() }
             val config = File(home, ".config/reduction")
-            WorkflowPolicy.useConfig(config)
-            val policyFile = File(config, "workflow/tools.json")
-            val policy = JSONObject(policyFile.readText())
+            val policyFile = File(config, "workflow/tools.json").apply { parentFile.mkdirs() }
+            policyFile.writeText(JSONObject()
                 .put("windowsCodexStaff", JSONArray(if (enabled) listOf("zhihu_cli") else emptyList<String>()))
-            policyFile.writeText(policy.toString())
+                .toString())
+            WorkflowPolicy.useConfig(config)
 
             val diagnostic = File(home, "mcp-output")
             val command = ProcessBuilder(java.absolutePath, "-Duser.home=" + home.absolutePath, "-cp",

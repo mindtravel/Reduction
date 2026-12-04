@@ -9,6 +9,7 @@ kotlin {
     jvmToolchain(17)
     sourceSets.test { kotlin.setSrcDirs(listOf("test")) }
 }
+sourceSets.test { resources.setSrcDirs(listOf("test/resources")) }
 
 dependencies {
     testImplementation(project(":runtime:platform"))

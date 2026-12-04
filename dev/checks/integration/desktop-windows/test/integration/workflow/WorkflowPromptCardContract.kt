@@ -32,7 +32,9 @@ internal fun verifyWorkflowPromptCards(temp:File){
     val oldConfig = File(temp, "prompt-card-old-config")
     val oldPrompts = File(oldConfig, "workflow/prompts").apply { check(mkdirs()) }
     val oldAssistant = File(oldPrompts, "secretary.txt").apply { writeText("用户旧原件\n") }
-    check(runCatching { PromptSources.configure(oldConfig) }.isFailure)
+    PromptSources.configure(oldConfig)
+    val bundledAssistant = PromptPack.definitions.single { it.id == "workflow/assistant" }.body
+    check(PromptPack.resource("workflow/assistant").body == bundledAssistant)
     check(oldAssistant.readText() == "用户旧原件\n" && !File(oldPrompts, "assistant.txt").exists())
     val currentConfig = File(oldPrompts, "assistant.txt").apply { writeText("用户当前原件\n") }
     PromptSources.configure(oldConfig)

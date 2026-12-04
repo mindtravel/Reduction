@@ -21,6 +21,7 @@ sourceSets.main {
 dependencies {
     implementation(project(":runtime:api"))
     implementation(project(":runtime:permissions"))
+    implementation(project(":logging:diagnostics"))
     compileOnly("org.json:json:20240303")
 }
 
