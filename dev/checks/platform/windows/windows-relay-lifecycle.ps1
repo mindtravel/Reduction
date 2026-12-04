@@ -1,6 +1,11 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Python,[Parameter(Mandatory)][string]$EvidenceDir,[string]$RelaySource,[string]$RelayJava,[string]$RelayLibrary,[string]$RelayMainClass,[switch]$LegacyRed)
 $ErrorActionPreference='Stop'
+# The Kotlin supervisor is addressed by three values that come from the bundle's entry-points.json;
+# a caller that supplies some of them has made a mistake that would otherwise surface much later.
+if(@($RelayJava,$RelayLibrary,$RelayMainClass|Where-Object{$_}).Count -notin 0,3){
+    throw 'Pass -RelayJava, -RelayLibrary and -RelayMainClass together, or none of them for the PowerShell supervisor.'
+}
 if (!$RelaySource) { $RelaySource=Join-Path $PSScriptRoot '../../../../platform/windows/public-sync' }
 $RelaySource=(Get-Item -LiteralPath $RelaySource).FullName
 $EvidenceDir=[IO.Directory]::CreateDirectory($EvidenceDir).FullName
@@ -221,6 +226,8 @@ try {
     }
     Record RL03 Running $a
     if($script:relayStatusEnabled){
+        # The tunnel only starts once the supervisor has a source address; name that cause.
+        Await { [bool](RelayStatusRow $a).sourceAddress } 'RL03 supervisor found no source address for the configured interface'
         Await {
             $script:tunnelStatus=RelayStatusRow $a
             [int]$script:tunnelStatus.tunnel.starts -ge 1 -and $null -ne $script:tunnelStatus.tunnel.pid
