@@ -86,6 +86,7 @@ doctor() {
     [ -n "${REDUCTION_WINDOWS_JAVA_HOME:-}" ] || die "set REDUCTION_WINDOWS_JAVA_HOME for Windows acceptance"
     bash "$ROOT/dev/build/check-toolchain.sh" >/dev/null ||
         die "toolchain check failed; run bash dev/build/check-toolchain.sh or bash dev/build/bootstrap-dev.sh"
+    python3 "$ROOT/dev/release/preflight.py" || die "preflight failed; fix the names above before packaging"
     say "doctor: ok"
 }
 
