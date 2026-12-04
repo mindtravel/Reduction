@@ -1,13 +1,13 @@
 package com.mindtravel.reduction.platform.windows
 
-import com.mindtravel.reduction.runtime.permissions.StaffRunGrants
+import com.mindtravel.reduction.runtime.permissions.WorkspaceRunGrants
 import com.mindtravel.reduction.runtime.permissions.directoryBinding
 import com.mindtravel.reduction.runtime.permissions.workspaceDirectories
 import org.json.JSONObject
 import java.io.File
 
 internal object WindowsRunGrants {
-    fun permits(platform: WindowsDesktopPlatform, lease: JSONObject, settings: StaffRunGrants): Boolean {
+    fun permits(platform: WindowsDesktopPlatform, lease: JSONObject, settings: WorkspaceRunGrants): Boolean {
         val roots = workspaceDirectories(lease.getString("workspace"), settings.agentDirectories)
         val excluded = (settings.agentDirectories - roots.toSet()).map { it.path }
         if (WindowsAgentLauncher(File(platform.paths.dataDir, "native-agent-runs"), platform)
@@ -17,7 +17,7 @@ internal object WindowsRunGrants {
     }
 
     @Synchronized
-    fun update(platform: WindowsDesktopPlatform, records: File, current: StaffRunGrants, proposed: StaffRunGrants, save: () -> Unit) {
+    fun update(platform: WindowsDesktopPlatform, records: File, current: WorkspaceRunGrants, proposed: WorkspaceRunGrants, save: () -> Unit) {
         if (current.agentDirectories == proposed.agentDirectories && current.opencodeEnabled == proposed.opencodeEnabled &&
             current.opencodeWriteEnabled == proposed.opencodeWriteEnabled) { save(); return }
         val launcher = WindowsAgentLauncher(records, platform)
