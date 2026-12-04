@@ -114,6 +114,11 @@ def build_windows(source: Path, distribution: Path, output: Path, version: str, 
     package = output / f"Reduction-Windows-x64-v{version}.zip"
     receipt = output / "windows-receipt.json"
     with locked(output / ".windows.lock"):
+        if ((source / "dev/release/package_inputs.py").is_file()
+                and (source / "dev/release/windows-runtime-requirements.txt").is_file()):
+            from package_inputs import check_package_inputs
+            failures = check_package_inputs(source, distribution)
+            require(not failures, "Windows package inputs are inconsistent: " + "; ".join(failures))
         fingerprint, entries = source_identity(source, distribution, source_version, commit)
         classpath = {file.name: sha(file) for file in (distribution / "lib").iterdir()}
         with tempfile.TemporaryDirectory(prefix=".windows-", dir=output) as folder:
