@@ -49,9 +49,18 @@ class TestHost:
             raise ValueError("Channel moved")
         self.uploads += 1
         names = [manifest["apk"]]
+        patch = manifest.get("patch") or {}
+        if "apk" in patch:
+            names.append(patch["apk"])
+        if manifest.get("assetsZip"):
+            names.append(manifest["assetsZip"])
         if "windows" in seal:
             name = windows_release_name(manifest)
             names.extend([json.loads((folder / name).read_bytes())["windows"]["zip"], name])
+        for entry in (seal.get("publication") or {}).get("artifacts", []):
+            if (entry.get("kind") != "manifest" and entry["name"] not in names
+                    and (folder / entry["name"]).is_file()):
+                names.append(entry["name"])
         for name in names:
             self.files[name] = (folder / name).read_bytes()
         self.live = raw
@@ -114,7 +123,7 @@ def candidate(parent, host, *, android_only=False, legacy=False, patch_bytes=Non
 
 
 class ChannelPromotion(unittest.TestCase):
-    def test_standard_publisher_cannot_switch_to_an_old_seal_without_deepseek_evidence(self):
+    def test_standard_publisher_accepts_a_seal_without_a_live_deepseek_receipt(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             save(root / "platform/windows/build.gradle.kts", b"standard layout")
@@ -122,12 +131,13 @@ class ChannelPromotion(unittest.TestCase):
             folder = candidate(root, host)
             seal = json.loads((folder / "seal.json").read_bytes())
             seal.pop("superAgentDeepSeekConcurrencySha256")
+            seal["liveAcceptance"] = "not-run"
             save(folder / "seal.json", seal)
-            confirm = Mock()
-            with patch.object(channels, "ROOT", root), \
-                    self.assertRaisesRegex(ValueError, "predates the SuperAgent DeepSeek gate"):
-                channels.publish_sealed(host, folder, confirm)
-            confirm.assert_not_called()
+            (folder / channels.DEEPSEEK_CONCURRENCY_RECEIPT).unlink()
+            verified = channels.publish_sealed(host, folder, lambda review, folder: "S-1-5-12345")
+            self.assertEqual(verified["candidate"], seal["candidate"])
+            self.assertEqual(host.uploads, 1)
+            self.assertFalse((folder / channels.DEEPSEEK_CONCURRENCY_RECEIPT).exists())
 
     def test_promotion_rejects_a_changed_deepseek_receipt_before_approval(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -445,7 +455,7 @@ class ChannelPromotion(unittest.TestCase):
                     self.assertEqual(destination.read_bytes(), expected)
                     destination.unlink()
 
-    def prepare_minimum_fixture(self, root, floor, expected, reservation=None):
+    def prepare_minimum_fixture(self, root, floor, expected, reservation=None, live=True):
         """Exercise the production prepare orchestrator; only platform builds and public transport are fixtures."""
         host = TestHost("beta")
         old = dict(versionName="1.0.151", versionCode=157, apk="Reduction-v1.0.151.apk",
@@ -473,6 +483,7 @@ class ChannelPromotion(unittest.TestCase):
             code = int(command[command.index("--code") + 1])
             allocated.append(code)
             self.assertEqual(code, expected)
+            self.assertEqual(Path(command[command.index("--gate-receipt") + 1]), internal / "candidate.json")
             baseline = Path(command[command.index("--baseline") + 1])
             self.assertEqual((baseline / "manifest.json").read_bytes(), host.live)
             self.assertEqual((baseline / old["apk"]).read_bytes(), host.files[old["apk"]])
@@ -485,13 +496,16 @@ class ChannelPromotion(unittest.TestCase):
                      channel="beta", manifestUrl=host.manifest_url, sourceVersion=source,
                      patch=dict(fromVersionCode=157, apk=delta.name, sha256=fingerprint(delta.read_bytes())))
             save(output / "manifest.json", m)
-            concurrency = output / channels.DEEPSEEK_CONCURRENCY_RECEIPT
-            save(concurrency, dict(status="passed", childOverlapNs=250_000_000))
-            save(output / "android-receipt.json", dict(channel="beta", manifestUrl=host.manifest_url,
+            receipt = dict(channel="beta", manifestUrl=host.manifest_url,
                  sourceVersion=source, apkSha256=m["sha256"],
                  manifestSha256=fingerprint((output / "manifest.json").read_bytes()),
-                 superAgentDeepSeekConcurrencySha256=fingerprint(concurrency.read_bytes()),
-                 baselineManifestSha256=fingerprint(host.live)))
+                 baselineManifestSha256=fingerprint(host.live),
+                 liveAcceptance="passed" if live else "not-run")
+            if live:
+                concurrency = output / channels.DEEPSEEK_CONCURRENCY_RECEIPT
+                save(concurrency, dict(status="passed", childOverlapNs=250_000_000))
+                receipt["superAgentDeepSeekConcurrencySha256"] = fingerprint(concurrency.read_bytes())
+            save(output / "android-receipt.json", receipt)
 
         def prepare_windows(frozen, distribution, output, version, channel, source_version):
             self.assertEqual((frozen / "dev/release/android_publish.py").read_bytes(),
@@ -535,6 +549,23 @@ class ChannelPromotion(unittest.TestCase):
     def test_prepare_minimum_cannot_undercut_a_real_channel_seal(self):
         with tempfile.TemporaryDirectory() as temp:
             self.prepare_minimum_fixture(Path(temp), 159, 162, reservation=161)
+
+    def test_prepare_records_not_run_and_still_promotes_without_a_live_receipt(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            folder = self.prepare_minimum_fixture(root, 159, 159, live=False)
+            seal = json.loads((folder / "seal.json").read_bytes())
+            self.assertEqual(seal["liveAcceptance"], "not-run")
+            self.assertNotIn("superAgentDeepSeekConcurrencySha256", seal)
+            self.assertFalse((folder / channels.DEEPSEEK_CONCURRENCY_RECEIPT).exists())
+            host = TestHost("beta")
+            old = dict(versionName="1.0.151", versionCode=157, apk="Reduction-v1.0.151.apk",
+                       sha256=fingerprint(b"public baseline APK"))
+            host.live = json.dumps(old).encode()
+            host.verify_download_route = lambda seal: None
+            # Promotion reads the same candidate without requiring live model evidence.
+            verified = channels.publish_sealed(host, folder, lambda review, folder: "S-1-5-12345")
+            self.assertEqual(verified["candidate"], seal["candidate"])
 
     def test_prepare_seals_android_and_windows_from_the_same_local_build(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -647,6 +678,13 @@ class ChannelPromotion(unittest.TestCase):
             save(beta, dict(channel="beta", version="1.0.142", code=True))
             with self.assertRaisesRegex(ValueError, "Invalid release reservation"):
                 channels.next_version_code(host, 182)
+
+    def test_removed_trial_seal_is_rejected_with_a_clear_message(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(channels, "STATE", Path(temp)):
+            save(Path(temp) / "trial/1.0.142/seal.json",
+                 dict(channel="trial", version="1.0.142", code=182))
+            with self.assertRaisesRegex(ValueError, "trial release channel has been removed"):
+                channels.next_version_code(TestHost("beta"), 182)
 
     def test_version_code_allocation_skips_codes_already_sealed_in_another_channel(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(channels, "STATE", Path(temp)):

@@ -84,7 +84,7 @@ stateDiagram-v2
 
 RL02 必须杀死真实监督进程并观察任务计划程序恢复后的新 PID；RL03 核对真实监听器退出与替换。RL04 检查任务身份、互斥量和实际监听 PID。RL05、RL06、RL08、RL09 检查持久期望、任务禁用及进程退出，等待超过一次调度间隔仍不得复活。RL07 核对事务 token、后端健康及恢复后的安装身份。所有检查同时保留另一个独立实例作为反证。
 
-运行 `windows-relay-lifecycle.ps1 -Python <解释器> -EvidenceDir <空证据目录>`，再用 `node dev/checks/platform/windows/relay-lifecycle.mjs <回执>` 校验 RL01–RL09 的真实观测。既有 `windows-relay-contract.ps1` 使用正式 owner/supervisor 继续覆盖升级、回滚、排空在途请求和外部监听器拒绝。
+运行 `windows-relay-lifecycle.ps1 -Python <解释器> -EvidenceDir <空证据目录>`，再用 `node dev/checks/platform/windows/relay-lifecycle.mjs <回执>` 校验 RL01–RL09 的真实观测。带 `-RelayJava` 时，监督进程、监听器和隧道的身份与启动次数来自 `--operation Status` 读取的 `status.json`；监听端口、健康请求和实际进程退出仍由脚本独立核对。既有 `windows-relay-contract.ps1` 使用正式 owner/supervisor 继续覆盖升级、回滚、排空在途请求和外部监听器拒绝。
 
 ## 验证
 

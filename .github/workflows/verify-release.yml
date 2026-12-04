@@ -1,10 +1,16 @@
 name: Verify release
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - 'task/**'
+      - 'release/**'
   pull_request:
     branches: [main]
   workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -37,12 +43,13 @@ jobs:
           node-version-file: .node-version
       - uses: gradle/actions/wrapper-validation@v4
       - uses: gradle/actions/setup-gradle@v4
-      - name: Prepare Android SDK
+      - name: Prepare Android inputs
         run: |
           set -euo pipefail
           SDKMANAGER="${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+          bash dev/build/models/fetch-models.sh
       - name: Compile main, test and testFixtures sources
         run: bash gradlew :compileAll
   ui-interactions:
@@ -51,12 +58,20 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
           cache: npm
           cache-dependency-path: dev/checks/package-lock.json
       - run: npm ci --prefix dev/checks --ignore-scripts --no-audit --no-fund
+      - name: Bundle the SuperAgent panel
+        shell: pwsh
+        run: ./gradlew.bat :plugin:harness:superagent:panel:bundle
       - name: Assemble shared Web assets
         run: node dev/build/assemble-web-assets.mjs build/generated/webAssets
       - run: npm run test:ui:interaction --prefix dev/checks
@@ -67,12 +82,19 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
           cache: npm
           cache-dependency-path: dev/checks/package-lock.json
       - run: npm ci --prefix dev/checks --ignore-scripts --no-audit --no-fund
+      - name: Bundle the SuperAgent panel
+        run: bash gradlew :plugin:harness:superagent:panel:bundle
       - name: Assemble shared Web assets
         run: node dev/build/assemble-web-assets.mjs build/generated/webAssets
       - name: Check shared UI behavior and design in Chrome
@@ -150,17 +172,44 @@ jobs:
         run: bash gradlew -PupdateManifestUrl= :compileCiDebugInputs
       - name: Freeze the compiled inputs and validate the JAR manifest
         run: python3 dev/release/source_archive.py --distribution platform/windows/build/install/reduction --output dist/verification-inputs
+      - name: Stage the unsigned release APK with its checksum
+        run: |
+          set -euo pipefail
+          release=platform/android/build/outputs/apk/release
+          unsigned="$release/android-release-unsigned.apk"
+          signed="$release/android-release.apk"
+          if [ -f "$unsigned" ] && [ -f "$signed" ]; then
+            echo "Both signed and unsigned release APKs exist; refusing to guess which one to publish" >&2
+            exit 1
+          fi
+          if [ -f "$unsigned" ]; then
+            source="$unsigned"
+          elif [ -f "$signed" ]; then
+            source="$signed"
+          else
+            echo "No release APK found in $release" >&2
+            exit 1
+          fi
+          mkdir -p dist/android-release
+          cp "$source" dist/android-release/android-release.apk
+          (cd dist/android-release && sha256sum android-release.apk > SHA256SUMS.txt)
       - name: Record the producer run and every sealed digest
         run: |
           python3 dev/release/ci_pipeline.py producer \
             --inputs dist/verification-inputs \
             --debug-apk platform/android/build/outputs/apk/debug/android-debug.apk \
             --test-apk platform/android/build/outputs/apk/androidTest/debug/android-debug-androidTest.apk \
+            --release-apk dist/android-release/android-release.apk \
             --output dist/ci-receipt.json
       - uses: actions/upload-artifact@v4
         with:
           name: ci-producer-receipt
           path: dist/ci-receipt.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-release
+          path: dist/android-release
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
@@ -244,10 +293,8 @@ jobs:
             plugin/standard/cards/format/build/card-suite/routes.svg
             plugin/standard/cards/format/build/card-suite/routes.json
             plugin/standard/cards/format/build/card-suite/routes.png
-            plugin/standard/cards/format/build/card-suite/performance.json
             plugin/standard/cards/format/build/card-suite/component-operations-observed.json
             plugin/standard/cards/format/build/card-suite/table-performance.json
-            platform/windows/build/reports/desktop-startup/samples.json
             plugin/standard/cards/format/build/test-results/test/*.xml
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
@@ -398,12 +445,75 @@ jobs:
           name: android-update-evidence
           path: ${{ runner.temp }}/android-update
           if-no-files-found: warn
+  # The pinned busybox binaries are mirrored on this repository's `build-inputs` release.
+  # Only this optional, non-gating job downloads them; the required Windows job restores
+  # verified bytes from the cache and never reaches the release.
+  windows-shell-cache:
+    name: Cache the pinned Windows workspace shell
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore the pinned workspace shell cache
+        id: shell-cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/windows-shell
+          key: windows-workspace-shell-${{ hashFiles('platform/windows/workspace-shell.lock') }}
+      - name: Download the pinned workspace shell
+        if: steps.shell-cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+          import subprocess
+
+          lock = json.loads(Path('platform/windows/workspace-shell.lock').read_text(encoding='utf-8'))
+          target = Path('.cache/windows-shell')
+          target.mkdir(parents=True, exist_ok=True)
+          for row in lock:
+              name = row['file']
+              destination = target / name
+              result = subprocess.run(
+                  ['gh', 'release', 'download', 'build-inputs', '--pattern', name, '--dir', str(target)],
+                  capture_output=True, text=True)
+              if result.returncode != 0:
+                  raise SystemExit(
+                      f"Missing GitHub Release asset {name!r} on tag 'build-inputs'. "
+                      f"Upload {name} from $REDUCTION_WINDOWS_SHELL_CACHE on the release host. "
+                      f"{result.stderr.strip()}")
+              actual = hashlib.sha256(destination.read_bytes()).hexdigest()
+              if actual != row['sha256']:
+                  raise SystemExit(f"checksum mismatch: {name} (got {actual})")
+          PY
   windows-build:
     needs: build-freeze
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: Restore the pinned workspace shell cache
+        id: shell-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/windows-shell
+          key: windows-workspace-shell-${{ hashFiles('platform/windows/workspace-shell.lock') }}
+          fail-on-cache-miss: true
+      - name: Export the pinned workspace shell cache
+        shell: pwsh
+        run: |
+          $cache = Join-Path $env:GITHUB_WORKSPACE '.cache/windows-shell'
+          $lock = Get-Content -Raw platform/windows/workspace-shell.lock | ConvertFrom-Json
+          foreach ($row in $lock) {
+            $file = Join-Path $cache $row.file
+            if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing pinned workspace shell: $($row.file)" }
+            $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()
+            if ($actual -ne $row.sha256) { throw "Pinned workspace shell checksum mismatch: $($row.file)" }
+          }
+          [IO.File]::AppendAllText($env:GITHUB_ENV, "REDUCTION_WINDOWS_SHELL_CACHE=$cache`n", [Text.UTF8Encoding]::new($false))
       - uses: actions/download-artifact@v4
         with:
           name: ci-producer-receipt
@@ -448,12 +558,20 @@ jobs:
           $package = (Get-ChildItem candidate -Filter '*.zip').FullName
           python dev/release/ci_pipeline.py windows-build --producer sealed/ci-receipt.json --zip "$package" --output candidate/windows-build.json
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Checksum the final Windows ZIP
+        shell: pwsh
+        run: |
+          $package = (Get-ChildItem candidate -Filter '*.zip').FullName
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $package).Hash.ToLowerInvariant()
+          $line = "$hash  $([IO.Path]::GetFileName($package))`n"
+          [IO.File]::WriteAllText((Join-Path (Get-Location) 'candidate/SHA256SUMS.txt'), $line, [Text.UTF8Encoding]::new($false))
       - uses: actions/upload-artifact@v4
         with:
           name: windows-candidate
           path: |
             candidate/*.zip
             candidate/windows-build.json
+            candidate/SHA256SUMS.txt
           if-no-files-found: error
   windows-package:
     needs: windows-build
@@ -561,7 +679,7 @@ jobs:
           name: windows-interactive-evidence
           path: evidence/interactive.json
   verified:
-    needs: [model-testing, ui-interactions, ui, account-service, build-freeze, linux, android-webview, android-update, windows-build, windows-package, windows-interactive]
+    needs: [compile, model-testing, ui-interactions, ui, account-service, build-freeze, linux, android-webview, android-update, windows-build, windows-package, windows-interactive]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -577,6 +695,10 @@ jobs:
         with:
           name: ci-producer-receipt
           path: sealed
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-release
+          path: release
       - uses: actions/download-artifact@v4
         with:
           name: windows-candidate
@@ -597,10 +719,17 @@ jobs:
             --producer sealed/ci-receipt.json \
             --build-receipt candidate/windows-build.json \
             --zip candidate \
+            --release-apk release/android-release.apk \
             --package evidence/package.json \
             --interactive evidence/interactive.json \
-            --output evidence/verified.json
+            --output evidence/verified.json \
+            --receipt evidence/release-receipt.json
       - uses: actions/upload-artifact@v4
         with:
           name: windows-verification
           path: evidence/verified.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-receipt
+          path: evidence/release-receipt.json
+          if-no-files-found: error

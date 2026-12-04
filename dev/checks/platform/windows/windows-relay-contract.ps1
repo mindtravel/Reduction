@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Python,[string]$RelaySource,[string]$PreviousInstaller,[string]$CandidateInstaller,[string]$PreviousSupervisor)
+param([Parameter(Mandatory)][string]$Python,[string]$RelaySource,[string]$PreviousInstaller,[string]$CandidateInstaller,[string]$PreviousSupervisor,[string]$RelayJava,[string]$RelayLibrary,[string]$RelayMainClass)
 $ErrorActionPreference='Stop'
 if (!$RelaySource) { $RelaySource=Join-Path $PSScriptRoot '../../../../platform/windows/public-sync' }
 $RelaySource=(Get-Item -LiteralPath $RelaySource).FullName
@@ -75,7 +75,15 @@ try {
     [IO.File]::WriteAllText($config,($cfg|ConvertTo-Json),$encoding)
     $image=(& $Python -B -I -c 'import sys; print(sys._base_executable)').Trim()
     [IO.File]::WriteAllText((Join-Path $install 'fixture-python'),$image,$encoding)
-    if (!$CandidateInstaller) { [IO.File]::WriteAllText((Join-Path $install 'installation.json'),(@{Python=$image}|ConvertTo-Json),$encoding) }
+    if (!$CandidateInstaller) {
+        $runtime=@{Python=$image;Library=(Join-Path $install 'lib')}
+        if($RelayJava){$runtime.Java=$RelayJava}
+        if($RelayLibrary -and $RelayMainClass){
+            $entryPoints=@{schema=1;relaySupervisor=@{mainClass=$RelayMainClass;lib=$RelayLibrary}}
+            [IO.File]::WriteAllText((Join-Path $install 'entry-points.json'),($entryPoints|ConvertTo-Json),$encoding)
+        }
+        [IO.File]::WriteAllText((Join-Path $install 'installation.json'),($runtime|ConvertTo-Json),$encoding)
+    }
     $preexisting=(Get-Content -LiteralPath (Join-Path $RelaySource 'serve.py') -Raw -Encoding UTF8).Replace('personal-library-v3','personal-library-v2')
     [IO.File]::WriteAllText($adapter,$preexisting,$encoding)
     # Use the shipped scheduler owner and supervisor; no replacement watcher.

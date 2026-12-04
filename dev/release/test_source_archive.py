@@ -1,7 +1,7 @@
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import shutil
 import subprocess
@@ -324,6 +324,15 @@ class SourceArchiveTest(unittest.TestCase):
         self.assertEqual(LEGACY_ROOT_FILES, {
             "build.sh", "desktop.sh", "version.properties", "device/android/build.gradle.kts"})
         self.assertEqual(sorted(name for name in LEGACY_ROOT_FILES if not selected(name)), [])
+
+    def test_every_module_gradle_registers_is_frozen(self):
+        # settings.gradle.kts registers a module wherever a build file exists; the frozen
+        # source must carry every one of them or the frozen build cannot resolve its projects.
+        listed = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode("utf-8").split("\0")
+        builds = [name for name in listed if PurePosixPath(name).name in ("build.gradle.kts", "build.gradle")
+                  and not name.startswith("archive/")]
+        self.assertGreater(len(builds), 40)
+        self.assertEqual(sorted(name for name in builds if not selected(name)), [])
 
     def test_retained_root_files_enter_the_frozen_archive(self):
         retained = ROOT_FILES | LEGACY_ROOT_FILES

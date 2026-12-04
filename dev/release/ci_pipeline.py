@@ -20,6 +20,7 @@ from verify_windows_receipts import REQUIRED, verify as verify_windows_receipts
 SCHEMA = 1
 PRODUCER_KIND = "reduction-ci-producer"
 WINDOWS_KIND = "reduction-ci-windows-build"
+VERIFIED_KIND = "reduction-ci-verified"
 SEALED_INPUTS = ("source.tar", "desktop.tar", "inputs.json")
 APK_INPUTS = ("debug.apk", "androidTest.apk")
 HASH = re.compile(r"[0-9a-f]{64}")
@@ -73,7 +74,8 @@ def apk_source_version(apk):
         return version
 
 
-def write_producer_receipt(inputs, debug_apk, test_apk, output, *, identity, job="build-freeze"):
+def write_producer_receipt(inputs, debug_apk, test_apk, output, *, identity, job="build-freeze",
+                           release_apk=None):
     inputs = Path(inputs).resolve()
     receipt = read_json(inputs / "inputs.json")
     require(receipt.get("schema") == SCHEMA and HASH.fullmatch(str(receipt.get("sourceVersion"))) is not None,
@@ -90,6 +92,10 @@ def write_producer_receipt(inputs, debug_apk, test_apk, output, *, identity, job
         artifacts[name] = _file_identity(path)
     require(apk_source_version(debug_apk) == receipt["sourceVersion"],
             "Debug APK was compiled from a different source")
+    if release_apk is not None:
+        artifacts["android-release.apk"] = {**_file_identity(release_apk), "signed": False}
+        require(apk_source_version(release_apk) == receipt["sourceVersion"],
+                "Release APK was compiled from a different source")
     value = {"schema": SCHEMA, "kind": PRODUCER_KIND, "job": job, **identity,
              "sourceVersion": receipt["sourceVersion"], "artifacts": artifacts}
     write_json(output, value)
@@ -107,7 +113,9 @@ def verify_consumer(receipt, artifacts, *, identity=None):
     for name, path in artifacts.items():
         require(name in sealed, f"Producer did not seal required input: {name}")
         actual = _file_identity(path)
-        require(actual == sealed[name], f"Sealed input differs from the producer: {name}")
+        expected = sealed[name]
+        require(actual["sha256"] == expected.get("sha256") and actual["size"] == expected.get("size"),
+                f"Sealed input differs from the producer: {name}")
     if "inputs.json" in artifacts:
         inputs = read_json(artifacts["inputs.json"])
         require(inputs.get("schema") == SCHEMA and inputs.get("sourceVersion") == receipt.get("sourceVersion"),
@@ -119,6 +127,9 @@ def verify_consumer(receipt, artifacts, *, identity=None):
     if "debug.apk" in artifacts:
         require(apk_source_version(artifacts["debug.apk"]) == receipt.get("sourceVersion"),
                 "Debug APK source differs from the producer")
+    if "android-release.apk" in artifacts:
+        require(apk_source_version(artifacts["android-release.apk"]) == receipt.get("sourceVersion"),
+                "Release APK source differs from the producer")
     return receipt
 
 
@@ -218,7 +229,17 @@ def load_workflow(path):
 
 
 def expected_jobs(workflow, current_job):
-    return sorted(set(workflow["jobs"]) - {current_job})
+    """Return the jobs the final gate must wait for.
+
+    ``verified`` names its required dependencies explicitly so an optional job (for example
+    a cache warmer that uses the network) can run without becoming a release gate.
+    """
+    jobs = workflow["jobs"]
+    declared = jobs.get(current_job, {}).get("needs")
+    if declared is None:
+        return sorted(set(jobs) - {current_job})
+    declared = {declared} if isinstance(declared, str) else set(declared)
+    return sorted(declared - {current_job})
 
 
 def single_zip(path):
@@ -231,8 +252,33 @@ def single_zip(path):
     return path
 
 
+def write_verified_receipt(results, producer_receipt, zip_path, release_apk, output, *, identity=None):
+    """Write the small, deterministic receipt the release host consumes."""
+    producer = read_json(producer_receipt)
+    expected_identity = _identity(identity or {})
+    commit = expected_identity.get("commit") or producer.get("commit")
+    require(commit, "Verified receipt requires a commit")
+    source_version = producer.get("sourceVersion")
+    require(HASH.fullmatch(str(source_version)) is not None,
+            "Verified receipt requires the producer source digest")
+    zip_path = single_zip(zip_path)
+    release_apk = Path(release_apk)
+    require(release_apk.is_file() and not release_apk.is_symlink(),
+            f"Missing release artifact: {release_apk}")
+    require(apk_source_version(release_apk) == source_version,
+            "Release APK was compiled from a different source")
+    artifacts = {zip_path.name: _file_identity(zip_path),
+                 release_apk.name: {**_file_identity(release_apk), "signed": False}}
+    value = {"schema": SCHEMA, "kind": VERIFIED_KIND, "commit": commit,
+             "sourceVersion": source_version, "artifacts": artifacts,
+             "jobs": dict(sorted(results.items()))}
+    write_json(output, value)
+    return value
+
+
 def final_verify(workflow_path, needs_path, current_job, producer_receipt, build_receipt,
-                 zip_path, package_receipt, interactive_receipt, output, *, identity=None):
+                 zip_path, package_receipt, interactive_receipt, output, *, identity=None,
+                 release_apk=None, receipt_output=None):
     workflow = load_workflow(workflow_path)
     results = verify_required_jobs(read_json(needs_path), expected_jobs(workflow, current_job))
     zip_path = single_zip(zip_path)
@@ -245,7 +291,12 @@ def final_verify(workflow_path, needs_path, current_job, producer_receipt, build
     require(joined.get("sourceVersion") == read_json(producer_receipt).get("sourceVersion"),
             "Joined evidence is not for the producer source")
     write_json(output, joined)
-    return {"results": results, "verified": joined}
+    receipt = None
+    if receipt_output is not None:
+        require(release_apk is not None, "Verified receipt requires the release APK")
+        receipt = write_verified_receipt(results, producer_receipt, zip_path, release_apk,
+                                         receipt_output, identity=identity)
+    return {"results": results, "verified": joined, "receipt": receipt}
 
 
 def _identity_args(parser):
@@ -268,6 +319,7 @@ def main(argv=None):
     producer.add_argument("--inputs", required=True, type=Path)
     producer.add_argument("--debug-apk", required=True, type=Path)
     producer.add_argument("--test-apk", required=True, type=Path)
+    producer.add_argument("--release-apk", type=Path)
     producer.add_argument("--output", required=True, type=Path)
     producer.add_argument("--job", default="build-freeze")
     _identity_args(producer)
@@ -304,16 +356,18 @@ def main(argv=None):
     final.add_argument("--producer", required=True, type=Path)
     final.add_argument("--build-receipt", required=True, type=Path)
     final.add_argument("--zip", required=True, type=Path)
+    final.add_argument("--release-apk", type=Path)
     final.add_argument("--package", required=True, type=Path)
     final.add_argument("--interactive", required=True, type=Path)
     final.add_argument("--output", required=True, type=Path)
+    final.add_argument("--receipt", type=Path)
     _identity_args(final)
 
     args = parser.parse_args(argv)
     identity = _identity_from(args)
     if args.command == "producer":
         write_producer_receipt(args.inputs, args.debug_apk, args.test_apk, args.output,
-                               identity=identity, job=args.job)
+                               identity=identity, job=args.job, release_apk=args.release_apk)
     elif args.command == "consumer":
         artifacts = {}
         for row in args.artifact:
@@ -329,7 +383,8 @@ def main(argv=None):
                                 args.producer, identity=identity)
     else:
         final_verify(args.workflow, args.needs, args.current_job, args.producer, args.build_receipt,
-                     args.zip, args.package, args.interactive, args.output, identity=identity)
+                     args.zip, args.package, args.interactive, args.output, identity=identity,
+                     release_apk=args.release_apk, receipt_output=args.receipt)
     return 0
 
 

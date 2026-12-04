@@ -45,7 +45,7 @@ function New-InstallationPlan([string]$InstallDir, [string]$Bundle, $Previous, $
         if ($previousChannel -cne $channel) { throw 'This installation belongs to a different release channel.' }
     }
     $homePath = if ($Options.ContainsKey('DataHome')) { $Options.DataHome } elseif ($Previous) { $Previous.DataHome } elseif ($channel -ne 'stable') { [IO.Directory]::CreateDirectory("$InstallDir-profile").FullName } else { $env:USERPROFILE }
-    $defaultPort = @{stable=8780;beta=18781;internal=18782;trial=18783}[$channel]
+    $defaultPort = @{stable=8780;beta=18781;internal=18782}[$channel]
     $runtime = [ordered]@{
         schema=2; InstallationId=$(if ($Previous.InstallationId) { $Previous.InstallationId } else { [guid]::NewGuid().ToString() })
         Generation=$(if ($Previous) { [long]$Previous.Generation + 1 } else { 1 })

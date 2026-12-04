@@ -23,6 +23,24 @@ from source_layout import recorded_layout
 
 REPO = Path(__file__).resolve().parents[2]
 
+# Packaged JARs the packager reads resources out of. The values say what each one
+# contributes, so these names live in one table instead of scattered literals.
+RESOURCE_JARS = {
+    "application.jar": "grouped-layout release settings and model catalog",
+    "config.jar": "standard-layout release settings",
+    "api.jar": "standard-layout model catalog and desktop defaults",
+    "core.jar": "workflow resources, prompts and skills",
+    "permissions.jar": "permission workflow resources",
+    "ui.jar": "compiled Web renderer assets",
+    "desktop.jar": "recorded source manifest and legacy configuration",
+    "desktop-host.jar": "separated desktop host recovery implementation",
+    "desktop-common.jar": "grouped desktop-common recovery implementation",
+}
+ENTRY_POINTS_BUNDLE = "entry-points.json"
+RELAY_BUNDLE = "relay"
+RELAY_PROGRAM_JARS = ("relay-supervisor.jar", "api.jar", "json-20240303.jar",
+                      "kotlin-stdlib-2.0.21.jar", "annotations-13.0.jar")
+
 
 def copy(src, dest):
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -375,8 +393,9 @@ def bundle_paths():
     layout, so a new bundled file cannot silently escape the MAX_PATH budget.
     """
     paths = {
-        "release-id.txt", "release-manifest.json",
+        "release-id.txt", "release-manifest.json", ENTRY_POINTS_BUNDLE,
         f"{CARD_RUNTIME_BUNDLE}/{EXPORT_ROUTES_BUNDLE}",
+        *[f"{RELAY_BUNDLE}/lib/{name}" for name in RELAY_PROGRAM_JARS],
         *SHELL_FILES,
         *[f"{CARD_RUNTIME_DESKTOP}/{name}" for name in CARD_FILES],
         *[f"{CARD_RUNTIME_DESKTOP}/render/build/{name}" for name in RENDER_OUTPUTS],
@@ -388,6 +407,38 @@ def bundle_paths():
         f"{SHELL_BUNDLE}/ReductionWorkspace.exe",
     }
     return paths
+
+
+def validate_entry_points(data, path):
+    if not isinstance(data, dict) or data.get("schema") != 1:
+        raise ValueError(f"Unsupported entry points file: {path}")
+    for program in ("desktop", "relaySupervisor"):
+        row = data.get(program)
+        if (not isinstance(row, dict) or not isinstance(row.get("mainClass"), str) or not row["mainClass"]
+                or not isinstance(row.get("lib"), str) or not row["lib"]):
+            raise ValueError(f"Entry points file does not describe {program}: {path}")
+    return data
+
+
+def stage_program_files(bundle, distribution):
+    """Copy the generated entry points and the relay program into the bundle."""
+    distribution = Path(distribution)
+    entry = distribution / ENTRY_POINTS_BUNDLE
+    if not entry.is_file():
+        raise ValueError(f"Missing distribution entry points: {entry}")
+    try:
+        data = json.loads(entry.read_text(encoding="utf-8"))
+    except ValueError as error:
+        raise ValueError(f"Invalid distribution entry points: {entry}: {error}") from error
+    validate_entry_points(data, entry)
+    copy(entry, bundle / ENTRY_POINTS_BUNDLE)
+    relay = distribution / RELAY_BUNDLE
+    if not relay.is_dir():
+        raise ValueError(f"Missing distribution relay program directory: {relay}")
+    target = bundle / RELAY_BUNDLE
+    if target.exists():
+        shutil.rmtree(target)
+    shutil.copytree(relay, target)
 
 
 def digest(data):
@@ -600,7 +651,7 @@ def bundle_cards(bundle, node, source, jar):
 
 
 def seal_bundle(bundle, channel="stable"):
-    if channel not in ("internal", "beta", "stable", "trial"):
+    if channel not in ("internal", "beta", "stable"):
         raise ValueError("Invalid Windows installation channel")
     for name in SHELL_OUTPUTS:
         path = bundle / "shell" / name
@@ -668,10 +719,13 @@ if __name__ == "__main__":
     if action == "install-renderer":
         install_renderer(bundle, bundle)
     elif action == "stage":
+        distribution = Path(sys.argv[4]).resolve() if len(sys.argv) > 4 else None
         with ZipFile(bundle / "lib/desktop.jar") as jar:
             source = bundle.parent / ".build-inputs"
             stage_build_inputs(bundle, jar, source)
             bundle_cards(bundle, Path(sys.argv[3]).resolve(), source, jar)
+        if distribution is not None:
+            stage_program_files(bundle, distribution)
     elif action == "seal":
         seal_bundle(bundle, sys.argv[3])
     else:

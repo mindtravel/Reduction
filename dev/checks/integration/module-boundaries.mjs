@@ -30,6 +30,7 @@ const superAgentHostDependencies = new Set([
   ':runtime:api', ':runtime:chat', ':runtime:config', ':runtime:http', ':runtime:lifecycle',
   ':runtime:loading', ':runtime:model', ':runtime:permissions', ':runtime:platform', ':runtime:tool',
   ':runtime:workspace', ':data', ':logging:diagnostics', ':logging:runtime-adapter', ':logging:audit',
+  ':platform:desktop-common',
   ':plugin:harness:shared', ':plugin:harness:superagent:core', ':plugin:harness:superagent:runtime',
   ':plugin:model:support',
   ':plugin:skill', ':plugin:standard:cards', ':plugin:standard:cards:format',
@@ -39,13 +40,7 @@ const superAgentHostDependencies = new Set([
 ]);
 // Test-only dependencies the production classpath never sees. These are explicit,
 // per-owner exceptions rather than a relaxation of the production rules.
-// :plugin:standard:cards:tools exercises its CARD declarations through the real
-// workspace tool catalog; that implementer must not become a production dependency.
-const testOnlyDependencies = new Map([
-  [':plugin:standard:cards:tools', new Map([
-    ['testImplementation', new Set([':plugin:tool:workspace'])],
-  ])],
-]);
+const testOnlyDependencies = new Map();
 function explicitlyAllowedTestDependency(from, configuration, to) {
   return testOnlyDependencies.get(from)?.get(configuration)?.has(to) === true;
 }
@@ -100,6 +95,9 @@ export function forbiddenDependencyEdges(report) {
   for (const module of modulesById.values()) {
     if (!module) continue;
     for (const configuration of module.declaredProjects ?? []) {
+      // A packaging configuration ships a separate program through the distribution's
+      // copy spec; it is not a code classpath of this module.
+      if (configuration.packaging === true) continue;
       for (const target of configuration.projects) {
         if (explicitlyAllowedTestDependency(module.id, configuration.name, target)) continue;
         if (forbiddenProject(module.id, target, configuration.name) || /compileonly$/i.test(configuration.name))
@@ -167,6 +165,21 @@ export function hardcodedSettings(report) {
       .filter(([, pattern]) => pattern.test(line))
       .map(([setting]) => ({file:portable(path.relative(report.repository, source)), line:index+1, setting})));
   });
+}
+
+export function pluginPlatformReferenceProblems(report) {
+  const root = portable(fs.realpathSync(report.repository));
+  const sources = new Set();
+  for (const row of [...report.sourceOwners, ...(report.checkSourceOwners ?? []), ...(report.testOwners ?? [])])
+    for (const source of row.sourceFiles ?? []) sources.add(portable(source));
+  const issues = [];
+  for (const source of sources) {
+    if (!under(source, root + '/plugin')) continue;
+    const code = kotlinCode(fs.readFileSync(source, 'utf8'));
+    const match = /(?:java\.awt|javax\.imageio|\bandroid\.|\bandroidx\.)/.exec(code);
+    if (match) issues.push({file:portable(path.relative(root, source)), reference:match[0].replace(/^\\b/, '')});
+  }
+  return issues;
 }
 
 export function packageOwnershipProblems(report) {
@@ -438,9 +451,11 @@ export function verifyReport(report) {
   }
   const issues = sourceOwnershipProblems(report);
   if (issues.length) fail('BM10', issues[0].reason + ': ' + issues[0].file);
+  const platformReferences = pluginPlatformReferenceProblems(report);
+  if (platformReferences.length) fail('BM11', platformReferences[0].file + ' references ' + platformReferences[0].reference);
   return {status:'passed',modules:Object.keys(modules),compiledClasses:classFiles.length,
     pluginClasses:classFiles.length-applicationClasses.length,applicationClasses:applicationClasses.length,checkedReferences:references,
-    boundaries:['BM01','BM02','BM03','BM04','BM05','BM06','BM08','BM09','BM10']};
+    boundaries:['BM01','BM02','BM03','BM04','BM05','BM06','BM08','BM09','BM10','BM11']};
 }
 
 export function writeBoundaryDiagnostics(report, directory) {

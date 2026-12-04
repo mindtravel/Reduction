@@ -22,7 +22,7 @@ function Read-ReleaseManifest([string]$Bundle, [switch]$VerifyFiles, [switch]$Le
     $manifest = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
     $releaseId = (Get-Content -LiteralPath (Join-Path $Bundle 'release-id.txt') -Raw).Trim()
     $channel = if ($manifest.PSObject.Properties['channel']) { $manifest.channel } else { 'stable' }
-    if ($channel -cnotin @('internal','beta','stable','trial')) { throw 'Invalid Windows installation channel.' }
+    if ($channel -cnotin @('internal','beta','stable')) { throw 'Invalid Windows installation channel.' }
     # A previous packaged 1.0.129 installation compiled its shell from the sealed source.
     # Only the converter reads that layout. The incoming package always needs its sealed executable.
     $validLayout = if ($LegacyInstallation) {

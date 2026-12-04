@@ -3,6 +3,7 @@ import org.gradle.api.attributes.LibraryElements
 import org.gradle.api.attributes.Usage
 import org.gradle.api.attributes.java.TargetJvmVersion
 import org.gradle.api.distribution.DistributionContainer
+import org.gradle.api.plugins.JavaApplication
 import org.gradle.jvm.application.tasks.CreateStartScripts
 
 // Resolve the host, the selected platform and their transitive libraries in one Gradle graph.
@@ -20,7 +21,11 @@ for (entry in listOf(":app:desktop-host", project.path)) {
     rootProject.dependencies.add(payload.name, rootProject.dependencies.project(mapOf("path" to entry)))
 }
 
-val entryPoint = "com.mindtravel.reduction.app.desktophost.DesktopEntryKt"
+// The desktop host owns its main class; the launcher scripts read it from the same model.
+val entryPoint = providers.provider {
+    rootProject.project(":app:desktop-host").extensions
+        .getByType(JavaApplication::class.java).mainClass.get().toString()
+}
 val launcherOptions = listOf("-Djava.net.preferIPv4Stack=true")
 val startScripts = tasks.register<CreateStartScripts>("startScripts") {
     applicationName = "reduction"

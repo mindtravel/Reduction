@@ -96,7 +96,31 @@ def run_native(source, distribution, stage, version, channel):
         value = os.environ.get("REDUCTION_WINDOWS_" + variable)
         if value:
             command.extend(["-" + flag, native(value) if value.startswith("/") else value])
-    subprocess.run(command, cwd=source, check=True)
+    env = dict(os.environ)
+    cache = env.get("REDUCTION_WINDOWS_SHELL_CACHE", "").strip()
+    if cache:
+        # WSL forwards a variable to a Windows process only when WSLENV names it; /w keeps the
+        # value as written, so give PowerShell the Windows form of the directory.
+        require(Path(cache).is_dir(), "REDUCTION_WINDOWS_SHELL_CACHE is not a directory: " + cache)
+        env["REDUCTION_WINDOWS_SHELL_CACHE"] = native(cache) if cache.startswith("/") else cache
+        names = [name for name in env.get("WSLENV", "").split(":") if name]
+        if not any(name.split("/")[0] == "REDUCTION_WINDOWS_SHELL_CACHE" for name in names):
+            names.append("REDUCTION_WINDOWS_SHELL_CACHE/w")
+        env["WSLENV"] = ":".join(names)
+    if os.environ.get("REDUCTION_WINDOWS_CHECKS", "").strip().lower() == "monolithic":
+        subprocess.run(command, cwd=source, check=True, env=env)
+        return
+    subprocess.run(command + ["-BuildOnly"], cwd=source, check=True, env=env)
+    package = stage / f"Reduction-Windows-x64-v{version}.zip"
+    build = json.loads((stage / "windows-build.json").read_text(encoding="utf-8-sig"))
+    java_home = os.environ.get("REDUCTION_WINDOWS_JAVA_HOME") or build.get("javaHome")
+    from windows_checks import run as run_checks, suite_receipts
+    timeout = int(os.environ.get("REDUCTION_WINDOWS_CHECK_TIMEOUT", "3600"))
+    failures = run_checks(package, source, evidence=stage / "checks",
+                          powershell=ps, java_home=java_home, timeout=timeout)
+    if failures:
+        raise RuntimeError("Windows checks failed: " + ", ".join(failures))
+    suite_receipts(package, source, evidence=stage)
 
 
 def build_windows(source: Path, distribution: Path, output: Path, version: str, channel: str, *,
@@ -104,7 +128,7 @@ def build_windows(source: Path, distribution: Path, output: Path, version: str, 
     """Return a ZIP accepted by the package and interactive Windows contracts. Never publishes."""
     from android_publish import locked, save
 
-    require(channel in ("internal", "beta", "stable", "trial") and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version),
+    require(channel in ("internal", "beta", "stable") and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version),
             "Invalid Windows version or release channel")
     source = source.resolve(strict=True)
     if commit is None and (source / ".git").exists():

@@ -8,11 +8,11 @@
 
 # 测试与发版
 
-测试与发版统一遵循[标准测试与发版流程](docs/dev/release-workflow.md)。执行 Agent 复用 `dev/release/release.sh` 的固定阶段入口，准备和发布必须显式指定同一候选摘要；日常执行不另写发布包装脚本。验证、封存、公网发布和本机安装按各自实际回执汇报，失败恢复沿用原候选与阶段，不临时跳过门禁。
+测试与发版统一遵循[标准测试与发版流程](docs/dev/release-workflow.md)。执行 Agent 复用 `dev/release/release.sh` 的固定阶段入口；`ship CHANNEL VERSION` 自动把内部候选传给准备阶段，手工逐阶段执行时准备和发布必须显式指定同一候选摘要。日常执行不另写发布包装脚本。验证、封存、公网发布和本机安装按各自实际回执汇报，失败恢复沿用原候选与阶段，不临时跳过门禁。
 
 发布期间 `release.sh` 在 `$ROOT/.git/reduction-release.lock` 上持有排它锁，源码树冻结；同一时间只能有一个发布阶段运行。`dev/build/bootstrap-dev.sh` 用 `git config core.hooksPath .githooks` 安装仓库钩子，`.githooks/pre-commit` 与 `.githooks/pre-push` 在锁被持有时拒绝提交或推送。
 
-真实联网模型验收统一使用官方 DeepSeek 的 `deepseek-flash`。验收进程优先读取 `REDUCTION_TEST_DEEPSEEK_AUTH_FILE` 显式指定的 OpenCode 文件中 `deepseek` 的 `api` 凭据，也可接受进程环境的 `DEEPSEEK_API_KEY`。仅向 `https://api.deepseek.com/chat/completions` 发送真实请求。缺少凭据时记录阻塞。离线回归用隔离夹具验证各提供方的协议、失败处理和资源释放。正式任务与回执见[测试与发版流程](docs/dev/release-workflow.md)。
+真实联网模型验收统一使用官方 DeepSeek 的 `deepseek-flash`。验收进程优先读取 `REDUCTION_TEST_DEEPSEEK_AUTH_FILE` 显式指定的 OpenCode 文件中 `deepseek` 的 `api` 凭据，也可接受进程环境的 `DEEPSEEK_API_KEY`。仅向 `https://api.deepseek.com/chat/completions` 发送真实请求。通过的回执作为发版证据保存；缺少凭据只表示这次观察没有运行，记录 `liveAcceptance: "not-run"`，不阻塞确定性发布门禁。离线回归用隔离夹具验证各提供方的协议、失败处理和资源释放。正式任务与回执见[测试与发版流程](docs/dev/release-workflow.md)。
 
 # 容易回退的工程行为
 

@@ -9,6 +9,7 @@ import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolBinding
 import com.mindtravel.reduction.logging.runtimeadapter.span
 
 import com.mindtravel.reduction.runtime.api.desktop.CaptureFailure
+import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
 import com.mindtravel.reduction.plugin.standard.voice.realtime.GptRealtimeSession
 import com.mindtravel.reduction.plugin.standard.voice.realtime.OpenAiRealtimeVoice
@@ -36,7 +37,7 @@ internal fun desktopRealtimeVoice(
     val input = CaptureFrameInput()
     lateinit var controller: DesktopRealtimeCapture
     val output = RealtimeSpeaker(executor) { controller.deviceFailed(); status("实时语音播放失败") }
-    val model = "gpt-realtime"
+    val model = DesktopDefaults.realtimeModel
     var authorizedRevision: Long? = null
     var grant: String? = null
     val callbacks = object : GptRealtimeSession.Host {
@@ -82,7 +83,7 @@ internal fun desktopRealtimeVoice(
             val properties = spec.toResponsesJson().getJSONObject("parameters").toMap()
             GptRealtimeSession.ToolDefinition(spec.name,spec.description,properties)
         }
-        GptRealtimeSession.Config(saved.credential,model,"marin","请用用户的语言简洁回答。",declared,saved.endpoint)
+        GptRealtimeSession.Config(saved.credential,model,DesktopDefaults.realtimeVoice,"请用用户的语言简洁回答。",declared,saved.endpoint)
     }
     controller = DesktopRealtimeCapture(executor,RealtimeVoiceCatalog(listOf(entry)),input,recording,releaseFailedCapture)
     config.onRealtimeChanged = {

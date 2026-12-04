@@ -25,7 +25,7 @@ stateDiagram-v2
 
 ## 任务 Harness 的宿主边界
 
-桌面设置中的任务 Harness 对当前电脑全局生效，配对手机使用同一个选择。SuperAgent 和旧版 orchestrator 各自拥有任务数据库、待答、工具回执和活动记录。用户切换时先停止当前实例，再保存选择并启动所选实例。关闭、保存、启动或请求失败时，入口返回该阶段的错误。用户可以明确重试同一个选择。
+桌面设置中的任务 Harness 对当前电脑全局生效，配对手机使用同一个 Harness。这一个 Harness 拥有一套任务数据库、待答、工具回执和活动记录。替换实例时先停止当前实例，确认关闭后再创建并刷新同一 Harness 的新实例。关闭未确认时保留原实例的所有权。关闭、保存、创建或刷新失败时，入口返回该阶段的错误。用户可以明确重试同一次替换。
 
 ~~~mermaid
 stateDiagram-v2
@@ -34,16 +34,16 @@ stateDiagram-v2
     state "等待当前 Harness 停止" as Stopping
     state "停止有实际回执" as Stopped
     [*] --> Off
-    Off --> Ready: TH01 只创建所选 Harness
+    Off --> Ready: TH01 只创建首个 Harness
     Ready --> Stopping: TH02 封闭入口并停止当前 Harness
     Stopping --> Stopped: TH03 会话与资源已释放
     Stopping --> Stopping: TH04 关闭未确认并保留原所有权
     Stopped --> Ready: TH05 创建并刷新新 Harness
     Ready --> Ready: TH06 拒绝旧 Harness 的请求和回答
-    Stopped --> Stopped: TH07 选择保存或启动失败并返回错误
+    Stopped --> Stopped: TH07 保存或启动失败并返回错误
 ~~~
 
-切换的证据包括两边的构造与关闭顺序、实际工作区回执、任务与待答统计，以及旧请求未在新 Harness 执行。两边分别保留原有持久数据。SuperAgent 的 Attention 从当前 Ticket 读取，回答作为已保存的人类输入进入原 Source。Assistant 自己提出的问题单独保存，通过同一个宿主问题入口送回原对话。
+替换的证据包括首个实例与替代实例的创建、关闭和刷新顺序、实际工作区回执、任务与待答统计，以及旧实例的请求未在新实例执行。实例替换前后分别保留原有持久数据。SuperAgent 的 Attention 从当前 Ticket 读取，回答作为已保存的人类输入进入原 Source。Assistant 自己提出的问题单独保存，通过同一个宿主问题入口送回原对话。
 
 ## 从原消息到结果
 
@@ -183,7 +183,7 @@ stateDiagram-v2
 
 集成测试使用隔离个人库、实际 Conversation、Assistant 工具、Engine、原生 Shell、设备回执和 SQLite，核对真实文件及原对话持久化。受控模型只决定工具调用；文件操作、存储和投递均使用生产实现。真实服务模型、物理语音、完整发布门禁和旧数据封存仍需另行验收，编译通过不能替代这些证据。
 
-发版准备会运行真实 DeepSeek 并发验收。Assistant、主管、Worker 和子 Agent 都使用 `deepseek-flash`。两个子 Agent 各自使用工作区工具，成功的 HTTP 流必须在时间上重叠。测试还读回所选工作区生成的文件、原对话结果和另一工作区的工单数。单独验收时，把 `REDUCTION_TEST_DEEPSEEK_AUTH_FILE` 设为已授权 OpenCode 文件在当前系统上的绝对路径。Linux/WSL 运行 `bash gradlew :dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency`；Windows 运行 `.\gradlew.bat :dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency`。JavaExec 根据当前 JVM 加载对应桌面发行版。回执为 `dev/checks/integration/desktop-windows/build/reports/superagent-deepseek-concurrency/live-result.json`。
+真实 DeepSeek 并发验收是可选的联网观察，不在发版阻塞路径。Assistant、主管、Worker 和子 Agent 都使用 `deepseek-flash`。两个子 Agent 各自使用工作区工具，成功的 HTTP 流必须在时间上重叠。测试还读回所选工作区生成的文件、原对话结果和另一工作区的工单数。需要观察时，把 `REDUCTION_TEST_DEEPSEEK_AUTH_FILE` 设为已授权 OpenCode 文件在当前系统上的绝对路径。Linux/WSL 运行 `bash gradlew :dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency`；Windows 运行 `.\gradlew.bat :dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency`。JavaExec 根据当前 JVM 加载对应桌面发行版。回执为 `dev/checks/integration/desktop-windows/build/reports/superagent-deepseek-concurrency/live-result.json`；`prepare` 发现通过的回执时记录为证据，缺少回执时记录 `liveAcceptance: "not-run"`，仍可封存。
 
 
 连续改授权再解绑时，DBI03 与 DBI04 的刷新可以遇到已经被替换的绑定。刷新只回收匹配的所有者，同时等待匹配的在途关闭。显式停止仍校验请求的绑定。测试用不同代次分别执行过期停止和刷新停止，再读回仍在使用的新 Runtime。

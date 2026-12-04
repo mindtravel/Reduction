@@ -23,7 +23,5 @@ dependencies {
     testImplementation("org.json:json:20240303")
     testImplementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation(project(":logging:runtime-adapter"))
-    // The router and its diagnostics are exercised across every vendor plugin.
-    testImplementation(project(":plugin:model:deepseek"))
 }
 tasks.jar { archiveBaseName.set("model-support") }

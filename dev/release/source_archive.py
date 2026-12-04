@@ -82,7 +82,7 @@ SOURCE_DIRS = APP_MODULE_DIRS + (
     "device/windows/card/", "device/windows/public-sync/", "plugin/prompt/", "plugin/skill/",
     "plugin/harness/", "plugin/tool/", "dev/checks/", "dev/fixtures/", "dev/build/", "dev/release/", "tests/",
     "dev/maintenance/", "dev/device/", "dev/workflow/",
-    "platform/android/", "platform/windows/", "platform/wsl/", "platform/desktop-common/", "platform/apple/",
+    "platform/",
     "runtime/", "data/", "logging/", "plugin/standard/", "plugin/model/", "plugin/device/", "plugin/skin/",
     "docs/overview/", "docs/dev/", "services/account/",
 )

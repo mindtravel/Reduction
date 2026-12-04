@@ -8,6 +8,8 @@ import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.cards.privacy.PublicCardPrivacy
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
+import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
 import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONArray
@@ -30,7 +32,8 @@ open class CardFileOperations(
     private val host: CardExportRoutes.Host,
     private val runCardScript: (String, JSONObject) -> String,
     private val localPath: (String) -> File,
-    private val copyExport: (File, Boolean) -> Boolean
+    private val copyExport: (File, Boolean) -> Boolean,
+    private val slicer: CardPageSlicer? = null
 ) : CardFileAccess {
     private val exportDirectory by lazy { exports.toPath().toRealPath(java.nio.file.LinkOption.NOFOLLOW_LINKS) }
     private val drafts = ConcurrentHashMap<String, Pair<String, String>>()
@@ -121,7 +124,8 @@ open class CardFileOperations(
                 .put("name",snapshot?.name ?: cards.pathOf(id)).put("text",body).put("exports",dir)
                 .put("attachments",attachments(refs,body))
             val path = JSONArray("[" + runCardScript("files.py",request) + "]").getString(0)
-            return cardPngPage(File(path),page).also {
+            val hostSlicer = slicer ?: throw ToolProblem("unavailable", CARD_PAGE_SLICER_UNAVAILABLE)
+            return cardPngPage(File(path),page,hostSlicer).also {
                 snapshot?.requireCurrent()
             }
         } finally { dir.deleteRecursively() }

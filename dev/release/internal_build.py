@@ -33,6 +33,22 @@ QUICK_UI_STAGES = ("preview", "web-contracts", "themed-controls", "phone-connect
                    "question-inbox", "shared-model-settings", "mika-settings", "design", "accessibility", "pet-reply")
 QUICK_UI_STAGES_V4 = (*QUICK_UI_STAGES, "card-directory")
 QUICK_UI_STAGE_SCHEMAS = {1: QUICK_UI_STAGES_V1, 2: QUICK_UI_STAGES_V2, 3: QUICK_UI_STAGES, 4: QUICK_UI_STAGES_V4}
+RANK = {"unpack": 0, "materialize": 1, "gradle": 2, "platformVerification": 3,
+        "frontend": 4, "windows": 5, "seal": 6}
+RESUME_FIELDS = {
+    "unpack": ("versionName", "versionCode"),
+    "materialize": ("versionName", "versionCode", "sealedInputs"),
+    "gradle": ("versionName", "versionCode", "sealedInputs"),
+    "platformVerification": ("versionName", "versionCode", "sealedInputs", "androidSource"),
+    "frontend": ("versionName", "versionCode", "sealedInputs", "androidSource",
+                 "frontendReportSha256", "uiRegressionReportSha256", "frontendEvidence"),
+    "windows": ("versionName", "versionCode", "sealedInputs", "androidSource",
+                "frontendReportSha256", "uiRegressionReportSha256", "frontendEvidence",
+                "windowsName", "desktopJarSha256"),
+    "seal": ("versionName", "versionCode", "sealedInputs", "androidSource",
+             "frontendReportSha256", "uiRegressionReportSha256", "frontendEvidence",
+             "windowsName", "desktopJarSha256"),
+}
 
 
 def trusted_branch(repo):
@@ -316,15 +332,25 @@ def build_internal(repo: Path, state: Path, timing=None):
         checkout = hashlib.sha256(os.fsencode(repo) + bytes([0]) + branch.encode()).hexdigest()
         checkpoint = internal / (".frozen-" + checkout)
         retired = internal / ".retired-freeze"
+        retired_resume = internal / ".retired-resume"
         if retired.exists():
             require(retired.is_dir() and not retired.is_symlink(), "Invalid retired internal checkpoint")
             shutil.rmtree(retired)
+        if retired_resume.exists():
+            require(retired_resume.is_dir() and not retired_resume.is_symlink(), "Invalid retired resume directory")
+            shutil.rmtree(retired_resume)
 
         def forget_checkpoint():
             if checkpoint.exists():
                 checkpoint.rename(retired)
                 sync_directory(internal)
                 shutil.rmtree(retired)
+
+        def retire_resume(path):
+            require(path.is_dir() and not path.is_symlink(), "Invalid resumable internal build directory")
+            path.rename(retired_resume)
+            sync_directory(internal)
+            shutil.rmtree(retired_resume)
 
         recovering = checkpoint.exists() or checkpoint.is_symlink()
         if recovering:
@@ -341,12 +367,10 @@ def build_internal(repo: Path, state: Path, timing=None):
                     "Interrupted internal candidate's frozen source archive changed")
         else:
             inputs = source_archive.inventory(repo)
-        if work.exists():
-            require(work.is_dir() and not work.is_symlink(), "Invalid abandoned internal build directory")
-            shutil.rmtree(work)
         candidate = source_id(inputs)
         folder = internal/candidate
         latest_path, failure_path = internal/"latest.json", internal/"last-failure.json"
+        resume_dir = internal / (".resume-" + candidate)
         latest = receipt(latest_path)
         if folder.exists():
             existing = receipt(folder/"candidate.json")
@@ -358,24 +382,58 @@ def build_internal(repo: Path, state: Path, timing=None):
                 require(receipt(latest_folder / "candidate.json") == latest, "Latest internal receipt differs")
                 verify_stored(latest_folder, latest)
                 forget_checkpoint()
+                if resume_dir.exists() or resume_dir.is_symlink():
+                    retire_resume(resume_dir)
                 return latest  # reverting the working tree cannot downgrade the internal Android channel
             if latest != existing:
                 atomic_json(latest_path, existing)  # resume an interrupted pointer switch
             forget_checkpoint()
+            if resume_dir.exists() or resume_dir.is_symlink():
+                retire_resume(resume_dir)
             return existing
         failure = receipt(failure_path) or {}
-        work.mkdir(mode=0o700)
+
+        resuming, resume_phase = False, None
+        if resume_dir.exists() or resume_dir.is_symlink():
+            require(resume_dir.is_dir() and not resume_dir.is_symlink(), "Invalid resumable internal build directory")
+            item = receipt(resume_dir / "stage.json")
+            resume_archive = resume_dir / "publish" / "source.tar"
+            if (isinstance(item, dict) and item.get("checkout") == str(repo)
+                    and item.get("branch") == branch and item.get("candidate") == candidate
+                    and item.get("phase") in RANK
+                    and all(name in item for name in RESUME_FIELDS[item["phase"]])
+                    and isinstance(item.get("sourceTarSha256"), str)
+                    and HASH.fullmatch(item["sourceTarSha256"])
+                    and resume_archive.is_file() and not resume_archive.is_symlink()
+                    and sha(resume_archive) == item["sourceTarSha256"]):
+                resuming, work, stage, resume_phase = True, resume_dir, item, item["phase"]
+            else:
+                retire_resume(resume_dir)
+        if resuming:
+            publish = work / "publish"
+            require(publish.is_dir() and not publish.is_symlink(), "Invalid resumable internal build directory")
+        else:
+            if work.exists() or work.is_symlink():
+                require(work.is_dir() and not work.is_symlink(), "Invalid abandoned internal build directory")
+                shutil.rmtree(work)
+            work = internal/".work"
+            work.mkdir(mode=0o700)
+            publish = work/"publish"
+            publish.mkdir(mode=0o700)
         frontend_evidence = None
         run_receipt = None
         entered_build = False
+        preserve_work = False
         try:
-            publish = work/"publish"
-            publish.mkdir(mode=0o700)
             snapshot = work/"source"
             archive = publish/"source.tar"
             source_identity = {}
             with (timing.phase("source.archive", parent="internal") if timing else nullcontext()):
-                if recovering:
+                if resuming:
+                    source_hash = stage["sourceTarSha256"]
+                    source_identity = {key: stage.get(key) for key in ("head", "dirty")}
+                    require(sha(archive) == source_hash, "Resumable source archive changed")
+                elif recovering:
                     shutil.copyfile(checkpoint / "source.tar", archive)
                     source_hash = stage["sourceTarSha256"]
                     source_identity = {key: stage.get(key) for key in ("head", "dirty")}
@@ -396,7 +454,7 @@ def build_internal(repo: Path, state: Path, timing=None):
                 trusted_branch(repo)
                 runs = internal / "build-runs" / candidate
                 runs.mkdir(mode=0o700, parents=True, exist_ok=True)
-                if recovering and stage.get("runId"):
+                if not resuming and recovering and stage.get("runId"):
                     previous = stage["runId"]
                     require(re.fullmatch(r"[0-9]+-[0-9]+", previous), "Invalid checkpoint run ID")
                     atomic_json(runs / previous / "run.json",
@@ -412,92 +470,161 @@ def build_internal(repo: Path, state: Path, timing=None):
                 os.link(log_path, work / "log-link")
                 os.replace(work / "log-link", internal / "last-build.log")
                 stage.update(workerPid=os.getpid(), workerIdentity=worker_identity(os.getpid()),
-                             attempt=stage["attempt"]+1, phase="unpack", startedAt=int(time.time()),
-                             outcome="running", exitCode=None, runId=run_id, log=str(log_path),
-                             unit=os.environ.get("REDUCTION_RELEASE_UNIT"), host=os.uname().nodename,
-                             runReceipt=str(run_receipt))
+                             attempt=stage["attempt"]+1,
+                             phase=stage["phase"] if resuming else "archive",
+                             startedAt=int(time.time()), outcome="running", exitCode=None, runId=run_id,
+                             log=str(log_path), unit=os.environ.get("REDUCTION_RELEASE_UNIT"),
+                             host=os.uname().nodename, runReceipt=str(run_receipt))
+                if resuming:
+                    stage["resumePhase"] = resume_phase
                 atomic_json(run_receipt, stage)
-                atomic_json((checkpoint if recovering else staged) / "stage.json", stage)
-                if not recovering:
-                    staged.rename(checkpoint)
-                    sync_directory(internal)
-
-            def phase(name):
-                stage["phase"] = name
-                atomic_json(checkpoint / "stage.json", stage)
-                atomic_json(run_receipt, stage)
-
-            snapshot.mkdir()
-            with (timing.phase("source.unpack", parent="internal") if timing else nullcontext()):
-                source_archive.unpack_source(archive, snapshot, source_hash)
-            version, base_code = version_properties(snapshot)
-            entered_build = True
-            previous_code = max((receipt(p/"candidate.json")["versionCode"] for p in internal.iterdir()
-                                 if HASH.fullmatch(p.name) and p.is_dir()), default=0)
-            code = max(base_code, previous_code + 1)
-            require(0 < code <= 2_100_000_000, "Android internal versionCode exhausted")
-            sealed_inputs = {name: record[0] for name, record in inputs.items()}
-            phase("materialize")
-            with (timing.phase("source.materialize", parent="internal") if timing else nullcontext()):
-                sealed_inputs.update(materialize_inputs(snapshot, repo))
-            env = build_environment(work, internal)
-            with (timing.phase("gradle", parent="internal") if timing else nullcontext()):
-                phase("gradle")
-                if timing is None:
-                    with log_path.open("w", encoding="utf-8") as log:
-                        gradle(snapshot, version, code, env, log)
+                if resuming:
+                    atomic_json(work / "stage.json", stage)
                 else:
-                    gradle(snapshot, version, code, env, log_path, timing=timing)
+                    target = checkpoint if recovering else staged
+                    atomic_json(target / "stage.json", stage)
+                    atomic_json(work / "stage.json", stage)
+                    if not recovering:
+                        staged.rename(checkpoint)
+                        sync_directory(internal)
+
+            def write_stage():
+                if checkpoint.is_dir():
+                    atomic_json(checkpoint / "stage.json", stage)
+                atomic_json(work / "stage.json", stage)
+                atomic_json(run_receipt, stage)
+
+            def phase(name, **outputs):
+                require(name in RANK, "Unknown internal build phase")
+                stage.update(outputs)
+                stage["phase"] = name
+                write_stage()
+
+            def run(name):
+                return resume_phase is None or RANK[name] > RANK[resume_phase]
+
+            if run("unpack"):
+                snapshot.mkdir()
+                with (timing.phase("source.unpack", parent="internal") if timing else nullcontext()):
+                    source_archive.unpack_source(archive, snapshot, source_hash)
+                version, base_code = version_properties(snapshot)
+                entered_build = True
+                previous_code = max((receipt(p/"candidate.json")["versionCode"] for p in internal.iterdir()
+                                     if HASH.fullmatch(p.name) and p.is_dir()), default=0)
+                code = max(base_code, previous_code + 1)
+                require(0 < code <= 2_100_000_000, "Android internal versionCode exhausted")
+                phase("unpack", versionName=version, versionCode=code)
+            else:
+                entered_build = True
+                version, code = stage["versionName"], stage["versionCode"]
+            env = build_environment(work, internal)
+            if run("materialize"):
+                sealed_inputs = {name: record[0] for name, record in inputs.items()}
+                with (timing.phase("source.materialize", parent="internal") if timing else nullcontext()):
+                    sealed_inputs.update(materialize_inputs(snapshot, repo))
+                phase("materialize", sealedInputs=sealed_inputs)
+            else:
+                sealed_inputs = dict(stage["sealedInputs"])
+            if run("gradle"):
+                with (timing.phase("gradle", parent="internal") if timing else nullcontext()):
+                    if timing is None:
+                        with log_path.open("w", encoding="utf-8") as log:
+                            gradle(snapshot, version, code, env, log)
+                    else:
+                        gradle(snapshot, version, code, env, log_path, timing=timing)
+                phase("gradle")
             apk = source_layout(snapshot).apk(snapshot, "internal")
             distribution = source_layout(snapshot).distribution(snapshot)
             jar = distribution/"lib/desktop.jar"
-            phase("platformVerification")
-            with (timing.phase("android.desktop.verify", parent="internal") if timing else nullcontext()):
-                source = verify_android_desktop(snapshot, apk, jar, version, code, env, sealed_inputs)
-            phase("frontend")
-            attempts_dir = internal / "frontend-evidence" / candidate
-            attempts_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-            attempt = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%dT%H%M%SZ-", time.gmtime()), dir=attempts_dir))
-            frontend_evidence = attempt / "journey"
-            frontend_evidence.mkdir(mode=0o700)
-            with (timing.phase("frontend.verify", parent="internal") if timing else nullcontext()):
-                if timing is None:
-                    frontend_report_sha, quick_report_sha = verify_frontend(snapshot, distribution, frontend_evidence, env)
+            if run("platformVerification"):
+                with (timing.phase("android.desktop.verify", parent="internal") if timing else nullcontext()):
+                    source = verify_android_desktop(snapshot, apk, jar, version, code, env, sealed_inputs)
+                phase("platformVerification", androidSource=source)
+            else:
+                source = stage["androidSource"]
+            if run("frontend"):
+                attempts_dir = internal / "frontend-evidence" / candidate
+                attempts_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+                attempt = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%dT%H%M%SZ-", time.gmtime()), dir=attempts_dir))
+                frontend_evidence = attempt / "journey"
+                frontend_evidence.mkdir(mode=0o700)
+                with (timing.phase("frontend.verify", parent="internal") if timing else nullcontext()):
+                    if timing is None:
+                        frontend_report_sha, quick_report_sha = verify_frontend(snapshot, distribution, frontend_evidence, env)
+                    else:
+                        frontend_report_sha, quick_report_sha = verify_frontend(snapshot, distribution, frontend_evidence, env, timing=timing)
+                phase("frontend", frontendReportSha256=frontend_report_sha,
+                      uiRegressionReportSha256=quick_report_sha,
+                      frontendEvidence=frontend_evidence.relative_to(internal).as_posix())
+            else:
+                frontend_report_sha = stage["frontendReportSha256"]
+                quick_report_sha = stage["uiRegressionReportSha256"]
+                relative = PurePosixPath(stage["frontendEvidence"])
+                require(not relative.is_absolute() and ".." not in relative.parts and str(relative) == stage["frontendEvidence"],
+                        "Invalid resumable frontend evidence path")
+                frontend_evidence = internal / relative
+                require(frontend_evidence.is_dir() and not frontend_evidence.is_symlink()
+                        and frontend_evidence.resolve().is_relative_to(internal.resolve()),
+                        "Missing resumable frontend evidence")
+            android_target = publish / f"Reduction-internal-{version}-{code}.apk"
+            windows_target = publish / "windows.zip"
+
+            def relocate(source, target):
+                if source.exists():
+                    shutil.move(source, target)
                 else:
-                    frontend_report_sha, quick_report_sha = verify_frontend(snapshot, distribution, frontend_evidence, env, timing=timing)
-            phase("windows")
-            from windows_candidate import build_windows
-            output = work/"windows"
-            output.mkdir()
-            with (timing.phase("windows.build", parent="internal") if timing else nullcontext()):
-                windows = Path(build_windows(snapshot, distribution, output, version, "internal", source_version=source)).resolve()
-            require(windows.is_relative_to(output) and windows.is_file() and windows.suffix.lower() == ".zip",
-                    "Unexpected Windows candidate output")
+                    require(target.is_file() and not target.is_symlink(),
+                            f"Missing resumed candidate artifact: {target.name}")
+
+            if run("windows"):
+                from windows_candidate import build_windows
+                output = work/"windows"
+                if output.exists() or output.is_symlink():
+                    require(output.is_dir() and not output.is_symlink(), "Invalid internal Windows output directory")
+                    shutil.rmtree(output)
+                output.mkdir()
+                with (timing.phase("windows.build", parent="internal") if timing else nullcontext()):
+                    windows = Path(build_windows(snapshot, distribution, output, version, "internal", source_version=source)).resolve()
+                require(windows.is_relative_to(output) and windows.is_file() and windows.suffix.lower() == ".zip",
+                        "Unexpected Windows candidate output")
+                jar_hash = sha(jar)
+                verify_zip(windows, source, jar_hash, version)
+                proof = output/"windows-receipt.json"
+                android_target = publish / f"Reduction-internal-{version}-{code}.apk"
+                windows_target = publish / windows.name
+                relocate(apk, android_target)
+                relocate(windows, windows_target)
+                relocate(proof, publish/"windows-receipt.json")
+                phase("windows", windowsName=windows_target.name, desktopJarSha256=jar_hash)
+            else:
+                windows_target = publish / stage["windowsName"]
+                jar_hash = stage["desktopJarSha256"]
+                require(windows_target.is_file() and not windows_target.is_symlink(),
+                        "Missing resumable Windows package")
+                require(sha(jar) == jar_hash, "Frontend run modified the frozen desktop JAR")
+                verify_zip(windows_target, source, jar_hash, version)
             for name, (expected, _) in inputs.items():
                 require(not (snapshot/name).is_symlink() and sha(snapshot/name) == expected,
                         f"Frozen input was modified by a build step: {name}")
-            jar_hash = sha(jar)
-            verify_zip(windows, source, jar_hash, version)
+            proof = publish/"windows-receipt.json"
+            require(proof.is_file() and not proof.is_symlink(), "Missing Windows verification receipt")
+            require(android_target.is_file() and not android_target.is_symlink(), "Missing Android candidate")
             require(verify_quick_report(frontend_evidence.with_name("ui-regression")) == quick_report_sha,
                     "Quick UI report changed during the candidate build")
-            proof = output/"windows-receipt.json"
             result = {"windowsReceiptSha256":sha(proof),"candidate":candidate,"versionName":version,"versionCode":code,"sourceVersion":source,
+                      "gate":{"task":":verifyRelease","outcome":"passed"},
                       "verificationSchema":3, "frontendEvidence":frontend_evidence.relative_to(internal).as_posix(),
                       "frontendReportSha256":frontend_report_sha,
                       "uiRegressionEvidence":frontend_evidence.with_name("ui-regression").relative_to(internal).as_posix(),
                       "uiRegressionReportSha256":quick_report_sha,
                       "sourceTarSha256":sha(publish/"source.tar"),"branch":branch,"desktopJarSha256":jar_hash,
-                      "android":{"name":f"Reduction-internal-{version}-{code}.apk","sha256":sha(apk)},
-                      "windows":{"name":windows.name,"sha256":sha(windows)}}
+                      "android":{"name":android_target.name,"sha256":sha(android_target)},
+                      "windows":{"name":windows_target.name,"sha256":sha(windows_target)}}
             if source_identity.get("head") is not None:
                 result["head"] = source_identity["head"]
             if source_identity.get("dirty") is not None:
                 result["dirty"] = source_identity["dirty"]
-            shutil.move(apk, publish/result["android"]["name"])
-            shutil.move(windows, publish/result["windows"]["name"])
-            shutil.move(proof, publish/"windows-receipt.json")
             require(result["sourceTarSha256"] == source_hash, "Frozen archive changed during internal build")
-            phase("seal")
             result["buildRun"] = run_receipt.relative_to(internal).as_posix()
             atomic_json(publish/"candidate.json", result)
             for entry in publish.iterdir():
@@ -507,6 +634,7 @@ def build_internal(repo: Path, state: Path, timing=None):
             sync_directory(publish)
             os.rename(publish, folder)
             sync_directory(internal)
+            phase("seal")
             atomic_json(latest_path, result)
             failure_path.unlink(missing_ok=True)
             atomic_json(run_receipt, {**stage, "outcome":"completed", "exitCode":0,
@@ -529,9 +657,23 @@ def build_internal(repo: Path, state: Path, timing=None):
             if run_receipt is not None:
                 atomic_json(run_receipt, {**stage, "outcome":"failed", "exitCode":getattr(error,"returncode",None),
                                           "completedAt":int(time.time()), "failureReceipt":str(failure_path)})
+            if stage is not None:
+                atomic_json(work / "stage.json", stage)
+            target = internal / (".resume-" + candidate)
+            if work == target:
+                sync_directory(internal)
+                preserve_work = True
+            elif work.exists() or work.is_symlink():
+                require(work.is_dir() and not work.is_symlink(), "Invalid internal build directory")
+                if target.exists() or target.is_symlink():
+                    retire_resume(target)
+                work.rename(target)
+                sync_directory(internal)
+                preserve_work = True
             if not folder.exists() and (not recovering or entered_build):
                 forget_checkpoint()  # Preserve a recovered checkpoint if rebuilding hasn't begun.
             raise
         finally:
-            shutil.rmtree(work)
+            if not preserve_work and (work.exists() or work.is_symlink()):
+                shutil.rmtree(work)
 

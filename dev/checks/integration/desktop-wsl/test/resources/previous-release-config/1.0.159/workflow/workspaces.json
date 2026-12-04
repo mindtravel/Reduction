@@ -1,0 +1,24 @@
+{
+  "personal": {
+    "profile": "personal",
+    "card": [
+      "read",
+      "deliver",
+      "export",
+      "edit"
+    ],
+    "usePersonalCards": true
+  },
+  "实验室": {
+    "profile": "personal",
+    "card": [
+      "read",
+      "edit",
+      "deliver"
+    ],
+    "cardNames": [
+      "实验室/报销/硬盘报销核对"
+    ],
+    "usePersonalCards": true
+  }
+}

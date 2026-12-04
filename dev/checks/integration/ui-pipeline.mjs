@@ -107,6 +107,9 @@ for (const [id, script] of [
         ['resilience', 'chat-resilience-contract.mjs'],
         ['input-performance', 'chat-input-performance-contract.mjs'],
       ]) {
+        // Wall-clock budgets do not belong in the quick release gate; the full UI
+        // pipeline and the dedicated performance contracts still measure them.
+        if (quick && name === 'input-performance') continue;
         const evidence = path.join(dir, name);
         await fs.mkdir(evidence, {recursive:true});
         const item = {id:name, status:'running', report:name + '/report.json'};

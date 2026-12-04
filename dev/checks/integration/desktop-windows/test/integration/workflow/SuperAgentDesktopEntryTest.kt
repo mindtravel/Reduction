@@ -89,7 +89,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.*
-import org.junit.Assume.assumeTrue
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.net.URI
@@ -124,7 +123,6 @@ class SuperAgentDesktopEntryTest {
     @After fun restorePolicy() { policyField.set(null, originalPolicy) }
 
     @Test fun releaseTrialResearchesOrcaInsideTheKnowledgeWorkspace() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         Fixture(temporary.newFolder(), orcaTrial = true).use { h ->
             val source = File(h.workspace, "orca-project.md")
             val facts = "Orca release fixture: a workflow connects tasks, inputs and outputs.\n"
@@ -164,7 +162,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun harnessVerifiesExistingGitAndInitializesOnlyAuthorizedDirectories() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         val workspace = temporary.newFolder("project").canonicalFile
         val ticket = temporary.newFolder("ticket").canonicalFile
         File(workspace, "original.txt").writeText("untouched")
@@ -244,7 +241,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun newLibraryRoutesUnspecifiedCardWorkToPersonalAndKeepsExplicitTargets() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         Fixture(temporary.newFolder(), personalCardTask = true).use { h ->
             h.configureWorkers()
             assertTrue(h.settings.agentDirectories.isEmpty())
@@ -290,7 +286,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun attentionReplyIsSavedInTheOriginalConversationAndDeliveredToTheSameTicketOnce() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         Fixture(temporary.newFolder(), attentionTask = true).use { h ->
             h.configureWorkers()
             assertTrue(h.conversation.submit("请核对输入。"))
@@ -317,45 +312,105 @@ class SuperAgentDesktopEntryTest {
         Fixture(temporary.newFolder()).use { h ->
             val original = h.taskHarness
             val observations = mutableListOf<String>()
+            val creations = AtomicInteger()
             var allowClose = false
-            val owner = TaskHarnessOwner<TaskHarnessKind, DesktopTaskHarness>(DesktopTaskHarness::refresh) { kind ->
-                observations += "create:$kind"
-                when (kind) {
-                    TaskHarnessKind.SUPER_AGENT -> object : DesktopTaskHarness by original {
+            var createsBeforeFirstClose = -1
+            var entryClosedDuringStop = false
+            var closeRequests = 0
+            var closeConfirmed = 0
+            var replacementRefreshed = false
+            lateinit var owner: TaskHarnessOwner<Unit, DesktopTaskHarness>
+            owner = TaskHarnessOwner<Unit, DesktopTaskHarness>(DesktopTaskHarness::refresh) {
+                if (creations.incrementAndGet() == 1) {
+                    observations += "create:first"
+                    object : DesktopTaskHarness by original {
                         override fun close() {
+                            closeRequests += 1
+                            if (closeRequests == 1) {
+                                createsBeforeFirstClose = creations.get()
+                                entryClosedDuringStop = owner.currentOrNull() == null
+                            }
                             observations += "close requested"
                             check(allowClose) { "Close not confirmed" }
                             original.close()
+                            closeConfirmed += 1
                             observations += "close confirmed"
                         }
                     }
-                    TaskHarnessKind.LEGACY -> {
-                        h.openOwner()
-                        val replacement = h.taskHarness
-                        object : DesktopTaskHarness by replacement {
-                            override fun refresh() {
-                                replacement.refresh()
-                                observations += "replacement refreshed"
-                            }
+                } else {
+                    observations += "create:replacement"
+                    h.openOwner()
+                    val replacement = h.taskHarness
+                    object : DesktopTaskHarness by replacement {
+                        override fun refresh() {
+                            replacement.refresh()
+                            replacementRefreshed = true
+                            observations += "replacement refreshed"
                         }
                     }
                 }
             }
-            val opened = owner.select(TaskHarnessKind.SUPER_AGENT)
+            val opened = owner.select(Unit)
             try {
-                assertSame(opened, owner.select(TaskHarnessKind.SUPER_AGENT))
-                assertThrows(IllegalStateException::class.java) { owner.select(TaskHarnessKind.LEGACY) }
-                assertThrows(IllegalStateException::class.java) { owner.current() }
+                assertSame(opened, owner.select(Unit))
+                val failedClose = assertThrows(IllegalStateException::class.java) { owner.select(Unit, restart = true) }
+                val failedCurrent = assertThrows(IllegalStateException::class.java) { owner.current() }
+                assertSame(failedClose, failedCurrent)
                 assertFalse(owner.isCurrent(opened))
-                assertEquals(listOf("create:SUPER_AGENT", "close requested"), observations)
+                val failedCloseRequests = closeRequests
+                val creationsAfterFailedClose = creations.get()
+                val oldInstanceCurrentAfterFailedClose = owner.isCurrent(opened)
+                val currentErrorAfterFailedClose = failedCurrent.javaClass.name
+                assertEquals(listOf("create:first", "close requested"), observations)
 
                 allowClose = true
-                val replacement = owner.select(TaskHarnessKind.LEGACY)
+                val replacement = owner.select(Unit, restart = true)
                 assertSame(replacement, owner.current())
-                assertEquals(listOf("create:SUPER_AGENT", "close requested", "close requested", "close confirmed",
-                    "create:LEGACY", "replacement refreshed"), observations)
+                assertTrue(owner.isCurrent(replacement))
+                assertFalse(owner.isCurrent(opened))
                 assertEquals("superagent-workspace-v1", replacement.read("demo").getString("protocol"))
-                h.snapshot("task-harness-close", JSONObject().put("observations", JSONArray(observations)))
+                val confirmedIndex = observations.indexOf("close confirmed")
+                val replacementIndex = observations.indexOf("create:replacement")
+                val replacementCreatedAfterConfirmedClose = confirmedIndex >= 0 && replacementIndex > confirmedIndex
+
+                val persistFailure = IllegalStateException("TH07 persist failed")
+                val persistEvidence = TaskHarnessOwner<Unit, DesktopTaskHarness>({}) { original }.use { failing ->
+                    val thrown = assertThrows(IllegalStateException::class.java) {
+                        failing.select(Unit, persist = { throw persistFailure })
+                    }
+                    assertSame(persistFailure, thrown)
+                    assertNull(failing.currentOrNull())
+                    val fromCurrent = assertThrows(IllegalStateException::class.java) { failing.current() }
+                    assertSame(thrown, fromCurrent)
+                    JSONObject().put("phase", "persist").put("error", thrown.javaClass.name)
+                        .put("hasCurrent", failing.currentOrNull() != null)
+                        .put("sameErrorFromCurrent", thrown === fromCurrent)
+                }
+                val createFailure = IllegalStateException("TH07 create failed")
+                val createEvidence = TaskHarnessOwner<Unit, DesktopTaskHarness>({}) { throw createFailure }.use { failing ->
+                    val thrown = assertThrows(IllegalStateException::class.java) { failing.select(Unit) }
+                    assertSame(createFailure, thrown)
+                    assertNull(failing.currentOrNull())
+                    val fromCurrent = assertThrows(IllegalStateException::class.java) { failing.current() }
+                    assertSame(thrown, fromCurrent)
+                    JSONObject().put("phase", "create").put("error", thrown.javaClass.name)
+                        .put("hasCurrent", failing.currentOrNull() != null)
+                        .put("sameErrorFromCurrent", thrown === fromCurrent)
+                }
+
+                h.snapshot("task-harness-close", JSONObject()
+                    .put("observations", JSONArray(observations))
+                    .put("createsBeforeFirstClose", createsBeforeFirstClose)
+                    .put("entryClosedDuringStop", entryClosedDuringStop)
+                    .put("closeRequestsBeforeConfirmation", failedCloseRequests)
+                    .put("creationsAfterFailedClose", creationsAfterFailedClose)
+                    .put("currentErrorAfterFailedClose", currentErrorAfterFailedClose)
+                    .put("oldInstanceIsCurrentAfterFailedClose", oldInstanceCurrentAfterFailedClose)
+                    .put("closeConfirmed", closeConfirmed)
+                    .put("replacementCreatedAfterConfirmedClose", replacementCreatedAfterConfirmedClose)
+                    .put("replacementRefreshed", replacementRefreshed)
+                    .put("oldInstanceIsCurrentAfterReplacement", owner.isCurrent(opened))
+                    .put("failures", JSONArray().put(persistEvidence).put(createEvidence)))
             } finally {
                 allowClose = true
                 owner.close()
@@ -369,35 +424,34 @@ class SuperAgentDesktopEntryTest {
             val closing = CountDownLatch(1)
             val releaseClose = CountDownLatch(1)
             val replacementConfirmed = AtomicBoolean(false)
+            val creations = AtomicInteger()
             val replacements = AtomicInteger()
             val pool = Executors.newFixedThreadPool(6)
-            TaskHarnessOwner<TaskHarnessKind, DesktopTaskHarness>(DesktopTaskHarness::refresh) { kind ->
-                when (kind) {
-                    TaskHarnessKind.SUPER_AGENT -> object : DesktopTaskHarness by original {
-                        override fun close() {
-                            closing.countDown()
-                            check(releaseClose.await(10, TimeUnit.SECONDS))
-                            original.close()
-                            replacementConfirmed.set(true)
-                        }
-                    }
-                    TaskHarnessKind.LEGACY -> {
-                        check(replacementConfirmed.get()) { "TH03: created replacement before current backend closed" }
-                        replacements.incrementAndGet()
-                        h.openOwner()
-                        h.taskHarness
+            TaskHarnessOwner<Unit, DesktopTaskHarness>(DesktopTaskHarness::refresh) {
+                if (creations.incrementAndGet() == 1) object : DesktopTaskHarness by original {
+                    override fun close() {
+                        closing.countDown()
+                        check(releaseClose.await(10, TimeUnit.SECONDS))
+                        original.close()
+                        replacementConfirmed.set(true)
                     }
                 }
+                else {
+                    check(replacementConfirmed.get()) { "TH03: created replacement before current backend closed" }
+                    replacements.incrementAndGet()
+                    h.openOwner()
+                    h.taskHarness
+                }
             }.use { owner ->
-                val old = owner.select(TaskHarnessKind.SUPER_AGENT)
+                val old = owner.select(Unit)
                 val oldActivation = owner.activation()
                 try {
-                    val first = pool.submit<DesktopTaskHarness> { owner.select(TaskHarnessKind.LEGACY) }
+                    val first = pool.submit<DesktopTaskHarness> { owner.select(Unit, restart = true) }
                     assertTrue("TH02: old backend never entered close", closing.await(10, TimeUnit.SECONDS))
                     val competingSelection = CountDownLatch(1)
                     val second = pool.submit<DesktopTaskHarness> {
                         competingSelection.countDown()
-                        owner.select(TaskHarnessKind.LEGACY)
+                        owner.select(Unit)
                     }
                     assertTrue(competingSelection.await(10, TimeUnit.SECONDS))
                     val readers = List(4) {
@@ -501,7 +555,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun assistantOriginalWaitsForConfigurationThenCreatesARealFileAndReturnsToTheOriginalConversation() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         Fixture(temporary.newFolder()).use { h ->
             val text = "@demo 请将 input.txt 原样复制到 result.txt，并给我结果。"
             assertTrue(h.conversation.submit(text))
@@ -573,7 +626,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun assistantRoutesAComplexTaskAndTwoNativeSubagentsReturnVerifiedResults() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         Fixture(temporary.newFolder(), delegate = true).use { h ->
             val text = "@demo 请分别提取 input.txt 的资料标记、复核数值，汇总到 delegated.txt 后回报。"
             h.configureWorkers()
@@ -644,7 +696,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun aVoiceOriginalGetsAnAssistantSummaryAndPlaysItOnce() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         Fixture(temporary.newFolder(), spokenSummary=true).use { h ->
             val captureId="superagent-spoken-original"
             val original="@demo 把 input.txt 复制到 result.txt，完成后用一句话告诉我。"
@@ -693,7 +744,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun unavailableSummaryStillDeliversTheOriginalResult() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         Fixture(temporary.newFolder(), failSummary=true).use { h ->
             val original="@demo 复制原件并交回结果。"
             h.configureWorkers()
@@ -744,7 +794,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun manualStopFencesTheStillRunningModelBeforeItsToolCanWrite() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         Fixture(temporary.newFolder()).use { h ->
             h.configureWorkers()
             assertTrue(h.conversation.submit("@demo 请复制 input.txt 到 result.txt。"))
@@ -798,7 +847,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun backendShutdownWaitsForActualModelExitBeforeReturningAndRejectsLateTools() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         // Windows TerminateProcess bypasses hooks; request System.exit there.
         // POSIX exercises the actual termination signal delivered by Process.destroy.
         val root = temporary.newFolder("shutdown-process")
@@ -835,7 +883,10 @@ class SuperAgentDesktopEntryTest {
                 .put("closedReceipt", File(root, "shutdown-closed").readText())
                 .put("resultFile", File(root, "workspace/result.txt").exists())
                 .put("executionsFile", File(root, "workspace/executions.log").exists())
-            System.getProperty("desktopSuperAgentEvidence")?.let { File(it, "shutdown.json").writeText(observed.toString(2)) }
+            System.getProperty("desktopSuperAgentEvidence")?.let { out ->
+                File(out).mkdirs()
+                File(out, "shutdown.json").writeText(observed.toString(2))
+            }
         } finally {
             File(root, "release-model").writeText("release")
             if (process.isAlive) process.destroyForcibly()
@@ -859,7 +910,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun failedOwnerCloseCanRetryTheRetainedRuntimeWithoutRepeatingWork() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         Fixture(temporary.newFolder(), failWorkerClose = true).use { h ->
             h.configureWorkers();h.workerRelease.countDown()
             assertTrue(h.conversation.submit("@demo 请复制 input.txt 到 result.txt。"))
@@ -973,7 +1023,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun failedRetirementCannotBeHiddenByOpeningAndReadingAReplacementBinding() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         Fixture(temporary.newFolder(), failWorkerClose = true).use { h ->
             h.configureWorkers();h.workerRelease.countDown()
             assertTrue(h.conversation.submit("@demo 请复制 input.txt 到 result.txt。"))
@@ -1020,7 +1069,6 @@ class SuperAgentDesktopEntryTest {
     }
 
     @Test fun permissionChangeKeepsTheSameTasksSessionsSourceAndDeliveryHistory() {
-        assumeTrue("needs a Windows host: drive-letter workspace paths", File.separatorChar == '\\')
         Fixture(temporary.newFolder()).use { h ->
             h.configureWorkers();h.workerRelease.countDown()
             assertTrue(h.conversation.submit("@demo 请复制 input.txt 到 result.txt。"))
@@ -1573,8 +1621,4 @@ class SuperAgentDesktopEntryTest {
             }.sortedBy { it.startNs }
         }
     }
-}
-
-private enum class TaskHarnessKind(val wire: String) {
-    SUPER_AGENT("superagent"), LEGACY("legacy")
 }

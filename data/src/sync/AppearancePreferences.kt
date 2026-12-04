@@ -1,13 +1,19 @@
 package com.mindtravel.reduction.data.sync
 
-import com.mindtravel.reduction.runtime.api.io.installFrom
+import com.mindtravel.reduction.runtime.api.io.EntryFile
+import com.mindtravel.reduction.runtime.api.io.SavePolicy
 import org.json.JSONObject
 import java.io.File
 
 /** Only the language and color theme travel. Each setting carries its own change time. */
 class AppearancePreferences(private val file: File, private val now: () -> Long = System::currentTimeMillis) {
-    private var values = if (file.isFile) JSONObject(file.readText()) else JSONObject()
+    private var values = readValues()
     var onChange: () -> Unit = {}
+
+    private fun readValues(): JSONObject {
+        val entries = preferences.readEntries(file)
+        return JSONObject().also { value -> entries.forEach { (key, entry) -> value.put(key, entry) } }
+    }
 
     @Synchronized fun export() = JSONObject(values.toString())
 
@@ -36,10 +42,7 @@ class AppearancePreferences(private val file: File, private val now: () -> Long 
             changed = true
         }
         if (!changed) return false
-        file.parentFile?.mkdirs()
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(next.toString())
-        file.installFrom(tmp)
+        preferences.save(file, next.keys().asSequence().associateWith { key -> next.getJSONObject(key) })
         values = next
         onChange()
         return true
@@ -48,6 +51,24 @@ class AppearancePreferences(private val file: File, private val now: () -> Long 
     companion object {
         val fields: Set<String> = setOf("language", "skin")
         private val skinId = Regex("[a-z][a-z0-9_-]{0,39}")
+
+        private val preferences = EntryFile<JSONObject>(
+            name = "appearance.json",
+            writes = 1,
+            reads = 1..1,
+            parse = { key, value ->
+                val entry = value as? JSONObject ?: throw IllegalArgumentException("不是条目对象")
+                require(entry.keySet() == setOf("value", "at")) { "条目字段不匹配" }
+                val text = entry.opt("value") as? String ?: throw IllegalArgumentException("缺少字符串值")
+                val at = entry.opt("at") as? Number ?: throw IllegalArgumentException("缺少时间")
+                require(at.toLong() in 1 until Long.MAX_VALUE) { "时间无效" }
+                require(validValue(key, text)) { "值无效" }
+                entry
+            },
+            render = { it },
+            onUnreadableSave = SavePolicy.BackupThenOverwrite,
+            report = { System.err.println(it) }
+        )
 
         fun validValue(key: String, value: String): Boolean = when (key) {
             "skin" -> skinId.matches(value)

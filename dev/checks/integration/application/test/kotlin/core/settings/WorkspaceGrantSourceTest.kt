@@ -7,7 +7,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -38,7 +37,7 @@ class WorkspaceGrantSourceTest {
         assertEquals(0, grant.copy(cardNames = emptySet()).cardPermissions().getJSONArray("cardNames").length())
     }
 
-    @Test fun reloadsGrantChangesAndRejectsInvalidOrMissingFiles() {
+    @Test fun reloadsGrantChangesAndFallsBackToBundledOnInvalidOrMissingFiles() {
         val assignments = temporary.newFile("workspace-access.json")
         val policy = JSONObject().put("fixture", JSONObject().put("card", JSONArray(listOf("read"))))
         assignments.writeText(policy.toString())
@@ -51,8 +50,8 @@ class WorkspaceGrantSourceTest {
         assertFalse(source.forProject("fixture").permits("read", title))
 
         assignments.writeText("invalid")
-        assertThrows(org.json.JSONException::class.java) { source.forProject("fixture") }
+        assertEquals(WorkspaceGrant(), source.forProject("fixture"))
         assertTrue(assignments.delete())
-        assertThrows(IllegalArgumentException::class.java) { source.forProject("fixture") }
+        assertEquals(WorkspaceGrant(), source.forProject("fixture"))
     }
 }

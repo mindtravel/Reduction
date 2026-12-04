@@ -6,6 +6,11 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 plugins {
     id("org.jetbrains.kotlin.jvm")
     `java-library`
+    application
+}
+
+application {
+    mainClass.set("com.mindtravel.reduction.app.desktophost.DesktopEntryKt")
 }
 
 sourceSets.main {

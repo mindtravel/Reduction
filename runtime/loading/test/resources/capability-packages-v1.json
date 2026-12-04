@@ -1,0 +1,19 @@
+{
+  "ext-sample": {
+    "manifest": {
+      "apiVersion": 1,
+      "id": "ext-sample",
+      "version": 1,
+      "kind": "tool",
+      "name": "Sample",
+      "description": "hand-written previous-release sample",
+      "provider": {
+        "tool": "ext_sample",
+        "before": "[",
+        "after": "]"
+      }
+    },
+    "enabled": true,
+    "epoch": "sample-epoch"
+  }
+}

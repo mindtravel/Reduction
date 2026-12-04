@@ -109,9 +109,6 @@ val verifySuperAgentDesktopEntry by tasks.registering(Exec::class) {
     dependsOn(tasks.test)
     workingDir(rootProject.projectDir)
     val report = desktopSuperAgentEvidence.get().asFile
-    // The evidence is produced by Windows-only tests (drive-letter workspace paths);
-    // on other hosts those tests are skipped, so there is nothing to verify.
-    onlyIf { File.separatorChar == '\\' }
     commandLine("node", "dev/checks/platform/windows/superagent-desktop-entry.mjs", report, report.resolve("verified.json"))
     inputs.dir(report)
     inputs.files(rootProject.file("dev/checks/platform/windows/superagent-desktop-entry.mjs"),
@@ -160,8 +157,7 @@ tasks.register<JavaExec>("runWorkspacePreviewParity") {
 
 val verifySuperAgentWorkspaceUi by tasks.registering(Exec::class) {
     group = "verification"
-    // Reads the same Windows-only evidence as the desktop entry verifier.
-    onlyIf { File.separatorChar == '\\' }
+    // Reads the evidence the desktop entry tests write; those tests run on every host.
     dependsOn(verifySuperAgentDesktopEntry, rootProject.tasks.named("assembleWebAssets"),
         ":plugin:standard:cards:format:prepareCardBrowserDependencies")
     workingDir(rootProject.projectDir)

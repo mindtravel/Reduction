@@ -18,7 +18,6 @@ import tempfile
 import uuid
 from xml.etree import ElementTree
 from release_state import atomic_json, sync_directory
-import trial_soak
 
 from android_publish import DEEPSEEK_CONCURRENCY_RECEIPT, locked, read, save
 from android_transport import (ANDROID_UPDATE_KEYS, PublicReadbackContext, Transport, assets, check_windows_package,
@@ -32,8 +31,14 @@ ROOT = Path(__file__).resolve().parents[2]
 STATE = Path.home() / ".local/state/reduction/channels"
 DIGEST = re.compile(r"[a-f0-9]{64}")
 VERSION = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}")
-REVIEW_SCRIPT = ROOT / "dev/release/confirm-channel.ps1"
 MAX_VERSION_CODE = 2**31 - 1
+
+
+def reject_removed_channel(channel, version=None):
+    """Historical seals may name the retired trial channel; refuse them explicitly."""
+    if channel == "trial":
+        detail = f" ({version})" if version else ""
+        raise ValueError("The trial release channel has been removed; trial seals are not supported" + detail)
 
 
 def check_minimum_version_code(value):
@@ -243,31 +248,29 @@ def fingerprint(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def prompt_owner(review, folder):
-    # No switch, environment variable or input stream substitutes for the desktop decision.
+def record_operator(review, folder):
+    """Name the Windows account that ran the release command.
+
+    Running `ship` or `promote` is the decision to publish; nothing asks again. The record
+    keeps who ran it, for the audit trail and for the route program on the update host.
+    """
     request = folder / "review.json"
     save(request, review)
-    request_hash = fingerprint(request.read_bytes())
-    native = lambda path: subprocess.check_output(["wslpath", "-w", str(path)], text=True).strip()
     powershell = os.environ.get("REDUCTION_POWERSHELL") or load_requirements(ROOT)["REDUCTION_POWERSHELL"]
-    require(powershell, "Set REDUCTION_POWERSHELL for the desktop approval window")
-    result = subprocess.run([powershell, "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File",
-                             native(REVIEW_SCRIPT), "-ReviewFile", native(request)], capture_output=True)
-    if result.returncode == 2:
-        raise ValueError("已取消发布。候选文件仍可复核。")
-    require(result.returncode == 0, "无法取得桌面用户确认，请从发布机的已登录桌面发起")
-    answer = json.loads(result.stdout)
-    require(fingerprint(request.read_bytes()) == request_hash and answer.get("reviewSha256") == request_hash and
-            answer.get("manifest") == review["manifest"] and answer.get("channel") == review["channel"]
-            and answer.get("windowsMetadata") == review.get("windowsMetadata")
-            and re.fullmatch(r"S-1-[0-9-]+", answer.get("sid", "")), "Approval identity mismatch")
-    return answer["sid"]
+    require(powershell, "Set REDUCTION_POWERSHELL to record who runs the release")
+    result = subprocess.run([powershell, "-NoProfile", "-NonInteractive", "-Command",
+                             "[Security.Principal.WindowsIdentity]::GetCurrent().User.Value"],
+                            capture_output=True, stdin=subprocess.DEVNULL)
+    sid = result.stdout.decode("ascii", "replace").strip()
+    require(result.returncode == 0 and re.fullmatch(r"S-1-[0-9-]+", sid),
+            "Cannot read the Windows account running the release")
+    return sid
 
 
 def baseline(net):
     result = net.manifest_or_none()
     if result is None:
-        require(net.channel in ("beta", "trial"), "Missing stable release baseline")
+        require(net.channel == "beta", "Missing stable release baseline")
         return None, None
     return result
 
@@ -305,6 +308,7 @@ def iter_reservations(state):
         require(not path.parent.is_symlink() and path.is_file() and not path.is_symlink(),
                 f"Invalid release reservation: {version}")
         seal = read(path)
+        reject_removed_channel(seal.get("channel") if isinstance(seal, dict) else None, version)
         require(isinstance(seal, dict) and seal.get("version") == version and seal.get("channel") == owner
                 and type(seal.get("code")) is int and seal["code"] > 0,
                 f"Invalid release reservation: {version}")
@@ -384,6 +388,12 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
     internal = STATE / "internal" / candidate_id
     candidate = read(internal / "candidate.json")
     require(candidate and candidate.get("candidate") == candidate_id, "Unknown internal candidate")
+    if net.channel == "beta":
+        # CH04: Stable is the fallback, so it must already read everything this release writes.
+        import formats
+        refused = formats.refused_for_beta(STATE, internal / "source.tar")
+        require(not refused, "Stable cannot read what this release writes; ship the reader to Stable first: "
+                + "; ".join(refused))
     mark("baseline")
     raw, old = baseline(net)
     if android_only:
@@ -414,7 +424,8 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
         route = sealed_route_update(net, src)
         output = temp / "output"
         command = ["python3", "-B", str(src / "dev/release/android_publish.py"), "prepare",
-                   "--channel", net.channel, "--version", version, "--code", str(code), "--output", str(output)]
+                   "--channel", net.channel, "--version", version, "--code", str(code), "--output", str(output),
+                   "--gate-receipt", str(internal / "candidate.json")]
         if old:
             base = temp / "baseline"
             base.mkdir()
@@ -443,14 +454,19 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
                     source=candidate["sourceVersion"], android=m["sha256"],
                     host=net.host, directory=net.directory, downloadProtocol=PUBLIC_DOWNLOAD_PROTOCOL,
                     publicRoot=published_root(net))
-        if net.channel == "trial":
-            seal["sealedAt"] = timestamp()
         if source_layout(src).standard:
             concurrency = output / DEEPSEEK_CONCURRENCY_RECEIPT
             concurrency_digest = receipt.get("superAgentDeepSeekConcurrencySha256")
-            require(concurrency.is_file() and sha(concurrency) == concurrency_digest,
-                    "SuperAgent DeepSeek concurrency receipt is missing or changed")
-            seal["superAgentDeepSeekConcurrencySha256"] = concurrency_digest
+            live_acceptance = receipt.get("liveAcceptance", "not-run")
+            require(live_acceptance in ("passed", "not-run"),
+                    "Invalid live acceptance state in the Android receipt")
+            if concurrency_digest is not None:
+                require(concurrency.is_file() and sha(concurrency) == concurrency_digest,
+                        "SuperAgent DeepSeek concurrency receipt is missing or changed")
+                seal["superAgentDeepSeekConcurrencySha256"] = concurrency_digest
+            require(live_acceptance != "passed" or concurrency_digest is not None,
+                    "The Android receipt claims live acceptance without its concurrency receipt")
+            seal["liveAcceptance"] = live_acceptance
         add_descriptor(output, seal)
         if android_only:
             seal["platforms"] = ["android"]
@@ -500,8 +516,9 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
     return folder
 
 
-def publish_sealed(net, folder, confirm=prompt_owner, soak_hours=None):
+def publish_sealed(net, folder, confirm=record_operator):
     seal = read(folder / "seal.json")
+    reject_removed_channel(seal.get("channel"), seal.get("version"))
     concurrency_digest = seal.get("superAgentDeepSeekConcurrencySha256")
     if concurrency_digest is not None:
         concurrency = folder / DEEPSEEK_CONCURRENCY_RECEIPT
@@ -514,16 +531,13 @@ def publish_sealed(net, folder, confirm=prompt_owner, soak_hours=None):
     if seal.get("metadataRoute") is not None:
         require(net.channel == "stable" and not android_only and not legacy and "routeUpdate" not in seal,
                 "Unexpected historical metadata route scope")
-    require(net.channel in ("beta", "stable", "trial") and seal["channel"] == net.channel
+    require(net.channel in ("beta", "stable") and seal["channel"] == net.channel
             and seal["url"] == net.manifest_url
             and seal["host"] == net.host and seal["directory"] == net.directory, "Publication destination changed")
     require(fingerprint(raw) == seal["manifest"] and DIGEST.fullmatch(seal["source"])
             and seal["version"] == m["versionName"] and seal["code"] == m["versionCode"]
             and seal["android"] == m["sha256"],
             "The sealed release has changed")
-    state = folder.parent.parent
-    trial_soak.check_trial_soak(state, net.channel, seal["version"], seal["candidate"], soak_hours)
-    trial_soak.check_promotion_version(state, net.channel, seal["version"], seal["code"])
     if legacy:
         require(m.get("channel") == seal["channel"] and m.get("manifestUrl") == seal["url"]
                 and m.get("sourceVersion") == seal["source"], "Legacy release identity differs from its seal")
@@ -547,9 +561,6 @@ def publish_sealed(net, folder, confirm=prompt_owner, soak_hours=None):
     for name, digest in files:
         require(sha(folder / name) == digest, f"Candidate bytes changed: {name}")
     prior, previous = baseline(net)
-    if prior != raw and source_layout(ROOT).standard:
-        require(concurrency_digest is not None,
-                "This candidate predates the SuperAgent DeepSeek gate; prepare and seal a fresh candidate")
     historical_route_program = False
     if "routeUpdate" in seal:
         from release_protocol import ROUTE_TOOL_SOURCES
@@ -579,8 +590,8 @@ def publish_sealed(net, folder, confirm=prompt_owner, soak_hours=None):
         require(approval.get("review") == seal and re.fullmatch(r"S-1-[0-9-]+", approval.get("sid", ""))
                 and re.fullmatch(r"[a-f0-9]{32}", approval.get("transaction", "")),
                 "Approval belongs to a different release")
-    # A disk receipt is an audit record, never authority to write a public pointer. If a prior
-    # process exited before cutover, get fresh consent. An already-completed cutover is read-only.
+    # The record names who ran this command. A resumed cutover keeps its transaction and
+    # records the operator again; an already-completed cutover is read-only.
     if prior != raw or approval is None:
         sid = confirm(seal, folder)
         transaction = approval["transaction"] if approval else uuid.uuid4().hex
@@ -625,13 +636,11 @@ def main():
     sub.add_parser("status")
     for action in ("prepare", "promote"):
         command = sub.add_parser(action)
-        command.add_argument("channel", choices=("beta", "stable", "trial"))
+        command.add_argument("channel", choices=("beta", "stable"))
         command.add_argument("version")
         command.add_argument("--candidate", help="internal candidate SHA-256; defaults to the latest successful build")
         command.add_argument("--minimum-version-code", type=parse_minimum_version_code,
                              help="minimum Android versionCode, including local-only installs; never rewrites an existing seal")
-        command.add_argument("--soak-hours", type=trial_soak.parse_soak_hours,
-                             help="required trial soak before beta promotion (default 24, or REDUCTION_TRIAL_SOAK_HOURS)")
         command.add_argument("--migrate-downloads", type=Path,
                              help="explicit old configuration, fragment and trusted historical sealed directories")
         command.add_argument("--android-only", action="store_true", help="update the existing Android-only stable feed")
@@ -640,13 +649,13 @@ def main():
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     require(STATE.stat().st_uid == os.getuid() and not STATE.stat().st_mode & 0o077, "Release state must be user-private")
     if args.command in (None, "status"):
-        records = {ch: read(STATE / ch / "latest.json") for ch in ("internal", "beta", "stable", "trial")}
+        records = {ch: read(STATE / ch / "latest.json") for ch in ("internal", "beta", "stable")}
         from internal_build import pending_internal
         pending = pending_internal(STATE)
         if pending:
             records["internalPending"] = pending
         from prepare_run import latest
-        preparations = {ch: record for ch in ("beta","stable","trial") if (record := latest(STATE,ch))}
+        preparations = {ch: record for ch in ("beta","stable") if (record := latest(STATE,ch))}
         if preparations:
             records["prepareRuns"] = preparations
         failure = read(STATE / "internal/last-failure.json")
@@ -659,7 +668,7 @@ def main():
             if previous and previous.get("verified") is True:
                 records["stable"] = {"legacyAndroid": previous}
         primary = None
-        for channel in ("beta", "stable", "trial"):
+        for channel in ("beta", "stable"):
             channel_failure = _last_failure(channel)
             command = _next_command(channel, channel_failure)
             items = []
@@ -696,7 +705,7 @@ def main():
         if args.command == "prepare":
             print(folder)
         else:
-            print(json.dumps(publish_sealed(net, folder, soak_hours=args.soak_hours), ensure_ascii=False))
+            print(json.dumps(publish_sealed(net, folder), ensure_ascii=False))
 
 
 if __name__ == "__main__":

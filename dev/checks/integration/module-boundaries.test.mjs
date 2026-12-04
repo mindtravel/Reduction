@@ -103,6 +103,15 @@ test('application cannot shadow a plugin class while legitimate composition refe
   const missing=fixture(t);missing.modules[3].classDirectories=[];
   assert.throws(()=>verifyReport(missing),/BM00.*application has no independently/);
 });
+test('plugin sources stay free of desktop and Android framework references',t=>{
+  for(const reference of ['java.awt.Rectangle','javax.imageio.ImageIO','android.graphics.Bitmap','androidx.core.content.ContextCompat']){
+    const report=fixture(t);
+    fs.writeFileSync(path.join(report.repository,'plugin/model/support/src/main/kotlin/Entry.kt'),'package model\nimport '+reference+'\nclass Entry\n');
+    assert.throws(()=>verifyReport(report),error=>new RegExp('BM11.*'+reference.split('.')[0].replaceAll('.','\\.')).test(error.message),
+      'A planted plugin import must fail the platform-neutrality rule');
+  }
+});
+
 test('provider wire data and reflection do not enter provider-neutral modules',t=>{
   for(const code of ['val raw = "reasoning_content"','val type = Class.forName("app.Behavior")']) {
     const report=fixture(t);fs.writeFileSync(path.join(report.modules[2].sourceRoots[0],'Entry.kt'),code);
@@ -427,6 +436,18 @@ test('runtime platform contracts have one owner and either launcher can load the
   assert.throws(() => verifyReport(wrong), /BM06.*implementation package/);
 });
 
+test('a distribution-only packaging configuration ships a separate program without a code edge', t => {
+  const report=fixture(t);
+  const windows=additionalProductionModule(report,':platform:windows','platform/windows');
+  sourceOwner(report,':platform:relay-supervisor','platform/relay-supervisor');
+  windows.declaredProjects=[{name:'relaySupervisorProgram',projects:[':platform:relay-supervisor'],packaging:true}];
+  assert.equal(verifyReport(report).status,'passed',
+    'The copy spec may ship a program the backend does not depend on');
+  windows.declaredProjects[0].packaging=false;
+  assert.throws(()=>verifyReport(report),/BM01.*relaySupervisorProgram.*relay-supervisor/,
+    'The same configuration is a forbidden dependency when it is not packaging-only');
+});
+
 test('testImplementation cannot hide a forbidden production module edge', t => {
   const report=fixture(t);
   const workspace=additionalProductionModule(report,':plugin:tool:workspace','plugin/tool/workspace');
@@ -434,11 +455,11 @@ test('testImplementation cannot hide a forbidden production module edge', t => {
   assert.throws(() => verifyReport(report), /BM01.*testImplementation.*standard:settings/);
 });
 
-test('only the declared CARD workspace test dependency is exempt from the production rule', t => {
+test('the CARD workspace tool catalog is not a production or test dependency', t => {
   const report=fixture(t);
   const cards=additionalProductionModule(report,':plugin:standard:cards:tools','plugin/standard/cards/tools');
   cards.declaredProjects=[{name:'testImplementation',projects:[':plugin:tool:workspace']}];
-  assert.equal(verifyReport(report).status,'passed');
+  assert.throws(() => verifyReport(report), /BM01.*testImplementation.*tool:workspace/);
   cards.declaredProjects=[{name:'implementation',projects:[':plugin:tool:workspace']}];
   assert.throws(() => verifyReport(report), /BM01.*implementation.*tool:workspace/);
 });

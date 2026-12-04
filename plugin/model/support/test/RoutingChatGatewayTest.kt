@@ -9,7 +9,9 @@ import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.model.ModelPlugin
 import com.mindtravel.reduction.runtime.model.ToolLifetime
+import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
 
 
 
@@ -40,7 +42,17 @@ class RoutingChatGatewayTest {
     @Test fun directApiUsesItsOwnTransport() {
         val request = ChatRequest("", "fixture",
             listOf(ChatMessage(Role.USER, "fixture")), emptyList())
-        val gateway = RoutingChatGateway.installed()
+        val plugin = object : ModelPlugin {
+            override val id = "fixture"
+            override val providers = setOf("deepseek")
+            override fun gateway(provider: String, context: PluginContext): ChatGateway =
+                CompletionsEndpointGateway(shared = object : ChatGateway {
+                    override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
+                        throw AssertionError("A direct API endpoint must not use the shared transport")
+                    }
+                })
+        }
+        val gateway = RoutingChatGateway.installed(listOf(plugin))
         ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
             val directRequest = FutureTask {
                 server.accept().use { client ->

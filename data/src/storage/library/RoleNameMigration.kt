@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.data.storage.library
 
+import com.mindtravel.reduction.runtime.api.io.RetiredNames
 import org.json.JSONObject
 
 /** Evidence returned after the desktop opening migration. [applied] is false on an already migrated library. */
@@ -19,8 +20,8 @@ object RoleNameMigration {
     private const val CHOICES = "settings.device.orchestrator-choices.v1"
     private const val SHARED_MODELS = PersonalModelSettings.RECORD
 
-    private val roles = mapOf("chief" to "orchestrator", "staff" to "worker")
-    private val portablePrefixes = mapOf("model.chief." to "model.orchestrator.", "model.staff." to "model.worker.")
+    private val roles = RetiredNames.of("role")
+    private val portablePrefixes = roles.map { (old, new) -> "model.$old." to "model.$new." }
 
     fun migrate(transaction: PersonalTransaction, open: (String) -> String, seal: (String) -> String): RoleNameMigrationReceipt {
         val installed = transaction.meta(MARKER)?.toIntOrNull() ?: 1
@@ -30,9 +31,9 @@ object RoleNameMigration {
         val preferences = transaction.preferences()
         val portable = linkedMapOf<String, String>()
         for ((key, value) in preferences.portable) {
-            val rename = portablePrefixes.entries.singleOrNull { key.startsWith(it.key) }
+            val rename = portablePrefixes.singleOrNull { key.startsWith(it.first) }
             if (rename == null) portable[key] = value else {
-                portable[rename.value + key.removePrefix(rename.key)] = value
+                portable[rename.second + key.removePrefix(rename.first)] = value
                 rewritten++
             }
         }

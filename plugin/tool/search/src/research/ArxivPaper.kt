@@ -35,14 +35,14 @@ object ArxivPaper {
         val identifier = PaperOriginal.identify(input)
         cancellation.ensureActive()
         if (PaperOriginal.versioned(identifier)) return identifier
-        val source = "https://arxiv.org/abs/$identifier"
+        val source = PaperOriginal.abstractUrl(identifier)
         val page = remote(source, "text/html", 512 * 1024, cancellation, 20)
             .inputStream().use { Jsoup.parse(it, null, source) }
         return latestFromAbstract(identifier,page)
     }
 
     fun fetch(identifier: String, dir: Path, cancellation: CancelSignal = CancelSignal()): String {
-        val source = "https://arxiv.org/pdf/" + PaperOriginal.identify(identifier)
+        val source = PaperOriginal.pdfUrl(PaperOriginal.identify(identifier))
         cancellation.ensureActive()
         Files.createDirectories(dir)
         val file = dir.resolve("original.pdf")
@@ -76,7 +76,7 @@ object ArxivPaper {
         val name = PaperOriginal.cardName(identifier)
         val bytes = PaperOriginal.verifiedOriginal(file,checksum)
         val media = "m" + checksum.take(12) + ".pdf"
-        val source = "https://arxiv.org/pdf/$identifier"
+        val source = PaperOriginal.pdfUrl(identifier)
         val doc = Jsoup.parse(cards.documentFromMarkdown("# arXiv $identifier\n\n[原文 PDF]($source)"))
         doc.outputSettings().prettyPrint(false)
         doc.body().appendElement("figure").appendElement("img")

@@ -53,8 +53,8 @@ ENV_RELEASE=(REDUCTION_WINDOWS_JAVA_HOME REDUCTION_POWERSHELL REDUCTION_WINDOWS_
 seal_path() { printf '%s/%s/%s/seal.json' "$STATE" "$1" "$2"; }
 validate_channel() {
     case "$1" in
-        beta|stable|trial) ;;
-        *) die "channel must be beta, stable or trial" ;;
+        beta|stable) ;;
+        *) die "channel must be beta or stable" ;;
     esac
 }
 validate_target() {
@@ -64,14 +64,13 @@ validate_target() {
 channel_prefix() {
     case "$1" in
         beta) printf 'beta/' ;;
-        trial) printf 'trial/' ;;
         stable) printf '' ;;
-        *) die "channel must be beta, stable or trial" ;;
+        *) die "channel must be beta or stable" ;;
     esac
 }
 promotion_args() {
     [ "$#" -ge 5 ] && [ "$4" = --candidate ] ||
-        die "usage: release.sh $1 CHANNEL VERSION --candidate SHA256 [--minimum-version-code CODE] [--soak-hours HOURS]"
+        die "usage: release.sh $1 CHANNEL VERSION --candidate SHA256 [--minimum-version-code CODE]"
     channel="$2" version="$3" candidate="$5"
     validate_target "$channel" "$version"
     [[ "$candidate" =~ ^[a-f0-9]{64}$ ]] || die "candidate must be an explicit SHA-256"
@@ -87,12 +86,7 @@ promotion_args() {
                 promotion_options+=(--minimum-version-code "$2")
                 prepare_options+=(--minimum-version-code "$2")
                 shift 2 ;;
-            --soak-hours)
-                [ "$#" -ge 2 ] && [[ "$2" =~ ^([0-9]+([.][0-9]+)?|[.][0-9]+)$ ]] ||
-                    die "soak hours must be a non-negative number"
-                promotion_options+=(--soak-hours "$2")
-                shift 2 ;;
-            *) die "usage: release.sh $1 CHANNEL VERSION --candidate SHA256 [--minimum-version-code CODE] [--soak-hours HOURS]" ;;
+            *) die "usage: release.sh $1 CHANNEL VERSION --candidate SHA256 [--minimum-version-code CODE]" ;;
         esac
     done
 }
@@ -109,6 +103,98 @@ public_download_contract() {
         "https://ai.7-sunday.com/Reduction/${prefix}downloads-contract.json"
 }
 lock_free() { flock -n "$ROOT/dist/.publish.lock" -c true >/dev/null 2>&1; }
+seal_candidate() {
+    python3 -B - "$1" <<'PY'
+import json,re,sys
+from pathlib import Path
+try: seal=json.loads(Path(sys.argv[1]).read_bytes())
+except (OSError, ValueError): raise SystemExit(1)
+candidate=seal.get("candidate") if isinstance(seal, dict) else None
+if not isinstance(candidate, str) or not re.fullmatch(r"[a-f0-9]{64}", candidate): raise SystemExit(1)
+print(candidate)
+PY
+}
+latest_internal_candidate() {
+    python3 -B - "$STATE/internal/latest.json" <<'PY'
+import json,re,sys
+from pathlib import Path
+try: record=json.loads(Path(sys.argv[1]).read_bytes())
+except (OSError, ValueError): raise SystemExit(1)
+candidate=record.get("candidate") if isinstance(record, dict) else None
+if not isinstance(candidate, str) or not re.fullmatch(r"[a-f0-9]{64}", candidate): raise SystemExit(1)
+print(candidate)
+PY
+}
+current_internal_candidate() {
+    python3 -B - "$ROOT" <<'PY' 2>/dev/null
+import sys
+from pathlib import Path
+root=Path(sys.argv[1])
+sys.path.insert(0, str(root/"dev/release"))
+import internal_build, source_archive
+internal_build.trusted_branch(root)
+print(internal_build.source_id(source_archive.inventory(root)))
+PY
+}
+log_candidate() {
+    python3 -B - "$1" <<'PY'
+import json,re,sys
+from pathlib import Path
+lines=[line for line in Path(sys.argv[1]).read_text(errors="replace").splitlines() if line.strip()]
+try: record=json.loads(lines[-1])
+except (IndexError, ValueError): raise SystemExit(1)
+candidate=record.get("candidate") if isinstance(record, dict) else None
+if not isinstance(candidate, str) or not re.fullmatch(r"[a-f0-9]{64}", candidate): raise SystemExit(1)
+print(candidate)
+PY
+}
+ship_receipt_matches() {
+    python3 -B - "$1" "$2" "$3" <<'PY'
+import json,sys
+from pathlib import Path
+stage, receipt, seal = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
+try:
+    record=json.loads(receipt.read_bytes()); expected=json.loads(seal.read_bytes())
+except (OSError, ValueError): raise SystemExit(1)
+if not isinstance(record, dict) or not isinstance(expected, dict): raise SystemExit(1)
+keys=("channel","version","candidate","manifest","code")
+if any(record.get(key) != expected.get(key) for key in keys): raise SystemExit(1)
+if record.get("stage", stage) != stage: raise SystemExit(1)
+PY
+}
+ship_write_receipt() {
+    python3 -B - "$1" "$2" "$3" <<'PY'
+import json,os,sys,tempfile
+from pathlib import Path
+stage, receipt, seal = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
+expected=json.loads(seal.read_bytes())
+keys=("channel","version","candidate","manifest","code")
+payload={"schema":1,"stage":stage,**{key:expected[key] for key in keys}}
+receipt.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+fd,name=tempfile.mkstemp(dir=str(receipt.parent))
+try:
+    with os.fdopen(fd,"w",encoding="utf-8") as stream:
+        json.dump(payload,stream);stream.write("\n")
+    os.chmod(name,0o600);os.replace(name,receipt)
+finally:
+    Path(name).unlink(missing_ok=True)
+PY
+}
+ship_run() {
+    local stage="$1" status reason log
+    shift
+    log="$STATE/ship-$stage.log"
+    mkdir -p "$STATE" || exit 1
+    if ( "$@" ) >"$log" 2>&1; then
+        return 0
+    fi
+    status=$?
+    reason="$(awk 'NF{line=$0} END{print line}' "$log" 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
+    [ -n "$reason" ] || reason="exit status $status"
+    printf 'ship: %s failed: %s; resume: bash %s ship %s %s\n' \
+        "$stage" "${reason:0:500}" "$ROOT/dev/release/release.sh" "$channel" "$version" >&2
+    exit 1
+}
 
 doctor() {
     local channel="${1:-beta}"
@@ -118,6 +204,9 @@ doctor() {
     command -v python3 >/dev/null || die "python3 is required"
     [ -n "${REDUCTION_UPDATE_ROUTE_HELPER:-}" ] || die "set REDUCTION_UPDATE_ROUTE_HELPER in dev/local/local.env"
     [ -n "${REDUCTION_UPDATE_ROUTE_CONFIG_SHA256:-}" ] || die "set REDUCTION_UPDATE_ROUTE_CONFIG_SHA256 in dev/local/local.env"
+    # The helper normally lives on the update host; publishing then needs that host's interpreter.
+    [ -e "$REDUCTION_UPDATE_ROUTE_HELPER" ] 2>/dev/null || [ -n "${REDUCTION_SANDBOX_PYTHON:-}" ] ||
+        die "set REDUCTION_SANDBOX_PYTHON in dev/local/local.env (the update host's Python for the route helper)"
     [ -f "${REDUCTION_ANDROID_KEYSTORE_PROPERTIES:-$ROOT/dev/local/keystore.properties}" ] ||
         die "missing configured Android keystore properties"
     mkdir -p "$ROOT/dist" || die "cannot create release lock directory: $ROOT/dist"
@@ -140,14 +229,7 @@ prepare_worker() {
 }
 
 prepare_phase() {
-    local -a filtered=() pending=("$@")
-    while [ "${#pending[@]}" -gt 0 ]; do
-        case "${pending[0]}" in
-            --soak-hours) pending=("${pending[@]:2}") ;;
-            *) filtered+=("${pending[0]}"); pending=("${pending[@]:1}") ;;
-        esac
-    done
-    python3 -B "$ROOT/dev/release/prepare_run.py" "$STATE" "$ROOT/dev/release/release.sh" "${filtered[@]}"
+    python3 -B "$ROOT/dev/release/prepare_run.py" "$STATE" "$ROOT/dev/release/release.sh" "$@"
 }
 
 windows_environment() {
@@ -300,6 +382,68 @@ PY
     " || die "desktop backend health check failed"
 }
 
+ship() {
+    local channel="$1" version="$2" seal candidate current verified
+    seal="$(seal_path "$channel" "$version")"
+    verified="$STATE/$channel/$version/verified.json"
+    candidate=""
+    say "ship: $channel $version"
+    ship_run doctor doctor "$channel"
+    say "doctor: ok"
+
+    if [ -f "$seal" ]; then
+        candidate="$(seal_candidate "$seal" || true)"
+    fi
+    if [ -n "$candidate" ]; then
+        say "internal: skipped (seal already names candidate $candidate)"
+        say "prepare: skipped (seal already names candidate $candidate)"
+    else
+        current=""
+        current="$(current_internal_candidate || true)"
+        if [ -n "$current" ] && [ "$(latest_internal_candidate || true)" = "$current" ] &&
+                [ -f "$STATE/internal/$current/candidate.json" ]; then
+            candidate="$current"
+            say "internal: skipped (receipt matches candidate $candidate)"
+        else
+            ship_run internal bash "$ROOT/dev/release/channels.sh" internal
+            candidate="$(log_candidate "$STATE/ship-internal.log" || true)"
+            if [ -z "$candidate" ]; then
+                printf 'ship: internal failed: no candidate in the build receipt; resume: bash %s ship %s %s\n' \
+                    "$ROOT/dev/release/release.sh" "$channel" "$version" >&2
+                exit 1
+            fi
+            say "internal: ok $candidate"
+        fi
+        if [ -f "$seal" ] && [ "$(seal_candidate "$seal" || true)" = "$candidate" ]; then
+            say "prepare: skipped (seal matches candidate $candidate)"
+        else
+            ship_run prepare prepare_phase "$channel" "$version" --candidate "$candidate"
+            say "prepare: ok"
+        fi
+    fi
+
+    if ship_receipt_matches promote "$verified" "$seal"; then
+        say "promote: skipped (verified receipt matches seal)"
+    else
+        ship_run promote promote_phase "$channel" "$version" --candidate "$candidate"
+        say "promote: ok"
+    fi
+    if ship_receipt_matches verify "$STATE/$channel/$version/ship-verify.json" "$seal"; then
+        say "verify: skipped (receipt matches seal)"
+    else
+        ship_run verify verify_phase "$channel" "$version"
+        ship_write_receipt verify "$STATE/$channel/$version/ship-verify.json" "$seal"
+        say "verify: ok"
+    fi
+    if ship_receipt_matches install "$STATE/$channel/$version/ship-install.json" "$seal"; then
+        say "install: skipped (receipt matches seal)"
+    else
+        ship_run install install_desktop "$channel" "$version"
+        ship_write_receipt install "$STATE/$channel/$version/ship-install.json" "$seal"
+        say "install: ok"
+    fi
+}
+
 # Source the worker functions without dispatching a second release command.
 [[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0
 
@@ -323,7 +467,16 @@ case "$cmd" in
     internal)
         [ "$#" -eq 1 ] || die "usage: release.sh internal"
         env_require "${ENV_INTERNAL[@]}"
+        windows_environment
         bash "$ROOT/dev/release/channels.sh" internal ;;
+    ship)
+        [ "$#" -eq 3 ] || die "usage: release.sh ship CHANNEL VERSION"
+        channel="$2" version="$3"; validate_target "$channel" "$version"
+        env_require "${ENV_RELEASE[@]}"
+        # The frontend journey starts the Windows desktop host; a foreground run needs the
+        # same Windows locations the background submitter passes to its unit.
+        windows_environment
+        ship "$channel" "$version" ;;
     release)
         promotion_args "$@"
         env_require "${ENV_RELEASE[@]}"
@@ -353,5 +506,14 @@ case "$cmd" in
             install_desktop "$channel" "$version"
         fi
         ;;
-    *) die "usage: release.sh {doctor|status|internal|release|prepare|promote|verify|install|background}" ;;
+    prune)
+        [ "$#" -le 2 ] || die "usage: release.sh prune [--apply]"
+        prune_args=()
+        case "${2:-}" in
+            "") ;;
+            --apply) prune_args+=(--apply) ;;
+            *) die "usage: release.sh prune [--apply]" ;;
+        esac
+        python3 -B "$ROOT/dev/release/state_retention.py" "${prune_args[@]}" "$STATE" ;;
+    *) die "usage: release.sh {doctor|status|internal|ship|release|prepare|promote|verify|install|prune|background}" ;;
 esac

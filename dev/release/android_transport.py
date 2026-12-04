@@ -113,7 +113,11 @@ def sandbox_python(helper):
     configured = os.environ.get("REDUCTION_SANDBOX_PYTHON", "")
     if configured:
         return configured
-    if Path(str(helper)).exists():
+    try:
+        local = Path(str(helper)).exists()
+    except OSError:
+        local = False  # an unreadable parent means the helper is not this user's local file
+    if local:
         return sys.executable
     raise ValueError("REDUCTION_SANDBOX_PYTHON is required when the release route helper runs on another host")
 
@@ -181,7 +185,7 @@ class Transport:
         require(self.directory.startswith("/") and self.directory!="/" and ".." not in Path(self.directory).parts,
                 "Configure an absolute REDUCTION_UPDATE_DIR")
         self.base_directory = self.directory.rstrip("/")
-        self.directory = self.base_directory + ("/" + channel if channel in ("beta", "trial") else "")
+        self.directory = self.base_directory + ("/" + channel if channel == "beta" else "")
         self.windows=bool(os.environ.get("REDUCTION_UPDATE_WINDOWS_INTERFACE"))
         self.curl=["curl","--proto","=https","--proto-redir","=https","-fsS","--connect-timeout","12",
                    "--retry","2","-H","Cache-Control: no-cache"]
@@ -218,8 +222,8 @@ class Transport:
         return raw,parse_manifest(raw)
 
     def manifest_or_none(self):
-        """Only a real HTTPS 404 may bootstrap an independent beta or trial channel."""
-        if self.channel not in ("beta", "trial"):
+        """Only a real HTTPS 404 may bootstrap the independent beta channel."""
+        if self.channel != "beta":
             return self.manifest()
         result = self.http(self.manifest_url, "--no-fail", "--write-out", "\n%{http_code}")
         raw, status = result.rsplit(b"\n", 1)
@@ -611,7 +615,7 @@ class Transport:
         stage=stage.resolve()
         release_id=session or uuid.uuid4().hex
         require(re.fullmatch(r"[0-9a-f]{32}",release_id) and
-                ((self.channel in ("beta", "trial") and baseline_hash is None) or
+                ((self.channel == "beta" and baseline_hash is None) or
                  isinstance(baseline_hash, str) and re.fullmatch(r"[0-9a-f]{64}",baseline_hash)),
                 "Invalid release transaction")
         require(parse_android_update_manifest(raw) == manifest and seal.get("channel") == self.channel and
@@ -640,7 +644,7 @@ class Transport:
         check = (f'echo "{baseline_hash}  manifest.json" | sha256sum --status -c -' if baseline_hash is not None
                  else "test ! -e manifest.json; test ! -L manifest.json")
         begin = f"set -eu; cd {shlex.quote(self.base_directory)}; "
-        if self.channel in ("beta", "trial"):
+        if self.channel == "beta":
             begin += (f"mkdir -p -- {self.channel}; test ! -L {self.channel}; "
                       f"cd -- {self.channel}; ")
         locked=begin+"exec 9<.; flock -w 45 9; "

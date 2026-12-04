@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.plugin.standard.cards.tools
 
+import com.mindtravel.reduction.runtime.api.io.EntryFile
+import com.mindtravel.reduction.runtime.api.io.SavePolicy
 import com.mindtravel.reduction.runtime.api.io.installFrom
 import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
 import com.mindtravel.reduction.runtime.permissions.WorkspaceSourceMounts
@@ -27,14 +29,14 @@ class CardSources(private val config: File) : WorkspaceSourceMounts {
         else -> Format.TEXT
     }
 
-    private fun mounts() = if (config.isFile) JSONObject(config.readText()) else JSONObject()
-    override fun folderNames(): List<String> = mounts().keySet().sorted()
+    private fun mounts(): Map<String, String> = sources.readEntries(config)
+    override fun folderNames(): List<String> = mounts().keys.sorted()
     fun folders(): String = JSONArray(folderNames()).toString()
 
     fun shortcuts(): String {
         val bindings = mounts()
-        val entries = bindings.keySet().map { folder ->
-            val drive = Regex("^/mnt/([a-z])(?:/|$)").find(bindings.getString(folder))?.groupValues?.get(1)
+        val entries = bindings.keys.map { folder ->
+            val drive = Regex("^/mnt/([a-z])(?:/|$)").find(bindings.getValue(folder))?.groupValues?.get(1)
             val leaf = folder.substringAfterLast('/')
             JSONObject().put("folder", folder).put("label", if (drive == null) leaf else drive.uppercase() + " 盘 · " + leaf)
         }
@@ -42,7 +44,7 @@ class CardSources(private val config: File) : WorkspaceSourceMounts {
     }
 
     private fun resolve(folder: String, relative: String, settings: WorkspaceDirectoryGrants, write: Boolean): File {
-        val raw = File(mounts().getString(folder))
+        val raw = File(mounts()[folder] ?: error("未知来源文件夹"))
         require(raw.isAbsolute)
         val root = raw.toPath().toRealPath()
         val grants = settings.agentDirectories.map { File(it.path).canonicalFile.toPath() to it }
@@ -175,5 +177,15 @@ class CardSources(private val config: File) : WorkspaceSourceMounts {
     private companion object {
         const val MAX_SOURCE_BYTES = 1_048_576
         const val MAX_PDF_BYTES = 32 * 1_048_576
+
+        val sources = EntryFile<String>(
+            name = "card-sources.json",
+            writes = 1,
+            reads = 1..1,
+            parse = { _, value -> value as? String ?: throw IllegalArgumentException("不是路径文本") },
+            render = { it },
+            onUnreadableSave = SavePolicy.Refuse,
+            report = { System.err.println(it) }
+        )
     }
 }

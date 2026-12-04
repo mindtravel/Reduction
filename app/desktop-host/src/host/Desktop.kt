@@ -464,6 +464,19 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
                     else put("state","done").put("text",answer.take(PenAnnotations.MAX_REPLY))
                 }
             }
+        },
+        decodePng = { bytes ->
+            val decoder = javax.imageio.ImageIO.getImageReadersByFormatName("PNG").next()
+            try {
+                javax.imageio.stream.MemoryCacheImageInputStream(java.io.ByteArrayInputStream(bytes)).use { input ->
+                    decoder.setInput(input,true,true)
+                    decoder.read(0).flush()
+                }
+            } catch (error: java.io.IOException) {
+                throw IllegalArgumentException("圈画 PNG 无效",error)
+            } finally {
+                decoder.dispose()
+            }
         }
     )
 

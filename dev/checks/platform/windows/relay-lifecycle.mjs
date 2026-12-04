@@ -120,6 +120,35 @@ if(report.schema>=3){
     assert.equal(item.listeners.length,0,`listener leftover for ${item.install}`);
   }
 }
+// Newer reports carry the supervisor's own status observations. They are additive evidence:
+// old reports without them still validate, and the process/socket observations above remain
+// the independent proof that the status is not just a self-report.
+const relayStatus=report.relayStatus;
+if(relayStatus!==undefined){
+  assert.ok(Array.isArray(relayStatus),'relay status evidence must be an array');
+  for(const row of relayStatus){
+    assert.ok(nonempty(row.event),'relay status evidence event missing');
+    assert.ok(Number.isFinite(row.atMs),'relay status evidence timestamp missing');
+    if(row.error!==undefined){assert.ok(nonempty(row.error),'relay status evidence error missing');continue;}
+    const state=row.status;
+    assert.ok(state&&state.schema===1,'relay status schema missing');
+    assert.ok(['Running','Stopped'].includes(state.desired),'relay status desired missing');
+    assert.equal(typeof state.paused,'boolean','relay status paused missing');
+    for(const role of ['listener','tunnel']){
+      const child=state[role];
+      assert.ok(child&&['absent','running','ready','exited'].includes(child.state),`relay status ${role} state missing`);
+      assert.ok(Number.isInteger(child.starts)&&child.starts>=0,`relay status ${role} starts missing`);
+      if(child.state!=='absent') assert.ok(Number.isInteger(child.pid)&&child.pid>0,`relay status ${role} pid missing`);
+      if(child.lastExit!==undefined&&child.lastExit!==null){
+        assert.ok(nonempty(child.lastExit.at),`relay status ${role} lastExit.at missing`);
+      }
+    }
+    if(state.supervisor!==null){
+      assert.ok(Number.isInteger(state.supervisor.pid)&&state.supervisor.pid>0,'relay status supervisor pid missing');
+      assert.ok(nonempty(state.supervisor.startedAt),'relay status supervisor startedAt missing');
+    }
+  }
+}
 const primary=traces[0];
 assert.throws(()=>machine.verifyTrace(primary.map(row=>row.event==='RL02'?{...row,state:'Stopped'}:row)),/RL02/);
 assert.throws(()=>machine.verifyCoverage([primary.filter(row=>row.event!=='RL03')]),/RL03/);

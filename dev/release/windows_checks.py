@@ -1,0 +1,399 @@
+"""Run Windows acceptance checks independently and resume only what is missing.
+
+Each check is a separate PowerShell process with its own scratch directory.  The
+contract script writes ``checks/<id>.json``; this module validates that receipt
+against the package identity and the current script bytes before copying it into
+a content-addressed store.  A check whose receipt still matches is never run
+again.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from zipfile import ZipFile
+
+from verify_windows_receipts import REQUIRED
+
+FAILED_LINES = 40
+DEFAULT_TIMEOUT = 3600
+TIMEOUT_ENV = "REDUCTION_WINDOWS_CHECK_TIMEOUT"
+STATE_ENV = "REDUCTION_WINDOWS_CHECKS_STATE"
+
+_CHECKDIR = "dev/checks/platform/windows"
+_COMMON = (_CHECKDIR + "/windows-contracts.ps1", _CHECKDIR + "/package-input.ps1")
+
+
+@dataclass(frozen=True)
+class Check:
+    """One runnable process.  ``ids`` are the receipts the process writes."""
+
+    id: str
+    suite: str
+    scripts: tuple[str, ...]
+    ids: tuple[str, ...] = ()
+
+    def __post_init__(self):
+        if not self.ids:
+            object.__setattr__(self, "ids", (self.id,))
+
+
+CHECKS = (
+    Check("CARD01", "Package", _COMMON + (
+        _CHECKDIR + "/card-export-matrix.ps1",
+        _CHECKDIR + "/card-original-paths.py",
+        _CHECKDIR + "/CardPackageCheck.java")),
+    Check("GESTURE01", "Package", _COMMON + (
+        _CHECKDIR + "/PetGesturesCheck.cs",
+        "platform/windows/native/pet-gestures.cs")),
+    Check("CAPTURE01", "Package", _COMMON + (
+        _CHECKDIR + "/pet-capture.ps1",
+        _CHECKDIR + "/PetCaptureCheck.cs")),
+    # windows-installation-contract.ps1 covers both INSTALL01 and INSTALL02.
+    Check("INSTALL01", "Package", _COMMON + (
+        _CHECKDIR + "/windows-installation-contract.ps1",
+        "platform/windows/windows-release.ps1",
+        "platform/windows/windows-installation.ps1"), ids=("INSTALL01", "INSTALL02")),
+    Check("BUILD01", "Package", _COMMON + (
+        _CHECKDIR + "/windows-package-contract.ps1",)),
+    Check("LIBRARY01", "Package", _COMMON + (
+        _CHECKDIR + "/windows-library-rollback.ps1",)),
+    Check("RELAY01", "Interactive", _COMMON + (
+        _CHECKDIR + "/windows-relay-source-address.ps1",
+        _CHECKDIR + "/windows-relay-lifecycle.ps1",
+        _CHECKDIR + "/relay-lifecycle.mjs",
+        _CHECKDIR + "/windows-relay-contract.ps1",
+        _CHECKDIR + "/windows-relay-backend.py",
+        _CHECKDIR + "/windows-relay-ssh-peer.py",
+        "platform/windows/public-sync/*.ps1",
+        "platform/relay-supervisor/src/*.kt")),
+    Check("SHELL01", "Interactive", _COMMON + (
+        _CHECKDIR + "/pet-tray.ps1",
+        _CHECKDIR + "/PetTrayCheck.cs")),
+    Check("REPLY01", "Interactive", _COMMON + (
+        _CHECKDIR + "/PetReplyCheck.cs",)),
+)
+CHECKS_BY_ID = {check.id: check for check in CHECKS}
+ALL_IDS = {receipt_id for check in CHECKS for receipt_id in check.ids}
+
+
+def sha256_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _script_files(source, scripts):
+    """Resolve literal paths and glob patterns, keeping each file once."""
+    files = {}
+    for entry in scripts:
+        matches = sorted(Path(source).glob(entry))
+        if not matches:
+            matches = [Path(source) / entry]
+        for path in matches:
+            files.setdefault(str(path), path)
+    return list(files.values())
+
+
+def scripts_sha256(source, scripts):
+    """Hash the bytes of every executed script, sorted by name."""
+    digest = hashlib.sha256()
+    for path in sorted(_script_files(source, scripts), key=lambda item: item.name):
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def package_identity(package):
+    package = Path(package)
+    with ZipFile(package) as archive:
+        raw = archive.read("bundle/release-manifest.json")
+    manifest = json.loads(raw)
+    try:
+        release_id, source_version = manifest["releaseId"], manifest["sourceVersion"]
+    except (KeyError, TypeError):
+        raise ValueError("Windows package manifest lacks release identity")
+    return {"packageSha256": sha256_file(package), "manifestSha256": sha256_bytes(raw),
+            "releaseId": release_id, "sourceVersion": source_version}
+
+
+def _state_root(state):
+    return Path(state or os.environ.get(STATE_ENV) or Path.home() / ".local/state/reduction")
+
+
+def store_dir(state, package_sha):
+    return _state_root(state) / "windows-checks" / package_sha
+
+
+def _atomic_write(path, payload):
+    path = Path(path)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(name, 0o600)
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def _read_json(path):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+
+
+def _receipt_valid(receipt, identity, scripts_digest, receipt_id):
+    return (isinstance(receipt, dict) and receipt.get("schema") == 1
+            and receipt.get("check") == receipt_id
+            and receipt.get("packageSha256") == identity["packageSha256"]
+            and receipt.get("manifestSha256") == identity["manifestSha256"]
+            and receipt.get("releaseId") == identity["releaseId"]
+            and receipt.get("sourceVersion") == identity["sourceVersion"]
+            and receipt.get("scriptsSha256") == scripts_digest)
+
+
+def valid_receipt(state, identity, check, scripts_digest):
+    store = store_dir(state, identity["packageSha256"])
+    records = {receipt_id: _read_json(store / (receipt_id + ".json")) for receipt_id in check.ids}
+    if not all(_receipt_valid(records[receipt_id], identity, scripts_digest, receipt_id)
+               for receipt_id in check.ids):
+        return None
+    return records
+
+
+def plan(package, source, *, state=None):
+    """Return the checks that do not have complete, matching receipts."""
+    identity = package_identity(package)
+    needed = []
+    for check in CHECKS:
+        if valid_receipt(state, identity, check, scripts_sha256(source, check.scripts)) is None:
+            needed.append(check)
+    return needed
+
+
+def _select(only):
+    if not only:
+        return None
+    unknown = set(only) - ALL_IDS
+    if unknown:
+        raise ValueError("Unknown Windows check id: " + ", ".join(sorted(unknown)))
+    return [check for check in CHECKS if check.id in only or set(check.ids) & set(only)]
+
+
+def _windows_path(path):
+    text = str(path)
+    if os.name == "nt" or re.match(r"^[A-Za-z]:[\\/]", text) or text.startswith("\\\\"):
+        return text
+    try:
+        return subprocess.check_output(["wslpath", "-w", text], text=True).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return text
+
+
+def _decode(value):
+    if value is None:
+        return ""
+    return value.decode(errors="replace") if isinstance(value, bytes) else value
+
+
+def _execute(check, evidence, command, env, timeout):
+    result = subprocess.run(command, env=env, timeout=timeout, capture_output=True, text=True,
+                            errors="replace")
+    return result.returncode, (result.stdout or "") + (result.stderr or "")
+
+
+def _output_lines(output):
+    return _decode(output).splitlines()[-FAILED_LINES:]
+
+
+def _failure_receipt(identity, check, scripts_digest, output):
+    return {"schema": 1, "check": check.id, "packageSha256": identity["packageSha256"],
+            "manifestSha256": identity["manifestSha256"], "releaseId": identity["releaseId"],
+            "sourceVersion": identity["sourceVersion"], "scriptsSha256": scripts_digest,
+            "completedUtc": datetime.now(timezone.utc).isoformat(), "output": _output_lines(output)}
+
+
+def run(package, source, *, state=None, evidence=None, only=None, failed=False,
+        powershell=None, java_home=None, timeout=None, execute=None, env=None, keep_evidence=False):
+    """Run every selected check; return the ids that failed, never stopping early."""
+    package = Path(package)
+    source = Path(source)
+    identity = package_identity(package)
+    state = _state_root(state)
+    store = store_dir(state, identity["packageSha256"])
+    store.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # Where the checks work and where the caller wants the results kept are different places.
+    # The checks unpack the ZIP and install fixtures with .NET and Windows tools, which reject
+    # \\wsl.localhost paths, so the working directory is always on a Windows drive when one is
+    # configured; a caller's evidence directory only receives the kept files afterwards.
+    windows_temp = os.environ.get("REDUCTION_WINDOWS_TEMP", "").strip()
+    if windows_temp:
+        if not Path(windows_temp).is_dir():
+            raise ValueError("REDUCTION_WINDOWS_TEMP is not a directory: " + windows_temp)
+        evidence_root = Path(tempfile.mkdtemp(prefix="rdc-", dir=windows_temp))
+        owns_root = True
+    elif evidence is None:
+        evidence_root = Path(tempfile.mkdtemp(prefix="rdc-", dir=store))
+        owns_root = True
+    else:
+        evidence_root = Path(evidence)
+        owns_root = False
+    evidence_root.mkdir(parents=True, exist_ok=True)
+    needed = plan(package, source, state=state)
+    selected = _select(only) if only else needed
+    # .NET's ZIP reader rejects UNC paths into WSL, so a package kept in the Linux state
+    # directory is handed to the checks as a verified copy on the Windows drive.
+    staged_package = package
+    if owns_root and os.name != "nt" and _windows_path(package).startswith("\\\\"):
+        staged_package = evidence_root / package.name
+        shutil.copyfile(package, staged_package)
+        if sha256_file(staged_package) != identity["packageSha256"]:
+            raise ValueError("Staged Windows package differs from the candidate")
+    powershell = powershell or os.environ.get("REDUCTION_WINDOWS_POWERSHELL") or "powershell.exe"
+    timeout = timeout or int(os.environ.get(TIMEOUT_ENV, DEFAULT_TIMEOUT))
+    execute = execute or _execute
+    contract = source / "dev/checks/platform/windows/windows-contracts.ps1"
+    failures = []
+    for check in selected:
+        check_dir = evidence_root / check.id
+        if check_dir.exists():
+            shutil.rmtree(check_dir, ignore_errors=True)
+        check_dir.mkdir(parents=True)
+        scratch = check_dir / "tmp"
+        scratch.mkdir()
+        scripts_digest = scripts_sha256(source, check.scripts)
+        command = [str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                   "-File", _windows_path(contract), "-Package", _windows_path(staged_package),
+                   "-EvidenceDir", _windows_path(check_dir), "-Check", check.id]
+        if java_home:
+            command.extend(["-JavaHome", _windows_path(java_home)])
+        child_env = dict(os.environ if env is None else env)
+        # WSL forwards a variable to a Windows process only when WSLENV names it.
+        child_env["TEMP"] = child_env["TMP"] = _windows_path(scratch)
+        if os.name != "nt":
+            names = [name for name in child_env.get("WSLENV", "").split(":") if name]
+            for name in ("TEMP/w", "TMP/w"):
+                if not any(entry.split("/")[0] == name.split("/")[0] for entry in names):
+                    names.append(name)
+            child_env["WSLENV"] = ":".join(names)
+        try:
+            code, output = execute(check, check_dir, command, child_env, timeout)
+        except subprocess.TimeoutExpired as error:
+            code, output = -1, _decode(error.output) + "\nTimed out after %s seconds" % timeout
+        records = {}
+        if code == 0:
+            records = {receipt_id: _read_json(check_dir / "checks" / (receipt_id + ".json"))
+                       for receipt_id in check.ids}
+            if not all(_receipt_valid(records[receipt_id], identity, scripts_digest, receipt_id)
+                       for receipt_id in check.ids):
+                code = 1
+                output += "\nThe check did not write a matching receipt"
+        if code == 0:
+            for receipt_id in check.ids:
+                _atomic_write(store / (receipt_id + ".json"),
+                              (check_dir / "checks" / (receipt_id + ".json")).read_bytes())
+            (store / (check.id + ".failed.json")).unlink(missing_ok=True)
+        else:
+            _atomic_write(store / (check.id + ".failed.json"),
+                          (json.dumps(_failure_receipt(identity, check, scripts_digest, output),
+                                      indent=2) + "\n").encode())
+            failures.append(check.id)
+        if not keep_evidence:
+            shutil.rmtree(check_dir, ignore_errors=True)
+    if owns_root and not keep_evidence:
+        shutil.rmtree(evidence_root, ignore_errors=True)
+    return failures
+
+
+def suite_receipts(package, source, *, state=None, evidence=None):
+    """Synthesise the two suite receipts accepted by verify_windows_receipts.verify."""
+    identity = package_identity(package)
+    state = _state_root(state)
+    valid = {}
+    missing = []
+    for check in CHECKS:
+        scripts_digest = scripts_sha256(source, check.scripts)
+        for receipt_id in check.ids:
+            receipt = _read_json(store_dir(state, identity["packageSha256"]) / (receipt_id + ".json"))
+            if _receipt_valid(receipt, identity, scripts_digest, receipt_id):
+                valid[receipt_id] = receipt
+            else:
+                missing.append(receipt_id)
+    if missing:
+        raise ValueError("Missing Windows check receipts: " + ", ".join(sorted(set(missing))))
+    receipts = []
+    for suite in ("Package", "Interactive"):
+        required = REQUIRED[suite]
+        if not required.issubset(valid):
+            raise ValueError("Incomplete Windows contract evidence for " + suite)
+        receipts.append({"schema": 1, "suite": suite, "checks": sorted(required),
+                         "packageSha256": identity["packageSha256"],
+                         "releaseId": identity["releaseId"],
+                         "manifestSha256": identity["manifestSha256"],
+                         "sourceVersion": identity["sourceVersion"],
+                         "completedUtc": datetime.now(timezone.utc).isoformat()})
+    if evidence is not None:
+        evidence = Path(evidence)
+        evidence.mkdir(parents=True, exist_ok=True)
+        for receipt in receipts:
+            _atomic_write(evidence / (receipt["suite"].lower() + ".json"),
+                          (json.dumps(receipt, indent=2) + "\n").encode())
+    return receipts
+
+
+def status(package, source, *, state=None, only=None):
+    needed = plan(package, source, state=state)
+    if only:
+        selected = {check.id for check in _select(only)}
+        needed = [check for check in needed if check.id in selected]
+    return needed
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("action", choices=("status", "run"))
+    parser.add_argument("--package", required=True, type=Path)
+    parser.add_argument("--source", required=True, type=Path)
+    parser.add_argument("--state", type=Path)
+    parser.add_argument("--evidence", type=Path)
+    parser.add_argument("--powershell")
+    parser.add_argument("--java-home")
+    parser.add_argument("--timeout", type=int)
+    parser.add_argument("--only", action="append", default=[])
+    parser.add_argument("--failed", action="store_true")
+    args = parser.parse_args(argv)
+    if args.action == "status":
+        needed = status(args.package, args.source, state=args.state, only=args.only)
+        labels = " ".join(check.id for check in needed)
+        print("needed: " + labels if labels else "needed: none")
+        return 0
+    failures = run(args.package, args.source, state=args.state, evidence=args.evidence,
+                   only=args.only, failed=args.failed, powershell=args.powershell,
+                   java_home=args.java_home, timeout=args.timeout)
+    if failures:
+        print("FAILED " + " ".join(failures))
+        return 1
+    print("PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

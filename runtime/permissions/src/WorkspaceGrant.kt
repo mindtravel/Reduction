@@ -1,6 +1,9 @@
 package com.mindtravel.reduction.runtime.permissions
 
+import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.runtime.api.card.CardNames
+import com.mindtravel.reduction.runtime.api.io.EntryFile
+import com.mindtravel.reduction.runtime.api.io.SavePolicy
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -29,9 +32,29 @@ data class WorkspaceGrant(
         private val effects = setOf("read", "deliver", "export", "edit")
         private val attributes = setOf("profile", "card", "cardNames", "denyTools", "usePersonalCards")
 
-        fun parse(assignments: JSONObject): Map<String, WorkspaceGrant> = assignments.keys().asSequence().associateWith { project ->
+        /** Each workspace row is an independent entry; an invalid row is skipped, not fatal. */
+        internal val declaration: EntryFile<WorkspaceGrant> = EntryFile(
+            name = "workspaces.json",
+            writes = 1,
+            reads = 1..1,
+            parse = { project, value -> parseRow(project, value as? JSONObject ?: error("不是对象")) },
+            render = ::renderRow,
+            onUnreadableSave = SavePolicy.Refuse,
+            report = { Logs.add(it) }
+        )
+
+        fun parse(assignments: JSONObject): Map<String, WorkspaceGrant> = declaration.parseEntries(assignments)
+
+        private fun renderRow(grant: WorkspaceGrant): JSONObject = JSONObject().apply {
+            if (grant.personal) put("profile", "personal")
+            put("card", JSONArray(grant.card.sorted()))
+            grant.cardNames?.let { put("cardNames", JSONArray(it.sorted())) }
+            if (grant.denyTools.isNotEmpty()) put("denyTools", JSONArray(grant.denyTools.sorted()))
+            if (grant.usePersonalCards) put("usePersonalCards", true)
+        }
+
+        private fun parseRow(project: String, row: JSONObject): WorkspaceGrant {
             require(project.isNotBlank()) { "工作区标识为空" }
-            val row = assignments.getJSONObject(project)
             require(attributes.containsAll(row.keys().asSequence().toSet())) { "工作区权限字段无效" }
             val personal = row.has("profile")
             if (personal) require(row.getString("profile") == "personal") { "未知工作区配置" }
@@ -51,18 +74,24 @@ data class WorkspaceGrant(
             require(denied.none { it == "read" || it == "read_workspace" } && denied.all { it.matches(Regex("[a-z][a-z0-9_]*")) }) { "无法禁用工作区基线或无效工具名" }
             val live = row.opt("usePersonalCards") ?: false
             require(live is Boolean && (!live || personal && card.isNotEmpty())) { "原卡操作需要个人工作区和显式卡库授权" }
-            WorkspaceGrant(personal, card, names, denied, live)
+            return WorkspaceGrant(personal, card, names, denied, live)
         }
     }
 }
 
-/** Reload from the host's config for each decision. A missing or invalid policy fails closed. */
+/** Reload from the host's config for each decision. A missing or invalid policy falls back to the bundled one. */
 internal class WorkspaceGrantSource(private val file: File?, private val bundled: Map<String, WorkspaceGrant>) {
     fun forProject(project: String, default: WorkspaceGrant = WorkspaceGrant()): WorkspaceGrant {
-        val assignments = if (file == null) bundled else {
-            require(file.isFile && file.length() in 1..100000) { "工作区授权文件不可读" }
-            WorkspaceGrant.parse(JSONObject(file.readText()))
-        }
-        return assignments[project] ?: default
+        val assignments = readAssignments()
+        return assignments[project] ?: bundled[project] ?: default
+    }
+
+    private fun readAssignments(): Map<String, WorkspaceGrant> {
+        if (file == null) return bundled
+        val document = WorkspaceGrant.declaration.readDocument(file) ?: return bundled
+        val assignments = WorkspaceGrant.declaration.parseEntries(document).toMutableMap()
+        // A broken personal row must not remove the bundled personal grant.
+        if (document.has("personal") && "personal" !in assignments) bundled["personal"]?.let { assignments["personal"] = it }
+        return assignments
     }
 }

@@ -26,6 +26,7 @@ import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.plugin.standard.cards.format.CardTableProblem
 import com.mindtravel.reduction.plugin.standard.cards.format.CardComponents
+import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
 import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
@@ -36,7 +37,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-class CardTool(val cards: CardRepository, private val files: CardFileAccess, private val settings: WorkspaceDirectoryGrants, private val sources: CardSources? = null, val prompts: PromptCatalog, private val libraryRoot:File?=null) : ChatTool {
+class CardTool(val cards: CardRepository, private val files: CardFileAccess, private val settings: WorkspaceDirectoryGrants, private val sources: CardSources? = null, val prompts: PromptCatalog, private val libraryRoot:File?=null, private val slicer: CardPageSlicer? = null) : ChatTool {
 
     private val libraryEditing=libraryRoot!=null
     private val storage = files.tool(settings)
@@ -343,7 +344,8 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
                 val (path, copied) = files.exportToClipboard(settings, name, format, commit)
                 check(copied) { "文件已导出到 $path，剪贴板写入失败" }
                 if (format != "png") path else {
-                    val (picture,count) = cardPngPage(File(path),page)
+                    val hostSlicer = slicer ?: throw ToolProblem("unavailable", CARD_PAGE_SLICER_UNAVAILABLE)
+                    val (picture,count) = cardPngPage(File(path),page,hostSlicer)
                     images = listOf(picture)
                     "$path（画面 $page/$count）"
                 }

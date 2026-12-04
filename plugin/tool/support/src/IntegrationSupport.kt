@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.plugin.tool.support
 
+import com.mindtravel.reduction.runtime.api.io.SavePolicy
+import com.mindtravel.reduction.runtime.api.io.UserFile
 import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
@@ -21,6 +23,32 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+private fun privateTemp(directory: File): File {
+    val parent = directory.toPath()
+    val temp = if (Files.getFileAttributeView(parent, PosixFileAttributeView::class.java) != null) {
+        Files.createTempFile(parent, ".plugins-", ".tmp", PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
+    } else Files.createTempFile(parent, ".plugins-", ".tmp")
+    Files.getFileAttributeView(temp, AclFileAttributeView::class.java)?.let { view ->
+        val owner = AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(view.owner)
+            .setPermissions(java.util.EnumSet.allOf(AclEntryPermission::class.java)).build()
+        view.acl = listOf(owner)
+    }
+    return temp.toFile()
+}
+
+/** Top-level keys are independent entries; all of them survive a save of any one of them. */
+private val integrationFile = UserFile<JSONObject>(
+    name = "integrations.json",
+    writes = 1,
+    reads = 1..1,
+    default = { JSONObject() },
+    parse = { it },
+    render = { it },
+    onUnreadableSave = SavePolicy.Refuse,
+    report = { System.err.println(it) },
+    tempFile = ::privateTemp
+)
+
 /**
  * Per-machine settings for the optional integrations. Values are read from the
  * saved settings file. The file holds credentials, so it is kept
@@ -31,7 +59,7 @@ class IntegrationConfig(private val file: File, private val sealCredential: ((St
     private val openCredential: ((String)->String)? = null) {
     @Volatile var onRealtimeChanged: () -> Unit = {}
 
-    private fun fileValues(): JSONObject = if (file.exists()) JSONObject(file.readText()) else JSONObject()
+    private fun fileValues(): JSONObject = integrationFile.read(file)
 
     private val invocationValues = ThreadLocal<JSONObject>()
 
@@ -56,7 +84,7 @@ class IntegrationConfig(private val file: File, private val sealCredential: ((St
         val id=input.getString("id")
         if(input.getString("action")=="save") {
             SavedIntegrationFields.edit(id,input,values)
-            writePrivateText(file.toPath(),values.toString(2))
+            integrationFile.save(file,values)
         } else require(input.getString("action")=="read")
         return SavedIntegrationFields.status(id,fileValues())
     }
@@ -64,7 +92,7 @@ class IntegrationConfig(private val file: File, private val sealCredential: ((St
     fun localApi(id: String): LocalApiConnection = LocalApiConnection.read(id, fileValues(), openCredential)
 
     @Synchronized fun localApiSettings(input: JSONObject): JSONObject {
-        val values = if (file.exists()) JSONObject(file.readText()) else JSONObject()
+        val values = integrationFile.read(file)
         val id = input.getString("id")
         val before = LocalApiConnection.read(id, values, openCredential)
         if (input.getString("action") == "read") return before.status()
@@ -72,7 +100,7 @@ class IntegrationConfig(private val file: File, private val sealCredential: ((St
         val revision=input.opt("revision")
         require((revision is Int || revision is Long) && (revision as Number).toLong()==before.revision) { "配置已改变，请重新读取" }
         before.update(input, values, sealCredential)
-        writePrivateText(file.toPath(), values.toString(2))
+        integrationFile.save(file,values)
         if(id=="realtime")onRealtimeChanged()
         return LocalApiConnection.read(id, fileValues(), openCredential).status()
     }
@@ -101,29 +129,19 @@ class IntegrationConfig(private val file: File, private val sealCredential: ((St
             require(value.length in 1..8192 && value.all { it.code in 33..126 }) { "请输入有效的 alphaXiv API Key" }
             value
         } else null
-        val target = file.toPath()
-        val values = if (Files.exists(target)) {
-            try { JSONObject(file.readText()) } catch (_: Exception) { error("现有插件配置无法读取，请检查后重试") }
-        } else JSONObject()
+        val values = integrationFile.read(file)
         if (token == null && !values.has(ALPHAXIV_KEY)) return alphaXivStatus()
         if (token == null) values.remove(ALPHAXIV_KEY) else values.put(ALPHAXIV_KEY,token)
 
-        writePrivateText(target,values.toString(2))
+        integrationFile.save(file,values)
         return alphaXivStatus()
     }
 }
 
 fun writePrivateText(target:java.nio.file.Path, text:String) {
     val parent = Files.createDirectories(target.toAbsolutePath().parent)
-    val tmp = if (Files.getFileAttributeView(parent,PosixFileAttributeView::class.java) != null) {
-        Files.createTempFile(parent,".plugins-",".tmp",PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
-    } else Files.createTempFile(parent,".plugins-",".tmp")
+    val tmp = privateTemp(parent.toFile()).toPath()
     try {
-        Files.getFileAttributeView(tmp,AclFileAttributeView::class.java)?.let { view ->
-            val owner = AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(view.owner)
-                .setPermissions(java.util.EnumSet.allOf(AclEntryPermission::class.java)).build()
-            view.acl = listOf(owner)
-        }
         Files.writeString(tmp,text)
         Files.move(tmp,target,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING)
     } finally { Files.deleteIfExists(tmp) }

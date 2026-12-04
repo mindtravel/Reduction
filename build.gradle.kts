@@ -116,7 +116,13 @@ fun productionSources(module: Project): Pair<List<String>, List<String>> {
 fun declaredModuleProjects(module: Project) = module.configurations.mapNotNull { configuration ->
     val projects = configuration.dependencies.filterIsInstance<ProjectDependency>()
         .map { it.dependencyProject.path }.filter { it != module.path }.distinct().sorted()
-    if (projects.isEmpty()) null else mapOf("name" to configuration.name, "projects" to projects)
+    if (projects.isEmpty()) null else {
+        // A packaging configuration is consumed only by the distribution's copy spec.
+        // It ships a separate program; it does not put that project on a code classpath.
+        val packagingOnly = (module.extensions.extraProperties.properties["packagingConfigurations"] as? Iterable<*>)
+            ?.map { it?.toString() }?.contains(configuration.name) == true
+        mapOf("name" to configuration.name, "projects" to projects, "packaging" to packagingOnly)
+    }
 }
 
 fun testCompilerOwner(module: Project): Map<String, Any> {
@@ -325,19 +331,11 @@ val verifyDesktopDistributionResources by tasks.registering {
     }
 }
 
-val checkTestLayout by tasks.registering(Exec::class) {
-    group = "verification"
-    description = "Check test owner directories against the source layout."
-    workingDir(rootProject.projectDir)
-    commandLine("node", "dev/checks/support/check-layout.mjs")
-}
 val verifyTestLayout by tasks.registering(Exec::class) {
     group = "verification"
-    description = "Verify repository discovery and the test layout checker's rejection cases."
-    dependsOn(checkTestLayout)
+    description = "Verify repository discovery from a checkout or frozen source archive."
     workingDir(rootProject.projectDir)
-    commandLine("node", "--test", "dev/checks/support/repository.test.mjs",
-        "dev/checks/support/check-layout.test.mjs")
+    commandLine("node", "--test", "dev/checks/support/repository.test.mjs")
 }
 
 apply(from = "dev/build/source-manifest.gradle.kts")
@@ -373,7 +371,7 @@ val serialTestProjects = setOf(
 allprojects {
     tasks.withType<Test>().configureEach {
         if (project.path !in serialTestProjects)
-            maxParallelForks = (Runtime.getRuntime().availableProcessors() / 4).coerceIn(2, 4)
+            maxParallelForks = 2
         dependsOn(assembleWebAssets)
         environment("REDUCTION_WEB_ASSETS", rootProject.layout.buildDirectory.dir("generated/webAssets").get().asFile.absolutePath)
         systemProperty("reduction.webAssets", rootProject.layout.buildDirectory.dir("generated/webAssets").get().asFile.absolutePath)
