@@ -494,32 +494,29 @@ class ReleaseBoundary(unittest.TestCase):
         self.assertEqual(comparable(shared, Path("config")), comparable(renamed, Path("config")))
         self.assertNotEqual(comparable(shared, Path("config")), comparable(independent, Path("config")))
 
-    def test_native_approval_is_bound_to_all_review_bytes(self):
+    def test_the_operator_record_comes_from_windows_without_asking(self):
         import channels
-        from release_protocol import ROUTE_TOOL_SOURCES
-        script=(ROOT/"dev/release/confirm-channel.ps1").read_text(encoding="utf-8-sig")
-        listed=re.search(r"\$toolNames=@\(([^\n]+)\)",script)
-        self.assertEqual(set(re.findall(r"'([^']+)'",listed[1])),set(ROUTE_TOOL_SOURCES))
-        self.assertIn("@($route.tools.PSObject.Properties).Count -ne $toolNames.Count",script)
+        self.assertFalse((ROOT/"dev/release/confirm-channel.ps1").exists())
         with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary)
-            review = dict(channel="beta", manifest="1" * 64, windowsMetadata="2" * 64,
-                          publication={"artifacts": [{"path": "/Reduction/beta/only-this.zip"}]})
-            def answer(*args, **kwargs):
-                raw = (folder / "review.json").read_bytes()
-                payload = dict(manifest=review["manifest"], channel="beta", windowsMetadata="2" * 64,
-                               reviewSha256=sha(raw), sid=SID)
-                return SimpleNamespace(returncode=0, stdout=json.dumps(payload).encode())
-            with patch.object(channels.subprocess, "check_output", return_value="fixture.ps1\n"), \
+            review = dict(channel="beta", manifest="1" * 64, windowsMetadata="2" * 64)
+            calls = []
+            def answer(command, **kwargs):
+                calls.append((command, kwargs))
+                return SimpleNamespace(returncode=0, stdout=(SID + "\r\n").encode())
+            with patch.dict(os.environ, {"REDUCTION_POWERSHELL": "powershell.exe"}), \
                     patch.object(channels.subprocess, "run", side_effect=answer):
-                self.assertEqual(channels.prompt_owner(review, folder), SID)
-            def drift(*args, **kwargs):
-                result = answer()
-                (folder / "review.json").write_bytes((folder / "review.json").read_bytes() + b" ")
-                return result
-            with patch.object(channels.subprocess, "check_output", return_value="fixture.ps1\n"), \
-                    patch.object(channels.subprocess, "run", side_effect=drift), self.assertRaisesRegex(ValueError, "Approval identity"):
-                channels.prompt_owner(review, folder)
+                self.assertEqual(channels.record_operator(review, folder), SID)
+            command, options = calls[0]
+            self.assertIn("-NonInteractive", command)
+            self.assertNotIn("-File", command)
+            self.assertIs(options["stdin"], subprocess.DEVNULL)
+            self.assertEqual(json.loads((folder / "review.json").read_text(encoding="utf-8")), review)
+            for failed in (SimpleNamespace(returncode=1, stdout=b""), SimpleNamespace(returncode=0, stdout=b"mindtravel")):
+                with patch.dict(os.environ, {"REDUCTION_POWERSHELL": "powershell.exe"}), \
+                        patch.object(channels.subprocess, "run", return_value=failed), \
+                        self.assertRaisesRegex(ValueError, "Windows account"):
+                    channels.record_operator(review, folder)
             self.assertFalse((folder / "approved.json").exists())
 
 

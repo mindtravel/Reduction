@@ -52,7 +52,7 @@ flowchart LR
 | 环境预检 | `bash dev/release/release.sh doctor` | 预检退出码为 0 |
 | 内部候选 | `bash dev/release/release.sh internal` | 进程成功退出，返回有效候选，且对应候选记录和验收回执存在 |
 | 渠道准备 | `bash dev/release/release.sh prepare beta X.Y.Z --candidate CANDIDATE_SHA256` | 生成原版本目录的封存记录，候选、渠道、版本和各产物摘要匹配；已有通过的真实联网回执会随候选保存，没有则记录未运行 |
-| 公开发布 | `bash dev/release/release.sh promote beta X.Y.Z --candidate CANDIDATE_SHA256` | 原封存件经桌面确认、上传及完整公网回读，生成匹配的验证回执 |
+| 公开发布 | `bash dev/release/release.sh promote beta X.Y.Z --candidate CANDIDATE_SHA256` | 原封存件上传并完整公网回读，生成匹配的验证回执；执行命令即为发布决定，不再弹窗 |
 | 清单复核 | `bash dev/release/release.sh verify beta X.Y.Z` | 当前公网清单字节摘要及版本、构建号、APK 摘要与封存一致 |
 | 本机安装 | `bash dev/release/release.sh install beta X.Y.Z` | 封存与发布回执匹配、ZIP 摘要正确，安装程序和本机健康检查均成功 |
 
@@ -82,7 +82,7 @@ Windows 候选验收按 CARD01、GESTURE01、CAPTURE01、INSTALL01/02、BUILD01�
 
 真实联网模型验收统一使用官方 DeepSeek 的 `deepseek-flash`，只向 `https://api.deepseek.com/chat/completions` 发送真实请求。冻结源码的桌面检查把一条合成需求送到指定工作区，核对两个子 Agent 实际完成的 HTTP 请求是否重叠，并读回工作区文件和原对话。通过的回执如果已经存在于当前源码的构建报告，`prepare` 会复制到候选并记录 `liveAcceptance: "passed"` 和回执摘要；不存在时记录 `liveAcceptance: "not-run"`，仍然可以封存。封存或提升时，只要携带了回执摘要，就继续校验对应字节。
 
-因此，阻塞发布的只有可重复检查：冻结源码上的 `:verifyRelease`、Android 签名/补丁和包身份、冻结源码的 Windows 包验收、渠道基线与构建号冲突、桌面确认、公网完整回读和本机安装健康检查。缺少凭据、模型验收失败或没有回执都不再阻止发布。
+因此，阻塞发布的只有可重复检查：冻结源码上的 `:verifyRelease`、Android 签名/补丁和包身份、冻结源码的 Windows 包验收、渠道基线与构建号冲突、公网完整回读和本机安装健康检查。缺少凭据、模型验收失败或没有回执都不再阻止发布。
 
 同一候选的源码门禁只在 `internal` 执行一次。`prepare` 先核对内部候选回执的候选、`sourceVersion`、`sourceTarSha256` 和已通过的 `:verifyRelease` 结论，再从同一冻结源码重建渠道专属产物；回执缺失或不匹配会在任何构建前拒绝。内部包与 beta 包的渠道、版本和字节不同，不能把内部包回执当成 beta 包验收。不得自行加 skip、删检查或伪造回执。
 
@@ -97,7 +97,7 @@ Windows 候选验收按 CARD01、GESTURE01、CAPTURE01、INSTALL01/02、BUILD01�
 | 源码已改变 | 明确生成新候选；旧候选和旧回执继续保留，不混用 |
 | 准备失败，尚无封存 | 定位失败后用同版本、同候选重试；没有完整封存就不能发布 |
 | 已有封存，候选或渠道不匹配 | 停止并核对本次发布身份。已有版本不可换字节，需要新的发布意图和版本 |
-| 发布上传或首次公网回读中断 | 重跑原版本、原候选的发布。复用原封存；已切换则继续回读，尚需写入渠道时沿用现有桌面确认规则 |
+| 发布上传或首次公网回读中断 | 重跑原版本、原候选的发布。复用原封存；已切换则继续回读，尚需写入渠道时沿用原事务继续 |
 | 验证回执已生成，但安装失败 | 报告“已发布、本机安装未完成”，只重试同版安装；不重新构建 |
 | 线上基线变化、摘要不匹配、缺失验收 | 保留原证据并报告具体冲突；不改旧封存、批准文件或检查条件来继续 |
 
@@ -133,7 +133,7 @@ cd dev/release && python3 -m unittest test_state_retention
 
 不要生成新的发布包装脚本，不复制发布协议到一次性命令，不直接改公网指针。已有入口不能完成时先定位到负责模块并报告；需要修入口时修改现有实现并运行隔离回归。不得在临近发布时临时重新设计流程。
 
-桌面确认是发布器对具体封存件的最后确认步骤。先完成全部候选准备，再向用户说明窗口列出的版本、渠道和候选；不伪造批准记录或替用户点击确认。
+发布不弹窗。运行 `ship` 或 `promote` 就是发布决定；发布器只记录执行命令的 Windows 账户，写入批准记录供审计和服务器端路由程序核对。设计见[发布就是放文件](release-publish.md)。
 
 阶段状态必须根据实际证据汇报：
 

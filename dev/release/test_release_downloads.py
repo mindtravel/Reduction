@@ -385,7 +385,7 @@ class ReleaseDownloadsTest(unittest.TestCase):
                     self.assertFalse((folder/"approved.json").exists())
                     confirmations.append(review)
                     return "S-1-5-21-4242"
-                env={"REDUCTION_UPDATE_ROUTE_HELPER":str(helper),
+                env={"REDUCTION_UPDATE_ROUTE_HELPER":str(helper),"REDUCTION_SANDBOX_PYTHON":sys.executable,
                      "REDUCTION_UPDATE_ROUTE_CONFIG_SHA256":digest(before)}
                 with patch.dict(os.environ,env):
                     result=channels.publish_sealed(publication.transport,publication.folder,confirm=confirm)

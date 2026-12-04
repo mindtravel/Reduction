@@ -285,6 +285,7 @@ class PublicMigrationTest(unittest.TestCase):
             target=output/f"Reduction-Windows-x64-v{version}.zip";target.write_bytes(b"signed windows candidate")
             return target
         environment={"REDUCTION_UPDATE_ROUTE_HELPER":f.seal["routeUpdate"]["helper"],
+                     "REDUCTION_SANDBOX_PYTHON":sys.executable,
                      "REDUCTION_UPDATE_ROUTE_CONFIG_SHA256":digest(f.before)}
         with patch.dict(os.environ,environment),patch.object(channels,"STATE",state), \
                 patch.object(channels,"baseline",return_value=(f.publication.baseline,json.loads(f.publication.baseline))), \
@@ -342,7 +343,7 @@ class PublicMigrationTest(unittest.TestCase):
             self.assertEqual(f.server.config.read_bytes(),f.before)
             confirmations.append(review)
             return SID
-        environment={"REDUCTION_UPDATE_ROUTE_HELPER":str(helper),
+        environment={"REDUCTION_UPDATE_ROUTE_HELPER":str(helper),"REDUCTION_SANDBOX_PYTHON":sys.executable,
                      "REDUCTION_UPDATE_ROUTE_CONFIG_SHA256":digest(f.before)}
         with patch.dict(os.environ,environment),patch("android_transport.time.sleep"):
             result=channels.publish_sealed(publication.transport,publication.folder,confirm=confirm)

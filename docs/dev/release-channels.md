@@ -4,7 +4,7 @@
 
 - **预览**：刚做出来的东西，只在你自己的机器上，不发到服务器。它可能会坏。
 - **Beta**：你每天用的那个。每次发版自动更新。
-- **Stable**：你的退路，也是别人装的那个。只有你确认之后，它才跟上 Beta。
+- **Stable**：你的退路，也是别人装的那个。只有运行 `promote` 之后，它才跟上 Beta。
 
 Beta 出问题时，你不需要切换或重装任何东西：打开旁边的 Stable 继续用。它没有被这次更新碰过。
 
@@ -12,7 +12,7 @@ Beta 出问题时，你不需要切换或重装任何东西：打开旁边的 St
 flowchart LR
   Source[源码] ==>|验收一次| Verified[已验收的源码]
   Verified ==>|publish| Beta[Beta<br/>自动更新]
-  Beta ==>|你确认 promote| Stable[Stable<br/>自动更新]
+  Beta ==>|运行 promote| Stable[Stable<br/>自动更新]
   Source -.->|本机构建| Preview[预览<br/>不上传]
 ```
 
@@ -33,12 +33,12 @@ Beta 与 Stable 是同一个个人库的两个副本，像手机和电脑一样�
 
 ```
 release.sh publish X.Y.Z      验收当前源码，发到 Beta
-release.sh promote X.Y.Z      经你确认，把同一份已验收的源码发到 Stable
+release.sh promote X.Y.Z      把同一份已验收的源码发到 Stable
 ```
 
 同一份源码只验收一次。`promote` 用已验收的那份冻结源码按 Stable 的参数重新打包、签名、上传；它与 Beta 包只差渠道名、版本构建号和更新地址。打包后做一次快速自检：包能安装、能启动、渠道与版本正确。
 
-`promote` 在请你确认之前显示：
+运行 `promote` 就是晋级决定，命令不再弹窗询问。它在开始前输出：
 
 | 显示内容 | 为什么 |
 | --- | --- |
@@ -85,8 +85,8 @@ stateDiagram-v2
     Source --> Source: CH02 验收失败，可只重跑失败项
     Verified --> Beta: CH03 publish
     Verified --> Verified: CH04 格式规则拒绝
-    Beta --> Stable: CH05 你确认后 promote
-    Beta --> Beta: CH06 你取消，或兼容性检查拒绝
+    Beta --> Stable: CH05 运行 promote
+    Beta --> Beta: CH06 版本被标记暂缓，或兼容性检查拒绝
     Beta --> Source: CH07 标记此版本有问题，不再可晋级
 ```
 
@@ -102,7 +102,7 @@ stateDiagram-v2
 
 ## 不再存在的
 
-- **Trial 渠道与 24 小时观察期**。晋级由你确认，等多久由你决定。
+- **Trial 渠道与 24 小时观察期**。晋级靠运行 `promote`，等多久由运行它的人决定。
 - **预览作为发布渠道**。它不封存、不上传，只是本机构建。
 - **每个渠道各自重新完整验收**。验收对象是源码；渠道包只做快速自检。
 

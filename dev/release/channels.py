@@ -31,7 +31,6 @@ ROOT = Path(__file__).resolve().parents[2]
 STATE = Path.home() / ".local/state/reduction/channels"
 DIGEST = re.compile(r"[a-f0-9]{64}")
 VERSION = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}")
-REVIEW_SCRIPT = ROOT / "dev/release/confirm-channel.ps1"
 MAX_VERSION_CODE = 2**31 - 1
 
 
@@ -249,25 +248,23 @@ def fingerprint(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def prompt_owner(review, folder):
-    # No switch, environment variable or input stream substitutes for the desktop decision.
+def record_operator(review, folder):
+    """Name the Windows account that ran the release command.
+
+    Running `ship` or `promote` is the decision to publish; nothing asks again. The record
+    keeps who ran it, for the audit trail and for the route program on the update host.
+    """
     request = folder / "review.json"
     save(request, review)
-    request_hash = fingerprint(request.read_bytes())
-    native = lambda path: subprocess.check_output(["wslpath", "-w", str(path)], text=True).strip()
     powershell = os.environ.get("REDUCTION_POWERSHELL") or load_requirements(ROOT)["REDUCTION_POWERSHELL"]
-    require(powershell, "Set REDUCTION_POWERSHELL for the desktop approval window")
-    result = subprocess.run([powershell, "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File",
-                             native(REVIEW_SCRIPT), "-ReviewFile", native(request)], capture_output=True)
-    if result.returncode == 2:
-        raise ValueError("已取消发布。候选文件仍可复核。")
-    require(result.returncode == 0, "无法取得桌面用户确认，请从发布机的已登录桌面发起")
-    answer = json.loads(result.stdout)
-    require(fingerprint(request.read_bytes()) == request_hash and answer.get("reviewSha256") == request_hash and
-            answer.get("manifest") == review["manifest"] and answer.get("channel") == review["channel"]
-            and answer.get("windowsMetadata") == review.get("windowsMetadata")
-            and re.fullmatch(r"S-1-[0-9-]+", answer.get("sid", "")), "Approval identity mismatch")
-    return answer["sid"]
+    require(powershell, "Set REDUCTION_POWERSHELL to record who runs the release")
+    result = subprocess.run([powershell, "-NoProfile", "-NonInteractive", "-Command",
+                             "[Security.Principal.WindowsIdentity]::GetCurrent().User.Value"],
+                            capture_output=True, stdin=subprocess.DEVNULL)
+    sid = result.stdout.decode("ascii", "replace").strip()
+    require(result.returncode == 0 and re.fullmatch(r"S-1-[0-9-]+", sid),
+            "Cannot read the Windows account running the release")
+    return sid
 
 
 def baseline(net):
@@ -513,7 +510,7 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
     return folder
 
 
-def publish_sealed(net, folder, confirm=prompt_owner):
+def publish_sealed(net, folder, confirm=record_operator):
     seal = read(folder / "seal.json")
     reject_removed_channel(seal.get("channel"), seal.get("version"))
     concurrency_digest = seal.get("superAgentDeepSeekConcurrencySha256")
@@ -587,8 +584,8 @@ def publish_sealed(net, folder, confirm=prompt_owner):
         require(approval.get("review") == seal and re.fullmatch(r"S-1-[0-9-]+", approval.get("sid", ""))
                 and re.fullmatch(r"[a-f0-9]{32}", approval.get("transaction", "")),
                 "Approval belongs to a different release")
-    # A disk receipt is an audit record, never authority to write a public pointer. If a prior
-    # process exited before cutover, get fresh consent. An already-completed cutover is read-only.
+    # The record names who ran this command. A resumed cutover keeps its transaction and
+    # records the operator again; an already-completed cutover is read-only.
     if prior != raw or approval is None:
         sid = confirm(seal, folder)
         transaction = approval["transaction"] if approval else uuid.uuid4().hex
