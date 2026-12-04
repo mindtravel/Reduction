@@ -15,6 +15,7 @@ data class RelaySettings(
     val stopTimeoutMillis: Long = DEFAULT_STOP_TIMEOUT_MILLIS,
     val drainTimeoutMillis: Long = DEFAULT_DRAIN_TIMEOUT_MILLIS,
     val signalPollMillis: Long = DEFAULT_SIGNAL_POLL_MILLIS,
+    val sourceAddressRefreshMillis: Long = DEFAULT_SOURCE_ADDRESS_REFRESH_MILLIS,
 ) {
     init {
         require(pollMillis > 0) { "pollMillis must be a positive integer" }
@@ -22,6 +23,7 @@ data class RelaySettings(
         require(stopTimeoutMillis >= 0) { "stopTimeoutMillis must be zero or positive" }
         require(drainTimeoutMillis >= 0) { "drainTimeoutMillis must be zero or positive" }
         require(signalPollMillis > 0) { "signalPollMillis must be a positive integer" }
+        require(sourceAddressRefreshMillis > 0) { "sourceAddressRefreshMillis must be a positive integer" }
     }
 
     companion object {
@@ -30,6 +32,7 @@ data class RelaySettings(
         const val DEFAULT_STOP_TIMEOUT_MILLIS = 75_000L
         const val DEFAULT_DRAIN_TIMEOUT_MILLIS = 68_000L
         const val DEFAULT_SIGNAL_POLL_MILLIS = 100L
+        const val DEFAULT_SOURCE_ADDRESS_REFRESH_MILLIS = 5_000L
 
         private val CONFIG_KEYS = setOf(
             "Host",
@@ -45,6 +48,7 @@ data class RelaySettings(
             "stopTimeoutMillis",
             "drainTimeoutMillis",
             "signalPollMillis",
+            "sourceAddressRefreshMillis",
         )
 
         fun fromFile(file: Path): RelaySettings =
@@ -84,6 +88,12 @@ data class RelaySettings(
                     value,
                     "signalPollMillis",
                     DEFAULT_SIGNAL_POLL_MILLIS,
+                    minimum = 1,
+                ),
+                sourceAddressRefreshMillis = millis(
+                    value,
+                    "sourceAddressRefreshMillis",
+                    DEFAULT_SOURCE_ADDRESS_REFRESH_MILLIS,
                     minimum = 1,
                 ),
             )
