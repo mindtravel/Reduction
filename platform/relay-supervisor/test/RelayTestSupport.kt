@@ -58,6 +58,7 @@ class FakeHandle(
 class FakeLauncher : RelayLauncher {
     val listenerHandles = CopyOnWriteArrayList<FakeHandle>()
     val tunnelHandles = CopyOnWriteArrayList<FakeHandle>()
+    val tunnelSourceAddresses = CopyOnWriteArrayList<String?>()
     private val nextPid = AtomicLong(100)
 
     override fun start(child: Child, sourceAddress: String?): ChildHandle {
@@ -65,7 +66,10 @@ class FakeLauncher : RelayLauncher {
         val handle = FakeHandle(pid, Instant.ofEpochMilli(pid))
         when (child) {
             Child.Listener -> listenerHandles += handle
-            Child.Tunnel -> tunnelHandles += handle
+            Child.Tunnel -> {
+                tunnelHandles += handle
+                tunnelSourceAddresses += sourceAddress
+            }
         }
         return handle
     }

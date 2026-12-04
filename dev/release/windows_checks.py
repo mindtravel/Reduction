@@ -67,6 +67,7 @@ CHECKS = (
     Check("LIBRARY01", "Package", _COMMON + (
         _CHECKDIR + "/windows-library-rollback.ps1",)),
     Check("RELAY01", "Interactive", _COMMON + (
+        _CHECKDIR + "/windows-relay-source-address.ps1",
         _CHECKDIR + "/windows-relay-lifecycle.ps1",
         _CHECKDIR + "/relay-lifecycle.mjs",
         _CHECKDIR + "/windows-relay-contract.ps1",

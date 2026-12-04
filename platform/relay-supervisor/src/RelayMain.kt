@@ -13,10 +13,11 @@ fun main(args: Array<String>) {
 fun runMain(args: Array<String>): Int = try {
     val parsed = parseArguments(args)
     when (val operation = parsed.operation) {
-        null -> runSupervisor(parsed.installDir)
-        "Inspect" -> inspect(parsed.installDir)
+        null -> runSupervisor(requireInstallDir(parsed))
+        "Inspect" -> inspect(requireInstallDir(parsed))
+        "SourceAddress" -> sourceAddress(parsed.interfaceAlias)
         else -> applyOperation(
-            parsed.installDir,
+            requireInstallDir(parsed),
             operation,
             parsed.pauseToken ?: "",
             parsed.runtimePath,
@@ -28,17 +29,22 @@ fun runMain(args: Array<String>): Int = try {
 }
 
 private data class Arguments(
-    val installDir: Path,
+    val installDir: Path?,
     val operation: String?,
     val pauseToken: String?,
     val runtimePath: String?,
+    val interfaceAlias: String?,
 )
+
+private fun requireInstallDir(arguments: Arguments): Path =
+    arguments.installDir ?: throw IllegalArgumentException("Missing --install-dir")
 
 private fun parseArguments(args: Array<String>): Arguments {
     var installDir: Path? = null
     var operation: String? = null
     var pauseToken: String? = null
     var runtimePath: String? = null
+    var interfaceAlias: String? = null
     var index = 0
     while (index < args.size) {
         val argument = args[index]
@@ -51,30 +57,45 @@ private fun parseArguments(args: Array<String>): Arguments {
             "--operation" -> operation = value()
             "--pause-token" -> pauseToken = value()
             "--runtime-path" -> runtimePath = value()
+            "--interface-alias" -> interfaceAlias = value()
             else -> throw IllegalArgumentException("Unknown argument: $argument")
         }
         index++
     }
-    val directory = installDir ?: throw IllegalArgumentException("Missing --install-dir")
     if (operation != null &&
-        operation !in setOf("Start", "Stop", "Pause", "Resume", "Runtime", "Remove", "Inspect")
+        operation !in setOf("Start", "Stop", "Pause", "Resume", "Runtime", "Remove", "Inspect", "SourceAddress")
     ) {
         throw IllegalArgumentException("Unknown operation: $operation")
+    }
+    if (operation == "SourceAddress") {
+        if (interfaceAlias.isNullOrBlank()) throw IllegalArgumentException("Missing --interface-alias")
+    } else if (installDir == null) {
+        throw IllegalArgumentException("Missing --install-dir")
     }
     if (operation == "Runtime" && runtimePath == null) {
         throw IllegalArgumentException("Missing --runtime-path")
     }
     return Arguments(
-        directory.toAbsolutePath().normalize(),
+        installDir?.toAbsolutePath()?.normalize(),
         operation,
         pauseToken,
         runtimePath?.let { Paths.get(it).toAbsolutePath().normalize().toString() },
+        interfaceAlias,
     )
 }
 
 private fun inspect(installDir: Path): Int {
     val intent = FileIntentSource(installDir).read()
     println(stateJson("inspected", intent))
+    return 0
+}
+
+/** One line of JSON so the Windows acceptance check can compare with `Get-NetIPAddress`. */
+private fun sourceAddress(interfaceAlias: String?): Int {
+    val alias = interfaceAlias ?: throw IllegalArgumentException("Missing --interface-alias")
+    val address = platformSourceAddressLookup(alias).sourceAddress()
+    val encoded = if (address == null) "null" else JSONObject.quote(address)
+    println("{\"sourceAddress\":$encoded}")
     return 0
 }
 
@@ -168,7 +189,11 @@ private fun runSupervisor(installDir: Path): Int {
             installDir.resolve("public-sync").resolve("transport.err.log"),
         )
         listenerProbe = SocketListenerProbe()
-        sourceAddressLookup = NetworkInterfaceSourceAddress(config.interfaceAlias)
+        sourceAddressLookup = CachingSourceAddressLookup(
+            platformSourceAddressLookup(config.interfaceAlias),
+            SystemRelayClock,
+            settings.sourceAddressRefreshMillis,
+        )
     } else {
         settings = RelaySettings()
         launcher = object : RelayLauncher {

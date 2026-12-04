@@ -2,9 +2,7 @@ package com.mindtravel.reduction.platform.relaysupervisor
 
 import com.mindtravel.reduction.runtime.api.net.LoopbackHosts
 import java.io.IOException
-import java.net.Inet4Address
 import java.net.InetSocketAddress
-import java.net.NetworkInterface
 import java.net.Socket
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -78,6 +76,9 @@ fun interface ListenerProbe {
 /** Resolved again on every tick, like `Get-NetIPAddress ... AddressState -eq Preferred`. */
 fun interface SourceAddressLookup {
     fun sourceAddress(): String?
+
+    /** Drops a cached answer so the next read queries the platform again. */
+    fun invalidate() {}
 }
 
 interface RelayClock {
@@ -130,19 +131,6 @@ class SocketListenerProbe(
         } catch (_: IOException) {
             false
         }
-    }
-}
-
-/** Preferred IPv4 address of the configured interface, or null when it has none. */
-class NetworkInterfaceSourceAddress(
-    private val interfaceAlias: String,
-) : SourceAddressLookup {
-    override fun sourceAddress(): String? {
-        val networkInterface = NetworkInterface.getByName(interfaceAlias) ?: return null
-        return networkInterface.inetAddresses.toList()
-            .filterIsInstance<Inet4Address>()
-            .firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
-            ?.hostAddress
     }
 }
 
@@ -253,9 +241,15 @@ class RelaySupervisor(
             val exitedAt = record.exitedAtMillis ?: now.also { record.exitedAtMillis = it }
             return ChildObservation.Exited(exitedAt)
         }
+        val tunnelWasExited = children[Child.Tunnel]?.exitedAtMillis != null
+        val tunnel = observation(Child.Tunnel)
+        // The address may have changed while the tunnel was down; refresh before deciding.
+        if (tunnel is ChildObservation.Exited && !tunnelWasExited) {
+            sourceAddressLookup.invalidate()
+        }
         return Observed(
             listener = observation(Child.Listener),
-            tunnel = observation(Child.Tunnel),
+            tunnel = tunnel,
             sourceAddress = sourceAddressLookup.sourceAddress(),
         )
     }
