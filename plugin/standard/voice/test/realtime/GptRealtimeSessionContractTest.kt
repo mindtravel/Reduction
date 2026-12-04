@@ -3,6 +3,7 @@ package com.mindtravel.reduction.plugin.standard.voice.realtime
 import com.mindtravel.reduction.runtime.api.audio.MicrophoneAccess
 import com.mindtravel.reduction.runtime.api.audio.PcmInput
 import com.mindtravel.reduction.runtime.api.audio.SpeechOutput
+import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +34,7 @@ class GptRealtimeSessionContractTest {
         assertFalse(r.session.beginTurn("before-config-ack"))
         assertEquals(0, r.mic.starts)
         val request = r.network.requests.single()
-        assertEquals("wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1", request.url)
+        assertEquals(DesktopDefaults.localApi("realtime") + "?model=gpt-realtime-2.1", request.url)
         assertEquals("Bearer " + SECRET, request.headers["Authorization"])
         assertFalse(request.headers.keys.any { it.equals("OpenAI-Beta", true) })
         val config = r.socket.sent("session.update").single().getJSONObject("session")
@@ -338,6 +339,14 @@ class GptRealtimeSessionContractTest {
         assertTrue(r.host.facts.any { it.kind == GptRealtimeSession.FactKind.SESSION_FAILED })
     }
 
+    @Test fun realtimeDefaultsArePresentAndBlankEndpointIsRejected() {
+        assertTrue(DesktopDefaults.realtimeModel.isNotBlank())
+        assertTrue(DesktopDefaults.realtimeVoice.isNotBlank())
+        assertTrue(runCatching {
+            GptRealtimeSession.Config(SECRET, "gpt-realtime-2.1", "marin", "", emptyList(), " ")
+        }.exceptionOrNull() is IllegalArgumentException)
+    }
+
     private class Rig(apiKey: String = SECRET) : AutoCloseable {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val mic = FakeMic()
@@ -350,7 +359,8 @@ class GptRealtimeSessionContractTest {
                 "请用简洁中文回答。需要读取卡片时调用已提供的工具。",
                 listOf(GptRealtimeSession.ToolDefinition("lookup_card", "Read a synthetic test card.",
                     mapOf("type" to "object", "properties" to mapOf("card_id" to mapOf("type" to "string")),
-                        "required" to listOf("card_id"), "additionalProperties" to false)))),
+                        "required" to listOf("card_id"), "additionalProperties" to false))),
+                DesktopDefaults.localApi("realtime")),
             microphone = mic, output = output, playbackClock = output, transport = network, host = host,
             diagnostics = object : GptRealtimeSession.DiagnosticSink {
                 override fun record(diagnostic: GptRealtimeSession.Diagnostic) { diagnostics.add(diagnostic) }

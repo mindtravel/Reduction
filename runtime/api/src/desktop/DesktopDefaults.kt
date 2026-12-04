@@ -21,6 +21,8 @@ object DesktopDefaults {
     val githubHost: String get() = values.getString("githubHost")
     val pcHost: String get() = values.getString("pcHost")
     val wakeWordEnabled: Boolean get() = values.getBoolean("wakeWordEnabled")
+    val realtimeModel: String get() = requiredText("realtimeModel")
+    val realtimeVoice: String get() = requiredText("realtimeVoice")
 
     fun linuxTool(name: String): String = values.getJSONObject("linuxTools").getString(name)
 
@@ -41,5 +43,9 @@ object DesktopDefaults {
         val endpoints = values.getJSONObject("localApi")
         require(endpoints.has(id)) { "No default endpoint for $id" }
         return endpoints.getString(id)
+    }
+
+    private fun requiredText(key: String): String = values.getString(key).also {
+        require(it.isNotBlank()) { "Desktop default $key must not be blank" }
     }
 }

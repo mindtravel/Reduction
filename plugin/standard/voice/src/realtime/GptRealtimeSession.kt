@@ -27,8 +27,12 @@ class GptRealtimeSession(
         val voice: String,
         val instructions: String,
         val tools: List<ToolDefinition>,
-        val endpoint: String = "wss://api.openai.com/v1/realtime"
+        val endpoint: String
     ) {
+        init {
+            require(endpoint.isNotBlank()) { "Realtime endpoint must not be blank" }
+        }
+
         override fun toString(): String =
             "Config(model=$model, voice=$voice, tools=${tools.size}, apiKey=${if (apiKey.isBlank()) "<empty>" else "<redacted>"})"
     }

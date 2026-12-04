@@ -19,6 +19,8 @@
     "alphaXiv": "https://api.alphaxiv.org/mcp/v1",
     "github": "https://api.github.com"
   },
+  "realtimeModel": "gpt-realtime",
+  "realtimeVoice": "marin",
   "linuxTools": {
     "python": "/usr/bin/python3",
     "wslpath": "/usr/bin/wslpath",
