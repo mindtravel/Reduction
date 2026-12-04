@@ -21,6 +21,7 @@ flowchart LR
 | --- | --- | --- | --- | --- |
 | 意图与决策 | 运行、暂停、停用三种意图的转换，暂停令牌的归属，子进程退出后隔多久重启 | 文件、进程、时钟 | 纯函数测试，时间由测试给出 | 任何机器，毫秒级 |
 | 进程看护 | 按决策拉起、结束、替换子进程；确认旧进程确实退出 | 计划任务、注册表 | 用假的可执行程序当子进程 | Linux 和 Windows，几秒 |
+| 状态报告 | 把意图、源地址、守护进程身份和两个子进程的启动/退出写成 `status.json`，保留受限的 stderr 尾部 | 决策、进程控制、清理记录 | 假时钟与假启动器检查 start → ready → exit → restart；无守护进程时读回 null/absent | Linux，毫秒级 |
 | Windows 接入 | 登录时启动、无窗口、卸载时注销 | 决策 | 注册、读回、注销 | 仅 Windows，十几秒 |
 
 ## 状态机
@@ -74,8 +75,10 @@ decide(意图, 观察到的子进程状态, 当前时间) → 动作列表
 
 - 模块 `platform/relay-supervisor`，只依赖 Kotlin 标准库和 `org.json`，不依赖 `plugin/` 和 `app/`。
 - 意图文件沿用 `public-sync/owner.json` 的现有字段（`schema`、`identity`、`desired`、`pause`、`completedPause`、`runtime`），已安装用户不需要迁移。
-- 包装里的 `ReductionWorkspace.exe` 只提供受限工作区进程的作业模式，没有可供任意子进程使用的"加入 kill-on-close 作业"入口，因此本任务不新增原生代码。守护进程正常退出时靠 shutdown hook 结束自己的后代；被强制杀死时，等待计划任务把守护进程重新拉起来。新守护进程启动后读取 `public-sync/children.json` 里记录的"进程号加启动时间"，只结束启动时间相同的遗留子进程并清空该文件，然后才拉起自己的子进程。计划任务的一分钟重复和失败重启是这段兜底的唯一来源。
+- 包装里的 `ReductionWorkspace.exe` 只提供受限工作区进程的作业模式，没有可供任意子进程使用的"加入 kill-on-close 作业"入口，因此本任务不新增原生代码。守护进程正常退出时靠 shutdown hook 结束自己的后代；被强制杀死时，等待计划任务把守护进程重新拉起来。新守护进程启动后读取 `public-sync/children.json` 里记录的"进程号加启动时间"，只结束启动时间相同的遗留子进程并清空该文件，然后才拉起自己的子进程。计划任务的一分钟重复和失败重启是这段兜底的唯一来源。`children.json` 是遗留子进程清理的唯一来源；`status.json` 只供读取，不参与清理。
 - 进程身份用"进程号加启动时间"，只看自己拉起或记录过的进程，不扫描全机进程表。
+- `--operation Status` 只读 `public-sync/status.json` 并打印一行 JSON，不询问运行中的进程。运行中的守护进程用 `runtime.api.io.UserFile`（`BackupThenOverwrite`）在意图、源地址或任一子进程状态变化时原子重写该文件；`supervisor` 记录当前守护进程，`starts` 统计本次守护进程启动以来的拉起次数。拿不到 `supervisor.lock` 时，`supervisor` 报 null、两个子进程都报 absent，旧文件不作数。
+- 监听器与隧道分别把 stderr 追加到 `public-sync/listener.err.log` 和 `transport.err.log`；文件超过 256 KiB 时只留最后 64 KiB。`lastExit.error` 取子进程退出前最后一行非空 stderr，去掉 `Bearer …` 后截到 300 字符。
 - 监听器就绪由注入的 `isListening(port, ownerPid)` 每轮判断：真实实现向 `127.0.0.1:<LocalPort>` 发起回环 TCP 连接，并确认自己拉起的进程仍存活；JVM 无法证明套接字所有者时，精确的 owner-pid 校验留给 Windows 接入任务。就绪前只等待，不启动隧道。
 - 隧道每轮重新查询注入的 `sourceAddress()`；没有首选 IPv4 地址时只等待，不启动隧道。
 - 停止时先记录监听器的后代进程，再结束后最多等 `drainTimeoutMillis`（默认 68000）让其退出；仍有存活后代就报"未确认"，不声称已停用。
@@ -94,8 +97,9 @@ decide(意图, 观察到的子进程状态, 当前时间) → 动作列表
 | 进程看护集成测试 | 同上，用假子进程与真实孙进程 | RL02 的子进程随守护进程结束、RL03 的替换、RL05 的退出确认；停止等待孙进程退出，排空超时报未确认 |
 | 命令构造测试 | 同上 | Python 基础可执行文件解析成功、非零退出和路径缺失；监听器与隧道 argv 与 `supervise.ps1` 逐项相等 |
 | 停止操作测试 | 同上，用运行中的守护进程 | `--operation Stop` 在一秒内停住运行中的守护进程并等它退出；锁被占住时报未确认 |
+| 状态与错误日志测试 | `platform/relay-supervisor/test`，假时钟、假启动器和真实子进程 | 启动 → ready → 退出码与最后一行 stderr → 重启时 `starts` 增加且 pid 改变；无守护进程时旧 `status.json` 仍报 null/absent；日志限长保留尾部；真实子进程的非零退出留下最后一行；`Bearer xyz` 被脱敏 |
 | Windows 接入冒烟 | `dev/checks/platform/windows/windows-relay-task.ps1` | 任务注册为隐藏、登录触发、读回与注销；只用一次性身份 |
 
-前四项进入每次提交的门禁。Windows 接入冒烟只在 `platform/windows/public-sync/` 或 `platform/relay-supervisor/` 有改动时阻塞发版，其余时候沿用上一次的回执。
+前五项进入每次提交的门禁。Windows 接入冒烟只在 `platform/windows/public-sync/` 或 `platform/relay-supervisor/` 有改动时阻塞发版，其余时候沿用上一次的回执。`windows-relay-lifecycle.ps1` 在带 `-RelayJava` 时用 `--operation Status` 读取监督进程、监听器和隧道的身份与启动次数，同时保留 `Get-NetTCPConnection`、健康请求和 `Get-Process -Id` 的独立观测；不带 `-RelayJava` 的旧 PowerShell 路径继续用进程表推断。
 
 原 `windows-relay-lifecycle.ps1` 的九条边全部有对应的新测试之后才删除，删除前两套并行运行一轮并比对结论。

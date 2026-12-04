@@ -84,6 +84,31 @@ internal class SupervisorLock private constructor(
 }
 
 /**
+ * Take the supervisor lock, tolerating a `--operation Status` probe that momentarily owns
+ * it. A genuinely running supervisor still yields null, just after the bounded wait.
+ */
+internal fun acquireSupervisorLock(
+    installDir: Path,
+    waitMillis: Long = STATUS_PROBE_WAIT_MILLIS,
+): SupervisorLock? {
+    val deadline = System.nanoTime() + waitMillis * 1_000_000
+    while (true) {
+        val lock = SupervisorLock.tryAcquire(installDir)
+        if (lock != null) return lock
+        if (System.nanoTime() >= deadline) return null
+        try {
+            Thread.sleep(STATUS_PROBE_STEP_MILLIS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return null
+        }
+    }
+}
+
+private const val STATUS_PROBE_WAIT_MILLIS = 250L
+private const val STATUS_PROBE_STEP_MILLIS = 20L
+
+/**
  * Port of `Stop-RelayWorker`: signal first, then wait until the supervisor releases the
  * lock. A timeout means the supervisor exit is unconfirmed, never that it stopped.
  */

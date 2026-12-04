@@ -15,10 +15,24 @@ function Get-WindowsPreferredAddress([string]$Alias) {
     return [string]$address[0]
 }
 
+# The scheduled task runs the supervisor under javaw.exe, which has no console. The lookup
+# must work there, so this starts it the same way instead of from this script's console.
+$javaw=Join-Path (Split-Path -Parent $Java) 'javaw.exe'
+if(!(Test-Path -LiteralPath $javaw -PathType Leaf)){throw "javaw.exe is missing next to $Java."}
+$answer=Join-Path ([IO.Path]::GetTempPath()) ('rd-relay-source-'+[guid]::NewGuid().ToString('N')+'.json')
+
 function Get-KotlinSourceAddress([string]$Alias) {
-    $output=@(& $Java '-Dfile.encoding=UTF-8' '-cp' $classpath $RelayMainClass '--operation' 'SourceAddress' '--interface-alias' $Alias)
-    if($LASTEXITCODE -ne 0){throw ("Kotlin source-address lookup failed for '$Alias'.")}
-    $lines=@($output | Where-Object {"$_" -ne ''})
+    $arguments='-Dfile.encoding=UTF-8 -cp "'+$classpath+'" '+$RelayMainClass+' --operation SourceAddress --interface-alias "'+$Alias+'"'
+    $process=Start-Process -FilePath $javaw -ArgumentList $arguments -RedirectStandardOutput $answer -PassThru
+    $null=$process.Handle  # Keep the handle so ExitCode is readable after exit.
+    try {
+        if(!$process.WaitForExit(60000)){$process.Kill();throw ("Kotlin source-address lookup did not finish for '$Alias'.")}
+        if($process.ExitCode -ne 0){throw ("Kotlin source-address lookup failed for '$Alias'.")}
+        $lines=@(Get-Content -LiteralPath $answer -Encoding UTF8 | Where-Object {"$_" -ne ''})
+    } finally {
+        $process.Dispose()
+        Remove-Item -LiteralPath $answer -Force -ErrorAction SilentlyContinue
+    }
     if(!$lines.Count){throw ("Kotlin source-address lookup printed nothing for '$Alias'.")}
     try {$parsed=$lines[-1] | ConvertFrom-Json} catch {throw ("Kotlin source-address lookup printed invalid JSON for '$Alias': " + $lines[-1])}
     if($null -eq $parsed.PSObject.Properties['sourceAddress']){

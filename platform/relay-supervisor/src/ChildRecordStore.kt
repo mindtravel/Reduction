@@ -13,6 +13,9 @@ import java.time.Instant
  * cannot run its shutdown hook, so the next supervisor resolves `pid + start instant`
  * against `public-sync/children.json` and terminates survivors before it starts new ones.
  *
+ * This file is the sole source of truth for stale-child cleanup. `status.json` is a
+ * read-only status report for tools and may lag an exit; it is never consulted here.
+ *
  * The start instant is what makes this safe on platforms that reuse process ids: a live
  * process with a different start instant is never touched.
  */

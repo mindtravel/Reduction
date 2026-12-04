@@ -13,8 +13,11 @@ import java.util.concurrent.TimeUnit
  * as the adapter's friendly name, and JDK 17 has no portable API for it, so this asks
  * Windows itself with the same pipeline the old supervisor used.
  *
- * The process runs hidden and with a bounded wait. `%SystemRoot%` is used instead of
- * searching PATH. A failed or timed-out query is reported as "no address"; the supervisor's
+ * No window appears: the supervisor runs under `javaw.exe` without a console, and the JDK
+ * starts children of a console-less process with `CREATE_NO_WINDOW`. `-WindowStyle Hidden`
+ * must stay out of the command line: with no window to hide, Windows PowerShell 5.1 exits
+ * with -1 before running the command, which reads as "no address" and keeps the tunnel
+ * from ever starting. The wait is bounded. `%SystemRoot%` is used instead of searching PATH. A failed or timed-out query is reported as "no address"; the supervisor's
  * cache retries it later.
  */
 class WindowsSourceAddress(
@@ -29,8 +32,6 @@ class WindowsSourceAddress(
                 powershell.toString(),
                 "-NoProfile",
                 "-NonInteractive",
-                "-WindowStyle",
-                "Hidden",
                 "-Command",
                 preferredAddressCommand(interfaceAlias),
             )
