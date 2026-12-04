@@ -1,5 +1,9 @@
 ﻿# Interactive Windows desktop smoke. Only processes and windows created by this fixture are controlled.
 $ErrorActionPreference = 'Stop'
+if ($env:CI -ne 'true') {
+    Write-Output 'SKIP: the workspace folder dialog check drives a real IFileDialog and Explorer controls on a live desktop; run on CI with CI=true.'
+    return
+}
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -TypeDefinition @'

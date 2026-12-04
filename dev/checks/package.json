@@ -17,7 +17,7 @@
     "test:phone-connection": "node plugin/standard/ui/phone-connection-contract.mjs",
     "test:desktop-phone-qr": "node integration/desktop-phone-qr-contract.mjs",
     "test:pairing": "node integration/pairing/pairing-acceptance.mjs",
-    "test:layout": "node docs/check-links.mjs && node --test support/repository.test.mjs dev/device/phone.test.mjs dev/workflow/task.test.mjs",
+    "test:layout": "node docs/check-links.mjs && node --test support/repository.test.mjs support/window-rule.test.mjs dev/device/phone.test.mjs dev/workflow/task.test.mjs",
     "test:types": "tsc --noEmit -p support/tsconfig.json",
     "test:shared-model-settings": "node plugin/standard/settings/shared-model-settings-ui.mjs",
     "test:plugin-pages": "node plugin/standard/ui/plugin-pages-contract.mjs",
