@@ -561,7 +561,7 @@ jobs:
           name: windows-interactive-evidence
           path: evidence/interactive.json
   verified:
-    needs: [model-testing, ui-interactions, ui, account-service, build-freeze, linux, android-webview, android-update, windows-build, windows-package, windows-interactive]
+    needs: [compile, model-testing, ui-interactions, ui, account-service, build-freeze, linux, android-webview, android-update, windows-build, windows-package, windows-interactive]
     if: always()
     runs-on: ubuntu-latest
     steps:
