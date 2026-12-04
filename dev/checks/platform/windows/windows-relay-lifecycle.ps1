@@ -22,6 +22,8 @@ function Processes($f) {
     })
 }
 function Listener($f) { @(Get-NetTCPConnection -State Listen -LocalPort $f.port -ErrorAction SilentlyContinue | Where-Object LocalAddress -eq '127.0.0.1') }
+function SupervisorPid($f) { $p=@(Processes $f);if($p.Count -ne 1){return $null};[int]$p[0].ProcessId }
+function ListenerPid($f) { $l=@(Listener $f);if($l.Count -ne 1){return $null};[int]$l[0].OwningProcess }
 function Ready($f) {
     if(@(Processes $f).Count -ne 1 -or @(Listener $f).Count -ne 1){return $false}
     try {return (Invoke-RestMethod -Uri ('http://127.0.0.1:'+$f.port+'/personal/health') -Headers @{'X-Reduction'='1';Authorization=('Bearer '+$f.token)} -TimeoutSec 2).protocol -ceq 'personal-library-v3'} catch{return $false}
@@ -101,7 +103,7 @@ try {
         Await {Ready $a} 'RL01 legacy supervisor did not start'
         Record RL01 Running $a
         $old=$p.Id;$p.Kill();$p.WaitForExit();$p.Dispose()
-        Await { (Ready $a) -and (Processes $a)[0].ProcessId -ne $old } 'RL02 expected a new supervisor after abnormal exit; none recovered' 75
+        Await { $script:legacyPid=SupervisorPid $a; (Ready $a) -and $null -ne $script:legacyPid -and $script:legacyPid -ne $old } 'RL02 expected a new supervisor after abnormal exit; none recovered' 75
         throw 'Legacy baseline unexpectedly recovered.'
     }
     $b=Fixture 'two';$fixtures+=,$b
@@ -109,25 +111,32 @@ try {
     $d=Fixture 'four';$fixtures+=,$d
     foreach($f in $fixtures){Owner $f Start}
     foreach($f in $fixtures){Await {Ready $f} ('RL01 fixture ready '+$f.install)}
-    $bPid=(Processes $b)[0].ProcessId
+    Await { $script:bPid=SupervisorPid $b; $null -ne $script:bPid } 'RL01 fixture B supervisor missing'
+    $bPid=$script:bPid
     Record RL01 Running $a
     Record RL01 Running $c
     Record RL01 Running $d
-    $old=(Processes $a)[0].ProcessId;$oldListener=(Listener $a)[0].OwningProcess
-    Stop-Process -Id $old -Force
-    Await { (Ready $a) -and (Processes $a)[0].ProcessId -ne $old } 'RL02 scheduled owner did not recover supervisor' 95
-    Await { -not (Get-Process -Id $oldListener -ErrorAction SilentlyContinue) } 'RL02 old child survived supervisor death' 10
+    Await { $script:oldPid=SupervisorPid $a; $null -ne $script:oldPid } 'RL02 supervisor identity missing'
+    Await { $script:oldListener=ListenerPid $a; $null -ne $script:oldListener } 'RL02 listener identity missing'
+    Stop-Process -Id $script:oldPid -Force
+    Await { $script:newPid=SupervisorPid $a; (Ready $a) -and $null -ne $script:newPid -and $script:newPid -ne $script:oldPid } 'RL02 scheduled owner did not recover supervisor' 95
+    Await { -not (Get-Process -Id $script:oldListener -ErrorAction SilentlyContinue) } 'RL02 old child survived supervisor death' 10
     Record RL02 Running $a
-    $old=(Listener $a)[0].OwningProcess;Stop-Process -Id $old -Force
-    Await { (Ready $a) -and (Listener $a)[0].OwningProcess -ne $old } 'RL03 listener did not recover'
+    Await { $script:oldListener=ListenerPid $a; $null -ne $script:oldListener } 'RL03 listener identity missing'
+    Stop-Process -Id $script:oldListener -Force
+    Await { $script:newListener=ListenerPid $a; (Ready $a) -and $null -ne $script:newListener -and $script:newListener -ne $script:oldListener } 'RL03 listener did not recover'
     Record RL03 Running $a
-    function Tunnel($f){$supervisorPid=(Processes $f)[0].ProcessId;@(Get-CimInstance Win32_Process -Filter "Name='ssh.exe' AND ParentProcessId=$supervisorPid")}
-    Await {@(Tunnel $a).Count -eq 1} 'RL03 real SSH child did not start'
-    $old=(Tunnel $a)[0].ProcessId;Stop-Process -Id $old -Force
-    Await {(Ready $a) -and @(Tunnel $a).Count -eq 1 -and (Tunnel $a)[0].ProcessId -ne $old} 'RL03 real SSH child did not recover'
+    function Tunnel($f){$supervisors=@(Processes $f);if($supervisors.Count -ne 1){return @()};@(Get-CimInstance Win32_Process -Filter "Name='ssh.exe' AND ParentProcessId=$($supervisors[0].ProcessId)")}
+    function TunnelPid($f){$children=@(Tunnel $f);if($children.Count -ne 1){return $null};[int]$children[0].ProcessId}
+    Await {$script:oldSsh=TunnelPid $a;$null -ne $script:oldSsh} 'RL03 real SSH child did not start'
+    Stop-Process -Id $script:oldSsh -Force
+    Await {$script:newSsh=TunnelPid $a;(Ready $a) -and $null -ne $script:newSsh -and $script:newSsh -ne $script:oldSsh} 'RL03 real SSH child did not recover'
     Record RL03 Running $a
-    $same=(Processes $a)[0].ProcessId;Owner $a Start;Owner $a Start
-    if(@(Processes $a).Count -ne 1 -or (Processes $a)[0].ProcessId -ne $same){throw 'RL04 duplicate supervisor'}
+    $same=SupervisorPid $a
+    if($null -eq $same){throw 'RL04 supervisor missing'}
+    Owner $a Start;Owner $a Start
+    $afterStart=SupervisorPid $a
+    if($null -eq $afterStart -or $afterStart -ne $same){throw 'RL04 duplicate supervisor'}
     Record RL04 Running $a
 
     $aPause=[guid]::NewGuid().ToString('N');Owner $a Pause $aPause
@@ -211,7 +220,8 @@ try {
     Owner $c Stop;Record RL05 Stopped $c
     if(@(Processes $a).Count -or @(Listener $a).Count){throw 'RL05/RL09 stopped A restarted'}
     if(@(Processes $c).Count -or @(Listener $c).Count){throw 'RL05/RL09 stopped C restarted'}
-    if(!(Ready $b) -or (Processes $b)[0].ProcessId -ne $bPid){throw 'Independent installation was disturbed'}
+    $finalBPid=SupervisorPid $b
+    if(!(Ready $b) -or $null -eq $finalBPid -or $finalBPid -ne $bPid){throw 'Independent installation was disturbed'}
     $status='passed'
 
 } catch {$failure=$_.Exception.Message;throw} finally {
