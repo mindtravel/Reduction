@@ -1,6 +1,11 @@
 plugins {
     id("org.jetbrains.kotlin.jvm")
     `java-library`
+    application
+}
+
+application {
+    mainClass.set("com.mindtravel.reduction.platform.relaysupervisor.RelayMainKt")
 }
 
 sourceSets.main {

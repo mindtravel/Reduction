@@ -192,7 +192,9 @@ public class JavacFixture {
         self.work = self.case / "scratch"
         self.jre = self.case / "JRE without compiler"
         self.capture = self.case / "package-arguments.json"
-        for folder in (self.source / "dev/release", self.source / "dev/checks/device/windows", self.stage, self.dist, self.work, self.jre / "bin", self.case / "local-appdata"):
+        for folder in (self.source / "dev/release", self.source / "dev/checks/device/windows",
+                       self.source / "platform/windows/public-sync", self.source / "platform/relay-supervisor/src",
+                       self.stage, self.dist, self.work, self.jre / "bin", self.case / "local-appdata"):
             folder.mkdir(parents=True, exist_ok=True)
         (self.jre / "bin/java.exe").write_bytes(b"fixture packaged runtime, never executed")
         shutil.copyfile(self.repo / "dev/release/run-windows-candidate.ps1", self.source / "dev/release/run-windows-candidate.ps1")

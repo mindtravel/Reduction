@@ -40,7 +40,7 @@ $stage = [IO.Directory]::CreateDirectory((Join-Path $out ('.windows-package-' + 
 try {
     $bundle = [IO.Directory]::CreateDirectory((Join-Path $stage 'bundle')).FullName
     Copy-Item -LiteralPath $lib -Destination $bundle -Recurse
-    & $CardPython -X utf8 (Join-Path $PSScriptRoot 'bundle_windows_cards.py') stage $bundle (Get-Command $CardNode -CommandType Application).Source
+    & $CardPython -X utf8 (Join-Path $PSScriptRoot 'bundle_windows_cards.py') stage $bundle (Get-Command $CardNode -CommandType Application).Source $Distribution
     if ($LASTEXITCODE -ne 0) { throw 'Could not assemble the Windows card runtime.' }
     Copy-Item -LiteralPath $JavaRuntime -Destination (Join-Path $bundle 'java') -Recurse
     $inputs = Join-Path $stage '.build-inputs'

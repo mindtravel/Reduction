@@ -25,6 +25,27 @@ def relay_payload(bundle, source_prefix="device/windows"):
 
 
 class WindowsBuildContract(unittest.TestCase):
+    def test_generated_programs_are_staged_from_the_distribution(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            distribution = root / "distribution"
+            (distribution / "relay/lib").mkdir(parents=True)
+            entry = {"schema": 1,
+                     "desktop": {"mainClass": "fixture.DesktopKt", "jar": "desktop-host.jar", "lib": "lib"},
+                     "relaySupervisor": {"mainClass": "fixture.RelayKt", "jar": "relay-supervisor.jar",
+                                         "lib": "relay/lib"}}
+            entry_file = distribution / "entry-points.json"
+            entry_file.write_text(json.dumps(entry), encoding="utf-8")
+            (distribution / "relay/lib/relay-supervisor.jar").write_bytes(b"relay program")
+            bundle = root / "bundle"
+            bundle.mkdir()
+            windows.stage_program_files(bundle, distribution)
+            self.assertEqual(json.loads((bundle / "entry-points.json").read_text()), entry)
+            self.assertEqual((bundle / "relay/lib/relay-supervisor.jar").read_bytes(), b"relay program")
+            entry_file.write_text('{"schema": 2}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Unsupported entry points"):
+                windows.stage_program_files(bundle, distribution)
+
     def test_package_seal_requires_a_real_compiled_shell(self):
         with TemporaryDirectory() as directory:
             bundle = Path(directory)

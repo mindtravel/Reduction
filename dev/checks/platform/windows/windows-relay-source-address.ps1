@@ -1,10 +1,10 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Java,
-    [Parameter(Mandatory)][string]$Library
+    [Parameter(Mandatory)][string]$Library,
+    [Parameter(Mandatory)][string]$RelayMainClass
 )
 $ErrorActionPreference='Stop'
-$relayMainClass='com.mindtravel.reduction.platform.relaysupervisor.RelayMainKt'
 $classpath=$Library.TrimEnd('\')+'\*'
 
 function Get-WindowsPreferredAddress([string]$Alias) {
@@ -16,7 +16,7 @@ function Get-WindowsPreferredAddress([string]$Alias) {
 }
 
 function Get-KotlinSourceAddress([string]$Alias) {
-    $output=@(& $Java '-Dfile.encoding=UTF-8' '-cp' $classpath $relayMainClass '--operation' 'SourceAddress' '--interface-alias' $Alias)
+    $output=@(& $Java '-Dfile.encoding=UTF-8' '-cp' $classpath $RelayMainClass '--operation' 'SourceAddress' '--interface-alias' $Alias)
     if($LASTEXITCODE -ne 0){throw ("Kotlin source-address lookup failed for '$Alias'.")}
     $lines=@($output | Where-Object {"$_" -ne ''})
     if(!$lines.Count){throw ("Kotlin source-address lookup printed nothing for '$Alias'.")}

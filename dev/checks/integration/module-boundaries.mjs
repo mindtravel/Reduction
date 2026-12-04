@@ -95,6 +95,9 @@ export function forbiddenDependencyEdges(report) {
   for (const module of modulesById.values()) {
     if (!module) continue;
     for (const configuration of module.declaredProjects ?? []) {
+      // A packaging configuration ships a separate program through the distribution's
+      // copy spec; it is not a code classpath of this module.
+      if (configuration.packaging === true) continue;
       for (const target of configuration.projects) {
         if (explicitlyAllowedTestDependency(module.id, configuration.name, target)) continue;
         if (forbiddenProject(module.id, target, configuration.name) || /compileonly$/i.test(configuration.name))

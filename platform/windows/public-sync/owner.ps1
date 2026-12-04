@@ -20,7 +20,6 @@ $workerMutexName='Local\'+$taskName+'-Worker'
 $workerStopName='Local\'+$taskName+'-Stop'
 $workerScript=Join-Path $relayDir 'supervise.ps1'
 $powershell=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-$relayMainClass='com.mindtravel.reduction.platform.relaysupervisor.RelayMainKt'
 $legacyTaskArguments='-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "'+$workerScript+'" -InstallDir "'+$InstallDir+'"'
 function Get-RelayRuntimePaths {
     # An explicit -RuntimePath is the receipt this operation is about to store. Otherwise use
@@ -45,12 +44,29 @@ function Get-RelayRuntimePaths {
         if($runtime.PSObject.Properties['Java'] -and $runtime.Java){$java=[string]$runtime.Java}
         if($runtime.PSObject.Properties['Library'] -and $runtime.Library){$library=[string]$runtime.Library}
     }
-    $classpath=$null
-    if($library){$classpath=$library.TrimEnd('\')+'\*'}
+    $classpath=$null;$mainClass=$null
+    if($library){
+        $bundle=Split-Path -Parent $library.TrimEnd('\')
+        $entryPointsPath=Join-Path $bundle 'entry-points.json'
+        if(!(Test-Path -LiteralPath $entryPointsPath -PathType Leaf)){
+            throw "The installed bundle does not declare its entry points: $entryPointsPath"
+        }
+        try {$entryPoints=Get-Content -LiteralPath $entryPointsPath -Raw -Encoding UTF8|ConvertFrom-Json}
+        catch {throw "Cannot read the installed entry points file: $entryPointsPath"}
+        if($entryPoints.schema -ne 1 -or !$entryPoints.relaySupervisor -or
+           !$entryPoints.relaySupervisor.mainClass -or !$entryPoints.relaySupervisor.lib){
+            throw "The installed entry points file does not name the relay supervisor: $entryPointsPath"
+        }
+        $relayLibrary=[string]$entryPoints.relaySupervisor.lib
+        if(![IO.Path]::IsPathRooted($relayLibrary)){$relayLibrary=Join-Path $bundle $relayLibrary}
+        $classpath=$relayLibrary.TrimEnd('\')+'\*'
+        $mainClass=[string]$entryPoints.relaySupervisor.mainClass
+    }
     if(!$java){$java=$env:REDUCTION_RELAY_JAVA}
     if(!$classpath){$classpath=$env:REDUCTION_RELAY_CLASSPATH}
-    if(!$java -or !$classpath){throw 'Relay supervisor runtime is unavailable.'}
-    return [pscustomobject]@{Java=$java;Classpath=$classpath}
+    if(!$mainClass){$mainClass=$env:REDUCTION_RELAY_MAIN_CLASS}
+    if(!$java -or !$classpath -or !$mainClass){throw 'Relay supervisor runtime is unavailable.'}
+    return [pscustomobject]@{Java=$java;Classpath=$classpath;MainClass=$mainClass}
 }
 function ConvertTo-RelayArgument([string]$Value) {
     if($Value.Length -gt 0 -and $Value -notmatch '[\s"]'){return $Value}
@@ -75,7 +91,7 @@ function ConvertTo-RelayArgument([string]$Value) {
 function Invoke-RelaySupervisor([string[]]$Arguments) {
     $runtime=Get-RelayRuntimePaths
     $command=@('-Dfile.encoding=UTF-8','-Dsun.stdout.encoding=UTF-8','-Dsun.stderr.encoding=UTF-8',
-        '-cp',$runtime.Classpath,$relayMainClass,'--install-dir',$InstallDir)+@($Arguments)
+        '-cp',$runtime.Classpath,$runtime.MainClass,'--install-dir',$InstallDir)+@($Arguments)
     $start=[Diagnostics.ProcessStartInfo]::new()
     $start.FileName=$runtime.Java
     $start.Arguments=($command|ForEach-Object {ConvertTo-RelayArgument ([string]$_)}) -join ' '
@@ -110,7 +126,7 @@ function Get-RelayTaskAction {
     $runtime=Get-RelayRuntimePaths
     $javaw=Join-Path (Split-Path -Parent $runtime.Java) 'javaw.exe'
     $command=if(Test-Path -LiteralPath $javaw -PathType Leaf){$javaw}else{$runtime.Java}
-    $arguments='-cp "'+$runtime.Classpath+'" '+$relayMainClass+' --install-dir "'+$InstallDir+'"'
+    $arguments='-cp "'+$runtime.Classpath+'" '+$runtime.MainClass+' --install-dir "'+$InstallDir+'"'
     return [pscustomobject]@{Command=$command;Arguments=$arguments}
 }
 function Get-RelayTask {
