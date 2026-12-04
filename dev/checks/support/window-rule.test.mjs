@@ -16,11 +16,11 @@ const allowList = [
   },
   {
     path: 'dev/checks/platform/windows/pet-tray.ps1',
-    reason: 'The real pet window and notification-area icon depend on a live Explorer shell. The check is CI only; a private desktop has no Explorer.',
+    reason: 'The real pet window and notification-area icon are the thing under test and need a live Explorer shell, which a private desktop lacks. Runs on the release desktop for now; to be bound to the pet shell contents so it only runs when that code changes.',
   },
   {
     path: 'dev/checks/platform/windows/workspace-folder-dialog.ps1',
-    reason: 'A real IFileDialog owned by a live shell is the thing under test. The check is CI only; a private desktop has no Explorer controls to drive.',
+    reason: 'A real IFileDialog owned by a live shell is the thing under test; a private desktop has no Explorer controls to drive. Not part of the release acceptance.',
   },
 ];
 

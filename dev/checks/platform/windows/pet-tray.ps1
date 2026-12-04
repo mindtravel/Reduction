@@ -4,10 +4,6 @@ param(
     [ValidateSet('All','Lifecycle','InitializingQuit')][string]$Scenario = 'All'
 )
 $ErrorActionPreference = 'Stop'
-if ($env:CI -ne 'true') {
-    Write-Output 'SKIP: the pet tray check shows a real pet window and notification-area icon on a live Explorer desktop; run on CI with CI=true.'
-    return
-}
 $source = (Resolve-Path -LiteralPath $ShellDirectory).Path
 $checkDir = Join-Path ([IO.Path]::GetTempPath()) ('reduction-tray-check-' + [guid]::NewGuid())
 $null = New-Item -ItemType Directory -Path $checkDir
