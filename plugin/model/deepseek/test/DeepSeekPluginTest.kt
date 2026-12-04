@@ -58,12 +58,12 @@ class DeepSeekPluginTest {
         "data: " + JSONObject().put("choices", JSONArray().put(JSONObject().put("index", 0)
             .put("delta", delta).put("finish_reason", finish ?: JSONObject.NULL))) + "\n\n"
 
-    @Test fun roleOptionsAndThinkingSurviveToolRoundsForDeepSeekAndDsh() {
-        for (provider in listOf("deepseek", "dsh")) {
+    @Test fun roleOptionsAndThinkingSurviveToolRoundsForDeepSeek() {
+        for (provider in listOf("deepseek")) {
             val api = JSONObject().put("key", credentials).put("baseUrl", "https://fixture.invalid/v1").put("model", "fixture")
             val fields = JSONObject("""{"max_tokens":521,"top_p":0.6,"thinking":{"type":"enabled"},"reasoning_effort":"high","stream_options":{"include_usage":true},"stop":["end"]}""")
             val config = JSONObject().put("plugin",provider)
-            for (id in listOf("deepseek","chatgpt","dsh")) config.put(id, JSONObject(api.toString()).apply {
+            for (id in listOf("deepseek")) config.put(id, JSONObject(api.toString()).apply {
                 if (id == provider) put("pluginOptions", fields)
             })
             val model = RoleModelProfile.read(config)
@@ -107,10 +107,10 @@ class DeepSeekPluginTest {
 
     @Test fun optionsRespectScopeAndRejectInvalidValuesBeforeHttp() {
         val options = ModelPluginOptions("deepseek",JSONObject().put("thinking",JSONObject().put("type","enabled")))
-        assertEquals(0,validatedCompletionOptions("dsh",options).length())
+        assertEquals(0,validatedCompletionOptions("other",options).length())
         for (json in listOf("""{"thinking":{"type":"enabled","key":"secret"}}""","""{"max_tokens":"42"}""",
             """{"top_p":0}""","""{"stop":[""]}""","""{"stream_options":{"include_usage":"yes"}}""","""{"wrong":1}""")) {
-            assertEquals(ModelFailureKind.UNSUPPORTED, assertThrows(ModelFailure::class.java) { validatedCompletionOptions("dsh", ModelPluginOptions("dsh", JSONObject(json))) }.kind)
+            assertEquals(ModelFailureKind.UNSUPPORTED, assertThrows(ModelFailure::class.java) { validatedCompletionOptions("deepseek", ModelPluginOptions("deepseek", JSONObject(json))) }.kind)
         }
     }
 

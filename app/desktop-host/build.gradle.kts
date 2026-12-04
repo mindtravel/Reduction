@@ -39,8 +39,6 @@ dependencies {
     implementation(project(":plugin:model:support"))
     implementation(project(":plugin:device:desktop-capture"))
     runtimeOnly(project(":plugin:model:deepseek"))
-    // The host owns the Codex connection this vendor is reached through.
-    implementation(project(":plugin:model:chatgpt"))
     implementation(project(":plugin:standard:ui"))
     implementation(project(":plugin:tool:workspace"))
     implementation(project(":plugin:harness:superagent:runtime"))

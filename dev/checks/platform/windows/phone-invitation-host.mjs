@@ -18,7 +18,7 @@ test('关闭再打开授权窗口，可在真实后端作废同一连接码', as
   const home = await mkdtemp(join(tmpdir(), 'reduction-invitation-host-'));
   let host, browser;
   try {
-    host = await fixture.open(home, undefined, {...process.env, HOME:home, USERPROFILE:home, CODEX_HOME:join(home, '.codex')});
+    host = await fixture.open(home, undefined, {...process.env, HOME:home, USERPROFILE:home});
     browser = await require('puppeteer-core').launch({executablePath, headless:true, pipe:true});
     const page = await browser.newPage();
     await page.goto(host.base, {waitUntil:'domcontentloaded'});

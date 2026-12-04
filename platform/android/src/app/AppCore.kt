@@ -173,12 +173,8 @@ class AppCore private constructor(context: Context) {
     private val modelHttp = com.mindtravel.reduction.runtime.http.DeepSeekHttp(log = com.mindtravel.reduction.logging.diagnostics.Logs::add)
     private val audioGateway: com.mindtravel.reduction.runtime.api.audio.AudioGateway =
         com.mindtravel.reduction.plugin.standard.voice.model.DeepSeekAudioApi(modelHttp)
-    private val routingGateway = com.mindtravel.reduction.runtime.model.DiagnosticChatGateway(com.mindtravel.reduction.runtime.model.RoutingChatGateway.installed(
-        modelHttp,
-        sendToCodex = { body, signal, diagnostic ->
-            workspaceControl.codexResponse(settingsRepository.load().pcProfile(), body, signal, diagnostic)
-        }
-    ))
+    private val routingGateway = com.mindtravel.reduction.runtime.model.DiagnosticChatGateway(
+        com.mindtravel.reduction.runtime.model.RoutingChatGateway.installed(modelHttp))
     private val ttsCache = TtsCache(File(context.cacheDir, "tts_cache"))
     private val ttsSynthesizer = TtsSynthesizer(audioGateway, ttsCache)
 

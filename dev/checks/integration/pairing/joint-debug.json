@@ -21,7 +21,7 @@
   },
   "windows": {
     "java": "%LOCALAPPDATA%/ReductionDebug/tools/java/bin/java.exe",
-    "python": "%USERPROFILE%/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe",
+    "python": "python",
     "powershell": "pwsh.exe",
     "browser": "%ProgramFiles(x86)%/Microsoft/Edge/Application/msedge.exe",
     "shellDirectory": null

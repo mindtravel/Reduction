@@ -269,30 +269,27 @@ class DiagnosticChatGatewayTest {
             row to JSONObject(log.readEvidence(row.getJSONObject("dataRef")).toString(Charsets.UTF_8))
         } }
 
-    @Test fun codexTransportRecordsActualImagesAndToolCallsWithoutSecretsOrReasoning() {
+    @Test fun modelInvocationRecordsActualImagesAndToolCallsWithoutSecretsOrReasoning() {
         val folder = Files.createTempDirectory("diagnostic-model-").toFile()
         try {
             val log = DiagnosticLog(folder)
             val trace = log.span("model-evidence-1", "conversation", JSONObject().put("originMessageId", "origin-1"))
             val secret = "private-api-credential-879"
             val image = byteArrayOf(0x50, 0x4e, 0x47, 0x10, 0x33)
-            val call = JSONObject().put("type", "function_call").put("call_id", "call-1").put("name", "write_result")
-                .put("arguments", JSONObject().put("text", "PUBLIC_BODY_879").toString())
-            val response = JSONObject().put("id", "response-1").put("usage", JSONObject().put("input_tokens", 21))
-                .put("output", JSONArray().put(JSONObject().put("type", "reasoning").put("text", "HIDDEN_PRIVATE_REASONING"))
-                    .put(call))
-            var packet: JSONObject? = null
-            val actual = RoutingChatGateway.installed(sendToCodex = { bytes, _, diagnostic ->
-                assertNotNull(diagnostic)
-                packet = JSONObject(bytes.toString(Charsets.UTF_8))
-                "data: " + JSONObject().put("type", "response.completed").put("response", response) + "\n\n" withStatus 200
-            })
-            val request = ChatRequest(secret, "original-selection", listOf(
+            val actual = object : ChatGateway {
+                override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
+                    onEvent(ChatStreamEvent.ToolCallDelta(0, "call-1", "write_result",
+                        JSONObject().put("text", "PUBLIC_BODY_879").toString()))
+                    onEvent(ChatStreamEvent.Finished("tool_calls"))
+                    onEvent(ChatStreamEvent.Done)
+                }
+            }
+            val request = ChatRequest(secret, "deepseek-flash", listOf(
                 ChatMessage(Role.SYSTEM, "HOST_SCOPE_879"),
                 ChatMessage(Role.USER, "User business text remains complete: $secret", images = listOf(
                     ChatImage("fixture.png", "image/png", Base64.getEncoder().encodeToString(image))))) ,
                 listOf(ToolSpec("write_result", "Only /work/result is writable", "text", "result")),
-                turnId = "turn-1", modelPlugin = "codex-6-astra", diagnostic = trace)
+                turnId = "turn-1", modelPlugin = "deepseek", diagnostic = trace)
             val output = mutableListOf<ChatStreamEvent>()
             DiagnosticChatGateway(actual).stream(request, output::add)
             val events = rows(log, trace.traceId)
@@ -302,18 +299,13 @@ class DiagnosticChatGatewayTest {
             assertEquals("origin-1", prepared.first.getJSONObject("businessRefs").getString("originMessageId"))
             val picture = prepared.second.getJSONArray("messages").getJSONObject(1).getJSONArray("images").getJSONObject(0).getJSONObject("evidence")
             assertArrayEquals(image, log.readEvidence(picture))
-            val wire = events.single { it.first.getString("eventType") == "model.wire.request" }.second.getJSONObject("body")
-            assertEquals("gpt-6-astra", wire.getString("model"))
-            assertTrue(packet!!.getJSONArray("tools").similar(wire.getJSONArray("tools")))
             val terminal = events.single { it.first.getString("eventType") == "model.response" }
             assertEquals("ok", terminal.first.getString("outcome"))
             assertTrue(terminal.second.getBoolean("streamComplete"))
             assertTrue(terminal.second.toString().contains("call-1"))
             val persisted = folder.walkTopDown().filter(File::isFile).map { it.readBytes().toString(Charsets.UTF_8) }.joinToString()
             assertFalse(persisted.contains(secret))
-            assertFalse(persisted.contains("HIDDEN_PRIVATE_REASONING"))
             assertTrue(persisted.contains("PUBLIC_BODY_879"))
-            assertTrue(persisted.contains("hidden_reasoning"))
         } finally { folder.deleteRecursively() }
     }
 

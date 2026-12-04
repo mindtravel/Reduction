@@ -80,8 +80,8 @@ internal fun verifyPairedApiModels(temp: File) {
     server.start()
     try {
         val base = "http://127.0.0.1:" + server.address.port + "/v1"
-        fun role(key:String) = RoleModelProfile("dsh",mapOf("dsh" to ModelApi(base,"fixture",key,
-            ModelPluginOptions("dsh",JSONObject().put("max_tokens",101)))))
+        fun role(key:String) = RoleModelProfile("deepseek",mapOf("deepseek" to ModelApi(base,"fixture",key,
+            ModelPluginOptions("deepseek",JSONObject().put("max_tokens",101)))))
         var cfg = AppSettings(roleModels=RoleModels(role("desk-assistant"),role("desk-orchestrator"),role("desk-worker")))
         fun peer(name:String) = com.mindtravel.reduction.data.sync.SealedPersonalExchange(
             com.mindtravel.reduction.data.storage.library.PersonalStore(com.mindtravel.reduction.data.storage.JdbcLedger(File(temp,"paired-api-$name.sqlite3"))))
@@ -92,7 +92,7 @@ internal fun verifyPairedApiModels(temp: File) {
         val invitation = desk.pairDirect(JSONObject().put("phone",publicKeyHash).put("library",library))
         val pair = phone.saveDirectPairing(invitation,com.mindtravel.reduction.data.storage.library.LibraryId(library),publicKeyHash) { true }
         val sender = pair.identity
-        val routing = RoutingChatGateway.installed(sendToCodex={ _,_,_ -> error("wrong upstream") })
+        val routing = RoutingChatGateway.installed()
         val gateway = object : ChatGateway {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
                 if (request.messages.last().content == "hold")
@@ -114,7 +114,7 @@ internal fun verifyPairedApiModels(temp: File) {
             }
             return phone.controlReply(outbound,reply)
         }
-        fun inference(role:String, text:String) = JSONObject().put("profile","dsh").put("model","fixture")
+        fun inference(role:String, text:String) = JSONObject().put("profile","deepseek").put("model","fixture")
             .put("inference",JSONObject().put("version",1).put("role",role).put("messages",JSONArray().put(
                 JSONObject().put("role","user").put("content",text))))
         fun start(body: JSONObject,id:String = UUID.randomUUID().toString()) = packet("start",id).put("request",body)
@@ -125,7 +125,7 @@ internal fun verifyPairedApiModels(temp: File) {
             .put("credential",sender)).getJSONObject("apiModels")
         check(publicCatalog.keySet() == setOf("assistant","orchestrator") && publicCatalog.keySet().all {
             val entry = publicCatalog.getJSONObject(it)
-            entry.keySet() == setOf("profile","model") && entry.getString("model") == "fixture" && entry.getString("profile") == "dsh"
+            entry.keySet() == setOf("profile","model") && entry.getString("model") == "fixture" && entry.getString("profile") == "deepseek"
         })
         check(send(start(sample),"c".repeat(64)).has("error"))
         for (body in listOf(inference("worker","rejected"),inference("orchestrator","rejected").put("model","other"),
@@ -142,7 +142,7 @@ internal fun verifyPairedApiModels(temp: File) {
         check(seen.isEmpty())
 
         var lastModelRequestBytes = 0
-        fun client(role:PairedModelRole) = PairedApiModel(role,"dsh","fixture").gateway { bytes, _:CancelSignal, _, emit ->
+        fun client(role:PairedModelRole) = PairedApiModel(role,"deepseek","fixture").gateway { bytes, _:CancelSignal, _, emit ->
             val id=UUID.randomUUID().toString()
             val request=start(JSONObject(String(bytes,Charsets.UTF_8)),id)
             lastModelRequestBytes = request.toString().toByteArray(Charsets.UTF_8).size
@@ -168,7 +168,7 @@ internal fun verifyPairedApiModels(temp: File) {
         }
         val tools = ToolRegistry(listOf(readCard))
         val request = ChatRequest("ignored-phone-key","fixture",listOf(ChatMessage(Role.USER,"ordinary")),emptyList(),
-            modelPlugin="dsh",apiBase="https://phone.invalid")
+            modelPlugin="deepseek",apiBase="https://phone.invalid")
         var reply=""
         ChatSession(client(PairedModelRole.ASSISTANT),networkAttempts=1).run(request,tools,object:ChatCallbacks {
             override fun onToken(text:String) { if (text.contains("前段")) gotText.countDown() }

@@ -163,7 +163,9 @@ class ConversationSubmissionDiagnosticsTest {
         val history = HistoryRepository(store, File(root, "conversation.context")) { log }
         val settings = object : SettingsGateway {
             override fun load() = AppSettings(autoSpeak = false).let { value ->
-                value.copy(roleModels = value.roleModels.copy(assistant = value.roleModels.assistant.copy(plugin = "codex-astra"))) }
+                value.copy(roleModels = value.roleModels.copy(assistant = value.roleModels.assistant.copy(plugin = "deepseek",
+                    apis = value.roleModels.assistant.apis + ("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi(
+                        "https://fixture.invalid/v1", "fixture-model", "fixture-key"))))) }
         }
         val emitter = object : EventSink { override fun emit(event: NativeEvent) = Unit }
         val scope = CoroutineScope(Dispatchers.Unconfined)

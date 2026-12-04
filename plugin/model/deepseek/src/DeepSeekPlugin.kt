@@ -12,12 +12,11 @@ import com.mindtravel.reduction.runtime.http.DeepSeekHttp
 import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
 
 /**
- * DeepSeek over Chat Completions, with its thinking options and web search. It also serves the
- * "dsh" catalogue entry and installed providers that only declare the completions adapter.
+ * DeepSeek over Chat Completions, with its thinking options and web search.
  */
 class DeepSeekPlugin : ModelPlugin {
     override val id = "deepseek"
-    override val providers = setOf("deepseek", "dsh")
+    override val providers = setOf("deepseek")
     override val adapters = setOf("completions")
 
     override fun gateway(provider: String, context: PluginContext): ChatGateway {

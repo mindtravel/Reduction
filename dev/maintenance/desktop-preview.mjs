@@ -192,7 +192,7 @@ async function startChild(lib) {
   delete env.DEEPSEEK_API_KEY;
   delete env.REDUCTION_PREVIEW_DEEPSEEK_API_KEY;
   delete env.REDUCTION_DEV_DEEPSEEK_API_KEY;
-  for(const [key,rel] of Object.entries({REDUCTION_CONFIG_DIR:'config',REDUCTION_DATA_DIR:'data',REDUCTION_TOOLS_DIR:'tools',REDUCTION_AUDIO_DIR:'audio',REDUCTION_CARD_READERS_DIR:'tools/card-readers',REDUCTION_CODEX_HOME:'home/codex',CODEX_HOME:'home/codex'})) env[key]=path.join(home,rel);
+  for(const [key,rel] of Object.entries({REDUCTION_CONFIG_DIR:'config',REDUCTION_DATA_DIR:'data',REDUCTION_TOOLS_DIR:'tools',REDUCTION_AUDIO_DIR:'audio',REDUCTION_CARD_READERS_DIR:'tools/card-readers'})) env[key]=path.join(home,rel);
   if (install?.Library) for(const [name,rel] of Object.entries({REDUCTION_PYTHON:'python/python.exe',REDUCTION_NODE:'node/node.exe',REDUCTION_CARD_PANDOC:'pandoc/pandoc.exe'})){
     const p=path.join(path.dirname(install.Library),'card-runtime',rel); if(fs.existsSync(p)) env[name]??=p;
   }

@@ -28,7 +28,7 @@ flowchart TB
 | kind | 契约 | 职责 | 现有模块 |
 | :-- | :-- | :-- | :-- |
 | harness | `HarnessPlugin` | 执行任务 | superagent、opencode |
-| model | `ModelPlugin` | 调用模型 | deepseek、chatgpt |
+| model | `ModelPlugin` | 调用模型 | deepseek |
 | tool | `ToolPlugin` | 模型可调用的能力 | search、workspace、github、calculator、article、email、wechat、zhihu |
 | device | `DevicePlugin` | 端上的 I/O 能力 | desktop-capture、mika |
 | skill | `SkillPlugin` | 提示词与技能数据 | skill |
@@ -66,7 +66,7 @@ harness 声明自己需要的端口，组装层用其他插件和 platform 的�
 - `platform/{desktop-common,windows,wsl}` 实现 `runtime:platform`。
 - `app/` 共 3 个模块：`desktop-host` 是桌面组装层，按 OS 选择 platform；`desktop-superagent-host` 是 SuperAgent 桌面宿主；`assembly` 是公共装配。
 - Android 目前在 `platform/android` 中静态装配插件，后续拆成 `app/android` 组装层与 `platform/android` 端实现。因此它是临时的第二装配根，不是普通端实现。
-- 门禁为这个第二装配根显式豁免并固定允许清单：`standard:{cards:privacy,cards:format,chat,cards,tasks,voice,settings}`、`skill` 与 `model:{deepseek,chatgpt}`。新增插件必须先更新清单、本页和门禁；测试只允许额外的 `harness:superagent:runtime`。
+- 门禁为这个第二装配根显式豁免并固定允许清单：`standard:{cards:privacy,cards:format,chat,cards,tasks,voice,settings}`、`skill` 与 `model:{deepseek}`。新增插件必须先更新清单、本页和门禁；测试只允许额外的 `harness:superagent:runtime`。
 - 标准组件已无跨插件例外（`standardPluginExceptions` 为空），`plugin/standard/**` 不再引用 `plugin.skill`；新增同类边会直接失败，按普通插件边界校验。
 
 `logging` 是基础设施层，`runtime/*` 可以使用它；`logging:audit` 也可以使用 `data` 的数据契约。它仍不得反向依赖插件、端或 app。

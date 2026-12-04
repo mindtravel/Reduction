@@ -9,16 +9,6 @@
         "baseUrl": "https://api.deepseek.com",
         "model": "deepseek-flash",
         "key": "${DEEPSEEK_API_KEY}"
-      },
-      "chatgpt": {
-        "baseUrl": "https://api.openai.com/v1",
-        "model": "",
-        "key": ""
-      },
-      "dsh": {
-        "baseUrl": "",
-        "model": "",
-        "key": ""
       }
     },
     "orchestrator": {
@@ -27,16 +17,6 @@
         "baseUrl": "https://api.deepseek.com",
         "model": "deepseek-flash",
         "key": "${DEEPSEEK_API_KEY}"
-      },
-      "chatgpt": {
-        "baseUrl": "https://api.openai.com/v1",
-        "model": "",
-        "key": ""
-      },
-      "dsh": {
-        "baseUrl": "",
-        "model": "",
-        "key": ""
       }
     },
     "worker": {
@@ -45,16 +25,6 @@
         "baseUrl": "https://api.deepseek.com",
         "model": "deepseek-flash",
         "key": "${DEEPSEEK_API_KEY}"
-      },
-      "chatgpt": {
-        "baseUrl": "https://api.openai.com/v1",
-        "model": "",
-        "key": ""
-      },
-      "dsh": {
-        "baseUrl": "",
-        "model": "",
-        "key": ""
       }
     }
   },

@@ -150,13 +150,13 @@ class PersonalLog(
         return value
     }
 
-    /** A session started by the already-working Codex entry, and what it is doing. */
+    /** A worker session and what it is doing. */
     @Synchronized
-    fun codex(kind: String, job: String = "", session: String = currentSession, result: String = "") {
+    fun worker(kind: String, job: String = "", session: String = currentSession, result: String = "") {
         write(JSONObject()
             .put("at", clock())
             .put("session", normalise(session))
-            .put("type", "codex")
+            .put("type", "worker")
             .put("kind", clean(kind))
             .put("job", clean(job))
             .put("result", clean(result)))

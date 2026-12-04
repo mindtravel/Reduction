@@ -62,7 +62,7 @@ export async function checkPetCapture(phone,adb,until,pkg) {
   try {
     adb('reverse','tcp:'+port,'tcp:'+port);
     const api={baseUrl:'http://127.0.0.1:'+port+'/v1',model:'fixture-vision',key:''};
-    assert(await phone('(()=>{const s=JSON.parse(Android.loadSettings());s.autoSpeak=false;s.roleModels.assistant.plugin="dsh";s.roleModels.assistant.dsh='+JSON.stringify(api)+';return Android.saveSettings(JSON.stringify(s))})()'));
+    assert(await phone('(()=>{const s=JSON.parse(Android.loadSettings());s.autoSpeak=false;s.roleModels.assistant.plugin="deepseek";s.roleModels.assistant.deepseek='+JSON.stringify(api)+';return Android.saveSettings(JSON.stringify(s))})()'));
     adb('shell','am','start','-W','-n',pattern);
     await until('foreground test pattern',()=>adb('shell','dumpsys','activity','activities').split('\n').some(s=>s.includes('ResumedActivity')&&s.includes('PetCapturePatternActivity')));
     await delay(450);

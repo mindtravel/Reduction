@@ -121,7 +121,7 @@ class CompletionsModelSession(
 
     override fun release() { reasoning.clear(); imported = emptySet() }
 
-    private fun replaysReasoning(fields: JSONObject): Boolean = binding.provider in setOf("deepseek", "dsh") &&
+    private fun replaysReasoning(fields: JSONObject): Boolean = binding.provider == "deepseek" &&
         fields.optJSONObject("thinking")?.optString("type") != "disabled"
 }
 
@@ -138,8 +138,8 @@ fun validatedCompletionOptions(provider: String, options: ModelPluginOptions): J
             "stop" -> sequence(value) || value is JSONArray && value.length() in 1..16 && (0 until value.length()).all { sequence(value.get(it)) }
             "stream_options" -> single(value, "include_usage") is Boolean
             "response_format" -> single(value, "type") in setOf("json_object", "text")
-            "thinking" -> provider in setOf("deepseek", "dsh") && single(value, "type") in setOf("enabled", "disabled")
-            "reasoning_effort" -> provider in setOf("deepseek", "dsh") && value in setOf("low", "high", "max")
+            "thinking" -> provider == "deepseek" && single(value, "type") in setOf("enabled", "disabled")
+            "reasoning_effort" -> provider == "deepseek" && value in setOf("low", "high", "max")
             else -> false
         }
         if (!valid) throw ModelFailure(ModelFailureKind.UNSUPPORTED, "$provider 不支持该插件参数或参数值：$key")

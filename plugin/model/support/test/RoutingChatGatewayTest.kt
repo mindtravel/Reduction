@@ -24,27 +24,23 @@ import java.util.concurrent.TimeUnit
 class RoutingChatGatewayTest {
     @Test fun onlyTheSelectedInstalledAdapterMayReceiveTheRequest() {
         val calls = mutableListOf<String>()
-        val gateway = RoutingChatGateway(mapOf("codex" to object : ChatGateway {
+        val gateway = RoutingChatGateway(mapOf("deepseek" to object : ChatGateway {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) { calls += request.modelPlugin }
         }))
-        val request = ChatRequest("", "ignored", listOf(ChatMessage(Role.USER, "fixture")), emptyList(), modelPlugin = "codex-sol")
+        val request = ChatRequest("", "ignored", listOf(ChatMessage(Role.USER, "fixture")), emptyList(), modelPlugin = "deepseek")
         gateway.stream(request) {}
-        for (selection in listOf("deepseek", "", "unknown")) {
+        for (selection in listOf("chatgpt", "", "unknown")) {
             org.junit.Assert.assertThrows(com.mindtravel.reduction.runtime.api.ApiException::class.java) {
                 gateway.stream(request.copy(modelPlugin = selection)) {}
             }
         }
-        assertEquals(listOf("codex-sol"), calls)
+        assertEquals(listOf("deepseek"), calls)
     }
 
     @Test fun directApiUsesItsOwnTransport() {
-        val request = ChatRequest("", "gpt-6.2-astra",
+        val request = ChatRequest("", "fixture",
             listOf(ChatMessage(Role.USER, "fixture")), emptyList())
-        val codexModels = mutableListOf<String>()
-        val gateway = RoutingChatGateway.installed(sendToCodex = { payload, _, _ ->
-            codexModels += JSONObject(payload.toString(Charsets.UTF_8)).getString("model")
-            """data: {"type":"response.completed","response":{"output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}}""" + "\n" withStatus 200
-        })
+        val gateway = RoutingChatGateway.installed()
         ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
             val directRequest = FutureTask {
                 server.accept().use { client ->
@@ -60,30 +56,28 @@ class RoutingChatGatewayTest {
                     Triple(requestLine, headers["authorization"], JSONObject(String(body)).getString("model"))
                 }
             }
-            Thread(directRequest, "fixture-gpt-api").apply { isDaemon = true }.start()
-            gateway.stream(request.copy(modelPlugin = "chatgpt", model = "gpt-6.2-astra",
+            Thread(directRequest, "fixture-deepseek-api").apply { isDaemon = true }.start()
+            gateway.stream(request.copy(modelPlugin = "deepseek", model = "deepseek-flash",
                 apiBase = "http://127.0.0.1:${server.localPort}/v1", apiKey = "fixture-key")) {}
-            assertEquals(Triple("POST /v1/chat/completions HTTP/1.1", "Bearer fixture-key", "gpt-6.2-astra"),
+            assertEquals(Triple("POST /v1/chat/completions HTTP/1.1", "Bearer fixture-key", "deepseek-flash"),
                 directRequest.get(5, TimeUnit.SECONDS))
         }
-        assertEquals(emptyList<String>(), codexModels)
     }
 
     @Test fun changingASelectionWithinOneRunFailsBeforeAnotherTransportCall() {
         var requests = 0
-        val done = """data: {"type":"response.completed","response":{"output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}}""" + "\n" withStatus 200
-        val gateway = RoutingChatGateway.installed(sendToCodex = { _, _, _ -> requests++; done })
+        val gateway = RoutingChatGateway(mapOf("deepseek" to object : ChatGateway {
+            override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) { requests++ }
+        }))
         ToolLifetime.Run().use { run ->
-            val request = ChatRequest("", "ignored", listOf(ChatMessage(Role.USER, "fixture")), emptyList(),
-                modelPlugin = "codex-astra", toolLifetime = run)
+            val request = ChatRequest("", "fixture", listOf(ChatMessage(Role.USER, "fixture")), emptyList(),
+                modelPlugin = "deepseek", toolLifetime = run)
             gateway.stream(request) {}
             val failure = org.junit.Assert.assertThrows(ModelFailure::class.java) {
-                gateway.stream(request.copy(modelPlugin = "codex-sol")) {}
+                gateway.stream(request.copy(model = "other-model")) {}
             }
             assertEquals(ModelFailureKind.CONTINUATION_MISMATCH, failure.kind)
             assertEquals(1, requests)
         }
     }
 }
-
-private infix fun String.withStatus(code: Int) = com.mindtravel.reduction.runtime.api.model.ModelTransportResponse(code, body = this)

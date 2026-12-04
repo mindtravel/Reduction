@@ -52,8 +52,8 @@ class LibrarySettingsTest {
     }
 
     private fun modelChoices(base: AppSettings, suffix: String): AppSettings {
-        fun role(name: String, current: RoleModelProfile) = current.copy(plugin = "dsh", apis = current.apis +
-            ("dsh" to ModelApi("https://$name.invalid/v1", "$name-$suffix", "fixture-$name-$suffix")))
+        fun role(name: String, current: RoleModelProfile) = current.copy(plugin = "deepseek", apis = current.apis +
+            ("deepseek" to ModelApi("https://$name.invalid/v1", "$name-$suffix", "fixture-$name-$suffix")))
         return base.copy(roleModels = RoleModels(role("assistant", base.roleModels.assistant),
             role("orchestrator", base.roleModels.orchestrator), role("worker", base.roleModels.worker)))
     }
@@ -160,8 +160,8 @@ class LibrarySettingsTest {
         fun choice(name: String, endpoint: String, key: String, prompt: String): AppSettings {
             val role = original.roleModels.assistant
             return original.copy(assistantName=name, pcHost="private-host", agentDirectories=listOf(AgentDirectory("/local-binding",true)),
-                apiKey=key, roleModels=original.roleModels.copy(assistant=role.copy(plugin="dsh", apis=role.apis +
-                    ("dsh" to ModelApi(endpoint, "preferred-model", key)))),
+                apiKey=key, roleModels=original.roleModels.copy(assistant=role.copy(plugin="deepseek", apis=role.apis +
+                    ("deepseek" to ModelApi(endpoint, "preferred-model", key)))),
                 promptLibrary=PromptLibrary(listOf(PromptVersion("v1","preferred-model",prompt)),"v1"))
         }
         val fromPhone = choice("助手","https://phone.invalid/v1","phone-secret","手机稿")
@@ -230,8 +230,8 @@ class LibrarySettingsTest {
         val key = cipher()
         val initial = settings.load(key)
         fun api(base: AppSettings, endpoint: String, model: String) = base.copy(roleModels=base.roleModels.copy(
-            assistant=base.roleModels.assistant.copy(plugin="dsh",apis=base.roleModels.assistant.apis +
-                ("dsh" to ModelApi(endpoint,model,"local-secret")))))
+            assistant=base.roleModels.assistant.copy(plugin="deepseek",apis=base.roleModels.assistant.apis +
+                ("deepseek" to ModelApi(endpoint,model,"local-secret")))))
         val original = api(initial,"https://first.invalid/v1","first-model")
         settings.save(key,original,initial)
         val other = api(original,"https://second.invalid/v1","first-model")
@@ -299,8 +299,8 @@ class LibrarySettingsTest {
         val saved = original.copy(assistantName="portable-name",wakePhrase="portable-wake",apiKey="device-secret",pcHost="device-host",
             voice=if (original.voice == "tide") "stella" else "tide", autoSpeak=!original.autoSpeak,
             promptLibrary=PromptLibrary(listOf(PromptVersion("portable-version","portable-prompt-model","portable-prompt-body")),"portable-version"),
-            roleModels=original.roleModels.copy(assistant=role.copy(plugin="dsh",apis=role.apis +
-                ("dsh" to ModelApi("https://device.invalid/v1","portable-model","role-secret")))))
+            roleModels=original.roleModels.copy(assistant=role.copy(plugin="deepseek",apis=role.apis +
+                ("deepseek" to ModelApi("https://device.invalid/v1","portable-model","role-secret")))))
         settings.save(key,saved,original)
         val encrypted = requireNotNull(store.transaction { meta("settings.device.v1") })
         assertFalse(encrypted.contains("device-secret"))
@@ -361,8 +361,8 @@ class LibrarySettingsTest {
             assistantName = "saved assistant", wakePhrase = "saved wake", apiKey = "api-151-secret",
             pcHost = "phone-151.invalid", pcPort = 2207, pcUser = "saved-user",
             opencodeSessionId = "ses_saved151", agentDirectories = listOf(AgentDirectory("/granted-151", false, projectId = "kept-project")),
-            roleModels = original.roleModels.copy(assistant = original.roleModels.assistant.copy(plugin = "dsh",
-                apis = original.roleModels.assistant.apis + ("dsh" to ModelApi("https://saved.invalid/v1", "saved-model", "model-151-secret"))))
+            roleModels = original.roleModels.copy(assistant = original.roleModels.assistant.copy(plugin = "deepseek",
+                apis = original.roleModels.assistant.apis + ("deepseek" to ModelApi("https://saved.invalid/v1", "saved-model", "model-151-secret"))))
         )
         settings.save(key, saved, original)
         val legacy = legacy151Device(saved)

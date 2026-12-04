@@ -142,7 +142,6 @@ class WslDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopFiles
     override fun nativeStaffExecutor(data: File): StaffExecutor? = null
 
     override fun packageIdentity(): JSONObject? = null
-    override fun codexExecutable(): String = "codex"
 
     override fun reveal(file: File) {
         val target = file.canonicalFile

@@ -37,7 +37,7 @@ class HarnessProtocolTest {
         override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent)->Unit) = block(request,onEvent)
     }
     @Test fun allProfilesCarryOpaqueAdapterContinuationWithoutHarnessProviderBranches() {
-        for ((profile, owner) in listOf("codex-sol" to "codex", "deepseek" to "deepseek", "dsh" to "dsh")) {
+        for ((profile, owner) in listOf("deepseek" to "deepseek")) {
             val data = input()
             var closes = 0
             val g = object : ModelSessionGateway {

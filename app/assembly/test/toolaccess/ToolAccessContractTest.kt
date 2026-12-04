@@ -61,7 +61,7 @@ class ToolAccessContractTest {
                 var definition = lookup().copy(actors = setOf(host.actor), stages = setOf(host.stage))
                 definition = when (dimension) {
                     "actor" -> definition.copy(actors = setOf(oppositeActor))
-                    "profile" -> definition.copy(executionProfiles = setOf("windows-codex"))
+                    "profile" -> definition.copy(executionProfiles = setOf("windows-worker"))
                     "scope" -> definition.copy(resourceScopes = setOf("personal"))
                     "stage" -> definition.copy(stages = setOf("unrelated-stage"))
                     else -> definition

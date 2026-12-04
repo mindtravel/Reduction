@@ -7,27 +7,24 @@
       "version": 1
     },
     "readResponse": {
-      "candidates": [{
-        "configuration": {
-          "deepseek": {
-            "baseUrl": "https://synthetic-phone-choice.invalid/v1",
-            "model": "deepseek-chat",
-            "key": "synthetic-phone-choice-key"
+      "candidates": [
+        {
+          "configuration": {
+            "deepseek": {
+              "baseUrl": "https://synthetic-phone-choice.invalid/v1",
+              "model": "deepseek-chat",
+              "key": "synthetic-phone-choice-key"
+            },
+            "plugin": "deepseek",
+            "chatgpt": {
+              "baseUrl": "https://api.openai.com/v1",
+              "model": "",
+              "key": ""
+            }
           },
-          "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
-        },
-        "id": "1b5bacb4cc7975d41d0eb5664adaf88dc1ddaae526dd3856b194225ac129aa72"
-      }],
+          "id": "1b5bacb4cc7975d41d0eb5664adaf88dc1ddaae526dd3856b194225ac129aa72"
+        }
+      ],
       "current": {
         "configuration": {
           "deepseek": {
@@ -36,11 +33,6 @@
             "key": "synthetic-desktop-choice-key"
           },
           "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
           "chatgpt": {
             "baseUrl": "https://api.openai.com/v1",
             "model": "",
@@ -86,11 +78,6 @@
             "key": "synthetic-phone-choice-key"
           },
           "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
           "chatgpt": {
             "baseUrl": "https://api.openai.com/v1",
             "model": "",
@@ -104,11 +91,6 @@
             "key": ""
           },
           "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
           "chatgpt": {
             "baseUrl": "https://api.openai.com/v1",
             "model": "",
@@ -122,11 +104,6 @@
             "key": ""
           },
           "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
           "chatgpt": {
             "baseUrl": "https://api.openai.com/v1",
             "model": "",
@@ -153,7 +130,9 @@
         "roles": {
           "orchestrator": {
             "configured": true,
-            "confirmedPeers": ["desktop"],
+            "confirmedPeers": [
+              "desktop"
+            ],
             "role": "orchestrator",
             "code": null,
             "pendingPeers": [],
@@ -164,7 +143,9 @@
           },
           "assistant": {
             "configured": false,
-            "confirmedPeers": ["desktop"],
+            "confirmedPeers": [
+              "desktop"
+            ],
             "role": "assistant",
             "code": null,
             "pendingPeers": [],
@@ -175,7 +156,9 @@
           },
           "worker": {
             "configured": false,
-            "confirmedPeers": ["desktop"],
+            "confirmedPeers": [
+              "desktop"
+            ],
             "role": "worker",
             "code": null,
             "pendingPeers": [],
@@ -254,11 +237,6 @@
             "key": "synthetic-desktop-choice-key"
           },
           "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
           "chatgpt": {
             "baseUrl": "https://api.openai.com/v1",
             "model": "",
@@ -272,11 +250,6 @@
             "key": ""
           },
           "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
           "chatgpt": {
             "baseUrl": "https://api.openai.com/v1",
             "model": "",
@@ -290,11 +263,6 @@
             "key": ""
           },
           "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
           "chatgpt": {
             "baseUrl": "https://api.openai.com/v1",
             "model": "",
@@ -321,18 +289,24 @@
         "roles": {
           "orchestrator": {
             "configured": true,
-            "confirmedPeers": ["desktop"],
+            "confirmedPeers": [
+              "desktop"
+            ],
             "role": "orchestrator",
             "code": null,
             "pendingPeers": [],
             "syncState": "conflict",
-            "conflictIds": ["1b5bacb4cc7975d41d0eb5664adaf88dc1ddaae526dd3856b194225ac129aa72"],
+            "conflictIds": [
+              "1b5bacb4cc7975d41d0eb5664adaf88dc1ddaae526dd3856b194225ac129aa72"
+            ],
             "confirmationState": "synced",
             "revision": "f1e34d7e494b38164a4054dec9b72ae27161c1c411a31bdc40b4960a32830131"
           },
           "assistant": {
             "configured": false,
-            "confirmedPeers": ["desktop"],
+            "confirmedPeers": [
+              "desktop"
+            ],
             "role": "assistant",
             "code": null,
             "pendingPeers": [],
@@ -343,7 +317,9 @@
           },
           "worker": {
             "configured": false,
-            "confirmedPeers": ["desktop"],
+            "confirmedPeers": [
+              "desktop"
+            ],
             "role": "worker",
             "code": null,
             "pendingPeers": [],
@@ -380,11 +356,6 @@
               "key": "synthetic-phone-choice-key"
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -398,11 +369,6 @@
               "key": ""
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -416,11 +382,6 @@
               "key": ""
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -459,11 +420,6 @@
               "key": "synthetic-phone-choice-key"
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -477,11 +433,6 @@
               "key": ""
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -495,11 +446,6 @@
               "key": ""
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -526,7 +472,9 @@
           "roles": {
             "orchestrator": {
               "configured": true,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "orchestrator",
               "code": null,
               "pendingPeers": [],
@@ -537,7 +485,9 @@
             },
             "assistant": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "assistant",
               "code": null,
               "pendingPeers": [],
@@ -548,7 +498,9 @@
             },
             "worker": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "worker",
               "code": null,
               "pendingPeers": [],
@@ -599,11 +551,6 @@
               "key": "synthetic-phone-choice-key"
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -617,11 +564,6 @@
               "key": ""
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -635,11 +577,6 @@
               "key": ""
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -669,7 +606,9 @@
               "confirmedPeers": [],
               "role": "orchestrator",
               "code": null,
-              "pendingPeers": ["desktop"],
+              "pendingPeers": [
+                "desktop"
+              ],
               "syncState": "pending",
               "conflictIds": [],
               "confirmationState": "pending",
@@ -677,7 +616,9 @@
             },
             "assistant": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "assistant",
               "code": null,
               "pendingPeers": [],
@@ -688,7 +629,9 @@
             },
             "worker": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "worker",
               "code": null,
               "pendingPeers": [],
@@ -728,11 +671,6 @@
               "key": "synthetic-phone-choice-key"
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -746,11 +684,6 @@
               "key": ""
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -764,11 +697,6 @@
               "key": ""
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -795,7 +723,9 @@
           "roles": {
             "orchestrator": {
               "configured": true,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "orchestrator",
               "code": null,
               "pendingPeers": [],
@@ -806,7 +736,9 @@
             },
             "assistant": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "assistant",
               "code": null,
               "pendingPeers": [],
@@ -817,7 +749,9 @@
             },
             "worker": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "worker",
               "code": null,
               "pendingPeers": [],
@@ -857,11 +791,6 @@
               "key": "synthetic-unsaved-draft-key"
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -875,11 +804,6 @@
               "key": ""
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -893,11 +817,6 @@
               "key": ""
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -936,11 +855,6 @@
               "key": "synthetic-desktop-choice-key"
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -954,11 +868,6 @@
               "key": ""
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -972,11 +881,6 @@
               "key": ""
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -1003,18 +907,24 @@
           "roles": {
             "orchestrator": {
               "configured": true,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "orchestrator",
               "code": null,
               "pendingPeers": [],
               "syncState": "conflict",
-              "conflictIds": ["1b5bacb4cc7975d41d0eb5664adaf88dc1ddaae526dd3856b194225ac129aa72"],
+              "conflictIds": [
+                "1b5bacb4cc7975d41d0eb5664adaf88dc1ddaae526dd3856b194225ac129aa72"
+              ],
               "confirmationState": "synced",
               "revision": "f1e34d7e494b38164a4054dec9b72ae27161c1c411a31bdc40b4960a32830131"
             },
             "assistant": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "assistant",
               "code": null,
               "pendingPeers": [],
@@ -1025,7 +935,9 @@
             },
             "worker": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "worker",
               "code": null,
               "pendingPeers": [],
@@ -1060,27 +972,24 @@
       "version": 1
     },
     "readResponse": {
-      "candidates": [{
-        "configuration": {
-          "deepseek": {
-            "baseUrl": "https://synthetic-phone-choice.invalid/v1",
-            "model": "deepseek-chat",
-            "key": "synthetic-phone-choice-key"
+      "candidates": [
+        {
+          "configuration": {
+            "deepseek": {
+              "baseUrl": "https://synthetic-phone-choice.invalid/v1",
+              "model": "deepseek-chat",
+              "key": "synthetic-phone-choice-key"
+            },
+            "plugin": "deepseek",
+            "chatgpt": {
+              "baseUrl": "https://api.openai.com/v1",
+              "model": "",
+              "key": ""
+            }
           },
-          "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
-          "chatgpt": {
-            "baseUrl": "https://api.openai.com/v1",
-            "model": "",
-            "key": ""
-          }
-        },
-        "id": "084d6daf985cebcaa9dbc0228d347d2aa78147e685580e6adbc9827bb5126b86"
-      }],
+          "id": "084d6daf985cebcaa9dbc0228d347d2aa78147e685580e6adbc9827bb5126b86"
+        }
+      ],
       "current": {
         "configuration": {
           "deepseek": {
@@ -1089,11 +998,6 @@
             "key": "synthetic-desktop-choice-key"
           },
           "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
           "chatgpt": {
             "baseUrl": "https://api.openai.com/v1",
             "model": "",
@@ -1139,11 +1043,6 @@
             "key": "synthetic-desktop-choice-key"
           },
           "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
           "chatgpt": {
             "baseUrl": "https://api.openai.com/v1",
             "model": "",
@@ -1157,11 +1056,6 @@
             "key": ""
           },
           "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
           "chatgpt": {
             "baseUrl": "https://api.openai.com/v1",
             "model": "",
@@ -1175,11 +1069,6 @@
             "key": ""
           },
           "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
           "chatgpt": {
             "baseUrl": "https://api.openai.com/v1",
             "model": "",
@@ -1206,7 +1095,9 @@
         "roles": {
           "orchestrator": {
             "configured": true,
-            "confirmedPeers": ["desktop"],
+            "confirmedPeers": [
+              "desktop"
+            ],
             "role": "orchestrator",
             "code": null,
             "pendingPeers": [],
@@ -1217,7 +1108,9 @@
           },
           "assistant": {
             "configured": false,
-            "confirmedPeers": ["desktop"],
+            "confirmedPeers": [
+              "desktop"
+            ],
             "role": "assistant",
             "code": null,
             "pendingPeers": [],
@@ -1228,7 +1121,9 @@
           },
           "worker": {
             "configured": false,
-            "confirmedPeers": ["desktop"],
+            "confirmedPeers": [
+              "desktop"
+            ],
             "role": "worker",
             "code": null,
             "pendingPeers": [],
@@ -1307,11 +1202,6 @@
             "key": "synthetic-desktop-choice-key"
           },
           "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
           "chatgpt": {
             "baseUrl": "https://api.openai.com/v1",
             "model": "",
@@ -1325,11 +1215,6 @@
             "key": ""
           },
           "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
           "chatgpt": {
             "baseUrl": "https://api.openai.com/v1",
             "model": "",
@@ -1343,11 +1228,6 @@
             "key": ""
           },
           "plugin": "deepseek",
-          "dsh": {
-            "baseUrl": "",
-            "model": "",
-            "key": ""
-          },
           "chatgpt": {
             "baseUrl": "https://api.openai.com/v1",
             "model": "",
@@ -1374,18 +1254,24 @@
         "roles": {
           "orchestrator": {
             "configured": true,
-            "confirmedPeers": ["desktop"],
+            "confirmedPeers": [
+              "desktop"
+            ],
             "role": "orchestrator",
             "code": null,
             "pendingPeers": [],
             "syncState": "conflict",
-            "conflictIds": ["084d6daf985cebcaa9dbc0228d347d2aa78147e685580e6adbc9827bb5126b86"],
+            "conflictIds": [
+              "084d6daf985cebcaa9dbc0228d347d2aa78147e685580e6adbc9827bb5126b86"
+            ],
             "confirmationState": "synced",
             "revision": "0c299c2e083602f0a5056b9167b69d5e670d32aa943b71f7532c6baf8114064d"
           },
           "assistant": {
             "configured": false,
-            "confirmedPeers": ["desktop"],
+            "confirmedPeers": [
+              "desktop"
+            ],
             "role": "assistant",
             "code": null,
             "pendingPeers": [],
@@ -1396,7 +1282,9 @@
           },
           "worker": {
             "configured": false,
-            "confirmedPeers": ["desktop"],
+            "confirmedPeers": [
+              "desktop"
+            ],
             "role": "worker",
             "code": null,
             "pendingPeers": [],
@@ -1433,11 +1321,6 @@
               "key": "synthetic-desktop-choice-key"
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -1451,11 +1334,6 @@
               "key": ""
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -1469,11 +1347,6 @@
               "key": ""
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -1512,11 +1385,6 @@
               "key": "synthetic-desktop-choice-key"
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -1530,11 +1398,6 @@
               "key": ""
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -1548,11 +1411,6 @@
               "key": ""
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -1579,7 +1437,9 @@
           "roles": {
             "orchestrator": {
               "configured": true,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "orchestrator",
               "code": null,
               "pendingPeers": [],
@@ -1590,7 +1450,9 @@
             },
             "assistant": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "assistant",
               "code": null,
               "pendingPeers": [],
@@ -1601,7 +1463,9 @@
             },
             "worker": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "worker",
               "code": null,
               "pendingPeers": [],
@@ -1652,11 +1516,6 @@
               "key": "synthetic-desktop-choice-key"
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -1670,11 +1529,6 @@
               "key": ""
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -1688,11 +1542,6 @@
               "key": ""
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -1722,7 +1571,9 @@
               "confirmedPeers": [],
               "role": "orchestrator",
               "code": null,
-              "pendingPeers": ["desktop"],
+              "pendingPeers": [
+                "desktop"
+              ],
               "syncState": "pending",
               "conflictIds": [],
               "confirmationState": "pending",
@@ -1730,7 +1581,9 @@
             },
             "assistant": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "assistant",
               "code": null,
               "pendingPeers": [],
@@ -1741,7 +1594,9 @@
             },
             "worker": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "worker",
               "code": null,
               "pendingPeers": [],
@@ -1781,11 +1636,6 @@
               "key": "synthetic-desktop-choice-key"
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -1799,11 +1649,6 @@
               "key": ""
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -1817,11 +1662,6 @@
               "key": ""
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -1848,7 +1688,9 @@
           "roles": {
             "orchestrator": {
               "configured": true,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "orchestrator",
               "code": null,
               "pendingPeers": [],
@@ -1859,7 +1701,9 @@
             },
             "assistant": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "assistant",
               "code": null,
               "pendingPeers": [],
@@ -1870,7 +1714,9 @@
             },
             "worker": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "worker",
               "code": null,
               "pendingPeers": [],
@@ -1910,11 +1756,6 @@
               "key": "synthetic-unsaved-draft-key"
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -1928,11 +1769,6 @@
               "key": ""
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -1946,11 +1782,6 @@
               "key": ""
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -1989,11 +1820,6 @@
               "key": "synthetic-desktop-choice-key"
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -2007,11 +1833,6 @@
               "key": ""
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -2025,11 +1846,6 @@
               "key": ""
             },
             "plugin": "deepseek",
-            "dsh": {
-              "baseUrl": "",
-              "model": "",
-              "key": ""
-            },
             "chatgpt": {
               "baseUrl": "https://api.openai.com/v1",
               "model": "",
@@ -2056,18 +1872,24 @@
           "roles": {
             "orchestrator": {
               "configured": true,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "orchestrator",
               "code": null,
               "pendingPeers": [],
               "syncState": "conflict",
-              "conflictIds": ["084d6daf985cebcaa9dbc0228d347d2aa78147e685580e6adbc9827bb5126b86"],
+              "conflictIds": [
+                "084d6daf985cebcaa9dbc0228d347d2aa78147e685580e6adbc9827bb5126b86"
+              ],
               "confirmationState": "synced",
               "revision": "0c299c2e083602f0a5056b9167b69d5e670d32aa943b71f7532c6baf8114064d"
             },
             "assistant": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "assistant",
               "code": null,
               "pendingPeers": [],
@@ -2078,7 +1900,9 @@
             },
             "worker": {
               "configured": false,
-              "confirmedPeers": ["desktop"],
+              "confirmedPeers": [
+                "desktop"
+              ],
               "role": "worker",
               "code": null,
               "pendingPeers": [],

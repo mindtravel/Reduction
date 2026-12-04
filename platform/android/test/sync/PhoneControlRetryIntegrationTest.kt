@@ -122,8 +122,8 @@ class PhoneControlRetryIntegrationTest {
 
     private class Fixture(val folder: File, mode: String) : PcGateway, AutoCloseable {
         val profile = PcProfile("fixture.invalid", 22, "reduction-sync")
-        val model = PairedApiModel(PairedModelRole.ASSISTANT, "dsh", "fixture")
-        val request = ChatRequest("", "fixture", listOf(ChatMessage(Role.USER, "fixture")), emptyList(), modelPlugin = "dsh")
+        val model = PairedApiModel(PairedModelRole.ASSISTANT, "deepseek", "fixture")
+        val request = ChatRequest("", "fixture", listOf(ChatMessage(Role.USER, "fixture")), emptyList(), modelPlugin = "deepseek")
         private val client = SealedPersonalExchange(PersonalStore(JdbcLedger(File(folder, "phone.sqlite3"))))
         private val readerExecutor = Executors.newSingleThreadExecutor()
         private val terminations = mutableListOf<JSONObject>()
@@ -273,7 +273,7 @@ object PhoneControlRetryDesktopMain {
                 onEvent(ChatStreamEvent.Done)
             }
         }
-        val role = RoleModelProfile("dsh", mapOf("dsh" to ModelApi("https://unused.invalid/v1", "fixture", "fixture-key")))
+        val role = RoleModelProfile("deepseek", mapOf("deepseek" to ModelApi("https://unused.invalid/v1", "fixture", "fixture-key")))
         val endpoint = PhoneControlRetryDesktop(File(folder, "config").apply { mkdirs() },
             AppSettings(roleModels = RoleModels(role, role, role)), { exchange.desktopControlIdentity() }, upstream)
         var firstId: String? = null

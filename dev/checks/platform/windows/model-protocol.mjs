@@ -67,7 +67,7 @@ try {
   const upstream = 'http://127.0.0.1:'+mock.address().port;
   const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, LANG: 'C.UTF-8',
     HOME: profile, USERPROFILE: profile, REDUCTION_ROOT: repo, REDUCTION_DATA_DIR: path.join(profile,'data'),
-    REDUCTION_CODEX_HOME: path.join(profile,'codex'), REDUCTION_CONFIG_DIR:path.join(profile,'config'),
+    REDUCTION_CONFIG_DIR:path.join(profile,'config'),
     REDUCTION_API_BASE:upstream, REDUCTION_DOT_RESPONSES_URL:upstream+'/unused' };
   child = spawn(java,['-Duser.home='+profile,'-cp',path.join(library,'*'),'com.mindtravel.reduction.app.desktophost.DesktopEntryKt',String(port)],
     { cwd:repo,env,windowsHide:true,stdio:['ignore','ignore','inherit'] });

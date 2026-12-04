@@ -20,7 +20,7 @@ val productionModules = listOf(
     ":data", ":logging:diagnostics", ":logging:audit",
     ":plugin:standard:cards:format", ":plugin:standard:cards", ":plugin:standard:chat",
     ":plugin:standard:tasks", ":plugin:standard:voice", ":plugin:standard:settings",
-    ":plugin:model:support", ":plugin:model:deepseek", ":plugin:model:chatgpt", ":plugin:tool:calculator", ":plugin:tool:search", ":plugin:tool:article",
+    ":plugin:model:support", ":plugin:model:deepseek", ":plugin:tool:calculator", ":plugin:tool:search", ":plugin:tool:article",
     ":plugin:harness:shared", ":plugin:skill"
 )
 dependencies {

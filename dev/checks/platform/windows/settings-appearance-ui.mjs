@@ -137,15 +137,8 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
       assert.equal(await accessibleName('#closeSettings'),labels.close);
       assert((await accessibleName('#languageSelect')).includes(labels.language));
       for(const selector of ['#assistantProfile','#chiefProfile','#staffPlugin']) {
-        const values=await page.$$eval(selector+' optgroup[label="GPT"] option',os=>os.map(o=>[o.value,o.textContent]));
-        assert.deepEqual(values,[
-          ['chatgpt','GPT · API'], ['codex-sol','GPT-6.2-Sol'], ['codex-astra','GPT-6.2-Astra'],
-          ['codex-6-1-terra','GPT-6.1 Terra'], ['codex-6-1-sol','GPT-6.1 Sol'],
-          ['codex-6-astra','GPT-6 Astra'], ['codex-6-sol','GPT-6 Sol'], ['codex-6-luna','GPT-6 Luna'],
-          ['codex-5-6-sol','GPT-5.6 Sol'], ['codex-5-6-terra','GPT-5.6 Terra'], ['codex-5-6-luna','GPT-5.6 Luna'],
-          ['dot-astra','GPT-Dot · GPT-6.2-Astra'], ['dot-sol','GPT-Dot · GPT-6.2-Sol'],
-          ['dot-6-astra','GPT-Dot · GPT-6-Astra (legacy)']
-        ]);
+        const values=await page.$$eval(selector+' option',os=>os.map(o=>[o.value,o.textContent]));
+        assert.deepEqual(values,[['deepseek','DeepSeek · API']]);
       }
     }
     async function openSkinPlugin() {

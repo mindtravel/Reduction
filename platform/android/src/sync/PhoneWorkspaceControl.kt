@@ -118,9 +118,6 @@ internal class PhoneWorkspaceControl(
         }
     }
 
-    fun codexResponse(profile: PcProfile, body: ByteArray, cancellation: CancelSignal, diagnostic: DiagnosticSpan? = null): ModelTransportResponse =
-        ModelTransportResponse.fromJson(JSONObject(modelResponse(profile, body, cancellation, "codex", null, diagnostic = diagnostic)))
-
     private fun modelResponse(profile: PcProfile, body: ByteArray, cancellation: CancelSignal, provider: String, delta: ((String) -> Unit)?, expectedPeer: String? = null, originalHostKey: String? = null,
                               diagnostic: DiagnosticSpan? = null,
                               onStarted: ((JSONObject) -> Unit)? = null): String {

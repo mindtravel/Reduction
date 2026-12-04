@@ -72,14 +72,14 @@ class PersonalLogTest {
         val audio = log.audio("voice-1", "turn", byteArrayOf(1, 2, 3, 4), "明天提醒我开会")
         assertNotNull(audio)
         log.action("card.read", "计划", "voice-1")
-        log.codex("develop", job = "job-1", session = "voice-1", result = "完成")
+        log.worker("develop", job = "job-1", session = "voice-1", result = "完成")
         log.message("voice-1", "assistant", "a1", "好的，已经记下")
         log.message("voice-2", "user", "u2", "另一段对话")
 
         val first = entries(log, "voice-1")
         assertEquals(5, first.length())
         assertEquals(
-            listOf("message", "audio", "action", "codex", "message"),
+            listOf("message", "audio", "action", "worker", "message"),
             (0 until first.length()).map { first.getJSONObject(it).getString("type") }
         )
         val kept = first.getJSONObject(1)

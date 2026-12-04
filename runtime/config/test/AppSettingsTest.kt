@@ -29,8 +29,8 @@ class AppSettingsTest {
         val worker = ModelApi("https://worker.example/v1", "worker-model", "worker-fixture")
         val original = AppSettings().roleModels.assistant
         val selected = AppSettings(apiKey = "voice-fixture", roleModels = RoleModels(
-            original.copy(plugin = "dsh", apis = original.apis + ("dsh" to assistant)), original.copy(plugin = "dsh", apis = original.apis + ("dsh" to orchestrator)),
-            original.copy(plugin = "dsh", apis = original.apis + ("dsh" to worker))))
+            original.copy(plugin = "deepseek", apis = original.apis + ("deepseek" to assistant)), original.copy(plugin = "deepseek", apis = original.apis + ("deepseek" to orchestrator)),
+            original.copy(plugin = "deepseek", apis = original.apis + ("deepseek" to worker))))
         val restored = AppSettings.fromJson(selected.toJson().toString())
         assertEquals(assistant, restored.assistantApi)
         assertEquals(orchestrator, restored.orchestratorApi)
@@ -38,22 +38,22 @@ class AppSettingsTest {
         assertEquals("voice-fixture", restored.apiKey)
     }
 
-    @Test fun eachGptRoleCanChooseItsRouteWithoutLosingDirectSettings() {
+    @Test fun eachRoleCanChooseItsRouteWithoutLosingDirectSettings() {
         val roles = AppSettings().roleModels
-        val direct = ModelApi("https://api.openai.com/v1", "gpt-6.2-astra", "fixture-key")
+        val direct = ModelApi("https://api.deepseek.com/v1", "role-model", "fixture-key")
         val selected = AppSettings(roleModels = RoleModels(
-            roles.assistant.copy(plugin = "codex-sol", apis = roles.assistant.apis + ("chatgpt" to direct)),
-            roles.orchestrator.copy(plugin = "chatgpt", apis = roles.orchestrator.apis + ("chatgpt" to direct)),
-            roles.worker.copy(plugin = "codex-astra", apis = roles.worker.apis + ("chatgpt" to direct))))
+            roles.assistant.copy(plugin = "deepseek", apis = roles.assistant.apis + ("deepseek" to direct)),
+            roles.orchestrator.copy(plugin = "deepseek", apis = roles.orchestrator.apis + ("deepseek" to direct)),
+            roles.worker.copy(plugin = "deepseek", apis = roles.worker.apis + ("deepseek" to direct))))
         val restored = AppSettings.fromJson(selected.toJson().toString())
 
         assertEquals(selected.roleModels, restored.roleModels)
-        assertEquals("gpt-6.2-sol", restored.assistantModel)
-        assertEquals(null, restored.assistantApi)
+        assertEquals("role-model", restored.assistantModel)
+        assertEquals(direct, restored.assistantApi)
         assertEquals(direct, restored.orchestratorApi)
-        assertEquals("gpt-6.2-astra", restored.workerModel)
-        assertEquals(null, restored.workerApi)
-        assertEquals(direct, restored.roleModels.assistant.copy(plugin = "chatgpt").api())
+        assertEquals("role-model", restored.workerModel)
+        assertEquals(direct, restored.workerApi)
+        assertEquals(direct, restored.roleModels.assistant.copy(plugin = "deepseek").api())
     }
 
     @Test fun canonicalSettingsRoundTripWithoutRewritingProjectPaths() {
@@ -116,14 +116,14 @@ class AppSettingsTest {
 
     @Test fun catalogChangesPreserveLocalSettingsAndKeepAbsentPluginsInactive() {
         val role = AppSettings().roleModels.assistant.toJson()
-        role.remove("dsh")
+        role.remove("deepseek")
         val dormant = ModelApi("https://example.invalid/v1", "saved-model", "fixture-key")
         role.put("uninstalled", dormant.toJson()).put("plugin", "uninstalled")
         val read = RoleModelProfile.read(role)
         assertEquals("uninstalled", read.plugin)
         assertTrue(read.missingApi())
         assertEquals(null, read.api())
-        assertEquals(ModelApi(), read.apis["dsh"])
+        assertEquals(ModelApi(), read.apis["deepseek"])
         assertEquals(dormant, RoleModelProfile.read(read.toJson()).apis["uninstalled"])
     }
 }

@@ -31,7 +31,6 @@ import com.mindtravel.reduction.plugin.tool.support.writePrivateText
 import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 import org.json.JSONArray
 import org.json.JSONException
-import com.mindtravel.reduction.runtime.api.model.ModelTransport
 import com.mindtravel.reduction.runtime.api.model.ModelTransportResponse
 import org.json.JSONObject
 import java.io.File
@@ -54,7 +53,6 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
     private val sourceLibraryId: () -> String,
     private val pendingNotifications: (String) -> JSONArray = { JSONArray() },
     private val acknowledgeNotification: (String, String, JSONObject?) -> Boolean = { _, _, _ -> false },
-    private val queryCodex: ModelTransport? = null,
     private val apiGateway: ChatGateway? = null,
     private val packages: com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages? = null,
     private val diagnosticLog: () -> DiagnosticLog? = { DiagnosticLog.current },
@@ -67,9 +65,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
     private val createWorkspaceTools: (AppSettings, AssistantWorkspaceAccess, PhoneWorkspaceTurn) -> AssistantToolsBinding
 ) {
     private val digestFile = File(config, "workspace-control.sha256")
-    private val dotSlot = Semaphore(1)
-    private val phoneDotStreams = PhoneDotStreams(dotSlot, 8 * 1024 * 1024)
-    private val apiStreams = PhoneDotStreams(dotSlot)
+    private val apiStreams = PhoneDotStreams(Semaphore(1))
     private val modelClaims = PhoneModelRequestClaims(File(config, "phone-model-requests"))
     private val modelScopeKey = javax.crypto.spec.SecretKeySpec(ByteArray(32).also(java.security.SecureRandom()::nextBytes),"HmacSHA256")
     private var activeQuery: CancelSignal? = null
@@ -125,7 +121,6 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
 
     private fun cancelModelRequests() {
         activeQuery?.cancel()
-        phoneDotStreams.cancelAll()
         apiStreams.cancelAll()
     }
 
@@ -190,7 +185,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
             .put("body", DiagnosticModelData.packet(context, body)).put("serializedBytes", body.toByteArray(Charsets.UTF_8).size))
         val started = System.nanoTime()
         val partial = StringBuilder()
-        fun publicPartial() = if (provider == "codex") com.mindtravel.reduction.plugin.model.support.responsesText(partial.toString()) else partial.toString()
+        fun publicPartial() = partial.toString()
         try {
             val result = query(context) { text -> partial.append(text); delta(text) }
             val transport = runCatching { ModelTransportResponse.fromJson(JSONObject(result)) }.getOrNull()
@@ -309,7 +304,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
         val response = JSONObject().put("protocol", PROTOCOL)
         val operation = payload.opt("operation")
         val limit = when {
-            operation in setOf("codex-start", "api-start") -> MAX_MODEL_BYTES
+            operation == "api-start" -> MAX_MODEL_BYTES
             operation == "task" && payload.optString("action") == "panel" -> WorkspacePanelRequest.MAX_CARRIER_BYTES
             else -> MAX_REQUEST_BYTES
         }
@@ -317,7 +312,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
         return try {
             val phone = authorized(identity, payload) ?: return if (operation == "catalog") response.put("value", JSONObject())
                 else response.put("error", "请在电脑的「手机委派授权」中授权这台手机，再重试")
-            if (operation in setOf("codex-start", "codex-read", "codex-close", "api-start", "api-read", "api-close")) {
+            if (operation in setOf("api-start", "api-read", "api-close")) {
                 val common = setOf("protocol", "operation", "credential", "id")
                 val id = UUID.fromString(payload.getString("id"))
                 require(id.toString() == payload.getString("id"))
@@ -330,38 +325,9 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
                         require(payload.keySet() == common + "offset")
                         apiStreams.read(phone.generation,id,payload.getInt("offset"))
                     }
-                    "api-close" -> {
-                        require(payload.keySet() == common)
-                        apiStreams.cancel(phone.generation,id)
-                        JSONObject()
-                    }
-                    "codex-start" -> {
-                        require(payload.keySet() == common + setOf("request", "responseFormat") &&
-                            payload.optString("responseFormat") == ModelTransportResponse.FORMAT) { "模型传输格式不匹配，请更新配对两端" }
-                        val query = requireNotNull(queryCodex) { "电脑端暂未启用 Codex 转发" }
-                        val request = payload.getJSONObject("request")
-                        require(!request.has("metadata")) { "手机 Codex 模型请求含未知参数" }
-                        validateModelRequest(request, "codex")
-                        val body = request.toString()
-                        withAuthorization(phone) {
-                            phoneDotStreams.start(phone.generation, id, DiagnosticModelData.requestDigest(request),
-                                checkCurrent = { withAuthorization(phone) {} },
-                                diagnostic = { forwardContext(phone, id, "codex", body) },
-                                claim = { modelClaims.claim(phone.generation, id, DiagnosticModelData.requestDigest(request)) }) { signal, _, trace ->
-                                forwardModel(phone, id, "codex", body, body, suppliedContext = trace) { context, _ ->
-                                    query(body.toByteArray(Charsets.UTF_8), signal, context).toJson().toString()
-                                }
-                            }
-                        }
-                        JSONObject().put("responseFormat", ModelTransportResponse.FORMAT)
-                    }
-                    "codex-read" -> {
-                        require(payload.keySet() == common + "offset")
-                        phoneDotStreams.read(phone.generation, id, payload.getInt("offset"))
-                    }
                     else -> {
                         require(payload.keySet() == common)
-                        phoneDotStreams.cancel(phone.generation, id)
+                        apiStreams.cancel(phone.generation,id)
                         JSONObject()
                     }
                 }
@@ -435,7 +401,7 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
                         selected?.authorization?.withCurrent { }
                         require(selected == null || selected.authorizationScope == currentAuthorization) { "工作区授权已变化，请重新读取目录" }
                         val bound = assistantTools()
-                        response.put("value", value.put("codexModels", queryCodex != null).put("apiModels",apiModelCatalog())
+                        response.put("value", value.put("apiModels",apiModelCatalog())
                             .put("extensionScope", bound.scope(phone.source, turn)).put("extensions", JSONArray(bound.registry.specs().map { it.toResponsesJson() }))
                             .put("assistantQuestionScope",questionBinding(phone, "")).put("authorizationScope", currentAuthorization))
                     }
@@ -577,64 +543,11 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
         }
     }
 
-    private fun validateModelRequest(request: JSONObject, provider: String) {
-        val bound = assistantTools()
-        val model = request.opt("model") as? String
-        val allowedFields = setOf("model", "stream", "input", "tools", "metadata", "tool_choice", "reasoning")
-        require(request.keySet().all { it in allowedFields } &&
-            request.opt("stream") == true && model != null &&
-            model in ModelPlugins.hostedModels(provider).values) { "手机只可请求所选插件已安装的模型" }
-        if (request.has("metadata")) request.getJSONObject("metadata")
-        if (request.has("tool_choice")) require(request.getString("tool_choice")=="required" && request.has("tools"))
-        if (request.has("reasoning")) {
-            val reasoning=request.getJSONObject("reasoning")
-            require(reasoning.keySet()==setOf("effort") && reasoning.getString("effort") in setOf("low","medium","high","xhigh"))
-        }
-        val input = request.getJSONArray("input")
-        require(input.length() > 0) { "手机模型请求缺少对话内容" }
-        for (i in 0 until input.length()) {
-            val item = input.getJSONObject(i)
-            when (item.opt("type")) {
-                "function_call" -> require(item.keySet() == setOf("type", "call_id", "name", "arguments") &&
-                    bound.permitsInferenceTool(item.optString("name")) && item.opt("call_id") is String && item.opt("arguments") is String)
-                "function_call_output" -> require(item.keySet() == setOf("type", "call_id", "output") &&
-                    item.opt("call_id") is String && item.opt("output") is String)
-                else -> {
-                    require(item.keySet() == setOf("role", "content") &&
-                        item.opt("role") in setOf("system", "user", "assistant")) { "手机模型对话格式无效" }
-                    val content = item.getJSONArray("content")
-                    for (j in 0 until content.length()) {
-                        val part = content.getJSONObject(j)
-                        when (part.opt("type")) {
-                            "input_text", "output_text" -> require(part.keySet() == setOf("type", "text") && part.opt("text") is String)
-                            "input_image" -> require(part.keySet() == setOf("type", "image_url") &&
-                                (part.opt("image_url") as? String)?.let(IMAGE_DATA::containsMatchIn) == true)
-                            else -> error("手机模型对话只能包含文本和附带图片")
-                        }
-                    }
-                }
-            }
-        }
-        if (request.has("tools")) {
-            val tools = request.getJSONArray("tools")
-            val names = mutableSetOf<String>()
-            for (i in 0 until tools.length()) {
-                val tool = tools.getJSONObject(i)
-                val name = tool.getString("name")
-                require(bound.permitsInferenceTool(name) && names.add(name) &&
-                    tool.keySet() == setOf("type", "name", "description", "parameters", "strict") &&
-                    tool.opt("type") == "function" && tool.opt("strict") == false &&
-                    tool.opt("description") is String && tool.opt("parameters") is JSONObject) { "手机模型工具清单无效" }
-            }
-        }
-    }
-
     companion object {
         const val PROTOCOL = "workspace-control-v1"
         const val WORKSPACE_PROTOCOL = WorkspaceAssistantProtocol.PROTOCOL
         private const val MAX_REQUEST_BYTES = 256 * 1024
         private const val MAX_MODEL_BYTES = 12 * 1024 * 1024
-        private val IMAGE_DATA = Regex("^data:image/(png|jpeg|webp|gif);base64,")
         private val CREDENTIAL = Regex("[0-9a-f]{64}")
         private val TURN = Regex("[A-Za-z0-9._:-]{1,128}")
         private fun digest(value: String) = MessageDigest.getInstance("SHA-256")

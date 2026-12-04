@@ -29,7 +29,7 @@ class ReductionDevelopmentTool(
             val output = process.inputStream.bufferedReader().use { it.readText() }
             val ok = process.waitFor() == 0
             val record = runCatching { JSONObject(output) }.getOrNull()
-            journal?.codex(
+            journal?.worker(
                 if (ok) "develop" else "develop.failed",
                 job = record?.optString("job").orEmpty(),
                 result = if (record == null) output.takeLast(1600) else record.optString("result")

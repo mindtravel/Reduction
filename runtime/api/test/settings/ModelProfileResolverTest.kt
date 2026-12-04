@@ -12,10 +12,10 @@ import java.io.File
 
 /** Exercises the model-owned resolver used by both settings previews and actual dispatch. */
 class ModelProfileResolverTest {
-    private fun profile(plugin: String = "chatgpt", base: String = "https://api.openai.com/v1",
+    private fun profile(plugin: String = "deepseek", base: String = "https://api.deepseek.com/v1",
                         model: String = "fixture-model", key: String = "") =
         RoleModelProfile(plugin, mapOf(plugin to ModelApi(base, model, key)))
-    private fun paired(plugin: String = "chatgpt", model: String = "fixture-model", role: String = "assistant") =
+    private fun paired(plugin: String = "deepseek", model: String = "fixture-model", role: String = "assistant") =
         JSONObject().put("roles", JSONObject().put(role, JSONObject().put("profile", plugin).put("model", model)))
     private fun resolve(value: RoleModelProfile, role: String = "assistant", facts: JSONObject? = null) =
         ModelProfileResolver.resolve(value, role, facts)
@@ -24,10 +24,10 @@ class ModelProfileResolverTest {
         assertEquals("missing_credential", resolve(profile()).reason)
         assertTrue(profile().missingApi())
         assertEquals("local", resolve(profile(key="fixture-only-secret")).route)
-        val private = profile(base="http://127.0.0.1:8080/v1")
-        assertFalse(private.missingApi())
-        assertTrue(resolve(private).canServePaired)
-        assertEquals("missing_credential", resolve(profile(plugin="deepseek",base="http://127.0.0.1:8080")).reason)
+        val privateWithKey = profile(base="http://127.0.0.1:8080/v1", key="fixture")
+        assertFalse(privateWithKey.missingApi())
+        assertTrue(resolve(privateWithKey).canServePaired)
+        assertEquals("missing_credential", resolve(profile(base="http://127.0.0.1:8080/v1")).reason)
         assertEquals("missing_credential", resolve(profile(base="https://API.OPENAI.COM/v1")).reason)
     }
 
@@ -57,18 +57,18 @@ class ModelProfileResolverTest {
         assertEquals("check", resolve(local, facts=JSONObject()).route)
         assertEquals("desktop", resolve(local, facts=paired()).route)
         assertEquals("none", resolve(local, facts=paired(model="changed")).route)
-        assertEquals("none", resolve(local, facts=paired(plugin="deepseek")).route)
+        assertEquals("none", resolve(local, facts=paired(plugin="other")).route)
         assertEquals("none", resolve(local, facts=paired(role="orchestrator")).route)
         assertEquals("none", resolve(local,"worker",paired(role="worker")).route)
         assertEquals("none", resolve(local,facts=JSONObject().put("roles",JSONObject.NULL)).route)
     }
 
-    @Test fun localConfigurationWinsAndHostedProfilesDoNotBecomeApiForwarding() {
+    @Test fun localConfigurationWinsAndUnconfiguredProfilesDoNotBecomeApiForwarding() {
         assertEquals("local",resolve(profile(key="fixture"),facts=paired()).route)
-        val hosted = RoleModelProfile("codex-sol",emptyMap())
-        assertTrue(resolve(hosted).localReady)
-        assertFalse(resolve(hosted).canServePaired)
-        assertFalse(resolve(hosted).pairedCandidate)
+        val unconfigured = RoleModelProfile("deepseek",emptyMap())
+        assertFalse(resolve(unconfigured).localReady)
+        assertFalse(resolve(unconfigured).canServePaired)
+        assertFalse(resolve(unconfigured).pairedCandidate)
     }
 
     @Test fun uninstalledExtensionsCanBeVerifiedRemotelyButUnknownNamesCannot() {
@@ -121,7 +121,7 @@ class ModelProfileResolverTest {
             .put(observed("MR03",profile(),JSONObject()))
             .put(observed("MR07",profile(),paired()))
             .put(observed("MR06",profile()))
-            .put(observed("MR08",profile(base="http://127.0.0.1:8080"))))
+            .put(observed("MR08",profile(base="http://127.0.0.1:8080", key="fixture"))))
         val output=File(System.getProperty("reduction.modelResolutionTrace","build/model-resolution-trace.json"))
         output.parentFile.mkdirs();output.writeText(JSONObject().put("traces",traces).toString(2))
         assertEquals("local", traces.getJSONArray(0).getJSONObject(8).getJSONObject("result").getString("route"))

@@ -57,7 +57,7 @@ export function verifyGeneric(data) {
     models.push(trace);
   }
   const loops=group('shared-loop');
-  assert.deepEqual(loops.map(row=>row.provider).sort(),['codex','deepseek','dsh']);
+  assert.deepEqual(loops.map(row=>row.provider).sort(),['deepseek']);
   for(const row of loops) {
     at(model,'MA11',()=>{
       assert.equal(row.httpCalls,2);assert.equal(row.toolExecutions,1);

@@ -28,7 +28,6 @@ import com.mindtravel.reduction.app.desktophost.http.DesktopHttpRoutes
 import com.mindtravel.reduction.app.desktophost.http.PageLink
 import com.mindtravel.reduction.app.desktophost.main
 import com.mindtravel.reduction.app.desktophost.pairing.PhoneAssistantEndpoint
-import com.mindtravel.reduction.plugin.model.chatgpt.codex.NativeCodexResponses
 
 import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
@@ -194,11 +193,9 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
     private val modelPlugins get() = installedModelPlugins
     private val audioGateway: com.mindtravel.reduction.runtime.api.audio.AudioGateway =
         com.mindtravel.reduction.plugin.standard.voice.model.BoundAudioGateway(::audioBinding, voiceSettings::audioHandle, modelHttp)
-    private val codex by lazy { NativeCodexResponses { DesktopRuntime.platform.execution.codexExecutable() } }
     private fun modelGateway() = com.mindtravel.reduction.runtime.model.DiagnosticChatGateway(
         com.mindtravel.reduction.runtime.model.RoutingChatGateway.installed(modelPlugins,
-            com.mindtravel.reduction.runtime.model.ModelTransports(
-                codex = { body, signal, diagnostic -> codex.post(body, signal, diagnostic) }), modelHttp
+            com.mindtravel.reduction.runtime.model.ModelTransports(), modelHttp
         )
     )
     private val routingGateway = modelGateway()
@@ -321,7 +318,6 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         sourceLibraryId = { personalStore.libraryId.value },
         pendingNotifications = { workspaces.pending(it) },
         acknowledgeNotification = { source, id, receipt -> workspaces.acknowledge(source, id, receipt) },
-        queryCodex = { body, signal, diagnostic -> codex.post(body, signal, diagnostic) },
         apiGateway = routingGateway, packages = toolPlugins.packages,
         assistantTools = { AssistantToolBinding(emptyList(), emptyList()) }, taskView = ::phoneTask,
         harnessActivation = { workspaces; workspacesOwner.activation() },
@@ -712,7 +708,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             petState = ::petState, resources = httpResources, assistantAuthorization = assistantAuthorization,
             annotationReaders = annotationReaders, annotations = annotations, diagnosticLog = diagnosticLog,
             conversation = conversation, toolPlugins = toolPlugins, activeHarness = { workspaces }, microphones = microphones,
-            captures = captures, settings = settings, speech = speech, codexProvider = { codex },
+            captures = captures, settings = settings, speech = speech,
             routingGateway = routingGateway, cardSources = cardSources, sideHarnesses = sideHarnesses,
             integrationConfig = integrationConfig, phoneAssistant = phoneAssistant, chat = chat,
             cards = cards, cardFiles = cardFiles, personalStore = personalStore,

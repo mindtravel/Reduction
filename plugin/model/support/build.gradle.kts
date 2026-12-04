@@ -25,6 +25,5 @@ dependencies {
     testImplementation(project(":logging:runtime-adapter"))
     // The router and its diagnostics are exercised across every vendor plugin.
     testImplementation(project(":plugin:model:deepseek"))
-    testImplementation(project(":plugin:model:chatgpt"))
 }
 tasks.jar { archiveBaseName.set("model-support") }

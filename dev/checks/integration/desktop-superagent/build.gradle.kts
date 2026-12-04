@@ -41,7 +41,6 @@ dependencies {
     testImplementation(project(":plugin:harness:superagent:runtime"))
     testImplementation(project(":plugin:model:support"))
     testImplementation(project(":plugin:model:deepseek"))
-    testImplementation(project(":plugin:model:chatgpt"))
     testImplementation(project(":plugin:standard:cards"))
     testImplementation(project(":plugin:standard:cards:tools"))
     testImplementation(project(":plugin:standard:chat"))

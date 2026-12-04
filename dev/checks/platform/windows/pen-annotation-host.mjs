@@ -130,10 +130,8 @@ test('圈画设备与批注 Skill 经真实宿主发送一条图文消息', {tim
   const home = await mkdtemp(join(await realpath(parent), 'rd-pen-'));
   let host;
   try {
-    const openHost = () => hostFixture.open(home, undefined, {...process.env, HOME:home, USERPROFILE:home,
-      CODEX_HOME:join(home,'.codex')});
+    const openHost = () => hostFixture.open(home, undefined, {...process.env, HOME:home, USERPROFILE:home});
     host = await openHost();
-    await savedApi.saveLocalApi(host.post.bind(host),'dot',origin+'/v1/responses');
     await savedApi.saveAudio(host.post.bind(host),origin,'synthetic-voice-key');
     const annotation = request => host.post('/pet/annotation', request);
     const available = () => annotation({action:'available'});

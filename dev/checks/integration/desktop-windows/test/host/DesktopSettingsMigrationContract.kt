@@ -41,8 +41,8 @@ internal fun verifyDesktopSettingsMigration(temp: File) {
         pcHost = "past-endpoint", pcPort = 2222, pcUser = "past-account", opencodeSessionId = "legacy-session",
         opencodeEnabled = true, opencodeWriteEnabled = true,
         agentDirectories = listOf(AgentDirectory("/fixture/project", true, projectId = "fixture")),
-        roleModels = defaults.roleModels.copy(orchestrator = defaults.roleModels.orchestrator.copy(plugin = "dsh",
-            apis = defaults.roleModels.orchestrator.apis + ("dsh" to provider))))
+        roleModels = defaults.roleModels.copy(orchestrator = defaults.roleModels.orchestrator.copy(plugin = "deepseek",
+            apis = defaults.roleModels.orchestrator.apis + ("deepseek" to provider))))
     val aliases = old.toJson()
     with(aliases.getJSONObject("roleModels")) {
         put("secretary", remove("assistant"))
@@ -55,7 +55,7 @@ internal fun verifyDesktopSettingsMigration(temp: File) {
     val preferred = "Library synchronized name"
     prior.transaction {
         setPreferences(preferences().copy(portable = mapOf("assistant.name" to preferred,
-            "model.orchestrator.name.dsh" to "replicated-model", "provider.public-card" to "block-private")))
+            "model.orchestrator.name.deepseek" to "replicated-model", "provider.public-card" to "block-private")))
     }
     val previousLibrary = prior.snapshot()
     good.legacy.writeBytes(raw)
@@ -67,7 +67,7 @@ internal fun verifyDesktopSettingsMigration(temp: File) {
     val ciphertext = prior.transaction { meta("settings.device.v1") } ?: error("Missing converted settings")
     check(!ciphertext.contains("fixture-role-secret") && !ciphertext.contains("fixture-device-secret"))
     val matched = old.copy(assistantName = preferred, roleModels = old.roleModels.copy(orchestrator =
-        old.roleModels.orchestrator.copy(apis = old.roleModels.orchestrator.apis + ("dsh" to provider.copy(model = "replicated-model")))))
+        old.roleModels.orchestrator.copy(apis = old.roleModels.orchestrator.apis + ("deepseek" to provider.copy(model = "replicated-model")))))
     fun cipher(path: File) = DesktopSettingsKey.read(path.toPath())
     check(good.library().load(cipher(good.key)) == matched)
     check(DesktopSettings(good.config, good.library()).load().orchestratorApi == matched.orchestratorApi)

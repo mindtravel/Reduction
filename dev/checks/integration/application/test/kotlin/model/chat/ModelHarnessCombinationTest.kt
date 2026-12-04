@@ -7,14 +7,11 @@ import com.mindtravel.reduction.runtime.api.model.ModelFailureKind
 import com.mindtravel.reduction.runtime.api.model.ModelInput
 import com.mindtravel.reduction.runtime.api.model.ModelPluginOptions
 import com.mindtravel.reduction.runtime.api.model.ModelSession
-import com.mindtravel.reduction.runtime.api.model.ModelTransport
-import com.mindtravel.reduction.runtime.api.model.ModelTransportResponse
 import com.mindtravel.reduction.runtime.api.model.Role
 import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.api.model.ToolEnforcement
 import com.mindtravel.reduction.runtime.api.model.ToolRequirement
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
-import com.mindtravel.reduction.plugin.model.support.CodexModelSession
 import com.mindtravel.reduction.plugin.model.support.CompletionsModelSession
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
@@ -126,50 +123,23 @@ class ModelHarnessCombinationTest {
         return CompletionsModelSession(ModelBinding(identity, model, "fixture-config-$mode"), http, "synthetic-key", ModelPluginOptions(identity, fields))
     }
 
-    private fun responsePacket(packet: JSONObject, answer: String? = null): Reply {
-        val item = if (answer == null) JSONObject().put("type", "function_call").put("call_id", "call-73")
-            .put("name", "lookup").put("arguments", """{"topic":"ITEM_73"}""")
-        else JSONObject().put("type", "message").put("content", JSONArray().put(JSONObject()
-            .put("type", "output_text").put("text", answer)))
-        val response = JSONObject().put("output", JSONArray().put(item))
-        return Reply("data: " + JSONObject().put("type", "response.completed").put("response", response) + "\n\n")
-    }
+    private fun session(provider: Provider, id: String): ModelSession = deepSeek(provider, identity = id)
 
-    private fun session(provider: Provider, id: String): ModelSession = when (id) {
-        "deepseek", "dsh" -> deepSeek(provider, identity = id)
-        else -> {
-            val transport: ModelTransport = { bytes, signal, _ ->
-                val result = provider.post(JSONObject(bytes.toString(Charsets.UTF_8)), "/responses", signal)
-                ModelTransportResponse(result.first, body = result.second)
-            }
-            val binding = ModelBinding(id, "fixture-responses", "fixture-config")
-            CodexModelSession(binding, transport)
-        }
-    }
-
-    @Test fun oneGenericHarnessExecutesTheSameReceiptFlowWithAllThreeProductionAdapters() {
-        for (id in listOf("deepseek", "dsh", "codex")) {
+    @Test fun oneGenericHarnessExecutesTheSameReceiptFlowWithDeepSeek() {
+        for (id in listOf("deepseek")) {
             val file = File(temporary.newFolder(), "receipt.txt")
             Provider { packet, number ->
-                val completions = id in setOf("deepseek", "dsh")
                 if (number == 1) {
-                    if (completions) completion() else responsePacket(packet)
+                    completion()
                 } else {
                     check(number == 2)
-                    val receipt = if (completions) {
-                        val messages = packet.getJSONArray("messages")
-                        check(messages.getJSONObject(1).getString("reasoning_content") == "PRIVATE_STATE_73")
-                        val result = messages.getJSONObject(2)
-                        check(result.getString("tool_call_id") == "call-73")
-                        result.getString("content")
-                    } else {
-                        val rows = packet.getJSONArray("input")
-                        val result = (0 until rows.length()).map(rows::getJSONObject).single { it.optString("type") == "function_call_output" }
-                        check(result.getString("call_id") == "call-73")
-                        result.getString("output")
-                    }
+                    val messages = packet.getJSONArray("messages")
+                    check(messages.getJSONObject(1).getString("reasoning_content") == "PRIVATE_STATE_73")
+                    val result = messages.getJSONObject(2)
+                    check(result.getString("tool_call_id") == "call-73")
+                    val receipt = result.getString("content")
                     check(receipt == "HOST_RECEIPT_73" && file.readText() == receipt)
-                    if (completions) completion(name = null, answer = receipt) else responsePacket(packet, receipt)
+                    completion(name = null, answer = receipt)
                 }
             }.use { provider ->
                 session(provider, id).use { model ->
@@ -294,7 +264,7 @@ class ModelHarnessCombinationTest {
                 restored.importContinuation(state)
                 assertEquals("RESTORED_73", ModelResponseCollector.collect(restored, next).content)
             }
-            for (foreign in listOf(deepSeek(provider, identity = "dsh"), deepSeek(provider, model = "other-model"), deepSeek(provider, mode = "enabled"))) foreign.use {
+            for (foreign in listOf(deepSeek(provider, identity = "other"), deepSeek(provider, model = "other-model"), deepSeek(provider, mode = "enabled"))) foreign.use {
                 val mismatch = assertThrows(ModelFailure::class.java) { it.importContinuation(state) }
                 assertEquals(ModelFailureKind.CONTINUATION_MISMATCH, mismatch.kind)
             }

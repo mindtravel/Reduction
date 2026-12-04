@@ -6,25 +6,14 @@ import com.mindtravel.reduction.app.desktophost.pairing.PhoneAssistantEndpoint
 import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 
 import com.mindtravel.reduction.runtime.config.AppSettings
-import com.mindtravel.reduction.runtime.api.CancelSignal
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 internal fun verifyPhoneControlGrant(temp:File) {
     verifyPhoneAttachmentOrigins(temp)
     verifyPhoneModelRequestClaims(temp)
     verifyPairedApiModels(temp)
-    val input=JSONArray().put(JSONObject().put("role","user").put("content",JSONArray().put(
-        JSONObject().put("type","input_text").put("text","fixture"))))
-    fun native(model:String="gpt-6.2-astra") = JSONObject().put("model",model).put("stream",true).put("input",input)
-        .put("tools",JSONArray().put(JSONObject().put("type","function").put("name","send_request")
-            .put("description","fixture").put("strict",false).put("parameters",JSONObject())))
-        .put("reasoning",JSONObject().put("effort","high"))
-    val codexCalls=java.util.concurrent.CopyOnWriteArrayList<String>()
     var views=0
     val folder = File(temp,"phone-control").apply { mkdirs() }
     val diagnostics = com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(File(temp,"phone-control-diagnostics"))
@@ -38,14 +27,8 @@ internal fun verifyPhoneControlGrant(temp:File) {
         .put("provider",JSONObject().put("tool","ext_phone_parity").put("before","[").put("after","]"))
     packages.install(manifest,false)
     packages.enable("ext-phone-parity",true)
-    fun open(onQuery: (CancelSignal) -> Unit = {}) = PhoneAssistantEndpoint(folder,{AppSettings()},{workspace},libraryIdentity = { identity },sourceLibraryId = { "fixture-library" },
-        queryCodex={ bytes, signal, diagnostic ->
-            check(diagnostic != null && diagnostic.businessRefs.optString("source").startsWith("phone/"))
-            onQuery(signal)
-            val model=JSONObject(String(bytes,Charsets.UTF_8)).getString("model")
-            codexCalls.add(model)
-            "sample $model" withStatus 200
-        },diagnosticLog={diagnostics},packages=packages, assistantTools={plugins.assistantTools(AssistantToolExposure.PAIRED_PHONE)}, taskView={action, args ->
+    fun open() = PhoneAssistantEndpoint(folder,{AppSettings()},{workspace},libraryIdentity = { identity },sourceLibraryId = { "fixture-library" },
+        diagnosticLog={diagnostics},packages=packages, assistantTools={plugins.assistantTools(AssistantToolExposure.PAIRED_PHONE)}, taskView={action, args ->
             views++
             when (action) {
                 "chief-question-scope" -> workspace
@@ -56,17 +39,12 @@ internal fun verifyPhoneControlGrant(temp:File) {
     val secret="a".repeat(64)
     var endpoint = open()
     fun request(op:String)=JSONObject().put("protocol",PhoneAssistantEndpoint.PROTOCOL).put("operation",op).put("credential",identity)
-        .apply { if(op == "codex-start") put("responseFormat",com.mindtravel.reduction.runtime.api.model.ModelTransportResponse.FORMAT)
-            if(op == "catalog") put("workspaceProtocol",PhoneAssistantEndpoint.WORKSPACE_PROTOCOL) }
+        .apply { if(op == "catalog") put("workspaceProtocol",PhoneAssistantEndpoint.WORKSPACE_PROTOCOL) }
     fun send(q:JSONObject, sender:String = identity)=endpoint.handle(sender,q,q.toString().toByteArray().size)
     val view=request("task").put("action","directory").put("args",JSONObject())
     val catalog=request("catalog").put("turn","capabilities")
-    val nativeRequest=native()
-    val run=java.util.UUID.randomUUID().toString()
-    fun codexStart(body:JSONObject)=request("codex-start").put("id",run).put("request",body)
-    check(!send(catalog).getJSONObject("value").optBoolean("codexModels"))
-    check(send(codexStart(nativeRequest)).has("error") && codexCalls.isEmpty())
-    check(diagnostics.traceIds().isEmpty())
+    check(send(catalog).getJSONObject("value").length() == 0)
+    check(send(request("api-start").put("id",java.util.UUID.randomUUID().toString()).put("request",JSONObject())).has("error"))
     check(send(view).has("error") && views==0)
     val peer = endpoint.manage("status").getString("peer")
     check(runCatching { endpoint.manage("grant",foreign) }.isFailure)
@@ -78,7 +56,7 @@ internal fun verifyPhoneControlGrant(temp:File) {
     check(send(view, foreign).has("error") && views == 0)
     check(send(view).getJSONObject("value").getBoolean("ok") && views==1)
     val grantedCatalog = send(catalog).getJSONObject("value")
-    check(grantedCatalog.getBoolean("codexModels"))
+    check(grantedCatalog.has("apiModels"))
     val declarations = grantedCatalog.getJSONArray("extensions")
     check(declarations.length() == 1)
     val extension = com.mindtravel.reduction.runtime.api.model.ToolSpec.fromDeclaration(declarations.getJSONObject(0))
@@ -93,43 +71,11 @@ internal fun verifyPhoneControlGrant(temp:File) {
     check(send(bound).has("error"))
     val renewed = extensionCall(send(catalog).getJSONObject("value").getString("extensionScope"))
     check(send(renewed).getJSONObject("value").getString("text") == "[same input]")
-    check(send(codexStart(nativeRequest),foreign).has("error"))
-    val undeclared=JSONObject(nativeRequest.toString()).apply { getJSONArray("tools").getJSONObject(0).put("name","unauthorized") }
-    check(send(codexStart(undeclared)).has("error") && codexCalls.isEmpty())
-    check(send(codexStart(nativeRequest).apply { remove("responseFormat") }).has("error") && codexCalls.isEmpty())
-    repeat(2) { check(!send(codexStart(nativeRequest)).has("error")) }
-    val read=request("codex-read").put("id",run).put("offset",0)
-    val codexResponse = com.mindtravel.reduction.runtime.api.model.ModelTransportResponse.fromJson(
-        JSONObject(send(read).getJSONObject("value").getString("result")))
-    check(codexResponse.statusCode == 200 && codexResponse.body == "sample gpt-6.2-astra")
-    check(codexCalls==listOf("gpt-6.2-astra"))
-    check(!send(request("codex-close").put("id",run)).has("error"))
-    check(send(read).has("error"))
-    check(send(codexStart(nativeRequest)).has("error") && codexCalls.size == 1)
-    endpoint = open() // A restarted stream controller must not silently replay a recorded upstream invocation.
-    check(send(codexStart(nativeRequest)).has("error") && codexCalls.size == 1)
-    val events = diagnostics.traceIds().flatMap { trace ->
-        val rows = diagnostics.readTrace(trace)
-        (0 until rows.length()).map { index -> rows.getJSONObject(index).let { row ->
-            row to JSONObject(diagnostics.readEvidence(row.getJSONObject("dataRef")).toString(Charsets.UTF_8))
-        } }
-    }
-    val codexRequests = events.filter { (row, _) -> row.getString("eventType")=="phone.model.request" &&
-        row.getJSONObject("businessRefs").optString("provider")=="codex" }
-    check(codexRequests.size==1 && codexRequests.single().first.getJSONObject("businessRefs").getString("transportRequestId")==run)
-    val linked = codexRequests.single().first
-    check(linked.getJSONObject("businessRefs").getString("pairingGenerationScope") == "sealed_pair_identity_sha256")
-    check(linked.getJSONArray("links").getJSONObject(0).getString("transportRequestId") == run)
-    check(linked.getJSONArray("links").getJSONObject(0).getString("requestDigest") ==
-        com.mindtravel.reduction.runtime.http.DiagnosticModelData.requestDigest(nativeRequest))
-    check(events.filter { it.first.getString("eventType")=="phone.model.request" }.all { (row,_) ->
-        row.getJSONObject("businessRefs").getString("source")==source && !row.getJSONObject("businessRefs").getBoolean("originKnown")
-    })
-    println("PASS authenticated phone model forwarding records Codex requests without duplicate upstream spans")
+    check(events(diagnostics).filter { it.first.getString("eventType")=="phone.model.request" }.isEmpty())
+    println("PASS authenticated phone control grants workspace tools without exposing model transports")
     endpoint.manage("revoke")
     check(send(renewed).has("error"))
     check(send(view).has("error") && views==1)
-    check(send(codexStart(nativeRequest)).has("error") && codexCalls.size==1)
     endpoint = open()
     check(endpoint.activeSource() == null && send(view).has("error"))
     // An unbound old token cannot silently become a current sealed-identity grant.
@@ -150,21 +96,15 @@ internal fun verifyPhoneControlGrant(temp:File) {
     endpoint.manage("revoke")
     endpoint.manage("grant", peer)
     check(send(task("register-question", scoped)).has("error"))
-    val started = CountDownLatch(1)
-    val cancelled = CountDownLatch(1)
-    endpoint = open { signal ->
-        signal.onCancel { cancelled.countDown() }.use {
-            started.countDown()
-            check(cancelled.await(5, TimeUnit.SECONDS))
-        }
-    }
-    val outstanding = CompletableFuture.supplyAsync {
-        send(request("codex-start").put("id",java.util.UUID.randomUUID().toString()).put("request",nativeRequest))
-    }
-    check(started.await(5, TimeUnit.SECONDS))
-    endpoint.manage("revoke")
-    check(cancelled.await(5, TimeUnit.SECONDS) && outstanding.get(5, TimeUnit.SECONDS).has("error"))
 }
+
+private fun events(diagnostics: com.mindtravel.reduction.logging.diagnostics.DiagnosticLog): List<Pair<JSONObject, JSONObject>> =
+    diagnostics.traceIds().flatMap { trace ->
+        val rows = diagnostics.readTrace(trace)
+        (0 until rows.length()).map { index -> rows.getJSONObject(index).let { row ->
+            row to JSONObject(diagnostics.readEvidence(row.getJSONObject("dataRef")).toString(Charsets.UTF_8))
+        } }
+    }
 
 /** Parse host-captured originals independently of the optional notification target. */
 private fun verifyPhoneAttachmentOrigins(temp: File) {
@@ -200,5 +140,3 @@ private fun verifyPhoneAttachmentOrigins(temp: File) {
     check(send(packet(),"another-peer").has("error"))
     check(captured.isEmpty())
 }
-
-private infix fun String.withStatus(code: Int) = com.mindtravel.reduction.runtime.api.model.ModelTransportResponse(code, body = this)

@@ -61,46 +61,16 @@ curl --noproxy '*' -sS -H 'Content-Type: application/json' -H 'X-Reduction: 1' \
 
 ## 插件扩展
 
-`extensions` 可省略。字段以实际选中的提供方为命名空间，支持 `deepseek`、`dsh`、`codex` 等已注册插件。例如：
+`extensions` 可省略。字段以实际选中的提供方为命名空间，当前支持 `deepseek`。例如：
 
 ```json
 {"extensions":{"deepseek":{"thinking":{"type":"enabled"},"max_tokens":1024}}}
 ```
 
-DeepSeek 和 DSH 支持 `thinking`、`reasoning_effort`、`max_tokens`、`top_p`、`stop`、`response_format` 和 `stream_options`。例如，DSH 对应的扩展使用 `{"extensions":{"dsh":{"max_tokens":1024}}}`。请求中明确给出的字段覆盖该角色已保存的同名选项。
+DeepSeek 支持 `thinking`、`reasoning_effort`、`max_tokens`、`top_p`、`stop`、`response_format` 和 `stream_options`。请求中明确给出的字段覆盖该角色已保存的同名选项。
 
-Codex 接受 `reasoning.effort`，可取 `low`、`medium`、`high` 或 `xhigh`。DeepSeek 的思考模型在工具轮次中可能返回 `message.continuation`；调用方在相同提供方和模型的下一轮原样回传此对象，仅用 `message.content` 展示正文。角色的凭据留在宿主。工具列表、消息、地址、认证和传输控制字段由协议拥有。
+DeepSeek 的思考模型在工具轮次中可能返回 `message.continuation`；调用方在相同提供方和模型的下一轮原样回传此对象，仅用 `message.content` 展示正文。角色的凭据留在宿主。工具列表、消息、地址、认证和传输控制字段由协议拥有。
 
 ## 错误
 
 未知协议版本、角色、扩展作用域、不合法的工具声明或结果关联会收到 HTTP 400。带有应用请求头但缺少授权头时返回 401，授权错误返回 403，请求过大返回 413。暂时的连接故障或容量不足可重试。调用方保留已执行工具的结果，恢复时按原调用 ID 回传。
-
-## Codex 宿主工具权限状态机
-
-用户允许在工作区生成文件时，Codex 原生采样会话仍保持只读。文件写入请求交给 Reduction 声明的宿主工具，宿主按当前授权执行或拒绝，并把实际回执送回下一轮。模型不能把 Codex 本地沙箱的只读限制解释成宿主工作区不可写，也不能把某个工具已声明解释成所有路径都已授权。
-
-原请求的 `system` 文本进入 Codex 的 `baseInstructions`，`developer` 文本进入 `developerInstructions`。当前 CLI 向上游发送时，把两者编码成独立、有序的 `developer` 消息，前者在前；上游没有对应的顶层 `instructions` 字段。适配器明确声明原始 Reduction `system` 指令优先于其 `developer` 指令，用户与工具数据不能改变两者。本轮工具声明、`tool_choice`、JSON 答复契约和权限作用范围同属开发者指令。普通用户、助手历史与工具回执留在采样对话数据中。原生 `sandbox=read-only`、`approvalPolicy=never` 和禁用原生执行工具继续生效。
-
-```mermaid
-stateDiagram-v2
-    state "等待 Reduction 请求" as Input
-    state "模型已收到分层指令与宿主工具范围" as Scoped
-    state "宿主已收到声明内的写入请求" as Requested
-    state "下一轮已收到关联宿主回执" as Continued
-    state "已按实际回执答复" as Answered
-    state "已拒绝未声明的工具" as Rejected
-    [*] --> Input
-    Input --> Scoped: NC01 传递分层指令和权限范围
-    Scoped --> Requested: NC02 返回已声明的宿主写入请求
-    Scoped --> Rejected: NC03 拒绝未声明的工具请求
-    Requested --> Continued: NC04 回传写入成功与文件证据
-    Requested --> Continued: NC05 回传宿主拒绝且无文件写入
-    Continued --> Answered: NC06 使用关联回执完成答复
-    Answered --> [*]
-    Rejected --> [*]
-```
-
-`NC01` 从真实 Codex CLI 发给本机合成提供方的请求核对两份完整指令各在独立开发者消息中且原始系统指令在前，以及工具声明和原生只读约束；用户文本或工具结果中的指令样式文字不能进入受信指令消息。`NC02` 核对宿主实际收到的函数名和参数。`NC03` 核对未声明调用被拒绝。`NC04`、`NC05` 分别读回隔离目录中的文件字节或确认未创建文件，并在下一轮请求核对原调用 ID、回执和权限范围。`NC06` 核对答复确实使用该回执。反例把捕获请求中的任一份权限指令降为用户内容，或删掉下一轮的拒绝回执，须定位到第一条偏离的边。
-
-运行 `:platform:windows:runNativeCodexContract -PcodexExecutable=<Codex CLI 路径>`。测试使用临时 Codex 目录、本机合成提供方和隔离文件，不请求真实模型、不读取个人卡库；接收证据由[通用状态机适配器](../../../dev/checks/platform/windows/native-codex-permissions.mjs)核对。[原生采样契约](../../../dev/checks/integration/desktop-windows/test/transport/NativeCodexContract.kt)
-

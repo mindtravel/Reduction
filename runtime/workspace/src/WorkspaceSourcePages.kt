@@ -29,7 +29,7 @@ class WorkspaceSourcePages(
         const val ROOT = "workspace/source"
         // Machine credentials and generated/private state have no place in a source listing. These cover
         // the release inputs and runtime exports excluded by Reduction's .gitignore, including copied profiles.
-        private val privateFolders = setOf(".git",".ssh",".gnupg",".aws",".azure",".kube",".codex","keystore")
+        private val privateFolders = setOf(".git",".ssh",".gnupg",".aws",".azure",".kube","keystore")
         private val excluded = setOf(".gradle",".kotlin","build","dist","backup","node_modules","__pycache__",".models",
             ".edge-chat-preview","personal-log","review-recordings","native-agent-runs","tts_cache","turn-replay",
             "chat_history.json","agent-runs.json","agent-runs.json.events","review-question.json","agent-workflow.json",

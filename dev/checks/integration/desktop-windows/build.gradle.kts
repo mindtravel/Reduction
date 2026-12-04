@@ -43,7 +43,6 @@ dependencies {
     testImplementation(project(":plugin:standard:settings"))
     testImplementation(project(":plugin:model:support"))
     testImplementation(project(":plugin:model:deepseek"))
-    testImplementation(project(":plugin:model:chatgpt"))
     testImplementation(project(":plugin:standard:ui"))
     testImplementation(project(":plugin:tool:workspace"))
     testImplementation(project(":plugin:tool:search"))
@@ -202,13 +201,6 @@ val runChatStreamRecoveryContract by tasks.registering(JavaExec::class) {
     mainClass.set("com.mindtravel.reduction.checks.desktopwindows.http.ChatStreamRecoveryContract")
 }
 tasks.named("check") { dependsOn(runChatStreamRecoveryContract) }
-val runNativeCodexContract by tasks.registering(JavaExec::class) {
-    dependsOn(tasks.testClasses)
-    classpath = sourceSets.test.get().runtimeClasspath
-    mainClass.set("com.mindtravel.reduction.checks.desktopwindows.transport.NativeCodexContract")
-    args(providers.gradleProperty("codexExecutable").getOrElse("codex"))
-}
-
 val cardLifecycleTraceFile = project(":plugin:standard:cards:format").layout.buildDirectory.file("card-suite/export-lifecycle-observed.json")
 val observeCardExportLifecycle by tasks.registering(JavaExec::class) {
     group = "verification"

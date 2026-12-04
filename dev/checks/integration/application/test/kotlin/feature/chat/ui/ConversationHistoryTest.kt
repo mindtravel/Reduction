@@ -847,8 +847,10 @@ class ConversationHistoryTest {
         val reads = LinkedBlockingQueue<String>()
         val configured = AppSettings(autoSpeak = false).let { cfg ->
             cfg.copy(roleModels = cfg.roleModels.copy(
-                assistant = cfg.roleModels.assistant.copy(plugin = "codex-astra"),
-                orchestrator = cfg.roleModels.orchestrator.copy(plugin = "codex-astra")))
+                assistant = cfg.roleModels.assistant.copy(plugin = "deepseek", apis = cfg.roleModels.assistant.apis +
+                    ("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi("https://fixture.invalid/v1", "fixture-model", "fixture-key"))),
+                orchestrator = cfg.roleModels.orchestrator.copy(plugin = "deepseek", apis = cfg.roleModels.orchestrator.apis +
+                    ("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi("https://fixture.invalid/v1", "fixture-model", "fixture-key")))))
         }
         val engine = object : ChatEngine {
             override fun run(request: ChatRequest, tools: ToolRegistry, callbacks: ChatCallbacks) {
@@ -977,13 +979,13 @@ class ConversationHistoryTest {
     }
 
     @Test fun ordinaryPhoneTurnAndConsultationUseTheSelectedRoleAndPreferCompleteLocalSettings() {
-        val profile = com.mindtravel.reduction.runtime.api.settings.RoleModelProfile("dsh",mapOf("dsh" to
+        val profile = com.mindtravel.reduction.runtime.api.settings.RoleModelProfile("deepseek",mapOf("deepseek" to
             com.mindtravel.reduction.runtime.api.settings.ModelApi(model="shared")))
         val base = AppSettings(autoSpeak=false).let { it.copy(roleModels=it.roleModels.copy(assistant=profile,orchestrator=profile)) }
         val responses = LinkedBlockingQueue<String>()
         fun remote(cfg: AppSettings, model: com.mindtravel.reduction.runtime.model.PairedApiModel): ChatEngine? {
             check(model.model == "shared")
-            val hostProfile = profile.copy(apis=mapOf("dsh" to com.mindtravel.reduction.runtime.api.settings.ModelApi(
+            val hostProfile = profile.copy(apis=mapOf("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi(
                 "http://fixture.invalid/v1","shared","desktop-only")))
             val hostRoles = cfg.roleModels.copy(assistant=hostProfile,orchestrator=hostProfile)
             return com.mindtravel.reduction.runtime.chat.ChatSession(model.gateway { bytes, signal, _, emit ->
@@ -1008,7 +1010,7 @@ class ConversationHistoryTest {
         assertEquals("assistant",responses.poll(5,TimeUnit.SECONDS))
         assertTrue(chat.submit("@demo 主管问题"))
         assertEquals("orchestrator",responses.poll(5,TimeUnit.SECONDS))
-        val localProfile = profile.copy(apis=mapOf("dsh" to com.mindtravel.reduction.runtime.api.settings.ModelApi(
+        val localProfile = profile.copy(apis=mapOf("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi(
             baseUrl="http://localhost:9000/v1",model="shared",key="local-fixture")))
         val local = open(temp.newFolder(), configured=base.copy(roleModels=base.roleModels.copy(assistant=localProfile)),
             pairedApi={ _, _ -> error("complete local configuration requested a desktop route") }) { request, cb ->
@@ -1020,11 +1022,11 @@ class ConversationHistoryTest {
     }
 
     @Test fun pairedDispatchRechecksTheSameRoleFactsUsedByTheSettingsPreview() {
-        val profile = com.mindtravel.reduction.runtime.api.settings.RoleModelProfile("dsh",mapOf("dsh" to
+        val profile = com.mindtravel.reduction.runtime.api.settings.RoleModelProfile("deepseek",mapOf("deepseek" to
             com.mindtravel.reduction.runtime.api.settings.ModelApi(model="shared")))
         val base = AppSettings(autoSpeak=false).let { it.copy(roleModels=it.roleModels.copy(assistant=profile)) }
         var facts: JSONObject? = JSONObject().put("roles",JSONObject().put("assistant",
-            JSONObject().put("profile","dsh").put("model","shared")))
+            JSONObject().put("profile","deepseek").put("model","shared")))
         var gatewayCalls=0
         val replies=LinkedBlockingQueue<String>()
         val engine=object:ChatEngine {
@@ -1040,7 +1042,7 @@ class ConversationHistoryTest {
         assertTrue(chat.submit("匹配的角色"))
         assertEquals("sent",replies.poll(5,TimeUnit.SECONDS))
         val before=gatewayCalls
-        facts=JSONObject().put("roles",JSONObject().put("assistant",JSONObject().put("profile","dsh").put("model","other")))
+        facts=JSONObject().put("roles",JSONObject().put("assistant",JSONObject().put("profile","deepseek").put("model","other")))
         assertEquals("none",preview())
         assertFalse(chat.submit("电脑已更换模型"))
         facts=null
@@ -1634,7 +1636,10 @@ class ConversationHistoryTest {
         val requests = LinkedBlockingQueue<ChatRequest>()
         val finished = LinkedBlockingQueue<Unit>()
         val settings = AppSettings(autoSpeak=false).let { cfg -> cfg.copy(roleModels=cfg.roleModels.copy(
-            assistant=cfg.roleModels.assistant.copy(plugin="codex-astra"),orchestrator=cfg.roleModels.orchestrator.copy(plugin="codex-astra"))) }
+            assistant=cfg.roleModels.assistant.copy(plugin="deepseek",apis=cfg.roleModels.assistant.apis+
+                ("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi("https://fixture.invalid/v1","fixture-model","fixture-key"))),
+            orchestrator=cfg.roleModels.orchestrator.copy(plugin="deepseek",apis=cfg.roleModels.orchestrator.apis+
+                ("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi("https://fixture.invalid/v1","fixture-model","fixture-key"))))) }
         val conversation = open(dir,configured=settings,hasOrchestrator=false,
             consult={ _,_,_ -> JSONObject().put("scope","inline-image-workspace") }) { request, callbacks ->
             requests.add(request); callbacks.onCompleted("原件已保存。")
@@ -1743,7 +1748,9 @@ class ConversationHistoryTest {
     ): Conversation {
         val settings = object : SettingsGateway {
             override fun load() = configured ?: AppSettings(autoSpeak = false).let {
-                it.copy(roleModels = it.roleModels.copy(assistant = it.roleModels.assistant.copy(plugin = "codex-astra")))
+                it.copy(roleModels = it.roleModels.copy(assistant = it.roleModels.assistant.copy(plugin = "deepseek",
+                    apis = it.roleModels.assistant.apis + ("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi(
+                        "https://fixture.invalid/v1", "fixture-model", "fixture-key")))))
             }
         }
         val emitter = object : EventSink {

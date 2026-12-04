@@ -642,8 +642,7 @@ class DesktopSuperAgentWorkspaceHostTest {
             val runtime=h.open();val host=h.host()
             val before=runtime.store.settings().encode()
             for(candidate in listOf(RoleModel("not-installed","model"),RoleModel("deepseek",""),
-                RoleModel("deepseek","model","medium"),RoleModel("codex-sol","wrong-model"),
-                RoleModel("codex-sol","gpt-6.2-sol","high"))) {
+                RoleModel("deepseek","model","medium"))) {
                 assertThrows(RuntimeException::class.java){host.validateRoleModel(runtime,SessionRole.orchestrator,candidate)}
             }
             val invalid=h.model.apis.getValue("deepseek").copy(pluginOptions=ModelPluginOptions("deepseek",JSONObject().put("reasoning_effort","invalid")))
@@ -658,13 +657,14 @@ class DesktopSuperAgentWorkspaceHostTest {
     @Test fun modelCatalogContainsOnlyPublicLocalFactsAndExplicitUnavailableReasons() {
         Fixture().use { h->
             val host=h.host()
-            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(orchestrator=h.model.copy(apis=h.model.apis+
-                ("chatgpt" to ModelApi("https://api.openai.com/v1","saved-gpt-model","")))))
-            val view=host.modelsView("chatgpt")
+            h.settings=h.settings.copy(roleModels=h.settings.roleModels.copy(
+                orchestrator=h.model.copy(apis=h.model.apis+("deepseek" to ModelApi("https://api.deepseek.com/v1","saved-deepseek-model",""))),
+                worker=h.worker.copy(apis=h.worker.apis+("deepseek" to ModelApi("https://worker.invalid/v1","worker-model","")))))
+            val view=host.modelsView("deepseek")
             assertTrue(view.getBoolean("known"));assertFalse(view.getBoolean("available"))
             assertFalse(view.getBoolean("probed"));assertFalse(view.getBoolean("exhaustive"))
             val row=view.getJSONArray("models").getJSONObject(0)
-            assertEquals("saved-gpt-model",row.getString("model"));assertEquals("missing_credential",row.getString("reason"))
+            assertEquals("saved-deepseek-model",row.getString("model"));assertEquals("missing_credential",row.getString("reason"))
             assertEquals("orchestrator",row.getString("role"));assertFalse(row.getBoolean("localReady"))
             val unknown=host.modelsView("not-installed")
             assertFalse(unknown.getBoolean("known"));assertFalse(unknown.getBoolean("available"));assertEquals("not_installed",unknown.getString("reason"))
@@ -677,28 +677,11 @@ class DesktopSuperAgentWorkspaceHostTest {
                 } else if(value is JSONArray)for(index in 0 until value.length())publicFields(value.get(index))
             }
             publicFields(all)
-            for(secret in listOf("orchestrator-secret","worker-secret","https://fixture.invalid","https://worker.invalid","https://api.openai.com"))assertFalse(all.toString().contains(secret))
+            for(secret in listOf("orchestrator-secret","worker-secret","https://fixture.invalid","https://worker.invalid"))assertFalse(all.toString().contains(secret))
             val deepseek=host.modelsView("deepseek").getJSONArray("models")
-            assertEquals(setOf("orchestrator-model","worker-model"),(0 until deepseek.length()).map{deepseek.getJSONObject(it).getString("model")}.toSet())
+            assertEquals(setOf("saved-deepseek-model","worker-model"),(0 until deepseek.length()).map{deepseek.getJSONObject(it).getString("model")}.toSet())
             assertTrue(h.requests.isEmpty())
             snapshotEvidence("public-model-catalog",all)
-        }
-    }
-    @Test fun hostedModelCatalogMatchesInstalledProfilesWithoutClaimingAnOnlineProbe() {
-        Fixture().use { h->
-            val runtime=h.open();val host=h.host();val installed=ModelPlugins.hostedModels("codex")
-            assertTrue(installed.isNotEmpty())
-            val view=host.modelsView("codex");val models=view.getJSONArray("models")
-            assertEquals(installed.entries.map{it.key to it.value}.toSet(),(0 until models.length()).map {
-                models.getJSONObject(it).let{row->row.getString("profile") to row.getString("model")}
-            }.toSet())
-            assertEquals("local_configuration_only",view.getString("availabilityMeaning"));assertFalse(view.getBoolean("probed"))
-            val selected=installed.entries.first()
-            host.validateRoleModel(runtime,SessionRole.orchestrator,RoleModel("codex",selected.value))
-            host.validateRoleModel(runtime,SessionRole.worker,RoleModel(selected.key,selected.value))
-            val narrowed=host.modelsView(selected.key).getJSONArray("models")
-            assertTrue((0 until narrowed.length()).all{narrowed.getJSONObject(it).getString("profile")==selected.key})
-            assertTrue(h.requests.isEmpty())
         }
     }
     @Test fun workerShellStartsInTheActualPreparedExecutionTree() {

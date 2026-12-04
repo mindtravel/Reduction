@@ -9,7 +9,6 @@ import com.mindtravel.reduction.app.desktophost.host.DesktopSettings
 import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 import com.mindtravel.reduction.app.desktophost.host.WorkspaceFolderPicker
 import com.mindtravel.reduction.app.desktophost.pairing.PhoneAssistantEndpoint
-import com.mindtravel.reduction.plugin.model.chatgpt.codex.NativeCodexResponses
 import com.mindtravel.reduction.runtime.platform.MicrophoneInput
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
@@ -74,7 +73,6 @@ internal class DesktopHttpRoutes(
     private val captures: CaptureCoordinator,
     private val settings: DesktopSettings,
     private val speech: SpeechController,
-    private val codexProvider: () -> NativeCodexResponses,
     private val routingGateway: ChatGateway,
     private val cardSources: CardSources,
     private val sideHarnesses: List<SideHarness>,
@@ -95,7 +93,6 @@ internal class DesktopHttpRoutes(
     private val asrReady: ()->Boolean = { settings.load().apiKey.isNotBlank() },
 ) {
     private val accountHandler get() = accountProvider()
-    private val codex get() = codexProvider()
     private val phonePaths = setOf("/personal/health", "/personal/pair", "/personal/join",
         "/personal/exchange", "/personal/parts", "/control/exchange")
 
@@ -278,7 +275,7 @@ internal class DesktopHttpRoutes(
                 return replyJson(exchange,400,JSONObject().put("error","InvalidCaptureRequest").toString())
             }
         }
-        if (path == "/model/codex/responses" || path == "/model/v1/responses") {
+        if (path == "/model/v1/responses") {
             if (exchange.requestMethod != "POST") return replyJson(exchange, 405, "{}")
             if (headers.getFirst("Authorization") == null) {
                 exchange.responseHeaders.set("WWW-Authenticate", "Bearer realm=\"Reduction\"")
@@ -288,14 +285,12 @@ internal class DesktopHttpRoutes(
             val limit = 48 * 1024 * 1024
             val body = exchange.requestBody.readNBytes(limit + 1)
             if (body.size > limit) return replyJson(exchange, 413, "{}")
-            val protocol = path == "/model/v1/responses"
             val result = try {
                 val signal = com.mindtravel.reduction.runtime.api.CancelSignal()
-                if (protocol) com.mindtravel.reduction.runtime.api.model.ModelTransportResponse(200,
+                com.mindtravel.reduction.runtime.api.model.ModelTransportResponse(200,
                     mapOf("Content-Type" to listOf("application/json; charset=utf-8")),
                     com.mindtravel.reduction.runtime.chat.protocol.HarnessProtocol.respond(
                         JSONObject(body.toString(Charsets.UTF_8)), settings.load().roleModels, routingGateway, signal).toString())
-                else codex.post(body, signal)
             } catch (error: Exception) {
                 val status = when (error) {
                     is IllegalArgumentException, is org.json.JSONException -> 400

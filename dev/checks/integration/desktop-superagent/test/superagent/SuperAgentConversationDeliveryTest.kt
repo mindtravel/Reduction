@@ -641,7 +641,8 @@ private class DeliveryDevice(val directory:File,libraryId:LibraryId=LibraryId.ne
     var runEngine:(ChatRequest,ChatCallbacks)->Unit={_,_->error("Unexpected model request")}
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private val settings=object:SettingsGateway {
-        override fun load()=AppSettings(autoSpeak=false).let{it.copy(roleModels=it.roleModels.copy(assistant=it.roleModels.assistant.copy(plugin="codex-astra")))}
+        override fun load()=AppSettings(autoSpeak=false).let{it.copy(roleModels=it.roleModels.copy(assistant=it.roleModels.assistant.copy(plugin="deepseek",
+            apis=it.roleModels.assistant.apis+("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi("https://fixture.invalid/v1","fixture-model","fixture-key")))))}
     }
     private val emitter=object:EventSink {override fun emit(event:NativeEvent)=Unit}
     private val cache=TtsCache(File(directory,"tts"))

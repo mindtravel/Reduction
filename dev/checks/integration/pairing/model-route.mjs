@@ -92,8 +92,8 @@ export async function checkModelRoute(phone, adb, until, mention) {
     const configure=async(plugin,user='reduction-sync')=>{
       const model={baseUrl:'http://127.0.0.1:'+port+'/v1',model:'fixture-model',key:''};
       const saved=await phone('(()=>{const s=JSON.parse(Android.loadSettings());s.autoSpeak=false;s.roleModels.assistant.plugin='+
-        JSON.stringify(plugin)+';s.pcUser='+JSON.stringify(user)+';s.opencodeEnabled=false;s.agentDirectories=[];s.roleModels.assistant.dsh='+JSON.stringify(model)+
-        ';s.roleModels.orchestrator.plugin="dsh";s.roleModels.orchestrator.dsh='+JSON.stringify(model)+
+        JSON.stringify(plugin)+';s.pcUser='+JSON.stringify(user)+';s.opencodeEnabled=false;s.agentDirectories=[];s.roleModels.assistant.deepseek='+JSON.stringify(model)+
+        ';s.roleModels.orchestrator.plugin="deepseek";s.roleModels.orchestrator.deepseek='+JSON.stringify(model)+
         ';return Android.saveSettings(JSON.stringify(s))})()');
       assert(saved);
     };
@@ -114,7 +114,7 @@ export async function checkModelRoute(phone, adb, until, mention) {
     assert.match(denied.error,/配对|授权/);
     assert.equal(calls,0);
 
-    await configure('dsh');
+    await configure('deepseek');
     const unauthorized=await send();
     assert.match(unauthorized.error,/127\.0\.0\.1.*HTTP 401/);
     assert(!unauthorized.error.includes('fixture-private-detail'));
@@ -123,7 +123,7 @@ export async function checkModelRoute(phone, adb, until, mention) {
     assert.equal((await send()).reply,'fixture-model-online');
     assert.equal(calls,2);
     assert.deepEqual(declaredTools,[[],[]]);
-    await configure('dsh',pairedUser);
+    await configure('deepseek',pairedUser);
     if(mention){
       await phone('Android.pcConnect()');
       await until('paired SSH session active',()=>phone('Android.pcConnected()'));
@@ -176,7 +176,7 @@ export async function checkModelRoute(phone, adb, until, mention) {
         assert.deepEqual(await send(), {reply:'relayed gpt-6.2-' + family + '-dot'});
       }
       assert.deepEqual(dotRequests, ['gpt-6.2-astra-dot', 'gpt-6.2-sol-dot']);
-      await configure('dsh', pairedUser);
+      await configure('deepseek', pairedUser);
       console.log('PASS paired Android received both simulated GPT-Dot replies through the desktop Responses relay');
       const desktopSettings=JSON.parse(await desktop('loadSettings',[]));
       const personalRoot=path.join(lab,'personal');
@@ -184,8 +184,8 @@ export async function checkModelRoute(phone, adb, until, mention) {
       desktopSettings.agentDirectories.push({projectId:'personal',path:personalRoot,writable:false});
       const endpoint='http://127.0.0.1:'+port+'/v1';
       for(const [role,model] of [['orchestrator','fixture-desktop-orchestrator'],['worker','fixture-desktop-worker']]){
-        desktopSettings.roleModels[role].plugin='dsh';
-        desktopSettings.roleModels[role].dsh={baseUrl:endpoint,model,key:''};
+        desktopSettings.roleModels[role].plugin='deepseek';
+        desktopSettings.roleModels[role].deepseek={baseUrl:endpoint,model,key:''};
       }
       assert(await desktop('saveSettings',[JSON.stringify(desktopSettings)]));
       async function post(route,body){
@@ -301,7 +301,7 @@ export async function checkModelRoute(phone, adb, until, mention) {
       const count=calls;await type('@unbound-project 查询进度');
       assert.match((await sendDraft()).error,/未绑定/);assert.equal(calls,count);
       const cfg=JSON.parse(await desktop('loadSettings',[]));
-      cfg.roleModels.orchestrator.plugin='dsh';cfg.roleModels.orchestrator.dsh={baseUrl:'http://127.0.0.1:'+port+'/v1',model:'fixture-model',key:''};
+      cfg.roleModels.orchestrator.plugin='deepseek';cfg.roleModels.orchestrator.deepseek={baseUrl:'http://127.0.0.1:'+port+'/v1',model:'fixture-model',key:''};
       assert(await desktop('saveSettings',[JSON.stringify(cfg)]));
       await click('#openChief');
       await click('#userQuestionButton');

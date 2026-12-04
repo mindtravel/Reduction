@@ -90,7 +90,7 @@ class ModelSettingsSyncTest {
     }
     private val roles = listOf("assistant", "orchestrator", "worker")
     private fun profile(role: String, suffix: String): JSONObject = JSONObject().put("plugin", "$role-plugin-$suffix")
-        .put("dsh", JSONObject().put("baseUrl", "https://api-endpoint-$role-$suffix.invalid/v1")
+        .put("deepseek", JSONObject().put("baseUrl", "https://api-endpoint-$role-$suffix.invalid/v1")
             .put("model", "$role-model-$suffix").put("key", "private-key-$role-$suffix")
             .put("pluginOptions", JSONObject().put("note", "private-options-$role-$suffix").put("fraction", 0.25)))
         .put("uninstalled-provider", JSONObject().put("baseUrl", "").put("model", "kept").put("key", "private-key-unused"))
@@ -500,8 +500,8 @@ class ModelSettingsSyncTest {
 
     @Test fun optionalJsonEscapesNeverCreateAFalseModelEditAcrossPlatforms() {
         val f = Fixture(); f.transfer()
-        val a = JSONObject("{\"plugin\":\"dsh\",\"label\":\"<\\/script>\\u4e2d\\u6587\",\"key\":\"private-key-escaped\"}")
-        val b = JSONObject("{\"key\":\"private-key-escaped\",\"label\":\"</script>中文\",\"plugin\":\"dsh\"}")
+        val a = JSONObject("{\"plugin\":\"deepseek\",\"label\":\"<\\/script>\\u4e2d\\u6587\",\"key\":\"private-key-escaped\"}")
+        val b = JSONObject("{\"key\":\"private-key-escaped\",\"label\":\"</script>中文\",\"plugin\":\"deepseek\"}")
         f.phone.write("assistant", a)
         val ciphertext = f.phone.encrypted()
         f.phone.write("assistant", b)

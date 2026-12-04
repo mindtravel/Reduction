@@ -55,7 +55,6 @@ interface DesktopExecution {
     fun python(script: String, useConfiguredReader: Boolean = false): Process
     fun linuxCommand(arguments: List<String>, rootDirectory: Boolean): List<String>
     fun nativeStaffExecutor(data: File): StaffExecutor?
-    fun codexExecutable(): String
 }
 
 interface DesktopPresentation {

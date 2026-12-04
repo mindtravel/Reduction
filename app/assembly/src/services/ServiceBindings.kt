@@ -182,7 +182,7 @@ class ProductionServiceBindings(
             "orchestrator" -> CapabilityActor.ORCHESTRATOR
             "worker" -> CapabilityActor.WORKER
             "windowsapiworker" -> CapabilityActor.WINDOWS_API_STAFF
-            "windowscodexworker" -> CapabilityActor.WINDOWS_CODEX_STAFF
+            "windowsworker" -> CapabilityActor.WINDOWS_CODEX_STAFF
             "personal" -> CapabilityActor.PERSONAL
             else -> return false
         }

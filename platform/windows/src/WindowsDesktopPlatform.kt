@@ -161,12 +161,6 @@ class WindowsDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopF
 
     override fun packageIdentity(): JSONObject? = WindowsPackage.identity
 
-    override fun codexExecutable(): String {
-        val installed = File(System.getenv("LOCALAPPDATA"), "OpenAI/Codex/bin")
-        return installed.listFiles().orEmpty().map { File(it, "codex.exe") }
-            .filter(File::isFile).maxByOrNull(File::lastModified)?.absolutePath ?: "codex.exe"
-    }
-
     override fun reveal(file: File) {
         val target = file.canonicalFile
         ProcessBuilder(explorer.path, "/select,", target.path).start()
