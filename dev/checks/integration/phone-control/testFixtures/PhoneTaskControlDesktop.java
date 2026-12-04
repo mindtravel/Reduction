@@ -20,11 +20,13 @@ public final class PhoneTaskControlDesktop {
     public PhoneTaskControlDesktop(File folder, Supplier<AppSettings> settings, Function<String,String> scope,
             Supplier<String> identity, Supplier<String> library, BiFunction<String,JSONObject,Object> view, Control control) {
         endpoint = new PhoneAssistantEndpoint(folder,settings::get,scope::apply,identity::get,library::get,
-            source -> new JSONArray(),(source,id,receipt) -> false,null,null,null,null,null,() -> null,
+            source -> new JSONArray(),(source,id,receipt) -> false,null,null,() -> null,
             () -> new AssistantToolBinding(Collections.emptyList(),Collections.emptyList()),view::apply,
             control == null ? null : (action,args,authorization) -> control.execute(action,args,new Authority() {
                 @Override public <T> T withCurrent(Supplier<T> block) { return authorization.withCurrent(block::get); }
             }),
+            () -> "",() -> false,
+            ignored -> com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess.Companion.resolve(ignored,scope::apply),
             (cfg,access,turn) -> { throw new AssertionError("Task management does not construct Assistant workspace tools"); });
     }
     public void grant(String identity) { endpoint.authorizeLibraryPeer(identity); }

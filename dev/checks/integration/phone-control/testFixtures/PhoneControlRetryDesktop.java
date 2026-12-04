@@ -23,10 +23,11 @@ public final class PhoneControlRetryDesktop {
                 config, () -> settings, ignored -> "", identity::get,
                 () -> { throw new AssertionError("No workspace catalog in model transport fixture"); },
                 source -> new JSONArray(), (source, id, receipt) -> false,
-                null, null, null, upstream, null, () -> null,
+                upstream, null, () -> null,
                 () -> new AssistantToolBinding(Collections.emptyList(), Collections.emptyList()),
                 (action, args) -> { throw new AssertionError("Unexpected task operation"); },
-                null,
+                null, () -> "", () -> false,
+                ignored -> com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess.Companion.resolve(ignored, scope -> ""),
                 (cfg, access, turn) -> { throw new AssertionError("No workspace binding in model transport fixture"); });
     }
 
