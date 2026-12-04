@@ -312,45 +312,105 @@ class SuperAgentDesktopEntryTest {
         Fixture(temporary.newFolder()).use { h ->
             val original = h.taskHarness
             val observations = mutableListOf<String>()
+            val creations = AtomicInteger()
             var allowClose = false
-            val owner = TaskHarnessOwner<TaskHarnessKind, DesktopTaskHarness>(DesktopTaskHarness::refresh) { kind ->
-                observations += "create:$kind"
-                when (kind) {
-                    TaskHarnessKind.SUPER_AGENT -> object : DesktopTaskHarness by original {
+            var createsBeforeFirstClose = -1
+            var entryClosedDuringStop = false
+            var closeRequests = 0
+            var closeConfirmed = 0
+            var replacementRefreshed = false
+            lateinit var owner: TaskHarnessOwner<Unit, DesktopTaskHarness>
+            owner = TaskHarnessOwner<Unit, DesktopTaskHarness>(DesktopTaskHarness::refresh) {
+                if (creations.incrementAndGet() == 1) {
+                    observations += "create:first"
+                    object : DesktopTaskHarness by original {
                         override fun close() {
+                            closeRequests += 1
+                            if (closeRequests == 1) {
+                                createsBeforeFirstClose = creations.get()
+                                entryClosedDuringStop = owner.currentOrNull() == null
+                            }
                             observations += "close requested"
                             check(allowClose) { "Close not confirmed" }
                             original.close()
+                            closeConfirmed += 1
                             observations += "close confirmed"
                         }
                     }
-                    TaskHarnessKind.LEGACY -> {
-                        h.openOwner()
-                        val replacement = h.taskHarness
-                        object : DesktopTaskHarness by replacement {
-                            override fun refresh() {
-                                replacement.refresh()
-                                observations += "replacement refreshed"
-                            }
+                } else {
+                    observations += "create:replacement"
+                    h.openOwner()
+                    val replacement = h.taskHarness
+                    object : DesktopTaskHarness by replacement {
+                        override fun refresh() {
+                            replacement.refresh()
+                            replacementRefreshed = true
+                            observations += "replacement refreshed"
                         }
                     }
                 }
             }
-            val opened = owner.select(TaskHarnessKind.SUPER_AGENT)
+            val opened = owner.select(Unit)
             try {
-                assertSame(opened, owner.select(TaskHarnessKind.SUPER_AGENT))
-                assertThrows(IllegalStateException::class.java) { owner.select(TaskHarnessKind.LEGACY) }
-                assertThrows(IllegalStateException::class.java) { owner.current() }
+                assertSame(opened, owner.select(Unit))
+                val failedClose = assertThrows(IllegalStateException::class.java) { owner.select(Unit, restart = true) }
+                val failedCurrent = assertThrows(IllegalStateException::class.java) { owner.current() }
+                assertSame(failedClose, failedCurrent)
                 assertFalse(owner.isCurrent(opened))
-                assertEquals(listOf("create:SUPER_AGENT", "close requested"), observations)
+                val failedCloseRequests = closeRequests
+                val creationsAfterFailedClose = creations.get()
+                val oldInstanceCurrentAfterFailedClose = owner.isCurrent(opened)
+                val currentErrorAfterFailedClose = failedCurrent.javaClass.name
+                assertEquals(listOf("create:first", "close requested"), observations)
 
                 allowClose = true
-                val replacement = owner.select(TaskHarnessKind.LEGACY)
+                val replacement = owner.select(Unit, restart = true)
                 assertSame(replacement, owner.current())
-                assertEquals(listOf("create:SUPER_AGENT", "close requested", "close requested", "close confirmed",
-                    "create:LEGACY", "replacement refreshed"), observations)
+                assertTrue(owner.isCurrent(replacement))
+                assertFalse(owner.isCurrent(opened))
                 assertEquals("superagent-workspace-v1", replacement.read("demo").getString("protocol"))
-                h.snapshot("task-harness-close", JSONObject().put("observations", JSONArray(observations)))
+                val confirmedIndex = observations.indexOf("close confirmed")
+                val replacementIndex = observations.indexOf("create:replacement")
+                val replacementCreatedAfterConfirmedClose = confirmedIndex >= 0 && replacementIndex > confirmedIndex
+
+                val persistFailure = IllegalStateException("TH07 persist failed")
+                val persistEvidence = TaskHarnessOwner<Unit, DesktopTaskHarness>({}) { original }.use { failing ->
+                    val thrown = assertThrows(IllegalStateException::class.java) {
+                        failing.select(Unit, persist = { throw persistFailure })
+                    }
+                    assertSame(persistFailure, thrown)
+                    assertNull(failing.currentOrNull())
+                    val fromCurrent = assertThrows(IllegalStateException::class.java) { failing.current() }
+                    assertSame(thrown, fromCurrent)
+                    JSONObject().put("phase", "persist").put("error", thrown.javaClass.name)
+                        .put("hasCurrent", failing.currentOrNull() != null)
+                        .put("sameErrorFromCurrent", thrown === fromCurrent)
+                }
+                val createFailure = IllegalStateException("TH07 create failed")
+                val createEvidence = TaskHarnessOwner<Unit, DesktopTaskHarness>({}) { throw createFailure }.use { failing ->
+                    val thrown = assertThrows(IllegalStateException::class.java) { failing.select(Unit) }
+                    assertSame(createFailure, thrown)
+                    assertNull(failing.currentOrNull())
+                    val fromCurrent = assertThrows(IllegalStateException::class.java) { failing.current() }
+                    assertSame(thrown, fromCurrent)
+                    JSONObject().put("phase", "create").put("error", thrown.javaClass.name)
+                        .put("hasCurrent", failing.currentOrNull() != null)
+                        .put("sameErrorFromCurrent", thrown === fromCurrent)
+                }
+
+                h.snapshot("task-harness-close", JSONObject()
+                    .put("observations", JSONArray(observations))
+                    .put("createsBeforeFirstClose", createsBeforeFirstClose)
+                    .put("entryClosedDuringStop", entryClosedDuringStop)
+                    .put("closeRequestsBeforeConfirmation", failedCloseRequests)
+                    .put("creationsAfterFailedClose", creationsAfterFailedClose)
+                    .put("currentErrorAfterFailedClose", currentErrorAfterFailedClose)
+                    .put("oldInstanceIsCurrentAfterFailedClose", oldInstanceCurrentAfterFailedClose)
+                    .put("closeConfirmed", closeConfirmed)
+                    .put("replacementCreatedAfterConfirmedClose", replacementCreatedAfterConfirmedClose)
+                    .put("replacementRefreshed", replacementRefreshed)
+                    .put("oldInstanceIsCurrentAfterReplacement", owner.isCurrent(opened))
+                    .put("failures", JSONArray().put(persistEvidence).put(createEvidence)))
             } finally {
                 allowClose = true
                 owner.close()
@@ -364,35 +424,34 @@ class SuperAgentDesktopEntryTest {
             val closing = CountDownLatch(1)
             val releaseClose = CountDownLatch(1)
             val replacementConfirmed = AtomicBoolean(false)
+            val creations = AtomicInteger()
             val replacements = AtomicInteger()
             val pool = Executors.newFixedThreadPool(6)
-            TaskHarnessOwner<TaskHarnessKind, DesktopTaskHarness>(DesktopTaskHarness::refresh) { kind ->
-                when (kind) {
-                    TaskHarnessKind.SUPER_AGENT -> object : DesktopTaskHarness by original {
-                        override fun close() {
-                            closing.countDown()
-                            check(releaseClose.await(10, TimeUnit.SECONDS))
-                            original.close()
-                            replacementConfirmed.set(true)
-                        }
-                    }
-                    TaskHarnessKind.LEGACY -> {
-                        check(replacementConfirmed.get()) { "TH03: created replacement before current backend closed" }
-                        replacements.incrementAndGet()
-                        h.openOwner()
-                        h.taskHarness
+            TaskHarnessOwner<Unit, DesktopTaskHarness>(DesktopTaskHarness::refresh) {
+                if (creations.incrementAndGet() == 1) object : DesktopTaskHarness by original {
+                    override fun close() {
+                        closing.countDown()
+                        check(releaseClose.await(10, TimeUnit.SECONDS))
+                        original.close()
+                        replacementConfirmed.set(true)
                     }
                 }
+                else {
+                    check(replacementConfirmed.get()) { "TH03: created replacement before current backend closed" }
+                    replacements.incrementAndGet()
+                    h.openOwner()
+                    h.taskHarness
+                }
             }.use { owner ->
-                val old = owner.select(TaskHarnessKind.SUPER_AGENT)
+                val old = owner.select(Unit)
                 val oldActivation = owner.activation()
                 try {
-                    val first = pool.submit<DesktopTaskHarness> { owner.select(TaskHarnessKind.LEGACY) }
+                    val first = pool.submit<DesktopTaskHarness> { owner.select(Unit, restart = true) }
                     assertTrue("TH02: old backend never entered close", closing.await(10, TimeUnit.SECONDS))
                     val competingSelection = CountDownLatch(1)
                     val second = pool.submit<DesktopTaskHarness> {
                         competingSelection.countDown()
-                        owner.select(TaskHarnessKind.LEGACY)
+                        owner.select(Unit)
                     }
                     assertTrue(competingSelection.await(10, TimeUnit.SECONDS))
                     val readers = List(4) {
@@ -1562,8 +1621,4 @@ class SuperAgentDesktopEntryTest {
             }.sortedBy { it.startNs }
         }
     }
-}
-
-private enum class TaskHarnessKind(val wire: String) {
-    SUPER_AGENT("superagent"), LEGACY("legacy")
 }
