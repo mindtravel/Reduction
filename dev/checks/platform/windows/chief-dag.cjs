@@ -574,8 +574,8 @@ async function main() {
     const cases=[
       ['dot-astra','dot-sol','dot-astra'],
       ['dot-sol','dot-astra','dot-sol'],
-      ['chatgpt','dot-sol','chatgpt'],
-      ['dot-sol','chatgpt','dot-sol']
+      ['deepseek','dot-sol','deepseek'],
+      ['dot-sol','deepseek','dot-sol']
     ];
     try{
       for(const plugins of cases){
@@ -585,7 +585,7 @@ async function main() {
           const model=plugin==='dot-astra'?'gpt-6.2-astra-dot':'gpt-6.2-sol-dot';
           roleProbe[role]={plugin,model};
           cfg.roleModels[role].plugin=plugin;
-          cfg.roleModels[role].chatgpt={model,key:'fixture-'+role,baseUrl:'http://127.0.0.1:'+api.address().port+'/'+role+'/v1'};
+          cfg.roleModels[role][plugin]={model,key:'fixture-'+role,baseUrl:'http://127.0.0.1:'+api.address().port+'/'+role+'/v1'};
         }
         assert((await saveSettings(async (method,args)=>(await post('/bridge/'+method,args)).result, cfg)));
         assert((await post('/bridge/submitText',[roleProbe.goal])).result);
@@ -647,8 +647,8 @@ async function main() {
     cfg.opencodeWriteEnabled=false;
     const modelOrigin='http://127.0.0.1:'+api.address().port;
     for(const [role,{model,key,path}] of Object.entries(routes)){
-      cfg.roleModels[role].plugin='dsh';
-      cfg.roleModels[role].dsh={model,baseUrl:modelOrigin+path,key};
+      cfg.roleModels[role].plugin='deepseek';
+      cfg.roleModels[role].deepseek={model,baseUrl:modelOrigin+path,key};
     }
     cfg.promptLibrary={versions:[
       {id:'selected',model:routes.assistant.model,text:assistantPromptVersion},
@@ -874,7 +874,7 @@ async function main() {
     assert.equal(dotRequests,2);
     console.log('PASS Assistant exposed the three assigned tools on both protocols, deduplicated requests, and refused unauthorized tools and cards');
     console.log('PASS explicit handoff, idempotence, two isolated Chief lanes, upstream evidence, cycle rejection, restart/resume and artifact delivery');
-    cfg.roleModels.assistant.plugin='dsh';
+    cfg.roleModels.assistant.plugin='deepseek';
     await saveSettings(async (method,args)=>(await post('/bridge/'+method,args)).result, cfg);
     const {DatabaseSync}=require('node:sqlite');
     const orderDb=new DatabaseSync(path.join(temp,'data','workspace-chiefs','work-orders.sqlite3'));
@@ -1355,7 +1355,7 @@ async function main() {
     console.log('PASS a reply binds to the question the user saw; stale wording refused, original retained for audit and retry deduplicated after restart');
     console.log('PASS personal policy disabled all four host capabilities while Assistant retained its three-tool contract');
     cfg.opencodeEnabled=true;
-    cfg.roleModels.assistant.plugin='dsh';
+    cfg.roleModels.assistant.plugin='deepseek';
     await saveSettings(async (method,args)=>(await post('/bridge/'+method,args)).result, cfg);
     await post('/bridge/submitText',['round boundary first']);
     await wait(()=>Boolean(releaseFirstRound));
@@ -1374,7 +1374,7 @@ async function main() {
     const unchangedAssistant=structuredClone(cfg.roleModels.assistant);
     const unchangedStaff=structuredClone(cfg.roleModels.staff);
     routes.chief={model:'chief-replacement-test',key:'chief-replacement-key',path:'/chief-only/v1'};
-    cfg.roleModels.chief.dsh={model:routes.chief.model,key:routes.chief.key,baseUrl:modelOrigin+routes.chief.path};
+    cfg.roleModels.chief.deepseek={model:routes.chief.model,key:routes.chief.key,baseUrl:modelOrigin+routes.chief.path};
     assert((await saveSettings(async (method,args)=>(await post('/bridge/'+method,args)).result, cfg)));
     const savedModels=JSON.parse((await post('/bridge/loadSettings',[])).result).roleModels;
     assert.deepEqual(savedModels.assistant,unchangedAssistant);

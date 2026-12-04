@@ -134,11 +134,11 @@ export async function runCardJourney({page, host, step, viewport}) {
     const original = JSON.parse(await host.call('loadSettings', []));
     const settings = structuredClone(original);
     const api = {model:'synthetic-card-journey', baseUrl:origin.origin + '/unused-fixture-model/v1', key:''};
-    Object.assign(settings.roleModels.assistant, {plugin:'dsh', dsh:api});
+    Object.assign(settings.roleModels.assistant, {plugin:'deepseek', deepseek:api});
     assert(await host.call('saveSettings', [JSON.stringify({original, settings})]));
     const role = JSON.parse(await host.call('loadSettings', [])).roleModels.assistant;
-    assert.equal(role.plugin, 'dsh');
-    assert.deepEqual([role.dsh.model, role.dsh.baseUrl, role.dsh.key], [api.model, api.baseUrl, '']);
+    assert.equal(role.plugin, 'deepseek');
+    assert.deepEqual([role.deepseek.model, role.deepseek.baseUrl, role.deepseek.key], [api.model, api.baseUrl, '']);
     assert(await hostCards(host).put(source, '', '<html><body><p>' + marker + '</p></body></html>'));
     assert(await hostCards(host).put(folder + '/目录样本-' + sample, '', '目录样本'));
     cardId = await resolve(source);

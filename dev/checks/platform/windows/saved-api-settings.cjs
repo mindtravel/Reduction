@@ -58,8 +58,7 @@ async function main(){
    }catch(e){error=e;r.writeHead(500).end('{}');}
   });
   const url='http://127.0.0.1:'+saved.address().port,wrong='http://127.0.0.1:'+poison.address().port;
-  const env={...process.env,HOME:profile,USERPROFILE:profile,CODEX_HOME:path.join(profile,'.codex'),
-   DEEPSEEK_API_KEY:'synthetic-model-decoy',REDUCTION_API_BASE:wrong,REDUCTION_ALPHAXIV_API_KEY:'synthetic-research-decoy',
+  const env={...process.env,HOME:profile,USERPROFILE:profile,DEEPSEEK_API_KEY:'synthetic-model-decoy',REDUCTION_API_BASE:wrong,REDUCTION_ALPHAXIV_API_KEY:'synthetic-research-decoy',
    REDUCTION_DOT_RESPONSES_URL:wrong+'/obsolete',REDUCTION_MIKA_URL:wrong,REDUCTION_MIKA_TOKEN_FILE:path.join(profile,'poison-token'),REDUCTION_MIKA_CLI:cli,MIKA_TEST_DIR:profile,REDUCTION_OPENAI_REALTIME_KEY:'synthetic-realtime-decoy'};
   const start=()=>open(profile,undefined,env);
   host=await start();const post=(...a)=>host.post(...a);

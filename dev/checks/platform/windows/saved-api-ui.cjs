@@ -7,8 +7,7 @@ async function main(){
  const profile=await fs.mkdtemp(path.join(os.tmpdir(),'saved-api-ui-'));
  let host,browser;
  const poison='https://not-selected.invalid/api';
- const env={...process.env, HOME:profile,USERPROFILE:profile,CODEX_HOME:path.join(profile,'.codex'),
-  REDUCTION_DOT_RESPONSES_URL:poison,EMAIL_API_URL:poison,EMAIL_API_TOKEN:'poison-email',
+ const env={...process.env, HOME:profile,USERPROFILE:profile,REDUCTION_DOT_RESPONSES_URL:poison,EMAIL_API_URL:poison,EMAIL_API_TOKEN:'poison-email',
   WECHAT_WEBHOOK_URL:poison,WECHAT_WEBHOOK_TOKEN:'poison-webhook',ZHIHU_FEED_URL:poison,ZHIHU_COOKIE:'poison-cookie'};
  const start=()=>open(profile,undefined,env);
  try{

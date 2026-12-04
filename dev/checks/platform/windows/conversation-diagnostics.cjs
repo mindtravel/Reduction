@@ -434,7 +434,7 @@ async function main() {
     settings.opencodeEnabled=true;settings.opencodeWriteEnabled=false;settings.autoSpeak=false;settings.webSearchEnabled=false;
     settings.agentDirectories=[{projectId:'personal',path:workspace,writable:false}];
     for(const [role,selection]of Object.entries(settings.roleModels)){
-      selection.plugin=real?'deepseek':'dsh';
+      selection.plugin='deepseek';
       selection[selection.plugin]={baseUrl:'http://127.0.0.1:'+server.address().port+'/v1',model:real?'deepseek-flash':'diagnostic-'+role,key:secret};
     }
     assert(await saveSettings(host.call.bind(host),settings));

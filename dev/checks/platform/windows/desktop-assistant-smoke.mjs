@@ -157,8 +157,8 @@ settings.autoSpeak = false;
 settings.apiKey = 'fixture-only';
 settings.webSearchEnabled = true;
 settings.calculatorEnabled = true;
-settings.roleModels.assistant.plugin = 'dsh';
-settings.roleModels.assistant.dsh = {baseUrl:'http://127.0.0.1:' + model.address().port, model:'assistant-smoke', key:'local-smoke'};
+settings.roleModels.assistant.plugin = 'deepseek';
+settings.roleModels.assistant.deepseek = {baseUrl:'http://127.0.0.1:' + model.address().port, model:'assistant-smoke', key:'local-smoke'};
 const java = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin', process.platform === 'win32' ? 'java.exe' : 'java') : 'java';
 let app, exited, logs='';
 function startApp() {
@@ -205,8 +205,8 @@ try {
   await fs.mkdir(project);
   settings.opencodeEnabled = true;
   for (const role of ['orchestrator','worker']) {
-    settings.roleModels[role].plugin = 'dsh';
-    settings.roleModels[role].dsh = {...settings.roleModels.assistant.dsh, model:role+'-smoke'};
+    settings.roleModels[role].plugin = 'deepseek';
+    settings.roleModels[role].deepseek = {...settings.roleModels.assistant.deepseek, model:role+'-smoke'};
   }
   settings.agentDirectories = [{projectId: 'demo', path: project, writable: false}];
   assert.equal(await settingsFixture.saveSettings(bridge,settings), true);

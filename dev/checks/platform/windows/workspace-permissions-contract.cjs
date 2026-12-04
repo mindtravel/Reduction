@@ -186,8 +186,8 @@ async function main() {
     settings.webSearchEnabled = false;
     settings.agentDirectories = directories;
     for (const [role, selected] of Object.entries(settings.roleModels)) {
-      selected.plugin = 'dsh';
-      selected.dsh = {baseUrl:'http://127.0.0.1:' + server.address().port + '/v1', model:'permission-' + role, key:'synthetic-key'};
+      selected.plugin = 'deepseek';
+      selected.deepseek = {baseUrl:'http://127.0.0.1:' + server.address().port + '/v1', model:'permission-' + role, key:'synthetic-key'};
     }
     assert(await saveSettings(host.call.bind(host), settings));
     for (const scenario of scenarios) {

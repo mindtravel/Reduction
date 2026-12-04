@@ -29,7 +29,7 @@ class RoutingChatGatewayTest {
         }))
         val request = ChatRequest("", "ignored", listOf(ChatMessage(Role.USER, "fixture")), emptyList(), modelPlugin = "deepseek")
         gateway.stream(request) {}
-        for (selection in listOf("chatgpt", "", "unknown")) {
+        for (selection in listOf("removed-provider", "", "unknown")) {
             org.junit.Assert.assertThrows(com.mindtravel.reduction.runtime.api.ApiException::class.java) {
                 gateway.stream(request.copy(modelPlugin = selection)) {}
             }

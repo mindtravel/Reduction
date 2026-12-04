@@ -238,7 +238,7 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
       await checkLanguage('en');
       await checkPalette('white_minimal');
       await capture('en-white');
-      await page.select('#assistantProfile','chatgpt');
+      await page.select('#assistantProfile','deepseek');
       await type('#assistantBase','https://fixture.example/v1');
       await type('#assistantModel','');
       await waitText(status,copy.en.pending);
@@ -282,7 +282,7 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
       const saved=await loadSettings();
       assert.equal(saved.assistantName,'保存');
       assert.equal(saved.autoSpeak,!speak);
-      assert.equal(saved.roleModels.assistant.chatgpt.model,'待配置');
+      assert.equal(saved.roleModels.assistant.deepseek.model,'待配置');
       assert.equal(saved.promptLibrary.versions.find(v=>v.id===saved.promptLibrary.assistantId)?.text,'设置 / Save');
       await open();
       await checkLanguage('en');

@@ -18,7 +18,7 @@ const pluginOwners = new Set(['core','device','harness','model','skill','skin','
 const androidAssemblyPlugins = new Set([
   ':plugin:standard:cards:privacy', ':plugin:standard:cards:format', ':plugin:standard:chat', ':plugin:standard:cards',
   ':plugin:standard:tasks', ':plugin:standard:voice', ':plugin:standard:settings', ':plugin:skill',
-  ':plugin:model:deepseek', ':plugin:model:chatgpt',
+  ':plugin:model:deepseek',
 ]);
 // Android unit tests exercise the SuperAgent runtime; they are not production composition.
 const androidTestPlugins = new Set([':plugin:harness:superagent:runtime']);
