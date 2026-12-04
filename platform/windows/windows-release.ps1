@@ -91,7 +91,7 @@ function Get-ActivationBackends($Runtime) {
     $homeArg = '(?:^|\s)"?' + [regex]::Escape('-Duser.home=' + $Runtime.DataHome) + '"?(?=\s|$)'
     $libArg = '\s(?:-cp|-classpath)\s+"?' + [regex]::Escape(([string]$Runtime.Library).TrimEnd('\') + '\*') + '"?(?=\s|$)'
     $port = [int]$Runtime.BackendPort
-    $mainArg = '\scom\.mindtravel\.reduction\.(?:desktop\.MainKt|app\.desktop\.DesktopEntryKt)\s+' + $port + '(?=\s|$)'
+    $mainArg = '\scom\.mindtravel\.reduction\.(?:desktop\.MainKt|app\.desktop\.DesktopEntryKt|app\.desktophost\.DesktopEntryKt)\s+' + $port + '(?=\s|$)'
     $listenerOwners = $null
     foreach ($seen in @(Get-CimInstance Win32_Process -Filter "Name='$name'" -ErrorAction Stop)) {
         $row = $seen
