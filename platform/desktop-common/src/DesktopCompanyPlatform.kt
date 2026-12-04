@@ -1,5 +1,7 @@
 package com.mindtravel.reduction.platform.desktopcommon
 
+import com.mindtravel.reduction.platform.desktopcommon.cards.DesktopCardPageSlicer
+import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 import com.mindtravel.reduction.runtime.platform.DesktopPlatform
 import com.mindtravel.reduction.runtime.platform.WorkspaceSupervisorFactory
@@ -13,6 +15,7 @@ class DesktopCompanyPlatform(
     override val windows get() = desktop.execution.nativeWorkspacePaths
     override val configDir get() = desktop.paths.configDir
     override val cardProgramDirectory get() = desktop.paths.cardProgramDirectory
+    override val cardPageSlicer: CardPageSlicer = DesktopCardPageSlicer()
     override fun localPath(path: String) = desktop.paths.localPath(path)
     override fun python(script: String, useConfiguredReader: Boolean) = desktop.execution.python(script, useConfiguredReader)
     override fun linuxCommand(arguments: List<String>, rootDirectory: Boolean) = desktop.execution.linuxCommand(arguments, rootDirectory)

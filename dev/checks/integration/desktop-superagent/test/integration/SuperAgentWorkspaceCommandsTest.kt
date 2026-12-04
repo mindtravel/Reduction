@@ -4,6 +4,8 @@ import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceCommandRunne
 
 import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
 
+import com.mindtravel.reduction.checks.desktopsuperagent.host.SinglePageSlicer
+import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
 import com.mindtravel.reduction.runtime.platform.CompanyPlatform
 
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandFailed
@@ -39,6 +41,7 @@ class SuperAgentWorkspaceCommandsTest {
         override val windows=false
         override val configDir get()=error("No personal config")
         override val cardProgramDirectory get()=error("No card runtime")
+        override val cardPageSlicer: CardPageSlicer = SinglePageSlicer
         override fun localPath(path:String)=File(path)
         override fun python(script:String,useConfiguredReader:Boolean):Process=error("Not used")
         override fun linuxCommand(arguments:List<String>,rootDirectory:Boolean)=arguments

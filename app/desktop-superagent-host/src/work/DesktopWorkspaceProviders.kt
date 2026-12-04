@@ -5,7 +5,6 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardTool
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.ManagedCardToolProvider
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceCardPolicy
-import com.mindtravel.reduction.platform.desktopcommon.cards.DesktopCardPageSlicer
 import com.mindtravel.reduction.plugin.standard.cards.CardRepository
 import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 import com.mindtravel.reduction.plugin.skill.PromptPack
@@ -50,7 +49,7 @@ fun workspaceToolFactory(
     val policy = WorkspaceCardPolicy(platform, binding.project, root, settings, sources, protectedDirectories, binding.grants)
     val check = { context.signal.ensureActive(); binding.checkActive(); policy.requireBinding() }
     val atStart = binding.grants()
-    val tool by lazy { CardTool(cards, files, settings(), sources, PromptPack, libraryRoot = root, slicer = DesktopCardPageSlicer()) }
+    val tool by lazy { CardTool(cards, files, settings(), sources, PromptPack, libraryRoot = root) }
     val card = ManagedCardToolProvider(catalog, { tool }, policy, context::operationId, context::delivered, { _, _ -> }, check, PromptPack)
     val originals = TaskOriginals(objects, state)
     val selection = binding.materials.snapshot()

@@ -5,9 +5,6 @@ import com.mindtravel.reduction.runtime.api.model.ChatImage
 import java.io.File
 import java.util.Base64
 
-const val CARD_PAGE_SLICER_UNAVAILABLE =
-    "当前宿主不提供卡片分页能力（缺少 CardPageSlicer），无法查看或导出卡片 PNG 页。"
-
 /** Return one legible slice of the rendered artifact through the normal tool-image channel. */
 fun cardPngPage(file: File, page: Int, slicer: CardPageSlicer): Pair<ChatImage,Int> {
     val height = 1600

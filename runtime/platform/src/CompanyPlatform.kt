@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.runtime.platform
 
+import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer
 import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import java.io.File
 import java.net.URI
@@ -18,6 +19,7 @@ interface GitRuntime {
 
 interface CardRuntime : PlatformPaths {
     val cardProgramDirectory: File
+    val cardPageSlicer: CardPageSlicer
     fun python(script: String, useConfiguredReader: Boolean = false): Process
     fun copyCardExport(file: File, usePublishedFile: Boolean): Boolean
 }
