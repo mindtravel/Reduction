@@ -358,8 +358,22 @@ val assembleWebAssets by tasks.registering(GenerateWebAssets::class) {
     argumentProviders.add(CommandLineArgumentProvider { listOf(outputDirectory.get().asFile.absolutePath) })
 }
 
+// Pure JVM suites run their classes in parallel; suites that bind ports, drive a browser or
+// cross the Windows/WSL boundary stay on one fork because their fixtures are process-global.
+val serialTestProjects = setOf(
+    ":app:desktop-host",
+    ":dev:checks:integration:application",
+    ":dev:checks:integration:desktop-superagent",
+    ":dev:checks:integration:desktop-windows",
+    ":dev:checks:integration:desktop-wsl",
+    ":dev:checks:integration:phone-control",
+    ":dev:checks:integration:superagent-runtime",
+    ":platform:android", ":platform:windows", ":platform:wsl",
+)
 allprojects {
     tasks.withType<Test>().configureEach {
+        if (project.path !in serialTestProjects)
+            maxParallelForks = (Runtime.getRuntime().availableProcessors() / 4).coerceIn(2, 4)
         dependsOn(assembleWebAssets)
         environment("REDUCTION_WEB_ASSETS", rootProject.layout.buildDirectory.dir("generated/webAssets").get().asFile.absolutePath)
         systemProperty("reduction.webAssets", rootProject.layout.buildDirectory.dir("generated/webAssets").get().asFile.absolutePath)
