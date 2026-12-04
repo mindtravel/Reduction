@@ -18,7 +18,6 @@ dependencies {
 
     api("com.squareup.okhttp3:okhttp:4.12.0")
     compileOnly("org.json:json:20240303")
-    compileOnly("androidx.annotation:annotation-jvm:1.8.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

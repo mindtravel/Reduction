@@ -23,7 +23,6 @@ dependencies {
 
     implementation("com.google.code.gson:gson:2.10.1")
     compileOnly("org.json:json:20240303")
-    compileOnly("androidx.annotation:annotation-jvm:1.8.1")
 }
 
 // Prompt source files are compiled centrally into PromptPack and the original workflow resource paths.
