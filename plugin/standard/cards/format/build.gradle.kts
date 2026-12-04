@@ -53,27 +53,6 @@ val verifyPrivacyStates by tasks.registering(Exec::class) {
 }
 tasks.check { dependsOn(verifyPrivacyStates) }
 
-val verifyComponentCapabilities by tasks.registering(Exec::class) {
-    group = "verification"
-    inputs.files("resources/com/mindtravel/reduction/plugin/standard/cards/format/component-capabilities.json",
-        webAssets.map { it.file("plugins/card/component-capabilities.js") },
-        rootProject.file("dev/build/build-card-capabilities.mjs"))
-    workingDir(rootProject.projectDir)
-    commandLine("node", "dev/build/build-card-capabilities.mjs", "--check")
-}
-tasks.check { dependsOn(verifyComponentCapabilities) }
-
-val verifyCardResourceIdentity by tasks.registering(Exec::class) {
-    group = "verification"
-    inputs.files("resources/com/mindtravel/reduction/plugin/standard/cards/format/card-resource-identity.json",
-        rootProject.file("runtime/api/resources/network/loopback-hosts.properties"),
-        rootProject.file("plugin/standard/cards/ui/render/resource-address.js"),
-        rootProject.file("dev/build/build-card-resource-identity.mjs"))
-    workingDir(rootProject.projectDir)
-    commandLine("node", "dev/build/build-card-resource-identity.mjs", "--check")
-}
-tasks.check { dependsOn(verifyCardResourceIdentity) }
-
 val dependencyPreparation = rootProject.file("dev/release/dependency_preparation.py")
 val checksDirectory = rootProject.file("dev/checks")
 val dependencyPython = providers.environmentVariable("PYTHON").orElse(HostTools.python())

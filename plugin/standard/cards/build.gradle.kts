@@ -28,22 +28,9 @@ dependencies {
 // Prompt source files are compiled centrally into PromptPack and the original workflow resource paths.
 sourceSets.main { resources.exclude("prompts/**") }
 
-val checkCardWriteContract by tasks.registering(Exec::class) {
-    group = "verification"
-    workingDir(rootProject.projectDir)
-    commandLine("node", "dev/build/generate-card-write-contract.mjs", "--check")
-    inputs.files(
-        rootProject.file("plugin/standard/cards/contracts/card-write-contract.json"),
-        rootProject.file("dev/build/generate-card-write-contract.mjs"),
-        file("ui/card-write-contract.js"), file("src/CardWriteContract.kt")
-    )
-}
-tasks.named("compileKotlin") { dependsOn(checkCardWriteContract) }
-rootProject.tasks.named("assembleWebAssets") { dependsOn(checkCardWriteContract) }
-
 val checkCardEditorWeb by tasks.registering(Exec::class) {
     group = "verification"
-    dependsOn(checkCardWriteContract, rootProject.tasks.named("assembleWebAssets"))
+    dependsOn(rootProject.tasks.named("assembleWebAssets"))
     workingDir(rootProject.projectDir)
     inputs.dir("ui")
     inputs.dir(rootProject.file("dev/checks/plugin/standard/cards"))

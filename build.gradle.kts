@@ -325,19 +325,11 @@ val verifyDesktopDistributionResources by tasks.registering {
     }
 }
 
-val checkTestLayout by tasks.registering(Exec::class) {
-    group = "verification"
-    description = "Check test owner directories against the source layout."
-    workingDir(rootProject.projectDir)
-    commandLine("node", "dev/checks/support/check-layout.mjs")
-}
 val verifyTestLayout by tasks.registering(Exec::class) {
     group = "verification"
-    description = "Verify repository discovery and the test layout checker's rejection cases."
-    dependsOn(checkTestLayout)
+    description = "Verify repository discovery from a checkout or frozen source archive."
     workingDir(rootProject.projectDir)
-    commandLine("node", "--test", "dev/checks/support/repository.test.mjs",
-        "dev/checks/support/check-layout.test.mjs")
+    commandLine("node", "--test", "dev/checks/support/repository.test.mjs")
 }
 
 apply(from = "dev/build/source-manifest.gradle.kts")

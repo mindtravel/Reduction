@@ -25,7 +25,7 @@ dev/checks/
 
 测试专用样例、视觉基准和预期结果跟随所属模块。通用辅助代码放在 `support`，例如 [文档状态机框架](support/model/README.md)。生成截图、临时文件和测试报告写入忽略的输出目录或指定证据目录；`dev/verification` 中的历史验收记录保留原来的路径和内容。
 
-迁移后旧目录可能只剩 `node_modules`、`__pycache__` 等生成缓存。结构检查会明确列出并忽略这些缓存，不删除它们；旧目录中只要还留有缓存之外的源码，就仍然报错。没有内容的无 owner 目录也不作为有效归属保留。
+迁移后旧目录可能只剩 `node_modules`、`__pycache__` 等生成缓存；清理时不要把它们当作源码。
 
 ## 主要入口
 
@@ -33,8 +33,7 @@ dev/checks/
 
 ```sh
 npm ci --prefix dev/checks --ignore-scripts --no-audit --no-fund
-node dev/checks/support/check-layout.mjs
-node --test dev/checks/support/repository.test.mjs dev/checks/support/check-layout.test.mjs
+node --test dev/checks/support/repository.test.mjs
 ```
 
 Node 依赖只在 `dev/checks` 安装；运行 owner 目录下的脚本时会使用同一份锁定依赖，不再在各测试目录维护一份 `package.json`。

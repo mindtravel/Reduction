@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Which plugins each product ships. dev/checks/support/check-products.mjs keeps this in step with the hosts' build files.",
+  "note": "Which plugins each product ships.",
   "libraries": ["model/support", "tool/support", "harness/shared"],
   "products": {
     "desktop": {
