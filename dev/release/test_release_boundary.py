@@ -9,6 +9,7 @@ import shlex
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -372,7 +373,7 @@ class ReleaseBoundary(unittest.TestCase):
             self.assertTrue(apply()["readOnly"])
             self.assertEqual(backend.reloads, reloads)
 
-    def test_route_commands_require_python311_for_preview_preflight_initialization_and_apply(self):
+    def test_route_commands_use_the_sandbox_python_for_preview_preflight_initialization_and_apply(self):
         from android_transport import Transport
         from public_migration import route_paths
         from public_projection import add_descriptor
@@ -405,7 +406,9 @@ class ReleaseBoundary(unittest.TestCase):
                 response = dict(status="validated-only", manifestSha256=seal["manifest"],
                                 transaction=None if mode == "preview" else TX, paths=route_paths(seal))
                 environment = {"REDUCTION_UPDATE_ROUTE_HELPER": helper,
-                               "REDUCTION_UPDATE_ROUTE_CONFIG_SHA256": route["configSha256"]}
+                               "REDUCTION_UPDATE_ROUTE_CONFIG_SHA256": route["configSha256"],
+                               "REDUCTION_SANDBOX_PYTHON": sys.executable}
+                sandbox_python = environment["REDUCTION_SANDBOX_PYTHON"]
 
                 def invoke():
                     if mode == "preview":
@@ -417,10 +420,9 @@ class ReleaseBoundary(unittest.TestCase):
 
                 def invocation(command):
                     arguments = shlex.split(command)
-                    self.assertEqual(arguments.count("/usr/bin/python3.11"), 1)
-                    self.assertNotIn("/usr/bin/python3", arguments)
-                    first = arguments.index("/usr/bin/python3.11")
-                    self.assertEqual(arguments[first:first + 4], ["/usr/bin/python3.11", "-I", "-B", helper])
+                    self.assertEqual(arguments.count(sandbox_python), 1)
+                    first = arguments.index(sandbox_python)
+                    self.assertEqual(arguments[first:first + 4], [sandbox_python, "-I", "-B", helper])
                     return arguments[first + 4:]
 
                 with patch.dict(os.environ, environment), patch.object(transport, "remote",
@@ -429,9 +431,6 @@ class ReleaseBoundary(unittest.TestCase):
                 remote.assert_called_once()
                 command = remote.call_args.args[0]
                 arguments = invocation(command)
-                # A command that merely falls back to the legacy interpreter must fail this contract.
-                with self.assertRaises(AssertionError):
-                    invocation(command.replace("/usr/bin/python3.11", "/usr/bin/python3"))
                 for digest in route["tools"].values():
                     self.assertIn(digest, command)
                 if mode == "preview":
@@ -452,10 +451,10 @@ class ReleaseBoundary(unittest.TestCase):
                     self.assertEqual(arguments[arguments.index("--transaction") + 1], TX)
                 self.assertEqual({p.relative_to(folder): p.read_bytes() for p in folder.rglob("*") if p.is_file()}, before)
 
-                # Missing 3.11 is a real failure, never a retry with the incompatible default Python.
+                # A missing sandbox interpreter is a real failure, never a silent fallback.
                 with patch.dict(os.environ, environment), patch.object(transport, "stage_file"), \
                         patch.object(transport, "remote", side_effect=subprocess.CalledProcessError(
-                            127, ["/usr/bin/python3.11"])) as failed, self.assertRaises(Exception):
+                            127, [sandbox_python])) as failed, self.assertRaises(Exception):
                     invoke()
                 failed.assert_called_once()
                 invocation(failed.call_args.args[0])

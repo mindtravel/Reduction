@@ -26,6 +26,7 @@ from android_transport import (ANDROID_UPDATE_KEYS, PublicReadbackContext, Trans
                                sha, windows_release_name)
 from release_protocol import (publication_manifest, validated_publication, sealed_route_update,
                               store_route_tools, verify_route_tools)
+from requirements import load_requirements
 
 ROOT = Path(__file__).resolve().parents[2]
 STATE = Path.home() / ".local/state/reduction/channels"
@@ -248,7 +249,8 @@ def prompt_owner(review, folder):
     save(request, review)
     request_hash = fingerprint(request.read_bytes())
     native = lambda path: subprocess.check_output(["wslpath", "-w", str(path)], text=True).strip()
-    powershell = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+    powershell = os.environ.get("REDUCTION_POWERSHELL") or load_requirements(ROOT)["REDUCTION_POWERSHELL"]
+    require(powershell, "Set REDUCTION_POWERSHELL for the desktop approval window")
     result = subprocess.run([powershell, "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File",
                              native(REVIEW_SCRIPT), "-ReviewFile", native(request)], capture_output=True)
     if result.returncode == 2:
