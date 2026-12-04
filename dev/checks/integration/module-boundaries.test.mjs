@@ -434,11 +434,11 @@ test('testImplementation cannot hide a forbidden production module edge', t => {
   assert.throws(() => verifyReport(report), /BM01.*testImplementation.*standard:settings/);
 });
 
-test('only the declared CARD workspace test dependency is exempt from the production rule', t => {
+test('the CARD workspace tool catalog is not a production or test dependency', t => {
   const report=fixture(t);
   const cards=additionalProductionModule(report,':plugin:standard:cards:tools','plugin/standard/cards/tools');
   cards.declaredProjects=[{name:'testImplementation',projects:[':plugin:tool:workspace']}];
-  assert.equal(verifyReport(report).status,'passed');
+  assert.throws(() => verifyReport(report), /BM01.*testImplementation.*tool:workspace/);
   cards.declaredProjects=[{name:'implementation',projects:[':plugin:tool:workspace']}];
   assert.throws(() => verifyReport(report), /BM01.*implementation.*tool:workspace/);
 });

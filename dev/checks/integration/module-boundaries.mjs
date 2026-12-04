@@ -39,13 +39,7 @@ const superAgentHostDependencies = new Set([
 ]);
 // Test-only dependencies the production classpath never sees. These are explicit,
 // per-owner exceptions rather than a relaxation of the production rules.
-// :plugin:standard:cards:tools exercises its CARD declarations through the real
-// workspace tool catalog; that implementer must not become a production dependency.
-const testOnlyDependencies = new Map([
-  [':plugin:standard:cards:tools', new Map([
-    ['testImplementation', new Set([':plugin:tool:workspace'])],
-  ])],
-]);
+const testOnlyDependencies = new Map();
 function explicitlyAllowedTestDependency(from, configuration, to) {
   return testOnlyDependencies.get(from)?.get(configuration)?.has(to) === true;
 }
