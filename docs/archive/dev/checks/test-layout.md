@@ -57,6 +57,4 @@ node --test dev/checks/support/repository.test.mjs dev/checks/support/check-layo
 
 ## 单文件行数门禁
 
-新加的前端脚本或测试一旦超过 400 行就会被 `test:layout` 拦下，已经在台账里的老文件只能变短、不能变长。
-
-`dev/checks/support/line-budget.json` 的 `scopes` 定义受管文件，`exclude` 跳过第三方、生成物和构建输出，`allowed` 记录当前超过 `limit` 的文件及其行数。台账按实际行数生成；文件降到 `limit` 以内或消失后必须删除对应条目，避免陈旧记录。检查器是 `dev/checks/support/check-line-budget.mjs`，单测在 `dev/checks/support/check-line-budget.test.mjs`。
+新加的前端脚本或测试一旦超过 400 行就会被 `test:layout` 拦下。`dev/checks/support/line-budget.json` 的 `scopes` 定义受管文件，`exclude` 跳过第三方、生成物和构建输出，`allowed` 为每个超限文件记录 `max`、`target` 和 `deadline`（旧的纯数字仍按 `max` 读取）：`max` 是只能下调的硬上限，文件低于它即报错，必须在同一次改动中把台账降到新行数；`target` 是 `deadline`（UTC 日期）前应达到的行数，逾期仍高于目标即报错，未逾期则用 HINT 显示剩余天数和进度。顶层 `total` 是台账 `max` 之和的总上限，调低文件时也要同步调低，避免用其他文件抵消。检查器是 `dev/checks/support/check-line-budget.mjs`，单测在 `dev/checks/support/check-line-budget.test.mjs`，由 `npm run test:layout` 在 CI 中执行。
