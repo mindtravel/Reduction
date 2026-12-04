@@ -12,6 +12,7 @@ sourceSets.test { kotlin.setSrcDirs(listOf("test")) }
 
 dependencies {
     api(project(":runtime:platform"))
+    implementation(project(":platform:desktop-common"))
     implementation(project(":logging:runtime-adapter"))
     testImplementation("junit:junit:4.13.2")
     implementation(project(":runtime:api"))

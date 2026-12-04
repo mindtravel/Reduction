@@ -13,15 +13,14 @@ import com.mindtravel.reduction.runtime.api.model.ChatImage
 import com.mindtravel.reduction.runtime.api.model.JsonType
 import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.api.image.RasterImageEncoder
 import org.apache.pdfbox.Loader
 import org.apache.pdfbox.pdmodel.PDDocument
 import org.apache.pdfbox.rendering.PDFRenderer
 import org.apache.pdfbox.text.PDFTextStripper
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Base64
-import javax.imageio.ImageIO
 
 
 fun pdfTextPage(doc: PDDocument, page: Int, offset: Int): JSONObject {
@@ -41,6 +40,7 @@ class WorkspaceReadTool(
     private val attachment: ((String, String?) -> PdfSource)? = null,
     private val filePdf: ((String, (PdfSource) -> ToolExecution) -> ToolExecution)? = null,
     private val defaultReference: String = WorkspaceSourcePages.ROOT,
+    private val imageEncoder: RasterImageEncoder? = null,
 ) : ChatTool {
     override val spec get() = specification
 
@@ -102,15 +102,15 @@ class WorkspaceReadTool(
                 val edge = maxOf(box.width,box.height)
                 require(edge.isFinite() && edge > 0)
                 val bitmap = PDFRenderer(doc).renderImage(page-1,minOf(3f,2400f/edge))
-                val encoded = ByteArrayOutputStream()
-                ImageIO.write(bitmap,"png",encoded)
+                val encoder = imageEncoder ?: throw ToolProblem("permission", "本工单没有 PDF 页面图像编码入口")
+                val pixels = bitmap.getRGB(0, 0, bitmap.width, bitmap.height, null, 0, bitmap.width)
+                var encoded = encoder.png(bitmap.width, bitmap.height, pixels)
                 var mime = "image/png"
-                if (encoded.size() > 4_500_000) {
-                    encoded.reset()
-                    ImageIO.write(bitmap,"jpeg",encoded)
+                if (encoded.size > 4_500_000) {
+                    encoded = encoder.jpeg(bitmap.width, bitmap.height, pixels)
                     mime = "image/jpeg"
                 }
-                picture = ChatImage("${source.label} · 第 ${page} 页",mime,Base64.getEncoder().encodeToString(encoded.toByteArray()))
+                picture = ChatImage("${source.label} · 第 ${page} 页",mime,Base64.getEncoder().encodeToString(encoded))
                 JSONObject().put("page",page).put("pages",doc.numberOfPages).put("width",bitmap.width).put("height",bitmap.height)
             }
         }

@@ -103,6 +103,15 @@ test('application cannot shadow a plugin class while legitimate composition refe
   const missing=fixture(t);missing.modules[3].classDirectories=[];
   assert.throws(()=>verifyReport(missing),/BM00.*application has no independently/);
 });
+test('plugin sources stay free of desktop and Android framework references',t=>{
+  for(const reference of ['java.awt.Rectangle','javax.imageio.ImageIO','android.graphics.Bitmap','androidx.core.content.ContextCompat']){
+    const report=fixture(t);
+    fs.writeFileSync(path.join(report.repository,'plugin/model/support/src/main/kotlin/Entry.kt'),'package model\nimport '+reference+'\nclass Entry\n');
+    assert.throws(()=>verifyReport(report),error=>new RegExp('BM11.*'+reference.split('.')[0].replaceAll('.','\\.')).test(error.message),
+      'A planted plugin import must fail the platform-neutrality rule');
+  }
+});
+
 test('provider wire data and reflection do not enter provider-neutral modules',t=>{
   for(const code of ['val raw = "reasoning_content"','val type = Class.forName("app.Behavior")']) {
     const report=fixture(t);fs.writeFileSync(path.join(report.modules[2].sourceRoots[0],'Entry.kt'),code);

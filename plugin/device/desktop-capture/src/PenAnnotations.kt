@@ -1,11 +1,9 @@
 package com.mindtravel.reduction.plugin.device.desktopcapture
 
 import org.json.JSONObject
-import java.io.ByteArrayInputStream
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.UUID
-import javax.imageio.ImageIO
 
 data class PenAnnotationAccess(val enabled: Boolean, val autoStart: Boolean)
 
@@ -16,7 +14,8 @@ class PenAnnotations(
     private val launch: (() -> Unit) -> Unit,
     private val transcribe: (ByteArray) -> String,
     private val submit: (String, String, String, String, () -> Boolean) -> Boolean,
-    private val saved: (String, ByteArray?) -> JSONObject?
+    private val saved: (String, ByteArray?) -> JSONObject?,
+    private val decodePng: ((ByteArray) -> Unit)? = null
 ) {
     private class Draft(val id: String, val imageHash: ByteArray) {
         var state = "processing"
@@ -139,6 +138,17 @@ class PenAnnotations(
     private fun authorized(draft: Draft) = access().enabled && synchronized(this) { !draft.revoked && drafts[draft.id] === draft }
     private fun checkEnabled() { if (!access().enabled) throw Rejected(403,"圈画插件已停用") }
 
+    private fun validateImage(bytes: ByteArray) {
+        val signature = byteArrayOf(-119,80,78,71,13,10,26,10)
+        require(bytes.size >= 33 && signature.indices.all { bytes[it] == signature[it] })
+        val header = java.nio.ByteBuffer.wrap(bytes)
+        require(header.getInt(8) == 13 && header.getInt(12) == 0x49484452)
+        val width = header.getInt(16)
+        val height = header.getInt(20)
+        require(width in 1..8192 && height in 1..8192 && width.toLong() * height <= 12_000_000)
+        decodePng?.invoke(bytes)
+    }
+
     companion object {
         const val TRACE_PREFIX = "annotation-"
         const val MAX_BODY = 12 * 1024 * 1024
@@ -152,27 +162,6 @@ class PenAnnotations(
         private fun decode(value: String, limit: Int): ByteArray {
             require(value.isNotEmpty() && value.length <= (limit + 2) / 3 * 4)
             return Base64.getDecoder().decode(value).also { require(it.size <= limit) }
-        }
-
-        private fun validateImage(bytes: ByteArray) {
-            val signature = byteArrayOf(-119,80,78,71,13,10,26,10)
-            require(bytes.size >= 33 && signature.indices.all { bytes[it] == signature[it] })
-            val header = java.nio.ByteBuffer.wrap(bytes)
-            require(header.getInt(8) == 13 && header.getInt(12) == 0x49484452)
-            val width = header.getInt(16)
-            val height = header.getInt(20)
-            require(width in 1..8192 && height in 1..8192 && width.toLong() * height <= 12_000_000)
-            val decoder = ImageIO.getImageReadersByFormatName("PNG").next()
-            try {
-                javax.imageio.stream.MemoryCacheImageInputStream(ByteArrayInputStream(bytes)).use { input ->
-                    decoder.setInput(input,true,true)
-                    decoder.read(0).flush()
-                }
-            } catch (error: java.io.IOException) {
-                throw IllegalArgumentException("圈画 PNG 无效",error)
-            } finally {
-                decoder.dispose()
-            }
         }
     }
 }
