@@ -66,6 +66,11 @@ PWP02 和 PWP03 都落在同一条“请更新配对两端”的提示上，但�
 
 生产入口是电脑侧的 `app/desktop-host/src/pairing/PhoneAssistantEndpoint.kt` 和手机侧的 `platform/android/src/sync/PhoneWorkspaceControl.kt`、`platform/android/src/sync/PhoneAssistantTool.kt`。两端都用 `runtime/api/src/workflow/WorkspaceAssistantProtocol.kt` 里的字段集合和必填列表校验声明，不再各写一份。
 
+手机除工作区工具外，还会让电脑做任务操作，例如列目录、读任务、取消或重试。这些操作名以前在电脑的读/控制分支和手机的发送清单里各写一份，出现过只有一边更新的情况。现在只有一张表：`runtime/api/src/workflow/PhoneTaskOperations.kt`。电脑从表里取自己走读分支和控制分支的名字，手机从表里取自己可以发送的名字；表格同时标出每个名字是读操作还是控制操作，以及哪一端今天还没使用它。
+
+这张表不属于内层工具形状摘要 `SHAPE_DIGEST`，因为它约束的是外层 `workspace-control-v1` 的操作名，而不是 `send_request` / `read_result` 的字段。两端当前允许存在差异：电脑接受、手机暂不通过发送清单发送的只读操作会保留到两端一起改动；`runtime/api` 的测试钉住这份差异，任何单边改动都会让测试失败。
+
+
 ## 开放决定：是否让电脑兼容旧手机
 
 当前**不实现**“电脑同时会说手机旧版本”的多形状服务，只做版本不匹配时明确拒绝。这个取舍留给负责人决定，选项和代价如下。

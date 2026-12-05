@@ -22,6 +22,7 @@ import com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
+import com.mindtravel.reduction.runtime.api.workflow.PhoneTaskOperations
 import com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
@@ -366,13 +367,12 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
                     val result = control(action, args, authority)
                     return authority.withCurrent { response.put("value", result) }
                 }
-                if (action in setOf("directory", "workspaces", "topics", "tasks", "list", "order", "receipt", "report", "read-result",
-                        "order-review-material", "frozen-card-page", "task-original", "report-page", "detail", "record", "questions", "chief-briefing")) {
+                if (action in PhoneTaskOperations.desktopRead) {
                     val authority = taskAuthorization(phone)
                     val value = task(phone, action, payload.getJSONObject("args"))
                     return authority.withCurrent { response.put("value", value) }
                 }
-                if (action in setOf("cancel", "retry", "resume")) {
+                if (action in PhoneTaskOperations.desktopControl) {
                     val control = taskControl ?: error("电脑未接入工作区控制")
                     val args = payload.getJSONObject("args")
                     val authority = taskAuthorization(phone, args)

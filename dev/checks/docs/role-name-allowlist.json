@@ -984,6 +984,18 @@
     "class": "A"
   },
   {
+    "glob": "runtime/api/src/workflow/PhoneTaskOperations.kt",
+    "pattern": "\\b(chief|staff)\\b",
+    "reason": "paired-phone operation name.",
+    "class": "B"
+  },
+  {
+    "glob": "runtime/api/test/workflow/PhoneTaskOperationsTest.kt",
+    "pattern": "\\b(chief|staff)\\b",
+    "reason": "paired-phone operation name.",
+    "class": "B"
+  },
+  {
     "glob": "runtime/permissions/src/WorkflowPolicy.kt",
     "pattern": "\\b(chief|staff)\\b",
     "reason": "wire or stored name exercised by fixtures.",
