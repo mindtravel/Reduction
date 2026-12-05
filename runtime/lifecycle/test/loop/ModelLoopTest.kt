@@ -155,20 +155,33 @@ class ModelLoopTest {
     }
 
     @Test fun truncationDuplicateAndUndeclaredCallsFailBeforeDispatch() {
-        val cases: List<((ChatStreamEvent) -> Unit) -> Unit> = listOf(
-            { emit -> calls(emit, complete = false) },
-            { emit -> emit(ChatStreamEvent.ToolCallDelta(0,"same","lookup","{\"topic\":\"one\"}")); emit(ChatStreamEvent.ToolCallDelta(1,"same","lookup","{\"topic\":\"two\"}")); emit(ChatStreamEvent.Finished("tool_calls")); emit(ChatStreamEvent.Done) },
-            { emit -> calls(emit, name = "unavailable") },
-            { emit -> emit(ChatStreamEvent.Content("partial")); emit(ChatStreamEvent.Finished("length")); emit(ChatStreamEvent.Done) }
+        val cases = listOf(
+            Triple<((ChatStreamEvent) -> Unit) -> Unit, ModelFailureKind?, String?>(
+                { emit -> calls(emit, complete = false) }, ModelFailureKind.INCOMPLETE, null),
+            Triple(
+                { emit -> emit(ChatStreamEvent.ToolCallDelta(0,"same","lookup","{\"topic\":\"one\"}")); emit(ChatStreamEvent.ToolCallDelta(1,"same","lookup","{\"topic\":\"two\"}")); emit(ChatStreamEvent.Finished("tool_calls")); emit(ChatStreamEvent.Done) },
+                null, "模型返回重复的工具调用 ID"),
+            Triple(
+                { emit -> calls(emit, name = "unavailable") },
+                null, "模型调用了未声明的工具：unavailable"),
+            Triple(
+                { emit -> emit(ChatStreamEvent.Content("partial")); emit(ChatStreamEvent.Finished("length")); emit(ChatStreamEvent.Done) },
+                ModelFailureKind.INCOMPLETE, null)
         )
-        for (reply in cases) {
+        for ((reply, expectedKind, expectedFailure) in cases) {
             var effects = 0
             val seen = Observations()
             val failure = runCatching { ModelLoop(Session { _, emit -> reply(emit) }, object : HarnessTools {
                 override fun declarations() = listOf(tool)
                 override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult { effects++; return HarnessToolResult("bad", true) }
             }, seen).run(input()) }.exceptionOrNull()
-            assertTrue(failure is ModelFailure || seen.failure.isNotEmpty())
+            if (expectedKind != null) {
+                assertTrue("Expected a typed model failure, got $failure", failure is ModelFailure)
+                assertEquals(expectedKind, (failure as ModelFailure).kind)
+            } else {
+                assertNull("Expected the loop to report a failure instead of throwing, got $failure", failure)
+                assertEquals(expectedFailure, seen.failure)
+            }
             assertEquals(0, effects)
         }
     }
