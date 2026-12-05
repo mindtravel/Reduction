@@ -2,6 +2,8 @@
 
 发版时，候选包先过七项 Windows 检查，再在本机真实安装一次。安装器和中继脚本「遇到这种状态该怎么办」的决定，由小文件夹具检查：几秒钟跑完，同一份源码每次结论相同。真实的停机、切换、回滚和计划任务只在最后的本机安装里执行一次。
 
+七项检查的编号、套件、脚本和运行顺序只维护在 `dev/checks/platform/windows/checks.json`。Linux 的 `dev/release/windows_checks.py` 和 Windows 的 `dev/checks/platform/windows/windows-contracts.ps1` 都从这一份文件生成脚本列表和摘要；要加脚本或改顺序，只改这一处，不要在两个运行器里各写一遍。
+
 ```mermaid
 flowchart LR
     A[候选包] ==> B[决定夹具<br/>INSTALL01 · RELAY01]
@@ -164,4 +166,4 @@ BUILD01、LIBRARY01 和 RELAY01 的进程部分原来在候选验收里各做一
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File dev\checks\platform\windows\windows-activation-decisions.ps1
 ```
 
-INSTALL01 在安装计划检查之前运行同一脚本（见 `dev/checks/platform/windows/windows-contracts.ps1` 的 `INSTALL01` 脚本列表和 `dev/release/windows_checks.py` 的 `INSTALL01` scripts）。脚本默认从自身位置推断 `platform/windows`，也可用 `-PlatformRoot` 指向另一份平台脚本。
+INSTALL01 在安装计划检查之前运行同一脚本（脚本列表见 `dev/checks/platform/windows/checks.json` 的 `INSTALL01` 条目，两个运行器共用）。脚本默认从自身位置推断 `platform/windows`，也可用 `-PlatformRoot` 指向另一份平台脚本。

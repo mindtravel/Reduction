@@ -5,28 +5,34 @@ param(
     [string]$ExtractedPackage,
     [string]$JavaHome = $env:REDUCTION_WINDOWS_JAVA_HOME,
     [ValidateSet('Package','Interactive','All')][string]$Suite = 'All',
-    [ValidateSet('CARD01','GESTURE01','CAPTURE01','INSTALL01','RELAY01','SHELL01','REPLY01')][string]$Check
+    [string]$Check
 )
 $ErrorActionPreference = 'Stop'
 if (!$JavaHome) { $JavaHome = $env:JAVA_HOME }
-$Package = (Resolve-Path -LiteralPath $Package).Path
-$evidence = [IO.Directory]::CreateDirectory($EvidenceDir).FullName
-$archive = Join-Path $evidence ('candidate-' + [guid]::NewGuid().ToString('N'))
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-. (Join-Path $PSScriptRoot 'package-input.ps1')
-$checks = @()
-$repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../../..')).ProviderPath
-$framework = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319'
 
-$commonScripts = @((Join-Path $PSScriptRoot 'windows-contracts.ps1'), (Join-Path $PSScriptRoot 'package-input.ps1'))
-$checkScripts = @{
-    CARD01 = $commonScripts + @((Join-Path $PSScriptRoot 'card-export-matrix.ps1'), (Join-Path $PSScriptRoot 'card-original-paths.py'), (Join-Path $PSScriptRoot 'CardPackageCheck.java'))
-    GESTURE01 = $commonScripts + @((Join-Path $PSScriptRoot 'PetGesturesCheck.cs'), (Join-Path $repo 'platform/windows/native/pet-gestures.cs'))
-    CAPTURE01 = $commonScripts + @((Join-Path $PSScriptRoot 'pet-capture.ps1'), (Join-Path $PSScriptRoot 'PetCaptureCheck.cs'))
-    INSTALL01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-rename-retry.ps1'), (Join-Path $PSScriptRoot 'windows-installation-contract.ps1'), (Join-Path $PSScriptRoot 'windows-activation-decisions.ps1'), (Join-Path $repo 'platform/windows/windows-release.ps1'), (Join-Path $repo 'platform/windows/windows-installation.ps1'), (Join-Path $repo 'platform/windows/install-package.ps1'), (Join-Path $repo 'platform/windows/start-windows.ps1'))
-    RELAY01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-relay-source-address.ps1'), (Join-Path $PSScriptRoot 'windows-relay-upgrade-contract.ps1')) + @(Get-ChildItem -LiteralPath (Join-Path $repo 'platform/windows/public-sync') -Filter '*.ps1' | ForEach-Object FullName) + @(Get-ChildItem -LiteralPath (Join-Path $repo 'platform/relay-supervisor/src') -Filter '*.kt' | ForEach-Object FullName)
-    SHELL01 = $commonScripts + @((Join-Path $PSScriptRoot 'pet-tray.ps1'), (Join-Path $PSScriptRoot 'PetTrayCheck.cs'))
-    REPLY01 = $commonScripts + @((Join-Path $PSScriptRoot 'PetReplyCheck.cs'))
+# checks.json is the one list of checks, scripts and dispatch functions for both this runner
+# and dev/release/windows_checks.py; order in the file is the run order.
+function Get-WindowsCheckDefinitions {
+    $file = Join-Path $PSScriptRoot 'checks.json'
+    return (Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json)
+}
+
+function Get-WindowsCheckScripts([string]$SourceRoot) {
+    $scripts = @{}
+    foreach ($definition in (Get-WindowsCheckDefinitions)) {
+        $files = [System.Collections.Generic.List[string]]::new()
+        foreach ($entry in @($definition.scripts)) {
+            $pattern = Join-Path $SourceRoot $entry
+            $matches = @(Get-ChildItem -Path $pattern -File -ErrorAction SilentlyContinue)
+            if ($matches.Count -eq 0) { $matches = @($pattern) }
+            foreach ($match in $matches) {
+                $path = if ($match -is [IO.FileInfo]) { $match.FullName } else { [string]$match }
+                if (!$files.Contains($path)) { $files.Add($path) }
+            }
+        }
+        $scripts[$definition.id] = $files.ToArray()
+    }
+    return $scripts
 }
 
 function Get-ScriptsSha256([string[]]$Files) {
@@ -46,6 +52,29 @@ function Get-ScriptsSha256([string[]]$Files) {
         $sha.Dispose()
     }
 }
+
+# A digest-parity test copies this file and checks.json somewhere PowerShell can dot-source,
+# then calls the helpers above. Stop before touching a candidate in that case.
+if ($MyInvocation.InvocationName -eq '.') { return }
+
+$repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../../..')).ProviderPath
+$checkDefinitions = @(Get-WindowsCheckDefinitions)
+$checkOrder = @($checkDefinitions | ForEach-Object { $_.id })
+$checkFunctions = @{}
+foreach ($definition in $checkDefinitions) {
+    $checkFunctions[$definition.id] = $definition.function
+}
+if ($Check -and $checkOrder -notcontains $Check) {
+    throw "Unknown Windows check id: $Check. Valid ids: $($checkOrder -join ', ')"
+}
+$checkScripts = Get-WindowsCheckScripts $repo
+$Package = (Resolve-Path -LiteralPath $Package).Path
+$evidence = [IO.Directory]::CreateDirectory($EvidenceDir).FullName
+$archive = Join-Path $evidence ('candidate-' + [guid]::NewGuid().ToString('N'))
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+. (Join-Path $PSScriptRoot 'package-input.ps1')
+$checks = @()
+$framework = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319'
 
 function Write-CheckReceipt([string]$Id) {
     $digest = Get-ScriptsSha256 $checkScripts[$Id]
@@ -137,16 +166,11 @@ function Invoke-ReplyCheck {
 }
 
 function Invoke-SingleCheck([string]$Id) {
-    switch ($Id) {
-        'CARD01' { Invoke-CardCheck }
-        'GESTURE01' { Invoke-GestureCheck }
-        'CAPTURE01' { Invoke-CaptureCheck }
-        'INSTALL01' { Invoke-InstallCheck }
-        'RELAY01' { Invoke-RelayCheck }
-        'SHELL01' { Invoke-ShellCheck }
-        'REPLY01' { Invoke-ReplyCheck }
-        default { throw "Unknown Windows check: $Id" }
-    }
+    if (!$checkFunctions.ContainsKey($Id)) { throw "Unknown Windows check: $Id" }
+    $name = [string]$checkFunctions[$Id]
+    $command = Get-Command -Name $name -CommandType Function -ErrorAction SilentlyContinue
+    if (!$command) { throw "Unknown Windows check function: $name" }
+    & $command
 }
 
 $checkLock = $null
@@ -173,10 +197,8 @@ try {
         Write-Output ('PASS ' + $Check + ' candidate ' + (Get-FileSha256 $Package))
     } else {
         if ($Suite -in @('Package','All')) {
-            Invoke-CardCheck
-            Invoke-GestureCheck
-            Invoke-CaptureCheck
-            Invoke-InstallCheck
+            $packageChecks = @($checkDefinitions | Where-Object suite -eq 'Package')
+            foreach ($definition in $packageChecks) { Invoke-SingleCheck $definition.id }
             if ($Suite -eq 'Package' -and !$ExtractedPackage) {
                 $resolvedArchive = (Resolve-Path -LiteralPath $archive).Path
                 if ([IO.Path]::GetDirectoryName($resolvedArchive) -ne $evidence -or
@@ -185,16 +207,14 @@ try {
                 }
                 Remove-Item -LiteralPath $resolvedArchive -Recurse -Force
             }
-            $checks += 'INSTALL01','GESTURE01','CAPTURE01','CARD01'
+            $checks += @($packageChecks | ForEach-Object { $_.id })
         }
         if ($Suite -in @('Interactive','All')) {
             $session = (Get-Process -Id $PID).SessionId
             if (!(Get-Process -Name explorer -ErrorAction SilentlyContinue | Where-Object SessionId -eq $session)) { throw 'Interactive Windows contracts require Explorer in this isolated session.' }
-            Invoke-RelayCheck
-            $checks += 'RELAY01'
-            Invoke-ShellCheck
-            Invoke-ReplyCheck
-            $checks += 'SHELL01','REPLY01'
+            $interactiveChecks = @($checkDefinitions | Where-Object suite -eq 'Interactive')
+            foreach ($definition in $interactiveChecks) { Invoke-SingleCheck $definition.id }
+            $checks += @($interactiveChecks | ForEach-Object { $_.id })
         }
         $receipt = [ordered]@{schema=1;suite=$Suite;packageSha256=(Get-FileSha256 $Package);releaseId=$identity.releaseId;
             manifestSha256=$identity.manifestSha256;sourceVersion=$identity.sourceVersion;checks=$checks;completedUtc=[DateTime]::UtcNow.ToString('o')}

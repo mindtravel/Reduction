@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from zipfile import ZipFile
 
-from verify_windows_receipts import REQUIRED
+from verify_windows_receipts import REQUIRED, load_check_definitions
 
 FAILED_LINES = 40
 DETAIL_LINES = 3
@@ -37,7 +37,6 @@ _FAILURE_SKIP_DIRS = {"tmp"}
 _FAILURE_SKIP_PREFIXES = ("candidate-", "rd-pkg-")
 
 _CHECKDIR = "dev/checks/platform/windows"
-_COMMON = (_CHECKDIR + "/windows-contracts.ps1", _CHECKDIR + "/package-input.ps1")
 
 
 @dataclass(frozen=True)
@@ -49,36 +48,8 @@ class Check:
     scripts: tuple[str, ...]
 
 
-CHECKS = (
-    Check("CARD01", "Package", _COMMON + (
-        _CHECKDIR + "/card-export-matrix.ps1",
-        _CHECKDIR + "/card-original-paths.py",
-        _CHECKDIR + "/CardPackageCheck.java")),
-    Check("GESTURE01", "Package", _COMMON + (
-        _CHECKDIR + "/PetGesturesCheck.cs",
-        "platform/windows/native/pet-gestures.cs")),
-    Check("CAPTURE01", "Package", _COMMON + (
-        _CHECKDIR + "/pet-capture.ps1",
-        _CHECKDIR + "/PetCaptureCheck.cs")),
-    Check("INSTALL01", "Package", _COMMON + (
-        _CHECKDIR + "/windows-rename-retry.ps1",
-        _CHECKDIR + "/windows-installation-contract.ps1",
-        _CHECKDIR + "/windows-activation-decisions.ps1",
-        "platform/windows/windows-release.ps1",
-        "platform/windows/windows-installation.ps1",
-        "platform/windows/install-package.ps1",
-        "platform/windows/start-windows.ps1")),
-    Check("RELAY01", "Interactive", _COMMON + (
-        _CHECKDIR + "/windows-relay-upgrade-contract.ps1",
-        _CHECKDIR + "/windows-relay-source-address.ps1",
-        "platform/windows/public-sync/*.ps1",
-        "platform/relay-supervisor/src/*.kt")),
-    Check("SHELL01", "Interactive", _COMMON + (
-        _CHECKDIR + "/pet-tray.ps1",
-        _CHECKDIR + "/PetTrayCheck.cs")),
-    Check("REPLY01", "Interactive", _COMMON + (
-        _CHECKDIR + "/PetReplyCheck.cs",)),
-)
+CHECKS = tuple(Check(definition["id"], definition["suite"], tuple(definition["scripts"]))
+               for definition in load_check_definitions())
 CHECKS_BY_ID = {check.id: check for check in CHECKS}
 ALL_IDS = {check.id for check in CHECKS}
 
@@ -323,7 +294,7 @@ def run(package, source, *, state=None, evidence=None, only=None, failed=False,
     powershell = powershell or os.environ.get("REDUCTION_WINDOWS_POWERSHELL") or "powershell.exe"
     timeout = timeout or int(os.environ.get(TIMEOUT_ENV, DEFAULT_TIMEOUT))
     execute = execute or _execute
-    contract = source / "dev/checks/platform/windows/windows-contracts.ps1"
+    contract = source / _CHECKDIR / "windows-contracts.ps1"
     failures = []
     for check in selected:
         check_dir = evidence_root / check.id
