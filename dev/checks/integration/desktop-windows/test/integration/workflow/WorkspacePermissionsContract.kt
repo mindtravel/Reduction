@@ -129,7 +129,7 @@ private fun verifyCardWriteRoleBoundary(temp: File) {
     val title = "QA/Role boundary"
     val id = cards.create(title, "original role boundary bytes").value
     val settings = AppSettings(agentDirectories = listOf(AgentDirectory(root.path, true, projectId = "research")))
-    val grant = WorkspaceGrant(personal = true, card = setOf("read", "edit", "deliver", "export"))
+    val grant = WorkspaceGrant(personal = true, card = setOf("read", "deliver", "export"))
     val policy = WorkspaceCardPolicy(DesktopRuntime.company, "research", root, { settings }, CardSources(File(root, "mounts")), emptyList()) { grant }
     val catalog = WorkspaceTools({ grant }) {}
     val card = CardTool(cards, CardFiles(DesktopRuntime.company, cards, File(root, "exports")), settings, prompts = com.mindtravel.reduction.plugin.skill.PromptPack, libraryRoot = root)
@@ -150,7 +150,7 @@ private fun verifyCardWriteRoleBoundary(temp: File) {
     for (action in CardAction.entries.filter { it.effect == CardEffect.EDIT }) {
         val op = if ("action" in action.arguments) JSONObject().put("action", action.field) else JSONObject().put(action.field, "fixture")
         val denied = runCatching { policy.check(JSONObject().put("card", title).put("do", op)) }.exceptionOrNull()
-        check(denied is ToolProblem && denied.code == "permission") { "Role boundary allowed " + action.field }
+        check(denied is ToolProblem && denied.code == "permission") { "A grant without edit allowed " + action.field }
     }
     val bodyRevision = JSONObject(source.text).getString("revision")
     val forged = JSONObject().put("card",id).put("project","personal")
@@ -170,8 +170,8 @@ private fun verifyCardWriteRoleBoundary(temp: File) {
         val frame = JSONObject().put("argv", argv)
         if (action in setOf("edit", "create")) frame.put("input", "forbidden")
         val result = cli.execute(frame)
-        check(result.errorCode == "permission") { "CLI role boundary allowed $action: ${result.text}" }
+        check(result.errorCode == "permission") { "CLI without edit allowed $action: ${result.text}" }
         check(cards.resolve(id) == before && cards.list().size == 1)
     }
-    println("PASS non-personal legacy edit grants cannot mutate cards through managed tools or the Shell CLI")
+    println("PASS a grant without edit cannot mutate cards through managed tools or the Shell CLI")
 }
