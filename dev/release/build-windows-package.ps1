@@ -59,13 +59,9 @@ try {
     $nativeInputs = Join-Path $inputs $expectedNative
     $sdk = Join-Path $inputs 'webview2.nupkg'
     $sdkVersion, $sdkHash = (Get-Content -LiteralPath (Join-Path $windowsInputs 'webview2-sdk.lock') -Raw).Trim() -split '\s+'
-    if ($WebView2Package) {
-        Copy-Item -LiteralPath $WebView2Package -Destination $sdk
-    } else {
-        $url = "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$sdkVersion/microsoft.web.webview2.$sdkVersion.nupkg"
-        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $sdk -TimeoutSec 120
-    }
-    if ((Get-FileHash -LiteralPath $sdk).Hash -ne $sdkHash) { throw 'WebView2 SDK checksum mismatch.' }
+    . (Join-Path $PSScriptRoot 'webview2-sdk.ps1')
+    Get-WebView2Package -Version $sdkVersion -Sha256 $sdkHash -Target $sdk -Explicit $WebView2Package
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $sdk).Hash -ine $sdkHash) { throw 'WebView2 SDK checksum mismatch.' }
     & (Join-Path $inputs 'dev/release/build-windows-shell.ps1') -SourceDirectory $windowsInputs -NativeDirectory $nativeInputs -WebView2Package $sdk -OutputDirectory (Join-Path $bundle 'shell')
     if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($inputs)) -ne $stage) { throw 'Invalid build input directory.' }
     Remove-Item -LiteralPath $inputs -Recurse -Force
