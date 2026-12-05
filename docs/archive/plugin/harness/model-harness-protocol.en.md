@@ -102,8 +102,6 @@ stateDiagram-v2
 
 `NC01` captures the actual CLI request to a local synthetic provider. It checks complete source instructions in separate developer messages, source system instructions first, tool declarations, and native read-only constraints. User and tool data must not become trusted instructions. `NC02` checks the host's received function name and arguments. `NC03` checks rejection of undeclared calls. `NC04` and `NC05` independently read back file bytes or confirm no file was created, then inspect the next round's call ID, receipt, and scope. `NC06` checks the answer against that receipt. Negative controls demote either instruction block into user content or remove a denial receipt; the check must locate the first affected edge.
 
-Run `:platform:windows:runNativeCodexContract -PcodexExecutable=<Codex CLI path>`. The test uses a temporary Codex home, local synthetic provider, and isolated files. It does not query a real model or read the personal card library. [State-machine adapter](../../../../dev/checks/platform/windows/native-codex-permissions.mjs) · [Native contract](../../../../dev/checks/integration/desktop-windows/test/transport/NativeCodexContract.kt)
-
 ## GPT-Dot host-tool permission states
 
 GPT-Dot uses a separate relay and does not pass through the native Codex adapter above. Reduction-declared tools execute authorized requests; the relay model session's read-only sandbox does not change their authorization. Read-only originals, writable task directories, and card-name restrictions still come from current declarations and are checked by the host. Success for one target does not authorize another, and denial receipts must be respected.
@@ -128,6 +126,4 @@ stateDiagram-v2
 ```
 
 `GD01` checks bytes sent through `RoutingChatGateway → GptDotGateway → ResponsesTransport`: model, roles, scope, and tool schema, with both buffered and streaming transport. `GD02` uses actual ChatSession and ToolRegistry execution against isolated files. `GD03` and `GD04` inspect file bytes or their absence and the next round's linked call ID and receipt. `GD05` and `GD06` check answer content and call counts; the latter also requires no tools or tool-session metadata. Negative controls demote the explanation into user content or remove the denial receipt.
-
-Run `:dev:checks:integration:application:test --tests '*GptDotPermissionsTest'`. The test uses synthetic relay responses and temporary files, not real models or personal data. [State-machine adapter](../../../../dev/checks/integration/application/gpt-dot-permissions.mjs) · [GPT-Dot regression](../../../../dev/checks/integration/application/test/kotlin/model/chat/GptDotPermissionsTest.kt)
 
