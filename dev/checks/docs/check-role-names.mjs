@@ -14,7 +14,7 @@ const roleName = /\b(chief|staff)\b/i;
 const skippedDirectory = /^(?:archive|docs\/archive)\//;
 // The inventory and this checker necessarily spell the old words; they describe the rule itself.
 const skippedFiles = new Set([allowlistPath, selfPath, testPath, path.join(repository, 'docs/dev/role-names.md')]
-  .map(value => path.relative(repository, value)));
+  .map(value => path.relative(repository, value).split(path.sep).join('/')));
 
 export function globToRegExp(glob) {
   let source = '';
