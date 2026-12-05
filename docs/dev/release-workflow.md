@@ -59,6 +59,26 @@ flowchart LR
 
 `release.sh ship beta X.Y.Z` 先冻结当前源码并自动取得候选，适合从源码直接发版。`release.sh release beta X.Y.Z --candidate CANDIDATE_SHA256` 可串行调用准备、本机安装、发布和清单复核，使用指定的已有内部候选，不先构建当前工作树。需要逐阶段汇报或恢复中断时使用独立命令。
 
+## 本机构建互斥
+
+发布门禁里的中继排空测试和浏览器旅程对时间敏感。同一台机器上另起一个 Gradle 构建会挤占 CPU 和端口，让这些检查在无关的改动上失败。因此仓库提供一把机器级构建锁：所有耗时的本机构建，包括 Agent 代跑的构建，都先取得它再开始；发布阶段自己也会持有它。
+
+日常把原构建命令交给包装器即可：
+
+```bash
+bash dev/build/build-lock.sh with_build_lock ~/reduction-tasks/.bin/gradlew-serial ./gradlew :platform:windows:installDist
+```
+
+`bash dev/build/build-lock.sh path` 打印锁文件位置，默认是 `${XDG_STATE_HOME:-$HOME/.local/state}/reduction/build.lock`。锁被别人持有时，包装器先输出一行 `build-lock: waiting for another build to release ...`，然后排队等待；对方结束后原命令继续。`check`、`internal`、`prepare` 和整条 `ship` 自动持有这把锁，`ship` 内部的阶段复用同一把锁，不会自己等自己。
+
+```mermaid
+flowchart LR
+  Build[任意耗时本机构建] --> Lock{构建锁空闲?}
+  Lock -- 是 --> Run[执行构建]
+  Lock -- 否 --> Wait[打印等待行并排队] --> Run
+  Release[check / internal / prepare / ship] ==> Lock
+```
+
 ## 发版前验证
 
 发版前要在干净的源码上验证时，运行：

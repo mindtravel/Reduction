@@ -98,6 +98,7 @@ require_release_lock_free() {
     path="$(release_lock_path)"
     flock -n "$path" -c true 2>/dev/null || die "a release is running; do not modify the tree"
 }
+. "$ROOT/dev/build/build-lock.sh"
 env_require() {
     local exported
     local -a require=()
@@ -657,10 +658,10 @@ case "$cmd" in
         [ "$#" -eq 1 ] || die "usage: release.sh internal"
         env_require "${ENV_INTERNAL[@]}"
         windows_environment
-        bash "$ROOT/dev/release/channels.sh" internal ;;
+        with_build_lock bash "$ROOT/dev/release/channels.sh" internal ;;
     check)
         [ "$#" -eq 1 ] || die "usage: release.sh check"
-        check ;;
+        with_build_lock check ;;
     ship)
         [ "$#" -eq 3 ] || die "usage: release.sh ship CHANNEL VERSION"
         channel="$2" version="$3"; validate_target "$channel" "$version"
@@ -668,12 +669,12 @@ case "$cmd" in
         # The frontend journey starts the Windows desktop host; a foreground run needs the
         # same Windows locations the background submitter passes to its unit.
         windows_environment
-        ship "$channel" "$version" ;;
+        with_build_lock ship "$channel" "$version" ;;
     release)
         promotion_args "$@"
         env_require "${ENV_RELEASE[@]}"
         say "release: $channel $version"
-        prepare_phase "$channel" "$version" "${prepare_options[@]}"
+        with_build_lock prepare_phase "$channel" "$version" "${prepare_options[@]}"
         install_desktop "$channel" "$version"
         promote_phase "$channel" "$version" "${promotion_options[@]}"
         verify_phase "$channel" "$version"
@@ -681,7 +682,7 @@ case "$cmd" in
     prepare)
         promotion_args "$@"
         env_require "${ENV_PREPARE[@]}"
-        prepare_phase "$channel" "$version" "${promotion_options[@]}" ;;
+        with_build_lock prepare_phase "$channel" "$version" "${promotion_options[@]}" ;;
     promote)
         promotion_args "$@"
         env_require "${ENV_PROMOTE[@]}"

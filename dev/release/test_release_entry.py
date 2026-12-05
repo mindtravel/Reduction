@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import select
 import shlex
 import shutil
 import subprocess
@@ -30,6 +31,8 @@ class ReleaseEntryTest(unittest.TestCase):
             (self.root / name).mkdir(parents=True)
         self.entry = self.root / "dev/release/release.sh"
         shutil.copyfile(Path(__file__).with_name("release.sh"), self.entry)
+        shutil.copyfile(Path(__file__).parent.parent / "build/build-lock.sh",
+                        self.root / "dev/build/build-lock.sh")
         for name in ("prepare_run.py", "release_state.py", "requirements.py", "requirements.env"):
             shutil.copyfile(Path(__file__).with_name(name), self.entry.parent / name)
         (self.root / "dev/build/env.sh").write_text("# Fixture: no machine configuration.\n")
@@ -169,6 +172,7 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
             f"#!/bin/bash\nexec {python} {shlex.quote(str(stub))} channels \"$@\"\n")
         (self.bin / "python3").symlink_to(sys.executable)
         self.env = {**os.environ, "HOME": str(self.work / "home"),
+                    "XDG_STATE_HOME": str(self.work / "home/.local/state"),
                     "PATH": str(self.bin) + ":/usr/bin:/bin", "FIXTURE_CALLS": str(self.calls),
                     "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
                     "FIXTURE_PUBLIC": str(self.public), "FIXTURE_SEAL": str(self.seal_input),
@@ -502,6 +506,36 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         hooked = subprocess.run(["bash", str(hook)], cwd=self.root, env=env,
                                 capture_output=True, text=True)
         self.assertEqual(hooked.returncode, 0, hooked.stderr)
+
+    def test_internal_stage_waits_for_the_machine_build_lock(self):
+        lock = Path(self.env["XDG_STATE_HOME"]) / "reduction/build.lock"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        with lock.open("w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            process = subprocess.Popen(["bash", str(self.entry), "internal"], cwd=self.root,
+                                       env=self.env, stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE, text=True)
+            try:
+                readable, _, _ = select.select([process.stderr], [], [], 30)
+                self.assertTrue(readable, "the internal stage never reported the build lock")
+                line = process.stderr.readline()
+                self.assertIn("build-lock: waiting for another build to release", line)
+                self.assertIsNone(process.poll(), "the internal stage did not wait for the lock")
+                self.assertEqual(self.observed(), [])
+            finally:
+                fcntl.flock(held, fcntl.LOCK_UN)
+        out, err = process.communicate(timeout=60)
+        self.assertEqual(process.returncode, 0, err)
+        self.assertEqual([row for row in self.observed() if row[0] == "channels"],
+                         [["channels", "internal"]])
+
+    def test_build_lock_is_reentrant_for_nested_release_stages(self):
+        build = shlex.quote(str(self.root / "dev/build/build-lock.sh"))
+        nested = shlex.quote(f". {build}; with_build_lock true")
+        result = subprocess.run(["bash", "-c", f". {build}; with_build_lock bash -c {nested}"],
+                                cwd=self.root, env=self.env, capture_output=True, text=True,
+                                timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_doctor_requires_the_update_host_interpreter_for_a_remote_helper(self):
         self.env.pop("REDUCTION_SANDBOX_PYTHON")
