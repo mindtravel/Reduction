@@ -34,6 +34,31 @@ manifest.json           ← Stable 的清单
 
 目录名由内容决定，所以同一个目录里的文件永远不变：已经发布的版本不会被后来的发布覆盖，旧客户端手里的旧清单仍然能下到完整的旧文件。
 
+## 清单里的文件名：已安装的客户端接受什么（实现前核对）
+
+实现前先按已安装的 1.0.163 客户端核对了一遍，结果与上面的摘要目录布局冲突。
+
+- Android 的 `apk` 必须正好是 `Reduction-v<versionName>.apk`，`patch.apk` 必须正好是 `patch-<fromVersionCode>-<versionCode>.bin`。`platform/android/src/update/UpdateManifest.kt:29-38` 在下载前就拒绝带 `/` 或 `..` 的值，所以这两个字段只能是纯文件名。
+- 下载地址以清单地址为基准解析：`UpdateClient.downloadFile` 使用 `manifestUrl.resolve(relativePath)`（`platform/android/src/update/UpdateClient.kt:83-85`）。纯文件名因此等于“清单的同级文件”。
+- 1.0.163 的 beta 构建把清单固定在 `https://ai.7-sunday.com/Reduction/beta/manifest.json`，所以它请求的整包是 `https://ai.7-sunday.com/Reduction/beta/Reduction-v....apk`，补丁也在同一目录。
+- `assetsZip` 没有文件名格式限制，可以带相对路径；整包 APK 和补丁不行。
+- 本仓库的 Windows 安装入口不从清单地址下载文件：`release.sh install` 使用本机已封存的 ZIP（`dev/release/release.sh:431-525`），ZIP 内的 `release-manifest.json` 在安装包里读取（`platform/windows/windows-release.ps1:44-61`）。手机只通过 SSH 读清单里的 `versionCode` 提醒更新（`platform/android/src/pc/SshPcClient.kt:373-380`）。Windows 端不限制清单里的文件名，但也不会跟随 `releases/` 目录。
+
+服务器现在的只读目录是 `/var/www/Reduction.published/Reduction/releases/<16 位摘要>/<文件>`，公开地址同形；渠道清单仍在 `/Reduction/manifest.json` 和 `/Reduction/beta/manifest.json`。
+
+这带来两个确定的结论：
+
+- 把 `apk` 写成 `../releases/<摘要>/Reduction-v....apk` 行不通，客户端在下载前就拒绝这个值。
+- 把清单放进 `releases/<摘要>/` 也不行，客户端下载时用的基准是原来的清单地址 `beta/manifest.json`，不是跟随重定向后的地址。
+
+所以按当前客户端和当前服务器，`releases/<摘要>/` 布局无法让已安装的 1.0.163 拿到新版。
+
+最小可行方案是让清单和它的同级文件都留在渠道目录（Stable 为 `/Reduction/`，Beta 为 `/Reduction/beta/`），由主机对这两个目录提供一次性的只读静态服务（禁列目录，只允许 `GET`/`HEAD`）。文件名本身已带版本号，旧版本不会被覆盖；清单仍是唯一可变指针，切换和回退都是改名。这一步是主机配置，和 `releases/` 一样由人在服务器上执行，不由发布命令执行。
+
+必须保持可读的文件：每个渠道当前清单引用的全部文件，以及 `rollback` 目标（上一版清单）引用的全部文件；渠道的 `verified.json` 指向的版本也要保留。文件名带版本号，互不覆盖。
+
+**实现状态：** 在主机增加渠道目录的只读静态服务（或让客户端接受 `apk` 里的相对路径，后者对已安装的 1.0.163 不可行）之前，不能按摘要目录实现。按任务要求在此停下，先确认这一处主机改动；不猜测未经验证的路径。
+
 ## 发布的四步，以及每一步靠什么保证安全
 
 | 步骤 | 做什么 | 保证 |
