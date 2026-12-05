@@ -137,7 +137,7 @@ sequenceDiagram
 | worker → orchestrator | 成果正文、证据、尚缺什么 | 调用编号、节点归属、可推导的交付目标、快照及摘要哈希 |
 | orchestrator → Assistant → Human | 对原需求的结论、需要人决定的问题 | 最终交付版本、卡片链接、通知目标、去重标识 |
 
-Assistant 的委派入口见 [AssistantTools](../../plugin/standard/chat/src/tools/AssistantTools.kt)；工作区编排与执行由当前 SuperAgent 运行时承担，历史实现只保留在归档中。
+Assistant 的委派入口见 [AssistantTools](../../plugin/harness/superagent/runtime/src/host/assistant/AssistantTools.kt)；工作区编排与执行由当前 SuperAgent 运行时承担，历史实现只保留在归档中。
 
 同一轮向两个 orchestrator 交办，会得到两份独立回执。接续原回执时，宿主从中提取父任务编号，向新节点提供原需求、汇报和卡片。Assistant 无需复述原任务。要在另一个工作区引用结论，接收方必须拿到有来源、绑定和版本的汇报。通知订阅只说明结果应送回哪条对话。跨项目制卡时，Assistant 在 send_request 的 use_reply 中选择一份汇报。宿主解析引用、校验源工作区和目标工作区权限，冻结汇报版本和正文，再写入接收任务的 sources。
 

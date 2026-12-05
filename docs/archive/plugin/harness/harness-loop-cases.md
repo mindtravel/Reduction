@@ -21,7 +21,7 @@
 | L11 | 代码 | @Chief 是无工具咨询，简介的报告数量、摘要长度及历史轮数均受限，完整问题同义改写或答案在长报告尾部时可能看不到 | 同一问题分别用工单 ID、短标题和改写提问，检查实际注入的版本与片段；证据不足时答明缺口 |
 | L12 | 待验 | 配对授权界面强调模型和工作区，实际经配对目录还可能有已启用的文本扩展。用户看到的说明与执行能力需逐项对应 | 对比配对前后弹窗、注册目录及宿主执行位置。撤销后再次执行应失败 |
 
-定位：[对话入口与路由](../../../../plugin/standard/chat/src/conversation/ChatController.kt) · [用户来源与历史窗口](../../../../plugin/standard/chat/src/conversation/Conversation.kt) · [卡片仓库](../../../../plugin/standard/cards/src/CardRepository.kt) · [Assistant 工具](../../../../plugin/standard/chat/src/tools/AssistantTools.kt) · [提示选择](../../../../plugin/skill/src/common/PromptPack.kt) · [手机入口](../../../../platform/android/src/app/AppCore.kt) · [电脑代理](../../../../app/desktop-host/src/pairing/PhoneAssistantEndpoint.kt) · [工具绑定](../../../../app/desktop-host/src/host/ToolPlugins.kt) · [工作区授权](../../../../runtime/permissions/src/WorkspaceGrant.kt) · [配对说明](../../../../plugin/standard/settings/ui/desktop-phone-assistant.js) · [真实对话读卡测试](../../../../dev/checks/integration/application/test/kotlin/feature/chat/ui/ConversationHistoryTest.kt)
+定位：[对话入口与路由](../../../../plugin/standard/chat/src/conversation/ChatController.kt) · [用户来源与历史窗口](../../../../plugin/standard/chat/src/conversation/Conversation.kt) · [卡片仓库](../../../../plugin/standard/cards/src/CardRepository.kt) · [Assistant 工具](../../../../plugin/harness/superagent/runtime/src/host/assistant/AssistantTools.kt) · [提示选择](../../../../plugin/skill/src/common/PromptPack.kt) · [手机入口](../../../../platform/android/src/app/AppCore.kt) · [电脑代理](../../../../app/desktop-host/src/pairing/PhoneAssistantEndpoint.kt) · [工具绑定](../../../../app/desktop-host/src/host/ToolPlugins.kt) · [工作区授权](../../../../runtime/permissions/src/WorkspaceGrant.kt) · [配对说明](../../../../plugin/standard/settings/ui/desktop-phone-assistant.js) · [真实对话读卡测试](../../../../dev/checks/integration/application/test/kotlin/feature/chat/ui/ConversationHistoryTest.kt)
 
 ## D → P → N　委派、规划和资料交接
 
@@ -36,7 +36,7 @@
 | L19 | 代码 | 规划、补计划和终审使用的上下文与执行节点的实时项目源不同；终审者未必可以打开未随单冻结的文件 | 产物结构正确但内容缺一条要求。逐阶段记录谁能取得正文或独立检测结果，区分结构通过与内容通过 |
 | L20 | 守约 | 单节点计划由 Chief 自己执行，多节点才走 Staff。只检查一个入口会漏掉角色和工具差异 | 相同交付拆成一节点与多节点，捕获实际执行角色、工具集和最终验收证据 |
 
-定位：[公开委派接口](../../../../plugin/standard/chat/src/tools/AssistantTools.kt) · 底层派单](../../../plugin/harness/legacy/node/src/engine/DelegateTaskTool.kt) · [交接字段](../../../../runtime/api/src/workflow/WorkspaceHandoff.kt) · 硬验收提取入口](../../../plugin/harness/legacy/host/src/workspace/WorkspaceTicketProtocol.kt) · 角色投影](../../../plugin/harness/legacy/host/src/chief/ChiefContext.kt) · 计划、执行和终审](../../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt) · [桌面角色冒烟用例](../../../../dev/checks/platform/windows/desktop-assistant-smoke.mjs)
+定位：[公开委派接口](../../../../plugin/harness/superagent/runtime/src/host/assistant/AssistantTools.kt) · 底层派单](../../../plugin/harness/legacy/node/src/engine/DelegateTaskTool.kt) · [交接字段](../../../../runtime/api/src/workflow/WorkspaceHandoff.kt) · 硬验收提取入口](../../../plugin/harness/legacy/host/src/workspace/WorkspaceTicketProtocol.kt) · 角色投影](../../../plugin/harness/legacy/host/src/chief/ChiefContext.kt) · 计划、执行和终审](../../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt) · [桌面角色冒烟用例](../../../../dev/checks/platform/windows/desktop-assistant-smoke.mjs)
 
 ## N / T　分页、工具循环、模型实际收到的内容
 
@@ -97,7 +97,7 @@
 | L59 | 待验 | 回放可记录消息和工具正文，长卡或附件含用户资料。定位“没收到”不应要求在普通遥测里再留一份全文 | 用非敏感哨兵和仿真凭据检查索引、普通日志与受控调试材料；比较范围、修订和摘要即可定位的场景采用最少留存 |
 | L60 | 守约 | 源执行事件允许重送但有连续序号；终态后追加的事件、同序号改文或重复显示可能让宿主和消费者对执行阶段意见不同 | 重放相同帧、缺号帧和内容冲突帧。相同帧只计一次，其他情况给出异常，消费者确认与用户收到通知分别记录 |
 
-定位：[当前卡片读取](../../../../plugin/standard/chat/src/tools/AssistantTools.kt) · 批处理与附加材料](../../../app/assembly/src/chat/ChatSession.kt) · 节点恢复与提示装载](../../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt) · 终审修订工具](../../../plugin/harness/legacy/host/src/chief/ChiefResponseTools.kt) · 自动通知](../../../plugin/harness/legacy/host/src/chief/ChiefNotifications.kt) · 插件结果策略](../../../plugin/harness/legacy/node/src/engine/PackagedNodeHarness.kt) · 事件日志](../../../plugin/harness/legacy/core/src/AgentEventJournal.kt) · 回放脱敏测试](../../../app/assembly/test/TurnReplayTest.kt)
+定位：[当前卡片读取](../../../../plugin/harness/superagent/runtime/src/host/assistant/AssistantTools.kt) · 批处理与附加材料](../../../app/assembly/src/chat/ChatSession.kt) · 节点恢复与提示装载](../../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt) · 终审修订工具](../../../plugin/harness/legacy/host/src/chief/ChiefResponseTools.kt) · 自动通知](../../../plugin/harness/legacy/host/src/chief/ChiefNotifications.kt) · 插件结果策略](../../../plugin/harness/legacy/node/src/engine/PackagedNodeHarness.kt) · 事件日志](../../../plugin/harness/legacy/core/src/AgentEventJournal.kt) · 回放脱敏测试](../../../app/assembly/test/TurnReplayTest.kt)
 
 ## 首轮实施顺序
 
