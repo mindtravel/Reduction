@@ -84,11 +84,8 @@ const model = http.createServer(async (request, response) => {
       : call('card',{card:changingTitle,do:{create:'提交时已核验的内容'}});
   } else if (directChief && payload.goal === '预览迁移样例' && names.includes('organize_cards')) {
     const outputs = body.messages.filter(m => m.role === 'tool');
-    if (!outputs.length) delta = call('read_selected_materials', {index:0, summary:'读取选中快照'});
-    else if (outputs.length === 1) {
-      assert(outputs[0].content.includes('迁移样例标题'));
-      delta = call('organize_cards', {summary:'创建整理预览'});
-    } else assert.equal(JSON.parse(outputs[1].content).previewCount, 1);
+    if (!outputs.length) delta = call('organize_cards', {summary:'创建整理预览'});
+    else assert.equal(JSON.parse(outputs[0].content).previewCount, 1);
   } else if (body.model === 'worker-smoke' && payload.goal === '预览迁移样例' && payload.cards) {
     delta = {content:JSON.stringify({cards:[{card:0,changes:[{block:0,style:'h2',reason:'标题'}]}]})};
   } else if (names.includes('send_request') && body.messages.at(-1).content === '请 demo 核对示例') {
@@ -242,7 +239,7 @@ try {
     if (personal) assert(card.function.description.includes(cardInstructions));
     else assert.equal(card, undefined);
   }
-  const expected = ['read','shell','web_search','github_repository','calculator','arxiv_pdf','alphaxiv_discover', ...(personal ? ['card','read_selected_materials','organize_cards'] : [])];
+  const expected = ['read','shell','web_search','github_repository','calculator','arxiv_pdf','alphaxiv_discover', ...(personal ? ['card','organize_cards'] : [])];
   assert.deepEqual(chiefWork[0].tools.map(t => t.function.name).sort(), expected.sort());
   assert.deepEqual(JSON.parse(stages[0].messages.at(-1).content).workspaceTools.sort(), expected);
   console.log('verified capabilities', expected);
@@ -293,7 +290,7 @@ try {
     assert.match(changed,/<h2[^>]*>迁移样例标题<\/h2>/);
     await post('/chief/approve-organization',approve);
     assert.equal(await bridge('readCard',[cardId]),changed);
-    console.log('Staff read the selected snapshot, returned a preview and applied it once on confirmation');
+    console.log('Staff organized the selected cards and applied the preview once on confirmation');
     const pdf = await fs.readFile(process.env.REDUCTION_TEST_PDF || path.join(root,'docs/plugin/prompt/versions/verify/samples/source-copy-pdf.pdf'));
     const media = await bridge('stageCardAttachment',['review.pdf','application/pdf',pdf.toString('base64')]);
     assert.match(media,/^[0-9a-f]{32}$/);

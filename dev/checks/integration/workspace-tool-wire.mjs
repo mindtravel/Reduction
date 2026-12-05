@@ -13,7 +13,7 @@ const controls = {
   legacy: new Set('submit_plan supervise_node submit_report read_material task_list task_read task_manage task_operation'.split(' ')),
 };
 
-export const requiredBusiness = ['arxiv_pdf', 'alphaxiv_discover', 'organize_cards', 'read_selected_materials',
+export const requiredBusiness = ['arxiv_pdf', 'alphaxiv_discover', 'organize_cards',
   'read_card', 'search_cards', 'card', 'read', 'shell', 'web_search', 'github_repository', 'calculator'];
 
 function agentRole(kind, refs) {
