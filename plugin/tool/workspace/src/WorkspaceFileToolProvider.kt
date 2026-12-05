@@ -11,6 +11,8 @@ import org.json.JSONObject
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceShellTool
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolCatalog
+import com.mindtravel.reduction.runtime.loading.tool.WorkspaceToolEffect
+import com.mindtravel.reduction.runtime.permissions.WorkspaceSummaries
 import com.mindtravel.reduction.runtime.tool.ToolContext
 import com.mindtravel.reduction.runtime.tool.ToolProvider
 
@@ -22,7 +24,8 @@ interface WorkspaceCardCommand {
 class WorkspaceFileToolProvider(
     private val catalog: WorkspaceToolCatalog,
     val shell: WorkspaceShellTool,
-    private val read: ChatTool
+    private val read: ChatTool,
+    private val summaries: WorkspaceSummaries
 ) : ToolProvider {
     companion object {
         fun cardCommand(dispatch: (JSONObject, DiagnosticSpan?) -> ToolExecution): WorkspaceCardCommand = ReductionCardCli(dispatch)
@@ -43,6 +46,9 @@ class WorkspaceFileToolProvider(
 
     override fun tools(context: ToolContext): List<ChatTool> {
         catalog.registerFileTools(shell, read, context.binding.grants)
-        return catalog.tools.filter { it.spec.name == shell.spec.name || it.spec.name == read.spec.name }
+        val summary = WorkspaceSummaryTool(summaries, context.binding.project)
+        catalog.register(summary, "workspace", effect = { WorkspaceToolEffect.REPEATABLE })
+        val names = setOf(shell.spec.name, read.spec.name, summary.spec.name)
+        return catalog.tools.filter { it.spec.name in names }
     }
 }

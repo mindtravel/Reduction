@@ -14,6 +14,7 @@ import com.mindtravel.reduction.logging.runtimeadapter.span
 
 import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
 import com.mindtravel.reduction.runtime.permissions.WorkflowRole
+import com.mindtravel.reduction.runtime.permissions.WorkspaceSummaries
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
 
@@ -158,6 +159,7 @@ internal class DesktopSuperAgent(
             policy = PolicyConfig(sources = mapOf("assistant" to SourcePolicy(allowed = listOf(AllowedSender("person")))))) }, io)
     private val resultRouting = WorkspaceResultRouting(manager::read,
         mapOf(WorkspaceAssistantTools.HARNESS_ID to manager::readReference))
+    private val workspaceSummaries = WorkspaceSummaries(File(config, "workspace-summaries.json"))
     private val cardMaterials = CardMaterialHandover(File(data, "card-handovers"))
     private val cardMaterialDelivery by lazy {
         CardMaterialDelivery(cardMaterials) { reference ->
@@ -571,7 +573,12 @@ internal class DesktopSuperAgent(
         val bound=access.bindings.map { (directory, scope) ->
             binding(directory.projectId).also { require(it.authorizationId==scope) { "工作区授权已变化" } }
         }
-        val choices = bound.map { AssistantWorkspaceChoice(it.project,it.workspace) }
+        val directories = access.bindings.associate { it.first.projectId to it.first }
+        val summaries = workspaceSummaries.read()
+        val choices = bound.map { binding ->
+            AssistantWorkspaceChoice(binding.project, binding.workspace, workspaceChoiceAbout(
+                summaries[binding.project], directories.getValue(binding.project), cardGrant(binding.project)))
+        }
         fun maySubmit(project: String): Boolean = WorkflowPolicy.allows(WorkflowRole.ASSISTANT, "delegate_task") &&
             WorkflowPolicy.workspace(project).let { it.permitsTool("delegate_task") && it.permitsTool("send_request") }
         fun check(workspace: AssistantWorkspaceRef) {
