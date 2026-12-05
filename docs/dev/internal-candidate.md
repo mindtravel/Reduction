@@ -82,6 +82,9 @@ flowchart TD
 | IC14 | 快速候选 → 拒绝 | `prepare` 读到该候选，任何构建前拒绝，提示运行 `ship` |
 | IC15 | 快速候选 → 拒绝 | `promote` 读到封存记录指向的候选是快速候选，拒绝，提示运行 `ship` |
 | IC16 | 工作树 → 封存 | `internal`/`ship` 仍在整份冻结源码上跑完整 `:verifyRelease`，回执 `passed` |
+| IC17 | 封存候选 → prepare 复用 | 候选记录的 `desktopDistribution.sourceId` 等于本次候选摘要，且 `desktop-distribution.tar` 摘要通过 |
+| IC18 | 封存候选 → prepare 重建 | 没有记录、来源 id 不同或 tar 摘要不符：重跑 `:installDist`，不猜复用 |
+| IC19 | prepare 复用/重建 → Android/Windows | 复用成功时 Gradle 只跑 Android 盖章，Windows 仍在 Beta 包上打包验收；重建时保留 installDist 和 Beta 门禁任务 |
 
 ## 道和路径的对应
 
@@ -132,6 +135,47 @@ flowchart TD
 ```
 
 `prepare` 和 `promote` 不把 `not-run` 当通过。它们在任何签名、上传或运行产物之前拒绝，并输出要运行的 `ship` 命令。
+
+## build once：一份源码只编译一次
+
+`internal` 已经为同一份冻结源码编译过桌面分发、跑过完整 `:verifyRelease`。`prepare` 今天把源码再解包一次，重新跑 `:installDist`、Android 编译和 Beta 测试，只有版本号、渠道、签名不同。这里把能安全复用的部分留下来：
+
+- `internal` 在封存候选里多存一份 `desktop-distribution.tar`，就是 `:platform:windows:installDist` 的输出目录（`platform/windows/build.gradle.kts:39-43`、`dev/build/source-manifest.gradle.kts:40-60`）。它只含源码清单和源码摘要，不含发布版本号或渠道。
+- `prepare` 用候选摘要作为键：候选记录里的 `desktopDistribution.sourceId` 等于这次要准备的候选、且 tar 摘要对得上，就把这份目录解到解包源码的同一路径，并告诉 `android_publish.py` 不要重跑 `:installDist`（`channels.py:525-527`、`android_publish.py:251-254`）。
+- 对不上（旧候选没有记录、摘要不同、来源 id 不同）就照旧重跑 `:installDist`，宁慢勿错。
+
+```mermaid
+flowchart LR
+  C["封存候选<br/>desktopDistribution.sourceId"]
+  Q["候选摘要相同<br/>tar 摘要通过"]
+  R["解出桌面分发<br/>不跑 :installDist"]
+  N["没有可复用记录<br/>或来源 id 不同"]
+  B["重跑 :installDist<br/>和完整盖章"]
+  A["Android 盖章<br/>assembleBeta/Release"]
+  W["Windows 打包<br/>在 Beta 包上验收"]
+  C ==>|IC17 摘要与来源 id 相同| Q
+  Q ==>|IC19 复用| R
+  C -.->|IC18 不匹配| N
+  N -.->|IC19 重建| B
+  R ==> A
+  B ==> A
+  A ==> W
+```
+
+### 清单：prepare 重新构建的产物
+
+| 产物 | 构建入口 | 版本/渠道在里面吗 | 处理 |
+| --- | --- | --- | --- |
+| 语音模型输入 | `channels.py:469-471` → `internal_build.materialize_inputs`（`internal_build.py:70`），由 `fetch-models.sh --offline` 落地 | 不在；内容由 `sealedInputs` 哈希固定 | 继续从本机缓存校验后落地，不重复下载 |
+| Web 资源 | 根 `build.gradle.kts:348` 的 `assembleWebAssets` | 不在；只由 `dev/build/web-layout.json` 与页面源码生成 | 随 Gradle 任务输入复用；桌面 JAR 里也带一份 |
+| 桌面分发 `desktop.jar` 及 `lib/` | `:platform:windows:installDist`（`android_publish.py:251`，`internal_build.py:145-146`） | 不在；`platform/windows/build.gradle.kts:39-43` 只把 `writeTraceVersion` 的源码清单/源码摘要打进资源，`dev/build/source-manifest.gradle.kts:40-60` 不写发布版本 | **复用**：封存候选保留 installDist 输出，按候选摘要解回 |
+| Android APK 的类 | `:platform:android:assembleBeta/Release`（`android_publish.py:251`） | **在**：`platform/android/build.gradle.kts:23-24,87-89` 把 `versionName`/`versionCode` 写进 `BuildConfig`，`:89,123-126` 写 `UPDATE_MANIFEST_URL`；`SystemBridge.kt:63`、`UpdateController.kt:37` 读这些常量 | **保留重建**：版本和渠道编译进类，不绕过 |
+| Android Beta 单测与 lint | `android_publish.py:253-254` 的 `testBetaUnitTest`/`lintBeta` | 不是产物；是门禁检查 | 复用桌面分发时跳过；完整 `:verifyRelease` 已在 `internal` 跑过一次（`build.gradle.kts:51-72`） |
+| Windows 基座（`bundle/`） | `windows_candidate.py:198` → `run-windows-candidate.ps1:173` → `build-windows-package.ps1` | 只有 `release-id.txt`（版本，`build-windows-package.ps1:72`）和 `release-manifest.json`（渠道/版本，`bundle_windows_cards.py:705-713`）带版本，其余文件是同一份源码的字节 | **重新打包**：在 Beta 包上重写 release id/清单并跑验收 |
+| Android 发布清单、补丁、回执 | `android_publish.py:270-289` | 在：版本、渠道、签名、patch 起点 | 每次重新盖章 |
+| Windows 验收 | `windows_candidate.py:181-196` | 不在；只验证最终 ZIP | 在 **Beta** 包上运行 |
+
+结论：只有桌面分发能整块复用；Android 因为版本编译进类而保留重建，Windows 只重做打包/盖章这一步。`internal` 里的完整 `:verifyRelease` 仍然一份源码只跑一次。
 
 ## 验收
 
