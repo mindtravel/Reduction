@@ -477,7 +477,10 @@ private fun judgeDialogue(chain: BenchmarkChain, records: List<TurnRecord>, card
         "只输出一个严格 JSON 对象，不要 Markdown 代码块，不要额外文字。格式示例：" +
         "{\"turns\":[{\"turn\":1,\"answered\":true,\"why\":\"…\"}]," +
         "\"card\":{\"captures_agreement\":true,\"missing\":[],\"why\":\"…\"},\"pass\":true}。" +
-        "answered 表示这一轮助手的回复是否真的回答了用户问的内容（不是“我去看看”，也不应把助手自己能读的事推给工作区）；" +
+        "answered 表示这一轮助手的回复是否真的回答了用户问的内容（不是“我去看看”，也不应把助手自己能读的事推给工作区）。" +
+        "写卡片、改文件这类事按设计由工作区在后台完成：用户要求落实的那一轮，助手说明交给了谁、要做成什么、现在还没做完，" +
+        "就算回答了；它在这一轮说“已经写好”反而是错的，除非测量显示它读回了结果。" +
+        "用户问进度的那一轮，如实说出当时读到的状态（包括“还没写完”）就算回答了；" +
         "captures_agreement 表示卡片是否写下了对话协商的结果，包括改过的那条规则，且没有写用户否定的内容；" +
         "missing 列出卡片漏掉的要点；pass 表示以上各项是否都通过。"
     val user = "完整对话（JSON）：\n$transcript\n\n每轮测量（JSON）：\n$measurements\n\n最终卡片正文：\n$cardText"
