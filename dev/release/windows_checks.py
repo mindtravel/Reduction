@@ -34,16 +34,11 @@ _COMMON = (_CHECKDIR + "/windows-contracts.ps1", _CHECKDIR + "/package-input.ps1
 
 @dataclass(frozen=True)
 class Check:
-    """One runnable process.  ``ids`` are the receipts the process writes."""
+    """One runnable process that writes the receipt named by ``id``."""
 
     id: str
     suite: str
     scripts: tuple[str, ...]
-    ids: tuple[str, ...] = ()
-
-    def __post_init__(self):
-        if not self.ids:
-            object.__setattr__(self, "ids", (self.id,))
 
 
 CHECKS = (
@@ -57,11 +52,10 @@ CHECKS = (
     Check("CAPTURE01", "Package", _COMMON + (
         _CHECKDIR + "/pet-capture.ps1",
         _CHECKDIR + "/PetCaptureCheck.cs")),
-    # windows-installation-contract.ps1 covers both INSTALL01 and INSTALL02.
     Check("INSTALL01", "Package", _COMMON + (
         _CHECKDIR + "/windows-installation-contract.ps1",
         "platform/windows/windows-release.ps1",
-        "platform/windows/windows-installation.ps1"), ids=("INSTALL01", "INSTALL02")),
+        "platform/windows/windows-installation.ps1")),
     Check("BUILD01", "Package", _COMMON + (
         _CHECKDIR + "/windows-package-contract.ps1",)),
     Check("LIBRARY01", "Package", _COMMON + (
@@ -83,7 +77,7 @@ CHECKS = (
         _CHECKDIR + "/PetReplyCheck.cs",)),
 )
 CHECKS_BY_ID = {check.id: check for check in CHECKS}
-ALL_IDS = {receipt_id for check in CHECKS for receipt_id in check.ids}
+ALL_IDS = {check.id for check in CHECKS}
 
 
 def sha256_bytes(data):
@@ -173,11 +167,10 @@ def _receipt_valid(receipt, identity, scripts_digest, receipt_id):
 
 def valid_receipt(state, identity, check, scripts_digest):
     store = store_dir(state, identity["packageSha256"])
-    records = {receipt_id: _read_json(store / (receipt_id + ".json")) for receipt_id in check.ids}
-    if not all(_receipt_valid(records[receipt_id], identity, scripts_digest, receipt_id)
-               for receipt_id in check.ids):
+    receipt = _read_json(store / (check.id + ".json"))
+    if not _receipt_valid(receipt, identity, scripts_digest, check.id):
         return None
-    return records
+    return receipt
 
 
 def plan(package, source, *, state=None):
@@ -196,7 +189,7 @@ def _select(only):
     unknown = set(only) - ALL_IDS
     if unknown:
         raise ValueError("Unknown Windows check id: " + ", ".join(sorted(unknown)))
-    return [check for check in CHECKS if check.id in only or set(check.ids) & set(only)]
+    return [check for check in CHECKS if check.id in only]
 
 
 def _windows_path(path):
@@ -299,18 +292,14 @@ def run(package, source, *, state=None, evidence=None, only=None, failed=False,
             code, output = execute(check, check_dir, command, child_env, timeout)
         except subprocess.TimeoutExpired as error:
             code, output = -1, _decode(error.output) + "\nTimed out after %s seconds" % timeout
-        records = {}
         if code == 0:
-            records = {receipt_id: _read_json(check_dir / "checks" / (receipt_id + ".json"))
-                       for receipt_id in check.ids}
-            if not all(_receipt_valid(records[receipt_id], identity, scripts_digest, receipt_id)
-                       for receipt_id in check.ids):
+            receipt = _read_json(check_dir / "checks" / (check.id + ".json"))
+            if not _receipt_valid(receipt, identity, scripts_digest, check.id):
                 code = 1
                 output += "\nThe check did not write a matching receipt"
         if code == 0:
-            for receipt_id in check.ids:
-                _atomic_write(store / (receipt_id + ".json"),
-                              (check_dir / "checks" / (receipt_id + ".json")).read_bytes())
+            _atomic_write(store / (check.id + ".json"),
+                          (check_dir / "checks" / (check.id + ".json")).read_bytes())
             (store / (check.id + ".failed.json")).unlink(missing_ok=True)
         else:
             _atomic_write(store / (check.id + ".failed.json"),
@@ -332,12 +321,11 @@ def suite_receipts(package, source, *, state=None, evidence=None):
     missing = []
     for check in CHECKS:
         scripts_digest = scripts_sha256(source, check.scripts)
-        for receipt_id in check.ids:
-            receipt = _read_json(store_dir(state, identity["packageSha256"]) / (receipt_id + ".json"))
-            if _receipt_valid(receipt, identity, scripts_digest, receipt_id):
-                valid[receipt_id] = receipt
-            else:
-                missing.append(receipt_id)
+        receipt = _read_json(store_dir(state, identity["packageSha256"]) / (check.id + ".json"))
+        if _receipt_valid(receipt, identity, scripts_digest, check.id):
+            valid[check.id] = receipt
+        else:
+            missing.append(check.id)
     if missing:
         raise ValueError("Missing Windows check receipts: " + ", ".join(sorted(set(missing))))
     receipts = []

@@ -108,7 +108,7 @@ class PublishContractTest(unittest.TestCase):
         apk = stage / "Reduction-v1.2.3.apk"
         with ZipFile(apk, "w") as archive:
             archive.writestr("reduction-source-version.txt", "c" * 64)
-        original_checks = ["BUILD01", "INSTALL01", "INSTALL02", "LIBRARY01", "GESTURE01",
+        original_checks = ["BUILD01", "INSTALL01", "LIBRARY01", "GESTURE01",
                            "CAPTURE01", "CARD01", "SHELL01", "REPLY01"]
         receipt = stage / "verification.json"
         publisher.save(receipt, dict(schema=1, mode="local-windows-contracts", apkSha256=publisher.sha(apk),

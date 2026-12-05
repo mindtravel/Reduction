@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Python,[Parameter(Mandatory)][string]$EvidenceDir,[string]$RelaySource,[string]$RelayJava,[string]$RelayLibrary,[string]$RelayMainClass,[switch]$LegacyRed)
+param([Parameter(Mandatory)][string]$Python,[Parameter(Mandatory)][string]$EvidenceDir,[string]$RelaySource,[string]$RelayJava,[string]$RelayLibrary,[string]$RelayMainClass)
 $ErrorActionPreference='Stop'
 # The Kotlin supervisor is addressed by three values that come from the bundle's entry-points.json;
 # a caller that supplies some of them has made a mistake that would otherwise surface much later.
@@ -11,12 +11,10 @@ $RelaySource=(Get-Item -LiteralPath $RelaySource).FullName
 $EvidenceDir=[IO.Directory]::CreateDirectory($EvidenceDir).FullName
 if (@(Get-ChildItem -LiteralPath $EvidenceDir -Force).Count) { throw 'Use an empty evidence directory.' }
 $root=[IO.Directory]::CreateDirectory((Join-Path $env:TEMP ('rd-relay-life-'+[guid]::NewGuid().ToString('N')))).FullName
-$ps=Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
 $encoding=[Text.UTF8Encoding]::new($false)
 $traces=[Collections.Generic.List[object]]::new();$fixtures=@();$status='failed';$failure=$null
 $foreign=@();$samples=@();$bPid=$null;$readyA=0;$readyC=0;$readyD=0;$windowStart=0;$windowEnd=0;$cleanupErrors=@()
-# The LegacyRed baseline starts supervise.ps1 directly, so it has no status operation.
-$script:relayStatusEnabled=[bool]$RelayJava -and !$LegacyRed
+$script:relayStatusEnabled=[bool]$RelayJava
 $script:statusEvidence=@()
 if($script:relayStatusEnabled -and !$RelayLibrary){throw 'Relay status requires -RelayLibrary.'}
 function Port { $s=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0);try{$s.Start();[int]$s.LocalEndpoint.Port}finally{$s.Stop()} }
@@ -171,17 +169,6 @@ $a=$null;$b=$null;$c=$null;$d=$null
 try {
     $script:watch=[Diagnostics.Stopwatch]::StartNew()
     $a=Fixture 'one';$fixtures+=,$a
-    if($LegacyRed){
-        # Preserve the frozen beta154 behavior: direct supervisor start, no owner task registration.
-        $legacy=[IO.File]::ReadAllText($a.supervisor).Replace('Reduction-PublicPhoneSync','Reduction-PublicPhoneSync-Red-'+[guid]::NewGuid().ToString('N'))
-        [IO.File]::WriteAllText($a.supervisor,$legacy,$encoding)
-        $p=Start-Process -FilePath $ps -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "'+$a.supervisor+'" -InstallDir "'+$a.install+'"') -WindowStyle Hidden -PassThru
-        Await {Ready $a} 'RL01 legacy supervisor did not start'
-        Record RL01 Running $a
-        $old=$p.Id;$p.Kill();$p.WaitForExit();$p.Dispose()
-        Await { $script:legacyPid=SupervisorPid $a; (Ready $a) -and $null -ne $script:legacyPid -and $script:legacyPid -ne $old } 'RL02 expected a new supervisor after abnormal exit; none recovered' 75
-        throw 'Legacy baseline unexpectedly recovered.'
-    }
     $b=Fixture 'two';$fixtures+=,$b
     $c=Fixture 'three';$fixtures+=,$c
     $d=Fixture 'four';$fixtures+=,$d
@@ -355,7 +342,7 @@ try {
         if(!$f){continue}
         $ferrors=@();$taskName=$null;$taskRemoved=$null
         try{
-            if(!$LegacyRed -and (Test-Path $f.owner)){
+            if(Test-Path $f.owner){
                 if($taskNames.ContainsKey($f.install)){$taskName=$taskNames[$f.install]}
                 if(!$taskName){try{$taskName=(OwnerInspect $f).taskName}catch{$ferrors+="task identity: $($_.Exception.Message)"}}
                 if($taskName){
@@ -385,7 +372,7 @@ try {
         if(Get-Process -Id $f.backendPid -ErrorAction SilentlyContinue){$left+='backend'}
         if(Get-Process -Id $f.peerPid -ErrorAction SilentlyContinue){$left+='peer'}
         if($item.taskRemoved -eq $false){$left+='task'}
-        if(!$LegacyRed -and $item.taskRemoved -ne $true){$item.errors += 'scheduled task removal not proven'}
+        if($item.taskRemoved -ne $true){$item.errors += 'scheduled task removal not proven'}
         $cleanup.fixtures += @{install=$item.install;taskName=$item.taskName;taskRemoved=$item.taskRemoved;
             leftovers=$left;errors=@($item.errors);supervisors=@($supervisors|ForEach-Object ProcessId);
             listeners=@($listeners|ForEach-Object OwningProcess);ssh=@($ssh|ForEach-Object ProcessId);
@@ -416,7 +403,7 @@ try {
         taskName=$controlEvidence.taskName;identity=$controlEvidence.identity;taskState=$controlEvidence.taskState;desired=$controlEvidence.desired};
       observationBudget=@{intervalMs=$sampleIntervalMs;sampleCount=$samples.Count;maxGapMs=$maxGap;
         maxCollectionMs=$maxCollection;cimCallsPerTick=1;tcpCallsPerTick=1;healthCallsPerTick=1}}
-    @{schema=4;status=$status;failure=$failure;legacyRed=[bool]$LegacyRed;fixture=$root;
+    @{schema=4;status=$status;failure=$failure;fixture=$root;
       trace=@($a.trace);traces=$allTraces;owners=$owners;window=$window;foreignTokens=$foreign;cleanup=$cleanup;
       relayStatus=@($script:statusEvidence)} |
       ConvertTo-Json -Depth 14 | Set-Content -LiteralPath (Join-Path $EvidenceDir 'report.json') -Encoding utf8
