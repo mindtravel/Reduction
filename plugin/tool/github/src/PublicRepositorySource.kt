@@ -17,8 +17,8 @@ import java.time.Instant
 internal class PublicRepositorySource(http: OkHttpClient, private val cancellation: CancelSignal) {
     private val http = http.newBuilder().followRedirects(false).build()
     private val sha = Regex("[0-9a-fA-F]{40}")
-    private val api = "https://api.github.com".toHttpUrl()
-    private val web = "https://github.com".toHttpUrl()
+    private val api = GitHubHosts.API.toHttpUrl()
+    private val web = GitHubHosts.WEB.toHttpUrl()
     private val nextLink = Regex("""<[^>]+>\s*;\s*rel\s*=\s*"next"(?=\s*[,;]|\s*$)""", RegexOption.IGNORE_CASE)
 
     fun read(repo: String, args: JSONObject): String {
