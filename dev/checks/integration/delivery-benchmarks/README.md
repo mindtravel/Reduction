@@ -7,11 +7,14 @@
 | `01-orca-research` | 小 | 单句提示词 |
 | `02-crypto-data-platform` | 大 | 只发一份需求文档，不附提示词 |
 | `03-kaoyan-english-essays` | 大 | 单句提示词，原文保留错字 |
+| `04-official-files-card` | 大 | 工作区快照（482 个文件），单句提示词 |
 
 - **小迭代**：只跑 `01`。
-- **大迭代**：三个全跑。
+- **大迭代**：四个全跑。
 
 用例文字见 [cases/cases.json](cases/cases.json)，原样发送，不要修正措辞。`02` 的文档是私人文件，不入库，放在 `dev/local/delivery-benchmarks/inputs/`；运行前按 sha256 核对。
+
+`04` 从一个工作区快照起步：私人资料放在 `dev/local/delivery-benchmarks/workspaces/official-files/`，不入库；运行前按整棵目录的 sha256 核对，再把快照复制进本次用例的工作区，原快照只读。这个用例请求写卡片，只有 personal 卡片库出现卡片才算交付，单独的 workspace 报告算「未交付：没有卡片」；`verdict.md` 记录请求首先进入哪个工作区。
 
 ## 运行记录
 
