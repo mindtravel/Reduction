@@ -75,7 +75,7 @@ export const cardStyles = `
   html[data-card-template="wechat"] .card-source-head { border-color: #ddd; background: #f0f0f0; color: #555; }
   html[data-card-template="wechat"] pre[data-card-source] { border-color: #ddd; background: #f7f7f7; color: #222; }
   @media (hover: none) { .card-copy { opacity: .55; } }
-  /* The staff record: the plan above, the runs below, and the result a reader can scan. */
+  /* The worker record: the plan above, the runs below, and the result a reader can scan. */
   html[data-card-kind="ledger"] h2 {
     margin: 1.5em 0 .2em;
     padding-top: .7em;

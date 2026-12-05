@@ -23,7 +23,7 @@ $answer=Join-Path ([IO.Path]::GetTempPath()) ('rd-relay-source-'+[guid]::NewGuid
 
 function Get-KotlinSourceAddress([string]$Alias) {
     $arguments='-Dfile.encoding=UTF-8 -cp "'+$classpath+'" '+$RelayMainClass+' --operation SourceAddress --interface-alias "'+$Alias+'"'
-    $process=Start-Process -FilePath $javaw -ArgumentList $arguments -RedirectStandardOutput $answer -PassThru
+    $process=Start-Process -FilePath $javaw -ArgumentList $arguments -WindowStyle Hidden -RedirectStandardOutput $answer -PassThru
     $null=$process.Handle  # Keep the handle so ExitCode is readable after exit.
     try {
         if(!$process.WaitForExit(60000)){$process.Kill();throw ("Kotlin source-address lookup did not finish for '$Alias'.")}

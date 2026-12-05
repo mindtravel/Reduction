@@ -11,6 +11,9 @@ object RetiredNames {
         "role" to listOf(
             Row("chief", "orchestrator", "1.0.159"),
             Row("staff", "worker", "1.0.159")
+        ),
+        "path" to listOf(
+            Row("workspace-chiefs/card-libraries", "workspaces/card-libraries", "1.0.161")
         )
     )
 

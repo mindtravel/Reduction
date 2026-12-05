@@ -580,8 +580,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const download=button('下载已核对的 PDF',async()=>{
         download.disabled=true;
         try{
-          const {readChiefPaper}=await import('./js/features/cards/source-storage.js');
-          const url=URL.createObjectURL(new Blob([await readChiefPaper(args)],{type:'application/pdf'}));
+          const {readWorkspacePaper}=await import('./js/features/cards/source-storage.js');
+          const url=URL.createObjectURL(new Blob([await readWorkspacePaper(args)],{type:'application/pdf'}));
           const link=make('a');link.href=url;link.download='arXiv-'+t.arxivId.replaceAll('/','_')+'.pdf';
           document.body.append(link);link.click();link.remove();
           setTimeout(()=>URL.revokeObjectURL(url),30000);

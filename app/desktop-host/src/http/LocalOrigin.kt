@@ -28,7 +28,7 @@ object LocalOrigin {
         return isLocal(port, uri.rawAuthority)
     }
 
-    /** "localhost:8780", "127.0.0.1:8780", "[::1]:8780"; the port may go unsaid only when it is 80. */
+    /** "localhost:<port>", "127.0.0.1:<port>", "[::1]:<port>"; the port may go unsaid only when it is 80. */
     private fun isLocal(port: Int, authority: String?): Boolean {
         val value = authority?.trim()?.lowercase() ?: return false
         if (value.isEmpty() || '@' in value) return false

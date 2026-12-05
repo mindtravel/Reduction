@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
  * no picture is pretended.
  */
 class CaptureWindowTool(
-    /** The address of the running desktop host, such as http://127.0.0.1:8780/ . */
+    /** The address of the running desktop host, such as http://127.0.0.1:<port>/ . */
     private val baseUrl: () -> String,
     /** Where the pictures are kept; they are sent to the assistant, and the file stays too. */
     private val outputDir: File,

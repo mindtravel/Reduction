@@ -155,7 +155,7 @@ module.exports = async function verifyCardCli(temp, open) {
       for(const [row,r] of actions){assert.equal(row.name,'card');assert.equal(r.revision,row.operation);assert.equal(r.operation.operationId,row.operation);}
       assert.equal(new Set(actions.map(([,r])=>r.ref)).size,1);
       assert.equal(actions[1][1].operation.trashId,actions[2][1].operation.trashId);
-      const libraries=path.join(profile,'data','workspace-chiefs','card-libraries');
+      const libraries=path.join(profile,'data','workspaces','card-libraries');
       const scopes=await fs.readdir(libraries);assert.equal(scopes.length,1);
       const store=new DatabaseSync(path.join(libraries,scopes[0],'work.sqlite3'),{readOnly:true});
       try {
