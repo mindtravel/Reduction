@@ -123,6 +123,7 @@ class SourceArchiveTest(unittest.TestCase):
             "dev/release/verify-extra.py": (b"#!/usr/bin/env python3\r\n", 0o755),
             "dev/release/windows-runtime-requirements.txt": (b"fixture-runtime==1\r\n", 0o644),
             "dev/checks/device/windows/windows-contracts.ps1": (b"exit 0\r\n", 0o644),
+            "dev/checks/device/windows/checks.json": (b"[]\r\n", 0o644),
             "dev/checks/package-lock.json": (b"{}\r\n", 0o644),
             "dev/checks/package.json": (b"{}\r\n", 0o644),
             "dev/checks/dev/build/catalog.test.mjs": (b"// build-tool regression\n", 0o644),
@@ -324,6 +325,13 @@ class SourceArchiveTest(unittest.TestCase):
         self.assertEqual(LEGACY_ROOT_FILES, {
             "build.sh", "desktop.sh", "version.properties", "device/android/build.gradle.kts"})
         self.assertEqual(sorted(name for name in LEGACY_ROOT_FILES if not selected(name)), [])
+
+    def test_windows_check_runner_and_its_check_list_are_frozen(self):
+        for name in ("dev/checks/platform/windows/windows-contracts.ps1",
+                     "dev/checks/platform/windows/checks.json"):
+            with self.subTest(name=name):
+                self.assertTrue((ROOT / name).is_file())
+                self.assertTrue(selected(name))
 
     def test_every_module_gradle_registers_is_frozen(self):
         # settings.gradle.kts registers a module wherever a build file exists; the frozen
