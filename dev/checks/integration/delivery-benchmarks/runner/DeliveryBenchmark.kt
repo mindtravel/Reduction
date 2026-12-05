@@ -273,7 +273,7 @@ private fun runConversationCase(
                 .put("tools", JSONArray(tools)).put("requestsCreated", created.size).put("requestProjects", JSONArray(created.toList()))
                 .put("reply", reply.content.take(400)).put("slow", slow))
         }
-        if (records.any { it.requestsCreated > 0 }) waitForDelivery(chain, user, deadline)
+        val workEnded = records.none { it.requestsCreated > 0 } || waitForDelivery(chain, user, deadline)
         user.pump()
         run.deliveryFile("conversation.jsonl",
             chain.savedConversation().joinToString("\n") { entry ->
@@ -283,9 +283,11 @@ private fun runConversationCase(
         val cards = chain.savedCards()
         val cardExists = cards.isNotEmpty()
         val hard = LiveCaseChecks.evaluate(records, case.confirmationTurn, cardExists)
-        val judgeRaw = judgeDialogue(chain, records, cards)
+        // A card read while the work is still running is the old card: judging it would blame the wrong thing.
+        val judgeRaw = if (workEnded) judgeDialogue(chain, records, cards) else null
         val judged = judgeRaw?.let { runCatching { LiveCaseJudge.parse(it) }.getOrNull() }
         val judgeFailure = when {
+            !workEnded -> "交出去的工作在时限内没有结束，未评判卡片"
             judgeRaw == null -> "judge 调用失败"
             judged == null -> "judge 输出无法解析：" + judgeRaw.take(300)
             else -> LiveCaseJudge.firstFailure(judged, records)
@@ -297,7 +299,7 @@ private fun runConversationCase(
         val digest = DiagnosticDigestReader.read(chain.log)
         val slowTurns = records.filter { it.slow }.map { it.turn }
         val judgeText = judgeRaw?.let { raw -> runCatching { JSONObject(raw).toString(2) }.getOrDefault(raw) } ?: "(未调用)"
-        val ticket = personalState(chain)
+        val ticket = personalStates(chain).joinToString("、").ifEmpty { "no-ticket" }
         val markdown = buildString {
             appendLine("# ${case.id} — 对话用例：${if (passed) "是" else "否"}")
             appendLine()
@@ -430,6 +432,10 @@ private fun awaitAssistantReply(
 }
 
 /** Waits until the work handed over earlier ended: a personal ticket in a terminal state or a card. */
+/**
+ * Waits until every request the personal workspace holds has ended. A card being present says
+ * nothing: a case may seed cards before the first turn, and the work is what changes them.
+ */
 private fun waitForDelivery(chain: BenchmarkChain, user: ConversationUser, deadline: Long): Boolean {
     val began = System.nanoTime()
     var sawTicket = false
@@ -437,23 +443,24 @@ private fun waitForDelivery(chain: BenchmarkChain, user: ConversationUser, deadl
     while (System.nanoTime() < deadline) {
         chain.wake()
         user.pump()
-        if (chain.savedCards().isNotEmpty()) return true
-        val state = personalState(chain)
-        if (state != "no-ticket") sawTicket = true
-        if (state in DeliveryRun.TERMINAL) {
+        val states = personalStates(chain)
+        if (states.isNotEmpty()) sawTicket = true
+        if (states.isNotEmpty() && states.all { it in DeliveryRun.TERMINAL }) {
             if (endedAt == null) endedAt = System.nanoTime()
-            if (System.nanoTime() - endedAt!! > TimeUnit.SECONDS.toNanos(30)) return true
+            // The result reaches the conversation shortly after the ticket ends.
+            if (System.nanoTime() - endedAt!! > TimeUnit.SECONDS.toNanos(15)) return true
         } else endedAt = null
         // A request a workspace takes shows a ticket within minutes; no ticket means it never started.
         if (!sawTicket && System.nanoTime() - began > TimeUnit.MINUTES.toNanos(3)) return false
         Thread.sleep(500)
     }
-    return chain.savedCards().isNotEmpty()
+    return false
 }
 
-private fun personalState(chain: BenchmarkChain): String =
-    runCatching { chain.read("personal").optJSONArray("tickets")?.optJSONObject(0)?.optString("state").orEmpty() }
-        .getOrDefault("").ifBlank { "no-ticket" }
+private fun personalStates(chain: BenchmarkChain): List<String> = runCatching {
+    val tickets = chain.read("personal").optJSONArray("tickets") ?: return@runCatching emptyList()
+    (0 until tickets.length()).map { tickets.getJSONObject(it).optString("state") }
+}.getOrDefault(emptyList())
 
 /** The one judge call: full transcript, per-turn measurements and the final card text in, strict JSON out. */
 private fun judgeDialogue(chain: BenchmarkChain, records: List<TurnRecord>, cards: List<com.mindtravel.reduction.runtime.api.materials.Card>): String? {
