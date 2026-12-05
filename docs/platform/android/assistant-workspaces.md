@@ -32,7 +32,7 @@ stateDiagram-v2
 
 catalog 和 call 都带 workspaceProtocol。目录的 workspaceTools 是完整工具声明数组，scope 绑定授权代次、传输话轮、工作区授权、声明及 origin。origin 包含 libraryId、固定 assistant-main 会话、原 messageId、at 和附件身份，来自聊天宿主，不是模型参数。无 origin 的连接检查仍能读取模型与扩展工具目录，但没有工作区提交能力。
 
-send_request 只有 project；read_result 只有 project 和可选 query。查询不提交原消息、不制造占位消息。发送前后重新核验连接、配对和目录 scope，随后电脑真实宿主核验 user 作者、时间、正文及原件。同步取消或授权改变时不发送调用。结果只保留实际 stored/duplicate/filtered 或查询回执，不把接收改写成任务已接受、正在运行或完成。
+send_request 只有 project 和可选 attachments（每项 name 与 text，1 到 8 份）；read_result 只有 project 和可选 query。attachments 是随请求交给目标工作区的材料，不是原消息附件，两端都按同一形状校验。查询不提交原消息、不制造占位消息。发送前后重新核验连接、配对和目录 scope，随后电脑真实宿主核验 user 作者、时间、正文及原件。同步取消或授权改变时不发送调用。结果只保留实际 stored/duplicate/filtered 或查询回执，不把接收改写成任务已接受、正在运行或完成。
 
 第一次配对同步可能把本机库身份采用为电脑库身份。仅当捕获的 origin 属于当前真实本机库时，才允许先同步；宿主前后读取同一 PersonalMessage，确认 role、正文、at 和附件完全未变，返回从当前库重新构造的 canonical origin。手机复核实际库身份、peer 和授权代次后重新取目录。不能仅改请求里的 libraryId。
 
