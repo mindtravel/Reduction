@@ -70,6 +70,14 @@ class SuperAgentConversationDeliveryTest {
     @get:Rule val folder=TemporaryFolder()
     private fun fixture(name:String="delivery")=DeliveryFixture(File(folder.root,name))
 
+    @Test fun originalThreadReadsThePersistedAnswerRouteTopic():Unit=fixture().use { h->
+        h.phone.store.transaction{put(PersonalMessage(MessageId("answer-message"),"user","Saved answer",1000))}
+        val reference=AssistantMessageRef(h.library.value,"assistant-main","answer-message")
+        val answered="assistant-thread-asking-work"
+        h.bridge.registerOriginal(ConversationDeliveryRoute(reference,1000,DeliveryFixture.PHONE,"answer-turn",answered))
+        assertEquals(answered,h.bridge.originalThread(reference))
+        assertNull(h.bridge.originalThread(AssistantMessageRef(h.library.value,"assistant-main","unregistered")))
+    }
     @Test fun queueAndLegacyAckDoNotClaimConversationPersistence():Unit=fixture().use { h->
         val message=h.original(DeliveryFixture.PHONE);val work=h.stage(message);val id=h.bridge.deliveryId(message.id)
         assertTrue(id.matches(Regex("[a-f0-9]{64}")));assertFalse(work.toCompletableFuture().isDone)

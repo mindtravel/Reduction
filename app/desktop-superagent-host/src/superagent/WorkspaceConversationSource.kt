@@ -48,7 +48,8 @@ internal class WorkspaceConversationSource(
     private val ingress: AssistantIngressHost,
     private val conversation: (WorkspaceRuntime) -> SourceChannel,
     private val attachments: WorkspaceAttachmentCapture,
-    private val checkWorkspace: (AssistantWorkspaceRef) -> Unit
+    private val checkWorkspace: (AssistantWorkspaceRef) -> Unit,
+    private val threadOfAnswer: (AssistantMessageRef) -> String?
 ) {
     @Volatile private var conversationChannel:SourceChannel?=null
     val assistantIngress:AssistantIngressHost=object:AssistantIngressHost {
@@ -114,21 +115,29 @@ internal class WorkspaceConversationSource(
         }
     }
 
+    /** Own topic, the legacy conversation topic, or the persisted topic of the work this message answers. */
+    private fun acceptsTopic(reference:AssistantMessageRef,threadId:String):Boolean =
+        AssistantIngress.acceptsTopic(reference,threadId) || threadOfAnswer(reference)==threadId
+
     private fun verifiedFrozenOriginal(trigger:Trigger,reference:AssistantMessageRef,saved:JSONObject,objects:File):List<JSONObject> {
         fun integer(value:JSONObject,name:String):Long {
             val raw=value.get(name)
             require(raw is Int || raw is Long) { "Frozen material $name is not an integer" }
             return (raw as Number).toLong()
         }
+        val channel=requireNotNull(trigger.channel) { "Frozen material source channel is missing" }
         require(trigger.source==AssistantIngress.SOURCE && trigger.id==AssistantIngress.triggerId(reference) &&
-            trigger.threads==listOf(AssistantIngress.thread(reference))) { "Frozen material Trigger identity mismatch" }
+            channel.source==AssistantIngress.SOURCE && trigger.threads.size==1 &&
+            trigger.threads.single().source==channel.source &&
+            acceptsTopic(reference,trigger.threads.single().id) && acceptsTopic(reference,channel.thread) &&
+            trigger.threads.single().id==channel.thread) {
+            "Frozen material Trigger identity mismatch"
+        }
         require(saved.getString("libraryId")==binding.libraryId && saved.getString("workspaceId")==binding.workspace.id &&
             saved.getString("workspaceBinding")==binding.workspace.bindingId && saved.getString("triggerId")==trigger.id &&
             saved.getString("messageId")==reference.messageId && saved.getString("textDigest")==key(trigger.text)) { "Frozen material source identity mismatch" }
         val at=integer(saved,"at")
-        val channel=requireNotNull(trigger.channel) { "Frozen material source channel is missing" }
-        require(channel.source==AssistantIngress.SOURCE && channel.thread==AssistantIngress.thread(reference).id &&
-            channel.address["libraryId"]==reference.libraryId && channel.address["conversationId"]==reference.conversationId &&
+        require(channel.address["libraryId"]==reference.libraryId && channel.address["conversationId"]==reference.conversationId &&
             channel.address["originMessageId"]==reference.messageId && channel.address["originAt"]==at.toString() &&
             trigger.at==instantTime(java.time.Instant.ofEpochMilli(at))) { "Frozen material source time or conversation mismatch" }
         val expected=JSONObject(mapOf("attachments" to trigger.meta["attachments"])).getJSONArray("attachments")

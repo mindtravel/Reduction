@@ -38,15 +38,18 @@ class AssistantIngress(
     constructor(workspace: AssistantWorkspaceRef, host: AssistantIngressHost, engine: EngineForSources) :
         this(workspace, host, engine::receive)
 
-    fun submit(reference: AssistantMessageRef): AssistantIngressReceipt {
+    fun submit(
+        reference: AssistantMessageRef,
+        topic: ThreadRef = thread(reference)
+    ): AssistantIngressReceipt {
+        require(topic.source == SOURCE && topic.id.isNotBlank()) { "Invalid assistant topic" }
         return source.withAuthorizedMessage(workspace, reference) { original ->
             val at = instantTime(Instant.ofEpochMilli(original.atMillis))
-            val thread = thread(reference)
             val trigger = Trigger(
-                id = triggerId(reference), source = SOURCE, threads = listOf(thread),
+                id = triggerId(reference), source = SOURCE, threads = listOf(topic),
                 actor = ActorRef(SOURCE, original.actorId), human = true, addressed = "direct",
                 at = at, text = original.text,
-                channel = ChannelRef(SOURCE, thread.id, linkedMapOf(
+                channel = ChannelRef(SOURCE, topic.id, linkedMapOf(
                     "libraryId" to reference.libraryId, "conversationId" to reference.conversationId,
                     "originMessageId" to reference.messageId, "originAt" to original.atMillis.toString()
                 )),
@@ -59,7 +62,7 @@ class AssistantIngress(
                     ) }
                 )
             )
-            AssistantIngressReceipt(workspace, trigger.id, thread, AssistantReceiveResult.valueOf(receive(trigger)))
+            AssistantIngressReceipt(workspace, trigger.id, topic, AssistantReceiveResult.valueOf(receive(trigger)))
         }
     }
 
@@ -67,7 +70,11 @@ class AssistantIngress(
         const val SOURCE = "assistant"
         fun triggerId(reference: AssistantMessageRef): String = key("assistant-trigger", reference.libraryId, reference.messageId)
         fun thread(reference: AssistantMessageRef): ThreadRef = ThreadRef(SOURCE,
+            key("assistant-thread", reference.libraryId, reference.conversationId, reference.messageId))
+        fun legacyThread(reference: AssistantMessageRef): ThreadRef = ThreadRef(SOURCE,
             key("assistant-thread", reference.libraryId, reference.conversationId))
+        fun acceptsTopic(reference: AssistantMessageRef, threadId: String): Boolean =
+            threadId == thread(reference).id || threadId == legacyThread(reference).id
     }
 }
 
