@@ -21,7 +21,7 @@ const contracts = {
   ],
 };
 const testOwners = {
-  'com.mindtravel.reduction.runtime.chat.TurnReplayTest': ':app:assembly',
+  'com.mindtravel.reduction.runtime.chat.TurnReplayTest': ':runtime:chat',
 };
 
 const results = new Map();

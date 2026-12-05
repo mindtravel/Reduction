@@ -29,7 +29,6 @@ dependencies {
     testImplementation(project(":logging:runtime-adapter"))
     testImplementation(testFixtures(project(":plugin:standard:cards")))
     testImplementation(project(":runtime:api"))
-    testImplementation(project(":app:assembly"))
     testImplementation(project(":runtime:lifecycle"))
     testImplementation(project(":runtime:loading"))
     testImplementation(project(":runtime:permissions"))
@@ -81,7 +80,7 @@ if (platformProject != ":platform:windows") {
 }
 
 // These contracts exercise internal collaborators through the same application entry points.
-val friendOwners = setOf(":app:desktop-host", ":app:desktop-superagent-host", ":platform:windows", ":plugin:harness:opencode", ":app:assembly", ":plugin:standard:chat")
+val friendOwners = setOf(":app:desktop-host", ":app:desktop-superagent-host", ":platform:windows", ":plugin:harness:opencode", ":plugin:standard:chat")
 configurations.testCompileClasspath {
     attributes.attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
 }

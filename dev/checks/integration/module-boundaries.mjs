@@ -13,6 +13,15 @@ const portable = value => value.replaceAll('\\', '/');
 const under = (child, parent) => child === parent || child.startsWith(parent + '/');
 const fail = (code, message) => { throw new Error(code + ': ' + message); };
 const pluginOwners = new Set(['core','device','harness','model','skill','skin','standard','tool']);
+// The application roots sit above the plugins. They assemble concrete implementations but
+// must compile only their own sources; a plugin may never depend back on one of them.
+const compositionDirectories = new Map([
+  [':app:desktop-host', 'app/desktop-host'],
+  [':app:desktop-superagent-host', 'app/desktop-superagent-host'],
+  [':platform:android', 'platform/android'],
+  [':platform:windows', 'platform/windows'],
+  [':platform:wsl', 'platform/wsl'],
+]);
 // Android is the current second assembly root: platform/android statically wires these plugins
 // until the composition split into app/android and platform/android is complete.
 const androidAssemblyPlugins = new Set([
@@ -46,6 +55,8 @@ function explicitlyAllowedTestDependency(from, configuration, to) {
 }
 function forbiddenProject(from, to, configuration = '') {
   if (forbiddenImplementation(from, to)) return true;
+  // A plugin is a leaf below the application roots; it may never depend on an app module.
+  if (from.startsWith(':plugin:') && to.startsWith(':app:')) return true;
   if (from === ':app:desktop-superagent-host') return !superAgentHostDependencies.has(to);
   const runtime = to.startsWith(':runtime:');
   if (from === ':platform:windows' || from === ':platform:wsl')
@@ -297,9 +308,30 @@ export function verifyReport(report) {
     const {from, configuration, to} = forbidden[0];
     fail('BM01',from+' '+configuration+' resolves forbidden project '+to);
   }
+  // Application roots may assemble plugins but must not absorb plugin implementation sources.
+  const compositionRows=[...compositionDirectories.keys()].map(id=>records.get(id)).filter(Boolean);
+  if(!compositionRows.length) fail('BM00','missing application compiler source roots');
+  for(const row of compositionRows) {
+    const expected=root+'/'+compositionDirectories.get(row.id);
+    if(portable(row.directory??'')!==expected)
+      fail('BM02',row.id+' does not compile from '+compositionDirectories.get(row.id));
+    for(const source of [...(row.sourceRoots??[]),...(row.sourceFiles??[])]) {
+      const resolved=portable(source);
+      if(!under(resolved,expected+'/src') && !under(resolved,expected+'/build'))
+        fail('BM02',row.id+' mixes plugin implementation sources: '+resolved);
+    }
+    for(const source of row.sourceFiles??[]) {
+      const name=/^package\s+([\w.]+)/m.exec(fs.readFileSync(source,'utf8'))?.[1];
+      if(name && /(?:^|\.)plugin(?:\.|$)/.test(name))
+        fail('BM02',row.id+' declares plugin implementation package '+name);
+    }
+    if(!row.classDirectories?.length) fail('BM00','application has no independently compiled production classes');
+  }
+  const applicationClasses=compositionRows.flatMap(row=>(row.classDirectories??[]).flatMap(directory=>files(directory,'.class')));
+  if(!applicationClasses.length) fail('BM00','application has no independently compiled production classes');
   const genericRows=[];
   for(const row of report.modules) {
-    if(Object.hasOwn(modules,row.id) || row.id===':app:assembly') continue;
+    if(Object.hasOwn(modules,row.id)) continue;
     genericRows.push(row);
     const rowDirectory=portable(row.directory??'');
     const relative=portable(path.relative(root,rowDirectory));
@@ -355,21 +387,6 @@ export function verifyReport(report) {
         fail('BM04',id+' contains provider wire protocol: '+portable(path.relative(root,source)));
     }
   }
-  const app=records.get(':app:assembly');
-  if(!app) fail('BM00','missing application compiler source roots');
-  if(portable(app.directory)!==root+'/app/assembly') fail('BM02','application compiles from another module directory');
-  for(const source of [...app.sourceRoots,...(app.sourceFiles??[])]) {
-    const resolved=portable(source);
-    if(!under(resolved,root+'/app/assembly/src') && !under(resolved,root+'/app/assembly/build/generated') &&
-       !under(resolved,root+'/app/assembly/src')) fail('BM02','application mixes plugin implementation sources: '+resolved);
-  }
-  const applicationClasses=app.classDirectories.flatMap(directory=>files(directory,'.class'));
-  if(!applicationClasses.length) fail('BM00','application has no independently compiled production classes');
-  for(const file of applicationClasses) {
-    const entry=classReferences(fs.readFileSync(file));
-    if(owners.has(entry.name)) fail('BM05','production class compiled by application and another module: '+entry.name);
-    owners.set(entry.name,app.id);classFiles.push({id:app.id,file,...entry});
-  }
   // The compiled classes above are authoritative. Other production types come from
   // Gradle's compiler inputs, including new modules and custom/generated source roots.
   const sourceOwnerIds=new Set(), sourceOwners=new Map();
@@ -419,7 +436,9 @@ export function verifyReport(report) {
     for(const file of compiled) {
       const entry=classReferences(fs.readFileSync(file));
       const prior=owners.get(entry.name);
-      if(prior && prior!==row.id) fail('BM05','production class compiled by two modules: '+entry.name);
+      if(prior && prior!==row.id) fail('BM05',(compositionDirectories.has(row.id)
+        ? 'production class compiled by application and another module: '
+        : 'production class compiled by two modules: ')+entry.name);
       owners.set(entry.name,row.id);
       genericClasses.push({...entry, id:row.id});
     }
@@ -453,8 +472,8 @@ export function verifyReport(report) {
   if (issues.length) fail('BM10', issues[0].reason + ': ' + issues[0].file);
   const platformReferences = pluginPlatformReferenceProblems(report);
   if (platformReferences.length) fail('BM11', platformReferences[0].file + ' references ' + platformReferences[0].reference);
-  return {status:'passed',modules:Object.keys(modules),compiledClasses:classFiles.length,
-    pluginClasses:classFiles.length-applicationClasses.length,applicationClasses:applicationClasses.length,checkedReferences:references,
+  return {status:'passed',modules:Object.keys(modules),compiledClasses:classFiles.length+applicationClasses.length,
+    pluginClasses:classFiles.length,applicationClasses:applicationClasses.length,checkedReferences:references,
     boundaries:['BM01','BM02','BM03','BM04','BM05','BM06','BM08','BM09','BM10','BM11']};
 }
 

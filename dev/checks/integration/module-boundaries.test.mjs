@@ -26,12 +26,13 @@ function fixture(t) {
     return {id,directory:path.join(root,directory),sourceRoots:[source],classDirectories:[classes],
       configurations:[{name:'compileClasspath',projects:id===':runtime:api'?[':logging:diagnostics']:[':runtime:api',':logging:diagnostics'],libraries:['org.jetbrains.kotlin:kotlin-stdlib','org.json:json']}]};
   });
-  const applicationClasses=path.join(root,'app/assembly/build/classes/main');
+  const applicationClasses=path.join(root,'app/desktop-host/build/classes/main');
   fs.mkdirSync(applicationClasses,{recursive:true});
   fs.writeFileSync(path.join(applicationClasses,'Composition.class'),bytecode('app/Composition',['core/Contract','model/Adapter','harness/Loop']));
-  modules.push({id:':app:assembly',directory:path.join(root,'app/assembly'),sourceRoots:[path.join(root,'app/assembly/src/main/kotlin'),path.join(root,'app/assembly/src/main/kotlin')],classDirectories:[applicationClasses],configurations:[]});
+  modules.push({id:':app:desktop-host',directory:path.join(root,'app/desktop-host'),sourceRoots:[path.join(root,'app/desktop-host/src/main/kotlin')],classDirectories:[applicationClasses],
+    configurations:[{name:'compileClasspath',projects:[],libraries:['org.jetbrains.kotlin:kotlin-stdlib','org.json:json']}]});
   const sourceOwners=modules.map(row=>({id:row.id,directory:row.directory,
-    sourceFiles:row.id===':app:assembly'?[]:[path.join(row.sourceRoots[0],'Entry.kt')]}));
+    sourceFiles:row.id===':app:desktop-host'?[]:[path.join(row.sourceRoots[0],'Entry.kt')]}));
   return {schema:1,repository:root,modules,sourceOwners};
 }
 
@@ -55,7 +56,7 @@ test('independent core, model and harness outputs satisfy the declared productio
 });
 test('resolved reverse project and HTTP library dependencies fail before class inspection',t=>{
   for(const owner of [':plugin:model:support',':runtime:lifecycle',':runtime:api']) {
-    const report=fixture(t);report.modules.find(row=>row.id===owner).configurations[0].projects.push(':app:assembly');
+    const report=fixture(t);report.modules.find(row=>row.id===owner).configurations[0].projects.push(':app:desktop-host');
     assert.throws(()=>verifyReport(report),/BM01.*forbidden project/);
   }
   const report=fixture(t);report.modules[2].configurations[0].libraries.push('com.squareup.okhttp3:okhttp');
@@ -67,16 +68,35 @@ test('model and harness cannot depend on one another through a transitive config
     assert.throws(()=>verifyReport(report),/BM01/);
   }
 });
+test('plugins cannot depend on an application root',t=>{
+  for(const owner of [':plugin:standard:cards',':plugin:tool:workspace',':plugin:device:desktop-capture',':plugin:model:deepseek']) {
+    for(const application of [':app:desktop-host',':app:desktop-superagent-host']) {
+      const report=fixture(t);
+      additionalProductionModule(report,owner,owner.slice(1).replaceAll(':','/'),[application]);
+      assert.throws(()=>verifyReport(report),error=>/BM01/.test(error.message)&&error.message.includes(application),
+        'A plugin must not depend back on '+application);
+    }
+  }
+});
+test('application roots compile only their own sources and output',t=>{
+  const injected=fixture(t);
+  injected.modules[3].sourceRoots.push(path.join(injected.repository,'plugin/standard/chat/src'));
+  assert.throws(()=>verifyReport(injected),/BM02.*mixes plugin/,
+    'An application root must not compile a plugin implementation source root');
+  const moved=fixture(t);
+  moved.modules[3].directory=path.join(moved.repository,'app/desktop-superagent-host');
+  assert.throws(()=>verifyReport(moved),/BM02.*does not compile from app\/desktop-host/);
+});
 test('compiler source injection cannot disguise module ownership',t=>{
-  const report=fixture(t);report.modules[1].sourceRoots.push(path.join(report.repository,'app/assembly/src/main/kotlin'));
+  const report=fixture(t);report.modules[1].sourceRoots.push(path.join(report.repository,'app/desktop-host/src/main/kotlin'));
   assert.throws(()=>verifyReport(report),/BM02.*source root/);
   const mixed=fixture(t);mixed.modules[3].sourceRoots.push(path.join(mixed.repository,'runtime/lifecycle/src/main/kotlin'));
   assert.throws(()=>verifyReport(mixed),/BM02.*mixes plugin/);
-  const linked=fixture(t);linked.modules[1].sourceFiles=[path.join(linked.repository,'app/assembly/src/main/kotlin/Host.kt')];
+  const linked=fixture(t);linked.modules[1].sourceFiles=[path.join(linked.repository,'app/desktop-host/src/main/kotlin/Host.kt')];
   assert.throws(()=>verifyReport(linked),/BM02.*file owned outside/);
 });
 test('Java source roots and task source files obey the same ownership boundary',t=>{
-  const model=fixture(t);model.modules[1].sourceRoots.push(path.join(model.repository,'app/assembly/src/main/java'));
+  const model=fixture(t);model.modules[1].sourceRoots.push(path.join(model.repository,'app/desktop-host/src/main/java'));
   assert.throws(()=>verifyReport(model),/BM02.*source root/);
   const sourceFile=fixture(t);sourceFile.modules[2].sourceFiles=[path.join(sourceFile.repository,'plugin/model/support/src/main/java/Adapter.java')];
   assert.throws(()=>verifyReport(sourceFile),/BM02.*file owned outside/);
@@ -389,13 +409,13 @@ import './module-layout.test.mjs';
 
 for (const [owner, dependency] of [
   [':runtime:permissions', ':plugin:skill'],
-  [':runtime:chat', ':app:assembly'],
+  [':runtime:chat', ':app:desktop-host'],
   [':plugin:tool:article', ':plugin:harness:opencode'],
   [':plugin:tool:workspace', ':plugin:standard:settings'],
   [':plugin:harness:opencode', ':plugin:tool:calculator'],
   [':plugin:harness:superagent:runtime', ':plugin:harness:opencode'],
   [':plugin:harness:superagent:runtime', ':plugin:model:support'],
-  [':platform:desktop-common', ':app:assembly'],
+  [':platform:desktop-common', ':app:desktop-host'],
   [':platform:desktop-common', ':data'],
   [':platform:windows', ':platform:wsl'],
   [':platform:wsl', ':plugin:standard:chat'],
@@ -562,8 +582,8 @@ test('resource-only projects and Android cannot hide forbidden application depen
   for (const id of [':plugin:standard:ui', ':platform:android']) {
     const report = fixture(t), name=id.slice(1).replaceAll(':','/');
     report.sourceOwners.push({id,directory:path.join(report.repository,name),sourceFiles:[],
-      declaredProjects:[{name:'implementation',projects:[':app:assembly']}]});
-    assert.throws(() => verifyReport(report),/BM01.*implementation.*:app:assembly/);
+      declaredProjects:[{name:'implementation',projects:[':app:desktop-host']}]});
+    assert.throws(() => verifyReport(report),/BM01.*implementation.*:app:desktop-host/);
   }
 });
 
