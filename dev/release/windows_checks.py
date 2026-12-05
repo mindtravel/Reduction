@@ -24,6 +24,7 @@ from zipfile import ZipFile
 from verify_windows_receipts import REQUIRED
 
 FAILED_LINES = 40
+DETAIL_LINES = 3
 DEFAULT_TIMEOUT = 3600
 TIMEOUT_ENV = "REDUCTION_WINDOWS_CHECK_TIMEOUT"
 STATE_ENV = "REDUCTION_WINDOWS_CHECKS_STATE"
@@ -226,8 +227,22 @@ def _failure_receipt(identity, check, scripts_digest, output):
             "completedUtc": datetime.now(timezone.utc).isoformat(), "output": _output_lines(output)}
 
 
+def failure_summary(package, failures, *, state=None):
+    """Name each failed check with the last meaningful lines it printed."""
+    identity = package_identity(package)
+    store = store_dir(_state_root(state), identity["packageSha256"])
+    summary = []
+    for check_id in failures:
+        receipt = _read_json(store / (check_id + ".failed.json")) or {}
+        lines = [line.strip() for line in receipt.get("output", []) if line.strip()]
+        detail = " / ".join(lines[-DETAIL_LINES:]) if lines else "no output recorded"
+        summary.append(f"{check_id}: {detail}")
+    return summary
+
+
 def run(package, source, *, state=None, evidence=None, only=None, failed=False,
-        powershell=None, java_home=None, timeout=None, execute=None, env=None, keep_evidence=False):
+        powershell=None, java_home=None, timeout=None, execute=None, env=None, keep_evidence=False,
+        report=None):
     """Run every selected check; return the ids that failed, never stopping early."""
     package = Path(package)
     source = Path(source)
@@ -254,6 +269,10 @@ def run(package, source, *, state=None, evidence=None, only=None, failed=False,
     evidence_root.mkdir(parents=True, exist_ok=True)
     needed = plan(package, source, state=state)
     selected = _select(only) if only else needed
+    if report is not None:
+        selected_ids = {check.id for check in selected}
+        report([check.id for check in CHECKS if check.id not in selected_ids],
+               [check.id for check in selected])
     # .NET's ZIP reader rejects UNC paths into WSL, so a package kept in the Linux state
     # directory is handed to the checks as a verified copy on the Windows drive.
     staged_package = package

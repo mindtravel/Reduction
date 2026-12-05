@@ -502,7 +502,8 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
             distribution = source_layout(src).distribution(src)
             with phase("prepare.windows"):
                 package = build_windows(src, distribution, output, version, net.channel,
-                                        source_version=candidate["sourceVersion"])
+                                        source_version=candidate["sourceVersion"],
+                                        keep=folder.parent / ".windows-packages")
             require(package == output / f"Reduction-Windows-x64-v{version}.zip", "Unexpected Windows ZIP path")
             windows = dict(zip=package.name, size=package.stat().st_size, sha256=sha(package))
             metadata = output / windows_release_name(m)

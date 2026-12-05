@@ -280,7 +280,7 @@ class PublicMigrationTest(unittest.TestCase):
                 apkSha256=manifest["sha256"],manifestSha256=digest(raw),
                 superAgentDeepSeekConcurrencySha256=digest(concurrency.read_bytes()),
                 baselineManifestSha256=digest(f.publication.baseline))))
-        def windows(frozen,distribution,output,version,channel,source_version):
+        def windows(frozen,distribution,output,version,channel,source_version,keep=None):
             self.assertEqual(distribution,frozen/"platform/windows/build/install/reduction")
             target=output/f"Reduction-Windows-x64-v{version}.zip";target.write_bytes(b"signed windows candidate")
             return target

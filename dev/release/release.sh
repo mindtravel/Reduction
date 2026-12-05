@@ -264,7 +264,7 @@ ship_run() {
         suffix="; nothing was published"
     fi
     printf 'ship: %s failed: %s%s; resume: bash %s ship %s %s\n' \
-        "$stage" "${reason:0:500}" "$suffix" "$ROOT/dev/release/release.sh" "$channel" "$version" >&2
+        "$stage" "${reason:0:2000}" "$suffix" "$ROOT/dev/release/release.sh" "$channel" "$version" >&2
     timing_table
     exit 1
 }

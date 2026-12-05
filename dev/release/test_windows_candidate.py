@@ -1,3 +1,4 @@
+import contextlib
 import hashlib
 import json
 import os
@@ -10,6 +11,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 import windows_candidate as windows
+import windows_checks
 from verify_windows_receipts import REQUIRED
 
 
@@ -143,6 +145,98 @@ class WindowsCandidateTest(unittest.TestCase):
                     "fixture", str(script)], text=True)
                 self.assertEqual(output.strip(), "/fixture/Windows JDK 17")
                 environment.unlink()
+
+    def resume_fixture(self, failures):
+        for check in windows_checks.CHECKS:
+            for name in check.scripts:
+                path = self.root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(name + "\n")
+        state = self.root / "check-state"
+        keep = self.root / "state/beta/.windows-packages"
+        powershell = self.root / "powershell.exe"
+        powershell.write_bytes(b"fixture")
+        built, executed = [], []
+
+        def write_package(path, source_version, release_id):
+            manifest = json.dumps(dict(schema=2, releaseId=release_id, sourceVersion=source_version,
+                                       channel="internal", files={"lib/desktop.jar": windows.sha(self.jar)})).encode()
+            with ZipFile(path, "w") as archive:
+                archive.writestr("bundle/release-manifest.json", manifest)
+                archive.writestr("install-package.ps1", self.zip_installer)
+                archive.write(self.jar, "bundle/lib/desktop.jar")
+
+        def build(command, **kwargs):
+            stage = Path(command[command.index("-OutputDir") + 1])
+            archive = stage / "Reduction-Windows-x64-v1.2.3.zip"
+            write_package(archive, self.fingerprint, "1.2.3-" + "a" * 32)
+            (stage / "windows-build.json").write_text(json.dumps(
+                dict(schema=1, archive=archive.name, javaHome=r"C:\Windows JDK")))
+            built.append(archive)
+            return subprocess.CompletedProcess(command, 0)
+
+        def execute(check, evidence, command, env, timeout):
+            executed.append(check.id)
+            package = Path(command[command.index("-Package") + 1])
+            identity = windows_checks.package_identity(package)
+            digest = windows_checks.scripts_sha256(self.root, check.scripts)
+            if check.id in failures:
+                return 1, "".join("detail %d\n" % number for number in range(5))
+            target = evidence / "checks"
+            target.mkdir(parents=True, exist_ok=True)
+            (target / (check.id + ".json")).write_text(json.dumps(
+                dict(schema=1, check=check.id, **identity, scriptsSha256=digest,
+                     completedUtc="2026-12-04T00:00:00Z")))
+            return 0, "PASS " + check.id
+
+        return dict(keep=keep, failures=failures, built=built, executed=executed,
+                    write_package=write_package, powershell=powershell, build=build, execute=execute,
+                    env={"REDUCTION_WINDOWS_CHECKS_STATE": str(state), "REDUCTION_WINDOWS_CHECKS": "",
+                         "REDUCTION_WINDOWS_JAVA_HOME": r"C:\Windows JDK"})
+
+    def resume_patches(self, fixture):
+        return (patch.dict(os.environ, fixture["env"]),
+                patch.object(windows, "load_requirements",
+                             return_value={"REDUCTION_POWERSHELL": str(fixture["powershell"])}),
+                patch.object(windows, "native", side_effect=str),
+                patch.object(windows_checks, "_windows_path", side_effect=str),
+                patch.object(windows.subprocess, "run", side_effect=fixture["build"]))
+
+    def test_failed_package_is_kept_then_resumed_without_rebuilding(self):
+        fixture = self.resume_fixture({"BUILD01"})
+        with contextlib.ExitStack() as stack:
+            for entered in self.resume_patches(fixture):
+                stack.enter_context(entered)
+            with self.assertRaisesRegex(windows.WindowsCheckFailure,
+                                        "BUILD01: detail 2 / detail 3 / detail 4"):
+                self.build(keep=fixture["keep"], execute=fixture["execute"])
+            self.assertEqual(len(fixture["built"]), 1)
+            self.assertEqual(set(fixture["executed"]), {check.id for check in windows_checks.CHECKS})
+            self.assertEqual(len(list(fixture["keep"].rglob("*.zip"))), 1)
+            fixture["executed"].clear()
+            fixture["failures"].clear()
+            archive = self.build(keep=fixture["keep"], execute=fixture["execute"])
+            self.assertEqual(len(fixture["built"]), 1)
+            self.assertEqual(fixture["executed"], ["BUILD01"])
+            self.assertTrue(archive.is_file())
+            self.assertEqual(list(fixture["keep"].rglob("*.zip")), [])
+
+    def test_kept_package_with_the_wrong_identity_is_discarded_and_rebuilt(self):
+        fixture = self.resume_fixture({"BUILD01"})
+        with contextlib.ExitStack() as stack:
+            for entered in self.resume_patches(fixture):
+                stack.enter_context(entered)
+            with self.assertRaises(windows.WindowsCheckFailure):
+                self.build(keep=fixture["keep"], execute=fixture["execute"])
+            kept = next(fixture["keep"].rglob("*.zip"))
+            fixture["write_package"](kept, "0" * 64, "1.2.3-" + "b" * 32)
+            fixture["executed"].clear()
+            fixture["failures"].clear()
+            archive = self.build(keep=fixture["keep"], execute=fixture["execute"])
+            self.assertEqual(len(fixture["built"]), 2)
+            self.assertEqual(fixture["executed"], ["BUILD01"])
+            self.assertTrue(archive.is_file())
+            self.assertEqual(list(fixture["keep"].rglob("*.zip")), [])
 
 
 class WindowsCandidateToolchainTest(unittest.TestCase):

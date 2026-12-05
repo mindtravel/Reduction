@@ -58,11 +58,12 @@ class WindowsCheckReceiptTest(unittest.TestCase):
             return 0, "PASS " + check.id
         return execute
 
-    def run_checks(self, *, package=None, only=None, failed=False):
+    def run_checks(self, *, package=None, only=None, failed=False, report=None):
         self.active_package = package or self.package
         return windows_checks.run(self.active_package, self.source, state=self.state,
                                   evidence=self.evidence, only=only, failed=failed,
-                                  powershell="powershell.exe", timeout=5, execute=self.fake())
+                                  powershell="powershell.exe", timeout=5, execute=self.fake(),
+                                  report=report)
 
     def test_passed_check_is_not_run_again_for_the_same_package_and_scripts(self):
         failures = self.run_checks()
@@ -136,6 +137,19 @@ class WindowsCheckReceiptTest(unittest.TestCase):
         self.calls.clear()
         self.assertEqual(self.run_checks(), [])
         self.assertEqual(self.calls, ["CARD01"])
+
+    def test_report_names_the_reused_and_ran_checks(self):
+        self.run_checks()
+        reported = []
+        self.assertEqual(self.run_checks(report=lambda reused, ran: reported.append((reused, ran))), [])
+        self.assertEqual(reported, [([check.id for check in windows_checks.CHECKS], [])])
+
+    def test_failure_summary_names_each_failed_check_with_its_last_output_lines(self):
+        self.failures.update({"CAPTURE01", "BUILD01"})
+        self.assertEqual(self.run_checks(), ["CAPTURE01", "BUILD01"])
+        self.assertEqual(windows_checks.failure_summary(
+            self.package, ["CAPTURE01", "BUILD01"], state=self.state),
+            ["CAPTURE01: line 47 / line 48 / line 49", "BUILD01: line 47 / line 48 / line 49"])
 
 
 if __name__ == "__main__":

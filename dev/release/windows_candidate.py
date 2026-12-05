@@ -4,9 +4,10 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import shutil
 import subprocess
 import tempfile
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 from android_transport import require, sha
 from bundle_windows_cards import verified_build
@@ -83,7 +84,65 @@ def inspect_package(package, version, channel, fingerprint, entries, classpath):
                 releaseId=manifest["releaseId"], packageSha256=sha(package))
 
 
-def run_native(source, distribution, stage, version, channel):
+class WindowsCheckFailure(ValueError):
+    """The built package exists but one or more of its Windows checks failed."""
+
+
+def windows_package_name(version):
+    return f"Reduction-Windows-x64-v{version}.zip"
+
+
+def kept_dir(keep, source_version, version, channel):
+    """Name a retained package by the identity a later prepare can look up."""
+    return Path(keep) / f"{channel}-{version}-{source_version}"
+
+
+def _discard_kept(keep, source_version, version, channel):
+    if keep is None:
+        return
+    folder = kept_dir(keep, source_version, version, channel)
+    if folder.is_dir() and not folder.is_symlink():
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def _keep_failed(package, keep, source_version, version, channel, build):
+    """Copy a package whose checks failed into the channel's release state."""
+    keep = Path(keep)
+    keep.mkdir(mode=0o700, parents=True, exist_ok=True)
+    destination = kept_dir(keep, source_version, version, channel)
+    staging = Path(tempfile.mkdtemp(prefix=".keep-", dir=keep))
+    try:
+        shutil.copyfile(package, staging / package.name)
+        metadata = build if isinstance(build, dict) else {}
+        (staging / "windows-build.json").write_text(json.dumps(metadata, indent=2) + "\n",
+                                                    encoding="utf-8")
+        if destination.is_dir() and not destination.is_symlink():
+            shutil.rmtree(destination)
+        elif destination.exists() or destination.is_symlink():
+            destination.unlink()
+        staging.rename(destination)
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
+
+
+def _resume_package(keep, version, channel, fingerprint, entries, classpath):
+    """Return the retained package only when it still has the requested identity."""
+    if keep is None:
+        return None
+    folder = kept_dir(keep, fingerprint, version, channel)
+    package = folder / windows_package_name(version)
+    try:
+        build = json.loads((folder / "windows-build.json").read_text(encoding="utf-8-sig"))
+        require(isinstance(build, dict), "Retained Windows build metadata is invalid")
+        inspect_package(package, version, channel, fingerprint, entries, classpath)
+    except (OSError, ValueError, KeyError, TypeError, BadZipFile):
+        _discard_kept(keep, fingerprint, version, channel)
+        return None
+    return package, build
+
+
+def run_native(source, distribution, stage, version, channel, *, package=None, build=None, execute=None):
     requirements = load_requirements(Path(__file__).resolve().parents[2])
     ps = Path(os.environ.get("REDUCTION_WINDOWS_POWERSHELL") or requirements["REDUCTION_POWERSHELL"])
     require(ps.is_file(), "Windows candidate verification requires local Windows PowerShell through WSL")
@@ -110,21 +169,35 @@ def run_native(source, distribution, stage, version, channel):
     if os.environ.get("REDUCTION_WINDOWS_CHECKS", "").strip().lower() == "monolithic":
         subprocess.run(command, cwd=source, check=True, env=env)
         return
-    subprocess.run(command + ["-BuildOnly"], cwd=source, check=True, env=env)
-    package = stage / f"Reduction-Windows-x64-v{version}.zip"
-    build = json.loads((stage / "windows-build.json").read_text(encoding="utf-8-sig"))
-    java_home = os.environ.get("REDUCTION_WINDOWS_JAVA_HOME") or build.get("javaHome")
-    from windows_checks import run as run_checks, suite_receipts
+    if package is None:
+        subprocess.run(command + ["-BuildOnly"], cwd=source, check=True, env=env)
+        package = stage / windows_package_name(version)
+        build = json.loads((stage / "windows-build.json").read_text(encoding="utf-8-sig"))
+    java_home = os.environ.get("REDUCTION_WINDOWS_JAVA_HOME") or (build or {}).get("javaHome")
+    from windows_checks import failure_summary, run as run_checks, suite_receipts
     timeout = int(os.environ.get("REDUCTION_WINDOWS_CHECK_TIMEOUT", "3600"))
+    observed = {}
+
+    def report(reused_ids, ran_ids):
+        observed["reused"], observed["ran"] = reused_ids, ran_ids
+        print("windows checks: reused " + (", ".join(reused_ids) or "none")
+              + "; ran " + (", ".join(ran_ids) or "none"), flush=True)
+
     failures = run_checks(package, source, evidence=stage / "checks",
-                          powershell=ps, java_home=java_home, timeout=timeout)
+                          powershell=ps, java_home=java_home, timeout=timeout,
+                          execute=execute, report=report)
     if failures:
-        raise RuntimeError("Windows checks failed: " + ", ".join(failures))
+        details = failure_summary(package, failures)
+        raise WindowsCheckFailure(
+            "Windows checks failed; reused " + (", ".join(observed.get("reused", [])) or "none")
+            + "; ran " + (", ".join(observed.get("ran", failures)) or "none")
+            + ". " + "; ".join(details))
     suite_receipts(package, source, evidence=stage)
 
 
 def build_windows(source: Path, distribution: Path, output: Path, version: str, channel: str, *,
-                  source_version: str | None = None, commit: str | None = None) -> Path:
+                  source_version: str | None = None, commit: str | None = None,
+                  keep: Path | None = None, execute=None) -> Path:
     """Return a ZIP accepted by the package and interactive Windows contracts. Never publishes."""
     from android_publish import locked, save
 
@@ -136,7 +209,7 @@ def build_windows(source: Path, distribution: Path, output: Path, version: str, 
     distribution = distribution.resolve(strict=True)
     output.mkdir(mode=0o700, parents=True, exist_ok=True)
     output = output.resolve()
-    package = output / f"Reduction-Windows-x64-v{version}.zip"
+    package = output / windows_package_name(version)
     receipt = output / "windows-receipt.json"
     with locked(output / ".windows.lock"):
         if ((source / "dev/release/package_inputs.py").is_file()
@@ -146,17 +219,38 @@ def build_windows(source: Path, distribution: Path, output: Path, version: str, 
             require(not failures, "Windows package inputs are inconsistent: " + "; ".join(failures))
         fingerprint, entries = source_identity(source, distribution, source_version, commit)
         classpath = {file.name: sha(file) for file in (distribution / "lib").iterdir()}
+        monolithic = os.environ.get("REDUCTION_WINDOWS_CHECKS", "").strip().lower() == "monolithic"
+        retained = None if monolithic else _resume_package(
+            keep, version, channel, fingerprint, entries, classpath)
         with tempfile.TemporaryDirectory(prefix=".windows-", dir=output) as folder:
             stage = Path(folder)
             if package.exists():
                 require(receipt.is_file(), "An unverified same-name Windows package already exists")
                 record = json.loads(receipt.read_bytes())
                 suites = record["suites"]
-            else:
-                run_native(source, distribution, stage, version, channel)
+                candidate = package
+            elif retained is not None:
+                candidate, metadata = retained
+                run_native(source, distribution, stage, version, channel,
+                           package=candidate, build=metadata,
+                           **({"execute": execute} if execute is not None else {}))
                 suites = [json.loads((stage / (suite + ".json")).read_text(encoding="utf-8-sig"))
                           for suite in ("package", "interactive")]
-            candidate = package if package.exists() else stage / package.name
+            else:
+                try:
+                    run_native(source, distribution, stage, version, channel,
+                               **({"execute": execute} if execute is not None else {}))
+                except WindowsCheckFailure:
+                    built = stage / windows_package_name(version)
+                    metadata = stage / "windows-build.json"
+                    if keep is not None and built.is_file():
+                        _keep_failed(built, keep, fingerprint, version, channel,
+                                     json.loads(metadata.read_text(encoding="utf-8-sig"))
+                                     if metadata.is_file() else {})
+                    raise
+                suites = [json.loads((stage / (suite + ".json")).read_text(encoding="utf-8-sig"))
+                          for suite in ("package", "interactive")]
+                candidate = stage / windows_package_name(version)
             evidence = verify(suites)
             identity = inspect_package(candidate, version, channel, fingerprint, entries, classpath)
             require(all(evidence.get(key) == value for key, value in identity.items()),
@@ -169,4 +263,5 @@ def build_windows(source: Path, distribution: Path, output: Path, version: str, 
             else:
                 save(receipt, result)
                 os.link(candidate, package)
+        _discard_kept(keep, fingerprint, version, channel)
     return package
