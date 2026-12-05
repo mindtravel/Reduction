@@ -112,9 +112,9 @@ class ZhihuTool(
         val uri = runCatching { URI.create(rawUrl) }.getOrNull()
             ?: return "没有生效：文章地址格式不对"
         val host = uri.host?.lowercase().orEmpty()
-        val allowed = host == "zhihu.com" || host.endsWith(".zhihu.com")
+        val allowed = host == DOMAIN || host.endsWith(".$DOMAIN")
         if (uri.scheme?.lowercase() !in setOf("http", "https") || !allowed) {
-            return "没有生效：只接受知乎公开文章地址（zhihu.com 或子域名）"
+            return "没有生效：只接受知乎公开文章地址（$DOMAIN 或子域名）"
         }
         val cookie = config.get(COOKIE)
         if (cookie.isNotBlank() && uri.scheme?.lowercase() != "https") {
@@ -216,7 +216,8 @@ class ZhihuTool(
         const val PURPOSE = "知乎公开内容读取的入口和连通状态；不含账户内容与凭据"
         const val FEED = "ZHIHU_FEED_URL"
         const val COOKIE = "ZHIHU_COOKIE"
-        const val PUBLIC_CHECK_URL = "https://www.zhihu.com/robots.txt"
+        const val DOMAIN = "zhihu.com"
+        const val PUBLIC_CHECK_URL = "https://www.$DOMAIN/robots.txt"
         const val MAX_TEXT = 20_000
     }
 }
