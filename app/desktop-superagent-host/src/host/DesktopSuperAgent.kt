@@ -120,13 +120,6 @@ internal interface DesktopPeerAuthority {
 }
 
 /** Actual Desktop assembly. No old Orchestrator office, task ledger or execution scheduler is constructed here. */
-/** What this product expects a worker to hand back; appended to every worker prompt after the bundled ones. */
-private val WORKER_DELIVERABLES: String by lazy {
-    checkNotNull(DesktopSuperAgent::class.java.getResourceAsStream("/prompts/worker-deliverables.md")) {
-        "Missing packaged worker deliverables prompt"
-    }.bufferedReader(Charsets.UTF_8).use { it.readText().trim() }
-}
-
 internal class DesktopSuperAgent(
     private val data: File,
     private val config: File,
@@ -313,7 +306,7 @@ internal class DesktopSuperAgent(
                 val repository = paths.filter { it.isFile }.map { file ->
                     checkBinding(binding); "Repository instructions (" + file.name + "):\n" + file.readText()
                 }
-                (listOf(WORKER_DELIVERABLES) + repository).joinToString("\n\n")
+                repository.joinToString("\n\n")
             },
             validateSetup = { candidate, signal -> CompletableFuture.supplyAsync({
                 signal.ensureActive(); checkBinding(binding)
