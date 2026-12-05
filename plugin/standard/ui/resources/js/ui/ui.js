@@ -462,9 +462,9 @@ function updateEmptyState() {
 import { assistantConfigured, pairedApiRoute } from '../core/settings-defaults.js';
 
 export function updateHint() {
-  const chiefOnly = !assistantConfigured(state.settings)
+  const workspaceOnly = !assistantConfigured(state.settings)
     && pairedApiRoute('orchestrator', state.settings.roleModels.orchestrator) === 'desktop';
-  els.composerHint.textContent = chiefOnly ? '使用 @工作区 向主管提问' : '';
+  els.composerHint.textContent = workspaceOnly ? '使用 @工作区 向主管提问' : '';
 }
 
 export function updateControls() {

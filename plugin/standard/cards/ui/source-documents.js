@@ -1,5 +1,5 @@
 import handlers from './document-catalog.js';
-import { readChiefPaper, readSourceFile, readSourcePdf, saveSourceFile } from './source-storage.js';
+import { readWorkspacePaper, readSourceFile, readSourcePdf, saveSourceFile } from './source-storage.js';
 
 function documentView(info, readBytes, unavailable) {
   const matching = handlers.filter(handler => handler.formats.includes(info.format));
@@ -30,7 +30,7 @@ export function sourceDocument(info) {
 }
 
 /** @param {import('./document-reference.js').PaperReference} reference */
-export function chiefPaperDocument(reference) {
+export function workspacePaperDocument(reference) {
   return documentView({ name: reference.title, relative: reference.title, folder: null, format: 'pdf' },
-    signal => readChiefPaper(reference, signal), '无法预览交付的 PDF，请核对工单授权和校验值。');
+    signal => readWorkspacePaper(reference, signal), '无法预览交付的 PDF，请核对工单授权和校验值。');
 }

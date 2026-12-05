@@ -4,7 +4,7 @@ import { decodeMemoView, decodeShortcuts, decodeCardExportFormats } from '../../
 import { setLedgerView } from '../agents/activity.js';
 import { renderCardList } from './card-list.js';
 import { referenceFromLink } from './document-reference.js';
-import { chiefPaperDocument, sourceDocument } from './source-documents.js';
+import { workspacePaperDocument, sourceDocument } from './source-documents.js';
 import { readSourceDirectory, readSourceFile } from './source-storage.js';
 import { bindSuggestions } from './suggestions.js';
 import { storeTranslationParts } from './multilingual-pdf/pdf-translation-storage.js';
@@ -827,7 +827,7 @@ export function openDocument(reference, options = {}) {
   const { saveDraft = false, activatePage = true } = options;
   if (!canLeaveDocument(saveDraft)) return false;
   if (reference.kind !== 'card') {
-    const view = reference.kind === 'paper' ? chiefPaperDocument(reference) : mountedDocument(reference.folder, reference.relative);
+    const view = reference.kind === 'paper' ? workspacePaperDocument(reference) : mountedDocument(reference.folder, reference.relative);
     if (!view) return false;
     sourceView = view;
     state.cardName = '';

@@ -3,7 +3,7 @@ import { activityEntries, decodeActivity, detailKey, statusClass } from './activ
 import { callBridge } from '../../core/bridge.js';
 import { LEDGER_CARD } from '../../core/state.js';
 
-// The subtask card: what the staff are doing, how far each has got, and what a
+// The subtask card: what the workers are doing, how far each has got, and what a
 // finished one handed back. A plan is shown as its nodes and what each waits for; the
 // unattached runs are grouped by kind. Everything is read-only here — it is a window on
 // the record the app keeps, not a second way to change it.

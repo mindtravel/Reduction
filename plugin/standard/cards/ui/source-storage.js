@@ -40,6 +40,6 @@ export function readSourcePdf(source, signal) {
   return readPdf('/card-source/pdf', [source.folder, source.relative], signal);
 }
 
-export function readChiefPaper({ project, id, sha256 }, signal) {
+export function readWorkspacePaper({ project, id, sha256 }, signal) {
   return readPdf('/chief/paper-original', { project, id, sha256 }, signal);
 }
