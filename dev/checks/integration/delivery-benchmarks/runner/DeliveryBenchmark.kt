@@ -35,6 +35,7 @@ fun main() {
     val key = DeepSeekCredential.fromEnvironment()
     val runId = utcStamp() + "-" + gitShortSha(projectRoot)
     // Cases share nothing but the model endpoint: each gets its own profile, workspace and run directory.
+    val startedAll = System.nanoTime()
     val pool = java.util.concurrent.Executors.newFixedThreadPool(cases.size.coerceAtLeast(1))
     val results = cases.map { case ->
         pool.submit<Boolean> {
@@ -44,6 +45,9 @@ fun main() {
     }
     val failures = results.count { !it.get() }
     pool.shutdown()
+    // The budget of this group in one line: what was run, how long, and how many of them delivered.
+    println("live model group: ${cases.size} case(s), ${cases.size - failures} delivered, " +
+        "${TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedAll)} s wall, limit $timeoutMinutes min each")
     if (failures > 0) exitProcess(1)
 }
 
@@ -89,7 +93,7 @@ private fun runCase(
             } ?: JSONObject.NULL)
             .put("startedAt", startedWall.toString()).put("runId", runId))
 
-        val delivery = DeliveryRun(chain, run, TimeUnit.MINUTES.toMillis(timeoutMinutes))
+        val delivery = DeliveryRun(chain, run, TimeUnit.MINUTES.toMillis(timeoutMinutes), case.answers)
         delivery.startedNs = System.nanoTime()
         val submitted = if (attachment == null) chain.submitText(requireNotNull(case.request))
         else chain.submitAttachment(case.request.orEmpty(), attachment.name, "text/markdown", attachment.readText())
@@ -209,6 +213,8 @@ private fun verdict(
         appendLine("- 交付：${deliveries.size} 段（工单结束后进入对话；另有受理回执 ${acknowledgements.size} 条）")
         appendLine("- 模型调用：assistant ${digest.assistantCalls} / orchestrator ${digest.orchestratorCalls} / " +
             "worker ${digest.workerCalls} / subagent ${digest.subagentCalls}（worker 调用数即 worker 回合数）")
+        appendLine("- 向用户提问：${delivery.questions.size} 次" + if (delivery.questions.isEmpty()) "" else
+            "（" + delivery.questions.joinToString("；") { plainText(it).take(80) } + "）")
         appendLine("- 异常信号：无效模型输出 ${digest.invalidModelOutputs}，空完成 ${digest.emptyCompletions}")
         appendLine("- 首个偏离：$stop")
         chain.errorsSeen().takeIf { it.isNotEmpty() }?.let { appendLine("- 宿主报错：" + it.take(5).joinToString("；")) }

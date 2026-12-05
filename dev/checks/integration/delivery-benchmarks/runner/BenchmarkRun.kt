@@ -21,7 +21,46 @@ internal class DeliveryRun(
     private val chain: BenchmarkChain,
     private val run: BenchmarkRunDirectory,
     private val timeoutMillis: Long,
+    /** What the simulated user says, in order, each time the product asks them something. */
+    private val answers: List<String> = emptyList(),
 ) {
+    /** Every question the product put to the user; a case that needs none is the better result. */
+    val questions = mutableListOf<String>()
+    private val answeredVersions = mutableSetOf<String>()
+    private var lastUserNs = System.nanoTime()
+    private var conversationCheckedNs = 0L
+
+    /**
+     * The case is fixed, so its user is too: a question gets the next prepared answer through the
+     * same entry a person would use. A paused piece of work is answered in the inbox; a question
+     * the assistant asks instead of starting work is answered with a new message.
+     */
+    private fun answerAsTheUser() {
+        val pending = runCatching { chain.taskHarness.questions() }.getOrNull() ?: return
+        for (index in 0 until pending.length()) {
+            val question = pending.getJSONObject(index)
+            if (!answeredVersions.add(question.optString("version"))) continue
+            questions.add(question.optString("text"))
+            val answer = answers.getOrNull(questions.size - 1)
+            run.trace(JSONObject().put("source", "user").put("elapsedMs", elapsedMs()).put("asked", question.optString("text").take(400))
+                .put("answered", answer ?: JSONObject.NULL).put("where", "inbox"))
+            if (answer != null) runCatching {
+                chain.taskHarness.answer(JSONObject(question.toString()).put("decision", "input").put("note", answer), "")
+            }.onFailure { run.trace(JSONObject().put("source", "user").put("elapsedMs", elapsedMs()).put("note", "answer refused: $it")) }
+            lastUserNs = System.nanoTime()
+        }
+        val quiet = System.nanoTime() - lastUserNs > TimeUnit.SECONDS.toNanos(30)
+        if (sightings.any { it.ticketsTotal > 0 } || !quiet || System.nanoTime() - conversationCheckedNs < TimeUnit.SECONDS.toNanos(10)) return
+        conversationCheckedNs = System.nanoTime()
+        val last = runCatching { chain.savedConversation().lastOrNull() }.getOrNull() ?: return
+        if (last.role != "assistant" || !answeredVersions.add("conversation:" + last.id)) return
+        questions.add(last.content)
+        val answer = answers.getOrNull(questions.size - 1)
+        run.trace(JSONObject().put("source", "user").put("elapsedMs", elapsedMs()).put("asked", last.content.take(400))
+            .put("answered", answer ?: JSONObject.NULL).put("where", "conversation"))
+        if (answer != null && chain.submitText(answer)) lastUserNs = System.nanoTime()
+    }
+
     val sightings = mutableListOf<TicketSighting>()
     private var lastSignature = ""
     var deliveredAt: Long? = null
@@ -41,6 +80,7 @@ internal class DeliveryRun(
         var lastDeliveryCount = 0
         while (System.nanoTime() < deadline) {
             chain.wake()
+            answerAsTheUser()
             val now = sighting()
             if (now != null) {
                 val signature = "${now.project}|${now.state}|${now.turnStatus}|${now.ticketsTotal}|${now.endedReason}"
@@ -77,7 +117,7 @@ internal class DeliveryRun(
             // A request a workspace takes shows a ticket within seconds. With none after three
             // minutes the assistant answered by itself (usually a question back), and nothing more
             // will happen; waiting out the whole limit only hides when the run went wrong.
-            if (sightings.none { it.ticketsTotal > 0 } && elapsedMs() > TimeUnit.MINUTES.toMillis(3)) {
+            if (sightings.none { it.ticketsTotal > 0 } && System.nanoTime() - lastUserNs > TimeUnit.MINUTES.toNanos(3)) {
                 run.trace(JSONObject().put("source", "workspace").put("elapsedMs", elapsedMs())
                     .put("note", "no workspace took the request within 3 minutes"))
                 finishedAt = System.nanoTime(); return false
@@ -103,6 +143,7 @@ internal class DeliveryRun(
         while (System.nanoTime() < deadline) {
             if (hasCard()) return true
             chain.wake()
+            answerAsTheUser()
             val ticket = runCatching { chain.read(personal).optJSONArray("tickets")?.optJSONObject(0) }.getOrNull()
             val state = ticket?.optString("state") ?: "no-ticket"
             if (state != last) {

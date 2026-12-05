@@ -3,7 +3,10 @@
     {
       "id": "01-orca-research",
       "tier": "small",
-      "request": "调研一个ai workflow软件orca，形成报告"
+      "request": "调研一个ai workflow软件orca，形成报告",
+      "answers": [
+        "按你的判断处理，不用再问我。"
+      ]
     },
     {
       "id": "02-crypto-data-platform",
@@ -13,12 +16,18 @@
         "localPath": "dev/local/delivery-benchmarks/inputs/crypto_data_platform.md",
         "sha256": "57b4562968cccd3c8a56967f3ff979592b927f1a028a30d925bfd9691d139367",
         "note": "私人文档，不入库。随附一句请求一起发送。"
-      }
+      },
+      "answers": [
+        "按你的判断处理，不用再问我。"
+      ]
     },
     {
       "id": "03-kaoyan-english-essays",
       "tier": "large",
-      "request": "整理2005年以来的所有考研英语一小作文和大作文题目，然后对小作文和人大作文的题型进行总结吗？然后对照考纲给出查缺补漏建议吗"
+      "request": "整理2005年以来的所有考研英语一小作文和大作文题目，然后对小作文和人大作文的题型进行总结吗？然后对照考纲给出查缺补漏建议吗",
+      "answers": [
+        "按你的判断处理，不用再问我。"
+      ]
     },
     {
       "id": "04-official-files-card",
@@ -30,7 +39,11 @@
         "files": 482,
         "name": "实验室",
         "note": "私人资料快照，不入库。考察助手能否判断资料所在工作区，以及工作区把写卡材料交给 personal。"
-      }
+      },
+      "answers": [
+        "实验室工作区里的全部资料，汇总成一张卡片，放进 personal，篇幅你定。",
+        "按你的判断处理，不用再问我。"
+      ]
     }
   ]
 }
