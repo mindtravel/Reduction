@@ -134,6 +134,22 @@ class PhoneWorkspaceReadToolTest {
         assertTrue(fixture.packets.isEmpty())
     }
 
+    @Test fun pwp02PhoneOlderThanDesktopIsToldToUpdate() {
+        val fixture = Fixture(temporary.newFolder())
+        fixture.workspaceProtocol = WorkspaceAssistantProtocol.PROTOCOL + "-next"
+        val error = runCatching { fixture.registry() }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+        assertEquals("电脑返回了旧版工作区目录，请更新配对两端", error?.message)
+    }
+
+    @Test fun pwp03PhoneNewerThanDesktopIsToldToUpdate() {
+        val fixture = Fixture(temporary.newFolder())
+        fixture.workspaceProtocol = WorkspaceAssistantProtocol.PROTOCOL + "-previous"
+        val error = runCatching { fixture.registry() }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+        assertEquals("电脑返回了旧版工作区目录，请更新配对两端", error?.message)
+    }
+
     private class Fixture(private val folder: File, paired: Boolean = true) : PcGateway {
         val profile = PcProfile("workspace-read.fixture", 22, "reduction-sync")
         private val phoneStore = PersonalStore(JdbcLedger(File(folder, "phone.sqlite3")))
@@ -143,6 +159,7 @@ class PhoneWorkspaceReadToolTest {
         private var desktop = newDesktop()
         val peer get() = requireNotNull(client.controlPairing(phone)).identity
         var scope = "workspace-read-scope"
+        var workspaceProtocol = WorkspaceAssistantProtocol.PROTOCOL
         var result = ToolExecution(JSONObject().put("items", JSONArray(listOf(PRIVATE_RESULT))).toString())
         var afterExtensionReply: (() -> Unit)? = null
         val packets = mutableListOf<JSONObject>()
@@ -203,7 +220,7 @@ class PhoneWorkspaceReadToolTest {
                 when {
                     packet.getString("credential") != identity -> response.put("error", "手机授权已撤销")
                     packet.getString("operation") == "catalog" -> response.put("value", JSONObject()
-                        .put("workspaceProtocol",WorkspaceAssistantProtocol.PROTOCOL).put("workspaceTools",JSONArray()).put("authorizationScope","read-auth-generation")
+                        .put("workspaceProtocol",workspaceProtocol).put("workspaceTools",JSONArray()).put("authorizationScope","read-auth-generation")
                         .put("extensionScope", scope).put("extensions", JSONArray().put(declaration))
                         .put("assistantQuestionScope", "questions-scope").put("apiModels", JSONObject()))
                     extension && packet.getString("scope") != scope -> response.put("error", "桌面工具授权已变化")

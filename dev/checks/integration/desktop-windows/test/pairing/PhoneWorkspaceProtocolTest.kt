@@ -13,6 +13,7 @@ import com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION
 import com.mindtravel.reduction.runtime.api.workflow.OriginAttachment
 import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
 import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
 import com.mindtravel.reduction.data.storage.library.MessageId
 import com.mindtravel.reduction.data.storage.library.PersonalMessage
@@ -72,6 +73,26 @@ class PhoneWorkspaceProtocolTest {
         assertTrue(catalog.getString("scope").isNotBlank()); assertTrue(catalog.getString("authorizationScope").isNotBlank())
         val noOrigin=h.send(h.packet("catalog")).getJSONObject("value")
         assertEquals(0,noOrigin.getJSONArray("workspaceTools").length()); assertFalse(noOrigin.has("scope"))
+        assertTrue(h.store.read.recentTriggers().isEmpty())
+    }
+    @Test fun pwp01SameProtocolOnBothSidesServesToolsAndRunsThem() = fixture().use { h ->
+        val catalog = h.catalog()
+        assertEquals(AssistantTools.PROTOCOL, catalog.getString("workspaceProtocol"))
+        val tools = catalog.getJSONArray("workspaceTools")
+        assertEquals(listOf("send_request", "read_result"),
+            (0 until tools.length()).map { tools.getJSONObject(it).getString("name") })
+        val result = h.send(h.call(catalog.getString("scope"))).getJSONObject("value")
+        assertEquals(ToolExecution.Status.SUCCEEDED.name, result.getString("status"))
+        assertEquals(1, h.store.read.recentTriggers().size)
+    }
+    @Test fun pwp02OlderPhoneThanDesktopIsToldToUpdate() = fixture().use { h ->
+        val reply = h.send(h.packet("catalog").put("workspaceProtocol", "superagent-assistant-v1"))
+        assertEquals("工作区协议不兼容，请更新配对两端", reply.getString("error"))
+        assertTrue(h.store.read.recentTriggers().isEmpty())
+    }
+    @Test fun pwp03NewerPhoneThanDesktopIsToldToUpdate() = fixture().use { h ->
+        val reply = h.send(h.packet("catalog").put("workspaceProtocol", WorkspaceAssistantProtocol.PROTOCOL + "-next"))
+        assertEquals("工作区协议不兼容，请更新配对两端", reply.getString("error"))
         assertTrue(h.store.read.recentTriggers().isEmpty())
     }
     @Test fun actualSubmissionUsesStoredTextAndStableMessageIdentity() = fixture().use { h ->
