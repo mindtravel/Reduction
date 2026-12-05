@@ -19,6 +19,18 @@
       "id": "03-kaoyan-english-essays",
       "tier": "large",
       "request": "整理2005年以来的所有考研英语一小作文和大作文题目，然后对小作文和人大作文的题型进行总结吗？然后对照考纲给出查缺补漏建议吗"
+    },
+    {
+      "id": "04-official-files-card",
+      "tier": "large",
+      "request": "汇总里面的资料写一个卡片",
+      "workspace": {
+        "localPath": "dev/local/delivery-benchmarks/workspaces/official-files",
+        "sha256": "b1162552375fcd324a16abfefd92beddbe158775ccd9dcb5d6e980f1a3e0cc11",
+        "files": 482,
+        "name": "实验室",
+        "note": "私人资料快照，不入库。考察助手能否判断资料所在工作区，以及工作区把写卡材料交给 personal。"
+      }
     }
   ]
 }

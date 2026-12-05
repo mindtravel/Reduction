@@ -291,10 +291,6 @@ class Conversation(
             visibleUserText=shown,
             authorized = authorized,
             assistantOnly = skill != null,
-            replyOrder = if (isPrivateAnswer(input) && input.content.endsWith("交办时使用原工单标题。"))
-                Regex("^工作区「(.+?)」任务「(.+?)」。").find(input.content)?.let { it.groupValues[1] to it.groupValues[2] } else null,
-            readNamedCard = cards::read,
-            mayReadCard = cards::mayRead,
             cardReadTools = cardReads,
             consultPrompt = { prompts.resource("workflow/consult").body },
             prepare = { tools, checkActive ->

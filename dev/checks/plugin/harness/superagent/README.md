@@ -28,9 +28,9 @@
 | --- | --- | --- |
 | 官方核心参考运行 | [reference-conformance.test.mjs](../../../../../tests/plugin/harness/superagent/core/reference-conformance.test.mjs)、[reference-lock.json](../../../../../tests/plugin/harness/superagent/core/reference-lock.json) | 真实运行外部固定源码，20 场景、160 步骤通过 |
 | Kotlin 重放合同 | [SuperAgentCoreReplayContract.kt](../../../../../plugin/harness/superagent/core/testFixtures/SuperAgentCoreReplayContract.kt)、[golden](../../../../../plugin/harness/superagent/core/testFixtures/resources/superagent/upstream-conformance.json) | 已接真实 Kotlin Engine，内存和 SQLite 两套仓储分别通过 20 场景、160 步骤 |
-| 当前 Assistant 边界 | [SuperAgentAssistantBoundaryTest.kt](../../../integration/application/test/kotlin/feature/chat/model/tools/SuperAgentAssistantBoundaryTest.kt) | 5 项实跑，4 通过、SA-B01 行为失败；旧派单端口仍被调用一次 |
+| 当前 Assistant 边界 | [SuperAgentAssistantToolsTest.kt](../../../integration/superagent-runtime/test/SuperAgentAssistantToolsTest.kt) | 真实 AssistantTools、AssistantIngress、Engine 和 SQLite；模型不能伪造消息身份/actor，读卡授权有效且读卡不触发派工 |
 
-SA-B01 使用真实 AssistantTools 和 ToolRegistry，外部 provider 仅记录调用；不声称 Ticket 已写库。其余四项验证模型不能伪造消息身份/actor，读卡授权有效且读卡不触发派工。后续还须验证真实 Source 的身份、幂等、工作区隔离和回原对话，包括语音入口；当前五项不能代替这些集成测试。
+SA-B01 使用真实 AssistantTools 和 ToolRegistry，外部 provider 仅记录调用；不声称 Ticket 已写库。SA-B02–SA-B05 由 SuperAgent 工具测试覆盖，验证模型不能伪造消息身份或 actor，获准读卡返回正文且不触发派工，未获准读卡不返回正文。后续还须验证真实 Source 的身份、幂等、工作区隔离和回原对话，包括语音入口；这些不能代替集成测试。
 
 参考测试使用真实上游 Engine、MemoryRepositories、stage/retry 函数。Assessor/Executor/Outbox 仅记录端口调用，生命周期回调由步骤显式提供。日志是调用尝试，包括回滚前的尝试，不代表外部效果已经提交。SA-006 证明核心容纳两张同时 running 的 Assignment，不证明真实 worker slots 或进程物理并行。
 

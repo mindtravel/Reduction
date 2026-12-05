@@ -59,10 +59,16 @@ private fun runCase(
 ): Boolean {
     val run = BenchmarkRunDirectory(runsRoot, runId, case.id)
     val template = File(projectRoot, ProfileTemplate.DIRECTORY)
-    val root = Files.createTempDirectory("delivery-benchmark-${case.id}-").toFile()
+    // Both private inputs are verified before a profile is opened or a request is built.
     val attachment = case.attachment?.let { BenchmarkCases.attachmentText(projectRoot, case) }
+    val workspaceSnapshot = case.workspace?.let { WorkspaceSnapshots.snapshot(projectRoot, it) }
+    val project = case.workspace?.name?.takeIf(String::isNotBlank) ?: PROJECT
+    val root = Files.createTempDirectory("delivery-benchmark-${case.id}-").toFile()
+    // The case starts from a copy; the snapshot itself is only read.
+    workspaceSnapshot?.let { WorkspaceSnapshots.copyInto(it, File(root, "workspace")) }
     println("[${case.id}] profile $root")
-    val chain = BenchmarkChain(root, PROJECT, template, key)
+    val chain = BenchmarkChain(root, project, template, key)
+    val snapshotFiles = workspaceSnapshot?.let { WorkspaceSnapshots.relativeFiles(it) }.orEmpty()
     try {
         WorkflowPolicy.useConfig(chain.config)
         val startedWall = java.time.Instant.now()
@@ -76,7 +82,11 @@ private fun runCase(
             } ?: JSONObject.NULL)
             .put("model", MODEL).put("endpoint", BASE)
             .put("roles", "assistant/orchestrator/worker = $MODEL")
-            .put("workspaceProject", PROJECT)
+            .put("workspaceProject", project)
+            .put("workspace", case.workspace?.let { workspace ->
+                JSONObject().put("name", project).put("localPath", workspace.localPath)
+                    .put("sha256", workspace.sha256).put("files", workspace.files)
+            } ?: JSONObject.NULL)
             .put("startedAt", startedWall.toString()).put("runId", runId))
 
         val delivery = DeliveryRun(chain, run, TimeUnit.MINUTES.toMillis(timeoutMinutes))
@@ -114,18 +124,21 @@ private fun runCase(
         for (event in digest.interesting.take(4000)) run.trace(JSONObject(event.toString()).put("source", "diagnostics"))
         run.copyWorkspace(chain.workspace, 0L)
         run.copyWorkspace(chain.personalRoot, 0L)
-        val workspaceReports = readWorkspaceReports(File(File(run.dir, "delivery"), "workspace"))
+        // A snapshot's own files are inputs, not reports the assistant wrote during the run.
+        val workspaceReports = readWorkspaceReports(File(File(run.dir, "delivery"), "workspace"), snapshotFiles)
+        // A workspace case asks for a card, so only a card in the personal library is a delivery.
+        val deliveredForVerdict = if (case.workspace != null) cards.isNotEmpty() else delivered
 
-        val verdict = verdict(case, chain, delivery, digest, delivered, wallMillis, startedWall, endedWall,
-            deliveredTexts, acknowledgementTexts, cards, workspaceReports)
+        val verdict = verdict(case, project, chain, delivery, digest, deliveredForVerdict, wallMillis,
+            startedWall, endedWall, deliveredTexts, acknowledgementTexts, cards, workspaceReports)
         run.verdict(verdict)
         RunExports.publish(run.dir, case.id)
         val state = delivery.sightings.lastOrNull { it.state.isNotBlank() }?.state ?: "no-ticket"
         BenchmarkSummary.append(runsRoot, "| $runId | ${runId.substringAfter('-')} | ${case.id} | " +
-            "${if (delivered) "是" else "否"} | ${format(wallMillis)} | $state | " +
-            "${digest.assistantCalls}/${digest.orchestratorCalls}/${digest.workerCalls} | ${oneLine(delivered, delivery)} |")
-        println("[${case.id}] delivered=$delivered wall=${format(wallMillis)} evidence ${run.dir}")
-        return delivered
+            "${if (deliveredForVerdict) "是" else "否"} | ${format(wallMillis)} | $state | " +
+            "${digest.assistantCalls}/${digest.orchestratorCalls}/${digest.workerCalls} | ${oneLine(case, deliveredForVerdict, delivery)} |")
+        println("[${case.id}] delivered=$deliveredForVerdict wall=${format(wallMillis)} evidence ${run.dir}")
+        return deliveredForVerdict
     } finally {
         chain.close()
         if (System.getProperty("deliveryBenchmarkKeepProfile").isNullOrBlank()) root.deleteRecursively()
@@ -133,8 +146,12 @@ private fun runCase(
     }
 }
 
-private fun oneLine(delivered: Boolean, delivery: DeliveryRun): String =
-    if (delivered) "已回到原对话" else "停在 " + (delivery.sightings.lastOrNull()?.let { "${it.state}/${it.turnStatus}" } ?: "no-ticket")
+private fun oneLine(case: BenchmarkCase, delivered: Boolean, delivery: DeliveryRun): String = when {
+    delivered && case.workspace != null -> "卡片已入 personal 库"
+    delivered -> "已回到原对话"
+    case.workspace != null -> "未交付：没有卡片"
+    else -> "停在 " + (delivery.sightings.lastOrNull()?.let { "${it.state}/${it.turnStatus}" } ?: "no-ticket")
+}
 
 private fun format(millis: Long): String {
     val total = millis / 1000
@@ -143,10 +160,11 @@ private fun format(millis: Long): String {
 
 private fun verdict(
     case: BenchmarkCase,
+    project: String,
     chain: BenchmarkChain,
     delivery: DeliveryRun,
     digest: DiagnosticDigest,
-    delivered: Boolean,
+    deliveredForVerdict: Boolean,
     wallMillis: Long,
     startedWall: java.time.Instant,
     endedWall: java.time.Instant,
@@ -163,14 +181,24 @@ private fun verdict(
     val toDelivery = delivery.deliveredAt?.let { TimeUnit.NANOSECONDS.toMillis(it - delivery.startedNs) }
     val ticket = last?.let { "${it.state}（项目 ${it.project}${if (it.endedReason.isNotBlank()) "，结束原因 ${it.endedReason}" else ""}）" }
         ?: "没有工单"
-    val stop = if (delivered) "无；工单结束且交付落回原对话。"
-    else delivery.declinedText?.let { "主管未受理，且已在对话中给出可见答复：" + plainText(it).take(200) }
-        ?: firstDeviation(last, chain.errorsSeen())
+    val firstWorkspace = delivery.sightings.firstOrNull { it.project.isNotBlank() }?.project
+    val stop = when {
+        case.workspace != null && cards.isEmpty() -> "未交付：没有卡片"
+        deliveredForVerdict && case.workspace != null -> "无；personal 卡片库已有卡片。"
+        deliveredForVerdict -> "无；工单结束且交付落回原对话。"
+        else -> delivery.declinedText?.let { "主管未受理，且已在对话中给出可见答复：" + plainText(it).take(200) }
+            ?: firstDeviation(last, chain.errorsSeen())
+    }
     val text = buildString {
-        appendLine("# ${case.id} — 交付：${if (delivered) "是" else "否"}")
+        appendLine("# ${case.id} — 交付：${if (deliveredForVerdict) "是" else "否"}")
         appendLine()
         appendLine("- 入口：桌面对话（${when { case.attachment == null -> "用户消息"; case.request.isNullOrBlank() -> "仅附件，无提示词"; else -> "用户消息 + 附件" }}）")
         appendLine("- 请求：${listOfNotNull(case.request?.replace("\n", " "), case.attachment?.localPath?.substringAfterLast('/')?.let { "附件 $it" }).joinToString("；")}")
+        if (case.workspace != null) {
+            val snapshot = "快照 $project（${case.workspace.files} 个文件）"
+            appendLine(if (firstWorkspace != null) "- 工作区：请求首先进入 $firstWorkspace；$snapshot"
+            else "- 工作区：没有工单，请求未进入任何工作区；$snapshot")
+        }
         appendLine("- 模型：$MODEL @ $BASE（assistant / orchestrator / worker 同一档）")
         appendLine("- 开始：$startedWall；结束：$endedWall")
         appendLine("- 耗时：总 ${format(wallMillis)}" + (toDelivery?.let { "（提交→交付 ${format(it)}）" } ?: ""))
@@ -233,11 +261,15 @@ internal data class ReportBody(val source: String, val text: String)
 private val REPORT_SUFFIXES = setOf("md", "markdown", "txt", "html", "htm", "csv", "tsv", "json")
 
 /** Text the worker actually left behind, independent of the sentence it sent back to the chat. */
-private fun readWorkspaceReports(root: File): List<ReportBody> {
+private fun readWorkspaceReports(root: File, snapshotFiles: Set<String>): List<ReportBody> {
     if (!root.isDirectory) return emptyList()
     return root.walkTopDown()
         .onEnter { it.name != ".git" }
         .filter { it.isFile && it.name != "AGENTS.md" && !it.name.startsWith(".") }
+        .filter { file ->
+            val relative = file.relativeTo(root).path.replace(File.separatorChar, '/')
+            relative !in snapshotFiles
+        }
         .filter { it.extension.lowercase() in REPORT_SUFFIXES && it.length() in 1..(2L * 1024 * 1024) }
         .sortedBy { it.path }
         .take(20)
