@@ -44,69 +44,53 @@ try {
     $staged=Join-Path $install '.activation-recovery/next/installation.json'
     Write-Receipt $installed $previous
     Write-Receipt $staged $candidate
+    $bundleOwner=Join-Path ([IO.Directory]::CreateDirectory((Join-Path $candidate 'public-sync')).FullName) 'owner.ps1'
+    [IO.File]::Copy((Join-Path $RelaySource 'owner.ps1'),$bundleOwner)
     $owner=Join-Path $relayDir 'owner.ps1'
     [IO.File]::Copy((Join-Path $RelaySource 'owner.ps1'),$owner)
-    $ownerFile=Join-Path $relayDir 'owner.json'
-    $token=[guid]::NewGuid().ToString('N')
-    # The state a paused, previously running relay leaves behind; its recorded runtime is the
-    # installed receipt, which is what used to send every operation to the previous bundle.
-    $state=@{schema=1;desired='Running';pause=$token;completedPause='';runtime=$installed}
-    [IO.File]::WriteAllText($ownerFile,($state|ConvertTo-Json),$encoding)
-    $before=[IO.File]::ReadAllBytes($ownerFile)
-    $java=@(Get-Process -Name java,javaw -ErrorAction SilentlyContinue|ForEach-Object Id)
-
-    # RU01: reading state needs no bundle, so the previous release's layout cannot matter.
-    $seen=& $owner -Operation Inspect -InstallDir $install
-    if($seen.desired -cne 'Running' -or $seen.pause -cne $token -or $seen.taskState -cne 'Absent'){
-        throw ('RU01 Inspect misread the persisted state: '+($seen|ConvertTo-Json -Compress))
+    function Assert-Candidate($Paths,[string]$Edge){
+        if($Paths.Java -cne (Join-Path $candidate 'java\bin\java.exe') -or
+           $Paths.Classpath -cne ((Join-Path $candidate 'relay\lib')+'\*') -or $Paths.MainClass -cne 'fixture.RelayMain'){
+            throw ("$Edge resolved another bundle: "+($Paths|ConvertTo-Json -Compress))
+        }
     }
-    if(Compare-Object $before ([IO.File]::ReadAllBytes($ownerFile))){throw 'RU01 Inspect changed the owner file.'}
-    if(@(Get-Process -Name java,javaw -ErrorAction SilentlyContinue|Where-Object{$_.Id -notin $java}).Count){
-        throw 'RU01 Inspect started a JVM.'
-    }
-    Pass 'RU01' 'Inspect reads the persisted state while installation.json names a bundle without entry-points.json'
 
-    [IO.File]::Delete($ownerFile)
-    $absent=& $owner -Operation Inspect -InstallDir $install
-    if($absent.desired -cne 'Stopped' -or $absent.pause -or $absent.runtime){throw 'RU01 a never configured relay is not Stopped.'}
-    [IO.File]::WriteAllBytes($ownerFile,$before)
-    Pass 'RU01' 'Inspect reports Stopped when the relay was never enabled'
-
-    # RU02: the transaction's own calls name the release being activated. Every call the
-    # candidate's hook makes into the owner either only reads state or carries -RuntimePath.
-    $hook=[IO.File]::ReadAllText((Join-Path $RelaySource 'activation.ps1'))
-    $calls=@([regex]::Matches($hook,'(?m)^.*&\s*\$owner\s+-Operation\s+(\w+).*$'))
-    if($calls.Count -lt 5){throw 'RU02 found too few owner calls in activation.ps1; the pattern no longer matches.'}
-    foreach($call in $calls){
-        $operation=$call.Groups[1].Value
-        # Pause runs before activation copies the candidate owner in: it is still the previous
-        # release's script pausing its own supervisor.
-        if($operation -in 'Inspect','Pause'){continue}
-        if($call.Value -notmatch '-RuntimePath\s'){throw "RU02 activation.ps1 calls $operation without naming a release: $($call.Value.Trim())"}
-    }
-    Pass 'RU02' ("the installation hook names a release in all $($calls.Count) owner calls that drive the supervisor")
-
-    # RU03: the bundle that is named is the bundle that is used.
-    . $owner -InstallDir $install -RuntimePath $staged -Operation Resume
-    $paths=Get-RelayRuntimePaths
-    if($paths.Java -cne (Join-Path $candidate 'java\bin\java.exe') -or
-       $paths.Classpath -cne ((Join-Path $candidate 'relay\lib')+'\*') -or $paths.MainClass -cne 'fixture.RelayMain'){
-        throw ('RU03 resolved another bundle: '+($paths|ConvertTo-Json -Compress))
+    # RU01: run from its bundle, the owner uses that bundle for every operation, while
+    # installation.json still names a release without entry-points.json.
+    foreach($operation in 'Inspect','Stop','Pause','Remove','Start','Resume','Runtime'){
+        . $bundleOwner -InstallDir $install -Operation $operation
+        Assert-Candidate (Get-RelayRuntimePaths) "RU01 $operation"
     }
     $action=Get-RelayTaskAction
     if($action.Command -cne (Join-Path $candidate 'java\bin\javaw.exe') -or
        !$action.Arguments.EndsWith(' --install-dir "'+$install+'"',[StringComparison]::Ordinal)){
-        throw ('RU03 the scheduled action is not the candidate supervisor: '+($action|ConvertTo-Json -Compress))
+        throw ('RU01 the scheduled action is not the candidate supervisor: '+($action|ConvertTo-Json -Compress))
     }
-    Pass 'RU03' 'a named receipt resolves the candidate bundle Java, class path and scheduled action'
+    Pass 'RU01' 'the bundle owner uses its own bundle for all seven operations while installation.json names the previous release'
 
-    # RU04: outside a transaction the installed release is used; here that is the previous
-    # bundle, and the error names it instead of guessing an entry point for it.
+    # RU02: the installation hook drives the relay through its own bundle's owner. The installed
+    # copy is called only to hand the relay back after a rollback restored the previous release.
+    $hook=[IO.File]::ReadAllText((Join-Path $RelaySource 'activation.ps1'))
+    $direct=@([regex]::Matches($hook,'(?m)^.*&\s*\$owner\s+-Operation.*$'))
+    if($direct.Count){throw ('RU02 activation.ps1 calls the installed owner directly: '+$direct[0].Value.Trim())}
+    $driven=@([regex]::Matches($hook,'&\s*\$(bundleOwner|actor)\s+-Operation\s+(\w+)'))
+    if($driven.Count -lt 8){throw 'RU02 found too few owner calls in activation.ps1; the pattern no longer matches.'}
+    if($hook -notmatch [regex]::Escape("`$actor=if(`$Operation -eq 'activate'){`$bundleOwner}else{`$owner}")){
+        throw 'RU02 the hand-back to the installed owner is no longer limited to restore.'
+    }
+    Pass 'RU02' ("the hook makes all $($driven.Count) owner calls through its own bundle, except the hand-back after a rollback")
+
+    # RU03: the installed copy has no bundle around it; it uses the named receipt, else the installed one.
+    . $owner -InstallDir $install -RuntimePath $staged -Operation Resume
+    Assert-Candidate (Get-RelayRuntimePaths) 'RU03'
+    Pass 'RU03' 'the installed copy resolves the receipt it is given'
+
+    # RU04: pointed at a release without a supervisor of this kind, it names the file instead of guessing.
     . $owner -InstallDir $install -Operation Start
     Expect-Failure 'RU04' {Get-RelayRuntimePaths} 'does not declare its entry points' 'a bundle without entry-points.json is named in the error, never guessed'
 
     # RU05: ownership of the scheduled task does not depend on any bundle still existing.
-    . $owner -InstallDir $install -Operation Inspect
+    . $bundleOwner -InstallDir $install -Operation Inspect
     function Get-ScheduledTask {
         [pscustomobject]@{State='Ready';Principal=[pscustomobject]@{UserId=$sid};Actions=@($script:taskAction)}
     }

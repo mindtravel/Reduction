@@ -22,14 +22,22 @@ $workerScript=Join-Path $relayDir 'supervise.ps1'
 $powershell=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $legacyTaskArguments='-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "'+$workerScript+'" -InstallDir "'+$InstallDir+'"'
 function Get-RelayRuntimePaths {
-    # The installed release is the default. An installation transaction names the release it
-    # is activating, because installation.json still names the previous one until it commits.
-    $runtimeFile=if($RuntimePath){$RuntimePath}else{Join-Path $InstallDir 'installation.json'}
+    # This script ships in a bundle beside the supervisor it drives. Run from there it uses
+    # that bundle, whatever the receipt says: half way through an upgrade or a rollback the
+    # receipt names another release. The copy in the installation directory has no bundle
+    # around it and uses the release its receipt names.
+    $own=Split-Path -Parent $PSScriptRoot
     $java=$null;$library=$null
-    if(Test-Path -LiteralPath $runtimeFile -PathType Leaf){
-        $runtime=Get-Content -LiteralPath $runtimeFile -Raw -Encoding UTF8|ConvertFrom-Json
-        if($runtime.PSObject.Properties['Java'] -and $runtime.Java){$java=[string]$runtime.Java}
-        if($runtime.PSObject.Properties['Library'] -and $runtime.Library){$library=[string]$runtime.Library}
+    if((Test-Path -LiteralPath (Join-Path $own 'entry-points.json') -PathType Leaf) -and
+       (Test-Path -LiteralPath (Join-Path $own 'java\bin\java.exe') -PathType Leaf)){
+        $java=Join-Path $own 'java\bin\java.exe';$library=Join-Path $own 'lib'
+    } else {
+        $runtimeFile=if($RuntimePath){$RuntimePath}else{Join-Path $InstallDir 'installation.json'}
+        if(Test-Path -LiteralPath $runtimeFile -PathType Leaf){
+            $runtime=Get-Content -LiteralPath $runtimeFile -Raw -Encoding UTF8|ConvertFrom-Json
+            if($runtime.PSObject.Properties['Java'] -and $runtime.Java){$java=[string]$runtime.Java}
+            if($runtime.PSObject.Properties['Library'] -and $runtime.Library){$library=[string]$runtime.Library}
+        }
     }
     $classpath=$null;$mainClass=$null
     if($library){
@@ -189,12 +197,9 @@ try {
     if(!$held){throw 'Relay owner state is busy.'}
     if($Operation -eq 'Inspect'){
         $task=Get-RelayTask
-        # Reading state starts nothing, so it needs no bundle and works in every release layout.
-        $state=if(Test-Path -LiteralPath $ownerFile -PathType Leaf){Get-Content -LiteralPath $ownerFile -Raw -Encoding UTF8|ConvertFrom-Json}
-        $desired=if($state -and $state.desired -ceq 'Running'){'Running'}else{'Stopped'}
-        $pause=if($state -and $state.PSObject.Properties['pause']){[string]$state.pause}else{''}
-        $runtime=if($state -and $state.PSObject.Properties['runtime']){[string]$state.runtime}else{''}
-        [pscustomobject]@{identity=$identity;taskName=$taskName;desired=$desired;pause=$pause;runtime=$runtime;taskState=if($task){[string]$task.State}else{'Absent'}}
+        $state=Invoke-RelaySupervisor @('--operation','Inspect')|ConvertFrom-Json
+        $runtime=if(Test-Path -LiteralPath $ownerFile){[string]$state.runtime}else{''}
+        [pscustomobject]@{identity=$identity;taskName=$taskName;desired=[string]$state.desired;pause=[string]$state.pause;runtime=$runtime;taskState=if($task){[string]$task.State}else{'Absent'}}
         return
     }
     $arguments=@('--operation',$Operation)

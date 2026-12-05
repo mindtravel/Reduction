@@ -23,6 +23,10 @@ $relayDir = Join-Path $InstallDir 'public-sync'
 $adapter = Join-Path $relayDir 'serve.py'
 $supervisor = Join-Path $relayDir 'supervise.ps1'
 $owner = Join-Path $relayDir 'owner.ps1'
+# This hook runs from a bundle and drives the relay with that bundle's own owner script, so the
+# supervisor it uses is always its own release. The installed copy is only called to hand the
+# relay back to the release a rollback restored.
+$bundleOwner = Join-Path $PSScriptRoot 'owner.ps1'
 $previousSupervisor = Join-Path $Folder 'public-relay.previous-supervise.ps1'
 $previousOwner = Join-Path $Folder 'public-relay.previous-owner.ps1'
 $paused = [Text.Encoding]::ASCII.GetBytes("# Paused during a Reduction package transaction.`nraise SystemExit(0)`n")
@@ -152,13 +156,14 @@ function Get-Health($Owners) {
 }
 function Start-PreviousMode {
     if ($state.format -eq 2 -and (Test-PlainPath $owner $false)) {
-        $current=& $owner -Operation Inspect -InstallDir $InstallDir
+        $actor=if($Operation -eq 'activate'){$bundleOwner}else{$owner}
+        $current=& $actor -Operation Inspect -InstallDir $InstallDir
         if($current.pause -or $current.desired -eq 'Running') {
-            & $owner -Operation Resume -InstallDir $InstallDir -PauseToken $state.pauseToken -RuntimePath $RuntimePath
+            & $actor -Operation Resume -InstallDir $InstallDir -PauseToken $state.pauseToken -RuntimePath $RuntimePath
         } elseif($state.managedBefore -eq $false -and ($state.supervised -or $state.serving) -and $Operation -eq 'activate') {
-            & $owner -Operation Start -InstallDir $InstallDir -RuntimePath $RuntimePath
-        } else { & $owner -Operation Runtime -InstallDir $InstallDir -RuntimePath $RuntimePath }
-        $current=& $owner -Operation Inspect -InstallDir $InstallDir
+            & $actor -Operation Start -InstallDir $InstallDir -RuntimePath $RuntimePath
+        } else { & $actor -Operation Runtime -InstallDir $InstallDir -RuntimePath $RuntimePath }
+        $current=& $actor -Operation Inspect -InstallDir $InstallDir
         if($current.desired -eq 'Stopped'){return}
     } elseif (!$state.supervised -and !$state.serving) { return }
     elseif ($state.supervised -and !(Get-RelaySupervisors)) {
@@ -201,7 +206,7 @@ function Start-PreviousMode {
 
 if (!(Test-PlainPath $Folder $true)) { throw 'Relay activation journal directory is unavailable.' }
 if ($Operation -eq 'finish') {
-    if(Test-PlainPath $owner $false){& $owner -Operation Runtime -InstallDir $InstallDir -RuntimePath (Join-Path $InstallDir 'installation.json')}
+    if(Test-PlainPath $owner $false){& $bundleOwner -Operation Runtime -InstallDir $InstallDir -RuntimePath (Join-Path $InstallDir 'installation.json')}
     if (Test-PlainPath $receipt $false) { [IO.File]::Delete($receipt) }
     if (Test-PlainPath $backup $false) { [IO.File]::Delete($backup) }
     foreach($file in $previousSupervisor,$previousOwner){if(Test-PlainPath $file $false){[IO.File]::Delete($file)}}
@@ -256,7 +261,7 @@ if (!(Test-PlainPath $adapter $false) -or (FileHash $adapter) -cnotin @($state.p
 if ($Operation -eq 'pause') {
     Stop-RelayGeneration -RecordOnly
     if($state.format -eq 2 -and (Test-PlainPath $owner $false)){
-        & $owner -Operation Pause -InstallDir $InstallDir -PauseToken $state.pauseToken
+        & $bundleOwner -Operation Pause -InstallDir $InstallDir -PauseToken $state.pauseToken
     }
     Set-Adapter $paused
     Stop-RelayGeneration
@@ -269,8 +274,7 @@ if($state.format -eq 2){
         Set-RelayFile $owner ([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'owner.ps1')))
     } else {
         if(!$state.managedBefore -and (Test-PlainPath $owner $false)){
-            # This owner is the candidate's; the installed receipt can name a release without its supervisor.
-            & $owner -Operation Remove -InstallDir $InstallDir -RuntimePath (Join-Path $Folder 'next/installation.json')
+            & $bundleOwner -Operation Remove -InstallDir $InstallDir
             [IO.File]::Delete($owner)
         }
         Set-RelayFile $supervisor ([IO.File]::ReadAllBytes($previousSupervisor))
