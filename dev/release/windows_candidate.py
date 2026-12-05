@@ -174,13 +174,24 @@ def run_native(source, distribution, stage, version, channel, *, package=None, b
         package = stage / windows_package_name(version)
         build = json.loads((stage / "windows-build.json").read_text(encoding="utf-8-sig"))
     java_home = os.environ.get("REDUCTION_WINDOWS_JAVA_HOME") or (build or {}).get("javaHome")
-    from windows_checks import run as run_checks, suite_receipts
+    from windows_checks import failure_summary, run as run_checks, suite_receipts
     timeout = int(os.environ.get("REDUCTION_WINDOWS_CHECK_TIMEOUT", "3600"))
+    observed = {}
+
+    def report(reused_ids, ran_ids):
+        observed["reused"], observed["ran"] = reused_ids, ran_ids
+        print("windows checks: reused " + (", ".join(reused_ids) or "none")
+              + "; ran " + (", ".join(ran_ids) or "none"), flush=True)
+
     failures = run_checks(package, source, evidence=stage / "checks",
                           powershell=ps, java_home=java_home, timeout=timeout,
-                          execute=execute)
+                          execute=execute, report=report)
     if failures:
-        raise WindowsCheckFailure("Windows checks failed: " + ", ".join(failures))
+        details = failure_summary(package, failures)
+        raise WindowsCheckFailure(
+            "Windows checks failed; reused " + (", ".join(observed.get("reused", [])) or "none")
+            + "; ran " + (", ".join(observed.get("ran", failures)) or "none")
+            + ". " + "; ".join(details))
     suite_receipts(package, source, evidence=stage)
 
 
