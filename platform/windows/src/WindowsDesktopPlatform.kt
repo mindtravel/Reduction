@@ -21,7 +21,7 @@ import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
 import com.mindtravel.reduction.platform.desktopcommon.StandardDesktopPaths
 
-import com.mindtravel.reduction.runtime.api.workflow.StaffExecutor
+import com.mindtravel.reduction.runtime.api.workflow.WorkerExecutor
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import org.json.JSONObject
 import java.io.File
@@ -156,7 +156,7 @@ class WindowsDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopF
         listOf(File(windowsDir, "System32/wsl.exe").path) +
             (if (rootDirectory) listOf("--cd", "/") else emptyList()) + "--exec" + arguments
 
-    override fun nativeStaffExecutor(data: File): StaffExecutor =
+    override fun nativeWorkerExecutor(data: File): WorkerExecutor =
         WindowsAgentLauncher(File(data, "native-agent-runs"), this)
 
     override fun packageIdentity(): JSONObject? = WindowsPackage.identity

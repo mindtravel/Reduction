@@ -2,7 +2,7 @@ const savedApi = require('../../support/desktop/saved-api-fixture.cjs');
 const { postCards } = require('../../support/card-write-fixture.cjs');
 const {seedMemos} = require('../../support/desktop/personal-fixture.cjs');
 const {saveSettings} = require('../../support/desktop/settings-fixture.cjs');
-// Run against the built desktop distribution with: node dev/checks/platform/windows/chief-dag.cjs
+// Run against the built desktop distribution with: node dev/checks/platform/windows/workspace-dag.cjs
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -707,7 +707,7 @@ async function main() {
     }
     if (process.argv.includes('--windows-upgrade')) {
       await stop();
-      return await require('./windows-chief-upgrade.cjs')({
+      return await require('./windows-workspace-upgrade.cjs')({
         temp, port, host, post, wait, roots, handoff, events, releaseWork:()=>{ hold=false; }
       });
     }

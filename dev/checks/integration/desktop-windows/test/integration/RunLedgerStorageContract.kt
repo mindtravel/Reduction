@@ -10,13 +10,13 @@ import com.mindtravel.reduction.checks.desktopwindows.host.verifyToolPlugins
 import com.mindtravel.reduction.checks.desktopwindows.host.verifyWindowsLibraryRecovery
 import com.mindtravel.reduction.checks.desktopwindows.integration.cards.verifyPdfReading
 import com.mindtravel.reduction.checks.desktopwindows.integration.cards.verifyPersonalCardHistory
-import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyHistoricalStaffMcpAuthorization
+import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyHistoricalWorkerMcpAuthorization
 import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyWorkflowPromptCards
 import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.verifyWorkspacePermissions
 import com.mindtravel.reduction.checks.desktopwindows.integrations.verifyAlphaXivDiscovery
 import com.mindtravel.reduction.checks.desktopwindows.integrations.verifyGitHubFeedbackCards
 import com.mindtravel.reduction.checks.desktopwindows.integrations.verifyPublicRepositorySources
-import com.mindtravel.reduction.checks.desktopwindows.integrations.verifyStaffResearchTools
+import com.mindtravel.reduction.checks.desktopwindows.integrations.verifyWorkerResearchTools
 import com.mindtravel.reduction.checks.desktopwindows.pairing.verifyPhoneControlGrant
 import com.mindtravel.reduction.checks.desktopwindows.pairing.verifyPhoneModelRequestClaims
 import com.mindtravel.reduction.app.desktophost.http.LocalOrigin
@@ -56,7 +56,7 @@ object RunLedgerStorageContract {
             verifyWorkflowPromptCards(temp)
             verifyPhoneModelRequestClaims(temp)
             verifyPhoneControlGrant(temp)
-            verifyStaffResearchTools(temp)
+            verifyWorkerResearchTools(temp)
             verifyWorkspacePermissions(temp)
             verifyWindowsLibraryRecovery(temp)
             verifyDesktopSettingsMigration(temp)
@@ -64,7 +64,7 @@ object RunLedgerStorageContract {
             verifyPdfReading(temp)
             verifyPersonalCardHistory(temp)
             verifyAlphaXivDiscovery()
-            verifyHistoricalStaffMcpAuthorization(temp)
+            verifyHistoricalWorkerMcpAuthorization(temp)
         } finally {
             temp.deleteRecursively()
         }

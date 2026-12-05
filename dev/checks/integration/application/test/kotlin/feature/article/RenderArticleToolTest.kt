@@ -10,7 +10,7 @@ import com.mindtravel.reduction.runtime.api.pc.PcInfo
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import com.mindtravel.reduction.runtime.api.services.ArticleRenderOutput
 import com.mindtravel.reduction.runtime.api.services.ArticleRenderer
-import com.mindtravel.reduction.runtime.api.workflow.StaffExecutionReceipt
+import com.mindtravel.reduction.runtime.api.workflow.WorkerExecutionReceipt
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -109,7 +109,7 @@ class RenderArticleToolTest {
             val command = "f=\$(mktemp) && echo $encoded | base64 -d > \"\$f\" && sh \"\$f\" " +
                 quoted + "; s=\$?; rm -f \"\$f\"; exit \$s"
             val output = gateway.send(profile, command, page)
-            return ArticleRenderOutput(output, StaffExecutionReceipt.parse("STATE done 0\n$output").images)
+            return ArticleRenderOutput(output, WorkerExecutionReceipt.parse("STATE done 0\n$output").images)
         }
     }
 

@@ -6,7 +6,7 @@ import com.mindtravel.reduction.runtime.api.workflow.RunPrompts
 import org.json.JSONObject
 
 /** Immutable optional skills for the native and remote shells, with the same IDs as read_skill. */
-object StaffSkillCatalog {
+object WorkerSkillCatalog {
     val json: String get() {
         return JSONObject().apply {
             for (skill in PromptPack.skills) put(skill.id.removePrefix("skill/"),
@@ -21,7 +21,7 @@ object StaffSkillCatalog {
     }
 }
 
-/** Snapshots the same resolved skill inventory that is advertised to the Staff shell. */
+/** Snapshots the same resolved skill inventory that is advertised to the worker shell. */
 fun PromptPack.archive(parts: List<PromptResource>): RunPrompts {
     fun freeze(part: PromptResource) = ArchivedPrompt(part.reference, part.source)
     return RunPrompts(parts.map(::freeze), if (parts.isEmpty()) emptyList() else skills.map(::freeze))

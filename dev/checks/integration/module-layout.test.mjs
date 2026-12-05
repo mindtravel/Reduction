@@ -11,7 +11,7 @@ const requiredMoves = [
   ['conversation/Conversation.kt', 'Conversation.kt', 'Conversation'],
   ['conversation/ChatController.kt', 'ChatController.kt', 'ChatController'],
   ['conversation/WorkspaceNotification.kt', 'WorkspaceNotification.kt', 'acceptWorkspaceNotification'],
-  ['conversation/ChiefConfirmation.kt', 'ChiefConfirmation.kt', 'confirmationInReply'],
+  ['conversation/WorkspaceConfirmation.kt', 'WorkspaceConfirmation.kt', 'confirmationInReply'],
   ['reply/SpeechResponseSplitter.kt', 'model/SpeechResponseSplitter.kt', 'SpeechResponseSplitter'],
   ['reply/ReplyContent.kt', 'model/ReplyContent.kt', 'ReplyContent'],
   ['reply/ReplySpeechPolicy.kt', 'model/ReplySpeechPolicy.kt', 'ReplySpeechPolicy'],

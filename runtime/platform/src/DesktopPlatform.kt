@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.runtime.platform
 
-import com.mindtravel.reduction.runtime.api.workflow.StaffExecutor
+import com.mindtravel.reduction.runtime.api.workflow.WorkerExecutor
 import org.json.JSONObject
 import java.io.File
 
@@ -54,7 +54,7 @@ interface DesktopExecution {
     val nativeWorkspacePaths: Boolean
     fun python(script: String, useConfiguredReader: Boolean = false): Process
     fun linuxCommand(arguments: List<String>, rootDirectory: Boolean): List<String>
-    fun nativeStaffExecutor(data: File): StaffExecutor?
+    fun nativeWorkerExecutor(data: File): WorkerExecutor?
 }
 
 interface DesktopPresentation {

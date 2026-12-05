@@ -10,7 +10,7 @@ enum class CapabilityId(val wire: String) {
 
 /**
  * The real actor of a turn. It is not inferred from the model that happens to produce the call:
- * Orchestrator consultation, Staff execution and Assistant delegation have different upper limits.
+ * Orchestrator consultation, worker execution and assistant delegation have different upper limits.
  */
 enum class CapabilityActor(val wire: String) {
     ASSISTANT("assistant"),

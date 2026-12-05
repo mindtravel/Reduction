@@ -17,7 +17,7 @@
 | [草稿诊断提交](../../../../docs/logging/diagnostics/README.md#浏览器草稿提交) | DR01–DR06。原子正文与待投递保存、失败保留、实际渲染进程崩溃后重送及确认清理 | `node dev/checks/plugin/standard/ui/chat-diagnostics-contract.mjs <隔离回执目录>` |
 | [手写板圈画批注](../../../../docs/platform/windows/pen-annotation.md) | INK 系列从原生画层核对落笔、录音和确认。PEN 系列从隔离宿主核对转写、补字、去重和图文答复 | [运行 Windows 模拟](../../../../docs/platform/windows/pen-annotation.md#运行模拟) |
 | [Assistant 工具轮次](../../../../docs/plugin/harness/harness-loop-contract.md#assistant-工具轮次状态机) | H 系列。点名卡和未授权卡分别走成功与拒绝，比较真实工具事件、模型接收到的第二轮请求和重开后的答复 | `node --test dev/checks/integration/application/agent-contract-regression.test.mjs` |
-| [工单生命周期](../../../../docs/overview/agent-workflow.md) | W 系列。观察桌面宿主领取、暂停、恢复、交付和停止工单后的账本状态 | `node dev/checks/platform/windows/chief-dag.cjs --resume-queue-phase` |
+| [工单生命周期](../../../../docs/overview/agent-workflow.md) | W 系列。观察桌面宿主领取、暂停、恢复、交付和停止工单后的账本状态 | `node dev/checks/platform/windows/workspace-dag.cjs --resume-queue-phase` |
 | [工单原件](../../../../docs/overview/task-originals.md) | R 系列。核对工单实际保存的原件版本、交付回执、下载字节和撤权后的拒绝结果 | `node dev/checks/platform/windows/workspace-delivery-contract.cjs --task-originals` |
 | [Android 应用更新](../../../../docs/platform/android/update.md) | U 系列。核对旧版应用的 HTTPS 请求、断点、系统安装界面、新版 APK 摘要及卡片读回 | `node dev/checks/platform/android/android-update-e2e.mjs --sdk "$ANDROID_HOME" --output /tmp/reduction-update-evidence` |
 | [Android 浮窗保存](../../../../docs/data/storage/card-management.md#android-浮窗保存状态) | FO 系列。原生控制器和真实个人库产出草稿、请求、回执及重开后的状态，适配器核对顺序与覆盖 | `node dev/checks/platform/android/overlay-card-save.mjs --trace <原生控制器测试回执>` |

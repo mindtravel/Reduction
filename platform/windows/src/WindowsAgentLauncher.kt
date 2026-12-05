@@ -1,8 +1,8 @@
 package com.mindtravel.reduction.platform.windows
 
-import com.mindtravel.reduction.runtime.api.workflow.StaffExecutionReceipt
-import com.mindtravel.reduction.runtime.api.workflow.StaffExecutor
-import com.mindtravel.reduction.runtime.api.workflow.StaffExecutorRoute
+import com.mindtravel.reduction.runtime.api.workflow.WorkerExecutionReceipt
+import com.mindtravel.reduction.runtime.api.workflow.WorkerExecutor
+import com.mindtravel.reduction.runtime.api.workflow.WorkerExecutorRoute
 import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
@@ -10,10 +10,10 @@ import java.util.Base64
 import java.util.Locale
 
 /** Reads and stops historical Windows Staff workers through their original receipts. */
-class WindowsAgentLauncher(private val records: File, private val platform: WindowsDesktopPlatform) : StaffExecutor {
+class WindowsAgentLauncher(private val records: File, private val platform: WindowsDesktopPlatform) : WorkerExecutor {
     override val capturesFinalReceipt = true
     override val route by lazy {
-        StaffExecutorRoute.bind("windows-native", System.getenv("COMPUTERNAME").orEmpty().lowercase(Locale.ROOT),
+        WorkerExecutorRoute.bind("windows-native", System.getenv("COMPUTERNAME").orEmpty().lowercase(Locale.ROOT),
             records.canonicalPath.lowercase(Locale.ROOT))
     }
     private val home = File(System.getProperty("user.home")).canonicalFile
@@ -63,7 +63,7 @@ class WindowsAgentLauncher(private val records: File, private val platform: Wind
             val path = excluded.getString(i)
             mappedExclusion(path)?.let { excluded.put(i, it.path) }
         }
-        // Run the module packaged with this build. Loading code from a Staff checkout
+        // Run the module packaged with this build. Loading code from a worker checkout
         // would make the checkout itself responsible for vetting its own modifications.
         val module = Files.createTempFile("reduction-workspace-", ".py")
         try {
@@ -84,7 +84,7 @@ class WindowsAgentLauncher(private val records: File, private val platform: Wind
         return File(records, id).takeIf { File(it, "folder").isFile && File(it, "folder").readText() == folder }
     }
 
-    override fun progress(folder: String, id: String): StaffExecutionReceipt.Progress {
+    override fun progress(folder: String, id: String): WorkerExecutionReceipt.Progress {
         val run = record(folder, id) ?: error("本机尚未确认该任务的执行记录")
         val exit = File(run, "exit").takeIf { it.isFile }?.readText()?.trim()?.toInt()
         val running = if (exit != null) false else {
@@ -103,10 +103,10 @@ class WindowsAgentLauncher(private val records: File, private val platform: Wind
         val finalReply = File(run, "final-reply.md")
         val captured = exit != null && Files.isRegularFile(finalReply.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
             finalReply.canonicalFile.parentFile == run.canonicalFile
-        return StaffExecutionReceipt.parse(buildString {
+        return WorkerExecutionReceipt.parse(buildString {
             appendLine("STATE $header")
             File(run, "events").takeIf { it.isFile }?.let { events ->
-                append(StaffExecutionReceipt.eventFrames(events.readBytes(), exit != null || !running))
+                append(WorkerExecutionReceipt.eventFrames(events.readBytes(), exit != null || !running))
             }
             for (name in listOf("stderr", "staff.log", "worker.log")) {
                 val log = File(run, name)
@@ -140,7 +140,7 @@ class WindowsAgentLauncher(private val records: File, private val platform: Wind
                         "jpg", "jpeg" -> "jpeg"
                         else -> continue
                     }
-                    if (images >= StaffExecutionReceipt.MAX_IMAGES || f.length() > 3145728) {
+                    if (images >= WorkerExecutionReceipt.MAX_IMAGES || f.length() > 3145728) {
                         appendLine("=====IMAGE SKIPPED ${f.name}=====")
                     } else {
                         images++

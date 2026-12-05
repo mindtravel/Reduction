@@ -308,12 +308,12 @@ jobs:
       - name: Exercise host contracts
         run: |
           node --test dev/checks/plugin/skill/prompt-pack.test.mjs dev/checks/plugin/skill/workflow-policy.test.mjs
-          node dev/checks/platform/windows/chief-dag.cjs
-          node dev/checks/platform/windows/chief-dag.cjs --resume-queue-phase
+          node dev/checks/platform/windows/workspace-dag.cjs
+          node dev/checks/platform/windows/workspace-dag.cjs --resume-queue-phase
           node dev/checks/platform/windows/workspace-delivery-contract.cjs
           node dev/checks/platform/windows/workspace-delivery-contract.cjs --task-originals
-          node dev/checks/platform/windows/chief-dag.cjs --executor-cancel
-          node dev/checks/platform/windows/chief-dag.cjs --prompt-collision
+          node dev/checks/platform/windows/workspace-dag.cjs --executor-cancel
+          node dev/checks/platform/windows/workspace-dag.cjs --prompt-collision
           node dev/checks/platform/windows/storage-isolation.cjs
           node dev/checks/platform/windows/storage-isolation.cjs --card-save-journal
           node dev/checks/platform/windows/desktop-assistant-smoke.mjs
