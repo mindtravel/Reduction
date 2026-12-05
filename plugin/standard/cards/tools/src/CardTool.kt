@@ -51,7 +51,8 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
                 .filter(String::isNotBlank).joinToString("\n")
         )
 
-        private val baseSpec = ToolSpec("card", "读完整 CARD 源码与版本号，按组件编辑，查看同版本渲染图。", listOf(
+        private val baseSpec = ToolSpec("card", "读完整 CARD 源码与版本号，按组件编辑，查看同版本渲染图。" +
+            "卡片用来总结和记录你说过的事。卡片由单独的 personal 工作区管理和维护，其他工作区和你自己的写卡需求都交给它。", listOf(
             ToolParam("deliverable", "交付到工单指定成果时填写目标编号。", false),
             ToolParam("card", "卡片 ID 或用于查找的全名；列目录时可省略", required=false),
             ToolParam("do", "每次提交一种操作，字段都放入 do。省略 do 读取完整正文及版本。用 {\"blocks\":true} 读取组件的 ref 和 tag。用 {\"help\":true} 查看当前工具用法。", false, jsonType = JsonType.Object, fields=listOf(

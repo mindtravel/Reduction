@@ -24,11 +24,12 @@ class CardReadTools(
     private val cards by lazy(openCards)
 
     companion object {
-        val searchSpec = ToolSpec("search_cards", "按卡片 ID、名称或关键词查询卡片元数据。多个候选各有独立 ID，随后用 read_card 读取。", listOf(
+        const val CARD_OWNERSHIP = "卡片用来总结和记录你说过的事。卡片由单独的 personal 工作区管理和维护，其他工作区和你自己的写卡需求都交给它。"
+        val searchSpec = ToolSpec("search_cards", "按卡片 ID、名称或关键词查询卡片元数据。多个候选各有独立 ID，随后用 read_card 读取。" + CARD_OWNERSHIP, listOf(
             ToolParam("query", "卡片 ID、完整名称或标题、路径、用途中的关键词；空字符串列出可读卡片"),
             ToolParam("offset", "候选续页位置，首次为 0，后续使用 nextOffset", false, jsonType = JsonType.Integer)
         ))
-        val readSpec = ToolSpec("read_card", "读取卡片正文。优先使用查询返回的 ID；名称或关键词有多个候选时返回选择列表。", listOf(
+        val readSpec = ToolSpec("read_card", "读取卡片正文。优先使用查询返回的 ID；名称或关键词有多个候选时返回选择列表。" + CARD_OWNERSHIP, listOf(
             ToolParam("card_ref", "卡片 ID、#card 链接、名称或关键词")
         ))
         val names = setOf(searchSpec.name, readSpec.name)
