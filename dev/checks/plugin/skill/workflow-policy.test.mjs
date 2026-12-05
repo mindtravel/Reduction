@@ -10,11 +10,11 @@ const skills=new URL('../../../../plugin/skill/',import.meta.url);
 test('packaged role capabilities match the intended trust boundaries',()=>{
   const roles=JSON.parse(readFileSync(new URL('tools.json',policy),'utf8'));
   assert.deepEqual(roles.assistant,['delegate_task']);
-  assert.deepEqual(roles.chief,['web_search']);
-  assert.deepEqual(roles.staff,['web_search','github_repository','calculator','arxiv_pdf','alphaxiv_discover']);
+  assert.deepEqual(roles.orchestrator,['web_search']);
+  assert.deepEqual(roles.worker,['web_search','github_repository','calculator','arxiv_pdf','alphaxiv_discover']);
   assert.deepEqual(roles.windowsCodexStaff,['zhihu_cli']);
   assert.deepEqual(roles.windowsApiStaff,['powershell','zhihu_cli']);
-  assert.deepEqual(roles.personal,['card','arxiv_pdf','alphaxiv_discover','read_selected_materials','organize_cards']);
+  assert.deepEqual(roles.personal,['card','arxiv_pdf','alphaxiv_discover','organize_cards']);
 });
 test('all model roles have portable nonempty default prompts',()=>{
   for(const name of ['assistant','chat','delegate','plan','work','report']){

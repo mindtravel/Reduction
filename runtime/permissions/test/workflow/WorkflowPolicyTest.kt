@@ -23,7 +23,7 @@ class WorkflowPolicyTest {
     private fun config(): File = temporary.newFolder("config")
     private fun workflow(config: File): File = File(config, "workflow").apply { mkdirs() }
 
-    /** Verbatim tools.json from a 1.0.159 installation: the roles are still chief and staff. */
+    /** 1.0.159 tools.json shape: the roles are still chief and staff; the removed material entry is dropped. */
     private val previousReleaseTools = """
         {
           "assistant": ["delegate_task"],
@@ -31,7 +31,7 @@ class WorkflowPolicyTest {
           "staff": ["web_search", "github_repository", "calculator", "arxiv_pdf", "alphaxiv_discover"],
           "windowsApiStaff": ["powershell", "zhihu_cli"],
           "windowsCodexStaff": ["zhihu_cli"],
-          "personal": ["card", "arxiv_pdf", "alphaxiv_discover", "read_selected_materials", "organize_cards"]
+          "personal": ["card", "arxiv_pdf", "alphaxiv_discover", "organize_cards"]
         }
     """.trimIndent()
 

@@ -11,7 +11,6 @@ import com.mindtravel.reduction.plugin.skill.PromptPack
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.ToolOperationRetry
 import com.mindtravel.reduction.plugin.tool.search.research.WorkspaceResearchTools
-import com.mindtravel.reduction.plugin.tool.workspace.FrozenMaterialReader
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
@@ -100,7 +99,7 @@ fun workspaceToolFactory(
     DesktopWorkspaceProviders(card, WorkspaceFileToolProvider(catalog, shell, read,
         WorkspaceSummaries(File(platform.configDir, "workspace-summaries.json"))),
         WorkspaceBusinessResources(cardReads, research = research, paperEnabled = { allowed("arxiv_pdf") },
-            discoveryEnabled = { allowed("alphaxiv_discover") }, materialsEnabled = { allowed("read_selected_materials") },
-            organizeEnabled = { allowed("organize_cards") }, originals = FrozenMaterialReader(originals, selection, check))
+            discoveryEnabled = { allowed("alphaxiv_discover") },
+            organizeEnabled = { allowed("organize_cards") })
     ) { registerBusiness(it, context.signal) }
 }

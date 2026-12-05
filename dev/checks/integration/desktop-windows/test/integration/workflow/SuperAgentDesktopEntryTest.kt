@@ -1313,18 +1313,25 @@ class SuperAgentDesktopEntryTest {
                                         .put("attachments", JSONArray().put(JSONObject()
                                             .put("name", "交接验收.txt").put("text", "dispatch-proof 正文"))))
                                 }
-                                inPersonal && calls.none { it.name == "read_selected_materials" } -> {
-                                    check("read_selected_materials" in names) { "personal cannot read requested material: $names" }
-                                    tool(onEvent, "materials", "read_selected_materials", JSONObject())
-                                }
-                                inPersonal && calls.count { it.name == "read_selected_materials" } == 1 -> {
-                                    val listed = JSONArray(request.messages.last { it.role == Role.TOOL }.content.orEmpty()).getJSONObject(0)
-                                    check(listed.getString("title") == "交接验收.txt") { "unexpected attachment: $listed" }
-                                    tool(onEvent, "material", "read_selected_materials", JSONObject().put("index", listed.getInt("index")))
+                                inPersonal && calls.none { it.name == "shell" } -> {
+                                    check("shell" in names) { "personal cannot read requested material with the shell: $names" }
+                                    tool(onEvent, "read-input", "shell", JSONObject()
+                                        .put("command", "set -eu; sha256sum /input/交接验收.txt | cut -d' ' -f1; cat /input/交接验收.txt")
+                                        .put("timeoutSeconds", 30))
                                 }
                                 inPersonal && calls.none { it.name == "card" } -> {
-                                    val material = request.messages.last { it.role == Role.TOOL }.content.orEmpty()
-                                    check(material.contains("dispatch-proof 正文")) { "personal did not receive the attachment: $material" }
+                                    val shell = JSONObject(request.messages.last { it.role == Role.TOOL }.content.orEmpty())
+                                    check(shell.getInt("exit") == 0) { "personal did not read the attachment: $shell" }
+                                    val output = shell.getString("output")
+                                    val expected = MessageDigest.getInstance("SHA-256")
+                                        .digest("dispatch-proof 正文".toByteArray(Charsets.UTF_8))
+                                        .joinToString("") { "%02x".format(it) }
+                                    check(output.contains(expected)) {
+                                        "attachment bytes differ from what was sent: $output"
+                                    }
+                                    check(output.contains("dispatch-proof 正文")) {
+                                        "personal did not receive the attachment: $output"
+                                    }
                                     tool(onEvent, "write", "card", JSONObject().put("card", "实验室/交接验收")
                                         .put("do", JSONObject().put("create", "<p>dispatch-proof 正文</p>")))
                                 }

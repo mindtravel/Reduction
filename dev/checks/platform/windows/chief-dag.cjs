@@ -84,7 +84,7 @@ async function main() {
     ...commonStaffTools,
     ...(workspace==='beta'?['card']:[]),
     'arxiv_pdf','alphaxiv_discover',
-    ...(workspace==='beta'?['read_selected_materials','organize_cards']:[]), 'shell','read',
+    ...(workspace==='beta'?['organize_cards']:[]), 'shell','read',
   ]:[...commonStaffTools, 'shell','read'];
   const boundaryGoals=['第一份资料准备好了吗？','第二份资料准备好了吗？'];
   const replyRef=(project,ticket)=>project+'/'+ticket+'//0';
