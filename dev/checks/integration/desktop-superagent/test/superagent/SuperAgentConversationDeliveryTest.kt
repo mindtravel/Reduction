@@ -43,6 +43,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Effects
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Outbox
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SendResult
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.Store
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngress
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
@@ -78,6 +79,33 @@ class SuperAgentConversationDeliveryTest {
         assertEquals(answered,h.bridge.originalThread(reference))
         assertNull(h.bridge.originalThread(AssistantMessageRef(h.library.value,"assistant-main","unregistered")))
     }
+    /** A message submitted before the upgrade may be submitted again afterwards without being refused. */
+    @Test fun aRouteSavedBeforeTopicsAcceptsTheSameMessageAgainAndKeepsItsTopic():Unit=fixture().use { h->
+        h.phone.store.transaction{put(PersonalMessage(MessageId("before-upgrade"),"user","Saved before the upgrade",1000))}
+        h.phone.store.transaction{put(PersonalMessage(MessageId("after-upgrade"),"user","Saved after the upgrade",1000))}
+        val reference=AssistantMessageRef(h.library.value,"assistant-main","before-upgrade")
+        val legacy=AssistantIngress.legacyThread(reference).id
+        val first=ConversationDeliveryRoute(reference,1000,DeliveryFixture.PHONE,"first-turn",legacy)
+        val id=h.bridge.registerOriginal(first)
+        h.withoutThreadField(id)
+        assertEquals(legacy,h.bridge.originalThread(reference))
+
+        assertEquals(id,h.bridge.registerOriginal(ConversationDeliveryRoute(reference,1000,DeliveryFixture.PHONE,"retry-turn")))
+        assertEquals(legacy,h.bridge.originalThread(reference))
+        assertThrows(IllegalArgumentException::class.java){
+            h.bridge.registerOriginal(ConversationDeliveryRoute(reference,1000,DeliveryFixture.PHONE,"other","assistant:another-topic"))
+        }
+        assertThrows(IllegalArgumentException::class.java){
+            h.bridge.registerOriginal(ConversationDeliveryRoute(reference,2000,DeliveryFixture.PHONE,"retry-turn"))
+        }
+        // A route that does carry a topic still refuses any other one.
+        val current=AssistantMessageRef(h.library.value,"assistant-main","after-upgrade")
+        h.bridge.registerOriginal(ConversationDeliveryRoute(current,1000,DeliveryFixture.PHONE,"turn"))
+        assertThrows(IllegalArgumentException::class.java){
+            h.bridge.registerOriginal(ConversationDeliveryRoute(current,1000,DeliveryFixture.PHONE,"turn",AssistantIngress.legacyThread(current).id))
+        }
+    }
+
     @Test fun queueAndLegacyAckDoNotClaimConversationPersistence():Unit=fixture().use { h->
         val message=h.original(DeliveryFixture.PHONE);val work=h.stage(message);val id=h.bridge.deliveryId(message.id)
         assertTrue(id.matches(Regex("[a-f0-9]{64}")));assertFalse(work.toCompletableFuture().isDone)
@@ -571,6 +599,18 @@ private class DeliveryFixture(val root:File):ConversationDeliveryHost,AutoClosea
         bridge.registerOriginal(route)
         return OutboundMessage("core-"+messageId,ChannelRef("assistant",route.thread,mapOf("libraryId" to reference.libraryId,
             "conversationId" to reference.conversationId,"originMessageId" to reference.messageId,"originAt" to route.originAt.toString())),text,"reply")
+    }
+    /** Rewrites one saved route the way a release without topics stored it. */
+    fun withoutThreadField(id:String) {
+        bridge.close()
+        JdbcSqliteDatabase(File(root,"hub.sqlite")).use { hub->
+            hub.transaction { sql->
+                val row=JSONObject(sql.query("SELECT value FROM conversation_route WHERE id=?",id).single().text(0))
+                check(row.remove("thread")!=null)
+                sql.execute("UPDATE conversation_route SET value=? WHERE id=?",row.toString(),id)
+            }
+        }
+        bridge=SuperAgentConversationDelivery(scope,JdbcSqliteDatabase(File(root,"hub.sqlite")),this,clock::get)
     }
     fun stage(message:OutboundMessage):CompletionStage<SendResult> {core.atomic{core.receipts.add(message)};return bridge.send(message)}
     fun publish(message:OutboundMessage)=outbox.send(message)

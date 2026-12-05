@@ -157,9 +157,16 @@ class SuperAgentConversationDelivery(
         return authorized(ConversationDeliveryAccess.Register(route)) {
             val id=routeId(route.reference)
             database.transaction { sql->
-                val old=sql.query("SELECT value FROM conversation_route WHERE id=?",id).singleOrNull()?.let{ConversationDeliveryRoute.read(JSONObject(it.text(0)))}
+                val saved=sql.query("SELECT value FROM conversation_route WHERE id=?",id).singleOrNull()?.let{JSONObject(it.text(0))}
+                val old=saved?.let(ConversationDeliveryRoute::read)
                 if(old==null)sql.execute("INSERT INTO conversation_route VALUES(?,?)",id,encode(route.value()))
-                else require(old==route.copy(turn=old.turn)){"Original conversation route changed"}
+                else {
+                    // A route saved before topics existed has no thread of its own. Submitting that
+                    // message again is the same registration, and its saved conversation topic stays.
+                    val sameTopic=if(saved.has("thread")) route.thread==old.thread
+                        else AssistantIngress.acceptsTopic(route.reference,route.thread)
+                    require(sameTopic && old==route.copy(turn=old.turn,thread=old.thread)){"Original conversation route changed"}
+                }
             }
             id
         }
