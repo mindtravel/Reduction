@@ -106,6 +106,7 @@ function Invoke-InstallCheck {
     # Seconds, no installer: the recovery decisions before the real installation below.
     & (Join-Path $PSScriptRoot 'windows-activation-decisions.ps1')
     & (Join-Path $PSScriptRoot 'windows-rename-retry.ps1') -ReleaseScript (Join-Path $repo 'platform/windows/windows-release.ps1')
+    & (Join-Path $PSScriptRoot 'windows-launch-detach.ps1') -ReleaseScript (Join-Path $repo 'platform/windows/windows-release.ps1')
     & (Join-Path $PSScriptRoot 'windows-installation-contract.ps1')
 }
 

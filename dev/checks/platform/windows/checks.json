@@ -41,6 +41,7 @@
       "dev/checks/platform/windows/windows-contracts.ps1",
       "dev/checks/platform/windows/package-input.ps1",
       "dev/checks/platform/windows/windows-rename-retry.ps1",
+      "dev/checks/platform/windows/windows-launch-detach.ps1",
       "dev/checks/platform/windows/windows-installation-contract.ps1",
       "dev/checks/platform/windows/windows-activation-decisions.ps1",
       "platform/windows/windows-release.ps1",
