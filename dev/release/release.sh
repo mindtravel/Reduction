@@ -638,7 +638,7 @@ check() {
 
 cmd=${1:-status}
 case "$cmd" in
-    check|internal|prepare|promote|verify|install|release) acquire_release_lock ;;
+    check|internal|quick|prepare|promote|verify|install|release) acquire_release_lock ;;
 esac
 case "$cmd" in
     background) shift; [ "$#" -gt 0 ] || die "expected a background phase"; require_release_lock_free; background "$@" ;;
@@ -658,6 +658,16 @@ case "$cmd" in
         env_require "${ENV_INTERNAL[@]}"
         windows_environment
         bash "$ROOT/dev/release/channels.sh" internal ;;
+    quick)
+        [ "$#" -le 2 ] || die "usage: release.sh quick [--desktop-only]"
+        desktop_only=()
+        if [ "$#" -eq 2 ]; then
+            [ "$2" = --desktop-only ] || die "usage: release.sh quick [--desktop-only]"
+            desktop_only=(--desktop-only)
+        fi
+        env_require "${ENV_INTERNAL[@]}"
+        windows_environment
+        bash "$ROOT/dev/release/channels.sh" quick "${desktop_only[@]}" ;;
     check)
         [ "$#" -eq 1 ] || die "usage: release.sh check"
         check ;;
@@ -707,5 +717,5 @@ case "$cmd" in
             *) die "usage: release.sh prune [--apply]" ;;
         esac
         python3 -B "$ROOT/dev/release/state_retention.py" "${prune_args[@]}" "$STATE" ;;
-    *) die "usage: release.sh {doctor|status|check|internal|ship|release|prepare|promote|verify|install|prune|background}" ;;
+    *) die "usage: release.sh {doctor|status|check|internal|quick|ship|release|prepare|promote|verify|install|prune|background}" ;;
 esac
