@@ -52,10 +52,9 @@ class WindowsCheckReceiptTest(unittest.TestCase):
             digest = windows_checks.scripts_sha256(self.source, check.scripts)
             target = evidence / "checks"
             target.mkdir(parents=True, exist_ok=True)
-            for receipt_id in check.ids:
-                record = dict(schema=1, check=receipt_id, **identity, scriptsSha256=digest,
-                              completedUtc="2026-12-04T00:00:00Z")
-                (target / (receipt_id + ".json")).write_text(json.dumps(record))
+            record = dict(schema=1, check=check.id, **identity, scriptsSha256=digest,
+                          completedUtc="2026-12-04T00:00:00Z")
+            (target / (check.id + ".json")).write_text(json.dumps(record))
             return 0, "PASS " + check.id
         return execute
 
@@ -115,7 +114,6 @@ class WindowsCheckReceiptTest(unittest.TestCase):
     def test_suite_receipts_satisfy_verify_and_missing_required_check_refuses(self):
         self.run_checks()
         self.assertTrue((self.store() / "INSTALL01.json").is_file())
-        self.assertTrue((self.store() / "INSTALL02.json").is_file())
         receipts = windows_checks.suite_receipts(self.package, self.source, state=self.state,
                                                 evidence=self.evidence)
         self.assertEqual(set(verify(receipts)), {"schema", "packageSha256", "manifestSha256",

@@ -112,7 +112,7 @@ REDUCTION_TEST_CADDY=/absolute/path/to/caddy \
 
 `REDUCTION_RELEASE_TEST_EVIDENCE` 保存状态边观察，`node dev/checks/dev/release/publication.mjs <观察.json>` 验证 PUB01–PUB10、ROUTE01–ROUTE05 全部边和错误观测反例。随机版本覆盖 stable 和 beta，超过 8 MiB 的制品会实际经过分块公网读取。同长度坏 ZIP、CAS 竞争、连接中断和部署重载失败均保留原失败判断。
 
-新 Windows 候选的 Interactive 回执必须包含 `RELAY01`。仅供旧 Android 已上线事务恢复的 `local-windows-contracts` 回执继续按其原有九项检查核验。恢复还要求原 APK、回执摘要和已上线清单匹配，旧回执字节不会被重写或补充新检查。
+新 Windows 候选的 Interactive 回执必须包含 `RELAY01`。仅供旧 Android 已上线事务恢复的 `local-windows-contracts` 回执继续按其原有八项检查核验。恢复还要求原 APK、回执摘要和已上线清单匹配，旧回执字节不会被重写或补充新检查。
 
 
 ## 封存清单统一的公共投影

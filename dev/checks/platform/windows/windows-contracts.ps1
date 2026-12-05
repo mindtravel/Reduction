@@ -5,7 +5,7 @@ param(
     [string]$ExtractedPackage,
     [string]$JavaHome = $env:REDUCTION_WINDOWS_JAVA_HOME,
     [ValidateSet('Package','Interactive','All')][string]$Suite = 'All',
-    [ValidateSet('CARD01','GESTURE01','CAPTURE01','INSTALL01','INSTALL02','BUILD01','LIBRARY01','RELAY01','SHELL01','REPLY01')][string]$Check
+    [ValidateSet('CARD01','GESTURE01','CAPTURE01','INSTALL01','BUILD01','LIBRARY01','RELAY01','SHELL01','REPLY01')][string]$Check
 )
 $ErrorActionPreference = 'Stop'
 if (!$JavaHome) { $JavaHome = $env:JAVA_HOME }
@@ -24,14 +24,12 @@ $checkScripts = @{
     GESTURE01 = $commonScripts + @((Join-Path $PSScriptRoot 'PetGesturesCheck.cs'), (Join-Path $repo 'platform/windows/native/pet-gestures.cs'))
     CAPTURE01 = $commonScripts + @((Join-Path $PSScriptRoot 'pet-capture.ps1'), (Join-Path $PSScriptRoot 'PetCaptureCheck.cs'))
     INSTALL01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-installation-contract.ps1'), (Join-Path $repo 'platform/windows/windows-release.ps1'), (Join-Path $repo 'platform/windows/windows-installation.ps1'))
-    INSTALL02 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-installation-contract.ps1'), (Join-Path $repo 'platform/windows/windows-release.ps1'), (Join-Path $repo 'platform/windows/windows-installation.ps1'))
     BUILD01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-package-contract.ps1'))
     LIBRARY01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-library-rollback.ps1'))
     RELAY01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-relay-source-address.ps1'), (Join-Path $PSScriptRoot 'windows-relay-upgrade-contract.ps1'), (Join-Path $PSScriptRoot 'windows-relay-lifecycle.ps1'), (Join-Path $PSScriptRoot 'relay-lifecycle.mjs'), (Join-Path $PSScriptRoot 'windows-relay-contract.ps1'), (Join-Path $PSScriptRoot 'windows-relay-backend.py'), (Join-Path $PSScriptRoot 'windows-relay-ssh-peer.py')) + @(Get-ChildItem -LiteralPath (Join-Path $repo 'platform/windows/public-sync') -Filter '*.ps1' | ForEach-Object FullName) + @(Get-ChildItem -LiteralPath (Join-Path $repo 'platform/relay-supervisor/src') -Filter '*.kt' | ForEach-Object FullName)
     SHELL01 = $commonScripts + @((Join-Path $PSScriptRoot 'pet-tray.ps1'), (Join-Path $PSScriptRoot 'PetTrayCheck.cs'))
     REPLY01 = $commonScripts + @((Join-Path $PSScriptRoot 'PetReplyCheck.cs'))
 }
-$checkReceipts = @{ INSTALL01 = @('INSTALL01','INSTALL02'); INSTALL02 = @('INSTALL01','INSTALL02') }
 
 function Get-ScriptsSha256([string[]]$Files) {
     $sha = [Security.Cryptography.SHA256]::Create()
@@ -158,7 +156,6 @@ function Invoke-SingleCheck([string]$Id) {
         'GESTURE01' { Invoke-GestureCheck }
         'CAPTURE01' { Invoke-CaptureCheck }
         'INSTALL01' { Invoke-InstallCheck }
-        'INSTALL02' { Invoke-InstallCheck }
         'BUILD01' { Invoke-BuildCheck }
         'LIBRARY01' { Invoke-LibraryCheck }
         'RELAY01' { Invoke-RelayCheck }
@@ -188,8 +185,7 @@ try {
     $identity = Read-ReleaseManifest $bundle -VerifyFiles
     if ($Check) {
         Invoke-SingleCheck $Check
-        $receiptIds = if ($checkReceipts.ContainsKey($Check)) { $checkReceipts[$Check] } else { @($Check) }
-        foreach ($id in $receiptIds) { Write-CheckReceipt $id }
+        Write-CheckReceipt $Check
         Write-Output ('PASS ' + $Check + ' candidate ' + (Get-FileSha256 $Package))
     } else {
         if ($Suite -in @('Package','All')) {
@@ -207,7 +203,7 @@ try {
                 }
                 Remove-Item -LiteralPath $resolvedArchive -Recurse -Force
             }
-            $checks += 'BUILD01','INSTALL01','INSTALL02','LIBRARY01','GESTURE01','CAPTURE01','CARD01'
+            $checks += 'BUILD01','INSTALL01','LIBRARY01','GESTURE01','CAPTURE01','CARD01'
         }
         if ($Suite -in @('Interactive','All')) {
             $session = (Get-Process -Id $PID).SessionId
