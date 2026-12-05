@@ -308,6 +308,21 @@ class SuperAgentDesktopEntryTest {
         }
     }
 
+    @Test fun stoppedWorkRemovesItsQuestionAndRejectsTheOldAnswer() {
+        Fixture(temporary.newFolder(), attentionTask = true).use { h ->
+            h.configureWorkers()
+            assertTrue(h.conversation.submit("请核对输入。"))
+            h.await { h.taskHarness.questions().length() == 1 }
+            val question = h.taskHarness.questions().getJSONObject(0)
+            val ticket = h.owner.read("demo").getJSONArray("tickets").getJSONObject(0).getString("ticket_id")
+            h.owner.change("demo", ticket, "cancel")
+            h.await { h.taskHarness.questions().length() == 0 }
+            val reply = JSONObject(question.toString()).put("decision", "input").put("note", "只核对首行")
+            val failure = assertThrows(CompletionException::class.java) { h.taskHarness.answer(reply, "") }
+            assertTrue(failure.cause?.message.orEmpty().contains("问题已变化"))
+        }
+    }
+
     @Test fun harnessOwnerKeepsFailedCloseOwnedAndCreatesTheReplacementAfterConfirmedClose() {
         Fixture(temporary.newFolder()).use { h ->
             val original = h.taskHarness

@@ -25,22 +25,48 @@ class SuperAgentHarnessTest {
         fun open(): TaskHarness {
             val host = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SuperAgentWorkspaceHost::class.java)) { _, method, _ ->
                 when (method.name) {
+                    "scope" -> "scope-a"
                     "attentionQuestions" -> emptyList<JSONObject>()
                     "close" -> { closes++; null }
                     else -> error("Unexpected workspace operation: "+method.name)
                 }
             } as SuperAgentWorkspaceHost
-            return SuperAgentHarness(database, { emptyList() }, { null }, { _, _, _, _ -> deliveries++; true }) { host }
+            return SuperAgentHarness(database, { listOf("a") }, { null }, { _, _, _, _ -> deliveries++; true }) { host }
         }
-        val version = open().use { it.ask("", "turn-1", "继续吗？", emptyList()).getString("version") }
+        val version = open().use { it.ask("a", "turn-1", "继续吗？", emptyList()).getString("version") }
         open().use { harness ->
             assertEquals(version, harness.questions().getJSONObject(0).getString("version"))
-            val answer = JSONObject().put("project", "").put("order", version).put("version", version).put("decision", "input").put("note", "继续")
+            val answer = JSONObject().put("project", "a").put("order", version).put("version", version).put("decision", "input").put("note", "继续")
             assertTrue(harness.answer(answer, "").getBoolean("ok"))
             assertTrue(harness.answer(answer, "").getBoolean("ok"))
             assertEquals(0, harness.questions().length())
         }
         assertEquals(2, closes)
+        assertEquals(1, deliveries)
+    }
+
+    @Test fun conversationQuestionTiedToNoWorkStaysOutOfTheInboxButRemainsAnswerable() {
+        val database = File(directory.root, "conversation-question.sqlite3")
+        var deliveries = 0
+        fun open(): TaskHarness {
+            val host = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SuperAgentWorkspaceHost::class.java)) { _, method, _ ->
+                when (method.name) {
+                    "attentionQuestions" -> emptyList<JSONObject>()
+                    "close" -> null
+                    else -> error("Unexpected workspace operation: " + method.name)
+                }
+            } as SuperAgentWorkspaceHost
+            return SuperAgentHarness(database, { emptyList() }, { null }, { _, _, _, _ -> deliveries++; true }) { host }
+        }
+        val version = open().use { it.ask("", "turn-chat", "顺便问一下，要保留原格式吗？", emptyList()).getString("version") }
+        open().use { harness ->
+            assertEquals(0, harness.questions().length())
+            assertTrue(JdbcLedger(database).transaction { sql ->
+                sql.rows("SELECT project, root FROM super_question WHERE id=?", version).single() == listOf("", "")
+            })
+            val answer = JSONObject().put("project", "").put("order", version).put("version", version).put("decision", "input").put("note", "保留")
+            assertTrue(harness.answer(answer, "").getBoolean("ok"))
+        }
         assertEquals(1, deliveries)
     }
 
