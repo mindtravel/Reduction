@@ -109,7 +109,8 @@ private fun runCase(
 
         for ((index, text) in deliveredTexts.withIndex()) run.deliveryFile("delivery-${index + 1}.md", text)
         for ((index, text) in acknowledgementTexts.withIndex()) run.deliveryFile("acknowledgement-${index + 1}.md", text)
-        File(File(run.dir, "delivery"), "conversation.jsonl").writeText(
+        // A run that delivered nothing still records what the conversation said.
+        run.deliveryFile("conversation.jsonl",
             chain.savedConversation().joinToString("\n") { entry ->
                 JSONObject().put("id", entry.id).put("role", entry.role).put("at", entry.at).put("content", entry.content)
                     .put("shown", entry.shown ?: "").toString()

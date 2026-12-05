@@ -577,7 +577,8 @@ internal class DesktopSuperAgent(
         val summaries = workspaceSummaries.read()
         val choices = bound.map { binding ->
             AssistantWorkspaceChoice(binding.project, binding.workspace, workspaceChoiceAbout(
-                summaries[binding.project], directories.getValue(binding.project), cardGrant(binding.project)))
+                summaries[binding.project], directories.getValue(binding.project), cardGrant(binding.project),
+                if (summaries[binding.project] == null) topLevelNames(binding.root) else emptyList()))
         }
         fun maySubmit(project: String): Boolean = WorkflowPolicy.allows(WorkflowRole.ASSISTANT, "delegate_task") &&
             WorkflowPolicy.workspace(project).let { it.permitsTool("delegate_task") && it.permitsTool("send_request") }
