@@ -47,6 +47,11 @@ internal class DesktopHttpResources(
         if (path.startsWith("/card-media/")) {
             // Pictures and sound kept with the cards, by their id.
             val file = cards.heldFile(path.removePrefix("/card-media/")) ?: return replyJson(exchange, 404, "")
+            exchange.responseHeaders.add("X-Content-Type-Options", "nosniff")
+            // Card pages embed these as pictures, where the header has no effect. Opened as a page
+            // of its own, an SVG is a document and would run its scripts with this origin.
+            if (file.extension.equals("svg", ignoreCase = true))
+                exchange.responseHeaders.add("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
             exchange.responseHeaders.add("Content-Type", TYPES[file.extension] ?: "application/octet-stream")
             exchange.sendResponseHeaders(200, file.length())
             exchange.responseBody.use { out -> file.inputStream().use { it.copyTo(out) } }

@@ -139,7 +139,7 @@ sequenceDiagram
 
 Assistant 的委派入口见 [AssistantTools](../../plugin/harness/superagent/runtime/src/host/assistant/AssistantTools.kt)；工作区编排与执行由当前 SuperAgent 运行时承担，历史实现只保留在归档中。
 
-同一轮向两个 orchestrator 交办，会得到两份独立回执。接续原回执时，宿主从中提取父任务编号，向新节点提供原需求、汇报和卡片。Assistant 无需复述原任务。要在另一个工作区引用结论，接收方必须拿到有来源、绑定和版本的汇报。通知订阅只说明结果应送回哪条对话。跨项目制卡时，Assistant 在 send_request 的 use_reply 中选择一份汇报。宿主解析引用、校验源工作区和目标工作区权限，冻结汇报版本和正文，再写入接收任务的 sources。
+同一轮向两个工作区交办，会得到两份独立回执。助手只有两个派单工具：`send_request` 只选工作区，把你的原话交过去；`read_result` 读工作区的交付结果。助手不复述任务，也不在工作区之间搬运结论：跨工作区写卡由干活的工作区把写卡材料交给 personal，见[交付结果](../plugin/harness/superagent-delivery.md)。
 
 ### 哪些事件可以重试
 

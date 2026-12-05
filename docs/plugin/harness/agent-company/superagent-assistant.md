@@ -61,4 +61,4 @@ Trigger 的 text、actor、at 和 attachments 来自可信消息。actor 使用�
 
 设置 JVM 属性 `assistantIngressEvidence` 时，已通过的场景输出含实际仓储/回执依据的 AI01–AI07 轨迹，可交给[通用状态机套件](../../../../dev/checks/support/model/README.md)按本文核对。无属性时正常运行同样的断言。
 
-Desktop、Phone 的真实宿主核验实现、聊天稳定会话身份、工具声明绑定、Passes 控制线程切换、出站 Channel、语音摘要及 UI 尚待接入。该类不能替代这些生产验收；旧 delegate_task 仍须从真实新任务入口移除。
+Desktop、Phone 的真实宿主核验实现、聊天稳定会话身份、工具声明绑定、Passes 控制线程切换、出站 Channel、语音摘要及 UI 尚待接入。该类不能替代这些生产验收。旧的 delegate_task 包装已删除，助手现在只有 `send_request` 和 `read_result`，见[交付结果](../superagent-delivery.md)。
