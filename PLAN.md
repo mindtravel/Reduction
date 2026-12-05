@@ -249,7 +249,7 @@ object PromptSources : PromptCardSources {
 `skill` 的定位有合理性：
 
 - 文档把 skill 定义为“提示词与技能数据”（`docs/overview/plugin-architecture.md:43`）。
-- `plugin/skill` 没有 `Plugin` 实现、没有 `META-INF/services` 注册；`SkillPlugin` 只有接口（`runtime/loading/src/plugin/Plugin.kt:90-92`），目录下只有提示词、`SKILL.md`、`PromptPack`/`PromptSources`/`StaffSkillCatalog`。
+- `plugin/skill` 没有 `Plugin` 实现、没有 `META-INF/services` 注册；`SkillPlugin` 只有接口（`runtime/loading/src/plugin/Plugin.kt:90-92`），目录下只有提示词、`SKILL.md`、`PromptPack`/`PromptSources`/`WorkerSkillCatalog`。
 - 它的数据在构建期打包，运行时没有宿主生命周期。
 
 但“直接依赖合理”只对“读不可变数据”成立，不对“调用全局可变实现”成立：

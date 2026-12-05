@@ -4,7 +4,7 @@ using System.IO;
 using System.Text;
 using System.Web.Script.Serialization;
 
-public class StaffSkillProbe {
+public class WorkerSkillProbe {
     public static int Main(string[] args) {
         var receiptIndex = Array.IndexOf(args, "--output-last-message");
         if (receiptIndex < 0 || receiptIndex + 1 >= args.Length) return 2;

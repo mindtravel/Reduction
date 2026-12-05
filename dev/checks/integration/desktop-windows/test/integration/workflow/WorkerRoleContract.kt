@@ -10,7 +10,7 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 /** An MCP entry registered by a historical worker still observes its assigned policy. */
-internal fun verifyHistoricalStaffMcpAuthorization(temp: File) {
+internal fun verifyHistoricalWorkerMcpAuthorization(temp: File) {
     val java = File(System.getProperty("java.home"), if (DesktopRuntime.platform.execution.nativeWorkspacePaths) "bin/java.exe" else "bin/java")
     val classpath = System.getProperty("java.class.path")
     try {

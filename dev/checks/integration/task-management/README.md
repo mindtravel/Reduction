@@ -33,7 +33,7 @@ node dev/checks/plugin/harness/agent-company/management.mjs --evidence <evidence
 ```
 
 `ManagementServiceContractTest` 在管理服务集成前会红：它要求 `TaskManager`、`ManagementJournal`、
-`TaskManagementTools`、Chief registry 中的 `task_*` 声明以及 CN08 的新证据入口。按设计不能靠 skip
+`TaskManagementTools`、orchestrator registry 中的 `task_*` 声明以及 CN08 的新证据入口。按设计不能靠 skip
 或弱化断言发版。
 
 ## 覆盖清单
@@ -49,7 +49,7 @@ node dev/checks/plugin/harness/agent-company/management.mjs --evidence <evidence
 | CM07 | `ManagementServiceContractTest` | 撤权/重绑/设备代次入口守门 |
 | CM08 | `ManagementCancellationFactsTest.cn02...`、`...cm08LocalExecutorEndIsNotAWorkloadStopForShellCalls` | 请求不等于停止；Shell 工作负载需要独立停止证据 |
 | CM09 | `...cn05AndCn09...`、`...cm09LateWaitingAckDoesNotConsumeTheNewerUnknownNotice`、sealed suite | ACK、旧 ACK、重启、迟到 ACK |
-| CM10 | `ManagementServiceContractTest.cm10...` | Chief registry 的真实 `task_*` 声明；Staff/Shell 需为 0 的运行时入口待集成 |
+| CM10 | `ManagementServiceContractTest.cm10...` | orchestrator registry 的真实 `task_*` 声明；worker/Shell 需为 0 的运行时入口待集成 |
 | CM11 | `ManagementServiceContractTest.cm11...` | 角色、自身、全局 scope 入口守门 |
 | CM12 | `...cm12ArchiveMustBeReadBackBeforeAnyCleanupAndKeepsEight` | 存档读回前清理 0 项，8 条保留身份不丢 |
 | CN01/CN02 | `ManagementCancellationFactsTest.cn02...`、`ManagementEvidenceExportTest` | 等待 → 效果未知；新不可变报告 |

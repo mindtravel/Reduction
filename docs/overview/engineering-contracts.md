@@ -79,7 +79,7 @@ CARD 的每种动作在 [CardAction](../../runtime/api/src/card/CardAction.kt) �
 
 执行主机以带连续序号的 `EVENT64` 帧传输事件。相同帧可重发，序号缺失或已收到帧的正文发生变化时拒绝本次结果。未加帧的旧 JSONL 不再作为执行事件读取。[`AgentEventJournalTest`](../../archive/plugin/harness/legacy/core/test/AgentEventJournalTest.kt)
 
-同名 `提示词/工作流/plan` 的正文在忽略换行格式和首尾空白后相同时，orchestrator 继续编排。正文不同则在模型调用前暂停，错误列出候选卡片 ID。用户改名移开一个候选后可以续跑原工单，两份原文保留。[工作流冲突回归](../../dev/checks/platform/windows/chief-dag.cjs)
+同名 `提示词/工作流/plan` 的正文在忽略换行格式和首尾空白后相同时，orchestrator 继续编排。正文不同则在模型调用前暂停，错误列出候选卡片 ID。用户改名移开一个候选后可以续跑原工单，两份原文保留。[工作流冲突回归](../../dev/checks/platform/windows/workspace-dag.cjs)
 
 SQLite 是任务账本的唯一权威，提交成功即分配任务编号。运行时不读取旧 JSON 账本、不自动写镜像或重试镜像；诊断快照仅显式导出。回放查询同一 SQLite 仓库。发现旧 JSON 且当前数据库缺失时拒绝新建空账本，保留原件供独立转换。检查提交结果、重启读回、过期实例拒写及中断事务回滚。[RunLedgerStorageContract](../../dev/checks/integration/desktop-windows/test/integration/RunLedgerStorageContract.kt)
 
@@ -153,7 +153,7 @@ Windows 桌宠的普通关窗（包括 `Window.Close`、`WM_CLOSE` 和 Alt+F4）
 
 ## 安装切换的证据
 
-在 Windows 上运行 `node dev/checks/platform/windows/chief-dag.cjs --windows-upgrade` 可验证在途工单跨版本恢复。将 `REDUCTION_TEST_PREVIOUS_PACKAGE` 和 `REDUCTION_TEST_NEXT_PACKAGE` 分别指向含 `install-package.ps1` 的两个解包目录。初始测试宿主使用 `REDUCTION_TEST_JAVA`、`REDUCTION_TEST_LIBRARY` 或已构建的桌面分发目录；可用 `REDUCTION_TEST_POWERSHELL` 指定运行安装器的 PowerShell。测试在第二个节点运行时切换安装包，再续跑同一工单，核对第一个节点的文件摘要和两个节点的执行次数。临时 Git 工作树中的未合并提交及未提交文件也须能原样读回。[跨版本工单回归](../../dev/checks/platform/windows/windows-chief-upgrade.cjs)
+在 Windows 上运行 `node dev/checks/platform/windows/workspace-dag.cjs --windows-upgrade` 可验证在途工单跨版本恢复。将 `REDUCTION_TEST_PREVIOUS_PACKAGE` 和 `REDUCTION_TEST_NEXT_PACKAGE` 分别指向含 `install-package.ps1` 的两个解包目录。初始测试宿主使用 `REDUCTION_TEST_JAVA`、`REDUCTION_TEST_LIBRARY` 或已构建的桌面分发目录；可用 `REDUCTION_TEST_POWERSHELL` 指定运行安装器的 PowerShell。测试在第二个节点运行时切换安装包，再续跑同一工单，核对第一个节点的文件摘要和两个节点的执行次数。临时 Git 工作树中的未合并提交及未提交文件也须能原样读回。[跨版本工单回归](../../dev/checks/platform/windows/windows-workspace-upgrade.cjs)
 
 Windows 构建端编译原生壳，并将 EXE、DLL、资源与后端一起封存。安装只校验和复制包内字节，不在用户机器编译、不把现有文件摘要重新登记为可信值。唯一安装入口为 install-package.ps1，程序、快捷方式和 installation.json 共用恢复事务；安装和启动共用互斥锁。原生壳使用稳定 installationId 与显式资料目录。首次安装提供桌面入口和自启选择，升级保留关闭或删除自启入口的决定。
 

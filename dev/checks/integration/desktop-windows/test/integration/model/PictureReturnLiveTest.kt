@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.checks.desktopwindows.integration.model
 
-import com.mindtravel.reduction.runtime.api.workflow.StaffExecutionReceipt
+import com.mindtravel.reduction.runtime.api.workflow.WorkerExecutionReceipt
 import com.mindtravel.reduction.runtime.http.DeepSeekHttp
 import com.mindtravel.reduction.checks.desktopwindows.integration.workflow.DeepSeekLiveCredential
 import com.mindtravel.reduction.runtime.api.model.ChatMessage
@@ -26,7 +26,7 @@ class PictureReturnLiveTest {
         assumeTrue(status.isNotEmpty())
         val key = DeepSeekLiveCredential.fromEnvironment()
 
-        val progress = StaffExecutionReceipt.parse(File(status).readText())
+        val progress = WorkerExecutionReceipt.parse(File(status).readText())
         assertEquals(listOf("flag.png"), progress.images.map { it.name })
         val message = ChatMessage(
             Role.USER,

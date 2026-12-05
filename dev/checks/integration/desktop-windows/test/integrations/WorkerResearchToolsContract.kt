@@ -11,7 +11,7 @@ import com.mindtravel.reduction.runtime.api.CancelSignal
 import org.json.JSONObject
 import java.io.File
 
-internal fun verifyStaffResearchTools(temp: File) {
+internal fun verifyWorkerResearchTools(temp: File) {
     val root = File(temp, "tool-artifacts").apply { mkdirs() }
     val first = "1706.03762v7"
     val second = "2310.06825v1"

@@ -38,7 +38,7 @@ stateDiagram-v2
 
 可单独打开[状态图](../archive/overview/agent-company-states.svg)或[交接时序图](../archive/overview/agent-company-handoff.svg)。
 
-运行 `node dev/checks/platform/windows/chief-dag.cjs --resume-queue-phase` 可按边号复现。测试使用本地模型夹具和已构建的桌面宿主，在隔离工作区交办、重启、恢复和停止工单。它从 SQLite 按提交顺序读取每个事件的状态，并核对重新领取的执行代数、节点尝试次数和最终交付。[工单测试](../../dev/checks/platform/windows/chief-dag.cjs) · [账本与图的对照](../../dev/checks/platform/windows/ticket-lifecycle.mjs)
+运行 `node dev/checks/platform/windows/workspace-dag.cjs --resume-queue-phase` 可按边号复现。测试使用本地模型夹具和已构建的桌面宿主，在隔离工作区交办、重启、恢复和停止工单。它从 SQLite 按提交顺序读取每个事件的状态，并核对重新领取的执行代数、节点尝试次数和最终交付。[工单测试](../../dev/checks/platform/windows/workspace-dag.cjs) · [账本与图的对照](../../dev/checks/platform/windows/ticket-lifecycle.mjs)
 
 ### 工单状态 × 事件
 

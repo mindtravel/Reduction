@@ -18,7 +18,7 @@ import com.mindtravel.reduction.platform.desktopcommon.DesktopCompanyPlatform
 
 import com.mindtravel.reduction.platform.desktopcommon.StandardDesktopPaths
 
-import com.mindtravel.reduction.runtime.api.workflow.StaffExecutor
+import com.mindtravel.reduction.runtime.api.workflow.WorkerExecutor
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import org.json.JSONObject
 import java.io.File
@@ -139,7 +139,7 @@ class WslDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopFiles
         return arguments
     }
 
-    override fun nativeStaffExecutor(data: File): StaffExecutor? = null
+    override fun nativeWorkerExecutor(data: File): WorkerExecutor? = null
 
     override fun packageIdentity(): JSONObject? = null
 

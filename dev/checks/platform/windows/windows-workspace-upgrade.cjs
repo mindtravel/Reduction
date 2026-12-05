@@ -7,7 +7,7 @@ const {once} = require('node:events');
 const {promisify} = require('node:util');
 const run = promisify(execFile);
 
-// chief-dag.cjs --windows-upgrade takes two unpacked Windows packages. Its existing
+// workspace-dag.cjs --windows-upgrade takes two unpacked Windows packages. Its existing
 // two-node model fixture holds the second node open across the real installer switch.
 module.exports = async function verifyUpgrade({temp, port, host, post, wait, roots, handoff, events, releaseWork}) {
   assert.equal(process.platform, 'win32');

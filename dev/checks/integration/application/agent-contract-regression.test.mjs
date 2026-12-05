@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { before, test } from 'node:test';
 
 // Exercises the installed hosts' ledger, monitor, activity and journal entry points with temporary data.
-// Assistant and Chief dispatch, delivery and recovery run through dev/checks/platform/windows/chief-dag.cjs.
+// Assistant and orchestrator dispatch, delivery and recovery run through dev/checks/platform/windows/workspace-dag.cjs.
 const project = repositoryRoot(import.meta.url);
 const pkg = 'com.mindtravel.reduction.feature.chat.model.tools';
 const contracts = {

@@ -6,7 +6,7 @@ import org.json.JSONObject
 import java.util.Base64
 
 /** Execution facts shared by host adapters that recover persisted worker receipts. */
-object StaffExecutionReceipt {
+object WorkerExecutionReceipt {
     enum class State { RUNNING, DONE, LOST }
 
     /** What a run has done so far. */

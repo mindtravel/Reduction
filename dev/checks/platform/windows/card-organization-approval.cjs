@@ -1,5 +1,5 @@
 const { postCards } = require('../../support/card-write-fixture.cjs');
-// Run with node dev/checks/platform/windows/chief-dag.cjs --organizer-approval.
+// Run with node dev/checks/platform/windows/workspace-dag.cjs --organizer-approval.
 const assert = require('node:assert/strict');
 const {createHash, randomUUID} = require('node:crypto');
 const fs = require('node:fs');
