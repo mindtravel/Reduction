@@ -64,13 +64,47 @@ test('an allow-list entry that matches nothing fails', t => {
   assert.match(result.unused[0], /matches nothing/);
 });
 
-test('archive trees are ignored and word-boundary matches skip camelCase identifiers', t => {
+test('archive trees are ignored', t => {
   const root = fixture(t, {
     'archive/old.md': 'the Chief wrote staff notes\n',
-    'docs/archive/old.md': 'the Chief wrote staff notes\n',
-    'plugin/code.kt': 'val chiefStatus = 1\nval staffDirectory = 2\n'
+    'docs/archive/old.md': 'the Chief wrote staff notes\n'
   });
-  const result = scan({root, files: ['archive/old.md', 'docs/archive/old.md', 'plugin/code.kt'], allowlist: []});
+  const result = scan({root, files: ['archive/old.md', 'docs/archive/old.md'], allowlist: []});
   assert.deepEqual(result.errors, []);
   assert.equal(result.hits, 0);
+});
+
+test('the retired words are found as camelCase, snake_case, kebab-case and digit-joined parts', t => {
+  const root = fixture(t, {
+    'plugin/model.kt': [
+      'val windowsApiStaff = 1',
+      'val windowsCodexStaff = 2',
+      'val chiefReport = 3',
+      'val staff_skills = 4',
+      'val staff-skills = 5',
+      'val staff2 = 6',
+      'val CHIEF_PLAN = 7',
+      'val myStaff = 8'
+    ].join('\n') + '\n'
+  });
+  const result = scan({root, files: ['plugin/model.kt'], allowlist: []});
+  assert.equal(result.hits, 8);
+  assert.equal(result.errors.length, 8);
+});
+
+test('words that merely contain the letters are not a hit, but a suffixed derivative still is', t => {
+  const root = fixture(t, {
+    'plugin/code.kt': 'val mischief = 1\nval understaffed = 2\nval staffing = 3\n'
+  });
+  const result = scan({root, files: ['plugin/code.kt'], allowlist: []});
+  assert.equal(result.hits, 1);
+  assert.equal(result.errors.length, 1);
+  assert.match(result.errors[0], /plugin\/code\.kt:3:.*staffing/);
+});
+
+test('camelCase parts are found in file paths too', t => {
+  const root = fixture(t, {'plugin/windowsApiStaff.kt': 'val clean = true\n'});
+  const result = scan({root, files: ['plugin/windowsApiStaff.kt'], allowlist: []});
+  assert.equal(result.errors.length, 1);
+  assert.match(result.errors[0], /^PATH plugin\/windowsApiStaff\.kt/);
 });

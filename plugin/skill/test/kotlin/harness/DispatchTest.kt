@@ -13,7 +13,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class DispatchTest {
-    @Test fun readOnlyResultDestinationBlocks701BeforeStaffLaunch() {
+    @Test fun readOnlyResultDestinationBlocks701BeforeWorkerLaunch() {
         val spec = ProduceArtifacts(listOf("result/navigation.png", "result/edit-reopen.png"))
         val failed = spec.checkOutputs { it != "result/edit-reopen.png" }
         assertEquals(DispatchBlock(BlockReason.OUTPUT_NOT_WRITABLE, Route.Launcher, "result/edit-reopen.png"), failed)

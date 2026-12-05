@@ -1,0 +1,56 @@
+package com.mindtravel.reduction.checks.desktopwindows.integration.workflow
+
+import com.mindtravel.reduction.runtime.loading.plugin.PluginHost
+import com.mindtravel.reduction.runtime.permissions.WorkflowRole
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * WorkflowRole lists role tool names by hand, while each plugin declares its own tools. This test
+ * compares the two sides without changing either table: a name on one side must be answered on the
+ * other, or be listed here with the reason it is not.
+ */
+class WorkflowToolCatalogTest {
+    // Tools the host builds and registers itself, not through a Plugin.tools declaration.
+    private val hostProvided = mapOf(
+        "read" to "WorkspaceReadTool reads workspace references through the host registry.",
+        "card" to "CardTool is installed by WorkspaceTools.registerCard.",
+        "organize_cards" to "WorkspaceMaterialTools registers the CARD organizer.",
+    )
+
+    // Role names the policy still accepts, although no current provider declares them. Do not fix
+    // them here; the test records what the tree actually looks like today.
+    private val namedWithoutProvider = mapOf(
+        "read_workspace" to "The host hides this old file tool; the live tool is read.",
+        "delegate_task" to "Only gates maySubmit; the live hand-over tool is send_request.",
+        "powershell" to "The Windows worker uses shell; nothing declares a powershell tool.",
+    )
+
+    // Plugin-declared tools that no workflow role may be given today.
+    private val unassignedPluginTools = mapOf(
+        "render_article" to "Article rendering is a UI action, not a workflow role tool.",
+        "email" to "Enabled per plugin settings, not by WorkflowRole.",
+        "wechat" to "Enabled per plugin settings, not by WorkflowRole.",
+        "zhihu" to "The Windows role is granted zhihu_cli only.",
+        "mika_phone_task" to "Device capability granted to phone sessions, not a workflow role.",
+        "mika_phone_status" to "Device capability granted to phone sessions, not a workflow role.",
+        "mika_phone_reply" to "Device capability granted to phone sessions, not a workflow role.",
+        "mika_phone_cancel" to "Device capability granted to phone sessions, not a workflow role.",
+        "opencode" to "Harness side engine, not a workflow tool.",
+    )
+
+    @Test fun roleToolSetsAndInstalledPluginToolsNameOnlyKnownProviders() {
+        val pluginTools = PluginHost.shared().all.flatMap { it.tools }.toSet()
+        val roleTools = WorkflowRole.entries.flatMap { it.supported }.toSet()
+
+        assertEquals("role tools without a plugin, host entry or recorded gap",
+            emptySet<String>(), roleTools - pluginTools - hostProvided.keys - namedWithoutProvider.keys)
+        assertEquals("plugin tools missing from every role and from the no-role list",
+            emptySet<String>(), pluginTools - roleTools - unassignedPluginTools.keys)
+        assertTrue("a name cannot be both host-provided and unprovided",
+            hostProvided.keys.intersect(namedWithoutProvider.keys).isEmpty())
+        assertTrue("a tool cannot be both assigned to a role and unassigned",
+            roleTools.intersect(unassignedPluginTools.keys).isEmpty())
+    }
+}

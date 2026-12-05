@@ -8,10 +8,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/** Config can narrow a role's compiled capability boundary. It cannot register arbitrary commands. */
-enum class WorkflowRole(val id:String, val supported:Set<String>) {
+/**
+ * Config can narrow a role's compiled capability boundary. It cannot register arbitrary commands.
+ *
+ * The Windows roles read both spellings, but the bundled file and profile template still
+ * write the retired `...Staff` keys: a Stable that has not learned the new keys would drop
+ * the whole entry and fall back to its bundled tools. Move the templates to [id] only after
+ * that Stable ships.
+ */
+enum class WorkflowRole(val id:String, val supported:Set<String>, val retiredIds:Set<String> = emptySet()) {
     ASSISTANT("assistant",setOf("delegate_task")), ORCHESTRATOR("orchestrator",setOf("web_search")), WORKER("worker",setOf("read","read_workspace","web_search","github_repository","calculator","arxiv_pdf","alphaxiv_discover")),
-    WINDOWS_API("windowsApiStaff",setOf("powershell","zhihu_cli")), WINDOWS_CODEX("windowsCodexStaff",setOf("zhihu_cli")),
+    WINDOWS_API("windowsApiWorker",setOf("powershell","zhihu_cli"),setOf("windowsApiStaff")),
+    WINDOWS_CODEX("windowsCodexWorker",setOf("zhihu_cli"),setOf("windowsCodexStaff")),
     PERSONAL("personal",setOf("card","arxiv_pdf","alphaxiv_discover","organize_cards"))
 }
 
@@ -21,7 +29,8 @@ object WorkflowPolicy {
     private fun bundled(path:String) = requireNotNull(javaClass.getResourceAsStream("/workflow/$path")) { "缺少工作流默认配置 $path" }
         .bufferedReader(Charsets.UTF_8).use { it.readText() }
 
-    private val retiredRoleNames = RetiredNames.of("role")
+    private val retiredRoleAliases = RetiredNames.of("role") + WorkflowRole.entries
+        .flatMap { role -> role.retiredIds.map { it to role.id } }.toMap()
 
     /** The user edits this file; the program only reads it. 1.0.159 samples use chief/staff. */
     private val toolsFile = EntryFile<Set<String>>(
@@ -35,7 +44,7 @@ object WorkflowPolicy {
     )
 
     private fun renameRetiredRoles(json: JSONObject): JSONObject {
-        for ((retired, current) in retiredRoleNames) {
+        for ((retired, current) in retiredRoleAliases) {
             if (!json.has(retired)) continue
             val value = json.remove(retired)
             if (!json.has(current)) json.put(current, value)
@@ -56,7 +65,7 @@ object WorkflowPolicy {
     }
 
     private val bundledTools by lazy {
-        val config = JSONObject(bundled("tools.json"))
+        val config = renameRetiredRoles(JSONObject(bundled("tools.json")))
         WorkflowRole.entries.associateWith { role ->
             if (!config.has(role.id)) emptySet() else parseRole(role.id, config.get(role.id), "内置工具配置")
         }

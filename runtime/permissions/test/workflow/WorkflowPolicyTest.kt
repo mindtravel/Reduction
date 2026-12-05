@@ -65,6 +65,19 @@ class WorkflowPolicyTest {
         assertFalse(WorkflowPolicy.allows(WorkflowRole.WORKER, "calculator"))
     }
 
+    @Test fun currentWorkerKeysWinOverTheRetiredStaffKeys() {
+        val config = config()
+        File(workflow(config), "tools.json").writeText(
+            """{"windowsApiStaff":["powershell"],"windowsApiWorker":["zhihu_cli"],""" +
+                """"windowsCodexWorker":["zhihu_cli"]}""")
+
+        WorkflowPolicy.useConfig(config)
+
+        assertTrue(WorkflowPolicy.allows(WorkflowRole.WINDOWS_API, "zhihu_cli"))
+        assertFalse(WorkflowPolicy.allows(WorkflowRole.WINDOWS_API, "powershell"))
+        assertTrue(WorkflowPolicy.allows(WorkflowRole.WINDOWS_CODEX, "zhihu_cli"))
+    }
+
     @Test fun unknownAndMissingRolesAndUnsupportedToolsFallBackPerRole() {
         val config = config()
         File(workflow(config), "tools.json").writeText("""

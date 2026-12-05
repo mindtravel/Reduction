@@ -35,7 +35,8 @@ class PictureReturnLiveTest {
         )
         val said = StringBuilder()
         CompletionsGateway(DeepSeekHttp().withoutRedirects()).stream(
-            ChatRequest(key, "deepseek-flash", listOf(message), emptyList(), temperature = 0.0)
+            ChatRequest(key, "deepseek-flash", listOf(message), emptyList(), temperature = 0.0,
+                modelPlugin = "deepseek")
         ) { event ->
             when (event) {
                 is ChatStreamEvent.Content -> said.append(event.text)

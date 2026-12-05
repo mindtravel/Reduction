@@ -13,6 +13,7 @@ import com.mindtravel.reduction.runtime.api.model.ToolRequirement
 
 import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.api.CanonicalJson
+import com.mindtravel.reduction.runtime.api.ApiException
 import org.json.JSONObject
 
 /** Opens the runtime session for a configured model request. */
@@ -22,7 +23,9 @@ interface ModelSessionGateway : ChatGateway {
 
 fun modelBinding(request: ChatRequest): ModelBinding {
     val profile = runCatching { ModelPlugins.profile(request.modelPlugin) }.getOrNull()
-    val provider = profile?.provider?.id ?: request.modelPlugin.ifBlank { "deepseek" }
+    val provider = profile?.provider?.id ?: request.modelPlugin.ifBlank {
+        throw ApiException("未选择模型插件：请先在设置中为这个角色选择模型")
+    }
     val model = profile?.model ?: request.model
     val configuration = JSONObject().put("profile", request.modelPlugin).put("base", request.apiBase)
         .put("credential", request.apiKey).put("options", request.pluginOptions.fieldsFor(provider))

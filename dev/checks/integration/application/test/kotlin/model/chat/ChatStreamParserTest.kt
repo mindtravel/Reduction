@@ -182,7 +182,8 @@ class ChatSessionTest {
                 apiKey = "test",
                 model = "deepseek-flash",
                 messages = listOf(ChatMessage(Role.USER, "你好")),
-                tools = emptyList()
+                tools = emptyList(),
+                modelPlugin = "fixture"
             ),
             ToolRegistry(emptyList()),
             callbacks
@@ -221,7 +222,8 @@ class ChatSessionTest {
                     ChatMessage(Role.SYSTEM, "system"),
                     ChatMessage(Role.USER, "1+1")
                 ),
-                tools = emptyList()
+                tools = emptyList(),
+                modelPlugin = "fixture"
             ),
             ToolRegistry(listOf(CalculatorTool())),
             callbacks
@@ -253,7 +255,7 @@ class ChatSessionTest {
     }
 
     private fun ask(gateway: ChatGateway, callbacks: ChatCallbacks) = ChatSession(gateway, pause = {}).run(
-        ChatRequest(apiKey = "test", model = "deepseek-flash", messages = listOf(ChatMessage(Role.USER, "你好")), tools = emptyList()),
+        ChatRequest(apiKey = "test", model = "deepseek-flash", messages = listOf(ChatMessage(Role.USER, "你好")), tools = emptyList(), modelPlugin = "fixture"),
         ToolRegistry(emptyList()),
         callbacks
     )
@@ -340,6 +342,7 @@ class ChatSessionTest {
                     model = "deepseek-flash",
                     messages = listOf(ChatMessage(Role.USER, "你好")),
                     tools = emptyList(),
+                    modelPlugin = "fixture",
                     cancellation = signal
                 ),
                 ToolRegistry(emptyList()),
@@ -365,7 +368,8 @@ class ChatSessionTest {
                     apiKey = "test",
                     model = "deepseek-flash",
                     messages = listOf(ChatMessage(Role.USER, "请动手")),
-                    tools = emptyList()
+                    tools = emptyList(),
+                    modelPlugin = "fixture"
                 ),
                 ToolRegistry(listOf(tool)),
                 callbacks
@@ -390,7 +394,8 @@ class ChatSessionTest {
                     apiKey = "test",
                     model = "deepseek-flash",
                     messages = listOf(ChatMessage(Role.USER, "你好")),
-                    tools = emptyList()
+                    tools = emptyList(),
+                    modelPlugin = "fixture"
                 ),
                 ToolRegistry(emptyList()),
                 callbacks

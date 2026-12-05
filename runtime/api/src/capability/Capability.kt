@@ -16,12 +16,19 @@ enum class CapabilityActor(val wire: String) {
     ASSISTANT("assistant"),
     ORCHESTRATOR("orchestrator"),
     WORKER("worker"),
-    WINDOWS_API_STAFF("windowsApiStaff"),
-    WINDOWS_CODEX_STAFF("windowsCodexStaff"),
+    WINDOWS_API_WORKER("windowsApiWorker"),
+    WINDOWS_CODEX_WORKER("windowsCodexWorker"),
     PERSONAL("personal");
 
     companion object {
-        fun fromWire(value: String): CapabilityActor? = entries.singleOrNull { it.wire == value }
+        /** Older clients and traces may still name the pre-worker spellings. */
+        private val retiredWires = mapOf(
+            "windowsApiStaff" to WINDOWS_API_WORKER,
+            "windowsCodexStaff" to WINDOWS_CODEX_WORKER
+        )
+
+        fun fromWire(value: String): CapabilityActor? =
+            entries.singleOrNull { it.wire == value } ?: retiredWires[value]
     }
 }
 

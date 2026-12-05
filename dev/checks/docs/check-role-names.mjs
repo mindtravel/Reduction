@@ -8,7 +8,12 @@ const repository = path.resolve(here, '../../..');
 const allowlistPath = path.join(here, 'role-name-allowlist.json');
 const selfPath = path.join(here, 'check-role-names.mjs');
 const testPath = path.join(here, 'role-name-check.test.mjs');
-const roleName = /\b(chief|staff)\b/i;
+// Match the retired words as a word part: at the start of a token, after a
+// lowercase-to-uppercase camelCase boundary, or next to `_`, `-` or a digit.
+// A letter immediately before the word hides it (as in "mischief"); a lowercase
+// suffix such as "staffing" still counts. Case is matched without the `i` flag so
+// the camelCase lookahead can require a genuinely uppercase first letter.
+const roleName = /(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])/;
 
 // Archive trees are frozen records: historical wording there is not current vocabulary.
 const skippedDirectory = /^(?:archive|docs\/archive)\//;

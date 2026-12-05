@@ -354,7 +354,7 @@ class DiagnosticChatGatewayTest {
                 val log = DiagnosticLog(folder); val trace = log.span("http-1", "conversation")
                 val gateway = DiagnosticChatGateway(CompletionsGateway(DeepSeekHttp(baseUrl="http://127.0.0.1:${server.localPort}")))
                 assertThrows(com.mindtravel.reduction.runtime.api.HttpStatusException::class.java) {
-                    gateway.stream(ChatRequest("fixture-secret-1", "model", listOf(ChatMessage(Role.USER, "hello")), emptyList(), diagnostic=trace)) {}
+                    gateway.stream(ChatRequest("fixture-secret-1", "model", listOf(ChatMessage(Role.USER, "hello")), emptyList(), modelPlugin = "fixture", diagnostic=trace)) {}
                 }
                 served.get(10, TimeUnit.SECONDS)
                 val events = rows(log,trace.traceId)
