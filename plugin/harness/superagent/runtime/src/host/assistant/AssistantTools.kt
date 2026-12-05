@@ -81,7 +81,7 @@ class AssistantTools(
                 val submitted = host.submit(choice.workspace, reference)
                 val receipt = submitted.receipt
                 if (receipt.workspace != choice.workspace || receipt.triggerId != AssistantIngress.triggerId(reference) ||
-                    !AssistantIngress.acceptsTopic(reference, receipt.thread.id)) {
+                    receipt.thread != AssistantIngress.thread(reference)) {
                     throw ToolProblem("invalid_host_receipt", "The host returned a receipt for another workspace or source message")
                 }
                 val value = envelope(choice).put("received", receipt.received.name)
