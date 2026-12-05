@@ -64,6 +64,30 @@ class SuperAgentAssistantToolsTest {
         assertEquals(0, h.submitCalls)
     }
 
+    @Test fun ws03ProjectDescriptionCarriesEachWorkspaceSummaryAndKeepsSendRequestShape() {
+        val choices = listOf(
+            AssistantWorkspaceChoice("实验室", AssistantWorkspaceRef("research", "binding-1"),
+                "实验室的财务材料，可读写文件"),
+            AssistantWorkspaceChoice("personal", AssistantWorkspaceRef("personal", "binding-2"),
+                "管理和维护卡片，可读写文件，可写卡"))
+        val host = object : AssistantToolsHost {
+            override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef) = error("not used")
+            override fun read(workspace: AssistantWorkspaceRef, query: String?, reference: WorkspaceResultRef?): JSONObject = error("not used")
+        }
+        val adapter = AssistantTools(AssistantMessageRef("library-a", "assistant-main", "message"),
+            choices, host, defaultSubmitProject = "personal")
+        val send = adapter.tools.single { it.spec.name == AssistantTools.SEND_REQUEST }
+        assertEquals(listOf("project"), send.spec.parameters.map { it.name })
+        val description = send.spec.parameters.single().description
+        assertTrue(description, description.contains("实验室：实验室的财务材料，可读写文件"))
+        assertTrue(description, description.contains("personal：管理和维护卡片，可读写文件，可写卡"))
+        assertTrue(description, description.contains("Choose the workspace whose summary matches"))
+        assertTrue(description, description.contains("Use personal when none clearly matches."))
+        val read = adapter.tools.single { it.spec.name == AssistantTools.READ_RESULT }
+        assertTrue(read.spec.parameters.single { it.name == "project" }.description
+            .contains("实验室：实验室的财务材料，可读写文件"))
+    }
+
     @Test fun superAgentAssistantDeclaresExactlyTheFourReadOnlyConversationTools() = fixture().use { h ->
         val names = h.adapter.tools.map { it.spec.name }
         assertEquals(listOf("send_request", "read_result", "search_cards", "read_card"), names)

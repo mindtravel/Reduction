@@ -13,7 +13,12 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 /** A model-visible name bound to the exact workspace mount authorized for this turn. */
-data class AssistantWorkspaceChoice(val project: String, val workspace: AssistantWorkspaceRef) {
+data class AssistantWorkspaceChoice(
+    val project: String,
+    val workspace: AssistantWorkspaceRef,
+    /** A human-readable summary of the workspace, supplied by the host and never read here. */
+    val about: String = ""
+) {
     init { require(project.isNotBlank() && project.none(Char::isISOControl)) { "Invalid project name" } }
 }
 
@@ -54,13 +59,15 @@ class AssistantTools(
         require(entries.map { it.project }.distinct().size == entries.size) { "Duplicate project name" }
         require(entries.map { it.workspace.id }.distinct().size == entries.size) { "Duplicate workspace identity" }
     }.associateBy { it.project }
+    private val workspaceLines = choices.values.joinToString("\n") { "${it.project}：${it.about}" }
     private val project = ToolParam(
-        "project", "Choose one currently authorized workspace.", choices = choices.keys.toList()
+        "project", workspaceLines, choices = choices.keys.toList()
     )
     private val submissionProject = defaultSubmitProject?.let { default ->
         require(choices.containsKey(default)) { "Default submission project must be authorized" }
         project.copy(required = requireSubmitProject,
-            description = "Use $default when the user has not specified a workspace. Use an explicitly requested workspace when named.")
+            description = "Choose the workspace whose summary matches what the user is asking about. " +
+                "Use an explicitly named workspace when named. Use $default when none clearly matches.\n$workspaceLines")
     } ?: project
     private val readableCardTools = cardTools
         .filter { it.spec.name in CARD_READ_NAMES }

@@ -22,6 +22,7 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceSourcePages
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceFileToolProvider
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceReadTool
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceShellInputs
+import com.mindtravel.reduction.runtime.permissions.WorkspaceSummaries
 import java.io.File
 import org.json.JSONObject
 
@@ -96,7 +97,8 @@ fun workspaceToolFactory(
             false
         }
     }.tools()
-    DesktopWorkspaceProviders(card, WorkspaceFileToolProvider(catalog, shell, read),
+    DesktopWorkspaceProviders(card, WorkspaceFileToolProvider(catalog, shell, read,
+        WorkspaceSummaries(File(platform.configDir, "workspace-summaries.json"))),
         WorkspaceBusinessResources(cardReads, research = research, paperEnabled = { allowed("arxiv_pdf") },
             discoveryEnabled = { allowed("alphaxiv_discover") }, materialsEnabled = { allowed("read_selected_materials") },
             organizeEnabled = { allowed("organize_cards") }, originals = FrozenMaterialReader(originals, selection, check))

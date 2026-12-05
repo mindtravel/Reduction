@@ -19,7 +19,8 @@ class FormatsTest(unittest.TestCase):
         found = formats.from_tree(ROOT)
         self.assertEqual(set(found), {
             "tools.json", "workspaces.json", "integrations.json", "card-sources.json",
-            "capability-packages-v1.json", "appearance.json", "tool-plugins.json", formats.LIBRARY})
+            "capability-packages-v1.json", "appearance.json", "tool-plugins.json",
+            "workspace-summaries.json", formats.LIBRARY})
         self.assertEqual(found[formats.LIBRARY], {"writes": 3, "reads": 3})
 
     def test_a_release_may_write_only_what_stable_reads(self):
