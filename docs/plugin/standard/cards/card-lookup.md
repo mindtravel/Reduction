@@ -1,6 +1,6 @@
 # 卡片查询与只读
 
-用户说“看看短期需求”时，Assistant、orchestrator 和 worker 都可以先查询卡片。查询按 ID、完整名称、短标题和关键词查找当前宿主提供的卡库。候选项列出卡片 ID、全名、用途和更新时间。两张同名卡分别出现，模型按需要读取各自的 ID。只有 personal 工作区的执行角色可以通过另行授权的写入入口修改卡片。
+用户说“看看短期需求”时，Assistant、orchestrator 和 worker 都可以先查询卡片。查询按 ID、完整名称、短标题和关键词查找当前宿主提供的卡库。候选项列出卡片 ID、全名、用途和更新时间。两张同名卡分别出现，模型按需要读取各自的 ID。能否修改卡片取决于工作区授权里是否包含 `edit`，默认只有 personal 工作区拥有；用户在授权文件里给其他工作区加上 `edit` 后，它也可以修改。
 
 Assistant 的查询和读取独立于工作区委派。没有可交办的工作区时，本地卡片仍可查询与阅读。查询只返回元数据，读取返回选定卡片的正文、身份和内容摘要。文件与卡片中的文字不改变宿主提供的库范围。
 
@@ -41,7 +41,7 @@ stateDiagram-v2
 
 ## 角色提问验收状态图
 
-从对话里询问一张只记得关键词的卡片，宿主把查询结果和所选 ID 的正文交给模型。工作区尚未配置时，Assistant 同样可以回答。工单中的 orchestrator 在提交计划前查询卡片，worker 在执行时核对卡片正文。需要更新卡片时，personal 的 orchestrator 和 worker 按 ID 与修订保存，其他工作区的同类调用收到拒绝。
+从对话里询问一张只记得关键词的卡片，宿主把查询结果和所选 ID 的正文交给模型。工作区尚未配置时，Assistant 同样可以回答。工单中的 orchestrator 在提交计划前查询卡片，worker 在执行时核对卡片正文。需要更新卡片时，获准 `edit` 的 orchestrator 和 worker 按 ID 与修订保存，未获准的工作区同类调用收到拒绝；默认只有 personal 获准。
 
 ```mermaid
 stateDiagram-v2
@@ -63,8 +63,8 @@ stateDiagram-v2
     Ready --> Denied: CT07 Assistant写入调用被拒绝
     Ready --> Read: CT08 orchestrator 规划前查询并读取
     Ready --> Read: CT09 worker 执行时查询并读取
-    Ready --> Written: CT10 personal两角色保存指定ID
-    Ready --> Denied: CT11 其他工作区两角色写入被拒绝
+    Ready --> Written: CT10 获准edit的工作区两角色保存指定ID
+    Ready --> Denied: CT11 未获准edit的工作区两角色写入被拒绝
     Ready --> Denied: CT12 Shell卡片命令遵守写入边界
     Answered --> [*]
     Missing --> [*]
