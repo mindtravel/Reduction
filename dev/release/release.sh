@@ -501,7 +501,25 @@ PY
     unzip -q "$zip" -d "$temp"
     installer="$(wslpath -w "$temp/install-package.ps1")"
     say "install: $channel $version"
-    if ! "$REDUCTION_POWERSHELL" -NoProfile -ExecutionPolicy Bypass -File "$installer"; then
+    # The installer's own bounded waits, one after another: 60 s installation lock, two 68 s
+    # relay drains, the 120 s relay pause operation, the 75 s supervisor stop wait, 15 s pet
+    # stop and 15 s backend stop, the 60 s launcher lock, 10 s backend readiness, 10 s page,
+    # 10 s identity, 2 s pet startup check, the 120 s relay activate operation, the 35 s relay
+    # health wait and the 5 s transactional rename. They add up to 673 s.
+    installer_timeout="${REDUCTION_INSTALL_TIMEOUT_SECONDS:-673}"
+    local status=0
+    timeout --kill-after=30 "$installer_timeout" \
+        "$REDUCTION_POWERSHELL" -NoProfile -ExecutionPolicy Bypass -File "$installer" || status=$?
+    if [ "$status" -ne 0 ]; then
+        if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+            health="$(desktop_probe "$install_name" 1 2>/dev/null || true)"
+            if [ -n "$health" ]; then
+                say "installer did not exit; health probe: $health"
+            else
+                say "installer did not exit; health probe returned no result"
+            fi
+            die "installer did not exit after ${installer_timeout}s"
+        fi
         say "install: activation failed; running recovery once"
         "$REDUCTION_POWERSHELL" -NoProfile -ExecutionPolicy Bypass -File "$installer" -Recover ||
             die "desktop activation failed; recovery remains pending"

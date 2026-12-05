@@ -140,6 +140,8 @@ elif kind=="powershell":
     machine=pathlib.Path(os.environ["FIXTURE_MACHINE_STATE"])
     if "-Recover" in args: raise SystemExit(int(os.environ.get("FIXTURE_RECOVER_EXIT","0")))
     if "-File" in args:
+        pause=os.environ.get("FIXTURE_INSTALL_SLEEP")
+        if pause: time.sleep(float(pause))
         code=int(os.environ.get("FIXTURE_INSTALL_EXIT","0"))
         if code==0:
             version=os.environ.get("FIXTURE_VERSION","1.2.3")
@@ -653,6 +655,22 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         self.assertIn("install: beta 1.2.3", result.stdout)
         self.assertNotIn("install: skipped", result.stdout)
         self.assertTrue(any("-File" in row for row in self.observed() if row[0] == "powershell"))
+
+    def test_installer_that_does_not_exit_is_bounded_without_recovery(self):
+        # The installer finished its work but never returned. The stage must report the
+        # installer's own bounded wait, print the health probe, and never run recovery.
+        self.install_fixture()
+        self.write_machine(running=self.version + "-" + "b" * 32)
+        result = self.run_entry("install", "beta", self.version, FIXTURE_INSTALL_SLEEP="30",
+                                REDUCTION_INSTALL_TIMEOUT_SECONDS="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("installer did not exit", result.stdout)
+        self.assertIn("health probe:", result.stdout)
+        self.assertIn(self.version + "-" + "b" * 32, result.stdout)
+        calls = [row for row in self.observed() if row[0] == "powershell"]
+        installed = [row for row in calls if "-File" in row]
+        self.assertEqual(len(installed), 1)
+        self.assertFalse(any("-Recover" in row for row in calls))
 
     def test_install_runs_when_an_activation_recovery_is_pending(self):
         self.install_fixture()
