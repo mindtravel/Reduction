@@ -8,12 +8,11 @@ import java.io.File
 
 internal fun desktopSuperAgentHarness(
     questionFile: File,
-    projects: () -> List<String>,
     activePhone: () -> String?,
     receiveAnswer: (String, String, String, String) -> Boolean,
     createRuntime: () -> DesktopSuperAgent,
 ): DesktopTaskHarness {
-    val harness = SuperAgentHarness(questionFile, projects, activePhone, receiveAnswer, createRuntime)
+    val harness = SuperAgentHarness(questionFile, activePhone, receiveAnswer, createRuntime)
     return object : DesktopTaskHarness, TaskHarness by harness {
         override fun bindAssistant(origin: DispatchOrigin?, turn: String, access: AssistantWorkspaceAccess,
                                    target: String, notify: Boolean, authority: WorkspaceAuthorization?) =

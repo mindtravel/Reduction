@@ -13,7 +13,6 @@ import org.json.JSONObject
 
 class SuperAgentHarness<R : SuperAgentWorkspaceHost>(
     private val assistantQuestions: QuestionStore,
-    private val projects: () -> List<String>,
     private val activePhone: () -> String?,
     receiveAnswer: (String, String, String, String) -> Boolean,
     createRuntime: () -> R,

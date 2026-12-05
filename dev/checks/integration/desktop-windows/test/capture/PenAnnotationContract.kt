@@ -35,6 +35,7 @@ object PenAnnotationContract {
         var failAudio = false
         val turns = mutableListOf<Pair<String,String>>()
         var autoStart = false
+        // Contract test that drives the production class directly because the class has no plugin-facing factory; changing the constructor must change this test.
         val host = PenAnnotations({PenAnnotationAccess(enabled,enabled && autoStart)},{"fixture skill"},pending::addLast,{ bytes ->
             check(bytes.contentEquals(audio)); calls++
             if (failAudio) error("fixture ASR failed")
@@ -87,6 +88,7 @@ object PenAnnotationContract {
     }
 
     private fun nativeMicrophoneLease() {
+        // Contract test that drives the production class directly because the class has no plugin-facing factory; changing the constructor must change this test.
         CaptureCoordinator(null,{ error("Unconfirmed audio reached the submit handler") }).use { coordinator ->
             fun id() = UUID.randomUUID().toString()
             fun owner(kind: String) = coordinator.register(JSONObject().put("protocol",2).put("ownerId",id()).put("kind",kind))

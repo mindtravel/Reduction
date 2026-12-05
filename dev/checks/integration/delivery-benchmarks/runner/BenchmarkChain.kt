@@ -146,7 +146,6 @@ internal class BenchmarkChain(
             registerNativeTools = superAgentTools::registerNativeTools)
         taskHarness = desktopSuperAgentHarness(
             File(data, "native-runtime/assistant-questions.sqlite3"),
-            projects = { settings.agentDirectories.map { it.projectId } },
             activePhone = { null },
             receiveAnswer = { message, note, deliveryId, session ->
                 conversation.submit(message, note, emptyList(), trace = session, deliveryId = deliveryId, privateRouting = true)
