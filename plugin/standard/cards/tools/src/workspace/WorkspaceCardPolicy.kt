@@ -47,6 +47,9 @@ class WorkspaceCardPolicy(
         val initialNames = initial.cardNames
         val currentNames = current.cardNames
         val names = when {
+            // Only personal may see the whole library by leaving cardNames out. A non-personal
+            // workspace reads exactly the cards its grant names, and none when it names none.
+            project != "personal" -> initialNames.orEmpty().intersect(currentNames.orEmpty())
             initialNames == null -> currentNames
             currentNames == null -> initialNames
             else -> initialNames.intersect(currentNames)
@@ -55,10 +58,16 @@ class WorkspaceCardPolicy(
         return initial.copy(card = effects, cardNames = names, denyTools = initial.denyTools + current.denyTools).cardPermissions()
     }
 
+    private fun namesAllow(grant: WorkspaceGrant, name: String): Boolean {
+        val names = grant.cardNames
+        return if (project == "personal") names == null || name in names else names?.contains(name) == true
+    }
+
     private fun allowed(effect: CardEffect, name: String): Boolean {
         val action = effect.name.lowercase()
         val current = permissions()
-        return roleAllows(effect) && initial.permits(action, name) && current.permits(action, name)
+        return roleAllows(effect) && namesAllow(initial, name) && namesAllow(current, name) &&
+            initial.permits(action, name) && current.permits(action, name)
     }
 
     override fun enabled() = enabled(CardEffect.READ)
@@ -85,10 +94,19 @@ class WorkspaceCardPolicy(
         if (!allowed(effect, title)) throw ToolProblem("permission", "工作区没有对该卡执行此动作的权限")
     }
 
+    /** Handing material to personal is delivery, not a write, and its suggested card need not exist yet. */
+    private fun requireHandover() {
+        val current = permissions()
+        val deliver = CardEffect.DELIVER.name.lowercase()
+        if (!roleAllows(CardEffect.DELIVER) || !initial.permitsTool("card") || !current.permitsTool("card") ||
+            deliver !in initial.card || deliver !in current.card)
+            throw ToolProblem("permission", "工作区没有交付写卡材料的权限")
+    }
+
     override fun declaration(spec: ToolSpec): ToolSpec {
         val grant = permissions()
         val effects = permittedEffects(grant)
-        val namesLimited = initial.cardNames != null || grant.cardNames != null
+        val namesLimited = project != "personal" || initial.cardNames != null || grant.cardNames != null
         val visibleFields = CardAction.entries
             .filter { it.effect.name.lowercase() in effects && !(namesLimited && it == CardAction.LIST) }
             .filter { it != CardAction.HANDOVER || project != "personal" }
@@ -113,7 +131,7 @@ class WorkspaceCardPolicy(
             else ""
         return spec.copy(parameters = doFields, description = guide + spec.description +
             "\n本次卡片权限：" + cardPermissions() +
-            "。cardNames 为 null 时卡名不限，为数组时只允许列出的完整卡名；新建卡也必须满足此范围。")
+            "。personal 的 cardNames 为 null 时卡名不限；其他工作区只读写 cardNames 中列出的完整卡名，没有列出时什么也不读。新建卡也必须满足此范围。")
     }
 
     override fun authorizeArguments(arguments: JSONObject) { check(arguments) }
@@ -121,8 +139,13 @@ class WorkspaceCardPolicy(
     fun check(args: JSONObject, name: String = args.optString("card")): File? {
         val op = cardOperation(args) ?: JSONObject().put("source", true)
         val action = CardAction.decode(op)
+        if (action == CardAction.HANDOVER) {
+            requireHandover()
+            return null
+        }
         if (action == CardAction.LIST) {
-            if (!enabled() || initial.cardNames != null || permissions().cardNames != null)
+            // Only personal may list the shared library; a non-personal workspace sees just named cards.
+            if (!enabled() || project != "personal" || initial.cardNames != null || permissions().cardNames != null)
                 throw ToolProblem("permission", "按名授权的工作区不能列出整个卡库")
             return null
         }
