@@ -233,7 +233,7 @@ internal class WorkspaceBash(
                 .put("managedJob", managed)
                 .put("private", JSONArray(privateRoots.map { it.absolutePath }))
                 .put("timeoutSeconds",timeout).put("workspaceWritable",access.writable).put("excluded",access.excluded)
-                .apply { access.root?.let { put("workspace",it.toString()) } }
+                .put("workspace",access.root.toString())
                 .apply { if (cardsAvailable()) put("cli", cli) })
             val first = frame(stream)
             if (first == "READY") {

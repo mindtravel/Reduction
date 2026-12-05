@@ -18,7 +18,10 @@ class ProviderToolCatalog(
     private val registry = ToolRegistry(providers.flatMap { it.tools(context) }, declaration = { it }, observe = ::observe)
     init { context.bind(this) }
 
-    override fun specs() = registry.specs()
+    /** A tool this workspace may not call now is not shown, so the model never has to find that out by failing. */
+    override fun specs() = registry.specs().filter { spec ->
+        try { authority.requireEnabled(spec.name); true } catch (_: ToolProblem) { false }
+    }
     override fun summary(name: String, arguments: String) = registry.summary(name, arguments)
     override fun announces(name: String, arguments: String) = registry.announces(name, arguments)
     override fun origins() = authority.origins()

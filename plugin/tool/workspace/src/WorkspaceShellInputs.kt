@@ -19,26 +19,25 @@ class WorkspaceShellInputs(
     private val originals: TaskOriginals,
     private val ticket: JSONObject
 ) {
-    data class Access(val root: Path?, val writable: Boolean, val excluded: JSONArray, val check: () -> Unit) {
+    data class Access(val root: Path, val writable: Boolean, val excluded: JSONArray, val check: () -> Unit) {
         fun description() = JSONObject().put("path","/workspace").put("writable",writable)
-            .put("source",if (root == null) "frozen_inputs" else "workspace")
     }
 
     private val inputs by lazy { originals.inputReferences(ticket) }
-    private val hasSelectedFiles get() = inputs.any { it.source == "workspace" }
 
+    /**
+     * The workspace folder is always the user's folder, writable when the workspace is. What comes
+     * with a ticket (request attachments, files sent with the message) is extra material under /input.
+     */
     fun access(checkAccess: () -> Unit): Access {
         checkAccess()
         val (writable, checkBinding, allowsPath) = policy.shellBinding()
         val check = { checkAccess(); checkBinding() }
-        if (hasSelectedFiles) return Access(null, false, JSONArray(), check)
         val pages = WorkspaceSourcePages(root, policy::requireFile, check)
         return Access(root.toPath().toRealPath(), writable, pages.shellExclusions(allowsPath), check)
     }
 
-    fun description() = JSONObject().put("path","/workspace")
-        .put("writable",!hasSelectedFiles && policy.shellBinding().writable)
-        .put("source",if (hasSelectedFiles) "frozen_inputs" else "workspace")
+    fun description() = JSONObject().put("path","/workspace").put("writable",policy.shellBinding().writable)
 
     fun copyTo(destination: Path, checkAccess: () -> Unit) {
         val pages = WorkspaceSourcePages(root, policy::requireFile, checkAccess)

@@ -107,7 +107,8 @@ class SuperAgentWorkspaceToolsTest {
     @Test fun reportToolsRemainAvailableWhenShellIsDenied() {
         val h = Fixture(denied = setOf("shell", "bash"))
         val names = h.tools.declarations().map { it.name }
-        assertTrue("shell" in names)
+        // A tool this workspace may not call is not shown to the model at all.
+        assertFalse("shell" in names)
         assertTrue(names.containsAll(listOf("read", "card", "search_cards", "read_card", "arxiv_pdf",
             "alphaxiv_discover", "read_selected_materials", "organize_cards")))
         val unavailable = h.call("arxiv_pdf", JSONObject().put("id", "2401.12345"))
@@ -202,7 +203,8 @@ class SuperAgentWorkspaceToolsTest {
         val h=Fixture();h.cards.create("Card","<p>Kept</p>")
         assertTrue(h.tools.declarations().any{it.name=="card"})
         h.grant=h.grant.copy(denyTools=setOf("card"))
-        assertTrue(h.tools.declarations().any{it.name=="card"})
+        // Revoked while bound: it leaves the declarations, and a call already on its way is still refused.
+        assertFalse(h.tools.declarations().any{it.name=="card"})
         val result=h.card("Card",JSONObject().put("source",true))
         assertFalse(result.succeeded);assertEquals("permission",result.errorCode)
         trace("revoked",listOf("ST02" to "Refused"),JSONObject().put("deniedTools",org.json.JSONArray(h.grant.denyTools))

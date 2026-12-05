@@ -727,6 +727,29 @@ class DesktopSuperAgentWorkspaceHostTest {
             assertFalse(File(h.workspace,"made.txt").exists())
         }
     }
+    /** A file sent with the message is extra material under /input; the workspace folder stays the user's folder and stays writable. */
+    @Test fun aChatAttachmentDoesNotReplaceOrLockTheWorkspaceFolder() {
+        Fixture().use { h->
+            val bytes="Attached original".toByteArray()
+            h.source.transaction {
+                val digest=putBlob(bytes.inputStream())
+                put(PersonalMessage(MessageId(h.reference.messageId),"user","Research original",123456,
+                    listOf(AttachmentRef(AttachmentId("attachment"),"attached.txt","text/plain",digest))))
+            }
+            File(h.workspace,"own.txt").writeText("workspace-own-file")
+            val runtime=h.open();h.manager.submit(h.workspaceRef,h.reference).get(5,TimeUnit.SECONDS)
+            val info=h.main(runtime)
+            val command="set -eu; cat /workspace/own.txt; printf written > /workspace/made.txt; printf '\\nINPUTS=%s\\n' \"\$(find /input -type f | wc -l)\""
+            val result=h.host().modelHost(runtime).tools(info,CancelSignal()).execute(
+                ToolCall("attached","shell",JSONObject().put("command",command).put("timeoutSeconds",20).toString()),"attached-execution","request")
+            assertTrue(result.text,result.succeeded)
+            val shell=JSONObject(result.text)
+            assertTrue(result.text,shell.getString("output").contains("workspace-own-file"))
+            assertTrue(result.text,shell.getJSONObject("workspace").getBoolean("writable"))
+            assertEquals("written",File(h.workspace,"made.txt").readText())
+            assertTrue(result.text,Regex("INPUTS=(\\d+)").find(shell.getString("output"))!!.groupValues[1].toInt()>=1)
+        }
+    }
     @Test fun workerShellReceivesTheTicketExecutionEnvironment() {
         Fixture().use { h->
             h.initial=h.initial.copy(executor=h.initial.executor.copy(blockedCommands=listOf("curl","wget")))
