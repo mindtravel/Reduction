@@ -12,19 +12,25 @@ import java.io.File
 /** Existing user files and editable cards are inputs to the same resource resolver. */
 object PromptSources : PromptCardSources {
     // Installed config files and synced cards can both contain a verbatim copy of a previous default.
+    // Every default that was ever shipped is listed, so a copy of any of them is replaced by the
+    // current one; when a default changes, the text it replaces is added here.
     private val retiredDefaults = mapOf(
-        "workflow/assistant" to "4b7d8eae7d52a9bb00c3ca81006b006890fa2276b648feb25e11835f22836b6f",
-        "workflow/chat" to "e6318a8430b15dfcf1e35cd531b62fcbe09adee6933705a26941555a24f528fa",
-        "workflow/assistant-dialogue" to "3cc29098dfbc8171f0912b20a2dcc86df3a537519f8bfb3b42da37f98e75624a",
-        "workflow/consult" to "601ee1a2f164e46a173bc7eb877c618e00377c419571da7b2a0a3611f3dd5bb2",
-        "workflow/report" to "55f8023f67c33f3f57d5f6c620ae57385145aa98b93db98e593412aec7205aef",
-        "workflow/question-wording" to "ce43e3ed0c421055e4daec585392a91cdfb055c19728268f4326a605c9c6d1e7"
+        "workflow/assistant" to setOf("4b7d8eae7d52a9bb00c3ca81006b006890fa2276b648feb25e11835f22836b6f"),
+        "workflow/chat" to setOf("e6318a8430b15dfcf1e35cd531b62fcbe09adee6933705a26941555a24f528fa"),
+        "workflow/assistant-dialogue" to setOf(
+            "3cc29098dfbc8171f0912b20a2dcc86df3a537519f8bfb3b42da37f98e75624a",
+            "e05ce6bdfde9ed900d21ea3c9c3405b3d5a5b6d54e12b90024581c721db6a925",
+            "1fb59c6ff94cb74f13054581144dcf72d825f278cbd722696be7fbf829f07905",
+            "58c5f3ba7d2f0dbf28f7573bff4f68b34c6308916c0b22b72c4973ab16f70532"),
+        "workflow/consult" to setOf("601ee1a2f164e46a173bc7eb877c618e00377c419571da7b2a0a3611f3dd5bb2"),
+        "workflow/report" to setOf("55f8023f67c33f3f57d5f6c620ae57385145aa98b93db98e593412aec7205aef"),
+        "workflow/question-wording" to setOf("ce43e3ed0c421055e4daec585392a91cdfb055c19728268f4326a605c9c6d1e7")
     )
 
     override fun isRetiredDefault(resource: PromptResource, text: String): Boolean {
-        val digest = retiredDefaults[resource.id] ?: return false
+        val digests = retiredDefaults[resource.id] ?: return false
         val normalized = text.replace("\r\n", "\n").replace('\r', '\n').trim()
-        return BlobHash.of(normalized.toByteArray(Charsets.UTF_8)).value == digest
+        return BlobHash.of(normalized.toByteArray(Charsets.UTF_8)).value in digests
     }
 
     @Volatile private var configured: Map<String,String> = emptyMap()

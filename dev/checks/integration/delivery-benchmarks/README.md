@@ -8,7 +8,7 @@
 | `02-crypto-data-platform` | 大 | 只发一份需求文档，不附提示词 |
 | `03-kaoyan-english-essays` | 大 | 单句提示词，原文保留错字 |
 | `04-official-files-card` | 大 | 工作区快照（482 个文件），单句提示词 |
-| `05-talk-then-card` | 小 | 七轮对话、一张种子卡片、助手对话提示词草稿 |
+| `05-talk-then-card` | 小 | 七轮对话、一张种子卡片 |
 
 - **小迭代**：只跑 `01`。
 - **大迭代**：`01`–`04` 全跑。
@@ -22,7 +22,7 @@
 . dev/build/env.sh && ./gradlew :dev:checks:integration:delivery-benchmarks:runDeliveryBenchmark -Pcases=05 --console=plain
 ```
 
-用例文件里，`turns` 按顺序写下用户要说的话。上一轮助手的回复保存进对话后，下一轮才发出，不靠 sleep 猜。`{"say":"…","after":"delivered"}` 表示先等前面交出去的活结束再发这句。`cards` 在开跑前把卡片放进 personal 卡库，给第 1 步读。`promptDraft` 把草稿写进本次运行自己的 `<config>/workflow/prompts/assistant-dialogue.txt`，只影响这次运行，不改仓库里的正式提示词。`confirmationTurn` 是用户说「记成卡片」的那一轮。
+用例文件里，`turns` 按顺序写下用户要说的话。上一轮助手的回复保存进对话后，下一轮才发出，不靠 sleep 猜。`{"say":"…","after":"delivered"}` 表示先等前面交出去的活结束再发这句。`cards` 在开跑前把卡片放进 personal 卡库，给第 1 步读。想试一版还没定稿的助手对话提示词时，给用例加 `promptDraft` 指向那份文本：它只写进本次运行自己的 `<config>/workflow/prompts/assistant-dialogue.txt`，不改仓库里的正式提示词。第 05 个用例现在用的是正式提示词。`confirmationTurn` 是用户说「记成卡片」的那一轮。
 
 两类结论分开：
 

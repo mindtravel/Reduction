@@ -55,7 +55,6 @@
           "document": "<p>报销流程：先填报销单，部门主任签字，月底前交发票。</p>"
         }
       ],
-      "promptDraft": "cases/drafts/assistant-dialogue.draft.txt",
       "persona": "你在和助手讨论报销流程，最后要它把谈定的版本记成一张卡片。变化的规则由你一条条说清楚，你不想被追问细节。",
       "note": "本用例没有其他工作区在跑，第 3 步的问进度改在第 4 步交付之后问 personal。"
     }

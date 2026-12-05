@@ -147,7 +147,7 @@ class BenchmarkWorkspaceTest {
         assertEquals("delivered", fifth.turns[6].after)
         assertEquals(5, fifth.confirmationTurn)
         assertEquals(listOf("报销流程"), fifth.cards.map { it.title })
-        assertEquals("cases/drafts/assistant-dialogue.draft.txt", fifth.promptDraft)
+        assertNull("Case 05 runs on the shipped dialogue prompt", fifth.promptDraft)
         assertTrue(fifth.note.contains("personal"))
     }
 
