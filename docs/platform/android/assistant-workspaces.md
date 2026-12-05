@@ -2,7 +2,7 @@
 
 手机把用户消息保存在个人库后，向已配对电脑取得这一话轮的工作区工具目录。模型可以选择工作区、搜索已有记录，或跟随此前返回的结果引用。发送请求前，手机通过原有同步队列提交整条原用户消息和附件。电脑从自己的已提交记录核验原文及身份，再交给 SuperAgent。重复发送同一消息仍是同一个 Trigger。
 
-配对两端的握手、版本不匹配提示和形状摘要见 [手机与电脑的工作区工具协议](../../app/desktop-host/phone-workspace-protocol.md)。外层继续使用 workspace-control-v1、已认证的 sealed 交换、主机指纹、配对身份与授权代次。内层固定为 superagent-assistant-v1，旧单个 delegate_task 声明和 goal/order/parent/reportPage 参数不再进入此通道。模型转发和配对 API 保持各自原协议。
+配对两端的握手、版本不匹配提示和形状摘要见 [手机与电脑的工作区工具协议](../../app/desktop-host/phone-workspace-protocol.md)。外层继续使用 workspace-control-v1、已认证的 sealed 交换、主机指纹、配对身份与授权代次。内层固定为 superagent-assistant-v2，旧单个 delegate_task 声明和 goal/order/parent/reportPage 参数不再进入此通道。模型转发和配对 API 保持各自原协议。
 
 FP06 可把只读结果引用交给其创建执行器。手机按目录声明校验引用字段，密封请求携带完整引用，电脑按当前授权读取结果。提交工具仍只选择工作区。[结果引用状态](../../plugin/harness/agent-company/superagent-assistant-tools.md#结果引用状态)
 

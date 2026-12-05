@@ -12,6 +12,7 @@ import com.mindtravel.reduction.runtime.api.model.JsonType
 import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.materials.BlobHash
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
 import com.mindtravel.reduction.data.storage.library.LibraryId
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.data.sync.SealedPersonalExchange
@@ -202,7 +203,7 @@ class PhoneWorkspaceReadToolTest {
                 when {
                     packet.getString("credential") != identity -> response.put("error", "手机授权已撤销")
                     packet.getString("operation") == "catalog" -> response.put("value", JSONObject()
-                        .put("workspaceProtocol","superagent-assistant-v1").put("workspaceTools",JSONArray()).put("authorizationScope","read-auth-generation")
+                        .put("workspaceProtocol",WorkspaceAssistantProtocol.PROTOCOL).put("workspaceTools",JSONArray()).put("authorizationScope","read-auth-generation")
                         .put("extensionScope", scope).put("extensions", JSONArray().put(declaration))
                         .put("assistantQuestionScope", "questions-scope").put("apiModels", JSONObject()))
                     extension && packet.getString("scope") != scope -> response.put("error", "桌面工具授权已变化")
