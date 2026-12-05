@@ -58,7 +58,7 @@ async function main() {
     {id:'corrected', project:'lab', title:allowed, mode:'correct'},
     {id:'denied', project:'lab', title:forbidden, mode:'deny'},
   ].map(row => ({...row, goal:'权限传递合成用例 ' + row.id + ' ' + token,
-    marker:'SYNTHETIC-PERMISSIONS-' + row.id + '-' + token, trace:[], plans:[], workRequests:0}));
+    marker:'SYNTHETIC-PERMISSIONS-' + row.id + '-' + token, trace:[], plans:[], workRequests:0, assistantRequests:0}));
   const evidence = {fixture:'Workspace permission propagation', scenarios:[], negativeControls:[]};
   let host, server, failure;
   const observed = (scenario, event, state) => {
@@ -75,7 +75,9 @@ async function main() {
       const scenario = scenarios.find(row => user === row.goal);
       // Result notifications can use the same Assistant while a fixture waits for its ticket.
       if (!scenario) return {content:'Synthetic result notification received.'};
+      scenario.assistantRequests++;
       if (!outputs.length) {
+        assert.equal(scenario.assistantRequests, 1, location('WP01') + ' Duplicate first Assistant round');
         const schema = specs.find(row => row.name === 'send_request');
         validateRoutes(schema, location);
         assert(!scenario.schema, location('WP01') + ' Duplicate dispatch');
@@ -84,6 +86,7 @@ async function main() {
         return call('send_request', {chief:scenario.project, message:scenario.goal}, 'dispatch-' + scenario.id);
       }
       assert.equal(outputs.length, 1, location('WP01') + ' Unexpected Assistant tool replay');
+      assert.equal(scenario.assistantRequests, 2, location('WP01') + ' Expected exactly one extra Assistant round after the hand-over');
       const result = JSON.parse(outputs[0].content);
       assert(result.reply_ref, location('WP01') + ' Missing real dispatch receipt');
       scenario.replyRef = result.reply_ref;
@@ -206,8 +209,9 @@ async function main() {
         const history = JSON.parse(await host.call('loadHistory', []));
         const origin = history.findIndex(row => row.role === 'user' && row.content === scenario.goal);
         return origin >= 0 && history.slice(origin + 1).some(row =>
-          row.role === 'assistant' && row.content === '已交给 ' + scenario.project + '。');
-      }, 'saved asynchronous dispatch receipt');
+          row.role === 'assistant' && row.content === 'FIXTURE-DISPATCH-' + scenario.id);
+      }, 'saved scripted reply after the hand-over');
+      assert.equal(scenario.assistantRequests, 2, location('WP01') + ' Expected exactly one extra Assistant round after the hand-over');
       const persisted = ticketRows(profile, target.id);
       const after = await directory();
       assert(!after.some(row => row.name === forbidden), location('WP06') + ' Unauthorized card exists');

@@ -225,7 +225,26 @@ stateDiagram-v2
 
 运行上面的共享 JVM 测试或常规 agent 契约入口会校验全部八条边。JVM 测试通过 PATH 中的 Node.js 核对文档图。测试还在本次捕获的请求副本上把第二轮 TOOL 正文替换为卡名、替换未找到回执的调用 ID，分别核对第一处偏差是否落在 H05、H06。[宿主夹具](../../../dev/checks/integration/application/test/kotlin/feature/chat/ui/ConversationHistoryTest.kt) · [接收证据与反例](../../../dev/checks/integration/application/assistant-card-round.mjs)
 
-H08 的空白保真回归用同一份带标题、表格、加粗、硬换行和代码缩进的答复，分别整段、按空白分段和逐字交给真实 `ChatSession → Conversation` 路径。空格、单换行、双换行和制表符即使独立成片，也必须原样出现在流式事件拼接结果、完成事件和重开后的历史里。首次可见正文之前的空白可暂存；重试不能带入失败尝试的暂存空白，只有空白的答复仍视为没有内容。截图中出现的 `##标题`、连成一行的表格或裸露加粗标记，若由宿主丢弃空白分片造成，第一处偏差在 H08；不得靠渲染器补猜原文修复。[空白保真回归](../../../dev/checks/integration/application/test/kotlin/feature/chat/ui/ConversationHistoryTest.kt)中的 `streamedMarkdownPreservesWhitespaceThroughCompletionAndHistoryRestart` 从隔离卡库回读结果。
+H08 的空白保真回归用同一份带标题、表格、加粗、硬换行和代码缩进的答复，分别整段、按空白分段和逐字交给真实 `ChatSession → Conversation` 路径。空格、单换行、双换行和制表符即使独立成片，也必须原样出现在流式事件拼接结果、完成事件和重开后的历史里。首次可见正文之前的空白可暂存；重试不能带入失败尝试的暂存空白；只有空白的答复仍视为没有内容。截图中出现的 `##标题`、连成一行的表格或裸露加粗标记，若由宿主丢弃空白分片造成，第一处偏差在 H08；不得靠渲染器补猜原文修复。[空白保真回归](../../../dev/checks/integration/application/test/kotlin/feature/chat/ui/ConversationHistoryTest.kt)中的 `streamedMarkdownPreservesWhitespaceThroughCompletionAndHistoryRestart` 从隔离卡库回读结果。
+
+## Assistant 交付后的追加一轮
+
+用户说「就按刚才说的，记成卡片」，助手用 `send_request` 把原消息交给工作区。宿主保存工单并登记结果通知后，模型还会收到一次请求；这次请求里的工具回执就是刚才那次交付。模型据此自己写答复，说明交给了谁、去做什么，然后这一轮正常结束。宿主不再用固定的一句话代替回复，也不在登记通知时提前结束话轮。
+
+```mermaid
+stateDiagram-v2
+    state "D 首轮已收到问题和交付声明" as Ready
+    state "T 已执行 send_request 并登记交付通知" as HandedOver
+    state "D 已把交付回执送入下一轮模型请求" as ReceiptRequest
+    state "D 已由模型自己写出交付说明" as Explained
+    [*] --> Ready
+    Ready --> HandedOver : HN01 执行模型请求的交付调用
+    HandedOver --> ReceiptRequest : HN02 把交付回执送入下一轮模型请求
+    ReceiptRequest --> Explained : HN03 模型写出交给了谁、做什么
+    Explained --> [*]
+```
+
+HN01–HN03 由确定性脚本模型在 `SuperAgentDesktopEntryTest` 的 LC04、LC09 步骤核对：同一轮里恰好一次 `send_request`，随后恰好一次额外模型请求；保存的回复是脚本模型写的那句，不是固定的「已交给 …」。手机与电脑之间发送的字段不变，已安装的手机端仍按 `awaitingNotification` 处理自己的话轮。
 
 ## orchestrator 控制继续与结束
 

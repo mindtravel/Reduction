@@ -291,6 +291,9 @@ class SuperAgentDesktopEntryTest {
                     ?: throw AssertionError("No tool result $id; seen " + messages.map { it.toolCallId to it.content.orEmpty().take(160) })
             }
             fun toolsFor(step: Int): List<String> = h.liveToolCalls.filter { it.first == step }.map { it.second }
+            fun frontRounds(text: String): Int = h.requests.count { request ->
+                request.model == "front" && request.messages.lastOrNull { it.role == Role.USER }?.content == text
+            }
             fun awaitReply(before: Set<String>): HistoryRepository.Entry {
                 val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
                 while (System.nanoTime() < until) {
@@ -346,6 +349,9 @@ class SuperAgentDesktopEntryTest {
             val reply4 = submit(Fixture.LIVE_STEP_4)
             assertEquals("LC04: step 4 must hand the work over once", listOf("send_request"), toolsFor(4))
             assertEquals("LC04: exactly one new request", before4 + 1, personalTriggers())
+            assertEquals("LC09: the hand-over buys exactly one extra model request", 2, frontRounds(Fixture.LIVE_STEP_4))
+            assertEquals("LC09: the saved reply is the scripted model's own words",
+                "已交给 personal 记成卡片。", reply4.content)
             assertEquals("LC04: the request references this saved original", Fixture.LIVE_STEP_4,
                 h.owner.read("personal").getJSONArray("triggers").getJSONObject(0).getString("preview"))
             val origin = h.store.messages().single { it.role == "user" && it.content == Fixture.LIVE_STEP_4 }

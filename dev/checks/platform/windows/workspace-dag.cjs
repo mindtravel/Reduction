@@ -123,6 +123,11 @@ async function main() {
       let raw=''; for await (const part of req) raw+=part;
       const body=JSON.parse(raw);
       const dot=req.url==='/v1/responses';
+      const lastUserIndex=dot?body.input.findLastIndex(m=>m.role==='user'):body.messages.findLastIndex(m=>m.role==='user');
+      // Tool outputs already returned in this same Assistant turn. A hand-over therefore gets one more round.
+      const toolTurns=dot
+        ?body.input.slice(lastUserIndex+1).filter(m=>m.type==='function_call_output')
+        :body.messages.slice(lastUserIndex+1).filter(m=>m.role==='tool');
       const system=dot?body.input.find(m=>m.role==='system')?.content[0]?.text:body.messages[0].content;
       const input=dot?body.input.findLast(m=>m.role==='user')?.content[0].text:body.messages.findLast(m=>m.role==='user')?.content;
       if (system?.includes('简短总结 Chief 已交付的结果')) {
@@ -145,6 +150,16 @@ async function main() {
           assert.equal(dot,plugin.startsWith('dot-'),role);
           assert.equal(req.headers.authorization,dot?undefined:'Bearer fixture-'+role,role);
           if(!dot)assert.equal(req.url,'/'+role+'/v1/chat/completions');
+          if(stage==='assistant' && toolTurns.length){
+            // The hand-over is followed by exactly one model round; this replay writes its own reply.
+            roleProbe.followups=(roleProbe.followups||0)+1;
+            const content='role fixture delivered';
+            if(dot){
+              res.writeHead(200,{'Content-Type':'text/event-stream'});
+              res.end('data: '+JSON.stringify({type:'response.completed',response:{output:[{type:'message',content:[{type:'output_text',text:content}]}]}})+'\n\n');
+            }else streamChoice(res,content);
+            return;
+          }
           const names=(body.tools || []).map(t=>dot?t.name:t.function.name);
           assert.deepEqual(names,stage==='assistant'?assistantTools:stage==='work'?staffToolsFor('beta'):chiefTools(stage,JSON.parse(input)),stage);
           roleProbe.seen.push(stage);
@@ -229,8 +244,8 @@ async function main() {
             delta={content:'已有交付可读'};
           }
         }else if(latestUser==='role routing after Chief change'){
-          assert.equal(turns.length,0,'Changing Chief must not reintroduce polling');
-          delta={tool_calls:[send('alpha','Independent role routing after Chief change')]};
+          if(!turns.length)delta={tool_calls:[send('alpha','Independent role routing after Chief change')]};
+          else delta={content:'已交给 alpha。'};
         }else if(latestUser==='question fixture'){
           assert.equal(turns.length,0);
           delta={content:assistantQuestion};
@@ -243,11 +258,21 @@ async function main() {
           assert.equal(++assistantAnswerRequests,1);
           delta={content:'已收到样本甲'};
         }else if(latestUser===dispatchPrompt){
-          assert.equal(++dispatchRequests,1,'Assistant continued its model loop after dispatch');
-          delta={tool_calls:[send('alpha',dispatchGoal,0),send('alpha',dispatchGoal,1),send('beta','parallel delegation notification',2)]};
+          if(!turns.length){
+            assert.equal(++dispatchRequests,1,'Assistant must make one hand-over request');
+            delta={tool_calls:[send('alpha',dispatchGoal,0),send('alpha',dispatchGoal,1),send('beta','parallel delegation notification',2)]};
+          }else{
+            assert.equal(++dispatchRequests,2,'Assistant must make exactly one extra round after dispatch');
+            delta={content:dispatchReceipt};
+          }
         }else if(latestUser===instantDispatchPrompt){
-          assert.equal(++instantDispatchRequests,1,'Assistant polled an already completed dispatch');
-          delta={tool_calls:[send('alpha',dispatchGoal)]};
+          if(!turns.length){
+            assert.equal(++instantDispatchRequests,1,'Assistant must make one hand-over request');
+            delta={tool_calls:[send('alpha',dispatchGoal)]};
+          }else{
+            assert.equal(++instantDispatchRequests,2,'Assistant must make exactly one extra round after dispatch');
+            delta={content:'已交给 alpha。'};
+          }
         }else if(latestUser==='while Chief is working'){
           await new Promise(resolve=>{releaseAssistantReply=resolve;});
           delta={content:'Assistant can answer a new input'};
@@ -262,8 +287,8 @@ async function main() {
             delta={content:'Read-only status replied'};
           }
         }else if(latestUser.includes('Browser card fixture')){
-          assert.equal(turns.length,0);
-          delta={tool_calls:[send('beta',latestUser)]};
+          if(!turns.length)delta={tool_calls:[send('beta',latestUser)]};
+          else delta={content:'已交给 beta。'};
         }else if(latestUser==='personal schema enabled' || latestUser==='personal schema disabled'){
           const fields=body.tools.map(t=>Object.keys(t.function.parameters.properties).sort());
           assert.deepEqual(fields,[researchAndPersonalToolsEnabled?['chief','message','use_reply']:['chief','message'],['reply_ref'],['card_ref']]);
@@ -551,7 +576,7 @@ async function main() {
           assert((/^(?:chief|workspace)-result-/.test(replies[0].id)));
           if(result===alphaResult)assert(replies[0].id===lineId || replies[0].id===legacyLineId);
         }
-        assert.equal(dispatchRequests,1);
+        assert.equal(dispatchRequests,2);
       }
       await verifyDelivered();
       await stop();await start();
@@ -596,6 +621,7 @@ async function main() {
         assert.equal(ticket.chiefModel,roleProbe.chief.model);
         assert.deepEqual(ticket.nodes.map(n=>n.model),[roleProbe.chief.model]);
         assert.deepEqual(roleProbe.seen,['assistant','plan','work','report']);
+        assert.equal(roleProbe.followups,1,'Assistant must make exactly one extra round after the hand-over');
       }
       console.log('PASS Astra and Sol on each role; GPT API with the same Sol slug used its own endpoint and key; Assistant, Chief and Staff exposed their assigned tools');
     }finally{
@@ -854,7 +880,7 @@ async function main() {
     const instantIndex=afterInstant.findIndex(m=>m.role==='user' && m.content===instantDispatchPrompt);
     assert.equal(afterInstant[instantIndex+1].content,'已交给 alpha。');
     assert.equal(afterInstant.slice(instantIndex+1).filter(m=>m.role==='assistant' && m.content.includes(alphaResult)).length,1);
-    assert.equal(instantDispatchRequests,1);
+    assert.equal(instantDispatchRequests,2);
     console.log('PASS immediate delivery of a reused completed task followed its receipt and required no polling');
     assert.equal((await post('/chief/list',{project:'alpha'})).length,count+1);
     assert.deepEqual(duplicateHandoffCalls,['plan','first','second','report']);

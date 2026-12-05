@@ -170,10 +170,7 @@ class ModelLoop(
             }
             if (correction != null) continue
             completion?.let { hooks.onCompleted(it); return it }
-            if (notifications.isNotEmpty()) {
-                hooks.event("awaiting_notification", round, JSONObject())
-                hooks.onAwaitingNotification(notifications.toList()); return null
-            }
+            if (notifications.isNotEmpty()) hooks.event("awaiting_notification", round, JSONObject())
             val control = hooks.afterToolBatch()
             cancellation.ensureActive()
             if (control.shouldYield) return null
