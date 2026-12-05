@@ -97,6 +97,18 @@ def latest_candidate(root):
     return candidate
 
 
+def quick_latest_candidate(root):
+    record = _read_json(root / "internal" / "quick" / "latest.json", root)
+    if record is None:
+        return None
+    if not isinstance(record, dict):
+        raise RetentionError("invalid internal/quick/latest.json")
+    candidate = _candidate_name(record.get("candidate"))
+    if record.get("candidate") is not None and candidate is None:
+        raise RetentionError("invalid candidate in internal/quick/latest.json")
+    return candidate
+
+
 def live_resume_candidates(root):
     """Candidates whose frozen checkpoint may still resume into a build."""
     found = set()
@@ -204,6 +216,32 @@ def build_plan(root, now=None):
         for name in ("build-runs", "frontend-evidence"):
             _add_removal(removals, seen, internal / name / entry.name, name, root)
 
+    quick = internal / "quick"
+    quick_latest = quick_latest_candidate(root)
+    if quick_latest:
+        protected.add(quick_latest)
+    quick_candidates = []
+    if _check(quick, root) is not None:
+        for entry in sorted(quick.iterdir()):
+            if not DIGEST.fullmatch(entry.name):
+                continue
+            info = _check(entry, root)
+            if info is None or not stat.S_ISDIR(info.st_mode):
+                continue
+            quick_candidates.append(entry)
+        quick_with_receipt = [entry for entry in quick_candidates
+                              if _lstat(entry / "candidate.json") is not None]
+        quick_newest = {entry.name for entry in sorted(quick_with_receipt, key=_candidate_mtime,
+                                                       reverse=True)[:NEWEST_CANDIDATES]}
+        for entry in quick_candidates:
+            if entry.name in protected or entry.name in quick_newest:
+                continue
+            if now - _candidate_age_mtime(entry) < YOUNG_SECONDS:
+                continue
+            _add_removal(removals, seen, entry, "quick-candidate", root)
+            for name in ("build-runs", "frontend-evidence"):
+                _add_removal(removals, seen, quick / name / entry.name, "quick-" + name, root)
+
     if _check(internal, root) is not None:
         for entry in sorted(internal.glob(".resume-*")):
             info = _check(entry, root)
@@ -267,6 +305,8 @@ def _retire_and_remove(path, root):
 
 def _cleanup_retired(root):
     parents = [root, root / "internal", root / "internal/build-runs", root / "internal/frontend-evidence",
+               root / "internal/quick", root / "internal/quick/build-runs",
+               root / "internal/quick/frontend-evidence",
                *(root / channel / "failures" for channel in CHANNELS)]
     for parent in parents:
         info = _check(parent, root)
