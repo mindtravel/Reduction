@@ -50,6 +50,7 @@ flowchart LR
 | 一键发布 | `bash dev/release/release.sh ship beta X.Y.Z` | 依次完成下列阶段；匹配的回执被跳过，失败时给出一行恢复命令 |
 | 查看记录 | `bash dev/release/release.sh status` | 已有渠道与内部候选记录；不启动构建 |
 | 环境预检 | `bash dev/release/release.sh doctor` | 预检退出码为 0 |
+| 发版前验证 | `bash dev/release/release.sh check` | 工作树干净；内部源码门禁通过并在私有状态里留下可复用的已封存候选 |
 | 内部候选 | `bash dev/release/release.sh internal` | 进程成功退出，返回有效候选，且对应候选记录和验收回执存在 |
 | 渠道准备 | `bash dev/release/release.sh prepare beta X.Y.Z --candidate CANDIDATE_SHA256` | 生成原版本目录的封存记录，候选、渠道、版本和各产物摘要匹配；已有通过的真实联网回执会随候选保存，没有则记录未运行 |
 | 公开发布 | `bash dev/release/release.sh promote beta X.Y.Z --candidate CANDIDATE_SHA256` | 原封存件上传并完整公网回读，生成匹配的验证回执；执行命令即为发布决定，不再弹窗 |
@@ -57,6 +58,18 @@ flowchart LR
 | 本机安装 | `bash dev/release/release.sh install beta X.Y.Z` | 该版本封存存在、ZIP 摘要正确，安装程序和本机健康检查均成功，运行中的后端属于这一版；已安装且正在运行同一封存件时识别并跳过，不重新安装 |
 
 `release.sh ship beta X.Y.Z` 先冻结当前源码并自动取得候选，适合从源码直接发版。`release.sh release beta X.Y.Z --candidate CANDIDATE_SHA256` 可串行调用准备、本机安装、发布和清单复核，使用指定的已有内部候选，不先构建当前工作树。需要逐阶段汇报或恢复中断时使用独立命令。
+
+## 发版前验证
+
+发版前要在干净的源码上验证时，运行：
+
+```bash
+bash dev/release/release.sh check
+```
+
+它拒绝有未提交改动的树，并列出这些文件，因为验证结果必须对应一个明确的源码身份。树干净时，它执行与 `internal` 阶段相同的冻结、`:verifyRelease` 门禁和候选封存，把已封存的内部候选留在私有状态中，并打印候选摘要。随后对同一源码运行 `ship` 时，入口按候选摘要和 `latest` 记录复用这个候选，不再重复跑门禁。
+
+不要用手工 `./gradlew :verifyRelease` 代替这一步。手工运行不会冻结源码、不会生成候选摘要，也不会把通过结论写进 `internal` 候选回执；`ship` 无法据此证明门禁已经通过，仍会重新验证同一源码。只有 `release.sh check` 留下的回执才是封存和后续渠道准备所认可的源码门禁。
 
 存在本地安装但未公开的较高 Android 构建号时，准备阶段可附加 `--minimum-version-code N`；该值必须来自实际安装身份。它不会改写已有封存件，不能靠手改构建号修复身份不匹配。
 
@@ -72,7 +85,7 @@ flowchart LR
 | 已公开的同一封存件 | `promote` | 检查授权、不可变产物、渠道切换和公网实际下载字节，不重新执行源码检查 |
 | 用户本机安装 | `install` | 安装封存 ZIP 并执行健康检查，确认运行中的后端属于这一版，不重新构建安装包 |
 
-独立执行根发布门禁可用于开发排障，但不是每次内部构建前固定追加的一步。快速界面检查和真实前端旅程覆盖不同观察，不能只凭名称相近删掉其中一个。
+独立执行根发布门禁（包括手工 `./gradlew :verifyRelease`）只用于开发排障，不是发版前验证入口；发版前验证用 `release.sh check`，它会把通过结论绑定到候选。快速界面检查和真实前端旅程覆盖不同观察，不能只凭名称相近删掉其中一个。
 
 根门禁只保留同一源码能重复得到同一结论的检查。依赖真实模型、外部网络或本机负载的观测不参与封存判断：真实 DeepSeek 回执按上文单独记录；桌面启动耗时和 CARD 浏览器耗时改为显式性能任务，仍可运行，但不再阻塞发布。
 

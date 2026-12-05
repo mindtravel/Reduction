@@ -60,6 +60,26 @@ def timestamp():
     return datetime.now(timezone.utc).isoformat()
 
 
+def stage_timing():
+    """Open the caller-provided timing journal; manual stage runs stay untimed."""
+    evidence = os.environ.get("REDUCTION_TIMING_EVIDENCE", "").strip()
+    if not evidence:
+        return None
+    from release_timing import Timing
+    return Timing(Path(evidence))
+
+
+def seal_stage_timing(timing, stage, status):
+    if timing is None:
+        return
+    try:
+        timing.seal(required=[stage], status=status, identity={"stage": stage})
+    except Exception as error:  # Timing evidence must never turn a completed stage into a failure.
+        print(f"timing: could not seal {stage} receipt: {error}", file=sys.stderr)
+    finally:
+        timing.close()
+
+
 def _private_directory(path):
     path = Path(path)
     missing = []
@@ -338,7 +358,7 @@ def next_version_code(net, minimum):
     return code
 
 
-def prepare_candidate(net, version, candidate_id, android_only=False, migration_request=None, minimum_version_code=None, progress=lambda phase, staging=None: None):
+def prepare_candidate(net, version, candidate_id, android_only=False, migration_request=None, minimum_version_code=None, progress=lambda phase, staging=None: None, timing=None):
     if minimum_version_code is not None:
         check_minimum_version_code(minimum_version_code)
     require(VERSION.fullmatch(version), "Expected version X.Y.Z")
@@ -348,6 +368,8 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
     def mark(phase, staging=None):
         stage[0] = phase
         progress(phase, staging)
+    def phase(name):
+        return timing.phase(name, parent="prepare") if timing is not None else nullcontext()
     mark("candidate")
     existing = read(folder / "seal.json")
     if existing:
@@ -395,7 +417,8 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
         require(not refused, "Stable cannot read what this release writes; ship the reader to Stable first: "
                 + "; ".join(refused))
     mark("baseline")
-    raw, old = baseline(net)
+    with phase("prepare.baseline"):
+        raw, old = baseline(net)
     if android_only:
         require(old is not None and net.windows_release(raw, old) is None,
                 "This channel already shares a Windows release; preserve its published version")
@@ -415,12 +438,14 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
         src = temp / "source"
         src.mkdir()
         mark("unpack", temp)
-        unpack_source(internal / "source.tar", src, candidate["sourceTarSha256"])
+        with phase("prepare.unpack"):
+            unpack_source(internal / "source.tar", src, candidate["sourceTarSha256"])
         required = ["dev/release/android_publish.py"] + ([] if android_only else ["dev/release/run-windows-candidate.ps1"])
         require(all((src / name).is_file() and not (src / name).is_symlink() for name in required),
                 "New publications require the current frozen release layout; historical tools are read-only")
         from internal_build import materialize_inputs
-        materialize_inputs(src, ROOT)
+        with phase("prepare.materialize"):
+            materialize_inputs(src, ROOT)
         route = sealed_route_update(net, src)
         output = temp / "output"
         command = ["python3", "-B", str(src / "dev/release/android_publish.py"), "prepare",
@@ -433,7 +458,8 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
             prepare_baseline_apk(net, old, base_hash, base / old["apk"])
             command.extend(["--baseline", str(base)])
         mark("android")
-        subprocess.run(command, cwd=src, check=True)
+        with phase("prepare.android"):
+            subprocess.run(command, cwd=src, check=True)
         receipt = read(output / "android-receipt.json")
         require(receipt["baselineManifestSha256"] == base_hash and receipt["sourceVersion"] == candidate["sourceVersion"]
                 and receipt["manifestUrl"] == net.manifest_url and receipt["channel"] == net.channel,
@@ -474,8 +500,9 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
             mark("windows")
             from windows_candidate import build_windows
             distribution = source_layout(src).distribution(src)
-            package = build_windows(src, distribution, output, version, net.channel,
-                                    source_version=candidate["sourceVersion"])
+            with phase("prepare.windows"):
+                package = build_windows(src, distribution, output, version, net.channel,
+                                        source_version=candidate["sourceVersion"])
             require(package == output / f"Reduction-Windows-x64-v{version}.zip", "Unexpected Windows ZIP path")
             windows = dict(zip=package.name, size=package.stat().st_size, sha256=sha(package))
             metadata = output / windows_release_name(m)
@@ -492,24 +519,25 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
             from public_migration import prepare_plan
             seal["migration"] = prepare_plan(migration_request, seal)
         mark("seal")
-        save(output / "seal.json", seal)
-        # All receipts and artifacts reach stable storage before the final name is exposed.
-        for base, directories, names in os.walk(output, topdown=False):
-            for name in directories + names:
-                require(not (Path(base) / name).is_symlink(), "Linked prepare output")
-            for name in names:
-                artifact = Path(base) / name
-                require(artifact.is_file(), "Unexpected special prepare output")
-                with artifact.open("rb") as stream:
-                    os.fsync(stream.fileno())
-            sync_directory(base)
-        # A channel lock alone cannot see a concurrent prepare for another
-        # channel; take the shared code lock before the seal becomes visible.
-        with locked(STATE / "version-code.lock"):
-            require_unused_version_code(STATE, net.channel, code)
-            output.rename(folder)
-        sync_directory(temp)
-        sync_directory(folder.parent)
+        with phase("prepare.seal"):
+            save(output / "seal.json", seal)
+            # All receipts and artifacts reach stable storage before the final name is exposed.
+            for base, directories, names in os.walk(output, topdown=False):
+                for name in directories + names:
+                    require(not (Path(base) / name).is_symlink(), "Linked prepare output")
+                for name in names:
+                    artifact = Path(base) / name
+                    require(artifact.is_file(), "Unexpected special prepare output")
+                    with artifact.open("rb") as stream:
+                        os.fsync(stream.fileno())
+                sync_directory(base)
+            # A channel lock alone cannot see a concurrent prepare for another
+            # channel; take the shared code lock before the seal becomes visible.
+            with locked(STATE / "version-code.lock"):
+                require_unused_version_code(STATE, net.channel, code)
+                output.rename(folder)
+            sync_directory(temp)
+            sync_directory(folder.parent)
     failures = folder.parent / "failures" / version
     if failures.is_dir() and not failures.is_symlink():
         shutil.rmtree(failures)
@@ -690,22 +718,45 @@ def main():
         return
     if args.command == "internal":
         from internal_build import build_internal
-        with locked(STATE / "internal.lock"):
-            print(json.dumps(build_internal(ROOT, STATE), ensure_ascii=False))
+        timing = stage_timing()
+        status = "failed"
+        try:
+            with locked(STATE / "internal.lock"):
+                if timing is None:
+                    result = build_internal(ROOT, STATE)
+                else:
+                    with timing.phase("internal", parent=None):
+                        result = build_internal(ROOT, STATE, timing)
+            status = "passed"
+            print(json.dumps(result, ensure_ascii=False))
+        finally:
+            seal_stage_timing(timing, "internal", status)
         return
     # Separate channels can prepare independently. The same channel serializes staging, consent and publication.
-    with locked(STATE / (args.channel + ".lock")):
-        net = Transport(args.channel)
-        options = {"minimum_version_code":args.minimum_version_code}
-        if args.command == "prepare" and os.environ.get("REDUCTION_PREPARE_RUN_ID"):
-            from prepare_run import phase_writer
-            options["progress"] = phase_writer(STATE,args.channel,args.version,args.candidate)
-        folder = prepare_candidate(net, args.version, args.candidate, args.android_only, args.migrate_downloads,
-                                   **options)
-        if args.command == "prepare":
-            print(folder)
-        else:
-            print(json.dumps(publish_sealed(net, folder), ensure_ascii=False))
+    timing = stage_timing() if args.command == "prepare" else None
+    status = "failed"
+    try:
+        with locked(STATE / (args.channel + ".lock")):
+            net = Transport(args.channel)
+            options = {"minimum_version_code":args.minimum_version_code}
+            if args.command == "prepare" and os.environ.get("REDUCTION_PREPARE_RUN_ID"):
+                from prepare_run import phase_writer
+                options["progress"] = phase_writer(STATE,args.channel,args.version,args.candidate)
+            if timing is not None:
+                options["timing"] = timing
+                with timing.phase("prepare", parent=None):
+                    folder = prepare_candidate(net, args.version, args.candidate, args.android_only,
+                                               args.migrate_downloads, **options)
+            else:
+                folder = prepare_candidate(net, args.version, args.candidate, args.android_only,
+                                           args.migrate_downloads, **options)
+            if args.command == "prepare":
+                print(folder)
+            else:
+                print(json.dumps(publish_sealed(net, folder), ensure_ascii=False))
+        status = "passed"
+    finally:
+        seal_stage_timing(timing, "prepare", status)
 
 
 if __name__ == "__main__":

@@ -7,6 +7,68 @@ STATE="${HOME}/.local/state/reduction/channels"
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'release: %s\n' "$*" >&2; exit 1; }
+now_ns() { date +%s%N; }
+seconds_since() { awk -v n="$1" 'BEGIN { printf "%.3f", n / 1000000000 }'; }
+# Stage wall times live here; internal and prepare phases come from the
+# release_timing journal their workers write to REDUCTION_TIMING_EVIDENCE.
+SHIP_TIMING_NAMES=()
+SHIP_TIMING_SECONDS=()
+SHIP_TIMING_DETAILS=()
+timing_phase_lines() {
+    local journal="${REDUCTION_TIMING_EVIDENCE:-}/phases.jsonl"
+    [ -f "$journal" ] || return 0
+    python3 -B - "$journal" <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as stream:
+        rows = [json.loads(line) for line in stream if line.strip()]
+except (OSError, ValueError):
+    raise SystemExit(0)
+for row in rows:
+    if row.get("event") == "phase.end":
+        print(f'{row.get("name")} {float(row.get("durationSeconds", 0)):.3f}s')
+PY
+}
+timing_record() {
+    local stage="$1" started="$2" seconds detail line
+    seconds="$(seconds_since "$(( $(now_ns) - started ))")"
+    detail="$(timing_phase_lines || true)"
+    SHIP_TIMING_NAMES+=("$stage")
+    SHIP_TIMING_SECONDS+=("$seconds")
+    SHIP_TIMING_DETAILS+=("$detail")
+    say "timing: $stage ${seconds}s"
+    if [ -n "$detail" ]; then
+        while IFS= read -r line; do say "timing:   $line"; done <<<"$detail"
+    fi
+}
+timing_skip() {
+    SHIP_TIMING_NAMES+=("$1")
+    SHIP_TIMING_SECONDS+=("skipped")
+    SHIP_TIMING_DETAILS+=("")
+    say "timing: $1 skipped"
+}
+timing_table() {
+    local index line
+    say "timing: ship stage wall times"
+    for index in "${!SHIP_TIMING_NAMES[@]}"; do
+        printf '  %-10s %10s\n' "${SHIP_TIMING_NAMES[$index]}" "${SHIP_TIMING_SECONDS[$index]}"
+        if [ -n "${SHIP_TIMING_DETAILS[$index]}" ]; then
+            while IFS= read -r line; do printf '    %s\n' "$line"; done <<<"${SHIP_TIMING_DETAILS[$index]}"
+        fi
+    done
+}
+timing_root() {
+    SHIP_TIMING_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/reduction-ship-timing.XXXXXX")"
+    trap 'rm -rf "$SHIP_TIMING_ROOT"' EXIT
+}
+ship_timed_stage() {
+    local stage="$1"
+    shift
+    REDUCTION_TIMING_EVIDENCE="${SHIP_TIMING_ROOT}/${stage}"
+    export REDUCTION_TIMING_EVIDENCE
+    ship_run "$stage" "$@"
+    unset REDUCTION_TIMING_EVIDENCE
+}
 release_lock_path() {
     local path
     path="$(git -C "$ROOT" rev-parse --git-path reduction-release.lock 2>/dev/null || true)"
@@ -141,11 +203,14 @@ log_candidate() {
 import json,re,sys
 from pathlib import Path
 lines=[line for line in Path(sys.argv[1]).read_text(errors="replace").splitlines() if line.strip()]
-try: record=json.loads(lines[-1])
-except (IndexError, ValueError): raise SystemExit(1)
-candidate=record.get("candidate") if isinstance(record, dict) else None
-if not isinstance(candidate, str) or not re.fullmatch(r"[a-f0-9]{64}", candidate): raise SystemExit(1)
-print(candidate)
+for line in reversed(lines):
+    try: record=json.loads(line)
+    except ValueError: continue
+    candidate=record.get("candidate") if isinstance(record, dict) else None
+    if isinstance(candidate, str) and re.fullmatch(r"[a-f0-9]{64}", candidate):
+        print(candidate)
+        raise SystemExit(0)
+raise SystemExit(1)
 PY
 }
 ship_receipt_matches() {
@@ -181,14 +246,17 @@ finally:
 PY
 }
 ship_run() {
-    local stage="$1" status reason log suffix
+    local stage="$1" started status reason log suffix
     shift
     log="$STATE/ship-$stage.log"
     mkdir -p "$STATE" || exit 1
+    started="$(now_ns)"
     if ( "$@" ) >"$log" 2>&1; then
+        timing_record "$stage" "$started"
         return 0
     fi
     status=$?
+    timing_record "$stage" "$started"
     reason="$(awk 'NF{line=$0} END{print line}' "$log" 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
     [ -n "$reason" ] || reason="exit status $status"
     suffix=""
@@ -197,6 +265,7 @@ ship_run() {
     fi
     printf 'ship: %s failed: %s%s; resume: bash %s ship %s %s\n' \
         "$stage" "${reason:0:500}" "$suffix" "$ROOT/dev/release/release.sh" "$channel" "$version" >&2
+    timing_table
     exit 1
 }
 
@@ -459,6 +528,7 @@ ship() {
     seal="$(seal_path "$channel" "$version")"
     verified="$STATE/$channel/$version/verified.json"
     candidate=""
+    timing_root
     say "ship: $channel $version"
     ship_run doctor doctor "$channel"
     say "doctor: ok"
@@ -469,6 +539,8 @@ ship() {
     if [ -n "$candidate" ]; then
         say "internal: skipped (seal already names candidate $candidate)"
         say "prepare: skipped (seal already names candidate $candidate)"
+        timing_skip internal
+        timing_skip prepare
     else
         current=""
         current="$(current_internal_candidate || true)"
@@ -476,26 +548,30 @@ ship() {
                 [ -f "$STATE/internal/$current/candidate.json" ]; then
             candidate="$current"
             say "internal: skipped (receipt matches candidate $candidate)"
+            timing_skip internal
         else
-            ship_run internal bash "$ROOT/dev/release/channels.sh" internal
+            ship_timed_stage internal bash "$ROOT/dev/release/channels.sh" internal
             candidate="$(log_candidate "$STATE/ship-internal.log" || true)"
             if [ -z "$candidate" ]; then
                 printf 'ship: internal failed: no candidate in the build receipt; resume: bash %s ship %s %s\n' \
                     "$ROOT/dev/release/release.sh" "$channel" "$version" >&2
+                timing_table
                 exit 1
             fi
             say "internal: ok $candidate"
         fi
         if [ -f "$seal" ] && [ "$(seal_candidate "$seal" || true)" = "$candidate" ]; then
             say "prepare: skipped (seal matches candidate $candidate)"
+            timing_skip prepare
         else
-            ship_run prepare prepare_phase "$channel" "$version" --candidate "$candidate"
+            ship_timed_stage prepare prepare_phase "$channel" "$version" --candidate "$candidate"
             say "prepare: ok"
         fi
     fi
 
     if ship_receipt_matches install "$STATE/$channel/$version/ship-install.json" "$seal"; then
         say "install: skipped (receipt matches seal)"
+        timing_skip install
     else
         ship_run install install_desktop "$channel" "$version"
         ship_write_receipt install "$STATE/$channel/$version/ship-install.json" "$seal"
@@ -503,17 +579,58 @@ ship() {
     fi
     if ship_receipt_matches promote "$verified" "$seal"; then
         say "promote: skipped (verified receipt matches seal)"
+        timing_skip promote
     else
         ship_run promote promote_phase "$channel" "$version" --candidate "$candidate"
         say "promote: ok"
     fi
     if ship_receipt_matches verify "$STATE/$channel/$version/ship-verify.json" "$seal"; then
         say "verify: skipped (receipt matches seal)"
+        timing_skip verify
     else
         ship_run verify verify_phase "$channel" "$version"
         ship_write_receipt verify "$STATE/$channel/$version/ship-verify.json" "$seal"
         say "verify: ok"
     fi
+    timing_table
+}
+
+require_clean_tree() {
+    local dirty
+    dirty="$(git -C "$ROOT" status --porcelain --untracked-files=all)" ||
+        die "cannot read the working tree status"
+    if [ -n "$dirty" ]; then
+        printf 'release: check requires a clean tree; commit or discard these files:\n' >&2
+        printf '%s\n' "$dirty" >&2
+        exit 1
+    fi
+}
+
+check() {
+    local log="$STATE/check-internal.log" started status reason candidate
+    require_clean_tree
+    env_require "${ENV_INTERNAL[@]}"
+    windows_environment
+    mkdir -p "$STATE" || exit 1
+    started="$(now_ns)"
+    timing_root
+    REDUCTION_TIMING_EVIDENCE="${SHIP_TIMING_ROOT}/check"
+    export REDUCTION_TIMING_EVIDENCE
+    say "check: gating the current clean source"
+    if ! bash "$ROOT/dev/release/channels.sh" internal >"$log" 2>&1; then
+        status=$?
+        timing_record check "$started"
+        reason="$(awk 'NF{line=$0} END{print line}' "$log" 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
+        [ -n "$reason" ] || reason="exit status $status"
+        printf 'check: failed: %s; log: %s\n' "${reason:0:500}" "$log" >&2
+        timing_table
+        exit 1
+    fi
+    timing_record check "$started"
+    candidate="$(log_candidate "$log" || true)"
+    [ -n "$candidate" ] || die "check finished without a candidate receipt"
+    say "check: candidate $candidate sealed; a following ship reuses it"
+    timing_table
 }
 
 # Source the worker functions without dispatching a second release command.
@@ -521,7 +638,7 @@ ship() {
 
 cmd=${1:-status}
 case "$cmd" in
-    internal|prepare|promote|verify|install|release) acquire_release_lock ;;
+    check|internal|prepare|promote|verify|install|release) acquire_release_lock ;;
 esac
 case "$cmd" in
     background) shift; [ "$#" -gt 0 ] || die "expected a background phase"; require_release_lock_free; background "$@" ;;
@@ -541,6 +658,9 @@ case "$cmd" in
         env_require "${ENV_INTERNAL[@]}"
         windows_environment
         bash "$ROOT/dev/release/channels.sh" internal ;;
+    check)
+        [ "$#" -eq 1 ] || die "usage: release.sh check"
+        check ;;
     ship)
         [ "$#" -eq 3 ] || die "usage: release.sh ship CHANNEL VERSION"
         channel="$2" version="$3"; validate_target "$channel" "$version"
@@ -587,5 +707,5 @@ case "$cmd" in
             *) die "usage: release.sh prune [--apply]" ;;
         esac
         python3 -B "$ROOT/dev/release/state_retention.py" "${prune_args[@]}" "$STATE" ;;
-    *) die "usage: release.sh {doctor|status|internal|ship|release|prepare|promote|verify|install|prune|background}" ;;
+    *) die "usage: release.sh {doctor|status|check|internal|ship|release|prepare|promote|verify|install|prune|background}" ;;
 esac
