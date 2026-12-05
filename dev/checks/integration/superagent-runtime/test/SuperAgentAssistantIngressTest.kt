@@ -104,16 +104,44 @@ class SuperAgentAssistantIngressTest {
         }
     }
 
-    @Test fun ai03DifferentEventsWithIdenticalTextRemainDistinctAndBatchNatively() = fixture().use { h ->
+    @Test fun tt01EachNewMessageInAConversationStartsItsOwnTopicAndTicket() = fixture().use { h ->
+        val first = h.ingress.submit(h.user("one", "整理实验室工作区").ref)
+        val second = h.ingress.submit(h.user("two", "合并报销状态").ref)
+        assertNotEquals(first.thread, second.thread)
+        h.engine.evaluateDue()
+        assertEquals(2, h.assessments.size)
+        assertEquals(listOf(first.triggerId), h.engine.candidate(first.triggerId)!!.triggers.map { it.id })
+        assertEquals(listOf(second.triggerId), h.engine.candidate(second.triggerId)!!.triggers.map { it.id })
+        h.accept(first.triggerId)
+        h.accept(second.triggerId)
+        assertEquals(2, h.store.tickets.list().size)
+    }
+
+    @Test fun tt03ALaterMessageLeavesAnEarlierTicketInputsUnchanged() = fixture().use { h ->
+        val first = h.ingress.submit(h.user("one", "整理实验室工作区").ref)
+        h.engine.evaluateDue()
+        val ticketId = requireNotNull(h.accept(first.triggerId).ticketId)
+        h.engine.assignmentStarted(ticketId, h.store.tickets.get(ticketId)!!.assignments.single().id)
+        val before = h.store.tickets.get(ticketId)!!.inputs.map { it.toJson().toString() }
+        val second = h.ingress.submit(h.user("two", "合并报销状态", atMillis = CLOCK + 1000).ref)
+        h.engine.evaluateDue()
+        val after = h.store.tickets.get(ticketId)!!.inputs.map { it.toJson().toString() }
+        assertEquals(before, after)
+        assertNotEquals(first.thread, second.thread)
+    }
+
+    @Test fun ai03DifferentEventsWithIdenticalTextRemainDistinctAndOpenSeparateTopics() = fixture().use { h ->
         val first = h.ingress.submit(h.user("one", "Same text").ref)
         val second = h.ingress.submit(h.user("two", "Same text").ref)
         assertNotEquals(first.triggerId, second.triggerId)
-        assertEquals(first.thread, second.thread)
+        assertNotEquals(first.thread, second.thread)
         h.engine.evaluateDue()
-        assertEquals(listOf(first.triggerId, second.triggerId), h.engine.candidate(first.triggerId)!!.triggers.map { it.id })
-        val accepted = h.accept(first.triggerId)
-        assertEquals(accepted, h.engine.decide(second.triggerId, h.outcome()))
-        assertEquals(1, h.store.tickets.list().size)
+        assertEquals(2, h.assessments.size)
+        assertEquals(listOf(first.triggerId), h.engine.candidate(first.triggerId)!!.triggers.map { it.id })
+        assertEquals(listOf(second.triggerId), h.engine.candidate(second.triggerId)!!.triggers.map { it.id })
+        h.accept(first.triggerId)
+        h.accept(second.triggerId)
+        assertEquals(2, h.store.tickets.list().size)
     }
 
     @Test fun ai03FollowupUsesTheOriginalSubscriptionAndReadyCompletesWithoutAddedApproval() = fixture().use { h ->
@@ -123,7 +151,7 @@ class SuperAgentAssistantIngressTest {
         val ticketId = decision.ticketId!!
         h.engine.assignmentStarted(ticketId, h.store.tickets.get(ticketId)!!.assignments.single().id)
         h.clock = "2026-12-01T00:00:01.000Z"
-        val followup = h.ingress.submit(h.user("two", "Focus on the experiment", atMillis = CLOCK + 1000).ref)
+        val followup = h.ingress.submit(h.user("two", "Focus on the experiment", atMillis = CLOCK + 1000).ref, first.thread)
         h.engine.evaluateDue()
         assertEquals(1, h.assessments.size)
         assertEquals(listOf(ticketId), followupOwners(h.store.triggers.get(followup.triggerId)!!, h.store))
@@ -136,6 +164,45 @@ class SuperAgentAssistantIngressTest {
         val reply = h.engine.reply(ReplyRequest("result", "Result", ticketId))
         assertEquals(first.thread.id, h.sent.getValue(reply.id).channel.thread)
         assertEquals("one", h.sent.getValue(reply.id).channel.address.getValue("originMessageId"))
+    }
+
+    @Test fun tt02AndTt04AnAnswerGoesOnlyToTheTopicOfTheWorkThatAsked() = fixture().use { h ->
+        val first = h.ingress.submit(h.user("one", "Research A").ref)
+        val second = h.ingress.submit(h.user("two", "Research B").ref)
+        h.engine.evaluateDue()
+        val ticketA = h.accept(first.triggerId).ticketId!!
+        val ticketB = h.accept(second.triggerId).ticketId!!
+        h.engine.assignmentStarted(ticketA, h.store.tickets.get(ticketA)!!.assignments.single().id)
+        h.engine.assignmentStarted(ticketB, h.store.tickets.get(ticketB)!!.assignments.single().id)
+        val inputsA = h.store.tickets.get(ticketA)!!.inputs.size
+        val inputsB = h.store.tickets.get(ticketB)!!.inputs.map { it.toJson().toString() }
+        val answer = h.ingress.submit(h.user("answer-a", "Use the first row", atMillis = CLOCK + 1000).ref, first.thread)
+        h.engine.evaluateDue()
+        assertEquals(inputsA + 1, h.store.tickets.get(ticketA)!!.inputs.size)
+        assertEquals(answer.triggerId, h.store.tickets.get(ticketA)!!.inputs.last().triggerId)
+        assertEquals(inputsB, h.store.tickets.get(ticketB)!!.inputs.map { it.toJson().toString() })
+        assertEquals(listOf(ticketA), followupOwners(h.store.triggers.get(answer.triggerId)!!, h.store))
+    }
+
+    @Test fun legacyConversationThreadKeepsItsWorkAnswerableButDoesNotReceiveNewMessages() = fixture().use { h ->
+        val original = h.user("legacy-origin", "Legacy request")
+        val legacy = AssistantIngress.legacyThread(original.ref)
+        val legacyReceipt = h.ingress.submit(original.ref, legacy)
+        assertEquals(legacy, legacyReceipt.thread)
+        h.engine.evaluateDue()
+        val ticket = h.accept(legacyReceipt.triggerId).ticketId!!
+        h.engine.assignmentStarted(ticket, h.store.tickets.get(ticket)!!.assignments.single().id)
+        val inputs = h.store.tickets.get(ticket)!!.inputs.map { it.toJson().toString() }
+        val fresh = h.ingress.submit(h.user("fresh", "Unrelated new message").ref)
+        h.engine.evaluateDue()
+        assertEquals(inputs, h.store.tickets.get(ticket)!!.inputs.map { it.toJson().toString() })
+        assertNotEquals(legacy, fresh.thread)
+        val answer = h.ingress.submit(h.user("legacy-answer", "Continue the old work").ref, legacy)
+        h.engine.evaluateDue()
+        assertEquals(answer.triggerId, h.store.tickets.get(ticket)!!.inputs.last().triggerId)
+        assertTrue(AssistantIngress.acceptsTopic(original.ref, legacy.id))
+        assertTrue(AssistantIngress.acceptsTopic(original.ref, AssistantIngress.thread(original.ref).id))
+        assertFalse(AssistantIngress.acceptsTopic(original.ref, fresh.thread.id))
     }
 
     @Test fun ai03DifferentLibrariesCannotCollideOnALocalMessageId() = fixture().use { h ->
