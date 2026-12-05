@@ -105,7 +105,18 @@ try {
     $script:taskAction=[pscustomobject]@{Execute='C:\Windows\System32\cmd.exe';Arguments=('/c x --install-dir "'+$install+'"')}
     Expect-Failure 'RU05' {Get-RelayTask} 'belongs to another owner' 'a task running another program is refused'
 
-    Write-Output "PASS relay upgrade decisions RU01-RU05 ($passed assertions) without an installer, backend or JVM"
+    # RU06: a supervisor that fails with a long error cannot hang the installation. 200 000
+    # characters overflow the error pipe several times; reading one stream to its end first never returns.
+    $loud='-NoProfile -NonInteractive -Command "[Console]::Error.Write([string]::new([char]120,200000));[Console]::Out.Write(''said'');exit 7"'
+    $watch=[Diagnostics.Stopwatch]::StartNew()
+    $ran=Invoke-RelayProcess $powershell $loud 60000
+    if($ran.ExitCode -ne 7 -or $ran.Output -cne 'said' -or $ran.Errors.Length -ne 200000){
+        throw ('RU06 lost output: exit '+$ran.ExitCode+', '+$ran.Output.Length+' out, '+$ran.Errors.Length+' err')
+    }
+    Pass 'RU06' ('a failing program with 200 000 characters of error output returns in '+[int]$watch.Elapsed.TotalSeconds+' s with both streams complete')
+    Expect-Failure 'RU06' {Invoke-RelayProcess $powershell '-NoProfile -NonInteractive -Command "Start-Sleep 30"' 1500} 'did not finish within' 'a program that never answers is stopped at the limit'
+
+    Write-Output "PASS relay upgrade decisions RU01-RU06 ($passed assertions) without an installer, backend or JVM"
 } finally {
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
 }

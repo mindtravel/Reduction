@@ -97,6 +97,13 @@ class PublicSyncTest(unittest.TestCase):
         self.assertEqual(502, status)
         self.assertNotIn(b"secret", body)
 
+    def test_the_catalog_exchange_refuses_a_body_over_its_limit_before_reading_it(self):
+        before = list(self.desktop.paths)
+        # Only the declared length is sent: the relay must answer without waiting for the body.
+        self.assertEqual(413, self.request("/personal/exchange", PACKET, length=adapter.CATALOG_LIMIT + 1)[0])
+        self.assertEqual(before, self.desktop.paths)
+        self.assertEqual(200, self.request("/personal/exchange", PACKET)[0])
+
     def test_control_route_accepts_only_its_own_ciphertext(self):
         packet = dict(PACKET, protocol="workspace-control-sealed-v1")
         status, body = self.request("/control/exchange",packet)

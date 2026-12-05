@@ -83,13 +83,13 @@ function ConvertTo-RelayArgument([string]$Value) {
     [void]$builder.Append('"')
     return $builder.ToString()
 }
-function Invoke-RelaySupervisor([string[]]$Arguments) {
-    $runtime=Get-RelayRuntimePaths
-    $command=@('-Dfile.encoding=UTF-8','-Dsun.stdout.encoding=UTF-8','-Dsun.stderr.encoding=UTF-8',
-        '-cp',$runtime.Classpath,$runtime.MainClass,'--install-dir',$InstallDir)+@($Arguments)
+# Runs one program to its end and returns what it wrote. Both streams are drained while it
+# runs: reading one to its end first leaves the other's pipe full, and a child that fails with
+# a long error then waits on us while we wait on it. A limit of 0 means no limit.
+function Invoke-RelayProcess([string]$FileName,[string]$ArgumentLine,[int]$LimitMilliseconds=0) {
     $start=[Diagnostics.ProcessStartInfo]::new()
-    $start.FileName=$runtime.Java
-    $start.Arguments=($command|ForEach-Object {ConvertTo-RelayArgument ([string]$_)}) -join ' '
+    $start.FileName=$FileName
+    $start.Arguments=$ArgumentLine
     $start.UseShellExecute=$false
     $start.CreateNoWindow=$true
     $start.WorkingDirectory=$InstallDir
@@ -100,11 +100,24 @@ function Invoke-RelaySupervisor([string[]]$Arguments) {
     $process=$null
     try {
         $process=[Diagnostics.Process]::Start($start)
-        $stdout=$process.StandardOutput.ReadToEnd()
-        $stderr=$process.StandardError.ReadToEnd()
+        $output=$process.StandardOutput.ReadToEndAsync()
+        $errors=$process.StandardError.ReadToEndAsync()
+        if($LimitMilliseconds -gt 0 -and !$process.WaitForExit($LimitMilliseconds)){
+            try{$process.Kill()}catch{}
+            throw ('Relay supervisor did not finish within '+[int]($LimitMilliseconds/1000)+' seconds.')
+        }
         $process.WaitForExit()
-        $exitCode=$process.ExitCode
+        return [pscustomobject]@{ExitCode=$process.ExitCode;Output=$output.GetAwaiter().GetResult();Errors=$errors.GetAwaiter().GetResult()}
     } finally {if($process){$process.Dispose()}}
+}
+function Invoke-RelaySupervisor([string[]]$Arguments) {
+    $runtime=Get-RelayRuntimePaths
+    $command=@('-Dfile.encoding=UTF-8','-Dsun.stdout.encoding=UTF-8','-Dsun.stderr.encoding=UTF-8',
+        '-cp',$runtime.Classpath,$runtime.MainClass,'--install-dir',$InstallDir)+@($Arguments)
+    # An operation answers in seconds; without arguments this is the supervisor itself, which runs until stopped.
+    $limit=if($Arguments.Count){120000}else{0}
+    $ran=Invoke-RelayProcess $runtime.Java (($command|ForEach-Object {ConvertTo-RelayArgument ([string]$_)}) -join ' ') $limit
+    $exitCode=$ran.ExitCode;$stdout=$ran.Output;$stderr=$ran.Errors
     if($exitCode -eq 2){
         $reason=$null
         try {$reason=($stdout|ConvertFrom-Json).reason}catch{}

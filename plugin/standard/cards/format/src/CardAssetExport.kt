@@ -133,7 +133,9 @@ object CardAssetExport {
     }
 
     private fun portableName(raw: String): String {
-        val leaf = raw.replace(windowsSpecial, "_").trimEnd(' ', '.').ifEmpty { "asset" }
+        // A display name is one path segment: separators and dot-only names cannot leave the asset's folder.
+        val leaf = raw.replace(windowsSpecial, "_").replace('/', '_').replace('\\', '_').trimEnd(' ', '.')
+            .ifEmpty { "asset" }
         return if (windowsReserved.matches(leaf.substringBefore('.').trimEnd())) "_$leaf" else leaf
     }
 

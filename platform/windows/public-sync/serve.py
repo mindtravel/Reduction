@@ -10,6 +10,8 @@ from pathlib import Path
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+CATALOG_LIMIT = 64 * 1024 * 1024
+
 def sealed(packet, protocol="personal-catalog-v1"):
     if not isinstance(packet, dict) or set(packet) != {"protocol", "nonce", "body"}:
         return False
@@ -53,8 +55,10 @@ class SyncOnlyHandler(BaseHTTPRequestHandler):
             return
         protocol = {"/control/exchange": "workspace-control-sealed-v1", "/personal/join": "personal-invitation-v1",
                     "/personal/parts": "personal-original-v1"}.get(path, "personal-catalog-v1")
+        # Every route has a limit. The catalog exchange uses the one the account proxy enforces,
+        # so a paired phone reaching this relay directly cannot fill the disk either.
         limit = {"/control/exchange": 17 * 1024 * 1024, "/personal/join": 4096,
-                 "/personal/parts": 2 * 1024 * 1024}.get(path)
+                 "/personal/parts": 2 * 1024 * 1024}.get(path, CATALOG_LIMIT)
         self.connection.settimeout(65)
         options = [self.server.windows_curl, "--disable", "--silent", "--fail", "--noproxy", "*",
                    "--connect-timeout", "4", "--max-time", "60", "--header", "X-Reduction: 1"]
@@ -68,7 +72,7 @@ class SyncOnlyHandler(BaseHTTPRequestHandler):
                     self.send_error(HTTPStatus.LENGTH_REQUIRED)
                     return
                 remaining = int(lengths[0])
-                if limit is not None and remaining > limit:
+                if remaining > limit:
                     self.send_error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
                     return
                 while remaining:
@@ -95,7 +99,7 @@ class SyncOnlyHandler(BaseHTTPRequestHandler):
                                         check=False, timeout=65)
                 if result.returncode:
                     raise OSError("desktop refused request")
-                if limit is not None and response.seek(0, 2) > limit:
+                if response.seek(0, 2) > limit:
                     raise ValueError("oversized desktop reply")
                 response.seek(0)
                 packet = json.load(response, object_pairs_hook=no_duplicates)
