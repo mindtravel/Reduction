@@ -96,6 +96,30 @@ class SuperAgentAssistantToolsTest {
             names.none { it in setOf("card", "organize_cards", "write_card", "create_card", "import_cards") })
     }
 
+    /** docs/plugin/harness/assistant-live-conversation.md: what the assistant can do is what its tools can do. */
+    @Test fun theAssistantReadsAndAsksItselfAndCanOnlyHandOverWhatChangesSomething() = fixture().use { h ->
+        val names = h.adapter.tools.map { it.spec.name }
+        assertTrue("Web search is workspace work", "web_search" !in names)
+        assertTrue("Running and writing are workspace work",
+            names.none { it in setOf("bash", "shell", "write_file", "edit_file", "apply_patch") })
+        val ask = h.adapter.tools.single { it.spec.name == "read_result" }.spec
+        assertEquals("With only a project the question is: what is this workspace doing now",
+            listOf("project"), ask.parameters.filter { it.required }.map { it.name })
+        assertTrue(ask.description, ask.description.contains("starts no work"))
+    }
+
+    /** LC03/LC08: asking how a request is going answers from the store and files nothing new. */
+    @Test fun lc03AskingAboutProgressAnswersFromTheRecordsAndCreatesNoRequest() = fixture().use { h ->
+        h.send.execute(ARGS)
+        val picture = JSONObject(h.read.execute(ARGS)).getJSONObject("result")
+        assertNull("With only a project the question is the whole current picture", h.lastQuery)
+        assertTrue("The picture lists what the workspace holds", picture.has("tickets") && picture.has("triggers"))
+        assertEquals("The request just handed over is in the picture",
+            ORIGINAL, picture.getJSONArray("triggers").getJSONObject(0).getString("text"))
+        assertEquals("Asking hands nothing over", 1, h.submitCalls)
+        assertEquals("Asking files no request", 1, h.store.read.recentTriggers().size)
+    }
+
     @Test fun readCardReturnsAnAuthorizedCardBodyAndLeavesTheLibraryUnchanged() = fixture().use { h ->
         val before = h.cards.list()
         val read = JSONObject(h.adapter.tools.single { it.spec.name == "read_card" }

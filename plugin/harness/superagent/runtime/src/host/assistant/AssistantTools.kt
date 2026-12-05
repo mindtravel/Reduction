@@ -71,8 +71,11 @@ class AssistantTools(
         SendRequestTool(reference, choices.values.toList(), host, defaultSubmitProject, requireSubmitProject),
         object : ChatTool {
             override val spec = ToolSpec(READ_RESULT,
-                "Read a workspace's committed records or follow a previously returned result.", listOf(project,
-                    ToolParam("query", "Search text or a workspace resource path. Use either query or reference.", required = false),
+                "Ask a workspace what it is doing: which requests it holds, how far each has got, what it is " +
+                    "waiting on, what failed and where each result is. Answers at once from the workspace's own " +
+                    "records and starts no work. With only project it gives the current picture.", listOf(project,
+                    ToolParam("query", "Words from the request or its title, to narrow the picture; or a resource " +
+                        "path a previous answer returned. Use either query or reference.", required = false),
                     ToolParam("reference", "Copy a previously returned requestReference, resultReference or nextReference.", required = false,
                         jsonType = JsonType.Object, fields = listOf(
                             ToolParam("harnessId", "The harness that owns this result."),
