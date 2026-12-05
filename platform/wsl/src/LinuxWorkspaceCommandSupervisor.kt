@@ -75,7 +75,7 @@ def run():
     args+=['--chdir',cwd,'--remount-ro','/','--']+data['argv']
     group=next(line.strip().split(':',2)[2] for line in Path('/proc/self/cgroup').read_text().splitlines() if line.startswith('0::'))
     scope=Path('/sys/fs/cgroup')/group.lstrip('/')
-    for field,limit in [('pids.max',32),('memory.max',384<<20)]:
+    for field,limit in [('pids.max',32),('memory.max',2<<30)]:
         value=(scope/field).read_text().strip()
         if value=='max' or int(value)>limit:raise RuntimeError('Worker cgroup limit missing: '+field)
     proc=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True,pass_fds=shim_fds)

@@ -13,6 +13,10 @@ import subprocess
 import sys
 import time
 
+# The same 2 GB the scope that starts this script is given (MemoryMax=2G).
+MEMORY_LIMIT = 2 << 30
+
+
 def input_file(name, content):
     fd = os.memfd_create(name)
     with os.fdopen(os.dup(fd), "wb") as writer:
@@ -180,8 +184,10 @@ def prepare(initial):
                  "exec 3<&0 4>&1; exec </dev/null >&2; printf '%s\\n' " + shlex.quote(initial["outputMarker"]) +
                  "; echo READY >&4; exec /bin/bash --noprofile --norc /run/task"))
     # Resource limits are inherited only by this process and the isolated children it owns.
-    for limit, maximum in ((resource.RLIMIT_FSIZE, 16 << 20), (resource.RLIMIT_NOFILE, 128),
-                           (resource.RLIMIT_CPU, timeout), (resource.RLIMIT_AS, 384 << 20)):
+    # How large a file the work may write is not limited here: a report, an archive or a data set
+    # is ordinary output, and the folder it lands in is the user's own.
+    for limit, maximum in ((resource.RLIMIT_NOFILE, 128),
+                           (resource.RLIMIT_CPU, timeout), (resource.RLIMIT_AS, MEMORY_LIMIT)):
         _, hard = resource.getrlimit(limit)
         value = maximum if hard < 0 else min(maximum, hard)
         resource.setrlimit(limit, (value, value))
@@ -189,7 +195,7 @@ def prepare(initial):
     with open("/proc/self/cgroup") as cgroups:
         group = next(line.strip().split(":", 2)[2] for line in cgroups if line.startswith("0::"))
     root = os.path.join("/sys/fs/cgroup", group.lstrip("/"))
-    for item, ceiling in (("pids.max", 32), ("memory.max", 384 << 20)):
+    for item, ceiling in (("pids.max", 32), ("memory.max", MEMORY_LIMIT)):
         with open(os.path.join(root, item)) as limit:
             value = limit.read().strip()
         if value == "max" or int(value) > ceiling:

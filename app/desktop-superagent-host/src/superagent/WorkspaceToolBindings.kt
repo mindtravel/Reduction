@@ -194,13 +194,20 @@ internal class WorkspaceToolBindings(
             receipts.persist(runtime,info,intent,answer,JSONArray(),JSONArray())
         fun runShell(intent: SessionToolIntent): HarnessToolResult {
             val args = JSONObject(intent.call.arguments)
-            require(args.keySet().all { it in setOf("command","summary","timeoutSeconds","run_in_background") })
+            // What the model wrote is checked like any tool argument: a call outside the limits is
+            // answered with the limit it broke, so the model corrects it and the work goes on.
+            fun refuse(reason: String) = HarnessToolResult(reason, false, "invalid_arguments").also { record(intent, it) }
+            val allowed = setOf("command","summary","timeoutSeconds","run_in_background")
+            args.keySet().firstOrNull { it !in allowed }?.let { return refuse("shell 不接受参数 $it；可用参数：" + allowed.joinToString("、")) }
             val explicit = args.opt("run_in_background") ?: false
             val foregroundLimit = if(child==null) 5 else 60
+            val longest = if(child==null) 30 else 60
             val duration = args.opt("timeoutSeconds") ?: foregroundLimit
-            require(explicit is Boolean && duration is Int && duration in 1..(if(child==null)30 else 60))
-            val command = args.getString("command")
-            require(command.isNotBlank() && command.length <= 32768)
+            if (explicit !is Boolean) return refuse("run_in_background 必须是布尔值")
+            if (duration !is Int || duration !in 1..longest)
+                return refuse("timeoutSeconds 必须是 1 到 $longest 的整数；更久的命令用 run_in_background=true 后台运行")
+            val command = args.opt("command") as? String
+            if (command.isNullOrBlank()) return refuse("command 不能为空")
             native()
             val frozen = requireNotNull(materials)
             val startingGrant = roleGrants()

@@ -64,20 +64,24 @@ internal class WorkspaceBash(
 
     override fun executeWithOutcome(argumentsJson: String): ToolExecution {
         val args = JSONObject(argumentsJson)
-        require(args.keySet().all { it in setOf("command","summary","timeoutSeconds","workspaceWritable","run_in_background") })
+        val known = setOf("command","summary","timeoutSeconds","workspaceWritable","run_in_background")
+        require(args.keySet().all { it in known }) { "shell 不接受参数 " + (args.keySet() - known).joinToString("、") }
         if (args.has("run_in_background")) {
             require(args.get("run_in_background") is Boolean) { "run_in_background 必须为布尔值" }
             if (args.getBoolean("run_in_background")) throw ToolProblem("permission", "此执行入口没有授权后台作业")
         }
         if (args.has("workspaceWritable")) {
             if (!canManageWorkspace()) throw ToolProblem("permission", "只有当前工作区的 Orchestrator 可以修改工作区读写设置")
-            require(!args.has("command") && !args.has("timeoutSeconds") && args.get("workspaceWritable") is Boolean)
+            require(!args.has("command") && !args.has("timeoutSeconds") && args.get("workspaceWritable") is Boolean) {
+                "workspaceWritable 必须是布尔值，并且单独调用，不能同时带 command 或 timeoutSeconds"
+            }
             checkAccess()
             requireNotNull(updateWorkspaceAccess).invoke(args.getBoolean("workspaceWritable"))
             return ToolExecution(environment().put("workspaceAccessSaved",true).toString())
         }
-        val command = args.getString("command")
-        require(command.isNotBlank() && command.length <= 32768)
+        // The command reaches the sandbox as a file, so its length is not limited here.
+        val command = args.optString("command")
+        require(command.isNotBlank()) { "command 不能为空" }
         val timeout = if (processStarted != null) 300 else args.opt("timeoutSeconds") ?: 35
         require(timeout is Int && timeout in 1..300) { "timeoutSeconds 必须为 1 至 300 的整数" }
         val variables=executionEnvironment()

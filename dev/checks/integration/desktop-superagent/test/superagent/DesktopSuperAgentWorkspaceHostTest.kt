@@ -750,6 +750,26 @@ class DesktopSuperAgentWorkspaceHostTest {
             assertTrue(result.text,Regex("INPUTS=(\\d+)").find(shell.getString("output"))!!.groupValues[1].toInt()>=1)
         }
     }
+    /** A shell call the host will not run comes back as a result the model can correct; it must not end the work. */
+    @Test fun aShellCallOutsideItsLimitsIsRefusedWithAReasonInsteadOfFailingTheWork() {
+        Fixture().use { h->
+            val runtime=h.open();val info=h.worker(runtime);val tools=h.host().modelHost(runtime).tools(info,CancelSignal())
+            fun refused(id:String,arguments:JSONObject,vararg words:String) {
+                val result=tools.execute(ToolCall(id,"shell",arguments.toString()),"$id-execution","request")
+                assertFalse(result.text,result.succeeded)
+                assertEquals("invalid_arguments",result.errorCode)
+                for(word in words)assertTrue(result.text,word in result.text)
+            }
+            refused("slow",JSONObject().put("command","true").put("timeoutSeconds",4000),"timeoutSeconds")
+            refused("unknown",JSONObject().put("command","true").put("cwd","/tmp"),"cwd")
+            refused("blank",JSONObject().put("command","  "),"command")
+            // A whole report written in one command is ordinary work: its length is not a reason to refuse.
+            val body="长".repeat(40000)
+            val long=tools.execute(ToolCall("long","shell",JSONObject().put("command","cat > big.txt <<'EOF'\n$body\nEOF").toString()),"long-execution","request")
+            assertTrue(long.text.take(400),long.succeeded)
+            assertEquals(body+"\n",File(h.workspace,"big.txt").readText())
+        }
+    }
     @Test fun workerShellReceivesTheTicketExecutionEnvironment() {
         Fixture().use { h->
             h.initial=h.initial.copy(executor=h.initial.executor.copy(blockedCommands=listOf("curl","wget")))
