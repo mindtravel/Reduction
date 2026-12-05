@@ -97,6 +97,7 @@ private fun runCase(
         run.trace(JSONObject().put("source", "conversation").put("elapsedMs", 0).put("note", "user message submitted"))
 
         val delivered = delivery.wait()
+        if (case.workspace != null && delivered) delivery.waitForCard({ chain.savedCards().isNotEmpty() }, "personal")
         val endedWall = java.time.Instant.now()
         val wallMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - delivery.startedNs)
         val entries = chain.savedDeliveries()

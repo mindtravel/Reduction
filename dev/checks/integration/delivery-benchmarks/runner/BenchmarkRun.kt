@@ -90,6 +90,35 @@ internal class DeliveryRun(
         return false
     }
 
+    /**
+     * A workspace case ends in personal: the asked workspace hands material over and personal
+     * writes the card as a second piece of work. Waits for that card, or for personal to end
+     * without one, within what is left of the limit.
+     */
+    fun waitForCard(hasCard: () -> Boolean, personal: String): Boolean {
+        val deadline = startedNs + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+        val began = System.nanoTime()
+        var endedAt: Long? = null
+        var last = ""
+        while (System.nanoTime() < deadline) {
+            if (hasCard()) return true
+            chain.wake()
+            val ticket = runCatching { chain.read(personal).optJSONArray("tickets")?.optJSONObject(0) }.getOrNull()
+            val state = ticket?.optString("state") ?: "no-ticket"
+            if (state != last) {
+                last = state
+                run.trace(JSONObject().put("source", "workspace").put("elapsedMs", elapsedMs()).put("project", personal).put("state", state))
+            }
+            if (ticket == null && System.nanoTime() - began > TimeUnit.MINUTES.toNanos(3)) return false
+            if (ticket != null && (state in TERMINAL || state.startsWith("person/"))) {
+                val at = endedAt ?: System.nanoTime().also { endedAt = it }
+                if (System.nanoTime() - at > TimeUnit.SECONDS.toNanos(30)) return hasCard()
+            } else endedAt = null
+            Thread.sleep(2000)
+        }
+        return hasCard()
+    }
+
     fun elapsedMs(): Long = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNs)
     var startedNs = System.nanoTime()
 
