@@ -5,10 +5,33 @@ from pathlib import Path
 import shlex
 import signal
 import subprocess
+import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
+import channels
 import test_release_entry as entry_fixture
+
+
+class StageTimingTest(unittest.TestCase):
+    def test_stage_timing_reads_the_callers_journal_and_seals_its_own_receipt(self):
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.dict(os.environ, {"REDUCTION_TIMING_EVIDENCE": folder + "/evidence"}):
+            timing = channels.stage_timing()
+            self.assertIsNotNone(timing)
+            with timing.phase("prepare", parent=None):
+                pass
+            channels.seal_stage_timing(timing, "prepare", "passed")
+            journal = Path(folder) / "evidence/phases.jsonl"
+            receipt = json.loads((Path(folder) / "evidence/receipt.json").read_text())
+            self.assertEqual(receipt["status"], "passed")
+            names = [json.loads(line)["name"] for line in journal.read_text().splitlines()]
+            self.assertIn("prepare", names)
+
+    def test_stage_timing_stays_off_for_manual_stage_runs(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(channels.stage_timing())
 
 
 @unittest.skipUnless(os.name == "posix", "Linux release-host contract")

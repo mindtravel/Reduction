@@ -71,6 +71,13 @@ if kind=="curl":
     elif args[-1].endswith("/downloads-contract.json"): print("{}")
     else: raise SystemExit("Unexpected fixture URL")
 elif kind=="channels":
+    evidence=os.environ.get("REDUCTION_TIMING_EVIDENCE")
+    if evidence and args[0] in ("internal","prepare"):
+        directory=pathlib.Path(evidence)
+        directory.mkdir(parents=True,exist_ok=True)
+        with (directory/"phases.jsonl").open("w") as journal:
+            journal.write(json.dumps({"event":"phase.start","name":"fixture.phase"})+"\\n")
+            journal.write(json.dumps({"event":"phase.end","name":"fixture.phase","durationSeconds":1.25})+"\\n")
     if args[0]=="status": print("fixture-status"); raise SystemExit(0)
     if args[0]=="internal":
         candidate=os.environ.get("FIXTURE_CANDIDATE","a"*64)
@@ -263,6 +270,29 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         first = {stage: next(i for i, line in enumerate(lines) if line.startswith(stage + ":"))
                  for stage in stages}
         self.assertEqual([first[stage] for stage in stages], sorted(first[stage] for stage in stages))
+
+    def test_ship_reports_stage_and_recorded_phase_wall_times(self):
+        result = self.run_entry("ship", "beta", self.version)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for stage in ("doctor", "internal", "prepare", "install", "promote", "verify"):
+            with self.subTest(stage=stage):
+                self.assertIn(f"timing: {stage} ", result.stdout)
+        # The internal and prepare workers write this journal; ship only reads it.
+        self.assertIn("timing:   fixture.phase 1.250s", result.stdout)
+        self.assertIn("timing: ship stage wall times", result.stdout)
+        table = result.stdout.split("timing: ship stage wall times", 1)[1]
+        self.assertIn("doctor", table)
+        self.assertIn("internal", table)
+        self.assertIn("prepare", table)
+
+    def test_ship_prints_the_timing_table_after_a_failed_stage(self):
+        result = self.run_entry("ship", "beta", self.version, FIXTURE_FAIL_PROMOTE="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("timing: promote ", result.stdout)
+        self.assertIn("timing: ship stage wall times", result.stdout)
+        table = result.stdout.split("timing: ship stage wall times", 1)[1]
+        self.assertIn("install", table)
+        self.assertIn("promote", table)
 
     def test_ship_install_failure_publishes_nothing_and_gives_one_resume_line(self):
         result = self.run_entry("ship", "beta", self.version, FIXTURE_INSTALL_EXIT="1")
