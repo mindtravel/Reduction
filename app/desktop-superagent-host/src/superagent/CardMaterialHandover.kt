@@ -51,6 +51,11 @@ class CardMaterialHandover(root: File) {
         }.sortedBy { it.id }
     }
 
+    /** Withdraw a record that was never accepted, so a retry is not blocked by an orphan. */
+    fun discard(entry: Entry) {
+        File(records, entry.id + ".json").delete()
+    }
+
     /** Copy the frozen text into the reading workspace's object directory after verifying its digest. */
     fun ensureObject(entry: Entry, directory: File) {
         val source = File(objects, entry.sha256)

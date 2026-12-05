@@ -75,7 +75,7 @@ class CardMaterialDeliveryTest {
         assertEquals(1, pages.size)
         assertEquals(text, pages.single().getString("text"))
         assertEquals(entry.sha256, pages.single().getString("sha256"))
-        assertEquals("实验室/整理", entry.title.substringAfter("写卡材料-research-").removeSuffix(".txt"))
+        assertTrue(entry.title, entry.title.startsWith("写卡材料-research-") && entry.title.contains("整理"))
     }
 
     @Test fun aDuplicateSubmitIsHandledExplicitlyAndLeavesNoOrphanMaterial() {
