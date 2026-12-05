@@ -332,9 +332,35 @@ for valid,message in checks:
     say "verify: public $channel $version matches seal"
 }
 
+desktop_probe() {
+    # One machine probe for both the pre-install skip check and the post-install
+    # health check. It reads installation.json and asks the running backend for its
+    # identity; $2 is the number of identity requests before giving up.
+    local install_name="$1" attempts="$2"
+    "$REDUCTION_POWERSHELL" -NoProfile -NonInteractive -Command "
+        \$dir=Join-Path \$env:LOCALAPPDATA '$install_name'
+        \$configPath=Join-Path \$dir 'installation.json'
+        if(!(Test-Path -LiteralPath \$configPath -PathType Leaf)){ Write-Error 'desktop installation receipt is missing'; exit 1 }
+        \$config=Get-Content -LiteralPath \$configPath -Raw | ConvertFrom-Json
+        \$installed=[string]\$config.Package.releaseId
+        \$manifest=[string]\$config.Package.manifestSha256
+        \$pending=[bool](Test-Path -LiteralPath (Join-Path \$dir '.activation-recovery') -PathType Container)
+        \$port=[int]\$config.BackendPort
+        for(\$i=0;\$i -lt $attempts;\$i++){
+            try { \$r=Invoke-WebRequest -UseBasicParsing -Uri ('http://127.0.0.1:'+\$port+'/runtime-identity.json') -TimeoutSec 3
+                  if(\$r.StatusCode -eq 200){
+                      @{installed=\$installed;manifestSha256=\$manifest;pendingRecovery=\$pending;port=\$port;identity=(\$r.Content | ConvertFrom-Json)} | ConvertTo-Json -Depth 8 -Compress
+                      exit 0 } } catch {}
+            if(\$i -lt ($attempts-1)){ Start-Sleep -Seconds 2 }
+        }
+        Write-Error 'desktop backend did not become ready'
+        exit 1
+    "
+}
+
 install_desktop() {
     local channel="$1" version="$2"
-    local zip temp installer install_name health
+    local zip temp installer install_name health sealed_release sealed_manifest release
     zip="$STATE/$channel/$version/Reduction-Windows-x64-v$version.zip"
     [ -f "$zip" ] || die "missing Windows ZIP: $zip"
     python3 - "$(seal_path "$channel" "$version")" "$zip" "$channel" "$version" "$STATE" <<'PY'
@@ -357,6 +383,49 @@ with open(sys.argv[2], "rb") as package:
     for block in iter(lambda: package.read(1024*1024), b""): digest.update(block)
 if digest.hexdigest()!=seal["windows"]: raise SystemExit("Windows ZIP digest differs from seal")
 PY
+    install_name="Reduction"
+    [ "$channel" = stable ] || install_name="Reduction-$channel"
+    # The seal pins the ZIP digest; read the release identity and manifest digest
+    # from that verified ZIP without unpacking it. install_desktop then requires the
+    # installed receipt to name the same manifest before treating it as sealed.
+    sealed_release=""
+    if sealed_release="$(unzip -p "$zip" bundle/release-id.txt 2>/dev/null | tr -d '\r\n')" &&
+            [ -n "$sealed_release" ]; then
+        :
+    else
+        sealed_release=""
+    fi
+    sealed_manifest=""
+    if sealed_manifest="$(unzip -p "$zip" bundle/release-manifest.json 2>/dev/null |
+            sha256sum | cut -d' ' -f1)" && [ -n "$sealed_manifest" ]; then
+        :
+    else
+        sealed_manifest=""
+    fi
+    if health="$(desktop_probe "$install_name" 1 2>/dev/null)"; then
+        if release="$(python3 - "$version" "$sealed_release" "$sealed_manifest" "$health" <<'PY'
+import json,sys
+version,sealed_release,sealed_manifest=sys.argv[1],sys.argv[2],sys.argv[3]
+try: payload=json.loads(sys.argv[4])
+except ValueError: raise SystemExit(1)
+if not isinstance(payload,dict): raise SystemExit(1)
+installed=str(payload.get("installed") or "")
+identity=payload.get("identity") or {}
+running=str(identity.get("releaseId") or "") if isinstance(identity,dict) else ""
+manifest=str(payload.get("manifestSha256") or "")
+pending=payload.get("pendingRecovery") is True
+if not installed.startswith(version+"-"): raise SystemExit(1)
+if running!=installed: raise SystemExit(1)
+if pending: raise SystemExit(1)
+if not sealed_release or installed!=sealed_release: raise SystemExit(1)
+if not sealed_manifest or manifest!=sealed_manifest: raise SystemExit(1)
+print(installed)
+PY
+        )"; then
+            say "install: skipped ($release is installed and running)"
+            return 0
+        fi
+    fi
     temp="${REDUCTION_WINDOWS_TEMP%/}/Reduction-$version"
     rm -rf "$temp" && mkdir -p "$temp"
     unzip -q "$zip" -d "$temp"
@@ -368,22 +437,7 @@ PY
             die "desktop activation failed; recovery remains pending"
         die "desktop activation failed; recovery completed but target installation is not complete"
     fi
-    install_name="Reduction"
-    [ "$channel" = stable ] || install_name="Reduction-$channel"
-    health="$("$REDUCTION_POWERSHELL" -NoProfile -NonInteractive -Command "
-        \$dir=Join-Path \$env:LOCALAPPDATA '$install_name'
-        \$config=Get-Content (Join-Path \$dir 'installation.json') -Raw | ConvertFrom-Json
-        \$installed=[string]\$config.Package.releaseId
-        \$port=[int]\$config.BackendPort
-        for(\$i=0;\$i -lt 60;\$i++){
-            try { \$r=Invoke-WebRequest -UseBasicParsing -Uri ('http://127.0.0.1:'+\$port+'/runtime-identity.json') -TimeoutSec 3
-                  if(\$r.StatusCode -eq 200){
-                      @{installed=\$installed;port=\$port;identity=(\$r.Content | ConvertFrom-Json)} | ConvertTo-Json -Depth 8 -Compress
-                      exit 0 } } catch {}
-            Start-Sleep -Seconds 2
-        }
-        Write-Error 'desktop backend did not become ready'
-    ")" || die "desktop backend health check failed"
+    health="$(desktop_probe "$install_name" 60)" || die "desktop backend health check failed"
     python3 - "$version" "$health" <<'PY' || exit 1
 import json,sys
 version=sys.argv[1]
