@@ -473,6 +473,7 @@ const EN = {
   '下载中': 'Downloading',
   '下载中 ${progress}%': 'Downloading ${progress}%',
   '进行中': 'In progress',
+  '等你': 'Waiting for you',
   '成功': 'Succeeded',
   '任务数未知': 'Task counts unavailable',
   '目录不可用': 'Directory unavailable',

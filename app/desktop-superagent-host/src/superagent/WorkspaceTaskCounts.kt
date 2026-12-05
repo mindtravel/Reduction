@@ -23,14 +23,18 @@ internal fun workspaceHasOpenAttention(database: File): Boolean {
 
 /** The directory can be viewed before any workspace engine has started. */
 internal fun workspaceTaskCounts(database: File): JSONObject {
-    val counts = JSONObject().put("succeeded", 0).put("inProgress", 0).put("interrupted", 0)
+    val counts = JSONObject().put("succeeded", 0).put("inProgress", 0).put("waiting", 0).put("interrupted", 0)
     if (Files.notExists(database.toPath())) return counts
     DriverManager.getConnection("jdbc:sqlite:" + database.toURI().toASCIIString() + "?mode=ro").use { connection ->
         connection.createStatement().use { statement ->
+            statement.executeQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ticket'").use {
+                if (!it.next()) return counts
+            }
             statement.executeQuery("""
                 SELECT CASE
                     WHEN json_extract(value, '$.ended.outcome') IN ('completed','merged') THEN 'succeeded'
                     WHEN json_extract(value, '$.ended') IS NOT NULL THEN 'interrupted'
+                    WHEN open=1 AND json_type(value, '$.attention')='object' THEN 'waiting'
                     WHEN json_extract(value, '$.assignments[#-1].report.state') IN ('failed','blocked') THEN 'interrupted'
                     ELSE 'inProgress'
                 END AS category, COUNT(*) FROM ticket GROUP BY category
