@@ -80,13 +80,7 @@ internal fun registerWorkspaceBusiness(
         unbound(WorkspaceResearchTools.discoverySpec, "alphaxiv", resources.discoveryEnabled, "当前调用缺少研究主题上下文")
     }
     val materials = resources.materials
-    if (materials != null) materials.register(catalog, resources.materialsEnabled, resources.organizeEnabled)
-    else {
-        val originals = resources.originals
-        if (originals == null) unbound(WorkspaceMaterialTools.readSpec, "builtin", resources.materialsEnabled, "当前调用缺少选定资料")
-        else catalog.register(WorkspaceMaterialTools.readSpec, "builtin", resources.materialsEnabled,
-            effect = { WorkspaceToolEffect.REPEATABLE }, call = originals::read)
-        unbound(WorkspaceMaterialTools.organizeSpec, "builtin", resources.organizeEnabled, "当前调用缺少卡片整理上下文")
-    }
+    if (materials != null) materials.register(catalog, resources.organizeEnabled)
+    else unbound(WorkspaceMaterialTools.organizeSpec, "builtin", resources.organizeEnabled, "当前调用缺少卡片整理上下文")
     registerPlugins(catalog)
 }

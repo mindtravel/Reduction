@@ -1,7 +1,6 @@
 package com.mindtravel.reduction.app.desktopsuperagent.work
 
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
-import com.mindtravel.reduction.plugin.tool.workspace.FrozenMaterialReader
 import com.mindtravel.reduction.plugin.tool.search.research.WorkspaceResearchTools
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceMaterialTools
 
@@ -12,7 +11,5 @@ class WorkspaceBusinessResources(
     val materials: WorkspaceMaterialTools? = null,
     val paperEnabled: () -> Boolean = { true },
     val discoveryEnabled: () -> Boolean = { true },
-    val materialsEnabled: () -> Boolean = { true },
-    val organizeEnabled: () -> Boolean = { true },
-    val originals: FrozenMaterialReader? = null
+    val organizeEnabled: () -> Boolean = { true }
 )

@@ -11,38 +11,18 @@ import org.json.JSONObject
 import java.util.UUID
 
 class WorkspaceMaterialTools(
-    private val readPage: (String, String, JSONObject, Int) -> JSONObject,
-    private val readOriginal: (String, String, JSONObject, String, Long) -> JSONObject,
     private val organize: (String, String, JSONArray, JSONObject, (JSONObject) -> String) -> JSONArray,
     private val ticket: () -> JSONObject, private val save: ((JSONObject) -> Unit) -> JSONObject,
     private val propose: (JSONObject) -> String
 ) {
     companion object {
-        val readSpec = ToolSpec("read_selected_materials", "列出本次选定的资料；传入序号后读取快照原文。", listOf(
-            ToolParam("index", "所选资料的序号，从零开始", false, jsonType = JsonType.Integer),
-            ToolParam("offset", "正文字符或原件字节续读位置", false, jsonType = JsonType.Integer),
-            ToolParam("attachment", "选中卡片快照中的附件 ID，读取原件分块", false)
-        ))
         val organizeSpec = ToolSpec("organize_cards", "生成选定卡片的整理预览，由用户确认后应用。", listOf(
             ToolParam("deliverable", "交付到工单指定成果时填写目标编号。", false),
             ToolParam("cards", "需求中点名的卡片；默认使用本任务已选卡片", false, jsonType = JsonType.Array, items = JsonType.Text)
         ))
     }
 
-    fun register(catalog: WorkspaceToolCatalog, canRead: () -> Boolean, canOrganize: () -> Boolean) {
-        catalog.register(readSpec, "builtin", canRead, effect = { WorkspaceToolEffect.REPEATABLE }) { args ->
-            val t = ticket()
-            val refs = t.optJSONArray("materials") ?: JSONArray()
-            if (!args.has("index")) JSONArray((0 until refs.length()).map { i ->
-                val row = refs.getJSONObject(i)
-                JSONObject().put("index", i).put("title", row.getString("title")).put("kind", row.getString("kind")).put("chars", row.getInt("chars"))
-                    .apply { row.optJSONArray("attachments")?.let { put("attachments", it) } }
-            }).toString() else if (args.has("attachment"))
-                readOriginal(t.getString("project"), t.getString("root"), refs.getJSONObject(args.getInt("index")),
-                    args.getString("attachment"), args.optLong("offset", 0)).toString()
-            else readPage(t.getString("project"), t.getString("root"),
-                refs.getJSONObject(args.getInt("index")), args.optInt("offset", 0)).toString()
-        }
+    fun register(catalog: WorkspaceToolCatalog, canOrganize: () -> Boolean) {
         catalog.register(organizeSpec, "builtin", canOrganize, effect = { WorkspaceToolEffect.REPEATABLE }) { args ->
             val t = ticket()
             val project = t.getString("project")
