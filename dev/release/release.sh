@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One release entry point: doctor -> prepare -> promote -> public readback -> desktop update.
+# One release entry point: doctor -> internal -> prepare -> desktop install -> promote -> public readback.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$ROOT/dev/build/env.sh"
@@ -181,7 +181,7 @@ finally:
 PY
 }
 ship_run() {
-    local stage="$1" status reason log
+    local stage="$1" status reason log suffix
     shift
     log="$STATE/ship-$stage.log"
     mkdir -p "$STATE" || exit 1
@@ -191,8 +191,12 @@ ship_run() {
     status=$?
     reason="$(awk 'NF{line=$0} END{print line}' "$log" 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
     [ -n "$reason" ] || reason="exit status $status"
-    printf 'ship: %s failed: %s; resume: bash %s ship %s %s\n' \
-        "$stage" "${reason:0:500}" "$ROOT/dev/release/release.sh" "$channel" "$version" >&2
+    suffix=""
+    if [ "$stage" = install ]; then
+        suffix="; nothing was published"
+    fi
+    printf 'ship: %s failed: %s%s; resume: bash %s ship %s %s\n' \
+        "$stage" "${reason:0:500}" "$suffix" "$ROOT/dev/release/release.sh" "$channel" "$version" >&2
     exit 1
 }
 
@@ -301,7 +305,7 @@ promote_phase() {
     if [ ! -f "$(seal_path "$channel" "$version")" ]; then
         die "no seal for $channel $version; run prepare first"
     fi
-    say "promote: waiting for the desktop approval window"
+    say "promote: publishing $channel $version"
     bash "$ROOT/dev/release/channels.sh" promote "$channel" "$version" "$@"
 }
 
@@ -330,29 +334,26 @@ for valid,message in checks:
 
 install_desktop() {
     local channel="$1" version="$2"
-    local zip temp installer install_name
+    local zip temp installer install_name health
     zip="$STATE/$channel/$version/Reduction-Windows-x64-v$version.zip"
     [ -f "$zip" ] || die "missing Windows ZIP: $zip"
-    python3 - "$(seal_path "$channel" "$version")" "$STATE/$channel/$version/verified.json" "$zip" "$channel" "$version" "$STATE" <<'PY'
+    python3 - "$(seal_path "$channel" "$version")" "$zip" "$channel" "$version" "$STATE" <<'PY'
 import hashlib,json,sys
 from pathlib import Path
-for name in sys.argv[1:3]:
-    if not Path(name).is_file(): raise SystemExit("missing publication identity: " + name)
-seal=json.loads(Path(sys.argv[1]).read_bytes())
-verified=json.loads(Path(sys.argv[2]).read_bytes())
-if seal["channel"]!=sys.argv[4] or seal["version"]!=sys.argv[5]:
+seal_path=Path(sys.argv[1])
+if not seal_path.is_file(): raise SystemExit("missing seal: " + str(seal_path))
+seal=json.loads(seal_path.read_bytes())
+if seal["channel"]!=sys.argv[3] or seal["version"]!=sys.argv[4]:
     raise SystemExit("installation target differs from seal")
-for key in ("candidate","manifest","channel","version","code"):
-    if verified.get(key)!=seal[key]: raise SystemExit("publication receipt differs from seal: " + key)
-for path in Path(sys.argv[6]).glob("*/*/seal.json"):
+for path in Path(sys.argv[5]).glob("*/*/seal.json"):
     other=json.loads(path.read_bytes())
-    if (isinstance(other,dict) and other.get("channel")!=sys.argv[4]
+    if (isinstance(other,dict) and other.get("channel")!=sys.argv[3]
             and type(other.get("code")) is int and other["code"]==seal["code"]):
         raise SystemExit(f"version code {seal['code']} is already sealed for channel "
                          f"{other.get('channel')} version {other.get('version')}; "
                          "the same version code cannot appear in two channels")
 digest=hashlib.sha256()
-with open(sys.argv[3], "rb") as package:
+with open(sys.argv[2], "rb") as package:
     for block in iter(lambda: package.read(1024*1024), b""): digest.update(block)
 if digest.hexdigest()!=seal["windows"]: raise SystemExit("Windows ZIP digest differs from seal")
 PY
@@ -369,17 +370,34 @@ PY
     fi
     install_name="Reduction"
     [ "$channel" = stable ] || install_name="Reduction-$channel"
-    "$REDUCTION_POWERSHELL" -NoProfile -NonInteractive -Command "
+    health="$("$REDUCTION_POWERSHELL" -NoProfile -NonInteractive -Command "
         \$dir=Join-Path \$env:LOCALAPPDATA '$install_name'
         \$config=Get-Content (Join-Path \$dir 'installation.json') -Raw | ConvertFrom-Json
+        \$installed=[string]\$config.Package.releaseId
         \$port=[int]\$config.BackendPort
         for(\$i=0;\$i -lt 60;\$i++){
             try { \$r=Invoke-WebRequest -UseBasicParsing -Uri ('http://127.0.0.1:'+\$port+'/runtime-identity.json') -TimeoutSec 3
-                  if(\$r.StatusCode -eq 200){ Write-Output ('desktop: ready on '+\$port); exit 0 } } catch {}
+                  if(\$r.StatusCode -eq 200){
+                      @{installed=\$installed;port=\$port;identity=(\$r.Content | ConvertFrom-Json)} | ConvertTo-Json -Depth 8 -Compress
+                      exit 0 } } catch {}
             Start-Sleep -Seconds 2
         }
         Write-Error 'desktop backend did not become ready'
-    " || die "desktop backend health check failed"
+    ")" || die "desktop backend health check failed"
+    python3 - "$version" "$health" <<'PY' || exit 1
+import json,sys
+version=sys.argv[1]
+try: payload=json.loads(sys.argv[2])
+except ValueError: raise SystemExit("desktop backend health check returned no identity")
+installed=str(payload.get("installed") or "")
+identity=payload.get("identity") or {}
+running=str(identity.get("releaseId") or "") if isinstance(identity,dict) else ""
+if not installed.startswith(version+"-"):
+    raise SystemExit(f"installed release {installed or '<unknown>'} does not match version {version}")
+if running!=installed:
+    raise SystemExit(f"running backend release {running or '<unknown>'} does not match "
+                     f"installed release {installed}; expected version {version}")
+PY
 }
 
 ship() {
@@ -422,6 +440,13 @@ ship() {
         fi
     fi
 
+    if ship_receipt_matches install "$STATE/$channel/$version/ship-install.json" "$seal"; then
+        say "install: skipped (receipt matches seal)"
+    else
+        ship_run install install_desktop "$channel" "$version"
+        ship_write_receipt install "$STATE/$channel/$version/ship-install.json" "$seal"
+        say "install: ok"
+    fi
     if ship_receipt_matches promote "$verified" "$seal"; then
         say "promote: skipped (verified receipt matches seal)"
     else
@@ -434,13 +459,6 @@ ship() {
         ship_run verify verify_phase "$channel" "$version"
         ship_write_receipt verify "$STATE/$channel/$version/ship-verify.json" "$seal"
         say "verify: ok"
-    fi
-    if ship_receipt_matches install "$STATE/$channel/$version/ship-install.json" "$seal"; then
-        say "install: skipped (receipt matches seal)"
-    else
-        ship_run install install_desktop "$channel" "$version"
-        ship_write_receipt install "$STATE/$channel/$version/ship-install.json" "$seal"
-        say "install: ok"
     fi
 }
 
@@ -482,9 +500,9 @@ case "$cmd" in
         env_require "${ENV_RELEASE[@]}"
         say "release: $channel $version"
         prepare_phase "$channel" "$version" "${prepare_options[@]}"
+        install_desktop "$channel" "$version"
         promote_phase "$channel" "$version" "${promotion_options[@]}"
         verify_phase "$channel" "$version"
-        install_desktop "$channel" "$version"
         ;;
     prepare)
         promotion_args "$@"
