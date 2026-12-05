@@ -289,7 +289,6 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             "superagent", context) as SuperAgentHarnessPluginContract
         return desktopSuperAgentHarness(
             File(data, "native-runtime/assistant-questions.sqlite3"),
-            projects = { personalWorkspace.effectiveSettings(settings.load()).agentDirectories.map { it.projectId }.filter(String::isNotBlank) },
             activePhone = { phoneAssistant.activeSource() },
             receiveAnswer = ::receiveTaskAnswer,
         ) { plugin.create(context) }

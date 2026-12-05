@@ -31,7 +31,7 @@ class SuperAgentHarnessTest {
                     else -> error("Unexpected workspace operation: "+method.name)
                 }
             } as SuperAgentWorkspaceHost
-            return SuperAgentHarness(database, { listOf("a") }, { null }, { _, _, _, _ -> deliveries++; true }) { host }
+            return SuperAgentHarness(database, { null }, { _, _, _, _ -> deliveries++; true }) { host }
         }
         val version = open().use { it.ask("a", "turn-1", "继续吗？", emptyList()).getString("version") }
         open().use { harness ->
@@ -57,7 +57,7 @@ class SuperAgentHarnessTest {
                     else -> error("Unexpected workspace operation: " + method.name)
                 }
             } as SuperAgentWorkspaceHost
-            return SuperAgentHarness(database, { emptyList() }, { null }, { _, _, _, _ -> deliveries++; true }) { host }
+            return SuperAgentHarness(database, { null }, { _, _, _, _ -> deliveries++; true }) { host }
         }
         val version = open().use { it.ask("", "turn-chat", "顺便问一下，要保留原格式吗？", emptyList()).getString("version") }
         open().use { harness ->
@@ -87,7 +87,7 @@ class SuperAgentHarnessTest {
                     else -> error("Unexpected workspace operation: " + method.name)
                 }
             } as SuperAgentWorkspaceHost
-            return SuperAgentHarness(database, { listOf("a") }, { phone }, { _, _, id, session ->
+            return SuperAgentHarness(database, { phone }, { _, _, id, session ->
                 attempts += id to session
                 accept
             }) { host }

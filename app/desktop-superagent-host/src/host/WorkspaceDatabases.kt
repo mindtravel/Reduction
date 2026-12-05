@@ -5,7 +5,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.host.SuperAgentWorkspa
 import java.io.File
 
 fun <R : SuperAgentWorkspaceHost> SuperAgentHarness(
-    questionFile: File, projects: () -> List<String>, activePhone: () -> String?,
+    questionFile: File, activePhone: () -> String?,
     receiveAnswer: (String, String, String, String) -> Boolean, createRuntime: () -> R,
 ) = com.mindtravel.reduction.plugin.harness.superagent.host.SuperAgentHarness(com.mindtravel.reduction.plugin.harness.shared.QuestionStore(JdbcLedger(questionFile)),
-    projects, activePhone, receiveAnswer, createRuntime)
+    activePhone, receiveAnswer, createRuntime)

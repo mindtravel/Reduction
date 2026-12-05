@@ -525,7 +525,6 @@ class SuperAgentDesktopEntryTest {
             val delivered = mutableListOf<Pair<String, String>>()
             fun harness(): DesktopTaskHarness = desktopSuperAgentHarness(
                 File(h.data, "native-runtime/question-contract.sqlite3"),
-                projects = { listOf("demo") },
                 activePhone = { null },
                 receiveAnswer = { message, note, id, _ ->
                     assertTrue(message.contains(note))
@@ -1518,7 +1517,6 @@ class SuperAgentDesktopEntryTest {
                 }, {}, platform = DesktopRuntime.company)
             taskHarness = desktopSuperAgentHarness(
                 File(data, "native-runtime/assistant-questions.sqlite3"),
-                projects = { DesktopPersonalWorkspace(data).effectiveSettings(settings).agentDirectories.map { it.projectId } },
                 activePhone = { null },
                 receiveAnswer = { message, note, deliveryId, session ->
                     conversation.submit(message, note, emptyList(), trace = session, deliveryId = deliveryId, privateRouting = true)
