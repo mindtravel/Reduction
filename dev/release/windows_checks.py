@@ -54,6 +54,7 @@ CHECKS = (
         _CHECKDIR + "/PetCaptureCheck.cs")),
     Check("INSTALL01", "Package", _COMMON + (
         _CHECKDIR + "/windows-installation-contract.ps1",
+        _CHECKDIR + "/windows-activation-decisions.ps1",
         "platform/windows/windows-release.ps1",
         "platform/windows/windows-installation.ps1")),
     Check("BUILD01", "Package", _COMMON + (
