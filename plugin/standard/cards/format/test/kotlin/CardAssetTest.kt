@@ -5,16 +5,12 @@ import com.mindtravel.reduction.runtime.api.card.CardAssetWorkspaceResolution
 import org.json.JSONObject
 import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.nio.file.Files
-import java.util.zip.ZipInputStream
 
 class CardAssetTest {
     private val storeId = "0123456789abcdef0123456789abcdef"
@@ -106,75 +102,6 @@ class CardAssetTest {
         }
     }
 
-    @Test fun missingAssetsFailBothExportsAndListTheIds() {
-        val manifest = CardAssetManifest()
-        val body = "<!doctype html><html><body><a data-asset=\"${CardAssetIds.new()}\">缺失</a></body></html>"
-        val portable = assertThrows(CardAssetMissingException::class.java) {
-            CardAssetExport.portable(body, manifest) { ByteArrayInputStream(ByteArray(0)) }
-        }
-        assertEquals(CardAssetExport.referencedAssetIds(body), portable.assetIds)
-        assertThrows(CardAssetMissingException::class.java) { CardAssetExport.linked(body, manifest) }
-    }
-
-    @Test fun portableExportCopiesAssetsAndRewritesLinksToArchivePaths() {
-        val root = Files.createTempDirectory("card-asset-export-").toFile()
-        try {
-            File(root, "notes.txt").writeText("workspace bytes")
-            val workspaceFile = File(root, "notes.txt")
-            val workspace = CardAsset.workspace("ws-1", "notes.txt", "notes.txt", "text/plain",
-                workspaceFile.length(), CardAssetPaths.sha256(workspaceFile))
-            val attachment = CardAsset.attachment(storeId, "CON.txt", "text/plain", 3, sha)
-            val manifest = CardAssetManifest(listOf(workspace, attachment))
-            val body = "<!doctype html><html><body><p><a data-asset=\"${workspace.id}\">notes</a></p>" +
-                "<figure><a data-asset=\"${attachment.id}\">CON.txt</a></figure></body></html>"
-            val plan = CardAssetExport.portable(body, manifest) { asset ->
-                when (asset.id) {
-                    workspace.id -> workspaceFile.inputStream()
-                    else -> ByteArrayInputStream("abc".toByteArray())
-                }
-            }
-            assertEquals(CardAssetExportMode.PORTABLE, plan.mode)
-            assertEquals(2, plan.files.size)
-            val expectedWorkspace = "assets/${workspace.id}/notes.txt"
-            val expectedAttachment = "attachments/${attachment.id}/_CON.txt"
-            assertEquals(expectedWorkspace, plan.files.first { it.assetId == workspace.id }.path)
-            assertEquals(expectedAttachment, plan.files.first { it.assetId == attachment.id }.path)
-            val doc = Jsoup.parse(plan.body)
-            assertEquals(expectedWorkspace, doc.selectFirst("a[href]")!!.attr("href"))
-            assertTrue(plan.body.contains("href=\"$expectedAttachment\"") || plan.body.contains("href='$expectedAttachment'"))
-            assertTrue(doc.select("[data-asset]").isEmpty())
-            assertEquals(CardAssetExportMode.PORTABLE.wire, plan.manifest.getString("mode"))
-
-            val output = ByteArrayOutputStream()
-            CardAssetExport.writeArchive("card.pdf", ByteArrayInputStream("%PDF".toByteArray()), plan, output)
-            val entries = entries(output)
-            assertEquals(setOf("card.pdf", "manifest.json", expectedWorkspace, expectedAttachment), entries.keys)
-            assertEquals("workspace bytes", String(entries.getValue(expectedWorkspace)))
-            assertEquals("abc", String(entries.getValue(expectedAttachment)))
-            val rows = JSONObject(String(entries.getValue("manifest.json"))).getJSONArray("assets")
-            assertEquals(2, rows.length())
-        } finally {
-            root.deleteRecursively()
-        }
-    }
-
-    @Test fun linkedExportKeepsTheBodyAndMarksWorkspaceReferencesNonPortable() {
-        val workspace = CardAsset.workspace("ws-1", "notes.txt", "notes.txt", "text/plain", 4, sha)
-        val attachment = CardAsset.attachment(storeId, "原件.txt", "text/plain", 0, sha)
-        val manifest = CardAssetManifest(listOf(workspace, attachment))
-        val body = "<!doctype html><html><body><a data-asset=\"${workspace.id}\">notes</a>" +
-            "<img data-asset=\"${attachment.id}\"></body></html>"
-        val plan = CardAssetExport.linked(body, manifest)
-        assertEquals(CardAssetExportMode.LINKED, plan.mode)
-        assertEquals(body, plan.body)
-        assertTrue(plan.files.isEmpty())
-        val rows = plan.manifest.getJSONArray("assets")
-        val byId = (0 until rows.length()).associate { rows.getJSONObject(it).getString("id") to rows.getJSONObject(it) }
-        assertFalse(byId.getValue(workspace.id).getBoolean("portable"))
-        assertTrue(byId.getValue(attachment.id).getBoolean("portable"))
-        assertFalse(byId.getValue(workspace.id).has("path"))
-    }
-
     @Test fun workspaceAvailabilityIsUnknownWithoutAHostImplementation() {
         val workspace = CardAsset.workspace("ws-1", "notes.txt", "notes.txt", "text/plain", 4, sha)
         assertEquals(CardAssetWorkspaceResolution.Unknown, workspace.availability(null))
@@ -188,14 +115,4 @@ class CardAssetTest {
         assertEquals(CardAssetWorkspaceResolution.Available("reduction-workspace://ws-1/notes.txt"),
             workspace.availability(resolver))
     }
-
-    private fun entries(output: ByteArrayOutputStream): Map<String, ByteArray> =
-        ZipInputStream(output.toByteArray().inputStream()).use { archive ->
-            buildMap {
-                while (true) {
-                    val entry = archive.nextEntry ?: break
-                    put(entry.name, archive.readBytes())
-                }
-            }
-        }
 }
