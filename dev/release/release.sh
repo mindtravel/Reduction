@@ -276,18 +276,22 @@ doctor() {
     command -v curl >/dev/null || die "curl is required"
     command -v unzip >/dev/null || die "unzip is required"
     command -v python3 >/dev/null || die "python3 is required"
-    [ -n "${REDUCTION_UPDATE_ROUTE_HELPER:-}" ] || die "set REDUCTION_UPDATE_ROUTE_HELPER in dev/local/local.env"
-    [ -n "${REDUCTION_UPDATE_ROUTE_CONFIG_SHA256:-}" ] || die "set REDUCTION_UPDATE_ROUTE_CONFIG_SHA256 in dev/local/local.env"
-    # The helper normally lives on the update host; publishing then needs that host's interpreter.
-    [ -e "$REDUCTION_UPDATE_ROUTE_HELPER" ] 2>/dev/null || [ -n "${REDUCTION_SANDBOX_PYTHON:-}" ] ||
-        die "set REDUCTION_SANDBOX_PYTHON in dev/local/local.env (the update host's Python for the route helper)"
+    if [ "${REDUCTION_UPDATE_PUBLISH:-}" != files ]; then
+        [ -n "${REDUCTION_UPDATE_ROUTE_HELPER:-}" ] || die "set REDUCTION_UPDATE_ROUTE_HELPER in dev/local/local.env"
+        [ -n "${REDUCTION_UPDATE_ROUTE_CONFIG_SHA256:-}" ] || die "set REDUCTION_UPDATE_ROUTE_CONFIG_SHA256 in dev/local/local.env"
+        # The helper normally lives on the update host; publishing then needs that host's interpreter.
+        [ -e "$REDUCTION_UPDATE_ROUTE_HELPER" ] 2>/dev/null || [ -n "${REDUCTION_SANDBOX_PYTHON:-}" ] ||
+            die "set REDUCTION_SANDBOX_PYTHON in dev/local/local.env (the update host's Python for the route helper)"
+    fi
     [ -f "${REDUCTION_ANDROID_KEYSTORE_PROPERTIES:-$ROOT/dev/local/keystore.properties}" ] ||
         die "missing configured Android keystore properties"
     mkdir -p "$ROOT/dist" || die "cannot create release lock directory: $ROOT/dist"
     lock_free || die "another release or local build holds dist/.publish.lock"
     public_manifest "$channel" >/dev/null || die "public $channel manifest is unreachable"
-    public_download_contract "$channel" >/dev/null ||
-        die "public $channel download contract is unreachable; deploy the frozen route bundle first"
+    if [ "${REDUCTION_UPDATE_PUBLISH:-}" != files ]; then
+        public_download_contract "$channel" >/dev/null ||
+            die "public $channel download contract is unreachable; deploy the frozen route bundle first"
+    fi
     [ -n "${REDUCTION_WINDOWS_JAVA_HOME:-}" ] || die "set REDUCTION_WINDOWS_JAVA_HOME for Windows acceptance"
     bash "$ROOT/dev/build/check-toolchain.sh" >/dev/null ||
         die "toolchain check failed; run bash dev/build/check-toolchain.sh or bash dev/build/bootstrap-dev.sh"
@@ -352,6 +356,7 @@ background() {
                 REDUCTION_UPDATE_WINDOWS_INTERFACE REDUCTION_UPDATE_WINDOWS_BIN REDUCTION_UPDATE_HTTPS_ORIGIN_IP \
                 REDUCTION_ANDROID_CERT_SHA256 REDUCTION_ANDROID_KEYSTORE_PROPERTIES \
                 REDUCTION_UPDATE_ROUTE_HELPER REDUCTION_UPDATE_ROUTE_CONFIG_SHA256 \
+                REDUCTION_UPDATE_PUBLISH \
                 SystemRoot USERPROFILE APPDATA LOCALAPPDATA WSL_INTEROP WSL_DISTRO_NAME; do
         [ -n "${!name:-}" ] && branch_env+=("--setenv=$name=${!name}")
     done
@@ -657,7 +662,7 @@ check() {
 
 cmd=${1:-status}
 case "$cmd" in
-    check|internal|quick|ship|prepare|promote|verify|install|release) acquire_release_lock ;;
+    check|internal|quick|ship|prepare|promote|verify|install|release|rollback) acquire_release_lock ;;
 esac
 case "$cmd" in
     background) shift; [ "$#" -gt 0 ] || die "expected a background phase"; require_release_lock_free; background "$@" ;;
@@ -727,6 +732,11 @@ case "$cmd" in
             install_desktop "$channel" "$version"
         fi
         ;;
+    rollback)
+        [ "$#" -eq 2 ] || die "usage: release.sh rollback CHANNEL"
+        channel="$2"; validate_channel "$channel"
+        env_require
+        bash "$ROOT/dev/release/channels.sh" rollback "$channel" ;;
     prune)
         [ "$#" -le 2 ] || die "usage: release.sh prune [--apply]"
         prune_args=()
@@ -736,5 +746,5 @@ case "$cmd" in
             *) die "usage: release.sh prune [--apply]" ;;
         esac
         python3 -B "$ROOT/dev/release/state_retention.py" "${prune_args[@]}" "$STATE" ;;
-    *) die "usage: release.sh {doctor|status|check|internal|quick|ship|release|prepare|promote|verify|install|prune|background}" ;;
+    *) die "usage: release.sh {doctor|status|check|internal|quick|ship|release|prepare|promote|verify|install|rollback|prune|background}" ;;
 esac

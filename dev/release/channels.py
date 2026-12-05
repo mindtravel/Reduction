@@ -20,6 +20,7 @@ from xml.etree import ElementTree
 from release_state import atomic_json, sync_directory
 
 import build_once
+import publish_files
 from android_publish import DEEPSEEK_CONCURRENCY_RECEIPT, locked, read, save
 from android_transport import (ANDROID_UPDATE_KEYS, PublicReadbackContext, Transport, assets, check_windows_package,
                                parse_android_update_manifest, parse_manifest, require, sealed_windows_assets,
@@ -40,6 +41,17 @@ def reject_removed_channel(channel, version=None):
     if channel == "trial":
         detail = f" ({version})" if version else ""
         raise ValueError("The trial release channel has been removed; trial seals are not supported" + detail)
+
+
+def files_publisher_selected():
+    """The cutover setting for publishing by placing files in the channel directory."""
+    return os.environ.get("REDUCTION_UPDATE_PUBLISH") == "files"
+
+
+def publishes_with_files(seal):
+    """New file-placement seals only; historical route seals keep their original reader."""
+    return (files_publisher_selected() and "publication" in seal
+            and "routeUpdate" not in seal and seal.get("metadataRoute") is None)
 
 
 def check_minimum_version_code(value):
@@ -476,7 +488,7 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
             with phase("prepare.distribution"):
                 build_once.restore(internal, reuse_distribution,
                                    source_layout(src).distribution(src))
-        route = sealed_route_update(net, src)
+        route = None if files_publisher_selected() else sealed_route_update(net, src)
         output = temp / "output"
         command = ["python3", "-B", str(src / "dev/release/android_publish.py"), "prepare",
                    "--channel", net.channel, "--version", version, "--code", str(code), "--output", str(output),
@@ -640,6 +652,14 @@ def publish_sealed(net, folder, confirm=record_operator):
         raise ValueError("Previously verified release is no longer live. Preserve the channel's current selection.")
     require(prior == raw or (fingerprint(prior) if prior is not None else None) == seal["baseline"],
             "The channel baseline moved. Inspect the published version.")
+    if publishes_with_files(seal):
+        verified = publish_files.publish(publish_files.target_for(net), folder,
+                                         publish_files.SshTransport(net))
+        if seal.get("platforms") == ["android"]:
+            verified["platforms"] = ["android"]
+        save(folder / "verified.json", verified)
+        save(folder.parent / "latest.json", verified)
+        return verified
     if prior != raw and "downloadProtocol" in seal:
         net.verify_download_route(seal)
     approval = read(folder / "approved.json")
@@ -699,6 +719,8 @@ def main():
     quick.add_argument("--desktop-only", action="store_true",
                        help="never build or require the Android lane")
     sub.add_parser("status")
+    rollback = sub.add_parser("rollback", help="restore the previous channel manifest backed up by the file publisher")
+    rollback.add_argument("channel", choices=("beta", "stable"))
     for action in ("prepare", "promote"):
         command = sub.add_parser(action)
         command.add_argument("channel", choices=("beta", "stable"))
@@ -752,6 +774,12 @@ def main():
         records["lastFailure"] = primary[1] if primary else None
         records["next"] = primary[2] if primary else None
         print(json.dumps(records, indent=2, ensure_ascii=False))
+        return
+    if args.command == "rollback":
+        with locked(STATE / (args.channel + ".lock")):
+            net = Transport(args.channel)
+            result = publish_files.rollback(publish_files.target_for(net), publish_files.SshTransport(net))
+        print(json.dumps(result, ensure_ascii=False))
         return
     if args.command == "quick":
         from quick_build import build_quick
