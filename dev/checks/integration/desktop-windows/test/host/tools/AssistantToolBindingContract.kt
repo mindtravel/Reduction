@@ -6,7 +6,6 @@ import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
-import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
 import org.json.JSONArray
@@ -25,11 +24,11 @@ internal fun verifyAssistantToolBinding(temp: File) {
     }
     val local = plugins.assistantTools(AssistantToolExposure.LOCAL)
     val phone = plugins.assistantTools(AssistantToolExposure.PAIRED_PHONE)
-    fun declarations(registry: ToolRegistry) = JSONArray(registry.specs().map { it.toResponsesJson() })
     val entries = packages.installed().filter { it.enabled && it.kind == "tool" }.sortedBy { it.id }
-    // These are the former assembly formulas, retained only as compatibility-of-behavior assertions.
-    check(declarations(local.registry).similar(declarations(ToolRegistry(packages.tools() + plugins.nativeTools()))))
-    check(declarations(phone.registry).similar(declarations(ToolRegistry(packages.tools(entries)))))
+    val localNames = local.registry.specs().map { it.name }.toSet()
+    val phoneNames = phone.registry.specs().map { it.name }.toSet()
+    check(phoneNames == setOf("ext_a_binding", "ext_z_binding"))
+    check(localNames == phoneNames + plugins.nativeTools().map { it.spec.name })
     val expectedScope = JSONArray(listOf("phone/fixture", "turn", JSONArray(entries.map { JSONArray(listOf(it.id,it.epoch)) }))).toString()
     val scope = MessageDigest.getInstance("SHA-256").digest(expectedScope.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     check(phone.scope("phone/fixture", "turn") == scope)

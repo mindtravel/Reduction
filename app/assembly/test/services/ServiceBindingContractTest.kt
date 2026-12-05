@@ -262,7 +262,8 @@ class ServiceBindingContractTest {
         val proposed = driver.configure(ConfigurationChange.SaveBinding(ServiceKind.SEARCH,
             BindingDraft(providerIds.getValue(ServiceKind.SEARCH), "https://fixture-search.invalid/v1", "missing-reference"),
             driver.snapshot().bindingRevisions.getValue(ServiceKind.SEARCH)))
-        if (!proposed.accepted) assertEquals(FailureReason.MISSING_CREDENTIAL, proposed.reason)
+        assertFalse("Saving an unknown credential reference must be refused", proposed.accepted)
+        assertEquals(FailureReason.MISSING_CREDENTIAL, proposed.reason)
         val old = bind()
         noCallDuring { refused(call(old, ServiceKind.SEARCH, "missing-credential"),
             FailureReason.NOT_CONFIGURED, FailureReason.MISSING_CREDENTIAL) }
@@ -276,7 +277,8 @@ class ServiceBindingContractTest {
         val proposed = driver.configure(ConfigurationChange.SaveBinding(ServiceKind.SEARCH,
             BindingDraft(providerIds.getValue(ServiceKind.MODEL_ORCHESTRATOR), "https://fixture-model-orchestrator.invalid/v1", references.getValue(ServiceKind.MODEL_ORCHESTRATOR)),
             driver.snapshot().bindingRevisions.getValue(ServiceKind.SEARCH)))
-        if (!proposed.accepted) assertEquals(FailureReason.UNSUPPORTED_CAPABILITY, proposed.reason)
+        assertFalse("A model-only provider must not be saved as search", proposed.accepted)
+        assertEquals(FailureReason.UNSUPPORTED_CAPABILITY, proposed.reason)
         val old = bind()
         noCallDuring { refused(call(old, ServiceKind.SEARCH, "unsupported-search"),
             FailureReason.NOT_CONFIGURED, FailureReason.UNSUPPORTED_CAPABILITY) }

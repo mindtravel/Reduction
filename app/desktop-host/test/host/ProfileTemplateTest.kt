@@ -90,7 +90,5 @@ class ProfileTemplateTest {
         for (name in listOf("tools.json", "workspaces.json")) {
             assertEquals(File(benchmark, "workflow/$name").readText(), File(preview, "workflow/$name").readText())
         }
-        assertEquals(ProfileTemplate.settings(root, "fixture-key").toJson().keySet(),
-            ProfileTemplate.settings(root, "fixture-key").toJson().keySet())
     }
 }
