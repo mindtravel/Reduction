@@ -9,6 +9,8 @@ from urllib.parse import urlsplit
 
 import publish_files
 from publish_files import CONTRACT, MANIFEST, CommandResult, GetResult, HeadResult, PublishRefused, Target
+import channels
+from unittest.mock import patch
 
 
 def digest(data):
@@ -157,6 +159,14 @@ class PublishFilesTest(unittest.TestCase):
 
     def names(self):
         return sorted(path.name for path in self.directory.iterdir() if path.is_file())
+
+    def test_files_publisher_is_selected_only_for_new_seals_and_the_cutover_setting(self):
+        with patch.dict(os.environ, {"REDUCTION_UPDATE_PUBLISH": "files"}):
+            self.assertTrue(channels.publishes_with_files({"publication": {}}))
+            self.assertFalse(channels.publishes_with_files({"publication": {}, "routeUpdate": {}}))
+            self.assertFalse(channels.publishes_with_files({}))
+        with patch.dict(os.environ, {"REDUCTION_UPDATE_PUBLISH": ""}):
+            self.assertFalse(channels.publishes_with_files({"publication": {}}))
 
     def test_PB01_refuses_when_the_host_is_not_serving_the_channel(self):
         self.host.directory.joinpath(CONTRACT).unlink(missing_ok=True)

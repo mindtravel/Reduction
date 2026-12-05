@@ -117,11 +117,28 @@ def _host_directories(target, transport):
 
 
 def _ok(transport, command, edge, message):
-    result = transport.run(command)
+    try:
+        result = transport.run(command)
+    except Exception as error:
+        _refuse(edge, f"{message}: {error}")
     if result.returncode != 0:
         detail = result.stderr.decode("utf-8", "replace").strip()
         _refuse(edge, f"{message}: {detail}" if detail else message)
     return result
+
+
+def _put(transport, local, remote, edge, message):
+    try:
+        transport.put(local, remote)
+    except Exception as error:
+        _refuse(edge, f"{message}: {error}")
+
+
+def _request(transport, method, url, edge, message):
+    try:
+        return getattr(transport, method)(url)
+    except Exception as error:
+        _refuse(edge, f"{message}: {error}")
 
 
 def _state(transport, path):
@@ -200,7 +217,7 @@ def _inventory(folder, target, seal, raw, manifest):
 
 
 def _already_live(transport, target, seal):
-    result = transport.get(target.manifest_url)
+    result = _request(transport, "get", target.manifest_url, "PB01", "Cannot read the live manifest")
     if result.status == 404:
         if seal.get("baseline") is not None:
             _refuse("PB01", "The channel has no live manifest but the seal expects a baseline")
@@ -216,12 +233,12 @@ def _already_live(transport, target, seal):
 
 
 def _probe_host(transport, target):
-    contract = transport.head(urljoin(target.manifest_url, CONTRACT))
+    contract = _request(transport, "head", urljoin(target.manifest_url, CONTRACT), "PB01", "Cannot reach the host")
     if contract.status != 200:
         _refuse("PB01", f"The host is not serving {CONTRACT} (HTTP {contract.status}); "
                         f"configure the channel directory as described in {DOC}")
     probe = f"Reduction-v0.0.0-{secrets.token_hex(8)}.apk"
-    missing = transport.head(urljoin(target.manifest_url, probe))
+    missing = _request(transport, "head", urljoin(target.manifest_url, probe), "PB01", "Cannot probe the host pattern")
     if missing.status != 404:
         _refuse("PB01", f"The host is not using the fixed read-only pattern (HTTP {missing.status} for "
                         f"a missing file); configure the channel directory as described in {DOC}")
@@ -244,7 +261,7 @@ def _upload(transport, target, folder, files, skipped):
             _ok(transport, f"rm -f -- {shlex.quote(temp)}", "PB03", f"Cannot discard a partial upload of {name}")
             staged = None
         if staged is None:
-            transport.put(folder / name, temp)
+            _put(transport, folder / name, temp, "PB02", f"Cannot upload {name}")
         staged = _state(transport, temp)
         if staged != (size, digest):
             _ok(transport, f"rm -f -- {shlex.quote(temp)}", "PB05", f"Digest mismatch for {name}")
@@ -268,7 +285,7 @@ def _switch(transport, target, folder, seal, already_live):
         _ok(transport, f"rm -f -- {shlex.quote(temp)}", "PB04", "Cannot discard a partial manifest upload")
         staged = None
     if staged is None:
-        transport.put(folder / MANIFEST, temp)
+        _put(transport, folder / MANIFEST, temp, "PB04", "Cannot upload the manifest")
     raw = (folder / MANIFEST).read_bytes()
     if _state(transport, temp) != (len(raw), digest):
         _refuse("PB04", "Uploaded manifest does not match the sealed manifest; the live manifest is untouched")
@@ -325,7 +342,7 @@ test "$(sha256sum < manifest.json | cut -d' ' -f1)" = {shlex.quote(digest)}
 
 
 def _readback(transport, target, seal, files):
-    result = transport.get(target.manifest_url)
+    result = _request(transport, "get", target.manifest_url, "PB06", "Cannot read the public manifest")
     if result.status != 200 or fingerprint(result.body) != seal["manifest"]:
         _refuse("PB06", f"Public manifest does not match the seal (HTTP {result.status}); "
                         f"rollback is available: release.sh rollback {target.channel}")
@@ -333,7 +350,7 @@ def _readback(transport, target, seal, files):
     checks.extend((name, size) for name, _, size in files)
     for name, size in checks:
         url = urljoin(target.manifest_url, name)
-        head = transport.head(url)
+        head = _request(transport, "head", url, "PB06", f"Cannot read the public HEAD for {name}")
         if head.status != 200:
             _refuse("PB06", f"Public HEAD {name} returned HTTP {head.status}; "
                             f"rollback is available: release.sh rollback {target.channel}")
