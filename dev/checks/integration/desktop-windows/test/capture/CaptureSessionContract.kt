@@ -53,6 +53,7 @@ internal fun verifyCaptureSessions() {
     var released = 0
     val sent = mutableListOf<CaptureSubmission>()
     val work = CaptureWork()
+    // Contract test that drives the production class directly because the class has no plugin-facing factory; changing the constructor must change this test.
     val coordinator = CaptureCoordinator({
         opened++
         object : CaptureRecording {
@@ -121,6 +122,7 @@ private fun verifyCaptureDiagnosticRelease() {
     val log = com.mindtravel.reduction.logging.diagnostics.DiagnosticLog(folder)
     val work = CaptureWork()
     var releaseCount = 0
+    // Contract test that drives the production class directly because the class has no plugin-facing factory; changing the constructor must change this test.
     val coordinator = CaptureCoordinator({ object : CaptureRecording {
         override fun awaitReady() = true
         override fun release(): ByteArray { releaseCount++; return fixtureWav() }
