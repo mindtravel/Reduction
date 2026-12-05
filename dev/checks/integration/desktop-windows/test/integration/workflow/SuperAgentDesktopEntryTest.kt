@@ -1296,7 +1296,7 @@ class SuperAgentDesktopEntryTest {
                                     val result = JSONObject(request.messages.last { it.role == Role.TOOL }.content.orEmpty())
                                     check(result.getInt("exit") == 0 && result.getString("output").contains("Orca release fixture"))
                                     tool(onEvent, "orca-report", "orchestrator_report", JSONObject()
-                                        .put("state", "ready").put("summary", result.getString("output")))
+                                        .put("state", "ready").put("summary", result.getString("output")).put("deliverables", JSONArray()))
                                 }
                                 else -> reply(onEvent, "Finished.")
                             }
@@ -1332,7 +1332,9 @@ class SuperAgentDesktopEntryTest {
                                     dispatchResults.add((if (inPersonal) "personal: " else "demo: ") +
                                         request.messages.last { it.role == Role.TOOL }.content.orEmpty())
                                     tool(onEvent, "report", "orchestrator_report", JSONObject().put("state", "ready")
-                                        .put("summary", if (inPersonal) "卡片已写成。" else "资料已交给 personal。"))
+                                        .put("summary", if (inPersonal) "卡片已写成。" else "资料已交给 personal。")
+                                        // Each workspace declares only what it made itself: personal the card, demo nothing.
+                                        .put("deliverables", if (inPersonal) JSONArray().put(JSONObject().put("kind", "card").put("name", "实验室/交接验收")) else JSONArray()))
                                 }
                                 else -> reply(onEvent, "Finished.")
                             }
@@ -1343,7 +1345,8 @@ class SuperAgentDesktopEntryTest {
                                 calls.none { it.name == "card" } -> tool(onEvent, "edit", "card",
                                     JSONObject().put("card", "默认工作区验收").put("do", JSONObject().put("create", "<p>personal-edit-proof</p>")))
                                 calls.none { it.name == "orchestrator_report" } -> tool(onEvent, "report", "orchestrator_report",
-                                    JSONObject().put("state", "ready").put("summary", "个人卡片已保存。"))
+                                    JSONObject().put("state", "ready").put("summary", "个人卡片已保存。")
+                                        .put("deliverables", JSONArray().put(JSONObject().put("kind", "card").put("name", "默认工作区验收"))))
                                 else -> reply(onEvent, "Finished.")
                             }
                             return
@@ -1353,7 +1356,7 @@ class SuperAgentDesktopEntryTest {
                             val id = if (answered) "attention-ready" else "attention-ask"
                             if (calls.any { it.id == id }) reply(onEvent, "Recorded.")
                             else if (answered) tool(onEvent, id, "orchestrator_report",
-                                JSONObject().put("state", "ready").put("summary", "已按回答核对首行。"))
+                                JSONObject().put("state", "ready").put("summary", "已按回答核对首行。").put("deliverables", JSONArray()))
                             else tool(onEvent, id, "orchestrator_report",
                                 JSONObject().put("state", "progress").put("summary", "等待核对范围").put("human_action", "请提供核对范围。"))
                             return
@@ -1380,7 +1383,9 @@ class SuperAgentDesktopEntryTest {
                             check(actual.getInt("exit") == 0 && !actual.getBoolean("truncated")) { "Real Shell did not complete" }
                             val output = actual.getString("output")
                             check(output.contains("end-marker")) { "Real Shell output was not complete" }
-                            tool(onEvent, "report", "orchestrator_report", JSONObject().put("state", "ready").put("summary", output))
+                            tool(onEvent, "report", "orchestrator_report", JSONObject().put("state", "ready").put("summary", output)
+                                // The copied text is the whole answer here, so nothing else is declared; these cases compare it byte for byte.
+                                .put("deliverables", JSONArray()))
                         } else reply(onEvent, "Finished.")
                     }
                     else -> error("Unexpected selected model: " + request.model)
@@ -1509,7 +1514,7 @@ class SuperAgentDesktopEntryTest {
                     check(view.getString("status")=="completed" && output=="source-marker 42\n") {
                         "SJ05: parent observed invalid job result $view"
                     }
-                    tool(emit,"delegated-report","orchestrator_report",JSONObject().put("state","ready").put("summary",output))
+                    tool(emit,"delegated-report","orchestrator_report",JSONObject().put("state","ready").put("summary",output).put("deliverables",JSONArray()))
                 }
             } else reply(emit,"Finished.")
             if(request.messages.any { it.role==Role.TOOL && it.toolCallId=="supplement" && it.content.orEmpty().contains("\"status\":\"running\"") })

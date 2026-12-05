@@ -151,7 +151,7 @@ class Provider{
       const result=body.messages.findLast(m=>m.role==='tool'&&m.tool_call_id===shell.id);
       let actual;try{actual=JSON.parse(textOf(result?.content));}catch{}
       const ok=actual?.exit===0&&typeof actual.output==='string'&&actual.output.includes('released '+this.prefix+'_'+key);
-      return this.call(body,'orchestrator_report',{state:ok?'ready':'failed',summary:ok?actual.output:'实际 Shell 未提供正常退出回执。'});
+      return this.call(body,'orchestrator_report',{state:ok?'ready':'failed',summary:ok?actual.output:'实际 Shell 未提供正常退出回执。',...(ok?{deliverables:[]}:{})});
     }
     return{content:'本轮已报告。'};
   }

@@ -134,7 +134,8 @@ def prepare(initial):
             if parent != Path("/"):
                 args.extend(("--tmpfs" if parent == native_scaffold else "--dir", str(parent)))
         args.extend(("--bind", str(work), str(work)))
-    args.extend(("--chdir", str(work) if native_work else "/work"))
+    # Work that may write the user's folder starts in it; otherwise it starts in its own draft folder.
+    args.extend(("--chdir", ("/workspace" if writable else str(work)) if native_work else "/work"))
     for key, value in environment.items():
         args.extend(("--setenv", key, value))
     # Native SuperAgent command policy is read for each invocation. One immutable

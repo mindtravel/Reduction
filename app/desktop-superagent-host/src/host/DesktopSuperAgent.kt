@@ -271,6 +271,7 @@ internal class DesktopSuperAgent(
             validateImText = TextLimits::checkedImText, enableShellJobs = true, enableSubagents = true,
             requestAttachments = requestAttachments,
             requestTool = { reference -> workspaceSendRequest(binding, reference) },
+            cardExists = { name -> cards.findCards(name).any { it.name == name } },
             threadOfAnswer = { reference -> answerThreadLookup?.invoke(reference) })
         return host
     }

@@ -133,11 +133,17 @@ private fun runCase(
         run.copyWorkspace(chain.personalRoot, 0L)
         // A snapshot's own files are inputs, not reports the assistant wrote during the run.
         val workspaceReports = readWorkspaceReports(File(File(run.dir, "delivery"), "workspace"), snapshotFiles)
+        // What the completion message says was handed over must be there for this run's reader too.
+        val missing = declaredDeliverables(deliveredTexts).filterNot { (kind, name) ->
+            if (kind == "卡片") cards.any { it.title == name || "${it.folder}/${it.title}".trim('/') == name }
+            else listOf(chain.workspace, chain.personalRoot).any { File(it, name).isFile }
+        }.map { (kind, name) -> "$kind「$name」" }
         // A workspace case asks for a card, so only a card in the personal library is a delivery.
-        val deliveredForVerdict = if (case.workspace != null) cards.isNotEmpty() else delivered
+        val deliveredForVerdict = missing.isEmpty() && if (case.workspace != null) cards.isNotEmpty() else delivered
+        if (missing.isNotEmpty()) run.trace(JSONObject().put("source", "verdict").put("missingDeliverables", JSONArray(missing)))
 
         val verdict = verdict(case, project, chain, delivery, digest, deliveredForVerdict, wallMillis,
-            startedWall, endedWall, deliveredTexts, acknowledgementTexts, cards, workspaceReports)
+            startedWall, endedWall, deliveredTexts, acknowledgementTexts, cards, workspaceReports, missing)
         run.verdict(verdict)
         RunExports.publish(run.dir, case.id)
         val state = delivery.sightings.lastOrNull { it.state.isNotBlank() }?.state ?: "no-ticket"
@@ -179,6 +185,7 @@ private fun verdict(
     acknowledgements: List<String>,
     cards: List<com.mindtravel.reduction.runtime.api.materials.Card>,
     workspaceReports: List<ReportBody>,
+    missing: List<String>,
 ): String {
     val cardBodies = cards.map { ReportBody("卡片「${it.title}」", it.document) }
     val reportBodies = cardBodies + workspaceReports
@@ -190,6 +197,7 @@ private fun verdict(
         ?: "没有工单"
     val firstWorkspace = delivery.sightings.firstOrNull { it.project.isNotBlank() }?.project
     val stop = when {
+        missing.isNotEmpty() -> "未交付：完成消息列出的交付物不存在：" + missing.joinToString("、")
         case.workspace != null && cards.isEmpty() -> "未交付：没有卡片"
         deliveredForVerdict && case.workspace != null -> "无；personal 卡片库已有卡片。"
         deliveredForVerdict -> "无；工单结束且交付落回原对话。"
@@ -287,6 +295,14 @@ private fun readWorkspaceReports(root: File, snapshotFiles: Set<String>): List<R
                 ?.let { ReportBody(file.relativeTo(root).path.replace(File.separatorChar, '/'), it) }
         }
         .toList()
+}
+
+/** The files and cards a completion message lists under its verified deliverables. */
+private fun declaredDeliverables(deliveries: List<String>): List<Pair<String, String>> = deliveries.flatMap { text ->
+    val listed = text.substringAfter("交付物（已核实）：", "").substringBefore("\n\n---")
+    Regex("""^- (文件：(.+?)（工作区文件夹，\d+ 字节）|卡片：「(.+)」)$""", RegexOption.MULTILINE).findAll(listed).map { match ->
+        if (match.groupValues[2].isNotEmpty()) "文件" to match.groupValues[2] else "卡片" to match.groupValues[3]
+    }.toList()
 }
 
 /** A delivery sentence that only points at a card/report, rather than carrying the report itself. */

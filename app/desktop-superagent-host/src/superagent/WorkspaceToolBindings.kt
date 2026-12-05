@@ -65,6 +65,7 @@ internal class WorkspaceToolBindings(
     private val diagnostic: (SessionInfo) -> DiagnosticSpan,
     private val requestAttachments: RequestAttachments? = null,
     private val requestTool: ((AssistantMessageRef) -> ChatTool?)? = null,
+    private val cardExists: (String) -> Boolean = { false },
 ) {
     fun bind(runtime:WorkspaceRuntime, info:SessionInfo, cancel:CancelSignal,
             shellJobs:SuperAgentShellJobs?, subagents:SuperAgentChildren?):HarnessTools {
@@ -80,7 +81,9 @@ internal class WorkspaceToolBindings(
             check(current==null || liveTicket(current) && latestAssignment(current)?.id==assignment) { "Assignment ended or was replaced" }
         }
         fun active() { cancel.ensureActive(); assignmentActive() }
-        val core=if(child==null)orchestrationTools(runtime,info,cancel) else object:HarnessTools {
+        // Finishing work names what it hands over; the host accepts the report only when each item is really there.
+        val core=if(child==null)VerifiedReportTools(orchestrationTools(runtime,info,cancel),
+            ReportDeliverables(workspace, if (main) null else executionFile(info.directory), cardExists)) else object:HarnessTools {
             override fun declarations()=emptyList<ToolSpec>()
             override fun execute(call:ToolCall,executionId:String,requestId:String):HarnessToolResult = error("Subagents have no orchestration tools")
         }

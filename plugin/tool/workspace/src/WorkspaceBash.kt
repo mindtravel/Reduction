@@ -50,8 +50,11 @@ internal class WorkspaceBash(
 
     private fun canManageWorkspace() = updateWorkspaceAccess != null && mayManageWorkspace()
 
-    override fun environment() = JSONObject().put("cwd",nativeWorkPath ?: "/work").put("input",JSONObject().put("path","/input").put("writable",false))
-        .put("work",JSONObject().put("path","/work").put("writable",true)).put("workspace",originals.description())
+    // Work that may write the user's folder starts in it, so what it writes is what the user sees.
+    override fun environment() = originals.description().let { workspace ->
+        JSONObject().put("cwd",if(nativeWorkPath!=null && workspace.getBoolean("writable")) "/workspace" else nativeWorkPath ?: "/work")
+            .put("input",JSONObject().put("path","/input").put("writable",false))
+            .put("work",JSONObject().put("path","/work").put("writable",true)).put("workspace",workspace) }
         .put("network",false).put("defaultTimeoutSeconds",35).put("maximumTimeoutSeconds",300)
 
     private data class Mounts(val input: Path, val work: Path)

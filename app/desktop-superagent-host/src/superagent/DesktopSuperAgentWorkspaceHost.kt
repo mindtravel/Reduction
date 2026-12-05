@@ -95,6 +95,7 @@ class DesktopSuperAgentWorkspaceHost(
     threadOfAnswer: (AssistantMessageRef) -> String? = { null },
     requestAttachments: RequestAttachments? = null,
     requestTool: ((AssistantMessageRef) -> ChatTool?)? = null,
+    cardExists: (String) -> Boolean = { false },
 ) : BoundWorkspaceHost {
     private val access = WorkspaceAccessPolicy(binding, originalStore, repository, checkCurrent, io)
     private val root get() = access.root
@@ -107,7 +108,7 @@ class DesktopSuperAgentWorkspaceHost(
     private val toolBindings = WorkspaceToolBindings(
         binding, repository::current, toolFactory, grants, originalStore, protectedRoots,
         source, receipts, ::ticket, ::executionFile, ::environmentVariables, orchestrationTools, diagnostic,
-        requestAttachments, requestTool
+        requestAttachments, requestTool, cardExists
     )
     private var shellJobs: SuperAgentShellJobs? = null
     private var subagents: SuperAgentChildren? = null
@@ -199,7 +200,7 @@ class DesktopSuperAgentWorkspaceHost(
             val mapped=if(directory.isEmpty())"" else executionPaths.computeIfAbsent(executionFile(directory).path) {
                 platform.shellPath(it)
             }
-            variables+=PromptVariable("DSH_SUPERAGENT_DIR",mapped,Localized("这个工单的执行目录；执行器 Session 在其中工作","This ticket's directory; the executor Session works in it"),"executor")
+            variables+=PromptVariable("DSH_SUPERAGENT_DIR",mapped,Localized("这个工单的草稿目录。可写工作区的成果直接写在工作区文件夹 /workspace，Shell 也从那里开始","This ticket's draft directory. In a writable workspace results go straight into the workspace folder /workspace, where the shell starts"),"executor")
             variables+=PromptVariable("DSH_SUPERAGENT_NAME",ticket.execution?.name.orEmpty(),Localized("工单的短名，也是执行目录的名字","The ticket's short name, also its directory's name"),"executor")
             variables+=PromptVariable("DSH_SUPERAGENT_TICKET",ticket.id,Localized("工单 id","The ticket id"),"executor")
         }
