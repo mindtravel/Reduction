@@ -19,6 +19,7 @@ import uuid
 from xml.etree import ElementTree
 from release_state import atomic_json, sync_directory
 
+import build_once
 from android_publish import DEEPSEEK_CONCURRENCY_RECEIPT, locked, read, save
 from android_transport import (ANDROID_UPDATE_KEYS, PublicReadbackContext, Transport, assets, check_windows_package,
                                parse_android_update_manifest, parse_manifest, require, sealed_windows_assets,
@@ -469,11 +470,19 @@ def prepare_candidate(net, version, candidate_id, android_only=False, migration_
         from internal_build import materialize_inputs
         with phase("prepare.materialize"):
             materialize_inputs(src, ROOT)
+        reuse_distribution = None if android_only else build_once.reusable(internal, candidate, candidate_id)
+        if reuse_distribution is not None:
+            mark("distribution")
+            with phase("prepare.distribution"):
+                build_once.restore(internal, reuse_distribution,
+                                   source_layout(src).distribution(src))
         route = sealed_route_update(net, src)
         output = temp / "output"
         command = ["python3", "-B", str(src / "dev/release/android_publish.py"), "prepare",
                    "--channel", net.channel, "--version", version, "--code", str(code), "--output", str(output),
                    "--gate-receipt", str(internal / "candidate.json")]
+        if reuse_distribution is not None:
+            command.append("--reuse-desktop-distribution")
         if old:
             base = temp / "baseline"
             base.mkdir()
