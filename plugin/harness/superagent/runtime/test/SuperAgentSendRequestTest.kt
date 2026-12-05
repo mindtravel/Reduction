@@ -72,7 +72,36 @@ class SuperAgentSendRequestTest {
         assertEquals(40, accepted.size)
         assertEquals(64, accepted.first().sha256.length)
         val long = RequestAttachment.parse(JSONArray().put(item("big.txt", "x".repeat(1_000_000))))
-        assertEquals(1_000_000, long.single().text.length)
+        assertEquals(1_000_000, long.single().bytes.size)
+    }
+
+    /** WD06: a sender with files of its own may name one by path; it is delivered as the bytes it holds. */
+    @Test fun aWorkspaceMayNameAnExistingFileAndItsBytesAreSent() {
+        val host = Recorder(receipt(personal.workspace, AssistantReceiveResult.stored))
+        val binary = byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x00, 0xFF.toByte())
+        val tool = SendRequestTool(reference, listOf(personal), host, readFile = { path ->
+            require(path == "out/交付.zip") { "没有这个文件：$path" }; binary
+        })
+        val fields = tool.spec.parameters.first { it.name == "attachments" }.fields.map { it.name }
+        assertEquals(listOf("name", "text", "path"), fields)
+        val sent = tool.executeWithOutcome(JSONObject().put("project", "personal").put("attachments", JSONArray()
+            .put(JSONObject().put("name", "交付.zip").put("path", "out/交付.zip"))
+            .put(item("说明.md", "正文"))).toString())
+        assertEquals(sent.text, ToolExecution.Status.SUCCEEDED, sent.status)
+        assertEquals(listOf("交付.zip", "说明.md"), host.attachments.map { it.name })
+        assertTrue(host.attachments[0].bytes.contentEquals(binary))
+        assertTrue(host.attachments[1].bytes.contentEquals("正文".toByteArray()))
+        // A path that cannot be read names the item and the reason, and nothing is submitted.
+        val before = host.attachments.size
+        val refused = runCatching { tool.executeWithOutcome(JSONObject().put("project", "personal").put("attachments", JSONArray()
+            .put(JSONObject().put("name", "别的.zip").put("path", "missing.zip"))).toString()) }.exceptionOrNull()
+        assertTrue("$refused", refused is ToolProblem && refused.message.orEmpty().let { "附件 1" in it && "没有这个文件" in it })
+        assertEquals(before, host.attachments.size)
+        // Where the sender has no files (the assistant, the phone) only text is accepted.
+        val textOnly = SendRequestTool(reference, listOf(personal), host)
+        assertEquals(listOf("name", "text"), textOnly.spec.parameters.first { it.name == "attachments" }.fields.map { it.name })
+        assertTrue(runCatching { textOnly.executeWithOutcome(JSONObject().put("project", "personal").put("attachments", JSONArray()
+            .put(JSONObject().put("name", "a.zip").put("path", "out/交付.zip"))).toString()) }.exceptionOrNull() is ToolProblem)
     }
 
     @Test fun assistantAndWorkspaceUseTheSameDeclarationApartFromTheListedProjects() {

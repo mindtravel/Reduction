@@ -134,7 +134,10 @@ private fun runCase(
         // A snapshot's own files are inputs, not reports the assistant wrote during the run.
         val workspaceReports = readWorkspaceReports(File(File(run.dir, "delivery"), "workspace"), snapshotFiles)
         // What the completion message says was handed over must be there for this run's reader too.
-        val missing = declaredDeliverables(deliveredTexts).filterNot { (kind, name) ->
+        // The chat shows a short caption of a long report; the list of what was handed over is in the
+        // full saved message, so it is read from there.
+        val declared = declaredDeliverables(chain.savedConversation().filter { it.role == "assistant" }.map { it.content })
+        val missing = declared.filterNot { (kind, name) ->
             if (kind == "卡片") cards.any { it.title == name || "${it.folder}/${it.title}".trim('/') == name }
             else listOf(chain.workspace, chain.personalRoot).any { File(it, name).isFile }
         }.map { (kind, name) -> "$kind「$name」" }
@@ -143,7 +146,7 @@ private fun runCase(
         val completed = delivery.sightings.lastOrNull { it.state.isNotBlank() }?.state == "completed"
         // A verified file or card is the result, whatever its type; only a sentence with nothing behind it is not.
         val pointerWithoutBody = cards.isEmpty() && workspaceReports.isEmpty() &&
-            declaredDeliverables(deliveredTexts).isEmpty() && isPointer(deliveredTexts)
+            declared.isEmpty() && isPointer(deliveredTexts)
         val deliveredForVerdict = completed && !pointerWithoutBody && missing.isEmpty() &&
             if (case.workspace != null) cards.isNotEmpty() else delivered
         if (missing.isNotEmpty()) run.trace(JSONObject().put("source", "verdict").put("missingDeliverables", JSONArray(missing)))

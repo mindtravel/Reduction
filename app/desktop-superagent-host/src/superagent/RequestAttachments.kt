@@ -29,8 +29,11 @@ class RequestAttachments(root: File) {
     private val objects = File(root, "objects")
 
     fun record(libraryId: String, messageId: String, source: String, targetWorkspace: String,
-               name: String, text: String): Entry {
-        val bytes = text.toByteArray(Charsets.UTF_8)
+               name: String, text: String): Entry =
+        record(libraryId, messageId, source, targetWorkspace, name, text.toByteArray(Charsets.UTF_8))
+
+    fun record(libraryId: String, messageId: String, source: String, targetWorkspace: String,
+               name: String, bytes: ByteArray): Entry {
         val sha256 = digest(bytes)
         val id = digest(CanonicalJson.canonical(JSONArray(listOf(libraryId, messageId, source, targetWorkspace, sha256, name)))
             .toByteArray(Charsets.UTF_8))

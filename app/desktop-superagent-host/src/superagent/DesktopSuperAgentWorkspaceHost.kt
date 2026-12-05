@@ -94,7 +94,7 @@ class DesktopSuperAgentWorkspaceHost(
     private val enableSubagents: Boolean = false,
     threadOfAnswer: (AssistantMessageRef) -> String? = { null },
     requestAttachments: RequestAttachments? = null,
-    requestTool: ((AssistantMessageRef) -> ChatTool?)? = null,
+    requestTool: ((AssistantMessageRef, (String) -> ByteArray) -> ChatTool?)? = null,
     cardExists: (String) -> Boolean = { false },
 ) : BoundWorkspaceHost {
     private val access = WorkspaceAccessPolicy(binding, originalStore, repository, checkCurrent, io)

@@ -84,7 +84,7 @@ internal class PhoneAssistantTool(
 
     private fun validateAttachments(raw: Any?) {
         val array = raw as? org.json.JSONArray ?: error("attachments 必须是数组")
-        require(array.length() in 1..8) { "attachments 需要 1 到 8 项" }
+        require(array.length() > 0) { "attachments 不能是空数组" }
         val seen = mutableSetOf<String>()
         for (index in 0 until array.length()) {
             val item = array.opt(index) as? JSONObject ?: error("附件 ${index + 1} 必须是对象")
@@ -94,7 +94,7 @@ internal class PhoneAssistantTool(
             require(name.isNotEmpty() && name.length <= 120 && name != "." && name != ".." &&
                 name.none { it == '/' || it == '\\' || it.isISOControl() }) { "附件 ${index + 1} 的 name 无效" }
             require(seen.add(name)) { "附件 ${index + 1} 的 name 重复" }
-            require(text.isNotBlank() && text.length <= 400_000) { "附件 ${index + 1} 的 text 无效" }
+            require(text.isNotBlank()) { "附件 ${index + 1} 的 text 不能为空" }
         }
     }
 }

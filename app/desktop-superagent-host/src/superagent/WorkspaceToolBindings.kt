@@ -64,7 +64,7 @@ internal class WorkspaceToolBindings(
     private val orchestrationTools: (WorkspaceRuntime, SessionInfo, CancelSignal) -> HarnessTools,
     private val diagnostic: (SessionInfo) -> DiagnosticSpan,
     private val requestAttachments: RequestAttachments? = null,
-    private val requestTool: ((AssistantMessageRef) -> ChatTool?)? = null,
+    private val requestTool: ((AssistantMessageRef, (String) -> ByteArray) -> ChatTool?)? = null,
     private val cardExists: (String) -> Boolean = { false },
 ) {
     fun bind(runtime:WorkspaceRuntime, info:SessionInfo, cancel:CancelSignal,
@@ -90,7 +90,9 @@ internal class WorkspaceToolBindings(
         // A worker or the orchestrator may hand the ticket's original request to another workspace.
         // Subagents stay inside the ticket they were given.
         val requestReference = if (child == null) requestReference(runtime, initial, info) else null
-        val requestPart = requestReference?.let { reference -> requestTool?.invoke(reference) }?.let { tool ->
+        // A file the worker names to send along is one of its own: in the workspace folder or its draft directory.
+        val senderFiles = SenderFiles({ File(workspace().root) }, executionFile(info.directory))
+        val requestPart = requestReference?.let { reference -> requestTool?.invoke(reference, senderFiles::read) }?.let { tool ->
             object : HarnessTools {
                 override fun declarations() = listOf(tool.spec)
                 override fun presentation(call: ToolCall) = ToolPresentation(tool.describe(call.arguments), false)

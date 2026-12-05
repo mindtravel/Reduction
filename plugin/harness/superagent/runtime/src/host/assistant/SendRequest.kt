@@ -11,15 +11,31 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
 
-/** One file handed to the receiving workspace as part of a request. */
-data class RequestAttachment(val name: String, val text: String) {
-    val sha256: String = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(it) }
+/**
+ * One file handed to the receiving workspace as part of a request: text the sender wrote, or a
+ * file it already has, named by [path]. The host resolves a path to [bytes] before anything is sent.
+ */
+class RequestAttachment private constructor(val name: String, val text: String?, val path: String?, private val resolved: ByteArray?) {
+    constructor(name: String, text: String) : this(name, text, null, null)
+
+    /** The exact bytes the receiver will read. */
+    val bytes: ByteArray get() = resolved ?: checkNotNull(text) { "附件 $name 的原件还没有读取" }.toByteArray(Charsets.UTF_8)
+    val sha256: String get() = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    /** The same attachment with the file its path names read in. */
+    fun withFile(content: ByteArray) = RequestAttachment(name, null, path, content)
+
+    override fun equals(other: Any?) = other is RequestAttachment && name == other.name && text == other.text && path == other.path
+    override fun hashCode() = listOf(name, text, path).hashCode()
+    override fun toString() = "RequestAttachment(name=$name, ${if (path != null) "path=$path" else "text"})"
 
     companion object {
 
-        /** Validate the model-supplied list as a whole; a violation stores and submits nothing. */
-        fun parse(raw: Any?): List<RequestAttachment> {
+        /**
+         * Validate the model-supplied list as a whole; a violation stores and submits nothing.
+         * [files] is true where the sender has files of its own to name by path.
+         */
+        fun parse(raw: Any?, files: Boolean = false): List<RequestAttachment> {
             if (raw == null || raw == JSONObject.NULL) return emptyList()
             val array = raw as? JSONArray
                 ?: throw ToolProblem("invalid_arguments", "attachments 必须是数组")
@@ -30,17 +46,25 @@ data class RequestAttachment(val name: String, val text: String) {
                 val item = index + 1
                 val value = array.opt(index) as? JSONObject
                     ?: throw ToolProblem("invalid_arguments", "附件 $item：每项必须是对象")
-                if (value.keySet() != setOf("name", "text"))
-                    throw ToolProblem("invalid_arguments", "附件 $item：只能包含 name 和 text")
+                val shape = value.keySet()
+                val byPath = files && shape == setOf("name", "path")
+                if (shape != setOf("name", "text") && !byPath) throw ToolProblem("invalid_arguments",
+                    if (files) "附件 $item：写 name 和 text（你写的正文），或 name 和 path（已有的文件），二选一"
+                    else "附件 $item：只能包含 name 和 text")
                 val name = value.opt("name") as? String
                     ?: throw ToolProblem("invalid_arguments", "附件 $item：name 必须是文本")
-                val text = value.opt("text") as? String
-                    ?: throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：text 必须是文本")
                 nameProblem(name)?.let { reason ->
                     throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：$reason")
                 }
                 if (!seen.add(name))
                     throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：name 与前面的附件重复")
+                if (byPath) {
+                    val path = (value.opt("path") as? String)?.takeIf { it.isNotBlank() }
+                        ?: throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：path 必须是文件路径")
+                    return@map RequestAttachment(name, null, path, null)
+                }
+                val text = value.opt("text") as? String
+                    ?: throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：text 必须是文本")
                 if (text.isBlank())
                     throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：text 不能为空")
                 RequestAttachment(name, text)
@@ -65,7 +89,9 @@ class SendRequestTool(
     private val host: AssistantToolsHost,
     private val defaultSubmitProject: String? = null,
     private val requireSubmitProject: Boolean = defaultSubmitProject == null,
-    private val failOnDuplicate: Boolean = false
+    private val failOnDuplicate: Boolean = false,
+    /** Reads a file the sender names by path, or refuses with the reason. Null where the sender has no files. */
+    private val readFile: ((String) -> ByteArray)? = null
 ) : ChatTool {
     private val choices = workspaces.toList().also { entries ->
         require(entries.map { it.project }.distinct().size == entries.size) { "Duplicate project name" }
@@ -84,14 +110,20 @@ class SendRequestTool(
         "Submit this turn's original saved user message to a workspace. The host supplies the original " +
             "text, author and attachments. stored/duplicate/filtered describe receipt only; they do not " +
             "mean accepted, running or completed. Delegate work that needs a tool, including " +
-            "creating or editing cards.", listOf(project, attachmentsParam()))
+            "creating or editing cards.", listOf(project, attachmentsParam(readFile != null)))
 
     override fun execute(argumentsJson: String): String = executeWithOutcome(argumentsJson).text
     override fun executeWithOutcome(argumentsJson: String): ToolExecution {
         val arguments = AssistantTools.arguments(argumentsJson, setOf("project", "attachments"))
         val choice = if (!arguments.has("project") && !requireSubmitProject)
             choices.getValue(requireNotNull(defaultSubmitProject)) else workspace(arguments)
-        val attachments = RequestAttachment.parse(arguments.opt("attachments"))
+        val attachments = RequestAttachment.parse(arguments.opt("attachments"), files = readFile != null).mapIndexed { index, item ->
+            val path = item.path ?: return@mapIndexed item
+            val content = try { checkNotNull(readFile)(path) } catch (refused: IllegalArgumentException) {
+                throw ToolProblem("invalid_arguments", "附件 ${index + 1}「${item.name.take(20)}」：${refused.message}")
+            }
+            item.withFile(content)
+        }
         val submitted = host.submit(choice.workspace, reference, attachments)
         val receipt = submitted.receipt
         if (receipt.workspace != choice.workspace || receipt.triggerId != AssistantIngress.triggerId(reference) ||
@@ -125,10 +157,15 @@ class SendRequestTool(
         JSONObject().put("protocol", AssistantTools.PROTOCOL).put("project", choice.project)
 
     companion object {
-        private fun attachmentsParam() = ToolParam("attachments",
-            "Files to hand to the receiving workspace with this request. Each item needs a one-segment name and its complete text.",
-            required = false, jsonType = JsonType.Array, items = JsonType.Object, fields = listOf(
+        private fun attachmentsParam(files: Boolean) = ToolParam("attachments",
+            if (files) "Files to hand to the receiving workspace with this request. Each item is a name plus either text you " +
+                "wrote, or the path of a file you already have (in the workspace folder or your draft directory), which " +
+                "is delivered as it is, whatever its type or size. Send what the receiver needs; a file that stays where it is " +
+                "can simply be named in what you write."
+            else "Files to hand to the receiving workspace with this request. Each item needs a one-segment name and its complete text.",
+            required = false, jsonType = JsonType.Array, items = JsonType.Object, fields = listOfNotNull(
                 ToolParam("name", "One path segment: no / or \\, 1..120 characters.", required = true),
-                ToolParam("text", "The complete, non-blank text.", required = true)))
+                ToolParam("text", "The complete, non-blank text.", required = !files),
+                if (files) ToolParam("path", "An existing file to deliver unchanged, instead of text.", required = false) else null))
     }
 }

@@ -263,7 +263,7 @@ internal class DesktopSuperAgent(
             },
             validateImText = TextLimits::checkedImText, enableShellJobs = true, enableSubagents = true,
             requestAttachments = requestAttachments,
-            requestTool = { reference -> workspaceSendRequest(binding, reference) },
+            requestTool = { reference, readFile -> workspaceSendRequest(binding, reference, readFile) },
             cardExists = { name -> cards.findCards(name).any { it.name == name } },
             threadOfAnswer = { reference -> answerThreadLookup?.invoke(reference) })
         return host
@@ -599,7 +599,7 @@ internal class DesktopSuperAgent(
                         previousIds = requestAttachments.find(reference.libraryId, reference.messageId, workspace.id)
                             .map { it.id }.toSet()
                         recorded = attachments.map {
-                            requestAttachments.record(reference.libraryId, reference.messageId, source, workspace.id, it.name, it.text)
+                            requestAttachments.record(reference.libraryId, reference.messageId, source, workspace.id, it.name, it.bytes)
                         }
                     }
                     context.entry { context.delivery.registerOriginal(ConversationDeliveryRoute(requested, saved.atMillis, target, turn)) }
@@ -622,7 +622,8 @@ internal class DesktopSuperAgent(
     }
 
     /** The send_request tool a workspace session may call to hand its ticket's original to another workspace. */
-    private fun workspaceSendRequest(source: DesktopWorkspaceBinding, reference: AssistantMessageRef): ChatTool? {
+    private fun workspaceSendRequest(source: DesktopWorkspaceBinding, reference: AssistantMessageRef,
+                                     readFile: (String) -> ByteArray): ChatTool? {
         val pool = runCatching { workspaceChoices(assistantAccess()) }.getOrNull() ?: return null
         val choices = pool.choices.filter { it.project != source.project && maySubmit(it.project) }
         if (choices.isEmpty()) return null
@@ -635,7 +636,7 @@ internal class DesktopSuperAgent(
             override fun read(workspace: AssistantWorkspaceRef, query: String?, reference: WorkspaceResultRef?): JSONObject =
                 error("工作区的 send_request 不读取结果")
         }
-        return SendRequestTool(reference, choices, host, failOnDuplicate = true)
+        return SendRequestTool(reference, choices, host, failOnDuplicate = true, readFile = readFile)
     }
 
     private fun submitFromWorkspace(source: DesktopWorkspaceBinding, reference: AssistantMessageRef,
