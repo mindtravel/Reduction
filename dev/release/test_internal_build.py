@@ -702,7 +702,7 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
                 builder.build_internal(self.repo, self.state)
             self.assertEqual(raw,current.read_bytes())
             failed_candidate = json.loads((self.state/"internal/last-failure.json").read_text())["candidate"]
-            resume = self.state/"internal"/(".resume-" + failed_candidate)
+            resume = self.state/"internal"/builder.resume_name(failed_candidate)
             self.assertTrue(resume.is_dir())
             self.assertEqual("frontend", builder.receipt(resume/"stage.json")["phase"])
             with self.assertRaisesRegex(RuntimeError, "Windows check"):
@@ -873,7 +873,7 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
             self.build_resumable(self.state, fail_windows, calls)
         internal = self.state/"internal"
         failed = json.loads((internal/"last-failure.json").read_text())
-        resume = internal/(".resume-" + failed["candidate"])
+        resume = internal/builder.resume_name(failed["candidate"])
         self.assertTrue(resume.is_dir())
         stage = builder.receipt(resume/"stage.json")
         self.assertEqual("frontend", stage["phase"])
@@ -891,6 +891,13 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
         self.assertEqual(finished["windows"] + 1, calls["windows"])
         self.assertFalse(resume.exists())
 
+    def test_the_resume_folder_leaves_room_for_windows_tools_to_read_the_source(self):
+        # Beta 1.0.163: the Windows packager could not open a tracked file whose
+        # \\\\wsl.localhost path, under a folder named by the whole candidate, was 271 characters.
+        candidate = "4c49d6b49e1dd5eaf613da69092c29fc87068516323e36e1ebb9d426480ec117"
+        self.assertEqual(builder.resume_name(candidate), ".resume-4c49d6b49e1dd5ea")
+        self.assertLessEqual(len(builder.resume_name(candidate)), len(".work") + 20)
+
     def test_changed_source_archive_discards_the_resume_directory_and_starts_clean(self):
         calls = {"materialize":0, "gradle":0, "platformVerification":0, "frontend":0, "windows":0}
         fail_windows = [True]
@@ -898,7 +905,7 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
             self.build_resumable(self.state, fail_windows, calls)
         internal = self.state/"internal"
         failed = json.loads((internal/"last-failure.json").read_text())
-        resume = internal/(".resume-" + failed["candidate"])
+        resume = internal/builder.resume_name(failed["candidate"])
         stage = json.loads((resume/"stage.json").read_text())
         stage["sourceTarSha256"] = "0"*64
         (resume/"stage.json").write_text(json.dumps(stage))
@@ -918,7 +925,7 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
             self.build_resumable(self.state, fail_windows, calls)
         internal = self.state/"internal"
         failed = json.loads((internal/"last-failure.json").read_text())
-        resume = internal/(".resume-" + failed["candidate"])
+        resume = internal/builder.resume_name(failed["candidate"])
         self.assertTrue((resume/"source/version.properties").is_file())
         (resume/"source/version.properties").write_text("versionName=9.9.9\nversionCode=999\n")
         fail_windows[0] = False

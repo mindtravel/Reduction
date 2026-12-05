@@ -109,19 +109,19 @@ class StateRetentionTest(unittest.TestCase):
         live = self.identifier("2")
         recent = self.identifier("3")
         for candidate in (stale, live, recent):
-            folder = self.root / "internal" / (".resume-" + candidate)
+            folder = self.root / "internal" / (".resume-" + candidate[:16])
             folder.mkdir(parents=True)
             self.age(folder, 2)
-        self.age(self.root / "internal" / (".resume-" + recent), 1 / 24)
+        self.age(self.root / "internal" / (".resume-" + recent[:16]), 1 / 24)
         frozen = self.root / "internal/.frozen-checkout"
         frozen.mkdir()
         (frozen / "stage.json").write_text(json.dumps({"candidate": live}))
 
         state_retention.run(self.root, apply=True, now=self.now)
 
-        self.assertFalse((self.root / "internal" / (".resume-" + stale)).exists())
-        self.assertTrue((self.root / "internal" / (".resume-" + live)).is_dir())
-        self.assertTrue((self.root / "internal" / (".resume-" + recent)).is_dir())
+        self.assertFalse((self.root / "internal" / (".resume-" + stale[:16])).exists())
+        self.assertTrue((self.root / "internal" / (".resume-" + live[:16])).is_dir())
+        self.assertTrue((self.root / "internal" / (".resume-" + recent[:16])).is_dir())
         self.assertTrue(frozen.is_dir())
 
     def test_failures_and_validation_logs_expire_after_two_weeks(self):
@@ -192,7 +192,7 @@ class StateRetentionTest(unittest.TestCase):
         folder = self.candidate(stale, 10)
         for digit, days in (("c", 5), ("d", 4), ("e", 3)):
             self.candidate(self.identifier(digit), days)
-        resume = self.root / "internal" / (".resume-" + self.identifier("b"))
+        resume = self.root / "internal" / (".resume-" + self.identifier("b"[:16]))
         resume.mkdir()
         self.age(resume, 10)
 

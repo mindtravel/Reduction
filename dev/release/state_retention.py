@@ -209,8 +209,8 @@ def build_plan(root, now=None):
             info = _check(entry, root)
             if info is None:
                 continue
-            candidate = entry.name[len(".resume-"):]
-            if candidate in live_resume:
+            kept = entry.name[len(".resume-"):]
+            if any(candidate.startswith(kept) for candidate in live_resume):
                 continue
             if now - info.st_mtime < YOUNG_SECONDS:
                 continue

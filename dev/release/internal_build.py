@@ -302,6 +302,20 @@ def verify_stored(folder, entry):
                     "Stored quick UI report digest differs")
 
 
+RESUME_PREFIX = ".resume-"
+RESUME_DIGITS = 16
+
+
+def resume_name(candidate):
+    """Folder that keeps a failed build's frozen source for the next attempt.
+
+    Windows tools read this source through a \\\\wsl.localhost path and stop at 260 characters,
+    so the folder carries a prefix of the candidate; stage.json inside holds the full value
+    and is what a resume is checked against.
+    """
+    return RESUME_PREFIX + candidate[:RESUME_DIGITS]
+
+
 def pending_internal(state):
     result = []
     for folder in sorted((state / "internal").glob(".frozen-*")):
@@ -370,7 +384,7 @@ def build_internal(repo: Path, state: Path, timing=None):
         candidate = source_id(inputs)
         folder = internal/candidate
         latest_path, failure_path = internal/"latest.json", internal/"last-failure.json"
-        resume_dir = internal / (".resume-" + candidate)
+        resume_dir = internal / resume_name(candidate)
         latest = receipt(latest_path)
         if folder.exists():
             existing = receipt(folder/"candidate.json")
@@ -659,7 +673,7 @@ def build_internal(repo: Path, state: Path, timing=None):
                                           "completedAt":int(time.time()), "failureReceipt":str(failure_path)})
             if stage is not None:
                 atomic_json(work / "stage.json", stage)
-            target = internal / (".resume-" + candidate)
+            target = internal / resume_name(candidate)
             if work == target:
                 sync_directory(internal)
                 preserve_work = True
