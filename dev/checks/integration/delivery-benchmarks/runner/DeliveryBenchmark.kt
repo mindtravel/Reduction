@@ -205,6 +205,7 @@ private fun verdict(
         ?: "没有工单"
     val firstWorkspace = delivery.sightings.firstOrNull { it.project.isNotBlank() }?.project
     val stop = when {
+        delivery.askedTooOften -> "未交付：向用户提问 ${delivery.questions.size} 次，超过 ${DeliveryRun.MAX_QUESTIONS} 次，这一轮提前结束"
         !completed && last?.state?.startsWith("person/") == true -> "未交付：工单停在等用户回答（${last.state}），最后一句是提问或阻塞说明，不是结果"
         pointerWithoutBody -> "未交付：对话里只有一句指向别处的话，没有正文，也没有可读的文件或卡片"
         missing.isNotEmpty() -> "未交付：完成消息列出的交付物不存在：" + missing.joinToString("、")

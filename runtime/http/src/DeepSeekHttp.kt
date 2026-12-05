@@ -7,7 +7,6 @@ import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.runtime.api.objectOrNull
 import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.api.stringOrNull
-import com.mindtravel.reduction.runtime.api.search.SearchSendProgress
 import okhttp3.Call
 import okhttp3.EventListener
 import okhttp3.HttpUrl
@@ -63,112 +62,6 @@ class DeepSeekHttp(
                 throw httpError(response.code, text)
             }
             parseObject(text)
-        }
-    }
-
-    /**
-     * Search-specific send boundary. It reports actual request/response progress, honours the
-     * caller's cancel signal and follows only same-origin redirects so an auth header can never be
-     * forwarded to another site.
-     */
-    fun postJsonObserved(
-        path: String,
-        apiKey: String,
-        body: JSONObject,
-        cancellation: CancelSignal? = null,
-        onProgress: (SearchSendProgress) -> Unit = {}
-    ): JSONObject = postJsonObservedWithHook(path, apiKey, body, cancellation, onProgress, null)
-
-    fun postJsonObservedWithHook(
-        path: String,
-        apiKey: String,
-        body: JSONObject,
-        cancellation: CancelSignal?,
-        onProgress: (SearchSendProgress) -> Unit,
-        beforePublish: (() -> Unit)?
-    ): JSONObject {
-        val payload = body.toString().toByteArray(Charsets.UTF_8)
-        val progress = AtomicReference(SearchSendProgress())
-        fun report(next: SearchSendProgress) {
-            progress.set(next)
-            onProgress(next)
-        }
-        val tracker = object : EventListener() {
-            override fun requestHeadersEnd(call: Call, request: Request) {
-                // Only the headers are out; the body byte count is still unknown at this point.
-                report(progress.get().sent(null))
-            }
-
-            override fun requestBodyEnd(call: Call, byteCount: Long) {
-                report(progress.get().sent(byteCount))
-            }
-
-            override fun responseHeadersStart(call: Call) {
-                report(progress.get().responding())
-            }
-        }
-        val redirectClient = httpClient.newBuilder()
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .eventListener(tracker)
-            .build()
-        val active = AtomicReference<Call?>(null)
-        val subscription = cancellation?.onCancel { active.get()?.cancel() }
-        var redirects = 0
-        try {
-            cancellation?.ensureActive()
-            var request = request(path, apiKey)
-                .header("Content-Type", JSON_CONTENT_TYPE)
-                .post(payload.toRequestBody(JSON_CONTENT_TYPE.toMediaType()))
-                .build()
-            while (true) {
-                cancellation?.ensureActive()
-                beforePublish?.invoke()
-                val call = redirectClient.newCall(request)
-                // Publish before executing so a cancel that raced with ensureActive can reach
-                // this owned call, then recheck before any bytes leave the process.
-                active.set(call)
-                if (cancellation?.isCancelled == true) {
-                    active.compareAndSet(call, null)
-                    call.cancel()
-                    throw CancellationException("回复已取消")
-                }
-                val response = call.execute()
-                try {
-                    val text = response.body?.string().orEmpty()
-                    if (response.code in 300..399) {
-                        val location = response.header("Location") ?: throw httpError(response.code, text)
-                        if (++redirects > MAX_REDIRECTS) throw ApiException("搜索服务重定向次数过多")
-                        val target = response.request.url.resolve(location)
-                            ?: throw ApiException("搜索服务重定向地址无效")
-                        if (!sameOrigin(response.request.url, target))
-                            throw ApiException("搜索服务试图跨站重定向，已拒绝携带凭据")
-                        request = request.newBuilder().url(target).build()
-                        continue
-                    }
-                    if (!response.isSuccessful) throw httpError(response.code, text)
-                    return parseObject(text)
-                } finally {
-                    response.close()
-                    active.compareAndSet(call, null)
-                }
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: java.io.IOException) {
-            if (cancellation?.isCancelled == true) throw CancellationException("回复已取消")
-            val reason = when (failure) {
-                is java.net.SocketTimeoutException -> "请求超时"
-                is java.net.UnknownHostException -> "域名解析失败"
-                is javax.net.ssl.SSLException -> "TLS 连接失败"
-                is java.net.ConnectException -> "无法连接服务"
-                is java.io.InterruptedIOException -> "请求超时"
-                else -> "网络连接中断"
-            }
-            throw NetworkException("搜索 API（${runCatching { URI(baseUrl).host }.getOrNull() ?: baseUrl}）$reason", failure)
-        } finally {
-            subscription?.close()
-            active.set(null)
         }
     }
 

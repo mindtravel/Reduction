@@ -65,6 +65,9 @@ internal class DeliveryRun(
         if (answer != null && chain.submitText(answer)) lastUserNs = System.nanoTime()
     }
 
+    /** The product kept asking; the run was ended without a result. */
+    var askedTooOften = false
+        private set
     val sightings = mutableListOf<TicketSighting>()
     private var lastSignature = ""
     var deliveredAt: Long? = null
@@ -85,6 +88,13 @@ internal class DeliveryRun(
         while (System.nanoTime() < deadline) {
             chain.wake()
             answerAsTheUser()
+            // A user asked more often than this has not been served; waiting out the limit hides that.
+            if (questions.size > MAX_QUESTIONS) {
+                run.trace(JSONObject().put("source", "user").put("elapsedMs", elapsedMs())
+                    .put("note", "asked ${questions.size} times; the run ends undelivered"))
+                askedTooOften = true
+                finishedAt = System.nanoTime(); return false
+            }
             val now = sighting()
             if (now != null) {
                 val signature = "${now.project}|${now.state}|${now.turnStatus}|${now.ticketsTotal}|${now.endedReason}"
@@ -149,6 +159,7 @@ internal class DeliveryRun(
             if (hasCard()) return true
             chain.wake()
             answerAsTheUser()
+            if (questions.size > MAX_QUESTIONS) { askedTooOften = true; return hasCard() }
             val ticket = runCatching { chain.read(personal).optJSONArray("tickets")?.optJSONObject(0) }.getOrNull()
             val state = ticket?.optString("state") ?: "no-ticket"
             if (state != last) {

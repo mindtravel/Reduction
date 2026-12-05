@@ -17,16 +17,14 @@ data class RequestAttachment(val name: String, val text: String) {
         .joinToString("") { "%02x".format(it) }
 
     companion object {
-        const val MAX_ITEMS = 8
-        const val MAX_TEXT = 400_000
 
         /** Validate the model-supplied list as a whole; a violation stores and submits nothing. */
         fun parse(raw: Any?): List<RequestAttachment> {
             if (raw == null || raw == JSONObject.NULL) return emptyList()
             val array = raw as? JSONArray
                 ?: throw ToolProblem("invalid_arguments", "attachments 必须是数组")
-            if (array.length() !in 1..MAX_ITEMS)
-                throw ToolProblem("invalid_arguments", "attachments 需要 1 到 $MAX_ITEMS 项，实际 ${array.length()} 项")
+            // How many files a piece of work hands over, and how long each is, is the work's own business.
+            if (array.length() == 0) throw ToolProblem("invalid_arguments", "attachments 不能是空数组；没有附件时不要带这个参数")
             val seen = mutableSetOf<String>()
             return (0 until array.length()).map { index ->
                 val item = index + 1
@@ -45,8 +43,6 @@ data class RequestAttachment(val name: String, val text: String) {
                     throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：name 与前面的附件重复")
                 if (text.isBlank())
                     throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：text 不能为空")
-                if (text.length > MAX_TEXT)
-                    throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：text 超过 $MAX_TEXT 个字符")
                 RequestAttachment(name, text)
             }
         }
@@ -133,6 +129,6 @@ class SendRequestTool(
             "Files to hand to the receiving workspace with this request. Each item needs a one-segment name and its complete text.",
             required = false, jsonType = JsonType.Array, items = JsonType.Object, fields = listOf(
                 ToolParam("name", "One path segment: no / or \\, 1..120 characters.", required = true),
-                ToolParam("text", "The complete, non-blank text; at most 400000 characters.", required = true)))
+                ToolParam("text", "The complete, non-blank text.", required = true)))
     }
 }

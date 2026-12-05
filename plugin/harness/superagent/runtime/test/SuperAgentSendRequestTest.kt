@@ -52,8 +52,7 @@ class SuperAgentSendRequestTest {
         JSONObject().put("name", name).put("text", text)
 
     @Test fun attachmentRulesRefuseTheNamedItemAndReason() {
-        assertTrue(rejects("[]").message.orEmpty().contains("1 到 8"))
-        assertTrue(rejects(JSONArray((0..8).map { item("f$it", "text") }).toString()).message.orEmpty().contains("1 到 8"))
+        assertTrue(rejects("[]").message.orEmpty().contains("不能是空数组"))
         assertTrue(rejects(JSONArray().put(item("", "text")).toString()).message.orEmpty().contains("附件 1"))
         assertTrue(rejects(JSONArray().put(item("x".repeat(121), "text")).toString()).message.orEmpty().contains("120"))
         assertTrue(rejects(JSONArray().put(item(".", "text")).toString()).message.orEmpty().contains(". 或 .."))
@@ -63,17 +62,17 @@ class SuperAgentSendRequestTest {
         assertTrue(rejects(JSONArray().put(item("a\u0001b", "text")).toString()).message.orEmpty().contains("控制字符"))
         assertTrue(rejects(JSONArray().put(item("same", "one")).put(item("same", "two")).toString()).message.orEmpty().contains("重复"))
         assertTrue(rejects(JSONArray().put(item("f", "   ")).toString()).message.orEmpty().contains("不能为空"))
-        assertTrue(rejects(JSONArray().put(item("f", "x".repeat(RequestAttachment.MAX_TEXT + 1))).toString()).message.orEmpty().contains("400000"))
         assertTrue(rejects(JSONArray().put(JSONObject().put("name", "f").put("text", "t").put("extra", "x")).toString()).message.orEmpty().contains("name 和 text"))
         assertTrue(rejects(JSONArray().put("not an object").toString()).message.orEmpty().contains("对象"))
     }
 
-    @Test fun eightItemsAndTheMaximumTextAreAccepted() {
-        val accepted = RequestAttachment.parse(JSONArray((1..8).map { item("file-$it.txt", "正文 $it") }))
-        assertEquals(8, accepted.size)
+    /** How many files a piece of work hands over, and how long each is, is not limited. */
+    @Test fun manyItemsAndALongTextAreAccepted() {
+        val accepted = RequestAttachment.parse(JSONArray((1..40).map { item("file-$it.txt", "正文 $it") }))
+        assertEquals(40, accepted.size)
         assertEquals(64, accepted.first().sha256.length)
-        val maximum = RequestAttachment.parse(JSONArray().put(item("big.txt", "x".repeat(RequestAttachment.MAX_TEXT))))
-        assertEquals(RequestAttachment.MAX_TEXT, maximum.single().text.length)
+        val long = RequestAttachment.parse(JSONArray().put(item("big.txt", "x".repeat(1_000_000))))
+        assertEquals(1_000_000, long.single().text.length)
     }
 
     @Test fun assistantAndWorkspaceUseTheSameDeclarationApartFromTheListedProjects() {
