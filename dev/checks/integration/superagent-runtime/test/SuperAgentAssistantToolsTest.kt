@@ -55,9 +55,9 @@ class SuperAgentAssistantToolsTest {
     @Test fun declarationsExposeOnlyWorkspaceSelectionAndReadQuery() = fixture().use { h ->
         val tools = h.adapter.tools
         assertEquals(listOf("send_request", "read_result", "search_cards", "read_card"), tools.map { it.spec.name })
-        assertEquals(listOf("project"), tools[0].spec.parameters.map { it.name })
+        assertEquals(listOf("project", "attachments"), tools[0].spec.parameters.map { it.name })
         assertEquals(listOf("project", "query", "reference"), tools[1].spec.parameters.map { it.name })
-        assertEquals(listOf("实验室"), tools[0].spec.parameters.single().choices)
+        assertEquals(listOf("实验室"), tools[0].spec.parameters.first { it.name == "project" }.choices)
         assertSame(tools, h.adapter.binding.tools)
         val answer = "Finished. [A real link](card://original)"
         assertEquals(answer, h.adapter.binding.completeReply(answer))
@@ -71,14 +71,15 @@ class SuperAgentAssistantToolsTest {
             AssistantWorkspaceChoice("personal", AssistantWorkspaceRef("personal", "binding-2"),
                 "用户的个人信息和全部卡片都在这里，写卡、改卡都在这里完成"))
         val host = object : AssistantToolsHost {
-            override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef) = error("not used")
+            override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef,
+                                attachments: List<com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestAttachment>) = error("not used")
             override fun read(workspace: AssistantWorkspaceRef, query: String?, reference: WorkspaceResultRef?): JSONObject = error("not used")
         }
         val adapter = AssistantTools(AssistantMessageRef("library-a", "assistant-main", "message"),
             choices, host, defaultSubmitProject = "personal")
         val send = adapter.tools.single { it.spec.name == AssistantTools.SEND_REQUEST }
-        assertEquals(listOf("project"), send.spec.parameters.map { it.name })
-        val description = send.spec.parameters.single().description
+        assertEquals(listOf("project", "attachments"), send.spec.parameters.map { it.name })
+        val description = send.spec.parameters.first { it.name == "project" }.description
         assertTrue(description, description.contains("实验室：实验室的财务材料，可读写文件"))
         assertTrue(description, description.contains("personal：用户的个人信息和全部卡片都在这里，写卡、改卡都在这里完成"))
         assertTrue(description, description.contains("Choose the workspace whose summary matches"))
@@ -249,7 +250,8 @@ class SuperAgentAssistantToolsTest {
             actual.copy(triggerId = "other-event"), actual.copy(thread = ThreadRef("assistant", "other-conversation")))
         for (receipt in bad) {
             val host = object : AssistantToolsHost {
-                override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef) = AssistantSubmission(receipt, false)
+                override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef,
+                                    attachments: List<com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestAttachment>) = AssistantSubmission(receipt, false)
                 override fun read(workspace: AssistantWorkspaceRef, query: String?, reference: WorkspaceResultRef?): JSONObject =
                     error("Unexpected read")
             }
@@ -277,7 +279,8 @@ class SuperAgentAssistantToolsTest {
         val source = h.store.triggers.get(receipt.triggerId)!!.text
         val index = source.indexOf("🔬")
         val host = object : AssistantToolsHost {
-            override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef) = h.host.submit(workspace, reference)
+            override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef,
+                                attachments: List<com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestAttachment>) = h.host.submit(workspace, reference, attachments)
             override fun read(workspace: AssistantWorkspaceRef, query: String?, reference: WorkspaceResultRef?): JSONObject {
                 require(workspace == h.choices.single().workspace)
                 return JSONObject().put("first", source.substring(index, index + 1)).put("second", source.substring(index + 1, index + 2)).put("number", Long.MAX_VALUE)
@@ -363,7 +366,8 @@ class SuperAgentAssistantToolsTest {
             }
         }, engine)
         val host = object : AssistantToolsHost {
-            override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef): AssistantSubmission {
+            override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef,
+                                attachments: List<com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestAttachment>): AssistantSubmission {
                 submitCalls++
                 checkAccess(workspace)
                 submittedReference = reference

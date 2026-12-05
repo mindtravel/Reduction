@@ -68,7 +68,7 @@ class PhoneWorkspaceProtocolTest {
         val tools=catalog.getJSONArray("workspaceTools")
         // The binding also carries the desktop assistant's card reading; the phone catalog must not offer it.
         assertEquals(listOf("send_request","read_result"),(0 until tools.length()).map { tools.getJSONObject(it).getString("name") })
-        assertEquals(setOf("project"),tools.getJSONObject(0).getJSONObject("parameters").getJSONObject("properties").keySet())
+        assertEquals(setOf("project", "attachments"),tools.getJSONObject(0).getJSONObject("parameters").getJSONObject("properties").keySet())
         assertTrue(catalog.getString("scope").isNotBlank()); assertTrue(catalog.getString("authorizationScope").isNotBlank())
         val noOrigin=h.send(h.packet("catalog")).getJSONObject("value")
         assertEquals(0,noOrigin.getJSONArray("workspaceTools").length()); assertFalse(noOrigin.has("scope"))
@@ -174,6 +174,26 @@ class PhoneWorkspaceProtocolTest {
         assertFalse(result.getBoolean("awaitingNotification")) // This fixture has not registered a Source delivery route.
     }
 
+    @Test fun attachmentsTravelWithTheRequestAndMalformedOnesAreRefused() = fixture().use { h ->
+        val lease=h.catalog().getString("scope")
+        val text="交接验收 正文"
+        val sent=h.send(h.call(lease).put("arguments",JSONObject().put("project","lab")
+            .put("attachments",JSONArray().put(JSONObject().put("name","交接验收.txt").put("text",text))))).getJSONObject("value")
+        assertEquals(ToolExecution.Status.SUCCEEDED.name,sent.getString("status"))
+        val receipt=JSONObject(sent.getString("text"))
+        assertEquals("stored",receipt.getString("received"))
+        val attachment=receipt.getJSONArray("attachments").getJSONObject(0)
+        assertEquals("交接验收.txt",attachment.getString("name"))
+        assertEquals(java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) },attachment.getString("sha256"))
+
+        val refused=h.send(h.call(lease).put("arguments",JSONObject().put("project","lab")
+            .put("attachments",JSONArray().put(JSONObject().put("name","a/b.txt").put("text",text))))).getJSONObject("value")
+        assertEquals(ToolExecution.Status.FAILED.name,refused.getString("status"))
+        assertEquals("invalid_arguments",refused.getString("errorCode"))
+        assertEquals(1,h.store.read.recentTriggers().size)
+    }
+
     private fun fixture(id:String="message-original")=Fixture(folder.newFolder(),id)
     private class Fixture(root:File,val messageId:String):AutoCloseable {
         val personal=PersonalStore(JdbcLedger(File(root,"personal.sqlite")))
@@ -220,7 +240,8 @@ class PhoneWorkspaceProtocolTest {
                 }
             },engine)
             AssistantTools(reference,listOf(AssistantWorkspaceChoice("lab",workspace)),object:AssistantToolsHost {
-                override fun submit(selected:AssistantWorkspaceRef,ref:AssistantMessageRef):AssistantSubmission = CompletableFuture.supplyAsync({
+                override fun submit(selected:AssistantWorkspaceRef,ref:AssistantMessageRef,
+                                    attachments: List<com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestAttachment>):AssistantSubmission = CompletableFuture.supplyAsync({
                     beforeAuthorized(); turn.authorization.withCurrent { require(selected==workspace); AssistantSubmission(ingress.submit(ref),false) }
                 },control).get(5,TimeUnit.SECONDS)
                 override fun read(selected:AssistantWorkspaceRef,query:String?,reference:WorkspaceResultRef?):JSONObject = CompletableFuture.supplyAsync({

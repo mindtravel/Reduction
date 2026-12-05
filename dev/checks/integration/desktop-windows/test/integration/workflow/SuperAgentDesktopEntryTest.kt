@@ -94,6 +94,7 @@ import java.io.File
 import java.net.URI
 import java.net.URLClassLoader
 import java.nio.file.Files
+import java.security.MessageDigest
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicBoolean
@@ -240,27 +241,29 @@ class SuperAgentDesktopEntryTest {
         }
     }
 
-    /** TH01-TH03: material a workspace hands over becomes a card written by personal, reported twice. */
-    @Test fun materialHandedOverByAWorkspaceIsWrittenAsACardByPersonal() {
-        Fixture(temporary.newFolder(), handoverTask = true).use { h ->
+    /** WD02: one workspace sends work with attachments to personal, which reads them and writes the card. */
+    @Test fun aWorkspaceSendsWorkWithAttachmentsToPersonalWhichWritesTheCard() {
+        Fixture(temporary.newFolder(), dispatchTask = true).use { h ->
             h.configureWorkers()
-            assertTrue(h.conversation.submit("把这里的资料汇总成一张卡片。", "", emptyList(), trace = "handover"))
+            assertTrue(h.conversation.submit("把这里的资料汇总成一张卡片。", "", emptyList(), trace = "workspace-dispatch"))
             h.await { h.owner.read("demo").getJSONArray("tickets").let { it.length() == 1 && it.getJSONObject(0).getString("state") == "completed" } }
-            // TH01: the receipt says the card is not written yet, and at this moment it is not.
-            val receipt = JSONObject(h.handoverResults.single { it.startsWith("demo: ") }.removePrefix("demo: "))
-            assertEquals("material", receipt.getString("status"))
-            assertFalse(receipt.getBoolean("cardWritten"))
-            assertTrue(receipt.getString("next"), receipt.getString("next").contains("卡片尚未写成"))
+            // WD02: the sender gets the ordinary receipt; the attachment identity travels with it.
+            val receipt = JSONObject(h.dispatchResults.single { it.startsWith("demo: ") }.removePrefix("demo: "))
+            assertEquals("stored", receipt.getString("received"))
+            val attachment = receipt.getJSONArray("attachments").getJSONObject(0)
+            assertEquals("交接验收.txt", attachment.getString("name"))
+            assertEquals(MessageDigest.getInstance("SHA-256").digest("dispatch-proof 正文".toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }, attachment.getString("sha256"))
             h.await(60) { h.owner.read("personal").getJSONArray("tickets").length() == 1 }
             val done = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
             fun ticket() = h.owner.read("personal").getJSONArray("tickets").getJSONObject(0)
             while (System.nanoTime() < done && ticket().getString("state") !in setOf("completed", "failed")) Thread.sleep(100)
-            assertEquals("personal ticket " + ticket() + " results=" + h.handoverResults, "completed", ticket().getString("state"))
+            assertEquals("personal ticket " + ticket() + " results=" + h.dispatchResults, "completed", ticket().getString("state"))
             val written = PersonalStore(JdbcLedger(File(h.data, "personal.sqlite3"))).cards()
-            assertEquals("cards=" + written.map { it.folder + "|" + it.title } + " results=" + h.handoverResults, 1, written.size)
-            assertTrue(written.single().document.contains("handover-proof 正文"))
-            // TH02, TH03: both workspaces answered into the one conversation the request came from.
-            assertTrue(h.savedResults().toString(), h.savedResults().any { it.contains("材料已交给 personal") })
+            assertEquals("cards=" + written.map { it.folder + "|" + it.title } + " results=" + h.dispatchResults, 1, written.size)
+            assertTrue(written.single().document.contains("dispatch-proof 正文"))
+            // Both workspaces report into the one conversation the original request came from.
+            assertTrue(h.savedResults().toString(), h.savedResults().any { it.contains("资料已交给 personal") })
             h.await { h.savedResults().any { it.contains("卡片已写成") } }
         }
     }
@@ -283,7 +286,7 @@ class SuperAgentDesktopEntryTest {
             assertEquals(1, personal.getJSONArray("triggers").length())
             assertEquals("completed", personal.getJSONArray("tickets").getJSONObject(0).getString("state"))
             val front = h.requests.first { it.model == "front" }
-            assertFalse(front.tools.single { it.name == "send_request" }.parameters.single().required)
+            assertFalse(front.tools.single { it.name == "send_request" }.parameters.first { it.name == "project" }.required)
             assertEquals(listOf("send_request", "read_result", "search_cards", "read_card"), front.tools.map { it.name })
 
             synchronized(h.lock) { h.settings = h.settings.copy(agentDirectories = listOf(
@@ -644,7 +647,7 @@ class SuperAgentDesktopEntryTest {
             assertEquals("opaque-old-ticket-data", h.legacy.readText())
             assertFalse(File(h.data, "workspace-chiefs/work-orders.sqlite3").exists())
             assertTrue(h.requests.filter { it.model == "front" }.first().tools.any { spec ->
-                spec.name == "send_request" && spec.parameters.map { it.name } == listOf("project")
+                spec.name == "send_request" && spec.parameters.map { it.name } == listOf("project", "attachments")
             })
             h.snapshot("delivered", delivered);h.snapshot("result-page", page);h.snapshot("result-page-2", secondPage)
             val before = h.requests.size
@@ -1191,7 +1194,7 @@ class SuperAgentDesktopEntryTest {
                           val workspaceSettingsRead: (AppSettings) -> AppSettings = { it },
                           val attentionTask: Boolean = false, val liveRoles: RoleModels? = null,
                           val personalCardTask: Boolean = false, val orcaTrial: Boolean = false,
-                          val handoverTask: Boolean = false) : AutoCloseable {
+                          val dispatchTask: Boolean = false) : AutoCloseable {
         val data = File(root, "data").apply { mkdirs() }
         val config = File(root, "config").apply { mkdirs() }
         val workspace = File(root, "workspace").apply { mkdirs() }
@@ -1216,7 +1219,7 @@ class SuperAgentDesktopEntryTest {
         val syntheses = CopyOnWriteArrayList<String>()
         val speechBytes = CopyOnWriteArrayList<Int>()
         val playedIds = CopyOnWriteArrayList<String>()
-        val handoverResults = CopyOnWriteArrayList<String>()
+        val dispatchResults = CopyOnWriteArrayList<String>()
         val workerCalls = AtomicInteger();val shellCalls = AtomicInteger()
         val frontDone = CountDownLatch(1)
         val workerEntered = CountDownLatch(1);val workerRelease = CountDownLatch(1)
@@ -1266,10 +1269,10 @@ class SuperAgentDesktopEntryTest {
                                     "已生成 delegated.txt，核对结果 source-marker 42。"
                                 } else if (orcaTrial) "Orca 调查已完成，已核对工作区资料和生成的报告。"
                                 else if (personalCardTask) "个人卡片已保存。"
-                                else if (handoverTask) {
+                                else if (dispatchTask) {
                                     // The orchestrator passes on what its worker reported, as a real one does.
                                     val result = request.messages.last { message -> message.role == Role.TOOL }.content.orEmpty()
-                                    if (result.contains("卡片已写成")) "卡片已写成。" else "材料已交给 personal。"
+                                    if (result.contains("卡片已写成")) "卡片已写成。" else "资料已交给 personal。"
                                 }
                                 else "已生成 result.txt；完整原件已核对。"
                                 tool(onEvent, "reply-" + id, "orchestrator_reply",
@@ -1300,34 +1303,37 @@ class SuperAgentDesktopEntryTest {
                             }
                             return
                         }
-                        if (handoverTask) {
+                        if (dispatchTask) {
                             val names = request.tools.map { it.name }
-                            val inPersonal = request.tools.single { it.name == "card" }.parameters
-                                .single { it.name == "do" }.fields.any { it.name == "create" }
+                            val inPersonal = request.tools.single { it.name == "send_request" }.parameters
+                                .single { it.name == "project" }.choices.contains("demo")
                             when {
-                                !inPersonal && calls.none { it.name == "card" } -> tool(onEvent, "handover", "card",
-                                    JSONObject().put("do", JSONObject().put("action", "card.handover")
-                                        .put("name", "实验室/交接验收").put("text", "handover-proof 正文")))
+                                !inPersonal && calls.none { it.name == "send_request" } -> {
+                                    check("send_request" in names) { "demo cannot dispatch work: $names" }
+                                    tool(onEvent, "dispatch", "send_request", JSONObject().put("project", "personal")
+                                        .put("attachments", JSONArray().put(JSONObject()
+                                            .put("name", "交接验收.txt").put("text", "dispatch-proof 正文"))))
+                                }
                                 inPersonal && calls.none { it.name == "read_selected_materials" } -> {
-                                    check("read_selected_materials" in names) { "personal cannot read handed-over material: $names" }
+                                    check("read_selected_materials" in names) { "personal cannot read requested material: $names" }
                                     tool(onEvent, "materials", "read_selected_materials", JSONObject())
                                 }
                                 inPersonal && calls.count { it.name == "read_selected_materials" } == 1 -> {
                                     val listed = JSONArray(request.messages.last { it.role == Role.TOOL }.content.orEmpty()).getJSONObject(0)
-                                    check(listed.getString("title") == "写卡材料-demo-实验室-交接验收.txt") { "unexpected material: $listed" }
+                                    check(listed.getString("title") == "交接验收.txt") { "unexpected attachment: $listed" }
                                     tool(onEvent, "material", "read_selected_materials", JSONObject().put("index", listed.getInt("index")))
                                 }
                                 inPersonal && calls.none { it.name == "card" } -> {
                                     val material = request.messages.last { it.role == Role.TOOL }.content.orEmpty()
-                                    check(material.contains("handover-proof 正文")) { "personal did not receive the material: $material" }
+                                    check(material.contains("dispatch-proof 正文")) { "personal did not receive the attachment: $material" }
                                     tool(onEvent, "write", "card", JSONObject().put("card", "实验室/交接验收")
-                                        .put("do", JSONObject().put("create", "<p>handover-proof 正文</p>")))
+                                        .put("do", JSONObject().put("create", "<p>dispatch-proof 正文</p>")))
                                 }
                                 calls.none { it.name == "orchestrator_report" } -> {
-                                    handoverResults.add((if (inPersonal) "personal: " else "demo: ") +
+                                    dispatchResults.add((if (inPersonal) "personal: " else "demo: ") +
                                         request.messages.last { it.role == Role.TOOL }.content.orEmpty())
                                     tool(onEvent, "report", "orchestrator_report", JSONObject().put("state", "ready")
-                                        .put("summary", if (inPersonal) "卡片已写成。" else "材料已交给 personal。"))
+                                        .put("summary", if (inPersonal) "卡片已写成。" else "资料已交给 personal。"))
                                 }
                                 else -> reply(onEvent, "Finished.")
                             }

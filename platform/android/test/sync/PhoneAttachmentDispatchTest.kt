@@ -169,7 +169,8 @@ class PhoneAttachmentDispatchTest {
                 }
             }, engine)
             return AssistantTools(reference, listOf(AssistantWorkspaceChoice("fixture", workspace)), object : AssistantToolsHost {
-                override fun submit(selected: AssistantWorkspaceRef, actual: AssistantMessageRef): AssistantSubmission {
+                override fun submit(selected: AssistantWorkspaceRef, actual: AssistantMessageRef,
+                                    attachments: List<com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestAttachment>): AssistantSubmission {
                     require(selected == workspace); return AssistantSubmission(ingress.submit(actual), false)
                 }
                 override fun read(selected: AssistantWorkspaceRef, query: String?, reference: WorkspaceResultRef?): JSONObject {
