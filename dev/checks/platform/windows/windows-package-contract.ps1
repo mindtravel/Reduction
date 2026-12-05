@@ -18,10 +18,10 @@ $occupied = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
 $available = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
 $savedLocal = $env:LOCALAPPDATA
 $launcher = Join-Path $install 'start-windows.ps1'
+. (Join-Path $PSScriptRoot 'package-input.ps1')
 try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     if ($ExtractedPackage -and $InstallerSource) { throw 'Cannot modify a shared package with an installer override.' }
-    . (Join-Path $PSScriptRoot 'package-input.ps1')
     $archive = Open-ContractPackage $Package $archive $ExtractedPackage
     $bundle = Join-Path $archive 'bundle'
     . (Join-Path $bundle 'windows-release.ps1')
@@ -173,14 +173,25 @@ try {
             (Get-NetTCPConnection -State Listen -LocalPort $firstPort).OwningProcess -notcontains $PID) {
             throw 'The previous backend was stopped before this switch; its port now belongs to the fixture.'
         }
-    } finally { $foreignOld.Stop() }
+    } finally {
+        try { $foreignOld.Stop() }
+        catch { Write-Warning "Package contract foreign listener cleanup failed: $($_.Exception.Message)" }
+    }
     Write-Output 'PASS stopped original remains stopped and its unrelated port owner survives rollback'
+} catch {
+    $failure = $_
+    throw
 } finally {
     $env:LOCALAPPDATA = $savedLocal
-    $available.Stop()
-    $occupied.Stop()
-    if ((Test-Path -LiteralPath (Join-Path $install '.activation-recovery')) -and (Test-Path -LiteralPath $installer)) {
-        & $installer -InstallDir $install -Recover
+    foreach ($listener in @($available, $occupied)) {
+        try { $listener.Stop() }
+        catch { Write-Warning "Package contract listener cleanup failed: $($_.Exception.Message)" }
     }
-    if (Test-Path -LiteralPath $launcher) { & $launcher -InstallDir $install -Stop }
+    if ((Test-Path -LiteralPath (Join-Path $install '.activation-recovery')) -and (Test-Path -LiteralPath $installer)) {
+        try { & $installer -InstallDir $install -Recover }
+        catch { Write-Warning "Package contract recovery cleanup failed: $($_.Exception.Message)" }
+    }
+    try { if (Test-Path -LiteralPath $launcher) { & $launcher -InstallDir $install -Stop } }
+    catch { Write-Warning "Package contract launcher cleanup failed: $($_.Exception.Message)" }
+    Write-PendingRecovery $install $failure
 }

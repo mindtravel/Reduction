@@ -3,8 +3,8 @@ function Write-AtomicFile([string]$Path, [byte[]]$Bytes) {
     $next = "$Path-$([guid]::NewGuid().ToString('N')).tmp"
     try {
         [IO.File]::WriteAllBytes($next, $Bytes)
-        if ([IO.File]::Exists($Path)) { [IO.File]::Replace($next, $Path, "$next.previous") }
-        else { [IO.File]::Move($next, $Path) }
+        if ([IO.File]::Exists($Path)) { Move-TransactionalPath $Path { [IO.File]::Replace($next, $Path, "$next.previous") } }
+        else { Move-TransactionalPath $Path { [IO.File]::Move($next, $Path) } }
     } finally { [IO.File]::Delete($next); [IO.File]::Delete("$next.previous") }
 }
 

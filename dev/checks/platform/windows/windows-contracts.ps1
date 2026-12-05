@@ -23,7 +23,7 @@ $checkScripts = @{
     CARD01 = $commonScripts + @((Join-Path $PSScriptRoot 'card-export-matrix.ps1'), (Join-Path $PSScriptRoot 'card-original-paths.py'), (Join-Path $PSScriptRoot 'CardPackageCheck.java'))
     GESTURE01 = $commonScripts + @((Join-Path $PSScriptRoot 'PetGesturesCheck.cs'), (Join-Path $repo 'platform/windows/native/pet-gestures.cs'))
     CAPTURE01 = $commonScripts + @((Join-Path $PSScriptRoot 'pet-capture.ps1'), (Join-Path $PSScriptRoot 'PetCaptureCheck.cs'))
-    INSTALL01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-installation-contract.ps1'), (Join-Path $PSScriptRoot 'windows-activation-decisions.ps1'), (Join-Path $repo 'platform/windows/windows-release.ps1'), (Join-Path $repo 'platform/windows/windows-installation.ps1'))
+    INSTALL01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-rename-retry.ps1'), (Join-Path $PSScriptRoot 'windows-installation-contract.ps1'), (Join-Path $PSScriptRoot 'windows-activation-decisions.ps1'), (Join-Path $repo 'platform/windows/windows-release.ps1'), (Join-Path $repo 'platform/windows/windows-installation.ps1'))
     BUILD01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-package-contract.ps1'))
     LIBRARY01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-library-rollback.ps1'))
     RELAY01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-relay-source-address.ps1'), (Join-Path $PSScriptRoot 'windows-relay-upgrade-contract.ps1'), (Join-Path $PSScriptRoot 'windows-relay-lifecycle.ps1'), (Join-Path $PSScriptRoot 'relay-lifecycle.mjs'), (Join-Path $PSScriptRoot 'windows-relay-contract.ps1'), (Join-Path $PSScriptRoot 'windows-relay-backend.py'), (Join-Path $PSScriptRoot 'windows-relay-ssh-peer.py')) + @(Get-ChildItem -LiteralPath (Join-Path $repo 'platform/windows/public-sync') -Filter '*.ps1' | ForEach-Object FullName) + @(Get-ChildItem -LiteralPath (Join-Path $repo 'platform/relay-supervisor/src') -Filter '*.kt' | ForEach-Object FullName)
@@ -78,6 +78,7 @@ function Invoke-CaptureCheck {
 function Invoke-InstallCheck {
     # Seconds, no installer: the recovery decisions before the real installation below.
     & (Join-Path $PSScriptRoot 'windows-activation-decisions.ps1')
+    & (Join-Path $PSScriptRoot 'windows-rename-retry.ps1') -ReleaseScript (Join-Path $repo 'platform/windows/windows-release.ps1')
     & (Join-Path $PSScriptRoot 'windows-installation-contract.ps1')
 }
 
@@ -142,13 +143,23 @@ function Invoke-ReplyCheck {
         if (!$probe.WaitForExit(45000)) { $probe.Kill(); $probe.WaitForExit(); throw 'Reply contract timed out.' }
         Get-Content -LiteralPath (Join-Path $profile 'reply.out.log')
         if ($probe.ExitCode) { Get-Content -LiteralPath (Join-Path $profile 'reply.err.log'); throw 'Reply contract failed.' }
+    } catch {
+        $failure = $_
+        throw
     } finally {
-        if ($probe) { $probe.Dispose() }
-        if (Test-Path -LiteralPath $launcher) { & $launcher -InstallDir $install -Stop }
+        if ($probe) {
+            try { $probe.Dispose() }
+            catch { Write-Warning "Reply probe cleanup failed: $($_.Exception.Message)" }
+        }
+        try { if (Test-Path -LiteralPath $launcher) { & $launcher -InstallDir $install -Stop } }
+        catch { Write-Warning "Reply launcher cleanup failed: $($_.Exception.Message)" }
         foreach ($name in 'reply.out.log','reply.err.log') {
             $path = Join-Path $profile $name
-            if (Test-Path -LiteralPath $path -PathType Leaf) { Copy-Item -LiteralPath $path -Destination (Join-Path $evidence $name) -Force }
+            try {
+                if (Test-Path -LiteralPath $path -PathType Leaf) { Copy-Item -LiteralPath $path -Destination (Join-Path $evidence $name) -Force }
+            } catch { Write-Warning "Reply log cleanup failed: $($_.Exception.Message)" }
         }
+        Write-PendingRecovery $install $failure
     }
 }
 

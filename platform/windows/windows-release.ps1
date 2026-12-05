@@ -17,6 +17,29 @@ function Get-FileSha256([string]$Path) {
     (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
+function Move-TransactionalPath([string]$Path, [scriptblock]$Action) {
+    # An indexer, antivirus scan or just-exited process can briefly hold a file in a folder being
+    # renamed. Retry only sharing/access failures, for a bounded few seconds, then name the path.
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    $delay = 50
+    while ($true) {
+        try { & $Action; return }
+        catch {
+            $record = $_
+            $cause = $record.Exception
+            while ($cause -is [System.Management.Automation.MethodInvocationException] -and $cause.InnerException) {
+                $cause = $cause.InnerException
+            }
+            $transient = $cause -is [System.IO.IOException] -or $cause -is [System.UnauthorizedAccessException]
+            if (!$transient -or [DateTime]::UtcNow -ge $deadline) {
+                throw "Could not rename '$Path': $($record.Exception.Message)"
+            }
+            Start-Sleep -Milliseconds $delay
+            $delay = [Math]::Min($delay * 2, 500)
+        }
+    }
+}
+
 function Read-ReleaseManifest([string]$Bundle, [switch]$VerifyFiles, [switch]$LegacyInstallation) {
     $path = Join-Path $Bundle 'release-manifest.json'
     $manifest = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -268,10 +291,10 @@ function Save-CardRuntimeCache([string]$InstallDir, [string]$Bundle, $Identity) 
             if ((Get-Item -LiteralPath $cache -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
                 throw 'Linked CARD runtime archive.'
             }
-            [IO.File]::Replace($temporary, $cache, $previous)
+            Move-TransactionalPath $cache { [IO.File]::Replace($temporary, $cache, $previous) }
             [IO.File]::Delete($previous)
         } else {
-            [IO.File]::Move($temporary, $cache)
+            Move-TransactionalPath $cache { [IO.File]::Move($temporary, $cache) }
         }
     } finally {
         [IO.File]::Delete($temporary)
@@ -331,12 +354,12 @@ function Restore-CardRuntime([string]$InstallDir, [string]$Bundle, $Identity, [s
             }
             if ((Get-FileSha256 $target) -cne $file.Sha256) { throw "CARD runtime file differs from its release: $($file.Name)" }
         }
-        if ([IO.Directory]::Exists($runtime)) { [IO.Directory]::Move($runtime, $previous) }
+        if ([IO.Directory]::Exists($runtime)) { Move-TransactionalPath $runtime { [IO.Directory]::Move($runtime, $previous) } }
         try {
-            [IO.Directory]::Move($stage, $runtime)
+            Move-TransactionalPath $stage { [IO.Directory]::Move($stage, $runtime) }
             $published = $true
         } catch {
-            if ([IO.Directory]::Exists($previous)) { [IO.Directory]::Move($previous, $runtime) }
+            if ([IO.Directory]::Exists($previous)) { Move-TransactionalPath $runtime { [IO.Directory]::Move($previous, $runtime) } }
             throw
         }
         Write-Output 'CARD export runtime rebuilt from the verified release.'

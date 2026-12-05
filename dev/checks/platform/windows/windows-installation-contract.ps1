@@ -122,9 +122,11 @@ try {
             if ([IO.File]::Exists($extraSource)) { [IO.File]::Delete($extraSource) }
         }
     } finally {
-        [IO.File]::WriteAllBytes($python,$pythonBytes)
-        if (![IO.File]::Exists($node)) { [IO.File]::WriteAllBytes($node,$nodeBytes) }
-        if ([IO.File]::Exists($extraSource)) { [IO.File]::Delete($extraSource) }
+        try {
+            [IO.File]::WriteAllBytes($python,$pythonBytes)
+            if (![IO.File]::Exists($node)) { [IO.File]::WriteAllBytes($node,$nodeBytes) }
+            if ([IO.File]::Exists($extraSource)) { [IO.File]::Delete($extraSource) }
+        } catch { Write-Warning "CARD runtime source restore failed: $($_.Exception.Message)" }
     }
     $focus = [IO.Directory]::CreateDirectory((Join-Path $fixture 'focus')).FullName
     $focusBundle = Join-Path $focus 'bundle'
@@ -167,10 +169,12 @@ try {
             try { Restore-CardRuntime $focusInstall $focusBundle $focusIdentity } catch { $restoreRejected = $true }
             if (!$restoreRejected) { throw "Restore accepted a $kind repair archive." }
         } finally {
-            if ([IO.Directory]::Exists($heldRuntime)) {
-                if ([IO.Directory]::Exists($focusRuntime)) { Remove-Item -LiteralPath $focusRuntime -Recurse -Force }
-                [IO.Directory]::Move($heldRuntime,$focusRuntime)
-            }
+            try {
+                if ([IO.Directory]::Exists($heldRuntime)) {
+                    if ([IO.Directory]::Exists($focusRuntime)) { Remove-Item -LiteralPath $focusRuntime -Recurse -Force }
+                    [IO.Directory]::Move($heldRuntime,$focusRuntime)
+                }
+            } catch { Write-Warning "CARD runtime fixture restore failed: $($_.Exception.Message)" }
         }
     }
     Write-Output 'PASS verified same-identity cache reuse, source mismatch preservation and exact safe repair member sets'
@@ -201,5 +205,6 @@ try {
 } finally {
     $resolved = (Resolve-Path -LiteralPath $fixture).Path
     if ([IO.Path]::GetDirectoryName($resolved) -ne [IO.Path]::GetTempPath().TrimEnd('\') -or [IO.Path]::GetFileName($resolved) -notmatch '^reduction-install-check-[a-f0-9-]{36}$') { throw 'Unexpected fixture path.' }
-    Remove-Item -LiteralPath $resolved -Recurse -Force
+    try { Remove-Item -LiteralPath $resolved -Recurse -Force }
+    catch { Write-Warning "Installation fixture cleanup failed: $($_.Exception.Message)" }
 }
