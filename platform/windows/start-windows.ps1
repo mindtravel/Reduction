@@ -129,7 +129,7 @@ function Start-InstalledReduction {
                 if ($server) { break }
                 Start-Sleep -Milliseconds 250
             }
-            if (!$server) { $process.Kill(); throw "Backend startup timed out. See $errFile" }
+            if (!$server) { Stop-ReductionProcess $process; throw "Backend startup timed out. See $errFile" }
         }
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $archive = [IO.Compression.ZipFile]::OpenRead((Join-Path $lib 'api.jar'))
@@ -152,7 +152,7 @@ function Start-InstalledReduction {
             $alreadyOpen = Get-Process -Name ReductionPet -ErrorAction SilentlyContinue |
                 Where-Object Path -eq $petPath | Select-Object -First 1
             $pet = Invoke-InRuntimeEnvironment {
-                Start-Process -FilePath $petPath -ArgumentList $argsForPet -WorkingDirectory $InstallDir -WindowStyle Hidden -PassThru
+                Start-ReductionProcess -FilePath $petPath -Arguments ($argsForPet -join ' ') -WorkingDirectory $InstallDir
             }
             if (!$alreadyOpen -and $pet.WaitForExit(1500)) {
                 throw "Desktop shell exited ($($pet.ExitCode)) during startup."
@@ -161,8 +161,7 @@ function Start-InstalledReduction {
         Write-Output "Windows backend PID $($server.ProcessId) ready on $Port"
     } catch {
         if ($startedBackend -and !$startedBackend.HasExited) {
-            $startedBackend.Kill()
-            if (!$startedBackend.WaitForExit(15000)) { throw 'The failed new backend did not stop.' }
+            Stop-ReductionProcess $startedBackend
         }
         throw
     } finally {

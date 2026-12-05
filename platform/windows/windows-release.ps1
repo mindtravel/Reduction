@@ -20,7 +20,9 @@ function Get-FileSha256([string]$Path) {
 function Start-ReductionProcess {
     # Every long-lived program the installer starts goes through here: the backend, the pet
     # shell and the relay. A child must never hold the caller's standard handles, because a
-    # caller reading a pipe waits for every holder to close it.
+    # caller reading a pipe waits for every holder to close it. Start-Process with
+    # -RedirectStandard* still passes the caller's handles to the child, so output redirection
+    # goes through a detached cmd.exe, which owns its own console handles.
     param(
         [Parameter(Mandatory)][string]$FilePath,
         [string]$Arguments = '',
@@ -30,16 +32,36 @@ function Start-ReductionProcess {
     )
     if ($StandardOutput -or $StandardError) {
         if (!$StandardOutput -or !$StandardError) { throw 'Redirection needs both an output and an error log.' }
-        $start = @{ FilePath = $FilePath; ArgumentList = $Arguments; WindowStyle = 'Hidden'; PassThru = $true
-            RedirectStandardOutput = $StandardOutput; RedirectStandardError = $StandardError }
+        $command = '"' + $FilePath + '"'
+        if ($Arguments) { $command += ' ' + $Arguments }
+        $command += ' > "' + $StandardOutput + '" 2> "' + $StandardError + '"'
+        $start = [Diagnostics.ProcessStartInfo]::new()
+        $start.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
+        $start.Arguments = '/d /s /c "' + $command + '"'
+        # ShellExecute detaches from this process instead of handing down its std handles.
+        $start.UseShellExecute = $true
+        $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
         if ($WorkingDirectory) { $start.WorkingDirectory = $WorkingDirectory }
-        return Start-Process @start
+        return [Diagnostics.Process]::Start($start)
     }
     if ($WorkingDirectory) {
         Start-Process -FilePath $FilePath -ArgumentList $Arguments -WorkingDirectory $WorkingDirectory -WindowStyle Hidden -PassThru
     } else {
         Start-Process -FilePath $FilePath -ArgumentList $Arguments -WindowStyle Hidden -PassThru
     }
+}
+
+function Stop-ReductionProcess {
+    # The process returned for a redirected launch is the detached cmd.exe that waits for the
+    # program; end that tree so the program itself stops too.
+    param([Diagnostics.Process]$Process)
+    if (!$Process -or $Process.HasExited) { return }
+    $previous = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'SilentlyContinue'
+        & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /PID $Process.Id /T /F 2>&1 | Out-Null
+    } finally { $ErrorActionPreference = $previous }
+    if (!$Process.WaitForExit(15000)) { throw 'The installed process did not exit.' }
 }
 
 function Move-TransactionalPath([string]$Path, [scriptblock]$Action) {
