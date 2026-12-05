@@ -27,7 +27,7 @@ $checkScripts = @{
     INSTALL02 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-installation-contract.ps1'), (Join-Path $repo 'platform/windows/windows-release.ps1'), (Join-Path $repo 'platform/windows/windows-installation.ps1'))
     BUILD01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-package-contract.ps1'))
     LIBRARY01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-library-rollback.ps1'))
-    RELAY01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-relay-source-address.ps1'), (Join-Path $PSScriptRoot 'windows-relay-lifecycle.ps1'), (Join-Path $PSScriptRoot 'relay-lifecycle.mjs'), (Join-Path $PSScriptRoot 'windows-relay-contract.ps1'), (Join-Path $PSScriptRoot 'windows-relay-backend.py'), (Join-Path $PSScriptRoot 'windows-relay-ssh-peer.py')) + @(Get-ChildItem -LiteralPath (Join-Path $repo 'platform/windows/public-sync') -Filter '*.ps1' | ForEach-Object FullName) + @(Get-ChildItem -LiteralPath (Join-Path $repo 'platform/relay-supervisor/src') -Filter '*.kt' | ForEach-Object FullName)
+    RELAY01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-relay-source-address.ps1'), (Join-Path $PSScriptRoot 'windows-relay-upgrade-contract.ps1'), (Join-Path $PSScriptRoot 'windows-relay-lifecycle.ps1'), (Join-Path $PSScriptRoot 'relay-lifecycle.mjs'), (Join-Path $PSScriptRoot 'windows-relay-contract.ps1'), (Join-Path $PSScriptRoot 'windows-relay-backend.py'), (Join-Path $PSScriptRoot 'windows-relay-ssh-peer.py')) + @(Get-ChildItem -LiteralPath (Join-Path $repo 'platform/windows/public-sync') -Filter '*.ps1' | ForEach-Object FullName) + @(Get-ChildItem -LiteralPath (Join-Path $repo 'platform/relay-supervisor/src') -Filter '*.kt' | ForEach-Object FullName)
     SHELL01 = $commonScripts + @((Join-Path $PSScriptRoot 'pet-tray.ps1'), (Join-Path $PSScriptRoot 'PetTrayCheck.cs'))
     REPLY01 = $commonScripts + @((Join-Path $PSScriptRoot 'PetReplyCheck.cs'))
 }
@@ -108,6 +108,8 @@ function Invoke-RelayCheck {
     $relayLibrary=Join-Path $bundle ([string]$entryPoints.relaySupervisor.lib)
     $relaySource=Join-Path $bundle 'public-sync'
     $relayEvidence=Join-Path $evidence 'relay-lifecycle'
+    # Seconds, no processes: which release the owner acts for while an upgrade is half way.
+    & (Join-Path $PSScriptRoot 'windows-relay-upgrade-contract.ps1') -RelaySource $relaySource
     & (Join-Path $PSScriptRoot 'windows-relay-source-address.ps1') -Java $relayJava -Library $relayLibrary -RelayMainClass $relayMainClass
     & (Join-Path $PSScriptRoot 'windows-relay-lifecycle.ps1') -Python $relayPython -RelaySource $relaySource -RelayJava $relayJava -RelayLibrary $relayLibrary -RelayMainClass $relayMainClass -EvidenceDir $relayEvidence
     & (Join-Path $bundle 'card-runtime/node/node.exe') (Join-Path $PSScriptRoot 'relay-lifecycle.mjs') (Join-Path $relayEvidence 'report.json')

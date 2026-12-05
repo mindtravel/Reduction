@@ -22,22 +22,9 @@ $workerScript=Join-Path $relayDir 'supervise.ps1'
 $powershell=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $legacyTaskArguments='-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "'+$workerScript+'" -InstallDir "'+$InstallDir+'"'
 function Get-RelayRuntimePaths {
-    # An explicit -RuntimePath is the receipt this operation is about to store. Otherwise use
-    # the receipt the owner already records, so a task registered for a staged candidate is
-    # still recognised while the transaction has not replaced installation.json yet.
-    $runtimeFile=$RuntimePath
-    if(!$runtimeFile){
-        $runtimeFile=Join-Path $InstallDir 'installation.json'
-        if(Test-Path -LiteralPath $ownerFile -PathType Leaf){
-            try {
-                $ownerState=Get-Content -LiteralPath $ownerFile -Raw -Encoding UTF8|ConvertFrom-Json
-                if($ownerState.PSObject.Properties['runtime'] -and $ownerState.runtime -and
-                   (Test-Path -LiteralPath $ownerState.runtime -PathType Leaf)){
-                    $runtimeFile=[string]$ownerState.runtime
-                }
-            } catch {}
-        }
-    }
+    # The installed release is the default. An installation transaction names the release it
+    # is activating, because installation.json still names the previous one until it commits.
+    $runtimeFile=if($RuntimePath){$RuntimePath}else{Join-Path $InstallDir 'installation.json'}
     $java=$null;$library=$null
     if(Test-Path -LiteralPath $runtimeFile -PathType Leaf){
         $runtime=Get-Content -LiteralPath $runtimeFile -Raw -Encoding UTF8|ConvertFrom-Json
@@ -136,9 +123,12 @@ function Get-RelayTask {
         $user=$task.Principal.UserId
         $userSid=try {([Security.Principal.NTAccount]::new($user)).Translate([Security.Principal.SecurityIdentifier]).Value}catch{$user}
         if($actions.Count -ne 1 -or $userSid -cne $sid){throw 'Relay scheduled task belongs to another owner.'}
-        $expected=Get-RelayTaskAction
         $action=$actions[0]
-        $isCurrent=($action.Execute -ieq $expected.Command -and $action.Arguments -ceq $expected.Arguments)
+        # The task name carries this owner's identity and the principal is this user. A
+        # supervisor task is a JVM run for this installation; which bundle it runs from is not
+        # part of ownership, because that bundle can be the previous release's.
+        $isCurrent=((Split-Path -Leaf ([string]$action.Execute)) -in @('java.exe','javaw.exe')) -and
+            ([string]$action.Arguments).EndsWith(' --install-dir "'+$InstallDir+'"',[StringComparison]::Ordinal)
         # The shipped task used to run supervise.ps1 under powershell.exe.
         $isLegacy=($action.Execute -ieq $powershell -and $action.Arguments -ceq $legacyTaskArguments)
         if(!$isCurrent -and !$isLegacy){throw 'Relay scheduled task belongs to another owner.'}
@@ -199,9 +189,12 @@ try {
     if(!$held){throw 'Relay owner state is busy.'}
     if($Operation -eq 'Inspect'){
         $task=Get-RelayTask
-        $state=Invoke-RelaySupervisor @('--operation','Inspect')|ConvertFrom-Json
-        $runtime=if(Test-Path -LiteralPath $ownerFile){[string]$state.runtime}else{''}
-        [pscustomobject]@{identity=$identity;taskName=$taskName;desired=[string]$state.desired;pause=[string]$state.pause;runtime=$runtime;taskState=if($task){[string]$task.State}else{'Absent'}}
+        # Reading state starts nothing, so it needs no bundle and works in every release layout.
+        $state=if(Test-Path -LiteralPath $ownerFile -PathType Leaf){Get-Content -LiteralPath $ownerFile -Raw -Encoding UTF8|ConvertFrom-Json}
+        $desired=if($state -and $state.desired -ceq 'Running'){'Running'}else{'Stopped'}
+        $pause=if($state -and $state.PSObject.Properties['pause']){[string]$state.pause}else{''}
+        $runtime=if($state -and $state.PSObject.Properties['runtime']){[string]$state.runtime}else{''}
+        [pscustomobject]@{identity=$identity;taskName=$taskName;desired=$desired;pause=$pause;runtime=$runtime;taskState=if($task){[string]$task.State}else{'Absent'}}
         return
     }
     $arguments=@('--operation',$Operation)
