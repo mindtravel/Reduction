@@ -21,18 +21,15 @@ internal class PhoneAssistantTool(
     init {
         require(workspaceProtocol == WorkspaceAssistantProtocol.PROTOCOL) { "工作区协议不兼容，请更新配对两端" }
         spec = ToolSpec.fromDeclaration(declaration)
-        require(spec.name in setOf(WorkspaceAssistantProtocol.SEND_REQUEST, WorkspaceAssistantProtocol.READ_RESULT)) { "电脑返回了旧版或未知工作区工具" }
+        require(spec.name in WorkspaceAssistantProtocol.fields) { "电脑返回了旧版或未知工作区工具" }
         val schema = spec.toResponsesJson().getJSONObject("parameters")
         require(schema.opt("type") == "object") { "工作区工具参数格式无效" }
         val fields = schema.getJSONObject("properties")
-        argumentsAllowed = when {
-            spec.name == WorkspaceAssistantProtocol.SEND_REQUEST -> setOf("project", "attachments")
-            fields.has("reference") -> setOf("project", "query", "reference")
-            else -> setOf("project", "query")
-        }
+        argumentsAllowed = WorkspaceAssistantProtocol.fields.getValue(spec.name)
         require(fields.keys().asSequence().toSet() == argumentsAllowed) { "工作区工具不能接收原文、来源身份或旧工单字段" }
-        val required = schema.getJSONArray("required")
-        require(required.length() == 1 && required.getString(0) == "project") { "工作区工具必须明确选择项目" }
+        require(WorkspaceAssistantProtocol.requiredFields(schema.getJSONArray("required")) == WorkspaceAssistantProtocol.required) {
+            "工作区工具必须明确选择项目"
+        }
         val project = fields.getJSONObject("project")
         require(project.opt("type") == "string")
         val choices = project.getJSONArray("enum")
@@ -45,10 +42,9 @@ internal class PhoneAssistantTool(
             val reference = fields.getJSONObject("reference")
             val properties = reference.getJSONObject("properties")
             val requiredFields = reference.getJSONArray("required")
-            require(reference.opt("type") == "object" && properties.keys().asSequence().toSet() == WorkspaceResultRef.wireFields &&
+            require(reference.opt("type") == "object" && properties.keys().asSequence().toSet() == WorkspaceAssistantProtocol.referenceFields &&
                 properties.keys().asSequence().all { properties.getJSONObject(it).opt("type") == "string" } &&
-                requiredFields.length() == WorkspaceResultRef.wireFields.size &&
-                (0 until requiredFields.length()).map(requiredFields::getString).toSet() == WorkspaceResultRef.wireFields) {
+                WorkspaceAssistantProtocol.requiredFields(requiredFields) == WorkspaceAssistantProtocol.referenceFields) {
                 "工作区结果引用参数格式无效"
             }
         }
@@ -76,8 +72,8 @@ internal class PhoneAssistantTool(
         require(property.opt("type") == "array") { "工作区附件声明必须是数组" }
         val items = property.getJSONObject("items")
         require(items.opt("type") == "object" &&
-            items.getJSONObject("properties").keys().asSequence().toSet() == setOf("name", "text") &&
-            items.getJSONArray("required").let { it.length() == 2 && setOf(it.getString(0), it.getString(1)) == setOf("name", "text") }) {
+            items.getJSONObject("properties").keys().asSequence().toSet() == WorkspaceAssistantProtocol.attachmentFields &&
+            WorkspaceAssistantProtocol.requiredFields(items.getJSONArray("required")) == WorkspaceAssistantProtocol.attachmentRequired) {
             "工作区附件声明格式无效"
         }
     }
@@ -88,7 +84,7 @@ internal class PhoneAssistantTool(
         val seen = mutableSetOf<String>()
         for (index in 0 until array.length()) {
             val item = array.opt(index) as? JSONObject ?: error("附件 ${index + 1} 必须是对象")
-            require(item.keys().asSequence().toSet() == setOf("name", "text")) { "附件 ${index + 1} 只能包含 name 和 text" }
+            require(item.keys().asSequence().toSet() == WorkspaceAssistantProtocol.attachmentFields) { "附件 ${index + 1} 只能包含 name 和 text" }
             val name = item.opt("name") as? String ?: error("附件 ${index + 1} 的 name 必须是文本")
             val text = item.opt("text") as? String ?: error("附件 ${index + 1} 的 text 必须是文本")
             require(name.isNotEmpty() && name.length <= 120 && name != "." && name != ".." &&
