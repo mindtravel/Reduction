@@ -75,7 +75,7 @@ const workspaceDialog = document.getElementById('cardWorkspace');
 const addWindow = document.getElementById('dockAdd');
 
 function openTaskOriginalLink(event, href) {
-  const type = href?.startsWith('#workspace-report=') || href?.startsWith('#chief-report=') ? 'open-chief-report' :
+  const type = href?.startsWith('#workspace-report=') || href?.startsWith('#chief-report=') ? 'open-workspace-report' :
     href?.startsWith('#task-original=') ? 'open-task-original' : undefined;
   if (!type) return false;
   if (event.isTrusted) window.dispatchEvent(new CustomEvent(type,{detail:href}));

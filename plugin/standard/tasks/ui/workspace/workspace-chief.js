@@ -1,4 +1,4 @@
-import { chiefMentions } from './workspace-mentions.js';
+import { workspaceMentions } from './workspace-mentions.js';
 import { reviewOrganization } from './workspace-organization-review.js';
 import { userQuestions } from './workspace-questions.js';
 import { registerUpdateBlocker } from './js/features/chat/update-install.js';
@@ -750,7 +750,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if(seq===revision){fetching='';page.removeAttribute('aria-busy');}
     }
   }
-  const mentions=chiefMentions(()=>api('directory'),showTextMode);
+  const mentions=workspaceMentions(()=>api('directory'),showTextMode);
   const inbox=userQuestions(api,displayText,()=>{
     if(desktop && screen==='detail' && legacyTask(task))return;
     last='';refresh();
@@ -801,7 +801,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
   window.addEventListener('open-task-original',event=>followOriginal(event.detail));
-  window.addEventListener('open-chief-report',event=>followOriginal(event.detail));
+  window.addEventListener('open-workspace-report',event=>followOriginal(event.detail));
   window.addEventListener('hashchange',()=>followOriginal(location.hash));
   if (location.hash.startsWith('#task-original=') || location.hash.startsWith('#workspace-report=') || location.hash.startsWith('#chief-report=')) followOriginal(location.hash);
 

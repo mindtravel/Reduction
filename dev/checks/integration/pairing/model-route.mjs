@@ -267,7 +267,7 @@ export async function checkModelRoute(phone, adb, until, mention) {
       await openChiefComposer();
       assert.equal(await phone('document.querySelector("#textInput").value'),'@'+project+' ');
       await type('@'+project+' 测试工单资料');assert.equal((await sendDraft()).reply,'工作区答复 1');
-      await type('@des');await click('#chiefMentions [role=option]','el.textContent==='+JSON.stringify('@'+project));
+      await type('@des');await click('#workspaceMentions [role=option]','el.textContent==='+JSON.stringify('@'+project));
       await fs.writeFile(path.join(lab,'lose-question-ack'),'');
       await type('@'+project+' 上次说了什么');assert.equal((await sendDraft()).reply,'需要哪份样本？');
       assert.equal(consultations.length,2);
