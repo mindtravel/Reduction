@@ -29,7 +29,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     implementation(project(":runtime:api"))
     implementation(project(":runtime:tool"))
-    implementation(project(":app:assembly"))
     implementation(project(":runtime:lifecycle"))
     implementation(project(":runtime:loading"))
     implementation(project(":runtime:permissions"))

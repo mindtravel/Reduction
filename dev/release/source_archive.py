@@ -75,7 +75,7 @@ ROOT_FILES = {
     # it is the only tracked path under dev/local (everything else there is secret or local state).
     "dev/local/profile-template.example/integrations.json", "dev/local/profile-template.example/settings.json", "dev/local/profile-template.example/workflow/tools.json", "dev/local/profile-template.example/workflow/workspaces.json",
 }
-APP_MODULE_DIRS = ("app/assembly/", "app/desktop-host/", "app/desktop-superagent-host/")
+APP_MODULE_DIRS = ("app/desktop-host/", "app/desktop-superagent-host/")
 SOURCE_DIRS = APP_MODULE_DIRS + (
     "device/android/src/", "config/", "plugin/core/src/",
     "shared/web/", "device/windows/src/",
