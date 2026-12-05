@@ -377,7 +377,7 @@ document.addEventListener('click', (event) => {
   const href = /** @type {string} */ (link.getAttribute('href'));
   if (href.startsWith('#card=')) cards.openReference(href);
   else if (event.isTrusted) window.dispatchEvent(new CustomEvent(
-    href.startsWith('#workspace-report=') || href.startsWith('#chief-report=') ? 'open-chief-report' : 'open-task-original', {detail:href}));
+    href.startsWith('#workspace-report=') || href.startsWith('#chief-report=') ? 'open-workspace-report' : 'open-task-original', {detail:href}));
 });
 
 textInput.addEventListener('input', () => {

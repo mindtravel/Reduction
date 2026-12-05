@@ -1,10 +1,10 @@
 // A mention names an authorized workspace in the original Assistant message.
-export function chiefMentions(directory,showTextMode){
+export function workspaceMentions(directory,showTextMode){
   const input=document.getElementById('textInput'),bar=document.getElementById('textMode');
   const trigger=document.createElement('button');trigger.type='button';trigger.className='mode-btn chief-mention';
   trigger.textContent='@';trigger.title='选择工作区';trigger.setAttribute('aria-label','选择工作区');
   input.before(trigger);
-  const menu=document.createElement('div');menu.className='chief-mentions';menu.hidden=true;menu.id='chiefMentions';
+  const menu=document.createElement('div');menu.className='chief-mentions';menu.hidden=true;menu.id='workspaceMentions';
   menu.setAttribute('role','listbox');menu.setAttribute('aria-label','工作区');bar.append(menu);
   trigger.setAttribute('aria-controls',menu.id);
   let sequence=0,active=-1;

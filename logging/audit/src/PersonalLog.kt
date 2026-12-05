@@ -281,7 +281,7 @@ class PersonalLog(
 
     private fun clean(text: String): String = text
         .replace(Regex("(?im)\\b(?:set-cookie|cookie|authorization|proxy-authorization)\\s*:\\s*[^\\r\\n]*"), "[redacted header]")
-        .replace(Regex("(?im)\\b(?:ZHIHU_COOKIE|[A-Z0-9_]*API_KEY|PASSWORD|ACCESS_TOKEN)\\s*=\\s*[^\\r\\n]*"), "[redacted credential]")
+        .replace(Regex("(?im)\\b(?:[A-Z0-9_]*COOKIE|[A-Z0-9_]*API_KEY|PASSWORD|ACCESS_TOKEN)\\s*=\\s*[^\\r\\n]*"), "[redacted credential]")
         .replace(Regex("sk-[A-Za-z0-9_-]+"), "sk-***")
         .replace(Regex("(?i)Bearer\\s+\\S+"), "Bearer ***")
         .filter { it == '\n' || it == '\t' || it >= ' ' }

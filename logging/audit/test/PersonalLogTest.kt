@@ -140,6 +140,32 @@ class PersonalLogTest {
     }
 
     @Test
+    fun everyCredentialVariableIsRedactedWhileOrdinaryLinesStay() {
+        val log = log()
+        val credentials = listOf(
+            "ZHIHU_COOKIE=abc",
+            "SOME_OTHER_COOKIE=abc",
+            "COOKIE=abc",
+            "DEEPSEEK_API_KEY=sk-x",
+            "API_KEY=x",
+            "PASSWORD=x",
+            "ACCESS_TOKEN=x"
+        )
+        credentials.forEachIndexed { index, line ->
+            log.message("redact", "user", "credential-$index", line)
+        }
+        log.message("redact", "user", "ordinary-cookies", "COOKIES_ENABLED true")
+        log.message("redact", "user", "ordinary-path", "path=/tmp/a")
+
+        val kept = entries(log, "redact")
+        credentials.forEachIndexed { index, _ ->
+            assertEquals("[redacted credential]", kept.getJSONObject(index).getString("text"))
+        }
+        assertEquals("COOKIES_ENABLED true", kept.getJSONObject(credentials.size).getString("text"))
+        assertEquals("path=/tmp/a", kept.getJSONObject(credentials.size + 1).getString("text"))
+    }
+
+    @Test
     fun keysAndTokensNeverEnterTheLog() {
         val log = log()
         log.message("s", "user", "u", "key sk-abc123 and Bearer topsecret")
