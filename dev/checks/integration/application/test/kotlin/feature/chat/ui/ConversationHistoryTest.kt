@@ -9,7 +9,6 @@ import com.mindtravel.reduction.plugin.standard.chat.conversation.acceptWorkspac
 
 import com.mindtravel.reduction.runtime.api.audio.AudioGateway
 import com.mindtravel.reduction.runtime.api.NetworkException
-import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
@@ -32,8 +31,6 @@ import com.mindtravel.reduction.runtime.model.ChatRequest
 import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import com.mindtravel.reduction.runtime.api.model.Role
-import com.mindtravel.reduction.runtime.api.model.ToolParam
-import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.plugin.standard.voice.model.TtsCache
 import com.mindtravel.reduction.plugin.standard.voice.model.TtsSynthesizer
 import kotlinx.coroutines.CoroutineScope
@@ -804,7 +801,7 @@ class ConversationHistoryTest {
         val idInFilename = cards.create("引用编号", "普通卡").value
         for (name in listOf(named, titleInName, titleInBody)) cards.create(name, "个人卡片内容")
         val checks = LinkedBlockingQueue<List<ToolExecution.Status>>()
-        fun host(folder: File) = open(folder, hasOrchestrator = false, inspectTools = { tools ->
+        fun host(folder: File) = open(folder, inspectTools = { tools ->
             assertEquals(setOf("search_cards", "read_card"), tools.specs().map { it.name }.toSet())
             val statuses = listOf(named, titleInName, titleInBody, "#card=" + idInFilename).map { name ->
                 tools.executeWithOutcome("read_card", JSONObject().put("card_ref", name).toString()).status
@@ -863,7 +860,7 @@ class ConversationHistoryTest {
                 callbacks.onCompleted("已读取需求。")
             }
         }
-        val conversation = open(dir, hasOrchestrator = false, configured = configured, engineOverride = engine,
+        val conversation = open(dir, configured = configured, engineOverride = engine,
             consult = { _, _, _ -> JSONObject().put("scope", "test-workspace") })
         assertTrue(conversation.submit("查一下近期需求"))
         assertEquals("READ_BY_STABLE_ID", reads.poll(5, TimeUnit.SECONDS))
@@ -896,7 +893,7 @@ class ConversationHistoryTest {
                     onEvent(ChatStreamEvent.Done)
                 }
             }
-            val conversation = open(dir, hasOrchestrator = false, engineOverride = ChatSession(gateway),
+            val conversation = open(dir, engineOverride = ChatSession(gateway),
                 events = { events.add(it); Unit })
             conversation.onWorkspaceDeliveryReady = { finished.countDown() }
             assertTrue("$edge: ordinary conversation submission", conversation.submit("展示测试目录。"))
@@ -957,7 +954,7 @@ class ConversationHistoryTest {
                 onEvent(ChatStreamEvent.Done)
             }
         }
-        val conversation = open(dir, hasOrchestrator = false, engineOverride = ChatSession(gateway),
+        val conversation = open(dir, engineOverride = ChatSession(gateway),
             events = { event ->
                 when (event) {
                     is NativeEvent.ToolStarted, is NativeEvent.ToolFinished, is NativeEvent.ChatToken,
@@ -1616,7 +1613,7 @@ class ConversationHistoryTest {
             }
         }
         val conversation = open(dir, history = HistoryRepository(testLibrary(dir), File(dir, "context")) { log },
-            hasOrchestrator = false, engineOverride = ChatSession(gateway), events = { observed.add(it); Unit })
+            engineOverride = ChatSession(gateway), events = { observed.add(it); Unit })
         conversation.onWorkspaceDeliveryReady = { finished.countDown() }
         assertTrue(conversation.submit("请展示完整合同。"))
         assertTrue("The synthetic contract reply must finish", finished.await(5, TimeUnit.SECONDS))
@@ -1640,7 +1637,7 @@ class ConversationHistoryTest {
                 ("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi("https://fixture.invalid/v1","fixture-model","fixture-key"))),
             orchestrator=cfg.roleModels.orchestrator.copy(plugin="deepseek",apis=cfg.roleModels.orchestrator.apis+
                 ("deepseek" to com.mindtravel.reduction.runtime.api.settings.ModelApi("https://fixture.invalid/v1","fixture-model","fixture-key"))))) }
-        val conversation = open(dir,configured=settings,hasOrchestrator=false,
+        val conversation = open(dir,configured=settings,
             consult={ _,_,_ -> JSONObject().put("scope","inline-image-workspace") }) { request, callbacks ->
             requests.add(request); callbacks.onCompleted("原件已保存。")
         }
@@ -1736,7 +1733,6 @@ class ConversationHistoryTest {
         history: HistoryRepository = HistoryRepository(testLibrary(dir), File(dir, "conversation.context")),
         summarize: ((String, String) -> String)? = null,
         inspectTools: ((ToolRegistry) -> Unit)? = null,
-        hasOrchestrator: Boolean = inspectTools != null,
         engineOverride: ChatEngine? = null,
         answerAuthorization: (String) -> (() -> Boolean) = { { true } },
         configured: AppSettings? = null,
@@ -1775,11 +1771,7 @@ class ConversationHistoryTest {
                 runEngine(request, callbacks)
             }
         }
-        val delegate = if (hasOrchestrator) object : ChatTool {
-            override val spec = ToolSpec("delegate_task", "", listOf(ToolParam("project", "", choices = listOf("demo"))))
-            override fun execute(argumentsJson: String): String = error("Unexpected dispatch")
-        } else null
-        val chat = ChatController(settings, engine, { _, _, _, origin, _ -> observeOrigin(origin); AssistantTurnCapabilities(delegate) }, consult, pairedApi=pairedApi, pairedModelAvailability=pairedAvailability,
+        val chat = ChatController(settings, engine, { _, _, _, origin, _ -> observeOrigin(origin); AssistantTurnCapabilities() }, consult, pairedApi=pairedApi, pairedModelAvailability=pairedAvailability,
             onWorkspaceQuestion = { _, _, _, _, _, _ -> error("Unexpected question") },
             speech = speech, say = {}, emitter = emitter, scope = scope)
         return Conversation(settings, history, CardRepository(testLibrary(dir), File(dir, ".cards-render")),

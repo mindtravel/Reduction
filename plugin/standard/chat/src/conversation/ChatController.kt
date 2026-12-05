@@ -46,7 +46,7 @@ internal class PreparedChat(val messages: List<ChatMessage>, val snapshot: Conte
 internal fun usesDeepSeekCache(model: String): Boolean = model.startsWith("deepseek")
 
 /** One grant snapshot supplies the delegated workspaces, extension tools and confirmation destination. */
-data class AssistantTurnCapabilities(val delegation: ChatTool? = null, val extensions: List<ChatTool> = emptyList(),
+data class AssistantTurnCapabilities(val extensions: List<ChatTool> = emptyList(),
                                      val recordQuestion: ((String, String) -> Unit)? = null,
                                      val workspaceTools: List<ChatTool>? = null,
                                      val completeWorkspaceReply: ((String) -> String)? = null,
@@ -165,9 +165,6 @@ class ChatController(
         images:List<com.mindtravel.reduction.runtime.api.model.ChatImage> = emptyList(),
         attachmentManifest: Lazy<String>? = null,
         visibleUserText: String = userText,
-        replyOrder: Pair<String, String>? = null,
-        readNamedCard: (String) -> String? = { null },
-        mayReadCard: (String) -> Boolean = { false },
         cardReadTools: List<ChatTool> = emptyList(),
         consultPrompt: () -> String = { "" },
         prepare: (List<ToolSpec>, () -> Unit) -> PreparedChat,
@@ -228,10 +225,7 @@ class ChatController(
                 observer?.onReplyStarted(requestId)
                 // A paired phone gets its tools from the computer after this turn reaches the front of the queue.
                 val available = if (recipient == null) capabilities(settings, requestId, userText, origin, reply.cancellation) else AssistantTurnCapabilities()
-                val assistantTools = available.delegation?.takeIf { available.workspaceTools==null }?.let {
-                    com.mindtravel.reduction.plugin.standard.chat.tools.AssistantTools(it, readNamedCard, mayReadCard, replyOrder)
-                }
-                val workspaceTools = available.workspaceTools ?: assistantTools?.tools(includeCardRead = cardReadTools.isEmpty()).orEmpty()
+                val workspaceTools = available.workspaceTools.orEmpty()
                 val directCardReads = if (available.cardsThroughWorkspace) emptyList()
                     else cardReadTools.filterNot { tool -> workspaceTools.any { it.spec.name == tool.spec.name } }
                 val registry = ToolRegistry(workspaceTools + directCardReads + available.extensions,
@@ -266,7 +260,7 @@ class ChatController(
                         receivedReply = true
                         if(recipient==null)onAccepted(prepared.snapshot)
                     },{ answer ->
-                        val delivered = available.completeWorkspaceReply?.invoke(answer) ?: assistantTools?.completeReply(answer) ?: answer
+                        val delivered = available.completeWorkspaceReply?.invoke(answer) ?: answer
                         confirmationInReply(delivered)?.let { prompt ->
                             if (recipient!=null && historyKey!=null) {
                                 val visibleRequest=mentionIn(visibleUserText)?.question ?: visibleUserText
