@@ -69,7 +69,7 @@ data class AppSettings(
     }
 
     companion object {
-        val SUPPORTED_VOICES = setOf("stella", "tide", "android-system")
+        val SUPPORTED_VOICES = DeepSeekVoices.ALL + "android-system"
         fun fromJson(raw: String): AppSettings {
             val json = JSONObject(raw)
             val keys = setOf("apiKey", "voice", "pcHost", "pcUser", "opencodeSessionId", "assistantName", "wakePhrase", "autoSpeak", "webSearchEnabled", "calculatorEnabled", "wakeWordEnabled", "bargeInEnabled", "headsetMicEnabled", "opencodeEnabled", "opencodeWriteEnabled", "pcPort", "promptLibrary", "agentDirectories", "roleModels")

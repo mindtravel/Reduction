@@ -3,6 +3,7 @@ package com.mindtravel.reduction.plugin.standard.voice.model
 import com.mindtravel.reduction.runtime.api.ApiException
 import com.mindtravel.reduction.logging.diagnostics.Logs
 import com.mindtravel.reduction.runtime.api.audio.AudioGateway
+import com.mindtravel.reduction.runtime.config.DeepSeekVoices
 import com.mindtravel.reduction.runtime.http.DeepSeekHttp
 
 import org.json.JSONObject
@@ -40,7 +41,7 @@ class DeepSeekAudioApi(private val http: DeepSeekHttp, private val beforeSend: (
         if (text.isBlank()) throw ApiException("没有可朗读的文本")
         val body = JSONObject().apply {
             put("text", text)
-            put("voice_id", if (voice == "tide") "tide" else "stella")
+            put("voice_id", if (voice == DeepSeekVoices.TIDE) DeepSeekVoices.TIDE else DeepSeekVoices.STELLA)
             put("format", "pcm")
             put("filter_markdown", true)
         }
