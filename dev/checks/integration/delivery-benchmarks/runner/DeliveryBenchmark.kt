@@ -140,11 +140,16 @@ private fun runCase(
         }.map { (kind, name) -> "$kind「$name」" }
         // A workspace case asks for a card about a whole folder: an index of a handful of lines is not that card.
         val thin = case.workspace != null && cards.isNotEmpty() && cards.maxOf { it.document.length } < MIN_WORKSPACE_CARD_CHARS
-        val deliveredForVerdict = missing.isEmpty() && !thin && if (case.workspace != null) cards.isNotEmpty() else delivered
+        // The work must have finished as completed, and the user must hold the result itself: a
+        // completion message that only points somewhere needs the file or card it points at.
+        val completed = delivery.sightings.lastOrNull { it.state.isNotBlank() }?.state == "completed"
+        val pointerWithoutBody = cards.isEmpty() && workspaceReports.isEmpty() && isPointer(deliveredTexts)
+        val deliveredForVerdict = completed && !pointerWithoutBody && missing.isEmpty() && !thin &&
+            if (case.workspace != null) cards.isNotEmpty() else delivered
         if (missing.isNotEmpty()) run.trace(JSONObject().put("source", "verdict").put("missingDeliverables", JSONArray(missing)))
 
         val verdict = verdict(case, project, chain, delivery, digest, deliveredForVerdict, wallMillis,
-            startedWall, endedWall, deliveredTexts, acknowledgementTexts, cards, workspaceReports, missing)
+            startedWall, endedWall, deliveredTexts, acknowledgementTexts, cards, workspaceReports, missing, completed, pointerWithoutBody)
         run.verdict(verdict)
         RunExports.publish(run.dir, case.id)
         val state = delivery.sightings.lastOrNull { it.state.isNotBlank() }?.state ?: "no-ticket"
@@ -187,6 +192,8 @@ private fun verdict(
     cards: List<com.mindtravel.reduction.runtime.api.materials.Card>,
     workspaceReports: List<ReportBody>,
     missing: List<String>,
+    completed: Boolean,
+    pointerWithoutBody: Boolean,
 ): String {
     val cardBodies = cards.map { ReportBody("卡片「${it.title}」", it.document) }
     val reportBodies = cardBodies + workspaceReports
@@ -198,6 +205,8 @@ private fun verdict(
         ?: "没有工单"
     val firstWorkspace = delivery.sightings.firstOrNull { it.project.isNotBlank() }?.project
     val stop = when {
+        !completed && last?.state?.startsWith("person/") == true -> "未交付：工单停在等用户回答（${last.state}），最后一句是提问或阻塞说明，不是结果"
+        pointerWithoutBody -> "未交付：对话里只有一句指向别处的话，没有正文，也没有可读的文件或卡片"
         missing.isNotEmpty() -> "未交付：完成消息列出的交付物不存在：" + missing.joinToString("、")
         case.workspace != null && cards.isNotEmpty() && cards.maxOf { it.document.length } < MIN_WORKSPACE_CARD_CHARS ->
             "未交付：卡片只有 ${cards.maxOf { it.document.length }} 字符，不足以汇总整个工作区（下限 $MIN_WORKSPACE_CARD_CHARS）"

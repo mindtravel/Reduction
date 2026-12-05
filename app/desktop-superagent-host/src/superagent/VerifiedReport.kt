@@ -131,7 +131,8 @@ internal class VerifiedReportTools(
         val function = JSONObject(spec.toJson().getJSONObject("function").toString())
         function.put("description", function.optString("description") + " With state=ready, deliverables lists what this work hands over; " +
             "the host checks each item and refuses the report when one is missing. Only what is listed and verified counts as delivered, " +
-            "so the summary must not promise a file or card that is not listed.")
+            "so the summary must not promise a file or card that is not listed. List only what this work made itself: " +
+            "something handed to another workspace with send_request is that workspace's to report, so do not wait for it.")
         function.getJSONObject("parameters").getJSONObject("properties").put("deliverables", JSONObject().put("type", "array").put("maxItems", 16)
             .put("description", "Required with state=ready; [] when the answer is the summary text alone. " +
                 "file: a path inside the workspace folder (/workspace). card: the complete card name. " +

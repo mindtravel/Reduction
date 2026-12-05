@@ -18,6 +18,7 @@ import com.mindtravel.reduction.runtime.platform.PlatformPaths
 import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -136,20 +137,21 @@ class CardDeclarationAuthorizationTest {
         }
     }
 
+    /** Each role reads what cards are on the tools it has, in the words meant for it. */
     @Test fun everyRoleSeesWhatCardsAre() {
-        val facts = listOf(
-            "卡片用来总结和记录你说过的事。"
-        )
-        fun assertFacts(description: String) = facts.forEach { fact ->
+        val writing = "卡片是用户的记忆。做完一件事，把做了什么、结论、成果在哪写成一张卡；用户要用卡片交付时，成果本身也写在卡里。"
+        val memory = "卡片是你和用户共同的记忆：用户说过的事、做过的工作和结论都记在这里。回答前先查。"
+        assertEquals(writing, CardReadTools.CARD_WRITING)
+        assertEquals(memory, CardReadTools.CARD_MEMORY)
+        fun assertSays(fact: String, description: String) =
             assertTrue("工具声明缺少：$fact\n$description", description.contains(fact))
-        }
         Fixture { WorkspaceGrant(personal = true, card = setOf("read", "edit", "deliver")) }.use {
-            assertFacts(it.catalog.tools.single().spec.description)
+            assertSays(writing, it.catalog.tools.single().spec.description)
         }
         Fixture(project = "research") { WorkspaceGrant(card = setOf("read")) }.use {
-            assertFacts(it.catalog.tools.single().spec.description)
+            assertSays(writing, it.catalog.tools.single().spec.description)
         }
         val assistant = CardReadTools({ error("assistant declarations do not open the library") }).tools()
-        assertFacts(assistant.joinToString("\n") { it.spec.description })
+        assistant.forEach { assertSays(memory, it.spec.description) }
     }
 }

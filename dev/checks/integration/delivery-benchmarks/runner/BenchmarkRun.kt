@@ -97,7 +97,8 @@ internal class DeliveryRun(
                         .put("deliveries", chain.deliveriesSoFar().size))
                     sightings.add(now)
                 }
-                if (now.state in TERMINAL || now.state.startsWith("person/")) {
+                // Work waiting on the user has not ended: what it says then is a question, not a delivery.
+                if (now.state in TERMINAL) {
                     if (terminalAtNs == null) terminalAtNs = System.nanoTime()
                 } else terminalAtNs = null
             }

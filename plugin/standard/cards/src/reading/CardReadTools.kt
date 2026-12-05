@@ -24,12 +24,17 @@ class CardReadTools(
     private val cards by lazy(openCards)
 
     companion object {
-        const val CARD_OWNERSHIP = "卡片用来总结和记录你说过的事。"
-        val searchSpec = ToolSpec("search_cards", "按卡片 ID、名称或关键词查询卡片元数据。多个候选各有独立 ID，随后用 read_card 读取。" + CARD_OWNERSHIP, listOf(
+        /** What cards are for, as the assistant reads it on the tools it looks cards up with. */
+        const val CARD_MEMORY = "卡片是你和用户共同的记忆：用户说过的事、做过的工作和结论都记在这里。回答前先查。"
+        /** The same, as a workspace that may write cards reads it on the card tool. */
+        const val CARD_WRITING = "卡片是用户的记忆。做完一件事，把做了什么、结论、成果在哪写成一张卡；用户要用卡片交付时，成果本身也写在卡里。"
+        /** How the workspace that keeps the cards is described to whoever hands work to it. */
+        const val CARD_WORKSPACE_ABOUT = "用户的个人信息和全部卡片都在这里。做完的事要记成卡片，把成果作为附件交到这里"
+        val searchSpec = ToolSpec("search_cards", "按卡片 ID、名称或关键词查询卡片元数据。多个候选各有独立 ID，随后用 read_card 读取。" + CARD_MEMORY, listOf(
             ToolParam("query", "卡片 ID、完整名称或标题、路径、用途中的关键词；空字符串列出可读卡片"),
             ToolParam("offset", "候选续页位置，首次为 0，后续使用 nextOffset", false, jsonType = JsonType.Integer)
         ))
-        val readSpec = ToolSpec("read_card", "读取卡片正文。优先使用查询返回的 ID；名称或关键词有多个候选时返回选择列表。" + CARD_OWNERSHIP, listOf(
+        val readSpec = ToolSpec("read_card", "读取卡片正文。优先使用查询返回的 ID；名称或关键词有多个候选时返回选择列表。" + CARD_MEMORY, listOf(
             ToolParam("card_ref", "卡片 ID、#card 链接、名称或关键词")
         ))
         val names = setOf(searchSpec.name, readSpec.name)

@@ -27,7 +27,9 @@ class SuperAgentShellJobs(private val io: Executor, private val control: Schedul
                 "job_kill" -> requestKill(args.getString("job_id"),sessionId,assignment)
                 "job_output" -> {
                     val millis = args.opt("timeout_ms") ?: 5000
-                    require(millis is Int && millis in 0..5000)
+                    require(millis is Int && millis in 0..5000) {
+                        "timeout_ms 必须是 0 到 5000 的整数。作业结束时会有消息送达，不需要等待；现在就结束这一轮"
+                    }
                     output(args.getString("job_id"),sessionId,assignment,
                         if (args.optBoolean("wait")) millis.toLong() else 0L,cancel)
                 }

@@ -30,7 +30,8 @@ class SuperAgentChildren(
                 "subagent" -> {
                     val task=args.getString("task")
                     val title=args.optString("title").ifBlank { task.lineSequence().first().take(80) }
-                    require(task.isNotBlank() && task.length<=32_768 && title.length<=120)
+                    require(task.isNotBlank()) { "task 不能为空" }
+                    require(title.length<=120) { "title 最多 120 个字符，实际 ${title.length} 个" }
                     val grant=roleGrants()
                     launch("subagent-"+key("native-child",intent.executionId),info,rootSessionId,
                         requireNotNull(assignment),title,task,cancel) {
@@ -42,7 +43,7 @@ class SuperAgentChildren(
                 "list_agents" -> visible(info.id,assignment)
                 "send_message" -> {
                     val text=args.getString("message")
-                    require(text.isNotBlank() && text.length<=32_768)
+                    require(text.isNotBlank()) { "message 不能为空" }
                     send(info.id,assignment,args.getString("agent_id"),intent.executionId,text,cancel)
                 }
                 "interrupt_agent" -> interrupt(info.id,assignment,args.getString("agent_id"))

@@ -21,7 +21,7 @@ class WorkspaceChoiceSummaryTest {
 
     @Test fun ws06PersonalAlwaysReadsItsFixedDescription() {
         val personal = AgentDirectory("/personal", true, projectId = "personal")
-        assertEquals("用户的个人信息和全部卡片都在这里，写卡、改卡都在这里完成", PERSONAL_WORKSPACE_ABOUT)
+        assertEquals("用户的个人信息和全部卡片都在这里。做完的事要记成卡片，把成果作为附件交到这里", PERSONAL_WORKSPACE_ABOUT)
         assertEquals(PERSONAL_WORKSPACE_ABOUT, workspaceChoiceAbout(null, personal))
         assertEquals(PERSONAL_WORKSPACE_ABOUT, workspaceChoiceAbout(WorkspaceSummary("别的说法", 1), personal, listOf("a")))
     }

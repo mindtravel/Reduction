@@ -123,8 +123,10 @@ class AssistantTools(
                 require(parsed is JSONObject && tokenizer.nextClean() == '\u0000')
                 parsed
             } catch (_: Exception) { throw ToolProblem("invalid_arguments", "Expected one JSON argument object") }
-            if (value.keys().asSequence().any { it !in allowed })
-                throw ToolProblem("invalid_arguments", "Unsupported tool argument")
+            val unknown = value.keys().asSequence().filter { it !in allowed }.toList()
+            if (unknown.isNotEmpty()) throw ToolProblem("invalid_arguments",
+                "Unsupported argument: ${unknown.joinToString(", ")}. This tool takes only: ${allowed.joinToString(", ")}. " +
+                    "The user's original message and its files are delivered by the host; do not restate them.")
             return value
         }
 

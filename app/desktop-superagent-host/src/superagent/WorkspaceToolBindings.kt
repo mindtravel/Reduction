@@ -251,8 +251,27 @@ internal class WorkspaceToolBindings(
             }
             override fun presentation(call:ToolCall)=if(extraSpecs().any{it.name==call.name}) ToolPresentation(call.name,false)
                 else parts().single { owner->owner.declarations().any{it.name==call.name} }.presentation(call)
+            /**
+             * What the model wrote in a call is checked like any argument: a value a tool refuses comes
+             * back as a failed call that says why, so the model corrects it and the work goes on.
+             * Cancellation and a replaced assignment are host facts and still end the turn.
+             */
             override fun execute(call:ToolCall,executionId:String,requestId:String):HarnessToolResult {
                 active();val intent=SessionToolIntent(executionId,requestId,call)
+                return try { run(call,executionId,requestId,intent) } catch(refused:IllegalArgumentException) {
+                    active()
+                    val reason=refused.message?.takeUnless { it=="Failed requirement." } ?: "参数不符合这个工具的要求"
+                    HarnessToolResult("${call.name}：$reason", false, "invalid_arguments").also { answer ->
+                        if(!receipts.stored(runtime, executionId)) record(intent, answer)
+                    }
+                } catch(missing:org.json.JSONException) {
+                    active()
+                    HarnessToolResult("${call.name}：${missing.message}", false, "invalid_arguments").also { answer ->
+                        if(!receipts.stored(runtime, executionId)) record(intent, answer)
+                    }
+                }
+            }
+            private fun run(call:ToolCall,executionId:String,requestId:String,intent:SessionToolIntent):HarnessToolResult {
                 check(!receipts.stored(runtime, executionId)) { "Tool execution already has a durable receipt; recover it instead" }
                 if(extraSpecs().any{it.name==call.name}) {
                     val blocked=if(main)WorkspaceToolPolicy.mainRefusal(call,managed=true) else null

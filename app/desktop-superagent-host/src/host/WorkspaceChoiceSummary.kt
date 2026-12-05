@@ -2,10 +2,11 @@ package com.mindtravel.reduction.app.desktopsuperagent.host
 
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.permissions.WorkspaceSummary
+import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 import java.io.File
 
-/** What personal is, in the owner's words. It is fixed, so no rule elsewhere has to say where cards go. */
-const val PERSONAL_WORKSPACE_ABOUT = "用户的个人信息和全部卡片都在这里，写卡、改卡都在这里完成"
+/** What personal is. The CARD plugin words it, and it is fixed, so no rule elsewhere has to say where cards go. */
+const val PERSONAL_WORKSPACE_ABOUT = CardReadTools.CARD_WORKSPACE_ABOUT
 
 /**
  * What the assistant sees for one workspace. Personal always reads [PERSONAL_WORKSPACE_ABOUT].

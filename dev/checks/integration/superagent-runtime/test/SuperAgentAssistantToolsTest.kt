@@ -69,7 +69,7 @@ class SuperAgentAssistantToolsTest {
             AssistantWorkspaceChoice("实验室", AssistantWorkspaceRef("research", "binding-1"),
                 "实验室的财务材料，可读写文件"),
             AssistantWorkspaceChoice("personal", AssistantWorkspaceRef("personal", "binding-2"),
-                "用户的个人信息和全部卡片都在这里，写卡、改卡都在这里完成"))
+                "用户的个人信息和全部卡片都在这里。做完的事要记成卡片，把成果作为附件交到这里"))
         val host = object : AssistantToolsHost {
             override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef,
                                 attachments: List<com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestAttachment>) = error("not used")
@@ -81,7 +81,7 @@ class SuperAgentAssistantToolsTest {
         assertEquals(listOf("project", "attachments"), send.spec.parameters.map { it.name })
         val description = send.spec.parameters.first { it.name == "project" }.description
         assertTrue(description, description.contains("实验室：实验室的财务材料，可读写文件"))
-        assertTrue(description, description.contains("personal：用户的个人信息和全部卡片都在这里，写卡、改卡都在这里完成"))
+        assertTrue(description, description.contains("personal：用户的个人信息和全部卡片都在这里。做完的事要记成卡片，把成果作为附件交到这里"))
         assertTrue(description, description.contains("Choose the workspace whose summary matches"))
         assertTrue(description, description.contains("Use personal when none clearly matches."))
         val read = adapter.tools.single { it.spec.name == AssistantTools.READ_RESULT }
