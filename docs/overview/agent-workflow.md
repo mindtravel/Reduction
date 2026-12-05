@@ -139,7 +139,7 @@ sequenceDiagram
 
 Assistant 的委派入口见 [AssistantTools](../../plugin/harness/superagent/runtime/src/host/assistant/AssistantTools.kt)；工作区编排与执行由当前 SuperAgent 运行时承担，历史实现只保留在归档中。
 
-同一轮向两个工作区交办，会得到两份独立回执。助手只有两个派单工具：`send_request` 只选工作区，把你的原话交过去；`read_result` 读工作区的交付结果。助手不复述任务，也不在工作区之间搬运结论：跨工作区写卡由干活的工作区把写卡材料交给 personal，见[交付结果](../plugin/harness/superagent-delivery.md)。
+同一轮向两个工作区交办，会得到两份独立回执。助手有两个派单工具：`send_request` 选一个工作区，把你的原话和可选附件交过去；`read_result` 读工作区的交付结果。助手不复述任务，也不在工作区之间搬运结论。工作区之间也用同一个 `send_request` 派活；personal 只是一个普通工作区，它的说明里写着卡片都在这里，见[交付结果](../plugin/harness/superagent-delivery.md)。
 
 ### 哪些事件可以重试
 
