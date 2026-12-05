@@ -63,7 +63,6 @@ interface HarnessHooks {
     fun onToolFinished(call: ToolCall, durationMs: Long, result: HarnessToolResult) = Unit
     fun yieldAfterTools(): Boolean = false
     fun afterToolBatch(): ToolBatchControl = ToolBatchControl(shouldYield = yieldAfterTools())
-    fun onAwaitingNotification(projects: List<String>) = Unit
     fun onRetrying(attempt: Int, attempts: Int) = Unit
     fun onCompleted(text: String) = Unit
     fun onFailed(message: String) = Unit

@@ -17,7 +17,8 @@ export async function checkModelRoute(phone, adb, until, mention) {
   const consultations=[];
   const delegatedGoal='今天下午的深度学习在哪个教室？';
   const classroom='下午第 5–6 节，深度学习在 13 号楼 303 教室。';
-  let dispatchCalls=0, unexpectedFollowups=0, finishWork;
+  let dispatchCalls=0, followupRounds=0, finishWork;
+  const dispatchReply='课表问题已交给 personal。';
   const releaseStaff=new Promise(resolve=>{finishWork=resolve;});
   const completedNodes=[];
   const server=http.createServer(async(req,res)=>{
@@ -69,8 +70,8 @@ export async function checkModelRoute(phone, adb, until, mention) {
         dispatchCalls++;
         return requestTool('send_request',{chief:'personal',message:delegatedGoal});
       }
-      unexpectedFollowups++;
-      reply='Unexpected Assistant polling round';
+      followupRounds++;
+      reply=dispatchReply;
     }else if(body.messages[0].content.includes('简短总结 Chief 已交付的结果')){
       assert.deepEqual(tools,[]);
       const delivery=JSON.parse(latestUser);
@@ -200,7 +201,7 @@ export async function checkModelRoute(phone, adb, until, mention) {
       assert(await phone('Android.submitText('+JSON.stringify(delegatedGoal)+')'));
       await until('computer Staff started',()=>completedNodes.includes('work'));
       await until('named dispatch receipt on phone',()=>phone('JSON.parse(Android.loadHistory()).some(m=>m.role==="assistant" && m.content==='+
-        JSON.stringify('已交给 personal。')+')'));
+        JSON.stringify(dispatchReply)+')'));
       assert.equal((await send()).reply,'fixture-model-online');
       const deliveryCount=()=>phone('JSON.parse(Android.loadHistory()).filter(m=>m.role==="assistant" && m.content==='+JSON.stringify(classroom)+').length');
       sshRelay.disconnect();
@@ -238,7 +239,7 @@ export async function checkModelRoute(phone, adb, until, mention) {
       assert.equal(await deliveryCount(),1);
       await fs.stat(path.join(lab,'committed-ack-reply-lost'));
       assert.equal(dispatchCalls,1);
-      assert.equal(unexpectedFollowups,0);
+      assert.equal(followupRounds,1,'one hand-over must buy exactly one extra Assistant round');
       console.log('PASS one phone classroom question dispatched once, released chat, took zero Assistant polling rounds and received one answer across disconnection, restart and ACK retry');
       const before=await tickets();
       async function click(selector,condition='true'){

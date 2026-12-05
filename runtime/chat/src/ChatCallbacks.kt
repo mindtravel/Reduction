@@ -14,8 +14,6 @@ interface ChatCallbacks {
     fun yieldAfterTools(): Boolean = false
     fun afterToolBatch(): com.mindtravel.reduction.runtime.lifecycle.loop.ToolBatchControl =
         com.mindtravel.reduction.runtime.lifecycle.loop.ToolBatchControl(shouldYield = yieldAfterTools())
-    /** This tool batch registered a result notification. There is no further model round for this turn. */
-    fun onAwaitingNotification(projects: List<String>) = Unit
     /** The request did not get through and is being sent again; [attempt] counts from 2. */
     fun onRetrying(attempt: Int, attempts: Int) = Unit
     fun onCompleted(text: String)

@@ -275,6 +275,11 @@ private fun runConversationCase(
         }
         if (records.any { it.requestsCreated > 0 }) waitForDelivery(chain, user, deadline)
         user.pump()
+        run.deliveryFile("conversation.jsonl",
+            chain.savedConversation().joinToString("\n") { entry ->
+                JSONObject().put("id", entry.id).put("role", entry.role).put("at", entry.at).put("content", entry.content)
+                    .put("shown", entry.shown ?: "").toString()
+            } + "\n")
         val cards = chain.savedCards()
         val cardExists = cards.isNotEmpty()
         val hard = LiveCaseChecks.evaluate(records, case.confirmationTurn, cardExists)
@@ -316,6 +321,16 @@ private fun runConversationCase(
                 appendLine("| ${record.turn} | ${record.say.replace("|", "\\|")} | ${record.reply.replace("\n", " ").take(80).replace("|", "\\|")} | " +
                     "${record.elapsedMs} | ${record.toolCalls.joinToString("、").ifBlank { "-" }} | ${record.requestsCreated} | ${if (record.slow) "是" else ""} |")
             }
+            appendLine()
+            appendLine("## 每轮 JSON")
+            appendLine()
+            appendLine("```json")
+            appendLine(JSONArray(records.map { record ->
+                JSONObject().put("turn", record.turn).put("say", record.say).put("reply", record.reply)
+                    .put("elapsedMs", record.elapsedMs).put("toolCalls", JSONArray(record.toolCalls))
+                    .put("requestsCreated", record.requestsCreated).put("slow", record.slow)
+            }).toString(2))
+            appendLine("```")
             appendLine()
             appendLine("## 判定模型")
             appendLine()

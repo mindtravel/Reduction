@@ -127,7 +127,10 @@ internal object AssistantTurnTools {
         for (index in 0 until rows.length()) {
             val event = rows.optJSONObject(index) ?: continue
             if (event.optString("eventType") != "model.response") continue
-            val streamEvents = event.optJSONArray("events") ?: continue
+            // readTrace returns the event envelope; the stream rows live in the retained event data.
+            val dataRef = event.optJSONObject("dataRef") ?: continue
+            val data = runCatching { JSONObject(log.readEvidence(dataRef).toString(Charsets.UTF_8)) }.getOrNull() ?: continue
+            val streamEvents = data.optJSONArray("events") ?: continue
             for (position in 0 until streamEvents.length()) {
                 val row = streamEvents.optJSONObject(position) ?: continue
                 if (row.optString("type") != "tool_call_delta") continue

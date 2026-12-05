@@ -84,7 +84,6 @@ class ChatSession(
             override fun onToolFinished(call: ToolCall, durationMs: Long, result: HarnessToolResult) =
                 callbacks.onToolFinished(call.name, durationMs, result.succeeded, result.text)
             override fun afterToolBatch() = callbacks.afterToolBatch()
-            override fun onAwaitingNotification(projects: List<String>) = callbacks.onAwaitingNotification(projects)
             override fun onRetrying(attempt: Int, attempts: Int) = callbacks.onRetrying(attempt, attempts)
             override fun onCompleted(text: String) = callbacks.onCompleted(text)
             override fun onFailed(message: String) = callbacks.onFailed(message)

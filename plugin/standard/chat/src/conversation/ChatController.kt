@@ -355,19 +355,6 @@ class ChatController(
             emitter.onChatAborted(reply.id)
             return true
         }
-        override fun onAwaitingNotification(projects: List<String>) {
-            if (!isCurrent(reply)) return
-            reply.checkAuthorization()
-            reply.record("chat.awaiting_chief", "")
-            val receipt = "已交给 ${projects.joinToString("、")}。"
-            onCompleted(receipt)
-            emitter.onChatDone(reply.id, receipt)
-            speech.restart(reply.id)
-            speech.push(reply.id, receipt)
-            synchronized(lock) { reply.generated = true }
-            speech.close(reply.id)
-            settle(reply, ok = true)
-        }
         override fun onInitialInputAccepted() { if (isCurrent(reply)) onAccepted() }
 
         override fun onToken(text: String) {
