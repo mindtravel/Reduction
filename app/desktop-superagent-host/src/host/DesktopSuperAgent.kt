@@ -86,6 +86,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.ChannelRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.NativeData
 import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
 import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
+import com.mindtravel.reduction.plugin.harness.superagent.core.ThreadRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.key
 import com.mindtravel.reduction.plugin.harness.superagent.core.liveTicket
 import com.mindtravel.reduction.plugin.harness.superagent.core.threadKey
@@ -625,16 +626,20 @@ internal class DesktopSuperAgent(
         }
     }
 
-    private fun attentionRoute(context: Context, ticket: Ticket): ConversationDeliveryRoute? {
+    private fun attentionChannel(context: Context, ticket: Ticket): ChannelRef? {
         val attention = ticket.attention ?: return null
         val triggers = context.runtime.store.triggers
         // Match the Core's reply routing order for the current question.
         val channel = attention.triggerId?.let(triggers::get)?.channel
             ?: triggers.get(ticket.origin.triggerId)?.channel ?: ticket.channels.firstOrNull() ?: return null
-        if (channel.source != AssistantIngress.SOURCE) return null
+        return channel.takeIf { it.source == AssistantIngress.SOURCE }
+    }
+
+    private fun attentionRoute(context: Context, ticket: Ticket): ConversationDeliveryRoute? {
+        val channel = attentionChannel(context, ticket) ?: return null
         val route = context.delivery.originalRoute(channel.address) ?: return null
-        val thread = AssistantIngress.thread(route.reference)
-        if (thread.id != channel.thread) return null
+        if (route.thread != channel.thread) return null
+        val thread = ThreadRef(AssistantIngress.SOURCE, channel.thread)
         val subscribed = context.runtime.store.threads.get(threadKey(thread))
         if (subscribed == null || ticket.id !in subscribed.subscriptions || ticket.id in subscribed.context.orEmpty()) return null
         return route
@@ -688,10 +693,11 @@ internal class DesktopSuperAgent(
                         "当前 Source 没有把回答送入该任务"
                     }
                 } else {
-                    val ticket = requireNotNull(runtime.store.tickets.get(ticketId)?.takeIf(::liveTicket)) { "任务已变化" }
-                    val attention = requireNotNull(ticket.attention) { "问题已变化" }
+                    val ticket = requireNotNull(runtime.store.tickets.get(ticketId)) { "任务已变化" }
+                    val attention = requireNotNull(ticket.attention?.takeIf { liveTicket(ticket) }) { "问题已变化" }
                     require(version == "attention-" + attention.id &&
                         (!args.has("questionText") || args.getString("questionText") == attention.question)) { "问题已变化" }
+                    val channel = requireNotNull(attentionChannel(context, ticket)) { "原 Source 或对话授权已变化" }
                     val route = requireNotNull(attentionRoute(context, ticket)) { "原 Source 或对话授权已变化" }
                     if (decision == "archive") {
                         runtime.store.set("archived:$id", true)
@@ -705,8 +711,9 @@ internal class DesktopSuperAgent(
                             require(answer.role == "user" && answer.content == note) { "重试的回答与已保存原文不一致" }
                             answer
                         }
-                        context.delivery.registerOriginal(ConversationDeliveryRoute(ref, saved.at, route.targetSource, route.turn))
-                        val receipt = AssistantIngress(bound.workspace, context.host.assistantIngress, receive).submit(ref)
+                        context.delivery.registerOriginal(ConversationDeliveryRoute(ref, saved.at, route.targetSource, route.turn, channel.thread))
+                        val receipt = AssistantIngress(bound.workspace, context.host.assistantIngress, receive)
+                            .submit(ref, ThreadRef(AssistantIngress.SOURCE, channel.thread))
                         check(ticketId in runtime.store.triggers.disposition(receipt.triggerId)?.fanout.orEmpty()) {
                             "当前 Source 没有把回答送入该任务"
                         }

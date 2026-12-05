@@ -40,7 +40,6 @@ class SuperAgentHarness<R : SuperAgentWorkspaceHost>(
                 put(question)
             }
         }
-        append("", "")
         for (project in projects()) scope(project).takeIf(String::isNotEmpty)?.let { append(project, it) }
         for (question in runtime.attentionQuestions()) put(question)
     }

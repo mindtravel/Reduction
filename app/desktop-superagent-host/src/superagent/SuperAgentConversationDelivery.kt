@@ -25,18 +25,23 @@ data class ConversationDeliveryScope(val workspaceId:String,val bindingId:String
     internal fun value()=JSONObject().put("workspaceId",workspaceId).put("bindingId",bindingId).put("libraryId",libraryId)
 }
 /** Constructed only from the host-verified original and the authenticated originating device. */
-data class ConversationDeliveryRoute(val reference:AssistantMessageRef,val originAt:Long,val targetSource:String,val turn:String) {
+data class ConversationDeliveryRoute(val reference:AssistantMessageRef,val originAt:Long,val targetSource:String,val turn:String,
+                                     val thread:String=AssistantIngress.thread(reference).id) {
     init {
         require(reference.messageId.length in 1..256);require(originAt>0);deliverySource(targetSource)
-        require(turn.length in 1..128);deliveryIdentity(turn)
+        require(turn.length in 1..128);deliveryIdentity(turn);deliveryIdentity(thread)
     }
-    val thread get()=AssistantIngress.thread(reference).id
     internal fun value()=JSONObject().put("libraryId",reference.libraryId).put("conversationId",reference.conversationId)
         .put("originMessageId",reference.messageId).put("originAt",originAt).put("targetSource",targetSource).put("turn",turn)
+        .put("thread",thread)
     companion object {
-        internal fun read(value:JSONObject)=ConversationDeliveryRoute(AssistantMessageRef(value.getString("libraryId"),
-            value.getString("conversationId"),value.getString("originMessageId")),value.getLong("originAt"),
-            value.getString("targetSource"),value.getString("turn"))
+        internal fun read(value:JSONObject):ConversationDeliveryRoute {
+            val reference=AssistantMessageRef(value.getString("libraryId"),
+                value.getString("conversationId"),value.getString("originMessageId"))
+            return ConversationDeliveryRoute(reference,value.getLong("originAt"),
+                value.getString("targetSource"),value.getString("turn"),
+                if (value.has("thread")) value.getString("thread") else AssistantIngress.legacyThread(reference).id)
+        }
     }
 }
 sealed interface ConversationDeliveryReceipt {
