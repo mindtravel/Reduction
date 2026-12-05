@@ -51,6 +51,9 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
                 .filter(String::isNotBlank).joinToString("\n")
         )
 
+        /** Every value `do.action` may take; each role is then shown the subset it may use. */
+        private val declaredActions = CardAction.lifecycle.keys.toList()+CardAction.HANDOVER.field+"block.move"+CardTableProtocol.actions
+
         private val baseSpec = ToolSpec("card", "读完整 CARD 源码与版本号，按组件编辑，查看同版本渲染图。" +
             "卡片用来总结和记录你说过的事。卡片由单独的 personal 工作区管理和维护，其他工作区和你自己的写卡需求都交给它。", listOf(
             ToolParam("deliverable", "交付到工单指定成果时填写目标编号。", false),
@@ -89,7 +92,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
                 ToolParam("replace","替换整卡的 HTML 或 Markdown 正文，需要 source 返回的当前 revision。",false),
                 ToolParam("githubActivity","公开仓库 owner/repo。须启用 github_repository；将全部 Issue 和 PR 写入命名卡或按 ID 刷新同一卡的自动区，保留手写内容。",false),
                 ToolParam("action","表格先读 blocks。选区用 table.range.describe；table.merge / table.unmerge 使用 selection.start 与 end。单格用 table.cell.replace，批量用 table.cells.replace，提交未知用 table.reconcile 查询。整卡移动或删除传 lifecycleRevision，块移动用 block.move。",false,
-                    choices=CardAction.lifecycle.keys.toList()+"block.move"+CardTableProtocol.actions),
+                    choices=declaredActions),
                 ToolParam("tableRef","从 blocks 的表格条目原样复制。",false),
                 ToolParam("selection","表体矩形的 start/end，均使用 cellRef 或均使用从 1 开始的 row、column。",false,jsonType=JsonType.Object),
                 ToolParam("cellRef","从该表 rows 的单元格复制，代替 row 和 column。",false),
@@ -118,7 +121,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
                 ToolParam("column","唯一表头名称或从 1 开始的列号。",false,otherTypes=listOf(JsonType.Integer)),
                 ToolParam("url","要插入的 HTTPS 链接或本机绝对路径。与 text 同传以指定显示文字。",false)
             ))
-        ).map { if (it.name=="do") CardTableProtocol.project(it,CardAction.lifecycle.keys.toList()+"block.move"+CardTableProtocol.actions) else it })
+        ).map { if (it.name=="do") CardTableProtocol.project(it,declaredActions) else it })
     }
 
     init {

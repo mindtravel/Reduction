@@ -36,6 +36,13 @@ class WorkspaceCardPolicy(
     }
 ) : WorkspaceCardAuthorization, WorkspaceFilePolicy by WorkspaceFileAccess(paths::localPath, project, root, settings, protectedRoots) {
     private val initial = permissions()
+
+    private companion object {
+        const val HANDOVER_GUIDE = "卡片用来总结和记录用户说过的事，由 personal 工作区管理和维护。这个工作区不写卡：" +
+            "用户要写卡、总结或记录时，先在这里把内容整理完整，再调用一次 " +
+            """{"do":{"action":"card.handover","name":"建议的完整卡名","text":"完整正文"}} 交给 personal。""" +
+            "personal 读不到这个工作区的文件，所以 text 要自带全部内容。不需要卡片权限，也不要先试别的写卡操作。"
+    }
     private fun roleAllows(effect: CardEffect) = effect != CardEffect.EDIT || project == "personal"
     private fun permittedEffects(grant: WorkspaceGrant) = initial.card.intersect(grant.card).filterTo(linkedSetOf()) {
         roleAllows(CardEffect.valueOf(it.uppercase()))
@@ -116,8 +123,8 @@ class WorkspaceCardPolicy(
             .flatMap { it.modelArguments() }.toSet()
         val editable = "edit" in effects
         val actions = if (editable) cardLifecycleActions.toList()+"block.move"+CardTableProtocol.actions else
-            listOf(CardTableProtocol.query,CardTableProtocol.describe) +
-                (if ("name" in visibleFields) listOf(CardAction.HANDOVER.field) else emptyList())
+            (if ("read" in effects) listOf(CardTableProtocol.query,CardTableProtocol.describe) else emptyList()) +
+                (if (mayHandOver()) listOf(CardAction.HANDOVER.field) else emptyList())
         val doFields = spec.parameters.map { param ->
             if (param.name != "do") return@map param
             val fields = param.fields.filter { it.name in visibleFields }.map { field ->
@@ -132,8 +139,9 @@ class WorkspaceCardPolicy(
         val guide = if (editable && doFields.any { it.name=="do" && it.fields.any { field -> field.name=="tableRef" } })
             """编辑表格先调用 {"card":"卡片ID","do":{"blocks":true}}。若刚读过源码，直接用 tableDirectory。下一次调用应写入：单格用 table.cell.replace，多格用 table.cells.replace；复制表格的 revision、tableRef、cellRef 和原值 old。相同的读取不提供新信息。""" + "\n"
             else ""
-        return spec.copy(parameters = doFields, description = guide + spec.description +
-            (if (mayHandOver()) "\n这个工作区不写卡：要写卡时用 card.handover 把完整正文和建议卡名交给 personal，不需要任何卡片权限。" else "") +
+        // A workspace that only hands material over is shown that one call, not the CARD editing guide.
+        val handover = if (mayHandOver()) HANDOVER_GUIDE + "\n" else ""
+        return spec.copy(parameters = doFields, description = handover + guide + (if (effects.isEmpty()) "" else spec.description) +
             "\n本次卡片权限：" + cardPermissions() +
             "。personal 的 cardNames 为 null 时卡名不限；其他工作区只读写 cardNames 中列出的完整卡名，没有列出时什么也不读。新建卡也必须满足此范围。")
     }

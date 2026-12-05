@@ -38,6 +38,7 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceCommandSupervisor
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -290,6 +291,13 @@ class CardWorkspaceGuardTest {
 
         val read = fixture.call(JSONObject().put("card", alpha).put("do", JSONObject().put("source", true)))
         assertEquals(read.text, ToolExecution.Status.FAILED, read.status)
+        // What the model is shown is the one call it may make, not the CARD editing guide.
+        val shown = fixture.policy.declaration(CardTool.workspaceDeclaration(PromptPack))
+        val fields = shown.parameters.single { it.name == "do" }.fields
+        assertEquals(setOf("action", "name", "text"), fields.map { it.name }.toSet())
+        assertEquals(listOf("card.handover"), fields.single { it.name == "action" }.choices)
+        assertTrue(shown.description, shown.description.contains("\"action\":\"card.handover\""))
+        assertFalse(shown.description, shown.description.contains(PromptPack.resource("workflow/personal-card").body.take(40)))
         val denied = fixture("card-denied", "research", WorkspaceGrant(denyTools = setOf("card")), cards)
         val refused = denied.call(JSONObject().put("do", JSONObject().put("action", "card.handover")
             .put("name", "QA/Material").put("text", "material body")))
