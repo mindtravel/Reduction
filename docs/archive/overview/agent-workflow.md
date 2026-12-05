@@ -131,7 +131,7 @@ sequenceDiagram
 
 | 交接 | 由模型决定 | 由程序提供 | 代码入口 |
 | --- | --- | --- | --- |
-| Assistant → Chief | 目标工作区、任务内容、实质性限制 | 交办编号、原消息定位、绑定目录、通知订阅 | [AssistantTools](../../../plugin/harness/superagent/runtime/src/host/assistant/AssistantTools.kt)、DelegateTaskTool](../../plugin/harness/legacy/node/src/engine/DelegateTaskTool.kt) |
+| Assistant → Chief | 目标工作区、任务内容、实质性限制 | 交办编号、原消息定位、绑定目录、通知订阅 | [AssistantTools](../../../plugin/standard/chat/src/tools/AssistantTools.kt)、DelegateTaskTool](../../plugin/harness/legacy/node/src/engine/DelegateTaskTool.kt) |
 | Chief → 调度器 | 节点职责、依赖、交付形式和对象 | 节点与交付项的编号、图校验、执行队列和尝试次数 | ChiefResponseTools](../../plugin/harness/legacy/host/src/chief/ChiefResponseTools.kt)、ChiefOffice](../../plugin/harness/legacy/host/src/chief/ChiefOffice.kt) |
 | 宿主 → Staff | 选择相关资料与执行方法 | 项目标识、受限的引用目录、直接依赖输出、工具声明、待交付项 | ChiefContext](../../plugin/harness/legacy/host/src/chief/ChiefContext.kt)、TicketContext](../../plugin/harness/legacy/host/src/workspace/TicketContext.kt) |
 | Staff → Chief | 成果正文、证据、尚缺什么 | 调用编号、节点归属、可推导的交付目标、快照及摘要哈希 | StaffCallAudit](../../plugin/harness/legacy/host/src/staff/StaffCallAudit.kt)、StaffDeliveries](../../plugin/harness/legacy/host/src/staff/StaffDeliveries.kt) |
