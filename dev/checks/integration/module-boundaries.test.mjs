@@ -546,7 +546,7 @@ test('retired source roots and compatibility links are rejected', t => {
 
 
 test('unregistered desktop host sources and omitted files inside registered projects fail the ownership gate', t => {
-  for (const name of ['app/desktop-host/src/host/ChiefOffice.kt',
+  for (const name of ['app/desktop-host/src/host/OrchestratorOffice.kt',
     'plugin/model/support/secondary/Excluded.java']) {
     const report = fixture(t);
     const source = path.join(report.repository, name);

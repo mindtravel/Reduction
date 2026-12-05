@@ -166,7 +166,7 @@ class WorkspaceContract(unittest.TestCase):
         self.git("init","-q")
         self.assertIn("identity changed",self.call("merge",False,seal=seal)["message"])
 
-    def test_git_filters_and_hooks_in_staff_checkout_are_never_invoked_by_host(self):
+    def test_git_filters_and_hooks_in_worker_checkout_are_never_invoked_by_host(self):
         self.call("prepare")
         self.put(self.work/"changed","candidate")
         self.put(self.work/".git/config",'[invalid broken syntax')

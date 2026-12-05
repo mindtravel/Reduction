@@ -136,7 +136,7 @@ export async function verifySettingsAppearance(browser, host, loadSettings, scre
       assert.equal(await accessibleName('#saveSettings'),labels.save);
       assert.equal(await accessibleName('#closeSettings'),labels.close);
       assert((await accessibleName('#languageSelect')).includes(labels.language));
-      for(const selector of ['#assistantProfile','#chiefProfile','#staffPlugin']) {
+      for(const selector of ['#assistantProfile','#orchestratorProfile','#workerPlugin']) {
         const values=await page.$$eval(selector+' option',os=>os.map(o=>[o.value,o.textContent]));
         assert.deepEqual(values,[['deepseek','DeepSeek · API']]);
       }
