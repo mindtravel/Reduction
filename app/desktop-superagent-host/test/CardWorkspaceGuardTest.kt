@@ -47,9 +47,9 @@ import java.io.ByteArrayInputStream
 import java.io.File
 
 /**
- * A non-personal workspace binds the one personal card library, so the owner's rule
- * ("only personal writes cards") must hold for every mutating action, and reads must
- * stay inside the names its grant allows. The tool is assembled the way production does:
+ * Every workspace binds the one personal card library. Card write power comes from the grant's
+ * `edit` effect, never from the workspace name: a workspace without edit cannot mutate the library,
+ * and reads stay inside the names its grant allows. The tool is assembled the way production does:
  * ManagedCardToolProvider inside DesktopWorkspaceProviders with a real CardRepository.
  */
 class CardWorkspaceGuardTest {
@@ -188,7 +188,7 @@ class CardWorkspaceGuardTest {
         return JSONObject().put("card", target).put("do", op)
     }
 
-    @Test fun everyMutatingActionIsRefusedOutsidePersonalAndLeavesTheLibraryUnchanged() {
+    @Test fun everyMutatingActionIsRefusedWithoutEditAndLeavesTheLibraryUnchanged() {
         val actions = mutatingActions()
         // The enumeration is derived from the dispatch table, not a hand-written list.
         val lifecycle = cardLifecycleActions.map { field -> actions.single { it.field == field } }
@@ -197,19 +197,40 @@ class CardWorkspaceGuardTest {
         assertTrue("CardTableProtocol mutations must be covered: " + tableMutations.map { it.field },
             tableMutations.isNotEmpty() && actions.containsAll(tableMutations))
 
-        val cards = cardsFor(temporary.newFolder("non-personal-library"))
-        val grant = WorkspaceGrant(card = setOf("read", "edit", "deliver", "export"),
+        val cards = cardsFor(temporary.newFolder("no-edit-library"))
+        val grant = WorkspaceGrant(card = setOf("read", "deliver", "export"),
             cardNames = setOf(alpha, beta, created, moved))
-        val fixture = fixture("non-personal", "research", grant, cards)
+        val fixture = fixture("no-edit", "research", grant, cards)
         val before = snapshot(cards)
 
         for (action in actions) {
             val result = fixture.call(argumentsFor(action, cards))
             // The legacy single-action rename/delete are refused in favour of card.move/card.delete.
             val expected = if (action in setOf(CardAction.RENAME, CardAction.DELETE)) "invalid_arguments" else "permission"
-            assertEquals("${action.field} was not refused outside personal: ${result.text}", expected, result.errorCode)
+            assertEquals("${action.field} was not refused without edit: ${result.text}", expected, result.errorCode)
             assertEquals("${action.field} changed the personal library", before, snapshot(cards))
         }
+    }
+
+    @Test fun aDifferentlyNamedWorkspaceWithEditCanWriteACard() {
+        val cards = cardsFor(temporary.newFolder("other-edit-library"))
+        val grant = WorkspaceGrant(card = setOf("read", "edit", "deliver"), cardNames = setOf(created))
+        val fixture = fixture("other-edit", "research", grant, cards)
+
+        val create = fixture.call(JSONObject().put("card", created).put("do", JSONObject().put("create", "created by research")))
+        assertEquals(create.text, ToolExecution.Status.SUCCEEDED, create.status)
+        assertTrue(cards.findCards(created).isNotEmpty())
+    }
+
+    @Test fun aWorkspaceNamedPersonalWithoutEditCannotWriteACard() {
+        val cards = cardsFor(temporary.newFolder("personal-no-edit-library"))
+        val before = snapshot(cards)
+        val grant = WorkspaceGrant(personal = true, card = setOf("read", "deliver"), cardNames = setOf(created))
+        val fixture = fixture("personal-no-edit", "personal", grant, cards)
+
+        val create = fixture.call(JSONObject().put("card", created).put("do", JSONObject().put("create", "not allowed")))
+        assertEquals(create.text, "permission", create.errorCode)
+        assertEquals(before, snapshot(cards))
     }
 
     @Test fun theSameGrantWithProjectPersonalPassesTheSameCallsAndRealWritesCommit() {
@@ -295,17 +316,18 @@ class CardWorkspaceGuardTest {
         assertEquals(list.text, "permission", list.errorCode)
     }
 
-    @Test fun nonPersonalWithNoNamedCardsReadsNothing() {
+    @Test fun aGrantWithoutCardNamesIsUnrestrictedAndAnEmptySetReadsNothing() {
         val cards = cardsFor(temporary.newFolder("reads-none-library"))
-        for ((name, grant) in listOf(
-            "null-names" to WorkspaceGrant(card = setOf("read")),
-            "empty-names" to WorkspaceGrant(card = setOf("read"), cardNames = emptySet())
-        )) {
-            val fixture = fixture(name, "research", grant, cards)
-            val read = fixture.call(JSONObject().put("card", alpha).put("do", JSONObject().put("source", true)))
-            assertEquals("$name read a card without a named grant: ${read.text}", "permission", read.errorCode)
-            val list = fixture.call(JSONObject().put("do", JSONObject().put("list", true)))
-            assertEquals("$name listed the library without a named grant: ${list.text}", "permission", list.errorCode)
-        }
+        val unrestricted = fixture("null-names", "research", WorkspaceGrant(card = setOf("read")), cards)
+        val read = unrestricted.call(JSONObject().put("card", beta).put("do", JSONObject().put("source", true)))
+        assertEquals(read.text, ToolExecution.Status.SUCCEEDED, read.status)
+        val list = unrestricted.call(JSONObject().put("do", JSONObject().put("list", true)))
+        assertEquals(list.text, ToolExecution.Status.SUCCEEDED, list.status)
+
+        val empty = fixture("empty-names", "research", WorkspaceGrant(card = setOf("read"), cardNames = emptySet()), cards)
+        val deniedRead = empty.call(JSONObject().put("card", alpha).put("do", JSONObject().put("source", true)))
+        assertEquals("empty-names read a card without a named grant: ${deniedRead.text}", "permission", deniedRead.errorCode)
+        val deniedList = empty.call(JSONObject().put("do", JSONObject().put("list", true)))
+        assertEquals("empty-names listed the library without a named grant: ${deniedList.text}", "permission", deniedList.errorCode)
     }
 }

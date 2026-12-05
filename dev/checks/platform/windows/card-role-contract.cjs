@@ -30,7 +30,7 @@ async function main() {
         CT01:'无工作区时查询关键词', CT02:'Assistant按ID读取正文', CT03:'原对话保存实际答复',
         CT04:'同名读取返回独立候选', CT05:'选择ID只读取对应卡', CT06:'未命中返回空候选',
         CT07:'Assistant写入调用被拒绝', CT08:'Chief规划前查询并读取', CT09:'Staff执行时查询并读取',
-        CT10:'personal两角色保存指定ID', CT11:'其他工作区两角色写入被拒绝', CT12:'Shell卡片命令遵守写入边界'
+        CT10:'获准edit的工作区两角色保存指定ID', CT11:'未获准edit的工作区两角色写入被拒绝', CT12:'Shell卡片命令遵守写入边界'
       }
     });
   const compare = (event, actual, reason) => assert(actual, location(event) + ' ' + reason);
@@ -303,7 +303,7 @@ async function main() {
     await fs.mkdir(workflow,{recursive:true});
     await fs.writeFile(path.join(workflow,'workspaces.json'),JSON.stringify({
       personal:{profile:'personal',card:['read','edit','deliver'],usePersonalCards:true},
-      research:{card:['read','edit','deliver'],usePersonalCards:false}
+      research:{card:['read','deliver'],usePersonalCards:false}
     }));
     model.listen(0,'127.0.0.1');
     await once(model,'listening');

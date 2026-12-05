@@ -166,6 +166,23 @@ class WorkflowPolicyTest {
         assertEquals(bundled.getValue("personal"), source.forProject("personal"))
     }
 
+    @Test fun cardGrantKeepsDeclaredEditForAnyWorkspace() {
+        val config = config()
+        File(workflow(config), "workspaces.json").writeText("""
+            {
+              "personal": {"profile": "personal", "card": ["read", "edit", "deliver"]},
+              "research": {"card": ["read", "edit", "deliver"], "cardNames": ["研究/结果"]}
+            }
+        """.trimIndent())
+
+        WorkflowPolicy.useConfig(config)
+
+        assertTrue("edit" in WorkflowPolicy.cardGrant("personal").card)
+        val research = WorkflowPolicy.cardGrant("research")
+        assertTrue("edit" in research.card)
+        assertEquals(setOf("研究/结果"), research.cardNames)
+    }
+
     @Test fun parseSkipsInvalidRowsInsteadOfAbortingTheFile() {
         val parsed = WorkspaceGrant.parse(JSONObject()
             .put("valid", JSONObject().put("card", org.json.JSONArray(listOf("read"))))

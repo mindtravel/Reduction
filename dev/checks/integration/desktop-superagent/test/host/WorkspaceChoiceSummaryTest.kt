@@ -4,6 +4,7 @@ import com.mindtravel.reduction.app.desktopsuperagent.host.PERSONAL_WORKSPACE_AB
 import com.mindtravel.reduction.app.desktopsuperagent.host.topLevelNames
 import com.mindtravel.reduction.app.desktopsuperagent.host.workspaceChoiceAbout
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.runtime.permissions.WorkspaceSummary
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -19,11 +20,14 @@ class WorkspaceChoiceSummaryTest {
             workspaceChoiceAbout(WorkspaceSummary("旧项目", 1), AgentDirectory("/old", false, projectId = "old")))
     }
 
-    @Test fun ws06PersonalAlwaysReadsItsFixedDescription() {
+    @Test fun ws06ThePersonalGrantAlwaysReadsItsFixedDescription() {
         val personal = AgentDirectory("/personal", true, projectId = "personal")
+        val grant = WorkspaceGrant(personal = true)
         assertEquals("用户的个人信息和全部卡片都在这里，写卡、改卡都在这里完成", PERSONAL_WORKSPACE_ABOUT)
-        assertEquals(PERSONAL_WORKSPACE_ABOUT, workspaceChoiceAbout(null, personal))
-        assertEquals(PERSONAL_WORKSPACE_ABOUT, workspaceChoiceAbout(WorkspaceSummary("别的说法", 1), personal, listOf("a")))
+        assertEquals(PERSONAL_WORKSPACE_ABOUT, workspaceChoiceAbout(null, personal, grant = grant))
+        assertEquals(PERSONAL_WORKSPACE_ABOUT, workspaceChoiceAbout(WorkspaceSummary("别的说法", 1), personal, listOf("a"), grant))
+        // The workspace name alone does not select the fixed description.
+        assertEquals("目录为空，没有文件，可读写文件", workspaceChoiceAbout(null, personal))
     }
 
     @Test fun ws04AWorkspaceWithoutASummaryShowsWhatItsFolderHolds() {
