@@ -122,7 +122,7 @@ function Start-InstalledReduction {
             $arguments = @(('"-Duser.home=' + $dataHome + '"'), '-cp', ('"' + $lib + '\*"'), $class, "$Port", '--phone-endpoint')
             $stamp = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff')
             $errFile = Join-Path $stateDir "$stamp.err.log"
-            $startedBackend = $process = Invoke-InRuntimeEnvironment { Start-Process -FilePath $java -ArgumentList ($arguments -join ' ') -WorkingDirectory $InstallDir -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $stateDir "$stamp.out.log") -RedirectStandardError $errFile }
+            $startedBackend = $process = Invoke-InRuntimeEnvironment { Start-ReductionProcess -FilePath $java -Arguments ($arguments -join ' ') -WorkingDirectory $InstallDir -StandardOutput (Join-Path $stateDir "$stamp.out.log") -StandardError $errFile }
             for ($attempt = 0; $attempt -lt 40; $attempt++) {
                 if ($process.HasExited) { throw "Windows backend exited ($($process.ExitCode)). See $errFile" }
                 $server = Find-Backend

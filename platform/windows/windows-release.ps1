@@ -17,6 +17,31 @@ function Get-FileSha256([string]$Path) {
     (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
+function Start-ReductionProcess {
+    # Every long-lived program the installer starts goes through here: the backend, the pet
+    # shell and the relay. A child must never hold the caller's standard handles, because a
+    # caller reading a pipe waits for every holder to close it.
+    param(
+        [Parameter(Mandatory)][string]$FilePath,
+        [string]$Arguments = '',
+        [string]$WorkingDirectory,
+        [string]$StandardOutput,
+        [string]$StandardError
+    )
+    if ($StandardOutput -or $StandardError) {
+        if (!$StandardOutput -or !$StandardError) { throw 'Redirection needs both an output and an error log.' }
+        $start = @{ FilePath = $FilePath; ArgumentList = $Arguments; WindowStyle = 'Hidden'; PassThru = $true
+            RedirectStandardOutput = $StandardOutput; RedirectStandardError = $StandardError }
+        if ($WorkingDirectory) { $start.WorkingDirectory = $WorkingDirectory }
+        return Start-Process @start
+    }
+    if ($WorkingDirectory) {
+        Start-Process -FilePath $FilePath -ArgumentList $Arguments -WorkingDirectory $WorkingDirectory -WindowStyle Hidden -PassThru
+    } else {
+        Start-Process -FilePath $FilePath -ArgumentList $Arguments -WindowStyle Hidden -PassThru
+    }
+}
+
 function Move-TransactionalPath([string]$Path, [scriptblock]$Action) {
     # An indexer, antivirus scan or just-exited process can briefly hold a file in a folder being
     # renamed. Retry only sharing/access failures, for a bounded few seconds, then name the path.
