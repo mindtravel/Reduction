@@ -28,8 +28,8 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDel
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDeliveryHost
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDeliveryRoute
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDeliveryScope
-import com.mindtravel.reduction.app.desktopsuperagent.superagent.CardMaterialDelivery
-import com.mindtravel.reduction.app.desktopsuperagent.superagent.CardMaterialHandover
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.RequestAttachments
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceRequestGuard
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaceBinding
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaces
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentConversationDelivery
@@ -70,6 +70,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.ticketCard
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.http.ManagementApi
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngress
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngressHost
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngressReceipt
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRef
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRole
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantOriginal
@@ -79,6 +80,8 @@ import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.Assista
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceChoice
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.PersistedAssistantMessage
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestAttachment
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.SendRequestTool
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.submitAssistant
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.superAgentResultRef
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantTools as WorkspaceAssistantTools
@@ -160,20 +163,7 @@ internal class DesktopSuperAgent(
     private val resultRouting = WorkspaceResultRouting(manager::read,
         mapOf(WorkspaceAssistantTools.HARNESS_ID to manager::readReference))
     private val workspaceSummaries = WorkspaceSummaries(File(config, "workspace-summaries.json"))
-    private val cardMaterials = CardMaterialHandover(File(data, "card-handovers"))
-    private val cardMaterialDelivery by lazy {
-        CardMaterialDelivery(cardMaterials, DesktopWorkspaceBinding::project) { source, reference ->
-            val target = binding(DesktopPersonalWorkspace.ID)
-            // Personal answers into the conversation the request came from. Each workspace keeps its
-            // own record of that conversation, so the one the source workspace holds goes with the work.
-            val route = requireNotNull(contextOf(source).let { it.entry { it.delivery.savedRoute(reference) } }) { "这次工作没有可回复的原对话" }
-            val personal = contextOf(target)
-            personal.entry { personal.delivery.registerOriginal(route.copy(thread = AssistantIngress.thread(reference).id)) }
-            manager.submit(target.workspace, reference).join()
-        }
-    }
-
-    private fun contextOf(binding: DesktopWorkspaceBinding) = contexts.getValue(open(binding.workspace).join())
+    private val requestAttachments = RequestAttachments(File(data, "request-attachments"))
 
     private fun settings() = personalWorkspace.effectiveSettings(savedSettings())
     internal fun assistantAccess(snapshot: AppSettings = savedSettings()) =
@@ -215,19 +205,6 @@ internal class DesktopSuperAgent(
     private fun checkBinding(expected: DesktopWorkspaceBinding) {
         check(!closed.get() && binding(expected.project) == expected) { "工作区、卡库或授权已变化" }
     }
-    /**
-     * A non-personal worker hands text to personal without writing any card library. The same
-     * saved user message submits personal's work, so no extra authority or conversation message exists.
-     */
-    private fun deliverCardMaterial(source: DesktopWorkspaceBinding, reference: AssistantMessageRef,
-                                    name: String, text: String): JSONObject {
-        require(source.project != DesktopPersonalWorkspace.ID) { "personal 工作区不需要交付写卡材料" }
-        val delivered = cardMaterialDelivery.deliver(source, reference, name, text)
-        wake()
-        tasksChanged()
-        return delivered
-    }
-
     private fun createHost(reference: AssistantWorkspaceRef): DesktopSuperAgentWorkspaceHost {
         val binding = binding(reference.id)
         require(binding.workspace == reference) { "工作区绑定已变化" }
@@ -292,8 +269,8 @@ internal class DesktopSuperAgent(
                 tasksChanged()
             },
             validateImText = TextLimits::checkedImText, enableShellJobs = true, enableSubagents = true,
-            cardMaterials = cardMaterials,
-            cardMaterialDeliver = { reference, name, text -> deliverCardMaterial(binding, reference, name, text) },
+            requestAttachments = requestAttachments,
+            requestTool = { reference -> workspaceSendRequest(binding, reference) },
             threadOfAnswer = { reference -> answerThreadLookup?.invoke(reference) })
         return host
     }
@@ -572,13 +549,14 @@ internal class DesktopSuperAgent(
 
     private fun panelRuntimeLock(project: String) =
         panelRuntimeLocks.computeIfAbsent(project) { ReentrantReadWriteLock(true) }
-    fun assistant(origin: DispatchOrigin?, turn: String, access: AssistantWorkspaceAccess,
-                  target: String = SuperAgentConversationDelivery.DESKTOP, notify: Boolean = true,
-                  authority: WorkspaceAuthorization? = null): AssistantToolsBinding {
-        if (origin == null) return AssistantToolsBinding(emptyList(), { it })
-        val reference = AssistantMessageRef(requireNotNull(origin.libraryId), requireNotNull(origin.conversationId), origin.messageId)
-        val bound=access.bindings.map { (directory, scope) ->
-            binding(directory.projectId).also { require(it.authorizationId==scope) { "工作区授权已变化" } }
+    private class WorkspaceChoiceSet(
+        val choices: List<AssistantWorkspaceChoice>,
+        val bindings: Map<String, DesktopWorkspaceBinding>
+    )
+
+    private fun workspaceChoices(access: AssistantWorkspaceAccess): WorkspaceChoiceSet {
+        val bound = access.bindings.map { (directory, scope) ->
+            binding(directory.projectId).also { require(it.authorizationId == scope) { "工作区授权已变化" } }
         }
         val directories = access.bindings.associate { it.first.projectId to it.first }
         val summaries = workspaceSummaries.read()
@@ -587,11 +565,109 @@ internal class DesktopSuperAgent(
                 summaries[binding.project], directories.getValue(binding.project),
                 if (summaries[binding.project] == null) topLevelNames(binding.root) else emptyList()))
         }
-        fun maySubmit(project: String): Boolean = WorkflowPolicy.allows(WorkflowRole.ASSISTANT, "delegate_task") &&
-            WorkflowPolicy.workspace(project).let { it.permitsTool("delegate_task") && it.permitsTool("send_request") }
+        return WorkspaceChoiceSet(choices, bound.associateBy { it.project })
+    }
+
+    private fun maySubmit(project: String): Boolean = WorkflowPolicy.allows(WorkflowRole.ASSISTANT, "delegate_task") &&
+        WorkflowPolicy.workspace(project).let { it.permitsTool("delegate_task") && it.permitsTool("send_request") }
+
+    /** One request delivery shared by the assistant and by any workspace sending to another. */
+    private fun dispatchToWorkspace(
+        workspace: AssistantWorkspaceRef,
+        reference: AssistantMessageRef,
+        target: String,
+        turn: String,
+        source: String,
+        attachments: List<RequestAttachment>,
+        authorize: ((() -> Unit) -> Unit),
+        guard: () -> Unit,
+        verifySaved: (PersistedAssistantMessage) -> Unit = {}
+    ): AssistantIngressReceipt {
+        @Suppress("UNCHECKED_CAST")
+        fun <T> within(action: () -> T): T {
+            var result: Any? = null
+            authorize { result = action() }
+            return result as T
+        }
+        within { guard() }
+        val runtime = open(workspace).join()
+        val context = contexts.getValue(runtime)
+        var recorded: List<RequestAttachments.Entry> = emptyList()
+        var previousIds: Set<String> = emptySet()
+        val trusted = object : AssistantIngressHost {
+            override fun <T> withAuthorizedMessage(bound: AssistantWorkspaceRef, requested: AssistantMessageRef,
+                                                   accept: (PersistedAssistantMessage) -> T): T = within {
+                guard()
+                context.host.assistantIngress.withAuthorizedMessage(bound, requested) { saved ->
+                    verifySaved(saved)
+                    if (attachments.isNotEmpty()) {
+                        previousIds = requestAttachments.find(reference.libraryId, reference.messageId, workspace.id)
+                            .map { it.id }.toSet()
+                        recorded = attachments.map {
+                            requestAttachments.record(reference.libraryId, reference.messageId, source, workspace.id, it.name, it.text)
+                        }
+                    }
+                    context.entry { context.delivery.registerOriginal(ConversationDeliveryRoute(requested, saved.atMillis, target, turn)) }
+                    accept(saved)
+                }
+            }
+        }
+        val receipt = try {
+            runtime.submitAssistant(reference, trusted).join()
+        } catch (failure: Throwable) {
+            recorded.filter { it.id !in previousIds }.forEach(requestAttachments::discard)
+            throw failure
+        }
+        // A duplicate request is reported as not sent and leaves no new attachment behind.
+        if (receipt.received != AssistantReceiveResult.stored)
+            recorded.filter { it.id !in previousIds }.forEach(requestAttachments::discard)
+        wake()
+        tasksChanged()
+        return receipt
+    }
+
+    /** The send_request tool a workspace session may call to hand its ticket's original to another workspace. */
+    private fun workspaceSendRequest(source: DesktopWorkspaceBinding, reference: AssistantMessageRef): ChatTool? {
+        val pool = runCatching { workspaceChoices(assistantAccess()) }.getOrNull() ?: return null
+        val choices = pool.choices.filter { it.project != source.project && maySubmit(it.project) }
+        if (choices.isEmpty()) return null
+        val host = object : AssistantToolsHost {
+            override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef,
+                                attachments: List<RequestAttachment>): AssistantSubmission {
+                WorkspaceRequestGuard.requireOtherWorkspace(source.project, workspace.id)
+                return AssistantSubmission(submitFromWorkspace(source, reference, workspace, attachments), false)
+            }
+            override fun read(workspace: AssistantWorkspaceRef, query: String?, reference: WorkspaceResultRef?): JSONObject =
+                error("工作区的 send_request 不读取结果")
+        }
+        return SendRequestTool(reference, choices, host, failOnDuplicate = true)
+    }
+
+    private fun submitFromWorkspace(source: DesktopWorkspaceBinding, reference: AssistantMessageRef,
+                                    targetWorkspace: AssistantWorkspaceRef,
+                                    attachments: List<RequestAttachment>): AssistantIngressReceipt {
+        WorkspaceRequestGuard.requireOtherWorkspace(source.project, targetWorkspace.id)
+        val targetBinding = binding(targetWorkspace.id)
+        fun guard() {
+            checkBinding(source)
+            checkBinding(targetBinding)
+            require(maySubmit(targetWorkspace.id)) { "当前工作区不允许接收新需求" }
+        }
+        return dispatchToWorkspace(targetWorkspace, reference, SuperAgentConversationDelivery.DESKTOP,
+            AssistantIngress.triggerId(reference), source.project, attachments,
+            authorize = { action -> synchronized(settingsLock) { guard(); action() } }, guard = ::guard)
+    }
+
+    fun assistant(origin: DispatchOrigin?, turn: String, access: AssistantWorkspaceAccess,
+                  target: String = SuperAgentConversationDelivery.DESKTOP, notify: Boolean = true,
+                  authority: WorkspaceAuthorization? = null): AssistantToolsBinding {
+        if (origin == null) return AssistantToolsBinding(emptyList(), { it })
+        val reference = AssistantMessageRef(requireNotNull(origin.libraryId), requireNotNull(origin.conversationId), origin.messageId)
+        val set = workspaceChoices(access)
+        val choices = set.choices
         fun check(workspace: AssistantWorkspaceRef) {
             require(choices.any { it.workspace == workspace })
-            checkBinding(bound.single { it.workspace==workspace })
+            checkBinding(set.bindings.getValue(workspace.id))
             require(assistantAccess() == access) { "工作区授权已变化" }
             require(originals.libraryId.value == reference.libraryId)
         }
@@ -609,26 +685,16 @@ internal class DesktopSuperAgent(
             require(personalCards.cardWriteScope() == cardScope) { "卡库已切换，请重新查询卡片" }
         }, mayRead = { name -> personalCards.findCards(name).isNotEmpty() }).tools()
         return WorkspaceAssistantTools(reference, choices, object : AssistantToolsHost {
-            override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef): AssistantSubmission {
-                authorized(workspace) { require(maySubmit(workspace.id)) { "当前工作区不允许接收新需求" } }
-                val runtime = open(workspace).join()
-                val context = contexts.getValue(runtime)
-                val trusted = object : AssistantIngressHost {
-                    override fun <T> withAuthorizedMessage(bound: AssistantWorkspaceRef, requested: AssistantMessageRef,
-                                                           accept: (PersistedAssistantMessage) -> T): T = authorized(workspace) {
-                        require(maySubmit(workspace.id)) { "工作区接收权限已撤销" }
-                        context.host.assistantIngress.withAuthorizedMessage(bound, requested) { saved ->
-                            require(saved.atMillis == origin.at && saved.originals.map {
-                                com.mindtravel.reduction.runtime.api.workflow.OriginAttachment(it.id, it.name, it.mediaType, it.sha256)
-                            } == origin.attachments) { "原消息时间或附件清单已变化" }
-                            context.entry { context.delivery.registerOriginal(ConversationDeliveryRoute(requested, saved.atMillis, target, turn)) }
-                            accept(saved)
-                        }
-                    }
-                }
-                val receipt = runtime.submitAssistant(reference, trusted).join()
-                wake()
-                tasksChanged()
+            override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef,
+                                attachments: List<RequestAttachment>): AssistantSubmission {
+                val receipt = dispatchToWorkspace(workspace, reference, target, turn, AssistantIngress.SOURCE, attachments,
+                    authorize = { action -> authorized(workspace) { action() } },
+                    guard = { require(maySubmit(workspace.id)) { "当前工作区不允许接收新需求" } },
+                    verifySaved = { saved ->
+                        require(saved.atMillis == origin.at && saved.originals.map {
+                            com.mindtravel.reduction.runtime.api.workflow.OriginAttachment(it.id, it.name, it.mediaType, it.sha256)
+                        } == origin.attachments) { "原消息时间或附件清单已变化" }
+                    })
                 return AssistantSubmission(receipt, notify && receipt.received != AssistantReceiveResult.filtered)
             }
             override fun read(workspace: AssistantWorkspaceRef, query: String?, reference: WorkspaceResultRef?): JSONObject {

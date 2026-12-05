@@ -2,7 +2,6 @@ package com.mindtravel.reduction.plugin.harness.superagent.host.assistant
 
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
-import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef
 import com.mindtravel.reduction.runtime.api.model.JsonType
@@ -38,7 +37,8 @@ data class AssistantSubmission(val receipt: AssistantIngressReceipt, val awaitin
  * Never derive source identity, original text or author from model arguments.
  */
 interface AssistantToolsHost {
-    fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef): AssistantSubmission
+    fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef,
+               attachments: List<RequestAttachment> = emptyList()): AssistantSubmission
     fun read(workspace: AssistantWorkspaceRef, query: String?, reference: WorkspaceResultRef?): JSONObject
 }
 
@@ -51,8 +51,8 @@ class AssistantTools(
     workspaces: List<AssistantWorkspaceChoice>,
     private val host: AssistantToolsHost,
     cardTools: List<ChatTool> = emptyList(),
-    private val defaultSubmitProject: String? = null,
-    private val requireSubmitProject: Boolean = defaultSubmitProject == null
+    defaultSubmitProject: String? = null,
+    requireSubmitProject: Boolean = defaultSubmitProject == null
 ) {
     init { require(requireSubmitProject || defaultSubmitProject != null) }
     private val choices = workspaces.toList().also { entries ->
@@ -63,43 +63,12 @@ class AssistantTools(
     private val project = ToolParam(
         "project", workspaceLines, choices = choices.keys.toList()
     )
-    private val submissionProject = defaultSubmitProject?.let { default ->
-        require(choices.containsKey(default)) { "Default submission project must be authorized" }
-        project.copy(required = requireSubmitProject,
-            description = "Choose the workspace whose summary matches what the user is asking about. " +
-                "Use an explicitly named workspace when named. Use $default when none clearly matches.\n$workspaceLines")
-    } ?: project
     private val readableCardTools = cardTools
         .filter { it.spec.name in CARD_READ_NAMES }
         .sortedBy { CARD_READ_NAMES.indexOf(it.spec.name) }
 
     val tools: List<ChatTool> = if (choices.isEmpty()) emptyList() else listOf(
-        object : ChatTool {
-            override val spec = ToolSpec(SEND_REQUEST,
-                "Submit this turn's original saved user message to a workspace. The host supplies the original " +
-                    "text, author and attachments. stored/duplicate/filtered describe receipt only; they do not " +
-                    "mean accepted, running or completed. Delegate work that needs a tool, including " +
-                    "creating or editing cards.", listOf(submissionProject))
-            override fun execute(argumentsJson: String): String = executeWithOutcome(argumentsJson).text
-            override fun executeWithOutcome(argumentsJson: String): ToolExecution {
-                val arguments = arguments(argumentsJson, setOf("project"))
-                val choice = if (!arguments.has("project") && !requireSubmitProject)
-                    choices.getValue(requireNotNull(defaultSubmitProject)) else workspace(arguments)
-                val submitted = host.submit(choice.workspace, reference)
-                val receipt = submitted.receipt
-                if (receipt.workspace != choice.workspace || receipt.triggerId != AssistantIngress.triggerId(reference) ||
-                    receipt.thread != AssistantIngress.thread(reference)) {
-                    throw ToolProblem("invalid_host_receipt", "The host returned a receipt for another workspace or source message")
-                }
-                val value = envelope(choice).put("received", receipt.received.name)
-                    .put("triggerId", receipt.triggerId)
-                    .put("thread", JSONObject().put("source", receipt.thread.source).put("id", receipt.thread.id))
-                    .put("requestReference", choice.workspace.superAgentResultRef("trigger/" + receipt.triggerId).toJson())
-                return ToolExecution(jsonText(value), awaitingNotification = submitted.awaitingNotification,
-                    notificationProject = choice.project.takeIf { submitted.awaitingNotification })
-            }
-            override fun describe(argumentsJson: String) = "Send the original message to a workspace"
-        },
+        SendRequestTool(reference, choices.values.toList(), host, defaultSubmitProject, requireSubmitProject),
         object : ChatTool {
             override val spec = ToolSpec(READ_RESULT,
                 "Read a workspace's committed records or follow a previously returned result.", listOf(project,
@@ -115,7 +84,7 @@ class AssistantTools(
                 val choice = workspace(arguments)
                 if (arguments.has("query") && arguments.has("reference"))
                     throw ToolProblem("invalid_arguments", "Use either query or reference")
-                val query = if (arguments.has("query")) string(arguments, "query") else null
+                val query = if (arguments.has("query")) text(arguments, "query") else null
                 val selected = if (arguments.has("reference")) {
                     try { WorkspaceResultRef.fromJson(arguments.getJSONObject("reference")) }
                     catch (_: IllegalArgumentException) { throw ToolProblem("invalid_arguments", "Invalid workspace result reference") }
@@ -134,7 +103,7 @@ class AssistantTools(
     /** The host's existing card tools own card evidence; this adapter invents no result links. */
     fun completeReply(text: String): String = text
 
-    private fun workspace(arguments: JSONObject): AssistantWorkspaceChoice = choices[string(arguments, "project")]
+    private fun workspace(arguments: JSONObject): AssistantWorkspaceChoice = choices[text(arguments, "project")]
         ?: throw ToolProblem("invalid_arguments", "Choose a project from the current workspace catalog")
 
     private fun envelope(choice: AssistantWorkspaceChoice) =
@@ -147,7 +116,7 @@ class AssistantTools(
         const val READ_RESULT = WorkspaceAssistantProtocol.READ_RESULT
         val CARD_READ_NAMES = listOf("search_cards", "read_card")
 
-        private fun arguments(text: String, allowed: Set<String>): JSONObject {
+        internal fun arguments(text: String, allowed: Set<String>): JSONObject {
             val value = try {
                 val tokenizer = JSONTokener(text)
                 val parsed = tokenizer.nextValue()
@@ -159,7 +128,7 @@ class AssistantTools(
             return value
         }
 
-        private fun string(arguments: JSONObject, name: String): String =
+        internal fun text(arguments: JSONObject, name: String): String =
             (arguments.opt(name) as? String)?.takeIf { it.isNotBlank() }
                 ?: throw ToolProblem("invalid_arguments", "$name must be a nonempty string")
     }

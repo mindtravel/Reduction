@@ -52,8 +52,7 @@ fun workspaceToolFactory(
     val check = { context.signal.ensureActive(); binding.checkActive(); policy.requireBinding() }
     val atStart = binding.grants()
     val tool by lazy { CardTool(cards, files, settings(), sources, PromptPack, libraryRoot = root) }
-    val card = ManagedCardToolProvider(catalog, { tool }, policy, context::operationId, context::delivered, { _, _ -> }, check, PromptPack,
-        context.binding.cardMaterial)
+    val card = ManagedCardToolProvider(catalog, { tool }, policy, context::operationId, context::delivered, { _, _ -> }, check, PromptPack)
     val originals = TaskOriginals(objects, state)
     val selection = binding.materials.snapshot()
     val record = binding.workRecord

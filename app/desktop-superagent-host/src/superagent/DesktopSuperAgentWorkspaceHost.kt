@@ -28,6 +28,7 @@ import com.mindtravel.reduction.data.storage.sqlite.JdbcSqliteDatabase
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.model.ChatGateway
 import com.mindtravel.reduction.runtime.api.model.ModelInput
 import com.mindtravel.reduction.runtime.api.model.ModelSession
@@ -92,8 +93,8 @@ class DesktopSuperAgentWorkspaceHost(
     private val enableShellJobs: Boolean = false,
     private val enableSubagents: Boolean = false,
     threadOfAnswer: (AssistantMessageRef) -> String? = { null },
-    cardMaterials: CardMaterialHandover? = null,
-    cardMaterialDeliver: ((AssistantMessageRef, String, String) -> JSONObject)? = null,
+    requestAttachments: RequestAttachments? = null,
+    requestTool: ((AssistantMessageRef) -> ChatTool?)? = null,
 ) : BoundWorkspaceHost {
     private val access = WorkspaceAccessPolicy(binding, originalStore, repository, checkCurrent, io)
     private val root get() = access.root
@@ -106,7 +107,7 @@ class DesktopSuperAgentWorkspaceHost(
     private val toolBindings = WorkspaceToolBindings(
         binding, repository::current, toolFactory, grants, originalStore, protectedRoots,
         source, receipts, ::ticket, ::executionFile, ::environmentVariables, orchestrationTools, diagnostic,
-        cardMaterials, cardMaterialDeliver
+        requestAttachments, requestTool
     )
     private var shellJobs: SuperAgentShellJobs? = null
     private var subagents: SuperAgentChildren? = null
