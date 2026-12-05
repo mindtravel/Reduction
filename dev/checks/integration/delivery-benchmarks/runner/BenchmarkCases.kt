@@ -7,6 +7,12 @@ import java.security.MessageDigest
 
 internal data class BenchmarkAttachment(val localPath: String, val sha256: String, val note: String)
 
+/** One thing the user says. Sent only after the previous turn's reply is saved in the conversation. */
+internal data class BenchmarkTurn(val say: String, val after: String? = null)
+
+/** A card placed in the personal library before the first turn, so the assistant has something to read. */
+internal data class BenchmarkCardSeed(val title: String, val document: String)
+
 internal data class BenchmarkCase(
     val id: String,
     val tier: String,
@@ -15,6 +21,16 @@ internal data class BenchmarkCase(
     val workspace: BenchmarkWorkspace?,
     /** Who the user of this case is and what they want; the simulated user answers questions from it. */
     val persona: String = "",
+    /** A conversation case: the ordered turns of a live dialogue instead of one request. */
+    val turns: List<BenchmarkTurn> = emptyList(),
+    val cards: List<BenchmarkCardSeed> = emptyList(),
+    /** A user-edited assistant dialogue prompt, read from the module and written into this run's profile. */
+    val promptDraft: String? = null,
+    /** 1-based turn in which the user confirms the hand-over; earlier turns must create no request. */
+    val confirmationTurn: Int = 0,
+    /** A pre-confirmation turn slower than this is reported as slow (speed is not model-judged). */
+    val liveTurnBudgetSeconds: Long = 20,
+    val note: String = "",
 ) {
     fun matches(selector: String): Boolean = id == selector || id.startsWith(selector) || id.substringBefore('-') == selector
 }
@@ -36,8 +52,41 @@ internal object BenchmarkCases {
                     note = it.optString("note"),
                 )
             }
-            BenchmarkCase(row.getString("id"), row.getString("tier"), row.opt("request") as? String, attachment, workspace,
-                row.optString("persona"))
+            val turns = row.optJSONArray("turns")?.let { array ->
+                (0 until array.length()).map { turnIndex ->
+                    val turn = array.getJSONObject(turnIndex)
+                    val after = turn.optString("after").takeIf(String::isNotBlank)
+                    require(after == null || after == "delivered") { "${row.getString("id")} turn ${turnIndex + 1}: unknown after=$after" }
+                    BenchmarkTurn(turn.getString("say"), after)
+                }
+            }.orEmpty()
+            val cards = row.optJSONArray("cards")?.let { array ->
+                (0 until array.length()).map { cardIndex ->
+                    val card = array.getJSONObject(cardIndex)
+                    BenchmarkCardSeed(card.getString("title"), card.getString("document"))
+                }
+            }.orEmpty()
+            val request = row.opt("request") as? String
+            val confirmationTurn = row.optInt("confirmationTurn", 0)
+            require(turns.isEmpty() || request.isNullOrBlank()) { "${row.getString("id")}: use either request or turns, not both" }
+            require(turns.isNotEmpty() || !request.isNullOrBlank()) { "${row.getString("id")}: needs a request or turns" }
+            require(turns.isEmpty() || confirmationTurn in 1..turns.size) {
+                "${row.getString("id")}: confirmationTurn $confirmationTurn must name a turn 1..${turns.size}"
+            }
+            BenchmarkCase(
+                id = row.getString("id"),
+                tier = row.getString("tier"),
+                request = request,
+                attachment = attachment,
+                workspace = workspace,
+                persona = row.optString("persona"),
+                turns = turns,
+                cards = cards,
+                promptDraft = row.optString("promptDraft").takeIf(String::isNotBlank),
+                confirmationTurn = confirmationTurn,
+                liveTurnBudgetSeconds = row.optLong("liveTurnBudgetSeconds", 20),
+                note = row.optString("note"),
+            )
         }
     }
 

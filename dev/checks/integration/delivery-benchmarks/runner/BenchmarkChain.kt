@@ -159,19 +159,31 @@ internal class BenchmarkChain(
      * call and is counted with this run. Null when the model gave no usable answer.
      */
     fun askSimulatedUser(persona: String, request: String, question: String): String? {
+        val answer = askModel(
+            "你在扮演一位真实用户。下面是你的情况：\n$persona\n\n" +
+                "你之前对助手说过一句话，现在它反过来问你。用这位用户的口吻直接回答它的问题，一两句话，" +
+                "只说用户会说的内容，不要解释你在扮演谁，不要反问。",
+            "我之前说的是：$request\n\n它问我：$question",
+            temperature = 0.2,
+        )
+        return answer?.take(500)
+    }
+
+    /** The one end-of-run model call that judges the dialogue and the card. */
+    fun askJudge(system: String, user: String): String? = askModel(system, user, temperature = 0.0)
+
+    private fun askModel(system: String, user: String, temperature: Double): String? {
         val text = StringBuilder()
         val failure = runCatching {
             gateway.stream(ChatRequest(key, simulatedUserModel, listOf(
-                ChatMessage(Role.SYSTEM, "你在扮演一位真实用户。下面是你的情况：\n$persona\n\n" +
-                    "你之前对助手说过一句话，现在它反过来问你。用这位用户的口吻直接回答它的问题，一两句话，" +
-                    "只说用户会说的内容，不要解释你在扮演谁，不要反问。"),
-                ChatMessage(Role.USER, "我之前说的是：$request\n\n它问我：$question")
-            ), emptyList(), temperature = 0.2, modelPlugin = "deepseek", apiBase = simulatedUserBase)) { event ->
+                ChatMessage(Role.SYSTEM, system),
+                ChatMessage(Role.USER, user)
+            ), emptyList(), temperature = temperature, modelPlugin = "deepseek", apiBase = simulatedUserBase)) { event ->
                 if (event is ChatStreamEvent.Content) text.append(event.text)
             }
         }.exceptionOrNull()
-        if (failure != null) errors.add("simulated user: $failure")
-        return text.toString().trim().takeIf { it.isNotEmpty() }?.take(500)
+        if (failure != null) errors.add("simulated model: $failure")
+        return text.toString().trim().takeIf { it.isNotEmpty() }
     }
 
     /** The user's own message, sent through the same Conversation the desktop page submits to. */
