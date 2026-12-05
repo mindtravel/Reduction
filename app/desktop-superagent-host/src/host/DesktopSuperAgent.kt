@@ -202,10 +202,10 @@ internal class DesktopSuperAgent(
     }
     private fun cardRepository(binding: DesktopWorkspaceBinding): CardRepository {
         if (cardGrant(binding.project).usePersonalCards) return personalCards
-        // Preserve the existing workspace card libraries; only the task engine gets a new store.
+        // Open this workspace's card library, moving a 1.0.161 library to the current path when it is the only copy.
         val id = BlobHash.of(JSONArray(listOf(binding.project, binding.root.canonicalPath)).toString().toByteArray()).value
         return repositories.computeIfAbsent(id) {
-            val folder = File(data, "workspace-chiefs/card-libraries/" + id)
+            val folder = workspaceCardLibrary(data, id, warning)
             CardRepository(PersonalStore(JdbcLedger(File(folder, "work.sqlite3"))), File(folder, "cards"))
         }
     }
