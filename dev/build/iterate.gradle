@@ -1,0 +1,73 @@
+// One Gradle invocation for the fast lane: read the registered project graph from this
+// build, let iterate-select.mjs map changed files to projects and dependents, then run the
+// selected tasks. The project list and edges come from Gradle, never from a hand-kept table.
+import org.gradle.api.artifacts.ProjectDependency
+
+def iterateRoot = System.getenv('REDUCTION_ITERATE_ROOT')
+
+gradle.rootProject { root ->
+    if (root.projectDir.canonicalPath == iterateRoot) {
+        root.tasks.register('iterate') {
+            group = 'verification'
+            description = 'Run tests or compiles selected from the files changed against a base.'
+        }
+    }
+}
+
+gradle.projectsEvaluated {
+    def root = gradle.rootProject
+    if (root.projectDir.canonicalPath != iterateRoot) return
+    def filesPath = System.getenv('REDUCTION_ITERATE_FILES')
+    def planPath = System.getenv('REDUCTION_ITERATE_PLAN')
+    def mode = System.getenv('REDUCTION_ITERATE_MODE') ?: 'test'
+    if (!filesPath || !planPath) {
+        throw new GradleException('iterate.gradle needs REDUCTION_ITERATE_FILES and REDUCTION_ITERATE_PLAN')
+    }
+
+    def testNames = ['test', 'jvmTest']
+    def compileNames = ['compileKotlin', 'compileJava', 'compileTestKotlin', 'compileTestJava',
+        'compileDebugKotlin', 'compileReleaseKotlin', 'compileDebugJavaWithJavac', 'compileReleaseJavaWithJavac']
+    def projects = root.allprojects.findAll { it.path != ':' && it.buildFile.isFile() }.collect { project ->
+        def dependencies = new TreeSet<String>()
+        project.configurations.each { configuration ->
+            configuration.dependencies.each { dependency ->
+                if (dependency instanceof ProjectDependency) {
+                    dependencies << dependency.dependencyProject.path
+                }
+            }
+        }
+        [
+            path: project.path,
+            dir: project.projectDir.canonicalPath,
+            dependencies: dependencies.findAll { it != project.path } as List,
+            testTasks: testNames.findAll { project.tasks.findByName(it) != null },
+            compileTasks: compileNames.findAll { project.tasks.findByName(it) != null },
+        ]
+    }
+
+    def graphFile = new File(planPath + '.graph.json')
+    graphFile.text = groovy.json.JsonOutput.toJson([
+        root: root.projectDir.canonicalPath,
+        projects: projects,
+    ])
+
+    def node = System.getenv('NODE') ?: 'node'
+    def selector = new File(root.projectDir, 'dev/build/iterate-select.mjs').path
+    def process = new ProcessBuilder([node, selector, '--graph', graphFile.path, '--files', filesPath,
+        '--mode', mode, '--plan', planPath, '--quiet'])
+        .directory(root.projectDir)
+        .redirectErrorStream(true)
+        .start()
+    def output = process.inputStream.text
+    if (process.waitFor() != 0) throw new GradleException('iterate selection failed: ' + output)
+
+    def plan = new groovy.json.JsonSlurper().parse(new File(planPath))
+    plan.changed.each { println("iterate: ${it.file} -> ${it.project}") }
+    plan.dependents.each { println("iterate: dependent ${it}") }
+    if (plan.skipped) println("iterate: no ${plan.mode} task in ${plan.skipped.join(', ')}")
+    if (plan.unmapped) println("iterate: outside any Gradle project: ${plan.unmapped.join(', ')}")
+    println(plan.tasks ? "iterate: tasks ${plan.tasks.join(' ')}" : 'iterate: no Gradle tasks selected')
+    root.tasks.named('iterate').configure {
+        dependsOn(plan.tasks as List)
+    }
+}
