@@ -34,7 +34,7 @@ internal class DesktopPersonalWorkspace(data: File) {
 
     companion object {
         const val ID = "personal"
-        private val cardAccess = WorkspaceGrant(personal = true, usePersonalCards = true,
+        private val cardAccess = WorkspaceGrant(personal = true,
             card = setOf("read", "edit", "deliver"))
     }
 }

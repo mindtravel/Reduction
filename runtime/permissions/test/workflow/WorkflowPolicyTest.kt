@@ -150,7 +150,7 @@ class WorkflowPolicyTest {
         val assignments = temporary.newFile("workspaces.json").apply {
             writeText("""{"实验室":{"card":["read"]},"personal":{"profile":"personal","card":["read_workspace"]}}""")
         }
-        val bundledPersonal = WorkspaceGrant(personal = true, usePersonalCards = true,
+        val bundledPersonal = WorkspaceGrant(personal = true,
             card = setOf("read", "edit", "deliver"))
         val source = WorkspaceGrantSource(assignments, mapOf("personal" to bundledPersonal))
 
@@ -199,14 +199,21 @@ class WorkflowPolicyTest {
         WorkflowPolicy.useConfig(previousReleaseConfig())
 
         val personal = WorkflowPolicy.workspace("personal")
-        assertTrue(personal.personal)
-        assertEquals(setOf("read", "deliver", "export", "edit"), personal.card)
-        assertTrue(personal.usePersonalCards)
+        assertEquals(WorkspaceGrant(personal = true, card = setOf("read", "deliver", "export", "edit")), personal)
 
         val lab = WorkflowPolicy.workspace("实验室")
-        assertTrue(lab.personal)
-        assertEquals(setOf("read", "edit", "deliver"), lab.card)
-        assertEquals(setOf("实验室/报销/硬盘报销核对"), lab.cardNames)
-        assertTrue(lab.usePersonalCards)
+        assertEquals(WorkspaceGrant(personal = true, card = setOf("read", "edit", "deliver"),
+            cardNames = setOf("实验室/报销/硬盘报销核对")), lab)
+    }
+
+    @Test fun theRetiredUsePersonalCardsKeyStillParsesToTheSameGrants() {
+        val file = File(previousReleaseConfig(), "workflow/workspaces.json")
+        val document = requireNotNull(WorkspaceGrant.declaration.readDocument(file))
+        val parsed = WorkspaceGrant.declaration.parseEntries(document)
+
+        assertEquals(WorkspaceGrant(personal = true, card = setOf("read", "deliver", "export", "edit")),
+            parsed.getValue("personal"))
+        assertEquals(WorkspaceGrant(personal = true, card = setOf("read", "edit", "deliver"),
+            cardNames = setOf("实验室/报销/硬盘报销核对")), parsed.getValue("实验室"))
     }
 }

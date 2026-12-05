@@ -126,7 +126,7 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
                         }
                         return ToolExecution(tool.execute(args.put("card",reference).toString(),commit,delivery))
                     }
-                    val namedRead = policy.usePersonalCards && action.effect == CardEffect.READ && action !in setOf(CardAction.LIST,CardAction.HELP)
+                    val namedRead = action.effect == CardEffect.READ && action !in setOf(CardAction.LIST,CardAction.HELP)
                     val row = if (namedRead) resolve(args.optString("card")) else null
                     if (row == null) return ToolExecution(tool.execute(argumentsJson,delivery))
                     policy.requireRead(row.path)

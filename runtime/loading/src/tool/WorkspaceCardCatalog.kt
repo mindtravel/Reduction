@@ -14,7 +14,6 @@ interface WorkspaceCardAccess {
 
 /** Grants available to the task host for reading, editing and delivering individual cards. */
 interface WorkspaceCardAuthorization : WorkspaceCardAccess, WorkspaceFilePolicy {
-    val usePersonalCards: Boolean
     fun cardPermissions(): JSONObject
     fun requireRead(name: String)
     fun requireEdit(name: String)

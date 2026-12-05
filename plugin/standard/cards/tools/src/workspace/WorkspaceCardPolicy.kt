@@ -36,7 +36,6 @@ class WorkspaceCardPolicy(
     }
 ) : WorkspaceCardAuthorization, WorkspaceFilePolicy by WorkspaceFileAccess(paths::localPath, project, root, settings, protectedRoots) {
     private val initial = permissions()
-    override val usePersonalCards get() = initial.usePersonalCards
     private fun roleAllows(effect: CardEffect) = effect != CardEffect.EDIT || project == "personal"
     private fun permittedEffects(grant: WorkspaceGrant) = initial.card.intersect(grant.card).filterTo(linkedSetOf()) {
         roleAllows(CardEffect.valueOf(it.uppercase()))
@@ -52,14 +51,14 @@ class WorkspaceCardPolicy(
             currentNames == null -> initialNames
             else -> initialNames.intersect(currentNames)
         }
-        val effects = if (current.usePersonalCards == usePersonalCards) permittedEffects(current) else emptySet()
+        val effects = permittedEffects(current)
         return initial.copy(card = effects, cardNames = names, denyTools = initial.denyTools + current.denyTools).cardPermissions()
     }
 
     private fun allowed(effect: CardEffect, name: String): Boolean {
         val action = effect.name.lowercase()
         val current = permissions()
-        return roleAllows(effect) && current.usePersonalCards == usePersonalCards && initial.permits(action, name) && current.permits(action, name)
+        return roleAllows(effect) && initial.permits(action, name) && current.permits(action, name)
     }
 
     override fun enabled() = enabled(CardEffect.READ)
@@ -67,7 +66,6 @@ class WorkspaceCardPolicy(
     fun enabled(effect: CardEffect): Boolean {
         if (!roleAllows(effect)) return false
         val current = permissions()
-        if (current.usePersonalCards != usePersonalCards) return false
         if (!initial.permitsTool("card") || !current.permitsTool("card") || "read" !in initial.card || "read" !in current.card) return false
         val action = effect.name.lowercase()
         if (action !in initial.card || action !in current.card) return false

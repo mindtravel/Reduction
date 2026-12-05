@@ -108,7 +108,7 @@ class CardDeclarationAuthorizationTest {
     }
 
     @Test fun readOnlyGrantHidesWriteOperationsAndPrivateFields() {
-        Fixture { WorkspaceGrant(personal = true, card = setOf("read"), usePersonalCards = true) }.use { fixture ->
+        Fixture { WorkspaceGrant(personal = true, card = setOf("read")) }.use { fixture ->
             val fields = fixture.operationProperties()
             assertTrue(
                 "只读声明仍暴露写操作字段：${fields.keySet().intersect(editingFields)}",
@@ -123,7 +123,7 @@ class CardDeclarationAuthorizationTest {
 
     @Test fun readWriteGrantExposesWriteOperationsAndPrivateFields() {
         Fixture {
-            WorkspaceGrant(personal = true, card = setOf("read", "edit", "deliver"), usePersonalCards = true)
+            WorkspaceGrant(personal = true, card = setOf("read", "edit", "deliver"))
         }.use { fixture ->
             val fields = fixture.operationProperties()
             assertTrue("读写声明缺少 private 字段", "private" in fields.keySet())

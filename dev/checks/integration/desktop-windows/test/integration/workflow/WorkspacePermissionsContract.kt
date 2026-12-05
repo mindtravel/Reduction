@@ -65,7 +65,7 @@ internal fun verifyWorkspacePermissions(temp: File) {
     val permissions = policy.cardPermissions()
     check(permissions.getJSONArray("card").length() == 4)
     check(permissions.getJSONArray("cardNames").toList() == listOf(allowedTitle))
-    check(permissions.getString("library") == "workspace")
+    check(permissions.getString("library") == "personal")
     check(workspace.tools.single().spec.description.contains(allowedTitle))
     check(workspace.tools.single().spec.description.contains("cardNames"))
     val search = ToolSpec("web_search", "web_search", emptyList())
@@ -129,7 +129,7 @@ private fun verifyCardWriteRoleBoundary(temp: File) {
     val title = "QA/Role boundary"
     val id = cards.create(title, "original role boundary bytes").value
     val settings = AppSettings(agentDirectories = listOf(AgentDirectory(root.path, true, projectId = "research")))
-    val grant = WorkspaceGrant(personal = true, card = setOf("read", "edit", "deliver", "export"), usePersonalCards = true)
+    val grant = WorkspaceGrant(personal = true, card = setOf("read", "edit", "deliver", "export"))
     val policy = WorkspaceCardPolicy(DesktopRuntime.company, "research", root, { settings }, CardSources(File(root, "mounts")), emptyList()) { grant }
     val catalog = WorkspaceTools({ grant }) {}
     val card = CardTool(cards, CardFiles(DesktopRuntime.company, cards, File(root, "exports")), settings, prompts = com.mindtravel.reduction.plugin.skill.PromptPack, libraryRoot = root)
