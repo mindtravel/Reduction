@@ -35,7 +35,8 @@ class SuperAgentHarnessTest {
         }
         val version = open().use { it.ask("a", "turn-1", "继续吗？", emptyList()).getString("version") }
         open().use { harness ->
-            assertEquals(version, harness.questions().getJSONObject(0).getString("version"))
+            // TQ03: naming a workspace does not tie the question to a piece of work.
+            assertEquals(0, harness.questions().length())
             val answer = JSONObject().put("project", "a").put("order", version).put("version", version).put("decision", "input").put("note", "继续")
             assertTrue(harness.answer(answer, "").getBoolean("ok"))
             assertTrue(harness.answer(answer, "").getBoolean("ok"))
@@ -61,6 +62,7 @@ class SuperAgentHarnessTest {
         val version = open().use { it.ask("", "turn-chat", "顺便问一下，要保留原格式吗？", emptyList()).getString("version") }
         open().use { harness ->
             assertEquals(0, harness.questions().length())
+            // TQ01 still holds: a question a piece of work is waiting on is listed.
             assertTrue(JdbcLedger(database).transaction { sql ->
                 sql.rows("SELECT project, root FROM super_question WHERE id=?", version).single() == listOf("", "")
             })
@@ -98,7 +100,7 @@ class SuperAgentHarnessTest {
             scope = "scope-replaced"
             assertThrows(IllegalStateException::class.java) { harness.answer(reply(version), phone) }
             scope = "scope-a"
-            assertEquals(version, harness.questions().getJSONObject(0).getString("version"))
+            assertEquals(0, harness.questions().length())
             assertTrue(harness.answer(reply(version), phone).getBoolean("ok"))
             assertEquals(1, attempts.size)
             assertEquals(0, harness.questions().length())

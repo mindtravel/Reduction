@@ -33,14 +33,12 @@ class SuperAgentHarness<R : SuperAgentWorkspaceHost>(
     override fun panel(request: WorkspacePanelRequest, authority: WorkspaceAuthorization?) = runtime.panel(request, authority)
     override fun openFolder(project: String) = runtime.openFolder(project)
 
+    /**
+     * The inbox holds only questions a piece of work is waiting on: they leave with that work.
+     * A question the assistant asked in the conversation belongs to no work, so nothing would ever
+     * clear it here; it stays in the conversation, where it is answered.
+     */
     override fun questions(): JSONArray = JSONArray().apply {
-        fun append(project: String, scope: String) {
-            for (question in assistantQuestions.pending(project, scope, recipient = "super")) {
-                QuestionPresentation.chat(question)
-                put(question)
-            }
-        }
-        for (project in projects()) scope(project).takeIf(String::isNotEmpty)?.let { append(project, it) }
         for (question in runtime.attentionQuestions()) put(question)
     }
 

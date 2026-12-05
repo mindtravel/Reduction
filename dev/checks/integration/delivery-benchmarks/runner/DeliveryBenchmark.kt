@@ -97,7 +97,8 @@ private fun runCase(
         run.trace(JSONObject().put("source", "conversation").put("elapsedMs", 0).put("note", "user message submitted"))
 
         val delivered = delivery.wait()
-        if (case.workspace != null && delivered) delivery.waitForCard({ chain.savedCards().isNotEmpty() }, "personal")
+        // The asked workspace may report before or after its ticket ends; the card is what counts.
+        if (case.workspace != null && delivery.sightings.any { it.ticketsTotal > 0 }) delivery.waitForCard({ chain.savedCards().isNotEmpty() }, "personal")
         val endedWall = java.time.Instant.now()
         val wallMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - delivery.startedNs)
         val entries = chain.savedDeliveries()
