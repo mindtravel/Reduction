@@ -131,7 +131,7 @@ stateDiagram-v2
 | RU05 | 指向已删除目录的 Java 任务、旧版 PowerShell 任务都被认领；别的安装目录的任务、运行别的程序的任务被拒绝 |
 | RU06 | 被调用的程序以 20 万字符的错误输出失败时，脚本几秒内返回，退出码和两路输出完整；程序一直不回应时，脚本在时限到达后停掉它并报错 |
 
-这六条由 `dev/checks/platform/windows/windows-relay-upgrade-contract.ps1` 检查。它只摆几个小文件、直接调用脚本里的函数，不运行安装器，不启动后端或看门程序，几秒钟跑完。真实的升级过程由发版时"先在本机安装"那一步覆盖。
+这六条由 `dev/checks/platform/windows/windows-relay-upgrade-contract.ps1` 检查。它只摆几个小文件、直接调用脚本里的函数，不运行安装器，不启动后端或看门程序，几秒钟跑完。RELAY01 覆盖的只是生命周期、源地址和升级到一半时的版本决策（RU01–RU06），并不执行跨版本升级。
 
 ## 验收
 
