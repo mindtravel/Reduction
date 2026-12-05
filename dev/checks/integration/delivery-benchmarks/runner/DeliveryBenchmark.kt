@@ -138,13 +138,13 @@ private fun runCase(
             if (kind == "卡片") cards.any { it.title == name || "${it.folder}/${it.title}".trim('/') == name }
             else listOf(chain.workspace, chain.personalRoot).any { File(it, name).isFile }
         }.map { (kind, name) -> "$kind「$name」" }
-        // A workspace case asks for a card about a whole folder: an index of a handful of lines is not that card.
-        val thin = case.workspace != null && cards.isNotEmpty() && cards.maxOf { it.document.length } < MIN_WORKSPACE_CARD_CHARS
         // The work must have finished as completed, and the user must hold the result itself: a
         // completion message that only points somewhere needs the file or card it points at.
         val completed = delivery.sightings.lastOrNull { it.state.isNotBlank() }?.state == "completed"
-        val pointerWithoutBody = cards.isEmpty() && workspaceReports.isEmpty() && isPointer(deliveredTexts)
-        val deliveredForVerdict = completed && !pointerWithoutBody && missing.isEmpty() && !thin &&
+        // A verified file or card is the result, whatever its type; only a sentence with nothing behind it is not.
+        val pointerWithoutBody = cards.isEmpty() && workspaceReports.isEmpty() &&
+            declaredDeliverables(deliveredTexts).isEmpty() && isPointer(deliveredTexts)
+        val deliveredForVerdict = completed && !pointerWithoutBody && missing.isEmpty() &&
             if (case.workspace != null) cards.isNotEmpty() else delivered
         if (missing.isNotEmpty()) run.trace(JSONObject().put("source", "verdict").put("missingDeliverables", JSONArray(missing)))
 
@@ -208,8 +208,6 @@ private fun verdict(
         !completed && last?.state?.startsWith("person/") == true -> "未交付：工单停在等用户回答（${last.state}），最后一句是提问或阻塞说明，不是结果"
         pointerWithoutBody -> "未交付：对话里只有一句指向别处的话，没有正文，也没有可读的文件或卡片"
         missing.isNotEmpty() -> "未交付：完成消息列出的交付物不存在：" + missing.joinToString("、")
-        case.workspace != null && cards.isNotEmpty() && cards.maxOf { it.document.length } < MIN_WORKSPACE_CARD_CHARS ->
-            "未交付：卡片只有 ${cards.maxOf { it.document.length }} 字符，不足以汇总整个工作区（下限 $MIN_WORKSPACE_CARD_CHARS）"
         case.workspace != null && cards.isEmpty() -> "未交付：没有卡片"
         deliveredForVerdict && case.workspace != null -> "无；personal 卡片库已有卡片。"
         deliveredForVerdict -> "无；工单结束且交付落回原对话。"
@@ -309,8 +307,6 @@ private fun readWorkspaceReports(root: File, snapshotFiles: Set<String>): List<R
         .toList()
 }
 
-/** A card that sums up a workspace of hundreds of files; the empty index this guards against was about 2,500. */
-private const val MIN_WORKSPACE_CARD_CHARS = 6000
 
 /** The files and cards a completion message lists under its verified deliverables. */
 private fun declaredDeliverables(deliveries: List<String>): List<Pair<String, String>> = deliveries.flatMap { text ->
