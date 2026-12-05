@@ -7,7 +7,7 @@ plugins { kotlin("jvm") }
 kotlin {
     jvmToolchain(17)
     sourceSets.main { kotlin.setSrcDirs(listOf("runner")) }
-    sourceSets.test { kotlin.setSrcDirs(emptyList<String>()) }
+    sourceSets.test { kotlin.setSrcDirs(listOf("test")) }
 }
 sourceSets.main { resources.setSrcDirs(emptyList<String>()) }
 sourceSets.test { resources.setSrcDirs(emptyList<String>()) }
@@ -67,6 +67,12 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
     runtimeOnly("org.xerial:sqlite-jdbc:3.46.1.3")
     platformProject?.let { runtimeOnly(project(it)) }
+    testImplementation("junit:junit:4.13.2")
+}
+
+tasks.test {
+    // The parser test reads the same cases file the runner does.
+    systemProperty("deliveryBenchmarkCasesFile", rootProject.file("dev/checks/integration/delivery-benchmarks/cases/cases.json").absolutePath)
 }
 
 // Every benchmark run keeps its own profile; the same variables the desktop launcher passes to the host.

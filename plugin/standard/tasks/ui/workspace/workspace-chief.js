@@ -303,10 +303,11 @@ document.addEventListener('DOMContentLoaded', () => {
       row.classList.add('chief-native-space');
       names.append(make('small',!s.bound?'目录不可用':s.writable?'读写':'只读'));
       const metrics=make('span',undefined,'chief-counts');
-      const states=[['succeeded','成功','done'],['inProgress','进行中','running'],['interrupted','中断','failed']];
-      if(states.every(([key])=>Number.isSafeInteger(s.taskCounts?.[key]) && s.taskCounts[key]>=0)){
+      const states=[['succeeded','成功','done'],['inProgress','进行中','running'],['waiting','等你','review'],['interrupted','中断','failed']];
+      if(['succeeded','inProgress','interrupted'].every(key=>Number.isSafeInteger(s.taskCounts?.[key]) && s.taskCounts[key]>=0)){
         for(const [key,label,color] of states){
-          metrics.append(taskCount(key,label,color,s.taskCounts[key]));
+          const value=Number.isSafeInteger(s.taskCounts?.[key]) && s.taskCounts[key]>=0 ? s.taskCounts[key] : 0;
+          metrics.append(taskCount(key,label,color,value));
         }
       }else if(s.bound)metrics.textContent='任务数未知';
       row.append(names,metrics);

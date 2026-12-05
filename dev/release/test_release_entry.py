@@ -45,6 +45,21 @@ class ReleaseEntryTest(unittest.TestCase):
         self.public.write_bytes((json.dumps(self.manifest) + "\n\n").encode())
         self.seal = {"version": self.version, "code": 123, "channel": "beta", "android": "b" * 64,
                      "candidate": self.candidate, "manifest": hashlib.sha256(self.public.read_bytes()).hexdigest()}
+        # The sealed ZIP keeps its release identity in bundle/release-id.txt and pins
+        # every file through bundle/release-manifest.json. The installer records the
+        # manifest digest in installation.json's Package, so the two can be compared.
+        self.release_id = self.version + "-" + "a" * 32
+        self.bundle_manifest = {
+            "schema": 2, "channel": "beta", "releaseId": self.release_id,
+            "sourceVersion": "c" * 64, "personalLibraryRecovery": 1, "publicRelayRecovery": 1,
+            "files": {"lib/desktop.jar": "d" * 64, "shell/ReductionPet.exe": "e" * 64},
+        }
+        self.bundle_manifest_bytes = (json.dumps(self.bundle_manifest, sort_keys=True, indent=2)
+                                      + "\n").encode()
+        self.bundle_manifest_sha = hashlib.sha256(self.bundle_manifest_bytes).hexdigest()
+        self.bundle_manifest_path = self.work / "bundle-manifest.json"
+        self.bundle_manifest_path.write_bytes(self.bundle_manifest_bytes)
+        self.machine_state = self.work / "machine.json"
         python = shlex.quote(sys.executable)
         stub = self.work / "fixture.py"
         stub.write_text('''import hashlib,json,os,pathlib,sys,zipfile
@@ -79,6 +94,9 @@ elif kind=="channels":
         package=path.parent/("Reduction-Windows-x64-v"+version+".zip")
         with zipfile.ZipFile(package,"w") as archive:
             archive.writestr("install-package.ps1","fixture installer is never interpreted")
+            archive.writestr("bundle/release-id.txt",os.environ["FIXTURE_SEALED_RELEASE"])
+            archive.writestr("bundle/release-manifest.json",
+                             pathlib.Path(os.environ["FIXTURE_BUNDLE_MANIFEST"]).read_bytes())
         seal["windows"]=hashlib.sha256(package.read_bytes()).hexdigest()
         path.write_text(json.dumps(seal))
     if action=="promote" and os.environ.get("FIXTURE_FAIL_PROMOTE")=="1":
@@ -88,18 +106,42 @@ elif kind=="channels":
         verified={key:seal[key] for key in ("candidate","manifest","channel","version","code")}
         (path.parent/"verified.json").write_text(json.dumps(verified))
 elif kind=="unzip":
-    destination=pathlib.Path(args[args.index("-d")+1])
-    with zipfile.ZipFile(args[1]) as archive:
-        (destination/"install-package.ps1").write_bytes(archive.read("install-package.ps1"))
+    if "-p" in args:
+        member=args[-1]
+        with zipfile.ZipFile(args[1]) as archive:
+            sys.stdout.buffer.write(archive.read(member))
+    else:
+        destination=pathlib.Path(args[args.index("-d")+1])
+        with zipfile.ZipFile(args[1]) as archive:
+            (destination/"install-package.ps1").write_bytes(archive.read("install-package.ps1"))
 elif kind=="wslpath": print(args[-1])
 elif kind=="powershell":
+    machine=pathlib.Path(os.environ["FIXTURE_MACHINE_STATE"])
     if "-Recover" in args: raise SystemExit(int(os.environ.get("FIXTURE_RECOVER_EXIT","0")))
-    if "-File" in args: raise SystemExit(int(os.environ.get("FIXTURE_INSTALL_EXIT","0")))
+    if "-File" in args:
+        code=int(os.environ.get("FIXTURE_INSTALL_EXIT","0"))
+        if code==0:
+            version=os.environ.get("FIXTURE_VERSION","1.2.3")
+            installed=os.environ.get("FIXTURE_INSTALLED_RELEASE",version+"-"+"a"*32)
+            running=os.environ.get("FIXTURE_RUNNING_RELEASE",installed)
+            manifest=os.environ.get("FIXTURE_INSTALLED_MANIFEST",
+                                    os.environ.get("FIXTURE_SEALED_MANIFEST_SHA",""))
+            machine.write_text(json.dumps({"installed":installed,"running":running,
+                "manifestSha256":manifest,"pendingRecovery":False,"backendUp":True,"port":1234}))
+        raise SystemExit(code)
     if "-Command" in args:
-        version=os.environ.get("FIXTURE_VERSION","1.2.3")
-        installed=os.environ.get("FIXTURE_INSTALLED_RELEASE",version+"-"+"a"*32)
-        running=os.environ.get("FIXTURE_RUNNING_RELEASE",installed)
-        print(json.dumps({"installed":installed,"port":1234,"identity":{"releaseId":running}}))
+        if not machine.exists():
+            print("desktop installation receipt is missing",file=sys.stderr)
+            raise SystemExit(1)
+        state=json.loads(machine.read_text())
+        if not state.get("backendUp",True):
+            print("desktop backend did not become ready",file=sys.stderr)
+            raise SystemExit(1)
+        print(json.dumps({"installed":state["installed"],
+                          "manifestSha256":state.get("manifestSha256",""),
+                          "pendingRecovery":state.get("pendingRecovery",False),
+                          "port":state.get("port",1234),
+                          "identity":{"releaseId":state["running"]}}))
     else: raise SystemExit("Unexpected fixture PowerShell call")
 else: raise SystemExit("Unexpected fixture command: "+kind)
 ''')
@@ -118,6 +160,10 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
                     "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
                     "FIXTURE_PUBLIC": str(self.public), "FIXTURE_SEAL": str(self.seal_input),
                     "FIXTURE_VERSION": self.version,
+                    "FIXTURE_SEALED_RELEASE": self.release_id,
+                    "FIXTURE_SEALED_MANIFEST_SHA": self.bundle_manifest_sha,
+                    "FIXTURE_BUNDLE_MANIFEST": str(self.bundle_manifest_path),
+                    "FIXTURE_MACHINE_STATE": str(self.machine_state),
                     "REDUCTION_UPDATE_ROUTE_HELPER": "/fixture/publish-routes.py",
                     "REDUCTION_SANDBOX_PYTHON": "/fixture/python3",
                     "REDUCTION_UPDATE_ROUTE_CONFIG_SHA256": "c" * 64,
@@ -151,9 +197,20 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         package = path.with_name(f"Reduction-Windows-x64-v{self.version}.zip")
         with ZipFile(package, "w") as archive:
             archive.writestr("install-package.ps1", "fixture installer is never interpreted")
+            archive.writestr("bundle/release-id.txt", self.release_id)
+            archive.writestr("bundle/release-manifest.json", self.bundle_manifest_bytes)
         seal = {**self.seal, "channel": channel, "windows": hashlib.sha256(package.read_bytes()).hexdigest()}
         path.write_text(json.dumps(seal))
         return path, package
+
+    def write_machine(self, installed=None, running=None, manifest=None, pending=False, backend=True):
+        installed = self.release_id if installed is None else installed
+        running = installed if running is None else running
+        manifest = self.bundle_manifest_sha if manifest is None else manifest
+        self.machine_state.write_text(json.dumps({
+            "installed": installed, "running": running, "manifestSha256": manifest,
+            "pendingRecovery": pending, "backendUp": backend, "port": 1234}))
+        return self.machine_state
 
     def test_missing_or_invalid_identity_stops_before_external_actions(self):
         for action in ("release", "prepare", "promote"):
@@ -351,10 +408,14 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("recovery completed but target installation is not complete", result.stderr)
         calls = [row for row in self.observed() if row[0] == "powershell"]
-        self.assertEqual(len(calls), 2)
-        self.assertNotIn("-Recover", calls[0])
-        self.assertIn("-Recover", calls[1])
-        self.assertFalse(any("-Command" in row for row in calls))
+        installs = [row for row in calls if "-File" in row]
+        self.assertEqual(len(installs), 2)
+        self.assertNotIn("-Recover", installs[0])
+        self.assertIn("-Recover", installs[1])
+        # The pre-install probe happens before the installer; a failed activation
+        # must never be followed by the health check.
+        started = min(i for i, row in enumerate(calls) if "-File" in row)
+        self.assertFalse(any("-Command" in row for row in calls[started:]))
         self.assertNotIn("desktop: ready", result.stdout)
 
     def test_failed_recovery_remains_pending_without_health_check(self):
@@ -363,16 +424,19 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
                                 FIXTURE_INSTALL_EXIT="1", FIXTURE_RECOVER_EXIT="1")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("recovery remains pending", result.stderr)
-        self.assertFalse(any("-Command" in row for row in self.observed()))
+        calls = [row for row in self.observed() if row[0] == "powershell"]
+        started = min(i for i, row in enumerate(calls) if "-File" in row)
+        self.assertFalse(any("-Command" in row for row in calls[started:]))
 
     def test_successful_install_checks_health_without_recovery(self):
         self.install_fixture()
         result = self.run_entry("install", "beta", self.version)
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = [row for row in self.observed() if row[0] == "powershell"]
-        self.assertEqual(len(calls), 2)
-        self.assertIn("-File", calls[0])
-        self.assertIn("-Command", calls[1])
+        installs = [i for i, row in enumerate(calls) if "-File" in row]
+        self.assertEqual(len(installs), 1)
+        self.assertTrue(any("-Command" in row for row in calls[:installs[0]]))
+        self.assertTrue(any("-Command" in row for row in calls[installs[0] + 1:]))
         self.assertFalse(any("-Recover" in row for row in calls))
 
     def test_install_uses_the_seal_without_a_publication_receipt(self):
@@ -381,6 +445,59 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         result = self.run_entry("install", "beta", self.version)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("install: beta 1.2.3", result.stdout)
+
+    def test_install_skips_when_the_sealed_release_is_installed_and_running(self):
+        self.install_fixture()
+        self.write_machine()
+        result = self.run_entry("install", "beta", self.version)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"install: skipped ({self.release_id} is installed and running)", result.stdout)
+        self.assertFalse(any("-File" in row for row in self.observed() if row[0] == "powershell"))
+        before = len(self.observed())
+        ship = self.run_entry("ship", "beta", self.version)
+        self.assertEqual(ship.returncode, 0, ship.stderr)
+        self.assertIn("promote: ok", ship.stdout)
+        self.assertIn(["channels", "promote", "beta", self.version, "--candidate", self.candidate],
+                      self.observed()[before:])
+        self.assertFalse(any("-File" in row for row in self.observed()[before:]
+                             if row[0] == "powershell"))
+
+    def test_install_runs_when_the_backend_reports_another_release(self):
+        self.install_fixture()
+        self.write_machine(running=self.version + "-" + "b" * 32)
+        result = self.run_entry("install", "beta", self.version)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("install: beta 1.2.3", result.stdout)
+        self.assertNotIn("install: skipped", result.stdout)
+        self.assertTrue(any("-File" in row for row in self.observed() if row[0] == "powershell"))
+
+    def test_install_runs_when_the_backend_is_not_answering(self):
+        self.install_fixture()
+        self.write_machine(backend=False)
+        result = self.run_entry("install", "beta", self.version)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("install: beta 1.2.3", result.stdout)
+        self.assertNotIn("install: skipped", result.stdout)
+        self.assertTrue(any("-File" in row for row in self.observed() if row[0] == "powershell"))
+
+    def test_install_runs_when_an_activation_recovery_is_pending(self):
+        self.install_fixture()
+        self.write_machine(pending=True)
+        result = self.run_entry("install", "beta", self.version)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("install: beta 1.2.3", result.stdout)
+        self.assertNotIn("install: skipped", result.stdout)
+        self.assertTrue(any("-File" in row for row in self.observed() if row[0] == "powershell"))
+
+    def test_install_runs_when_the_installed_release_differs_from_the_sealed_bundle(self):
+        self.install_fixture()
+        other = self.version + "-" + "b" * 32
+        self.write_machine(installed=other, running=other)
+        result = self.run_entry("install", "beta", self.version)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("install: beta 1.2.3", result.stdout)
+        self.assertNotIn("install: skipped", result.stdout)
+        self.assertTrue(any("-File" in row for row in self.observed() if row[0] == "powershell"))
 
     def test_install_rejects_a_missing_seal_before_unpacking(self):
         package = self.state / "beta" / self.version / f"Reduction-Windows-x64-v{self.version}.zip"

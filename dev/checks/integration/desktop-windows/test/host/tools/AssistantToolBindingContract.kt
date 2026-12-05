@@ -6,9 +6,9 @@ import com.mindtravel.reduction.app.desktophost.host.ToolPlugins
 
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
-import com.mindtravel.reduction.plugin.standard.chat.tools.AssistantTools
 import com.mindtravel.reduction.runtime.tool.registry.ToolRegistry
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -55,7 +55,8 @@ internal fun verifyAssistantToolBinding(temp: File) {
     check(bound.registry.execute("local_fixture", """{"value":0.5}""") == """{"value":0.5}""" && called == 1)
     check(!phone.permitsInferenceTool("local_fixture"))
     check(phone.registry.executeWithOutcome("local_fixture", "{}").status == ToolExecution.Status.FAILED && called == 1)
-    check(AssistantTools.names.all(phone::permitsInferenceTool))
-    check(AssistantTools.names.none { it in phone.registry }) // Client-owned façade, not a fabricated host executor.
+    val facadeNames = listOf(WorkspaceAssistantProtocol.SEND_REQUEST, WorkspaceAssistantProtocol.READ_RESULT)
+    check(facadeNames.all(phone::permitsInferenceTool))
+    check(facadeNames.none { it in phone.registry }) // Client-owned façade, not a fabricated host executor.
     println("PASS shared Assistant binding preserves declarations, executor identity, client façade, exposure and stale-epoch rejection")
 }

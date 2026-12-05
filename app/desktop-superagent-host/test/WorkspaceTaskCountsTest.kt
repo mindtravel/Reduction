@@ -1,12 +1,10 @@
 package com.mindtravel.reduction.app.desktopsuperagent.superagent
 
-
-
-
 import java.io.File
 import java.sql.DriverManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -14,32 +12,82 @@ import org.junit.rules.TemporaryFolder
 class WorkspaceTaskCountsTest {
     @get:Rule val folder = TemporaryFolder()
 
+    private fun database(name: String): File {
+        val database = File(folder.root, name)
+        DriverManager.getConnection("jdbc:sqlite:" + database.absolutePath).use { connection ->
+            connection.createStatement().use {
+                it.execute("CREATE TABLE ticket(value TEXT NOT NULL, " +
+                    "open INTEGER AS (CASE WHEN json_extract(value, '$.ended') IS NULL THEN 1 END))")
+            }
+        }
+        return database
+    }
+
+    private fun File.insertTickets(values: List<String>) {
+        DriverManager.getConnection("jdbc:sqlite:" + absolutePath).use { connection ->
+            connection.prepareStatement("INSERT INTO ticket(value) VALUES(?)").use { insert ->
+                for (value in values) { insert.setString(1, value); insert.executeUpdate() }
+            }
+        }
+    }
+
+    private fun allCounts(counts: org.json.JSONObject) =
+        listOf("succeeded", "inProgress", "waiting", "interrupted").map(counts::getInt)
+
     @Test fun unopenedWorkspaceHasZeroTasksWithoutCreatingItsDatabase() {
         val database = File(folder.root, "unopened/orchestrator.sqlite")
         val counts = workspaceTaskCounts(database)
         assertFalse(workspaceHasOpenAttention(database))
-        assertEquals(listOf(0, 0, 0), listOf("succeeded", "inProgress", "interrupted").map(counts::getInt))
+        assertEquals(listOf(0, 0, 0, 0), allCounts(counts))
         assertFalse(database.parentFile.exists())
     }
 
-    @Test fun countsAllTicketsOnceUsingTheirLatestAssignmentAndFinalOutcome() {
-        val database = File(folder.root, "report #1.sqlite")
+    @Test fun missingTicketTableHasZeroTasks() {
+        val database = File(folder.root, "empty.sqlite")
         DriverManager.getConnection("jdbc:sqlite:" + database.absolutePath).use { connection ->
-            connection.createStatement().use { it.execute("CREATE TABLE ticket(value TEXT NOT NULL)") }
-            connection.prepareStatement("INSERT INTO ticket VALUES(?)").use { insert ->
-                fun add(value: String) { insert.setString(1, value); insert.executeUpdate() }
-                repeat(75) { add("""{"assignments":[{"state":"pending"}]}""") }
-                add("""{"assignments":[{"report":{"state":"failed"}},{"state":"running"}]}""")
-                add("""{"assignments":[{"report":{"state":"failed"}}]}""")
-                add("""{"assignments":[{"report":{"state":"blocked"}}]}""")
-                add("""{"ended":{"outcome":"dropped"}}""")
-                add("""{"ended":{"outcome":"completed"},"assignments":[{"report":{"state":"failed"}}]}""")
-                add("""{"ended":{"outcome":"merged"}}""")
-            }
+            connection.createStatement().use { it.execute("CREATE TABLE other(value TEXT NOT NULL)") }
         }
         val counts = workspaceTaskCounts(database)
-        assertEquals(2, counts.getInt("succeeded"))
-        assertEquals(76, counts.getInt("inProgress"))
-        assertEquals(3, counts.getInt("interrupted"))
+        assertFalse(workspaceHasOpenAttention(database))
+        assertEquals(listOf(0, 0, 0, 0), allCounts(counts))
+    }
+
+    @Test fun separatesWaitingFromInterruptedUsingTheSameOpenAttentionAsTheInbox() {
+        val database = database("report #1.sqlite")
+        database.insertTickets(listOf(
+            """{"assignments":[{"state":"pending"}]}""",
+            """{"assignments":[{"report":{"state":"failed"}},{"state":"running"}]}""",
+            """{"assignments":[{"report":{"state":"failed"}}]}""",
+            """{"assignments":[{"report":{"state":"blocked"}}]}""",
+            """{"ended":{"outcome":"dropped"}}""",
+            """{"ended":{"outcome":"completed"},"assignments":[{"report":{"state":"failed"}}]}""",
+            """{"ended":{"outcome":"merged"}}""",
+            """{"attention":{"question":"Which file?"},"assignments":[{"report":{"state":"blocked"}}]}""",
+            """{"ended":{"outcome":"dropped"},"attention":{"question":"stale"}}""",
+            """{"ended":{"outcome":"completed"},"attention":{"question":"stale"}}""",
+            """{"attention":{"question":"asked"},"assignments":[{"state":"running"}]}""",
+            """{"attention":null,"assignments":[{"report":{"state":"blocked"}}]}""",
+            """{"assignments":[{"state":"ended","report":{"state":"failed"}},{"state":"ended","report":{"state":"failed"}},{"state":"ended","report":{"state":"failed"}},{"state":"running"}]}""",
+            """{"assignments":[{"state":"ended","report":{"state":"failed"}},{"state":"ended","report":{"state":"failed"}},{"state":"ended","report":{"state":"failed"}},{"state":"running","report":null}]}""",
+            """{"assignments":[{"state":"ended","report":{"state":"failed"}},{"state":"ended","report":{"state":"failed"}},{"state":"ended","report":{"state":"failed"}},{"state":"running","report":{"state":"progress"}}]}""",
+            """{"ended":{"at":"2026-01-01T00:00:00Z","by":"human","outcome":"stopped"}}"""
+        ))
+        repeat(74) { database.insertTickets(listOf("""{"assignments":[{"state":"pending"}]}""")) }
+        val counts = workspaceTaskCounts(database)
+        assertTrue(workspaceHasOpenAttention(database))
+        assertEquals(3, counts.getInt("succeeded"))
+        assertEquals(79, counts.getInt("inProgress"))
+        assertEquals(2, counts.getInt("waiting"))
+        assertEquals(6, counts.getInt("interrupted"))
+    }
+
+    @Test fun fourthAssignmentRunningWithoutReportIgnoresTheEarlierFailures() {
+        val database = database("fourth.sqlite")
+        database.insertTickets(listOf(
+            """{"assignments":[{"state":"ended","report":{"state":"failed"}},{"state":"ended","report":{"state":"failed"}},{"state":"ended","report":{"state":"failed"}},{"state":"running"}]}"""
+        ))
+        val counts = workspaceTaskCounts(database)
+        assertEquals(0, counts.getInt("interrupted"))
+        assertEquals(1, counts.getInt("inProgress"))
     }
 }

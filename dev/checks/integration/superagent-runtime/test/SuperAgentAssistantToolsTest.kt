@@ -75,21 +75,22 @@ class SuperAgentAssistantToolsTest {
         val before = h.cards.list()
         val read = JSONObject(h.adapter.tools.single { it.spec.name == "read_card" }
             .execute(JSONObject().put("card_ref", AUTHORIZED_CARD).toString()))
-        assertEquals("found", read.getString("status"))
-        assertEquals(AUTHORIZED_BODY, read.getString("text"))
-        assertEquals(before, h.cards.list())
+        assertEquals("SA-B04: the retained card-reading path must actually execute", "found", read.getString("status"))
+        assertEquals("SA-B04: the authorised card body must be returned", AUTHORIZED_BODY, read.getString("text"))
+        assertEquals("SA-B04: reading a named card must not submit a task", 0, h.submitCalls)
+        assertEquals("SA-B04: reading must leave the library unchanged", before, h.cards.list())
     }
 
     @Test fun searchAndReadNeverExposeAnUnauthorizedOrPrivateCard() = fixture().use { h ->
         val search = JSONObject(h.adapter.tools.single { it.spec.name == "search_cards" }
             .execute(JSONObject().put("query", "私密").toString()))
-        assertEquals("not_found", search.getString("status"))
-        assertFalse(search.toString().contains(PRIVATE_BODY))
+        assertEquals("SA-B05: the retained card permission boundary must reject an unnamed card", "not_found", search.getString("status"))
+        assertFalse("SA-B05: denial must not expose the private card body", search.toString().contains(PRIVATE_BODY))
         for (reference in listOf(PRIVATE_CARD, "不存在/无名卡")) {
             val read = JSONObject(h.adapter.tools.single { it.spec.name == "read_card" }
                 .execute(JSONObject().put("card_ref", reference).toString()))
-            assertEquals("not_found", read.getString("status"))
-            assertFalse(read.toString().contains(PRIVATE_BODY))
+            assertEquals("SA-B05: denial must not reach the reader", "not_found", read.getString("status"))
+            assertFalse("SA-B05: denial must not expose the private card body", read.toString().contains(PRIVATE_BODY))
         }
     }
 
@@ -167,11 +168,19 @@ class SuperAgentAssistantToolsTest {
 
     @Test fun at03UnknownLegacyAndSourceFieldsFailBeforeHostCall() = fixture().use { h ->
         val sourceOrLegacy = listOf("message", "text", "actor", "human", "libraryId", "conversationId",
-            "messageId", "goal", "parentTicket", "orderTitle", "reportPage", "ticket", "reply_ref", "use_reply", "query")
+            "messageId", "goal", "reportPage", "ticket", "reply_ref", "use_reply", "query")
         for (field in sourceOrLegacy) {
             val failure = rejects<ToolProblem> { h.send.execute(JSONObject().put("project", "实验室").put(field, "injected").toString()) }
             assertEquals("invalid_arguments", failure.code)
         }
+        val forgedOrigin = rejects<ToolProblem> { h.send.execute(JSONObject().put("project", "实验室")
+            .put("originMessageId", "forged-origin").toString()) }
+        assertEquals("SA-B02: model-supplied origin identity is not a public tool parameter", "invalid_arguments", forgedOrigin.code)
+        assertEquals("SA-B02: rejection must precede dispatch", 0, h.submitCalls)
+        val forgedActor = rejects<ToolProblem> { h.send.execute(JSONObject().put("project", "实验室")
+            .put("actor", "human").toString()) }
+        assertEquals("SA-B03: actor identity must come from the host", "invalid_arguments", forgedActor.code)
+        assertEquals("SA-B03: rejection must precede dispatch", 0, h.submitCalls)
         for (arguments in listOf("{}", "[]", "null", "{} {}", "{\"project\":42}",
             "{\"project\":\"missing\"}", "{\"project\":null}")) {
             rejects<ToolProblem> { h.send.execute(arguments) }

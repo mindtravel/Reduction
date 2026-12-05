@@ -28,6 +28,7 @@ flowchart LR
 | `capability-packages.json` | 已安装的能力包及开关 | 拒绝 |
 | `appearance.json` | 外观偏好 | 备份后覆盖 |
 | `tool-plugins.json` | 哪些工具插件启用 | 备份后覆盖 |
+| `workspace-summaries.json` | 每个工作区的一段摘要 | 备份后覆盖 |
 
 "拒绝"用于丢了就难以恢复的内容，例如凭据引用和授权。"备份后覆盖"用于随时可以重新设置的偏好：原文件改名保留一份，再写入新的。
 

@@ -90,7 +90,7 @@ class PhoneWorkspaceProtocolTest {
         val old=h.packet("catalog").apply { remove("workspaceProtocol") }
         assertTrue(h.send(old).has("error"))
         val lease=h.catalog().getString("scope")
-        for (field in listOf("goal","parentTicket","orderTitle","messageId","actor","human","text")) {
+        for (field in listOf("goal","messageId","actor","human","text")) {
             val result=h.send(h.call(lease).put("arguments",JSONObject().put("project","lab").put(field,"forged")))
             assertEquals(ToolExecution.Status.FAILED.name,result.getJSONObject("value").getString("status"))
         }

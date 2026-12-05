@@ -91,6 +91,7 @@ class DesktopSuperAgentWorkspaceHost(
     private val validateImText:(String)->String,
     private val enableShellJobs: Boolean = false,
     private val enableSubagents: Boolean = false,
+    threadOfAnswer: (AssistantMessageRef) -> String? = { null },
     cardMaterials: CardMaterialHandover? = null,
     cardMaterialDeliver: ((AssistantMessageRef, String, String) -> JSONObject)? = null,
 ) : BoundWorkspaceHost {
@@ -101,7 +102,7 @@ class DesktopSuperAgentWorkspaceHost(
     private val executionFiles=ConcurrentHashMap<String,File>()
     @Volatile private var owner:WorkspaceRuntime?=null
     private val receipts = WorkspaceToolReceipts(binding, root, ::executionFile)
-    private val source = WorkspaceConversationSource(binding,originalStore,ingress,conversation,attachments,::checkWorkspace)
+    private val source = WorkspaceConversationSource(binding,originalStore,ingress,conversation,attachments,::checkWorkspace,threadOfAnswer)
     private val toolBindings = WorkspaceToolBindings(
         binding, repository::current, toolFactory, grants, originalStore, protectedRoots,
         source, receipts, ::ticket, ::executionFile, ::environmentVariables, orchestrationTools, diagnostic,

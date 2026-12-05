@@ -308,7 +308,7 @@ try{
   await run('directory-errors',width,async(page,result)=>{
    const id=snapshots.working.workspaceId,readOnly='只读 <img src=x>',unknown='等待统计';
    const longName='工作区 '+('Project 数据 / '.repeat(18))+'最终目录';
-   const zero={succeeded:0,inProgress:0,interrupted:0},mixed={succeeded:12,inProgress:3,interrupted:7};
+   const zero={succeeded:0,inProgress:0,interrupted:0},mixed={succeeded:12,inProgress:3,waiting:5,interrupted:7};
    const current=directory.workspaces.find(row=>row.project===id);
    const synthetic={protocol:directory.protocol,workspaces:[
     {...current,taskCounts:zero},
@@ -319,9 +319,9 @@ try{
    function verifyCounts(row,name,access,counts){
     assert.equal(row.name,name);assert.equal(row.access,access);
     assert.deepEqual(row.counts.map(({key,label,value})=>[key,label,value]),[
-     ['succeeded','成功',String(counts.succeeded)],['inProgress','进行中',String(counts.inProgress)],['interrupted','中断',String(counts.interrupted)]]);
+     ['succeeded','成功',String(counts.succeeded)],['inProgress','进行中',String(counts.inProgress)],['waiting','等你',String(counts.waiting??0)],['interrupted','中断',String(counts.interrupted)]]);
     const colors=row.counts.map(item=>item.color);
-    assert.equal(new Set(colors).size,3);assert(colors.every(color=>!['transparent','rgba(0, 0, 0, 0)'].includes(color)));
+    assert.equal(new Set(colors).size,4);assert(colors.every(color=>!['transparent','rgba(0, 0, 0, 0)'].includes(color)));
    }
    await configure(page,{directory:synthetic});
    if(width===390)await refresh(page);
@@ -345,12 +345,12 @@ try{
    await page.waitForFunction(()=>document.documentElement.lang==='en');
    const english=await inspectDirectoryRow(page,longName);
    assert.equal(english.name,longName);assert.equal(english.access,'Read-only');
-   assert.deepEqual(english.counts.map(c=>[c.label,c.value]),[['Succeeded','12'],['In progress','3'],['Interrupted','7']]);
+   assert.deepEqual(english.counts.map(c=>[c.label,c.value]),[['Succeeded','12'],['In progress','3'],['Waiting for you','5'],['Interrupted','7']]);
    assert.equal((await inspectDirectoryRow(page,id)).access,'Read/write');
    assert.equal((await inspectDirectoryRow(page,unknown)).unknown,'Task counts unavailable');
    if(width===1440)assert.equal((await inspectDirectoryRow(page,'目录不可用')).access,'Directory unavailable');
    const accessible=await directoryAccessibleName(page,longName);
-   for(const part of [longName,'Read-only','Succeeded','12','In progress','3','Interrupted','7'])assert(accessible.includes(part),accessible);
+   for(const part of [longName,'Read-only','Succeeded','12','In progress','3','Waiting for you','5','Interrupted','7'])assert(accessible.includes(part),accessible);
    result.compact={width:page.viewport().width,english,accessible};
    await shot(page,page.viewport().width,'directory-english');
    await page.select('#languageSelect','zh');
