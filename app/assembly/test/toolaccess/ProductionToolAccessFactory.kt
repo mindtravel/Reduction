@@ -217,7 +217,7 @@ private fun ToolAccessReason.toFixture() = when (this) {
     ToolAccessReason.CANCELLED -> AccessReason.CANCELLED
     ToolAccessReason.RESOURCE_NOT_RELEASED -> AccessReason.RESOURCE_NOT_RELEASED
     ToolAccessReason.UNKNOWN_TOOL -> AccessReason.UNKNOWN_TOOL
-    ToolAccessReason.EFFECT_FAILED -> AccessReason.INVALID_ARGUMENTS
+    ToolAccessReason.EFFECT_FAILED -> AccessReason.EFFECT_FAILED
     ToolAccessReason.UNIMPLEMENTED_ENTRYPOINT -> AccessReason.INVALID_CONTEXT
 }
 private fun AccessEntryPoint.toTool() = when (this) {
