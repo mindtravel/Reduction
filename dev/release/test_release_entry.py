@@ -187,6 +187,26 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
     def observed(self):
         return [json.loads(row) for row in self.calls.read_text().splitlines()] if self.calls.exists() else []
 
+    def git(self, *args):
+        return subprocess.run(["git", "-c", "user.name=fixture", "-c", "user.email=fixture@localhost",
+                               "-c", "commit.gpgSign=false", *args], cwd=self.root,
+                              capture_output=True, text=True, check=True)
+
+    def init_clean_repo(self, identity_candidate=None):
+        self.git("init", "-b", "main")
+        self.git("add", "-A")
+        self.git("commit", "-m", "fixture")
+        if identity_candidate is not None:
+            # The fixture resolution needs only the two lookups ship uses to prove
+            # the clean tree still names the candidate the internal stage sealed.
+            (self.root / "dev/release/internal_build.py").write_text(
+                f"def trusted_branch(root):\n    return 'main'\n"
+                f"def source_id(records):\n    return {identity_candidate!r}\n")
+            (self.root / "dev/release/source_archive.py").write_text(
+                "def inventory(root):\n    return {}\n")
+            self.git("add", "-A")
+            self.git("commit", "-m", "fixture identity")
+
     def save_seal(self, **changes):
         path = self.state / "beta" / self.version / "seal.json"
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -293,6 +313,31 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
         table = result.stdout.split("timing: ship stage wall times", 1)[1]
         self.assertIn("install", table)
         self.assertIn("promote", table)
+
+    def test_check_refuses_a_dirty_tree_and_names_the_files(self):
+        self.init_clean_repo()
+        (self.root / "dev/build/env.sh").write_text("# dirty fixture\n")
+        result = self.run_entry("check")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("clean tree", result.stderr)
+        self.assertIn("dev/build/env.sh", result.stderr)
+        self.assertEqual(self.observed(), [])
+
+    def test_check_seals_the_clean_candidate_and_ship_reuses_it(self):
+        self.init_clean_repo(self.candidate)
+        check = self.run_entry("check")
+        self.assertEqual(check.returncode, 0, check.stderr)
+        self.assertIn(f"check: candidate {self.candidate} sealed", check.stdout)
+        self.assertEqual([row for row in self.observed() if row[0] == "channels"],
+                         [["channels", "internal"]])
+        self.assertTrue((self.state / "internal" / self.candidate / "candidate.json").is_file())
+        before = len(self.observed())
+        ship = self.run_entry("ship", "beta", self.version)
+        self.assertEqual(ship.returncode, 0, ship.stderr)
+        self.assertIn(f"internal: skipped (receipt matches candidate {self.candidate})", ship.stdout)
+        actions = [row[1] for row in self.observed()[before:] if row[0] == "channels"]
+        self.assertNotIn("internal", actions)
+        self.assertEqual(actions, ["prepare", "promote"])
 
     def test_ship_install_failure_publishes_nothing_and_gives_one_resume_line(self):
         result = self.run_entry("ship", "beta", self.version, FIXTURE_INSTALL_EXIT="1")

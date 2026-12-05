@@ -595,12 +595,50 @@ ship() {
     timing_table
 }
 
+require_clean_tree() {
+    local dirty
+    dirty="$(git -C "$ROOT" status --porcelain --untracked-files=all)" ||
+        die "cannot read the working tree status"
+    if [ -n "$dirty" ]; then
+        printf 'release: check requires a clean tree; commit or discard these files:\n' >&2
+        printf '%s\n' "$dirty" >&2
+        exit 1
+    fi
+}
+
+check() {
+    local log="$STATE/check-internal.log" started status reason candidate
+    require_clean_tree
+    env_require "${ENV_INTERNAL[@]}"
+    windows_environment
+    mkdir -p "$STATE" || exit 1
+    started="$(now_ns)"
+    timing_root
+    REDUCTION_TIMING_EVIDENCE="${SHIP_TIMING_ROOT}/check"
+    export REDUCTION_TIMING_EVIDENCE
+    say "check: gating the current clean source"
+    if ! bash "$ROOT/dev/release/channels.sh" internal >"$log" 2>&1; then
+        status=$?
+        timing_record check "$started"
+        reason="$(awk 'NF{line=$0} END{print line}' "$log" 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
+        [ -n "$reason" ] || reason="exit status $status"
+        printf 'check: failed: %s; log: %s\n' "${reason:0:500}" "$log" >&2
+        timing_table
+        exit 1
+    fi
+    timing_record check "$started"
+    candidate="$(log_candidate "$log" || true)"
+    [ -n "$candidate" ] || die "check finished without a candidate receipt"
+    say "check: candidate $candidate sealed; a following ship reuses it"
+    timing_table
+}
+
 # Source the worker functions without dispatching a second release command.
 [[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0
 
 cmd=${1:-status}
 case "$cmd" in
-    internal|prepare|promote|verify|install|release) acquire_release_lock ;;
+    check|internal|prepare|promote|verify|install|release) acquire_release_lock ;;
 esac
 case "$cmd" in
     background) shift; [ "$#" -gt 0 ] || die "expected a background phase"; require_release_lock_free; background "$@" ;;
@@ -620,6 +658,9 @@ case "$cmd" in
         env_require "${ENV_INTERNAL[@]}"
         windows_environment
         bash "$ROOT/dev/release/channels.sh" internal ;;
+    check)
+        [ "$#" -eq 1 ] || die "usage: release.sh check"
+        check ;;
     ship)
         [ "$#" -eq 3 ] || die "usage: release.sh ship CHANNEL VERSION"
         channel="$2" version="$3"; validate_target "$channel" "$version"
@@ -666,5 +707,5 @@ case "$cmd" in
             *) die "usage: release.sh prune [--apply]" ;;
         esac
         python3 -B "$ROOT/dev/release/state_retention.py" "${prune_args[@]}" "$STATE" ;;
-    *) die "usage: release.sh {doctor|status|internal|ship|release|prepare|promote|verify|install|prune|background}" ;;
+    *) die "usage: release.sh {doctor|status|check|internal|ship|release|prepare|promote|verify|install|prune|background}" ;;
 esac
