@@ -98,12 +98,13 @@ class BenchmarkWorkspaceTest {
     }
 
     @Test
-    fun casesFileKeepsTheThreeExistingCasesAndAddsTheWorkspaceCase() {
+    fun casesFileKeepsExistingCasesAndAddsTheWorkspaceAndConversationCases() {
         val casesFile = File(requireNotNull(System.getProperty("deliveryBenchmarkCasesFile")))
         val cases = BenchmarkCases.read(casesFile)
 
         assertEquals(
-            listOf("01-orca-research", "02-crypto-data-platform", "03-kaoyan-english-essays", "04-official-files-card"),
+            listOf("01-orca-research", "02-crypto-data-platform", "03-kaoyan-english-essays",
+                "04-official-files-card", "05-talk-then-card"),
             cases.map { it.id },
         )
 
@@ -136,6 +137,18 @@ class BenchmarkWorkspaceTest {
         assertEquals("b1162552375fcd324a16abfefd92beddbe158775ccd9dcb5d6e980f1a3e0cc11", fourth.workspace!!.sha256)
         assertEquals(482, fourth.workspace!!.files)
         assertEquals("实验室", fourth.workspace!!.name)
+
+        val fifth = cases[4]
+        assertEquals("small", fifth.tier)
+        assertNull(fifth.request)
+        assertEquals(7, fifth.turns.size)
+        assertEquals("我们上次定的报销流程是怎样的？", fifth.turns[0].say)
+        assertNull(fifth.turns[0].after)
+        assertEquals("delivered", fifth.turns[6].after)
+        assertEquals(5, fifth.confirmationTurn)
+        assertEquals(listOf("报销流程"), fifth.cards.map { it.title })
+        assertEquals("cases/drafts/assistant-dialogue.draft.txt", fifth.promptDraft)
+        assertTrue(fifth.note.contains("personal"))
     }
 
     private fun write(root: File, path: String, text: String) {

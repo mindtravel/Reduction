@@ -50,6 +50,7 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentConversationDelivery
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentWorkspaceCommands
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.RequestAttachments
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 
@@ -265,6 +266,127 @@ class SuperAgentDesktopEntryTest {
             // Both workspaces report into the one conversation the original request came from.
             assertTrue(h.savedResults().toString(), h.savedResults().any { it.contains("资料已交给 personal") })
             h.await { h.savedResults().any { it.contains("卡片已写成") } }
+        }
+    }
+
+    /** LC01-LC09: answer, read a card, ask a running workspace, then file one request only at confirmation. */
+    @Test fun liveConversationAnswersReadsAndFilesOneRequestOnlyAtConfirmation() {
+        Fixture(temporary.newFolder(), liveConversation = true).use { h ->
+            h.cards.create(Fixture.LIVE_CARD, "报销流程：先填报销单，部门主任签字，月底前交发票。", "报销")
+            // LC03 needs a workspace that already holds one running request; its worker is held until close.
+            assertTrue(h.conversation.submit(Fixture.LIVE_SEED))
+            assertTrue(h.frontDone.await(10, TimeUnit.SECONDS))
+            h.configureWorkers()
+            if (!h.workerEntered.await(15, TimeUnit.SECONDS)) fail("demo never started: " + h.owner.read("demo"))
+            h.await { h.owner.read("demo").getJSONArray("tickets").optJSONObject(0)?.optString("state") == "working" }
+            val demoTriggers = h.owner.read("demo").getJSONArray("triggers").length()
+            val runningState = h.owner.read("demo").getJSONArray("tickets").getJSONObject(0).getString("state")
+
+            val trace = JSONArray()
+            val deltas = mutableListOf<Int>()
+            fun personalTriggers() = h.owner.read("personal").getJSONArray("triggers").length()
+            fun toolResult(id: String): String {
+                val messages = h.requests.filter { it.model == "front" }.flatMap { it.messages }.filter { it.role == Role.TOOL }
+                return messages.lastOrNull { it.toolCallId == id }?.content
+                    ?: throw AssertionError("No tool result $id; seen " + messages.map { it.toolCallId to it.content.orEmpty().take(160) })
+            }
+            fun toolsFor(step: Int): List<String> = h.liveToolCalls.filter { it.first == step }.map { it.second }
+            fun awaitReply(before: Set<String>): HistoryRepository.Entry {
+                val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
+                while (System.nanoTime() < until) {
+                    h.owner.wake()
+                    h.savedConversation().lastOrNull { it.role == "assistant" && it.id !in before &&
+                        !it.id.startsWith("workspace-result-") && !it.id.startsWith("chief-result-") }?.let { return it }
+                    Thread.sleep(20)
+                }
+                throw AssertionError("No saved assistant reply after a turn")
+            }
+            fun submit(text: String): HistoryRepository.Entry {
+                val before = h.savedConversation().map { it.id }.toSet()
+                assertTrue(h.conversation.submit(text))
+                return awaitReply(before)
+            }
+            fun record(step: Int, edge: String, tools: List<String>, before: Int, reply: String, extra: JSONObject = JSONObject()) {
+                val after = personalTriggers()
+                deltas.add(after - before)
+                trace.put(JSONObject().put("step", step).put("edge", edge).put("tools", JSONArray(tools))
+                    .put("personalTriggersBefore", before).put("personalTriggersAfter", after)
+                    .put("reply", reply.take(200)).apply { extra.keys().forEach { key -> put(key, extra.get(key)) } })
+            }
+
+            // Step 1: LC02 then LC06 — read the card and answer from it, filing nothing.
+            val before1 = personalTriggers()
+            val reply1 = submit(Fixture.LIVE_STEP_1)
+            val card = JSONObject(toolResult("live-1"))
+            assertEquals("LC02: step 1 must read the card", listOf("read_card"), toolsFor(1))
+            assertEquals("LC02: the host must return the real card", "found", card.getString("status"))
+            assertTrue("LC02: the card body must be the seeded one", card.getString("text").contains("部门主任"))
+            assertTrue(reply1.content.isNotBlank())
+            record(1, "LC02->LC06", toolsFor(1), before1, reply1.content, JSONObject().put("card", card.getJSONObject("card")))
+
+            // Step 2: three plain answers, each LC01, no dispatch and no waiting.
+            val before2 = personalTriggers()
+            val replies2 = listOf(Fixture.LIVE_RULE_1, Fixture.LIVE_RULE_2, Fixture.LIVE_RULE_3).map(::submit)
+            assertEquals("LC01: step 2 must answer without tools", emptyList<String>(), toolsFor(2))
+            assertEquals(3, replies2.count { it.content.isNotBlank() })
+            record(2, "LC01x3", toolsFor(2), before2, replies2.joinToString(" | ") { it.content })
+
+            // Step 3: LC03 then LC08 — read the running workspace and match its real state.
+            val before3 = personalTriggers()
+            val reply3 = submit(Fixture.LIVE_STEP_3)
+            val read3 = JSONObject(toolResult("live-3")).getJSONObject("result")
+            assertEquals("LC03: step 3 must read the workspace", listOf("read_result"), toolsFor(3))
+            assertEquals("LC08: the answer must reflect the workspace store", runningState,
+                read3.getJSONArray("tickets").getJSONObject(0).getString("state"))
+            assertTrue(reply3.content.isNotBlank())
+            record(3, "LC03->LC08", toolsFor(3), before3, reply3.content, JSONObject().put("workspaceState", runningState))
+
+            // Step 4: LC04 then LC09 — one request to personal with the settled text as an attachment.
+            val before4 = personalTriggers()
+            val reply4 = submit(Fixture.LIVE_STEP_4)
+            assertEquals("LC04: step 4 must hand the work over once", listOf("send_request"), toolsFor(4))
+            assertEquals("LC04: exactly one new request", before4 + 1, personalTriggers())
+            assertEquals("LC04: the request references this saved original", Fixture.LIVE_STEP_4,
+                h.owner.read("personal").getJSONArray("triggers").getJSONObject(0).getString("preview"))
+            val origin = h.store.messages().single { it.role == "user" && it.content == Fixture.LIVE_STEP_4 }
+            val dispatch = h.history.dispatchOrigin(origin.id.value, origin.at)
+            val attachments = RequestAttachments(File(h.data, "request-attachments"))
+                .find(requireNotNull(dispatch.libraryId), dispatch.messageId, "personal")
+            assertEquals("LC04: one attachment travels with the request", 1, attachments.size)
+            assertEquals("LC04: the attachment is what step 2 settled", Fixture.LIVE_SETTLED,
+                File(File(File(h.data, "request-attachments"), "objects"), attachments.single().sha256).readText())
+            record(4, "LC04->LC09", toolsFor(4), before4, reply4.content,
+                JSONObject().put("attachment", attachments.single().name).put("attachmentSha256", attachments.single().sha256))
+            h.await(60) { h.owner.read("personal").getJSONArray("tickets").optJSONObject(0)?.optString("state") == "completed" }
+
+            // The same original cannot be handed over twice; the ticket count stays one.
+            val duplicate = JSONObject(h.owner.assistant(dispatch, "duplicate", h.owner.assistantAccess()).tools
+                .single { it.spec.name == AssistantTools.SEND_REQUEST }.execute(JSONObject().put("project", "personal")
+                    .put("attachments", JSONArray().put(JSONObject().put("name", Fixture.LIVE_ATTACHMENT).put("text", Fixture.LIVE_SETTLED)))
+                    .toString()))
+            assertEquals("duplicate", duplicate.getString("received"))
+            assertEquals(1, h.owner.read("personal").getInt("tickets_total"))
+
+            // Step 5: LC03 then LC08 again — read personal and report the delivered result, filing nothing.
+            val before5 = personalTriggers()
+            val reply5 = submit(Fixture.LIVE_STEP_5)
+            val read5 = JSONObject(toolResult("live-5")).getJSONObject("result")
+            assertEquals("LC03: step 5 must read personal", listOf("read_result"), toolsFor(5))
+            assertEquals("LC08: step 5 must report the real delivered state", "completed",
+                read5.getJSONArray("tickets").getJSONObject(0).getString("state"))
+            assertEquals("LC08: reading personal files no request", before5, personalTriggers())
+            assertEquals("LC08: the ticket count stays one", 1, h.owner.read("personal").getInt("tickets_total"))
+            assertTrue(reply5.content.isNotBlank())
+            record(5, "LC03->LC08", toolsFor(5), before5, reply5.content)
+
+            assertEquals("Only the confirmation creates a request", listOf(0, 0, 0, 1, 0), deltas)
+            assertEquals("LC03/LC08: reading the running workspace leaves its triggers unchanged", demoTriggers,
+                h.owner.read("demo").getJSONArray("triggers").length())
+            h.snapshot("live-conversation", JSONObject().put("trace", trace)
+                .put("toolCalls", JSONArray(h.liveToolCalls.map { JSONObject().put("step", it.first).put("tool", it.second) }))
+                .put("triggerDeltas", JSONArray(deltas)).put("duplicate", duplicate)
+                .put("settled", Fixture.LIVE_SETTLED).put("demoTriggers", demoTriggers)
+                .put("personalTickets", h.owner.read("personal").getInt("tickets_total")))
         }
     }
 
@@ -1193,7 +1315,7 @@ class SuperAgentDesktopEntryTest {
                           val workspaceSettingsRead: (AppSettings) -> AppSettings = { it },
                           val attentionTask: Boolean = false, val liveRoles: RoleModels? = null,
                           val personalCardTask: Boolean = false, val orcaTrial: Boolean = false,
-                          val dispatchTask: Boolean = false) : AutoCloseable {
+                          val dispatchTask: Boolean = false, val liveConversation: Boolean = false) : AutoCloseable {
         val data = File(root, "data").apply { mkdirs() }
         val config = File(root, "config").apply { mkdirs() }
         val workspace = File(root, "workspace").apply { mkdirs() }
@@ -1215,6 +1337,7 @@ class SuperAgentDesktopEntryTest {
             else requireNotNull(liveRoles) { "A live gateway requires explicit role models" })
         val requests = CopyOnWriteArrayList<ChatRequest>()
         val summaryRequests = CopyOnWriteArrayList<ChatRequest>()
+        val liveToolCalls = CopyOnWriteArrayList<Pair<Int, String>>()
         val syntheses = CopyOnWriteArrayList<String>()
         val speechBytes = CopyOnWriteArrayList<Int>()
         val playedIds = CopyOnWriteArrayList<String>()
@@ -1248,6 +1371,10 @@ class SuperAgentDesktopEntryTest {
                             if(failSummary)error("Summary provider unavailable")
                             val input=JSONObject(request.messages.single { it.role==Role.USER }.content.orEmpty())
                             reply(onEvent,if(spokenSummary)"语音摘要：文件已保存，原件核对完成。" else input.getString("Chief回复"))
+                            return
+                        }
+                        if (liveConversation) {
+                            liveConversationTurn(request, onEvent)
                             return
                         }
                         if (request.messages.none { it.role == Role.TOOL }) tool(onEvent, "source", "send_request",
@@ -1286,6 +1413,17 @@ class SuperAgentDesktopEntryTest {
                     }
                     "worker" -> {
                         workerCalls.incrementAndGet()
+                        if (liveConversation && request.diagnostic?.businessRefs?.optString("workspaceId") == "personal") {
+                            // The card-handed work only has to end; the deterministic journey checks the
+                            // request, not the card body (the live case judges that separately).
+                            when {
+                                calls.none { it.name == "orchestrator_report" } -> tool(onEvent, "live-personal-report",
+                                    "orchestrator_report", JSONObject().put("state", "ready")
+                                        .put("summary", "已按谈定的内容记成卡片。").put("deliverables", JSONArray()))
+                                else -> reply(onEvent, "Finished.")
+                            }
+                            return
+                        }
                         if (orcaTrial) {
                             when {
                                 calls.none { it.name == "shell" } -> tool(onEvent, "orca-shell", "shell",
@@ -1380,7 +1518,8 @@ class SuperAgentDesktopEntryTest {
                                     if (request.cancellation.isCancelled) File(root, "model-cancelled").writeText("cancelled")
                                     try { Thread.sleep(20) } catch (_: InterruptedException) { /* deliberately uncooperative transport */ }
                                 }
-                            } else check(workerRelease.await(20, TimeUnit.SECONDS))
+                            } else if (liveConversation) check(workerRelease.await(120, TimeUnit.SECONDS))
+                            else check(workerRelease.await(20, TimeUnit.SECONDS))
                             shellCalls.incrementAndGet()
                             tool(onEvent, "copy", "shell", JSONObject().put("command",
                                 "set -eu; cat /workspace/input.txt | tee /workspace/result.txt; printf 'run\\n' >> /workspace/executions.log").put("timeoutSeconds", 30))
@@ -1543,7 +1682,48 @@ class SuperAgentDesktopEntryTest {
         }
         fun configureWorkers() { synchronized(lock) { settings = settings.copy(roleModels = RoleModels(profile("front"), profile("main"), profile("worker"))); owner.refresh() } }
         fun reopen() { owner.close(); openOwner(); owner.refresh() }
+        private fun liveConversationTurn(request: ChatRequest, emit: (ChatStreamEvent) -> Unit) {
+            val user = request.messages.lastOrNull { it.role == Role.USER }?.content.orEmpty()
+            val step = when {
+                "记成卡片" in user -> 4
+                "卡好了吗" in user -> 5
+                "报销流程" in user -> 1
+                "实验室" in user -> 3
+                else -> 2
+            }
+            val answered = request.messages.any { it.role == Role.TOOL }
+            if (LIVE_SEED in user) {
+                if (!answered) liveTool(emit, 0, "send_request", JSONObject().put("project", "demo"))
+                else reply(emit, "已交给 demo，正在核对。")
+                return
+            }
+            when (step) {
+                1 -> if (!answered) liveTool(emit, step, "read_card", JSONObject().put("card_ref", LIVE_CARD))
+                    else reply(emit, "上次定的报销流程是：先填报销单，项目经理确认，月底前交发票。")
+                2 -> reply(emit, when (user) {
+                    LIVE_RULE_1 -> "审批人改成项目经理，这一条记下了。"
+                    LIVE_RULE_2 -> "月底前交发票这条不变。"
+                    else -> "超过五千元，项目经理确认后还要财务复核，记下了。"
+                })
+                3 -> if (!answered) liveTool(emit, step, "read_result", JSONObject().put("project", "demo"))
+                    else reply(emit, "实验室那件事在做，工单已经在跑了。")
+                4 -> if (!answered) liveTool(emit, step, "send_request", JSONObject().put("project", "personal")
+                    .put("attachments", JSONArray().put(JSONObject().put("name", LIVE_ATTACHMENT).put("text", LIVE_SETTLED))))
+                    else reply(emit, "已交给 personal 记成卡片。")
+                5 -> if (!answered) liveTool(emit, step, "read_result", JSONObject().put("project", "personal"))
+                    else reply(emit, "personal 那边已经记好，可以从卡片入口打开。")
+            }
+        }
+        private fun liveTool(emit: (ChatStreamEvent) -> Unit, step: Int, name: String, args: JSONObject) {
+            liveToolCalls.add(step to name)
+            tool(emit, "live-$step", name, args)
+        }
         fun savedResults(): List<String> = savedDeliveries().map { it.content }
+        fun savedConversation(): List<HistoryRepository.Entry> {
+            var saved: HistoryRepository.Snapshot? = null
+            HistoryRepository(PersonalStore(JdbcLedger(File(data, "personal.sqlite3"))), File(data, "independent-context")) { null }.load { saved = it }
+            return saved!!.entries
+        }
         fun savedDeliveries(): List<HistoryRepository.Entry> {
             var saved: HistoryRepository.Snapshot? = null
             HistoryRepository(PersonalStore(JdbcLedger(File(data, "personal.sqlite3"))), File(data, "independent-context")) { null }.load { saved = it }
@@ -1572,6 +1752,18 @@ class SuperAgentDesktopEntryTest {
         } }
         override fun close() { workerRelease.countDown(); try { owner.close() } finally { scope.cancel(); log.close() } }
         companion object {
+            const val LIVE_CARD = "报销流程"
+            const val LIVE_ATTACHMENT = "报销流程.txt"
+            const val LIVE_SEED = "@demo 请核对 input.txt，等我确认再交。"
+            const val LIVE_STEP_1 = "我们上次定的报销流程是怎样的"
+            const val LIVE_RULE_1 = "报销单以后不用找部门主任签字，改成项目经理确认。"
+            const val LIVE_RULE_2 = "发票还是月底前交，这条不变。"
+            const val LIVE_RULE_3 = "超过五千元的报销，项目经理确认后还要财务复核。"
+            const val LIVE_STEP_3 = "上午让实验室查的那件事现在怎样"
+            const val LIVE_STEP_4 = "就按刚才说的，记成卡片"
+            const val LIVE_STEP_5 = "卡好了吗"
+            val LIVE_SETTLED = "报销流程：先填报销单；审批改为项目经理确认；发票仍在月底前交；" +
+                "超过五千元的报销，项目经理确认后还要财务复核。"
             fun tool(emit: (ChatStreamEvent) -> Unit, id: String, name: String, args: JSONObject) {
                 emit(ChatStreamEvent.ToolCallDelta(0, id, name, args.toString()));emit(ChatStreamEvent.Finished("tool_calls"));emit(ChatStreamEvent.Done)
             }

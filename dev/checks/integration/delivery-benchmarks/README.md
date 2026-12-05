@@ -1,6 +1,6 @@
 # 桌面 SuperAgent 交付基准
 
-衡量核心目标：桌面端 SuperAgent 能否稳定把一个真实请求做成交付。三个用例都走真实入口与真实模型（`deepseek-flash`），不使用夹具。
+衡量核心目标：桌面端 SuperAgent 能否稳定把一个真实请求做成交付。这些用例都走真实入口与真实模型（`deepseek-flash`），不使用夹具。
 
 | 用例 | 档位 | 输入 |
 | :-- | :-- | :-- |
@@ -8,9 +8,30 @@
 | `02-crypto-data-platform` | 大 | 只发一份需求文档，不附提示词 |
 | `03-kaoyan-english-essays` | 大 | 单句提示词，原文保留错字 |
 | `04-official-files-card` | 大 | 工作区快照（482 个文件），单句提示词 |
+| `05-talk-then-card` | 小 | 七轮对话、一张种子卡片、助手对话提示词草稿 |
 
 - **小迭代**：只跑 `01`。
-- **大迭代**：四个全跑。
+- **大迭代**：`01`–`04` 全跑。
+- **对话用例**：单独跑 `05`，见下节。
+
+## 对话用例（`05-talk-then-card`）
+
+这个用例走的是[助手的实时对话](../../../../docs/plugin/harness/assistant-live-conversation.md)那条路：读卡、连着聊、问进度、确认后只交一次，最后卡片写成。它不在发版门禁里。
+
+```sh
+. dev/build/env.sh && ./gradlew :dev:checks:integration:delivery-benchmarks:runDeliveryBenchmark -Pcases=05 --console=plain
+```
+
+用例文件里，`turns` 按顺序写下用户要说的话。上一轮助手的回复保存进对话后，下一轮才发出，不靠 sleep 猜。`{"say":"…","after":"delivered"}` 表示先等前面交出去的活结束再发这句。`cards` 在开跑前把卡片放进 personal 卡库，给第 1 步读。`promptDraft` 把草稿写进本次运行自己的 `<config>/workflow/prompts/assistant-dialogue.txt`，只影响这次运行，不改仓库里的正式提示词。`confirmationTurn` 是用户说「记成卡片」的那一轮。
+
+两类结论分开：
+
+| 谁决定 | 看什么 |
+| :-- | :-- |
+| 钟表 | 每轮从发出到助手回复保存的毫秒数、这一轮新建的请求数。确认轮之前出现请求、全程不是恰好一张请求、最后没有卡片，都直接判失败。确认前有轮次超过 `liveTurnBudgetSeconds`（默认 20 秒）记为慢，只报告，不影响通过。 |
+| 模型判定 | 跑完后额外一次模型调用（与模拟用户同一地址和模型，temperature 0），看完整对话、每轮测量和最终卡片正文，逐轮判断回复有没有真回答问题，卡片有没有写下谈定的内容（包括改过的那条规则、不写用户否定的内容）。输出严格 JSON；解析不了按判定失败处理，绝不算通过。 |
+
+`verdict.md` 和 `summary.md` 的那一行会带上每轮毫秒、每轮新建工单数、判定 JSON 和第一个失败的硬检查或判定项。
 
 ## 两组检查，分开调用
 
