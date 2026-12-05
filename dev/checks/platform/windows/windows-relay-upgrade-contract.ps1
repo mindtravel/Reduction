@@ -118,5 +118,6 @@ try {
 
     Write-Output "PASS relay upgrade decisions RU01-RU06 ($passed assertions) without an installer, backend or JVM"
 } finally {
-    Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+    try { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction Stop }
+    catch { Write-Warning "Relay upgrade fixture cleanup failed: $($_.Exception.Message)" }
 }

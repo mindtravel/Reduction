@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Python,[string]$RelaySource,[string]$PreviousInstaller,[string]$CandidateInstaller,[string]$PreviousSupervisor,[string]$RelayJava,[string]$RelayLibrary,[string]$RelayMainClass)
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'package-input.ps1')
 if (!$RelaySource) { $RelaySource=Join-Path $PSScriptRoot '../../../../platform/windows/public-sync' }
 $RelaySource=(Get-Item -LiteralPath $RelaySource).FullName
 $module=Join-Path $RelaySource 'activation.ps1'
@@ -217,18 +218,33 @@ try {
     try {Step capture $stage} catch {if("$($_.Exception.Message)" -notmatch 'different process'){throw};$refused=$true}
     if(!$refused -or !$foreign.Server.IsBound -or (FileHash $adapter) -cne $oldDigest){throw 'Unrelated listener was disturbed.'}
     Write-Output 'PASS configured relay v2 to v3 health and original parts, quiescence and exact rollback, unchanged bindings, stopped/unconfigured and foreign listener isolation'
+} catch {
+    $failure = $_
+    throw
 } finally {
     if($CandidateInstaller -and (Test-Path -LiteralPath $pending -PathType Container) -and (Test-Path -LiteralPath (Join-Path $pending 'transaction.json'))){
-        & $CandidateInstaller -InstallDir $install -Recover
+        try { & $CandidateInstaller -InstallDir $install -Recover }
+        catch { Write-Warning "Relay recovery cleanup failed: $($_.Exception.Message)" }
     }
-    if($foreign){$foreign.Stop()}
-    if($watch){if(Test-Path -LiteralPath $lifecycle){& $lifecycle -Operation Remove -InstallDir $install}else{& $supervisor -InstallDir $install -Stop}}
-    if($backend){if(!$backend.HasExited){$backend.Kill();$backend.WaitForExit()};$backend.Dispose()}
+    if($foreign){try{$foreign.Stop()}catch{Write-Warning "Relay listener cleanup failed: $($_.Exception.Message)"}}
+    if($watch){
+        try {
+            if(Test-Path -LiteralPath $lifecycle){& $lifecycle -Operation Remove -InstallDir $install}else{& $supervisor -InstallDir $install -Stop}
+        } catch { Write-Warning "Relay supervisor cleanup failed: $($_.Exception.Message)" }
+    }
+    if($backend){
+        try { if(!$backend.HasExited){$backend.Kill();$backend.WaitForExit()};$backend.Dispose() }
+        catch { Write-Warning "Relay backend cleanup failed: $($_.Exception.Message)" }
+    }
     if($CandidateInstaller -and (Test-Path -LiteralPath (Join-Path $install 'start-windows.ps1'))){
-        & (Join-Path $install 'start-windows.ps1') -InstallDir $install -Stop
+        try { & (Join-Path $install 'start-windows.ps1') -InstallDir $install -Stop }
+        catch { Write-Warning "Relay launcher cleanup failed: $($_.Exception.Message)" }
     }
-    $absolute=(Get-Item -LiteralPath $root).FullName
-    if([IO.Path]::GetDirectoryName($absolute) -eq (Get-Item -LiteralPath $env:TEMP).FullName -and [IO.Path]::GetFileName($absolute) -match '^rd-relay-[a-f0-9]{32}$'){
-        Remove-Item -LiteralPath $absolute -Recurse -Force
-    }
+    try {
+        $absolute=(Get-Item -LiteralPath $root).FullName
+        if([IO.Path]::GetDirectoryName($absolute) -eq (Get-Item -LiteralPath $env:TEMP).FullName -and [IO.Path]::GetFileName($absolute) -match '^rd-relay-[a-f0-9]{32}$'){
+            Remove-Item -LiteralPath $absolute -Recurse -Force
+        }
+    } catch { Write-Warning "Relay fixture cleanup failed: $($_.Exception.Message)" }
+    Write-PendingRecovery $install $failure
 }

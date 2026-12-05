@@ -173,6 +173,11 @@ try {
     $kept = @(Get-ChildItem -LiteralPath (Join-Path $data 'personal-library-recovery') -Directory)
     if ($kept.Count -ne 1 -or $kept[0].FullName -ne $fault.copies) { throw 'A successful upgrade leaked its temporary original checkpoint.' }
     Write-Output 'PASS current-schema rollback, stable card and attachment IDs and 98311 original bytes; failed candidate edits retained and successful activation preserved the library'
+} catch {
+    $failure = $_
+    throw
 } finally {
-    if (Test-Path -LiteralPath $launcher) { & $launcher -InstallDir $install -Stop }
+    try { if (Test-Path -LiteralPath $launcher) { & $launcher -InstallDir $install -Stop } }
+    catch { Write-Warning "Personal library fixture cleanup failed: $($_.Exception.Message)" }
+    Write-PendingRecovery $install $failure
 }

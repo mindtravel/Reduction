@@ -30,8 +30,10 @@ function Get-KotlinSourceAddress([string]$Alias) {
         if($process.ExitCode -ne 0){throw ("Kotlin source-address lookup failed for '$Alias'.")}
         $lines=@(Get-Content -LiteralPath $answer -Encoding UTF8 | Where-Object {"$_" -ne ''})
     } finally {
-        $process.Dispose()
-        Remove-Item -LiteralPath $answer -Force -ErrorAction SilentlyContinue
+        try {
+            $process.Dispose()
+            Remove-Item -LiteralPath $answer -Force -ErrorAction SilentlyContinue
+        } catch { Write-Warning "Relay source-address cleanup failed: $($_.Exception.Message)" }
     }
     if(!$lines.Count){throw ("Kotlin source-address lookup printed nothing for '$Alias'.")}
     try {$parsed=$lines[-1] | ConvertFrom-Json} catch {throw ("Kotlin source-address lookup printed invalid JSON for '$Alias': " + $lines[-1])}

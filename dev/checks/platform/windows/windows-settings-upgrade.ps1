@@ -258,8 +258,10 @@ try {
             Assert-True ($betaStored.library -eq $oldDb.library -and $betaStored.device -gt 0 -and !$betaStored.plaintext) 'beta isolated copy imported intact settings'
             Record 'separatelyInstalledBetaImportedACopyAndLeftStableServing' $true
         } finally {
-            $betaLauncher = Join-Path $betaInstall 'start-windows.ps1'
-            if (Test-Path -LiteralPath $betaLauncher) { & $betaLauncher -InstallDir $betaInstall -Stop }
+            try {
+                $betaLauncher = Join-Path $betaInstall 'start-windows.ps1'
+                if (Test-Path -LiteralPath $betaLauncher) { & $betaLauncher -InstallDir $betaInstall -Stop }
+            } catch { Write-Warning "Settings beta launcher cleanup failed: $($_.Exception.Message)" }
         }
     }
     $fault = @{hit=$false}
@@ -336,8 +338,11 @@ try {
     $receipt.state='passed'; $receipt.finished=Get-Date -Format o; Record 'repeatActivationDoesNotReimportLegacySettings' $true
     Write-Output 'PASS sealed 1.0.129 settings, in-place activation rollback, encrypted retry, private shortcut preservation and repeat upgrade'
 } catch {
+    $failure = $_
     $receipt.state='failed'; $receipt.finished=Get-Date -Format o; Record 'errorClass' $_.Exception.GetType().Name
     throw
 } finally {
-    if (Test-Path -LiteralPath $launcher) { & $launcher -InstallDir $install -Stop }
+    try { if (Test-Path -LiteralPath $launcher) { & $launcher -InstallDir $install -Stop } }
+    catch { Write-Warning "Settings upgrade launcher cleanup failed: $($_.Exception.Message)" }
+    Write-PendingRecovery $install $failure
 }

@@ -355,7 +355,7 @@ try {
             foreach($p in (Listener $f)){Stop-Process -Id $p.OwningProcess -Force -ErrorAction SilentlyContinue}
             if(!$f.backend.HasExited){$f.backend.Kill();$f.backend.WaitForExit()};$f.backend.Dispose()
             if(!$f.peer.HasExited){$f.peer.Kill();$f.peer.WaitForExit()};$f.peer.Dispose()
-        }catch{$ferrors += "$($f.install): $($_.Exception.Message)"}
+        }catch{$m="$($f.install): $($_.Exception.Message)";$ferrors += $m;Write-Warning "Relay lifecycle fixture cleanup failed: $m"}
         $fixtureCleanup += @{install=$f.install;taskName=$taskName;taskRemoved=$taskRemoved;errors=$ferrors}
     }
     Start-Sleep -Milliseconds 300
@@ -380,7 +380,7 @@ try {
         $cleanup.leftovers += $left
         $cleanup.errors += @($item.errors)
     }
-    if(@($cleanup.leftovers).Count -eq 0 -and @($cleanup.errors).Count -eq 0){$cleanup.passed=$true} else {$status='failed'; if(!$failure){$failure='cleanup_leftovers'}}
+    if(@($cleanup.leftovers).Count -eq 0 -and @($cleanup.errors).Count -eq 0){$cleanup.passed=$true} else {$status='failed'; if(!$failure){$failure='cleanup_leftovers'}; foreach($e in @($cleanup.errors)){Write-Warning "Relay lifecycle cleanup: $e"}}
     $allTraces=[Collections.Generic.List[object]]::new()
     foreach($f in @($a,$c,$d)){ if($f){ [void]$allTraces.Add([object[]]@($f.trace)) } }
     $owners=@($ownerEvidence | Where-Object {$_.name -ne 'B'})

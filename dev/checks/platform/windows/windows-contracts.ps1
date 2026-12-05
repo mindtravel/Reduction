@@ -141,13 +141,23 @@ function Invoke-ReplyCheck {
         if (!$probe.WaitForExit(45000)) { $probe.Kill(); $probe.WaitForExit(); throw 'Reply contract timed out.' }
         Get-Content -LiteralPath (Join-Path $profile 'reply.out.log')
         if ($probe.ExitCode) { Get-Content -LiteralPath (Join-Path $profile 'reply.err.log'); throw 'Reply contract failed.' }
+    } catch {
+        $failure = $_
+        throw
     } finally {
-        if ($probe) { $probe.Dispose() }
-        if (Test-Path -LiteralPath $launcher) { & $launcher -InstallDir $install -Stop }
+        if ($probe) {
+            try { $probe.Dispose() }
+            catch { Write-Warning "Reply probe cleanup failed: $($_.Exception.Message)" }
+        }
+        try { if (Test-Path -LiteralPath $launcher) { & $launcher -InstallDir $install -Stop } }
+        catch { Write-Warning "Reply launcher cleanup failed: $($_.Exception.Message)" }
         foreach ($name in 'reply.out.log','reply.err.log') {
             $path = Join-Path $profile $name
-            if (Test-Path -LiteralPath $path -PathType Leaf) { Copy-Item -LiteralPath $path -Destination (Join-Path $evidence $name) -Force }
+            try {
+                if (Test-Path -LiteralPath $path -PathType Leaf) { Copy-Item -LiteralPath $path -Destination (Join-Path $evidence $name) -Force }
+            } catch { Write-Warning "Reply log cleanup failed: $($_.Exception.Message)" }
         }
+        Write-PendingRecovery $install $failure
     }
 }
 
