@@ -41,7 +41,8 @@ class WorkspaceCardPolicy(
         const val HANDOVER_GUIDE = "卡片用来总结和记录用户说过的事，由 personal 工作区管理和维护。这个工作区不写卡：" +
             "用户要写卡、总结或记录时，先在这里把内容整理完整，再调用一次 " +
             """{"do":{"action":"card.handover","name":"建议的完整卡名","text":"完整正文"}} 交给 personal。""" +
-            "personal 读不到这个工作区的文件，所以 text 要自带全部内容。不需要卡片权限，也不要先试别的写卡操作。"
+            "personal 读不到这个工作区的文件，所以 text 要自带全部内容。不需要卡片权限，也不要先试别的写卡操作。" +
+            "调用成功只表示材料已交出，卡片要等 personal 写成，由它自己向用户报告。"
     }
     private fun roleAllows(effect: CardEffect) = effect != CardEffect.EDIT || project == "personal"
     private fun permittedEffects(grant: WorkspaceGrant) = initial.card.intersect(grant.card).filterTo(linkedSetOf()) {

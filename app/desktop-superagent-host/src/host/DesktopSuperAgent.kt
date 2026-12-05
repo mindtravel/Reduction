@@ -162,11 +162,18 @@ internal class DesktopSuperAgent(
     private val workspaceSummaries = WorkspaceSummaries(File(config, "workspace-summaries.json"))
     private val cardMaterials = CardMaterialHandover(File(data, "card-handovers"))
     private val cardMaterialDelivery by lazy {
-        CardMaterialDelivery(cardMaterials) { reference ->
+        CardMaterialDelivery(cardMaterials, DesktopWorkspaceBinding::project) { source, reference ->
             val target = binding(DesktopPersonalWorkspace.ID)
+            // Personal answers into the conversation the request came from. Each workspace keeps its
+            // own record of that conversation, so the one the source workspace holds goes with the work.
+            val route = requireNotNull(contextOf(source).let { it.entry { it.delivery.savedRoute(reference) } }) { "这次工作没有可回复的原对话" }
+            val personal = contextOf(target)
+            personal.entry { personal.delivery.registerOriginal(route.copy(thread = AssistantIngress.thread(reference).id)) }
             manager.submit(target.workspace, reference).join()
         }
     }
+
+    private fun contextOf(binding: DesktopWorkspaceBinding) = contexts.getValue(open(binding.workspace).join())
 
     private fun settings() = personalWorkspace.effectiveSettings(savedSettings())
     internal fun assistantAccess(snapshot: AppSettings = savedSettings()) =
@@ -215,7 +222,7 @@ internal class DesktopSuperAgent(
     private fun deliverCardMaterial(source: DesktopWorkspaceBinding, reference: AssistantMessageRef,
                                     name: String, text: String): JSONObject {
         require(source.project != DesktopPersonalWorkspace.ID) { "personal 工作区不需要交付写卡材料" }
-        val delivered = cardMaterialDelivery.deliver(source.project, reference, name, text)
+        val delivered = cardMaterialDelivery.deliver(source, reference, name, text)
         wake()
         tasksChanged()
         return delivered

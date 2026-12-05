@@ -33,7 +33,7 @@ class CardMaterialDeliveryTest {
     )
 
     private fun delivery(root: File, submit: (AssistantMessageRef) -> AssistantIngressReceipt) =
-        CardMaterialDelivery(CardMaterialHandover(File(root, "card-handovers")), submit)
+        CardMaterialDelivery<String>(CardMaterialHandover(File(root, "card-handovers")), { it }) { _, reference -> submit(reference) }
 
     private fun readAll(materials: CardMaterialHandover, root: File, entry: CardMaterialHandover.Entry): List<JSONObject> {
         val objects = File(root, "personal/originals").apply { mkdirs() }
@@ -51,7 +51,7 @@ class CardMaterialDeliveryTest {
         val text = "第一份材料\nbyte-identical"
         var submits = 0
         val materials = CardMaterialHandover(File(root, "card-handovers"))
-        val target = CardMaterialDelivery(materials) { submits++; receipt(AssistantReceiveResult.stored) }
+        val target = CardMaterialDelivery<String>(materials, { it }) { _, _ -> submits++; receipt(AssistantReceiveResult.stored) }
 
         val delivered = target.deliver("research", reference, "实验室/整理", text)
         assertEquals("实验室/整理", delivered.getString("name"))
@@ -82,25 +82,25 @@ class CardMaterialDeliveryTest {
     @Test fun sendingTheSameMaterialAgainFinishesADeliveryThatWasInterrupted() {
         val root = temporary.newFolder("interrupted")
         val materials = CardMaterialHandover(File(root, "card-handovers"))
-        val crashed = CardMaterialDelivery(materials) { error("process stopped before personal was asked") }
+        val crashed = CardMaterialDelivery<String>(materials, { it }) { _, _ -> error("process stopped before personal was asked") }
         assertTrue(runCatching { crashed.deliver("research", reference, "实验室/整理", "material") }.isFailure)
         assertEquals(1, materials.find(reference.libraryId, reference.messageId).size)
 
         var submits = 0
-        val retried = CardMaterialDelivery(materials) { submits++; receipt(AssistantReceiveResult.stored) }
+        val retried = CardMaterialDelivery<String>(materials, { it }) { _, _ -> submits++; receipt(AssistantReceiveResult.stored) }
             .deliver("research", reference, "实验室/整理", "material")
         assertEquals("material", retried.getString("status"))
         assertEquals(1, submits)
         assertEquals(1, materials.find(reference.libraryId, reference.messageId).size)
 
         // Personal had been asked before the stop: the same material is still a success, not a second work.
-        val again = CardMaterialDelivery(materials) { receipt(AssistantReceiveResult.duplicate) }
+        val again = CardMaterialDelivery<String>(materials, { it }) { _, _ -> receipt(AssistantReceiveResult.duplicate) }
             .deliver("research", reference, "实验室/整理", "material")
         assertEquals(retried.getString("sha256"), again.getString("sha256"))
         assertEquals(1, materials.find(reference.libraryId, reference.messageId).size)
 
         // Different material for the same work is still refused and leaves the first intact.
-        val other = runCatching { CardMaterialDelivery(materials) { receipt(AssistantReceiveResult.stored) }
+        val other = runCatching { CardMaterialDelivery<String>(materials, { it }) { _, _ -> receipt(AssistantReceiveResult.stored) }
             .deliver("research", reference, "实验室/整理", "another text") }.exceptionOrNull()
         assertTrue("$other", other is ToolProblem)
         assertEquals("material", File(root, "card-handovers/objects/" + retried.getString("sha256")).readText())
@@ -110,7 +110,7 @@ class CardMaterialDeliveryTest {
         val root = temporary.newFolder("duplicate")
         val materials = CardMaterialHandover(File(root, "card-handovers"))
         var submits = 0
-        val target = CardMaterialDelivery(materials) { submits++; receipt(AssistantReceiveResult.duplicate) }
+        val target = CardMaterialDelivery<String>(materials, { it }) { _, _ -> submits++; receipt(AssistantReceiveResult.duplicate) }
 
         val refused = runCatching { target.deliver("research", reference, "实验室/整理", "material") }.exceptionOrNull()
         assertTrue("duplicate submit was not handled: $refused", refused is ToolProblem)
