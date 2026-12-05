@@ -15,6 +15,7 @@ import org.json.JSONArray
 import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.api.workflow.ASSISTANT_MAIN_CONVERSATION
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
+import com.mindtravel.reduction.runtime.api.workflow.PhoneTaskOperations
 import com.mindtravel.reduction.runtime.api.pc.PcGateway
 import com.mindtravel.reduction.runtime.api.pc.PcProfile
 import com.mindtravel.reduction.runtime.api.pc.PcCommandFailed
@@ -432,7 +433,7 @@ internal class PhoneWorkspaceControl(
     fun readTasks(operation:String, args:JSONObject):Any {
         val profile = configuredProfile()
         require(pcGateway.isConnectedTo(profile)) { "请先连接电脑" }
-        require(operation in setOf("directory","topics","tasks","order","order-review-material","frozen-card-page","task-original","report-page","detail","record","questions","answer","chief-briefing","cancel","retry","resume","panel"))
+        require(operation in PhoneTaskOperations.phoneSends)
         return taskView(profile,operation,args)
     }
 

@@ -36,7 +36,7 @@ class PublicRepositoryTool(private val cancellation: CancelSignal, private val h
             return PublicRepositorySource(http, cancellation).read(repo, args)
         }
         require(listOf("path","ref","number","tag","page").none(args::has)) { "请填写相应的 resource 类型" }
-        val url = "https://api.github.com".toHttpUrl().newBuilder()
+        val url = GitHubHosts.API.toHttpUrl().newBuilder()
         if (repo.isEmpty()) {
             require(query.length <= 256)
             url.addPathSegments("search/repositories").addQueryParameter("q", query).addQueryParameter("per_page", "5")
@@ -66,7 +66,7 @@ class PublicRepositoryTool(private val cancellation: CancelSignal, private val h
                         excerpt.append(buffer, 0, count)
                     }
                     val suffix = if (source.read() >= 0) "\n（正文过长，仅展示前 24000 字符）" else ""
-                    "https://github.com/$repo#readme\n$excerpt$suffix"
+                    "${GitHubHosts.WEB}/$repo#readme\n$excerpt$suffix"
                 }
             }
         }
@@ -79,7 +79,7 @@ class PublicRepositoryTool(private val cancellation: CancelSignal, private val h
         val receipts = if (repo.isNotEmpty()) {
             val hash = java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
             listOf(com.mindtravel.reduction.runtime.loading.tool.ToolReceipt("source",text.substringBefore('\n'),hash))
-        } else text.lineSequence().map { it.substringBefore(' ') }.filter { it.startsWith("https://github.com/") }
+        } else text.lineSequence().map { it.substringBefore(' ') }.filter { it.startsWith(GitHubHosts.WEB + "/") }
             .map { com.mindtravel.reduction.runtime.loading.tool.ToolReceipt("search",it) }.toList()
         return com.mindtravel.reduction.runtime.loading.tool.ToolExecution(text, receipts = receipts)
     }
