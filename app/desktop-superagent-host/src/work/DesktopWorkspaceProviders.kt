@@ -23,6 +23,7 @@ import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceFileToolProvider
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceReadTool
 import com.mindtravel.reduction.plugin.tool.workspace.WorkspaceShellInputs
 import com.mindtravel.reduction.runtime.permissions.WorkspaceSummaries
+import com.mindtravel.reduction.runtime.api.card.CardEffect
 import java.io.File
 import org.json.JSONObject
 
@@ -90,7 +91,7 @@ fun workspaceToolFactory(
     )
     val cardReads = CardReadTools({ cards }, {
         check()
-        if (!policy.enabled()) throw ToolProblem("permission", "当前工作区没有卡片读取授权")
+        if (!policy.enabled(CardEffect.READ)) throw ToolProblem("permission", "当前工作区没有卡片读取授权")
     }) { name ->
         try { policy.requireRead(name); true } catch (denial: ToolProblem) {
             if (denial.code != "permission") throw denial

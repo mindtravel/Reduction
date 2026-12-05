@@ -276,6 +276,26 @@ class CardWorkspaceGuardTest {
         assertEquals(before, snapshot(cards))
     }
 
+    /** TC01: a workspace added a minute ago has no card grant at all and must still reach personal. */
+    @Test fun aWorkspaceWithoutAnyCardGrantHandsMaterialOverAndStillReadsNothing() {
+        val cards = cardsFor(temporary.newFolder("ungranted-library"))
+        val before = snapshot(cards)
+        val fixture = fixture("ungranted", "research", WorkspaceGrant(), cards)
+
+        val handover = fixture.call(JSONObject().put("do", JSONObject().put("action", "card.handover")
+            .put("name", "QA/Material").put("text", "material body")))
+        assertEquals(handover.text, ToolExecution.Status.SUCCEEDED, handover.status)
+        assertEquals("material", JSONObject(handover.text).getString("status"))
+        assertEquals(before, snapshot(cards))
+
+        val read = fixture.call(JSONObject().put("card", alpha).put("do", JSONObject().put("source", true)))
+        assertEquals(read.text, ToolExecution.Status.FAILED, read.status)
+        val denied = fixture("card-denied", "research", WorkspaceGrant(denyTools = setOf("card")), cards)
+        val refused = denied.call(JSONObject().put("do", JSONObject().put("action", "card.handover")
+            .put("name", "QA/Material").put("text", "material body")))
+        assertEquals(refused.text, ToolExecution.Status.FAILED, refused.status)
+    }
+
     @Test fun nonPersonalReadsStayInsideItsNamedGrant() {
         val cards = cardsFor(temporary.newFolder("reads-library"))
         val named = fixture("reads-named", "research", WorkspaceGrant(card = setOf("read"), cardNames = setOf(alpha)), cards)

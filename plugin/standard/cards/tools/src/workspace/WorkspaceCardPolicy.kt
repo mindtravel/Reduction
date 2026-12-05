@@ -70,7 +70,14 @@ class WorkspaceCardPolicy(
             initial.permits(action, name) && current.permits(action, name)
     }
 
-    override fun enabled() = enabled(CardEffect.READ)
+    /** The tool is usable when the workspace may read cards or may hand material to personal. */
+    override fun enabled() = mayHandOver() || enabled(CardEffect.READ)
+
+    /**
+     * Handing material over touches no card, so it needs no card grant: every workspace other
+     * than personal may do it unless the card tool itself is denied there.
+     */
+    private fun mayHandOver() = project != "personal" && initial.permitsTool("card") && permissions().permitsTool("card")
 
     fun enabled(effect: CardEffect): Boolean {
         if (!roleAllows(effect)) return false
@@ -96,11 +103,7 @@ class WorkspaceCardPolicy(
 
     /** Handing material to personal is delivery, not a write, and its suggested card need not exist yet. */
     private fun requireHandover() {
-        val current = permissions()
-        val deliver = CardEffect.DELIVER.name.lowercase()
-        if (!roleAllows(CardEffect.DELIVER) || !initial.permitsTool("card") || !current.permitsTool("card") ||
-            deliver !in initial.card || deliver !in current.card)
-            throw ToolProblem("permission", "工作区没有交付写卡材料的权限")
+        if (!mayHandOver()) throw ToolProblem("permission", "工作区没有交付写卡材料的权限")
     }
 
     override fun declaration(spec: ToolSpec): ToolSpec {
@@ -108,8 +111,8 @@ class WorkspaceCardPolicy(
         val effects = permittedEffects(grant)
         val namesLimited = project != "personal" || initial.cardNames != null || grant.cardNames != null
         val visibleFields = CardAction.entries
-            .filter { it.effect.name.lowercase() in effects && !(namesLimited && it == CardAction.LIST) }
-            .filter { it != CardAction.HANDOVER || project != "personal" }
+            .filter { if (it == CardAction.HANDOVER) mayHandOver()
+                      else it.effect.name.lowercase() in effects && !(namesLimited && it == CardAction.LIST) }
             .flatMap { it.modelArguments() }.toSet()
         val editable = "edit" in effects
         val actions = if (editable) cardLifecycleActions.toList()+"block.move"+CardTableProtocol.actions else
@@ -130,6 +133,7 @@ class WorkspaceCardPolicy(
             """编辑表格先调用 {"card":"卡片ID","do":{"blocks":true}}。若刚读过源码，直接用 tableDirectory。下一次调用应写入：单格用 table.cell.replace，多格用 table.cells.replace；复制表格的 revision、tableRef、cellRef 和原值 old。相同的读取不提供新信息。""" + "\n"
             else ""
         return spec.copy(parameters = doFields, description = guide + spec.description +
+            (if (mayHandOver()) "\n这个工作区不写卡：要写卡时用 card.handover 把完整正文和建议卡名交给 personal，不需要任何卡片权限。" else "") +
             "\n本次卡片权限：" + cardPermissions() +
             "。personal 的 cardNames 为 null 时卡名不限；其他工作区只读写 cardNames 中列出的完整卡名，没有列出时什么也不读。新建卡也必须满足此范围。")
     }
