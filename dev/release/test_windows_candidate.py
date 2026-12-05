@@ -100,6 +100,7 @@ class WindowsCandidateTest(unittest.TestCase):
             "dev/checks/package.json", "dev/checks/support/desktop/fixture.cjs",
             "dev/checks/integration/journey.mjs", "dev/checks/dev/build/catalog.test.mjs",
             "dev/checks/device/windows/windows-contracts.ps1",
+            "dev/checks/device/windows/checks.json",
         ]
         for name in verification_inputs:
             target = self.root / name
@@ -370,6 +371,7 @@ $ErrorActionPreference = 'Stop'
     def test_windows_contracts_passes_explicit_jdk_to_actual_matrix_entry(self):
         checks = self.source / "dev/checks/device/windows"
         shutil.copyfile(self.repo / "dev/checks/platform/windows/windows-contracts.ps1", checks / "windows-contracts.ps1")
+        shutil.copyfile(self.repo / "dev/checks/platform/windows/checks.json", checks / "checks.json")
         extracted = self.case / "extracted"
         (extracted / "bundle").mkdir(parents=True)
         package = self.case / "candidate.zip"

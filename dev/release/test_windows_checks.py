@@ -1,7 +1,10 @@
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -185,6 +188,48 @@ class WindowsCheckReceiptTest(unittest.TestCase):
         self.assertEqual(windows_checks.failure_summary(
             self.package, ["CAPTURE01", "INSTALL01"], state=self.state),
             ["CAPTURE01: line 47 / line 48 / line 49", "INSTALL01: line 47 / line 48 / line 49"])
+
+
+class WindowsDigestParityTest(unittest.TestCase):
+    """The two runners must hash the same script bytes from the one check list."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ps = Path(os.environ.get("REDUCTION_WINDOWS_POWERSHELL",
+            "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"))
+        if not cls.ps.is_file() or shutil.which("wslpath") is None:
+            raise unittest.SkipTest("Digest parity requires Windows PowerShell through WSL")
+        cls.repo = Path(__file__).resolve().parents[2]
+        win_temp = subprocess.check_output([str(cls.ps), "-NoProfile", "-NonInteractive", "-Command",
+            "[IO.Path]::GetTempPath()"], text=True).strip()
+        posix_temp = subprocess.check_output(["wslpath", "-u", win_temp], text=True).strip()
+        cls.temp = TemporaryDirectory(prefix="rd-digest-", dir=posix_temp)
+        cls.addClassCleanup(cls.temp.cleanup)
+        cls.folder = Path(cls.temp.name)
+        # PowerShell cannot dot-source a \\wsl path reliably, so load the copy from the Windows drive.
+        for name in ("windows-contracts.ps1", "checks.json"):
+            shutil.copyfile(cls.repo / "dev/checks/platform/windows" / name, cls.folder / name)
+
+    @staticmethod
+    def native(path):
+        return subprocess.check_output(["wslpath", "-w", str(path)], text=True).strip()
+
+    def test_every_check_digest_matches_the_python_runner(self):
+        command = (
+            ". '" + self.native(self.folder / "windows-contracts.ps1") + "' "
+            "-Package 'unused' -EvidenceDir 'unused';"
+            "$definitions = @(Get-WindowsCheckDefinitions);"
+            "$scripts = Get-WindowsCheckScripts '" + self.native(self.repo) + "';"
+            "foreach ($definition in $definitions) {"
+            "Write-Output ($definition.id + ' ' + (Get-ScriptsSha256 $scripts[$definition.id])) }")
+        result = subprocess.run(
+            [str(self.ps), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+             "-Command", command],
+            check=True, capture_output=True, text=True, errors="replace")
+        actual = dict(line.split(" ", 1) for line in result.stdout.splitlines() if line.strip())
+        expected = {check.id: windows_checks.scripts_sha256(self.repo, check.scripts)
+                    for check in windows_checks.CHECKS}
+        self.assertEqual(actual, expected)
 
 
 if __name__ == "__main__":
