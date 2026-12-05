@@ -21,8 +21,9 @@ internal class DeliveryRun(
     private val chain: BenchmarkChain,
     private val run: BenchmarkRunDirectory,
     private val timeoutMillis: Long,
-    /** What the simulated user says, in order, each time the product asks them something. */
-    private val answers: List<String> = emptyList(),
+    /** Who this case's user is and what they want; the simulated user answers questions from it. */
+    private val persona: String = "",
+    private val request: String = "",
 ) {
     /** Every question the product put to the user; a case that needs none is the better result. */
     val questions = mutableListOf<String>()
@@ -31,17 +32,20 @@ internal class DeliveryRun(
     private var conversationCheckedNs = 0L
 
     /**
-     * The case is fixed, so its user is too: a question gets the next prepared answer through the
-     * same entry a person would use. A paused piece of work is answered in the inbox; a question
+     * The case is fixed, so its user is too: a question is answered by the model playing that
+     * user, through the same entry a person would use, at most [MAX_QUESTIONS] times. A paused piece of work is answered in the inbox; a question
      * the assistant asks instead of starting work is answered with a new message.
      */
+    private fun simulatedAnswer(question: String): String? =
+        if (persona.isBlank() || questions.size > MAX_QUESTIONS) null else chain.askSimulatedUser(persona, request, question)
+
     private fun answerAsTheUser() {
         val pending = runCatching { chain.taskHarness.questions() }.getOrNull() ?: return
         for (index in 0 until pending.length()) {
             val question = pending.getJSONObject(index)
             if (!answeredVersions.add(question.optString("version"))) continue
             questions.add(question.optString("text"))
-            val answer = answers.getOrNull(questions.size - 1)
+            val answer = simulatedAnswer(questions.last())
             run.trace(JSONObject().put("source", "user").put("elapsedMs", elapsedMs()).put("asked", question.optString("text").take(400))
                 .put("answered", answer ?: JSONObject.NULL).put("where", "inbox"))
             if (answer != null) runCatching {
@@ -55,7 +59,7 @@ internal class DeliveryRun(
         val last = runCatching { chain.savedConversation().lastOrNull() }.getOrNull() ?: return
         if (last.role != "assistant" || !answeredVersions.add("conversation:" + last.id)) return
         questions.add(last.content)
-        val answer = answers.getOrNull(questions.size - 1)
+        val answer = simulatedAnswer(questions.last())
         run.trace(JSONObject().put("source", "user").put("elapsedMs", elapsedMs()).put("asked", last.content.take(400))
             .put("answered", answer ?: JSONObject.NULL).put("where", "conversation"))
         if (answer != null && chain.submitText(answer)) lastUserNs = System.nanoTime()
@@ -185,6 +189,8 @@ internal class DeliveryRun(
     }
 
     companion object {
+        /** A user who is asked more often than this has not been served; the run ends undelivered. */
+        const val MAX_QUESTIONS = 3
         val TERMINAL = setOf("completed", "dropped", "failed", "person/failed", "stopped")
     }
 }

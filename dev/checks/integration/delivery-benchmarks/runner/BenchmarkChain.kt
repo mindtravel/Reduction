@@ -40,6 +40,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.json.JSONArray
 import org.json.JSONObject
+import com.mindtravel.reduction.runtime.model.ChatRequest
+import com.mindtravel.reduction.runtime.api.model.ChatMessage
+import com.mindtravel.reduction.runtime.api.model.Role
+import com.mindtravel.reduction.runtime.api.model.ChatStreamEvent
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
@@ -94,6 +98,10 @@ internal class BenchmarkChain(
     private val toolPlugins = BenchmarkToolPlugins(config)
     private val superAgentTools by lazy { SuperAgentTools(integrationConfig, toolPlugins) { settings } }
 
+    private val simulatedUser = checkNotNull(com.mindtravel.reduction.runtime.api.settings.ModelPlugins.provider("deepseek"))
+    private val simulatedUserModel get() = simulatedUser.defaultModel
+    private val simulatedUserBase get() = simulatedUser.defaultBaseUrl
+
     lateinit var conversation: Conversation
     lateinit var owner: DesktopSuperAgent
     lateinit var taskHarness: DesktopTaskHarness
@@ -144,6 +152,27 @@ internal class BenchmarkChain(
                 conversation.submit(message, note, emptyList(), trace = session, deliveryId = deliveryId, privateRouting = true)
             },
         ) { owner }
+    }
+
+    /**
+     * What this case's user would say when the product asks them something. The reply comes from
+     * the same model as the roles, given only who the user is and what was asked, so it costs one
+     * call and is counted with this run. Null when the model gave no usable answer.
+     */
+    fun askSimulatedUser(persona: String, request: String, question: String): String? {
+        val text = StringBuilder()
+        val failure = runCatching {
+            gateway.stream(ChatRequest(key, simulatedUserModel, listOf(
+                ChatMessage(Role.SYSTEM, "你在扮演一位真实用户。下面是你的情况：\n$persona\n\n" +
+                    "你之前对助手说过一句话，现在它反过来问你。用这位用户的口吻直接回答它的问题，一两句话，" +
+                    "只说用户会说的内容，不要解释你在扮演谁，不要反问。"),
+                ChatMessage(Role.USER, "我之前说的是：$request\n\n它问我：$question")
+            ), emptyList(), temperature = 0.2, modelPlugin = "deepseek", apiBase = simulatedUserBase)) { event ->
+                if (event is ChatStreamEvent.Content) text.append(event.text)
+            }
+        }.exceptionOrNull()
+        if (failure != null) errors.add("simulated user: $failure")
+        return text.toString().trim().takeIf { it.isNotEmpty() }?.take(500)
     }
 
     /** The user's own message, sent through the same Conversation the desktop page submits to. */

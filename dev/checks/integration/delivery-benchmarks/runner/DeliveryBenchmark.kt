@@ -93,7 +93,7 @@ private fun runCase(
             } ?: JSONObject.NULL)
             .put("startedAt", startedWall.toString()).put("runId", runId))
 
-        val delivery = DeliveryRun(chain, run, TimeUnit.MINUTES.toMillis(timeoutMinutes), case.answers)
+        val delivery = DeliveryRun(chain, run, TimeUnit.MINUTES.toMillis(timeoutMinutes), case.persona, case.request.orEmpty())
         delivery.startedNs = System.nanoTime()
         val submitted = if (attachment == null) chain.submitText(requireNotNull(case.request))
         else chain.submitAttachment(case.request.orEmpty(), attachment.name, "text/markdown", attachment.readText())

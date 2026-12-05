@@ -13,8 +13,8 @@ internal data class BenchmarkCase(
     val request: String?,
     val attachment: BenchmarkAttachment?,
     val workspace: BenchmarkWorkspace?,
-    /** The simulated user's replies, used in order whenever the product asks a question. */
-    val answers: List<String> = emptyList(),
+    /** Who the user of this case is and what they want; the simulated user answers questions from it. */
+    val persona: String = "",
 ) {
     fun matches(selector: String): Boolean = id == selector || id.startsWith(selector) || id.substringBefore('-') == selector
 }
@@ -36,8 +36,8 @@ internal object BenchmarkCases {
                     note = it.optString("note"),
                 )
             }
-            val answers = row.optJSONArray("answers")?.let { list -> (0 until list.length()).map(list::getString) }.orEmpty()
-            BenchmarkCase(row.getString("id"), row.getString("tier"), row.opt("request") as? String, attachment, workspace, answers)
+            BenchmarkCase(row.getString("id"), row.getString("tier"), row.opt("request") as? String, attachment, workspace,
+                row.optString("persona"))
         }
     }
 
