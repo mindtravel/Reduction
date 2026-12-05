@@ -74,6 +74,14 @@ internal class DeliveryRun(
                 finishedAt = System.nanoTime()
                 return true
             }
+            // A request a workspace takes shows a ticket within seconds. With none after three
+            // minutes the assistant answered by itself (usually a question back), and nothing more
+            // will happen; waiting out the whole limit only hides when the run went wrong.
+            if (sightings.none { it.ticketsTotal > 0 } && elapsedMs() > TimeUnit.MINUTES.toMillis(3)) {
+                run.trace(JSONObject().put("source", "workspace").put("elapsedMs", elapsedMs())
+                    .put("note", "no workspace took the request within 3 minutes"))
+                finishedAt = System.nanoTime(); return false
+            }
             val graceOver = terminalAtNs != null && System.nanoTime() - terminalAtNs!! > TimeUnit.SECONDS.toNanos(90)
             if (graceOver) { finishedAt = System.nanoTime(); return false }
             Thread.sleep(2000)
