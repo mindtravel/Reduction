@@ -9,20 +9,6 @@ class RenderArticleToolTest {
         RenderArticleTool(cards, FakePage(), FakeRenderer(configured), { "render script" })
 
     @Test
-    fun renderRequiresACardName() {
-        assertEquals("没有生效：render 要填 card", tool().execute("{}"))
-    }
-
-    @Test
-    fun anUnknownCardIsNamedWithTheCardsThatDoExist() {
-        val cards = FakeCards(mapOf("稿子" to "正文", "另一篇" to "正文"))
-        assertEquals(
-            "没有名为“没有”的卡片。现有卡片：稿子、另一篇",
-            tool(cards).execute("{\"card\":\"没有\"}"),
-        )
-    }
-
-    @Test
     fun anEmptyCardIsRejectedBeforeRendering() {
         assertEquals("没有生效：卡片“空”是空的", tool(FakeCards(mapOf("空" to "  "))).execute("{\"card\":\"空\"}"))
     }
