@@ -180,11 +180,11 @@ class WindowsCheckReceiptTest(unittest.TestCase):
         self.assertEqual(reported, [([check.id for check in windows_checks.CHECKS], [])])
 
     def test_failure_summary_names_each_failed_check_with_its_last_output_lines(self):
-        self.failures.update({"CAPTURE01", "BUILD01"})
-        self.assertEqual(self.run_checks(), ["CAPTURE01", "BUILD01"])
+        self.failures.update({"CAPTURE01", "INSTALL01"})
+        self.assertEqual(self.run_checks(), ["CAPTURE01", "INSTALL01"])
         self.assertEqual(windows_checks.failure_summary(
-            self.package, ["CAPTURE01", "BUILD01"], state=self.state),
-            ["CAPTURE01: line 47 / line 48 / line 49", "BUILD01: line 47 / line 48 / line 49"])
+            self.package, ["CAPTURE01", "INSTALL01"], state=self.state),
+            ["CAPTURE01: line 47 / line 48 / line 49", "INSTALL01: line 47 / line 48 / line 49"])
 
 
 if __name__ == "__main__":

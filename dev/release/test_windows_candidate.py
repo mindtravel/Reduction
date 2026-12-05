@@ -203,12 +203,12 @@ class WindowsCandidateTest(unittest.TestCase):
                 patch.object(windows.subprocess, "run", side_effect=fixture["build"]))
 
     def test_failed_package_is_kept_then_resumed_without_rebuilding(self):
-        fixture = self.resume_fixture({"BUILD01"})
+        fixture = self.resume_fixture({"INSTALL01"})
         with contextlib.ExitStack() as stack:
             for entered in self.resume_patches(fixture):
                 stack.enter_context(entered)
             with self.assertRaisesRegex(windows.WindowsCheckFailure,
-                                        "BUILD01: detail 2 / detail 3 / detail 4"):
+                                        "INSTALL01: detail 2 / detail 3 / detail 4"):
                 self.build(keep=fixture["keep"], execute=fixture["execute"])
             self.assertEqual(len(fixture["built"]), 1)
             self.assertEqual(set(fixture["executed"]), {check.id for check in windows_checks.CHECKS})
@@ -217,12 +217,12 @@ class WindowsCandidateTest(unittest.TestCase):
             fixture["failures"].clear()
             archive = self.build(keep=fixture["keep"], execute=fixture["execute"])
             self.assertEqual(len(fixture["built"]), 1)
-            self.assertEqual(fixture["executed"], ["BUILD01"])
+            self.assertEqual(fixture["executed"], ["INSTALL01"])
             self.assertTrue(archive.is_file())
             self.assertEqual(list(fixture["keep"].rglob("*.zip")), [])
 
     def test_kept_package_with_the_wrong_identity_is_discarded_and_rebuilt(self):
-        fixture = self.resume_fixture({"BUILD01"})
+        fixture = self.resume_fixture({"INSTALL01"})
         with contextlib.ExitStack() as stack:
             for entered in self.resume_patches(fixture):
                 stack.enter_context(entered)
@@ -234,7 +234,7 @@ class WindowsCandidateTest(unittest.TestCase):
             fixture["failures"].clear()
             archive = self.build(keep=fixture["keep"], execute=fixture["execute"])
             self.assertEqual(len(fixture["built"]), 2)
-            self.assertEqual(fixture["executed"], ["BUILD01"])
+            self.assertEqual(fixture["executed"], ["INSTALL01"])
             self.assertTrue(archive.is_file())
             self.assertEqual(list(fixture["keep"].rglob("*.zip")), [])
 

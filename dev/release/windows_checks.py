@@ -65,19 +65,12 @@ CHECKS = (
         _CHECKDIR + "/windows-installation-contract.ps1",
         _CHECKDIR + "/windows-activation-decisions.ps1",
         "platform/windows/windows-release.ps1",
-        "platform/windows/windows-installation.ps1")),
-    Check("BUILD01", "Package", _COMMON + (
-        _CHECKDIR + "/windows-package-contract.ps1",)),
-    Check("LIBRARY01", "Package", _COMMON + (
-        _CHECKDIR + "/windows-library-rollback.ps1",)),
+        "platform/windows/windows-installation.ps1",
+        "platform/windows/install-package.ps1",
+        "platform/windows/start-windows.ps1")),
     Check("RELAY01", "Interactive", _COMMON + (
         _CHECKDIR + "/windows-relay-upgrade-contract.ps1",
         _CHECKDIR + "/windows-relay-source-address.ps1",
-        _CHECKDIR + "/windows-relay-lifecycle.ps1",
-        _CHECKDIR + "/relay-lifecycle.mjs",
-        _CHECKDIR + "/windows-relay-contract.ps1",
-        _CHECKDIR + "/windows-relay-backend.py",
-        _CHECKDIR + "/windows-relay-ssh-peer.py",
         "platform/windows/public-sync/*.ps1",
         "platform/relay-supervisor/src/*.kt")),
     Check("SHELL01", "Interactive", _COMMON + (

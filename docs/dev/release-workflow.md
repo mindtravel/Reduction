@@ -89,9 +89,9 @@ bash dev/release/release.sh check
 
 根门禁只保留同一源码能重复得到同一结论的检查。依赖真实模型、外部网络或本机负载的观测不参与封存判断：真实 DeepSeek 回执按上文单独记录；桌面启动耗时和 CARD 浏览器耗时改为显式性能任务，仍可运行，但不再阻塞发布。
 
-Windows 候选验收按 CARD01、GESTURE01、CAPTURE01、INSTALL01、BUILD01、LIBRARY01、RELAY01、SHELL01、REPLY01 逐项运行。每个检查在自己的进程和临时目录里执行，并自行取得验收互斥锁；成功回执按包摘要、源码版本和所执行脚本的字节存入内容寻址的回执库，同一 ZIP 与同一组脚本已经通过的检查不会重跑。中断或单项失败后运行 `python3 dev/release/windows_checks.py run --failed`，只补跑缺少有效回执的检查并保留其余结果；需要暂时回到旧的一次性入口时设置 `REDUCTION_WINDOWS_CHECKS=monolithic`。渠道准备把检查失败的 Windows 包按源码指纹、版本和渠道保留在渠道状态目录；同一源码重试时先核对保留包的身份、类路径和安装程序字节，再只补跑缺少有效回执的检查，包进入候选后删除保留包。身份不符就丢弃并重新构建。失败提示逐个列出失败检查的最后几行输出，并说明哪些检查复用了回执、哪些本次运行。
+Windows 候选验收按 CARD01、GESTURE01、CAPTURE01、INSTALL01、RELAY01、SHELL01、REPLY01 逐项运行。每个检查在自己的进程和临时目录里执行，并自行取得验收互斥锁；成功回执按包摘要、源码版本和所执行脚本的字节存入内容寻址的回执库，同一 ZIP 与同一组脚本已经通过的检查不会重跑。中断或单项失败后运行 `python3 dev/release/windows_checks.py run --failed`，只补跑缺少有效回执的检查并保留其余结果；需要暂时回到旧的一次性入口时设置 `REDUCTION_WINDOWS_CHECKS=monolithic`。渠道准备把检查失败的 Windows 包按源码指纹、版本和渠道保留在渠道状态目录；同一源码重试时先核对保留包的身份、类路径和安装程序字节，再只补跑缺少有效回执的检查，包进入候选后删除保留包。身份不符就丢弃并重新构建。失败提示逐个列出失败检查的最后几行输出，并说明哪些检查复用了回执、哪些本次运行。
 
-LIBRARY01 以同一个封存包充当上一版和候选，只验证同版本重装与回滚后的身份；RELAY01 覆盖生命周期、源地址和升级到一半时的版本决策（RU01–RU06）。跨版本升级不由这些检查覆盖。
+INSTALL01 和 RELAY01 检查的是安装器与中继脚本的决定：用小文件夹具直接调用脚本里的函数，不启动安装器、后端或看门程序，同一份源码每次得到同一结论。真实的安装、升级和恢复只在发版最后的本机安装阶段执行一次。原先在候选验收里重复真实安装的 BUILD01、LIBRARY01 和 RELAY01 的进程部分已退役，逐条断言及其去向见 [Windows 安装验收断言清单](checks/windows-acceptance.md)。
 
 真实联网模型验收是可选证据，不在阻塞路径。需要观察时，显式指定授权的 OpenCode `auth.json` 绝对路径（`REDUCTION_TEST_DEEPSEEK_AUTH_FILE`），或给验收进程提供 `DEEPSEEK_API_KEY`，再单独运行 `bash gradlew :dev:checks:integration:desktop-windows:runSuperAgentDeepSeekConcurrency`。普通编译和离线回归清除这两项环境变量。选定文件后，实际联网进程只接受其中 `deepseek` 的 `type=api` 和非空 `key`；文件无效会中止该次验收。
 

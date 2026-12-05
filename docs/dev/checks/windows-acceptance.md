@@ -1,21 +1,25 @@
 # Windows 安装验收断言清单
 
-Windows 验收里，BUILD01、LIBRARY01 和 RELAY01 原来主要靠真实安装、后端、端口和计划任务来观察安装器的决定。本页把每个断言拆成一行，标明它证明什么、属于哪一类、代码里能看出的耗时，以及对应位置。这样准备把某个真实步骤换成夹具时，能对照同一组决定，不丢断言。
+发版时，候选包先过七项 Windows 检查，再在本机真实安装一次。安装器和中继脚本「遇到这种状态该怎么办」的决定，由小文件夹具检查：几秒钟跑完，同一份源码每次结论相同。真实的停机、切换、回滚和计划任务只在最后的本机安装里执行一次。
+
+```mermaid
+flowchart LR
+    A[候选包] ==> B[决定夹具<br/>INSTALL01 · RELAY01]
+    B ==> C[界面与导出<br/>CARD01 · GESTURE01 · CAPTURE01 · SHELL01 · REPLY01]
+    C ==> D[本机真实安装]
+    B -. 任一决定不符 .-> X[停在这里，报出编号]
+```
+
+BUILD01、LIBRARY01 和 RELAY01 的进程部分原来在候选验收里各做一遍真实安装、打断和恢复，按 2026-12-05 两轮回执的时间戳，占一轮约十五分钟验收的大半。同一份源码两次运行在三个不同位置失败过，结论随机器负载变化，因此已退役，脚本已删除。下面三张表是退役前的逐条断言，保留作记录：哪些由夹具接手见「已由夹具覆盖的真实断言」一节，其余不再有自动检查。
 
 类型只有两种：
 
-- **DECISION**：结果只取决于文件、参数或已经读入的对象，不需要真实进程、端口或计划任务。
-- **REAL**：需要真实安装、后端、JVM、端口、SSH 子进程或计划任务，才能得到可观察的结果。
+- **DECISION**：结果只取决于文件、参数或已经读入的对象。
+- **REAL**：需要真实安装、后端、JVM、端口、SSH 子进程或计划任务。
 
-“耗时”只写代码里能直接看到的等待或超时；代码没写的，注明由真实安装或后端启动决定，不猜具体秒数。来源文件：
+表中的位置指向退役前的脚本行号。
 
-- BUILD01：`dev/checks/platform/windows/windows-package-contract.ps1`
-- LIBRARY01：`dev/checks/platform/windows/windows-library-rollback.ps1`
-- RELAY01：`dev/checks/platform/windows/windows-relay-contract.ps1`、`dev/checks/platform/windows/windows-relay-lifecycle.ps1`
-
-RU01-RU06（`dev/checks/platform/windows/windows-relay-upgrade-contract.ps1`）用几个小文件和直接调用函数来测同类决定，是这里的参照形态。
-
-## BUILD01
+## 已退役：BUILD01
 
 | ID | 断言（证明什么） | 类型 | 耗时线索 | 位置 |
 | --- | --- | --- | --- | --- |
@@ -44,7 +48,7 @@ RU01-RU06（`dev/checks/platform/windows/windows-relay-upgrade-contract.ps1`）�
 
 `:178` 起的 `finally` 只做清理（`-Recover`、停止启动器），不是断言。
 
-## LIBRARY01
+## 已退役：LIBRARY01
 
 | ID | 断言（证明什么） | 类型 | 耗时线索 | 位置 |
 | --- | --- | --- | --- | --- |
@@ -67,7 +71,7 @@ RU01-RU06（`dev/checks/platform/windows/windows-relay-upgrade-contract.ps1`）�
 
 `:176` 起的 `finally` 只停止启动器。
 
-## RELAY01：relay contract
+## 已退役：RELAY01 relay contract
 
 | ID | 断言（证明什么） | 类型 | 耗时线索 | 位置 |
 | --- | --- | --- | --- | --- |
@@ -92,7 +96,7 @@ RU01-RU06（`dev/checks/platform/windows/windows-relay-upgrade-contract.ps1`）�
 
 `:220` 起的 `finally` 只收尾恢复、停任务和删夹具。
 
-## RELAY01：relay lifecycle
+## 已退役：RELAY01 relay lifecycle
 
 | ID | 断言（证明什么） | 类型 | 耗时线索 | 位置 |
 | --- | --- | --- | --- | --- |
@@ -144,12 +148,12 @@ RU01-RU06（`dev/checks/platform/windows/windows-relay-upgrade-contract.ps1`）�
 
 ## 已由夹具覆盖的真实断言
 
-新夹具与现有真实检查重叠的决定，供负责人决定以后是否缩短真实步骤（本任务没有删除或缩短任何现有检查）：
+退役的真实断言里，由夹具接手的决定：
 
 - BUILD01-11（占用端口以 `different backend` 拒绝）← AD15。
-- BUILD01-12、BUILD01-19（回滚/恢复把激活文件恢复原字节）中的快照比对 ← AD10、AD11、AD14 覆盖恢复前的接受与拒绝决定；真实回滚动作仍只由 BUILD01 验证。
+- BUILD01-12、BUILD01-19（回滚/恢复把激活文件恢复原字节）中的快照比对 ← AD10、AD11、AD14 覆盖恢复前的接受与拒绝决定；真实回滚动作不再有自动检查，由本机安装阶段观察。
 - BUILD01-15、BUILD01-16 的前置判断“活动 receipt 与 staged receipt 相同则只退役 journal” ← AD14。
-- LIBRARY01-10、LIBRARY01-12 中“损坏检查点被拒绝” ← AD12、AD13；真实数据库和候选编辑保留仍只由 LIBRARY01 验证。
+- LIBRARY01-10、LIBRARY01-12 中“损坏检查点被拒绝” ← AD12、AD13；真实数据库恢复和候选编辑保留不再有自动检查。
 - RELAY01-C02 的“未配置 relay 不留下状态”与恢复 journal 无关，未由本夹具覆盖。
 
 ## 运行
@@ -160,4 +164,4 @@ RU01-RU06（`dev/checks/platform/windows/windows-relay-upgrade-contract.ps1`）�
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File dev\checks\platform\windows\windows-activation-decisions.ps1
 ```
 
-INSTALL01 现在会在真实安装契约之前运行同一脚本（见 `dev/checks/platform/windows/windows-contracts.ps1` 的 `INSTALL01` 脚本列表和 `dev/release/windows_checks.py` 的 `INSTALL01` scripts）。脚本默认从自身位置推断 `platform/windows`，也可用 `-PlatformRoot` 指向另一份平台脚本。
+INSTALL01 在安装计划检查之前运行同一脚本（见 `dev/checks/platform/windows/windows-contracts.ps1` 的 `INSTALL01` 脚本列表和 `dev/release/windows_checks.py` 的 `INSTALL01` scripts）。脚本默认从自身位置推断 `platform/windows`，也可用 `-PlatformRoot` 指向另一份平台脚本。

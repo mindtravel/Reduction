@@ -5,7 +5,7 @@ import unittest
 from zipfile import ZipFile
 
 from android_transport import sha
-from verify_windows_receipts import REQUIRED, verify, verify_windows_seal
+from verify_windows_receipts import LEGACY_WINDOWS_CHECKS, REQUIRED, verify, verify_windows_seal
 
 
 class WindowsReceiptTest(unittest.TestCase):
@@ -60,7 +60,7 @@ class LegacyWindowsSealTest(unittest.TestCase):
             archive.writestr("classes.dex", b"signed candidate fixture")
         self.record = {
             "schema": 1, "mode": "local-windows-contracts", "apkSha256": sha(self.apk),
-            "sourceVersion": "a" * 64, "checks": sorted(set().union(*REQUIRED.values())),
+            "sourceVersion": "a" * 64, "checks": sorted(LEGACY_WINDOWS_CHECKS),
         }
 
     def seal(self, **changes):

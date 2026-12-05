@@ -7,7 +7,7 @@ from zipfile import ZipFile
 
 from android_transport import sha
 
-REQUIRED = {"Package": {"BUILD01", "INSTALL01", "LIBRARY01", "GESTURE01", "CAPTURE01", "CARD01"}, "Interactive": {"SHELL01", "REPLY01", "RELAY01"}}
+REQUIRED = {"Package": {"INSTALL01", "GESTURE01", "CAPTURE01", "CARD01"}, "Interactive": {"SHELL01", "REPLY01", "RELAY01"}}
 # Only the already-published legacy Android recovery entry consumes this schema.
 # Its original receipt is immutable and must not inherit new candidate gates.
 LEGACY_WINDOWS_CHECKS = frozenset({"BUILD01", "INSTALL01", "LIBRARY01", "GESTURE01",

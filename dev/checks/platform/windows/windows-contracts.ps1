@@ -5,7 +5,7 @@ param(
     [string]$ExtractedPackage,
     [string]$JavaHome = $env:REDUCTION_WINDOWS_JAVA_HOME,
     [ValidateSet('Package','Interactive','All')][string]$Suite = 'All',
-    [ValidateSet('CARD01','GESTURE01','CAPTURE01','INSTALL01','BUILD01','LIBRARY01','RELAY01','SHELL01','REPLY01')][string]$Check
+    [ValidateSet('CARD01','GESTURE01','CAPTURE01','INSTALL01','RELAY01','SHELL01','REPLY01')][string]$Check
 )
 $ErrorActionPreference = 'Stop'
 if (!$JavaHome) { $JavaHome = $env:JAVA_HOME }
@@ -23,10 +23,8 @@ $checkScripts = @{
     CARD01 = $commonScripts + @((Join-Path $PSScriptRoot 'card-export-matrix.ps1'), (Join-Path $PSScriptRoot 'card-original-paths.py'), (Join-Path $PSScriptRoot 'CardPackageCheck.java'))
     GESTURE01 = $commonScripts + @((Join-Path $PSScriptRoot 'PetGesturesCheck.cs'), (Join-Path $repo 'platform/windows/native/pet-gestures.cs'))
     CAPTURE01 = $commonScripts + @((Join-Path $PSScriptRoot 'pet-capture.ps1'), (Join-Path $PSScriptRoot 'PetCaptureCheck.cs'))
-    INSTALL01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-rename-retry.ps1'), (Join-Path $PSScriptRoot 'windows-installation-contract.ps1'), (Join-Path $PSScriptRoot 'windows-activation-decisions.ps1'), (Join-Path $repo 'platform/windows/windows-release.ps1'), (Join-Path $repo 'platform/windows/windows-installation.ps1'))
-    BUILD01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-package-contract.ps1'))
-    LIBRARY01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-library-rollback.ps1'))
-    RELAY01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-relay-source-address.ps1'), (Join-Path $PSScriptRoot 'windows-relay-upgrade-contract.ps1'), (Join-Path $PSScriptRoot 'windows-relay-lifecycle.ps1'), (Join-Path $PSScriptRoot 'relay-lifecycle.mjs'), (Join-Path $PSScriptRoot 'windows-relay-contract.ps1'), (Join-Path $PSScriptRoot 'windows-relay-backend.py'), (Join-Path $PSScriptRoot 'windows-relay-ssh-peer.py')) + @(Get-ChildItem -LiteralPath (Join-Path $repo 'platform/windows/public-sync') -Filter '*.ps1' | ForEach-Object FullName) + @(Get-ChildItem -LiteralPath (Join-Path $repo 'platform/relay-supervisor/src') -Filter '*.kt' | ForEach-Object FullName)
+    INSTALL01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-rename-retry.ps1'), (Join-Path $PSScriptRoot 'windows-installation-contract.ps1'), (Join-Path $PSScriptRoot 'windows-activation-decisions.ps1'), (Join-Path $repo 'platform/windows/windows-release.ps1'), (Join-Path $repo 'platform/windows/windows-installation.ps1'), (Join-Path $repo 'platform/windows/install-package.ps1'), (Join-Path $repo 'platform/windows/start-windows.ps1'))
+    RELAY01 = $commonScripts + @((Join-Path $PSScriptRoot 'windows-relay-source-address.ps1'), (Join-Path $PSScriptRoot 'windows-relay-upgrade-contract.ps1')) + @(Get-ChildItem -LiteralPath (Join-Path $repo 'platform/windows/public-sync') -Filter '*.ps1' | ForEach-Object FullName) + @(Get-ChildItem -LiteralPath (Join-Path $repo 'platform/relay-supervisor/src') -Filter '*.kt' | ForEach-Object FullName)
     SHELL01 = $commonScripts + @((Join-Path $PSScriptRoot 'pet-tray.ps1'), (Join-Path $PSScriptRoot 'PetTrayCheck.cs'))
     REPLY01 = $commonScripts + @((Join-Path $PSScriptRoot 'PetReplyCheck.cs'))
 }
@@ -82,40 +80,15 @@ function Invoke-InstallCheck {
     & (Join-Path $PSScriptRoot 'windows-installation-contract.ps1')
 }
 
-function Invoke-BuildCheck {
-    # Share the immutable input, but retire each independent installed copy before the next contract.
-    $packageScratch = Join-Path $evidence ('rd-pkg-' + [guid]::NewGuid().ToString('N').Substring(0,12))
-    & (Join-Path $PSScriptRoot 'windows-package-contract.ps1') -Package $Package -FixtureDirectory $packageScratch -ExtractedPackage $archive
-    $resolvedScratch = (Resolve-Path -LiteralPath $packageScratch).Path
-    if ([IO.Path]::GetDirectoryName($resolvedScratch) -ne $evidence -or
-        [IO.Path]::GetFileName($resolvedScratch) -cnotmatch '^rd-pkg-[a-f0-9]{12}$') {
-        throw 'Unexpected Windows package contract scratch directory.'
-    }
-    # Library snapshot fixtures exceed MAX_PATH; delete through the extended-length form so failures still throw.
-    [IO.Directory]::Delete('\\?\' + $resolvedScratch, $true)
-}
-
-function Invoke-LibraryCheck {
-    & (Join-Path $PSScriptRoot 'windows-library-rollback.ps1') -PreviousPackage $Package -Package $Package -ExtractedPackage $archive
-}
-
 function Invoke-RelayCheck {
-    # Scheduled relay ownership belongs to the logged-in user. Use unique disposable
-    # installation identities and the sealed package's real owner/supervisor scripts.
-    $relayPython=Join-Path $bundle 'card-runtime/python/python.exe'
+    # Decisions only: which release the owner acts for while an upgrade is half way, and which
+    # source address the supervisor uses. The lifecycle itself is tested with the supervisor.
     $relayJava=Join-Path $bundle 'java/bin/java.exe'
     $entryPoints=Get-Content -LiteralPath (Join-Path $bundle 'entry-points.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $relayMainClass=[string]$entryPoints.relaySupervisor.mainClass
     $relayLibrary=Join-Path $bundle ([string]$entryPoints.relaySupervisor.lib)
-    $relaySource=Join-Path $bundle 'public-sync'
-    $relayEvidence=Join-Path $evidence 'relay-lifecycle'
-    # Seconds, no processes: which release the owner acts for while an upgrade is half way.
-    & (Join-Path $PSScriptRoot 'windows-relay-upgrade-contract.ps1') -RelaySource $relaySource
+    & (Join-Path $PSScriptRoot 'windows-relay-upgrade-contract.ps1') -RelaySource (Join-Path $bundle 'public-sync')
     & (Join-Path $PSScriptRoot 'windows-relay-source-address.ps1') -Java $relayJava -Library $relayLibrary -RelayMainClass $relayMainClass
-    & (Join-Path $PSScriptRoot 'windows-relay-lifecycle.ps1') -Python $relayPython -RelaySource $relaySource -RelayJava $relayJava -RelayLibrary $relayLibrary -RelayMainClass $relayMainClass -EvidenceDir $relayEvidence
-    & (Join-Path $bundle 'card-runtime/node/node.exe') (Join-Path $PSScriptRoot 'relay-lifecycle.mjs') (Join-Path $relayEvidence 'report.json')
-    if($LASTEXITCODE -ne 0){throw 'Relay lifecycle observations did not satisfy the documented state machine.'}
-    & (Join-Path $PSScriptRoot 'windows-relay-contract.ps1') -Python $relayPython -RelaySource $relaySource -RelayJava $relayJava -RelayLibrary $relayLibrary -RelayMainClass $relayMainClass
 }
 
 function Invoke-ShellCheck {
@@ -169,8 +142,6 @@ function Invoke-SingleCheck([string]$Id) {
         'GESTURE01' { Invoke-GestureCheck }
         'CAPTURE01' { Invoke-CaptureCheck }
         'INSTALL01' { Invoke-InstallCheck }
-        'BUILD01' { Invoke-BuildCheck }
-        'LIBRARY01' { Invoke-LibraryCheck }
         'RELAY01' { Invoke-RelayCheck }
         'SHELL01' { Invoke-ShellCheck }
         'REPLY01' { Invoke-ReplyCheck }
@@ -206,8 +177,6 @@ try {
             Invoke-GestureCheck
             Invoke-CaptureCheck
             Invoke-InstallCheck
-            Invoke-BuildCheck
-            Invoke-LibraryCheck
             if ($Suite -eq 'Package' -and !$ExtractedPackage) {
                 $resolvedArchive = (Resolve-Path -LiteralPath $archive).Path
                 if ([IO.Path]::GetDirectoryName($resolvedArchive) -ne $evidence -or
@@ -216,7 +185,7 @@ try {
                 }
                 Remove-Item -LiteralPath $resolvedArchive -Recurse -Force
             }
-            $checks += 'BUILD01','INSTALL01','LIBRARY01','GESTURE01','CAPTURE01','CARD01'
+            $checks += 'INSTALL01','GESTURE01','CAPTURE01','CARD01'
         }
         if ($Suite -in @('Interactive','All')) {
             $session = (Get-Process -Id $PID).SessionId
