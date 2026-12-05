@@ -507,7 +507,7 @@ class ChannelPromotion(unittest.TestCase):
                 receipt["superAgentDeepSeekConcurrencySha256"] = fingerprint(concurrency.read_bytes())
             save(output / "android-receipt.json", receipt)
 
-        def prepare_windows(frozen, distribution, output, version, channel, source_version):
+        def prepare_windows(frozen, distribution, output, version, channel, source_version, keep=None):
             self.assertEqual((frozen / "dev/release/android_publish.py").read_bytes(),
                              b"frozen fixture dev/release/android_publish.py")
             self.assertEqual(source_version, source)
@@ -749,7 +749,7 @@ class ChannelPromotion(unittest.TestCase):
                          superAgentDeepSeekConcurrencySha256=fingerprint(concurrency.read_bytes()),
                          baselineManifestSha256=fingerprint(host.live)))
 
-                def prepare_windows(frozen, distribution, output, version, channel, source_version):
+                def prepare_windows(frozen, distribution, output, version, channel, source_version, keep=None):
                     self.assertEqual(distribution, frozen / "platform/windows/build/install/reduction")
                     result = output / f"Reduction-Windows-x64-v{version}.zip"
                     save(result, b"signed Windows ZIP")
