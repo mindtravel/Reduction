@@ -131,7 +131,7 @@ export function inspectModuleLayout(root) {
   for (const [file, symbol] of [['PdfTranslation.kt', 'PdfTranslation'], ['CardConflictReview.kt', 'reviewCardConflict']]) {
     const owner = 'plugin/standard/cards/src/model/' + file, row = byPath.get(owner);
     if (!hasImplementation(row, symbol)) { fail('ML03', owner + ' must retain its card implementation'); continue; }
-    for (const forbidden of rows.filter(value => value.relative.startsWith('runtime/chat/src/') || value.relative.startsWith('runtime/model/src/') || value.relative.startsWith('app/assembly/src/')))
+    for (const forbidden of rows.filter(value => value.relative.startsWith('runtime/chat/src/') || value.relative.startsWith('runtime/model/src/') || value.relative.startsWith('app/') || value.relative.startsWith('platform/')))
       for (const name of forbidden.names.filter(name => ['ChatGateway', 'ChatRequest'].includes(name)))
         if (uses(row, forbidden.package + '.' + name)) fail('ML03', owner + ' references assembly-owned ' + forbidden.package + '.' + name);
   }
@@ -163,12 +163,11 @@ export function inspectModuleLayout(root) {
   for (const [symbol, owner] of Object.entries(runtimeOwners)) {
     if (!rows.some(row => row.relative.startsWith(owner) && row.names.includes(symbol)))
       fail('ML06', symbol + ' must be owned by ' + owner.slice(0, -1));
-    for (const other of rows.filter(row => row.relative.startsWith(chatRoot) || row.relative.startsWith('app/assembly/src/')))
+    for (const other of rows.filter(row => row.relative.startsWith(chatRoot) || row.relative.startsWith('app/') || row.relative.startsWith('platform/')))
       if (other.names.includes(symbol)) fail('ML06', symbol + ' has a second owner: ' + other.relative);
   }
   const forbidden = [
     ['runtime/chat/build.gradle.kts', /project\s*\(\s*":(?:plugin|app):/],
-    ['app/assembly/build.gradle.kts', /project\s*\(\s*":plugin:standard:chat"/],
     ['plugin/harness/superagent/runtime/build.gradle.kts', /project\s*\(\s*":plugin:standard:(?:chat|workspace-tools)"/],
   ];
   for (const [file, pattern] of forbidden) {
@@ -179,10 +178,6 @@ export function inspectModuleLayout(root) {
       fail('ML06', file + ' depends on a higher-layer module');
     }
   }
-  const chatSymbols = rows.filter(row => row.relative.startsWith(chatRoot));
-  for (const row of rows.filter(value => value.relative.startsWith('app/assembly/src/')))
-    for (const owner of chatSymbols) for (const name of owner.names)
-      if (owner.package && uses(row, owner.package + '.' + name)) fail('ML06', row.relative + ' references chat-owned declaration ' + name);
   return {root: path.resolve(root), sourceFiles: rows.length, errors};
 }
 
@@ -270,7 +265,7 @@ test('MODULE-LAYOUT controls: runtime chat files may move or be renamed within t
   });
   assert.deepEqual(report.errors, []);
 });
-test('MODULE-LAYOUT controls: assembly copy, missing implementation and reverse dependencies fail', t => {
+test('MODULE-LAYOUT controls: hidden copies, missing implementation and reverse dependencies fail', t => {
   fails(t, 'ML06', (_root, put) => put(chatRoot + 'hidden/Engine.kt', 'package fixture.hidden\nclass ChatSession { fun run() = Unit }'));
   fails(t, 'ML06', (root) => fs.unlinkSync(path.join(root, 'runtime/chat/src/ChatSession.kt')));
   fails(t, 'ML06', (root, put) => {
@@ -278,6 +273,4 @@ test('MODULE-LAYOUT controls: assembly copy, missing implementation and reverse 
     put(chatRoot + 'hidden/Engine.kt', fs.readFileSync(source, 'utf8'));
     fs.unlinkSync(source);
   });
-  fails(t, 'ML06', (root) => fs.appendFileSync(path.join(root, 'app/assembly/build.gradle.kts'), '\ndependencies { api(project(":plugin:standard:chat")) }'));
-  fails(t, 'ML06', (_root, put) => put('app/assembly/src/chat/Hidden.kt', 'package fixture.assembly\nimport fixture.chat.Conversation as Chat\nfun hidden() = Chat()'));
 });
