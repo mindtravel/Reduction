@@ -44,6 +44,23 @@ class StateRetentionTest(unittest.TestCase):
         self.age(folder, days)
         return folder
 
+    def quick_candidate(self, name, days):
+        folder = self.root / "internal/quick" / name
+        folder.mkdir(parents=True)
+        (folder / "artifact.bin").write_bytes(b"quick" * 32)
+        (folder / "candidate.json").write_text(json.dumps(
+            {"candidate": name, "quick": True, "versionName": "1.0.0", "versionCode": 1}))
+        self.age(folder / "candidate.json", days)
+        self.age(folder, days)
+        return folder
+
+    def quick_related(self, kind, name, days):
+        folder = self.root / "internal/quick" / kind / name
+        folder.mkdir(parents=True)
+        (folder / "run.log").write_text("evidence\n")
+        self.age(folder, days)
+        return folder
+
     def seal(self, channel, version, candidate):
         folder = self.root / channel / version
         folder.mkdir(parents=True)
@@ -123,6 +140,29 @@ class StateRetentionTest(unittest.TestCase):
         self.assertTrue((self.root / "internal" / (".resume-" + live[:16])).is_dir())
         self.assertTrue((self.root / "internal" / (".resume-" + recent[:16])).is_dir())
         self.assertTrue(frozen.is_dir())
+
+    def test_old_quick_candidates_are_pruned_with_their_evidence(self):
+        names = [self.identifier(digit) for digit in "abcde"]
+        for index, name in enumerate(names):
+            self.quick_candidate(name, 10 - index)
+        (self.root / "internal/quick/latest.json").write_text(json.dumps({"candidate": names[0]}))
+        self.seal("beta", "1.0.1", names[0])
+        removed_runs = self.quick_related("build-runs", names[1], 10)
+        removed_evidence = self.quick_related("frontend-evidence", names[1], 10)
+        kept_evidence = self.quick_related("frontend-evidence", names[-1], 6)
+
+        result = state_retention.run(self.root, apply=True, now=self.now)
+
+        quick = self.root / "internal/quick"
+        self.assertFalse((quick / names[1]).exists())
+        self.assertFalse(removed_runs.exists())
+        self.assertFalse(removed_evidence.exists())
+        self.assertTrue((quick / names[0]).is_dir())
+        for name in names[2:]:
+            self.assertTrue((quick / name).is_dir(), name)
+        self.assertTrue(kept_evidence.is_dir())
+        self.assertTrue((quick / "latest.json").is_file())
+        self.assertIn("quick-candidate", {removal.kind for removal in result["removals"]})
 
     def test_failures_and_validation_logs_expire_after_two_weeks(self):
         old_failure = self.root / "beta/failures/1.0.0"

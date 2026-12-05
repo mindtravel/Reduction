@@ -14,6 +14,7 @@ from contextlib import nullcontext
 from zipfile import ZipFile
 
 from android_transport import require, sha
+import build_once
 import dependency_preparation
 from verify_frontend_report import verify as verify_frontend_report
 from source_layout import source_path, source_layout, recorded_layout, version_file
@@ -280,6 +281,7 @@ def verify_stored(folder, entry):
     require(sha(folder/"source.tar") == entry["sourceTarSha256"], "Stored source archive is damaged")
     require(sha(folder/"windows-receipt.json") == entry["windowsReceiptSha256"],
             "Stored Windows verification receipt is damaged")
+    build_once.verify_stored(folder, entry)
     schema = entry.get("verificationSchema", 1)
     require(type(schema) is int and schema in (1, 2, 3), "Unknown internal candidate verification schema")
     if schema == 1:
@@ -549,6 +551,7 @@ def build_internal(repo: Path, state: Path, timing=None):
                 phase("gradle")
             apk = source_layout(snapshot).apk(snapshot, "internal")
             distribution = source_layout(snapshot).distribution(snapshot)
+            desktop_distribution = build_once.retain_distribution(publish, distribution, candidate)
             jar = distribution/"lib/desktop.jar"
             if run("platformVerification"):
                 with (timing.phase("android.desktop.verify", parent="internal") if timing else nullcontext()):
@@ -632,6 +635,7 @@ def build_internal(repo: Path, state: Path, timing=None):
                       "uiRegressionEvidence":frontend_evidence.with_name("ui-regression").relative_to(internal).as_posix(),
                       "uiRegressionReportSha256":quick_report_sha,
                       "sourceTarSha256":sha(publish/"source.tar"),"branch":branch,"desktopJarSha256":jar_hash,
+                      "desktopDistribution":desktop_distribution,
                       "android":{"name":android_target.name,"sha256":sha(android_target)},
                       "windows":{"name":windows_target.name,"sha256":sha(windows_target)}}
             if source_identity.get("head") is not None:

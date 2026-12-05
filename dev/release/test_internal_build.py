@@ -934,6 +934,19 @@ writeFileSync(join(REDUCTION_UI_EVIDENCE, "report.json"), JSON.stringify({
         self.assertTrue(resume.is_dir())
         self.assertFalse((internal/failed["candidate"]).exists())
 
+    def test_ic17_sealed_candidate_retains_and_verifies_the_desktop_distribution(self):
+        calls = {"materialize":0, "gradle":0, "platformVerification":0, "frontend":0, "windows":0}
+        result = self.build_resumable(self.state, [False], calls)
+        folder = self.state/"internal"/result["candidate"]
+        entry = result["desktopDistribution"]
+        self.assertEqual(entry["sourceId"], result["candidate"])
+        self.assertTrue((folder/entry["name"]).is_file())
+        builder.verify_stored(folder, result)
+        (folder/entry["name"]).chmod(0o600)
+        (folder/entry["name"]).write_bytes(b"tampered")
+        with self.assertRaisesRegex(ValueError, "desktop distribution"):
+            builder.verify_stored(folder, result)
+
     def test_resumed_receipt_fields_match_a_clean_build_for_the_same_source(self):
         calls = {"materialize":0, "gradle":0, "platformVerification":0, "frontend":0, "windows":0}
         fail_windows = [False]

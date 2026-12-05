@@ -15,6 +15,7 @@ import unittest
 from unittest.mock import Mock, patch
 from urllib.request import ProxyHandler, Request, build_opener
 
+import build_once
 import channels
 from android_publish import save
 from android_transport import Transport, parse_android_update_manifest, windows_release_name
@@ -455,7 +456,7 @@ class ChannelPromotion(unittest.TestCase):
                     self.assertEqual(destination.read_bytes(), expected)
                     destination.unlink()
 
-    def prepare_minimum_fixture(self, root, floor, expected, reservation=None, live=True):
+    def prepare_minimum_fixture(self, root, floor, expected, reservation=None, live=True, distribution=None):
         """Exercise the production prepare orchestrator; only platform builds and public transport are fixtures."""
         host = TestHost("beta")
         old = dict(versionName="1.0.151", versionCode=157, apk="Reduction-v1.0.151.apk",
@@ -473,13 +474,25 @@ class ChannelPromotion(unittest.TestCase):
                 info = tarfile.TarInfo(name)
                 info.size = len(content)
                 frozen.addfile(info, io.BytesIO(content))
-        save(internal / "candidate.json", dict(candidate=identity, sourceTarSha256=fingerprint(archive.read_bytes()),
-                                               sourceVersion=source, versionCode=209))
+        record = dict(candidate=identity, sourceTarSha256=fingerprint(archive.read_bytes()),
+                      sourceVersion=source, versionCode=209)
+        if distribution == "matching":
+            built = root / "fixture-distribution" / "lib"
+            built.mkdir(parents=True)
+            (built / "desktop.jar").write_bytes(b"fixture desktop distribution")
+            record["desktopDistribution"] = build_once.retain_distribution(
+                internal, root / "fixture-distribution", identity)
+        elif distribution == "other":
+            record["desktopDistribution"] = {"name": build_once.DISTRIBUTION,
+                                             "sha256": "0" * 64, "sourceId": "0" * 64}
+        save(internal / "candidate.json", record)
         if reservation is not None:
             candidate(root, host, version="1.0.152", code=reservation)
         allocated = []
+        commands = []
 
         def prepare_android(command, **kwargs):
+            commands.append(list(command))
             code = int(command[command.index("--code") + 1])
             allocated.append(code)
             self.assertEqual(code, expected)
@@ -512,6 +525,9 @@ class ChannelPromotion(unittest.TestCase):
                              b"frozen fixture dev/release/android_publish.py")
             self.assertEqual(source_version, source)
             self.assertEqual((version, channel), ("1.0.153", "beta"))
+            if distribution == "matching":
+                self.assertEqual((frozen / "platform/windows/build/install/reduction/lib/desktop.jar").read_bytes(),
+                                 b"fixture desktop distribution")
             result = output / "Reduction-Windows-x64-v1.0.153.zip"
             save(result, b"fixture Windows package")
             return result
@@ -523,6 +539,7 @@ class ChannelPromotion(unittest.TestCase):
                 patch("windows_candidate.build_windows", side_effect=prepare_windows):
             folder = channels.prepare_candidate(host, "1.0.153", identity, minimum_version_code=floor)
         self.assertEqual(allocated, [expected])
+        self.last_prepare_commands = commands
         public = parse_android_update_manifest((folder / "manifest.json").read_bytes())
         seal = json.loads((folder / "seal.json").read_bytes())
         windows = json.loads((folder / "release-1.0.153.json").read_bytes())
@@ -549,6 +566,18 @@ class ChannelPromotion(unittest.TestCase):
     def test_prepare_minimum_cannot_undercut_a_real_channel_seal(self):
         with tempfile.TemporaryDirectory() as temp:
             self.prepare_minimum_fixture(Path(temp), 159, 162, reservation=161)
+
+    def test_ic17_prepare_reuses_a_sealed_desktop_distribution_for_the_same_source(self):
+        with tempfile.TemporaryDirectory() as temp:
+            self.prepare_minimum_fixture(Path(temp), 159, 159, distribution="matching")
+        command = self.last_prepare_commands[0]
+        self.assertIn("--reuse-desktop-distribution", command)
+
+    def test_ic18_prepare_does_not_reuse_a_distribution_from_another_source_id(self):
+        with tempfile.TemporaryDirectory() as temp:
+            self.prepare_minimum_fixture(Path(temp), 159, 159, distribution="other")
+        command = self.last_prepare_commands[0]
+        self.assertNotIn("--reuse-desktop-distribution", command)
 
     def test_prepare_records_not_run_and_still_promotes_without_a_live_receipt(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -925,3 +954,49 @@ class ChannelPromotion(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "no longer live"):
                 publish_sealed(host, folder, lambda *args: self.fail("Retired candidate"))
             self.assertEqual(host.uploads, 1)
+
+    def test_ic13_sealed_candidate_is_not_refused_by_the_quick_guard(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            identity = "a" * 64
+            save(root / "internal" / identity / "candidate.json", dict(candidate=identity))
+            with patch.object(channels, "STATE", root):
+                channels.require_not_quick_candidate(identity)
+
+    def test_ic14_prepare_refuses_a_quick_candidate_and_says_run_ship(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            identity = "a" * 64
+            save(root / "internal/quick" / identity / "candidate.json",
+                 dict(candidate=identity, quick=True))
+            with patch.object(channels, "STATE", root), \
+                    self.assertRaisesRegex(ValueError, "run release.sh ship"):
+                channels.prepare_candidate(TestHost("beta"), "1.0.153", identity)
+
+    def test_ic14_gate_receipt_refuses_quick_and_not_run_records(self):
+        from android_publish import require_gate_receipt
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp) / ("a" * 64)
+            folder.mkdir()
+            (folder / "source.tar").write_bytes(b"source")
+            for change in ({"quick": True}, {"gate": {"task": ":verifyRelease", "outcome": "not-run"}}):
+                receipt = dict(candidate=folder.name,
+                               sourceTarSha256=fingerprint(b"source"),
+                               windowsReceiptSha256="b" * 64, desktopJarSha256="c" * 64,
+                               android={}, windows={}, **change)
+                save(folder / "candidate.json", receipt)
+                with self.subTest(change=change), self.assertRaisesRegex(ValueError, "run release.sh ship"):
+                    require_gate_receipt(folder / "candidate.json", folder.name)
+
+    def test_ic15_promote_refuses_a_quick_candidate_and_says_run_ship(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            identity = "a" * 64
+            save(root / "internal/quick" / identity / "candidate.json",
+                 dict(candidate=identity, quick=True))
+            folder = root / "beta/1.2.3"
+            folder.mkdir(parents=True)
+            save(folder / "seal.json", dict(candidate=identity, channel="beta", version="1.2.3"))
+            with patch.object(channels, "STATE", root), \
+                    self.assertRaisesRegex(ValueError, "run release.sh ship"):
+                publish_sealed(TestHost("beta"), folder, lambda *args: "S-1-5-21")
