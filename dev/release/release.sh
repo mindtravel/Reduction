@@ -638,7 +638,7 @@ check() {
 
 cmd=${1:-status}
 case "$cmd" in
-    check|internal|prepare|promote|verify|install|release) acquire_release_lock ;;
+    check|internal|ship|prepare|promote|verify|install|release) acquire_release_lock ;;
 esac
 case "$cmd" in
     background) shift; [ "$#" -gt 0 ] || die "expected a background phase"; require_release_lock_free; background "$@" ;;
