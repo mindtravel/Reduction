@@ -239,11 +239,13 @@ internal class DesktopSuperAgent(
             }
         }
         lateinit var host: DesktopSuperAgentWorkspaceHost
+        var answerThreadLookup: ((AssistantMessageRef) -> String?)? = null
         host = DesktopSuperAgentWorkspaceHost(binding, ::settings, { cardGrant(binding.project) }, ::checkBinding,
             originals, ingress, gateway, platform, workspaceCommandRunner(platform), WorkspaceChatAttachments(originals), repository, factory, protectedRoots,
             conversation = { runtime ->
                 val context = Context(runtime, host)
                 check(contexts.putIfAbsent(runtime, context) == null)
+                answerThreadLookup = { reference -> context.delivery.originalThread(reference) }
                 context.channel
             },
             prompt = { runtime, info -> contexts.getValue(runtime).services.systemPrompt(info) },
@@ -270,7 +272,8 @@ internal class DesktopSuperAgent(
                 diagnostic(info).event("workspace." + type, value)
                 tasksChanged()
             },
-            validateImText = TextLimits::checkedImText, enableShellJobs = true, enableSubagents = true)
+            validateImText = TextLimits::checkedImText, enableShellJobs = true, enableSubagents = true,
+            threadOfAnswer = { reference -> answerThreadLookup?.invoke(reference) })
         return host
     }
 

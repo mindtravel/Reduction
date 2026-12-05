@@ -37,6 +37,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInf
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngressHost
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRef
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
 import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
@@ -90,6 +91,7 @@ class DesktopSuperAgentWorkspaceHost(
     private val validateImText:(String)->String,
     private val enableShellJobs: Boolean = false,
     private val enableSubagents: Boolean = false,
+    threadOfAnswer: (AssistantMessageRef) -> String? = { null },
 ) : BoundWorkspaceHost {
     private val access = WorkspaceAccessPolicy(binding, originalStore, repository, checkCurrent, io)
     private val root get() = access.root
@@ -98,7 +100,7 @@ class DesktopSuperAgentWorkspaceHost(
     private val executionFiles=ConcurrentHashMap<String,File>()
     @Volatile private var owner:WorkspaceRuntime?=null
     private val receipts = WorkspaceToolReceipts(binding, root, ::executionFile)
-    private val source = WorkspaceConversationSource(binding,originalStore,ingress,conversation,attachments,::checkWorkspace)
+    private val source = WorkspaceConversationSource(binding,originalStore,ingress,conversation,attachments,::checkWorkspace,threadOfAnswer)
     private val toolBindings = WorkspaceToolBindings(
         binding, repository::current, toolFactory, grants, originalStore, protectedRoots,
         source, receipts, ::ticket, ::executionFile, ::environmentVariables, orchestrationTools, diagnostic

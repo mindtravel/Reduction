@@ -172,6 +172,14 @@ class SuperAgentConversationDelivery(
         host.lifetime.ensureActive()
         return route(address)?.takeIf { host.channelAllowed(scope, it) }
     }
+    /** Read the persisted route thread for an original message, including an answer's asking topic. */
+    fun originalThread(reference: AssistantMessageRef): String? {
+        ensureOpen()
+        host.lifetime.ensureActive()
+        require(reference.libraryId==scope.libraryId){"Source message belongs to another library"}
+        return database.withSession{it.query("SELECT value FROM conversation_route WHERE id=?",routeId(reference)).singleOrNull()}
+            ?.let{ConversationDeliveryRoute.read(JSONObject(it.text(0))).thread}
+    }
 
     override fun link(address:Map<String,String>,links:Map<String,String>):ChannelLink {
         ensureOpen()
