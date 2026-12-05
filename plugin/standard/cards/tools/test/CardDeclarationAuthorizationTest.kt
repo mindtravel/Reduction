@@ -136,10 +136,9 @@ class CardDeclarationAuthorizationTest {
         }
     }
 
-    @Test fun everyRoleSeesWhatCardsAreAndThatPersonalOwnsThem() {
+    @Test fun everyRoleSeesWhatCardsAre() {
         val facts = listOf(
-            "卡片用来总结和记录你说过的事。",
-            "卡片由单独的 personal 工作区管理和维护，其他工作区和你自己的写卡需求都交给它。"
+            "卡片用来总结和记录你说过的事。"
         )
         fun assertFacts(description: String) = facts.forEach { fact ->
             assertTrue("工具声明缺少：$fact\n$description", description.contains(fact))

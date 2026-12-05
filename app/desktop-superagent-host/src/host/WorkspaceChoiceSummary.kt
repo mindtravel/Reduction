@@ -1,25 +1,22 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
-import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.runtime.permissions.WorkspaceSummary
 import java.io.File
 
+/** What personal is, in the owner's words. It is fixed, so no rule elsewhere has to say where cards go. */
+const val PERSONAL_WORKSPACE_ABOUT = "用户的个人信息和全部卡片都在这里，写卡、改卡都在这里完成"
+
 /**
- * What the assistant sees for one workspace: its stored summary followed by the facts the existing
- * grants already decide. A workspace nobody has summarised yet is described by [topLevelNames], so
- * a new workspace can be chosen before any work has run in it.
+ * What the assistant sees for one workspace. Personal always reads [PERSONAL_WORKSPACE_ABOUT].
+ * Any other workspace shows its stored summary, or what is actually in its folder while nobody
+ * has summarised it, followed by whether its files may be changed.
  */
-fun workspaceChoiceAbout(summary: WorkspaceSummary?, directory: AgentDirectory, grant: WorkspaceGrant,
-                         names: List<String> = emptyList()): String {
+fun workspaceChoiceAbout(summary: WorkspaceSummary?, directory: AgentDirectory, names: List<String> = emptyList()): String {
+    if (directory.projectId == DesktopPersonalWorkspace.ID) return PERSONAL_WORKSPACE_ABOUT
     val text = summary?.text?.takeIf { it.isNotBlank() }
-        ?: names.takeIf { it.isNotEmpty() }?.let { "还没有摘要，目录里有：" + it.joinToString("、") }
-        ?: "暂无摘要"
-    val facts = buildList {
-        add(if (directory.writable) "可读写文件" else "只读")
-        if (grant.personal && "edit" in grant.card) add("可写卡")
-    }
-    return "$text，${facts.joinToString("，")}"
+        ?: if (names.isEmpty()) "目录为空，没有文件" else "还没有摘要，目录里有：" + names.joinToString("、")
+    return text + "，" + if (directory.writable) "可读写文件" else "只读"
 }
 
 /** The visible names directly under a workspace root, folders first, shortened to stay one line. */

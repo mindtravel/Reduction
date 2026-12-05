@@ -24,7 +24,7 @@ class CardReadTools(
     private val cards by lazy(openCards)
 
     companion object {
-        const val CARD_OWNERSHIP = "卡片用来总结和记录你说过的事。卡片由单独的 personal 工作区管理和维护，其他工作区和你自己的写卡需求都交给它。"
+        const val CARD_OWNERSHIP = "卡片用来总结和记录你说过的事。"
         val searchSpec = ToolSpec("search_cards", "按卡片 ID、名称或关键词查询卡片元数据。多个候选各有独立 ID，随后用 read_card 读取。" + CARD_OWNERSHIP, listOf(
             ToolParam("query", "卡片 ID、完整名称或标题、路径、用途中的关键词；空字符串列出可读卡片"),
             ToolParam("offset", "候选续页位置，首次为 0，后续使用 nextOffset", false, jsonType = JsonType.Integer)

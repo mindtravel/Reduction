@@ -46,9 +46,10 @@ class WorkspaceFileToolProvider(
 
     override fun tools(context: ToolContext): List<ChatTool> {
         catalog.registerFileTools(shell, read, context.binding.grants)
-        val summary = WorkspaceSummaryTool(summaries, context.binding.project)
-        catalog.register(summary, "workspace", effect = { WorkspaceToolEffect.REPEATABLE })
-        val names = setOf(shell.spec.name, read.spec.name, summary.spec.name)
+        // Personal's description is fixed, so only the other workspaces keep a summary.
+        val summary = if (context.binding.project == "personal") null else WorkspaceSummaryTool(summaries, context.binding.project)
+        summary?.let { catalog.register(it, "workspace", effect = { WorkspaceToolEffect.REPEATABLE }) }
+        val names = setOfNotNull(shell.spec.name, read.spec.name, summary?.spec?.name)
         return catalog.tools.filter { it.spec.name in names }
     }
 }

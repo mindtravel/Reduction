@@ -1,52 +1,48 @@
 package com.mindtravel.reduction.checks.desktopsuperagent.host
 
+import com.mindtravel.reduction.app.desktopsuperagent.host.PERSONAL_WORKSPACE_ABOUT
 import com.mindtravel.reduction.app.desktopsuperagent.host.topLevelNames
 import com.mindtravel.reduction.app.desktopsuperagent.host.workspaceChoiceAbout
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
-import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
 import com.mindtravel.reduction.runtime.permissions.WorkspaceSummary
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
 
 class WorkspaceChoiceSummaryTest {
-    @Test fun ws03AboutIsTheStoredSummaryFollowedByTheGrantFacts() {
-        assertEquals("实验室的材料，可读写文件",
-            workspaceChoiceAbout(WorkspaceSummary("实验室的材料", 1), AgentDirectory("/lab", true, projectId = "lab"),
-                WorkspaceGrant()))
-        assertEquals("暂无摘要，只读",
-            workspaceChoiceAbout(null, AgentDirectory("/readonly", false, projectId = "readonly"), WorkspaceGrant()))
-        assertEquals("管理和维护卡片，可读写文件，可写卡",
-            workspaceChoiceAbout(WorkspaceSummary("管理和维护卡片", 1), AgentDirectory("/personal", true, projectId = "personal"),
-                WorkspaceGrant(personal = true, card = setOf("read", "edit", "deliver"))))
+    private val lab = AgentDirectory("/lab", true, projectId = "lab")
+
+    @Test fun ws03AboutIsTheStoredSummaryFollowedByWhetherFilesMayChange() {
+        assertEquals("实验室的材料，可读写文件", workspaceChoiceAbout(WorkspaceSummary("实验室的材料", 1), lab))
+        assertEquals("旧项目，只读",
+            workspaceChoiceAbout(WorkspaceSummary("旧项目", 1), AgentDirectory("/old", false, projectId = "old")))
     }
 
-    @Test fun ws04AWorkspaceWithoutASummaryIsDescribedByItsTopLevelNames() {
-        val root = java.nio.file.Files.createTempDirectory("ws04").toFile()
+    @Test fun ws06PersonalAlwaysReadsItsFixedDescription() {
+        val personal = AgentDirectory("/personal", true, projectId = "personal")
+        assertEquals("用户的个人信息和全部卡片都在这里，写卡、改卡都在这里完成", PERSONAL_WORKSPACE_ABOUT)
+        assertEquals(PERSONAL_WORKSPACE_ABOUT, workspaceChoiceAbout(null, personal))
+        assertEquals(PERSONAL_WORKSPACE_ABOUT, workspaceChoiceAbout(WorkspaceSummary("别的说法", 1), personal, listOf("a")))
+    }
+
+    @Test fun ws04AWorkspaceWithoutASummaryShowsWhatItsFolderHolds() {
+        val root = Files.createTempDirectory("ws04").toFile()
         try {
             assertEquals(emptyList<String>(), topLevelNames(root))
-            java.io.File(root, "报销").mkdir(); java.io.File(root, "专利").mkdir()
-            java.io.File(root, "总览.md").writeText("x"); java.io.File(root, ".git").mkdir()
-            java.io.File(root, "一个名字特别特别特别特别特别特别特别特别长的文件夹").mkdir()
+            assertEquals("目录为空，没有文件，可读写文件", workspaceChoiceAbout(null, lab, topLevelNames(root)))
+            assertEquals("目录为空，没有文件，可读写文件", workspaceChoiceAbout(WorkspaceSummary("   ", 1), lab))
+            File(root, "报销").mkdir(); File(root, "专利").mkdir()
+            File(root, "总览.md").writeText("x"); File(root, ".git").mkdir()
+            File(root, "一个名字特别特别特别特别特别特别特别特别长的文件夹").mkdir()
             val names = topLevelNames(root)
             assertEquals(listOf("一个名字特别特别特别特别特别特别特别特别长的文件…", "专利", "报销", "总览.md"), names)
-            val lab = AgentDirectory(root.path, true, projectId = "lab")
-            assertEquals("还没有摘要，目录里有：${names.joinToString("、")}，可读写文件",
-                workspaceChoiceAbout(null, lab, WorkspaceGrant(), names))
+            assertEquals("还没有摘要，目录里有：${names.joinToString("、")}，可读写文件", workspaceChoiceAbout(null, lab, names))
             // Once somebody wrote a summary, the listing is no longer shown.
-            assertEquals("实验室的材料，可读写文件",
-                workspaceChoiceAbout(WorkspaceSummary("实验室的材料", 1), lab, WorkspaceGrant(), names))
-            repeat(20) { java.io.File(root, "f$it").writeText("x") }
+            assertEquals("实验室的材料，可读写文件", workspaceChoiceAbout(WorkspaceSummary("实验室的材料", 1), lab, names))
+            repeat(20) { File(root, "f$it").writeText("x") }
             assertEquals("等 24 项", topLevelNames(root).last())
             assertEquals(13, topLevelNames(root).size)
         } finally { root.deleteRecursively() }
-    }
-
-    @Test fun ws03OnlyThePersonalWorkspaceShowsTheCardFact() {
-        val nonPersonal = WorkspaceGrant(card = setOf("read", "edit", "deliver"))
-        assertEquals("实验室的材料，可读写文件",
-            workspaceChoiceAbout(WorkspaceSummary("实验室的材料", 1), AgentDirectory("/lab", true, projectId = "lab"), nonPersonal))
-        assertEquals("暂无摘要，可读写文件",
-            workspaceChoiceAbout(WorkspaceSummary("   ", 1), AgentDirectory("/personal", true, projectId = "personal"),
-                WorkspaceGrant(personal = true, card = setOf("read"))))
     }
 }
