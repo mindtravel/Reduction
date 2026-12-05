@@ -25,11 +25,31 @@ class PhoneAssistantToolShapeTest {
         .put("project", JSONObject().put("type", "string").put("enum", JSONArray().put("lab")))
         .put("attachments", attachmentProperty())
 
+    private fun rejection(declaration: JSONObject, workspaceProtocol: String = WorkspaceAssistantProtocol.PROTOCOL): String? =
+        runCatching {
+            PhoneAssistantTool(declaration, workspaceProtocol, {}, { ToolExecution("{}") })
+        }.exceptionOrNull()?.message
+
     private fun rejects(declaration: JSONObject) {
         try {
             PhoneAssistantTool(declaration, WorkspaceAssistantProtocol.PROTOCOL, {}, { ToolExecution("{}") })
         } catch (_: IllegalArgumentException) { return }
         throw AssertionError("declaration was accepted: $declaration")
+    }
+
+    @Test fun pwp02OlderPhoneThanTheDeclarationIsToldToUpdate() {
+        assertEquals("工作区协议不兼容，请更新配对两端",
+            rejection(declaration(validProperties()), WorkspaceAssistantProtocol.PROTOCOL + "-next"))
+    }
+
+    @Test fun pwp03NewerPhoneThanTheDeclarationIsToldToUpdate() {
+        assertEquals("工作区协议不兼容，请更新配对两端",
+            rejection(declaration(validProperties()), WorkspaceAssistantProtocol.PROTOCOL + "-previous"))
+    }
+
+    @Test fun pwp04SameProtocolWithADifferentShapeIsRefused() {
+        assertEquals("工作区工具不能接收原文、来源身份或旧工单字段",
+            rejection(declaration(JSONObject().put("project", JSONObject().put("type", "string").put("enum", JSONArray().put("lab"))))))
     }
 
     @Test fun theNewShapeIsAcceptedAndOtherShapesAreRefused() {

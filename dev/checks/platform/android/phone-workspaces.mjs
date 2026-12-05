@@ -4,6 +4,7 @@ import path from 'node:path';
 import {readDocumentedMachine} from '../../support/model/documented-machine.mjs';
 import {verifyTaskAuthorities} from './phone-task-authority.mjs';
 
+const WORKSPACE_PROTOCOL = 'superagent-assistant-v2';
 const [location, output, gradleResults] = process.argv.slice(2);
 assert(location && output, 'Use <isolated JVM evidence directory> <output.json>');
 if (gradleResults) {
@@ -29,14 +30,14 @@ function observe(record) {
     let state;
     switch(event) {
       case 'FP01':
-        assert.equal(p.workspaceProtocol,'superagent-assistant-v1');
+        assert.equal(p.workspaceProtocol,WORKSPACE_PROTOCOL);
         assert.deepEqual(p.workspaceTools.map(t=>t.name),['send_request','read_result']);
         assert(p.scope && p.authorizationScope); state='Catalog'; break;
       case 'FP03':
         assert.equal(p.role,'user'); assert(p.messageId && p.libraryId && p.text && p.at>0);
         synced=p; state='Synced'; break;
       case 'FP05':
-        assert.equal(p.workspaceProtocol,'superagent-assistant-v1'); assert.equal(p.tool,'send_request');
+        assert.equal(p.workspaceProtocol,WORKSPACE_PROTOCOL); assert.equal(p.tool,'send_request');
         assert(p.scope); assert.deepEqual(Object.keys(p.arguments),['project']);
         assert.equal(p.origin.messageId,synced.messageId);assert.equal(p.origin.libraryId,synced.libraryId);assert.equal(p.origin.at,synced.at);
         state='Executing';break;

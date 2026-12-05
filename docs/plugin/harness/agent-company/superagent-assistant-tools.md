@@ -44,7 +44,7 @@ AT01/AT02 的证据是宿主收到的确切参数。AT03 的证据是错误与�
 
 宿主两个方法都必须在执行期间核验当前授权和工作区 binding。提交方法通过 [AssistantIngress](superagent-assistant.md) 在工作区控制线程内重新读取原消息并持有授权保护直至接收提交；查询方法在相同工作区权限边界内读取实际存储。工具目录快照本身不授予后续访问权限。
 
-模型 JSON 输出使用 `protocol: superagent-assistant-v1`。提交回执包含 `project`、`received`、`triggerId`、`thread` 和可读取原件的 `requestReference`。工单查询返回 `resultReference`，分页返回带同一内容版本的 `nextReference`。查询输出 `project` 和 `result`。`stored`、`duplicate`、`filtered` 是接收结果，`awaitingNotification` 来自宿主实际登记。
+模型 JSON 输出使用 `protocol: superagent-assistant-v2`。提交回执包含 `project`、`received`、`triggerId`、`thread` 和可读取原件的 `requestReference`。工单查询返回 `resultReference`，分页返回带同一内容版本的 `nextReference`。查询输出 `project` 和 `result`。`stored`、`duplicate`、`filtered` 是接收结果，`awaitingNotification` 来自宿主实际登记。
 
 ## 结果引用状态
 

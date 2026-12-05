@@ -11,6 +11,8 @@
 - 工作区选择、认证和资源连接属于宿主；Ticket、Assignment 和报告规则属于 harness。
 - 同一后端服务 Windows、Linux 和 WSL；平台差异由适配器处理。
 
+配对手机时，桌面通过内层工作区工具协议向手机声明 `send_request` 和 `read_result`。交换内容、版本不匹配的用户提示和形状摘要约束见 [手机与电脑的工作区工具协议](desktop-host/phone-workspace-protocol.md)。
+
 ## 窗口与交互
 
 ```mermaid
