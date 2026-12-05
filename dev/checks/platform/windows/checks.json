@@ -1,0 +1,86 @@
+[
+  {
+    "id": "CARD01",
+    "suite": "Package",
+    "function": "Invoke-CardCheck",
+    "scripts": [
+      "dev/checks/platform/windows/windows-contracts.ps1",
+      "dev/checks/platform/windows/package-input.ps1",
+      "dev/checks/platform/windows/card-export-matrix.ps1",
+      "dev/checks/platform/windows/card-original-paths.py",
+      "dev/checks/platform/windows/CardPackageCheck.java"
+    ]
+  },
+  {
+    "id": "GESTURE01",
+    "suite": "Package",
+    "function": "Invoke-GestureCheck",
+    "scripts": [
+      "dev/checks/platform/windows/windows-contracts.ps1",
+      "dev/checks/platform/windows/package-input.ps1",
+      "dev/checks/platform/windows/PetGesturesCheck.cs",
+      "platform/windows/native/pet-gestures.cs"
+    ]
+  },
+  {
+    "id": "CAPTURE01",
+    "suite": "Package",
+    "function": "Invoke-CaptureCheck",
+    "scripts": [
+      "dev/checks/platform/windows/windows-contracts.ps1",
+      "dev/checks/platform/windows/package-input.ps1",
+      "dev/checks/platform/windows/pet-capture.ps1",
+      "dev/checks/platform/windows/PetCaptureCheck.cs"
+    ]
+  },
+  {
+    "id": "INSTALL01",
+    "suite": "Package",
+    "function": "Invoke-InstallCheck",
+    "scripts": [
+      "dev/checks/platform/windows/windows-contracts.ps1",
+      "dev/checks/platform/windows/package-input.ps1",
+      "dev/checks/platform/windows/windows-rename-retry.ps1",
+      "dev/checks/platform/windows/windows-installation-contract.ps1",
+      "dev/checks/platform/windows/windows-activation-decisions.ps1",
+      "platform/windows/windows-release.ps1",
+      "platform/windows/windows-installation.ps1",
+      "platform/windows/install-package.ps1",
+      "platform/windows/start-windows.ps1"
+    ]
+  },
+  {
+    "id": "RELAY01",
+    "suite": "Interactive",
+    "function": "Invoke-RelayCheck",
+    "scripts": [
+      "dev/checks/platform/windows/windows-contracts.ps1",
+      "dev/checks/platform/windows/package-input.ps1",
+      "dev/checks/platform/windows/windows-relay-upgrade-contract.ps1",
+      "dev/checks/platform/windows/windows-relay-source-address.ps1",
+      "platform/windows/public-sync/*.ps1",
+      "platform/relay-supervisor/src/*.kt"
+    ]
+  },
+  {
+    "id": "SHELL01",
+    "suite": "Interactive",
+    "function": "Invoke-ShellCheck",
+    "scripts": [
+      "dev/checks/platform/windows/windows-contracts.ps1",
+      "dev/checks/platform/windows/package-input.ps1",
+      "dev/checks/platform/windows/pet-tray.ps1",
+      "dev/checks/platform/windows/PetTrayCheck.cs"
+    ]
+  },
+  {
+    "id": "REPLY01",
+    "suite": "Interactive",
+    "function": "Invoke-ReplyCheck",
+    "scripts": [
+      "dev/checks/platform/windows/windows-contracts.ps1",
+      "dev/checks/platform/windows/package-input.ps1",
+      "dev/checks/platform/windows/PetReplyCheck.cs"
+    ]
+  }
+]
