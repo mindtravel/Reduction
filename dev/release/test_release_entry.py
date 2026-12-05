@@ -88,6 +88,11 @@ elif kind=="channels":
         (folder/"candidate.json").write_text(json.dumps(record))
         (state/"internal/latest.json").write_text(json.dumps(record))
         print(json.dumps(record)); raise SystemExit(0)
+    if args[0]=="quick":
+        record={"candidate":os.environ.get("FIXTURE_CANDIDATE","a"*64),"quick":True,
+                "gate":{"task":":verifyRelease","outcome":"not-run"},
+                "desktopOnly":"--desktop-only" in args}
+        print(json.dumps(record)); raise SystemExit(0)
     action,channel,version,flag,candidate,*extra=args
     assert flag=="--candidate"
     path=pathlib.Path(os.environ["HOME"])/".local/state/reduction/channels"/channel/version/"seal.json"
@@ -436,6 +441,19 @@ else: raise SystemExit("Unexpected fixture command: "+kind)
             result = self.run_entry(action)
             self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.observed(), [["channels", "internal"], ["channels", "status"]])
+
+    def test_quick_forwards_desktop_only_and_writes_no_seal(self):
+        plain = self.run_entry("quick")
+        self.assertEqual(plain.returncode, 0, plain.stderr)
+        self.assertEqual(json.loads(plain.stdout.strip().splitlines()[-1])["gate"],
+                         {"task": ":verifyRelease", "outcome": "not-run"})
+        desktop = self.run_entry("quick", "--desktop-only")
+        self.assertEqual(desktop.returncode, 0, desktop.stderr)
+        self.assertEqual(self.observed(), [["channels", "quick"], ["channels", "quick", "--desktop-only"]])
+        self.assertFalse(any(self.state.glob("beta/*/seal.json")))
+        result = self.run_entry("quick", "--desktop-only", "extra")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("usage: release.sh quick", result.stderr)
 
     def test_release_actions_refuse_while_the_tree_is_frozen(self):
         lock = self.root / ".git/reduction-release.lock"

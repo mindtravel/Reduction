@@ -925,3 +925,49 @@ class ChannelPromotion(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "no longer live"):
                 publish_sealed(host, folder, lambda *args: self.fail("Retired candidate"))
             self.assertEqual(host.uploads, 1)
+
+    def test_ic13_sealed_candidate_is_not_refused_by_the_quick_guard(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            identity = "a" * 64
+            save(root / "internal" / identity / "candidate.json", dict(candidate=identity))
+            with patch.object(channels, "STATE", root):
+                channels.require_not_quick_candidate(identity)
+
+    def test_ic14_prepare_refuses_a_quick_candidate_and_says_run_ship(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            identity = "a" * 64
+            save(root / "internal/quick" / identity / "candidate.json",
+                 dict(candidate=identity, quick=True))
+            with patch.object(channels, "STATE", root), \
+                    self.assertRaisesRegex(ValueError, "run release.sh ship"):
+                channels.prepare_candidate(TestHost("beta"), "1.0.153", identity)
+
+    def test_ic14_gate_receipt_refuses_quick_and_not_run_records(self):
+        from android_publish import require_gate_receipt
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp) / ("a" * 64)
+            folder.mkdir()
+            (folder / "source.tar").write_bytes(b"source")
+            for change in ({"quick": True}, {"gate": {"task": ":verifyRelease", "outcome": "not-run"}}):
+                receipt = dict(candidate=folder.name,
+                               sourceTarSha256=fingerprint(b"source"),
+                               windowsReceiptSha256="b" * 64, desktopJarSha256="c" * 64,
+                               android={}, windows={}, **change)
+                save(folder / "candidate.json", receipt)
+                with self.subTest(change=change), self.assertRaisesRegex(ValueError, "run release.sh ship"):
+                    require_gate_receipt(folder / "candidate.json", folder.name)
+
+    def test_ic15_promote_refuses_a_quick_candidate_and_says_run_ship(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            identity = "a" * 64
+            save(root / "internal/quick" / identity / "candidate.json",
+                 dict(candidate=identity, quick=True))
+            folder = root / "beta/1.2.3"
+            folder.mkdir(parents=True)
+            save(folder / "seal.json", dict(candidate=identity, channel="beta", version="1.2.3"))
+            with patch.object(channels, "STATE", root), \
+                    self.assertRaisesRegex(ValueError, "run release.sh ship"):
+                publish_sealed(TestHost("beta"), folder, lambda *args: "S-1-5-21")
