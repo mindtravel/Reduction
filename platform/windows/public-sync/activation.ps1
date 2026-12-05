@@ -269,7 +269,8 @@ if($state.format -eq 2){
         Set-RelayFile $owner ([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'owner.ps1')))
     } else {
         if(!$state.managedBefore -and (Test-PlainPath $owner $false)){
-            & $owner -Operation Remove -InstallDir $InstallDir
+            # This owner is the candidate's; the installed receipt can name a release without its supervisor.
+            & $owner -Operation Remove -InstallDir $InstallDir -RuntimePath (Join-Path $Folder 'next/installation.json')
             [IO.File]::Delete($owner)
         }
         Set-RelayFile $supervisor ([IO.File]::ReadAllBytes($previousSupervisor))
