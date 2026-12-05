@@ -27,6 +27,7 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDel
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDeliveryHost
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDeliveryRoute
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDeliveryScope
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.CardMaterialDelivery
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.CardMaterialHandover
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaceBinding
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaces
@@ -158,6 +159,12 @@ internal class DesktopSuperAgent(
     private val resultRouting = WorkspaceResultRouting(manager::read,
         mapOf(WorkspaceAssistantTools.HARNESS_ID to manager::readReference))
     private val cardMaterials = CardMaterialHandover(File(data, "card-handovers"))
+    private val cardMaterialDelivery by lazy {
+        CardMaterialDelivery(cardMaterials) { reference ->
+            val target = binding(DesktopPersonalWorkspace.ID)
+            manager.submit(target.workspace, reference).join()
+        }
+    }
 
     private fun settings() = personalWorkspace.effectiveSettings(savedSettings())
     internal fun assistantAccess(snapshot: AppSettings = savedSettings()) =
@@ -206,13 +213,10 @@ internal class DesktopSuperAgent(
     private fun deliverCardMaterial(source: DesktopWorkspaceBinding, reference: AssistantMessageRef,
                                     name: String, text: String): JSONObject {
         require(source.project != DesktopPersonalWorkspace.ID) { "personal 工作区不需要交付写卡材料" }
-        val entry = cardMaterials.record(reference.libraryId, reference.messageId, source.project, name, text)
-        val target = binding(DesktopPersonalWorkspace.ID)
-        manager.submit(target.workspace, reference).join()
+        val delivered = cardMaterialDelivery.deliver(source.project, reference, name, text)
         wake()
         tasksChanged()
-        return JSONObject().put("status", "material").put("name", entry.name).put("sha256", entry.sha256)
-            .put("sourceWorkspace", entry.sourceWorkspace).put("messageId", entry.messageId)
+        return delivered
     }
 
     private fun createHost(reference: AssistantWorkspaceRef): DesktopSuperAgentWorkspaceHost {
