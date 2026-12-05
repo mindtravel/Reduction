@@ -557,7 +557,8 @@ internal class DesktopSuperAgent(
         val choices = bound.map { binding ->
             AssistantWorkspaceChoice(binding.project, binding.workspace, workspaceChoiceAbout(
                 summaries[binding.project], directories.getValue(binding.project),
-                if (summaries[binding.project] == null) topLevelNames(binding.root) else emptyList()))
+                if (summaries[binding.project] == null) topLevelNames(binding.root) else emptyList(),
+                cardGrant(binding.project)))
         }
         return WorkspaceChoiceSet(choices, bound.associateBy { it.project })
     }

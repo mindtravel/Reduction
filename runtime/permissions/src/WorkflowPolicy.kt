@@ -89,12 +89,8 @@ object WorkflowPolicy {
     fun workspace(project: String) = (installed ?: defaults).workspaces.forProject(project)
     fun cardGrant(project: String, default: WorkspaceGrant = WorkspaceGrant()): WorkspaceGrant =
         (installed ?: defaults).workspaces.forProject(project, default).let { grant ->
-        when {
-            !allows(WorkflowRole.PERSONAL, "card") -> grant.copy(card = emptySet())
-            project != "personal" -> grant.copy(card = grant.card - "edit")
-            else -> grant
+            if (!allows(WorkflowRole.PERSONAL, "card")) grant.copy(card = emptySet()) else grant
         }
-    }
     fun personalProject(project: String) = workspace(project).personal
     fun allows(role:WorkflowRole,tool:String) = tool in (installed ?: defaults).tools.getValue(role)
 }
