@@ -91,6 +91,9 @@ function run() {
   const broken = [];
   let total = 0;
   for (const file of files) {
+    const relativeFile = relative(repository, file);
+    // Archived pages preserve the links they had when they were frozen.
+    if (relativeFile.startsWith('docs/archive/')) continue;
     const markdown = fs.readFileSync(file, 'utf8');
     for (const raw of linksIn(markdown)) {
       if (external(raw)) continue;
