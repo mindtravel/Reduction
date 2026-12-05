@@ -83,6 +83,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
 import com.mindtravel.reduction.plugin.harness.superagent.core.Report
 import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
 import com.mindtravel.reduction.plugin.harness.superagent.core.TicketInput
+import com.mindtravel.reduction.plugin.harness.superagent.core.ThreadRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.key
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.AllowedSender
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.policy.EvalConfig
@@ -134,6 +135,7 @@ class DesktopSuperAgentWorkspaceHostTest {
         var initial=SuperAgentSettings(paused=true,policy=PolicyConfig(sources=mapOf("assistant" to SourcePolicy(allowed=listOf(AllowedSender("person"))))))
         val requests=CopyOnWriteArrayList<ChatRequest>()
         val observed=CopyOnWriteArrayList<String>()
+        val answerThreads=ConcurrentHashMap<String,String>()
         val modelEntered=CountDownLatch(1)
         @Volatile var modelRelease:CountDownLatch?=null
         @Volatile var modelFailure:Throwable?=null
@@ -183,7 +185,8 @@ class DesktopSuperAgentWorkspaceHostTest {
                     requireNotNull(authorizeCommand) { "No command authorized in this fixture" }.invoke(runtime,request)
                 },io,ambientEnvironment,null,null,
                 { info->log.span("trace-"+info.id,"workspace.model",JSONObject().put("workspace",name)) },
-                {_,type,_->observed+=type},{text->require(text.length<=1000);text}, enableShellJobs=enableJobs)
+                {_,type,_->observed+=type},{text->require(text.length<=1000);text}, enableShellJobs=enableJobs,
+                threadOfAnswer={ reference->answerThreads[reference.messageId] })
         }
         val manager=DesktopWorkspaces(state,{host().also { openedHost=it }},{initial},io)
         fun open()=manager.runtime(workspaceRef).get(10,TimeUnit.SECONDS)
@@ -952,6 +955,57 @@ class DesktopSuperAgentWorkspaceHostTest {
             h.source.transaction{putBlob("Frozen cached bytes".byteInputStream());put(original.copy(content="Recreated with different content"))}
             assertThrows(IllegalArgumentException::class.java){tools.declarations()}
             trace("frozen-present-mismatch",listOf("FM05" to "Refused"),JSONObject().put("liveAuthorizationChecked",true).put("changedSourceRefused",true).put("recreatedSourceRefused",true))
+        }
+    }
+    @Test fun frozenMaterialTriggerMustCarryATopicThisMessageMayUse() {
+        Fixture().use { h->
+            val (runtime,info,bridge)=frozenFixture(h)
+            h.source.transaction{deleteMessage(MessageId(h.reference.messageId))}
+            val unrelated=ThreadRef(AssistantIngress.SOURCE,"assistant-thread-unrelated")
+            runtime.command {
+                val trigger=runtime.store.triggers.get(AssistantIngress.triggerId(h.reference))!!
+                runtime.store.triggers.save(trigger.copy(threads=listOf(unrelated),channel=trigger.channel!!.copy(thread=unrelated.id)))
+            }.get(5,TimeUnit.SECONDS)
+            val failure=assertThrows(RuntimeException::class.java){bridge.tools(info,CancelSignal()).declarations()}
+            assertTrue(failure.stackTraceToString(),
+                generateSequence(failure as Throwable?){it.cause}.any{it.message?.contains("Frozen material Trigger identity mismatch")==true})
+            trace("frozen-trigger-unrelated",listOf("FM05" to "Refused"),JSONObject().put("unrelatedTopic",unrelated.id))
+        }
+    }
+    private fun retopic(runtime:WorkspaceRuntime,reference:AssistantMessageRef,threadId:String) {
+        runtime.command {
+            val trigger=runtime.store.triggers.get(AssistantIngress.triggerId(reference))!!
+            runtime.store.triggers.save(trigger.copy(threads=listOf(ThreadRef(AssistantIngress.SOURCE,threadId)),
+                channel=trigger.channel!!.copy(thread=threadId)))
+        }.get(5,TimeUnit.SECONDS)
+    }
+    @Test fun frozenMaterialTriggerAcceptsOwnLegacyAndAnsweredWorkTopics() {
+        Fixture().use { h->
+            val (runtime,info,bridge)=frozenFixture(h)
+            h.source.transaction{deleteMessage(MessageId(h.reference.messageId))}
+            retopic(runtime,h.reference,AssistantIngress.thread(h.reference).id)
+            assertTrue(bridge.tools(info,CancelSignal()).declarations().isNotEmpty())
+            retopic(runtime,h.reference,AssistantIngress.legacyThread(h.reference).id)
+            assertTrue(bridge.tools(info,CancelSignal()).declarations().isNotEmpty())
+            val answered="assistant-thread-answered-work"
+            h.answerThreads[h.reference.messageId]=answered
+            retopic(runtime,h.reference,answered)
+            assertTrue(bridge.tools(info,CancelSignal()).declarations().isNotEmpty())
+            trace("frozen-trigger-accepted-topics",listOf("FM02" to "Ready"),JSONObject().put("topics",
+                JSONArray(listOf(AssistantIngress.thread(h.reference).id,AssistantIngress.legacyThread(h.reference).id,answered))))
+        }
+    }
+    @Test fun frozenMaterialTriggerRejectsATopicThePersistedAnswerRouteDoesNotStore() {
+        Fixture().use { h->
+            val (runtime,info,bridge)=frozenFixture(h)
+            h.source.transaction{deleteMessage(MessageId(h.reference.messageId))}
+            h.answerThreads[h.reference.messageId]="assistant-thread-work-a"
+            retopic(runtime,h.reference,"assistant-thread-work-b")
+            val failure=assertThrows(RuntimeException::class.java){bridge.tools(info,CancelSignal()).declarations()}
+            assertTrue(failure.stackTraceToString(),
+                generateSequence(failure as Throwable?){it.cause}.any{it.message?.contains("Frozen material Trigger identity mismatch")==true})
+            trace("frozen-trigger-route-mismatch",listOf("FM05" to "Refused"),JSONObject().put("storedTopic","assistant-thread-work-a")
+                .put("triggerTopic","assistant-thread-work-b"))
         }
     }
     private fun ticketOfSessionForTest(runtime:WorkspaceRuntime,info:SessionInfo)=
