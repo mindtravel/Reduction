@@ -26,7 +26,7 @@ internal class PhoneAssistantTool(
         require(schema.opt("type") == "object") { "工作区工具参数格式无效" }
         val fields = schema.getJSONObject("properties")
         argumentsAllowed = when {
-            spec.name == WorkspaceAssistantProtocol.SEND_REQUEST -> setOf("project")
+            spec.name == WorkspaceAssistantProtocol.SEND_REQUEST -> setOf("project", "attachments")
             fields.has("reference") -> setOf("project", "query", "reference")
             else -> setOf("project", "query")
         }
@@ -39,6 +39,7 @@ internal class PhoneAssistantTool(
         val values = (0 until choices.length()).map { index -> (choices.opt(index) as? String)?.takeIf(String::isNotBlank) ?: error("项目目录格式无效") }
         require(values.isNotEmpty() && values.distinct().size == values.size) { "项目目录为空或重复" }
         projects = values.toSet()
+        if (spec.name == WorkspaceAssistantProtocol.SEND_REQUEST) validateAttachmentDeclaration(fields.getJSONObject("attachments"))
         if (spec.name == WorkspaceAssistantProtocol.READ_RESULT) require(fields.getJSONObject("query").opt("type") == "string")
         if ("reference" in argumentsAllowed) {
             val reference = fields.getJSONObject("reference")
@@ -60,6 +61,7 @@ internal class PhoneAssistantTool(
         require(arguments is JSONObject && parser.nextClean() == '\u0000') { "工作区工具参数应为一个对象" }
         require(arguments.keys().asSequence().all { it in argumentsAllowed }) { "工作区工具含未知参数" }
         require(arguments.opt("project") is String && arguments.getString("project") in projects) { "请选择当前目录中的工作区" }
+        if (arguments.has("attachments")) validateAttachments(arguments.opt("attachments"))
         if (arguments.has("query")) require((arguments.opt("query") as? String)?.isNotBlank() == true) { "查询条件应为文本" }
         if (arguments.has("reference")) {
             require(!arguments.has("query")) { "请使用查询或结果引用" }
@@ -69,4 +71,30 @@ internal class PhoneAssistantTool(
         return invokeOnDesktop(arguments)
     }
     override fun describe(argumentsJson: String) = if (spec.name == WorkspaceAssistantProtocol.SEND_REQUEST) "提交原消息到工作区" else "查看工作区结果"
+
+    private fun validateAttachmentDeclaration(property: JSONObject) {
+        require(property.opt("type") == "array") { "工作区附件声明必须是数组" }
+        val items = property.getJSONObject("items")
+        require(items.opt("type") == "object" &&
+            items.getJSONObject("properties").keys().asSequence().toSet() == setOf("name", "text") &&
+            items.getJSONArray("required").let { it.length() == 2 && setOf(it.getString(0), it.getString(1)) == setOf("name", "text") }) {
+            "工作区附件声明格式无效"
+        }
+    }
+
+    private fun validateAttachments(raw: Any?) {
+        val array = raw as? org.json.JSONArray ?: error("attachments 必须是数组")
+        require(array.length() in 1..8) { "attachments 需要 1 到 8 项" }
+        val seen = mutableSetOf<String>()
+        for (index in 0 until array.length()) {
+            val item = array.opt(index) as? JSONObject ?: error("附件 ${index + 1} 必须是对象")
+            require(item.keys().asSequence().toSet() == setOf("name", "text")) { "附件 ${index + 1} 只能包含 name 和 text" }
+            val name = item.opt("name") as? String ?: error("附件 ${index + 1} 的 name 必须是文本")
+            val text = item.opt("text") as? String ?: error("附件 ${index + 1} 的 text 必须是文本")
+            require(name.isNotEmpty() && name.length <= 120 && name != "." && name != ".." &&
+                name.none { it == '/' || it == '\\' || it.isISOControl() }) { "附件 ${index + 1} 的 name 无效" }
+            require(seen.add(name)) { "附件 ${index + 1} 的 name 重复" }
+            require(text.isNotBlank() && text.length <= 400_000) { "附件 ${index + 1} 的 text 无效" }
+        }
+    }
 }

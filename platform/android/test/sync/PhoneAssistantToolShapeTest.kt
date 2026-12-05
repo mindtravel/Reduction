@@ -1,0 +1,62 @@
+package com.mindtravel.reduction.platform.android.sync
+
+import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The phone accepts exactly send_request {project, attachments} and refuses any other declaration. */
+class PhoneAssistantToolShapeTest {
+    private fun attachmentProperty() = JSONObject().put("type", "array").put("items", JSONObject()
+        .put("type", "object")
+        .put("properties", JSONObject().put("name", JSONObject().put("type", "string"))
+            .put("text", JSONObject().put("type", "string")))
+        .put("required", JSONArray().put("name").put("text")))
+
+    private fun declaration(properties: JSONObject) = JSONObject().put("type", "function")
+        .put("name", WorkspaceAssistantProtocol.SEND_REQUEST).put("description", "request")
+        .put("parameters", JSONObject().put("type", "object").put("properties", properties)
+            .put("required", JSONArray().put("project")))
+
+    private fun validProperties() = JSONObject()
+        .put("project", JSONObject().put("type", "string").put("enum", JSONArray().put("lab")))
+        .put("attachments", attachmentProperty())
+
+    private fun rejects(declaration: JSONObject) {
+        try {
+            PhoneAssistantTool(declaration, WorkspaceAssistantProtocol.PROTOCOL, {}, { ToolExecution("{}") })
+        } catch (_: IllegalArgumentException) { return }
+        throw AssertionError("declaration was accepted: $declaration")
+    }
+
+    @Test fun theNewShapeIsAcceptedAndOtherShapesAreRefused() {
+        PhoneAssistantTool(declaration(validProperties()), WorkspaceAssistantProtocol.PROTOCOL, {}, { ToolExecution("{}") })
+        rejects(declaration(JSONObject().put("project", JSONObject().put("type", "string").put("enum", JSONArray().put("lab")))))
+        rejects(declaration(JSONObject()
+            .put("project", JSONObject().put("type", "string").put("enum", JSONArray().put("lab")))
+            .put("attachments", JSONObject().put("type", "array").put("items", JSONObject().put("type", "object")
+                .put("properties", JSONObject().put("name", JSONObject().put("type", "string")))
+                .put("required", JSONArray().put("name"))))))
+    }
+
+    @Test fun argumentsCarryOnlyProjectAndAttachmentsAndValidateTheAttachmentList() {
+        val forwarded = JSONArray()
+        val tool = PhoneAssistantTool(declaration(validProperties()), WorkspaceAssistantProtocol.PROTOCOL, {}, {
+            forwarded.put(it); ToolExecution("{}")
+        })
+        tool.executeWithOutcome("""{"project":"lab","attachments":[{"name":"交接验收.txt","text":"正文"}]}""")
+        assertEquals("lab", forwarded.getJSONObject(0).getString("project"))
+        assertEquals("交接验收.txt", forwarded.getJSONObject(0).getJSONArray("attachments").getJSONObject(0).getString("name"))
+
+        for (arguments in listOf(
+            """{"project":"lab","text":"forged"}""",
+            """{"project":"lab","attachments":[]}""",
+            """{"project":"lab","attachments":[{"name":"a/b.txt","text":"正文"}]}"""
+        )) {
+            assertTrue(arguments, runCatching { tool.executeWithOutcome(arguments) }.isFailure)
+        }
+    }
+}

@@ -262,10 +262,20 @@ internal class PhoneAssistantEndpoint @JvmOverloads constructor(
             val declaration = spec.toResponsesJson()
             val schema = declaration.getJSONObject("parameters")
             val fields = schema.getJSONObject("properties").keySet()
-            require(fields == if (spec.name == WorkspaceAssistantProtocol.SEND_REQUEST) setOf("project") else setOf("project", "query", "reference")) {
+            require(fields == if (spec.name == WorkspaceAssistantProtocol.SEND_REQUEST) setOf("project", "attachments") else setOf("project", "query", "reference")) {
                 "工作区工具不能接收原文、来源身份或旧工单字段"
             }
             require(schema.getJSONArray("required").let { it.length() == 1 && it.getString(0) == "project" }) { "工作区工具声明缺少项目选择" }
+            if (spec.name == WorkspaceAssistantProtocol.SEND_REQUEST) {
+                val attachments = schema.getJSONObject("properties").getJSONObject("attachments")
+                require(attachments.optString("type") == "array") { "工作区附件声明必须是数组" }
+                val items = attachments.getJSONObject("items")
+                require(items.optString("type") == "object" &&
+                    items.getJSONObject("properties").keySet() == setOf("name", "text") &&
+                    items.getJSONArray("required").let { it.length() == 2 && setOf(it.getString(0), it.getString(1)) == setOf("name", "text") }) {
+                    "工作区附件声明格式无效"
+                }
+            }
             declaration
         })
         val scope = digest(JSONArray(listOf(WORKSPACE_PROTOCOL, phone.source, turn, access.version(), activation, originJson(origin), declarations)).toString())

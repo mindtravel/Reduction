@@ -18,14 +18,15 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspac
 
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
+import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
+import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessToolResult
 import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 import com.mindtravel.reduction.runtime.lifecycle.loop.ToolPresentation
 import com.mindtravel.reduction.runtime.api.model.ChatImage
-import com.mindtravel.reduction.runtime.api.model.ToolCall
 import com.mindtravel.reduction.runtime.api.model.ToolRequirement
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.model.validateModelCalls
@@ -62,8 +63,8 @@ internal class WorkspaceToolBindings(
     private val environmentVariables: (WorkspaceRuntime, Ticket?) -> Map<String,String>,
     private val orchestrationTools: (WorkspaceRuntime, SessionInfo, CancelSignal) -> HarnessTools,
     private val diagnostic: (SessionInfo) -> DiagnosticSpan,
-    private val cardMaterials: CardMaterialHandover? = null,
-    private val cardMaterialDeliver: ((AssistantMessageRef, String, String) -> JSONObject)? = null,
+    private val requestAttachments: RequestAttachments? = null,
+    private val requestTool: ((AssistantMessageRef) -> ChatTool?)? = null,
 ) {
     fun bind(runtime:WorkspaceRuntime, info:SessionInfo, cancel:CancelSignal,
             shellJobs:SuperAgentShellJobs?, subagents:SuperAgentChildren?):HarnessTools {
@@ -82,6 +83,29 @@ internal class WorkspaceToolBindings(
         val core=if(child==null)orchestrationTools(runtime,info,cancel) else object:HarnessTools {
             override fun declarations()=emptyList<ToolSpec>()
             override fun execute(call:ToolCall,executionId:String,requestId:String):HarnessToolResult = error("Subagents have no orchestration tools")
+        }
+        // A worker or the orchestrator may hand the ticket's original request to another workspace.
+        // Subagents stay inside the ticket they were given.
+        val requestReference = if (child == null) requestReference(runtime, initial, info) else null
+        val requestPart = requestReference?.let { reference -> requestTool?.invoke(reference) }?.let { tool ->
+            object : HarnessTools {
+                override fun declarations() = listOf(tool.spec)
+                override fun presentation(call: ToolCall) = ToolPresentation(tool.describe(call.arguments), false)
+                override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
+                    active()
+                    val intent = SessionToolIntent(executionId, requestId, call)
+                    check(!receipts.stored(runtime, executionId)) { "Tool execution already has a durable receipt; recover it instead" }
+                    val answer = try {
+                        val execution = tool.executeWithOutcome(call.arguments)
+                        HarnessToolResult(execution.text, execution.status == ToolExecution.Status.SUCCEEDED,
+                            execution.errorCode, emptyList(), execution.notificationProject)
+                    } catch (denied: ToolProblem) {
+                        HarnessToolResult(denied.message.orEmpty(), false, denied.code)
+                    }
+                    receipts.persist(runtime, info, intent, answer, JSONArray(), JSONArray())
+                    return answer
+                }
+            }
         }
         var native:SuperAgentWorkspaceTools?=null
         var materials:ToolMaterials?=null
@@ -107,11 +131,6 @@ internal class WorkspaceToolBindings(
                 nestedExecutionId = { parent, ordinal -> key("nested-card", parent.executionId, ordinal.toString()) },
                 operationId = { invocation, _ -> key("superagent-card-operation", invocation.executionId) },
                 freezeCard = { id, card -> receipts.freeze(folder, id, card) },
-                cardMaterial = cardMaterialDeliver?.takeIf { binding.project != "personal" }?.let { deliver -> { name, text ->
-                    val reference = originalReference(runtime, initial)
-                        ?: throw ToolProblem("unavailable", "当前工作没有可交给 personal 的原消息")
-                    deliver(reference, name, text)
-                } },
                 recordOutcome = { invocation, result -> outcome(invocation, result.execution, result.snapshots, result.pictures) },
                 protectedRoots = protectedRoots + runtime.config.stateDirectory,
                 environment = { environmentVariables(runtime, ticket(runtime, info)) }, processStarted = started, diagnostic = trace, workRecord = artifacts
@@ -136,12 +155,10 @@ internal class WorkspaceToolBindings(
                         JSONArray(saved.attachments.map{listOf(it.id.value,it.filename,it.mediaType,it.content.value)}).toString())
                 }
             }
-            val handovers = if (binding.project == "personal") {
-                originalReference(runtime, initial)?.let { reference ->
-                    cardMaterials?.find(reference.libraryId, reference.messageId)
-                }.orEmpty()
-            } else emptyList()
-            val snapshotKey=key(*(triggers.map{it.toJson().toString()}+sourceVersions+handovers.map{it.id}).toTypedArray())
+            val requests = requestReference(runtime, initial, info)?.let { reference ->
+                requestAttachments?.find(reference.libraryId, reference.messageId, binding.project)
+            }.orEmpty()
+            val snapshotKey=key(*(triggers.map{it.toJson().toString()}+sourceVersions+requests.map{it.id}).toTypedArray())
             if(native==null || materialKey!=snapshotKey) {
                 val objects=File(runtime.config.stateDirectory,"originals")
                 val snapshot=JSONArray()
@@ -149,11 +166,11 @@ internal class WorkspaceToolBindings(
                     source.captureOriginal(runtime,trigger,objects,::active,required=!main).forEach { snapshot.put(it) }
                 }
                 val material = JSONObject().put("chatAttachments",snapshot)
-                if (handovers.isNotEmpty()) {
+                if (requests.isNotEmpty()) {
                     val sources=JSONArray()
-                    for(handover in handovers) {
-                        cardMaterials!!.ensureObject(handover,objects)
-                        sources.put(JSONObject().put("path",handover.title).put("sha256",handover.sha256).put("originalSize",handover.size))
+                    for(attachment in requests) {
+                        requestAttachments!!.ensureObject(attachment,objects)
+                        sources.put(JSONObject().put("path",attachment.name).put("sha256",attachment.sha256).put("originalSize",attachment.size))
                     }
                     material.put("sources",sources)
                 }
@@ -207,7 +224,7 @@ internal class WorkspaceToolBindings(
             }
         }
         return object:HarnessTools {
-            private fun parts()=listOf(core,native()).also { all->
+            private fun parts()=buildList { add(core); add(native()); requestPart?.let(::add) }.also { all->
                 val names=all.flatMap{it.declarations()}.map{it.name}
                 require(names.size==names.distinct().size) { "Core and native tool declarations collide" }
             }
@@ -236,7 +253,7 @@ internal class WorkspaceToolBindings(
                     }).also { record(intent,it) }
                 }
                 val target=parts().single { owner->owner.declarations().any{it.name==call.name} }
-                if(main && target!==core)WorkspaceToolPolicy.mainRefusal(call,managedJobs!=null)?.let { reason->
+                if(main && target!==core && target!==requestPart)WorkspaceToolPolicy.mainRefusal(call,managedJobs!=null)?.let { reason->
                     val denied=HarnessToolResult(reason,false,"permission")
                     receipts.persist(runtime,info,intent,denied,JSONArray(),JSONArray())
                     return denied
@@ -258,9 +275,16 @@ internal class WorkspaceToolBindings(
             }
         }
     }
-    private fun originalReference(runtime:WorkspaceRuntime,ticket:Ticket?):AssistantMessageRef? {
-        val trigger=ticket?.origin?.triggerId?.let(runtime.store.triggers::get) ?: return null
-        if (trigger.source != AssistantIngress.SOURCE) return null
+    private fun originalReference(runtime:WorkspaceRuntime,ticket:Ticket?):AssistantMessageRef? =
+        referenceOf(ticket?.origin?.triggerId?.let(runtime.store.triggers::get))
+    /** The original this Session may hand on: its Ticket's original, or the one unambiguous original for the orchestrator. */
+    private fun requestReference(runtime:WorkspaceRuntime,ticket:Ticket?,info:SessionInfo):AssistantMessageRef? {
+        originalReference(runtime, ticket)?.let { return it }
+        if (ticket != null) return null
+        return materialTriggers(runtime, info).mapNotNull(::referenceOf).distinctBy { it.messageId }.singleOrNull()
+    }
+    private fun referenceOf(trigger:Trigger?):AssistantMessageRef? {
+        if (trigger == null || trigger.source != AssistantIngress.SOURCE) return null
         val library=trigger.meta["libraryId"] as? String ?: return null
         val conversation=trigger.meta["conversationId"] as? String ?: return null
         val message=trigger.meta["originMessageId"] as? String ?: return null

@@ -39,7 +39,7 @@ AT01/AT02 的证据是宿主收到的确切参数。AT03 的证据是错误与�
 
 [AssistantTools.kt](../../../../plugin/harness/superagent/runtime/src/host/assistant/AssistantTools.kt) 提供两个 `ChatTool` 和 `AssistantToolsBinding`。构造时必须传入 `AssistantMessageRef`、当前允许的 `AssistantWorkspaceChoice` 列表及 `AssistantToolsHost`。
 
-- `send_request(project)` 选择工作区。桌面可省略项目，由宿主使用有提交权限的 `personal`。配对手机由模型传入 `personal` 或用户指定的项目。原消息身份与附件由宿主核对，`AssistantIngressReceipt` 记录接收事实。只有实际登记通知后才等待结果交付。
+- `send_request(project, attachments?)` 选择工作区。桌面可省略项目，由宿主使用有提交权限的 `personal`。配对手机由模型传入 `personal` 或用户指定的项目。`attachments` 是最多八份 `{name, text}`，随请求冻结给目标工作区读取。原消息身份与附件由宿主核对，`AssistantIngressReceipt` 记录接收事实。只有实际登记通知后才等待结果交付。工作区自己派活时也使用同一个工具声明，只是可选项目不含它自己。
 - `read_result(project, query?, reference?)` 查询实际运行、决定、报告或出站回执。搜索用 `query`，指定结果用 `reference`，两者只能传一种。引用携带 `harnessId`、`workspaceId`、`workspaceIdentity` 和执行器生成的 `resource`。查询以当前工作区为入口，引用由原执行器处理。
 
 宿主两个方法都必须在执行期间核验当前授权和工作区 binding。提交方法通过 [AssistantIngress](superagent-assistant.md) 在工作区控制线程内重新读取原消息并持有授权保护直至接收提交；查询方法在相同工作区权限边界内读取实际存储。工具目录快照本身不授予后续访问权限。

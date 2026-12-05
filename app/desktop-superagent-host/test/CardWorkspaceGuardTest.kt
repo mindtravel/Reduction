@@ -1,6 +1,5 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
-import com.mindtravel.reduction.app.desktopsuperagent.superagent.CardMaterialHandover
 import com.mindtravel.reduction.app.desktopsuperagent.work.DesktopWorkspaceProviders
 import com.mindtravel.reduction.app.desktopsuperagent.work.DesktopWorkspaceToolFactory
 import com.mindtravel.reduction.app.desktopsuperagent.work.WorkspaceBusinessResources
@@ -84,8 +83,7 @@ class CardWorkspaceGuardTest {
         val project: String,
         val grant: WorkspaceGrant,
         val cards: CardRepository,
-        val platform: CompanyPlatform,
-        val handover: (String, String) -> JSONObject
+        val platform: CompanyPlatform
     ) {
         val settings = object : WorkspaceDirectoryGrants {
             override val agentDirectories = listOf(AgentDirectory(root.path, true, projectId = project))
@@ -125,8 +123,7 @@ class CardWorkspaceGuardTest {
                     context::delivered,
                     { _, _ -> },
                     {},
-                    PromptPack,
-                    handover
+                    PromptPack
                 )
                 DesktopWorkspaceProviders(card, ToolProvider { emptyList() }, WorkspaceBusinessResources(emptyList())) {}
             }
@@ -157,12 +154,7 @@ class CardWorkspaceGuardTest {
 
     private fun fixture(name: String, project: String, grant: WorkspaceGrant, cards: CardRepository): Fixture {
         val root = temporary.newFolder(name)
-        val store = CardMaterialHandover(File(root, "handovers"))
-        return Fixture(root, project, grant, cards, platform(root)) { handoverName, text ->
-            val entry = store.record("library", "message", name, handoverName, text)
-            JSONObject().put("status", "material").put("name", entry.name).put("sha256", entry.sha256)
-                .put("sourceWorkspace", entry.sourceWorkspace)
-        }
+        return Fixture(root, project, grant, cards, platform(root))
     }
 
     private data class CardState(val revision: String, val body: String, val attachments: List<String>)
@@ -260,7 +252,7 @@ class CardWorkspaceGuardTest {
         assertEquals(moved, cards.pathOf(moved))
     }
 
-    @Test fun deliverAndHandoverDoNotChangeTheLibrary() {
+    @Test fun deliverDoesNotChangeTheLibrary() {
         val cards = cardsFor(temporary.newFolder("deliver-library"))
         val before = snapshot(cards)
         val grant = WorkspaceGrant(card = setOf("read", "deliver"), cardNames = setOf(alpha))
@@ -269,39 +261,24 @@ class CardWorkspaceGuardTest {
         val deliver = fixture.call(JSONObject().put("card", alpha).put("do", JSONObject().put("deliver", true)))
         assertEquals(deliver.text, ToolExecution.Status.SUCCEEDED, deliver.status)
         assertEquals(before, snapshot(cards))
-
-        val handover = fixture.call(JSONObject().put("do", JSONObject().put("action", "card.handover")
-            .put("name", "QA/Material").put("text", "material body")))
-        assertEquals(handover.text, ToolExecution.Status.SUCCEEDED, handover.status)
-        assertEquals("material", JSONObject(handover.text).getString("status"))
-        assertEquals(before, snapshot(cards))
     }
 
-    /** TC01: a workspace added a minute ago has no card grant at all and must still reach personal. */
-    @Test fun aWorkspaceWithoutAnyCardGrantHandsMaterialOverAndStillReadsNothing() {
+    /** A workspace added a minute ago has no card grant at all, so the card tool is disabled again. */
+    @Test fun aWorkspaceWithoutAnyCardGrantHasItsCardToolDisabled() {
         val cards = cardsFor(temporary.newFolder("ungranted-library"))
         val before = snapshot(cards)
         val fixture = fixture("ungranted", "research", WorkspaceGrant(), cards)
 
-        val handover = fixture.call(JSONObject().put("do", JSONObject().put("action", "card.handover")
-            .put("name", "QA/Material").put("text", "material body")))
-        assertEquals(handover.text, ToolExecution.Status.SUCCEEDED, handover.status)
-        assertEquals("material", JSONObject(handover.text).getString("status"))
-        assertEquals(before, snapshot(cards))
-
+        assertFalse(fixture.policy.enabled())
         val read = fixture.call(JSONObject().put("card", alpha).put("do", JSONObject().put("source", true)))
         assertEquals(read.text, ToolExecution.Status.FAILED, read.status)
-        // What the model is shown is the one call it may make, not the CARD editing guide.
-        val shown = fixture.policy.declaration(CardTool.workspaceDeclaration(PromptPack))
-        val fields = shown.parameters.single { it.name == "do" }.fields
-        assertEquals(setOf("action", "name", "text"), fields.map { it.name }.toSet())
-        assertEquals(listOf("card.handover"), fields.single { it.name == "action" }.choices)
-        assertTrue(shown.description, shown.description.contains("\"action\":\"card.handover\""))
-        assertFalse(shown.description, shown.description.contains(PromptPack.resource("workflow/personal-card").body.take(40)))
+        assertEquals("permission", read.errorCode)
+        assertEquals(before, snapshot(cards))
+
         val denied = fixture("card-denied", "research", WorkspaceGrant(denyTools = setOf("card")), cards)
-        val refused = denied.call(JSONObject().put("do", JSONObject().put("action", "card.handover")
-            .put("name", "QA/Material").put("text", "material body")))
+        val refused = denied.call(JSONObject().put("card", alpha).put("do", JSONObject().put("source", true)))
         assertEquals(refused.text, ToolExecution.Status.FAILED, refused.status)
+        assertEquals("permission", refused.errorCode)
     }
 
     @Test fun nonPersonalReadsStayInsideItsNamedGrant() {

@@ -182,7 +182,6 @@ class PhoneWorkspaceReadToolTest {
                 localFallbacks++
                 emptyList()
             }
-            assertNull(capabilities.delegation)
             return ToolRegistry(capabilities.extensions)
         }
 

@@ -179,14 +179,6 @@ class SuperAgentConversationDelivery(
         host.lifetime.ensureActive()
         return route(address)?.takeIf { host.channelAllowed(scope, it) }
     }
-    /** The conversation this workspace recorded for an original message, or null when it never received it. */
-    fun savedRoute(reference: AssistantMessageRef): ConversationDeliveryRoute? {
-        ensureOpen()
-        host.lifetime.ensureActive()
-        require(reference.libraryId==scope.libraryId)
-        return database.withSession{it.query("SELECT value FROM conversation_route WHERE id=?",routeId(reference)).singleOrNull()}
-            ?.let{ConversationDeliveryRoute.read(JSONObject(it.text(0)))}?.takeIf { host.channelAllowed(scope, it) }
-    }
     /** Read the persisted route thread for an original message, including an answer's asking topic. */
     fun originalThread(reference: AssistantMessageRef): String? {
         ensureOpen()
