@@ -67,7 +67,7 @@ class SuperAgentWorkspaceToolsTest {
         val execution=File(state,"execution").apply{mkdirs()}
         val cancellation=CancelSignal()
         var settings=AppSettings(agentDirectories=listOf(AgentDirectory(workspace.absolutePath,writable,projectId="personal")))
-        var grant=WorkspaceGrant(personal=true,card=setOf("read","edit","deliver"),cardNames=names,usePersonalCards=true,denyTools=denied)
+        var grant=WorkspaceGrant(personal=true,card=setOf("read","edit","deliver"),cardNames=names,denyTools=denied)
         val library=File(state,"personal.sqlite3")
         val receiptDb=JdbcLedger(File(state,"tool-receipts.sqlite3")).also { db->db.transaction { it.execute("CREATE TABLE receipt(id TEXT PRIMARY KEY,tool TEXT NOT NULL,status TEXT NOT NULL,result TEXT NOT NULL,pictures TEXT NOT NULL)") } }
         val cards=CardRepository(PersonalStore(JdbcLedger(library)),File(state,"cache"))

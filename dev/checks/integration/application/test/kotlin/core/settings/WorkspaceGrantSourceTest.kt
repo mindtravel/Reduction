@@ -18,12 +18,12 @@ class WorkspaceGrantSourceTest {
     @Test fun cardPermissionsExposeOnlyEffectiveActionsAndExactNames() {
         val title = "实验室/报销/硬盘报销核对"
         val grant = WorkspaceGrant(personal = true, card = setOf("read", "deliver", "edit"),
-            cardNames = setOf(title), usePersonalCards = true)
+            cardNames = setOf(title))
         val described = grant.cardPermissions()
         assertEquals(setOf("read", "deliver", "edit"), described.getJSONArray("card").toList().toSet())
         assertEquals(listOf(title), described.getJSONArray("cardNames").toList())
         assertEquals("personal", described.getString("library"))
-        assertTrue(described.getBoolean("usePersonalCards"))
+        assertFalse(described.has("usePersonalCards"))
         assertTrue(grant.permits("edit", title))
         assertFalse(grant.permits("edit", "报销状态核对卡"))
         assertFalse(grant.permits("edit", "$title/另一张"))
@@ -32,8 +32,8 @@ class WorkspaceGrantSourceTest {
         val unassigned = WorkspaceGrant().cardPermissions()
         assertEquals(0, unassigned.getJSONArray("card").length())
         assertTrue(unassigned.isNull("cardNames"))
-        assertFalse(unassigned.getBoolean("usePersonalCards"))
-        assertEquals("workspace", unassigned.getString("library"))
+        assertFalse(unassigned.has("usePersonalCards"))
+        assertEquals("personal", unassigned.getString("library"))
         assertEquals(0, grant.copy(cardNames = emptySet()).cardPermissions().getJSONArray("cardNames").length())
     }
 

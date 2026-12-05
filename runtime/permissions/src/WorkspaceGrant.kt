@@ -13,8 +13,7 @@ data class WorkspaceGrant(
     val personal: Boolean = false,
     val card: Set<String> = emptySet(),
     val cardNames: Set<String>? = null,
-    val denyTools: Set<String> = emptySet(),
-    val usePersonalCards: Boolean = false
+    val denyTools: Set<String> = emptySet()
 ) {
     fun permitsTool(name: String): Boolean = name !in denyTools
 
@@ -25,22 +24,27 @@ data class WorkspaceGrant(
     fun cardPermissions(): JSONObject = JSONObject()
         .put("card", JSONArray(if (permitsTool("card")) card.sorted() else emptyList<String>()))
         .put("cardNames", cardNames?.let { JSONArray(it.sorted()) } ?: JSONObject.NULL)
-        .put("usePersonalCards", usePersonalCards)
-        .put("library", if (usePersonalCards) "personal" else "workspace")
+        .put("library", "personal")
 
     companion object {
         private val effects = setOf("read", "deliver", "export", "edit")
+        // usePersonalCards retired with the per-workspace libraries; the key is still accepted and ignored.
         private val attributes = setOf("profile", "card", "cardNames", "denyTools", "usePersonalCards")
+        private val report: (String) -> Unit = { Logs.add(it) }
 
         /** Each workspace row is an independent entry; an invalid row is skipped, not fatal. */
         internal val declaration: EntryFile<WorkspaceGrant> = EntryFile(
             name = "workspaces.json",
             writes = 1,
             reads = 1..1,
-            parse = { project, value -> parseRow(project, value as? JSONObject ?: error("不是对象")) },
+            parse = { project, value ->
+                val row = value as? JSONObject ?: error("不是对象")
+                if (row.has("usePersonalCards")) report("workspaces.json：usePersonalCards 已退役，读取时忽略")
+                parseRow(project, row)
+            },
             render = ::renderRow,
             onUnreadableSave = SavePolicy.Refuse,
-            report = { Logs.add(it) }
+            report = report
         )
 
         fun parse(assignments: JSONObject): Map<String, WorkspaceGrant> = declaration.parseEntries(assignments)
@@ -50,7 +54,6 @@ data class WorkspaceGrant(
             put("card", JSONArray(grant.card.sorted()))
             grant.cardNames?.let { put("cardNames", JSONArray(it.sorted())) }
             if (grant.denyTools.isNotEmpty()) put("denyTools", JSONArray(grant.denyTools.sorted()))
-            if (grant.usePersonalCards) put("usePersonalCards", true)
         }
 
         private fun parseRow(project: String, row: JSONObject): WorkspaceGrant {
@@ -72,9 +75,7 @@ data class WorkspaceGrant(
             require(names == null || names.all { CardNames.cleanName(it) == it }) { "卡片授权需填写规范全名" }
             val denied = if (row.has("denyTools")) strings("denyTools") else emptySet()
             require(denied.none { it == "read" || it == "read_workspace" } && denied.all { it.matches(Regex("[a-z][a-z0-9_]*")) }) { "无法禁用工作区基线或无效工具名" }
-            val live = row.opt("usePersonalCards") ?: false
-            require(live is Boolean && (!live || personal && card.isNotEmpty())) { "原卡操作需要个人工作区和显式卡库授权" }
-            return WorkspaceGrant(personal, card, names, denied, live)
+            return WorkspaceGrant(personal, card, names, denied)
         }
     }
 }

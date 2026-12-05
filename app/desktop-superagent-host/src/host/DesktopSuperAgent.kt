@@ -15,8 +15,6 @@ import com.mindtravel.reduction.logging.runtimeadapter.span
 import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
 import com.mindtravel.reduction.runtime.permissions.WorkflowRole
 
-import com.mindtravel.reduction.runtime.api.materials.BlobHash
-
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
 
 import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
@@ -29,6 +27,8 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDel
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDeliveryHost
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDeliveryRoute
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDeliveryScope
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.CardMaterialDelivery
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.CardMaterialHandover
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaceBinding
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaces
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentConversationDelivery
@@ -43,7 +43,6 @@ import com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAuthorization
 import com.mindtravel.reduction.app.desktopsuperagent.host.WorkspaceResultRouting
 import com.mindtravel.reduction.runtime.api.CancelSignal
-import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef
@@ -147,7 +146,6 @@ internal class DesktopSuperAgent(
     private val io = Executors.newCachedThreadPool { task -> java.lang.Thread(task, "superagent-desktop-io").apply { isDaemon = true } }
     private val timer = Executors.newSingleThreadScheduledExecutor { task -> java.lang.Thread(task, "superagent-delivery").apply { isDaemon = true } }
     private val contexts = ConcurrentHashMap<WorkspaceRuntime, Context>()
-    private val repositories = ConcurrentHashMap<String, CardRepository>()
     private val active = ConcurrentHashMap<String, DesktopWorkspaceBinding>()
     private val panelRuntimeLocks = ConcurrentHashMap<String, ReentrantReadWriteLock>()
     private val closed = AtomicBoolean()
@@ -160,6 +158,13 @@ internal class DesktopSuperAgent(
             policy = PolicyConfig(sources = mapOf("assistant" to SourcePolicy(allowed = listOf(AllowedSender("person")))))) }, io)
     private val resultRouting = WorkspaceResultRouting(manager::read,
         mapOf(WorkspaceAssistantTools.HARNESS_ID to manager::readReference))
+    private val cardMaterials = CardMaterialHandover(File(data, "card-handovers"))
+    private val cardMaterialDelivery by lazy {
+        CardMaterialDelivery(cardMaterials) { reference ->
+            val target = binding(DesktopPersonalWorkspace.ID)
+            manager.submit(target.workspace, reference).join()
+        }
+    }
 
     private fun settings() = personalWorkspace.effectiveSettings(savedSettings())
     internal fun assistantAccess(snapshot: AppSettings = savedSettings()) =
@@ -190,7 +195,7 @@ internal class DesktopSuperAgent(
         val grant = cardGrant(project, current)
         val fileKey = Files.readAttributes(root.toPath(), BasicFileAttributes::class.java).fileKey()?.toString().orEmpty()
         val legacyFingerprint = key("superagent-workspace-v1", library, project, root.path, fileKey, directory.writable.toString(),
-            grant.personal.toString(), grant.usePersonalCards.toString(), grant.card.sorted().joinToString(","),
+            grant.personal.toString(), grant.personal.toString(), grant.card.sorted().joinToString(","),
             grant.cardNames?.let { JSONArray(it.sorted()).toString() } ?: "all", grant.denyTools.sorted().joinToString(","))
         val access=requireNotNull(WorkspaceAccess.read(project,effective,platform::localPath))
         val fingerprint=key(legacyFingerprint,JSONArray(access.excluded).toString())
@@ -201,19 +206,24 @@ internal class DesktopSuperAgent(
     private fun checkBinding(expected: DesktopWorkspaceBinding) {
         check(!closed.get() && binding(expected.project) == expected) { "工作区、卡库或授权已变化" }
     }
-    private fun cardRepository(binding: DesktopWorkspaceBinding): CardRepository {
-        if (cardGrant(binding.project).usePersonalCards) return personalCards
-        // Open this workspace's card library, moving a 1.0.161 library to the current path when it is the only copy.
-        val id = BlobHash.of(JSONArray(listOf(binding.project, binding.root.canonicalPath)).toString().toByteArray()).value
-        return repositories.computeIfAbsent(id) {
-            val folder = workspaceCardLibrary(data, id, warning)
-            CardRepository(PersonalStore(JdbcLedger(File(folder, "work.sqlite3"))), File(folder, "cards"))
-        }
+    /**
+     * A non-personal worker hands text to personal without writing any card library. The same
+     * saved user message submits personal's work, so no extra authority or conversation message exists.
+     */
+    private fun deliverCardMaterial(source: DesktopWorkspaceBinding, reference: AssistantMessageRef,
+                                    name: String, text: String): JSONObject {
+        require(source.project != DesktopPersonalWorkspace.ID) { "personal 工作区不需要交付写卡材料" }
+        val delivered = cardMaterialDelivery.deliver(source.project, reference, name, text)
+        wake()
+        tasksChanged()
+        return delivered
     }
+
     private fun createHost(reference: AssistantWorkspaceRef): DesktopSuperAgentWorkspaceHost {
         val binding = binding(reference.id)
         require(binding.workspace == reference) { "工作区绑定已变化" }
-        val cards = cardRepository(binding)
+        // Every workspace reads and writes through the one personal library; grants limit what it may do.
+        val cards = personalCards
         val protectedRoots = listOf(data, config)
         val repository = DesktopWorkspaceRepository(platform, binding.project, binding.root, ::settings,
             { cardGrant(binding.project) }, cards, cardSources, protectedRoots)
@@ -273,6 +283,8 @@ internal class DesktopSuperAgent(
                 tasksChanged()
             },
             validateImText = TextLimits::checkedImText, enableShellJobs = true, enableSubagents = true,
+            cardMaterials = cardMaterials,
+            cardMaterialDeliver = { reference, name, text -> deliverCardMaterial(binding, reference, name, text) },
             threadOfAnswer = { reference -> answerThreadLookup?.invoke(reference) })
         return host
     }

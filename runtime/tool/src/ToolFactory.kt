@@ -73,6 +73,7 @@ data class ToolBinding(
     val nestedExecutionId: (ToolInvocation, Int) -> String,
     val operationId: (ToolInvocation, JSONObject) -> String,
     val freezeCard: (String, CardSnapshot) -> ToolCardSnapshot,
+    val cardMaterial: ((String, String) -> JSONObject)? = null,
     val recordOutcome: ((ToolInvocation, ToolResult) -> Unit)? = null,
     val protectedRoots: List<File> = emptyList(),
     val environment: () -> Map<String, String> = { emptyMap() },

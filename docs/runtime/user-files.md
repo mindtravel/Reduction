@@ -84,55 +84,17 @@ stateDiagram-v2
 
 ## 改名也是一次升级
 
-角色从 `chief`、`staff` 改名为 `orchestrator`、`worker`，路径 `workspace-chiefs/card-libraries` 改名为 `workspaces/card-libraries`，这类改动写成一个升级步骤，和其他格式变更走同一条路。已经退役的名字和路径集中登记在一处：
+角色从 `chief`、`staff` 改名为 `orchestrator`、`worker`，这类改动写成一个升级步骤，和其他格式变更走同一条路。已经退役的名字集中登记在一处：
 
 ```
-已退役的名字或路径                   新名字                     最后使用它的版本
+已退役的名字                       新名字                     最后使用它的版本
 chief                               orchestrator               1.0.159
 staff                               worker                     1.0.159
-workspace-chiefs/card-libraries     workspaces/card-libraries  1.0.161
 ```
 
 读取旧数据的代码查这张表；其他代码只使用新名字。表里的每一行都有对应的"上一版样本"测试，证明带着旧名字的真实文件能被读懂。
 
-卡片库的旧路径来自已经退役的宿主角色，和现在的工作区没有关系。现在每个工作区绑定的卡片库放在数据目录的 `workspaces/card-libraries/<id>/`，旧位置是 `workspace-chiefs/card-libraries/<id>/`。旧目录里的其他东西（`tickets.sqlite3`、材料、报告、`work`、`management`、`host.lock`、`source-originals`）都是旧宿主写下的，当前代码不读它们；它们一律留在原处，不移动、不删除。
-
-打开某个工作区的卡片库时，只处理这一个库目录：
-
-- 新目录不存在、旧目录存在：把这一个卡片库目录改名移动到新位置（同一磁盘上的 rename），再从新位置打开。`workspace-chiefs/` 里的其他内容不动。
-- 只有新目录：直接用新目录。
-- 新旧目录都存在：用新目录，旧目录原样保留，并在日志里报告。
-- 两个目录都不存在：在新位置新建后打开。
-- 移动失败：这一次运行从旧目录打开，并记录失败；启动不会因此失败。
-
-移动之后，1.0.161 及更早的版本就看不到这个工作区的卡片库了；数据完好地留在新位置。
-
-```mermaid
-%%{init: {"layout": "elk"}}%%
-stateDiagram-v2
-    direction LR
-    state "打开工作区卡片库" as Open
-    state "已把旧卡片库移到新位置" as Moved
-    state "已在新位置新建卡片库" as Created
-    state "从新位置打开" as New
-    state "从旧位置打开" as Old
-    [*] --> Open
-    Open --> Moved: WL01 只有旧目录，改名移动成功
-    Moved --> New
-    Open --> New: WL02 只有新目录
-    Open --> New: WL03 两处都有，用新位置，旧位置不动并记日志
-    Open --> Created: WL04 两处都没有，在新位置新建
-    Created --> New
-    Open --> Old: WL05 只有旧目录，移动失败
-```
-
-| 边 | 判断依据 |
-| --- | --- |
-| WL01 | 旧目录存在、新目录不存在；移动后新目录出现，旧的卡片库目录消失，目录里的文件内容保持不变；打开的是新目录 |
-| WL02 | 只有新目录；直接打开新目录，磁盘上的字节不变 |
-| WL03 | 新旧目录都存在；打开新目录，旧目录及其内容原样保留，日志里有一条报告 |
-| WL04 | 两个目录都不存在；在新位置新建并打开；旧位置没有多出这个卡片库 |
-| WL05 | 只要旧目录且移动抛异常；本次打开旧目录，日志记录失败，启动继续 |
+卡片只由 personal 工作区写入，数据目录里只有个人卡库。旧版本为每个工作区单独建的卡片库目录不再被读取；程序不移动、不删除它们，旧数据原样留在原处。
 
 ## 发布时的两条保证
 

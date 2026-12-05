@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.plugin.standard.cards.tools
 
+import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.WorkspaceCardPolicy
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.prompt.PromptCatalog
@@ -74,16 +75,16 @@ class CardDeclarationAuthorizationTest {
             throw UnsupportedOperationException("FakeWorkspaceToolCatalog does not implement $method")
     }
 
-    private class Fixture(grant: () -> WorkspaceGrant) : AutoCloseable {
+    private class Fixture(private val project: String = "personal", grant: () -> WorkspaceGrant) : AutoCloseable {
         private val root = Files.createTempDirectory("card-declaration-").toFile()
         private val settings = object : WorkspaceDirectoryGrants {
-            override val agentDirectories = listOf(AgentDirectory(root.path, true, projectId = "personal"))
+            override val agentDirectories = listOf(AgentDirectory(root.path, true, projectId = project))
         }
         private val mounts = object : WorkspaceSourceMounts {
             override fun folderNames() = emptyList<String>()
             override fun resolve(folder: String, relative: String, settings: WorkspaceDirectoryGrants) = File(root, relative)
         }
-        private val policy = WorkspaceCardPolicy(PlatformPaths { File(it) }, "personal", root, { settings }, mounts, emptyList(), grant)
+        private val policy = WorkspaceCardPolicy(PlatformPaths { File(it) }, project, root, { settings }, mounts, emptyList(), grant)
         val catalog = FakeWorkspaceToolCatalog()
         private val prompts = object : PromptCatalog {
             override fun resource(id: String) = PromptResource.text(id, "")
@@ -108,7 +109,7 @@ class CardDeclarationAuthorizationTest {
     }
 
     @Test fun readOnlyGrantHidesWriteOperationsAndPrivateFields() {
-        Fixture { WorkspaceGrant(personal = true, card = setOf("read"), usePersonalCards = true) }.use { fixture ->
+        Fixture { WorkspaceGrant(personal = true, card = setOf("read")) }.use { fixture ->
             val fields = fixture.operationProperties()
             assertTrue(
                 "只读声明仍暴露写操作字段：${fields.keySet().intersect(editingFields)}",
@@ -123,7 +124,7 @@ class CardDeclarationAuthorizationTest {
 
     @Test fun readWriteGrantExposesWriteOperationsAndPrivateFields() {
         Fixture {
-            WorkspaceGrant(personal = true, card = setOf("read", "edit", "deliver"), usePersonalCards = true)
+            WorkspaceGrant(personal = true, card = setOf("read", "edit", "deliver"))
         }.use { fixture ->
             val fields = fixture.operationProperties()
             assertTrue("读写声明缺少 private 字段", "private" in fields.keySet())
@@ -133,5 +134,23 @@ class CardDeclarationAuthorizationTest {
                 fields.getJSONObject("action").getJSONArray("enum").toString().contains("table.cell.replace")
             )
         }
+    }
+
+    @Test fun everyRoleSeesWhatCardsAreAndThatPersonalOwnsThem() {
+        val facts = listOf(
+            "卡片用来总结和记录你说过的事。",
+            "卡片由单独的 personal 工作区管理和维护，其他工作区和你自己的写卡需求都交给它。"
+        )
+        fun assertFacts(description: String) = facts.forEach { fact ->
+            assertTrue("工具声明缺少：$fact\n$description", description.contains(fact))
+        }
+        Fixture { WorkspaceGrant(personal = true, card = setOf("read", "edit", "deliver")) }.use {
+            assertFacts(it.catalog.tools.single().spec.description)
+        }
+        Fixture(project = "research") { WorkspaceGrant(card = setOf("read")) }.use {
+            assertFacts(it.catalog.tools.single().spec.description)
+        }
+        val assistant = CardReadTools({ error("assistant declarations do not open the library") }).tools()
+        assertFacts(assistant.joinToString("\n") { it.spec.description })
     }
 }

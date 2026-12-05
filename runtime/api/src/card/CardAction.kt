@@ -11,6 +11,7 @@ enum class CardAction(
     vararg qualifiers: String,
     val atomicReceipt: Boolean = false
 ) {
+    HANDOVER("card.handover", CardEffect.DELIVER, "name", "text"),
     CARD_MOVE("card.move", CardEffect.EDIT, "from", "to", "revision", atomicReceipt = true),
     CARD_DELETE("card.delete", CardEffect.EDIT, "from", "revision", atomicReceipt = true),
     CARD_RESTORE("card.restore", CardEffect.EDIT, "from", "to", "trashId", atomicReceipt = true),

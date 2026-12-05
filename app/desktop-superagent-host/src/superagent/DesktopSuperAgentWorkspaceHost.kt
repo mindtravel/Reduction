@@ -92,6 +92,8 @@ class DesktopSuperAgentWorkspaceHost(
     private val enableShellJobs: Boolean = false,
     private val enableSubagents: Boolean = false,
     threadOfAnswer: (AssistantMessageRef) -> String? = { null },
+    cardMaterials: CardMaterialHandover? = null,
+    cardMaterialDeliver: ((AssistantMessageRef, String, String) -> JSONObject)? = null,
 ) : BoundWorkspaceHost {
     private val access = WorkspaceAccessPolicy(binding, originalStore, repository, checkCurrent, io)
     private val root get() = access.root
@@ -103,7 +105,8 @@ class DesktopSuperAgentWorkspaceHost(
     private val source = WorkspaceConversationSource(binding,originalStore,ingress,conversation,attachments,::checkWorkspace,threadOfAnswer)
     private val toolBindings = WorkspaceToolBindings(
         binding, repository::current, toolFactory, grants, originalStore, protectedRoots,
-        source, receipts, ::ticket, ::executionFile, ::environmentVariables, orchestrationTools, diagnostic
+        source, receipts, ::ticket, ::executionFile, ::environmentVariables, orchestrationTools, diagnostic,
+        cardMaterials, cardMaterialDeliver
     )
     private var shellJobs: SuperAgentShellJobs? = null
     private var subagents: SuperAgentChildren? = null

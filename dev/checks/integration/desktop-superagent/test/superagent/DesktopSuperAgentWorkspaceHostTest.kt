@@ -131,7 +131,7 @@ class DesktopSuperAgentWorkspaceHostTest {
         val worker=RoleModelProfile("deepseek",mapOf("deepseek" to ModelApi("https://worker.invalid/v1","worker-model","worker-secret")))
         var settings=AppSettings(agentDirectories=listOf(AgentDirectory(workspace.path,true,projectId="personal")),
             roleModels=RoleModels(model,model,worker))
-        var grant=WorkspaceGrant(personal=true,card=setOf("read","edit","deliver"),usePersonalCards=true)
+        var grant=WorkspaceGrant(personal=true,card=setOf("read","edit","deliver"))
         var initial=SuperAgentSettings(paused=true,policy=PolicyConfig(sources=mapOf("assistant" to SourcePolicy(allowed=listOf(AllowedSender("person"))))))
         val requests=CopyOnWriteArrayList<ChatRequest>()
         val observed=CopyOnWriteArrayList<String>()
