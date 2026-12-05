@@ -56,12 +56,23 @@ foreach ($file in @('workspace_command.py', 'workspace_stage.py')) {
 # Every file is still checked against the lock below, whichever source it came from.
 if (!$WorkspaceDependencyCache) { $WorkspaceDependencyCache = $env:REDUCTION_WINDOWS_SHELL_CACHE }
 $dependencies = Get-Content -Raw -LiteralPath (Join-Path $source 'workspace-shell.lock') | ConvertFrom-Json
+. (Join-Path $PSScriptRoot 'webview2-sdk.ps1')
+$contentCache = if ($WorkspaceDependencyCache) { $WorkspaceDependencyCache }
+    elseif ($env:LOCALAPPDATA) { [IO.Path]::Combine($env:LOCALAPPDATA, 'Reduction-build-cache', 'workspace-shell') }
+    else { $null }
 foreach ($dependency in $dependencies) {
     $target = Join-Path $output $dependency.Name
-    if ($WorkspaceDependencyCache) {
-        Copy-Item -LiteralPath (Join-Path $WorkspaceDependencyCache $dependency.File) -Destination $target
-    } else {
-        Invoke-WebRequest -UseBasicParsing -Uri ('https://frippery.org/files/busybox/' + $dependency.File) -OutFile $target -TimeoutSec 90
+    $provided = if ($WorkspaceDependencyCache) { Join-Path $WorkspaceDependencyCache $dependency.File } else { $null }
+    if ($provided -and (Test-Path -LiteralPath $provided -PathType Leaf)) {
+        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $provided).Hash -ieq $dependency.sha256) {
+            Copy-Item -LiteralPath $provided -Destination $target
+            if ((Get-FileHash -LiteralPath $target).Hash -ine $dependency.sha256) { throw "Windows workspace dependency checksum mismatch: $($dependency.File)" }
+            continue
+        }
+        Remove-Item -LiteralPath $provided -Force
     }
+    Get-PinnedDownload -Url ('https://frippery.org/files/busybox/' + $dependency.File) `
+        -Sha256 $dependency.sha256 -Target $target -CacheDirectory $contentCache `
+        -CacheName ($dependency.sha256 + '.bin')
     if ((Get-FileHash -LiteralPath $target).Hash -ine $dependency.sha256) { throw "Windows workspace dependency checksum mismatch: $($dependency.File)" }
 }
