@@ -127,7 +127,7 @@ class DeepSeekSearchProviderTest {
             assertEquals("Bearer $sentinel", sent.authorization)
             assertFalse("voice key must never be sent", sent.authorization.orEmpty().contains(voiceSentinel))
             assertTrue(JSONObject(sent.body).similar(JSONObject()
-                .put("query", "fixture query").put("count", 3).put("need_content", false)))
+                .put("query", "fixture query").put("count", 3).put("need_content", true)))
             assertTrue(progress.requestSent)
             assertEquals("observed body bytes, not planned payload size",
                 sent.body.toByteArray(Charsets.UTF_8).size.toLong(), requireNotNull(progress.bytesSent))
@@ -265,7 +265,7 @@ class DeepSeekSearchProviderTest {
                 http.postJsonObservedWithHook(
                     path = "/v1/tools/search",
                     apiKey = sentinel,
-                    body = JSONObject().put("query", "race").put("count", 3).put("need_content", false),
+                    body = JSONObject().put("query", "race").put("count", 3).put("need_content", true),
                     cancellation = cancellation,
                     onProgress = {},
                     beforePublish = { cancellation.cancel() }

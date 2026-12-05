@@ -30,6 +30,12 @@ class DeepSeekSearchProtocolTest {
         assertEquals(listOf(SearchResult("Fixture title", "https://example.invalid/source", "Fixture summary")), result)
     }
 
+    @Test fun sc04ThePageTextComesWithAResultWhenTheServiceReadIt() {
+        val result = exchange(200, """{"results":[{"title":"T","url":"https://example.invalid/a","summary":"S","content":" page text \n second line "},{"title":"U","url":"https://example.invalid/b","summary":"S2","content":""}]}""").getOrThrow()
+        assertEquals("page text \n second line", result[0].content)
+        assertEquals("", result[1].content)
+    }
+
     @Test fun sc06MissingResultsMustBeRejected() {
         requireProtocolFailure(exchange(200, "{}"), "missing results")
     }
@@ -92,7 +98,7 @@ class DeepSeekSearchProtocolTest {
             assertEquals("/v1/tools/search", actual.path)
             assertEquals("Bearer $sentinel", actual.authorization)
             assertTrue("Unexpected search request: ${actual.body}", JSONObject(actual.body).similar(
-                JSONObject().put("query", "protocol fixture").put("count", 3).put("need_content", false)))
+                JSONObject().put("query", "protocol fixture").put("count", 3).put("need_content", true)))
             println("Search protocol HTTP receipt: POST ${actual.path}, count=${count.get()}, status=$status, response=$responseBody")
             return outcome
         } finally {

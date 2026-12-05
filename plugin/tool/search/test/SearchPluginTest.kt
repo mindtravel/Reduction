@@ -50,20 +50,23 @@ class SearchPluginTest {
     fun twoResultsProduceTheExactSummaryText() {
         val tool = WebSearchTool {
             listOf(
-                SearchResult("标题一", "https://a.example/1", "摘要一"),
+                SearchResult("标题一", "https://a.example/1", "摘要一", "第一页的正文。\n第二段。"),
                 SearchResult("标题二", "https://b.example/2", "摘要二"),
             )
         }
         val outcome = tool.executeWithOutcome("{\"query\":\"reduction\"}")
+        // A result carries the page's own text when the provider read it, and says so when it did not.
         assertEquals(
             "网页搜索摘要\n" +
                 "1. 标题一\n" +
                 "https://a.example/1\n" +
                 "摘要一\n" +
+                "正文：\n第一页的正文。\n第二段。\n" +
                 "\n" +
                 "2. 标题二\n" +
                 "https://b.example/2\n" +
-                "摘要二",
+                "摘要二\n" +
+                "（没有读到正文）",
             outcome.text,
         )
     }

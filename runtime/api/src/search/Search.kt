@@ -8,7 +8,9 @@ import java.security.MessageDigest
 data class SearchResult(
     val title: String,
     val url: String,
-    val summary: String
+    val summary: String,
+    /** The page's own text when the provider returned it; empty otherwise. */
+    val content: String = ""
 )
 
 /** Business parameters only. Provider, endpoint, credential and role never travel in model arguments. */

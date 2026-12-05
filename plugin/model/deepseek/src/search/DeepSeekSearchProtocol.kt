@@ -26,6 +26,7 @@ fun decodeDeepSeekSearchResults(response: JSONObject): List<SearchResult> {
         val summary = item.stringOrNull("summary")?.takeIf { it.isNotBlank() }
             ?: item.stringOrNull("snippet")?.takeIf { it.isNotBlank() }
             ?: ""
-        SearchResult(title = title, url = url, summary = summary)
+        SearchResult(title = title, url = url, summary = summary,
+            content = item.stringOrNull("content")?.trim().orEmpty())
     }
 }

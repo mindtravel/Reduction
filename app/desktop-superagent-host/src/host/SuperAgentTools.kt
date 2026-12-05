@@ -36,16 +36,38 @@ class SuperAgentTools(
         toolPlugins.registerWorkspaceTools(catalog, signal, workspaceSearchBinding(signal), settings)
     }
 
+    /** Where a search goes and with which key, as last saved. */
+    private class SearchConnection(val endpoint: String, val credential: String, val stamp: String)
+
+    /**
+     * Search is one call to the model provider the user already set up. A search service saved on
+     * its own takes its place; without one the configured model key and address are used, so there
+     * is nothing more to fill in.
+     */
+    private fun searchConnection(): SearchConnection? {
+        val saved = integrationConfig.localApi("search")
+        if (saved.credential.isNotBlank()) return SearchConnection(saved.endpoint, saved.credential, "search:" + saved.revision)
+        val roles = settings().roleModels
+        for (profile in listOf(roles.worker, roles.orchestrator, roles.assistant)) {
+            val api = profile.api() ?: continue
+            if (api.key.isBlank() || api.baseUrl.isBlank()) continue
+            val plugin = installedModelPlugins.firstOrNull { it.id == profile.plugin } ?: continue
+            if (plugin.search(api.baseUrl) == null) continue
+            return SearchConnection(api.baseUrl, api.key, "model:" + profile.plugin + ":" + api.baseUrl + ":" + api.key.hashCode())
+        }
+        return null
+    }
+
     private fun workspaceSearchTool(signal: CancelSignal) =
         SearchToolService { query ->
             signal.ensureActive()
-            val saved = integrationConfig.localApi("search")
-            if (saved.credential.isBlank()) throw ToolProblem("not_configured", "请在设置中配置网页搜索服务凭据")
-            val search = installedModelPlugins.firstNotNullOfOrNull { it.search(saved.endpoint) }
+            val connection = searchConnection()
+                ?: throw ToolProblem("not_configured", "网页搜索用的是模型服务的密钥：请先在设置里配置 DeepSeek 模型密钥")
+            val search = installedModelPlugins.firstNotNullOfOrNull { it.search(connection.endpoint) }
                 ?: throw ToolProblem("not_configured", "此设备未安装提供网页搜索的模型插件")
-            val results = search.search(saved.credential, query)
+            val results = search.search(connection.credential, query)
             signal.ensureActive()
-            check(integrationConfig.localApi("search").revision == saved.revision) { "搜索服务设置已改变" }
+            check(searchConnection()?.stamp == connection.stamp) { "搜索服务设置已改变" }
             results
         }
 

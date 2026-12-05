@@ -11,7 +11,7 @@ class WebSearchTool(private val search: (String)->List<com.mindtravel.reduction.
     constructor(searchApi: SearchGateway, apiKey: String) : this({query->searchApi.search(apiKey,query)})
     override val spec = ToolSpec(
         name = "web_search",
-        description = "查找公开网页，返回标题、网址和搜索服务提供的摘要。需要逐项核对或引用原文时，请读取可用的原始资料。",
+        description = "查找公开网页，返回每个结果的标题、网址、摘要和网页正文。正文是搜索服务读到的原文，可以直接引用；标明「没有读到正文」的结果只有摘要。",
         parameterName = "query",
         parameterDescription = "搜索关键词，1 到 128 个字符"
     )
@@ -31,6 +31,7 @@ class WebSearchTool(private val search: (String)->List<com.mindtravel.reduction.
                 appendLine("${index + 1}. ${item.title}")
                 appendLine(item.url)
                 appendLine(item.summary)
+                appendLine(if (item.content.isBlank()) "（没有读到正文）" else "正文：\n" + item.content)
                 appendLine()
             }
         }.trimEnd()

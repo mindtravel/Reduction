@@ -14,7 +14,7 @@ class DeepSeekSearchApi(private val http: DeepSeekHttp) : SearchGateway {
         val body = JSONObject().apply {
             put("query", request.query)
             put("count", request.count)
-            put("need_content", false)
+            put("need_content", true)
         }
         val response = http.postJson("/v1/tools/search", apiKey, body)
         return decodeDeepSeekSearchResults(response)

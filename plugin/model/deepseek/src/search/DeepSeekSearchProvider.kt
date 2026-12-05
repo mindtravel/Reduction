@@ -90,7 +90,7 @@ private class DeepSeekSearchProvider(
             val body = JSONObject()
                 .put("query", request.query)
                 .put("count", request.count)
-                .put("need_content", false)
+                .put("need_content", true)
             val http = DeepSeekHttp(
                 client = client,
                 baseUrl = binding.endpoint.trimEnd('/'),
