@@ -78,6 +78,34 @@ class CardMaterialDeliveryTest {
         assertTrue(entry.title, entry.title.startsWith("写卡材料-research-") && entry.title.contains("整理"))
     }
 
+    /** TC06: the process stopped after the material was recorded and before personal was asked. */
+    @Test fun sendingTheSameMaterialAgainFinishesADeliveryThatWasInterrupted() {
+        val root = temporary.newFolder("interrupted")
+        val materials = CardMaterialHandover(File(root, "card-handovers"))
+        val crashed = CardMaterialDelivery(materials) { error("process stopped before personal was asked") }
+        assertTrue(runCatching { crashed.deliver("research", reference, "实验室/整理", "material") }.isFailure)
+        assertEquals(1, materials.find(reference.libraryId, reference.messageId).size)
+
+        var submits = 0
+        val retried = CardMaterialDelivery(materials) { submits++; receipt(AssistantReceiveResult.stored) }
+            .deliver("research", reference, "实验室/整理", "material")
+        assertEquals("material", retried.getString("status"))
+        assertEquals(1, submits)
+        assertEquals(1, materials.find(reference.libraryId, reference.messageId).size)
+
+        // Personal had been asked before the stop: the same material is still a success, not a second work.
+        val again = CardMaterialDelivery(materials) { receipt(AssistantReceiveResult.duplicate) }
+            .deliver("research", reference, "实验室/整理", "material")
+        assertEquals(retried.getString("sha256"), again.getString("sha256"))
+        assertEquals(1, materials.find(reference.libraryId, reference.messageId).size)
+
+        // Different material for the same work is still refused and leaves the first intact.
+        val other = runCatching { CardMaterialDelivery(materials) { receipt(AssistantReceiveResult.stored) }
+            .deliver("research", reference, "实验室/整理", "another text") }.exceptionOrNull()
+        assertTrue("$other", other is ToolProblem)
+        assertEquals("material", File(root, "card-handovers/objects/" + retried.getString("sha256")).readText())
+    }
+
     @Test fun aDuplicateSubmitIsHandledExplicitlyAndLeavesNoOrphanMaterial() {
         val root = temporary.newFolder("duplicate")
         val materials = CardMaterialHandover(File(root, "card-handovers"))

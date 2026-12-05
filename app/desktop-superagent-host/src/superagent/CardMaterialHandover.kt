@@ -29,11 +29,18 @@ class CardMaterialHandover(root: File) {
     private val records = File(root, "records")
     private val objects = File(root, "objects")
 
-    fun record(libraryId: String, messageId: String, sourceWorkspace: String, name: String, text: String): Entry {
+    /** The entry this material has or would have; its id covers the work, the source, the name and the text. */
+    fun entry(libraryId: String, messageId: String, sourceWorkspace: String, name: String, text: String): Entry {
         val bytes = text.toByteArray(Charsets.UTF_8)
         val sha256 = digest(bytes)
         val id = digest(CanonicalJson.canonical(org.json.JSONArray(listOf(libraryId, messageId, sourceWorkspace, sha256, name)))
             .toByteArray(Charsets.UTF_8))
+        return Entry(id, name, sha256, bytes.size.toLong(), sourceWorkspace, libraryId, messageId)
+    }
+
+    fun record(libraryId: String, messageId: String, sourceWorkspace: String, name: String, text: String): Entry {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        val (id, _, sha256) = entry(libraryId, messageId, sourceWorkspace, name, text)
         writeOnce(File(objects, sha256), bytes, sha256)
         val row = JSONObject().put("libraryId", libraryId).put("messageId", messageId)
             .put("sourceWorkspace", sourceWorkspace).put("name", name).put("sha256", sha256).put("size", bytes.size)
