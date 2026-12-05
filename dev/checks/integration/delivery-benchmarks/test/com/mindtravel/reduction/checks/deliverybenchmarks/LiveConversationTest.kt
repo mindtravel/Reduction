@@ -6,8 +6,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.plugin.skill.PromptPack
 import com.mindtravel.reduction.plugin.skill.PromptSources
+import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
 
@@ -128,6 +130,32 @@ class LiveConversationTest {
             """{"turns":[{"turn":1,"answered":false,"why":"说去查"}],"card":{"captures_agreement":true,"missing":[],"why":"ok"},"pass":false}""",
         )
         assertTrue(LiveCaseJudge.firstFailure(unanswered, turns)!!.contains("第1轮没有回答"))
+    }
+
+    @Test
+    fun readsToolCallsFromTheRetainedModelResponseData() {
+        val directory = Files.createTempDirectory("live-tools-").toFile()
+        val log = DiagnosticLog(directory)
+        try {
+            val trace = "live-tools-trace"
+            // Recorded shape from a real model.response: the envelope keeps the stream rows in dataRef.
+            val data = JSONObject(
+                """
+                {"boundary":"gateway.output","events":[
+                  {"sequence":1,"elapsedNs":10,"type":"tool_call_delta","index":0,"callId":"call_0_read","name":"read_card","arguments":"{\"card_ref\":\"报销流程\"}"},
+                  {"sequence":2,"elapsedNs":20,"type":"tool_call_delta","index":0,"arguments":""},
+                  {"sequence":3,"elapsedNs":30,"type":"finished","reason":"tool_calls"}
+                ],"content":"","streamComplete":true,"doneObserved":true,"elapsedNs":40}
+                """.trimIndent(),
+            )
+            log.context(trace, "model", JSONObject().put("requestId", "request-1").put("model", "deepseek-flash")
+                .put("provider", "deepseek").put("providerVersion", "fixture").put("adapterVersion", "fixture"))
+                .event("model.response", data, "ok", eventId = "response-1")
+            assertEquals(listOf("read_card"), AssistantTurnTools.read(log, trace))
+        } finally {
+            log.close()
+            directory.deleteRecursively()
+        }
     }
 
     @Test
