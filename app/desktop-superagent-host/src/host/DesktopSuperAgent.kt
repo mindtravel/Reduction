@@ -27,6 +27,7 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDel
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDeliveryHost
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDeliveryRoute
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDeliveryScope
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.CardMaterialHandover
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaceBinding
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaces
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentConversationDelivery
@@ -155,6 +156,7 @@ internal class DesktopSuperAgent(
             policy = PolicyConfig(sources = mapOf("assistant" to SourcePolicy(allowed = listOf(AllowedSender("person")))))) }, io)
     private val resultRouting = WorkspaceResultRouting(manager::read,
         mapOf(WorkspaceAssistantTools.HARNESS_ID to manager::readReference))
+    private val cardMaterials = CardMaterialHandover(File(data, "card-handovers"))
 
     private fun settings() = personalWorkspace.effectiveSettings(savedSettings())
     internal fun assistantAccess(snapshot: AppSettings = savedSettings()) =
@@ -196,6 +198,22 @@ internal class DesktopSuperAgent(
     private fun checkBinding(expected: DesktopWorkspaceBinding) {
         check(!closed.get() && binding(expected.project) == expected) { "工作区、卡库或授权已变化" }
     }
+    /**
+     * A non-personal worker hands text to personal without writing any card library. The same
+     * saved user message submits personal's work, so no extra authority or conversation message exists.
+     */
+    private fun deliverCardMaterial(source: DesktopWorkspaceBinding, reference: AssistantMessageRef,
+                                    name: String, text: String): JSONObject {
+        require(source.project != DesktopPersonalWorkspace.ID) { "personal 工作区不需要交付写卡材料" }
+        val entry = cardMaterials.record(reference.libraryId, reference.messageId, source.project, name, text)
+        val target = binding(DesktopPersonalWorkspace.ID)
+        manager.submit(target.workspace, reference).join()
+        wake()
+        tasksChanged()
+        return JSONObject().put("status", "material").put("name", entry.name).put("sha256", entry.sha256)
+            .put("sourceWorkspace", entry.sourceWorkspace).put("messageId", entry.messageId)
+    }
+
     private fun createHost(reference: AssistantWorkspaceRef): DesktopSuperAgentWorkspaceHost {
         val binding = binding(reference.id)
         require(binding.workspace == reference) { "工作区绑定已变化" }
@@ -257,7 +275,9 @@ internal class DesktopSuperAgent(
                 diagnostic(info).event("workspace." + type, value)
                 tasksChanged()
             },
-            validateImText = TextLimits::checkedImText, enableShellJobs = true, enableSubagents = true)
+            validateImText = TextLimits::checkedImText, enableShellJobs = true, enableSubagents = true,
+            cardMaterials = cardMaterials,
+            cardMaterialDeliver = { reference, name, text -> deliverCardMaterial(binding, reference, name, text) })
         return host
     }
 

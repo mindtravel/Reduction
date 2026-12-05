@@ -17,10 +17,11 @@ class ManagedCardToolProvider(
     private val delivery: (String, CardSnapshot?) -> Unit,
     private val reconcile: (String, String?) -> Unit,
     private val requireAttempt: () -> Unit,
-    prompts: PromptCatalog
+    prompts: PromptCatalog,
+    handover: ((String, String) -> JSONObject)? = null
 ) : ToolProvider {
     private val edit by lazy(tool)
-    val plan = ManagedCardOperations({ edit.cards }, policy, prompts)
+    val plan = ManagedCardOperations({ edit.cards }, policy, prompts, handover)
     override fun tools(context: ToolContext): List<ChatTool> {
         plan.register(catalog, { edit }, operationId, delivery, reconcile, requireAttempt)
         return listOf(catalog.tools.single { it.spec.name == "card" })

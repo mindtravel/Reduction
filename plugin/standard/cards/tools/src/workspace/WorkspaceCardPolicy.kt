@@ -91,9 +91,12 @@ class WorkspaceCardPolicy(
         val namesLimited = initial.cardNames != null || grant.cardNames != null
         val visibleFields = CardAction.entries
             .filter { it.effect.name.lowercase() in effects && !(namesLimited && it == CardAction.LIST) }
+            .filter { it != CardAction.HANDOVER || project != "personal" }
             .flatMap { it.modelArguments() }.toSet()
         val editable = "edit" in effects
-        val actions = if (editable) cardLifecycleActions.toList()+"block.move"+CardTableProtocol.actions else listOf(CardTableProtocol.query,CardTableProtocol.describe)
+        val actions = if (editable) cardLifecycleActions.toList()+"block.move"+CardTableProtocol.actions else
+            listOf(CardTableProtocol.query,CardTableProtocol.describe) +
+                (if ("name" in visibleFields) listOf(CardAction.HANDOVER.field) else emptyList())
         val doFields = spec.parameters.map { param ->
             if (param.name != "do") return@map param
             val fields = param.fields.filter { it.name in visibleFields }.map { field ->

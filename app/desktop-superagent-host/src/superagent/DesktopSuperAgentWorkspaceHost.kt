@@ -37,6 +37,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInf
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngressHost
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRef
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.OutboundMessage
 import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
@@ -90,6 +91,8 @@ class DesktopSuperAgentWorkspaceHost(
     private val validateImText:(String)->String,
     private val enableShellJobs: Boolean = false,
     private val enableSubagents: Boolean = false,
+    cardMaterials: CardMaterialHandover? = null,
+    cardMaterialDeliver: ((AssistantMessageRef, String, String) -> JSONObject)? = null,
 ) : BoundWorkspaceHost {
     private val access = WorkspaceAccessPolicy(binding, originalStore, repository, checkCurrent, io)
     private val root get() = access.root
@@ -101,7 +104,8 @@ class DesktopSuperAgentWorkspaceHost(
     private val source = WorkspaceConversationSource(binding,originalStore,ingress,conversation,attachments,::checkWorkspace)
     private val toolBindings = WorkspaceToolBindings(
         binding, repository::current, toolFactory, grants, originalStore, protectedRoots,
-        source, receipts, ::ticket, ::executionFile, ::environmentVariables, orchestrationTools, diagnostic
+        source, receipts, ::ticket, ::executionFile, ::environmentVariables, orchestrationTools, diagnostic,
+        cardMaterials, cardMaterialDeliver
     )
     private var shellJobs: SuperAgentShellJobs? = null
     private var subagents: SuperAgentChildren? = null

@@ -36,6 +36,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInf
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.WorkspaceRuntime
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantIngress
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantMessageRef
 import com.mindtravel.reduction.plugin.harness.superagent.core.Ticket
 import com.mindtravel.reduction.plugin.harness.superagent.core.Trigger
 import com.mindtravel.reduction.plugin.harness.superagent.core.key
@@ -61,6 +62,8 @@ internal class WorkspaceToolBindings(
     private val environmentVariables: (WorkspaceRuntime, Ticket?) -> Map<String,String>,
     private val orchestrationTools: (WorkspaceRuntime, SessionInfo, CancelSignal) -> HarnessTools,
     private val diagnostic: (SessionInfo) -> DiagnosticSpan,
+    private val cardMaterials: CardMaterialHandover? = null,
+    private val cardMaterialDeliver: ((AssistantMessageRef, String, String) -> JSONObject)? = null,
 ) {
     fun bind(runtime:WorkspaceRuntime, info:SessionInfo, cancel:CancelSignal,
             shellJobs:SuperAgentShellJobs?, subagents:SuperAgentChildren?):HarnessTools {
@@ -104,6 +107,11 @@ internal class WorkspaceToolBindings(
                 nestedExecutionId = { parent, ordinal -> key("nested-card", parent.executionId, ordinal.toString()) },
                 operationId = { invocation, _ -> key("superagent-card-operation", invocation.executionId) },
                 freezeCard = { id, card -> receipts.freeze(folder, id, card) },
+                cardMaterial = cardMaterialDeliver?.takeIf { binding.project != "personal" }?.let { deliver -> { name, text ->
+                    val reference = originalReference(runtime, initial)
+                        ?: throw ToolProblem("unavailable", "当前工作没有可交给 personal 的原消息")
+                    deliver(reference, name, text)
+                } },
                 recordOutcome = { invocation, result -> outcome(invocation, result.execution, result.snapshots, result.pictures) },
                 protectedRoots = protectedRoots + runtime.config.stateDirectory,
                 environment = { environmentVariables(runtime, ticket(runtime, info)) }, processStarted = started, diagnostic = trace, workRecord = artifacts
@@ -128,14 +136,28 @@ internal class WorkspaceToolBindings(
                         JSONArray(saved.attachments.map{listOf(it.id.value,it.filename,it.mediaType,it.content.value)}).toString())
                 }
             }
-            val snapshotKey=key(*(triggers.map{it.toJson().toString()}+sourceVersions).toTypedArray())
+            val handovers = if (binding.project == "personal") {
+                originalReference(runtime, initial)?.let { reference ->
+                    cardMaterials?.find(reference.libraryId, reference.messageId)
+                }.orEmpty()
+            } else emptyList()
+            val snapshotKey=key(*(triggers.map{it.toJson().toString()}+sourceVersions+handovers.map{it.id}).toTypedArray())
             if(native==null || materialKey!=snapshotKey) {
                 val objects=File(runtime.config.stateDirectory,"originals")
                 val snapshot=JSONArray()
                 for(trigger in triggers) {
                     source.captureOriginal(runtime,trigger,objects,::active,required=!main).forEach { snapshot.put(it) }
                 }
-                val frozen = ToolMaterials(objects,JSONObject().put("chatAttachments",snapshot))
+                val material = JSONObject().put("chatAttachments",snapshot)
+                if (handovers.isNotEmpty()) {
+                    val sources=JSONArray()
+                    for(handover in handovers) {
+                        cardMaterials!!.ensureObject(handover,objects)
+                        sources.put(JSONObject().put("path",handover.title).put("sha256",handover.sha256).put("originalSize",handover.size))
+                    }
+                    material.put("sources",sources)
+                }
+                val frozen = ToolMaterials(objects,material)
                 val folder = receipts.toolDirectory(runtime,info)
                 native=nativeTools(frozen,cancel,::active,folder) { invocation,result,snapshots,pictures ->
                     recordNative(requireNotNull(currentCall.get()),invocation,result,snapshots,pictures,folder)
@@ -235,6 +257,15 @@ internal class WorkspaceToolBindings(
                 } finally { currentCall.remove() }
             }
         }
+    }
+    private fun originalReference(runtime:WorkspaceRuntime,ticket:Ticket?):AssistantMessageRef? {
+        val trigger=ticket?.origin?.triggerId?.let(runtime.store.triggers::get) ?: return null
+        if (trigger.source != AssistantIngress.SOURCE) return null
+        val library=trigger.meta["libraryId"] as? String ?: return null
+        val conversation=trigger.meta["conversationId"] as? String ?: return null
+        val message=trigger.meta["originMessageId"] as? String ?: return null
+        if (trigger.meta["workspaceId"] != binding.workspace.id || trigger.meta["workspaceBinding"] != binding.workspace.bindingId) return null
+        return AssistantMessageRef(library,conversation,message)
     }
     private fun materialTriggers(runtime:WorkspaceRuntime,info:SessionInfo):List<Trigger> {
         val ticket=ticket(runtime,info)

@@ -40,14 +40,15 @@ import com.mindtravel.reduction.data.storage.library.TrashedCardInfo
 import org.json.JSONObject
 
 /** The personal database transaction commits the change and its evidence together. */
-class ManagedCardOperations(repository: () -> CardRepository, private val policy: WorkspaceCardPolicy, private val prompts: PromptCatalog) : com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardPlan {
+class ManagedCardOperations(repository: () -> CardRepository, private val policy: WorkspaceCardPolicy, private val prompts: PromptCatalog,
+                            private val handover: ((String, String) -> JSONObject)? = null) : com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardPlan {
     private val cards by lazy(repository)
     private val bound = ThreadLocal<Pair<WorkspaceCardTarget, String?>>()
 
     private fun describe(args: JSONObject): WorkspaceToolEffect {
         val effect = WorkspaceToolEffect.card(args)
         val action = requireNotNull(effect.cardAction)
-        if (action.atomicReceipt || action.effect == CardEffect.READ) return effect
+        if (action == CardAction.HANDOVER || action.atomicReceipt || action.effect == CardEffect.READ) return effect
         val reference = args.getString("card")
         if (action != CardAction.CREATE && reference.isNotBlank() && cards.cardTransaction { hasCardId(CardId(reference)) && card(CardId(reference)) == null })
             throw ToolProblem("not_found","目标卡片已不存在")
@@ -99,6 +100,27 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
         }
     }
 
+    private fun handoverMaterial(op: JSONObject): Pair<String, String> {
+        if (handover == null) throw ToolProblem("permission", "当前工作区不能交付写卡材料")
+        CardAction.HANDOVER.requireArguments(op)
+        val name = op.optString("name").trim()
+        val text = op.optString("text")
+        val missing = when {
+            name.isEmpty() && text.isBlank() -> "建议卡名和卡片正文"
+            name.isEmpty() -> "建议卡名"
+            text.isBlank() -> "卡片正文"
+            else -> null
+        }
+        if (missing != null) throw ToolProblem("invalid_arguments", "交付写卡材料缺少$missing")
+        return name to text
+    }
+
+    private fun handover(op: JSONObject): ToolExecution {
+        val deliver = requireNotNull(handover)
+        val (name, text) = handoverMaterial(op)
+        return ToolExecution(deliver(name, text).toString())
+    }
+
     fun register(catalog: WorkspaceToolCatalog, openTool: () -> CardTool, operationId: (JSONObject) -> String,
                  delivery: (String,CardSnapshot?) -> Unit, reconcile: (String,String?) -> Unit, requireAttempt: () -> Unit = {}) {
         val boundTool = lazy(openTool)
@@ -107,9 +129,10 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
             override fun pictures() = if (boundTool.isInitialized()) boundTool.value.pictures() else emptyList()
             override fun execute(argumentsJson: String) = executeWithOutcome(argumentsJson).text
             override fun executeWithOutcome(argumentsJson: String): ToolExecution {
-                val tool = boundTool.value
                 val args = JSONObject(argumentsJson)
                 val op = cardOperation(args) ?: JSONObject().put("source",true)
+                if (runCatching { CardAction.decode(op) }.getOrNull() == CardAction.HANDOVER) return handover(op)
+                val tool = boundTool.value
                 val request = ManagedCardRequest.parse(args,op)
                 if (request == null) {
                     val action = CardAction.decode(op)
@@ -242,6 +265,10 @@ class ManagedCardOperations(repository: () -> CardRepository, private val policy
 
     fun authorize(args: JSONObject, operationId: String) {
         val op = cardOperation(args) ?: JSONObject().put("source",true)
+        if (runCatching { CardAction.decode(op) }.getOrNull() == CardAction.HANDOVER) {
+            policy.check(args, handoverMaterial(op).first)
+            return
+        }
         val request = ManagedCardRequest.parse(args,op)
         if (request == null) {
             val action = CardAction.decode(op)
