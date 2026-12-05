@@ -1,0 +1,170 @@
+package com.mindtravel.reduction.checks.deliverybenchmarks
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+class BenchmarkWorkspaceTest {
+    @Test
+    fun digestMatchesTheShellPipeline() {
+        assumeTrue("sha256sum/xargs unavailable", shellHasDigestTools())
+        val snapshot = Files.createTempDirectory("benchmark-digest-").toFile()
+        try {
+            write(snapshot, "a.txt", "alpha")
+            write(snapshot, "nested/b.md", "beta\n")
+            write(snapshot, "nested/deeper/c.bin", ByteArray(300) { it.toByte() })
+            write(snapshot, "z", "last line\n")
+            assertEquals(shellDigest(snapshot), WorkspaceSnapshots.digest(snapshot))
+        } finally {
+            snapshot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun refusesAWrongDigestBeforeAnythingIsBuilt() {
+        val project = Files.createTempDirectory("benchmark-project-").toFile()
+        try {
+            val snapshot = File(project, "dev/local/delivery-benchmarks/workspaces/case").apply { mkdirs() }
+            write(snapshot, "one.txt", "hello")
+            val actual = WorkspaceSnapshots.digest(snapshot)
+            val wrong = BenchmarkWorkspace(
+                localPath = "dev/local/delivery-benchmarks/workspaces/case",
+                sha256 = "0".repeat(64),
+                files = 1,
+                name = "ws",
+                note = "",
+            )
+            val failure = assertThrows(IllegalArgumentException::class.java) {
+                WorkspaceSnapshots.snapshot(project, wrong)
+            }
+            assertTrue(failure.message!!.contains(wrong.localPath))
+            assertTrue(failure.message!!.contains("000000000000"))
+            assertTrue(failure.message!!.contains(actual.take(12)))
+        } finally {
+            project.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun refusesASnapshotOutsideTheLocalRoot() {
+        val project = Files.createTempDirectory("benchmark-project-").toFile()
+        try {
+            val outside = File(project, "dev/outside/snapshot").apply { mkdirs() }
+            write(outside, "x.txt", "x")
+            val workspace = BenchmarkWorkspace(
+                localPath = "dev/outside/snapshot",
+                sha256 = WorkspaceSnapshots.digest(outside),
+                files = 1,
+                name = "ws",
+                note = "",
+            )
+            val failure = assertThrows(IllegalArgumentException::class.java) {
+                WorkspaceSnapshots.snapshot(project, workspace)
+            }
+            assertTrue(failure.message!!.contains("dev/local/delivery-benchmarks"))
+        } finally {
+            project.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun copyLeavesTheSnapshotByteIdenticalAndKeepsItsAgentsFile() {
+        val project = Files.createTempDirectory("benchmark-project-").toFile()
+        try {
+            val snapshot = File(project, "dev/local/delivery-benchmarks/workspaces/case").apply { mkdirs() }
+            write(snapshot, "AGENTS.md", "custom workspace rules\n")
+            write(snapshot, "docs/readme.md", "private notes\n")
+            write(snapshot, "data.bin", ByteArray(512) { (it * 7).toByte() })
+            val before = WorkspaceSnapshots.digest(snapshot)
+            val workspace = File(project, "workspace")
+
+            WorkspaceSnapshots.copyInto(snapshot, workspace)
+            WorkspaceSnapshots.ensureAgents(workspace)
+
+            assertEquals(before, WorkspaceSnapshots.digest(snapshot))
+            assertEquals("custom workspace rules\n", File(workspace, "AGENTS.md").readText())
+            assertEquals("private notes\n", File(workspace, "docs/readme.md").readText())
+            assertArrayEquals(File(snapshot, "data.bin").readBytes(), File(workspace, "data.bin").readBytes())
+        } finally {
+            project.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun casesFileKeepsTheThreeExistingCasesAndAddsTheWorkspaceCase() {
+        val casesFile = File(requireNotNull(System.getProperty("deliveryBenchmarkCasesFile")))
+        val cases = BenchmarkCases.read(casesFile)
+
+        assertEquals(
+            listOf("01-orca-research", "02-crypto-data-platform", "03-kaoyan-english-essays", "04-official-files-card"),
+            cases.map { it.id },
+        )
+
+        val first = cases[0]
+        assertEquals("small", first.tier)
+        assertEquals("调研一个ai workflow软件orca，形成报告", first.request)
+        assertNull(first.attachment)
+        assertNull(first.workspace)
+
+        val second = cases[1]
+        assertEquals("large", second.tier)
+        assertEquals("按附件完成调研产生报告", second.request)
+        assertEquals("dev/local/delivery-benchmarks/inputs/crypto_data_platform.md", second.attachment!!.localPath)
+        assertEquals("57b4562968cccd3c8a56967f3ff979592b927f1a028a30d925bfd9691d139367", second.attachment!!.sha256)
+        assertNull(second.workspace)
+
+        val third = cases[2]
+        assertEquals("large", third.tier)
+        assertEquals(
+            "整理2005年以来的所有考研英语一小作文和大作文题目，然后对小作文和人大作文的题型进行总结吗？然后对照考纲给出查缺补漏建议吗",
+            third.request,
+        )
+        assertNull(third.workspace)
+
+        val fourth = cases[3]
+        assertEquals("large", fourth.tier)
+        assertEquals("汇总里面的资料写一个卡片", fourth.request)
+        assertNotNull(fourth.workspace)
+        assertEquals("dev/local/delivery-benchmarks/workspaces/official-files", fourth.workspace!!.localPath)
+        assertEquals("b1162552375fcd324a16abfefd92beddbe158775ccd9dcb5d6e980f1a3e0cc11", fourth.workspace!!.sha256)
+        assertEquals(482, fourth.workspace!!.files)
+        assertEquals("实验室", fourth.workspace!!.name)
+    }
+
+    private fun write(root: File, path: String, text: String) {
+        val file = File(root, path)
+        file.parentFile.mkdirs()
+        file.writeText(text)
+    }
+
+    private fun write(root: File, path: String, bytes: ByteArray) {
+        val file = File(root, path)
+        file.parentFile.mkdirs()
+        file.writeBytes(bytes)
+    }
+
+    private fun shellHasDigestTools(): Boolean = runCatching {
+        val process = ProcessBuilder(
+            "bash", "-c", "command -v sha256sum >/dev/null 2>&1 && command -v xargs >/dev/null 2>&1",
+        ).start()
+        process.waitFor() == 0
+    }.getOrDefault(false)
+
+    private fun shellDigest(snapshot: File): String {
+        val root = snapshot.absolutePath.replace("\\", "\\\\").replace("\"", "\\\"")
+        val process = ProcessBuilder(
+            "bash", "-c",
+            "cd \"$root\" && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum",
+        ).apply { environment()["LC_ALL"] = "C" }.redirectErrorStream(true).start()
+        val output = process.inputStream.bufferedReader().readText().trim()
+        check(process.waitFor() == 0) { "sha256 pipeline failed: $output" }
+        return output.split(Regex("\\s+")).first()
+    }
+}

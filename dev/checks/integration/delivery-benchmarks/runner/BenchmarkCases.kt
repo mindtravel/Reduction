@@ -12,6 +12,7 @@ internal data class BenchmarkCase(
     val tier: String,
     val request: String?,
     val attachment: BenchmarkAttachment?,
+    val workspace: BenchmarkWorkspace?,
 ) {
     fun matches(selector: String): Boolean = id == selector || id.startsWith(selector) || id.substringBefore('-') == selector
 }
@@ -24,7 +25,16 @@ internal object BenchmarkCases {
             val attachment = row.optJSONObject("attachment")?.let {
                 BenchmarkAttachment(it.getString("localPath"), it.getString("sha256"), it.optString("note"))
             }
-            BenchmarkCase(row.getString("id"), row.getString("tier"), row.opt("request") as? String, attachment)
+            val workspace = row.optJSONObject("workspace")?.let {
+                BenchmarkWorkspace(
+                    localPath = it.getString("localPath"),
+                    sha256 = it.getString("sha256"),
+                    files = it.optInt("files", -1),
+                    name = it.optString("name"),
+                    note = it.optString("note"),
+                )
+            }
+            BenchmarkCase(row.getString("id"), row.getString("tier"), row.opt("request") as? String, attachment, workspace)
         }
     }
 

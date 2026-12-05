@@ -106,8 +106,7 @@ internal class BenchmarkChain(
     init {
         // The benchmark profile starts from the same template the Windows preview uses.
         ProfileTemplate.materializeConfig(template, config, key)
-        File(workspace, "AGENTS.md").writeText(
-            "Work inside this workspace. Read what you need, run the tools you need, and leave the requested deliverable here.")
+        WorkspaceSnapshots.ensureAgents(workspace)
         openOwner()
         val settingsGateway = object : SettingsGateway { override fun load() = settings }
         val speech = SilentSpeech()
