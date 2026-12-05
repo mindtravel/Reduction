@@ -28,6 +28,13 @@ DETAIL_LINES = 3
 DEFAULT_TIMEOUT = 3600
 TIMEOUT_ENV = "REDUCTION_WINDOWS_CHECK_TIMEOUT"
 STATE_ENV = "REDUCTION_WINDOWS_CHECKS_STATE"
+FAILURE_EVIDENCE_SUFFIX = ".failed-evidence"
+FAILURE_REPORT_SUFFIXES = (".json", ".log", ".txt", ".xml", ".html", ".csv", ".out")
+FAILURE_REPORT_MAX_FILE_BYTES = 256 * 1024
+FAILURE_REPORT_MAX_TOTAL_BYTES = 1024 * 1024
+FAILURE_REPORT_MAX_FILES = 64
+_FAILURE_SKIP_DIRS = {"tmp"}
+_FAILURE_SKIP_PREFIXES = ("candidate-", "rd-pkg-")
 
 _CHECKDIR = "dev/checks/platform/windows"
 _COMMON = (_CHECKDIR + "/windows-contracts.ps1", _CHECKDIR + "/package-input.ps1")
@@ -221,11 +228,49 @@ def _output_lines(output):
     return _decode(output).splitlines()[-FAILED_LINES:]
 
 
-def _failure_receipt(identity, check, scripts_digest, output):
-    return {"schema": 1, "check": check.id, "packageSha256": identity["packageSha256"],
-            "manifestSha256": identity["manifestSha256"], "releaseId": identity["releaseId"],
-            "sourceVersion": identity["sourceVersion"], "scriptsSha256": scripts_digest,
-            "completedUtc": datetime.now(timezone.utc).isoformat(), "output": _output_lines(output)}
+def _kept_failure_evidence(check_dir, target):
+    """Copy only the check's report files beside its failure receipt.
+
+    The unpacked package, installation fixtures and scratch directories are not
+    evidence; the per-file and total limits keep an unexpectedly chatty check from
+    filling the state directory.
+    """
+    check_dir, target = Path(check_dir), Path(target)
+    shutil.rmtree(target, ignore_errors=True)
+    target.mkdir(mode=0o700, parents=True, exist_ok=True)
+    kept, total = [], 0
+    for path in sorted(check_dir.rglob("*")):
+        if len(kept) >= FAILURE_REPORT_MAX_FILES:
+            break
+        if path.is_symlink() or not path.is_file():
+            continue
+        relative = path.relative_to(check_dir)
+        if relative.parts[0] in _FAILURE_SKIP_DIRS or relative.parts[0].startswith(_FAILURE_SKIP_PREFIXES):
+            continue
+        if path.suffix.lower() not in FAILURE_REPORT_SUFFIXES:
+            continue
+        size = path.stat().st_size
+        if size > FAILURE_REPORT_MAX_FILE_BYTES or total + size > FAILURE_REPORT_MAX_TOTAL_BYTES:
+            continue
+        destination = target / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, destination)
+        kept.append(relative.as_posix())
+        total += size
+    if not kept:
+        shutil.rmtree(target, ignore_errors=True)
+        return None, kept, total
+    return target, kept, total
+
+
+def _failure_receipt(identity, check, scripts_digest, output, evidence=None):
+    receipt = {"schema": 1, "check": check.id, "packageSha256": identity["packageSha256"],
+               "manifestSha256": identity["manifestSha256"], "releaseId": identity["releaseId"],
+               "sourceVersion": identity["sourceVersion"], "scriptsSha256": scripts_digest,
+               "completedUtc": datetime.now(timezone.utc).isoformat(), "output": _output_lines(output)}
+    if evidence is not None:
+        receipt["evidence"] = evidence
+    return receipt
 
 
 def failure_summary(package, failures, *, state=None):
@@ -322,9 +367,18 @@ def run(package, source, *, state=None, evidence=None, only=None, failed=False,
             _atomic_write(store / (check.id + ".json"),
                           (check_dir / "checks" / (check.id + ".json")).read_bytes())
             (store / (check.id + ".failed.json")).unlink(missing_ok=True)
+            shutil.rmtree(store / (check.id + FAILURE_EVIDENCE_SUFFIX), ignore_errors=True)
         else:
+            evidence_path, kept, kept_bytes = _kept_failure_evidence(
+                check_dir, store / (check.id + FAILURE_EVIDENCE_SUFFIX))
+            evidence = None
+            if evidence_path is not None:
+                evidence = {"path": str(evidence_path), "files": kept, "bytes": kept_bytes}
+                output = output.rstrip("\n") + "\nFailure evidence: " + str(evidence_path) + "\n"
+                print("Evidence for " + check.id + ": " + str(evidence_path))
             _atomic_write(store / (check.id + ".failed.json"),
-                          (json.dumps(_failure_receipt(identity, check, scripts_digest, output),
+                          (json.dumps(_failure_receipt(identity, check, scripts_digest, output,
+                                                       evidence=evidence),
                                       indent=2) + "\n").encode())
             failures.append(check.id)
         if not keep_evidence:

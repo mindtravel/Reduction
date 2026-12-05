@@ -95,6 +95,41 @@ class WindowsCheckReceiptTest(unittest.TestCase):
         self.assertEqual(len(record["output"]), windows_checks.FAILED_LINES)
         self.assertEqual(record["output"][-1], "line 49")
 
+    def test_failure_keeps_bounded_report_files_beside_the_receipt(self):
+        def execute(check, evidence, command, env, timeout):
+            self.calls.append(check.id)
+            (evidence / "relay-lifecycle").mkdir(parents=True)
+            (evidence / "relay-lifecycle" / "report.json").write_text('{"status":"failed"}')
+            (evidence / "checks").mkdir(parents=True)
+            (evidence / "checks" / (check.id + ".json")).write_text("{}")
+            (evidence / "tmp" / "scratch.json").write_text("{}")
+            (evidence / "candidate-deadbeef").mkdir()
+            (evidence / "candidate-deadbeef" / "payload.json").write_text("{}")
+            (evidence / "reply.out.log").write_text("log\n")
+            (evidence / "oversized.json").write_text(
+                "x" * (windows_checks.FAILURE_REPORT_MAX_FILE_BYTES + 1))
+            return 1, "boom\n"
+
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            failures = windows_checks.run(self.package, self.source, state=self.state,
+                                          evidence=self.evidence, only=["RELAY01"],
+                                          powershell="powershell.exe", timeout=5, execute=execute)
+        self.assertEqual(failures, ["RELAY01"])
+        kept = self.store() / ("RELAY01" + windows_checks.FAILURE_EVIDENCE_SUFFIX)
+        self.assertTrue((kept / "relay-lifecycle/report.json").is_file())
+        self.assertTrue((kept / "checks/RELAY01.json").is_file())
+        self.assertTrue((kept / "reply.out.log").is_file())
+        self.assertFalse((kept / "tmp").exists())
+        self.assertFalse((kept / "candidate-deadbeef").exists())
+        self.assertFalse((kept / "oversized.json").exists())
+        self.assertLessEqual(sum(path.stat().st_size for path in kept.rglob("*") if path.is_file()),
+                             windows_checks.FAILURE_REPORT_MAX_TOTAL_BYTES)
+        record = json.loads((self.store() / "RELAY01.failed.json").read_text())
+        self.assertEqual(record["evidence"]["path"], str(kept))
+        self.assertIn(str(kept), record["output"][-1])
+        self.assertIn(str(kept), printed.getvalue())
+
     def test_cli_exit_lists_exactly_the_failed_ids(self):
         self.failures.add("SHELL01")
         output = io.StringIO()
