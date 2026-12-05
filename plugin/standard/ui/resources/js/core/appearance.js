@@ -235,7 +235,7 @@ const EN = {
   '待配置': 'Needs setup',
   '配对电脑': 'Paired desktop',
   '发送时核验配对电脑': 'Verify paired desktop on send',
-  '使用 @工作区 向主管提问': 'Use @workspace to ask the Chief',
+  '使用 @工作区 提问': 'Use @workspace to ask',
   '未配置': 'Not configured',
   '由启动环境配置': 'Set by the environment',
   '研究插件': 'Research plugins',
