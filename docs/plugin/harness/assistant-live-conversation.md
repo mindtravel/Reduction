@@ -49,7 +49,7 @@ flowchart LR
 
 - 用户发来的文件：助手在附件清单（`{messageId, files:[{id,name,mediaType,sha256}]}`）里已经看到每份文件的 `id`。把 `name` 写成新文件名，把 `ref` 写成这个 `id`。
 - 卡片的附件：`read_card` 返回的卡文里，附件地址是 `media:<id>`（例如 `data-attachment="media:…"`）。把 `name` 写成新文件名，把 `ref` 写成这个 `media:<id>`。
-- 另一个工作区交回来的成果：`read_result` 今天给的是结果正文、`resultReference` 和一份「交付物（已核实）」清单，但清单里只有文件名和大小，没有宿主能解析成字节的逐文件引用。这一类**还不能点名**，要等结果引用能指到具体文件后再接；现在留下这个缺口，不另造一套命名。
+- 另一个工作区交回来的成果：`read_result` 读这个工单的结果时，除了正文还给一份 `deliverables` 清单。每份 `file` 或 `attachment` 带着名字、类型、大小、`sha256` 和 `reference`；`reference` 就是宿主已经认得的 `WorkspaceResultRef`，`resource` 指向 `ticket/<id>/deliverable/<n>`。把这份 `reference` 原样抄进 `ref`，就是这个文件的新点名方式。卡片交付不产生文件引用：它已经在 personal 读取的卡库里，把卡名写进需求正文就行。
 - 助手自己写的文字：仍是已有的 `{name, text}`。
 
 工作区把活交给另一个工作区时，形状不变：`{name, text}` 或它自己工作区里的 `{name, path}`。
@@ -66,9 +66,13 @@ stateDiagram-v2
     [*] --> Named: 助手调用 send_request
     Named --> Resolve: BF01 用户文件，按清单里的 id 点名
     Named --> Resolve: BF02 卡片附件，按卡文里的 media:id 点名
+    Named --> Resolve: BF07 另一个工作区交回的成果，按结果里的 reference 点名
     Named --> Nothing: BF04 没有写 attachments
+    Named --> Carried: BF10 卡片交付按卡名写进需求，不随附件
     Resolve --> Carried: BF03 读到原件并冻结给目标
     Resolve --> Refused: BF05 点名但读不到或不存在
+    Resolve --> Refused: BF08 交付它的工作区已不可读
+    Resolve --> Refused: BF09 交付的文件已不在或已改变
     Named --> Carried: BF06 助手自己写的 {name,text}
     Refused --> [*]
     Carried --> [*]
@@ -83,8 +87,12 @@ stateDiagram-v2
 | BF04 | 没有 `attachments`；`send_request` 成功；目标工作区 `/input` 里没有用户这条消息的附件。 |
 | BF05 | 宿主在写入 `RequestAttachments`、创建 Trigger、登记通知之前就抛出原因；请求数、工单数和 `/input` 都不变。 |
 | BF06 | `{name,text}` 的正文原样送到，字节就是助手写的文字。 |
+| BF07 | `read_result` 读结果时返回 `deliverables`，其中该文件的 `reference` 指向 `ticket/<id>/deliverable/<n>`；助手把整个 `reference` 抄进 `ref`；目标工作区 `/input` 里这份文件的 `sha256` 等于 `deliverables` 记下的 `sha256`，字节与交付工作区报告的文件逐字节相同。 |
+| BF08 | 交付它在 `deliverables` 里之后，助手失去读取该工作区的授权（绑定变化、目录不再授权或设备授权变化）：`send_request` 在创建 Trigger 和写入 `RequestAttachments` 之前被拒绝，原因点名第几份附件和这个工作区；请求数、工单数和 `/input` 都不变。 |
+| BF09 | 报告之后文件被删除、改名或内容改变：`send_request` 被拒绝并说明文件已不在或已改变；请求数、工单数和 `/input` 都不变。 |
+| BF10 | 卡片交付的 `deliverables` 只有 `name` 和 `kind`，没有 `reference`；助手在需求正文里写卡名，宿主不把卡片当文件送进 `/input`。 |
 
-关键反例，每条都有测试：用户发了两份文件、助手只点名一份时，另一份不送；点名一个工作区内部文件时被拒绝；点名另一个工作区交回来的结果文件时，今天给出「还不能点名」的拒绝，而不是去偷读。
+关键反例，每条都有测试：用户发了两份文件、助手只点名一份时，另一份不送；点名一个工作区内部文件时被拒绝；点名另一个工作区交回来的结果文件时，只有报告当下记下、之后仍能核对为同一份字节的才送，读不到那个工作区或文件已经变了都在发出任何东西之前拒绝；卡片交付没有文件引用，只在需求里写卡名。
 
 ## 不做的事
 
