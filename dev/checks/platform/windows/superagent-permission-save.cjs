@@ -120,7 +120,7 @@ class Provider{
       assert(index>=0,'Missing actual original');
       const key=textOf(body.messages[index].content).match(new RegExp('RPS:'+this.prefix+':([ab])'))?.[1];assert(key);
       const already=toolCalls({messages:body.messages.slice(index+1)}).some(c=>c.name==='send_request'&&c.args.project===key);
-      return already?{content:'原消息已提交。'}:this.call(body,'send_request',{project:key});
+      return already?{content:'原消息已提交。'}:this.call(body,'send_request',{project:key,brief:'请把这次原始的隔离执行需求完整交给对应工作区处理。'});
     }
     if(body.model==='permission-main'){
       const ready=packets.findLast(p=>p.kind==='worker_report'&&p.state==='ready');

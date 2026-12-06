@@ -148,7 +148,8 @@ class SuperAgentDesktopEntryTest {
             val ticketHead = File(result.parentFile, ".git/HEAD").readText()
             assertTrue(ticketHead.startsWith("ref: refs/heads/"))
             val view = h.owner.read("Knowledge")
-            assertEquals(goal, view.getJSONArray("triggers").getJSONObject(0).getString("preview"))
+            assertEquals(Fixture.SOURCE_BRIEF, view.getJSONArray("triggers").getJSONObject(0).getString("preview"))
+            assertFalse(view.getJSONArray("triggers").getJSONObject(0).getString("preview").contains(goal))
             assertEquals("completed", view.getJSONArray("tickets").getJSONObject(0).getString("state"))
             assertEquals(0, h.owner.read("personal").getJSONArray("triggers").length())
             val events = h.shellFailures().objects()
@@ -156,7 +157,7 @@ class SuperAgentDesktopEntryTest {
             val exited = events.single { it.getString("type") == "shell.exited" }.getJSONObject("evidence")
             assertTrue(exited.getBoolean("processTreeExited"))
             assertEquals(ready.getLong("pid"), exited.getLong("pid"))
-            h.snapshot("orca-release-trial", JSONObject().put("goal", goal).put("view", view)
+            h.snapshot("orca-release-trial", JSONObject().put("goal", goal).put("brief", Fixture.SOURCE_BRIEF).put("view", view)
                 .put("source", facts).put("artifact", result.readText()).put("ready", ready).put("exit", exited)
                 .put("sourceGit", File(h.workspace, ".git").exists()).put("ticketHead", ticketHead)
                 .put("conversation", JSONArray(h.savedResults())))
@@ -352,8 +353,10 @@ class SuperAgentDesktopEntryTest {
             assertEquals("LC09: the hand-over buys exactly one extra model request", 2, frontRounds(Fixture.LIVE_STEP_4))
             assertEquals("LC09: the saved reply is the scripted model's own words",
                 "已交给 personal 记成卡片。", reply4.content)
-            assertEquals("LC04: the request references this saved original", Fixture.LIVE_STEP_4,
+            assertEquals("LC04: the request text is the agreed brief", Fixture.LIVE_BRIEF,
                 h.owner.read("personal").getJSONArray("triggers").getJSONObject(0).getString("preview"))
+            assertFalse("LC04: the user's wording is not handed to the worker",
+                h.owner.read("personal").getJSONArray("triggers").getJSONObject(0).getString("preview").contains(Fixture.LIVE_STEP_4))
             val origin = h.store.messages().single { it.role == "user" && it.content == Fixture.LIVE_STEP_4 }
             val dispatch = h.history.dispatchOrigin(origin.id.value, origin.at)
             val attachments = RequestAttachments(File(h.data, "request-attachments"))
@@ -368,6 +371,7 @@ class SuperAgentDesktopEntryTest {
             // The same original cannot be handed over twice; the ticket count stays one.
             val duplicate = JSONObject(h.owner.assistant(dispatch, "duplicate", h.owner.assistantAccess()).tools
                 .single { it.spec.name == AssistantTools.SEND_REQUEST }.execute(JSONObject().put("project", "personal")
+                    .put("brief", Fixture.LIVE_BRIEF)
                     .put("attachments", JSONArray().put(JSONObject().put("name", Fixture.LIVE_ATTACHMENT).put("text", Fixture.LIVE_SETTLED)))
                     .toString()))
             assertEquals("duplicate", duplicate.getString("received"))
@@ -426,11 +430,11 @@ class SuperAgentDesktopEntryTest {
             val submit = h.owner.assistant(h.history.dispatchOrigin(msg.id.value, msg.at), "explicit", h.owner.assistantAccess())
                 .tools.single { it.spec.name == "send_request" }
             assertEquals("invalid_arguments", assertThrows(ToolProblem::class.java) {
-                submit.execute("""{"project":"unknown"}""")
+                submit.execute("""{"project":"unknown","brief":"请让 demo 工作区把这次用户指定的内容整理成一份完整结果。"}""")
             }.code)
             val rejected = h.owner.read("demo")
             assertEquals(0, rejected.getJSONArray("triggers").length())
-            val explicit = JSONObject(submit.execute("""{"project":"demo"}"""))
+            val explicit = JSONObject(submit.execute("""{"project":"demo","brief":"请让 demo 工作区把这次用户指定的内容整理成一份完整结果。"}"""))
             val other = h.owner.read("demo")
             assertEquals("demo", explicit.getString("project"))
             assertEquals(1, other.getJSONArray("triggers").length())
@@ -739,7 +743,7 @@ class SuperAgentDesktopEntryTest {
             assertFalse(File(h.workspace, "result.txt").exists())
             val original = h.store.messages().single { it.role == "user" }
             assertEquals(text, original.content)
-            h.snapshot("original", JSONObject().put("id", original.id.value).put("text", original.content).put("at", original.at))
+            h.snapshot("original", JSONObject().put("id", original.id.value).put("text", original.content).put("brief", Fixture.SOURCE_BRIEF).put("at", original.at))
             h.snapshot("registered", waiting)
             h.snapshot("waiting", waiting)
 
@@ -750,7 +754,7 @@ class SuperAgentDesktopEntryTest {
             assertEquals("working", working.getJSONArray("tickets").getJSONObject(0).getString("state"))
             assertTrue(h.requests.filter { it.model == "worker" }.all { request ->
                 request.messages.first().content.orEmpty().contains("Entry repository instruction") &&
-                    request.messages.any { it.content.orEmpty().contains(text) }
+                    request.messages.any { it.content.orEmpty().contains(Fixture.SOURCE_BRIEF) }
             })
             h.snapshot("working", working)
             h.workerRelease.countDown()
@@ -774,7 +778,7 @@ class SuperAgentDesktopEntryTest {
             assertEquals("opaque-old-ticket-data", h.legacy.readText())
             assertFalse(File(h.data, "workspace-chiefs/work-orders.sqlite3").exists())
             assertTrue(h.requests.filter { it.model == "front" }.first().tools.any { spec ->
-                spec.name == "send_request" && spec.parameters.map { it.name } == listOf("project", "attachments")
+                spec.name == "send_request" && spec.parameters.map { it.name } == listOf("project", "brief", "attachments")
             })
             h.snapshot("delivered", delivered);h.snapshot("result-page", page);h.snapshot("result-page-2", secondPage)
             val before = h.requests.size
@@ -945,13 +949,15 @@ class SuperAgentDesktopEntryTest {
             val sourceTool = h.owner.assistant(saved, "turn", h.owner.assistantAccess()).tools
                 .single { it.spec.name == AssistantTools.SEND_REQUEST }
             val wrongProtocol = assertThrows(ToolProblem::class.java) {
-                sourceTool.execute(JSONObject().put("orchestrator", "demo").put("message", "Legacy dispatch").toString())
+                sourceTool.execute(JSONObject().put("brief", Fixture.SOURCE_BRIEF)
+                    .put("orchestrator", "demo").put("message", "Legacy dispatch").toString())
             }
             assertEquals("SA-B01: SuperAgent must reject legacy direct-ticket arguments", "invalid_arguments", wrongProtocol.code)
             val reference = saved.copy(at = 124)
             val tools = h.owner.assistant(reference, "turn", h.owner.assistantAccess()).tools
             val refused = assertThrows(CompletionException::class.java) {
-                tools.single { it.spec.name == AssistantTools.SEND_REQUEST }.execute(JSONObject().put("project", "demo").toString())
+                tools.single { it.spec.name == AssistantTools.SEND_REQUEST }
+                    .execute(JSONObject().put("project", "demo").put("brief", Fixture.SOURCE_BRIEF).toString())
             }
             val actual = h.owner.read("demo")
             assertEquals(0, actual.getJSONArray("triggers").length())
@@ -1276,7 +1282,7 @@ class SuperAgentDesktopEntryTest {
             assertEquals(before.getJSONObject("master").getString("id"),after.getJSONObject("master").getString("id"))
             assertEquals(before.getJSONArray("triggers").toString(),after.getJSONArray("triggers").toString())
             assertEquals(directories,stateRoot.listFiles()!!.filter(File::isDirectory).map(File::getName).sorted())
-            assertThrows(Exception::class.java){oldTools.single{it.spec.name==AssistantTools.SEND_REQUEST}.execute("""{"project":"demo"}""")}
+            assertThrows(Exception::class.java){oldTools.single{it.spec.name==AssistantTools.SEND_REQUEST}.execute("""{"project":"demo","brief":"请让 demo 工作区把这次用户指定的内容整理成一份完整结果。"}""")}
             assertThrows(IllegalArgumentException::class.java){h.owner.change("demo",before.getJSONArray("tickets").getJSONObject(0).getString("ticket_id"),"cancel",oldScope)}
             val currentTools=h.owner.assistant(turn,"new-turn",h.owner.assistantAccess()).tools
             val oldRead = assertThrows(IllegalStateException::class.java) { readResult(oldTools, nextRef) }
@@ -1289,7 +1295,7 @@ class SuperAgentDesktopEntryTest {
             val secondPage = readResult(currentTools, nextRef)
             assertEquals(firstPage.getString("revision"), secondPage.getString("revision"))
             assertEquals(h.input, firstPage.getString("text") + secondPage.getString("text"))
-            val receipt=JSONObject(currentTools.single{it.spec.name==AssistantTools.SEND_REQUEST}.execute("""{"project":"demo"}"""))
+            val receipt=JSONObject(currentTools.single{it.spec.name==AssistantTools.SEND_REQUEST}.execute("""{"project":"demo","brief":"请让 demo 工作区把这次用户指定的内容整理成一份完整结果。"}"""))
             assertEquals("duplicate",receipt.getString("received"))
             assertEquals(results,h.savedResults());assertEquals(beforeRequests,h.requests.size)
             assertEquals(listOf("run"),File(h.workspace,"executions.log").readLines())
@@ -1384,7 +1390,10 @@ class SuperAgentDesktopEntryTest {
                             return
                         }
                         if (request.messages.none { it.role == Role.TOOL }) tool(onEvent, "source", "send_request",
-                            JSONObject().apply { if (!personalCardTask) put("project", if (orcaTrial) "Knowledge" else "demo") })
+                            JSONObject().apply {
+                                put("brief", Fixture.SOURCE_BRIEF)
+                                if (!personalCardTask) put("project", if (orcaTrial) "Knowledge" else "demo")
+                            })
                         else reply(onEvent, "已将原消息交给 demo。")
                     }
                     "main" -> {
@@ -1454,6 +1463,7 @@ class SuperAgentDesktopEntryTest {
                                 !inPersonal && calls.none { it.name == "send_request" } -> {
                                     check("send_request" in names) { "demo cannot dispatch work: $names" }
                                     tool(onEvent, "dispatch", "send_request", JSONObject().put("project", "personal")
+                                        .put("brief", "把这次交接验收的材料整理成一张卡片，写明核对结论，并把正文作为附件附上。")
                                         .put("attachments", JSONArray().put(JSONObject()
                                             .put("name", "交接验收.txt").put("text", "dispatch-proof 正文"))))
                                 }
@@ -1699,7 +1709,8 @@ class SuperAgentDesktopEntryTest {
             }
             val answered = request.messages.any { it.role == Role.TOOL }
             if (LIVE_SEED in user) {
-                if (!answered) liveTool(emit, 0, "send_request", JSONObject().put("project", "demo"))
+                if (!answered) liveTool(emit, 0, "send_request", JSONObject().put("project", "demo")
+                    .put("brief", "请核对 demo 工作区的 input.txt，把核对结果整理出来，等我确认后再交付。"))
                 else reply(emit, "已交给 demo，正在核对。")
                 return
             }
@@ -1714,6 +1725,7 @@ class SuperAgentDesktopEntryTest {
                 3 -> if (!answered) liveTool(emit, step, "read_result", JSONObject().put("project", "demo"))
                     else reply(emit, "实验室那件事在做，工单已经在跑了。")
                 4 -> if (!answered) liveTool(emit, step, "send_request", JSONObject().put("project", "personal")
+                    .put("brief", LIVE_BRIEF)
                     .put("attachments", JSONArray().put(JSONObject().put("name", LIVE_ATTACHMENT).put("text", LIVE_SETTLED))))
                     else reply(emit, "已交给 personal 记成卡片。")
                 5 -> if (!answered) liveTool(emit, step, "read_result", JSONObject().put("project", "personal"))
@@ -1768,6 +1780,9 @@ class SuperAgentDesktopEntryTest {
             const val LIVE_STEP_3 = "上午让实验室查的那件事现在怎样"
             const val LIVE_STEP_4 = "就按刚才说的，记成卡片"
             const val LIVE_STEP_5 = "卡好了吗"
+            val LIVE_BRIEF = "把这次谈定的报销流程记成一张卡片：先填报销单；审批人由部门主任签字改为项目经理确认；" +
+                "发票仍在月底前交；超过五千元的报销，项目经理确认后还要财务复核。"
+            val SOURCE_BRIEF = "请把用户在对话里交代的这件事完整做出来，需要写成卡片的就写成卡片并说明结果。"
             val LIVE_SETTLED = "报销流程：先填报销单；审批改为项目经理确认；发票仍在月底前交；" +
                 "超过五千元的报销，项目经理确认后还要财务复核。"
             fun tool(emit: (ChatStreamEvent) -> Unit, id: String, name: String, args: JSONObject) {
