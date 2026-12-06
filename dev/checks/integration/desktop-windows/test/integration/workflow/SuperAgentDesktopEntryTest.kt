@@ -270,6 +270,126 @@ class SuperAgentDesktopEntryTest {
         }
     }
 
+    /** BF07: the assistant reads a worker's delivered file and hands its reference on to personal. */
+    @Test fun assistantHandsOnAFileAnotherWorkspaceDelivered() = runDeliverableHandover(largeBinary = false)
+
+    /** BF07 and DV11: a several-megabyte binary attachment travels the same way, byte for byte. */
+    @Test fun assistantHandsOnASeveralMegabyteBinaryAttachment() = runDeliverableHandover(largeBinary = true)
+
+    private fun runDeliverableHandover(largeBinary: Boolean) {
+        val file = if (largeBinary) "handoff.bin" else Fixture.DH_FILE
+        val text = if (largeBinary) null else Fixture.DH_TEXT
+        val bytes = if (largeBinary) ByteArray(3 * 1024 * 1024) else Fixture.DH_TEXT.toByteArray(Charsets.UTF_8)
+        val sha = if (largeBinary) Fixture.DH_LARGE_SHA256 else Fixture.DH_SHA256
+        Fixture(temporary.newFolder(), deliverableHandover = true, largeBinaryAttachment = largeBinary).use { h ->
+            h.configureWorkers()
+            assertTrue(h.conversation.submit(Fixture.DH_SEED))
+            h.await(60) { h.owner.read("demo").getJSONArray("tickets").optJSONObject(0)?.optString("state") == "completed" }
+            val demo=h.owner.read("demo").getJSONArray("tickets").getJSONObject(0)
+            val demoId=demo.getString("ticket_id")
+            val listed=h.owner.read("demo", "ticket/$demoId/result", 0).getJSONArray("deliverables")
+            assertEquals(1, listed.length())
+            val item=listed.getJSONObject(0)
+            assertEquals(if (largeBinary) "attachment" else "file", item.getString("kind"))
+            assertEquals(file, item.getString("name"))
+            assertEquals(bytes.size.toLong(), item.getLong("size"))
+            assertEquals(sha, item.getString("sha256"))
+            val reference=item.getJSONObject("reference")
+            assertEquals("superagent", reference.getString("harnessId"))
+            assertEquals("ticket/$demoId/deliverable/1", reference.getString("resource"))
+
+            assertTrue(h.conversation.submit(Fixture.DH_HANDOVER))
+            val until=System.nanoTime()+TimeUnit.SECONDS.toNanos(60)
+            fun personal(): JSONObject? = runCatching { h.owner.read("personal").getJSONArray("tickets").getJSONObject(0) }.getOrNull()
+            while(System.nanoTime()<until && personal()?.optString("state") !in setOf("completed","failed")) Thread.sleep(100)
+            assertEquals("personal ticket " + personal() + " results=" + h.dispatchResults, "completed", personal()!!.getString("state"))
+            assertTrue("personal did not read the delivered bytes: " + h.dispatchResults,
+                h.dispatchResults.any { it.contains(sha) && (text == null || it.contains(text)) })
+
+            val origin=h.store.messages().single { it.role=="user" && it.content==Fixture.DH_HANDOVER }
+            val dispatch=h.history.dispatchOrigin(origin.id.value, origin.at)
+            val frozen=RequestAttachments(File(h.data, "request-attachments"))
+                .find(requireNotNull(dispatch.libraryId), dispatch.messageId, "personal")
+            assertEquals("the hand-over freezes exactly one file", 1, frozen.size)
+            assertEquals(sha, frozen.single().sha256)
+            assertArrayEquals(bytes,
+                File(File(File(h.data, "request-attachments"), "objects"), frozen.single().sha256).readBytes())
+            h.snapshot("deliverable-handover", JSONObject().put("demo", demo).put("deliverables", listed)
+                .put("personal", personal()).put("frozen", frozen.single().sha256)
+                .put("dispatch", JSONArray(h.dispatchResults)))
+        }
+    }
+
+    /** BF08: a deliverable whose workspace is no longer readable is refused before anything is sent. */
+    @Test fun refusesADeliveredFileWhenItsWorkspaceIsNoLongerReadable() {
+        Fixture(temporary.newFolder(), deliverableHandover = true).use { h ->
+            val reference = reportedFile(h)
+            synchronized(h.lock) {
+                h.settings = h.settings.copy(agentDirectories = h.settings.agentDirectories.filter { it.projectId != "demo" })
+                h.owner.refresh()
+            }
+            val failure = assertThrows(ToolProblem::class.java) { handOver(h, reference) }
+            assertTrue(failure.message.orEmpty(), failure.message.orEmpty().contains("读不到"))
+            assertEquals(0, h.owner.read("personal").getJSONArray("triggers").length())
+        }
+    }
+
+    /** BF09: a delivered file that has gone, or changed since the report, is refused with the reason. */
+    @Test fun refusesADeliveredFileThatHasGoneOrChanged() {
+        Fixture(temporary.newFolder(), deliverableHandover = true).use { h ->
+            val reference = reportedFile(h)
+            val file = File(h.workspace, Fixture.DH_FILE)
+            assertTrue(file.delete())
+            val missing = assertThrows(ToolProblem::class.java) { handOver(h, reference) }
+            assertTrue(missing.message.orEmpty(), missing.message.orEmpty().contains("不在"))
+            assertEquals(0, h.owner.read("personal").getJSONArray("triggers").length())
+
+            file.writeText("changed after the report")
+            val changed = assertThrows(ToolProblem::class.java) { handOver(h, reference) }
+            assertTrue(changed.message.orEmpty(), changed.message.orEmpty().contains("变了"))
+            assertEquals(0, h.owner.read("personal").getJSONArray("triggers").length())
+        }
+    }
+
+    /** BF10: a delivered card has a name and kind only; it travels in the brief, not as a file. */
+    @Test fun aDeliveredCardHasNoFileReference() {
+        Fixture(temporary.newFolder(), personalCardTask = true).use { h ->
+            h.configureWorkers()
+            assertTrue(h.conversation.submit("请在个人库创建一张名为默认工作区验收的卡片。"))
+            h.await { h.savedResults().any { it.contains("个人卡片已保存") } }
+            val ticket=h.owner.read("personal").getJSONArray("tickets").getJSONObject(0)
+            val listed=h.owner.read("personal", "ticket/${ticket.getString("ticket_id")}/result", 0)
+                .getJSONArray("deliverables")
+            assertEquals(1, listed.length())
+            val card=listed.getJSONObject(0)
+            assertEquals(setOf("name", "kind"), card.keySet())
+            assertEquals("card", card.getString("kind"))
+            assertEquals("默认工作区验收", card.getString("name"))
+            assertFalse(card.has("reference"))
+        }
+    }
+
+    private fun reportedFile(h: Fixture): JSONObject {
+        h.configureWorkers()
+        assertTrue(h.conversation.submit(Fixture.DH_SEED))
+        h.await(60) { h.owner.read("demo").getJSONArray("tickets").optJSONObject(0)?.optString("state") == "completed" }
+        val demoId=h.owner.read("demo").getJSONArray("tickets").getJSONObject(0).getString("ticket_id")
+        return h.owner.read("demo", "ticket/$demoId/result", 0).getJSONArray("deliverables")
+            .getJSONObject(0).getJSONObject("reference")
+    }
+
+    private fun handOver(h: Fixture, reference: JSONObject) {
+        val message=PersonalMessage(MessageId.new(), "user", "把 demo 交付的文件原样交给 personal 库。", 9001)
+        h.store.transaction { put(message) }
+        val dispatch=h.history.dispatchOrigin(message.id.value, message.at)
+        h.owner.assistant(dispatch, "handover", h.owner.assistantAccess()).tools
+            .single { it.spec.name == "send_request" }
+            .execute(JSONObject().put("project", "personal")
+                .put("brief", "把 demo 交付的文件原样交给 personal，写清这是一份交接文件，并把文件作为附件带上。")
+                .put("attachments", JSONArray().put(JSONObject().put("name", Fixture.DH_FILE).put("ref", reference)))
+                .toString())
+    }
+
     /** LC01-LC09: answer, read a card, ask a running workspace, then file one request only at confirmation. */
     @Test fun liveConversationAnswersReadsAndFilesOneRequestOnlyAtConfirmation() {
         Fixture(temporary.newFolder(), liveConversation = true).use { h ->
@@ -1327,7 +1447,9 @@ class SuperAgentDesktopEntryTest {
                           val workspaceSettingsRead: (AppSettings) -> AppSettings = { it },
                           val attentionTask: Boolean = false, val liveRoles: RoleModels? = null,
                           val personalCardTask: Boolean = false, val orcaTrial: Boolean = false,
-                          val dispatchTask: Boolean = false, val liveConversation: Boolean = false) : AutoCloseable {
+                          val dispatchTask: Boolean = false, val liveConversation: Boolean = false,
+                          val deliverableHandover: Boolean = false,
+                          val largeBinaryAttachment: Boolean = false) : AutoCloseable {
         val data = File(root, "data").apply { mkdirs() }
         val config = File(root, "config").apply { mkdirs() }
         val workspace = File(root, "workspace").apply { mkdirs() }
@@ -1340,7 +1462,7 @@ class SuperAgentDesktopEntryTest {
         val log = DiagnosticLog(File(data, "diagnostics"), "desktop-entry-test", freeSpace = { Long.MAX_VALUE })
         private fun profile(model: String) = RoleModelProfile("deepseek", mapOf("deepseek" to ModelApi("https://fixture.invalid/v1", model, "fixture-key")))
         @Volatile var settings = AppSettings(autoSpeak = false, agentDirectories = buildList {
-            if (!personalCardTask) add(AgentDirectory(workspace.path, writable = !orcaTrial,
+            if (!personalCardTask) add(AgentDirectory(workspace.path, writable = !orcaTrial && !largeBinaryAttachment,
                 projectId = if (orcaTrial) "Knowledge" else "demo"))
             if(delegate)add(AgentDirectory(other.path, true, projectId = "other"))
         },
@@ -1355,6 +1477,9 @@ class SuperAgentDesktopEntryTest {
         val playedIds = CopyOnWriteArrayList<String>()
         val dispatchResults = CopyOnWriteArrayList<String>()
         val workerCalls = AtomicInteger();val shellCalls = AtomicInteger()
+        private val handoverFile = if (largeBinaryAttachment) "handoff.bin" else DH_FILE
+        private val handoverSha = if (largeBinaryAttachment) DH_LARGE_SHA256 else DH_SHA256
+        private val handoverKind = if (largeBinaryAttachment) "attachment" else "file"
         val frontDone = CountDownLatch(1)
         val workerEntered = CountDownLatch(1);val workerRelease = CountDownLatch(1)
         val childrenEntered = CountDownLatch(2)
@@ -1387,6 +1512,10 @@ class SuperAgentDesktopEntryTest {
                         }
                         if (liveConversation) {
                             liveConversationTurn(request, onEvent)
+                            return
+                        }
+                        if (deliverableHandover) {
+                            deliverableFront(request, onEvent)
                             return
                         }
                         if (request.messages.none { it.role == Role.TOOL }) tool(onEvent, "source", "send_request",
@@ -1437,6 +1566,10 @@ class SuperAgentDesktopEntryTest {
                                         .put("summary", "已按谈定的内容记成卡片。").put("deliverables", JSONArray()))
                                 else -> reply(onEvent, "Finished.")
                             }
+                            return
+                        }
+                        if (deliverableHandover) {
+                            deliverableWorker(request, onEvent)
                             return
                         }
                         if (orcaTrial) {
@@ -1698,6 +1831,71 @@ class SuperAgentDesktopEntryTest {
         }
         fun configureWorkers() { synchronized(lock) { settings = settings.copy(roleModels = RoleModels(profile("front"), profile("main"), profile("worker"))); owner.refresh() } }
         fun reopen() { owner.close(); openOwner(); owner.refresh() }
+        private fun deliverableFront(request: ChatRequest, emit: (ChatStreamEvent) -> Unit) {
+            val user=request.messages.lastOrNull { it.role == Role.USER }?.content.orEmpty()
+            val calls=request.messages.flatMap { it.toolCalls }
+            fun sentTo(project: String)=calls.any { it.name == "send_request" &&
+                runCatching { JSONObject(it.arguments).optString("project") }.getOrNull() == project }
+            if (user == DH_SEED) {
+                if (!sentTo("demo")) tool(emit, "dh-seed", "send_request", JSONObject()
+                    .put("project", "demo").put("brief", DH_WORK_BRIEF))
+                else reply(emit, "已让 demo 准备要交的文件。")
+                return
+            }
+            if (user == DH_HANDOVER) {
+                if (sentTo("personal")) { reply(emit, "已把 demo 交付的文件交给 personal。"); return }
+                val last=request.messages.lastOrNull { it.role == Role.TOOL }?.content.orEmpty()
+                when (calls.count { it.name == "read_result" }) {
+                    0 -> tool(emit, "dh-read-tickets", "read_result", JSONObject().put("project", "demo"))
+                    1 -> {
+                        val ticket=JSONObject(last).getJSONObject("result").getJSONArray("tickets").getJSONObject(0)
+                        tool(emit, "dh-read-deliverables", "read_result", JSONObject().put("project", "demo")
+                            .put("reference", ticket.getJSONObject("resultReference")))
+                    }
+                    else -> {
+                        val deliverable=JSONObject(last).getJSONObject("result").getJSONArray("deliverables").getJSONObject(0)
+                        tool(emit, "dh-send", "send_request", JSONObject().put("project", "personal")
+                            .put("brief", DH_HANDOVER_BRIEF)
+                            .put("attachments", JSONArray().put(JSONObject()
+                                .put("name", handoverFile).put("ref", deliverable.getJSONObject("reference")))))
+                    }
+                }
+                return
+            }
+            reply(emit, "好的。")
+        }
+        private fun deliverableWorker(request: ChatRequest, emit: (ChatStreamEvent) -> Unit) {
+            val calls=request.messages.flatMap { it.toolCalls }
+            if (request.diagnostic?.businessRefs?.optString("workspaceId") == "personal") {
+                when {
+                    calls.none { it.name == "shell" } -> tool(emit, "dh-input", "shell", JSONObject()
+                        .put("command", "set -eu; sha256sum /input/$handoverFile | cut -d' ' -f1" +
+                            if (largeBinaryAttachment) "" else "; cat /input/$handoverFile")
+                        .put("timeoutSeconds", 30))
+                    calls.none { it.name == "orchestrator_report" } -> {
+                        val output=JSONObject(request.messages.last { it.role == Role.TOOL }.content.orEmpty()).getString("output")
+                        check(output.contains(handoverSha)) { "personal /input differs from the delivered file: $output" }
+                        if (!largeBinaryAttachment) check(output.contains(DH_TEXT)) { "personal /input lacks the delivered bytes: $output" }
+                        dispatchResults.add("personal: $output")
+                        tool(emit, "dh-personal-report", "orchestrator_report", JSONObject().put("state", "ready")
+                            .put("summary", "已把交来的文件放进 personal。").put("deliverables", JSONArray()))
+                    }
+                    else -> reply(emit, "Finished.")
+                }
+                return
+            }
+            when {
+                calls.none { it.name == "shell" } -> tool(emit, "dh-write", "shell", JSONObject()
+                    .put("command", if (largeBinaryAttachment)
+                        "set -eu; dd if=/dev/zero of=/work/$handoverFile bs=1048576 count=3 2>/dev/null; sha256sum /work/$handoverFile"
+                    else "set -eu; printf 'delivered-bytes 42 中文\\n' > /workspace/$handoverFile; sha256sum /workspace/$handoverFile")
+                    .put("timeoutSeconds", 30))
+                calls.none { it.name == "orchestrator_report" } -> tool(emit, "dh-report", "orchestrator_report", JSONObject()
+                    .put("state", "ready").put("summary", "文件已写好。")
+                    .put("deliverables", JSONArray().put(JSONObject().put("kind", handoverKind).put("name", handoverFile))))
+                else -> reply(emit, "Finished.")
+            }
+        }
         private fun liveConversationTurn(request: ChatRequest, emit: (ChatStreamEvent) -> Unit) {
             val user = request.messages.lastOrNull { it.role == Role.USER }?.content.orEmpty()
             val step = when {
@@ -1770,6 +1968,16 @@ class SuperAgentDesktopEntryTest {
         } }
         override fun close() { workerRelease.countDown(); try { owner.close() } finally { scope.cancel(); log.close() } }
         companion object {
+            const val DH_FILE = "handoff.txt"
+            const val DH_TEXT = "delivered-bytes 42 中文\n"
+            val DH_SHA256 = MessageDigest.getInstance("SHA-256").digest(DH_TEXT.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+            val DH_LARGE_SHA256 = MessageDigest.getInstance("SHA-256").digest(ByteArray(3 * 1024 * 1024))
+                .joinToString("") { "%02x".format(it) }
+            const val DH_SEED = "@demo 把这次要交的文件做好并报告为交付文件。"
+            const val DH_HANDOVER = "把 demo 刚做好的文件放进 personal 库。"
+            const val DH_WORK_BRIEF = "把用户这次要交的文件写成工作区文件夹里的 handoff.txt，内容为 delivered-bytes 42 中文，然后把它报告成交付文件。"
+            const val DH_HANDOVER_BRIEF = "把 demo 工作区刚报告的文件原样交给 personal，写清楚这是一份交接文件，并把文件作为附件带上。"
             const val LIVE_CARD = "报销流程"
             const val LIVE_ATTACHMENT = "报销流程.txt"
             const val LIVE_SEED = "@demo 请核对 input.txt，等我确认再交。"
