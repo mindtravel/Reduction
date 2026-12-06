@@ -236,23 +236,39 @@ internal class WorkspaceToolBindings(
             }
         }
         return object:HarnessTools {
-            private fun parts()=buildList { add(core); add(native()); requestPart?.let(::add) }.also { all->
-                val names=all.flatMap{it.declarations()}.map{it.name}
-                require(names.size==names.distinct().size) { "Core and native tool declarations collide" }
+            /**
+             * Which part declares which tools, read once. Listing a part's tools rechecks every
+             * tool against the workspace's state, so a step that lists per call, per part and
+             * per lookup repeats that check many times over; each step lists once and looks up here.
+             */
+            private inner class Listing {
+                val owners: List<Pair<HarnessTools, List<ToolSpec>>> =
+                    buildList { add(core); add(native()); requestPart?.let(::add) }.map { it to it.declarations() }
+                val extra: List<ToolSpec> = extraSpecs()
+                init {
+                    val names=owners.flatMap{it.second}.map{it.name}
+                    require(names.size==names.distinct().size) { "Core and native tool declarations collide" }
+                }
+                val all: List<ToolSpec> get() = owners.flatMap { it.second } + extra
+                fun owner(name: String): HarnessTools = owners.single { (_, specs) -> specs.any { it.name == name } }.first
             }
             override fun declarations():List<ToolSpec> {
                 active()
-                return parts().flatMap { it.declarations() } + extraSpecs()
+                return Listing().all
             }
             override fun prepare(calls:List<ToolCall>) {
-                validateModelCalls(calls,declarations(),ToolRequirement.AUTO)
-                for(owner in parts()) {
-                    val names=owner.declarations().map{it.name}.toSet()
+                val listing=Listing()
+                validateModelCalls(calls,listing.all,ToolRequirement.AUTO)
+                for((owner,specs) in listing.owners) {
+                    val names=specs.map{it.name}.toSet()
                     owner.prepare(calls.filter{it.name in names && !(managedJobs!=null && it.name=="shell")})
                 }
             }
-            override fun presentation(call:ToolCall)=if(extraSpecs().any{it.name==call.name}) ToolPresentation(call.name,false)
-                else parts().single { owner->owner.declarations().any{it.name==call.name} }.presentation(call)
+            override fun presentation(call:ToolCall):ToolPresentation {
+                val listing=Listing()
+                return if(listing.extra.any{it.name==call.name}) ToolPresentation(call.name,false)
+                    else listing.owner(call.name).presentation(call)
+            }
             /**
              * What the model wrote in a call is checked like any argument: a value a tool refuses comes
              * back as a failed call that says why, so the model corrects it and the work goes on.
@@ -283,7 +299,7 @@ internal class WorkspaceToolBindings(
                         else -> checkNotNull(childService).executeTool(intent, info, child?.root ?: info.id, assignment, cancel, ::roleGrants, ::assignmentActive)
                     }).also { record(intent,it) }
                 }
-                val target=parts().single { owner->owner.declarations().any{it.name==call.name} }
+                val target=Listing().owner(call.name)
                 if(main && target!==core && target!==requestPart)WorkspaceToolPolicy.mainRefusal(call,managedJobs!=null)?.let { reason->
                     val denied=HarnessToolResult(reason,false,"permission")
                     receipts.persist(runtime,info,intent,denied,JSONArray(),JSONArray())
