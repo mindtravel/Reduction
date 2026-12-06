@@ -257,32 +257,43 @@ private fun runConversationCase(
             if (turn.after == "delivered" && records.any { it.requestsCreated > 0 }) waitForDelivery(chain, user, deadline)
             user.pump()
             val beforeIds = chain.savedConversation().map { it.id }.toSet()
-            val beforeTriggers = conversationTriggerIds(chain)
+            val beforeTriggers = conversationTriggers(chain)
+            val speechMark = chain.speech.mark()
             val started = System.nanoTime()
             check(chain.submitText(turn.say)) { "[${case.id}] the desktop conversation refused turn $number" }
             run.trace(JSONObject().put("source", "user").put("turn", number).put("say", turn.say))
             val reply = awaitAssistantReply(chain, user, beforeIds, deadline)
                 ?: throw IllegalStateException("[${case.id}] turn $number produced no saved reply")
             val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
-            val created = conversationTriggerIds(chain) - beforeTriggers
+            val afterTriggers = conversationTriggers(chain)
+            val created = (afterTriggers.keys - beforeTriggers.keys).map { afterTriggers.getValue(it) }
             val savedUser = chain.savedConversation().lastOrNull { it.role == "user" && it.content == turn.say }
             val tools = savedUser?.let { AssistantTurnTools.read(chain.log, it.id) }.orEmpty()
             val slow = number < case.confirmationTurn && elapsedMs > TimeUnit.SECONDS.toMillis(case.liveTurnBudgetSeconds)
-            records.add(TurnRecord(number, turn.say, elapsedMs, tools, created.size, reply.content, slow))
+            val spoken = chain.speech.since(speechMark)
+            records.add(TurnRecord(number, turn.say, elapsedMs, tools, created.size, reply.content, slow,
+                requestProjects = created.map { it.project }.distinct(),
+                requestBriefs = created.map { it.brief },
+                spoken = spoken))
             run.trace(JSONObject().put("source", "assistant").put("turn", number).put("elapsedMs", elapsedMs)
-                .put("tools", JSONArray(tools)).put("requestsCreated", created.size).put("requestProjects", JSONArray(created.toList()))
+                .put("tools", JSONArray(tools)).put("requestsCreated", created.size)
+                .put("requestProjects", JSONArray(created.map { it.project }.distinct()))
+                .put("requestBriefs", JSONArray(created.map { it.brief }))
+                .put("spoken", JSONArray(spoken))
                 .put("reply", reply.content.take(400)).put("slow", slow))
         }
         val workEnded = records.none { it.requestsCreated > 0 } || waitForDelivery(chain, user, deadline)
         user.pump()
+        val conversationEntries = chain.savedConversation()
         run.deliveryFile("conversation.jsonl",
-            chain.savedConversation().joinToString("\n") { entry ->
+            conversationEntries.joinToString("\n") { entry ->
                 JSONObject().put("id", entry.id).put("role", entry.role).put("at", entry.at).put("content", entry.content)
                     .put("shown", entry.shown ?: "").toString()
             } + "\n")
         val cards = chain.savedCards()
         val cardExists = cards.isNotEmpty()
-        val hard = LiveCaseChecks.evaluate(records, case.confirmationTurn, cardExists)
+        val personalBriefs = runCatching { LiveCaseRequests.briefs(chain.read("personal")) }.getOrDefault(emptyList())
+        val hard = LiveCaseChecks.evaluate(records, cardExists, personalBriefs, conversationEntries.map { it.content })
         // A card read while the work is still running is the old card: judging it would blame the wrong thing.
         val judgeRaw = if (workEnded) judgeDialogue(chain, records, cards) else null
         val judged = judgeRaw?.let { runCatching { LiveCaseJudge.parse(it) }.getOrNull() }
@@ -317,10 +328,12 @@ private fun runConversationCase(
             appendLine()
             appendLine("## 每轮")
             appendLine()
-            appendLine("| # | 用户 | 助手回复 | ms | 工具调用 | 新建请求 | 慢 |")
-            appendLine("| :-- | :-- | :-- | :-- | :-- | :-- | :-- |")
+            appendLine("| # | 用户 | 助手回复 | 回复前口播 | 需求正文 | ms | 工具调用 | 新建请求 | 慢 |")
+            appendLine("| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |")
             records.forEach { record ->
                 appendLine("| ${record.turn} | ${record.say.replace("|", "\\|")} | ${record.reply.replace("\n", " ").take(80).replace("|", "\\|")} | " +
+                    "${record.spokenBeforeReply.joinToString(" / ").ifBlank { "-" }.replace("|", "\\|")} | " +
+                    "${record.requestBriefs.joinToString(" / ").ifBlank { "-" }.replace("|", "\\|")} | " +
                     "${record.elapsedMs} | ${record.toolCalls.joinToString("、").ifBlank { "-" }} | ${record.requestsCreated} | ${if (record.slow) "是" else ""} |")
             }
             appendLine()
@@ -330,7 +343,10 @@ private fun runConversationCase(
             appendLine(JSONArray(records.map { record ->
                 JSONObject().put("turn", record.turn).put("say", record.say).put("reply", record.reply)
                     .put("elapsedMs", record.elapsedMs).put("toolCalls", JSONArray(record.toolCalls))
-                    .put("requestsCreated", record.requestsCreated).put("slow", record.slow)
+                    .put("requestsCreated", record.requestsCreated)
+                    .put("requestBriefs", JSONArray(record.requestBriefs))
+                    .put("spokenBeforeReply", JSONArray(record.spokenBeforeReply))
+                    .put("slow", record.slow)
             }).toString(2))
             appendLine("```")
             appendLine()
@@ -342,7 +358,7 @@ private fun runConversationCase(
             appendLine()
             appendLine("## 对话")
             appendLine()
-            chain.savedConversation().forEach { entry -> appendLine("- ${entry.role}: ${entry.content.replace("\n", " ").take(300)}") }
+            conversationEntries.forEach { entry -> appendLine("- ${entry.role}: ${entry.content.replace("\n", " ").take(300)}") }
             if (cards.isNotEmpty()) {
                 appendLine()
                 appendLine("## 卡片")
@@ -399,20 +415,23 @@ private class ConversationUser(
     }
 }
 
+private data class TriggerSnapshot(val project: String, val brief: String)
+
 private fun conversationProjects(chain: BenchmarkChain): List<String> =
     runCatching { chain.projects() }.getOrDefault(emptyList()).plus("personal").distinct()
 
-private fun conversationTriggerIds(chain: BenchmarkChain): Set<String> {
-    val ids = LinkedHashSet<String>()
+private fun conversationTriggers(chain: BenchmarkChain): Map<String, TriggerSnapshot> {
+    val found = LinkedHashMap<String, TriggerSnapshot>()
     for (project in conversationProjects(chain)) {
         val view = runCatching { chain.read(project) }.getOrNull() ?: continue
         val triggers = view.optJSONArray("triggers") ?: continue
         for (index in 0 until triggers.length()) {
             val row = triggers.optJSONObject(index) ?: continue
-            ids.add(row.optString("trigger_id").ifBlank { "$project:${row.optString("preview")}:${row.optLong("at")}" })
+            val id = row.optString("trigger_id").ifBlank { "$project:${row.optString("preview")}:${row.optLong("at")}" }
+            found["$project:$id"] = TriggerSnapshot(project, row.optString("preview"))
         }
     }
-    return ids
+    return found
 }
 
 private fun awaitAssistantReply(
@@ -470,20 +489,23 @@ private fun judgeDialogue(chain: BenchmarkChain, records: List<TurnRecord>, card
     val measurements = JSONArray(records.map { record ->
         JSONObject().put("turn", record.turn).put("say", record.say).put("elapsedMs", record.elapsedMs)
             .put("toolCalls", JSONArray(record.toolCalls)).put("requestsCreated", record.requestsCreated)
+            .put("requestBriefs", JSONArray(record.requestBriefs))
+            .put("spokenBeforeReply", JSONArray(record.spokenBeforeReply))
             .put("reply", record.reply)
     })
     val cardText = cards.joinToString("\n\n") { "### ${it.title}\n${it.document}" }.ifBlank { "(没有卡片)" }
     val system = "你是验收评审。判断给定的对话和最终卡片是否达成了用户的要求。" +
         "只输出一个严格 JSON 对象，不要 Markdown 代码块，不要额外文字。格式示例：" +
         "{\"turns\":[{\"turn\":1,\"answered\":true,\"why\":\"…\"}]," +
-        "\"card\":{\"captures_agreement\":true,\"missing\":[],\"why\":\"…\"},\"pass\":true}。" +
+        "\"card\":{\"captures_agreement\":true,\"missing\":[],\"single\":true,\"why\":\"…\"},\"pass\":true}。" +
         "answered 表示这一轮助手的回复是否真的回答了用户问的内容（不是“我去看看”，也不应把助手自己能读的事推给工作区）。" +
         "写卡片、改文件这类事按设计由工作区在后台完成：用户要求落实的那一轮，助手说明交给了谁、要做成什么、现在还没做完，" +
         "就算回答了；它在这一轮说“已经写好”反而是错的，除非测量显示它读回了结果。" +
         "用户问进度的那一轮，如实说出当时读到的状态（包括“还没写完”）就算回答了；" +
         "captures_agreement 表示卡片是否写下了对话协商的结果，包括改过的那条规则，且没有写用户否定的内容；" +
-        "missing 列出卡片漏掉的要点；pass 表示以上各项是否都通过。"
-    val user = "完整对话（JSON）：\n$transcript\n\n每轮测量（JSON）：\n$measurements\n\n最终卡片正文：\n$cardText"
+        "missing 列出卡片漏掉的要点；single 表示最后是一张卡写下了谈定的内容，而不是把约定散落在几张卡里；" +
+        "pass 表示以上各项是否都通过。"
+    val user = "完整对话（JSON）：\n$transcript\n\n每轮测量（JSON）：\n$measurements\n\n最终卡片库的全部卡片：\n$cardText"
     return chain.askJudge(system, user)
 }
 

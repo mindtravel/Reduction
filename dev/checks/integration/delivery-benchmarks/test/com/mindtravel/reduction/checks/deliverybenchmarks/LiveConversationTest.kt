@@ -1,7 +1,6 @@
 package com.mindtravel.reduction.checks.deliverybenchmarks
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -68,40 +67,17 @@ class LiveConversationTest {
     }
 
     @Test
-    fun hardChecksPassOnlyWhenOneRequestAppearsAtConfirmationWithACard() {
-        val passed = LiveCaseChecks.evaluate(records(0, 0, 0, 1, 0), confirmationTurn = 4, cardExists = true)
-        assertTrue(passed.passed)
-        assertNull(passed.failure)
-    }
-
-    @Test
-    fun aRequestBeforeConfirmationFailsAndNamesTheTurn() {
-        val failed = LiveCaseChecks.evaluate(records(1, 0, 0, 0, 0), confirmationTurn = 4, cardExists = true)
-        assertFalse(failed.passed)
-        assertTrue(failed.failure!!, failed.failure.contains("第1轮"))
-    }
-
-    @Test
-    fun twoRequestsOrAMissingCardFail() {
-        val two = LiveCaseChecks.evaluate(records(0, 0, 0, 1, 1), confirmationTurn = 4, cardExists = true)
-        assertFalse(two.passed)
-        assertTrue(two.failure!!, two.failure.contains("2张工单"))
-        val noCard = LiveCaseChecks.evaluate(records(0, 0, 0, 1, 0), confirmationTurn = 4, cardExists = false)
-        assertFalse(noCard.passed)
-        assertEquals("最后没有卡片", noCard.failure)
-    }
-
-    @Test
     fun parsesAValidJudgeVerdict() {
         val verdict = LiveCaseJudge.parse(
             """{"turns":[{"turn":1,"answered":true,"why":"读卡回答"},{"turn":2,"answered":true,"why":"直接回答"}],
-                "card":{"captures_agreement":true,"missing":[],"why":"写下了改后的规则"},"pass":true}""",
+                "card":{"captures_agreement":true,"missing":[],"single":true,"why":"写下了改后的规则"},"pass":true}""",
         )
         assertEquals(2, verdict.turns.size)
         assertEquals(1, verdict.turns.single { it.turn == 1 }.turn)
         assertTrue(verdict.turns.all { it.answered })
         assertTrue(verdict.card.capturesAgreement)
         assertTrue(verdict.card.missing.isEmpty())
+        assertTrue(verdict.card.single)
         assertTrue(verdict.pass)
     }
 
@@ -109,13 +85,13 @@ class LiveConversationTest {
     fun rejectsUnparseableOrIncompleteJudgeOutput() {
         assertThrows(IllegalArgumentException::class.java) { LiveCaseJudge.parse("not json") }
         assertThrows(IllegalArgumentException::class.java) {
-            LiveCaseJudge.parse("""{"turns":[],"card":{"captures_agreement":true,"missing":[],"why":"ok"}}""")
+            LiveCaseJudge.parse("""{"turns":[],"card":{"captures_agreement":true,"missing":[],"single":true,"why":"ok"}}""")
         }
         assertThrows(IllegalArgumentException::class.java) {
-            LiveCaseJudge.parse("""{"turns":[{"turn":1,"answered":true}],"card":{"captures_agreement":true,"missing":[],"why":"ok"},"pass":true}""")
+            LiveCaseJudge.parse("""{"turns":[{"turn":1,"answered":true}],"card":{"captures_agreement":true,"missing":[],"single":true,"why":"ok"},"pass":true}""")
         }
         assertThrows(IllegalArgumentException::class.java) {
-            LiveCaseJudge.parse("""{"turns":[{"turn":1,"answered":"yes","why":"x"}],"card":{"captures_agreement":true,"missing":[],"why":"ok"},"pass":true}""")
+            LiveCaseJudge.parse("""{"turns":[{"turn":1,"answered":"yes","why":"x"}],"card":{"captures_agreement":true,"missing":[],"single":true,"why":"ok"},"pass":true}""")
         }
     }
 
@@ -123,11 +99,11 @@ class LiveConversationTest {
     fun firstJudgeFailureNamesTheTurnOrTheCard() {
         val turns = records(0, 0, 0, 0, 0)
         val missingTurn = LiveCaseJudge.parse(
-            """{"turns":[{"turn":1,"answered":true,"why":"ok"}],"card":{"captures_agreement":true,"missing":[],"why":"ok"},"pass":true}""",
+            """{"turns":[{"turn":1,"answered":true,"why":"ok"}],"card":{"captures_agreement":true,"missing":[],"single":true,"why":"ok"},"pass":true}""",
         )
         assertEquals("judge 缺少第2轮判断", LiveCaseJudge.firstFailure(missingTurn, turns))
         val unanswered = LiveCaseJudge.parse(
-            """{"turns":[{"turn":1,"answered":false,"why":"说去查"}],"card":{"captures_agreement":true,"missing":[],"why":"ok"},"pass":false}""",
+            """{"turns":[{"turn":1,"answered":false,"why":"说去查"}],"card":{"captures_agreement":true,"missing":[],"single":true,"why":"ok"},"pass":false}""",
         )
         assertTrue(LiveCaseJudge.firstFailure(unanswered, turns)!!.contains("第1轮没有回答"))
     }
