@@ -141,7 +141,9 @@ internal class DesktopSuperAgent(
     private val platform: CompanyPlatform,
     private val researchSettings: WorkspaceResearchSettings? = null,
     private val registerNativeTools: (CompanyToolCatalog, CancelSignal) -> Unit = { _, _ -> },
-    private val tasksChanged: () -> Unit = {}
+    private val tasksChanged: () -> Unit = {},
+    /** What the assistant has asked a workspace and is waiting to hear. Tests inject a short limit. */
+    private val questions: WorkspaceQuestions = WorkspaceQuestions()
 ) : SuperAgentWorkspaceHost {
     private val io = Executors.newCachedThreadPool { task -> java.lang.Thread(task, "superagent-desktop-io").apply { isDaemon = true } }
     private val timer = Executors.newSingleThreadScheduledExecutor { task -> java.lang.Thread(task, "superagent-delivery").apply { isDaemon = true } }
@@ -160,8 +162,6 @@ internal class DesktopSuperAgent(
         mapOf(WorkspaceAssistantTools.HARNESS_ID to manager::readReference))
     private val workspaceSummaries = WorkspaceSummaries(File(config, "workspace-summaries.json"))
     private val requestAttachments = RequestAttachments(File(data, "request-attachments"))
-    /** What the assistant has asked a workspace and is waiting to hear. */
-    private val questions = WorkspaceQuestions()
 
     private fun settings() = personalWorkspace.effectiveSettings(savedSettings())
     internal fun assistantAccess(snapshot: AppSettings = savedSettings()) =
