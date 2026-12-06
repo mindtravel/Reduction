@@ -18,7 +18,7 @@ object WorkspaceAssistantProtocol {
      * Digest of [shapeManifest]. A mismatch means the declared shape changed: bump [PROTOCOL]
      * and update this constant, then update docs/app/desktop-host/phone-workspace-protocol.md.
      */
-    const val SHAPE_DIGEST = "6512f1185efa0b08f7292954f5c839f90c01fda419ea5c7e88ca93adaa5c6b96"
+    const val SHAPE_DIGEST = "78df61f99f48f91f976bee8eaa64dca6eff9f8f77f01b32312411ce87bd099d8"
 
     const val SEND_REQUEST = "send_request"
     const val READ_RESULT = "read_result"

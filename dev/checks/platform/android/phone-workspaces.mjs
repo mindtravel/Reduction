@@ -38,7 +38,7 @@ function observe(record) {
         synced=p; state='Synced'; break;
       case 'FP05':
         assert.equal(p.workspaceProtocol,WORKSPACE_PROTOCOL); assert.equal(p.tool,'send_request');
-        assert(p.scope); assert.deepEqual(Object.keys(p.arguments),['project']);
+        assert(p.scope); assert.deepEqual(Object.keys(p.arguments),['project','brief']);
         assert.equal(p.origin.messageId,synced.messageId);assert.equal(p.origin.libraryId,synced.libraryId);assert.equal(p.origin.at,synced.at);
         state='Executing';break;
       case 'FP06':

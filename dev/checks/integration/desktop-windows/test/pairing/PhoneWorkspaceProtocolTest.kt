@@ -69,7 +69,7 @@ class PhoneWorkspaceProtocolTest {
         val tools=catalog.getJSONArray("workspaceTools")
         // The binding also carries the desktop assistant's card reading; the phone catalog must not offer it.
         assertEquals(listOf("send_request","read_result"),(0 until tools.length()).map { tools.getJSONObject(it).getString("name") })
-        assertEquals(setOf("project", "attachments"),tools.getJSONObject(0).getJSONObject("parameters").getJSONObject("properties").keySet())
+        assertEquals(setOf("project", "brief", "attachments"),tools.getJSONObject(0).getJSONObject("parameters").getJSONObject("properties").keySet())
         assertTrue(catalog.getString("scope").isNotBlank()); assertTrue(catalog.getString("authorizationScope").isNotBlank())
         val noOrigin=h.send(h.packet("catalog")).getJSONObject("value")
         assertEquals(0,noOrigin.getJSONArray("workspaceTools").length()); assertFalse(noOrigin.has("scope"))
@@ -100,7 +100,8 @@ class PhoneWorkspaceProtocolTest {
         val first=h.send(h.call(lease)).getJSONObject("value")
         assertEquals(ToolExecution.Status.SUCCEEDED.name,first.getString("status"))
         val receipt=JSONObject(first.getString("text")); assertEquals("stored",receipt.getString("received"))
-        assertEquals(Fixture.ORIGINAL,h.store.read.recentTriggers().single().text)
+        assertEquals(Fixture.BRIEF,h.store.read.recentTriggers().single().text)
+        assertFalse("the user's saved words are not handed to the workspace",h.store.read.recentTriggers().single().text.contains(Fixture.ORIGINAL))
         h.engine.evaluateDue(); h.engine.decide(receipt.getString("triggerId"),Outcome.Accept("One task",Fixture.ORIGINAL,AssessmentReason.Words("Explicit request")))
         val retry=h.send(h.call(lease)).getJSONObject("value")
         assertEquals("duplicate",JSONObject(retry.getString("text")).getString("received"))
@@ -198,7 +199,7 @@ class PhoneWorkspaceProtocolTest {
     @Test fun attachmentsTravelWithTheRequestAndMalformedOnesAreRefused() = fixture().use { h ->
         val lease=h.catalog().getString("scope")
         val text="交接验收 正文"
-        val sent=h.send(h.call(lease).put("arguments",JSONObject().put("project","lab")
+        val sent=h.send(h.call(lease).put("arguments",JSONObject().put("project","lab").put("brief",Fixture.BRIEF)
             .put("attachments",JSONArray().put(JSONObject().put("name","交接验收.txt").put("text",text))))).getJSONObject("value")
         assertEquals(ToolExecution.Status.SUCCEEDED.name,sent.getString("status"))
         val receipt=JSONObject(sent.getString("text"))
@@ -208,7 +209,7 @@ class PhoneWorkspaceProtocolTest {
         assertEquals(java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) },attachment.getString("sha256"))
 
-        val refused=h.send(h.call(lease).put("arguments",JSONObject().put("project","lab")
+        val refused=h.send(h.call(lease).put("arguments",JSONObject().put("project","lab").put("brief",Fixture.BRIEF)
             .put("attachments",JSONArray().put(JSONObject().put("name","a/b.txt").put("text",text))))).getJSONObject("value")
         assertEquals(ToolExecution.Status.FAILED.name,refused.getString("status"))
         assertEquals("invalid_arguments",refused.getString("errorCode"))
@@ -261,9 +262,9 @@ class PhoneWorkspaceProtocolTest {
                 }
             },engine)
             AssistantTools(reference,listOf(AssistantWorkspaceChoice("lab",workspace)),object:AssistantToolsHost {
-                override fun submit(selected:AssistantWorkspaceRef,ref:AssistantMessageRef,
+                override fun submit(selected:AssistantWorkspaceRef,ref:AssistantMessageRef,brief:String,
                                     attachments: List<com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestAttachment>):AssistantSubmission = CompletableFuture.supplyAsync({
-                    beforeAuthorized(); turn.authorization.withCurrent { require(selected==workspace); AssistantSubmission(ingress.submit(ref),false) }
+                    beforeAuthorized(); turn.authorization.withCurrent { require(selected==workspace); AssistantSubmission(ingress.submit(ref,brief),false) }
                 },control).get(5,TimeUnit.SECONDS)
                 override fun read(selected:AssistantWorkspaceRef,query:String?,reference:WorkspaceResultRef?):JSONObject = CompletableFuture.supplyAsync({
                     val result=turn.authorization.withCurrent {
@@ -281,13 +282,17 @@ class PhoneWorkspaceProtocolTest {
         fun packet(operation:String)=JSONObject().put("protocol",PhoneAssistantEndpoint.PROTOCOL).put("workspaceProtocol",PhoneAssistantEndpoint.WORKSPACE_PROTOCOL)
             .put("operation",operation).put("credential",pair.identity).put("turn","stable-turn")
         fun catalog()=send(packet("catalog").put("origin",origin())).getJSONObject("value")
-        fun call(scope:String,tool:String="send_request",original:JSONObject=origin())=packet("call").put("scope",scope).put("tool",tool).put("origin",original).put("arguments",JSONObject().put("project","lab"))
+        fun call(scope:String,tool:String="send_request",original:JSONObject=origin())=packet("call").put("scope",scope).put("tool",tool).put("origin",original)
+            .put("arguments",if(tool==WorkspaceAssistantProtocol.SEND_REQUEST)JSONObject().put("project","lab").put("brief",BRIEF) else JSONObject().put("project","lab"))
         fun send(payload:JSONObject):JSONObject {
             val request=phone.controlRequest(pair,payload)
             val reply=desktop.acceptControl(request.packet) {identity,value->endpoint.handle(identity,value,value.toString().toByteArray().size)}
             return phone.controlReply(request,reply)
         }
         override fun close() { control.shutdownNow(); check(control.awaitTermination(5,TimeUnit.SECONDS)); store.close() }
-        companion object { const val ORIGINAL="Exactly the saved original 🔬" }
+        companion object {
+            const val ORIGINAL="Exactly the saved original 🔬"
+            const val BRIEF="请把这次要核对的内容整理成清楚的结论，列出发现和需要我确认的地方。"
+        }
     }
 }
