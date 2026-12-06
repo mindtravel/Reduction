@@ -58,6 +58,7 @@ flowchart TD
 - 读后再写得到 SQLITE_BUSY 或 SQLITE_BUSY_SNAPSHOT 时都按上图重跑；`BEGIN IMMEDIATE` 会按 busy timeout 等待，而不是立即失败。
 - 有些事务在第一次写之前就已经碰了数据库外的东西（写诊断证据、删除暂存文件、调用 `beforeCommit` 回调、导入前写临时文件）。这些入口显式调用 `PersonalStore.writeTransaction`，一开始就用 `BEGIN IMMEDIATE`，保证整段只跑一次。其余调用方沿用普通 `transaction`。
 - 手机端在 Android 15 起用只读事务读；遇到第一条写语句就回滚，再以 `BEGIN IMMEDIATE` 重跑整段。Android 14 及更早仍按原方式取写锁，未在真机上验证。
+- 这套规则放在 `LedgerConnection`，不放在只属于个人库的窄接口：延迟开始是原生连接的能力，`JdbcLedger` 和 `AndroidLedger` 各自实现；另外两个使用者 `RunLedgerDatabase` 和 `QuestionStore` 只执行 SQL，重跑没有外部副作用。需要“整段只跑一次”的业务入口由 `PersonalStore.writeTransaction` 显式选择。
 
 ### 每个事务一条连接
 
