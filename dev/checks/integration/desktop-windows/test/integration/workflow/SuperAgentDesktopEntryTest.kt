@@ -878,7 +878,10 @@ class SuperAgentDesktopEntryTest {
             assertTrue(h.conversation.submitVoice(captureId,original,"[]"))
             assertTrue(h.frontDone.await(10,TimeUnit.SECONDS))
             assertTrue(h.workerEntered.await(15,TimeUnit.SECONDS))
-            h.await { h.owner.wake();h.savedResults().contains("已收到原始需求。") }
+            // The workspace's acknowledgement no longer enters the conversation (the assistant has
+            // already said who has the work), so acceptance is read from the workspace's own records.
+            h.await { h.owner.wake();h.owner.read("demo").getJSONArray("tickets").optJSONObject(0)?.optString("state") == "working" }
+            assertFalse("LC14: the acknowledgement is not shown again", h.savedResults().contains("已收到原始需求。"))
             assertTrue(h.summaryRequests.isEmpty())
             h.settings=h.settings.copy(autoSpeak=true,apiKey="fixture-audio-key",voice="stella")
             h.workerRelease.countDown()
@@ -1447,7 +1450,7 @@ class SuperAgentDesktopEntryTest {
                                         "cat /workspace/orca-project.md | tee /work/orca-research.md").put("timeoutSeconds", 30))
                                 calls.none { it.name == "orchestrator_report" } -> {
                                     val result = JSONObject(request.messages.last { it.role == Role.TOOL }.content.orEmpty())
-                                    check(result.getInt("exit") == 0 && result.getString("output").contains("Orca release fixture"))
+                                    check(result.getInt("exit") == 0 && result.getString("output").contains("Orca release fixture")) { "The Orca fixture command failed: $result" }
                                     tool(onEvent, "orca-report", "orchestrator_report", JSONObject()
                                         .put("state", "ready").put("summary", result.getString("output")).put("deliverables", JSONArray()))
                                 }
@@ -1534,8 +1537,8 @@ class SuperAgentDesktopEntryTest {
                                     if (request.cancellation.isCancelled) File(root, "model-cancelled").writeText("cancelled")
                                     try { Thread.sleep(20) } catch (_: InterruptedException) { /* deliberately uncooperative transport */ }
                                 }
-                            } else if (liveConversation) check(workerRelease.await(120, TimeUnit.SECONDS))
-                            else check(workerRelease.await(20, TimeUnit.SECONDS))
+                            } else if (liveConversation) check(workerRelease.await(120, TimeUnit.SECONDS)) { "The test never released the worker (120 s)" }
+                            else check(workerRelease.await(20, TimeUnit.SECONDS)) { "The test never released the worker (20 s): it is waiting on an earlier step" }
                             shellCalls.incrementAndGet()
                             tool(onEvent, "copy", "shell", JSONObject().put("command",
                                 "set -eu; cat /workspace/input.txt | tee /workspace/result.txt; printf 'run\\n' >> /workspace/executions.log").put("timeoutSeconds", 30))
@@ -1640,7 +1643,7 @@ class SuperAgentDesktopEntryTest {
                 val method=request.messages.any { it.content.orEmpty().contains("Extract the first field from the first row of input.txt.") }
                 if(calls.none { it.name=="shell" }) {
                     childrenEntered.countDown()
-                    check(workerRelease.await(20,TimeUnit.SECONDS))
+                    check(workerRelease.await(20,TimeUnit.SECONDS)) { "The test never released the delegated worker (20 s)" }
                     val command=if(method) "set -o pipefail; head -n1 /workspace/input.txt | cut -d ' ' -f 1 | tee /work/method.txt"
                         else "set -o pipefail; head -n1 /workspace/input.txt | rev | cut -d ' ' -f 1 | rev | tee /work/score.txt"
                     tool(emit,"child-shell","shell",JSONObject().put("command",command))
