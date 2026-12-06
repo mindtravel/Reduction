@@ -96,6 +96,7 @@ class DesktopSuperAgentWorkspaceHost(
     requestAttachments: RequestAttachments? = null,
     requestTool: ((AssistantMessageRef, (String) -> ByteArray) -> ChatTool?)? = null,
     cardExists: (String) -> Boolean = { false },
+    questions: WorkspaceQuestions? = null,
 ) : BoundWorkspaceHost {
     private val access = WorkspaceAccessPolicy(binding, originalStore, repository, checkCurrent, io)
     private val root get() = access.root
@@ -108,7 +109,7 @@ class DesktopSuperAgentWorkspaceHost(
     private val toolBindings = WorkspaceToolBindings(
         binding, repository::current, toolFactory, grants, originalStore, protectedRoots,
         source, receipts, ::ticket, ::executionFile, ::environmentVariables, orchestrationTools, diagnostic,
-        requestAttachments, requestTool, cardExists
+        requestAttachments, questions, requestTool, cardExists
     )
     private var shellJobs: SuperAgentShellJobs? = null
     private var subagents: SuperAgentChildren? = null

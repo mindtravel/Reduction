@@ -64,6 +64,8 @@ internal class WorkspaceToolBindings(
     private val orchestrationTools: (WorkspaceRuntime, SessionInfo, CancelSignal) -> HarnessTools,
     private val diagnostic: (SessionInfo) -> DiagnosticSpan,
     private val requestAttachments: RequestAttachments? = null,
+    /** Questions the assistant is waiting on; the orchestrator answers them. */
+    private val questions: WorkspaceQuestions? = null,
     private val requestTool: ((AssistantMessageRef, (String) -> ByteArray) -> ChatTool?)? = null,
     private val cardExists: (String) -> Boolean = { false },
 ) {
@@ -236,7 +238,10 @@ internal class WorkspaceToolBindings(
             }
         }
         return object:HarnessTools {
-            private fun parts()=buildList { add(core); add(native()); requestPart?.let(::add) }.also { all->
+            private fun parts()=buildList {
+                add(core); add(native()); requestPart?.let(::add)
+                if (main) questions?.let { add(it.tools) }
+            }.also { all->
                 val names=all.flatMap{it.declarations()}.map{it.name}
                 require(names.size==names.distinct().size) { "Core and native tool declarations collide" }
             }

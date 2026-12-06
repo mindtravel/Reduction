@@ -22,17 +22,20 @@ object WorkspaceAssistantProtocol {
 
     const val SEND_REQUEST = "send_request"
     const val READ_RESULT = "read_result"
+    const val ASK_WORKSPACE = "ask_workspace"
 
     /** Exact argument fields for each workspace tool. */
     val fields: Map<String, Set<String>> = linkedMapOf(
         SEND_REQUEST to setOf("project", "brief", "attachments"),
         READ_RESULT to setOf("project", "query", "reference"),
+        ASK_WORKSPACE to setOf("project", "question"),
     )
 
     /** Exact fields each workspace tool requires. A hand-over is a complete brief, never a bare pointer. */
     val required: Map<String, Set<String>> = linkedMapOf(
         SEND_REQUEST to setOf("project", "brief"),
         READ_RESULT to setOf("project"),
+        ASK_WORKSPACE to setOf("project", "question"),
     )
 
     /** Exact fields on one `send_request` attachment item. */

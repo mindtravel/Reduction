@@ -107,7 +107,7 @@ stateDiagram-v2
     state "提问作废" as Void
     [*] --> Asked
     Asked --> Waiting: AW01 问题送进工作区的会话，排在当前这一步之后
-    Asked --> Void: AW02 工作区已暂停或没有打开
+    Asked --> Void: AW02 问题送不进工作区的会话
     Waiting --> Answering: AW03 当前工具调用结束，工作区读到问题
     Answering --> Got: AW04 工作区用回答工具作答
     Waiting --> Void: AW05 超过时限

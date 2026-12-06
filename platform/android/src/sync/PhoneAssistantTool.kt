@@ -39,6 +39,7 @@ internal class PhoneAssistantTool(
         if (spec.name == WorkspaceAssistantProtocol.SEND_REQUEST) validateAttachmentDeclaration(fields.getJSONObject("attachments"))
         if (spec.name == WorkspaceAssistantProtocol.SEND_REQUEST) require(fields.getJSONObject("brief").opt("type") == "string") { "工作区需求正文必须是文本" }
         if (spec.name == WorkspaceAssistantProtocol.READ_RESULT) require(fields.getJSONObject("query").opt("type") == "string")
+        if (spec.name == WorkspaceAssistantProtocol.ASK_WORKSPACE) require(fields.getJSONObject("question").opt("type") == "string")
         if ("reference" in argumentsAllowed) {
             val reference = fields.getJSONObject("reference")
             val properties = reference.getJSONObject("properties")
@@ -62,6 +63,8 @@ internal class PhoneAssistantTool(
             require((arguments.opt("brief") as? String)?.isNotBlank() == true) { "brief 必填：写下要做成什么，工作区看不到这段对话" }
         if (arguments.has("attachments")) validateAttachments(arguments.opt("attachments"))
         if (arguments.has("query")) require((arguments.opt("query") as? String)?.isNotBlank() == true) { "查询条件应为文本" }
+        if (spec.name == WorkspaceAssistantProtocol.ASK_WORKSPACE)
+            require((arguments.opt("question") as? String)?.isNotBlank() == true) { "问题应为文本" }
         if (arguments.has("reference")) {
             require(!arguments.has("query")) { "请使用查询或结果引用" }
             WorkspaceResultRef.fromJson(arguments.getJSONObject("reference"))
@@ -69,7 +72,11 @@ internal class PhoneAssistantTool(
         checkAccess()
         return invokeOnDesktop(arguments)
     }
-    override fun describe(argumentsJson: String) = if (spec.name == WorkspaceAssistantProtocol.SEND_REQUEST) "提交原消息到工作区" else "查看工作区结果"
+    override fun describe(argumentsJson: String) = when (spec.name) {
+        WorkspaceAssistantProtocol.SEND_REQUEST -> "把需求交给工作区"
+        WorkspaceAssistantProtocol.ASK_WORKSPACE -> "向工作区提问"
+        else -> "查看工作区结果"
+    }
 
     private fun validateAttachmentDeclaration(property: JSONObject) {
         require(property.opt("type") == "array") { "工作区附件声明必须是数组" }

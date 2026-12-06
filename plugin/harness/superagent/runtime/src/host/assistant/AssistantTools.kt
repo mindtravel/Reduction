@@ -40,6 +40,12 @@ interface AssistantToolsHost {
     fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef, brief: String,
                attachments: List<RequestAttachment> = emptyList()): AssistantSubmission
     fun read(workspace: AssistantWorkspaceRef, query: String?, reference: WorkspaceResultRef?): JSONObject
+    /**
+     * Puts a question to the workspace itself, which answers after the step it has in hand.
+     * Null when it did not answer in time. Creates no request and changes no ticket.
+     */
+    fun ask(workspace: AssistantWorkspaceRef, question: String): String? =
+        throw ToolProblem("not_available", "This workspace cannot be asked questions")
 }
 
 /** Shared directly by local chat and the authenticated Phone tool proxy. */
@@ -99,6 +105,24 @@ class AssistantTools(
             }
             override fun describe(argumentsJson: String) = "Read workspace results"
         }
+        ,
+        object : ChatTool {
+            override val spec = ToolSpec(ASK_WORKSPACE,
+                "Ask a workspace a question it has to think about: what it makes of the work in hand, how it " +
+                    "means to do it, what it needs. It answers after the step it is on, which can take a while, " +
+                    "and starts no work. For what is on record (which requests, how far, where the result is) " +
+                    "use $READ_RESULT, which answers at once.", listOf(project,
+                    ToolParam("question", "The question, complete in itself: the workspace does not see this conversation.")))
+            override fun execute(argumentsJson: String): String {
+                val arguments = arguments(argumentsJson, setOf("project", "question"))
+                val choice = workspace(arguments)
+                val question = text(arguments, "question")
+                val answer = host.ask(choice.workspace, question)
+                return jsonText(envelope(choice).put("answered", answer != null)
+                    .put("answer", answer ?: "The workspace is busy and did not answer in time. Ask again later, or read its records."))
+            }
+            override fun describe(argumentsJson: String) = "Ask a workspace"
+        }
     ) + readableCardTools
 
     val binding = AssistantToolsBinding(tools, ::completeReply)
@@ -117,6 +141,7 @@ class AssistantTools(
         const val HARNESS_ID = "superagent"
         const val SEND_REQUEST = WorkspaceAssistantProtocol.SEND_REQUEST
         const val READ_RESULT = WorkspaceAssistantProtocol.READ_RESULT
+        const val ASK_WORKSPACE = WorkspaceAssistantProtocol.ASK_WORKSPACE
         val CARD_READ_NAMES = listOf("search_cards", "read_card")
 
         internal fun arguments(text: String, allowed: Set<String>): JSONObject {
