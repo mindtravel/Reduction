@@ -559,7 +559,7 @@ object ConversationDeliveryCrashProbe {
     }
 }
 
-private class DeliveryFixture(val root:File):ConversationDeliveryHost,AutoCloseable {
+internal class DeliveryFixture(val root:File):ConversationDeliveryHost,AutoCloseable {
     val desktop=DeliveryDevice(File(root,"desktop"))
     val library=desktop.store.libraryId
     val phone=DeliveryDevice(File(root,"phone"),library)
@@ -681,7 +681,7 @@ private class DeliveryFixture(val root:File):ConversationDeliveryHost,AutoClosea
     }
 }
 
-private class DeliveryDevice(val directory:File,libraryId:LibraryId=LibraryId.new()):AutoCloseable {
+internal class DeliveryDevice(val directory:File,libraryId:LibraryId=LibraryId.new()):AutoCloseable {
     val store=PersonalStore(JdbcLedger(File(directory.apply{mkdirs()},"personal.sqlite")),libraryId)
     val history=HistoryRepository(store,File(directory,"context")){null}
     val announcements=CopyOnWriteArrayList<Pair<String,String>>()
