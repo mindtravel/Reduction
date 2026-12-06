@@ -29,4 +29,8 @@ interface BoundWorkspaceHost : WorkspaceRuntimeHost {
     fun publicEnvironment(runtime: WorkspaceRuntime, ticket: Ticket? = null): List<PromptVariable>
     fun modelsView(provider: String? = null): JSONObject
     fun validateRoleModel(runtime: WorkspaceRuntime, role: SessionRole, candidate: RoleModel)
+    /** The folder a delivered `file` lives in, under the current binding. */
+    fun workspaceRoot(): File
+    /** The draft folder a delivered `attachment` lives in, under the current binding. */
+    fun executionDirectory(path: String): File
 }

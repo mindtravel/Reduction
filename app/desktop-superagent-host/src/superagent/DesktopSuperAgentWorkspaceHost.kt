@@ -190,7 +190,8 @@ class DesktopSuperAgentWorkspaceHost(
             subagents?.stop()?.toCompletableFuture() ?: CompletableFuture.completedFuture(Unit)).thenApply { Unit }
     private fun executionFile(path:String)=executionFiles.computeIfAbsent(path){platform.executionFile(it)}.canonicalFile
     /** Platform assembly uses the same real Windows/WSL conversion as tools and preparation. */
-    fun executionDirectory(path:String):File { checkWorkspace(binding.workspace);return executionFile(path) }
+    override fun executionDirectory(path:String):File { checkWorkspace(binding.workspace);return executionFile(path) }
+    override fun workspaceRoot():File { checkWorkspace(binding.workspace);return root }
     /** Upstream declared public values only; ambient worker process variables never enter prompt text. */
     override fun publicEnvironment(runtime:WorkspaceRuntime,ticket:Ticket?):List<PromptVariable> {
         checkWorkspace(runtime.config.workspace)
