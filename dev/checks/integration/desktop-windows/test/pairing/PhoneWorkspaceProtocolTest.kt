@@ -68,7 +68,7 @@ class PhoneWorkspaceProtocolTest {
         assertEquals(AssistantTools.PROTOCOL,catalog.getString("workspaceProtocol")); assertFalse(catalog.has("tool"))
         val tools=catalog.getJSONArray("workspaceTools")
         // The binding also carries the desktop assistant's card reading; the phone catalog must not offer it.
-        assertEquals(listOf("send_request","read_result"),(0 until tools.length()).map { tools.getJSONObject(it).getString("name") })
+        assertEquals(listOf("send_request","read_result","ask_workspace"),(0 until tools.length()).map { tools.getJSONObject(it).getString("name") })
         assertEquals(setOf("project", "brief", "attachments"),tools.getJSONObject(0).getJSONObject("parameters").getJSONObject("properties").keySet())
         assertTrue(catalog.getString("scope").isNotBlank()); assertTrue(catalog.getString("authorizationScope").isNotBlank())
         val noOrigin=h.send(h.packet("catalog")).getJSONObject("value")
@@ -79,7 +79,7 @@ class PhoneWorkspaceProtocolTest {
         val catalog = h.catalog()
         assertEquals(AssistantTools.PROTOCOL, catalog.getString("workspaceProtocol"))
         val tools = catalog.getJSONArray("workspaceTools")
-        assertEquals(listOf("send_request", "read_result"),
+        assertEquals(listOf("send_request", "read_result", "ask_workspace"),
             (0 until tools.length()).map { tools.getJSONObject(it).getString("name") })
         val result = h.send(h.call(catalog.getString("scope"))).getJSONObject("value")
         assertEquals(ToolExecution.Status.SUCCEEDED.name, result.getString("status"))

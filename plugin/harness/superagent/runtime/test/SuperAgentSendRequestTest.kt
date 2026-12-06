@@ -115,7 +115,9 @@ class SuperAgentSendRequestTest {
 
         assertEquals(assistant.spec.parameters.map { it.name }, workspace.spec.parameters.map { it.name })
         assertEquals(assistant.spec.description, workspace.spec.description)
-        assertEquals(assistant.spec.parameters.last(), workspace.spec.parameters.last())
+        // The assistant names a file it already receives; a sender with no files of its own only writes text.
+        assertEquals(listOf("name", "text", "ref"), assistant.spec.parameters.last().fields.map { it.name })
+        assertEquals(listOf("name", "text"), workspace.spec.parameters.last().fields.map { it.name })
         assertEquals(listOf("实验室", "personal"), assistant.spec.parameters.first().choices)
         assertEquals(listOf("personal"), workspace.spec.parameters.first().choices)
     }

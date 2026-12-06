@@ -55,7 +55,7 @@ class SuperAgentAssistantToolsTest {
 
     @Test fun declarationsExposeOnlyWorkspaceSelectionAndReadQuery() = fixture().use { h ->
         val tools = h.adapter.tools
-        assertEquals(listOf("send_request", "read_result", "search_cards", "read_card"), tools.map { it.spec.name })
+        assertEquals(listOf("send_request", "read_result", "ask_workspace", "search_cards", "read_card"), tools.map { it.spec.name })
         assertEquals(listOf("project", "brief", "attachments"), tools[0].spec.parameters.map { it.name })
         assertEquals(listOf("project", "query", "reference"), tools[1].spec.parameters.map { it.name })
         assertEquals(listOf("实验室"), tools[0].spec.parameters.first { it.name == "project" }.choices)
@@ -92,7 +92,7 @@ class SuperAgentAssistantToolsTest {
 
     @Test fun superAgentAssistantDeclaresExactlyTheFourReadOnlyConversationTools() = fixture().use { h ->
         val names = h.adapter.tools.map { it.spec.name }
-        assertEquals(listOf("send_request", "read_result", "search_cards", "read_card"), names)
+        assertEquals(listOf("send_request", "read_result", "ask_workspace", "search_cards", "read_card"), names)
         assertTrue("No card write tool may be exposed",
             names.none { it in setOf("card", "organize_cards", "write_card", "create_card", "import_cards") })
     }

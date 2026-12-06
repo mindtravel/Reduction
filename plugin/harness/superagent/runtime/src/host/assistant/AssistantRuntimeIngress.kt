@@ -7,7 +7,9 @@ import java.util.concurrent.CompletableFuture
 fun WorkspaceRuntime.submitAssistant(
     reference: AssistantMessageRef,
     brief: String,
-    sourceHost: AssistantIngressHost
+    sourceHost: AssistantIngressHost,
+    /** Message attachment ids named for this hand-over; null keeps the legacy whole-message list. */
+    selection: Set<String>? = null
 ): CompletableFuture<AssistantIngressReceipt> = receiveFromSource { receive ->
-    AssistantIngress(config.workspace, sourceHost, receive).submit(reference, brief)
+    AssistantIngress(config.workspace, sourceHost, receive).submit(reference, brief, selection = selection)
 }

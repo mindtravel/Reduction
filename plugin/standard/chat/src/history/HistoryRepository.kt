@@ -340,8 +340,9 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
     /** Models see file identities; workspace agents read the originals through their own tools. */
     internal fun attachmentManifest(origin: DispatchOrigin): Lazy<String> = lazy {
         check(origin.attachments.isNotEmpty()) { "消息附件无法读取" }
-        "附件原件已随消息保存。以下是文件清单，尚未读取正文；委派工作区时本条消息的全部附件会自动随单提供，" +
-            "由 Agent 使用 Bash 按需读取原件。不能仅凭文件名声称已经读过文件。附件清单（JSON）：\n" +
+        "附件原件已随消息保存。以下是文件清单，尚未读取正文；委派工作区时只有你在 send_request 的 " +
+            "attachments 里点名的文件才会随单送过去（用 ref 写成清单里的 id），没点名的不送。" +
+            "工作区的 Agent 使用 Bash 按需读取原件。不能仅凭文件名声称已经读过文件。附件清单（JSON）：\n" +
             JSONObject().put("messageId",origin.messageId).put("files",origin.attachmentsJson())
     }
 

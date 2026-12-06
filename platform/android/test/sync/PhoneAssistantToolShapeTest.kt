@@ -13,8 +13,9 @@ class PhoneAssistantToolShapeTest {
     private fun attachmentProperty() = JSONObject().put("type", "array").put("items", JSONObject()
         .put("type", "object")
         .put("properties", JSONObject().put("name", JSONObject().put("type", "string"))
-            .put("text", JSONObject().put("type", "string")))
-        .put("required", JSONArray().put("name").put("text")))
+            .put("text", JSONObject().put("type", "string"))
+            .put("ref", JSONObject().put("type", "string")))
+        .put("required", JSONArray().put("name")))
 
     private fun declaration(properties: JSONObject) = JSONObject().put("type", "function")
         .put("name", WorkspaceAssistantProtocol.SEND_REQUEST).put("description", "request")

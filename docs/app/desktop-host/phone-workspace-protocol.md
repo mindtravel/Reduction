@@ -23,9 +23,11 @@
 | `send_request` | `project`、`brief`、`attachments` | `project`、`brief` |
 | `read_result` | `project`、`query`、`reference` | `project` |
 
-`brief` 是发送方用自己的话写出的完整请求；工作区看不到原对话，所以缺失、空、少于 20 字，或不足 80 字却只指向对话的 `brief` 都会被拒绝。`attachments` 是数组，每一项只有 `name` 和 `text`，两项都必填。`reference` 是对象，字段为 `harnessId`、`workspaceId`、`workspaceIdentity`、`resource`，四项都必填。这个形状只写在一个地方：`runtime/api` 里的 `WorkspaceAssistantProtocol`。手机和电脑都从那里取值，再校验收到的声明。
+`brief` 是发送方用自己的话写出的完整请求；工作区看不到原对话，所以缺失、空、少于 20 字，或不足 80 字却只指向对话的 `brief` 都会被拒绝。
 
-`superagent-assistant-v2` 从未发布，所以形状变化后仍沿用这个版本号；它的当前形状包含必填的 `brief`。
+`attachments` 是数组。每项只有 `name`，再加下面两种形式之一：`text`（发送方写出的正文），或 `ref`（发送方已经收到的附件 id：用户附件清单里的 `id`，或 `read_card` 卡文里的 `media:<id>`）。工作区把活交给另一个工作区时仍用 `{name, text}`，或它自己工作区里的 `{name, path}`；`path` 不进手机协议。`reference` 是对象，字段为 `harnessId`、`workspaceId`、`workspaceIdentity`、`resource`，四项都必填。这个形状只写在一个地方：`runtime/api` 里的 `WorkspaceAssistantProtocol`。手机和电脑都从那里取值，再校验收到的声明。
+
+`superagent-assistant-v2` 从未发布，所以形状变化后仍沿用这个版本号；它的当前形状包含必填的 `brief` 和 `{name, text}` / `{name, ref}` 两种附件。
 
 ## 版本不匹配时
 

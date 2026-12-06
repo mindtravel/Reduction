@@ -94,13 +94,21 @@ internal class PhoneAssistantTool(
         val seen = mutableSetOf<String>()
         for (index in 0 until array.length()) {
             val item = array.opt(index) as? JSONObject ?: error("附件 ${index + 1} 必须是对象")
-            require(item.keys().asSequence().toSet() == WorkspaceAssistantProtocol.attachmentFields) { "附件 ${index + 1} 只能包含 name 和 text" }
+            val shape = item.keys().asSequence().toSet()
+            val byText = shape == setOf("name", "text")
+            val byRef = shape == setOf("name", "ref")
+            require(byText || byRef) { "附件 ${index + 1}：写 name 和 text，或 name 和 ref，二选一" }
             val name = item.opt("name") as? String ?: error("附件 ${index + 1} 的 name 必须是文本")
-            val text = item.opt("text") as? String ?: error("附件 ${index + 1} 的 text 必须是文本")
             require(name.isNotEmpty() && name.length <= 120 && name != "." && name != ".." &&
                 name.none { it == '/' || it == '\\' || it.isISOControl() }) { "附件 ${index + 1} 的 name 无效" }
             require(seen.add(name)) { "附件 ${index + 1} 的 name 重复" }
-            require(text.isNotBlank()) { "附件 ${index + 1} 的 text 不能为空" }
+            if (byText) {
+                val text = item.opt("text") as? String ?: error("附件 ${index + 1} 的 text 必须是文本")
+                require(text.isNotBlank()) { "附件 ${index + 1} 的 text 不能为空" }
+            } else {
+                val ref = (item.opt("ref") as? String)?.trim().orEmpty()
+                require(ref.isNotEmpty() && ref.length <= 256 && ref.none(Char::isISOControl)) { "附件 ${index + 1} 的 ref 无效" }
+            }
         }
     }
 }
