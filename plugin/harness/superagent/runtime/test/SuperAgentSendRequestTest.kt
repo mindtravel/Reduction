@@ -27,13 +27,16 @@ class SuperAgentSendRequestTest {
     private val reference = AssistantMessageRef("library", "assistant-main", "message")
     private val lab = AssistantWorkspaceChoice("实验室", AssistantWorkspaceRef("research", "binding-1"), "财务材料")
     private val personal = AssistantWorkspaceChoice("personal", AssistantWorkspaceRef("personal", "binding-2"), "卡片都在这里")
+    private val requestBrief = "把实验室的调研资料整理成一份完整报告，写明结论和引用来源。"
 
     private class Recorder(val receipt: AssistantIngressReceipt) : AssistantToolsHost {
         var attachments: List<RequestAttachment> = emptyList()
+        var brief: String? = null
         var submissions = 0
-        override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef,
+        override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef, brief: String,
                             attachments: List<RequestAttachment>): AssistantSubmission {
             submissions++
+            this.brief = brief
             this.attachments = attachments
             return AssistantSubmission(receipt, false)
         }
@@ -84,7 +87,7 @@ class SuperAgentSendRequestTest {
         })
         val fields = tool.spec.parameters.first { it.name == "attachments" }.fields.map { it.name }
         assertEquals(listOf("name", "text", "path"), fields)
-        val sent = tool.executeWithOutcome(JSONObject().put("project", "personal").put("attachments", JSONArray()
+        val sent = tool.executeWithOutcome(JSONObject().put("project", "personal").put("brief", requestBrief).put("attachments", JSONArray()
             .put(JSONObject().put("name", "交付.zip").put("path", "out/交付.zip"))
             .put(item("说明.md", "正文"))).toString())
         assertEquals(sent.text, ToolExecution.Status.SUCCEEDED, sent.status)
@@ -93,14 +96,14 @@ class SuperAgentSendRequestTest {
         assertTrue(host.attachments[1].bytes.contentEquals("正文".toByteArray()))
         // A path that cannot be read names the item and the reason, and nothing is submitted.
         val before = host.attachments.size
-        val refused = runCatching { tool.executeWithOutcome(JSONObject().put("project", "personal").put("attachments", JSONArray()
+        val refused = runCatching { tool.executeWithOutcome(JSONObject().put("project", "personal").put("brief", requestBrief).put("attachments", JSONArray()
             .put(JSONObject().put("name", "别的.zip").put("path", "missing.zip"))).toString()) }.exceptionOrNull()
         assertTrue("$refused", refused is ToolProblem && refused.message.orEmpty().let { "附件 1" in it && "没有这个文件" in it })
         assertEquals(before, host.attachments.size)
         // Where the sender has no files (the assistant, the phone) only text is accepted.
         val textOnly = SendRequestTool(reference, listOf(personal), host)
         assertEquals(listOf("name", "text"), textOnly.spec.parameters.first { it.name == "attachments" }.fields.map { it.name })
-        assertTrue(runCatching { textOnly.executeWithOutcome(JSONObject().put("project", "personal").put("attachments", JSONArray()
+        assertTrue(runCatching { textOnly.executeWithOutcome(JSONObject().put("project", "personal").put("brief", requestBrief).put("attachments", JSONArray()
             .put(JSONObject().put("name", "a.zip").put("path", "out/交付.zip"))).toString()) }.exceptionOrNull() is ToolProblem)
     }
 
@@ -121,7 +124,7 @@ class SuperAgentSendRequestTest {
         val host = Recorder(receipt(personal.workspace, AssistantReceiveResult.duplicate))
         val tool = SendRequestTool(reference, listOf(personal), host)
         val text = "handover-proof 正文"
-        val result = tool.executeWithOutcome("""{"project":"personal","attachments":[{"name":"交接验收.txt","text":"$text"}]}""")
+        val result = tool.executeWithOutcome("""{"project":"personal","brief":"$requestBrief","attachments":[{"name":"交接验收.txt","text":"$text"}]}""")
 
         assertEquals(ToolExecution.Status.FAILED, result.status)
         assertEquals("duplicate", result.errorCode)
@@ -137,12 +140,52 @@ class SuperAgentSendRequestTest {
         val host = Recorder(receipt(personal.workspace, AssistantReceiveResult.stored))
         val tool = SendRequestTool(reference, listOf(personal), host)
         val failure = try {
-            tool.execute("""{"project":"personal","attachments":[{"name":"a/b.txt","text":"正文"}]}""")
+            tool.execute("""{"project":"personal","brief":"$requestBrief","attachments":[{"name":"a/b.txt","text":"正文"}]}""")
             null
         } catch (problem: ToolProblem) { problem }
         assertNotEquals(null, failure)
         assertEquals("invalid_arguments", failure!!.code)
         assertTrue(failure.message.orEmpty().contains("附件 1"))
         assertEquals(0, host.submissions)
+    }
+
+    private fun refusal(raw: String): ToolProblem {
+        val host = Recorder(receipt(personal.workspace, AssistantReceiveResult.stored))
+        val tool = SendRequestTool(reference, listOf(personal), host)
+        try { tool.execute(raw) } catch (problem: ToolProblem) {
+            assertEquals("the brief must be refused before the host is called", 0, host.submissions)
+            return problem
+        }
+        throw AssertionError("request was accepted: $raw")
+    }
+
+    @Test fun aMissingBriefIsRefusedBeforeTheHostIsCalledWithTheReason() {
+        val failure = refusal("""{"project":"personal"}""")
+        assertEquals("invalid_arguments", failure.code)
+        assertTrue(failure.message.orEmpty(), "brief" in failure.message.orEmpty())
+        assertTrue(failure.message.orEmpty(), "必填" in failure.message.orEmpty())
+    }
+
+    @Test fun aTenCharacterBriefIsRefused() {
+        val failure = refusal("""{"project":"personal","brief":"一二三四五六七八九十"}""")
+        assertEquals("invalid_arguments", failure.code)
+        assertTrue(failure.message.orEmpty(), "太短" in failure.message.orEmpty())
+    }
+
+    @Test fun aShortBriefThatOnlyPointsAtTheConversationIsRefusedNamingThePhrase() {
+        val failure = refusal("""{"project":"personal","brief":"就按刚才说的那几处改动把所有内容记成一张卡片"}""")
+        assertEquals("invalid_arguments", failure.code)
+        assertTrue(failure.message.orEmpty(), "刚才说的" in failure.message.orEmpty())
+    }
+
+    @Test fun aLongBriefThatQuotesTheConversationIsAcceptedAsWritten() {
+        val quoted = "用户希望我把刚才说的报销流程整理清楚：先填写报销单，审批人由部门主任签字改为项目经理确认，" +
+            "发票仍然在月底前交，超过五千元的报销还要财务复核。这是这次对话里用户亲口确认的完整做法，请据此写清楚每一项。"
+        assertTrue(quoted.length >= 80)
+        val host = Recorder(receipt(personal.workspace, AssistantReceiveResult.stored))
+        val tool = SendRequestTool(reference, listOf(personal), host)
+        val result = tool.executeWithOutcome(JSONObject().put("project", "personal").put("brief", quoted).toString())
+        assertEquals(result.text, ToolExecution.Status.SUCCEEDED, result.status)
+        assertEquals(quoted, host.brief)
     }
 }

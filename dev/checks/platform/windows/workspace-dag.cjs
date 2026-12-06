@@ -163,7 +163,7 @@ async function main() {
           const names=(body.tools || []).map(t=>dot?t.name:t.function.name);
           assert.deepEqual(names,stage==='assistant'?assistantTools:stage==='work'?staffToolsFor('beta'):chiefTools(stage,JSON.parse(input)),stage);
           roleProbe.seen.push(stage);
-          const task={chief:'beta',message:roleProbe.goal};
+          const task={chief:'beta',message:roleProbe.goal,brief:roleProbe.goal};
           const plan={nodes:[{title:'Inspect',task:'Inspect the sample',deliverables:[{kind:'text',subject:'Sample inspection'}]}]};
           const content=stage==='plan'?JSON.stringify(plan):stage==='work'?'staff fixture output':'role fixture delivered';
           const output=stage==='assistant'?{name:'send_request',arguments:JSON.stringify(task)}
@@ -210,7 +210,7 @@ async function main() {
         const lastUser=body.messages.findLastIndex(m=>m.role==='user');
         const turns=body.messages.slice(lastUser+1).filter(m=>m.role==='tool');
         const ask=(name,args,index=0)=>({index,id:'call_'+turns.length+'_'+index,type:'function',function:{name,arguments:JSON.stringify(args)}});
-        const send=(chief,message,index)=>ask('send_request',{chief,message},index);
+        const send=(chief,message,index)=>ask('send_request',{chief,message,brief:message},index);
         const read=reply_ref=>ask('read_result',{reply_ref});
         let delta;
         const latestUser=body.messages[lastUser]?.content;

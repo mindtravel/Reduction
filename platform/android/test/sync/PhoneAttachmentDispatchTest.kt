@@ -169,9 +169,9 @@ class PhoneAttachmentDispatchTest {
                 }
             }, engine)
             return AssistantTools(reference, listOf(AssistantWorkspaceChoice("fixture", workspace)), object : AssistantToolsHost {
-                override fun submit(selected: AssistantWorkspaceRef, actual: AssistantMessageRef,
+                override fun submit(selected: AssistantWorkspaceRef, actual: AssistantMessageRef, brief: String,
                                     attachments: List<com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestAttachment>): AssistantSubmission {
-                    require(selected == workspace); return AssistantSubmission(ingress.submit(actual), false)
+                    require(selected == workspace); return AssistantSubmission(ingress.submit(actual, brief), false)
                 }
                 override fun read(selected: AssistantWorkspaceRef, query: String?, reference: WorkspaceResultRef?): JSONObject {
                     require(selected == workspace); readCount++
@@ -240,7 +240,8 @@ class PhoneAttachmentDispatchTest {
         override fun send(profile: PcProfile, command: String, input: ByteArray): String = error("Unpinned send")
         override fun watchUpdates(profile: PcProfile, manifestUrl: String, onLine: (String) -> Unit): AutoCloseable = error("Unexpected update")
     }
-    private val arguments get() = JSONObject().put("project","fixture").toString()
+    private val arguments get() = JSONObject().put("project","fixture").put("brief",BRIEF).toString()
+    private val readArguments get() = JSONObject().put("project","fixture").toString()
     private fun trace(name: String, vararg steps: Pair<String, JSONObject>) {
         val output = System.getProperty("reduction.phoneWorkspaceEvidence") ?: return
         File(output, "$name.json").apply { parentFile.mkdirs(); writeText(JSONObject().put("scenario", name)
@@ -283,11 +284,12 @@ class PhoneAttachmentDispatchTest {
         val retry=JSONObject(tool.executeWithOutcome(arguments).text)
         assertEquals("duplicate",retry.getString("received")); assertEquals(first.getString("triggerId"),retry.getString("triggerId"))
         assertEquals(2,f.syncCount); assertEquals(1,f.records.read.recentTriggers().size); assertEquals(1,f.records.tickets.list().size)
-        assertEquals("Exact original text",f.records.read.recentTriggers().single().text)
+        assertEquals(BRIEF,f.records.read.recentTriggers().single().text)
+        assertFalse("the user's saved words are not handed to the workspace",f.records.read.recentTriggers().single().text.contains("Exact original text"))
     }
     @Test fun readResultDoesNotSyncOrInventAnOriginalOnTheDesktop() = Fixture(temporary.newFolder()).use { f ->
         val origin=f.save(); val read=f.tools(origin).single { it.spec.name == AssistantTools.READ_RESULT }
-        val result=read.executeWithOutcome(arguments)
+        val result=read.executeWithOutcome(readArguments)
         assertTrue(JSONObject(result.text).getJSONObject("result").has("triggers"))
         assertEquals(0,f.syncCount); assertEquals(1,f.readCount); assertTrue(f.records.read.recentTriggers().isEmpty())
         assertNull(f.desktopStore.transaction { message(MessageId(origin.messageId)) })
@@ -297,12 +299,12 @@ class PhoneAttachmentDispatchTest {
     }
     @Test fun phoneFollowsTheTypedReferenceReturnedByItsSubmission() = Fixture(temporary.newFolder()).use { f ->
         val origin = f.save()
-        val submitted = JSONObject(f.sendTool(origin).execute("""{"project":"fixture"}"""))
+        val submitted = JSONObject(f.sendTool(origin).execute(JSONObject().put("project","fixture").put("brief",BRIEF).toString()))
         val reference = submitted.getJSONObject("requestReference")
         val reader = f.tools(origin).single { it.spec.name == AssistantTools.READ_RESULT }
         val args = JSONObject().put("project", "fixture").put("reference", reference)
         val result = JSONObject(reader.execute(args.toString())).getJSONObject("result")
-        assertEquals("Read the original", result.getJSONArray("triggers").getJSONObject(0).getString("text"))
+        assertEquals(BRIEF, result.getJSONArray("triggers").getJSONObject(0).getString("text"))
         assertTrue(reference.similar(f.calls.last().getJSONObject("arguments").getJSONObject("reference")))
         val calls = f.calls.size
         assertThrows(IllegalArgumentException::class.java) { reader.execute(args.put("query", "extra").toString()) }
@@ -319,7 +321,7 @@ class PhoneAttachmentDispatchTest {
         val result=JSONObject(tool.executeWithOutcome(arguments).text)
         assertEquals(2,f.syncCount)
         assertEquals(AssistantIngress.triggerId(AssistantMessageRef(f.desktopStore.libraryId.value,ASSISTANT_MAIN_CONVERSATION,origin.messageId)),result.getString("triggerId"))
-        assertEquals("Before adopting the library",f.records.read.recentTriggers().single().text)
+        assertEquals(BRIEF,f.records.read.recentTriggers().single().text)
     }
     @Test fun adoptionRefusesChangedMessageOrAuthorization() {
         for (changed in listOf("body","role","grant")) Fixture(temporary.newFolder(),adopt=false).use { f ->
@@ -370,7 +372,7 @@ class PhoneAttachmentDispatchTest {
     @Test fun modelArgumentsCannotReplaceTextIdentityOrLegacyTaskFields() = Fixture(temporary.newFolder()).use { f ->
         val tool=f.sendTool(f.save())
         for (field in listOf("message","text","origin","libraryId","messageId","actor","goal","orderTitle","parentTicket")) {
-            assertNotNull(runCatching { tool.executeWithOutcome(JSONObject().put("project","fixture").put(field,"forged").toString()) }.exceptionOrNull())
+            assertNotNull(runCatching { tool.executeWithOutcome(JSONObject().put("project","fixture").put("brief",BRIEF).put(field,"forged").toString()) }.exceptionOrNull())
         }
         assertEquals(0,f.syncCount); assertTrue(f.calls.isEmpty())
     }
@@ -382,5 +384,8 @@ class PhoneAttachmentDispatchTest {
         assertTrue(f.records.read.recentTriggers().isEmpty())
         trace("host-refused",catalog(f),sync(f),dispatch(f),"FP09" to JSONObject().put("status",result.status.name)
             .put("text",result.text).put("triggers",f.records.read.recentTriggers().size))
+    }
+    private companion object {
+        const val BRIEF = "请把这次交接验收的内容整理成一份完整说明，写明结论和需要我确认的地方。"
     }
 }

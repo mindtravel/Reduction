@@ -83,7 +83,7 @@ async function main() {
         assert(!scenario.schema, location('WP01') + ' Duplicate dispatch');
         scenario.schema = schema;
         observed(scenario, 'WP01', 'Routed');
-        return call('send_request', {chief:scenario.project, message:scenario.goal}, 'dispatch-' + scenario.id);
+        return call('send_request', {chief:scenario.project, message:scenario.goal, brief:scenario.goal}, 'dispatch-' + scenario.id);
       }
       assert.equal(outputs.length, 1, location('WP01') + ' Unexpected Assistant tool replay');
       assert.equal(scenario.assistantRequests, 2, location('WP01') + ' Expected exactly one extra Assistant round after the hand-over');
