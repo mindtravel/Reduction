@@ -177,7 +177,8 @@ class LibrarySettings(private val store: PersonalStore,
     fun save(cipher: SettingsCipher, proposed: AppSettings, original: AppSettings,
              context: JSONObject? = null, beforeCommit: (AppSettings) -> Unit = {}): String {
         bindCipher(cipher)
-        val snapshot = store.transaction {
+        // beforeCommit is a caller callback that may run before the first write.
+        val snapshot = store.writeTransaction {
             lastRoleNameMigration = RoleNameMigration.migrate(this, cipher::open, cipher::seal)
             val current = readSettings(cipher)
             if (context != null) {

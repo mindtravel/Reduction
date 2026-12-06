@@ -37,6 +37,34 @@ stateDiagram-v2
 - 连接、语句和游标在 finally 中关闭；关闭失败保留原状态并报告。
 - 重开数据库后能读回同一快照和指针；失败注入证明没有半次修订。
 
+### 读取不排队等待写入
+
+打开设置、列卡片目录、看一条消息这类读取只拿 WAL 快照，不再占用唯一写锁。8 个线程各读 60 次时，原来要 711 毫秒、最长一次等 630 毫秒；改成快照读后一次实测是 103 毫秒、最长 5 毫秒，而同一台机器上单个线程依次读取 60 次约 91 毫秒。旁边每几毫秒写一张卡时，整段从 1116 毫秒降到 343 毫秒，最长一次从 1031 毫秒降到 60 毫秒。这些数字来自 [读取争用测试](../../data/test/personal/PersonalStoreConcurrencyTest.kt)。
+
+```mermaid
+flowchart TD
+  A["开始个人库访问"] --> B["BEGIN：只读快照，不拿写锁"]
+  B --> C{"这段要写入吗？"}
+  C -- "否" --> D["提交快照并释放连接"]
+  C -- "是，第一次执行写语句" --> E{"快照仍然最新？"}
+  E -- "是" --> F["升级为写事务并提交"]
+  E -- "否，或另一个写入还没结束" --> G["回滚（此时尚未写入）"]
+  G --> H["BEGIN IMMEDIATE，整段重跑一次"]
+  H --> F
+```
+
+- 第一次写之前就回滚，所以重跑整段最多发生一次，且中间状态没有提交。
+- 观察者只在提交了改动后触发一次；回滚的第一次尝试不触发。
+- 读后再写得到 SQLITE_BUSY 或 SQLITE_BUSY_SNAPSHOT 时都按上图重跑；`BEGIN IMMEDIATE` 会按 busy timeout 等待，而不是立即失败。
+- 有些事务在第一次写之前就已经碰了数据库外的东西（写诊断证据、删除暂存文件、调用 `beforeCommit` 回调、导入前写临时文件）。这些入口显式调用 `PersonalStore.writeTransaction`，一开始就用 `BEGIN IMMEDIATE`，保证整段只跑一次。其余调用方沿用普通 `transaction`。
+- 手机端在 Android 15 起用只读事务读；遇到第一条写语句就回滚，再以 `BEGIN IMMEDIATE` 重跑整段。Android 14 及更早仍按原方式取写锁，未在真机上验证。
+- 这套规则放在 `LedgerConnection`，不放在只属于个人库的窄接口：延迟开始是原生连接的能力，`JdbcLedger` 和 `AndroidLedger` 各自实现；另外两个使用者 `RunLedgerDatabase` 和 `QuestionStore` 只执行 SQL，重跑没有外部副作用。需要“整段只跑一次”的业务入口由 `PersonalStore.writeTransaction` 显式选择。
+
+### 每个事务一条连接
+
+桌面端每次访问打开一条原生连接，设置 busy timeout 和 WAL，结束后立即关闭。没有改成“每线程一条常驻连接”，因为现在没有一个所有者负责关掉它：`Desktop` 只有 `closeWorkspaces`，`DesktopSettings.openExisting`、`DesktopCardLibrary.openStore` 和 `DesktopSettingsMigration` 还会各自打开同一个 `personal.sqlite3`，测试也会创建不关闭的临时库。常驻句柄会让 Windows 安装器在停机后无法备份或替换这个文件；安装器先停后端，再用 `LibraryRecovery` 和设置转换处理它。每个事务结束就关闭连接，文件随时可替换；锁队列已经由上面的快照读消除。[安装器的个人库恢复](../platform/windows.md)
+
+
 ## 卡片管理
 
 用户仍在“卡片”页找卡和编辑。正文自动保存；改名、换目录或删除分别操作。卡片改名或移走，原链接仍指向那张卡。
