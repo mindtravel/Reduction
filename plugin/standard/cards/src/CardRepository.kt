@@ -201,7 +201,7 @@ class CardRepository(
         if (pendingChanges.get() != null) return work()
         val changed = linkedSetOf<String>()
         pendingChanges.set(changed)
-        val result = try { store.transaction { work() } } finally { pendingChanges.remove() }
+        val result = try { store.writeTransaction { work() } } finally { pendingChanges.remove() }
         notifyChanges(changed)
         return result
     }
@@ -465,17 +465,17 @@ class CardRepository(
     /** Release an abandoned insertion. Once the card has claimed it, only the card owns the original. */
     @Synchronized fun releaseStagedAttachment(key: String): Boolean {
         if (!FILE_ID.matches(key)) return false
-        return store.transaction {
-            val pending = draftAttachment(AttachmentId(key)) ?: return@transaction true
+        return store.writeTransaction {
+            val pending = draftAttachment(AttachmentId(key)) ?: return@writeTransaction true
             try {
                 if (pageDir.exists()) Files.newDirectoryStream(pageDir.toPath(), "$key.p*.jpg").use { pages ->
                     for (page in pages) if (PAGE_NAME.matches(page.fileName.toString())) Files.deleteIfExists(page)
                 }
                 Files.deleteIfExists(editorOriginal(pending).toPath())
             } catch (_: java.io.IOException) {
-                return@transaction false
+                return@writeTransaction false
             } catch (_: java.nio.file.DirectoryIteratorException) {
-                return@transaction false
+                return@writeTransaction false
             }
             setMeta("card-draft-attachment:" + key, null)
             true

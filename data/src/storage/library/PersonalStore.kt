@@ -75,7 +75,15 @@ class PersonalStore(private val connection: LedgerConnection, initialLibraryId: 
         return AutoCloseable { observers.remove(observer) }
     }
 
-    fun <T> transaction(work: PersonalTransaction.() -> T): T {
+    fun <T> transaction(work: PersonalTransaction.() -> T): T = runTransaction(write = false, work)
+
+    /**
+     * Begin a write transaction up front. Use for a body that has effects outside the database
+     * before its first write, because a deferred upgrade may otherwise run that body twice.
+     */
+    fun <T> writeTransaction(work: PersonalTransaction.() -> T): T = runTransaction(write = true, work)
+
+    private fun <T> runTransaction(write: Boolean, work: PersonalTransaction.() -> T): T {
         active.get()?.let { nested ->
             return try {
                 nested.work()
@@ -85,7 +93,7 @@ class PersonalStore(private val connection: LedgerConnection, initialLibraryId: 
             }
         }
         var changed = false
-        val result = connection.transaction { db ->
+        val body: (com.mindtravel.reduction.runtime.api.storage.LedgerSql) -> T = { db ->
             val tx = PersonalTransaction(db) { modelSettingsCipher }
             active.set(tx)
             try {
@@ -98,6 +106,7 @@ class PersonalStore(private val connection: LedgerConnection, initialLibraryId: 
                 active.remove()
             }
         }
+        val result = if (write) connection.writeTransaction(body) else connection.transaction(body)
         if (changed) observers.forEach { runCatching(it) }
         return result
     }

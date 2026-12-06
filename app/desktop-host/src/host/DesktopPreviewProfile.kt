@@ -133,7 +133,8 @@ object DesktopPreviewProfile {
         val sources = (cards + trash).flatMap { it.attachments }.map { it.content }.distinct()
         val preferences = source.preferences()
         check(source.libraryId != target.libraryId)
-        target.transaction {
+        // Writes the staging attachment beside SQLite before the first row is put.
+        target.writeTransaction {
             val attachment = stage.resolve("attachment.tmp")
             for (digest in sources) {
                 Files.newOutputStream(attachment).use { source.copyOriginal(digest,it) }

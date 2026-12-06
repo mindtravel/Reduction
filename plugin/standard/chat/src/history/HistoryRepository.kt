@@ -201,15 +201,16 @@ class HistoryRepository(private val store: PersonalStore, checkpointFile: File,
     /** Clearing is a user business decision. Read the committed cutoff again inside the receipt transaction. */
     fun recordClearedNotification(deliveryId: String, originMessageId: String, originAt: Long, targetSource: String?,
                                   recipientSource: String?, expectedLibraryId: String? = null, prepare: (Long) -> List<JSONObject>): Boolean = try {
-        val recorded = store.transaction {
-            if (expectedLibraryId != null && expectedLibraryId != libraryId.value) return@transaction false
+        // prepare() stores diagnostic evidence outside SQLite before the first write.
+        val recorded = store.writeTransaction {
+            if (expectedLibraryId != null && expectedLibraryId != libraryId.value) return@writeTransaction false
             val identity = DeliveryIdentity(deliveryId, originMessageId, originAt, targetSource, recipientSource, expectedLibraryId)
             val saved = meta(identity.receiptKey)?.let(::JSONObject)
-            if (saved != null && !identity.matches(saved, libraryId.value)) return@transaction false
+            if (saved != null && !identity.matches(saved, libraryId.value)) return@writeTransaction false
             val key = "diagnostics.notification.closed.v2." + com.mindtravel.reduction.runtime.api.model.DiagnosticMaterials.digest(
                 JSONArray(listOf(deliveryId, recipientSource)).toString())
             val prior = meta(key)?.let(::JSONObject)
-            if (prior != null) return@transaction prior.getString("originMessageId") == originMessageId && prior.getLong("originAt") == originAt &&
+            if (prior != null) return@writeTransaction prior.getString("originMessageId") == originMessageId && prior.getLong("originAt") == originAt &&
                 prior.optString("targetSource") == targetSource.orEmpty() && prior.optString("recipientSource") == recipientSource.orEmpty() &&
                 (expectedLibraryId == null || prior.optString("libraryId") == expectedLibraryId)
             val cutoff = JSONObject(meta("history.header") ?: "{}").optLong("clearedAt")
