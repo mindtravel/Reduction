@@ -89,7 +89,7 @@ const model = http.createServer(async (request, response) => {
   } else if (body.model === 'worker-smoke' && payload.goal === '预览迁移样例' && payload.cards) {
     delta = {content:JSON.stringify({cards:[{card:0,changes:[{block:0,style:'h2',reason:'标题'}]}]})};
   } else if (names.includes('send_request') && body.messages.at(-1).content === '请 demo 核对示例') {
-    delta = call('send_request', {chief:'demo',message:'核对示例'});
+    delta = call('send_request', {chief:'demo',message:'核对示例',brief:'请核对 demo 工作区的示例内容，并把核对结果完整写出来。'});
   } else if (process.argv.includes('--workspace') && directChief && payload.goal === '核对示例') {
     const result = body.messages.at(-1);
     if (result.role !== 'tool') delta=call('read',{ref:payload.workspaceOverview.ref});

@@ -366,7 +366,7 @@ async function main() {
     const userIndex=body.messages.findLastIndex(row=>row.role==='user'),user=body.messages[userIndex]?.content||'';
     const outputs=body.messages.slice(userIndex+1).filter(row=>row.role==='tool');
     if(names.has('send_request')) {
-      if(user===first) return call('send_request',{chief:'personal',message:first},'dispatch');
+      if(user===first) return call('send_request',{chief:'personal',message:first,brief:first},'dispatch');
       if(user===second) {
         if(!outputs.length)return call('read_card',{card_ref:title},'read-followup');
         assert(outputs.at(-1).content.includes(marker),'Actual follow-up read lost marker');
