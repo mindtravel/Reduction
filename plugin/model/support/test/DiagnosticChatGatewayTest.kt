@@ -74,8 +74,8 @@ class DiagnosticChatGatewayTest {
                 diagnosticSources = DiagnosticMaterials.snapshot(messages, "conversation_message", "fixture-input")),
             registry, object : com.mindtravel.reduction.runtime.chat.ChatCallbacks {
                 override fun onToken(text: String) = Unit
-                override fun onToolStarted(name: String, summary: String, arguments: String, announce: Boolean) = Unit
-                override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String) {
+                override fun onToolStarted(name: String, summary: String, arguments: String) = Unit
+                override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String, handedTo: String?) {
                     assertTrue(success); assertEquals("echo:payload", result)
                 }
                 override fun onCompleted(text: String) { answer = text; completeReply(root) }

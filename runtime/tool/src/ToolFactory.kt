@@ -28,7 +28,6 @@ interface ToolCatalog {
     fun specs(): List<ToolSpec>
     fun execute(call: ToolCall, executionId: String, requestId: String, diagnostic: DiagnosticSpan? = null): ToolResult
     fun summary(name: String, arguments: String): String
-    fun announces(name: String, arguments: String): Boolean
     fun requireEnabled(name: String)
     fun authorize(name: String, arguments: JSONObject)
     fun effect(name: String, arguments: JSONObject): WorkspaceToolEffect

@@ -149,11 +149,11 @@ class ChatSessionTest {
             tokens += text
         }
 
-        override fun onToolStarted(name: String, summary: String, arguments: String, announce: Boolean) {
+        override fun onToolStarted(name: String, summary: String, arguments: String) {
             tools += "$name｜$summary｜$announce"
         }
 
-        override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String) = Unit
+        override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String, handedTo: String?) = Unit
 
         override fun onCompleted(text: String) {
             completed = text

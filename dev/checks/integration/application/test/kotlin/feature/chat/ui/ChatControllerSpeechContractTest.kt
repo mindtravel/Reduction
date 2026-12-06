@@ -272,30 +272,83 @@ class ChatControllerSpeechContractTest {
         }
     }
 
-    @Test fun onlyAnnouncedToolSummariesAreReadAndFinalSpeechRemainsSeparate() {
-        for (announce in listOf(false, true)) {
-            Harness { callbacks, _ ->
-                callbacks.onToolStarted("fixture_tool", "正在核对资料", "{}", announce)
-                callbacks.onToolFinished("fixture_tool", 1L, true, "fixture result")
-                stream(callbacks, "【口播】" + spoken + "【正文】" + body)
-            }.use { h ->
-                h.run()
-                assertEquals((if (announce) "正在核对资料。" else "") + spoken, h.tts())
-                assertEquals(listOf(body), h.completed.toList())
-                assertEquals(listOf(spoken), h.speechValues.toList())
-            }
+    /** LC10: a turn that is not answered at once says so, once; the words are heard, never saved. */
+    @Test fun lc10ATurnThatCallsToolsSaysItIsLookingOnceAndOnlyAloud() {
+        Harness { callbacks, _ ->
+            callbacks.onToolStarted("fixture_tool", "正在核对资料", "{}")
+            callbacks.onToolFinished("fixture_tool", 1L, true, "fixture result")
+            callbacks.onToolStarted("fixture_tool", "再核对一次", "{}")
+            callbacks.onToolFinished("fixture_tool", 1L, true, "fixture result")
+            stream(callbacks, "【口播】" + spoken + "【正文】" + body)
+        }.use { h ->
+            h.run()
+            assertEquals("said once before the first tool, then the answer", ChatController.WAITING + spoken, h.tts())
+            assertEquals("the tool's own summary is shown, not spoken", 0, Regex("核对").findAll(h.tts()).count())
+            assertEquals(listOf(body), h.completed.toList())
+            assertEquals("it is not the reply's speech", listOf(spoken), h.speechValues.toList())
+            assertFalse(h.visibleTokens().contains(ChatController.WAITING.trimEnd('。')))
+        }
+    }
+
+    /** LC04/LC09: handing work over is spoken of once the workspace has taken it, by its name. */
+    @Test fun lc04AHandOverIsSpokenOfByTheWorkspaceNameOnceItIsTaken() {
+        Harness { callbacks, _ ->
+            callbacks.onToolStarted("send_request", "交给工作区", "{}")
+            callbacks.onToolFinished("send_request", 1L, true, "receipt", "实验室")
+            stream(callbacks, "【口播】" + spoken + "【正文】" + body)
+        }.use { h ->
+            h.run()
+            assertEquals(ChatController.handedOver("实验室") + spoken, h.tts())
+            assertFalse("a hand-over is not a look-up", h.tts().contains(ChatController.WAITING.trimEnd('。')))
+            assertEquals(listOf(body), h.completed.toList())
+        }
+    }
+
+    /** LC13: a refused hand-over is not announced as handed over. */
+    @Test fun lc13ARefusedHandOverIsNotSpokenOfAsDone() {
+        Harness { callbacks, _ ->
+            callbacks.onToolStarted("send_request", "交给工作区", "{}")
+            callbacks.onToolFinished("send_request", 1L, false, "brief 太短", null)
+            stream(callbacks, "【口播】" + spoken + "【正文】" + body)
+        }.use { h ->
+            h.run()
+            assertEquals(spoken, h.tts())
+        }
+    }
+
+    /** LC07: reading first, then handing over, says each once in that order. */
+    @Test fun lc07ReadingThenHandingOverSaysBothOnceInOrder() {
+        Harness { callbacks, _ ->
+            callbacks.onToolStarted("read_card", "读卡", "{}")
+            callbacks.onToolFinished("read_card", 1L, true, "card", null)
+            callbacks.onToolStarted("read_card", "读卡", "{}")
+            callbacks.onToolFinished("read_card", 1L, true, "card", null)
+            callbacks.onToolStarted("send_request", "交给工作区", "{}")
+            callbacks.onToolFinished("send_request", 1L, true, "receipt", "personal")
+            stream(callbacks, "【口播】" + spoken + "【正文】" + body)
+        }.use { h ->
+            h.run()
+            assertEquals(ChatController.WAITING + ChatController.handedOver("personal") + spoken, h.tts())
+        }
+    }
+
+    /** LC01: an immediate answer is not preceded by anything. */
+    @Test fun lc01AnImmediateAnswerSaysNothingFirst() {
+        Harness { callbacks, _ -> stream(callbacks, "【口播】" + spoken + "【正文】" + body) }.use { h ->
+            h.run()
+            assertEquals(spoken, h.tts())
         }
     }
 
     @Test fun partialFormatPrefixBeforeAToolCannotContaminateTheFinalReply() {
         Harness { callbacks, _ ->
             callbacks.onToken("【口")
-            callbacks.onToolStarted("fixture_tool", "正在核对资料", "{}", false)
+            callbacks.onToolStarted("fixture_tool", "正在核对资料", "{}")
             callbacks.onToolFinished("fixture_tool", 1L, true, "fixture result")
             stream(callbacks, "【口播】" + spoken + "【正文】" + body)
         }.use { h ->
             h.run()
-            assertEquals(spoken, h.tts())
+            assertEquals(ChatController.WAITING + spoken, h.tts())
             assertEquals(listOf(body), h.completed.toList())
             assertEquals(listOf(spoken), h.speechValues.toList())
         }
@@ -315,13 +368,13 @@ class ChatControllerSpeechContractTest {
                 // A correct buffered/silent route need not synthesize before the tool is known.
                 callbacks.onToken(preamble)
                 h.synthesisEntered.await(500, TimeUnit.MILLISECONDS)
-                callbacks.onToolStarted("fixture_tool", "正在核对资料", "{}", false)
+                callbacks.onToolStarted("fixture_tool", "正在核对资料", "{}")
                 callbacks.onToolFinished("fixture_tool", 1L, true, "fixture result")
                 stream(callbacks, "【口播】" + spoken + "【正文】" + body)
             }.use { h ->
                 h.run()
                 assertFalse("discarded tool preamble reached TTS: " + h.synthesized, h.tts().contains("工具前言"))
-                assertEquals(spoken, h.tts())
+                assertEquals(ChatController.WAITING + spoken, h.tts())
                 assertEquals(listOf(body), h.completed.toList())
                 assertEquals(listOf(spoken), h.speechValues.toList())
                 assertEquals(1, h.events.filterIsInstance<NativeEvent.ToolStarted>().size)

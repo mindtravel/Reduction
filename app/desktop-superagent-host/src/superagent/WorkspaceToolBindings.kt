@@ -64,6 +64,8 @@ internal class WorkspaceToolBindings(
     private val orchestrationTools: (WorkspaceRuntime, SessionInfo, CancelSignal) -> HarnessTools,
     private val diagnostic: (SessionInfo) -> DiagnosticSpan,
     private val requestAttachments: RequestAttachments? = null,
+    /** Questions the assistant is waiting on; the orchestrator answers them. */
+    private val questions: WorkspaceQuestions? = null,
     private val requestTool: ((AssistantMessageRef, (String) -> ByteArray) -> ChatTool?)? = null,
     private val cardExists: (String) -> Boolean = { false },
 ) {
@@ -96,7 +98,7 @@ internal class WorkspaceToolBindings(
         val requestPart = requestReference?.let { reference -> requestTool?.invoke(reference, senderFiles::read) }?.let { tool ->
             object : HarnessTools {
                 override fun declarations() = listOf(tool.spec)
-                override fun presentation(call: ToolCall) = ToolPresentation(tool.describe(call.arguments), false)
+                override fun presentation(call: ToolCall) = ToolPresentation(tool.describe(call.arguments))
                 override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
                     active()
                     val intent = SessionToolIntent(executionId, requestId, call)
@@ -248,7 +250,11 @@ internal class WorkspaceToolBindings(
              */
             private inner class Listing {
                 val owners: List<Pair<HarnessTools, List<ToolSpec>>> =
-                    buildList { add(core); add(native()); requestPart?.let(::add) }.map { it to it.declarations() }
+                    buildList {
+                        add(core); add(native()); requestPart?.let(::add)
+                        // Only the orchestrator answers what the assistant asks the workspace.
+                        if (main) questions?.let { add(it.tools) }
+                    }.map { it to it.declarations() }
                 val extra: List<ToolSpec> = extraSpecs()
                 init {
                     val names=owners.flatMap{it.second}.map{it.name}
@@ -271,7 +277,7 @@ internal class WorkspaceToolBindings(
             }
             override fun presentation(call:ToolCall):ToolPresentation {
                 val listing=Listing()
-                return if(listing.extra.any{it.name==call.name}) ToolPresentation(call.name,false)
+                return if(listing.extra.any{it.name==call.name}) ToolPresentation(call.name)
                     else listing.owner(call.name).presentation(call)
             }
             /**

@@ -29,6 +29,9 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDel
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDeliveryRoute
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.ConversationDeliveryScope
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.RequestAttachments
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceQuestions
+import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.DeliveryMode
+import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.WorkspaceRequestGuard
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaceBinding
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopWorkspaces
@@ -157,6 +160,8 @@ internal class DesktopSuperAgent(
         mapOf(WorkspaceAssistantTools.HARNESS_ID to manager::readReference))
     private val workspaceSummaries = WorkspaceSummaries(File(config, "workspace-summaries.json"))
     private val requestAttachments = RequestAttachments(File(data, "request-attachments"))
+    /** What the assistant has asked a workspace and is waiting to hear. */
+    private val questions = WorkspaceQuestions()
 
     private fun settings() = personalWorkspace.effectiveSettings(savedSettings())
     internal fun assistantAccess(snapshot: AppSettings = savedSettings()) =
@@ -263,6 +268,7 @@ internal class DesktopSuperAgent(
             },
             validateImText = TextLimits::checkedImText, enableShellJobs = true, enableSubagents = true,
             requestAttachments = requestAttachments,
+            questions = questions,
             requestTool = { reference, readFile -> workspaceSendRequest(binding, reference, readFile) },
             cardExists = { name -> cards.findCards(name).any { it.name == name } },
             threadOfAnswer = { reference -> answerThreadLookup?.invoke(reference) })
@@ -698,6 +704,16 @@ internal class DesktopSuperAgent(
                 authorized(workspace) {}
                 val result = resultRouting.read(workspace, query, reference).join()
                 return authorized(workspace) { result }
+            }
+            override fun ask(workspace: AssistantWorkspaceRef, question: String): String? {
+                authorized(workspace) {}
+                val runtime = open(workspace).join()
+                val id = java.util.UUID.randomUUID().toString().take(8)
+                // Read by the workspace before its next step: the question waits for the tool call in hand.
+                val answer = questions.ask(id, question) { wording ->
+                    runtime.sessions.prompt(runtime.masterId, "assistant-question:$id", wording, DeliveryMode.Steer).join()
+                }
+                return authorized(workspace) { answer }
             }
         }, cardTools = cardReads, defaultSubmitProject = default, requireSubmitProject = default == null || authority != null).binding.let { bound ->
             val projects = choices.map { it.project }.filter(::maySubmit)
