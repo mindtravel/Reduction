@@ -251,7 +251,7 @@ internal class WorkspaceToolBindings(
                     owner.prepare(calls.filter{it.name in names && !(managedJobs!=null && it.name=="shell")})
                 }
             }
-            override fun presentation(call:ToolCall)=if(extraSpecs().any{it.name==call.name}) ToolPresentation(call.name,false)
+            override fun presentation(call:ToolCall)=if(extraSpecs().any{it.name==call.name}) ToolPresentation(call.name)
                 else parts().single { owner->owner.declarations().any{it.name==call.name} }.presentation(call)
             /**
              * What the model wrote in a call is checked like any argument: a value a tool refuses comes
