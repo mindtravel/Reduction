@@ -328,10 +328,12 @@ private fun runConversationCase(
             appendLine()
             appendLine("## 每轮")
             appendLine()
-            appendLine("| # | 用户 | 助手回复 | ms | 工具调用 | 新建请求 | 慢 |")
-            appendLine("| :-- | :-- | :-- | :-- | :-- | :-- | :-- |")
+            appendLine("| # | 用户 | 助手回复 | 回复前口播 | 需求正文 | ms | 工具调用 | 新建请求 | 慢 |")
+            appendLine("| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |")
             records.forEach { record ->
                 appendLine("| ${record.turn} | ${record.say.replace("|", "\\|")} | ${record.reply.replace("\n", " ").take(80).replace("|", "\\|")} | " +
+                    "${record.spokenBeforeReply.joinToString(" / ").ifBlank { "-" }.replace("|", "\\|")} | " +
+                    "${record.requestBriefs.joinToString(" / ").ifBlank { "-" }.replace("|", "\\|")} | " +
                     "${record.elapsedMs} | ${record.toolCalls.joinToString("、").ifBlank { "-" }} | ${record.requestsCreated} | ${if (record.slow) "是" else ""} |")
             }
             appendLine()
@@ -341,7 +343,10 @@ private fun runConversationCase(
             appendLine(JSONArray(records.map { record ->
                 JSONObject().put("turn", record.turn).put("say", record.say).put("reply", record.reply)
                     .put("elapsedMs", record.elapsedMs).put("toolCalls", JSONArray(record.toolCalls))
-                    .put("requestsCreated", record.requestsCreated).put("slow", record.slow)
+                    .put("requestsCreated", record.requestsCreated)
+                    .put("requestBriefs", JSONArray(record.requestBriefs))
+                    .put("spokenBeforeReply", JSONArray(record.spokenBeforeReply))
+                    .put("slow", record.slow)
             }).toString(2))
             appendLine("```")
             appendLine()
@@ -353,7 +358,7 @@ private fun runConversationCase(
             appendLine()
             appendLine("## 对话")
             appendLine()
-            chain.savedConversation().forEach { entry -> appendLine("- ${entry.role}: ${entry.content.replace("\n", " ").take(300)}") }
+            conversationEntries.forEach { entry -> appendLine("- ${entry.role}: ${entry.content.replace("\n", " ").take(300)}") }
             if (cards.isNotEmpty()) {
                 appendLine()
                 appendLine("## 卡片")
