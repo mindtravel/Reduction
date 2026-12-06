@@ -38,17 +38,24 @@ class AssistantIngress(
     constructor(workspace: AssistantWorkspaceRef, host: AssistantIngressHost, engine: EngineForSources) :
         this(workspace, host, engine::receive)
 
+    /**
+     * [brief] is what the receiving workspace is asked to do, written by the sender. The saved
+     * user message still decides identity (which turn this belongs to, where the result goes,
+     * whether it was sent before) and is verified to exist; its words are not handed over.
+     */
     fun submit(
         reference: AssistantMessageRef,
+        brief: String,
         topic: ThreadRef = thread(reference)
     ): AssistantIngressReceipt {
+        require(brief.isNotBlank()) { "A request needs a brief" }
         require(topic.source == SOURCE && topic.id.isNotBlank()) { "Invalid assistant topic" }
         return source.withAuthorizedMessage(workspace, reference) { original ->
             val at = instantTime(Instant.ofEpochMilli(original.atMillis))
             val trigger = Trigger(
                 id = triggerId(reference), source = SOURCE, threads = listOf(topic),
                 actor = ActorRef(SOURCE, original.actorId), human = true, addressed = "direct",
-                at = at, text = original.text,
+                at = at, text = brief,
                 channel = ChannelRef(SOURCE, topic.id, linkedMapOf(
                     "libraryId" to reference.libraryId, "conversationId" to reference.conversationId,
                     "originMessageId" to reference.messageId, "originAt" to original.atMillis.toString()

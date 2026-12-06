@@ -92,10 +92,10 @@ class DesktopWorkspaces(
             }
         } }
     }
-    fun submit(workspace:AssistantWorkspaceRef,reference:AssistantMessageRef):CompletableFuture<AssistantIngressReceipt> =
+    fun submit(workspace:AssistantWorkspaceRef,reference:AssistantMessageRef,brief:String):CompletableFuture<AssistantIngressReceipt> =
         runtime(workspace).thenCompose { runtime->
             val host=synchronized(monitor) { requireNotNull(entries[workspace.id]).host }
-            runtime.submitAssistant(reference,host.assistantIngress)
+            runtime.submitAssistant(reference,brief,host.assistantIngress)
         }
 
     fun readReference(reference: WorkspaceResultRef): CompletableFuture<JSONObject> =

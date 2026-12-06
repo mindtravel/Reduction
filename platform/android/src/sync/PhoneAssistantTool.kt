@@ -27,7 +27,7 @@ internal class PhoneAssistantTool(
         val fields = schema.getJSONObject("properties")
         argumentsAllowed = WorkspaceAssistantProtocol.fields.getValue(spec.name)
         require(fields.keys().asSequence().toSet() == argumentsAllowed) { "工作区工具不能接收原文、来源身份或旧工单字段" }
-        require(WorkspaceAssistantProtocol.requiredFields(schema.getJSONArray("required")) == WorkspaceAssistantProtocol.required) {
+        require(WorkspaceAssistantProtocol.requiredFields(schema.getJSONArray("required")) == WorkspaceAssistantProtocol.required.getValue(spec.name)) {
             "工作区工具必须明确选择项目"
         }
         val project = fields.getJSONObject("project")
@@ -37,6 +37,7 @@ internal class PhoneAssistantTool(
         require(values.isNotEmpty() && values.distinct().size == values.size) { "项目目录为空或重复" }
         projects = values.toSet()
         if (spec.name == WorkspaceAssistantProtocol.SEND_REQUEST) validateAttachmentDeclaration(fields.getJSONObject("attachments"))
+        if (spec.name == WorkspaceAssistantProtocol.SEND_REQUEST) require(fields.getJSONObject("brief").opt("type") == "string") { "工作区需求正文必须是文本" }
         if (spec.name == WorkspaceAssistantProtocol.READ_RESULT) require(fields.getJSONObject("query").opt("type") == "string")
         if ("reference" in argumentsAllowed) {
             val reference = fields.getJSONObject("reference")
@@ -57,6 +58,8 @@ internal class PhoneAssistantTool(
         require(arguments is JSONObject && parser.nextClean() == '\u0000') { "工作区工具参数应为一个对象" }
         require(arguments.keys().asSequence().all { it in argumentsAllowed }) { "工作区工具含未知参数" }
         require(arguments.opt("project") is String && arguments.getString("project") in projects) { "请选择当前目录中的工作区" }
+        if (spec.name == WorkspaceAssistantProtocol.SEND_REQUEST)
+            require((arguments.opt("brief") as? String)?.isNotBlank() == true) { "brief 必填：写下要做成什么，工作区看不到这段对话" }
         if (arguments.has("attachments")) validateAttachments(arguments.opt("attachments"))
         if (arguments.has("query")) require((arguments.opt("query") as? String)?.isNotBlank() == true) { "查询条件应为文本" }
         if (arguments.has("reference")) {

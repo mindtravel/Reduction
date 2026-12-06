@@ -25,12 +25,15 @@ object WorkspaceAssistantProtocol {
 
     /** Exact argument fields for each workspace tool. */
     val fields: Map<String, Set<String>> = linkedMapOf(
-        SEND_REQUEST to setOf("project", "attachments"),
+        SEND_REQUEST to setOf("project", "brief", "attachments"),
         READ_RESULT to setOf("project", "query", "reference"),
     )
 
-    /** Exact fields every workspace tool requires. */
-    val required: Set<String> = setOf("project")
+    /** Exact fields each workspace tool requires. A hand-over is a complete brief, never a bare pointer. */
+    val required: Map<String, Set<String>> = linkedMapOf(
+        SEND_REQUEST to setOf("project", "brief"),
+        READ_RESULT to setOf("project"),
+    )
 
     /** Exact fields on one `send_request` attachment item. */
     val attachmentFields: Set<String> = setOf("name", "text")
@@ -49,7 +52,7 @@ object WorkspaceAssistantProtocol {
         for (tool in fields.keys.sorted()) {
             append("tool ").append(tool).append('\n')
             append("fields ").append(fields.getValue(tool).sorted().joinToString(",")).append('\n')
-            append("required ").append(required.sorted().joinToString(",")).append('\n')
+            append("required ").append(required.getValue(tool).sorted().joinToString(",")).append('\n')
         }
         append("attachments.fields ").append(attachmentFields.sorted().joinToString(",")).append('\n')
         append("attachments.required ").append(attachmentRequired.sorted().joinToString(",")).append('\n')

@@ -34,10 +34,10 @@ data class AssistantSubmission(val receipt: AssistantIngressReceipt, val awaitin
  * Both operations must recheck current workspace binding and caller grants during
  * the operation. submit re-reads the persisted user event through AssistantIngress;
  * read returns an actual, read-only runtime snapshot. A catalog is not authority.
- * Never derive source identity, original text or author from model arguments.
+ * Never derive source identity or author from model arguments. What is asked for is the brief the sender wrote.
  */
 interface AssistantToolsHost {
-    fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef,
+    fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef, brief: String,
                attachments: List<RequestAttachment> = emptyList()): AssistantSubmission
     fun read(workspace: AssistantWorkspaceRef, query: String?, reference: WorkspaceResultRef?): JSONObject
 }

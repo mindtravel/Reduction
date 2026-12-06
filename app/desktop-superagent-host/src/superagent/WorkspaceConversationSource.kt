@@ -96,7 +96,8 @@ internal class WorkspaceConversationSource(
             return frozen
         }
         return assistantIngress.withAuthorizedMessage(binding.workspace,reference) { original->
-            require(trigger.text==original.text && trigger.at==instantTime(java.time.Instant.ofEpochMilli(original.atMillis))) { "Material source message changed" }
+            // The request's words are the brief its sender wrote; the saved message fixes when and where it was asked.
+            require(trigger.at==instantTime(java.time.Instant.ofEpochMilli(original.atMillis))) { "Material source message changed" }
             val expected=original.originals.map{linkedMapOf("id" to it.id,"name" to it.name,"mediaType" to it.mediaType,"sha256" to it.sha256)}
             require(JSONObject(mapOf("files" to trigger.meta["attachments"])).similar(JSONObject(mapOf("files" to expected)))) { "Material attachment manifest changed" }
             val origin=DispatchOrigin(reference.messageId,original.atMillis,original.originals.map { OriginAttachment(it.id,it.name,it.mediaType,it.sha256) },
@@ -104,7 +105,7 @@ internal class WorkspaceConversationSource(
             val array=attachments.capture(origin,objects,active)
             val snapshot=JSONObject().put("libraryId",binding.libraryId).put("workspaceId",binding.workspace.id)
                 .put("workspaceBinding",binding.workspace.bindingId).put("triggerId",trigger.id).put("messageId",reference.messageId)
-                .put("at",original.atMillis).put("textDigest",key(original.text)).put("chatAttachments",array)
+                .put("at",original.atMillis).put("textDigest",key(trigger.text)).put("chatAttachments",array)
             runtime.store.atomic {
                 active()
                 val saved=runtime.store.get("native-material:"+trigger.id)
