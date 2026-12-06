@@ -129,7 +129,7 @@ internal class WorkspaceConversationSource(
     private fun acceptsTopic(reference:AssistantMessageRef,threadId:String):Boolean =
         AssistantIngress.acceptsTopic(reference,threadId) || threadOfAnswer(reference)==threadId
 
-    private fun verifiedFrozenOriginal(trigger:Trigger,reference:AssistantMessageRef,saved:JSONObject,objects:File):List<JSONObject> {
+    internal fun verifiedFrozenOriginal(trigger:Trigger,reference:AssistantMessageRef,saved:JSONObject,objects:File):List<JSONObject> {
         fun integer(value:JSONObject,name:String):Long {
             val raw=value.get(name)
             require(raw is Int || raw is Long) { "Frozen material $name is not an integer" }
