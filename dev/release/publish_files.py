@@ -22,17 +22,16 @@ import subprocess
 import time
 from urllib.parse import urljoin, urlsplit
 
-from release_protocol import parse_manifest, parse_android_update_manifest, require, sha
+from release_protocol import (MANIFEST_PATTERN, SERVED_ARTIFACT_PATTERNS, VERSION_PATTERN,
+                              parse_manifest, parse_android_update_manifest, require, sha)
 
 DOC = "docs/dev/release-publish.md"
 MANIFEST = "manifest.json"
 CONTRACT = "downloads-contract.json"
 # The update host serves exactly these names from a channel directory (one fixed rule in its
 # download service, see DOC); a name outside it is not reachable, so it is refused here too.
-VERSION = r"[0-9]+[.][0-9]+[.][0-9]+"
-SERVED = re.compile(
-    rf"Reduction-v{VERSION}[.]apk|patch-[0-9]+-[0-9]+[.]bin|Reduction-Windows-x64-v{VERSION}[.]zip"
-    rf"|release-{VERSION}[.]json|downloads-contract[.]json|manifest[.]json")
+VERSION = VERSION_PATTERN
+SERVED = re.compile("|".join(SERVED_ARTIFACT_PATTERNS + (MANIFEST_PATTERN,)))
 # A name the rule serves and no release can ever carry: version 0.0.0 is never published.
 ABSENT = "Reduction-v0.0.0.apk"
 DIGEST = re.compile(r"[a-f0-9]{64}")
