@@ -338,6 +338,14 @@ class SuperAgentAssistantToolsTest {
         assertTrue(ask.spec.description, ask.spec.description.contains("starts no work"))
     }
 
+    /** The list ToolRegistry consults must be what the assistant actually declares. */
+    @Test fun declaredConversationToolNamesMatchTheProtocolList() = fixture().use { h ->
+        assertEquals(
+            "Register the tool in ConversationToolProtocol so ToolRegistry does not replace its declared arguments with a summary parameter.",
+            com.mindtravel.reduction.runtime.loading.tool.ConversationToolProtocol.names,
+            h.adapter.tools.map { it.spec.name }.toSet())
+    }
+
     private fun fixture() = Fixture(directory.newFolder())
     private fun trace(name: String, vararg edges: Pair<String, String>, proof: JSONObject) {
         System.getProperty("assistantToolsEvidence")?.let { directory ->

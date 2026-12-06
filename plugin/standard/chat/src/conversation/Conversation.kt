@@ -11,6 +11,7 @@ import com.mindtravel.reduction.logging.audit.PersonalLog
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
 import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
 import com.mindtravel.reduction.runtime.api.prompt.PromptCatalog
 import com.mindtravel.reduction.runtime.loading.tool.ConversationCardAccess
 import com.mindtravel.reduction.plugin.standard.chat.history.ChatUpload
@@ -304,7 +305,7 @@ class Conversation(
                 val deepSeekBaseUrl = ModelPlugins.provider("deepseek")?.defaultBaseUrl?.takeIf(String::isNotBlank)
                 val deepSeek = settings.assistantProfile == "deepseek" &&
                     deepSeekBaseUrl != null && api?.baseUrl == deepSeekBaseUrl && usesDeepSeekCache(settings.assistantModel)
-                val assembly = SystemPrompt.assemble(prompts, settings, today(), place, tools.any { it.name == "send_request" })
+                val assembly = SystemPrompt.assemble(prompts, settings, today(), place, tools.any { it.name == WorkspaceAssistantProtocol.SEND_REQUEST })
                 val base = assembly.text
                 val system = if (skill == null) base else base + "\n\n" + skill.instructions
                 fun sources(messages: List<ChatMessage>, window: String): JSONArray {

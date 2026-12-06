@@ -90,29 +90,7 @@ internal class PhoneAssistantTool(
 
     private fun validateAttachments(raw: Any?) {
         val array = raw as? org.json.JSONArray ?: error("attachments 必须是数组")
-        require(array.length() > 0) { "attachments 不能是空数组" }
-        val seen = mutableSetOf<String>()
-        for (index in 0 until array.length()) {
-            val item = array.opt(index) as? JSONObject ?: error("附件 ${index + 1} 必须是对象")
-            val shape = item.keys().asSequence().toSet()
-            val byText = shape == setOf("name", "text")
-            val byRef = shape == setOf("name", "ref")
-            require(byText || byRef) { "附件 ${index + 1}：写 name 和 text，或 name 和 ref，二选一" }
-            val name = item.opt("name") as? String ?: error("附件 ${index + 1} 的 name 必须是文本")
-            require(name.isNotEmpty() && name.length <= 120 && name != "." && name != ".." &&
-                name.none { it == '/' || it == '\\' || it.isISOControl() }) { "附件 ${index + 1} 的 name 无效" }
-            require(seen.add(name)) { "附件 ${index + 1} 的 name 重复" }
-            if (byText) {
-                val text = item.opt("text") as? String ?: error("附件 ${index + 1} 的 text 必须是文本")
-                require(text.isNotBlank()) { "附件 ${index + 1} 的 text 不能为空" }
-            } else {
-                val raw = item.opt("ref")
-                if (raw is JSONObject) WorkspaceResultRef.fromJson(raw)
-                else {
-                    val ref = (raw as? String)?.trim().orEmpty()
-                    require(ref.isNotEmpty() && ref.length <= 256 && ref.none(Char::isISOControl)) { "附件 ${index + 1} 的 ref 无效" }
-                }
-            }
-        }
+        val problem = WorkspaceAssistantProtocol.attachmentsProblem(array, files = false, references = true)
+        require(problem == null) { problem!! }
     }
 }

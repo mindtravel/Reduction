@@ -571,7 +571,7 @@ internal class DesktopSuperAgent(
     }
 
     private fun maySubmit(project: String): Boolean = WorkflowPolicy.allows(WorkflowRole.ASSISTANT, "delegate_task") &&
-        WorkflowPolicy.workspace(project).let { it.permitsTool("delegate_task") && it.permitsTool("send_request") }
+        WorkflowPolicy.workspace(project).let { it.permitsTool("delegate_task") && it.permitsTool(WorkspaceAssistantTools.SEND_REQUEST) }
 
     /** One request delivery shared by the assistant and by any workspace sending to another. */
     private fun dispatchToWorkspace(

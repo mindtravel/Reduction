@@ -5,6 +5,7 @@ import com.mindtravel.reduction.runtime.api.model.JsonType
 import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
@@ -59,64 +60,24 @@ class RequestAttachment private constructor(
             val array = raw as? JSONArray
                 ?: throw ToolProblem("invalid_arguments", "attachments 必须是数组")
             // How many files a piece of work hands over, and how long each is, is the work's own business.
-            if (array.length() == 0) throw ToolProblem("invalid_arguments", "attachments 不能是空数组；没有附件时不要带这个参数")
-            val seen = mutableSetOf<String>()
-            return (0 until array.length()).map { index ->
-                val item = index + 1
-                val value = array.opt(index) as? JSONObject
-                    ?: throw ToolProblem("invalid_arguments", "附件 $item：每项必须是对象")
-                val shape = value.keySet()
-                val byPath = files && shape == setOf("name", "path")
-                val byRef = references && shape == setOf("name", "ref")
-                if (shape != setOf("name", "text") && !byPath && !byRef) throw ToolProblem("invalid_arguments", when {
-                    files -> "附件 $item：写 name 和 text（你写的正文），或 name 和 path（已有的文件），二选一"
-                    references -> "附件 $item：写 name 和 text（你写的正文），或 name 和 ref（你已经在清单或卡文里看到的文件），二选一"
-                    else -> "附件 $item：只能包含 name 和 text"
-                })
-                val name = value.opt("name") as? String
-                    ?: throw ToolProblem("invalid_arguments", "附件 $item：name 必须是文本")
-                nameProblem(name)?.let { reason ->
-                    throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：$reason")
-                }
-                if (!seen.add(name))
-                    throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：name 与前面的附件重复")
-                if (byPath) {
-                    val path = (value.opt("path") as? String)?.takeIf { it.isNotBlank() }
-                        ?: throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：path 必须是文件路径")
-                    return@map RequestAttachment(name, null, path, null, null, null)
-                }
-                if (byRef) {
-                    val raw = value.opt("ref")
-                    val ref = when (raw) {
-                        // A deliverable reference arrives exactly as read_result returned it.
-                        is JSONObject -> try { WorkspaceResultRef.fromJson(raw).toJson().toString() } catch (_: IllegalArgumentException) {
-                            throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：ref 的结果引用格式无效")
-                        } catch (_: org.json.JSONException) {
-                            throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：ref 的结果引用格式无效")
-                        }
-                        is String -> raw.trim().takeIf { it.isNotEmpty() }
-                            ?: throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：ref 必须是附件 id")
-                        else -> throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：ref 必须是附件 id 或结果引用")
-                    }
-                    if (raw is String && (ref.length > 256 || ref.any(Char::isISOControl)))
-                        throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：ref 无效")
-                    return@map RequestAttachment(name, null, null, ref, null, null)
-                }
-                val text = value.opt("text") as? String
-                    ?: throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：text 必须是文本")
-                if (text.isBlank())
-                    throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：text 不能为空")
-                RequestAttachment(name, text)
+            WorkspaceAssistantProtocol.attachmentsProblem(array, files, references)?.let {
+                throw ToolProblem("invalid_arguments", it)
             }
-        }
-
-        private fun nameProblem(name: String): String? = when {
-            name.isEmpty() -> "name 不能为空"
-            name.length > 120 -> "name 最多 120 个字符"
-            name == "." || name == ".." -> "name 不能是 . 或 .."
-            name.any { it == '/' || it == '\\' } -> "name 不能包含 / 或 \\"
-            name.any { it.isISOControl() } -> "name 不能包含控制字符"
-            else -> null
+            return (0 until array.length()).map { index ->
+                val value = array.getJSONObject(index)
+                val name = value.getString("name")
+                when {
+                    files && value.keySet() == setOf("name", "path") ->
+                        RequestAttachment(name, null, value.getString("path"), null, null, null)
+                    references && value.keySet() == setOf("name", "ref") ->
+                        RequestAttachment(name, null, null, when (val ref = value.get("ref")) {
+                            // A deliverable reference arrives exactly as read_result returned it.
+                            is JSONObject -> WorkspaceResultRef.fromJson(ref).toJson().toString()
+                            else -> (ref as String).trim()
+                        }, null, null)
+                    else -> RequestAttachment(name, value.getString("text"))
+                }
+            }
         }
     }
 }
