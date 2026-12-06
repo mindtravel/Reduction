@@ -1,5 +1,15 @@
 # SuperAgent 原对话交付
 
+你在手机上交代一件事，然后把手机放下。工作区做完后要把结果发回对话：桌面端先存下这条回复，这次发送就算完成，工作区接着处理后面的请求。手机下次连上时再拿到自己那一份，并且只有它播报一次。
+
+```mermaid
+flowchart LR
+  R["工作区回复"] ==> D["桌面存下"] ==> S["发送完成<br/>工作区继续"]
+  D -.-> P["手机连上后补收并播报"]
+```
+
+回复不等手机。Beta 1.0.163 里它等发起设备确认，手机离线期间负责人会话停在这次回复上，后面的请求全部评估超时。
+
 `SuperAgentConversationDelivery` 是 Assistant Source 的本机交付桥。它保存经宿主核验的原消息路由、不可变的 Source 消息、设备要约与回执，以及待回填的 Core 发送事实。它不读取旧任务账本，也不保存另一套 Ticket 或 Assignment 状态。
 
 ## 身份与授权
@@ -8,7 +18,7 @@
 
 外层 deliveryId 是版本前缀、workspace、binding、library 和原始 Core message.id 的 SHA-256，固定 64 个十六进制字符，兼容手机 ACK 的身份长度检查。Core message.id 保留为单独字段。同一身份换正文、Channel 或原消息路由会被拒绝。
 
-所有查询、投递和 ACK 都核对当前库、工作区绑定及设备授权。尚未主设备确认的要约，还须在 `withCurrentOutbound` 中原子核对实际 Core 消息未被撤回。该检查与 Hub 提交之间不能释放 Core 检查条件。已经由主设备确认的事实不会因 Core 的短暂缺行而被抹掉，镜像仍须通过当前授权和清空检查。
+所有查询、投递和 ACK 都核对当前库、工作区绑定及设备授权。尚未确认的要约，还须在 `withCurrentOutbound` 中原子核对实际 Core 消息未被撤回。该检查与 Hub 提交之间不能释放 Core 检查条件。已经确认的事实不会因 Core 的短暂缺行而被抹掉，镜像仍须通过当前授权和清空检查。
 
 ## 完整报告
 
@@ -24,10 +34,10 @@
 | 通知要约已产生 | pending 已为当前接收端登记要约 | 不代表网络已到达或历史已保存 |
 | 设备 saved | 实际 Conversation 提交后，从 HistoryRepository 回读匹配的身份与 displayed 文本 | 不代表扬声器已经播完 |
 | 设备 cleared | 已提交的清空界限覆盖冻结的原消息时间 | 不代表结果需要重新显示 |
-| Source sent | 主设备有强 saved 事实，或同一发送已在过去得到该事实 | 不代表该行在后来清空后仍可见 |
+| Source sent | 发起设备或桌面有强 saved 事实，或同一发送已在过去得到该事实 | 不代表发起的手机已经收到，也不代表该行在后来清空后仍可见 |
 | Core 确认已回填 | 原始 OutboundMessage 的匹配终态已在 Core 提交并核对 | 不改变 Ticket，也不重新运行任务 |
 
-send 返回待确认的 CompletionStage，不等待线程或伪造成功。只有主设备的强回执才能使它返回 sent 或 gone；镜像保存不会代替主设备确认。旧的 id-only ACK 只记弱 legacy acceptance，不产生 historySaved、Core 回填或 Source 完成。
+send 返回待确认的 CompletionStage，不等待线程或伪造成功。发起设备或桌面的强 saved 回执使它返回 sent，先到的一个算数；gone 只来自发起设备的清空。发起的手机在这之后仍会收到自己那份，照常保存并播报一次。旧的 id-only ACK 只记弱 legacy acceptance，不产生 historySaved、Core 回填或 Source 完成。
 
 ## 对话、镜像与清空
 
@@ -107,15 +117,18 @@ stateDiagram-v2
   state "消息已排队" as Pending
   state "已产生要约" as Offered
   state "运行已结束" as Stopped
-  state "主端已确认" as Confirmed
+  state "已确认" as Confirmed
+  state "桌面已存，发送完成" as Saved
   state "拒绝" as Rejected
   [*] --> Requested
   Requested --> Pending: CD01 核验排队
   Requested --> Rejected: CD02 身份拒绝
   Pending --> Offered: CD03 提供要约
   Pending --> Rejected: CD06 发出前撤回
-  Offered --> Offered: CD04 镜像回执<br/>CD07 在途撤回
+  Offered --> Offered: CD07 在途撤回
   Offered --> Confirmed: CD05 主端回执
+  Offered --> Saved: CD04 桌面先存
+  Saved --> Confirmed: CD11 发起端补收
   Offered --> Stopped: CD08 运行停止
   Stopped --> Offered: CD09 重开要约
   Requested --> Confirmed: CD10 复用旧回执
@@ -123,7 +136,9 @@ stateDiagram-v2
   Rejected --> [*]
 ```
 
-真实测试分别观察未完成的 Source Future、Core receipt、Hub 要约、设备实际历史、保存后的回调次数，以及子进程强制退出后的磁盘事实。镜像测试实际传递 PersonalSnapshot，确认结果不会自行同步，再走显式通知并回读设备历史。语音证据仅证明既有回调的主设备一次、镜像零次；物理播放由语音链路另行验收。
+「桌面已存，发送完成」时 Source 已经得到 sent，工作区不再等待；它与「已确认」的差别只是发起的手机还没拿到自己那份。
+
+真实测试分别观察未完成的 Source Future、Core receipt、Hub 要约、设备实际历史、保存后的回调次数，以及子进程强制退出后的磁盘事实。镜像测试实际传递 PersonalSnapshot，确认结果不会自行同步，再走显式通知并回读设备历史。语音证据仅证明既有回调在发起设备一次、另一台设备零次；物理播放由语音链路另行验收。
 
 ## Core 回填证据
 

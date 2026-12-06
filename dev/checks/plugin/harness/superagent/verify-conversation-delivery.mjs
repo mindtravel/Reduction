@@ -8,8 +8,8 @@ assert(folder,'Usage: node verify-conversation-delivery.mjs <evidence-directory>
 const document=root+'/docs/plugin/harness/agent-company/superagent-conversation-delivery.md';
 const {readDocumentedMachine}=await import(pathToFileURL(root+'/dev/checks/support/model/documented-machine.mjs').href);
 const source=await readDocumentedMachine(document,{section:'传输状态证据',labels:{
- CD01:'核验排队',CD02:'身份拒绝',CD03:'提供要约',CD04:'镜像回执',CD05:'主端回执',
- CD06:'发出前撤回',CD07:'在途撤回',CD08:'运行停止',CD09:'重开要约',CD10:'复用旧回执'
+ CD01:'核验排队',CD02:'身份拒绝',CD03:'提供要约',CD04:'桌面先存',CD05:'主端回执',
+ CD06:'发出前撤回',CD07:'在途撤回',CD08:'运行停止',CD09:'重开要约',CD10:'复用旧回执',CD11:'发起端补收'
 }});
 const confirmation=await readDocumentedMachine(document,{section:'Core 回填证据',labels:{
  CC01:'Core 提交',CC02:'Core 失败',CC03:'标记失败',CC04:'重开回填'
@@ -26,13 +26,13 @@ const denied=await read('source-rejected');assert(denied.error.includes('Illegal
 traces.push([{event:'CD02',state:denied.error?'Rejected':'Pending'}]);
 const phoneStart=await read('phone-pending'),phoneOffer=await read('phone-offered'),mirror=await read('phone-mirrored'),phoneSaved=await read('phone-confirmed');
 assert.equal(phoneStart.facts.deliveryId,phoneOffer.facts.deliveryId);assert.equal(phoneOffer.facts.deliveryId,mirror.facts.deliveryId);assert.equal(mirror.facts.deliveryId,phoneSaved.facts.deliveryId);
-assert.equal(phoneStart.futureDone,false);assert.equal(phoneOffer.facts.historySaved,false);assert.equal(mirror.announcements,0);assert.equal(mirror.futureDone,false);
+assert.equal(phoneStart.futureDone,false);assert.equal(phoneOffer.facts.historySaved,false);assert.equal(mirror.announcements,0);assert.equal(mirror.futureDone,true);assert.equal(mirror.facts.historySaved,true);
 assert(mirror.history.some(row=>row.id==='workspace-result-'+mirror.facts.deliveryId || row.id==='chief-result-'+mirror.facts.deliveryId));
 assert(phoneSaved.facts.historySaved&&phoneSaved.futureDone);
 traces.push([{event:'CD01',state:!phoneStart.futureDone?'Pending':'Rejected'},
  {event:'CD03',state:phoneOffer.facts.offered?'Offered':'Rejected'},
- {event:'CD04',state:mirror.facts.historySaved&&!mirror.futureDone?'Offered':'Confirmed'},
- {event:'CD05',state:phoneSaved.facts.historySaved&&phoneSaved.futureDone?'Confirmed':'Offered'}]);
+ {event:'CD04',state:mirror.facts.historySaved&&mirror.futureDone?'Saved':'Offered'},
+ {event:'CD11',state:phoneSaved.facts.historySaved&&phoneSaved.core.status==='sent'&&phoneSaved.applied===1?'Confirmed':'Saved'}]);
 const withdrawn=await read('withdraw-before-offer');assert(withdrawn.coreAbsent);assert(!withdrawn.facts.offered&&!withdrawn.facts.historySaved);
 traces.push([{event:'CD01',state:withdrawn.events.some(e=>e.type==='source.message.queued')?'Pending':'Rejected'},
  {event:'CD06',state:withdrawn.coreAbsent&&!withdrawn.facts.offered?'Rejected':'Offered'}]);
@@ -63,7 +63,7 @@ const backfill=[
   {event:'CC04',state:applied.core.status==='sent'&&applied.applied===1?'Applied':'Pending'}]
 ];
 const backfillCoverage=confirmation.machine.verifyCoverage(backfill);
-const tampered=structuredClone(traces[2]);tampered[2].state='Confirmed';
+const tampered=structuredClone(traces[2]);tampered[2].state='Offered';
 assert.throws(()=>source.machine.verifyTrace(tampered),/observed/);
 assert.throws(()=>source.machine.verifyCoverage(traces.filter(trace=>!trace.some(s=>s.event==='CD10'))),/Unobserved reachable transitions/);
 assert.throws(()=>confirmation.machine.verifyTrace([{event:'CC03',state:'Applied'}]),/observed/);

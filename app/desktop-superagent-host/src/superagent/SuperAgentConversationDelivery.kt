@@ -223,7 +223,7 @@ class SuperAgentConversationDelivery(
                 check(host.channelAllowed(scope,route)){"Conversation route is not authorized"}
                 val previous=message(id)
                 if(previous!=null)require(same(previous.outbound,message)&&previous.route==route){"Source message ID was reused with different content or route"}
-                (if(acknowledged)confirmedOutcome(id) else receipt(id,route.targetSource)?.terminal()) ?: run {
+                confirmedOutcome(id) ?: run {
                     val admitted=current(message) {
                         val report = if (route.targetSource == DESKTOP) host.fullReport(scope,message) else null
                         val ref = report?.let { JSONObject().put("reference",it.getJSONObject("reference")).put("sha256",it.getString("sha256")) }
@@ -248,7 +248,7 @@ class SuperAgentConversationDelivery(
                         true
                     }
                     if(admitted==null)throw CancellationException("Source message was withdrawn before delivery")
-                    if(acknowledged)SendResult.sent else receipt(id,route.targetSource)?.terminal()
+                    confirmedOutcome(id)
                 }
             }
             if(terminal!=null){future.complete(terminal);confirm(id)}
@@ -256,7 +256,7 @@ class SuperAgentConversationDelivery(
                 synchronized(monitor){check(!closed);waits.getOrPut(id){linkedSetOf()}.add(future)}
                 future.whenComplete{_,_->synchronized(monitor){waits[id]?.let{set->set.remove(future);if(set.isEmpty())waits.remove(id)}}}
                 if(host.lifetime.isCancelled)future.completeExceptionally(CancellationException("Delivery owner stopped"))
-                else receipt(id,route.targetSource)?.terminal()?.let{complete(id,it)}
+                else confirmedOutcome(id)?.let{complete(id,it)}
                 emit("source.message.queued",JSONObject().put("deliveryId",id).put("sourceMessageId",message.id).put("targetSource",route.targetSource))
                 host.wake(scope)
             }
@@ -317,7 +317,7 @@ class SuperAgentConversationDelivery(
                 writeReceipt(item,target,ConversationDeliveryReceipt.Cleared(primaryClear),false)
                 sql.execute("UPDATE conversation_message SET offerable=0 WHERE id=?",id)
             }
-            return Offer(terminal=receipt(id,target)?.terminal())
+            return Offer(terminal=confirmedOutcome(id))
         }
         fun prepare():Offer {
             host.lifetime.ensureActive()
@@ -326,7 +326,7 @@ class SuperAgentConversationDelivery(
                 val cleared=clearTime(recipient)
                 if(cleared>=item.route.originAt) {
                     writeReceipt(item,recipient,ConversationDeliveryReceipt.Cleared(cleared),false)
-                    Offer(terminal=receipt(id,target)?.terminal())
+                    Offer(terminal=confirmedOutcome(id))
                 }else{
                     sql.execute("INSERT OR IGNORE INTO conversation_offer VALUES(?,?,?)",id,recipient,now())
                     Offer(event=outboundEvent)
@@ -336,6 +336,8 @@ class SuperAgentConversationDelivery(
         // A confirmed primary delivery is a permanent fact even if Core withdrew
         // its pending row before the late ACK's continuation could recreate it.
         if(recipient!=target&&primary?.displayed!=null)return prepare()
+        // The desktop already saved it, so the Source is settled; the phone that asked collects its copy when it next connects.
+        if(confirmedOutcome(id)==SendResult.sent)return prepare()
         current(item.outbound){prepare()}?.let{return it}
         if(recipient!=target&&receipt(id,target)?.displayed!=null)return offer(item,recipient)
         database.transaction{it.execute("UPDATE conversation_message SET offerable=0 WHERE id=?",id)}
@@ -357,7 +359,7 @@ class SuperAgentConversationDelivery(
             if(!offeredTo(id,recipient))return@authorized false
             database.transaction {
                 writeReceipt(item,recipient,proof,true)
-                terminal=receipt(id,item.route.targetSource)?.terminal()
+                terminal=confirmedOutcome(id)
             }
             true
         }
@@ -489,11 +491,16 @@ class SuperAgentConversationDelivery(
                 }
                 null->{require(peer);sql.execute("UPDATE conversation_receipt SET legacy_at=COALESCE(legacy_at,?) WHERE message=? AND recipient=?",now(),item.id,recipient)}
             }
-            if(proof!=null&&recipient==item.route.targetSource) {
+            // The first device to save the reply settles the Source: the desktop is always here, a phone may be away for hours.
+            // A clear only settles it when it comes from the device that asked.
+            val settles=when(proof){
+                is ConversationDeliveryReceipt.Saved->recipient==item.route.targetSource||recipient==DESKTOP
+                is ConversationDeliveryReceipt.Cleared->recipient==item.route.targetSource
+                null->false
+            }
+            if(settles) {
                 val result=requireNotNull(receipt(item.id,recipient)?.terminal())
                 sql.execute("INSERT OR IGNORE INTO conversation_confirmation(message,outcome) VALUES(?,?)",item.id,result.name)
-                val existing=sql.query("SELECT outcome FROM conversation_confirmation WHERE message=?",item.id).single().text(0)
-                check(existing==result.name){"A Source confirmation changed its first terminal outcome"}
             }
         }
     }
