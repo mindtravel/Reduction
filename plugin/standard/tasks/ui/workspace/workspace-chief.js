@@ -28,7 +28,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const card=document.getElementById('cardPage'), list=document.getElementById('cardsPage');
   const tabs=document.querySelector('.topbar .tabs');
   const open=button('任务',focusTasks,'tab');
-  open.id='openChief';open.title='查看工作区任务';open.setAttribute('aria-controls','runProgress');
+  open.id='openTasks';open.title='查看工作区任务';open.setAttribute('aria-controls','runProgress');
   document.getElementById('tabCards').before(open);
   function markTasks(active) {
     tabs.classList.toggle('task-focus',active);

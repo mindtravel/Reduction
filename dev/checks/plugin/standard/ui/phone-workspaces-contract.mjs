@@ -70,7 +70,7 @@ async function content(page,text) {
 try {
   const page=await newPhone();
   try {
-    await page.tap('#openChief');
+    await page.tap('#openTasks');
     const first=await request(page,'directory');
     await page.waitForSelector('#runRows[aria-busy="true"]');
     await notice(page,'正在读取电脑工作区');

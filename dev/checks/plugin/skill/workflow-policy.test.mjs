@@ -13,7 +13,7 @@ test('packaged role capabilities match the intended trust boundaries',()=>{
   assert.deepEqual(roles.orchestrator,['web_search']);
   assert.deepEqual(roles.worker,['web_search','github_repository','calculator','arxiv_pdf','alphaxiv_discover']);
   assert.deepEqual(roles.windowsCodexStaff,['zhihu_cli']);
-  assert.deepEqual(roles.windowsApiStaff,['powershell','zhihu_cli']);
+  assert.deepEqual(roles.windowsApiStaff,['zhihu_cli']);
   assert.deepEqual(roles.personal,['card','arxiv_pdf','alphaxiv_discover','organize_cards']);
 });
 test('all model roles have portable nonempty default prompts',()=>{

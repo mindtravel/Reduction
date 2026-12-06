@@ -378,12 +378,6 @@
     "class": "B"
   },
   {
-    "glob": "dev/checks/platform/windows/order-paper-ui.cjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Served DOM selector kept for installed web clients.",
-    "class": "B"
-  },
-  {
     "glob": "dev/checks/platform/windows/pen-annotation-host.mjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients.",
@@ -636,12 +630,6 @@
     "class": "B"
   },
   {
-    "glob": "dev/checks/plugin/standard/ui/optional-model-setup-contract.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Served DOM selector kept for installed web clients.",
-    "class": "B"
-  },
-  {
     "glob": "dev/checks/plugin/standard/ui/phone-invitation-reopen.mjs",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients.",
@@ -724,12 +712,6 @@
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "Offline converter for the retired chief ledger; the old name is its input domain.",
     "class": "A"
-  },
-  {
-    "glob": "dev/maintenance/desktop-preview.mjs",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Browser client selector served to installed clients.",
-    "class": "B"
   },
   {
     "glob": "dev/maintenance/test_chief_papers.py",
@@ -999,12 +981,6 @@
     "glob": "plugin/standard/settings/ui/tool-plugins.js",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "HTTP path shared with deployed desktop/phone clients.",
-    "class": "B"
-  },
-  {
-    "glob": "plugin/standard/tasks/ui/activity/activity.js",
-    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
-    "reason": "Served DOM selector kept for installed web clients.",
     "class": "B"
   },
   {

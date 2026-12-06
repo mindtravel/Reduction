@@ -142,7 +142,7 @@ async function setup(width){
  await page.evaluateOnNewDocument(installHost,{settings:previewSettings(),desktop:width===1440,directory,snapshots,activity:previewTaskActivity()});
  try{
  await page.goto(preview.origin+'/?capture=1',{waitUntil:'networkidle0'});
- await page.waitForSelector('#splash',{hidden:true});await page.click('#openChief');
+ await page.waitForSelector('#splash',{hidden:true});await page.click('#openTasks');
  await page.waitForFunction(()=>document.querySelector('[data-workspace]')||document.querySelector('[data-native-ticket]'));
  // The phone intentionally auto-opens a sole authorized workspace. Navigate back through its real breadcrumb.
  if(await page.$('[data-native-ticket]'))await click(page,'工作区','#runRows .chief-crumbs');

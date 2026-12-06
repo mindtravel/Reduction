@@ -81,7 +81,7 @@ const result = await page.evaluate(async activity => {
       await new Promise(resolve => setTimeout(resolve, 50));
     }
   };
-  document.getElementById('openChief').click();
+  document.getElementById('openTasks').click();
   await waitFor(taskRow);
   const shown = progress.getBoundingClientRect().height > 0 &&
     taskRow().textContent.includes(sample.title) && taskRow().dataset.status === sample.status &&

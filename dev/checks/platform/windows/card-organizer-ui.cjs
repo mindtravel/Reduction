@@ -10,7 +10,7 @@ module.exports = async function verifyOrganizerUI(host, post) {
   try {
     const page=await browser.newPage({viewport:{width:1200,height:900}});
     await page.goto(host);
-    await page.locator('#openChief').click();
+    await page.locator('#openTasks').click();
     const tasks=page.locator('#runRows');
     await page.locator('#userQuestionButton').click();
     const questionDialog=page.locator('#userQuestionPopover[open]');
@@ -26,7 +26,7 @@ module.exports = async function verifyOrganizerUI(host, post) {
     const addressed=page.locator('#textInput');assert.equal(await addressed.inputValue(),'@alpha ');
     await addressed.fill('@be');await page.getByRole('option',{name:'@beta',exact:true}).click();
     assert.equal(await addressed.inputValue(),'@beta ');
-    await addressed.fill('');await page.locator('#openChief').click();
+    await addressed.fill('');await page.locator('#openTasks').click();
     await tasks.getByText('Scoped delivery',{exact:true}).click();
     await tasks.locator('.question-entry').click();
     await questionDialog.locator('form.user-question strong').waitFor();
@@ -94,7 +94,7 @@ module.exports = async function verifyOrganizerUI(host, post) {
     assert((await draft.inputValue()).includes(title));
     await page.locator('#sendBtn').click();
     await page.getByText('卡片整理已交办',{exact:true}).first().waitFor();
-    await page.locator('#openChief').click();
+    await page.locator('#openTasks').click();
     const backToDirectory=tasks.getByRole('button',{name:'工作区',exact:true});
     const beta=tasks.locator('[data-workspace="beta"]');
     await backToDirectory.or(beta).first().waitFor();

@@ -71,7 +71,7 @@ try {
   const fresh = await open();
   await fresh.click('#tabCards');
   await fresh.waitForFunction(name => document.querySelector('#cardsPage')?.textContent.includes(name), {}, fixtureCard.name);
-  await fresh.click('#openChief');
+  await fresh.click('#openTasks');
   await fresh.waitForSelector('#runProgress', {visible:true});
   await fresh.click('#pcBtn');
   await fresh.waitForSelector('#pcSheet', {visible:true});

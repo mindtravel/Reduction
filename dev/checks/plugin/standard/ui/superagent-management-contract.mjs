@@ -57,7 +57,7 @@ async function setup(width,skin='white_minimal',options={}){
  await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
  await page.evaluateOnNewDocument(installManagementHost,{settings:previewSettings(),desktop:width===1440,skin,initial,activity:previewTaskActivity(),...options});
  try{
-  await page.goto(preview.origin+'/?capture=1',{waitUntil:'load'});await page.waitForSelector('#splash',{hidden:true});await page.click('#openChief');
+  await page.goto(preview.origin+'/?capture=1',{waitUntil:'load'});await page.waitForSelector('#splash',{hidden:true});await page.click('#openTasks');
   await page.waitForFunction(()=>document.querySelector('[data-workspace]')||document.querySelector('[data-native-session-status]'));
   if(await page.$('[data-workspace]'))await page.locator('[data-workspace]').click();
   await page.waitForSelector('[data-native-session-status]');await click(page,'管理','#runRows');

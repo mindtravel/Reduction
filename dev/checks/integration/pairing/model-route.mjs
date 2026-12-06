@@ -253,8 +253,8 @@ export async function checkModelRoute(phone, adb, until, mention) {
         await click('#sendBtn');
         return until('addressed Chief reply',()=>phone('window.fixtureReply'),35);
       }
-      async function openChiefComposer() {
-        await click('#openChief');
+      async function openTasksComposer() {
+        await click('#openTasks');
         await until('paired Android opened the Chief workspace',()=>phone(`(()=>{
           const project=${JSON.stringify(project)};
           const crumb=document.querySelector('#runRows[data-screen="tasks"] button[aria-current="page"]');
@@ -265,7 +265,7 @@ export async function checkModelRoute(phone, adb, until, mention) {
         })()`));
         await click('#runRows button','el.textContent==='+JSON.stringify('@'+project));
       }
-      await openChiefComposer();
+      await openTasksComposer();
       assert.equal(await phone('document.querySelector("#textInput").value'),'@'+project+' ');
       await type('@'+project+' 测试工单资料');assert.equal((await sendDraft()).reply,'工作区答复 1');
       await type('@des');await click('#workspaceMentions [role=option]','el.textContent==='+JSON.stringify('@'+project));
@@ -298,13 +298,13 @@ export async function checkModelRoute(phone, adb, until, mention) {
         const pending=adb('shell','run-as','com.mindtravel.deepseekassistant.debug','find','files/workspace-questions','-type','f');
         return pending.trim()==='' && (await questions()).filter(q=>q.version===question.version).length===1;
       });
-      await openChiefComposer();
+      await openTasksComposer();
       const count=calls;await type('@unbound-project 查询进度');
       assert.match((await sendDraft()).error,/未绑定/);assert.equal(calls,count);
       const cfg=JSON.parse(await desktop('loadSettings',[]));
       cfg.roleModels.orchestrator.plugin='deepseek';cfg.roleModels.orchestrator.deepseek={baseUrl:'http://127.0.0.1:'+port+'/v1',model:'fixture-model',key:''};
       assert(await desktop('saveSettings',[JSON.stringify(cfg)]));
-      await click('#openChief');
+      await click('#openTasks');
       await click('#userQuestionButton');
       await phone('(()=>{const select=document.querySelector("#userQuestionPopover .question-select");select.value='+
         JSON.stringify(JSON.stringify([question.project,question.order,question.version]))+
