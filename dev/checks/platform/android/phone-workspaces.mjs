@@ -31,7 +31,7 @@ function observe(record) {
     switch(event) {
       case 'FP01':
         assert.equal(p.workspaceProtocol,WORKSPACE_PROTOCOL);
-        assert.deepEqual(p.workspaceTools.map(t=>t.name),['send_request','read_result']);
+        assert.deepEqual(p.workspaceTools.map(t=>t.name),['send_request','read_result','ask_workspace']);
         assert(p.scope && p.authorizationScope); state='Catalog'; break;
       case 'FP03':
         assert.equal(p.role,'user'); assert(p.messageId && p.libraryId && p.text && p.at>0);
