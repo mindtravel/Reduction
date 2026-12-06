@@ -142,7 +142,8 @@ class SuperAgentAskWorkspaceTest {
                 h.savedConversation().drop(before).any { it.content.contains(Fixture.RESULT) })
 
             h.frontRelease.countDown()
-            h.await(15) { h.savedConversation().drop(before).any { it.role == "assistant" && it.content.contains(Fixture.HELD_REPLY) } }
+            h.await(15) { !h.conversation.isBusy() &&
+                h.savedConversation().drop(before).any { it.role == "assistant" && it.content.contains(Fixture.HELD_REPLY) } }
 
             assertTrue("after the turn the same result is accepted", h.conversation.deliverWorkspaceReply(event))
             h.await(10) { h.savedDeliveries().any { it.content.contains(Fixture.RESULT) } }
@@ -309,7 +310,35 @@ class SuperAgentAskWorkspaceTest {
             fail("Desktop did not settle: " + runCatching { owner.read("demo") }.getOrElse { it.toString() })
         }
 
-        fun awaitQuestionEnqueued(seconds: Long) = await(seconds) { questionPendingInInbox() }
+        fun awaitQuestionEnqueued(seconds: Long) {
+            try { await(seconds) { questionPendingInInbox() } }
+            catch (failure: AssertionError) {
+                throw AssertionError(failure.message + "\nrequests:\n" +
+                    requests.groupBy { it.model }.map { (model, rows) ->
+                        model + " x" + rows.size + ": " + rows.joinToString(" | ") { request ->
+                            "tools=" + request.messages.flatMap { it.toolCalls }.map { it.name } + " users=" +
+                                request.messages.filter { it.role == Role.USER }.map { it.content.orEmpty().take(120) } + " frontTool=" +
+                                request.messages.filter { it.role == Role.TOOL }.map { it.toolCallId + "=" + it.content.orEmpty().take(80) }
+                        }
+                    }.joinToString("\n") + "\nsessions:\n" + sessionRows(), failure)
+            }
+        }
+
+        private fun sessionRows(): String = File(data, "native-runtime").walkTopDown()
+            .filter { it.isFile && it.name == "sessions.sqlite" }.joinToString("\n") { database ->
+                runCatching {
+                    DriverManager.getConnection("jdbc:sqlite:" + database.absolutePath).use { connection ->
+                        connection.createStatement().use { statement ->
+                            statement.executeQuery("SELECT box, substr(value,1,160) FROM session_message ORDER BY seq").use { rows ->
+                                buildString {
+                                    append(database.absolutePath).append(": ")
+                                    while (rows.next()) append(rows.getString(1)).append("=").append(rows.getString(2)).append(" ; ")
+                                }
+                            }
+                        }
+                    }
+                }.getOrElse { "unreadable " + it }
+            }
 
         private fun questionPendingInInbox(): Boolean {
             val databases = File(data, "native-runtime").walkTopDown()
