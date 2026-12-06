@@ -82,7 +82,9 @@ class AssistantTools(
             override val spec = ToolSpec(READ_RESULT,
                 "Ask a workspace what it is doing: which requests it holds, how far each has got, what it is " +
                     "waiting on, what failed and where each result is. Answers at once from the workspace's own " +
-                    "records and starts no work. With only project it gives the current picture.", listOf(project,
+                    "records and starts no work. With only project it gives the current picture. Reading a ticket's " +
+                    "result also lists its deliverables; copy a file or attachment's reference into a hand-over's ref.",
+                listOf(project,
                     ToolParam("query", "Words from the request or its title, to narrow the picture; or a resource " +
                         "path a previous answer returned. Use either query or reference.", required = false),
                     ToolParam("reference", "Copy a previously returned requestReference, resultReference or nextReference.", required = false,

@@ -145,7 +145,26 @@ class DesktopWorkspaces(
 
     private fun resourceView(runtime: WorkspaceRuntime, resource: String): JSONObject {
         val page = readPage(runtime, resource)
-        return snapshotHeader(runtime).also { result -> page.keys().forEach { result.put(it, page.get(it)) } }
+        return snapshotHeader(runtime).also { result ->
+            page.keys().forEach { result.put(it, page.get(it)) }
+            resultDeliverables(runtime, resource)?.let { result.put("deliverables", it) }
+        }
+    }
+
+    /** A ticket result lists the files it delivered, each with the reference a hand-over names. */
+    private fun resultDeliverables(runtime: WorkspaceRuntime, resource: String): JSONArray? {
+        val parts = resource.substringBefore('#').split('/')
+        if (parts.size != 3 || parts[0] != "ticket" || parts[2] != "result") return null
+        val ticket = runtime.store.tickets.get(parts[1]) ?: return JSONArray()
+        val report = latestReport(ticket)?.takeIf { it.state == "ready" } ?: return JSONArray()
+        val stored = runtime.store.get(ReportDeliverables.storeKey(ticket.id, report.at)) as? JSONArray ?: return JSONArray()
+        return JSONArray((0 until stored.length()).map { index ->
+            val item = stored.getJSONObject(index)
+            if (item.optString("kind") == ReportDeliverables.CARD)
+                JSONObject().put("name", item.getString("name")).put("kind", item.getString("kind"))
+            else JSONObject(item.toString()).put("reference",
+                runtime.config.workspace.superAgentResultRef("ticket/${ticket.id}/deliverable/${index + 1}").toJson())
+        })
     }
 
     private fun compactTicket(runtime:WorkspaceRuntime,ticket:Ticket,workspace:AssistantWorkspaceRef)=ticketCard(ticket).also { card->
