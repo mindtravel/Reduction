@@ -18,6 +18,15 @@ private const val SQLITE_BUSY = 5 // primary result code shared by SQLITE_BUSY a
  * the upgrade with SQLITE_BUSY_SNAPSHOT; before anything was written we roll back and run the whole
  * body again as a write transaction. Bodies that touch files, networks or callbacks before their
  * first write must call [writeTransaction] instead, so they are never run twice.
+ *
+ * A connection is opened for one transaction and closed when it returns. Keeping one connection per
+ * thread would need an owner that closes it: Desktop has no close path for its PersonalStore (only
+ * closeWorkspaces), DesktopSettings.openExisting, DesktopCardLibrary.openStore and
+ * DesktopSettingsMigration each open the same personal.sqlite3 through separate ledgers, and tests
+ * create transient ledgers without closing them. A lingering per-thread handle would stop the Windows
+ * installer from backing up or replacing the file (install-package.ps1 stops the backend, then runs
+ * LibraryRecovery and the settings conversion against it). Closing after each transaction keeps the
+ * file replaceable; the deferred read above already removes the lock queue.
  */
 class JdbcLedger(private val file: File) : LedgerConnection {
     override fun <T> transaction(work: (LedgerSql) -> T): T = run(work, immediate = false)
