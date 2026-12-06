@@ -14,6 +14,7 @@ import com.mindtravel.reduction.runtime.platform.MicrophoneInput
 import com.mindtravel.reduction.runtime.platform.PcmAudioProcesses
 import com.mindtravel.reduction.runtime.platform.WorkspaceSupervisorFactory
 import com.mindtravel.reduction.platform.desktopcommon.DesktopCompanyPlatform
+import com.mindtravel.reduction.platform.desktopcommon.PYTHON_EXECUTABLE_VARIABLE
 
 import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 
@@ -66,7 +67,7 @@ class WindowsDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopF
         val isCard = script.startsWith("desktop/card/")
         val bundle = packagedCards.takeIf { isCard }
         val program = bundle ?: root
-        val configured = System.getenv("REDUCTION_PYTHON")?.takeIf(String::isNotBlank)
+        val configured = System.getenv(PYTHON_EXECUTABLE_VARIABLE)?.takeIf(String::isNotBlank)
         val executable = if (bundle != null && !(useConfiguredReader && configured != null)) {
             File(bundle, "python/python.exe").path
         } else configured ?: "python.exe"

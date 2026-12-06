@@ -14,6 +14,7 @@ import com.mindtravel.reduction.runtime.platform.MicrophoneInput
 import com.mindtravel.reduction.runtime.platform.PcmAudioProcesses
 import com.mindtravel.reduction.runtime.platform.WorkspaceSupervisorFactory
 import com.mindtravel.reduction.platform.desktopcommon.DesktopCompanyPlatform
+import com.mindtravel.reduction.platform.desktopcommon.PYTHON_EXECUTABLE_VARIABLE
 
 
 import com.mindtravel.reduction.platform.desktopcommon.StandardDesktopPaths
@@ -43,7 +44,7 @@ class WslDesktopPlatform : StandardDesktopPaths(), DesktopPlatform, DesktopFiles
 
     override fun python(script: String, useConfiguredReader: Boolean): Process {
         val isCard = script.startsWith("desktop/card/")
-        val configured = System.getenv("REDUCTION_PYTHON")?.takeIf(String::isNotBlank)
+        val configured = System.getenv(PYTHON_EXECUTABLE_VARIABLE)?.takeIf(String::isNotBlank)
         val executable = configured ?: "python3"
         val scriptFile = if (isCard) cardProgramDirectory.resolve(script.removePrefix("desktop/card/")) else root.resolve(script)
         return ProcessBuilder(executable, "-B", "-X", "utf8", scriptFile.path)

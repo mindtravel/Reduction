@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.platform.windows
 
+import com.mindtravel.reduction.platform.desktopcommon.PYTHON_EXECUTABLE_VARIABLE
 import com.mindtravel.reduction.runtime.api.workflow.WorkerExecutionReceipt
 import com.mindtravel.reduction.runtime.api.workflow.WorkerExecutor
 import com.mindtravel.reduction.runtime.api.workflow.WorkerExecutorRoute
@@ -68,7 +69,7 @@ class WindowsAgentLauncher(private val records: File, private val platform: Wind
         val module = Files.createTempFile("reduction-workspace-", ".py")
         try {
             Files.writeString(module, script)
-            val python = System.getenv("REDUCTION_PYTHON")?.takeIf(String::isNotBlank) ?: "python.exe"
+            val python = System.getenv(PYTHON_EXECUTABLE_VARIABLE)?.takeIf(String::isNotBlank) ?: "python.exe"
             val process = ProcessBuilder(python, "-I", "-X", "utf8", module.toString()).redirectErrorStream(true).start()
             process.outputStream.use { it.write(request.toString().toByteArray(Charsets.UTF_8)) }
             val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
