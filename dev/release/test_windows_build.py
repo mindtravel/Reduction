@@ -135,6 +135,20 @@ class WindowsBuildContract(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"recovery helper"):
                     windows.seal_bundle(bundle)
 
+    def test_staged_packaging_scripts_bring_the_scripts_they_load_beside_themselves(self):
+        # Beta 1.0.164's first build failed here: the shell script ran from the staged copy and
+        # could not find webview2-sdk.ps1, which only existed in the checkout.
+        import re
+        root = Path(__file__).resolve().parents[2]
+        staged = set(windows.PACKAGING_INPUTS)
+        for name in windows.PACKAGING_INPUTS:
+            if not name.endswith(".ps1") or name == "dev/release/build-windows-package.ps1":
+                continue  # the package script itself runs from the checkout, not from the copy
+            text = (root / name).read_text(encoding="utf-8")
+            for loaded in re.findall(r"Join-Path \$PSScriptRoot '([\w.-]+\.(?:ps1|py))'", text):
+                self.assertIn(f"dev/release/{loaded}", staged,
+                              f"{name} loads {loaded} beside itself, so it must be staged with it")
+
     def test_versions_cannot_mix_at_the_packaging_boundary(self):
         with TemporaryDirectory() as directory:
             temp = Path(directory)

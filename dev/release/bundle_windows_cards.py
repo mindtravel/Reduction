@@ -379,7 +379,9 @@ NATIVE_INPUTS = ("pet.cs", "pet-capture.cs", "pet-gestures.cs", "pet-gaze.cs", "
 SHELL_OUTPUTS = ("ReductionPet.exe", "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.Wpf.dll",
                  "WebView2Loader.dll", "reduction.ico", "gaze-native.json", "gaze-provider.py", "install-gaze-plugins.ps1")
 PACKAGING_INPUTS = ("dev/release/build-windows-package.ps1", "dev/release/bundle_windows_cards.py",
-                    "dev/release/build-windows-shell.ps1", "dev/release/source_layout.py")
+                    "dev/release/build-windows-shell.ps1", "dev/release/source_layout.py",
+                    # build-windows-shell.ps1 runs from the staged copy and loads this next to itself.
+                    "dev/release/webview2-sdk.ps1")
 CARD_RUNTIME_BUNDLE = "card-runtime"
 CARD_RUNTIME_DESKTOP = CARD_RUNTIME_BUNDLE + "/desktop/card"
 SHELL_BUNDLE = "shell"
