@@ -2,12 +2,15 @@ package com.mindtravel.reduction.checks.deliverybenchmarks
 
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestBrief
+import com.mindtravel.reduction.plugin.standard.cards.reading.CardReadTools
 import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAssistantProtocol
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** The tools whose calls make the assistant say it is going to look something up. */
-internal val LIVE_READ_TOOLS = setOf("search_cards", "read_card", "read_result", "ask_workspace")
+internal val LIVE_READ_TOOLS = CardReadTools.names +
+    setOf(WorkspaceAssistantProtocol.READ_RESULT, WorkspaceAssistantProtocol.ASK_WORKSPACE)
 
 /** What one live turn measured, independent of the model that judged the words. */
 internal data class TurnRecord(
