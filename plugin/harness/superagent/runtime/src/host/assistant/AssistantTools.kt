@@ -58,7 +58,9 @@ class AssistantTools(
     private val host: AssistantToolsHost,
     cardTools: List<ChatTool> = emptyList(),
     defaultSubmitProject: String? = null,
-    requireSubmitProject: Boolean = defaultSubmitProject == null
+    requireSubmitProject: Boolean = defaultSubmitProject == null,
+    /** Reads a file the assistant names by an attachment id or card media id, or refuses with the reason. */
+    readReference: ((String) -> RequestReference)? = null
 ) {
     init { require(requireSubmitProject || defaultSubmitProject != null) }
     private val choices = workspaces.toList().also { entries ->
@@ -74,7 +76,8 @@ class AssistantTools(
         .sortedBy { CARD_READ_NAMES.indexOf(it.spec.name) }
 
     val tools: List<ChatTool> = if (choices.isEmpty()) emptyList() else listOf(
-        SendRequestTool(reference, choices.values.toList(), host, defaultSubmitProject, requireSubmitProject),
+        SendRequestTool(reference, choices.values.toList(), host, defaultSubmitProject, requireSubmitProject,
+            readReference = readReference, references = true),
         object : ChatTool {
             override val spec = ToolSpec(READ_RESULT,
                 "Ask a workspace what it is doing: which requests it holds, how far each has got, what it is " +

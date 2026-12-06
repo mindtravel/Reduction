@@ -63,6 +63,7 @@ import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.data.storage.library.MessageId
 import com.mindtravel.reduction.data.storage.library.PersonalMessage
 import com.mindtravel.reduction.data.storage.library.PersonalStore
+import com.mindtravel.reduction.runtime.api.materials.AttachmentId
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.RuntimeServices
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SendResult
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionInfo
@@ -84,6 +85,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.Assista
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.AssistantWorkspaceRef
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.PersistedAssistantMessage
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestAttachment
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestReference
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.SendRequestTool
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.submitAssistant
 import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.superAgentResultRef
@@ -681,6 +683,25 @@ internal class DesktopSuperAgent(
             } }
             return if (authority == null) perform() else authority.withCurrent(::perform)
         }
+        // A file the assistant names by the id it already receives: a user file on this turn, or an
+        // attachment of a card it can read. The host reads the bytes here, under this turn's grant.
+        fun readReference(ref: String): RequestReference {
+            fun perform(): RequestReference = synchronized(settingsLock) {
+                require(target == SuperAgentConversationDelivery.DESKTOP || peer.current() == target) { "原消息设备授权已变化" }
+                require(originals.libraryId.value == reference.libraryId) { "原库已切换，请重新发送" }
+                val id = ref.trim().removePrefix("media:")
+                require(id.isNotEmpty() && id.length <= 256 && id.none(Char::isISOControl)) { "附件引用无效" }
+                val attachment = requireNotNull(originals.attachment(AttachmentId(id))) {
+                    "助手读不到这个文件：它不在个人库里；还在工作区内部的文件要向那个工作区要"
+                }
+                val bytes = originals.openOriginal(AttachmentId(id)).use { it.readBytes() }
+                val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+                    .joinToString("") { "%02x".format(it) }
+                require(digest == attachment.content.value) { "附件内容已变化，请重新发送" }
+                RequestReference(bytes, origin.attachments.singleOrNull { it.id == id }?.id)
+            }
+            return if (authority == null) perform() else authority.withCurrent(::perform)
+        }
         val default = DesktopPersonalWorkspace.ID.takeIf { name -> choices.any { it.project == name } && maySubmit(name) }
         val cardScope = personalCards.cardWriteScope()
         val cardReads = CardReadTools({ personalCards }, checkAccess = {
@@ -715,7 +736,8 @@ internal class DesktopSuperAgent(
                 }
                 return authorized(workspace) { answer }
             }
-        }, cardTools = cardReads, defaultSubmitProject = default, requireSubmitProject = default == null || authority != null).binding.let { bound ->
+        }, cardTools = cardReads, defaultSubmitProject = default, requireSubmitProject = default == null || authority != null,
+            readReference = ::readReference).binding.let { bound ->
             val projects = choices.map { it.project }.filter(::maySubmit)
             bound.copy(tools = bound.tools.mapNotNull { tool ->
                 if (tool.spec.name != WorkspaceAssistantTools.SEND_REQUEST) tool

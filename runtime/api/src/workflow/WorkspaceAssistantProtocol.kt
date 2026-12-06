@@ -18,7 +18,7 @@ object WorkspaceAssistantProtocol {
      * Digest of [shapeManifest]. A mismatch means the declared shape changed: bump [PROTOCOL]
      * and update this constant, then update docs/app/desktop-host/phone-workspace-protocol.md.
      */
-    const val SHAPE_DIGEST = "6512f1185efa0b08f7292954f5c839f90c01fda419ea5c7e88ca93adaa5c6b96"
+    const val SHAPE_DIGEST = "e0065a0158912509b109352e2fca2dc497e8caf450763df822175feaaad7f669"
 
     const val SEND_REQUEST = "send_request"
     const val READ_RESULT = "read_result"
@@ -38,11 +38,15 @@ object WorkspaceAssistantProtocol {
         ASK_WORKSPACE to setOf("project", "question"),
     )
 
-    /** Exact fields on one `send_request` attachment item. */
-    val attachmentFields: Set<String> = setOf("name", "text")
+    /**
+     * Exact fields on one `send_request` attachment item. The assistant also names a file it
+     * already receives as `{name, ref}`, where `ref` is the attachment id from the user's
+     * attachment manifest or the `media:<id>` a card reader shows.
+     */
+    val attachmentFields: Set<String> = setOf("name", "text", "ref")
 
-    /** Exact fields one attachment item requires. */
-    val attachmentRequired: Set<String> = setOf("name", "text")
+    /** Exact fields one attachment item requires; [attachmentFields] says which form it takes. */
+    val attachmentRequired: Set<String> = setOf("name")
 
     /** Exact fields on a nested `read_result` result reference. */
     val referenceFields: Set<String> = WorkspaceResultRef.wireFields
