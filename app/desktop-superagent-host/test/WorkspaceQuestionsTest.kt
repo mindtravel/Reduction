@@ -61,7 +61,7 @@ class WorkspaceQuestionsTest {
         assertEquals("not_waiting", late.errorCode)
 
         val other = AtomicReference<String>()
-        val worker = thread(NAME) { other.set(questions.ask("other", "另一个问题") { answer(questions, "other", "一问一答") }) }
+        val worker = thread(name = NAME) { other.set(questions.ask("other", "另一个问题") { answer(questions, "other", "一问一答") }) }
         worker.join(2_000)
         assertFalse("a second question with another id must still complete", worker.isAlive)
         assertEquals("一问一答", other.get())
@@ -72,7 +72,7 @@ class WorkspaceQuestionsTest {
         val barrier = CyclicBarrier(2)
         val answers = ConcurrentHashMap<String, String>()
         val workers = listOf("one" to "answer one", "two" to "answer two").map { (id, text) ->
-            thread(NAME) {
+            thread(name = NAME) {
                 answers[id] = questions.ask(id, "question $id") {
                     barrier.await(2, TimeUnit.SECONDS)
                     answer(questions, id, text)
