@@ -43,6 +43,49 @@ flowchart LR
 
 助手交付时可以带上的文件，是它自己读得到的：用户在对话里发的、别的工作区交回来的产物、卡片的附件、它自己写的文字。还留在某个工作区内部、没有交出来的文件，属于那个工作区；要用就向那个工作区要。
 
+## 交付带哪些文件
+
+助手把需求交给工作区时，工作区只拿到助手点名的文件。用户在这条对话里发的文件，如果助手没点名，就不再自动跟着走。助手点名的方式，是把它已经看到的那个文件引用抄进 `send_request` 的 `attachments`。
+
+- 用户发来的文件：助手在附件清单（`{messageId, files:[{id,name,mediaType,sha256}]}`）里已经看到每份文件的 `id`。把 `name` 写成新文件名，把 `ref` 写成这个 `id`。
+- 卡片的附件：`read_card` 返回的卡文里，附件地址是 `media:<id>`（例如 `data-attachment="media:…"`）。把 `name` 写成新文件名，把 `ref` 写成这个 `media:<id>`。
+- 另一个工作区交回来的成果：`read_result` 今天给的是结果正文、`resultReference` 和一份「交付物（已核实）」清单，但清单里只有文件名和大小，没有宿主能解析成字节的逐文件引用。这一类**还不能点名**，要等结果引用能指到具体文件后再接；现在留下这个缺口，不另造一套命名。
+- 助手自己写的文字：仍是已有的 `{name, text}`。
+
+工作区把活交给另一个工作区时，形状不变：`{name, text}` 或它自己工作区里的 `{name, path}`。
+
+宿主在提交前按这一轮的授权逐个解析引用：读得到就把原件冻结给目标工作区（放在 `/input` 下），读不到或根本不存在就在发出任何东西之前拒绝，并把原因告诉助手。什么都没点名时，`attachments` 不出现，用户这条消息上的文件一份也不送。
+
+```mermaid
+stateDiagram-v2
+    state "助手写出 attachments" as Named
+    state "宿主按本轮授权解析" as Resolve
+    state "已随交付送达" as Carried
+    state "拒绝，什么都没发" as Refused
+    state "什么都不带" as Nothing
+    [*] --> Named: 助手调用 send_request
+    Named --> Resolve: BF01 用户文件，按清单里的 id 点名
+    Named --> Resolve: BF02 卡片附件，按卡文里的 media:id 点名
+    Named --> Nothing: BF04 没有写 attachments
+    Resolve --> Carried: BF03 读到原件并冻结给目标
+    Resolve --> Refused: BF05 点名但读不到或不存在
+    Named --> Carried: BF06 助手自己写的 {name,text}
+    Refused --> [*]
+    Carried --> [*]
+    Nothing --> [*]
+```
+
+| 边 | 实际证据 |
+| --- | --- |
+| BF01 | 助手把清单里的文件 `id` 放进 `ref`；目标工作区 `/input` 下出现这份原件，字节与用户消息里的摘要一致；用户没点名的文件不出现。 |
+| BF02 | 助手把 `read_card` 卡文里的 `media:<id>` 放进 `ref`；目标工作区收到这份附件，摘要等于卡片原件的摘要。 |
+| BF03 | 提交后 `RequestAttachments` 里有这次点名文件的记录（或聊天附件快照里有它），目标工作区按 `/input` 读到同一份字节。 |
+| BF04 | 没有 `attachments`；`send_request` 成功；目标工作区 `/input` 里没有用户这条消息的附件。 |
+| BF05 | 宿主在写入 `RequestAttachments`、创建 Trigger、登记通知之前就抛出原因；请求数、工单数和 `/input` 都不变。 |
+| BF06 | `{name,text}` 的正文原样送到，字节就是助手写的文字。 |
+
+关键反例，每条都有测试：用户发了两份文件、助手只点名一份时，另一份不送；点名一个工作区内部文件时被拒绝；点名另一个工作区交回来的结果文件时，今天给出「还不能点名」的拒绝，而不是去偷读。
+
 ## 不做的事
 
 - **不把对话带给工作区。** 整理需求是助手的事。
