@@ -94,7 +94,7 @@ class WorkflowPolicyTest {
         assertFalse(WorkflowPolicy.allows(WorkflowRole.ORCHESTRATOR, "read"))
         // A missing role uses the bundled list.
         assertTrue(WorkflowPolicy.allows(WorkflowRole.WORKER, "web_search"))
-        assertTrue(WorkflowPolicy.allows(WorkflowRole.WINDOWS_API, "powershell"))
+        assertTrue(WorkflowPolicy.allows(WorkflowRole.WINDOWS_API, "zhihu_cli"))
         assertFalse(WorkflowPolicy.allows(WorkflowRole.ASSISTANT, "delegate_task"))
     }
 

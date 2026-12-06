@@ -17,8 +17,8 @@ import java.io.File
  * that Stable ships.
  */
 enum class WorkflowRole(val id:String, val supported:Set<String>, val retiredIds:Set<String> = emptySet()) {
-    ASSISTANT("assistant",setOf("delegate_task")), ORCHESTRATOR("orchestrator",setOf("web_search")), WORKER("worker",setOf("read","read_workspace","web_search","github_repository","calculator","arxiv_pdf","alphaxiv_discover")),
-    WINDOWS_API("windowsApiWorker",setOf("powershell","zhihu_cli"),setOf("windowsApiStaff")),
+    ASSISTANT("assistant",setOf("delegate_task")), ORCHESTRATOR("orchestrator",setOf("web_search")), WORKER("worker",setOf("read","web_search","github_repository","calculator","arxiv_pdf","alphaxiv_discover")),
+    WINDOWS_API("windowsApiWorker",setOf("zhihu_cli"),setOf("windowsApiStaff")),
     WINDOWS_CODEX("windowsCodexWorker",setOf("zhihu_cli"),setOf("windowsCodexStaff")),
     PERSONAL("personal",setOf("card","arxiv_pdf","alphaxiv_discover","organize_cards"))
 }

@@ -19,12 +19,12 @@ class WorkflowToolCatalogTest {
         "organize_cards" to "WorkspaceMaterialTools registers the CARD organizer.",
     )
 
-    // Role names the policy still accepts, although no current provider declares them. Do not fix
-    // them here; the test records what the tree actually looks like today.
+    // A role name the policy still accepts although no provider declares it. It gates the real
+    // hand-over permission in maySubmit; the tool is send_request. Renaming it is a tools.json
+    // key migration (read both spellings, write the old one until the Stable that reads both
+    // ships), so it stays here until that migration lands.
     private val namedWithoutProvider = mapOf(
-        "read_workspace" to "The host hides this old file tool; the live tool is read.",
-        "delegate_task" to "Only gates maySubmit; the live hand-over tool is send_request.",
-        "powershell" to "The Windows worker uses shell; nothing declares a powershell tool.",
+        "delegate_task" to "Gates maySubmit; the live hand-over tool is send_request. Proposed name: send_request.",
     )
 
     // Plugin-declared tools that no workflow role may be given today.
