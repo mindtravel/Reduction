@@ -209,7 +209,6 @@ sealed class PetCaptureClient : IDisposable {
       case "OpenFailed": case "UnsupportedSource": return "用不了麦克风";
       case "MicrophoneDisconnected": return "所选麦克风未连接";
       case "EmptyAudio": return "没有录到声音";
-      case "DurationLimit": return "录音达到时限，已取消";
       case "AlreadySubmitted": return "录音已发送";
       default: return "录音服务未能完成操作：" + code;
     }

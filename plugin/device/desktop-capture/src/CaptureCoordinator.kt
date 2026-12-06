@@ -233,7 +233,6 @@ class CaptureCoordinator(
         for (owner in owners.values.toList()) {
             if (owner.closedAt == null && now >= owner.expires) closeOwner(owner,"LeaseExpired")
             for (capture in owner.captures.values) {
-                if (capture.decision == CaptureDecision.Undecided && now-capture.opened >= MAX_CAPTURE_MS) discard(capture,"DurationLimit")
                 if (capture.decision == CaptureDecision.Undecided && capture.releasedAt > 0 && now-capture.releasedAt >= TICKET_MS) discard(capture,"TicketExpired")
             }
             if (owner.closedAt?.let { now-it >= RECEIPT_MS } == true && owner.captures.values.all { it.state == CaptureState.Released }) owners.remove(owner.id)
@@ -388,10 +387,14 @@ class CaptureCoordinator(
 
     companion object {
         const val LEASE_MS = 5_000L
-        const val MAX_CAPTURE_MS = 120_000L
         const val TICKET_MS = 10_000L
         const val RECEIPT_MS = 30_000L
-        const val MAX_AUDIO_BYTES = 4 * 1024 * 1024
+        /**
+         * A memory guard, not a duration limit: at 16 kHz mono 16-bit this is about 35 minutes.
+         * Recording ends only when the user submits or cancels. Raising this needs the upload,
+         * validation and transcription paths to stop holding the whole WAV in memory.
+         */
+        const val MAX_AUDIO_BYTES = 64 * 1024 * 1024
         private fun uuid(body: JSONObject, key: String): String = body.getString(key).also { require(UUID.fromString(it).toString() == it) { "Invalid capture identity" } }
         private fun requireKeys(body: JSONObject, allowed: Set<String>) { require(body.keySet().all { it in allowed }) { "Unknown capture field" } }
         private fun canonical(body: JSONObject): String = body.keySet().sorted().joinToString("\n") { "$it=${body.get(it)}" }

@@ -151,10 +151,10 @@ class PenAnnotations(
 
     companion object {
         const val TRACE_PREFIX = "annotation-"
-        const val MAX_BODY = 12 * 1024 * 1024
+        const val MAX_BODY = 96 * 1024 * 1024
         const val MAX_REPLY = 32768
         private const val MAX_PNG = 4 * 1024 * 1024
-        private const val MAX_WAV = 44 + 120 * 32_000
+        private const val MAX_WAV = CaptureCoordinator.MAX_AUDIO_BYTES
         private const val MAX_TEXT = 8192
         private const val MAX_RECEIPTS = 64
         private const val MAX_ACTIVE = 4

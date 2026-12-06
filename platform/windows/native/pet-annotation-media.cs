@@ -145,7 +145,8 @@ sealed class PenRecorderNotReleased : IOException {
 // Reserve the existing capture/v2 device before opening the existing WindowsPcm reader.
 // Audio stays in memory here. No PrepareSend, upload, or CommitSend command is used.
 sealed class PenLocalAudio : IPenAudio {
-  const int MaxPcm = 120 * 16000 * 2;
+  // A memory guard, not a duration limit: about 35 minutes at 16 kHz mono 16-bit.
+  const int MaxPcm = 64 * 1024 * 1024;
   readonly Func<string,object,int,Dictionary<string,object>> post;
   readonly string captureId, ownerId = Guid.NewGuid().ToString();
   readonly Func<Process> launch;
@@ -205,7 +206,7 @@ sealed class PenLocalAudio : IPenAudio {
             if(pcm.Length==0)status("正在录音，抬笔后可以继续说。");
             int count=(int)Math.Min(n,MaxPcm-pcm.Length);
             pcm.Write(block,0,count);
-            if(pcm.Length==MaxPcm){stopping.Set();status("录音已到两分钟，可继续圈画或确认发送。");break;}
+            if(pcm.Length==MaxPcm){stopping.Set();status("录音过长，已停止，可继续圈画或确认发送。");break;}
           }
         });
         while(!stopping.Wait(750) && !reader.IsCompleted) {

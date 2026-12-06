@@ -112,6 +112,13 @@ internal fun verifyCaptureSessions() {
         work.drain(); check(sent.size == 1)
         val wrongEpoch = cancelled.request("Discard",cancelledId).put("epoch",UUID.randomUUID().toString())
         check(runCatching { coordinator.command(wrongEpoch) }.exceptionOrNull()?.message == "EpochChanged")
+        // Recording has no time limit: it ends only when the user submits or cancels.
+        val long = CaptureClientFixture(coordinator)
+        val longId = long.begin(); work.drain()
+        repeat(400) { now += 3_000; long.state(longId) }
+        coordinator.expire()
+        check(long.state(longId).getString("state") == "Recording") { "a twenty-minute recording was ended by the clock" }
+        long.send("Discard",longId); work.drain()
         println("PASS capture/v2 ownership, pending startup cancellation, commit races, idempotency, lease expiry, delayed uploads and closed-owner receipts")
     } finally { coordinator.close(); work.drain() }
     verifyCaptureProcessRelease()
