@@ -86,17 +86,33 @@ class VerifiedReportTest {
         f.refused(f.report("ready", "file" to "报告.md"), "只读", "attachment")
     }
 
-    @Test fun dv05AnAttachmentArrivesWithExactlyTheDraftText() {
+    @Test fun dv05AnAttachmentIsVerifiedAndListedByNameAndSizeWithoutInliningIt() {
         val f = Fixture(writable = false)
         val text = "# 报告 📎\n第二行\n"
         File(f.draft, "报告.md").writeText(text)
         assertTrue(f.report("ready", "attachment" to "报告.md").succeeded)
         val summary = f.engine.received.single().getString("summary")
-        assertTrue(summary, summary.endsWith("附件 报告.md：\n\n$text"))
+        val size = text.toByteArray(Charsets.UTF_8).size
+        assertTrue(summary, "- 附件：报告.md（草稿目录，$size 字节）" in summary)
+        assertFalse("an attachment is not inlined into the summary", text in summary)
         val other = Fixture(writable = false)
         other.refused(other.report("ready", "attachment" to "没有.md"), "草稿目录里没有这个文件")
         File(other.draft, "图.bin").writeBytes(byteArrayOf(0xFF.toByte(), 0xFE.toByte(), 0x00))
-        other.refused(other.report("ready", "attachment" to "图.bin"), "UTF-8")
+        assertTrue("a binary attachment is a file like any other", other.report("ready", "attachment" to "图.bin").succeeded)
+    }
+
+    @Test fun dv11ABinaryAttachmentOfSeveralMegabytesIsVerifiedByItsDigest() {
+        val f = Fixture(writable = false)
+        val bytes = ByteArray(3 * 1024 * 1024) { index -> (index * 31).toByte() }
+        File(f.draft, "大文件.bin").writeBytes(bytes)
+        val verified = ReportDeliverables({ WorkspaceAccess(f.folder.path, false, emptyList()) }, f.draft,
+            { false }).verify(JSONArray(listOf(JSONObject().put("kind", "attachment").put("name", "大文件.bin"))))
+        assertEquals("大文件.bin", verified.single().name)
+        assertEquals(bytes.size.toLong(), verified.single().size)
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        assertEquals(digest, verified.single().sha256)
+        assertTrue(f.report("ready", "attachment" to "大文件.bin").succeeded)
+        assertFalse("the report does not inline several megabytes", "全文" in f.engine.received.single().getString("summary"))
     }
 
     @Test fun dv06AnEmptyListFinishesAsATextAnswer() {
