@@ -2,6 +2,7 @@ package com.mindtravel.reduction.platform.android.app
 
 import android.database.sqlite.SQLiteDatabase
 import android.os.Build
+import androidx.annotation.RequiresApi
 import com.mindtravel.reduction.runtime.api.storage.LedgerConnection
 import com.mindtravel.reduction.runtime.api.storage.LedgerSql
 import java.io.File
@@ -18,7 +19,7 @@ internal class AndroidLedger(private val file: File) : LedgerConnection {
         requireNotNull(file.absoluteFile.parentFile).mkdirs()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             try {
-                return attempt(work, readOnly = true)
+                return readAttempt(work)
             } catch (_: NeedsWrite) {
                 // The first write rolls back the read snapshot before running the body again.
             }
@@ -28,9 +29,15 @@ internal class AndroidLedger(private val file: File) : LedgerConnection {
 
     override fun <T> writeTransaction(work: (LedgerSql) -> T): T = attempt(work, readOnly = false)
 
-    private fun <T> attempt(work: (LedgerSql) -> T, readOnly: Boolean): T {
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    private fun <T> readAttempt(work: (LedgerSql) -> T): T = attempt(work, readOnly = true) { it.beginTransactionReadOnly() }
+
+    private fun <T> attempt(
+        work: (LedgerSql) -> T, readOnly: Boolean,
+        begin: (SQLiteDatabase) -> Unit = { it.beginTransactionNonExclusive() }
+    ): T {
         SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
-            if (readOnly) db.beginTransactionReadOnly() else db.beginTransactionNonExclusive()
+            begin(db)
             var aborted = false
             try {
                 val result = work(object : LedgerSql {
