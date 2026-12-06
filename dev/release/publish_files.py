@@ -13,12 +13,10 @@ with the host's own ``sha256sum``.  See docs/dev/release-publish.md.
 """
 from dataclasses import dataclass
 from datetime import datetime, timezone
-import fnmatch
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
 import re
-import secrets
 import shlex
 import subprocess
 import time
@@ -29,15 +27,14 @@ from release_protocol import parse_manifest, parse_android_update_manifest, requ
 DOC = "docs/dev/release-publish.md"
 MANIFEST = "manifest.json"
 CONTRACT = "downloads-contract.json"
-PATTERNS = (
-    "Reduction-v*.apk",
-    "patch-*-*.bin",
-    "Reduction-Windows-x64-v*.zip",
-    "release-*.json",
-    "downloads-contract.json",
-    "manifest.json",
-)
-NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+# The update host serves exactly these names from a channel directory (one fixed rule in its
+# download service, see DOC); a name outside it is not reachable, so it is refused here too.
+VERSION = r"[0-9]+[.][0-9]+[.][0-9]+"
+SERVED = re.compile(
+    rf"Reduction-v{VERSION}[.]apk|patch-[0-9]+-[0-9]+[.]bin|Reduction-Windows-x64-v{VERSION}[.]zip"
+    rf"|release-{VERSION}[.]json|downloads-contract[.]json|manifest[.]json")
+# A name the rule serves and no release can ever carry: version 0.0.0 is never published.
+ABSENT = "Reduction-v0.0.0.apk"
 DIGEST = re.compile(r"[a-f0-9]{64}")
 
 
@@ -74,15 +71,21 @@ class Target:
 
     channel: str
     manifest_url: str
+    #: Where the versioned files are served from.
     directory: str
     private_directory: str
+    #: Where the channel manifest is served from. A host may serve it from another directory
+    #: than the files (the update host does); both are on one filesystem, so the rename is atomic.
+    manifest_directory: str = ""
 
     def __post_init__(self):
         require(self.channel in ("beta", "stable"), "Expected beta or stable channel")
         url = urlsplit(self.manifest_url)
         require(url.scheme == "https" and url.path.endswith("/" + MANIFEST),
                 "Expected the HTTPS channel manifest URL")
-        for path in (self.directory, self.private_directory):
+        if not self.manifest_directory:
+            object.__setattr__(self, "manifest_directory", self.directory)
+        for path in (self.directory, self.private_directory, self.manifest_directory):
             parsed = PurePosixPath(path)
             require(parsed.is_absolute() and str(parsed) == path and ".." not in parsed.parts
                     and not any(char in path for char in "\r\n\0"), "Invalid host directory")
@@ -95,7 +98,8 @@ def target_for(net):
     """Build the target from the existing channel transport, using its real paths."""
     from public_projection import published_directory
     return Target(channel=net.channel, manifest_url=net.manifest_url,
-                  directory=published_directory(net), private_directory=net.staging_directory)
+                  directory=published_directory(net), private_directory=net.staging_directory,
+                  manifest_directory=net.directory)
 
 
 def fingerprint(data):
@@ -109,9 +113,13 @@ def _refuse(edge, message):
 def _host_directories(target, transport):
     """Create the public channel directory and its non-public backup sibling."""
     channel = shlex.quote(target.directory)
+    pointer = shlex.quote(target.manifest_directory)
     private = shlex.quote(target.private_directory)
     command = (f"set -eu; umask 022; mkdir -p -- {channel}; test -d {channel}; test ! -L {channel}; "
-               f"chmod 755 -- {channel}; umask 077; mkdir -p -- {private}; test -d {private}; "
+               f"chmod 755 -- {channel}; test -d {pointer}; test ! -L {pointer}; "
+               # The manifest is renamed into place from a temporary file beside it.
+               f"test \"$(stat -c %d -- {channel})\" = \"$(stat -c %d -- {pointer})\"; "
+               f"umask 077; mkdir -p -- {private}; test -d {private}; "
                f"test ! -L {private}; chmod 700 -- {private}")
     _ok(transport, command, "PB01", "The host channel directory is not writable")
 
@@ -162,8 +170,7 @@ def _state(transport, path):
 
 
 def _allowed(name):
-    return (NAME.fullmatch(name) is not None
-            and any(fnmatch.fnmatchcase(name, pattern) for pattern in PATTERNS))
+    return SERVED.fullmatch(name) is not None
 
 
 def _inventory(folder, target, seal, raw, manifest):
@@ -237,8 +244,7 @@ def _probe_host(transport, target):
     if contract.status != 200:
         _refuse("PB01", f"The host is not serving {CONTRACT} (HTTP {contract.status}); "
                         f"configure the channel directory as described in {DOC}")
-    probe = f"Reduction-v0.0.0-{secrets.token_hex(8)}.apk"
-    missing = _request(transport, "head", urljoin(target.manifest_url, probe), "PB01", "Cannot probe the host pattern")
+    missing = _request(transport, "head", urljoin(target.manifest_url, ABSENT), "PB01", "Cannot probe the host pattern")
     if missing.status != 404:
         _refuse("PB01", f"The host is not using the fixed read-only pattern (HTTP {missing.status} for "
                         f"a missing file); configure the channel directory as described in {DOC}")
@@ -279,7 +285,7 @@ def _switch(transport, target, folder, seal, already_live):
     if already_live:
         return
     digest = seal["manifest"]
-    temp = str(PurePosixPath(target.directory) / (".manifest.json." + digest + ".tmp"))
+    temp = str(PurePosixPath(target.manifest_directory) / (".manifest.json." + digest + ".tmp"))
     staged = _state(transport, temp)
     if staged is not None and staged != (len((folder / MANIFEST).read_bytes()), digest):
         _ok(transport, f"rm -f -- {shlex.quote(temp)}", "PB04", "Cannot discard a partial manifest upload")
@@ -295,7 +301,7 @@ def _switch(transport, target, folder, seal, already_live):
     backup = str(private / "manifest.previous.json")
     previous_temp = str(private / ".manifest.previous.tmp")
     script = f'''set -eu
-cd -- {shlex.quote(target.directory)}
+cd -- {shlex.quote(target.manifest_directory)}
 exec 9<.
 flock -w 45 9
 if test -e manifest.json || test -L manifest.json; then
@@ -397,7 +403,7 @@ def rollback(target, transport):
     backup = str(private / "manifest.previous.json")
     displaced = str(private / "manifest.displaced.json")
     script = f'''set -eu
-cd -- {shlex.quote(target.directory)}
+cd -- {shlex.quote(target.manifest_directory)}
 test -f {shlex.quote(backup)}
 test ! -L {shlex.quote(backup)}
 exec 9<.

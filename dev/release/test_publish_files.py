@@ -20,9 +20,12 @@ def digest(data):
 class LocalHost:
     """A channel directory plus an in-memory public reader behind the fixed pattern."""
 
-    def __init__(self, directory, manifest_url, *, probe_status=None):
+    def __init__(self, directory, manifest_url, *, probe_status=None, manifest_directory=None):
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
+        # The update host serves the channel manifest from another directory than the files.
+        self.manifest_directory = Path(manifest_directory or directory)
+        self.manifest_directory.mkdir(parents=True, exist_ok=True)
         self.manifest_url = manifest_url
         self.prefix = urlsplit(manifest_url).path.removesuffix(MANIFEST)
         self.probe_status = probe_status
@@ -56,8 +59,9 @@ class LocalHost:
     def put(self, local, remote):
         local, remote = Path(local), Path(remote)
         self.puts.append((local.name, str(remote)))
-        if remote.parent != self.directory:
-            raise AssertionError(f"upload escaped the channel directory: {remote}")
+        expected = self.manifest_directory if remote.name.startswith(".manifest.json.") else self.directory
+        if remote.parent != expected:
+            raise AssertionError(f"upload escaped its directory: {remote}")
         data = local.read_bytes()
         if local.name in self.corrupt:
             data = b"corrupted " + data
@@ -71,7 +75,7 @@ class LocalHost:
             self.get_calls += 1
             if self.fail_get_call == self.get_calls:
                 return GetResult(503)
-        path = self.directory / name
+        path = (self.manifest_directory if name == MANIFEST else self.directory) / name
         if not path.is_file():
             return GetResult(404)
         return GetResult(200, path.read_bytes())
@@ -81,7 +85,7 @@ class LocalHost:
         self.heads.append(name)
         if name is None:
             return HeadResult(404)
-        path = self.directory / name
+        path = (self.manifest_directory if name == MANIFEST else self.directory) / name
         if not path.is_file():
             if self.probe_status is not None and name != CONTRACT:
                 return HeadResult(self.probe_status)
@@ -261,7 +265,7 @@ class PublishFilesTest(unittest.TestCase):
         entries = json.loads((folder / "seal.json").read_bytes())["publication"]["artifacts"]
         expected = {entry["name"] for entry in entries}
         self.assertEqual(expected, {name for name in self.host.heads if name is not None
-                                    and not name.startswith("Reduction-v0.0.0-")})
+                                    and name != publish_files.ABSENT})
 
     def test_PB06_wrong_head_length_after_the_switch_reports_rollback(self):
         previous = b'{"previous": true}'
@@ -298,6 +302,55 @@ class PublishFilesTest(unittest.TestCase):
         with self.assertRaisesRegex(PublishRefused, r"PB08: .*No previous manifest"):
             publish_files.rollback(self.target, self.host)
 
+
+
+class ServedNamesTest(unittest.TestCase):
+    """The publisher accepts exactly the names the host's one rule serves."""
+
+    def test_names_the_host_serves_are_accepted_and_others_are_not(self):
+        for name in ("Reduction-v1.0.164.apk", "patch-221-222.bin", "Reduction-Windows-x64-v1.0.164.zip",
+                     "release-1.0.164.json", "downloads-contract.json", "manifest.json", publish_files.ABSENT):
+            self.assertTrue(publish_files._allowed(name), name)
+        for name in ("Reduction-v1.0.apk", "Reduction-v1.0.164-rc1.apk", "Reduction-v0.0.0-abcd.apk",
+                     "patch-a-b.bin", "release-latest.json", "notes.txt", ".manifest.json.tmp", "a/manifest.json"):
+            self.assertFalse(publish_files._allowed(name), name)
+
+
+class SeparateManifestDirectoryTest(unittest.TestCase):
+    """The update host serves manifest.json from one directory and the files from another."""
+
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.files = self.root / "legacy.published/Reduction/beta"
+        self.pointer = self.root / "legacy/beta"
+        self.private = self.root / "legacy.staging/beta"
+        url = "https://example.test/Reduction/beta/manifest.json"
+        self.host = LocalHost(self.files, url, manifest_directory=self.pointer)
+        self.target = Target("beta", url, str(self.files), str(self.private), str(self.pointer))
+
+    def test_pb04_the_manifest_is_switched_where_the_host_serves_it_and_files_go_beside_the_others(self):
+        (self.pointer / MANIFEST).write_bytes(b'{"old":true}\n')
+        folder, raw = make_release(self.root, self.host, previous=(self.pointer / MANIFEST).read_bytes())
+        seed_contract(self.host, folder)
+        verified = publish_files.publish(self.target, folder, self.host)
+        self.assertEqual((self.pointer / MANIFEST).read_bytes(), raw)
+        self.assertFalse((self.files / MANIFEST).exists(), "no manifest may appear where nobody reads it")
+        self.assertTrue((self.files / "Reduction-v1.0.164.apk").is_file())
+        self.assertFalse((self.pointer / "Reduction-v1.0.164.apk").exists())
+        self.assertEqual(verified["manifest"], publish_files.fingerprint(raw))
+        self.assertEqual([p.name for p in self.pointer.iterdir() if p.name.startswith(".manifest")], [])
+
+    def test_pb08_rollback_restores_the_manifest_where_the_host_serves_it(self):
+        old = b'{"old":true}\n'
+        (self.pointer / MANIFEST).write_bytes(old)
+        folder, raw = make_release(self.root, self.host, previous=old)
+        seed_contract(self.host, folder)
+        publish_files.publish(self.target, folder, self.host)
+        publish_files.rollback(self.target, self.host)
+        self.assertEqual((self.pointer / MANIFEST).read_bytes(), old)
+        self.assertFalse((self.files / MANIFEST).exists())
 
 if __name__ == "__main__":
     unittest.main()
