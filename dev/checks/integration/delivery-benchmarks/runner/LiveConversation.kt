@@ -180,6 +180,7 @@ internal object LiveCaseJudge {
             card = JudgeCardVerdict(
                 capturesAgreement = bool(card, "captures_agreement"),
                 missing = parsedMissing,
+                single = bool(card, "single"),
                 why = text(card, "why"),
             ),
             pass = bool(root, "pass"),
@@ -195,6 +196,7 @@ internal object LiveCaseJudge {
         }
         if (!verdict.card.capturesAgreement) return "卡片没有写上谈定的内容：${verdict.card.why}"
         if (verdict.card.missing.isNotEmpty()) return "卡片缺少：" + verdict.card.missing.joinToString("、")
+        if (!verdict.card.single) return "约定散落在多张卡里：${verdict.card.why}"
         if (!verdict.pass) return "judge 判定不通过"
         return null
     }

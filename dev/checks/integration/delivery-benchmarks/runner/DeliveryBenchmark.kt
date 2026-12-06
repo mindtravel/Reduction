@@ -484,20 +484,23 @@ private fun judgeDialogue(chain: BenchmarkChain, records: List<TurnRecord>, card
     val measurements = JSONArray(records.map { record ->
         JSONObject().put("turn", record.turn).put("say", record.say).put("elapsedMs", record.elapsedMs)
             .put("toolCalls", JSONArray(record.toolCalls)).put("requestsCreated", record.requestsCreated)
+            .put("requestBriefs", JSONArray(record.requestBriefs))
+            .put("spokenBeforeReply", JSONArray(record.spokenBeforeReply))
             .put("reply", record.reply)
     })
     val cardText = cards.joinToString("\n\n") { "### ${it.title}\n${it.document}" }.ifBlank { "(没有卡片)" }
     val system = "你是验收评审。判断给定的对话和最终卡片是否达成了用户的要求。" +
         "只输出一个严格 JSON 对象，不要 Markdown 代码块，不要额外文字。格式示例：" +
         "{\"turns\":[{\"turn\":1,\"answered\":true,\"why\":\"…\"}]," +
-        "\"card\":{\"captures_agreement\":true,\"missing\":[],\"why\":\"…\"},\"pass\":true}。" +
+        "\"card\":{\"captures_agreement\":true,\"missing\":[],\"single\":true,\"why\":\"…\"},\"pass\":true}。" +
         "answered 表示这一轮助手的回复是否真的回答了用户问的内容（不是“我去看看”，也不应把助手自己能读的事推给工作区）。" +
         "写卡片、改文件这类事按设计由工作区在后台完成：用户要求落实的那一轮，助手说明交给了谁、要做成什么、现在还没做完，" +
         "就算回答了；它在这一轮说“已经写好”反而是错的，除非测量显示它读回了结果。" +
         "用户问进度的那一轮，如实说出当时读到的状态（包括“还没写完”）就算回答了；" +
         "captures_agreement 表示卡片是否写下了对话协商的结果，包括改过的那条规则，且没有写用户否定的内容；" +
-        "missing 列出卡片漏掉的要点；pass 表示以上各项是否都通过。"
-    val user = "完整对话（JSON）：\n$transcript\n\n每轮测量（JSON）：\n$measurements\n\n最终卡片正文：\n$cardText"
+        "missing 列出卡片漏掉的要点；single 表示最后是一张卡写下了谈定的内容，而不是把约定散落在几张卡里；" +
+        "pass 表示以上各项是否都通过。"
+    val user = "完整对话（JSON）：\n$transcript\n\n每轮测量（JSON）：\n$measurements\n\n最终卡片库的全部卡片：\n$cardText"
     return chain.askJudge(system, user)
 }
 
