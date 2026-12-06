@@ -41,6 +41,8 @@ internal class WorkspaceBash(
     private val environmentVariables: () -> Map<String,String> = { emptyMap() },
     private val onUnconfirmedStop: (() -> Unit)? = null,
     private val supervisor: WorkspaceCommandSupervisor,
+    private val shellDefaultTimeoutSeconds: Int = 35,
+    private val shellMaximumTimeoutSeconds: Int = 300,
 ) : WorkspaceShellTool {
     private val nativeWorkPath:String? by lazy { workingDirectory?.let { platform.shellPath(it.path) } }
     override fun beginNode() = cards.beginNode()
@@ -55,7 +57,8 @@ internal class WorkspaceBash(
         JSONObject().put("cwd",if(nativeWorkPath!=null && workspace.getBoolean("writable")) "/workspace" else nativeWorkPath ?: "/work")
             .put("input",JSONObject().put("path","/input").put("writable",false))
             .put("work",JSONObject().put("path","/work").put("writable",true)).put("workspace",workspace) }
-        .put("network",false).put("defaultTimeoutSeconds",35).put("maximumTimeoutSeconds",300)
+        .put("network",false).put("defaultTimeoutSeconds",shellDefaultTimeoutSeconds)
+        .put("maximumTimeoutSeconds",shellMaximumTimeoutSeconds)
 
     private data class Mounts(val input: Path, val work: Path)
     private var mounted: Mounts? = null

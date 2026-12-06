@@ -74,6 +74,7 @@ internal class WorkspaceToolBindings(
         val child=subagents?.binding(info.id)
         val childService=if(main) null else subagents
         val managedJobs = shellJobs
+        val shellLimit = WorkspaceToolPolicy.shellLimit(child != null)
         fun roleGrants() = WorkspaceToolPolicy.grants(grants(), main)
         fun assignmentActive() {
             runtime.lifetime.ensureActive()
@@ -118,6 +119,7 @@ internal class WorkspaceToolBindings(
         val currentCall=ThreadLocal<SessionToolIntent>()
         fun nativeTools(snapshot: ToolMaterials, signal: CancelSignal, check: () -> Unit, folder: File,
                         started: (() -> Unit)? = null, trace: DiagnosticSpan? = null,
+                        declaredLimit: WorkspaceToolPolicy.ShellLimit? = null,
                         outcome: (ToolInvocation, ToolExecution, List<ToolCardSnapshot>, List<ChatImage>) -> Unit): SuperAgentWorkspaceTools {
             val execution = if (main) File(runtime.config.stateDirectory, "orchestrator-work") else executionFile(info.directory)
             Files.createDirectories(execution.toPath())
@@ -138,7 +140,10 @@ internal class WorkspaceToolBindings(
                 freezeCard = { id, card -> receipts.freeze(folder, id, card) },
                 recordOutcome = { invocation, result -> outcome(invocation, result.execution, result.snapshots, result.pictures) },
                 protectedRoots = protectedRoots + runtime.config.stateDirectory,
-                environment = { environmentVariables(runtime, ticket(runtime, info)) }, processStarted = started, diagnostic = trace, workRecord = artifacts
+                environment = { environmentVariables(runtime, ticket(runtime, info)) },
+                shellDefaultTimeoutSeconds = declaredLimit?.foregroundSeconds ?: 35,
+                shellMaximumTimeoutSeconds = declaredLimit?.maximumSeconds ?: 300,
+                processStarted = started, diagnostic = trace, workRecord = artifacts
             )))
         }
         fun recordNative(caller: SessionToolIntent, invocation: ToolInvocation, result: ToolExecution,
@@ -202,11 +207,11 @@ internal class WorkspaceToolBindings(
             val allowed = setOf("command","summary","timeoutSeconds","run_in_background")
             args.keySet().firstOrNull { it !in allowed }?.let { return refuse("shell 不接受参数 $it；可用参数：" + allowed.joinToString("、")) }
             val explicit = args.opt("run_in_background") ?: false
-            val foregroundLimit = if(child==null) 5 else 60
-            val longest = if(child==null) 30 else 60
+            val foregroundLimit = shellLimit.foregroundSeconds
+            val longest = shellLimit.maximumSeconds
             val duration = args.opt("timeoutSeconds") ?: foregroundLimit
             if (explicit !is Boolean) return refuse("run_in_background 必须是布尔值")
-            if (duration !is Int || duration !in 1..longest)
+            if (duration !is Int || !WorkspaceToolPolicy.acceptsShellTimeout(child != null, duration))
                 return refuse("timeoutSeconds 必须是 1 到 $longest 的整数；更久的命令用 run_in_background=true 后台运行")
             val command = args.opt("command") as? String
             if (command.isNullOrBlank()) return refuse("command 不能为空")
@@ -229,7 +234,7 @@ internal class WorkspaceToolBindings(
                 { view -> runtime.sessions.prompt(info.id,"shell-job:$id","Shell job $id ended.\n$view",DeliveryMode.Steer,authorize=::authorized) },
                 trace = { type, facts -> jobTrace.event(type, facts.put("command", command.take(4096))) }
             ) { signal, started ->
-                val adapter = nativeTools(frozen,signal,::authorized,folder,started,jobTrace) { invocation,result,snapshots,pictures ->
+                val adapter = nativeTools(frozen,signal,::authorized,folder,started,jobTrace, declaredLimit = shellLimit) { invocation,result,snapshots,pictures ->
                     if (invocation.executionId != intent.executionId) recordNative(intent,invocation,result,snapshots,pictures,folder)
                 }
                 adapter.execute(nativeCall,intent.executionId,intent.requestId)

@@ -76,6 +76,9 @@ data class ToolBinding(
     val recordOutcome: ((ToolInvocation, ToolResult) -> Unit)? = null,
     val protectedRoots: List<File> = emptyList(),
     val environment: () -> Map<String, String> = { emptyMap() },
+    /** The workspace session's declared Shell bounds, shown to the model in the environment facts. */
+    val shellDefaultTimeoutSeconds: Int = 35,
+    val shellMaximumTimeoutSeconds: Int = 300,
     val processStarted: (() -> Unit)? = null,
     val diagnostic: DiagnosticSpan? = null,
     val aroundCall: ((ToolInvocation, String, DiagnosticSpan?, (String) -> ToolExecution) -> ToolExecution)? = null,
