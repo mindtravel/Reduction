@@ -87,15 +87,19 @@ class RequestAttachment private constructor(val name: String, val text: String?,
  * what "it" and "that" stood for there, so a brief that only points back is refused.
  */
 object RequestBrief {
-    private val pointers = listOf("刚才说的", "刚才那个", "上面说的", "如上", "同上", "按之前", "照之前", "前面说的",
+    /** Phrases that only point back at the conversation a workspace cannot see. */
+    val pointers = listOf("刚才说的", "刚才那个", "上面说的", "如上", "同上", "按之前", "照之前", "前面说的",
         "as discussed", "as above", "see above", "the above")
+
+    /** The first phrase that points back at the conversation, or null when the text stands on its own. */
+    fun pointerIn(text: String): String? = pointers.firstOrNull { text.contains(it, ignoreCase = true) }
 
     fun parse(raw: Any?): String {
         val text = (raw as? String)?.trim()
             ?: throw ToolProblem("invalid_arguments", "brief 必填：写下要做成什么，工作区看不到这段对话")
         if (text.length < 20)
             throw ToolProblem("invalid_arguments", "brief 太短（${text.length} 字）：把要做成什么、谈定的每一条、涉及哪张卡或哪个文件写完整")
-        val pointer = pointers.firstOrNull { text.contains(it, ignoreCase = true) }
+        val pointer = pointerIn(text)
         // A long brief may quote the user; a short one that leans on the conversation says nothing.
         if (pointer != null && text.length < 80)
             throw ToolProblem("invalid_arguments", "brief 里的「$pointer」指向对话，工作区看不到：把所指的内容直接写出来")

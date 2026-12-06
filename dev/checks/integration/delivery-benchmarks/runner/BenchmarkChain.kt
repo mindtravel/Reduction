@@ -85,6 +85,8 @@ internal class BenchmarkChain(
     private val closed = AtomicBoolean()
     val modelRequests = AtomicInteger()
     private val answered = AtomicInteger()
+    /** Everything said down the speech channel, kept so a live turn can be judged on what it said. */
+    val speech = RecordingSpeech()
 
     @Volatile
     var settings = ProfileTemplate.settings(template, key).copy(
@@ -117,7 +119,6 @@ internal class BenchmarkChain(
         WorkspaceSnapshots.ensureAgents(workspace)
         openOwner()
         val settingsGateway = object : SettingsGateway { override fun load() = settings }
-        val speech = SilentSpeech()
         val chat = ChatController(
             settingsGateway,
             ChatSession(gateway),
@@ -240,11 +241,20 @@ internal class BenchmarkChain(
     }
 }
 
-/** No device and no synthesis: an utterance ends when it is closed, exactly as with speech turned off. */
-private class SilentSpeech : SpeechController {
+/**
+ * No device and no synthesis: an utterance ends when it is closed, exactly as with speech turned
+ * off. Every push is kept in order so a turn can be checked against what it said before its reply.
+ */
+internal class RecordingSpeech : SpeechController {
     private val endings = java.util.concurrent.ConcurrentHashMap<String, () -> Unit>()
+    private val pushes = CopyOnWriteArrayList<String>()
+
+    fun mark(): Int = pushes.size
+
+    fun since(mark: Int): List<String> = pushes.drop(mark)
+
     override fun open(id: String, diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan?, onEnd: () -> Unit) { endings[id] = onEnd }
-    override fun push(id: String, text: String) = Unit
+    override fun push(id: String, text: String) { pushes.add(text) }
     override fun restart(id: String) = Unit
     override fun close(id: String) { endings.remove(id)?.invoke() }
     override fun stop(notify: Boolean) { endings.clear() }

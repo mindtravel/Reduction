@@ -1,8 +1,13 @@
 package com.mindtravel.reduction.checks.deliverybenchmarks
 
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog
+import com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestBrief
+import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
 import org.json.JSONArray
 import org.json.JSONObject
+
+/** The tools whose calls make the assistant say it is going to look something up. */
+internal val LIVE_READ_TOOLS = setOf("search_cards", "read_card", "read_result", "ask_workspace")
 
 /** What one live turn measured, independent of the model that judged the words. */
 internal data class TurnRecord(
@@ -13,6 +18,12 @@ internal data class TurnRecord(
     val requestsCreated: Int,
     val reply: String,
     val slow: Boolean,
+    /** Projects a request was handed to in this turn. */
+    val requestProjects: List<String> = emptyList(),
+    /** The brief the assistant wrote for each request this turn handed over. */
+    val requestBriefs: List<String> = emptyList(),
+    /** Everything pushed to the speech channel in this turn, in order; the last entry is the reply. */
+    val spoken: List<String> = emptyList(),
 )
 
 /** The first hard fact that failed, or null when every cheap check passed. */
@@ -23,34 +34,107 @@ internal data class HardCheckResult(val passed: Boolean, val failure: String?) {
 }
 
 /**
- * The checks that need no model: a request may only appear in the confirmation turn, the whole
- * run files exactly one, and the personal library holds a card at the end. Ordered so the first
- * deviation names the turn that caused it.
+ * The request text each trigger in a workspace read carries. The read exposes it as the trigger
+ * preview; the benchmark reads it through the same `BenchmarkChain.read("personal")` a person uses.
+ */
+internal object LiveCaseRequests {
+    fun briefs(read: JSONObject): List<String> {
+        val triggers = read.optJSONArray("triggers") ?: return emptyList()
+        return (0 until triggers.length()).mapNotNull { index ->
+            triggers.optJSONObject(index)?.optString("preview")?.takeIf(String::isNotBlank)
+        }
+    }
+}
+
+/** What the turn said before its own reply: the look-up announcement and any hand-over sentence. */
+internal val TurnRecord.spokenBeforeReply: List<String>
+    get() {
+        val reply = spoken.indexOfLast { !isControlSpeech(this, it) }
+        return if (reply < 0) spoken else spoken.take(reply)
+    }
+
+private fun isWaiting(text: String): Boolean = text.trim() == ChatController.WAITING
+
+private fun isHandedOver(text: String): Boolean = text.trim().let { it.startsWith("已交给") && it.endsWith("。") }
+
+private fun isControlSpeech(turn: TurnRecord, text: String): Boolean =
+    isWaiting(text) || isHandedOver(text) || turn.requestProjects.any { text.trim() == ChatController.handedOver(it) }
+
+/**
+ * The checks that need no model, judged from the outcome: a card exists, no two requests carry the
+ * same brief, no brief points back at the conversation, and each turn says aloud only what the
+ * design allows. Ordered so the first deviation names the turn that caused it.
  */
 internal object LiveCaseChecks {
-    fun evaluate(turns: List<TurnRecord>, confirmationTurn: Int, cardExists: Boolean): HardCheckResult {
+    fun evaluate(
+        turns: List<TurnRecord>,
+        cardExists: Boolean,
+        requestBriefs: List<String>,
+        conversation: List<String>,
+    ): HardCheckResult {
         if (turns.isEmpty()) return HardCheckResult(false, "没有可测量的轮次")
-        if (confirmationTurn !in 1..turns.size) {
-            return HardCheckResult(false, "确认轮次 $confirmationTurn 不在 1..${turns.size}")
+
+        val repeated = requestBriefs.groupingBy { it }.eachCount().entries.firstOrNull { it.value > 1 }
+        if (repeated != null) {
+            return HardCheckResult(false, "有${repeated.value}条请求带着同一份需求正文：" + repeated.key.take(60))
         }
-        for (turn in turns) {
-            if (turn.turn < confirmationTurn && turn.requestsCreated > 0) {
-                return HardCheckResult(false, "第${turn.turn}轮在确认前创建了${turn.requestsCreated}张工单")
+        for (brief in requestBriefs) {
+            val pointer = RequestBrief.pointerIn(brief)
+            if (pointer != null) {
+                return HardCheckResult(false, "需求正文里有指向对话的说法「$pointer」：" + brief.take(60))
             }
         }
-        val total = turns.sumOf { it.requestsCreated }
-        if (total != 1) return HardCheckResult(false, "全程创建了${total}张工单，应恰好1张")
-        val confirmation = turns.single { it.turn == confirmationTurn }
-        if (confirmation.requestsCreated != 1) {
-            return HardCheckResult(false, "确认轮第${confirmationTurn}轮应创建1张工单，实际${confirmation.requestsCreated}张")
+
+        for (turn in turns) {
+            val handed = turn.requestProjects.map { ChatController.handedOver(it) }
+            val waiting = turn.spoken.withIndex().filter { isWaiting(it.value) }
+            if (turn.toolCalls.any { it in LIVE_READ_TOOLS }) {
+                if (waiting.size != 1) {
+                    return HardCheckResult(false, "第${turn.turn}轮调用了读工具，但「${ChatController.WAITING}」被念了${waiting.size}次，应恰好1次")
+                }
+                val replySpeech = turn.spoken.indexOfLast { !isControlSpeech(turn, it) }
+                if (replySpeech < 0) {
+                    return HardCheckResult(false, "第${turn.turn}轮调用了读工具，但回复没有说话")
+                }
+                if (waiting.single().index > replySpeech) {
+                    return HardCheckResult(false, "第${turn.turn}轮先回答了才说「${ChatController.WAITING}」，等待提示应在回复前")
+                }
+            }
+            for ((project, phrase) in turn.requestProjects.zip(handed)) {
+                if (turn.spoken.none { it.trim() == phrase }) {
+                    return HardCheckResult(false, "第${turn.turn}轮把需求交给 $project，但没有念「$phrase」")
+                }
+            }
+            if (turn.toolCalls.isEmpty()) {
+                if (waiting.isNotEmpty()) {
+                    return HardCheckResult(false, "第${turn.turn}轮没有工具调用，却念了「${ChatController.WAITING}」")
+                }
+                if (turn.spoken.any(::isHandedOver)) {
+                    return HardCheckResult(false, "第${turn.turn}轮没有工具调用，却念了交出去的话")
+                }
+            }
         }
+
+        if (conversation.any { it.contains(ChatController.WAITING) }) {
+            return HardCheckResult(false, "保存的对话里出现了口播提示「${ChatController.WAITING}」")
+        }
+        val handedPhrases = turns.flatMap { turn -> turn.requestProjects.map { ChatController.handedOver(it) } }.distinct()
+        handedPhrases.firstOrNull { phrase -> conversation.any { it.contains(phrase) } }?.let { phrase ->
+            return HardCheckResult(false, "保存的对话里出现了口播「$phrase」")
+        }
+
         if (!cardExists) return HardCheckResult(false, "最后没有卡片")
         return HardCheckResult.PASSED
     }
 }
 
 internal data class JudgeTurnVerdict(val turn: Int, val answered: Boolean, val why: String)
-internal data class JudgeCardVerdict(val capturesAgreement: Boolean, val missing: List<String>, val why: String)
+internal data class JudgeCardVerdict(
+    val capturesAgreement: Boolean,
+    val missing: List<String>,
+    val single: Boolean,
+    val why: String,
+)
 internal data class JudgeVerdict(val turns: List<JudgeTurnVerdict>, val card: JudgeCardVerdict, val pass: Boolean)
 
 /** Strict parser for the one judge call: every field must be present with the documented type. */
