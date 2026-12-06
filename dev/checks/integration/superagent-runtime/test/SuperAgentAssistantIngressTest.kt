@@ -50,10 +50,11 @@ class SuperAgentAssistantIngressTest {
 
     @Test fun ai01And03ReceiveExactlyThePersistedUserEventWithoutCreatingATicket() = fixture().use { h ->
         val original = h.user("message-1", "  比较论文 A 与 B。\n保留原始段落 🔬  ", withOriginal = true)
-        val receipt = h.ingress.submit(original.ref)
+        val receipt = h.ingress.submit(original.ref, REQUEST_BRIEF)
         val stored = h.store.triggers.get(receipt.triggerId)!!
         assertEquals(AssistantReceiveResult.stored, receipt.received)
-        assertEquals(original.text, stored.text)
+        assertEquals(REQUEST_BRIEF, stored.text)
+        assertFalse("the user's words are not handed to the workspace", stored.text.contains(original.text.trim()))
         assertEquals(ActorRef("assistant", "library-owner"), stored.actor)
         assertTrue(stored.human)
         assertEquals("direct", stored.addressed)
@@ -68,7 +69,7 @@ class SuperAgentAssistantIngressTest {
         assertTrue(h.receivedUnderGrant)
         assertTrue(h.store.tickets.list().isEmpty())
         h.engine.evaluateDue()
-        assertEquals(original.text, h.engine.candidate(receipt.triggerId)!!.triggers.single().text)
+        assertEquals(REQUEST_BRIEF, h.engine.candidate(receipt.triggerId)!!.triggers.single().text)
         assertTrue(h.starts.isEmpty())
         trace("stored", "AI01" to "Verified", "AI03" to "Stored", proof = JSONObject()
             .put("record", stored.toJson()).put("receivedUnderGrant", h.receivedUnderGrant)
@@ -77,10 +78,10 @@ class SuperAgentAssistantIngressTest {
 
     @Test fun ai04PhoneAndDesktopResubmitOneStableMessageIdentity() = fixture().use { h ->
         val original = h.user("message-1", "Original request")
-        val desktop = h.ingress.submit(original.ref)
+        val desktop = h.ingress.submit(original.ref, REQUEST_BRIEF)
         val before = h.store.triggers.get(desktop.triggerId)!!.toJson().toString()
         val phone = AssistantIngress(h.workspace, h.trustedHost, h.engine)
-        val retry = phone.submit(original.ref)
+        val retry = phone.submit(original.ref, REQUEST_BRIEF)
         assertEquals(desktop.triggerId, retry.triggerId)
         assertEquals(desktop.thread, retry.thread)
         assertEquals(AssistantReceiveResult.duplicate, retry.received)
@@ -94,19 +95,19 @@ class SuperAgentAssistantIngressTest {
         val root = directory.newFolder()
         val original: PersistedAssistantMessage
         val first: AssistantIngressReceipt
-        Fixture(root).use { h -> original = h.user("message-1", "Resume after restart"); first = h.ingress.submit(original.ref) }
+        Fixture(root).use { h -> original = h.user("message-1", "Resume after restart"); first = h.ingress.submit(original.ref, REQUEST_BRIEF) }
         Fixture(root).use { h ->
-            val repeated = h.ingress.submit(original.ref)
+            val repeated = h.ingress.submit(original.ref, REQUEST_BRIEF)
             assertEquals(first.triggerId, repeated.triggerId)
             assertEquals(AssistantReceiveResult.duplicate, repeated.received)
-            assertEquals(original.text, h.store.triggers.get(first.triggerId)!!.text)
+            assertEquals(REQUEST_BRIEF, h.store.triggers.get(first.triggerId)!!.text)
             assertTrue(h.store.tickets.list().isEmpty())
         }
     }
 
     @Test fun tt01EachNewMessageInAConversationStartsItsOwnTopicAndTicket() = fixture().use { h ->
-        val first = h.ingress.submit(h.user("one", "整理实验室工作区").ref)
-        val second = h.ingress.submit(h.user("two", "合并报销状态").ref)
+        val first = h.ingress.submit(h.user("one", "整理实验室工作区").ref, REQUEST_BRIEF)
+        val second = h.ingress.submit(h.user("two", "合并报销状态").ref, REQUEST_BRIEF)
         assertNotEquals(first.thread, second.thread)
         h.engine.evaluateDue()
         assertEquals(2, h.assessments.size)
@@ -118,12 +119,12 @@ class SuperAgentAssistantIngressTest {
     }
 
     @Test fun tt03ALaterMessageLeavesAnEarlierTicketInputsUnchanged() = fixture().use { h ->
-        val first = h.ingress.submit(h.user("one", "整理实验室工作区").ref)
+        val first = h.ingress.submit(h.user("one", "整理实验室工作区").ref, REQUEST_BRIEF)
         h.engine.evaluateDue()
         val ticketId = requireNotNull(h.accept(first.triggerId).ticketId)
         h.engine.assignmentStarted(ticketId, h.store.tickets.get(ticketId)!!.assignments.single().id)
         val before = h.store.tickets.get(ticketId)!!.inputs.map { it.toJson().toString() }
-        val second = h.ingress.submit(h.user("two", "合并报销状态", atMillis = CLOCK + 1000).ref)
+        val second = h.ingress.submit(h.user("two", "合并报销状态", atMillis = CLOCK + 1000).ref, REQUEST_BRIEF)
         h.engine.evaluateDue()
         val after = h.store.tickets.get(ticketId)!!.inputs.map { it.toJson().toString() }
         assertEquals(before, after)
@@ -131,8 +132,8 @@ class SuperAgentAssistantIngressTest {
     }
 
     @Test fun ai03DifferentEventsWithIdenticalTextRemainDistinctAndOpenSeparateTopics() = fixture().use { h ->
-        val first = h.ingress.submit(h.user("one", "Same text").ref)
-        val second = h.ingress.submit(h.user("two", "Same text").ref)
+        val first = h.ingress.submit(h.user("one", "Same text").ref, REQUEST_BRIEF)
+        val second = h.ingress.submit(h.user("two", "Same text").ref, REQUEST_BRIEF)
         assertNotEquals(first.triggerId, second.triggerId)
         assertNotEquals(first.thread, second.thread)
         h.engine.evaluateDue()
@@ -145,13 +146,13 @@ class SuperAgentAssistantIngressTest {
     }
 
     @Test fun ai03FollowupUsesTheOriginalSubscriptionAndReadyCompletesWithoutAddedApproval() = fixture().use { h ->
-        val first = h.ingress.submit(h.user("one", "Analyze the paper").ref)
+        val first = h.ingress.submit(h.user("one", "Analyze the paper").ref, REQUEST_BRIEF)
         h.engine.evaluateDue()
         val decision = h.accept(first.triggerId)
         val ticketId = decision.ticketId!!
         h.engine.assignmentStarted(ticketId, h.store.tickets.get(ticketId)!!.assignments.single().id)
         h.clock = "2026-12-01T00:00:01.000Z"
-        val followup = h.ingress.submit(h.user("two", "Focus on the experiment", atMillis = CLOCK + 1000).ref, first.thread)
+        val followup = h.ingress.submit(h.user("two", "Focus on the experiment", atMillis = CLOCK + 1000).ref, REQUEST_BRIEF, first.thread)
         h.engine.evaluateDue()
         assertEquals(1, h.assessments.size)
         assertEquals(listOf(ticketId), followupOwners(h.store.triggers.get(followup.triggerId)!!, h.store))
@@ -167,8 +168,8 @@ class SuperAgentAssistantIngressTest {
     }
 
     @Test fun tt02AndTt04AnAnswerGoesOnlyToTheTopicOfTheWorkThatAsked() = fixture().use { h ->
-        val first = h.ingress.submit(h.user("one", "Research A").ref)
-        val second = h.ingress.submit(h.user("two", "Research B").ref)
+        val first = h.ingress.submit(h.user("one", "Research A").ref, REQUEST_BRIEF)
+        val second = h.ingress.submit(h.user("two", "Research B").ref, REQUEST_BRIEF)
         h.engine.evaluateDue()
         val ticketA = h.accept(first.triggerId).ticketId!!
         val ticketB = h.accept(second.triggerId).ticketId!!
@@ -176,7 +177,7 @@ class SuperAgentAssistantIngressTest {
         h.engine.assignmentStarted(ticketB, h.store.tickets.get(ticketB)!!.assignments.single().id)
         val inputsA = h.store.tickets.get(ticketA)!!.inputs.size
         val inputsB = h.store.tickets.get(ticketB)!!.inputs.map { it.toJson().toString() }
-        val answer = h.ingress.submit(h.user("answer-a", "Use the first row", atMillis = CLOCK + 1000).ref, first.thread)
+        val answer = h.ingress.submit(h.user("answer-a", "Use the first row", atMillis = CLOCK + 1000).ref, REQUEST_BRIEF, first.thread)
         h.engine.evaluateDue()
         assertEquals(inputsA + 1, h.store.tickets.get(ticketA)!!.inputs.size)
         assertEquals(answer.triggerId, h.store.tickets.get(ticketA)!!.inputs.last().triggerId)
@@ -187,17 +188,17 @@ class SuperAgentAssistantIngressTest {
     @Test fun legacyConversationThreadKeepsItsWorkAnswerableButDoesNotReceiveNewMessages() = fixture().use { h ->
         val original = h.user("legacy-origin", "Legacy request")
         val legacy = AssistantIngress.legacyThread(original.ref)
-        val legacyReceipt = h.ingress.submit(original.ref, legacy)
+        val legacyReceipt = h.ingress.submit(original.ref, REQUEST_BRIEF, legacy)
         assertEquals(legacy, legacyReceipt.thread)
         h.engine.evaluateDue()
         val ticket = h.accept(legacyReceipt.triggerId).ticketId!!
         h.engine.assignmentStarted(ticket, h.store.tickets.get(ticket)!!.assignments.single().id)
         val inputs = h.store.tickets.get(ticket)!!.inputs.map { it.toJson().toString() }
-        val fresh = h.ingress.submit(h.user("fresh", "Unrelated new message").ref)
+        val fresh = h.ingress.submit(h.user("fresh", "Unrelated new message").ref, REQUEST_BRIEF)
         h.engine.evaluateDue()
         assertEquals(inputs, h.store.tickets.get(ticket)!!.inputs.map { it.toJson().toString() })
         assertNotEquals(legacy, fresh.thread)
-        val answer = h.ingress.submit(h.user("legacy-answer", "Continue the old work").ref, legacy)
+        val answer = h.ingress.submit(h.user("legacy-answer", "Continue the old work").ref, REQUEST_BRIEF, legacy)
         h.engine.evaluateDue()
         assertEquals(answer.triggerId, h.store.tickets.get(ticket)!!.inputs.last().triggerId)
         assertTrue(AssistantIngress.acceptsTopic(original.ref, legacy.id))
@@ -208,16 +209,16 @@ class SuperAgentAssistantIngressTest {
     @Test fun ai03DifferentLibrariesCannotCollideOnALocalMessageId() = fixture().use { h ->
         val a = h.user("same-id", "Library A", libraryId = "library-a")
         val b = h.user("same-id", "Library B", libraryId = "library-b")
-        val first = h.ingress.submit(a.ref)
-        val second = h.ingress.submit(b.ref)
+        val first = h.ingress.submit(a.ref, REQUEST_BRIEF)
+        val second = h.ingress.submit(b.ref, REQUEST_BRIEF)
         assertNotEquals(first.triggerId, second.triggerId)
         assertNotEquals(first.thread, second.thread)
         assertEquals(2, h.store.triggersForTest().size)
     }
 
     @Test fun ai03IndependentConversationsKeepDistinctThreads() = fixture().use { h ->
-        val first = h.ingress.submit(h.user("one", "First", conversationId = "conversation-a").ref)
-        val second = h.ingress.submit(h.user("two", "Second", conversationId = "conversation-b").ref)
+        val first = h.ingress.submit(h.user("one", "First", conversationId = "conversation-a").ref, REQUEST_BRIEF)
+        val second = h.ingress.submit(h.user("two", "Second", conversationId = "conversation-b").ref, REQUEST_BRIEF)
         assertNotEquals(first.thread, second.thread)
         h.engine.evaluateDue()
         assertEquals(2, h.assessments.size)
@@ -228,7 +229,7 @@ class SuperAgentAssistantIngressTest {
     @Test fun ai05FilteredSourceReturnsTheCoreResultAndCreatesNoCandidate() = fixture().use { h ->
         val original = h.user("one", "Stored but filtered")
         h.listened = false
-        val receipt = h.ingress.submit(original.ref)
+        val receipt = h.ingress.submit(original.ref, REQUEST_BRIEF)
         assertEquals(AssistantReceiveResult.filtered, receipt.received)
         assertEquals(Reason("assistant-disabled"), h.store.triggers.disposition(receipt.triggerId)!!.filtered)
         assertNotNull(h.store.triggers.get(receipt.triggerId))
@@ -240,9 +241,9 @@ class SuperAgentAssistantIngressTest {
 
     @Test fun ai02RevokedPermissionRejectsEvenAReplayBeforeEnteringCore() = fixture().use { h ->
         val original = h.user("one", "Original")
-        h.ingress.submit(original.ref)
+        h.ingress.submit(original.ref, REQUEST_BRIEF)
         h.allowed = false
-        rejects<SecurityException> { h.ingress.submit(original.ref) }
+        rejects<SecurityException> { h.ingress.submit(original.ref, REQUEST_BRIEF) }
         assertEquals(1, h.receiveCalls)
         assertEquals(1, h.store.triggersForTest().size)
         trace("refused", "AI02" to "Rejected", proof = JSONObject().put("allowed", h.allowed)
@@ -253,7 +254,7 @@ class SuperAgentAssistantIngressTest {
     @Test fun ai02RemountedWorkspaceCannotUseAnEarlierIngressBinding() = fixture().use { h ->
         val original = h.user("one", "Original")
         h.currentWorkspace = h.workspace.copy(bindingId = "new-binding")
-        rejects<SecurityException> { h.ingress.submit(original.ref) }
+        rejects<SecurityException> { h.ingress.submit(original.ref, REQUEST_BRIEF) }
         assertEquals(0, h.receiveCalls)
         assertTrue(h.store.triggersForTest().isEmpty())
     }
@@ -261,13 +262,13 @@ class SuperAgentAssistantIngressTest {
     @Test fun ai02UnauthenticatedPhoneCannotClaimAnExistingOriginal() = fixture().use { h ->
         val original = h.user("one", "Original")
         h.authenticated = false
-        rejects<SecurityException> { h.ingress.submit(original.ref) }
+        rejects<SecurityException> { h.ingress.submit(original.ref, REQUEST_BRIEF) }
         assertEquals(0, h.receiveCalls)
         assertTrue(h.store.triggersForTest().isEmpty())
     }
 
     @Test fun ai02AReferenceToAMissingPersistedMessageCannotCreateATrigger() = fixture().use { h ->
-        rejects<SecurityException> { h.ingress.submit(AssistantMessageRef("library-a", "conversation-a", "missing")) }
+        rejects<SecurityException> { h.ingress.submit(AssistantMessageRef("library-a", "conversation-a", "missing"), REQUEST_BRIEF) }
         assertEquals(0, h.receiveCalls)
         assertTrue(h.store.triggersForTest().isEmpty())
     }
@@ -275,7 +276,7 @@ class SuperAgentAssistantIngressTest {
     @Test fun ai02ChangedOriginalBytesAreRefusedBeforeCoreSubmission() = fixture().use { h ->
         val original = h.user("one", "Read this original", withOriginal = true)
         File(h.root, "original.bin").writeText("Modified bytes")
-        rejects<SecurityException> { h.ingress.submit(original.ref) }
+        rejects<SecurityException> { h.ingress.submit(original.ref, REQUEST_BRIEF) }
         assertEquals(0, h.receiveCalls)
         assertTrue(h.store.triggersForTest().isEmpty())
     }
@@ -283,7 +284,7 @@ class SuperAgentAssistantIngressTest {
     @Test fun ai06AHostReturningAnotherMessageFailsBeforeReceive() = fixture().use { h ->
         val original = h.user("one", "Requested")
         h.afterRead = { it.copy(ref = it.ref.copy(messageId = "another-message")) }
-        rejects<IllegalArgumentException> { h.ingress.submit(original.ref) }
+        rejects<IllegalArgumentException> { h.ingress.submit(original.ref, REQUEST_BRIEF) }
         assertEquals(0, h.receiveCalls)
         assertTrue(h.store.triggersForTest().isEmpty())
         trace("identity", "AI01" to "Verified", "AI06" to "Rejected", proof = JSONObject()
@@ -293,7 +294,7 @@ class SuperAgentAssistantIngressTest {
     @Test fun ai06AssistantAndSystemMessagesCannotBecomeHumanTriggers() = fixture().use { h ->
         for (role in listOf(AssistantMessageRole.ASSISTANT, AssistantMessageRole.SYSTEM, AssistantMessageRole.TOOL)) {
             val original = h.user(role.name, "Generated message", role = role)
-            rejects<IllegalArgumentException> { h.ingress.submit(original.ref) }
+            rejects<IllegalArgumentException> { h.ingress.submit(original.ref, REQUEST_BRIEF) }
         }
         assertEquals(0, h.receiveCalls)
         assertTrue(h.store.triggersForTest().isEmpty())
@@ -302,14 +303,14 @@ class SuperAgentAssistantIngressTest {
     @Test fun aFailedCoreTransactionPropagatesAndRetainsNoPartialEvent() = fixture().use { h ->
         val original = h.user("one", "Original")
         h.failEmit = true
-        rejects<IllegalStateException> { h.ingress.submit(original.ref) }
+        rejects<IllegalStateException> { h.ingress.submit(original.ref, REQUEST_BRIEF) }
         assertTrue(h.store.triggersForTest().isEmpty())
         assertTrue(h.store.threads.list().isEmpty())
         trace("rollback", "AI01" to "Verified", "AI07" to "Rejected", proof = JSONObject()
             .put("receiveCalls", h.receiveCalls).put("receivedUnderGrant", h.receivedUnderGrant)
             .put("storedEventCount", h.store.triggersForTest().size).put("threadCount", h.store.threads.list().size))
         h.failEmit = false
-        assertEquals(AssistantReceiveResult.stored, h.ingress.submit(original.ref).received)
+        assertEquals(AssistantReceiveResult.stored, h.ingress.submit(original.ref, REQUEST_BRIEF).received)
     }
 
     private fun fixture() = Fixture(directory.newFolder())
@@ -423,6 +424,7 @@ class SuperAgentAssistantIngressTest {
 
     private companion object {
         const val CLOCK = 1_796_083_200_000L
+        const val REQUEST_BRIEF = "把实验室这次的报销单据整理清楚，写成一份可以直接交给财务的完整说明。"
         fun digest(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
     }
 }

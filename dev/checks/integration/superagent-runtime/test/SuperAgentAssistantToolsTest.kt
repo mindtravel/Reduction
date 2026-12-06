@@ -51,11 +51,12 @@ import java.io.File
 /** Real tools, AssistantIngress, Engine and SQLite; only authenticated platform I/O is controlled. */
 class SuperAgentAssistantToolsTest {
     @get:Rule val directory = TemporaryFolder()
+    private val SEND_ARGS = JSONObject().put("project", "实验室").put("brief", BRIEF).toString()
 
     @Test fun declarationsExposeOnlyWorkspaceSelectionAndReadQuery() = fixture().use { h ->
         val tools = h.adapter.tools
         assertEquals(listOf("send_request", "read_result", "search_cards", "read_card"), tools.map { it.spec.name })
-        assertEquals(listOf("project", "attachments"), tools[0].spec.parameters.map { it.name })
+        assertEquals(listOf("project", "brief", "attachments"), tools[0].spec.parameters.map { it.name })
         assertEquals(listOf("project", "query", "reference"), tools[1].spec.parameters.map { it.name })
         assertEquals(listOf("实验室"), tools[0].spec.parameters.first { it.name == "project" }.choices)
         assertSame(tools, h.adapter.binding.tools)
@@ -71,14 +72,14 @@ class SuperAgentAssistantToolsTest {
             AssistantWorkspaceChoice("personal", AssistantWorkspaceRef("personal", "binding-2"),
                 "用户的个人信息和全部卡片都在这里。做完的事要记成卡片，把成果作为附件交到这里"))
         val host = object : AssistantToolsHost {
-            override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef,
+            override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef, brief: String,
                                 attachments: List<com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestAttachment>) = error("not used")
             override fun read(workspace: AssistantWorkspaceRef, query: String?, reference: WorkspaceResultRef?): JSONObject = error("not used")
         }
         val adapter = AssistantTools(AssistantMessageRef("library-a", "assistant-main", "message"),
             choices, host, defaultSubmitProject = "personal")
         val send = adapter.tools.single { it.spec.name == AssistantTools.SEND_REQUEST }
-        assertEquals(listOf("project", "attachments"), send.spec.parameters.map { it.name })
+        assertEquals(listOf("project", "brief", "attachments"), send.spec.parameters.map { it.name })
         val description = send.spec.parameters.first { it.name == "project" }.description
         assertTrue(description, description.contains("实验室：实验室的财务材料，可读写文件"))
         assertTrue(description, description.contains("personal：用户的个人信息和全部卡片都在这里。做完的事要记成卡片，把成果作为附件交到这里"))
@@ -110,12 +111,12 @@ class SuperAgentAssistantToolsTest {
 
     /** LC03/LC08: asking how a request is going answers from the store and files nothing new. */
     @Test fun lc03AskingAboutProgressAnswersFromTheRecordsAndCreatesNoRequest() = fixture().use { h ->
-        h.send.execute(ARGS)
+        h.send.execute(SEND_ARGS)
         val picture = JSONObject(h.read.execute(ARGS)).getJSONObject("result")
         assertNull("With only a project the question is the whole current picture", h.lastQuery)
         assertTrue("The picture lists what the workspace holds", picture.has("tickets") && picture.has("triggers"))
         assertEquals("The request just handed over is in the picture",
-            ORIGINAL, picture.getJSONArray("triggers").getJSONObject(0).getString("text"))
+            BRIEF, picture.getJSONArray("triggers").getJSONObject(0).getString("text"))
         assertEquals("Asking hands nothing over", 1, h.submitCalls)
         assertEquals("Asking files no request", 1, h.store.read.recentTriggers().size)
     }
@@ -145,14 +146,15 @@ class SuperAgentAssistantToolsTest {
 
     @Test fun at01And04SubmitOnlyTheBoundOriginalAndReturnReceiptNotAcceptance() = fixture().use { h ->
         h.notifications = true
-        val outcome = h.send.executeWithOutcome(ARGS)
+        val outcome = h.send.executeWithOutcome(SEND_ARGS)
         val result = JSONObject(outcome.text)
         val saved = h.store.triggers.get(result.getString("triggerId"))!!
         assertEquals(AssistantTools.PROTOCOL, result.getString("protocol"))
         assertEquals("stored", result.getString("received"))
         assertEquals("实验室", result.getString("project"))
         assertEquals(h.reference, h.submittedReference)
-        assertEquals(ORIGINAL, saved.text)
+        assertEquals(BRIEF, saved.text)
+        assertFalse("the user's words are not handed over", saved.text.contains(ORIGINAL.trim()))
         assertEquals(ActorRef("assistant", "persisted-owner"), saved.actor)
         assertEquals(h.reference.messageId, saved.channel!!.address.getValue("originMessageId"))
         assertEquals(AssistantIngress.thread(h.reference).id, result.getJSONObject("thread").getString("id"))
@@ -169,21 +171,33 @@ class SuperAgentAssistantToolsTest {
     }
 
     @Test fun at05ASecondDeviceToolReplaysTheSameOriginal() = fixture().use { h ->
-        val first = JSONObject(h.send.execute(ARGS))
+        val first = JSONObject(h.send.execute(SEND_ARGS))
         val second = AssistantTools(h.reference, h.choices, h.host).tools.first()
-        val retry = JSONObject(second.execute(ARGS))
+        val retry = JSONObject(second.execute(SEND_ARGS))
         assertEquals("duplicate", retry.getString("received"))
         assertEquals(first.getString("triggerId"), retry.getString("triggerId"))
         assertEquals(1, h.store.read.recentTriggers().size)
-        assertEquals(ORIGINAL, h.store.read.recentTriggers().single().text)
+        assertEquals(BRIEF, h.store.read.recentTriggers().single().text)
         assertTrue(h.store.tickets.list().isEmpty())
         trace("duplicate", "AT01" to "Submitting", "AT05" to "Duplicate", proof = retry
             .put("storedCount", h.store.read.recentTriggers().size))
     }
 
+    @Test fun theStoredRequestIsTheBriefAndRepeatingItIsDuplicate() = fixture().use { h ->
+        val first = JSONObject(h.send.execute(SEND_ARGS))
+        val stored = h.store.read.recentTriggers().single()
+        assertEquals(BRIEF, stored.text)
+        assertFalse("the user's saved words are not handed to the workspace", stored.text.contains(ORIGINAL.trim()))
+        val retry = JSONObject(h.send.execute(SEND_ARGS))
+        assertEquals("duplicate", retry.getString("received"))
+        assertEquals(first.getString("triggerId"), retry.getString("triggerId"))
+        assertEquals(1, h.store.read.recentTriggers().size)
+        assertEquals(BRIEF, h.store.read.recentTriggers().single().text)
+    }
+
     @Test fun at06FilteredIsNotReportedAsWaitingOrAccepted() = fixture().use { h ->
         h.listened = false
-        val outcome = h.send.executeWithOutcome(ARGS)
+        val outcome = h.send.executeWithOutcome(SEND_ARGS)
         val result = JSONObject(outcome.text)
         assertEquals("filtered", result.getString("received"))
         assertFalse(outcome.awaitingNotification)
@@ -196,13 +210,13 @@ class SuperAgentAssistantToolsTest {
     }
 
     @Test fun at02And08ReadReturnsActualSnapshotWithoutSubmissionOrUuidParsing() = fixture().use { h ->
-        val submitted = JSONObject(h.send.execute(ARGS))
+        val submitted = JSONObject(h.send.execute(SEND_ARGS))
         val triggerId = submitted.getString("triggerId")
         assertFalse(triggerId.contains("-"))
         val read = JSONObject(h.read.execute(JSONObject().put("project", "实验室").put("query", triggerId).toString()))
         assertEquals(AssistantTools.PROTOCOL, read.getString("protocol"))
         assertEquals(triggerId, h.lastQuery)
-        assertEquals(ORIGINAL, read.getJSONObject("result").getJSONArray("triggers").getJSONObject(0).getString("text"))
+        assertEquals(BRIEF, read.getJSONObject("result").getJSONArray("triggers").getJSONObject(0).getString("text"))
         assertEquals(1, h.submitCalls)
         assertEquals(1, h.store.read.recentTriggers().size)
         assertFalse(read.has("received"))
@@ -219,14 +233,14 @@ class SuperAgentAssistantToolsTest {
         val sourceOrLegacy = listOf("message", "text", "actor", "human", "libraryId", "conversationId",
             "messageId", "goal", "reportPage", "ticket", "reply_ref", "use_reply", "query")
         for (field in sourceOrLegacy) {
-            val failure = rejects<ToolProblem> { h.send.execute(JSONObject().put("project", "实验室").put(field, "injected").toString()) }
+            val failure = rejects<ToolProblem> { h.send.execute(JSONObject().put("project", "实验室").put("brief", BRIEF).put(field, "injected").toString()) }
             assertEquals("invalid_arguments", failure.code)
         }
-        val forgedOrigin = rejects<ToolProblem> { h.send.execute(JSONObject().put("project", "实验室")
+        val forgedOrigin = rejects<ToolProblem> { h.send.execute(JSONObject().put("project", "实验室").put("brief", BRIEF)
             .put("originMessageId", "forged-origin").toString()) }
         assertEquals("SA-B02: model-supplied origin identity is not a public tool parameter", "invalid_arguments", forgedOrigin.code)
         assertEquals("SA-B02: rejection must precede dispatch", 0, h.submitCalls)
-        val forgedActor = rejects<ToolProblem> { h.send.execute(JSONObject().put("project", "实验室")
+        val forgedActor = rejects<ToolProblem> { h.send.execute(JSONObject().put("project", "实验室").put("brief", BRIEF)
             .put("actor", "human").toString()) }
         assertEquals("SA-B03: actor identity must come from the host", "invalid_arguments", forgedActor.code)
         assertEquals("SA-B03: rejection must precede dispatch", 0, h.submitCalls)
@@ -250,7 +264,7 @@ class SuperAgentAssistantToolsTest {
 
     @Test fun at07RevocationAfterCatalogRejectsSubmissionBeforeCommit() = fixture().use { h ->
         h.allowed = false
-        val failure = rejects<SecurityException> { h.send.execute(ARGS) }
+        val failure = rejects<SecurityException> { h.send.execute(SEND_ARGS) }
         assertTrue(h.store.read.recentTriggers().isEmpty())
         assertEquals(1, h.submitCalls)
         trace("submit-revoked", "AT01" to "Submitting", "AT07" to "Rejected", proof = JSONObject()
@@ -258,7 +272,7 @@ class SuperAgentAssistantToolsTest {
     }
 
     @Test fun at09RevocationAfterCatalogRefusesReadingExistingData() = fixture().use { h ->
-        h.send.execute(ARGS)
+        h.send.execute(SEND_ARGS)
         h.allowed = false
         val failure = rejects<SecurityException> { h.read.execute(ARGS) }
         assertEquals(1, h.readCalls)
@@ -269,27 +283,27 @@ class SuperAgentAssistantToolsTest {
     }
 
     @Test fun at07WrongWorkspaceTriggerOrThreadReceiptCannotBecomeToolSuccess() = fixture().use { h ->
-        val actual = h.ingress.submit(h.reference)
+        val actual = h.ingress.submit(h.reference, BRIEF)
         val bad = listOf(actual.copy(workspace = actual.workspace.copy(bindingId = "new-mount")),
             actual.copy(triggerId = "other-event"), actual.copy(thread = ThreadRef("assistant", "other-conversation")))
         for (receipt in bad) {
             val host = object : AssistantToolsHost {
-                override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef,
+                override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef, brief: String,
                                     attachments: List<com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestAttachment>) = AssistantSubmission(receipt, false)
                 override fun read(workspace: AssistantWorkspaceRef, query: String?, reference: WorkspaceResultRef?): JSONObject =
                     error("Unexpected read")
             }
             val tool = AssistantTools(h.reference, h.choices, host).tools.first()
-            assertEquals("invalid_host_receipt", rejects<ToolProblem> { tool.execute(ARGS) }.code)
+            assertEquals("invalid_host_receipt", rejects<ToolProblem> { tool.execute(SEND_ARGS) }.code)
         }
         assertEquals(1, h.store.read.recentTriggers().size)
     }
 
     @Test fun notificationWaitingRequiresExplicitHostRegistration(): Unit = fixture().use { h ->
-        assertFalse(h.send.executeWithOutcome(ARGS).awaitingNotification)
+        assertFalse(h.send.executeWithOutcome(SEND_ARGS).awaitingNotification)
         h.notifications = true
-        assertTrue(h.send.executeWithOutcome(ARGS).awaitingNotification)
-        val receipt = h.ingress.submit(h.reference).copy(received = AssistantReceiveResult.filtered)
+        assertTrue(h.send.executeWithOutcome(SEND_ARGS).awaitingNotification)
+        val receipt = h.ingress.submit(h.reference, BRIEF).copy(received = AssistantReceiveResult.filtered)
         rejects<IllegalArgumentException> { AssistantSubmission(receipt, true) }
     }
 
@@ -299,12 +313,12 @@ class SuperAgentAssistantToolsTest {
         rejects<IllegalArgumentException> { AssistantTools(h.reference, h.choices + h.choices.single().copy(project = "alias"), h.host) }
     }
     @Test fun resultPagesRetainUtf16FragmentsAndLongValuesThroughUtf8(): Unit = fixture().use { h ->
-        val receipt = h.ingress.submit(h.reference)
+        val receipt = h.ingress.submit(h.reference, UNICODE_BRIEF)
         val source = h.store.triggers.get(receipt.triggerId)!!.text
         val index = source.indexOf("🔬")
         val host = object : AssistantToolsHost {
-            override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef,
-                                attachments: List<com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestAttachment>) = h.host.submit(workspace, reference, attachments)
+            override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef, brief: String,
+                                attachments: List<com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestAttachment>) = h.host.submit(workspace, reference, brief, attachments)
             override fun read(workspace: AssistantWorkspaceRef, query: String?, reference: WorkspaceResultRef?): JSONObject {
                 require(workspace == h.choices.single().workspace)
                 return JSONObject().put("first", source.substring(index, index + 1)).put("second", source.substring(index + 1, index + 2)).put("number", Long.MAX_VALUE)
@@ -399,12 +413,12 @@ class SuperAgentAssistantToolsTest {
             }
         }, engine)
         val host = object : AssistantToolsHost {
-            override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef,
+            override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef, brief: String,
                                 attachments: List<com.mindtravel.reduction.plugin.harness.superagent.host.assistant.RequestAttachment>): AssistantSubmission {
                 submitCalls++
                 checkAccess(workspace)
                 submittedReference = reference
-                val receipt = ingress.submit(reference)
+                val receipt = ingress.submit(reference, brief)
                 return AssistantSubmission(receipt, notifications && receipt.received != AssistantReceiveResult.filtered)
             }
             override fun read(workspace: AssistantWorkspaceRef, query: String?, reference: WorkspaceResultRef?): JSONObject {
@@ -427,6 +441,8 @@ class SuperAgentAssistantToolsTest {
 
     private companion object {
         const val ORIGINAL = "  比较论文 A 和 B。\n保留用户原文 🔬  "
+        const val BRIEF = "把实验室的调研资料整理成一份完整报告，写明结论和引用来源。"
+        const val UNICODE_BRIEF = "把实验室的调研资料🔬整理成一份完整报告，写明结论和引用来源。"
         const val ARGS = "{\"project\":\"实验室\"}"
         const val AUTHORIZED_CARD = "调研/Orca"
         const val AUTHORIZED_BODY = "Orca 的调研结论：工作流把任务、输入和输出连起来。"
