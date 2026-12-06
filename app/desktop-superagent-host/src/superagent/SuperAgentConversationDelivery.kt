@@ -215,11 +215,15 @@ class SuperAgentConversationDelivery(
             val route=requireNotNull(route(message.channel.address)){"Original conversation is not registered"}
             require(message.channel.thread==route.thread){"Source channel changed its original thread"}
             val id=deliveryId(message.id)
+            // The assistant already said the hand-over aloud in its own words. Keep the
+            // engine's acceptance acknowledgement out of the conversation, but still record
+            // its delivery so the Core outbox and receipt settle instead of retrying.
+            val acknowledged=message.kind==ACKNOWLEDGEMENT
             val terminal=authorized(ConversationDeliveryAccess.Send(route)) {
                 check(host.channelAllowed(scope,route)){"Conversation route is not authorized"}
                 val previous=message(id)
                 if(previous!=null)require(same(previous.outbound,message)&&previous.route==route){"Source message ID was reused with different content or route"}
-                receipt(id,route.targetSource)?.terminal() ?: run {
+                (if(acknowledged)confirmedOutcome(id) else receipt(id,route.targetSource)?.terminal()) ?: run {
                     val admitted=current(message) {
                         val report = if (route.targetSource == DESKTOP) host.fullReport(scope,message) else null
                         val ref = report?.let { JSONObject().put("reference",it.getJSONObject("reference")).put("sha256",it.getString("sha256")) }
@@ -231,14 +235,20 @@ class SuperAgentConversationDelivery(
                             require((stored.reportReference == null && ref == null) ||
                                 (ref != null && stored.reportReference?.similar(ref) == true)) { "Result version or reference changed" }
                             require(same(stored.outbound,message)&&stored.route==route){"Source message ID was reused"}
-                            sql.execute("UPDATE conversation_message SET offerable=1 WHERE id=?",id)
-                            val cutoff=clearTime(route.targetSource)
-                            if(cutoff>=route.originAt)writeReceipt(stored,route.targetSource,ConversationDeliveryReceipt.Cleared(cutoff),false)
+                            sql.execute("UPDATE conversation_message SET offerable=? WHERE id=?",if(acknowledged)0 else 1,id)
+                            if(acknowledged) {
+                                sql.execute("INSERT OR IGNORE INTO conversation_confirmation(message,outcome) VALUES(?,?)",id,SendResult.sent.name)
+                                val existing=sql.query("SELECT outcome FROM conversation_confirmation WHERE message=?",id).single().text(0)
+                                check(existing==SendResult.sent.name){"An acknowledgement changed its delivered outcome"}
+                            }else{
+                                val cutoff=clearTime(route.targetSource)
+                                if(cutoff>=route.originAt)writeReceipt(stored,route.targetSource,ConversationDeliveryReceipt.Cleared(cutoff),false)
+                            }
                         }
                         true
                     }
                     if(admitted==null)throw CancellationException("Source message was withdrawn before delivery")
-                    receipt(id,route.targetSource)?.terminal()
+                    if(acknowledged)SendResult.sent else receipt(id,route.targetSource)?.terminal()
                 }
             }
             if(terminal!=null){future.complete(terminal);confirm(id)}
@@ -453,6 +463,9 @@ class SuperAgentConversationDelivery(
             Receipt(row.nullableText(0)?.let{JSONObject(it).getString("text")},if(row.isNull(1))null else row.long(1),if(row.isNull(2))null else row.long(2))
         }
     }
+    private fun confirmedOutcome(id:String):SendResult?=database.withSession{
+        it.query("SELECT outcome FROM conversation_confirmation WHERE message=?",id).singleOrNull()?.let{row->SendResult.valueOf(row.text(0))}
+    }
     private fun clearTime(recipient:String):Long=database.withSession{it.query("SELECT cutoff FROM conversation_clear WHERE recipient=?",recipient).singleOrNull()?.long(0)?:0L}
     private fun offeredTo(id:String,recipient:String)=database.withSession{it.query("SELECT 1 FROM conversation_offer WHERE message=? AND recipient=?",id,recipient).isNotEmpty()}
     private fun writeReceipt(item:Message,recipient:String,proof:ConversationDeliveryReceipt?,peer:Boolean) {
@@ -574,6 +587,7 @@ class SuperAgentConversationDelivery(
     companion object {
         const val PROTOCOL="superagent-conversation-v1"
         const val DESKTOP="desktop"
+        private const val ACKNOWLEDGEMENT="acknowledgement"
         const val PAGE_SIZE=8
         private val ID=Regex("^[0-9a-f]{64}$")
     }
