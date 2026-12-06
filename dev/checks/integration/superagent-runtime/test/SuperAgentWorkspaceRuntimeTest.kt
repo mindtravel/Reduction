@@ -135,7 +135,7 @@ class SuperAgentWorkspaceRuntimeTest {
         RuntimeFixture(File(folder.root,"one"),"one").use { h->
             val runtime=h.open();runtime.ready.get(8,TimeUnit.SECONDS)
             val trace=mutableListOf(h.observation("RT01","Ready"))
-            val receipt=runtime.submitAssistant(h.reference,h).get(5,TimeUnit.SECONDS)
+            val receipt=runtime.submitAssistant(h.reference, RuntimeFixture.REQUEST_BRIEF, h).get(5,TimeUnit.SECONDS)
             assertEquals(AssistantReceiveResult.stored,receipt.received)
             val message=h.delivered.get(10,TimeUnit.SECONDS)
             assertEquals(h.reference.conversationId,message.channel.address["conversationId"])
@@ -146,7 +146,7 @@ class SuperAgentWorkspaceRuntimeTest {
             assertEquals("artifact for one",File(ticket.execution!!.directory,"result.txt").readText())
             assertEquals("sent",runtime.command{runtime.outbox.status(message.id)}.get(5,TimeUnit.SECONDS))
             assertTrue(h.modelRequests.get()>=4);assertEquals(1,h.writes.get())
-            val duplicate=runtime.submitAssistant(h.reference,h).get(5,TimeUnit.SECONDS)
+            val duplicate=runtime.submitAssistant(h.reference, RuntimeFixture.REQUEST_BRIEF, h).get(5,TimeUnit.SECONDS)
             assertEquals(AssistantReceiveResult.duplicate,duplicate.received)
             assertEquals(1,runtime.command{runtime.store.tickets.list().size}.get(5,TimeUnit.SECONDS))
             val blocked=CountDownLatch(1);val entered=CountDownLatch(1)
@@ -164,8 +164,8 @@ class SuperAgentWorkspaceRuntimeTest {
             RuntimeFixture(File(folder.root,"beta"),"beta").use { b->
                 val one=a.open();val two=b.open()
                 CompletableFuture.allOf(one.ready,two.ready).get(8,TimeUnit.SECONDS)
-                one.submitAssistant(a.reference,a).get(5,TimeUnit.SECONDS)
-                two.submitAssistant(b.reference,b).get(5,TimeUnit.SECONDS)
+                one.submitAssistant(a.reference, RuntimeFixture.REQUEST_BRIEF, a).get(5,TimeUnit.SECONDS)
+                two.submitAssistant(b.reference, RuntimeFixture.REQUEST_BRIEF, b).get(5,TimeUnit.SECONDS)
                 assertEquals("Result for alpha",a.delivered.get(10,TimeUnit.SECONDS).text)
                 assertEquals("Result for beta",b.delivered.get(10,TimeUnit.SECONDS).text)
                 val first=one.command{one.store.tickets.list().single()}.get(5,TimeUnit.SECONDS)
@@ -181,7 +181,7 @@ class SuperAgentWorkspaceRuntimeTest {
         val release=CountDownLatch(1)
         RuntimeFixture(File(folder.root,"blocked"),"blocked",release=release).use { h->
             val runtime=h.open();runtime.ready.get(8,TimeUnit.SECONDS)
-            runtime.submitAssistant(h.reference,h).get(5,TimeUnit.SECONDS)
+            runtime.submitAssistant(h.reference, RuntimeFixture.REQUEST_BRIEF, h).get(5,TimeUnit.SECONDS)
             assertTrue(h.toolEntered.await(8,TimeUnit.SECONDS))
             val closed=runtime.stop()
             try {
@@ -199,7 +199,7 @@ class SuperAgentWorkspaceRuntimeTest {
         RuntimeFixture(File(folder.root,"paused"),"paused",configured=false).use { h->
             val runtime=h.open();runtime.ready.get(8,TimeUnit.SECONDS)
             val trace=mutableListOf(h.observation("RT02","Paused"))
-            assertEquals(AssistantReceiveResult.stored,runtime.submitAssistant(h.reference,h).get(5,TimeUnit.SECONDS).received)
+            assertEquals(AssistantReceiveResult.stored,runtime.submitAssistant(h.reference, RuntimeFixture.REQUEST_BRIEF, h).get(5,TimeUnit.SECONDS).received)
             assertEquals(0,h.modelRequests.get());assertFalse(runtime.sessions.exists(runtime.masterId))
             val gate=CountDownLatch(1);val entered=CountDownLatch(1)
             runtime.command{entered.countDown();gate.await();Unit};assertTrue(entered.await(3,TimeUnit.SECONDS))
@@ -220,7 +220,7 @@ class SuperAgentWorkspaceRuntimeTest {
     @Test fun reopeningCompletedWorkDoesNotStartAnUnrequestedMainTurnOrRepeatATool() {
         RuntimeFixture(File(folder.root,"reopen"),"reopen").use { h->
             var runtime=h.open();runtime.ready.get(8,TimeUnit.SECONDS)
-            runtime.submitAssistant(h.reference,h).get(5,TimeUnit.SECONDS)
+            runtime.submitAssistant(h.reference, RuntimeFixture.REQUEST_BRIEF, h).get(5,TimeUnit.SECONDS)
             h.delivered.get(10,TimeUnit.SECONDS)
             runtime.sessions.whenIdle(runtime.masterId).toCompletableFuture().get(5,TimeUnit.SECONDS)
             runtime.close()
@@ -236,7 +236,7 @@ class SuperAgentWorkspaceRuntimeTest {
         RuntimeFixture(File(folder.root,"decline"),"decline").use { h->
             h.declineReason="这件事不属于这个工作区"
             val runtime=h.open();runtime.ready.get(8,TimeUnit.SECONDS)
-            runtime.submitAssistant(h.reference,h).get(5,TimeUnit.SECONDS)
+            runtime.submitAssistant(h.reference, RuntimeFixture.REQUEST_BRIEF, h).get(5,TimeUnit.SECONDS)
             val delivered=h.awaitDelivery{it.optString("kind")=="declined"}
             assertTrue("Decline must explain the decision",delivered.getString("text").contains("未受理"))
             assertTrue("Decline must carry the supervisor's reason",delivered.getString("text").contains("这件事不属于这个工作区"))
@@ -248,7 +248,7 @@ class SuperAgentWorkspaceRuntimeTest {
         RuntimeFixture(File(folder.root,"retry-ok"),"retry-ok").use { h->
             h.workerFailures.set(1)
             val runtime=h.open();runtime.ready.get(8,TimeUnit.SECONDS)
-            runtime.submitAssistant(h.reference,h).get(5,TimeUnit.SECONDS)
+            runtime.submitAssistant(h.reference, RuntimeFixture.REQUEST_BRIEF, h).get(5,TimeUnit.SECONDS)
             val ticket=h.awaitTicket(runtime){it.ended?.outcome=="completed"}
             assertEquals(2,ticket.assignments.size)
             assertEquals("autoRetry",ticket.assignments[0].endedReason)
@@ -263,7 +263,7 @@ class SuperAgentWorkspaceRuntimeTest {
         RuntimeFixture(File(folder.root,"retry-fail"),"retry-fail").use { h->
             h.workerFailures.set(2)
             val runtime=h.open();runtime.ready.get(8,TimeUnit.SECONDS)
-            runtime.submitAssistant(h.reference,h).get(5,TimeUnit.SECONDS)
+            runtime.submitAssistant(h.reference, RuntimeFixture.REQUEST_BRIEF, h).get(5,TimeUnit.SECONDS)
             val ticket=h.awaitTicket(runtime){it.ended?.outcome=="failed"}
             assertEquals(2,ticket.assignments.size)
             assertEquals("autoRetry",ticket.assignments[0].endedReason)
@@ -461,6 +461,8 @@ private class RuntimeFixture(private val root:File,private val workspaceId:Strin
             }
         }
     }
+    companion object { const val REQUEST_BRIEF = "把实验室这次的核对结果整理成一份完整说明，写明发现和需要确认的地方。" }
+
     fun receiptCount()=source.withSession{it.query("SELECT COUNT(*) FROM delivery").single().long(0).toInt()}
     fun savedDeliveries():List<JSONObject> = source.withSession{it.query("SELECT value FROM delivery ORDER BY rowid").map{row->JSONObject(row.text(0))}}
     fun awaitDelivery(predicate:(JSONObject)->Boolean):JSONObject {
@@ -503,7 +505,7 @@ object RuntimeBarrierProbe {
         val host=RuntimeFixture(File(arguments.single()),"unconfirmed",failBackgroundStop=true)
         val runtime=host.open();runtime.ready.get(8,TimeUnit.SECONDS)
         val trace=mutableListOf(host.observation("RT01","Ready"))
-        runtime.submitAssistant(host.reference,host).get(5,TimeUnit.SECONDS);host.delivered.get(10,TimeUnit.SECONDS)
+        runtime.submitAssistant(host.reference, RuntimeFixture.REQUEST_BRIEF, host).get(5,TimeUnit.SECONDS);host.delivered.get(10,TimeUnit.SECONDS)
         val stop=runtime.stop();trace+=host.observation("RT04","Stopping",stop)
         try {stop.get(8,TimeUnit.SECONDS);error("Unconfirmed stop was accepted")} catch(expected:ExecutionException) {
             expected.printStackTrace(System.err)

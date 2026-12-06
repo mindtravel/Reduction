@@ -68,7 +68,7 @@ export async function checkModelRoute(phone, adb, until, mention) {
       for(const project of [mention.project,'personal'])assert(fields.chief.description.includes(project));
       if(body.messages.at(-1).role!=='tool'){
         dispatchCalls++;
-        return requestTool('send_request',{chief:'personal',message:delegatedGoal});
+        return requestTool('send_request',{chief:'personal',message:delegatedGoal,brief:delegatedGoal});
       }
       followupRounds++;
       reply=dispatchReply;

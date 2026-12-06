@@ -573,6 +573,7 @@ internal class DesktopSuperAgent(
         target: String,
         turn: String,
         source: String,
+        brief: String,
         attachments: List<RequestAttachment>,
         authorize: ((() -> Unit) -> Unit),
         guard: () -> Unit,
@@ -608,7 +609,7 @@ internal class DesktopSuperAgent(
             }
         }
         val receipt = try {
-            runtime.submitAssistant(reference, trusted).join()
+            runtime.submitAssistant(reference, brief, trusted).join()
         } catch (failure: Throwable) {
             recorded.filter { it.id !in previousIds }.forEach(requestAttachments::discard)
             throw failure
@@ -628,10 +629,10 @@ internal class DesktopSuperAgent(
         val choices = pool.choices.filter { it.project != source.project && maySubmit(it.project) }
         if (choices.isEmpty()) return null
         val host = object : AssistantToolsHost {
-            override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef,
+            override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef, brief: String,
                                 attachments: List<RequestAttachment>): AssistantSubmission {
                 WorkspaceRequestGuard.requireOtherWorkspace(source.project, workspace.id)
-                return AssistantSubmission(submitFromWorkspace(source, reference, workspace, attachments), false)
+                return AssistantSubmission(submitFromWorkspace(source, reference, workspace, brief, attachments), false)
             }
             override fun read(workspace: AssistantWorkspaceRef, query: String?, reference: WorkspaceResultRef?): JSONObject =
                 error("工作区的 send_request 不读取结果")
@@ -640,7 +641,7 @@ internal class DesktopSuperAgent(
     }
 
     private fun submitFromWorkspace(source: DesktopWorkspaceBinding, reference: AssistantMessageRef,
-                                    targetWorkspace: AssistantWorkspaceRef,
+                                    targetWorkspace: AssistantWorkspaceRef, brief: String,
                                     attachments: List<RequestAttachment>): AssistantIngressReceipt {
         WorkspaceRequestGuard.requireOtherWorkspace(source.project, targetWorkspace.id)
         val targetBinding = binding(targetWorkspace.id)
@@ -650,7 +651,7 @@ internal class DesktopSuperAgent(
             require(maySubmit(targetWorkspace.id)) { "当前工作区不允许接收新需求" }
         }
         return dispatchToWorkspace(targetWorkspace, reference, SuperAgentConversationDelivery.DESKTOP,
-            AssistantIngress.triggerId(reference), source.project, attachments,
+            AssistantIngress.triggerId(reference), source.project, brief, attachments,
             authorize = { action -> synchronized(settingsLock) { guard(); action() } }, guard = ::guard)
     }
 
@@ -681,9 +682,9 @@ internal class DesktopSuperAgent(
             require(personalCards.cardWriteScope() == cardScope) { "卡库已切换，请重新查询卡片" }
         }, mayRead = { name -> personalCards.findCards(name).isNotEmpty() }).tools()
         return WorkspaceAssistantTools(reference, choices, object : AssistantToolsHost {
-            override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef,
+            override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef, brief: String,
                                 attachments: List<RequestAttachment>): AssistantSubmission {
-                val receipt = dispatchToWorkspace(workspace, reference, target, turn, AssistantIngress.SOURCE, attachments,
+                val receipt = dispatchToWorkspace(workspace, reference, target, turn, AssistantIngress.SOURCE, brief, attachments,
                     authorize = { action -> authorized(workspace) { action() } },
                     guard = { require(maySubmit(workspace.id)) { "当前工作区不允许接收新需求" } },
                     verifySaved = { saved ->
@@ -805,7 +806,7 @@ internal class DesktopSuperAgent(
                         }
                         context.delivery.registerOriginal(ConversationDeliveryRoute(ref, saved.at, route.targetSource, route.turn, channel.thread))
                         val receipt = AssistantIngress(bound.workspace, context.host.assistantIngress, receive)
-                            .submit(ref, ThreadRef(AssistantIngress.SOURCE, channel.thread))
+                            .submit(ref, note, ThreadRef(AssistantIngress.SOURCE, channel.thread))
                         check(ticketId in runtime.store.triggers.disposition(receipt.triggerId)?.fanout.orEmpty()) {
                             "当前 Source 没有把回答送入该任务"
                         }

@@ -82,6 +82,27 @@ class RequestAttachment private constructor(val name: String, val text: String?,
     }
 }
 
+/**
+ * What a hand-over asks for, written by the sender. A workspace sees neither the conversation nor
+ * what "it" and "that" stood for there, so a brief that only points back is refused.
+ */
+object RequestBrief {
+    private val pointers = listOf("刚才说的", "刚才那个", "上面说的", "如上", "同上", "按之前", "照之前", "前面说的",
+        "as discussed", "as above", "see above", "the above")
+
+    fun parse(raw: Any?): String {
+        val text = (raw as? String)?.trim()
+            ?: throw ToolProblem("invalid_arguments", "brief 必填：写下要做成什么，工作区看不到这段对话")
+        if (text.length < 20)
+            throw ToolProblem("invalid_arguments", "brief 太短（${text.length} 字）：把要做成什么、谈定的每一条、涉及哪张卡或哪个文件写完整")
+        val pointer = pointers.firstOrNull { text.contains(it, ignoreCase = true) }
+        // A long brief may quote the user; a short one that leans on the conversation says nothing.
+        if (pointer != null && text.length < 80)
+            throw ToolProblem("invalid_arguments", "brief 里的「$pointer」指向对话，工作区看不到：把所指的内容直接写出来")
+        return text
+    }
+}
+
 /** The one place a request is declared and dispatched, shared by the assistant and every workspace. */
 class SendRequestTool(
     private val reference: AssistantMessageRef,
@@ -107,14 +128,15 @@ class SendRequestTool(
     } ?: baseProject
 
     override val spec = ToolSpec(AssistantTools.SEND_REQUEST,
-        "Submit this turn's original saved user message to a workspace. The host supplies the original " +
-            "text, author and attachments. stored/duplicate/filtered describe receipt only; they do not " +
-            "mean accepted, running or completed. Delegate work that needs a tool, including " +
-            "creating or editing cards.", listOf(project, attachmentsParam(readFile != null)))
+        "Hand a piece of work to a workspace. The workspace sees only what you hand it: the brief you " +
+            "write and the files you name. It does not see this conversation. stored/duplicate/filtered " +
+            "describe receipt only; they do not mean accepted, running or completed.",
+        listOf(project, briefParam, attachmentsParam(readFile != null)))
 
     override fun execute(argumentsJson: String): String = executeWithOutcome(argumentsJson).text
     override fun executeWithOutcome(argumentsJson: String): ToolExecution {
-        val arguments = AssistantTools.arguments(argumentsJson, setOf("project", "attachments"))
+        val arguments = AssistantTools.arguments(argumentsJson, setOf("project", "brief", "attachments"))
+        val brief = RequestBrief.parse(arguments.opt("brief"))
         val choice = if (!arguments.has("project") && !requireSubmitProject)
             choices.getValue(requireNotNull(defaultSubmitProject)) else workspace(arguments)
         val attachments = RequestAttachment.parse(arguments.opt("attachments"), files = readFile != null).mapIndexed { index, item ->
@@ -124,7 +146,7 @@ class SendRequestTool(
             }
             item.withFile(content)
         }
-        val submitted = host.submit(choice.workspace, reference, attachments)
+        val submitted = host.submit(choice.workspace, reference, brief, attachments)
         val receipt = submitted.receipt
         if (receipt.workspace != choice.workspace || receipt.triggerId != AssistantIngress.triggerId(reference) ||
             receipt.thread != AssistantIngress.thread(reference)) {
@@ -157,6 +179,13 @@ class SendRequestTool(
         JSONObject().put("protocol", AssistantTools.PROTOCOL).put("project", choice.project)
 
     companion object {
+        private val briefParam = ToolParam("brief",
+            "The complete request in your own words: what is to be made or changed, with every decision the " +
+                "conversation reached, the names of the cards or files it concerns, and what the user ruled out. " +
+                "Gather it from the whole conversation and fill in what the user plainly meant; do not point back " +
+                "at the conversation (\"as discussed\", \"the above\"), because the workspace cannot see it.",
+            required = true)
+
         private fun attachmentsParam(files: Boolean) = ToolParam("attachments",
             if (files) "Files to hand to the receiving workspace with this request. Each item is a name plus either text you " +
                 "wrote, or the path of a file you already have (in the workspace folder or your draft directory), which " +

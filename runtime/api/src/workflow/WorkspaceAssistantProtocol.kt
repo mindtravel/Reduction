@@ -18,19 +18,22 @@ object WorkspaceAssistantProtocol {
      * Digest of [shapeManifest]. A mismatch means the declared shape changed: bump [PROTOCOL]
      * and update this constant, then update docs/app/desktop-host/phone-workspace-protocol.md.
      */
-    const val SHAPE_DIGEST = "6512f1185efa0b08f7292954f5c839f90c01fda419ea5c7e88ca93adaa5c6b96"
+    const val SHAPE_DIGEST = "78df61f99f48f91f976bee8eaa64dca6eff9f8f77f01b32312411ce87bd099d8"
 
     const val SEND_REQUEST = "send_request"
     const val READ_RESULT = "read_result"
 
     /** Exact argument fields for each workspace tool. */
     val fields: Map<String, Set<String>> = linkedMapOf(
-        SEND_REQUEST to setOf("project", "attachments"),
+        SEND_REQUEST to setOf("project", "brief", "attachments"),
         READ_RESULT to setOf("project", "query", "reference"),
     )
 
-    /** Exact fields every workspace tool requires. */
-    val required: Set<String> = setOf("project")
+    /** Exact fields each workspace tool requires. A hand-over is a complete brief, never a bare pointer. */
+    val required: Map<String, Set<String>> = linkedMapOf(
+        SEND_REQUEST to setOf("project", "brief"),
+        READ_RESULT to setOf("project"),
+    )
 
     /** Exact fields on one `send_request` attachment item. */
     val attachmentFields: Set<String> = setOf("name", "text")
@@ -49,7 +52,7 @@ object WorkspaceAssistantProtocol {
         for (tool in fields.keys.sorted()) {
             append("tool ").append(tool).append('\n')
             append("fields ").append(fields.getValue(tool).sorted().joinToString(",")).append('\n')
-            append("required ").append(required.sorted().joinToString(",")).append('\n')
+            append("required ").append(required.getValue(tool).sorted().joinToString(",")).append('\n')
         }
         append("attachments.fields ").append(attachmentFields.sorted().joinToString(",")).append('\n')
         append("attachments.required ").append(attachmentRequired.sorted().joinToString(",")).append('\n')
