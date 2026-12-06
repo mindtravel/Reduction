@@ -1601,7 +1601,7 @@ class SuperAgentDesktopEntryTest {
                 private var started: (()->Unit)? = null
                 private var finished: (()->Unit)? = null
                 @Synchronized override fun start(onStart: () -> Unit, onDone: () -> Unit): Long {
-                    check(spokenSummary)
+                    check(spokenSummary) { "Speech was started although this fixture has automatic reading switched off" }
                     started=onStart;finished=onDone
                     return ++token
                 }
@@ -1782,7 +1782,7 @@ class SuperAgentDesktopEntryTest {
             const val LIVE_STEP_5 = "卡好了吗"
             val LIVE_BRIEF = "把这次谈定的报销流程记成一张卡片：先填报销单；审批人由部门主任签字改为项目经理确认；" +
                 "发票仍在月底前交；超过五千元的报销，项目经理确认后还要财务复核。"
-            val SOURCE_BRIEF = "请把用户在对话里交代的这件事完整做出来，需要写成卡片的就写成卡片并说明结果。"
+            val SOURCE_BRIEF = "把 demo 工作区文件夹里的 input.txt 原样复制成 result.txt，核对两份内容一致，完成后用一句话说明结果。"
             val LIVE_SETTLED = "报销流程：先填报销单；审批改为项目经理确认；发票仍在月底前交；" +
                 "超过五千元的报销，项目经理确认后还要财务复核。"
             fun tool(emit: (ChatStreamEvent) -> Unit, id: String, name: String, args: JSONObject) {

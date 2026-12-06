@@ -332,6 +332,25 @@ class ChatControllerSpeechContractTest {
         }
     }
 
+    /** A preamble the model writes between two tools still never reaches speech once the host has spoken. */
+    @Test fun lc10APreambleBetweenToolsIsNotSpokenAfterTheHostSaidItIsLooking() {
+        Harness { callbacks, h ->
+            callbacks.onToolStarted("fixture_tool", "正在核对资料", "{}")
+            callbacks.onToolFinished("fixture_tool", 1L, true, "fixture result")
+            callbacks.onToken("【口播】第二段工具前言绝不能念出来。")
+            h.synthesisEntered.await(300, TimeUnit.MILLISECONDS)
+            callbacks.onToolStarted("fixture_tool", "再核对一次", "{}")
+            callbacks.onToolFinished("fixture_tool", 1L, true, "fixture result")
+            stream(callbacks, "【口播】" + spoken + "【正文】" + body)
+        }.use { h ->
+            h.run()
+            assertFalse("a preamble between tools reached TTS: " + h.synthesized, h.tts().contains("工具前言"))
+            assertTrue(h.tts(), h.tts().startsWith(ChatController.WAITING))
+            assertTrue(h.tts(), h.tts().endsWith(spoken))
+            assertEquals(listOf(body), h.completed.toList())
+        }
+    }
+
     /** LC01: an immediate answer is not preceded by anything. */
     @Test fun lc01AnImmediateAnswerSaysNothingFirst() {
         Harness { callbacks, _ -> stream(callbacks, "【口播】" + spoken + "【正文】" + body) }.use { h ->

@@ -343,6 +343,8 @@ class ChatController(
         private var sawTokens = false
         /** A turn that is not answered at once says so, once, however many tools it then calls. */
         private var saidWaiting = false
+        /** The host has said something of its own this turn; see [onToolStarted]. */
+        private var hostSpoke = false
         override fun beforeModelRequest() = reply.checkAuthorization()
         override fun beforeToolExecution(): Boolean = isCurrent(reply) && reply.authorized() && beforeTool()
         override fun yieldAfterTools(): Boolean {
@@ -379,22 +381,26 @@ class ChatController(
             if (!isCurrent(reply)) return
             Logs.add("chat tool started=$name")
             reply.record("chat.tool.started", name)
-            // Text before a tool call is a preamble the UI discards; stop saying it.
-            speech.restart(reply.id)
+            // Text before a tool call is a preamble the UI discards; stop saying it. Where replies
+            // are split by their speech marker, a preamble never reaches speech in the first place
+            // (a fresh splitter waits for the marker), so once the host has said its own words
+            // this turn there is nothing of the model's to drop, and dropping would cut the host off.
+            if (!(splitFields && hostSpoke)) speech.restart(reply.id)
             if (splitFields) {
                 splitter = SpeechResponseSplitter()
                 sawTokens = false
             }
             // Spoken only: it is not part of the reply, so it is neither shown as text nor saved.
             // Handing work over is not looking something up; it is spoken of once it is done.
-            if (!saidWaiting && name != HAND_OVER) { saidWaiting = true; speech.push(reply.id, WAITING + "\n") }
+            if (!saidWaiting && name != HAND_OVER && speaks()) { saidWaiting = true; hostSpoke = true; speech.push(reply.id, WAITING + "\n") }
             emitter.onToolStarted(reply.id, name, summary, arguments)
         }
 
         override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String, handedTo: String?) {
             if (!isCurrent(reply)) return
             Logs.add("chat tool finished=$name ${durationMs}ms success=$success")
-            if (handedTo != null) speech.push(reply.id, handedOver(handedTo) + "\n")
+            // Like every other cue here, said only to a user who has replies read aloud.
+            if (handedTo != null && speaks()) { hostSpoke = true; speech.push(reply.id, handedOver(handedTo) + "\n") }
             emitter.onToolFinished(reply.id, name, durationMs, success, result.take(TOOL_RESULT_SHOWN))
             reply.record(if (success) "chat.tool.succeeded" else "chat.tool.failed", name)
         }

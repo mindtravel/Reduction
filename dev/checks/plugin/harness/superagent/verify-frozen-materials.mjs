@@ -18,7 +18,7 @@ function validate(document){
   if(step.event==='FM04'){assert.equal(p.sourceMissing,true);assert.equal(p.snapshotMissing,true);assert.equal(p.workerRefused,true)}
   if(step.event==='FM05'){
    if(p.case){assert(mutations.includes(p.case));assert.equal(p.refused,true)}
-   else for(const key of ['liveAuthorizationChecked','changedSourceRefused','recreatedSourceRefused'])assert.equal(p[key],true);
+   else for(const key of ['liveAuthorizationChecked','changedWordsAccepted','recreatedSourceRefused'])assert.equal(p[key],true);
   }
  }
  machine.verifyTrace(document.trace);
