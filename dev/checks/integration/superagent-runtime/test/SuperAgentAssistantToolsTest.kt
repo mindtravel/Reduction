@@ -329,6 +329,15 @@ class SuperAgentAssistantToolsTest {
         assertEquals("🔬", result.getString("first") + result.getString("second")); assertEquals(Long.MAX_VALUE, result.getLong("number"))
     }
 
+    /** docs/plugin/harness/assistant-live-conversation.md: the assistant asks, reads and hands over, and never writes. */
+    @Test fun theAssistantDeclaresExactlyTheFiveConversationToolsIncludingAskWorkspace() = fixture().use { h ->
+        assertEquals(listOf("send_request", "read_result", "ask_workspace", "search_cards", "read_card"),
+            h.adapter.tools.map { it.spec.name })
+        val ask = h.adapter.tools.single { it.spec.name == AssistantTools.ASK_WORKSPACE }
+        assertEquals(listOf("project", "question"), ask.spec.parameters.map { it.name })
+        assertTrue(ask.spec.description, ask.spec.description.contains("starts no work"))
+    }
+
     private fun fixture() = Fixture(directory.newFolder())
     private fun trace(name: String, vararg edges: Pair<String, String>, proof: JSONObject) {
         System.getProperty("assistantToolsEvidence")?.let { directory ->
