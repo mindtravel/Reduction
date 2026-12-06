@@ -13,7 +13,7 @@ import com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan
 fun ToolCatalog.asHarnessTools(diagnostic: DiagnosticSpan? = null): HarnessTools = object : HarnessTools {
     override fun declarations() = specs()
     override fun prepare(calls: List<ToolCall>) { validateModelCalls(calls, specs(), ToolRequirement.AUTO) }
-    override fun presentation(call: ToolCall) = ToolPresentation(summary(call.name, call.arguments), announces(call.name, call.arguments))
+    override fun presentation(call: ToolCall) = ToolPresentation(summary(call.name, call.arguments))
     override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
         val result = this@asHarnessTools.execute(call, executionId, requestId, diagnostic)
         val outcome = result.execution

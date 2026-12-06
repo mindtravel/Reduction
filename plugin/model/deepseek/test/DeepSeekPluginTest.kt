@@ -95,8 +95,8 @@ class DeepSeekPluginTest {
                 modelPlugin=provider, pluginOptions=model.api()!!.pluginOptions)
             ChatSession(gateway).run(request, ToolRegistry(listOf(tool)), object : ChatCallbacks {
                 override fun onToken(text:String) { tokens += text }
-                override fun onToolStarted(name:String,summary:String,arguments:String,announce:Boolean) {}
-                override fun onToolFinished(name:String,durationMs:Long,success:Boolean,result:String) { assertTrue(success) }
+                override fun onToolStarted(name:String,summary:String,arguments:String) {}
+                override fun onToolFinished(name:String,durationMs:Long,success:Boolean,result:String, handedTo: String?) { assertTrue(success) }
                 override fun onCompleted(text:String) { assertEquals("visible",text) }
                 override fun onFailed(message:String) { fail(message) }
             })

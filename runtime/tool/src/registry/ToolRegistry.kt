@@ -46,7 +46,7 @@ class ToolRegistry(
 
     override fun declarations() = specs()
 
-    override fun presentation(call: ToolCall) = ToolPresentation(summary(call.name, call.arguments), announces(call.name, call.arguments))
+    override fun presentation(call: ToolCall) = ToolPresentation(summary(call.name, call.arguments))
 
     override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
         val result = executeWithOutcome(call.name, call.arguments, call.id, executionId, modelRequestId = requestId)
@@ -136,8 +136,6 @@ class ToolRegistry(
         return if (line.length <= SUMMARY_CHARS) line else line.take(SUMMARY_CHARS) + "…"
     }
 
-    fun announces(name: String, argumentsJson: String): Boolean =
-        runCatching { byName[name]?.announces(argumentsJson) }.getOrNull() == true
 
     private companion object {
         const val SUMMARY_CHARS = 40

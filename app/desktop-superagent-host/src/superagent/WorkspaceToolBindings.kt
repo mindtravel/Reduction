@@ -95,7 +95,7 @@ internal class WorkspaceToolBindings(
         val requestPart = requestReference?.let { reference -> requestTool?.invoke(reference, senderFiles::read) }?.let { tool ->
             object : HarnessTools {
                 override fun declarations() = listOf(tool.spec)
-                override fun presentation(call: ToolCall) = ToolPresentation(tool.describe(call.arguments), false)
+                override fun presentation(call: ToolCall) = ToolPresentation(tool.describe(call.arguments))
                 override fun execute(call: ToolCall, executionId: String, requestId: String): HarnessToolResult {
                     active()
                     val intent = SessionToolIntent(executionId, requestId, call)

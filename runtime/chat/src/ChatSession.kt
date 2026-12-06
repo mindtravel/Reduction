@@ -80,9 +80,10 @@ class ChatSession(
             override fun beforeToolExecution() = callbacks.beforeToolExecution()
             override fun onToken(text: String) = callbacks.onToken(text)
             override fun onToolStarted(call: ToolCall, presentation: ToolPresentation) =
-                callbacks.onToolStarted(call.name, presentation.summary, call.arguments, presentation.announce)
+                callbacks.onToolStarted(call.name, presentation.summary, call.arguments)
             override fun onToolFinished(call: ToolCall, durationMs: Long, result: HarnessToolResult) =
-                callbacks.onToolFinished(call.name, durationMs, result.succeeded, result.text)
+                callbacks.onToolFinished(call.name, durationMs, result.succeeded, result.text,
+                    result.notificationProject.takeIf { result.succeeded })
             override fun afterToolBatch() = callbacks.afterToolBatch()
             override fun onRetrying(attempt: Int, attempts: Int) = callbacks.onRetrying(attempt, attempts)
             override fun onCompleted(text: String) = callbacks.onCompleted(text)

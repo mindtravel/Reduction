@@ -23,7 +23,6 @@ class ProviderToolCatalog(
         try { authority.requireEnabled(spec.name); true } catch (_: ToolProblem) { false }
     }
     override fun summary(name: String, arguments: String) = registry.summary(name, arguments)
-    override fun announces(name: String, arguments: String) = registry.announces(name, arguments)
     override fun origins() = authority.origins()
     override fun effect(name: String, arguments: JSONObject) = authority.effect(name, arguments)
     override fun requireEnabled(name: String) {

@@ -8,7 +8,7 @@ import com.mindtravel.reduction.runtime.api.model.ToolSpec
 import org.json.JSONObject
 import org.json.JSONArray
 
-data class ToolPresentation(val summary: String, val announce: Boolean = false)
+data class ToolPresentation(val summary: String)
 
 data class HarnessToolResult(
     val text: String,
