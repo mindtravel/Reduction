@@ -72,7 +72,9 @@ class CardRepository(
     fun <T> cardTransaction(action: PersonalTransaction.() -> T): T = store.transaction(action)
     override fun <T> withCardTransaction(action: com.mindtravel.reduction.runtime.api.materials.CardPublishTransaction.() -> T): T = store.withCardTransaction(action)
 
-    override fun <T> commitPublicExport(snapshot: PublicExportSnapshot, publish: () -> T): T = store.transaction {
+    override fun <T> commitPublicExport(snapshot: PublicExportSnapshot, publish: () -> T): T = store.writeTransaction {
+        // Hold the write lock through revalidation and the file publication so a library write
+        // cannot land between the final check and publish(), and the publication runs once.
         snapshot.requireCurrent()
         publish()
     }
