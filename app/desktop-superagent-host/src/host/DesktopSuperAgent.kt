@@ -582,7 +582,9 @@ internal class DesktopSuperAgent(
         turn: String,
         source: String,
         brief: String,
-        attachments: List<RequestAttachment>,
+        files: List<RequestAttachment>,
+        /** Message attachment ids the sender named; null keeps the legacy whole-message list. */
+        submitted: Set<String>? = emptySet(),
         authorize: ((() -> Unit) -> Unit),
         guard: () -> Unit,
         verifySaved: (PersistedAssistantMessage) -> Unit = {}
@@ -604,10 +606,10 @@ internal class DesktopSuperAgent(
                 guard()
                 context.host.assistantIngress.withAuthorizedMessage(bound, requested) { saved ->
                     verifySaved(saved)
-                    if (attachments.isNotEmpty()) {
+                    if (files.isNotEmpty()) {
                         previousIds = requestAttachments.find(reference.libraryId, reference.messageId, workspace.id)
                             .map { it.id }.toSet()
-                        recorded = attachments.map {
+                        recorded = files.map {
                             requestAttachments.record(reference.libraryId, reference.messageId, source, workspace.id, it.name, it.bytes)
                         }
                     }
@@ -617,7 +619,7 @@ internal class DesktopSuperAgent(
             }
         }
         val receipt = try {
-            runtime.submitAssistant(reference, brief, trusted).join()
+            runtime.submitAssistant(reference, brief, trusted, submitted).join()
         } catch (failure: Throwable) {
             recorded.filter { it.id !in previousIds }.forEach(requestAttachments::discard)
             throw failure
@@ -711,13 +713,21 @@ internal class DesktopSuperAgent(
         return WorkspaceAssistantTools(reference, choices, object : AssistantToolsHost {
             override fun submit(workspace: AssistantWorkspaceRef, reference: AssistantMessageRef, brief: String,
                                 attachments: List<RequestAttachment>): AssistantSubmission {
-                val receipt = dispatchToWorkspace(workspace, reference, target, turn, AssistantIngress.SOURCE, brief, attachments,
+                // Files named on this user message keep their chat identity; other references travel
+                // as request attachments. The user's unnamed files go nowhere.
+                val named = attachments.mapNotNull { it.original }.toSet()
+                val files = attachments.filter { it.original == null }
+                val receipt = dispatchToWorkspace(workspace, reference, target, turn, AssistantIngress.SOURCE, brief, files,
+                    submitted = named,
                     authorize = { action -> authorized(workspace) { action() } },
                     guard = { require(maySubmit(workspace.id)) { "当前工作区不允许接收新需求" } },
                     verifySaved = { saved ->
-                        require(saved.atMillis == origin.at && saved.originals.map {
-                            com.mindtravel.reduction.runtime.api.workflow.OriginAttachment(it.id, it.name, it.mediaType, it.sha256)
-                        } == origin.attachments) { "原消息时间或附件清单已变化" }
+                        require(saved.atMillis == origin.at) { "原消息时间已变化" }
+                        val byId = saved.originals.associate { it.id to com.mindtravel.reduction.runtime.api.workflow.OriginAttachment(
+                            it.id, it.name, it.mediaType, it.sha256) }
+                        require(named.all { id -> byId[id] == origin.attachments.singleOrNull { it.id == id } }) {
+                            "原消息附件清单已变化"
+                        }
                     })
                 return AssistantSubmission(receipt, notify && receipt.received != AssistantReceiveResult.filtered)
             }

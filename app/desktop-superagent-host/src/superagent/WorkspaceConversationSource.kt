@@ -98,9 +98,18 @@ internal class WorkspaceConversationSource(
         return assistantIngress.withAuthorizedMessage(binding.workspace,reference) { original->
             // The request's words are the brief its sender wrote; the saved message fixes when and where it was asked.
             require(trigger.at==instantTime(java.time.Instant.ofEpochMilli(original.atMillis))) { "Material source message changed" }
-            val expected=original.originals.map{linkedMapOf("id" to it.id,"name" to it.name,"mediaType" to it.mediaType,"sha256" to it.sha256)}
-            require(JSONObject(mapOf("files" to trigger.meta["attachments"])).similar(JSONObject(mapOf("files" to expected)))) { "Material attachment manifest changed" }
-            val origin=DispatchOrigin(reference.messageId,original.atMillis,original.originals.map { OriginAttachment(it.id,it.name,it.mediaType,it.sha256) },
+            // Only the files the sender named are frozen; an unnamed user file is not sent along.
+            val named=(trigger.meta["attachments"] as? List<*>).orEmpty().map { item->
+                require(item is Map<*,*>) { "Material attachment manifest is invalid" }
+                val id=item["id"] as? String ?: error("Material attachment manifest is invalid")
+                val actual=requireNotNull(original.originals.singleOrNull { it.id==id }) { "Material attachment manifest changed" }
+                require(item["name"]==actual.name && item["mediaType"]==actual.mediaType && item["sha256"]==actual.sha256) {
+                    "Material attachment manifest changed"
+                }
+                actual
+            }
+            require(named.map { it.id }.distinct().size==named.size) { "Material attachment manifest changed" }
+            val origin=DispatchOrigin(reference.messageId,original.atMillis,named.map { OriginAttachment(it.id,it.name,it.mediaType,it.sha256) },
                 libraryId=reference.libraryId,conversationId=reference.conversationId)
             val array=attachments.capture(origin,objects,active)
             val snapshot=JSONObject().put("libraryId",binding.libraryId).put("workspaceId",binding.workspace.id)

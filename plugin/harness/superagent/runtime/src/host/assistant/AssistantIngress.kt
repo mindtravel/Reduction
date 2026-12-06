@@ -46,12 +46,22 @@ class AssistantIngress(
     fun submit(
         reference: AssistantMessageRef,
         brief: String,
-        topic: ThreadRef = thread(reference)
+        topic: ThreadRef = thread(reference),
+        /**
+         * The message attachments named for this hand-over. Null keeps every original, for the
+         * legacy callers and the frozen snapshots they already stored; an empty set sends none.
+         */
+        selection: Set<String>? = null
     ): AssistantIngressReceipt {
         require(brief.isNotBlank()) { "A request needs a brief" }
         require(topic.source == SOURCE && topic.id.isNotBlank()) { "Invalid assistant topic" }
         return source.withAuthorizedMessage(workspace, reference) { original ->
             val at = instantTime(Instant.ofEpochMilli(original.atMillis))
+            val named = if (selection == null) original.originals else {
+                val kept = original.originals.filter { it.id in selection }
+                require(kept.size == selection.size) { "Named attachment is not part of the original message" }
+                kept
+            }
             val trigger = Trigger(
                 id = triggerId(reference), source = SOURCE, threads = listOf(topic),
                 actor = ActorRef(SOURCE, original.actorId), human = true, addressed = "direct",
@@ -64,7 +74,7 @@ class AssistantIngress(
                     "libraryId" to reference.libraryId, "conversationId" to reference.conversationId,
                     "originMessageId" to reference.messageId,
                     "workspaceId" to workspace.id, "workspaceBinding" to workspace.bindingId,
-                    "attachments" to original.originals.map { file -> linkedMapOf(
+                    "attachments" to named.map { file -> linkedMapOf(
                         "id" to file.id, "name" to file.name, "mediaType" to file.mediaType, "sha256" to file.sha256
                     ) }
                 )
