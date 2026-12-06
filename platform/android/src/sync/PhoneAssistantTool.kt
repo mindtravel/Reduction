@@ -106,8 +106,12 @@ internal class PhoneAssistantTool(
                 val text = item.opt("text") as? String ?: error("附件 ${index + 1} 的 text 必须是文本")
                 require(text.isNotBlank()) { "附件 ${index + 1} 的 text 不能为空" }
             } else {
-                val ref = (item.opt("ref") as? String)?.trim().orEmpty()
-                require(ref.isNotEmpty() && ref.length <= 256 && ref.none(Char::isISOControl)) { "附件 ${index + 1} 的 ref 无效" }
+                val raw = item.opt("ref")
+                if (raw is JSONObject) WorkspaceResultRef.fromJson(raw)
+                else {
+                    val ref = (raw as? String)?.trim().orEmpty()
+                    require(ref.isNotEmpty() && ref.length <= 256 && ref.none(Char::isISOControl)) { "附件 ${index + 1} 的 ref 无效" }
+                }
             }
         }
     }

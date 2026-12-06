@@ -4,6 +4,7 @@ import com.mindtravel.reduction.plugin.harness.superagent.core.jsonText
 import com.mindtravel.reduction.runtime.api.model.JsonType
 import com.mindtravel.reduction.runtime.api.model.ToolParam
 import com.mindtravel.reduction.runtime.api.model.ToolSpec
+import com.mindtravel.reduction.runtime.api.workflow.WorkspaceResultRef
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
 import com.mindtravel.reduction.runtime.loading.tool.ToolExecution
 import com.mindtravel.reduction.runtime.loading.tool.ToolProblem
@@ -85,9 +86,19 @@ class RequestAttachment private constructor(
                     return@map RequestAttachment(name, null, path, null, null, null)
                 }
                 if (byRef) {
-                    val ref = (value.opt("ref") as? String)?.trim()?.takeIf { it.isNotEmpty() }
-                        ?: throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：ref 必须是附件 id")
-                    if (ref.length > 256 || ref.any(Char::isISOControl))
+                    val raw = value.opt("ref")
+                    val ref = when (raw) {
+                        // A deliverable reference arrives exactly as read_result returned it.
+                        is JSONObject -> try { WorkspaceResultRef.fromJson(raw).toJson().toString() } catch (_: IllegalArgumentException) {
+                            throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：ref 的结果引用格式无效")
+                        } catch (_: org.json.JSONException) {
+                            throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：ref 的结果引用格式无效")
+                        }
+                        is String -> raw.trim().takeIf { it.isNotEmpty() }
+                            ?: throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：ref 必须是附件 id")
+                        else -> throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：ref 必须是附件 id 或结果引用")
+                    }
+                    if (raw is String && (ref.length > 256 || ref.any(Char::isISOControl)))
                         throw ToolProblem("invalid_arguments", "附件 $item「${name.take(20)}」：ref 无效")
                     return@map RequestAttachment(name, null, null, ref, null, null)
                 }
@@ -240,15 +251,17 @@ class SendRequestTool(
                     "is delivered as it is, whatever its type or size. Send what the receiver needs; a file that stays where it is " +
                     "can simply be named in what you write."
                 references -> "Files to hand to the receiving workspace with this request. Each item is a name plus either text you " +
-                    "wrote, or ref: the attachment id shown in the user's attachment manifest, or the media:<id> a read_card " +
-                    "result shows. The host reads it under this turn's authorization and refuses a file you cannot read. " +
-                    "Send only what the receiver needs; the user's files are not sent unless you name them."
+                    "wrote, or ref: the attachment id shown in the user's attachment manifest, the media:<id> a read_card " +
+                    "result shows, or a reference object a read_result deliverable lists. The host reads it under this " +
+                    "turn's authorization and refuses a file you cannot read. Send only what the receiver needs; the " +
+                    "user's files are not sent unless you name them."
                 else -> "Files to hand to the receiving workspace with this request. Each item needs a one-segment name and its complete text."
             },
             required = false, jsonType = JsonType.Array, items = JsonType.Object, fields = listOfNotNull(
                 ToolParam("name", "One path segment: no / or \\, 1..120 characters.", required = true),
                 ToolParam("text", "The complete, non-blank text.", required = !files && !references),
                 if (files) ToolParam("path", "An existing file to deliver unchanged, instead of text.", required = false) else null,
-                if (references) ToolParam("ref", "An attachment id you already receive: the manifest id or a media:<id> from a card.", required = false) else null))
+                if (references) ToolParam("ref", "An attachment id you already receive (the manifest id or a media:<id> from a card), " +
+                    "or the reference object a read_result deliverable lists.", required = false, otherTypes = listOf(JsonType.Object)) else null))
     }
 }

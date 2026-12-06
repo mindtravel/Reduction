@@ -684,9 +684,28 @@ internal class DesktopSuperAgent(
             } }
             return if (authority == null) perform() else authority.withCurrent(::perform)
         }
-        // A file the assistant names by the id it already receives: a user file on this turn, or an
-        // attachment of a card it can read. The host reads the bytes here, under this turn's grant.
+        fun deliverableReason(failure: Throwable): String {
+            var cause = failure
+            while ((cause is java.util.concurrent.CompletionException ||
+                    cause is java.util.concurrent.ExecutionException) && cause.cause != null) cause = cause.cause!!
+            return cause.message?.takeIf { it.isNotBlank() } ?: "交付的文件读不出来"
+        }
+        // A file the assistant names by the id it already receives (a user file on this turn, or a
+        // card attachment), or a file another workspace delivered, named by that result's reference.
+        // The host reads the bytes here, under this turn's grant.
         fun readReference(ref: String): RequestReference {
+            val delivered = runCatching { WorkspaceResultRef.fromJson(JSONObject(ref)) }.getOrNull()
+            if (delivered != null) {
+                require(delivered.harnessId == WorkspaceAssistantTools.HARNESS_ID) { "结果引用不属于这个助手" }
+                val choice = choices.singleOrNull { it.workspace == delivered.workspace }
+                    ?: throw IllegalArgumentException("助手现在读不到交付这个文件的工作区：它已不是本轮可读的工作区")
+                authorized(choice.workspace) {}
+                val bytes = try { manager.readDeliverable(delivered).join() } catch (failure: Throwable) {
+                    throw IllegalArgumentException(deliverableReason(failure))
+                }
+                authorized(choice.workspace) {}
+                return RequestReference(bytes, null)
+            }
             fun perform(): RequestReference = synchronized(settingsLock) {
                 require(target == SuperAgentConversationDelivery.DESKTOP || peer.current() == target) { "原消息设备授权已变化" }
                 PersonalReference.resolve(originals, reference.libraryId, ref, origin.attachments)

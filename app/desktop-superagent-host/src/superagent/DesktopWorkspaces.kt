@@ -103,6 +103,67 @@ class DesktopWorkspaces(
             runtime.command { resourceView(runtime, reference.resource) }
         }
 
+    /**
+     * The bytes of one verified deliverable a ticket reported, re-read under the current binding.
+     * The report's own item is found first; a file that has since gone or changed is refused.
+     */
+    fun readDeliverable(reference: WorkspaceResultRef): CompletableFuture<ByteArray> =
+        runtime(reference.workspace).thenCompose { runtime ->
+            val host = synchronized(monitor) { requireNotNull(entries[reference.workspace.id]) { "工作区已关闭" } }.host
+            host.checkWorkspace(reference.workspace)
+            runtime.command { deliverableTarget(runtime, host, reference) }
+                .thenApplyAsync({ target -> target.read() }, io)
+        }
+
+    private class DeliverableTarget(private val file: File, private val size: Long, private val sha256: String) {
+        fun read(): ByteArray {
+            require(file.isFile) { "交付的文件已经不在了" }
+            val bytes = file.readBytes()
+            require(bytes.size.toLong() == size) { "交付的文件大小已经变了" }
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            require(digest == sha256) { "交付的文件内容已经变了" }
+            return bytes
+        }
+    }
+
+    private fun deliverableTarget(runtime: WorkspaceRuntime, host: BoundWorkspaceHost,
+                                  reference: WorkspaceResultRef): DeliverableTarget {
+        val parts = reference.resource.split('/')
+        require(parts.size == 4 && parts[0] == "ticket" && parts[1].isNotBlank() && parts[2] == "deliverable") {
+            "交付物引用无效"
+        }
+        val index = parts[3].toIntOrNull() ?: throw IllegalArgumentException("交付物引用无效")
+        require(index >= 1) { "交付物引用无效" }
+        val ticket = requireNotNull(runtime.store.tickets.get(parts[1])) { "那个工单已经不存在" }
+        val report = latestReport(ticket) ?: throw IllegalArgumentException("那个工单还没有结果")
+        require(report.state == "ready") { "那个工单最新的结果还不是完成状态" }
+        val items = runtime.store.get(ReportDeliverables.storeKey(ticket.id, report.at)) as? JSONArray
+            ?: throw IllegalArgumentException("这次结果没有可携带的文件清单")
+        require(index <= items.length()) { "交付物编号不属于这次结果" }
+        val item = items.getJSONObject(index - 1)
+        val kind = item.getString("kind")
+        require(kind == ReportDeliverables.FILE || kind == ReportDeliverables.ATTACHMENT) {
+            "这是卡片交付，没有文件；请在需求正文里写卡片名称"
+        }
+        val folder = if (kind == ReportDeliverables.FILE) host.workspaceRoot() else {
+            val directory = requireNotNull(ticket.execution?.directory?.takeIf { it.isNotBlank() }) { "那个工单没有草稿目录" }
+            host.executionDirectory(directory)
+        }
+        val file = inside(folder, item.getString("name")) ?: throw IllegalArgumentException("交付的位置已经不在工作区里")
+        require(file.isFile) { "交付的文件已经不在了" }
+        return DeliverableTarget(file, item.getLong("size"), item.getString("sha256"))
+    }
+
+    private fun inside(root: File, path: String): File? {
+        if (path.isEmpty() || path.any { it.isISOControl() } || File(path).isAbsolute) return null
+        val base = root.toPath().toAbsolutePath().normalize()
+        val target = base.resolve(path).normalize()
+        if (target == base || !target.startsWith(base)) return null
+        if (Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
+            !target.toRealPath().startsWith(base.toRealPath())) return null
+        return target.toFile()
+    }
+
     /** Actual committed records only. A query never creates a request or converts a legacy Ticket. */
     fun read(workspace:AssistantWorkspaceRef,query:String?=null):CompletableFuture<JSONObject> {
         if(query!=null && query.length>MAX_QUERY_CHARS)return CompletableFuture.failedFuture(IllegalArgumentException("Workspace query exceeds $MAX_QUERY_CHARS characters"))
@@ -145,7 +206,26 @@ class DesktopWorkspaces(
 
     private fun resourceView(runtime: WorkspaceRuntime, resource: String): JSONObject {
         val page = readPage(runtime, resource)
-        return snapshotHeader(runtime).also { result -> page.keys().forEach { result.put(it, page.get(it)) } }
+        return snapshotHeader(runtime).also { result ->
+            page.keys().forEach { result.put(it, page.get(it)) }
+            resultDeliverables(runtime, resource)?.let { result.put("deliverables", it) }
+        }
+    }
+
+    /** A ticket result lists the files it delivered, each with the reference a hand-over names. */
+    private fun resultDeliverables(runtime: WorkspaceRuntime, resource: String): JSONArray? {
+        val parts = resource.substringBefore('#').split('/')
+        if (parts.size != 3 || parts[0] != "ticket" || parts[2] != "result") return null
+        val ticket = runtime.store.tickets.get(parts[1]) ?: return JSONArray()
+        val report = latestReport(ticket)?.takeIf { it.state == "ready" } ?: return JSONArray()
+        val stored = runtime.store.get(ReportDeliverables.storeKey(ticket.id, report.at)) as? JSONArray ?: return JSONArray()
+        return JSONArray((0 until stored.length()).map { index ->
+            val item = stored.getJSONObject(index)
+            if (item.optString("kind") == ReportDeliverables.CARD)
+                JSONObject().put("name", item.getString("name")).put("kind", item.getString("kind"))
+            else JSONObject(item.toString()).put("reference",
+                runtime.config.workspace.superAgentResultRef("ticket/${ticket.id}/deliverable/${index + 1}").toJson())
+        })
     }
 
     private fun compactTicket(runtime:WorkspaceRuntime,ticket:Ticket,workspace:AssistantWorkspaceRef)=ticketCard(ticket).also { card->

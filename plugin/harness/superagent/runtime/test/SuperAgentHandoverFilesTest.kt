@@ -102,6 +102,22 @@ class SuperAgentHandoverFilesTest {
         assertEquals(0, host.submissions)
     }
 
+    @Test fun bf07ADeliverableReferenceObjectIsAcceptedAndPassedToTheHostResolver() {
+        val lab = AssistantWorkspaceRef("lab", "binding-lab")
+        val deliverable = WorkspaceResultRef("superagent", lab, "ticket/t/deliverable/1")
+        val seen = mutableListOf<String>()
+        val host = Recorder(receipt())
+        val tool = AssistantTools(reference, listOf(personal), host, readReference = { ref ->
+            seen += ref
+            RequestReference("delivered bytes".toByteArray(), null)
+        }).tools.single { it.spec.name == AssistantTools.SEND_REQUEST }
+        val result = tool.executeWithOutcome(JSONObject().put("project", "personal").put("brief", brief)
+            .put("attachments", JSONArray().put(JSONObject().put("name", "交接.txt").put("ref", deliverable.toJson()))).toString())
+        assertEquals(result.text, 1, host.submissions)
+        assertEquals(deliverable, WorkspaceResultRef.fromJson(JSONObject(seen.single())))
+        assertEquals("delivered bytes", host.attachments.single().bytes.toString(Charsets.UTF_8))
+    }
+
     @Test fun bf06TextTheAssistantWritesItselfStillTravels() {
         val host = Recorder(receipt())
         val tool = SendRequestTool(reference, listOf(personal), host, references = true)
