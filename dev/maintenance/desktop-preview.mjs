@@ -101,7 +101,7 @@ async function createProfile(importData) {
 }
 const liveDir = path.join(state,'live-web');
 const marker = 'reduction-preview-version.json';
-const client = '<script>(()=>{const version=VERSION;let busy=false;setInterval(async()=>{if(busy)return;busy=true;try{const r=await fetch("/'+marker+'",{cache:"no-store"});if(r.ok&&(await r.json()).version!==version){if(document.querySelector("#openChief.active"))sessionStorage.setItem("rdPreviewTasks","1");location.reload();}}catch{}finally{busy=false;}},750);if(sessionStorage.getItem("rdPreviewTasks"))addEventListener("load",()=>{sessionStorage.removeItem("rdPreviewTasks");document.querySelector("#openChief")?.click();},{once:true});})();</script>';
+const client = '<script>(()=>{const version=VERSION;let busy=false;setInterval(async()=>{if(busy)return;busy=true;try{const r=await fetch("/'+marker+'",{cache:"no-store"});if(r.ok&&(await r.json()).version!==version){if(document.querySelector("#openTasks.active"))sessionStorage.setItem("rdPreviewTasks","1");location.reload();}}catch{}finally{busy=false;}},750);if(sessionStorage.getItem("rdPreviewTasks"))addEventListener("load",()=>{sessionStorage.removeItem("rdPreviewTasks");document.querySelector("#openTasks")?.click();},{once:true});})();</script>';
 let webInputs = new Set();
 const hashes = new Map();
 async function refreshWeb() {

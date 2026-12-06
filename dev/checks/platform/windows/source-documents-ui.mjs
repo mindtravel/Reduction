@@ -190,7 +190,7 @@ export async function verifySourceDocuments(host, writable, readonly) {
     await pdf.waitForFunction(selector=>document.querySelector(selector)?.textContent === '第 2 / 2 页',{},pdfStatus);
     assert.deepEqual(await pixel(),[0,0,255,255]);
 
-    await pdf.click('#openChief');
+    await pdf.click('#openTasks');
     await pdf.waitForSelector('[data-workspace="paper"]',{visible:true});
     await pdf.click('[data-workspace="paper"]');
     await pdf.waitForSelector('.chief-filter-button',{visible:true});

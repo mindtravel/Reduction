@@ -265,7 +265,7 @@ async function taskEntries(desktop) {
   const [first,second]=questionSamples();
   const a={...first,viewKind:'order'},b={...second,project:first.project,version:first.version,viewKind:'chief'};
   await setup((desktop?'desktop':'phone')+'-task-entries',{desktop,questions:[a,b]});
-  await page.click('#openChief');await page.waitForSelector('#runRows [data-workspace="alpha"]');
+  await page.click('#openTasks');await page.waitForSelector('#runRows [data-workspace="alpha"]');
   await page.click('#runRows [data-workspace="alpha"]');await page.waitForSelector('#runRows [data-task-kind="order"]');
   await page.click('#runRows [data-task-kind="order"]');await page.waitForSelector('#runRows .question-entry');
   await edge('QI01',async()=>{await page.click('#runRows .question-entry');await waitState('open');assert.equal(await selected(),questionKey(a));});
@@ -304,7 +304,7 @@ async function layout({desktop,width,skin}) {
   const questions=questionSamples();questions[0].text=questions[0].decision='请确认合成资料中的这一项边界。'.repeat(12);
   await setup('layout-'+width+'-'+skin,{desktop,width,height:desktop?900:844,skin,questions});
   scene.headerControls=await page.evaluate(desktop=>{
-    const ids=['tabStream','tabCards','openChief','settingsBtn','userQuestionButton',...(!desktop?['pcPill','updatePill']:[])];
+    const ids=['tabStream','tabCards','openTasks','settingsBtn','userQuestionButton',...(!desktop?['pcPill','updatePill']:[])];
     return ids.map(id=>{const el=document.getElementById(id),r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
       return {id,visible:el.checkVisibility(),x:r.x,right:r.right,y:r.y,bottom:r.bottom,reachable:hit===el||el.contains(hit)};});
   },desktop);
@@ -317,7 +317,7 @@ async function layout({desktop,width,skin}) {
       const popup=document.getElementById('userQuestionPopover'),trigger=document.getElementById('userQuestionButton');
       return {desktop,keyboard,viewport:{width:innerWidth,height:innerHeight,visualHeight:visualViewport?.height},
         scrollWidth:document.documentElement.scrollWidth,popup:box(popup),trigger:box(trigger),
-        skin:document.documentElement.dataset.skin,taskTab:document.getElementById('openChief')?.checkVisibility(),
+        skin:document.documentElement.dataset.skin,taskTab:document.getElementById('openTasks')?.checkVisibility(),
         pc:document.getElementById('pcPill')?.checkVisibility(),update:document.getElementById('updatePill')?.checkVisibility()};
     },{desktop,keyboard});
     assert(metrics.scrollWidth<=metrics.viewport.width+1,'Page horizontally overflowed');

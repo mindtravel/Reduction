@@ -225,7 +225,7 @@ const cardsShown = await page.evaluate(async activity => {
     }
     throw new Error(description + '未返回预期回执');
   };
-  document.getElementById('openChief').click();
+  document.getElementById('openTasks').click();
   await waitFor(() => progress.querySelector('[data-task-target="task/7"]'));
   checkDraft();
   const row = progress.querySelector('[data-task-target="task/7"]');

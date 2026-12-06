@@ -7,7 +7,7 @@ module.exports = async function verifyOrderPaperUI(host,identifier,checksum) {
   try {
     const page=await browser.newPage({viewport:{width:1200,height:900}});
     await page.goto(host);
-    await page.locator('#openChief').click();
+    await page.locator('#openTasks').click();
     const tasks=page.locator('#runRows');
     await tasks.locator('[data-workspace="beta"]').click();
     await tasks.getByText('Scoped delivery',{exact:true}).click();

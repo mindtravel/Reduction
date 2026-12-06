@@ -102,7 +102,7 @@ async function exercise(width){
     });
     await page.goto(origin);
     await page.locator('#splash').waitFor({state:'hidden'});
-    await page.locator('#openChief').click();
+    await page.locator('#openTasks').click();
     await page.locator('[data-workspace="'+project+'"]').click();
     await panel.getByRole('button',{name:'筛选',exact:true}).click();
     await panel.getByLabel('工单视图',{exact:true}).selectOption('originals');
@@ -256,7 +256,7 @@ async function exerciseWorkspaceGraphs() {
   try{
     await page.goto(origin);
     await page.locator('#splash').waitFor({state:'hidden'});
-    await page.locator('#openChief').click();
+    await page.locator('#openTasks').click();
     await panel.locator('[data-workspace="'+project+'"]').click();
     await page.locator('#runRows[data-screen="tasks"]').waitFor();
     const alias=await page.evaluateHandle(()=>{

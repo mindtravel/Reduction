@@ -89,7 +89,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/platform/windows/conversation-diagnostics.cjs` | B | HTTP path shared with deployed desktop/phone clients; send_request tool argument; stored URL fragment; stored result id prefix. |
 | `dev/checks/platform/windows/desktop-assistant-smoke.mjs` | B | HTTP path shared with deployed desktop/phone clients; send_request tool argument; wire actor/route value mirrored by fixtures. |
 | `dev/checks/platform/windows/directory-overrides.cjs` | B | HTTP path shared with deployed desktop/phone clients. |
-| `dev/checks/platform/windows/order-paper-ui.cjs` | B | Served DOM selector kept for installed web clients. |
 | `dev/checks/platform/windows/pen-annotation-host.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/platform/windows/performance/desktop-requests.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/platform/windows/phone-invitation-host.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
@@ -132,7 +131,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/checks/plugin/standard/ui/account-ui-contract.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/plugin/standard/ui/control-contract.mjs` | B | wire or stored name exercised by fixtures. |
 | `dev/checks/plugin/standard/ui/design-regression.mjs` | B | served web-bundle filename/selector kept for installed clients. |
-| `dev/checks/plugin/standard/ui/optional-model-setup-contract.mjs` | B | Served DOM selector kept for installed web clients. |
 | `dev/checks/plugin/standard/ui/phone-invitation-reopen.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
 | `dev/checks/plugin/standard/ui/phone-workspaces-contract.mjs` | B | served web-bundle filename/selector kept for installed clients. |
 | `dev/checks/plugin/standard/ui/plugin-pages-contract.mjs` | B | HTTP path shared with deployed desktop/phone clients. |
@@ -147,7 +145,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `dev/fixtures/harness/run-agent-fixture.sh` | B | wire or stored name exercised by fixtures. |
 | `dev/local/profile-template.example/workflow/tools.json` | B | Version-1 tools.json template still writes the retired keys; this release reads both, and the first Beta after the Stable that reads both may write the new keys. |
 | `dev/maintenance/convert-chief-ledger.py` | A | Offline converter for the retired chief ledger; the old name is its input domain. |
-| `dev/maintenance/desktop-preview.mjs` | B | Browser client selector served to installed clients. |
 | `dev/maintenance/test_chief_papers.py` | A | Offline converter for the retired chief ledger; the old name is its input domain. |
 | `dev/release/test_internal_build.py` | B | wire or stored name exercised by fixtures. |
 | `docs/data/storage/card-management.md` | B | HTTP path shared with deployed desktop/phone clients. |
@@ -193,7 +190,6 @@ The table is generated from `dev/checks/docs/role-name-allowlist.json`. It is th
 | `plugin/standard/settings/ui/local-api-settings.js` | B | HTTP path shared with deployed desktop/phone clients. |
 | `plugin/standard/settings/ui/settings.js` | B | HTTP path shared with deployed desktop/phone clients. |
 | `plugin/standard/settings/ui/tool-plugins.js` | B | HTTP path shared with deployed desktop/phone clients. |
-| `plugin/standard/tasks/ui/activity/activity.js` | B | Served DOM selector kept for installed web clients. |
 | `plugin/standard/tasks/ui/workspace/superagent-workspace.js` | B | served web-bundle filename/selector kept for installed clients. |
 | `plugin/standard/tasks/ui/workspace/workspace-chief.js` | B | stored URL fragment; served web-bundle filename/selector kept for installed clients; wire actor/route value mirrored by fixtures. |
 | `plugin/standard/tasks/ui/workspace/workspace-material-picker.js` | B | wire or stored name exercised by fixtures. |

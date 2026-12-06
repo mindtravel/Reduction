@@ -251,8 +251,8 @@ class PetReplyCheck {
       window.Show();
       const string button = "document.querySelector('.chief-folder')";
       await WaitFor(async () => web.CoreWebView2 != null &&
-        await web.ExecuteScriptAsync("!!document.querySelector('#openChief')") == "true", "Workspace UI did not initialize");
-      await web.ExecuteScriptAsync("document.querySelector('#openChief').click()");
+        await web.ExecuteScriptAsync("!!document.querySelector('#openTasks')") == "true", "Workspace UI did not initialize");
+      await web.ExecuteScriptAsync("document.querySelector('#openTasks').click()");
       await WaitFor(async () => await web.ExecuteScriptAsync("!!" + button) == "true", "Bound workspace button did not render");
       var hwnd = new WindowInteropHelper(window).Handle;
       var serializer = new JavaScriptSerializer();

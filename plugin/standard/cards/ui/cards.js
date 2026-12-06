@@ -83,7 +83,7 @@ function openTaskOriginalLink(event, href) {
 }
 
 function refreshWindow(name, target) {
-  if (name === LEDGER_CARD && document.getElementById('openChief')) {
+  if (name === LEDGER_CARD && document.getElementById('openTasks')) {
     window.dispatchEvent(new CustomEvent('mount-staff-directory',{detail:target}));
     return;
   }
@@ -760,7 +760,7 @@ export function openReference(ref) {
 }
 
 export function openLinkedCard(reference, options = {}) {
-  if (reference === LEDGER_CARD && document.getElementById('openChief'))
+  if (reference === LEDGER_CARD && document.getElementById('openTasks'))
     return openDocument({kind:'card',name:LEDGER_CARD},options);
   try {
     const id = callBridge('resolveCardLink',reference);
@@ -837,7 +837,7 @@ export function openDocument(reference, options = {}) {
     return true;
   }
   let name = reference.name;
-  if (name === LEDGER_CARD && document.getElementById('openChief')) {
+  if (name === LEDGER_CARD && document.getElementById('openTasks')) {
     window.dispatchEvent(new Event('open-staff-directory'));
     return true;
   }

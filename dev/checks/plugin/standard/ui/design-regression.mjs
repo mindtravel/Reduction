@@ -130,7 +130,7 @@ async function runScenario(preview, viewport, theme, dir, negativeControl, scena
     await page.evaluate(() => document.fonts.ready);
     assert.equal(await page.$eval('html', n => n.dataset.skin), theme);
     const click = selector => viewport.touch ? page.tap(selector) : page.click(selector);
-    await checkRow(page, ['#tabStream','#openChief','#tabCards','#settingsBtn'], scenario, 'navigation');
+    await checkRow(page, ['#tabStream','#openTasks','#tabCards','#settingsBtn'], scenario, 'navigation');
     const inputVisible = await page.$eval('#textInput', node => node.getBoundingClientRect().width > 0);
     if (!inputVisible) await click('#micBtn');
     await page.type('#textInput', 'A');
