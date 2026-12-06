@@ -144,6 +144,7 @@ class DesktopSuperAgentWorkspaceHostTest {
         var rolePrompt:(WorkspaceRuntime,SessionInfo)->String = {_,_->"Fixture role instruction"}
         var modelGateway: ChatGateway? = null
         var enableJobs = false
+        var enableSubagents = false
         lateinit var openedHost: DesktopSuperAgentWorkspaceHost
         val reference=AssistantMessageRef(source.libraryId.value,DesktopSuperAgentWorkspaceHost.CONVERSATION,"user-message")
         init { source.transaction { put(PersonalMessage(MessageId(reference.messageId),"user","Research original",123456)) } }
@@ -186,6 +187,7 @@ class DesktopSuperAgentWorkspaceHostTest {
                 },io,ambientEnvironment,null,null,
                 { info->log.span("trace-"+info.id,"workspace.model",JSONObject().put("workspace",name)) },
                 {_,type,_->observed+=type},{text->require(text.length<=1000);text}, enableShellJobs=enableJobs,
+                enableSubagents=enableSubagents,
                 threadOfAnswer={ reference->answerThreads[reference.messageId] })
         }
         val manager=DesktopWorkspaces(state,{host().also { openedHost=it }},{initial},io)
@@ -619,6 +621,42 @@ class DesktopSuperAgentWorkspaceHostTest {
             assertTrue(quoted.text.contains("sleep"))
             val worker=h.host().modelHost(runtime).tools(h.worker(runtime),CancelSignal())
             assertRoleToolDeclarations(tools.declarations(), worker.declarations())
+        }
+    }
+    /** The shell declaration the model reads must be the same bound the host accepts, for every session kind. */
+    @Test fun shellDeclarationMaximumEqualsTheAcceptedMaximumForEachSessionKind() {
+        Fixture().use { h->
+            h.enableJobs=true;h.enableSubagents=true
+            val runtime=h.open();val modelHost=h.openedHost.modelHost(runtime)
+            fun check(info:SessionInfo,expectedDefault:Int,expectedMaximum:Int) {
+                val tools=modelHost.tools(info,CancelSignal())
+                val probe=tools.execute(ToolCall("declared-${info.id}","shell",
+                    JSONObject().put("command","printf ok").toString()),"declared-${info.id}","request")
+                assertTrue(probe.text,probe.succeeded)
+                val declared=JSONObject(probe.text)
+                assertEquals("${info.id} declared maximum",expectedMaximum,declared.getInt("maximumTimeoutSeconds"))
+                assertEquals("${info.id} declared default",expectedDefault,declared.getInt("defaultTimeoutSeconds"))
+                val atMaximum=tools.execute(ToolCall("at-maximum-${info.id}","shell",
+                    JSONObject().put("command","printf ok").put("timeoutSeconds",expectedMaximum).toString()),
+                    "at-maximum-${info.id}","request")
+                assertTrue("${info.id} must accept its declared maximum: ${atMaximum.text}",atMaximum.succeeded)
+                val beyond=tools.execute(ToolCall("beyond-${info.id}","shell",
+                    JSONObject().put("command","printf ok").put("timeoutSeconds",expectedMaximum+1).toString()),
+                    "beyond-${info.id}","request")
+                assertFalse("${info.id} must refuse one second beyond its declaration: ${beyond.text}",beyond.succeeded)
+            }
+            check(h.main(runtime),expectedDefault=5,expectedMaximum=30)
+            val worker=h.worker(runtime)
+            check(worker,expectedDefault=5,expectedMaximum=30)
+            val release=CountDownLatch(1);h.modelRelease=release
+            try {
+                val launched=modelHost.tools(worker,CancelSignal()).execute(
+                    ToolCall("launch-child","subagent",JSONObject().put("task","check shell limits").toString()),
+                    "launch-child","request")
+                assertTrue(launched.text,launched.succeeded)
+                val child=SessionInfo(JSONObject(launched.text).getString("agent_id"),worker.directory,"child",SessionRole.worker)
+                check(child,expectedDefault=60,expectedMaximum=60)
+            } finally { release.countDown() }
         }
     }
     @Test fun roleModelValidationIsPureAndNeverBorrowsAnotherRolesCredentials() {

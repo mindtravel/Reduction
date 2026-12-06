@@ -9,6 +9,13 @@ const val CHANNEL_ENVIRONMENT_VARIABLE = "REDUCTION_CHANNEL"
 const val DATA_DIRECTORY_VARIABLE = "REDUCTION_DATA_DIR"
 const val CONFIG_DIRECTORY_VARIABLE = "REDUCTION_CONFIG_DIR"
 
+/**
+ * Selects the Python interpreter desktop hosts run scripts with. The name is shared, but its
+ * fallback stays platform-specific: Windows looks for `python.exe` while Linux and WSL look for
+ * `python3`, so the two fallbacks are intentionally different and must not be unified.
+ */
+const val PYTHON_EXECUTABLE_VARIABLE = "REDUCTION_PYTHON"
+
 enum class DataChannel {
     PREVIEW,
     PERSONAL,

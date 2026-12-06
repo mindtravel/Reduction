@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 import unittest
 from urllib.parse import urlsplit
@@ -314,6 +315,24 @@ class ServedNamesTest(unittest.TestCase):
         for name in ("Reduction-v1.0.apk", "Reduction-v1.0.164-rc1.apk", "Reduction-v0.0.0-abcd.apk",
                      "patch-a-b.bin", "release-latest.json", "notes.txt", ".manifest.json.tmp", "a/manifest.json"):
             self.assertFalse(publish_files._allowed(name), name)
+
+    def test_the_wide_route_reuses_the_publisher_artefacts_and_only_leaves_out_the_manifest(self):
+        import public_migration
+        prefix, suffix = "^/Reduction/(beta/)?(", ")$"
+        self.assertTrue(public_migration.WIDE_PATTERN.startswith(prefix))
+        self.assertTrue(public_migration.WIDE_PATTERN.endswith(suffix))
+        served = set(publish_files.SERVED.pattern.split("|"))
+        wide = set(public_migration.WIDE_PATTERN[len(prefix):-len(suffix)].split("|"))
+        self.assertEqual(served - wide, {publish_files.MANIFEST_PATTERN})
+        self.assertEqual(wide, served - {publish_files.MANIFEST_PATTERN})
+        for name in ("Reduction-v1.0.164.apk", "patch-221-222.bin", "Reduction-Windows-x64-v1.0.164.zip",
+                     "release-1.0.164.json", "downloads-contract.json"):
+            self.assertTrue(publish_files.SERVED.fullmatch(name), name)
+            for channel in ("", "beta/"):
+                self.assertIsNotNone(re.fullmatch(public_migration.WIDE_PATTERN, "/Reduction/" + channel + name), name)
+        self.assertTrue(publish_files.SERVED.fullmatch("manifest.json"))
+        for channel in ("", "beta/"):
+            self.assertIsNone(re.fullmatch(public_migration.WIDE_PATTERN, "/Reduction/" + channel + "manifest.json"))
 
 
 class SeparateManifestDirectoryTest(unittest.TestCase):

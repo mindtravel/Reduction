@@ -71,7 +71,9 @@ fun workspaceToolFactory(
         if (binding.grants() != atStart) throw ToolProblem("permission", "本次 Shell 的工作区授权已变化")
     }, protectedDirectories + root, state, WorkspaceShellInputs(root, policy, originals, selection),
         policy::enabled, { args, diagnostic -> context.nested("card", args, diagnostic).execution },
-        workingDirectory = work, environmentVariables = binding.environment).also {
+        workingDirectory = work, environmentVariables = binding.environment,
+        shellDefaultTimeoutSeconds = binding.shellDefaultTimeoutSeconds,
+        shellMaximumTimeoutSeconds = binding.shellMaximumTimeoutSeconds).also {
         it.processStarted = binding.processStarted
         it.diagnostic = binding.diagnostic
     }

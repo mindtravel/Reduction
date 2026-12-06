@@ -21,7 +21,7 @@ import java.io.File
  */
 class PictureReturnLiveTest {
     @Test
-    fun theAssistantSeesThePictureAStaffLeft() {
+    fun theAssistantSeesThePictureAWorkerLeft() {
         val status = System.getenv("REDUCTION_PICTURE_STATUS").orEmpty()
         assumeTrue(status.isNotEmpty())
         val key = DeepSeekLiveCredential.fromEnvironment()
