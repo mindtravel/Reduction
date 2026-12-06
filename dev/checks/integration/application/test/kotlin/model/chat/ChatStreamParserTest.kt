@@ -150,7 +150,7 @@ class ChatSessionTest {
         }
 
         override fun onToolStarted(name: String, summary: String, arguments: String) {
-            tools += "$name｜$summary｜$announce"
+            tools += "$name｜$summary"
         }
 
         override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String, handedTo: String?) = Unit
@@ -231,7 +231,7 @@ class ChatSessionTest {
 
         assertEquals("答案是 2", callbacks.completed)
         assertEquals(listOf("答案", "是 2"), callbacks.tokens)
-        assertEquals(listOf("calculator｜计算：1+1｜false"), callbacks.tools)
+        assertEquals(listOf("calculator｜计算：1+1"), callbacks.tools)
         assertEquals(2, api.requests.size)
         assertEquals(4, api.requests[1].messages.size)
         assertEquals(Role.ASSISTANT, api.requests[1].messages[2].role)
