@@ -40,4 +40,39 @@ class WorkspaceCatalogAuthorizationTest {
         assertEquals("permission", assertThrows(ToolProblem::class.java) { handle.execute("{}") }.code)
         assertEquals(1, effects)
     }
+
+    /**
+     * Listing the usable tools reads the workspace's state once, however many tools there are.
+     * Beta 1.0.163 checked each tool separately on every listing: every check reread the binding
+     * and the grant, a worker's step listed the tools several times, and workers appeared stuck.
+     */
+    @Test fun listingTheUsableToolsReadsTheWorkspaceStateOnce() {
+        var stateReads = 0
+        var grantReads = 0
+        var grants = WorkspaceGrant()
+        val catalog = WorkspaceTools({ grantReads++; grants }) { stateReads++ }
+        val names = (1..12).map { "tool$it" }
+        for (name in names) catalog.registerHostedTool(object : ChatTool {
+            override val spec = ToolSpec(name, name, "query", "Search query")
+            override fun execute(argumentsJson: String) = name
+        }, "provider", repeatable = true) { name != "tool7" }
+        stateReads = 0; grantReads = 0
+
+        val usable = catalog.enabled(names)
+
+        assertEquals("one reading of whether the work is still current", 1, stateReads)
+        assertEquals("one reading of the grant", 1, grantReads)
+        assertEquals("a tool its configuration switches off is not usable", names - "tool7", usable.toList())
+
+        grants = grants.copy(denyTools = setOf("tool3"))
+        assertEquals(names - "tool7" - "tool3", catalog.enabled(names).toList())
+        assertEquals("a name nobody registered is not usable", emptySet<String>(), catalog.enabled(listOf("absent")))
+
+        // Listing and calling agree: what is listed can be called, what is not listed is refused.
+        for (name in names) {
+            val listed = name in catalog.enabled(names)
+            val callable = runCatching { catalog.requireEnabled(name) }.isSuccess
+            assertEquals(name, listed, callable)
+        }
+    }
 }
