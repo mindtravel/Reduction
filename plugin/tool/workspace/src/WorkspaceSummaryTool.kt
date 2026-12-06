@@ -32,8 +32,8 @@ class WorkspaceSummaryTool(
         const val MAX_CODE_POINTS = 200
 
         private val specification = ToolSpec(NAME,
-            "记录这个工作区是什么、保存了哪些材料、最近做了什么，一段不超过 200 字的摘要，每次整段替换。" +
+            "记录这个工作区是什么、保存了哪些材料、最近做了什么，一段不超过 $MAX_CODE_POINTS 字的摘要，每次整段替换。" +
                 "完成工作后，如果工作区的内容或用途有变化就更新，没有变化就不要动，还没有摘要时先写第一份。",
-            listOf(ToolParam("text", "这个工作区的新摘要全文，最多 200 字。")))
+            listOf(ToolParam("text", "这个工作区的新摘要全文，最多 $MAX_CODE_POINTS 字。")))
     }
 }
