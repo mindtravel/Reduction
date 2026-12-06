@@ -88,4 +88,14 @@ class WorkspaceSummaryToolTest {
         assertEquals("实验室", summaries.read().getValue("lab").text)
         assertEquals("个人", summaries.read().getValue("personal").text)
     }
+
+    @Test fun ws06DescriptionsDeriveTheLimitFromTheConstant() {
+        val tool = WorkspaceSummaryTool(WorkspaceSummaries(file()), "lab") { 1L }
+
+        assertTrue("tool description must carry ${WorkspaceSummaryTool.MAX_CODE_POINTS}",
+            tool.spec.description.contains(WorkspaceSummaryTool.MAX_CODE_POINTS.toString()))
+        val text = tool.spec.parameters.single().description
+        assertTrue("text parameter description must carry ${WorkspaceSummaryTool.MAX_CODE_POINTS}",
+            text.contains(WorkspaceSummaryTool.MAX_CODE_POINTS.toString()))
+    }
 }

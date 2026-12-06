@@ -1,6 +1,7 @@
 package com.mindtravel.reduction.checks.deliverybenchmarks
 
 import com.mindtravel.reduction.app.desktopsuperagent.host.ProfileTemplate
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.ReportDeliverables
 import com.mindtravel.reduction.runtime.api.settings.ModelPlugins
 import com.mindtravel.reduction.runtime.http.DeepSeekHttp
 import com.mindtravel.reduction.runtime.permissions.WorkflowPolicy
@@ -655,7 +656,7 @@ private fun readWorkspaceReports(root: File, snapshotFiles: Set<String>): List<R
 
 /** The files and cards a completion message lists under its verified deliverables. */
 private fun declaredDeliverables(deliveries: List<String>): List<Pair<String, String>> = deliveries.flatMap { text ->
-    val listed = text.substringAfter("交付物（已核实）：", "").substringBefore("\n\n---")
+    val listed = text.substringAfter(ReportDeliverables.HEADING, "").substringBefore("\n\n---")
     Regex("""^- (文件：(.+?)（工作区文件夹，\d+ 字节）|卡片：「(.+)」)$""", RegexOption.MULTILINE).findAll(listed).map { match ->
         if (match.groupValues[2].isNotEmpty()) "文件" to match.groupValues[2] else "卡片" to match.groupValues[3]
     }.toList()
