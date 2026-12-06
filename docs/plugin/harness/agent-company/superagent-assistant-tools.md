@@ -39,7 +39,7 @@ AT01/AT02 的证据是宿主收到的确切参数。AT01 的提交必须带一�
 
 [AssistantTools.kt](../../../../plugin/harness/superagent/runtime/src/host/assistant/AssistantTools.kt) 提供两个 `ChatTool` 和 `AssistantToolsBinding`。构造时必须传入 `AssistantMessageRef`、当前允许的 `AssistantWorkspaceChoice` 列表及 `AssistantToolsHost`。
 
-- `send_request(project, brief, attachments?)` 选择工作区并把这项工作写清楚。`brief` 必填，是发送方用自己的话写出的完整请求：要做什么、对话中定下的每一条、涉及哪张卡或哪个文件、用户排除了什么；工作区看不到这段对话，所以不能只写「刚才说的」「如上」。`brief` 少于 20 字，或不足 80 字却只指向对话，都会被拒绝。桌面可省略项目，由宿主使用有提交权限的 `personal`。配对手机由模型传入 `personal` 或用户指定的项目。`attachments` 每一项是 `{name, text}`（发送方写的正文），或 `{name, ref}`（发送方已经收到的附件 id：用户附件清单里的 `id`，或 `read_card` 卡文里的 `media:<id>`）。宿主按本轮授权读出原件并核对摘要，随请求冻结给目标工作区读取。原消息身份与附件由宿主核对，`AssistantIngressReceipt` 记录接收事实；进入工作区的请求正文就是 `brief`。只有实际登记通知后才等待结果交付。工作区自己派活时也使用同一个工具声明，只是可选项目不含它自己。
+- `send_request(project, brief, attachments?)` 选择工作区并把这项工作写清楚。`brief` 必填，是发送方用自己的话写出的完整请求：要做什么、对话中定下的每一条、涉及哪张卡或哪个文件、用户排除了什么；工作区看不到这段对话，所以不能只写「刚才说的」「如上」。`brief` 少于 20 字，或不足 80 字却只指向对话，都会被拒绝。桌面可省略项目，由宿主使用有提交权限的 `personal`。配对手机由模型传入 `personal` 或用户指定的项目。`attachments` 每一项是 `{name, text}`（发送方写的正文），或 `{name, ref}`（发送方已经收到的附件 id：用户附件清单里的 `id`，或 `read_card` 卡文里的 `media:<id>`）。宿主按本轮授权读出原件并核对摘要，随请求冻结给目标工作区读取。原消息身份与附件由宿主核对，`AssistantIngressReceipt` 记录接收事实；进入工作区的请求正文就是 `brief`。只有实际登记通知后才等待结果交付。工作区自己派活时也使用同一个工具，只是可选项目不含它自己，附件仍写 `text` 或自己工作区里的 `path`。
 - `read_result(project, query?, reference?)` 查询实际运行、决定、报告或出站回执。搜索用 `query`，指定结果用 `reference`，两者只能传一种。引用携带 `harnessId`、`workspaceId`、`workspaceIdentity` 和执行器生成的 `resource`。查询以当前工作区为入口，引用由原执行器处理。
 
 宿主两个方法都必须在执行期间核验当前授权和工作区 binding。提交方法通过 [AssistantIngress](superagent-assistant.md) 在工作区控制线程内重新读取原消息并持有授权保护直至接收提交；查询方法在相同工作区权限边界内读取实际存储。工具目录快照本身不授予后续访问权限。
