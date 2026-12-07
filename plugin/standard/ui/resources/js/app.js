@@ -5,7 +5,9 @@ import * as pictures from './features/chat/pictures.js';
 import { callBridge } from './core/bridge.js';
 import * as agentActivity from './features/agents/activity.js';
 import * as cards from './features/cards/cards.js';
+import { createCardReferenceRenderer } from './features/cards/card-reference-renderer.js';
 import * as chat from './features/chat/chat.js';
+import { registerReferenceRenderer } from './rendering/references.js';
 import * as pc from './features/pc/pc.js';
 import * as settings from './features/settings/settings.js';
 import { state } from './core/state.js';
@@ -21,6 +23,7 @@ import { playSplash } from './ui/splash.js';
 import { previewSkin, restoreAppearance } from './core/appearance.js';
 import { restoreTextSize, resizeText } from './core/text-size.js';
 
+registerReferenceRenderer(createCardReferenceRenderer());
 restoreTextSize();
 window.addEventListener('keydown', resizeText, true);
 

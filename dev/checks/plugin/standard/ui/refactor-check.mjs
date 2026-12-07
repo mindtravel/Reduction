@@ -116,6 +116,19 @@ const rawCardLink = await page.evaluate(async () => {
   return { href: link?.getAttribute('href'), label: link?.textContent,
     raw: node.bubble.textContent.includes('[#card=') };
 });
+// The generic renderer owns Markdown and plain text; CARD contributes only the card anchor.
+const renderTextCases = await page.evaluate(async () => {
+  const { renderText } = await import('/js/rendering/text.js');
+  const plain = document.createElement('div');
+  renderText(plain, '普通文字 [#card=卡片]');
+  const markdown = document.createElement('div');
+  renderText(markdown, '**普通文字** [卡片](#card=卡片)', {markdown:true});
+  const anchor = root => root.querySelector('a.card-link[href="#card=卡片"]');
+  return {
+    plain: !!anchor(plain) && plain.textContent.includes('普通文字'),
+    markdown: !!markdown.querySelector('a.card-link[data-card-id="卡片"]') && !!markdown.querySelector('strong')
+  };
+});
 
 // Arrows switch cards only while reading. In edit mode a focused toolbar control must not
 // turn a right-arrow into a card switch and steal the editor.
@@ -294,6 +307,8 @@ const split = await page.evaluate(async () => {
 const checks = {
   ...result,
   cardRawLink: rawCardLink.href === '#card=卡片' && rawCardLink.label === '卡片' && rawCardLink.raw === false,
+  cardPlainText: renderTextCases.plain,
+  cardMarkdownText: renderTextCases.markdown,
   cardEditArrow: editArrow.editing && editArrow.stayedEditing && editArrow.title === '卡片',
   phoneStream: phone.stream.atBottom && phone.stream.uncovered && phone.stream.draft === '跨页草稿',
   phoneCards: phone.cards.atBottom && phone.cards.uncovered && phone.cards.draft === '跨页草稿',

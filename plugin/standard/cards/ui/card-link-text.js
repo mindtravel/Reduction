@@ -79,12 +79,13 @@ export function appendCardLinkText(element, text, formatText = value => value) {
     }
     const [, label, href] = match;
     if (codeTicks || !href || match[0][0] === '!') continue;
+    let id;
     try {
-      const id = decodeURIComponent(href.slice('#card='.length));
-      if (!id.trim() || id.length > 256 || /[\x00-\x1f\x7f-\x9f]/.test(id)) continue;
+      id = decodeURIComponent(href.slice('#card='.length));
     } catch {
       continue;
     }
+    if (!id.trim() || id.length > 256 || /[\x00-\x1f\x7f-\x9f]/.test(id)) continue;
     if (start < match.index) element.append(formatText(text.slice(start, match.index)));
     const link = element.ownerDocument.createElement('a');
     link.setAttribute('href', href);

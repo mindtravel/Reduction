@@ -2,7 +2,7 @@ import { workspaceMentions } from './workspace-mentions.js';
 import { reviewOrganization } from './workspace-organization-review.js';
 import { userQuestions } from './workspace-questions.js';
 import { registerUpdateBlocker } from './js/features/chat/update-install.js';
-import { appendCardLinkText, formatCardLinks } from './js/features/cards/card-link-text.js';
+import { renderText } from './js/rendering/text.js';
 import { bindResearchSettings } from './workspace-research-settings.js';
 import { cardPaneActive, showPage, showTextMode, toast } from './js/ui/ui.js';
 import { createWorkspaceClient } from './js/core/workspace-client.js';
@@ -532,7 +532,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const page=await api('order-review-material',args);
             if(!group.isConnected)return;
             if(kind==='report'){
-              report+=page.markdown;pane.textContent=displayText(report);pane.style.whiteSpace='pre-wrap';
+              report+=page.markdown;renderText(pane,report,{formatText:displayText});pane.style.whiteSpace='pre-wrap';
               cursor=page.nextPage;
             }else{
               for(const item of page.items){
@@ -558,7 +558,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   function answerParagraph(note) {
     const paragraph=make('p');
-    appendCardLinkText(paragraph,note || '',displayText);formatCardLinks(paragraph);
+    renderText(paragraph,note || '',{formatText:displayText});
     return paragraph;
   }
   function paperActions(t) {

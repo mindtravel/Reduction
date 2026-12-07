@@ -7,7 +7,7 @@ function render(text, formatText) {
   const parent = {
     ownerDocument: { createElement(tag) {
       assert.equal(tag, 'a');
-      return { setAttribute(name, value) { assert.equal(name, 'href'); this.href = value; } };
+      return { dataset: {}, setAttribute(name, value) { assert.equal(name, 'href'); this.href = value; } };
     } },
     append(node) { nodes.push(typeof node === 'string' ? node : [node.textContent, node.href]); }
   };
