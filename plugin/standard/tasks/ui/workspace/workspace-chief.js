@@ -2,7 +2,7 @@ import { workspaceMentions } from './workspace-mentions.js';
 import { reviewOrganization } from './workspace-organization-review.js';
 import { userQuestions } from './workspace-questions.js';
 import { registerUpdateBlocker } from './js/features/chat/update-install.js';
-import { appendCardLinkText } from './js/features/cards/card-link-text.js';
+import { appendCardLinkText, formatCardLinks } from './js/features/cards/card-link-text.js';
 import { bindResearchSettings } from './workspace-research-settings.js';
 import { cardPaneActive, showPage, showTextMode, toast } from './js/ui/ui.js';
 import { createWorkspaceClient } from './js/core/workspace-client.js';
@@ -558,7 +558,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   function answerParagraph(note) {
     const paragraph=make('p');
-    appendCardLinkText(paragraph,note || '',displayText);
+    appendCardLinkText(paragraph,note || '',displayText);formatCardLinks(paragraph);
     return paragraph;
   }
   function paperActions(t) {

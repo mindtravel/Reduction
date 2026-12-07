@@ -1,3 +1,5 @@
+import { formatCardLinks } from './js/features/cards/card-link-text.js';
+
 export function reportReference(hash) {
   const prefix = typeof hash === 'string' && hash.startsWith('#workspace-report=') ? '#workspace-report=' :
     typeof hash === 'string' && hash.startsWith('#chief-report=') ? '#chief-report=' : undefined;
@@ -63,6 +65,7 @@ export async function openWorkspaceReport(reference, readPage) {
       if (markdown.length > expectedChars) throw Error('报告正文长度与所选版本不一致。');
       if (window.ReductionMarkdown) content.innerHTML = window.ReductionMarkdown.render(markdown);
       else { content.textContent = markdown; content.style.whiteSpace = 'pre-wrap'; }
+      formatCardLinks(content);
       page = result.nextPage;
     } while (page != null);
     if (markdown.length !== expectedChars) throw Error('报告尚未完整返回，请重新打开。');

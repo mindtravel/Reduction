@@ -8,6 +8,63 @@ export function cardLinkMarkdown(label, id) {
 }
 
 // User-authored text stays literal. Only an inline link to a local card becomes a DOM anchor.
+
+function decodedCardId(href) {
+  try {
+    return decodeURIComponent(href.slice('#card='.length));
+  } catch {
+    return href.slice('#card='.length);
+  }
+}
+
+function cardTitle(titleFor, id) {
+  try {
+    return titleFor(id) || '卡片';
+  } catch {
+    return '卡片';
+  }
+}
+
+/** Turns every local card reference in [root] into the same anchor. */
+export function formatCardLinks(root, titleFor = () => '卡片') {
+  if (!root) return;
+  const doc = root.ownerDocument;
+  for (const anchor of root.querySelectorAll('a[href^="#card="]')) {
+    const href = anchor.getAttribute('href') || '';
+    const label = anchor.textContent.trim();
+    if (!label || label === href || /^\[?#card=/.test(label))
+      anchor.textContent = cardTitle(titleFor, decodedCardId(href));
+    anchor.classList.add('card-link');
+    anchor.dataset.cardId = decodedCardId(href);
+  }
+
+  const textNodes = [];
+  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (!node.nodeValue.includes('#card=') ||
+        node.parentElement?.closest('a,code,pre,script,style,textarea,input')) continue;
+    if (/\[#card=[^\]\s]+\]/.test(node.nodeValue)) textNodes.push(node);
+  }
+  for (const node of textNodes) {
+    const text = node.nodeValue;
+    const fragment = doc.createDocumentFragment();
+    let start = 0;
+    for (const match of text.matchAll(/\[#card=([^\]\s]+)\]/g)) {
+      if (match.index > start) fragment.append(text.slice(start, match.index));
+      const anchor = doc.createElement('a');
+      anchor.className = 'card-link';
+      anchor.dataset.cardId = decodedCardId(match[1]);
+      anchor.setAttribute('href', '#card=' + match[1]);
+      anchor.textContent = cardTitle(titleFor, decodedCardId(match[1]));
+      fragment.append(anchor);
+      start = match.index + match[0].length;
+    }
+    if (start < text.length) fragment.append(text.slice(start));
+    node.parentNode?.replaceChild(fragment, node);
+  }
+}
+
 export function appendCardLinkText(element, text, formatText = value => value) {
   const tokens = /\\[^\r\n]|\x60+|!?\[((?:\\[^\r\n]|[^\[\]\\\r\n])+)\]\((#card=[^()\s<>"\\]+)\)/g;
   const lastBackticks = new Map();
@@ -31,6 +88,7 @@ export function appendCardLinkText(element, text, formatText = value => value) {
     if (start < match.index) element.append(formatText(text.slice(start, match.index)));
     const link = element.ownerDocument.createElement('a');
     link.setAttribute('href', href);
+    link.dataset.cardId = id;
     link.textContent = formatText(label.replace(escapedPunctuation, '$1'));
     element.append(link);
     start = match.index + match[0].length;

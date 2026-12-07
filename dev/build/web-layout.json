@@ -416,8 +416,8 @@
       "source": "plugin/standard/cards/ui/import/paperhelper-import.js"
     },
     {
-      "url": "js/ui/chat-links.js",
-      "source": "plugin/standard/chat/ui/components/chat-links.js"
+      "url": "js/rendering/external-links.js",
+      "source": "plugin/standard/ui/resources/js/rendering/external-links.js"
     },
     {
       "url": "js/ui/dock-workspace.js",

@@ -107,6 +107,16 @@ const result = await page.evaluate(async activity => {
     completedVisible, detailMatches, readOnlyTasks, hiddenAfterLeaving };
 }, previewTaskActivity(Date.now() - 3000));
 
+// A literal card reference from a model reply uses the same card anchor as every other view.
+const rawCardLink = await page.evaluate(async () => {
+  const ui = await import('/js/ui/ui.js');
+  const node = ui.appendMessage('assistant', '卡：**卡片** ・ [#card=卡片]');
+  await new Promise(resolve => setTimeout(resolve, 30));
+  const link = node.bubble.querySelector('a.card-link[href="#card=卡片"]');
+  return { href: link?.getAttribute('href'), label: link?.textContent,
+    raw: node.bubble.textContent.includes('[#card=') };
+});
+
 // Arrows switch cards only while reading. In edit mode a focused toolbar control must not
 // turn a right-arrow into a card switch and steal the editor.
 const editArrow = await page.evaluate(async () => {
@@ -283,6 +293,7 @@ const split = await page.evaluate(async () => {
 
 const checks = {
   ...result,
+  cardRawLink: rawCardLink.href === '#card=卡片' && rawCardLink.label === '卡片' && rawCardLink.raw === false,
   cardEditArrow: editArrow.editing && editArrow.stayedEditing && editArrow.title === '卡片',
   phoneStream: phone.stream.atBottom && phone.stream.uncovered && phone.stream.draft === '跨页草稿',
   phoneCards: phone.cards.atBottom && phone.cards.uncovered && phone.cards.draft === '跨页草稿',
