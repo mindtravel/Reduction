@@ -1,7 +1,5 @@
 import { callBridge } from '../core/bridge.js';
-import { formatChatLinks } from '../rendering/external-links.js';
-import { layoutTextTables } from '../../plugins/card/text-tables.js';
-import { appendCardLinkText, formatCardLinks } from '../features/cards/card-link-text.js';
+import { renderText } from '../rendering/text.js';
 import { createMessageMenu } from './message-menu.js';
 import { state } from '../core/state.js';
 import { observeRenderedMessage, refreshRenderedDiagnostics } from '../features/chat/diagnostics.js';
@@ -581,8 +579,6 @@ export function setAppInfo(text) {
   els.appInfo.textContent = text || '';
 }
 
-const cardTitle = (id) => state.cards.find(card => card.id === id || card.name === id)?.name || '卡片';
-
 const renderedMessages = new WeakMap();
 const failedMessageImages = new WeakSet();
 
@@ -601,8 +597,7 @@ function createMessageNode(message) {
   if (message.role === 'assistant') {
     renderAssistantContent(bubble, message.content);
   } else {
-    appendCardLinkText(bubble, message.content);
-    formatCardLinks(bubble, cardTitle);
+    renderText(bubble, message.content);
   }
 
   const trace = document.createElement('div');
@@ -652,10 +647,7 @@ export function renderAssistantContent(bubble, text) {
   if (!bubble) return;
   const scrollable = '.text-table-scroll, pre, .katex-display';
   const offsets = Array.from(bubble.querySelectorAll(scrollable), el => el.scrollLeft);
-  bubble.innerHTML = window.ReductionMarkdown.render(text, {breaks:true});
-  formatChatLinks(bubble);
-  formatCardLinks(bubble, cardTitle);
-  layoutTextTables(bubble);
+  renderText(bubble, text, {markdown:true, breaks:true});
   if (offsets.some(Boolean)) {
     bubble.querySelectorAll(scrollable).forEach((el, index) => { if (offsets[index]) el.scrollLeft = offsets[index]; });
   }
