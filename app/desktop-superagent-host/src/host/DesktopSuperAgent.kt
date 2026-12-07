@@ -123,6 +123,15 @@ internal interface DesktopPeerAuthority {
     fun <T> withCurrent(action: (String?) -> T): T
 }
 
+/** Every host operation takes the device gate before the settings gate. */
+internal class PeerSettingsGate(
+    private val peer: DesktopPeerAuthority,
+    private val settingsLock: Any
+) {
+    fun <T> withCurrent(action: (String?) -> T): T =
+        peer.withCurrent { phone -> synchronized(settingsLock) { action(phone) } }
+}
+
 /** Actual Desktop assembly. No old Orchestrator office, task ledger or execution scheduler is constructed here. */
 internal class DesktopSuperAgent(
     private val data: File,
@@ -147,6 +156,7 @@ internal class DesktopSuperAgent(
     private val questions: WorkspaceQuestions = WorkspaceQuestions()
 ) : SuperAgentWorkspaceHost {
     private val io = Executors.newCachedThreadPool { task -> java.lang.Thread(task, "superagent-desktop-io").apply { isDaemon = true } }
+    private val peerSettings = PeerSettingsGate(peer, settingsLock)
     private val timer = Executors.newSingleThreadScheduledExecutor { task -> java.lang.Thread(task, "superagent-delivery").apply { isDaemon = true } }
     private val contexts = ConcurrentHashMap<WorkspaceRuntime, Context>()
     private val active = ConcurrentHashMap<String, DesktopWorkspaceBinding>()
@@ -344,7 +354,7 @@ internal class DesktopSuperAgent(
             object : ConversationDeliveryHost {
                 override val lifetime get() = runtime.lifetime
                 override fun <T> authorized(scope: ConversationDeliveryScope, access: ConversationDeliveryAccess, action: () -> T): T =
-                    peer.withCurrent { phone -> synchronized(settingsLock) {
+                    peerSettings.withCurrent { phone ->
                         checkScope(scope)
                         fun device(source: String) { require(source == SuperAgentConversationDelivery.DESKTOP || source == phone) { "设备授权已变化" } }
                         when (access) {
@@ -362,7 +372,7 @@ internal class DesktopSuperAgent(
                                 device(access.recipient); access.route?.let { device(it.targetSource) }; action()
                             }
                         }
-                    } }
+                    }
                 override fun channelAllowed(scope: ConversationDeliveryScope, route: ConversationDeliveryRoute): Boolean =
                     runCatching { checkScope(scope); route.targetSource == SuperAgentConversationDelivery.DESKTOP || route.targetSource == peer.current() }.getOrDefault(false)
                 override fun <T : Any> withCurrentOutbound(message: OutboundMessage, action: () -> T): T? = runtime.store.atomic {
@@ -661,7 +671,7 @@ internal class DesktopSuperAgent(
         }
         return dispatchToWorkspace(targetWorkspace, reference, SuperAgentConversationDelivery.DESKTOP,
             AssistantIngress.triggerId(reference), source.project, brief, attachments,
-            authorize = { action -> synchronized(settingsLock) { guard(); action() } }, guard = ::guard)
+            authorize = { action -> peerSettings.withCurrent { guard(); action() } }, guard = ::guard)
     }
 
     fun assistant(origin: DispatchOrigin?, turn: String, access: AssistantWorkspaceAccess,
@@ -678,10 +688,10 @@ internal class DesktopSuperAgent(
             require(originals.libraryId.value == reference.libraryId)
         }
         fun <T> authorized(workspace: AssistantWorkspaceRef, action: () -> T): T {
-            fun perform(): T = peer.withCurrent { current -> synchronized(settingsLock) {
+            fun perform(): T = peerSettings.withCurrent { current ->
                 require(target == SuperAgentConversationDelivery.DESKTOP || target == current) { "原消息设备授权已变化" }
                 check(workspace); action()
-            } }
+            }
             return if (authority == null) perform() else authority.withCurrent(::perform)
         }
         fun deliverableReason(failure: Throwable): String {
@@ -827,7 +837,7 @@ internal class DesktopSuperAgent(
         val runtime = open(bound.workspace).join()
         val context = contexts.getValue(runtime)
         runtime.receiveFromSource { receive ->
-            fun perform() = peer.withCurrent { phone -> synchronized(settingsLock) {
+            fun perform() = peerSettings.withCurrent { phone ->
                 require(origin.isEmpty() || origin == phone) { "手机授权已变化" }
                 checkBinding(bound)
                 val id = attentionAnswerId(runtime, ticketId, version)
@@ -869,7 +879,7 @@ internal class DesktopSuperAgent(
                     }
                 }
                 JSONObject().put("ok", true)
-            } }
+            }
             if (authority == null) perform() else authority.withCurrent(::perform)
         }.join()
         if (decision == "input") conversation().reloadPersonalMessages()
@@ -926,7 +936,7 @@ internal class DesktopSuperAgent(
         }
         val authority = object : SettingsAuthority {
             override fun <T> withCurrent(action: () -> T): T {
-                fun run() = peer.withCurrent { synchronized(settingsLock) { authorize(); action() } }
+                fun run() = peerSettings.withCurrent { authorize(); action() }
                 return if (phone == null) run() else phone.withCurrent(::run)
             }
         }
@@ -954,7 +964,7 @@ internal class DesktopSuperAgent(
         val runtime = open(reference).join()
         val context = contexts.getValue(runtime)
         val result = runtime.peopleCommand { engine ->
-            fun perform(): JSONObject = peer.withCurrent { synchronized(settingsLock) {
+            fun perform(): JSONObject = peerSettings.withCurrent {
                 checkBinding(registered)
                 context.traceLifecycle(action, "requested", id)
                 try {
@@ -969,7 +979,7 @@ internal class DesktopSuperAgent(
                     throw failure
                 }
                 JSONObject().put("ok", true).put("ticket", id)
-            } }
+            }
             if (authority == null) perform() else authority.withCurrent(::perform)
         }.join()
         tasksChanged()
