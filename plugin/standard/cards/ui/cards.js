@@ -875,7 +875,8 @@ function browseAdjacentCard(event) {
     }
     return;
   }
-  if (pageMode.state !== 'read' && pageMode.state !== 'edit') return;
+  // While editing, arrows belong to the text; only reading switches cards.
+  if (pageMode.state !== 'read') return;
   refreshListIfNeeded();
   const rows = Array.from(ui.els.cardList.querySelectorAll('.card-row[data-name]'));
   const index = rows.findIndex(row => row.dataset.name === state.cardName);

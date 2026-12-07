@@ -17,7 +17,8 @@ const errors = page.previewErrors;
 page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
 
 await page.evaluateOnNewDocument((settings, emptyActivity) => {
-  window.__cards = { 卡片: { purpose: '测试', text: '<h2>标题</h2><p>正文</p>' } };
+  window.__cards = { 卡片: { purpose: '测试', text: '<h2>标题</h2><p>正文</p>' },
+    另一张: { purpose: '测试', text: '<h2>另一张</h2><p>正文</p>' } };
   window.Android = {
     loadSettings: () => JSON.stringify(window.__savedSettings ?? settings),
     saveSettings: (raw) => {
@@ -105,6 +106,25 @@ const result = await page.evaluate(async activity => {
   return { speaking, cardsPage, openCard, backToList, backToSpeech, shown, refreshes,
     completedVisible, detailMatches, readOnlyTasks, hiddenAfterLeaving };
 }, previewTaskActivity(Date.now() - 3000));
+
+// Arrows switch cards only while reading. In edit mode a focused toolbar control must not
+// turn a right-arrow into a card switch and steal the editor.
+const editArrow = await page.evaluate(async () => {
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const hidden = id => document.getElementById(id).classList.contains('hidden');
+  document.getElementById('tabCards').click();
+  await wait(100);
+  [...document.querySelectorAll('#cardList .card-row')].find(row => row.textContent === '卡片').click();
+  await wait(150);
+  document.querySelector('#cardBody iframe')?.contentDocument?.body.click();
+  await wait(150);
+  const editing = !hidden('cardEditor');
+  const tools = document.getElementById('cardCopy');
+  tools.focus();
+  tools.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true, cancelable: true}));
+  return { editing, stayedEditing: !hidden('cardEditor'),
+    title: document.querySelector('#cardCrumbs .crumb.here')?.textContent };
+});
 
 // The one input under the three layouts at phone sizes: read-aloud, cards alone, and the two
 // side by side. Its bottom is measured against the visible viewport, not the window, and the
@@ -263,6 +283,7 @@ const split = await page.evaluate(async () => {
 
 const checks = {
   ...result,
+  cardEditArrow: editArrow.editing && editArrow.stayedEditing && editArrow.title === '卡片',
   phoneStream: phone.stream.atBottom && phone.stream.uncovered && phone.stream.draft === '跨页草稿',
   phoneCards: phone.cards.atBottom && phone.cards.uncovered && phone.cards.draft === '跨页草稿',
   opensUnsplit: split.opensUnsplit,
