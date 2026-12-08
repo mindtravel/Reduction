@@ -900,7 +900,8 @@
 
   /* Only a computer has the two panes; the phone keeps the two tabs. */
   #paneToggle { display:none; }
-  .pane-toggle[aria-pressed="false"] .pane-split-line { display:none; }
+  /* The icon shows what the next click does: unfold the cards when single, fold them when split. */
+  .pane-toggle[aria-pressed="true"] .pane-split-line { display:none; }
 
   .page {
     flex: 1;
