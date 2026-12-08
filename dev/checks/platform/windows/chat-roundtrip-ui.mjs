@@ -123,6 +123,8 @@ export async function runChatJourney({page, host, viewport, step, captureChat}) 
     await step('刷新后核对相同消息标识、可见正文和发送次数', async () => {
       await navigateDocument(page);
       await page.waitForSelector('#splash', {hidden:true});
+      // The previous card steps leave the cards page as the last page; this journey is about chat.
+      await press('#tabStream');
       const rendered = await readVisible();
       const ids = await page.evaluate(async () => (await import('/js/core/state.js')).state.messages.map(line => line.id));
       visibleAfterReload = rendered.map((line, index) => ({id:ids[index], ...line}));
@@ -146,6 +148,7 @@ export async function runChatJourney({page, host, viewport, step, captureChat}) 
       assert.equal(await inputValue(), draft);
       await navigateDocument(page);
       await page.waitForSelector('#splash', {hidden:true});
+      await press('#tabStream');
       assert.deepEqual(await readVisible(), expected, 'Reload must render the persisted conversation before composer interaction');
       await focusInput();
       assert.equal(await inputValue(), draft, 'Reload must keep the returned-to new draft');
