@@ -595,7 +595,9 @@ function createMessageNode(message) {
 
   const bubble = document.createElement('div');
   bubble.className = message.role === 'assistant' ? 'bubble markdown' : 'bubble';
-  if (message.role === 'assistant') {
+  if (message.role === 'assistant' && typeof message.speech === 'string' && message.speech.trim()) {
+    renderAssistantSummary(bubble, message);
+  } else if (message.role === 'assistant') {
     renderAssistantContent(bubble, message.content);
   } else {
     appendCardLinkText(bubble, message.content);
@@ -642,6 +644,29 @@ function createMessageNode(message) {
     row.appendChild(retry);
   }
   return { row, bubble, trace };
+}
+
+/** Shows what was heard first; the full written reply waits behind an explicit expand. */
+function renderAssistantSummary(bubble, message) {
+  const speech = document.createElement('p');
+  speech.className = 'assistant-speech';
+  speech.textContent = message.speech;
+  const detail = document.createElement('div');
+  detail.className = 'assistant-detail hidden';
+  detail.id = 'assistant-detail-' + (message.id || Math.random().toString(36).slice(2));
+  renderAssistantContent(detail, message.content);
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'bubble-expand';
+  toggle.textContent = '展开详细回答';
+  toggle.setAttribute('aria-expanded', 'false');
+  toggle.setAttribute('aria-controls', detail.id);
+  toggle.addEventListener('click', () => {
+    const expanded = detail.classList.toggle('hidden') === false;
+    toggle.setAttribute('aria-expanded', String(expanded));
+    toggle.textContent = expanded ? '收起详细回答' : '展开详细回答';
+  });
+  bubble.append(speech, toggle, detail);
 }
 
 /** Draws a reply: the text that is read aloud, as Markdown. */

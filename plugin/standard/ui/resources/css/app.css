@@ -423,6 +423,24 @@
     color: #000;
   }
 
+  .assistant-speech { margin: 0; white-space: pre-wrap; }
+  .bubble-expand {
+    display: inline-block;
+    margin-top: 8px;
+    padding: 2px 0;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: .82em;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+  .bubble-expand:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .assistant-detail { margin-top: 8px; }
+  .assistant-detail.hidden { display: none; }
+
   .bubble.streaming::after {
     content: "▋";
     display: inline-block;

@@ -53,13 +53,42 @@ async function fixture(t, entry, componentOnly = false) {
   }};
 }
 
-test('speech-regression: host history accepts independent speech and renders only response', async t => {
+test('speech-regression: host history shows the spoken summary before the full answer', async t => {
   const f = await fixture(t, message({speech}));
-  const body = await f.page.$eval('#messages .bubble', node => node.textContent);
-  assert(body.includes('完整正文')); assert(!body.includes(speech));
-  assert(!body.includes('【口播】') && !body.includes('【正文】'));
+  const view = await f.page.$eval('#messages .bubble', node => ({
+    speech: node.querySelector('.assistant-speech')?.textContent,
+    detailHidden: node.querySelector('.assistant-detail')?.classList.contains('hidden'),
+    detail: node.querySelector('.assistant-detail')?.textContent,
+    label: node.querySelector('.bubble-expand')?.textContent,
+    expanded: node.querySelector('.bubble-expand')?.getAttribute('aria-expanded')
+  }));
+  assert.equal(view.speech, speech);
+  assert.equal(view.detailHidden, true);
+  assert.match(view.detail, /完整正文/);
+  assert.equal(view.label, '展开详细回答');
+  assert.equal(view.expanded, 'false');
   await f.action('read');
   assert.deepEqual((await f.observations()).spoken, [speech]);
+});
+
+test('speech-regression: expanding reveals the full answer and collapsing hides it again', async t => {
+  const f = await fixture(t, message({speech}));
+  await f.page.click('.bubble-expand');
+  const expanded = await f.page.$eval('#messages .bubble', node => ({
+    detailHidden: node.querySelector('.assistant-detail')?.classList.contains('hidden'),
+    label: node.querySelector('.bubble-expand')?.textContent,
+    aria: node.querySelector('.bubble-expand')?.getAttribute('aria-expanded')
+  }));
+  assert.equal(expanded.detailHidden, false);
+  assert.equal(expanded.label, '收起详细回答');
+  assert.equal(expanded.aria, 'true');
+  await f.page.click('.bubble-expand');
+  const collapsed = await f.page.$eval('#messages .bubble .assistant-detail', node => ({
+    hidden: node.classList.contains('hidden'),
+    label: node.parentElement.querySelector('.bubble-expand')?.textContent
+  }));
+  assert.equal(collapsed.hidden, true);
+  assert.equal(collapsed.label, '展开详细回答');
 });
 
 test('speech-regression: menu reads speech and copies exact Markdown response independently', async t => {
