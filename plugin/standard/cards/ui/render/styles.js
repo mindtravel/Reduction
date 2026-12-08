@@ -13,11 +13,12 @@ export const cardStyles = `
   card-private:has(> :is(p,h1,h2,h3,h4,h5,h6,table,figure,section,aside,blockquote,pre,ul,ol,details,card-private)) { display:block; padding:.4rem; margin-block:.5rem; outline:1px dashed currentColor; }
   .card-privacy-control { position:fixed; z-index:6; padding:5px 8px; border:1px solid #888; border-radius:4px; background:#222; color:#fff; font:12px/1.5 var(--font-ui); cursor:pointer; }
   .card-privacy-control[hidden] { display:none; }
+  [data-reduction-field] { white-space: pre-wrap; }
   [data-reduction-field][contenteditable]:focus { outline: none; }
   /* Keep table intrinsic column widths when Chromium activates plaintext editing. */
   /* Keep the editable table on the same paint layer when Chromium focuses a cell. */
   :where(table:has([data-reduction-field])) { transform: translateZ(0); }
-  table [data-reduction-field][contenteditable] { overflow-wrap: inherit; line-break: inherit; white-space: inherit; }
+  table [data-reduction-field] { overflow-wrap: inherit; line-break: inherit; white-space: inherit; }
   a { color: inherit; }
   @media(min-width:820px){ html[data-reader-width="wide"]:not([data-card-template]) body {max-width:80rem} }
   body { margin: 0 auto; max-width: 48rem; padding: 1rem; }
