@@ -31,6 +31,7 @@ internal fun verifyToolPlugins(temp: File) {
     val phoneTools = setOf("mika_phone_task", "mika_phone_status", "mika_phone_reply", "mika_phone_cancel")
     val expected = mapOf("zhihu" to setOf("zhihu", "zhihu_cli"), "arxiv" to setOf("arxiv_pdf"),
         "github" to setOf("github_repository"), "alphaxiv" to setOf("alphaxiv_discover"), "mika-phone" to phoneTools,
+        "tailscale" to setOf("tailscale_status", "tailscale_config_read", "tailscale_config_write"),
         "opencode" to setOf("opencode"))
     val entries = plugins.settings(JSONObject()).getJSONArray("plugins").objects().toList()
     check(entries.filter { it.getJSONArray("tools").length() > 0 }
@@ -119,20 +120,25 @@ internal fun verifyToolPlugins(temp: File) {
     check(activeGaze(toggle("webgazer", false)).isEmpty())
     check(activeGaze(openPlugins().settings(JSONObject())).isEmpty())
 
-    for ((id, tools) in expected.filterKeys { it !in setOf("mika-phone", "opencode") }) {
+    for ((id, tools) in expected.filterKeys { it !in setOf("mika-phone", "tailscale", "opencode") }) {
         check(tools.all(plugins::permits))
         toggle(id, false)
         check(tools.none(openPlugins()::permits))
         check(plugins.permits("read_workspace"))
         toggle(id, true)
     }
+    val tailscaleTools = expected.getValue("tailscale")
+    check(tailscaleTools.none(plugins::permits))
+    toggle("tailscale", true)
+    check(tailscaleTools.all(openPlugins()::permits))
+    toggle("tailscale", false)
     // Upgrading a pre-Mika config must keep its old switches and require the phone opt-in.
     File(config, "tool-plugins.json").writeText("""["arxiv"]""")
-    check(!openPlugins().permits("arxiv_pdf") && openPlugins().nativeTools().map { it.spec.name }.toSet() == phoneTools)
+    check(!openPlugins().permits("arxiv_pdf") && openPlugins().nativeTools().map { it.spec.name }.toSet() == phoneTools + tailscaleTools)
     check(phoneTools.none(plugins::permits))
     toggle("mika-phone", true)
     val inFlight = openPlugins().nativeTools()
-    check(inFlight.map { it.spec.name }.toSet() == phoneTools)
+    check(inFlight.map { it.spec.name }.toSet() == phoneTools + tailscaleTools)
     val localAssistant = plugins.assistantTools(AssistantToolExposure.LOCAL)
     val pairedAssistant = plugins.assistantTools(AssistantToolExposure.PAIRED_PHONE)
     check(localAssistant.registry.specs().map { it.name }.toSet().containsAll(phoneTools))
@@ -147,7 +153,7 @@ internal fun verifyToolPlugins(temp: File) {
     plugins.registerNativeTools(pendingWorkspace)
     val pendingStatus = pendingWorkspace.tools.single { it.spec.name == "mika_phone_status" }
     toggle("mika-phone", false)
-    check(openPlugins().nativeTools().map { it.spec.name }.toSet() == phoneTools)
+    check(openPlugins().nativeTools().map { it.spec.name }.toSet() == phoneTools + tailscaleTools)
     check(pendingWorkspace.tools.map { it.spec.name }.toSet().containsAll(phoneTools))
     for (tool in inFlight + pendingStatus + localAssistant.tools.filter { it.spec.name in phoneTools }) {
         val failure = runCatching { tool.execute("{}") }.exceptionOrNull()

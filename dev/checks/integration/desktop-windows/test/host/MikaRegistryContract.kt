@@ -57,6 +57,7 @@ internal object MikaRegistryContract {
         val workspace = WorkspaceTools({ WorkspaceGrant() }, {})
         plugins.registerNativeTools(workspace)
         val names = setOf("mika_phone_task", "mika_phone_status", "mika_phone_reply", "mika_phone_cancel")
+        val tailscale = setOf("tailscale_status", "tailscale_config_read", "tailscale_config_write")
         if (!args[1].toBooleanStrict()) {
             check(PluginHost.shared().all(DevicePlugin::class.java).none { it.id == "mika-phone" })
             check(registry.specs().none { it.name in names } && workspace.tools.none { it.spec.name in names })
@@ -72,7 +73,9 @@ internal object MikaRegistryContract {
             check(workspace.effect(name, JSONObject()).needsReconciliation == (name != "mika_phone_status"))
         }
         val declarations = registry.specs()
-        check(declarations.size == 4 && declarations.all { spec -> spec.parameters.single { it.name == "summary" }.required })
+        check(declarations.map { it.name }.toSet() == names + tailscale)
+        val mikaDeclarations = declarations.filter { it.name in names }
+        check(mikaDeclarations.size == 4 && mikaDeclarations.all { spec -> spec.parameters.single { it.name == "summary" }.required })
         val fixture = File(System.getenv("MIKA_TEST_DIR"))
         val id = UUID.randomUUID().toString()
         val summary = "核对手机测试状态"

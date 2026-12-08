@@ -37,6 +37,7 @@
     "mark": "TS",
     "description": "通过 Tailscale 连接电脑；只提供 SSH 路由配置，不经过 Reduction 云中继。",
     "classpathProvider": true,
+    "deviceProvider": "tailscale",
     "optIn": true,
     "tools": [
       "tailscale_status",
