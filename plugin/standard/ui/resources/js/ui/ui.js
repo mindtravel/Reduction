@@ -274,7 +274,6 @@ export function setPaneChoice(choice) {
 export function togglePanes() {
   const split = paneChoice !== 'split';
   setPaneChoice(split ? 'split' : 'single');
-  if (!split) showPage('stream');
 }
 
 /** Shows one of the two pages: 'stream', what is being said, or 'cards', what is kept. */

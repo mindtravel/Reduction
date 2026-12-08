@@ -1298,7 +1298,12 @@ export function onPage() {
 }
 
 /** The computer opened or folded the cards pane beside the conversation. */
-export function onPanesChanged() {
+export function onPanesChanged(layout) {
+  // Folding the split must not discard the card the reader was working on.
+  if (layout === 'single' && isOpen()) {
+    ui.showPage('cards');
+    return;
+  }
   render();
 }
 
