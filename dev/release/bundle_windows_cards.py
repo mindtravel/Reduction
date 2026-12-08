@@ -64,7 +64,8 @@ def bundle_python(runtime):
     for name in ("beautifulsoup4", "soupsieve", "typing_extensions", "Pillow", "PyMuPDF"):
         dist = metadata.distribution(name)
         for item in dist.files or ():
-            if ".." in item.parts or item.is_absolute() or "__pycache__" in item.parts:
+            if (".." in item.parts or item.is_absolute() or "__pycache__" in item.parts
+                    or "mupdf-devel" in item.parts):
                 continue
             copy(dist.locate_file(item), target / "Lib/site-packages" / item)
     pandoc = Path(metadata.distribution("pypandoc_binary").locate_file("pypandoc/files"))
@@ -652,9 +653,71 @@ def bundle_cards(bundle, node, source, jar):
     install_renderer(source / "render", card / "render", node=node)
 
 
+SQLITE_NATIVE_ROOT = "org/sqlite/native/"
+
+
+def _keeps_windows_sqlite_entry(name):
+    if not name.startswith(SQLITE_NATIVE_ROOT):
+        return True
+    parts = name.split("/")
+    return len(parts) >= 5 and parts[3:5] == ["Windows", "x86_64"]
+
+
+def _trim_sqlite_jar(path):
+    with ZipFile(path) as source:
+        entries = source.infolist()
+        kept = [(info, source.read(info)) for info in entries if _keeps_windows_sqlite_entry(info.filename)]
+    removed = len(entries) - len(kept)
+    if not removed:
+        return 0
+    temporary = path.with_name("." + path.name + ".trim")
+    try:
+        with ZipFile(temporary, "w") as target:
+            for info, data in kept:
+                target.writestr(info, data)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return removed
+
+
+def normalize_windows_runtime(bundle):
+    """Keep only files the Windows runtime can load; this is part of every stage."""
+    bundle = Path(bundle)
+    development = bundle / "card-runtime/python/Lib/site-packages/pymupdf/mupdf-devel"
+    shutil.rmtree(development, ignore_errors=True)
+    removed = 0
+    for jar in sorted((bundle / "lib").glob("sqlite-jdbc-*.jar")):
+        removed += _trim_sqlite_jar(jar)
+    return {"sqliteNativeEntriesRemoved": removed, "pymupdfDevelopmentRemoved": not development.exists()}
+
+
+def validate_windows_runtime(bundle):
+    """Seal only a normalized Windows runtime, even if a caller skipped stage."""
+    bundle = Path(bundle)
+    java = bundle / "java"
+    if java.is_dir():
+        for name in ("bin/java.exe", "bin/server/jvm.dll", "lib/modules",
+                     "conf/security/java.security", "release"):
+            if not (java / name).is_file():
+                raise ValueError(f"Windows Java runtime is incomplete: {name}")
+        for name in ("jmods", "include", "lib/src.zip", "lib/ct.sym"):
+            if (java / name).exists():
+                raise ValueError(f"Windows Java runtime still contains build output: {name}")
+    development = bundle / "card-runtime/python/Lib/site-packages/pymupdf/mupdf-devel"
+    if development.exists():
+        raise ValueError("Windows runtime still contains PyMuPDF development files")
+    for jar in sorted((bundle / "lib").glob("sqlite-jdbc-*.jar")):
+        with ZipFile(jar) as archive:
+            foreign = [name for name in archive.namelist() if not _keeps_windows_sqlite_entry(name)]
+        if foreign:
+            raise ValueError(f"Windows runtime still contains foreign SQLite natives in {jar.name}")
+
+
 def seal_bundle(bundle, channel="stable"):
     if channel not in ("internal", "beta", "stable"):
         raise ValueError("Invalid Windows installation channel")
+    validate_windows_runtime(bundle)
     for name in SHELL_OUTPUTS:
         path = bundle / "shell" / name
         if not path.is_file() or not path.stat().st_size:
@@ -722,6 +785,7 @@ if __name__ == "__main__":
         install_renderer(bundle, bundle)
     elif action == "stage":
         distribution = Path(sys.argv[4]).resolve() if len(sys.argv) > 4 else None
+        normalize_windows_runtime(bundle)
         with ZipFile(bundle / "lib/desktop.jar") as jar:
             source = bundle.parent / ".build-inputs"
             stage_build_inputs(bundle, jar, source)

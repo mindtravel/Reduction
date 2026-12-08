@@ -125,6 +125,16 @@ INSTALL01 和 RELAY01 检查的是安装器与中继脚本的决定：用小文�
 
 同一候选的源码门禁只在 `internal` 执行一次。`prepare` 先核对内部候选回执的候选、`sourceVersion`、`sourceTarSha256` 和已通过的 `:verifyRelease` 结论，再从同一冻结源码重建渠道专属产物；回执缺失或不匹配会在任何构建前拒绝。内部包与 beta 包的渠道、版本和字节不同，不能把内部包回执当成 beta 包验收。不得自行加 skip、删检查或伪造回执。
 
+## Windows 包运行时规范化
+
+Windows 安装包在 `bundle_windows_cards.py` 的 `stage` 阶段固定执行运行时规范化，渠道准备和 `ship` 不依赖手工预处理：
+
+- JDK 只保留运行镜像、native 库、配置和法律文件；删除 `jmods`、`include`、`src.zip`、`ct.sym` 和编译器/开发启动器。
+- `sqlite-jdbc` 只保留 `org/sqlite/native/Windows/x86_64` 的原生库，删除其它平台字节。
+- PyMuPDF 只保留运行时文件，删除 `mupdf-devel` 头文件和开发库。
+
+`seal` 阶段会再次检查 JDK 必需文件、SQLite 原生库平台和 PyMuPDF 开发文件；任何绕过 `stage` 的包都会在封存前失败。修改 Windows 打包规则时必须同时修改这里的固定步骤和 `test_windows_build.py` 回归，不要用一次性命令手工裁剪包。
+
 ## 失败后从哪里继续
 
 | 当前事实 | 下一步 |

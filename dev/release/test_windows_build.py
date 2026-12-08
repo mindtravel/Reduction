@@ -24,6 +24,39 @@ def relay_payload(bundle, source_prefix="device/windows"):
     return hashes
 
 
+class WindowsRuntimeContract(unittest.TestCase):
+    def test_windows_runtime_is_trimmed_and_validated(self):
+        with TemporaryDirectory() as directory:
+            bundle = Path(directory)
+            library = bundle / "lib"
+            library.mkdir(parents=True)
+            jar = library / "sqlite-jdbc-9.jar"
+            with ZipFile(jar, "w") as archive:
+                archive.writestr("org/sqlite/SQLiteConnection.class", b"class")
+                archive.writestr("org/sqlite/native/Windows/x86_64/sqlitejdbc.dll", b"win")
+                archive.writestr("org/sqlite/native/Windows/aarch64/sqlitejdbc.dll", b"arm")
+                archive.writestr("org/sqlite/native/Linux/x86_64/libsqlitejdbc.so", b"linux")
+            development = bundle / "card-runtime/python/Lib/site-packages/pymupdf/mupdf-devel/include/mupdf.h"
+            development.parent.mkdir(parents=True)
+            development.write_bytes(b"header")
+            result = windows.normalize_windows_runtime(bundle)
+            self.assertEqual(result["sqliteNativeEntriesRemoved"], 2)
+            self.assertTrue(result["pymupdfDevelopmentRemoved"])
+            self.assertFalse(development.exists())
+            with ZipFile(jar) as archive:
+                names = set(archive.namelist())
+            self.assertIn("org/sqlite/native/Windows/x86_64/sqlitejdbc.dll", names)
+            self.assertNotIn("org/sqlite/native/Windows/aarch64/sqlitejdbc.dll", names)
+            self.assertNotIn("org/sqlite/native/Linux/x86_64/libsqlitejdbc.so", names)
+            windows.validate_windows_runtime(bundle)
+            windows.normalize_windows_runtime(bundle)
+            bad = library / "sqlite-jdbc-bad.jar"
+            with ZipFile(bad, "w") as archive:
+                archive.writestr("org/sqlite/native/Linux/x86_64/libsqlitejdbc.so", b"linux")
+            with self.assertRaisesRegex(ValueError, "foreign SQLite natives"):
+                windows.validate_windows_runtime(bundle)
+
+
 class WindowsBuildContract(unittest.TestCase):
     def test_generated_programs_are_staged_from_the_distribution(self):
         with TemporaryDirectory() as directory:
