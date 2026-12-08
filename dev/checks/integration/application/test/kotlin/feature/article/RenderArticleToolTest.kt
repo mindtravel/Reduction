@@ -55,7 +55,7 @@ class RenderArticleToolTest {
         assertTrue(katex.contains("url(data:font/woff2;base64,") && !katex.contains("url(fonts/"))
         // The page ends where it should: nothing carried in it closed a script early.
         assertEquals(8, Regex("</script>").findAll(page).count())
-        val renderer = File(assets, "js/components/html/markdown-renderer.js").readText().replace("</script", "<\\/script", ignoreCase = true)
+        val renderer = File(assets, "js/rendering/markdown-renderer.js").readText().replace("</script", "<\\/script", ignoreCase = true)
         assertTrue(page.contains(renderer))
         val components = File(assets, "plugins/card/components.js").readText()
         assertTrue(page.contains(components))

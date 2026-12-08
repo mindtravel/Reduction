@@ -19,21 +19,27 @@ function decodedCardId(href) {
 
 function cardTitle(titleFor, id) {
   try {
-    return titleFor(id) || '卡片';
+    return titleFor(id) || '';
   } catch {
-    return '卡片';
+    return '';
   }
 }
 
-/** Turns every local card reference in [root] into the same anchor. */
-export function formatCardLinks(root, titleFor = () => '卡片') {
+/** Turns every known local card reference in [root] into the same anchor. */
+export function formatCardLinks(root, titleFor = () => '') {
   if (!root) return;
   const doc = root.ownerDocument;
   for (const anchor of root.querySelectorAll('a[href^="#card="]')) {
     const href = anchor.getAttribute('href') || '';
     const label = anchor.textContent.trim();
-    if (!label || label === href || /^\[?#card=/.test(label))
-      anchor.textContent = cardTitle(titleFor, decodedCardId(href));
+    if (!label || label === href || /^\[?#card=/.test(label)) {
+      const title = cardTitle(titleFor, decodedCardId(href));
+      if (!title) {
+        anchor.replaceWith(doc.createTextNode(anchor.textContent));
+        continue;
+      }
+      anchor.textContent = title;
+    }
     anchor.classList.add('card-link');
     anchor.dataset.cardId = decodedCardId(href);
   }
@@ -52,11 +58,19 @@ export function formatCardLinks(root, titleFor = () => '卡片') {
     let start = 0;
     for (const match of text.matchAll(/\[#card=([^\]\s]+)\]/g)) {
       if (match.index > start) fragment.append(text.slice(start, match.index));
+      let rawId = match[1];
+      try { rawId = decodeURIComponent(match[1]); } catch { }
+      const title = cardTitle(titleFor, rawId);
+      if (!title) {
+        fragment.append(match[0]);
+        start = match.index + match[0].length;
+        continue;
+      }
       const anchor = doc.createElement('a');
       anchor.className = 'card-link';
-      anchor.dataset.cardId = decodedCardId(match[1]);
+      anchor.dataset.cardId = rawId;
       anchor.setAttribute('href', '#card=' + match[1]);
-      anchor.textContent = cardTitle(titleFor, decodedCardId(match[1]));
+      anchor.textContent = title;
       fragment.append(anchor);
       start = match.index + match[0].length;
     }

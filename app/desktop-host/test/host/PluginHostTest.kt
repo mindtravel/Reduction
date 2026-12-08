@@ -3,6 +3,7 @@ package com.mindtravel.reduction.app.desktophost.host
 import com.mindtravel.reduction.runtime.loading.plugin.HarnessPlugin
 import com.mindtravel.reduction.runtime.loading.plugin.PluginHost
 import com.mindtravel.reduction.runtime.loading.plugin.PluginKind
+import com.mindtravel.reduction.runtime.loading.plugin.StandardPlugin
 import com.mindtravel.reduction.runtime.platform.SideHarnessFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -15,6 +16,11 @@ class PluginHostTest {
         assertTrue(host.require(PluginKind.HARNESS, "superagent") is SuperAgentHarnessPluginContract)
         val side = host.all(HarnessPlugin::class.java).filterIsInstance<SideHarnessFactory>()
         assertTrue(side.any { it.id == "opencode" })
+    }
+
+    @Test fun theHostDiscoversEveryStandardComponent() {
+        val ids = PluginHost.shared().all(StandardPlugin::class.java).map { it.id }.toSet()
+        assertEquals(setOf("chat", "cards", "settings", "tasks", "voice"), ids)
     }
 
     @Test fun theHostServesTheExistingCatalogueShape() {

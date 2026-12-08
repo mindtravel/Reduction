@@ -7,7 +7,7 @@ const endpoint = process.argv[2];
 assert.match(endpoint, /^http:\/\/127\.0\.0\.1:\d+\/copy$/);
 const assets = new URL('../../../build/generated/webAssets/',import.meta.url);
 const result = await withCardPage(async page => {
-  for (const script of ['vendor/marked.umd.js','vendor/katex/katex.min.js','js/components/html/markdown-renderer.js'])
+  for (const script of ['vendor/marked.umd.js','vendor/katex/katex.min.js','js/rendering/markdown-renderer.js'])
     await page.addScriptTag({path:fileURLToPath(new URL(script,assets))});
   return page.evaluate(async endpoint => {
     const calls=[],copies=[];

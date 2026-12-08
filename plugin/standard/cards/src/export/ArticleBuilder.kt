@@ -71,7 +71,7 @@ class ArticleBuilder(
         val data = JSONObject().put("source", public).put("media", JSONObject(images)).toString()
         val libraries = listOf(
             "vendor/marked.umd.js", "vendor/purify.min.js", "vendor/katex/katex.min.js",
-            "js/components/html/markdown-renderer.js"
+            "js/rendering/markdown-renderer.js"
         ).joinToString("\n;\n") { asset(it) }
         return fill(
             asset("article/builder.html"),

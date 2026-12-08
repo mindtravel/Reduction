@@ -581,7 +581,16 @@ export function setAppInfo(text) {
   els.appInfo.textContent = text || '';
 }
 
-const cardTitle = (id) => state.cards.find(card => card.id === id || card.name === id)?.name || '卡片';
+const cardTitle = (id) => {
+  const local = state.cards.find(card => card.id === id || card.name === id)?.name;
+  if (local) return local;
+  try {
+    const cards = JSON.parse(callBridge('listCards') || '[]');
+    return cards.find(card => card.id === id || card.name === id)?.name || '';
+  } catch (_) {
+    return '';
+  }
+};
 
 const renderedMessages = new WeakMap();
 const failedMessageImages = new WeakSet();

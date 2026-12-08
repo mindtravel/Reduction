@@ -76,8 +76,8 @@
       "source": "plugin/standard/cards/ui/render/components/index.js"
     },
     {
-      "url": "js/components/html/markdown-renderer.js",
-      "source": "plugin/standard/cards/ui/render/components/markdown-renderer.js"
+      "url": "js/rendering/markdown-renderer.js",
+      "source": "plugin/standard/ui/resources/js/rendering/markdown-renderer.js"
     },
     {
       "url": "js/components/html/source.js",

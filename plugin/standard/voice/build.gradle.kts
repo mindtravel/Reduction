@@ -7,7 +7,7 @@ kotlin {
     jvmToolchain(17)
     sourceSets.named("main") { kotlin.setSrcDirs(listOf("src")) }
 }
-sourceSets.main { resources.setSrcDirs(listOf("resources/android/raw")) }
+sourceSets.main { resources.setSrcDirs(listOf("resources", "resources/android/raw")) }
 // Keep the cue-containing distribution artifact identity while the module follows its owner path.
 base { archivesName.set("media") }
 
@@ -17,6 +17,7 @@ dependencies {
     api(project(":runtime:config"))
     api(project(":runtime:api"))
     api(project(":runtime:http"))
+    api(project(":runtime:loading"))
     implementation(project(":data"))
     implementation(project(":logging:audit"))
     api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
