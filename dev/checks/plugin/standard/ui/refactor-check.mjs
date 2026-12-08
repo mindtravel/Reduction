@@ -107,16 +107,19 @@ const result = await page.evaluate(async activity => {
     completedVisible, detailMatches, readOnlyTasks, hiddenAfterLeaving };
 }, previewTaskActivity(Date.now() - 3000));
 
-// A literal card reference from a model reply uses the same card anchor as every other view.
-const rawCardLink = await page.evaluate(async () => {
+// Only canonical Markdown links become card anchors. Literal model mistakes stay literal.
+const cardLinks = await page.evaluate(async () => {
   const ui = await import('/js/ui/ui.js');
-  const node = ui.appendMessage('assistant', '卡：**卡片** ・ [#card=卡片]');
+  const raw = ui.appendMessage('assistant', '卡：**卡片** ・ [#card=卡片]');
   const missing = ui.appendMessage('assistant', '未知： [#card=missing-card]');
+  const canonical = ui.appendMessage('assistant', '[卡片](#card=卡片)');
   await new Promise(resolve => setTimeout(resolve, 30));
-  const link = node.bubble.querySelector('a.card-link[href="#card=卡片"]');
-  return { href: link?.getAttribute('href'), label: link?.textContent,
-    raw: node.bubble.textContent.includes('[#card='),
-    missingLink: Boolean(missing.bubble.querySelector('a.card-link')) };
+  const link = canonical.bubble.querySelector('a.card-link');
+  return {
+    id: link?.dataset.cardId, label: link?.textContent,
+    rawLiteral: raw.bubble.textContent.includes('[#card=卡片]') && !raw.bubble.querySelector('a.card-link'),
+    missingLiteral: missing.bubble.textContent.includes('[#card=missing-card]') && !missing.bubble.querySelector('a.card-link')
+  };
 });
 
 // Arrows switch cards only while reading. In edit mode a focused toolbar control must not
@@ -295,7 +298,7 @@ const split = await page.evaluate(async () => {
 
 const checks = {
   ...result,
-  cardRawLink: rawCardLink.href === '#card=卡片' && rawCardLink.label === '卡片' && rawCardLink.raw === false && rawCardLink.missingLink === false,
+  cardRawLink: cardLinks.id === '卡片' && cardLinks.label === '卡片' && cardLinks.rawLiteral === true && cardLinks.missingLiteral === true,
   cardEditArrow: editArrow.editing && editArrow.stayedEditing && editArrow.title === '卡片',
   phoneStream: phone.stream.atBottom && phone.stream.uncovered && phone.stream.draft === '跨页草稿',
   phoneCards: phone.cards.atBottom && phone.cards.uncovered && phone.cards.draft === '跨页草稿',

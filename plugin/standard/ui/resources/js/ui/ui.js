@@ -581,17 +581,6 @@ export function setAppInfo(text) {
   els.appInfo.textContent = text || '';
 }
 
-const cardTitle = (id) => {
-  const local = state.cards.find(card => card.id === id || card.name === id)?.name;
-  if (local) return local;
-  try {
-    const cards = JSON.parse(callBridge('listCards') || '[]');
-    return cards.find(card => card.id === id || card.name === id)?.name || '';
-  } catch (_) {
-    return '';
-  }
-};
-
 const renderedMessages = new WeakMap();
 const failedMessageImages = new WeakSet();
 
@@ -611,7 +600,7 @@ function createMessageNode(message) {
     renderAssistantContent(bubble, message.content);
   } else {
     appendCardLinkText(bubble, message.content);
-    formatCardLinks(bubble, cardTitle);
+    formatCardLinks(bubble);
   }
 
   const trace = document.createElement('div');
@@ -663,7 +652,7 @@ export function renderAssistantContent(bubble, text) {
   const offsets = Array.from(bubble.querySelectorAll(scrollable), el => el.scrollLeft);
   bubble.innerHTML = window.ReductionMarkdown.render(text, {breaks:true});
   formatChatLinks(bubble);
-  formatCardLinks(bubble, cardTitle);
+  formatCardLinks(bubble);
   layoutTextTables(bubble);
   if (offsets.some(Boolean)) {
     bubble.querySelectorAll(scrollable).forEach((el, index) => { if (offsets[index]) el.scrollLeft = offsets[index]; });
