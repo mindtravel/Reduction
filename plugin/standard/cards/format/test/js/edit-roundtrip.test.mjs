@@ -46,10 +46,18 @@ test('CARD edits one rendered document and reopens only its authored source', as
       const chart = doc.querySelector('.reduction-chart-output');
       const beforeBinding = doc.querySelector('#notes [data-reduction-field]').isContentEditable;
       editor.bind(doc);
+      const touchField = doc.querySelector('#notes [data-reduction-field]');
+      const pointerDown = new doc.defaultView.Event('pointerdown', {bubbles:true});
+      Object.defineProperty(pointerDown, 'pointerType', {value:'touch'});
+      touchField.dispatchEvent(pointerDown);
+      touchField.dispatchEvent(new doc.defaultView.MouseEvent('mousedown', {bubbles:true, button:0, detail:1}));
+      const touchKeepsEditable = touchField.isContentEditable;
+      touchField.dispatchEvent(new doc.defaultView.Event('pointerup', {bubbles:true}));
       window.editFixture = {doc, frame, image, chart, commits, attachmentIds, mount};
       return {
         beforeBinding,
         afterBinding:doc.querySelector('#notes [data-reduction-field]').isContentEditable,
+        touchKeepsEditable,
         commits:commits.length,
         chart:chart.innerText,
         hasCopyControl:Boolean(doc.querySelector('button[data-card-copy]')),
@@ -60,6 +68,7 @@ test('CARD edits one rendered document and reopens only its authored source', as
     }, {markup, imageId});
     assert.equal(initial.beforeBinding, false);
     assert.equal(initial.afterBinding, true);
+    assert.equal(initial.touchKeepsEditable, true);
     assert.equal(initial.commits, 0);
     assert.match(initial.chart, /A · 7/);
     assert.equal(initial.hasCopyControl, true);

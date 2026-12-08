@@ -57,9 +57,16 @@ export function htmlFields(source, commit, undo, tables) {
       // Native Chromium selections cannot leave the contenteditable that owns their start.
       // Drag in the document, then restore field editing for a simple caret placement.
       const fields = () => frame.querySelectorAll('[data-reduction-field]');
-      let selecting = false, start;
+      let selecting = false, start, touchInput = false;
+      frame.addEventListener('pointerdown', event => {
+        touchInput = event.pointerType === 'touch' || event.sourceCapabilities?.firesTouchEvents === true;
+      }, true);
+      frame.addEventListener('pointerup', () => { touchInput = false; }, true);
       frame.addEventListener('mousedown', event => {
-        if (event.button !== 0 || event.detail > 1 || !event.target.closest('[data-reduction-field]')) return;
+        // Long-press on touch selects natively. Disabling the editing hosts for a mouse
+        // drag would make that selection clamp or jump when the touch ends.
+        if (touchInput || event.sourceCapabilities?.firesTouchEvents ||
+            event.button !== 0 || event.detail > 1 || !event.target.closest('[data-reduction-field]')) return;
         start = frame.caretRangeFromPoint(event.clientX,event.clientY);
         if (!start) return;
         selecting = true;
