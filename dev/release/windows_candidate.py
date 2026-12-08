@@ -10,7 +10,7 @@ import tempfile
 from zipfile import BadZipFile, ZipFile
 
 from android_transport import require, sha
-from bundle_windows_cards import verified_build
+from bundle_windows_cards import normalize_windows_libraries, verified_build
 from requirements import load_requirements
 from source_layout import source_path, recorded_layout
 from source_archive import selected as selected_source
@@ -218,6 +218,7 @@ def build_windows(source: Path, distribution: Path, output: Path, version: str, 
             failures = check_package_inputs(source, distribution)
             require(not failures, "Windows package inputs are inconsistent: " + "; ".join(failures))
         fingerprint, entries = source_identity(source, distribution, source_version, commit)
+        normalize_windows_libraries(distribution / "lib")
         classpath = {file.name: sha(file) for file in (distribution / "lib").iterdir()}
         monolithic = os.environ.get("REDUCTION_WINDOWS_CHECKS", "").strip().lower() == "monolithic"
         retained = None if monolithic else _resume_package(

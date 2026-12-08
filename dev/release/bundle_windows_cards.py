@@ -681,14 +681,20 @@ def _trim_sqlite_jar(path):
     return removed
 
 
+def normalize_windows_libraries(library):
+    """Trim jars that the Windows package owns; callers use the same bytes for identity checks."""
+    removed = 0
+    for jar in sorted(Path(library).glob("sqlite-jdbc-*.jar")):
+        removed += _trim_sqlite_jar(jar)
+    return removed
+
+
 def normalize_windows_runtime(bundle):
     """Keep only files the Windows runtime can load; this is part of every stage."""
     bundle = Path(bundle)
     development = bundle / "card-runtime/python/Lib/site-packages/pymupdf/mupdf-devel"
     shutil.rmtree(development, ignore_errors=True)
-    removed = 0
-    for jar in sorted((bundle / "lib").glob("sqlite-jdbc-*.jar")):
-        removed += _trim_sqlite_jar(jar)
+    removed = normalize_windows_libraries(bundle / "lib")
     return {"sqliteNativeEntriesRemoved": removed, "pymupdfDevelopmentRemoved": not development.exists()}
 
 
