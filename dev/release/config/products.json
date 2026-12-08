@@ -9,7 +9,7 @@
         "harness": ["superagent", "opencode"],
         "model": ["deepseek"],
         "tool": ["calculator", "github", "search", "article", "workspace", "zhihu", "wechat", "email"],
-        "device": ["desktop-capture", "mika"],
+        "device": ["desktop-capture", "mika", "tailscale"],
         "standard": ["cards", "chat", "settings", "tasks", "ui", "voice"],
         "skill": ["skill"]
       }

@@ -1,4 +1,4 @@
-import { appendCardLinkText, formatCardLinks } from './js/features/cards/card-link-text.js';
+import { renderText } from './js/rendering/text.js';
 
 const labels = {
   working:'已派工', 'working/queued':'等待执行器', idle:'等待后续', interrupted:'执行器已中断',
@@ -46,7 +46,7 @@ export function renderSuperAgentWorkspace(target, data, {read, change, page, bac
   if(typeof data.text==='string'){
     target.append(button('返回任务',back));
     const body=node('div',undefined,'chief-detail');body.style.whiteSpace='pre-wrap';body.style.overflowWrap='anywhere';
-    appendCardLinkText(body,data.text);formatCardLinks(body);target.append(body);
+    renderText(body,data.text);target.append(body);
     if(data.next_query)target.append(button('下一段',()=>read(data.next_query)));
     return;
   }

@@ -37,6 +37,9 @@ class WorkflowToolCatalogTest {
         "mika_phone_status" to "Device capability granted to phone sessions, not a workflow role.",
         "mika_phone_reply" to "Device capability granted to phone sessions, not a workflow role.",
         "mika_phone_cancel" to "Device capability granted to phone sessions, not a workflow role.",
+        "tailscale_status" to "Device transport capability, not a workflow role.",
+        "tailscale_config_read" to "Device transport capability, not a workflow role.",
+        "tailscale_config_write" to "Device transport capability, not a workflow role.",
         "opencode" to "Harness side engine, not a workflow tool.",
     )
 

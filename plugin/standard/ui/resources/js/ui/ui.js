@@ -1,7 +1,5 @@
 import { callBridge } from '../core/bridge.js';
-import { formatChatLinks } from '../rendering/external-links.js';
-import { layoutTextTables } from '../../plugins/card/text-tables.js';
-import { appendCardLinkText, formatCardLinks } from '../features/cards/card-link-text.js';
+import { renderText } from '../rendering/text.js';
 import { createMessageMenu } from './message-menu.js';
 import { state } from '../core/state.js';
 import { observeRenderedMessage, refreshRenderedDiagnostics } from '../features/chat/diagnostics.js';
@@ -274,6 +272,7 @@ export function setPaneChoice(choice) {
 export function togglePanes() {
   const split = paneChoice !== 'split';
   setPaneChoice(split ? 'split' : 'single');
+  if (!split) showPage('stream');
 }
 
 /** Shows one of the two pages: 'stream', what is being said, or 'cards', what is kept. */
@@ -407,11 +406,17 @@ export function setUpdateState(state, version, progress) {
 }
 
 const chatScrollKey = 'reduction.chatScroll';
+let chatOpened = false;
 function restoreChatScroll() {
   const box = els.messages;
-  const stored = localStorage.getItem(chatScrollKey);
+  // Opening the conversation always starts at the newest message. A saved offset
+  // is only for re-renders while the user is already in this page.
+  const opening = !chatOpened;
+  const stored = opening ? null : localStorage.getItem(chatScrollKey);
+  chatOpened = true;
+  if (opening) localStorage.removeItem(chatScrollKey);
   requestAnimationFrame(() => {
-    if (box.clientHeight) box.scrollTop = stored === null ? box.scrollHeight : Number(stored);
+    if (box.clientHeight) box.scrollTo({top: stored === null ? box.scrollHeight : Number(stored), behavior: 'instant'});
   });
 }
 els.messages.addEventListener('scroll', () => {
@@ -600,8 +605,7 @@ function createMessageNode(message) {
   } else if (message.role === 'assistant') {
     renderAssistantContent(bubble, message.content);
   } else {
-    appendCardLinkText(bubble, message.content);
-    formatCardLinks(bubble);
+    renderText(bubble, message.content);
   }
 
   const trace = document.createElement('div');
@@ -674,10 +678,7 @@ export function renderAssistantContent(bubble, text) {
   if (!bubble) return;
   const scrollable = '.text-table-scroll, pre, .katex-display';
   const offsets = Array.from(bubble.querySelectorAll(scrollable), el => el.scrollLeft);
-  bubble.innerHTML = window.ReductionMarkdown.render(text, {breaks:true});
-  formatChatLinks(bubble);
-  formatCardLinks(bubble);
-  layoutTextTables(bubble);
+  renderText(bubble, text, {markdown:true, breaks:true});
   if (offsets.some(Boolean)) {
     bubble.querySelectorAll(scrollable).forEach((el, index) => { if (offsets[index]) el.scrollLeft = offsets[index]; });
   }

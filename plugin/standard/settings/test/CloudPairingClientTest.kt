@@ -1,0 +1,45 @@
+package com.mindtravel.reduction.plugin.standard.settings.account
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class CloudPairingClientTest {
+    private val code = "0123456789abcdef".repeat(2)
+    private val token = "A".repeat(43)
+    private val library = "2bc35c29-e3c1-4356-816f-f350c9cf6729"
+
+    @Test fun redeemAcceptsOnlyTheAnonymousGrantShape() {
+        var seenToken: String? = "not-requested"
+        val client = CloudPairingClient { route, payload, bearer, _ ->
+            assertEquals("pair/redeem", route)
+            assertEquals(code, payload?.getString("code"))
+            seenToken = bearer
+            AccountResponse(200, JSONObject().put("token", token).put("token_type", "Bearer")
+                .put("expires_in", 3600).put("library", library).toString())
+        }
+        assertEquals(CloudPairingClient.Grant(token, library, 3600), client.redeem(code))
+        assertEquals(null, seenToken)
+        assertThrows(IllegalArgumentException::class.java) { client.redeem("not-a-code") }
+    }
+
+    @Test fun relaySendsTheBearerWithoutAnAccountOwner() {
+        val client = CloudPairingClient { route, payload, bearer, _ ->
+            assertEquals("sync/join", route)
+            assertEquals(token, bearer)
+            assertEquals("packet", payload?.getString("protocol"))
+            AccountResponse(200, JSONObject().put("protocol", "personal-invitation-v1").toString())
+        }
+        assertEquals("personal-invitation-v1",
+            client.relay("join", token, JSONObject().put("protocol", "packet")).getString("protocol"))
+        assertThrows(IllegalArgumentException::class.java) { client.relay("pair", token, null) }
+    }
+
+    @Test fun relayReportsAnExpiredGrant() {
+        val client = CloudPairingClient { _, _, _, _ -> AccountResponse(401, "{}") }
+        assertThrows(IllegalStateException::class.java) {
+            client.relay("health", token, null)
+        }
+    }
+}

@@ -1,7 +1,7 @@
 import { DEFAULT_SETTINGS } from './settings-defaults.js';
 
 export const LONG_PRESS_MS = 360;
-export { LEDGER_CARD } from '../features/cards/card-presentation.js';
+export const LEDGER_CARD = '/task-ledger';
 
 /**
  * @typedef {Object} ChatMessage

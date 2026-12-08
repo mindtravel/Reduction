@@ -35,6 +35,7 @@ class PhoneSync(
     private val profileRevision: () -> Long = { 0L },
     private val onLibraryStateChanged: () -> Unit = {},
     private val accountComputer: AccountComputerGateway? = null,
+    private val cloudComputer: CloudComputerGateway? = null,
     private val onLibraryProgressChanged: () -> Unit = {}
 ) {
     private enum class LibraryState(val wire: String) {
@@ -151,7 +152,7 @@ class PhoneSync(
     }
 
     private fun sshProfile(): PcProfile = settings.load().let { PcProfile(it.pcHost,it.pcPort,it.pcUser) }
-    private fun configuredProfile(): PcProfile = sshProfile().let { accountComputer?.profile(it) ?: it }
+    private fun configuredProfile(): PcProfile = sshProfile().let { cloudComputer?.profile(it) ?: accountComputer?.profile(it) ?: it }
 
     private fun healthyLibrary(profile: PcProfile, hostKey: String, cancellation: CancelSignal? = null): LibraryId {
         val json = send(profile, hostKey, PhoneBackendRoute.HEALTH, byteArrayOf(), cancellation)
@@ -177,6 +178,45 @@ class PhoneSync(
             Thread.currentThread().interrupt()
             throw CancellationException("连接排队已取消").apply { initCause(interrupted) }
         }
+    }
+
+    /** The account-free cloud path: redeem the desktop code, then join through the paired relay. */
+    fun joinCloud(code: String, stillCurrent: () -> Boolean = { true }, cancellation: CancelSignal = CancelSignal()) {
+        awaitJoinTurn(cancellation, stillCurrent)
+        try {
+            cancellation.ensureActive()
+            if (!stillCurrent()) throw CancellationException("连接操作已变化")
+            val gateway = requireNotNull(cloudComputer) { "当前版本不支持云端配对" }
+            val revision = profileRevision()
+            val scope = gateway.pairing(code, cancellation, stillCurrent)
+            try {
+                val profile = CloudComputerGateway.PROFILE
+                fun connected() = !cancellation.isCancelled && stillCurrent() && profileRevision() == revision
+                val health = parseReply(scope.health())
+                cancellation.ensureActive(); check(connected()) { "云端配对连接已变化" }
+                val library = libraryFromHealth(health)
+                require(library.value == scope.library) { "电脑个人库与配对连接码不一致" }
+                val phone = BlobHash.of(pcGateway.publicKey().trim().toByteArray(Charsets.UTF_8)).value
+                sync.pairing(library, phone)
+                val attempt = BlobHash.of((code + "|" + library.value + "|" + phone).toByteArray(Charsets.UTF_8)).value
+                val request = retryJoin?.takeIf { it.first == attempt }?.second
+                    ?: sync.requestInvitation(code, library, phone)
+                retryJoin = attempt to request
+                cancellation.ensureActive(); check(connected()) { "云端配对连接已变化" }
+                val reply = parseReply(scope.join(request.packet))
+                scope.commit { select -> sync.finishInvitation(request, reply, select, ::connected) }
+                retryJoin = null
+                check(connected()) { "云端配对连接已变化" }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                throw IllegalStateException("未能完成云端配对。请核对电脑上五分钟内生成的连接码。", error)
+            } finally { scope.close() }
+            if (!cancellation.isCancelled && stillCurrent()) {
+                setLibraryState(revision, LibraryState.SYNCING)
+                changed()
+            }
+        } finally { exchangeLock.unlock() }
     }
 
     fun joinWithCode(code: String, useAccount: Boolean = false,

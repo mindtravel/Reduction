@@ -147,9 +147,9 @@ class AppCore private constructor(context: Context) {
     private val audioQueue = AudioQueue(AudioTrackSink()) { callback -> mainHandler.post(callback) }
     private val pcmPlayer = PcmPlayer(context, audioQueue, scope, audioSessions)
     private val sshGateway: PcGateway = SshPcClient(context)
-    private val accountComputer = com.mindtravel.reduction.platform.android.sync.AccountComputerGateway(
-        context, sshGateway, com.mindtravel.reduction.platform.android.ui.bridge.AccountWebMessages.client(context))
-    private val pcGateway: PcGateway = accountComputer
+    private val cloudComputer = com.mindtravel.reduction.platform.android.sync.CloudComputerGateway(
+        context, sshGateway, com.mindtravel.reduction.plugin.standard.settings.account.CloudPairingClient())
+    private val pcGateway: PcGateway = cloudComputer
     private val recordings = RecordingArchive(File(context.filesDir, "recordings"))
     /** The author's private log: exchanges, the audio of each, and what the app did. */
     val diagnosticLog = startupPhase("diagnostics") {
@@ -168,7 +168,7 @@ class AppCore private constructor(context: Context) {
     val personalLog = com.mindtravel.reduction.logging.audit.PersonalLog(File(context.filesDir, "personal-log"))
 
     // ── models ──────────────────────────────────────────────────────────────
-    private fun AppSettings.pcProfile() = accountComputer.profile(PcProfile(pcHost, pcPort, pcUser))
+    private fun AppSettings.pcProfile() = cloudComputer.profile(PcProfile(pcHost, pcPort, pcUser))
 
     private val modelHttp = com.mindtravel.reduction.runtime.http.DeepSeekHttp(log = com.mindtravel.reduction.logging.diagnostics.Logs::add)
     private val audioGateway: com.mindtravel.reduction.runtime.api.audio.AudioGateway =
@@ -292,7 +292,7 @@ class AppCore private constructor(context: Context) {
 
     fun taskRead(id:String, operation:String, raw:String) {
         val change = when (operation) {
-            "join-library", "join-account-library", "select-ssh-computer" -> pc.beginConnectionChange()
+            "join-cloud-pairing", "join-tailscale" -> pc.beginConnectionChange()
             else -> null
         }
         scope.launch(Dispatchers.IO) {
@@ -300,12 +300,25 @@ class AppCore private constructor(context: Context) {
                 val value = if (change != null) {
                     pc.changeConnection(change) { signal, current ->
                         val args = org.json.JSONObject(raw)
-                        if (operation == "select-ssh-computer") {
-                            accountComputer.selectSsh()
-                            phoneSync.pcProfileChanged()
-                        } else {
-                            phoneSync.joinWithCode(args.getString("code"), operation == "join-account-library",
-                                stillCurrent = current, cancellation = signal)
+                        when (operation) {
+                            "join-cloud-pairing" -> {
+                                phoneSync.joinCloud(args.getString("code"), stillCurrent = current, cancellation = signal)
+                                pc.profileChanged()
+                            }
+                            "join-tailscale" -> {
+                                val host = args.getString("host").trim()
+                                val user = args.getString("user").trim()
+                                val hostKey = args.getString("hostKey").trim()
+                                val port = args.getInt("port")
+                                require(host.isNotEmpty() && user.isNotEmpty() && port in 1..65535 &&
+                                    hostKey.matches(Regex("SHA256:[A-Za-z0-9+/]{43}=?"))) { "Tailscale 路由无效" }
+                                cloudComputer.selectSsh()
+                                settingsRepository.update { it.copy(pcHost = host, pcPort = port, pcUser = user) }
+                                pcGateway.confirmHostKey(PcProfile(host, port, user), hostKey)
+                                pc.profileChanged()
+                                phoneSync.joinWithCode(args.getString("code"), stillCurrent = current, cancellation = signal)
+                            }
+                            else -> error("未知的配对方式")
                         }
                     }
                     true
@@ -450,7 +463,7 @@ class AppCore private constructor(context: Context) {
         verifyRelay = { profile, signal -> workspaceControl.verifyConnection(profile, signal) },
         updateManifestUrl = UpdateController.MANIFEST_URL,
         configuredProfile = { settingsRepository.load().pcProfile() },
-        accountSelected = { accountComputer.selected }
+        cloudSelected = { cloudComputer.isCloudSelected }
     )
 
     /** The conversation, cards and to-dos, shared with the computer whenever the phone is connected to it. */
@@ -492,12 +505,12 @@ class AppCore private constructor(context: Context) {
         onLibraryStateChanged = {
             ui.onPcLibraryState()
         },
-        accountComputer = accountComputer,
+        cloudComputer = cloudComputer,
         onLibraryProgressChanged = ui::onPcLibraryState
     )
 
     fun refreshAccountComputer() {
-        if (accountComputer.selected) {
+        if (cloudComputer.isCloudSelected) {
             pc.connectSaved()
             phoneSync.changed()
         }

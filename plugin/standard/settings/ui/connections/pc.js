@@ -56,6 +56,7 @@ export function refreshLibraryState(connection) {
   };
   const label = labels[transport] ?? accountConnectionStatus.get(transport);
   const route = detail?.transport === 'ssh' ? (detail.sshConnected ? 'SSH 会话已建立 · ' : 'SSH 未连接 · ') :
+    detail?.transport === 'cloud' ? '云端配对 · ' :
     detail?.transport === 'account' ? '账户连接 · ' : '';
   const verified = transport === 'connected' && Number.isFinite(detail?.checkedAt) ?
     ' · ' + new Date(detail.checkedAt).toLocaleTimeString() : '';

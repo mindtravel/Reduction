@@ -56,6 +56,7 @@ dependencies {
     implementation(project(":plugin:tool:support"))
     runtimeOnly(project(":plugin:harness:opencode"))
     runtimeOnly(project(":plugin:device:mika"))
+    runtimeOnly(project(":plugin:device:tailscale"))
     compileOnly("androidx.annotation:annotation-jvm:1.8.1")
     implementation("org.xerial:sqlite-jdbc:3.46.1.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

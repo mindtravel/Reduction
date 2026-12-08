@@ -1,4 +1,5 @@
 import { callBridge } from '../../core/bridge.js';
+import { renderText } from '../../rendering/text.js';
 import { refreshModelProfiles } from '../../core/settings-defaults.js';
 import { MODEL_PLUGIN_CATALOG } from '../../core/settings-template.js';
 
@@ -385,7 +386,10 @@ export function bindToolPlugins(section, research, desktop) {
       row.revision = revision;
       row.heading.textContent = item.name;
       if (row.availability) row.availability.textContent = item.availability;
-      row.description.textContent = item.description + (item.package ? ' · v' + item.version + (item.sharedOnly ? ' · 个人库副本' : '') : '');
+      let description = item.description + (item.package ? ' · v' + item.version + (item.sharedOnly ? ' · 个人库副本' : '') : '');
+      if (item.kind === 'privacy') description += ' 所选规则随个人库同步。';
+      if (item.versionConflict) description += ' 库中同版本内容不同，更新需要更高版本号。';
+      renderText(row.description, description);
       row.packaged = item.package;
       row.locallyEnabled = item.locallyEnabled;
       row.requiredSelection = item.requiredSelection;
@@ -398,8 +402,6 @@ export function bindToolPlugins(section, research, desktop) {
       row.autoStart = item.autoStart;
       if (item.mika) renderMika(row, item.mika);
       row.kind = item.kind;
-      if (item.kind === 'privacy') row.description.textContent += ' 所选规则随个人库同步。';
-      if (item.versionConflict) row.description.textContent += ' 库中同版本内容不同，更新需要更高版本号。';
       current.add(item.id);
       rows.set(item.id,row);
     }

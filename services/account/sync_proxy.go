@@ -91,41 +91,45 @@ func (s *accountService) configureSync(path string) error {
 				problem(w, 401, "not_authenticated")
 				return
 			}
+			paired := false
 			record, err := s.db.session(token, "device", s.now().Unix())
-			if errors.Is(err, errUnauthenticated) {
+			if errors.Is(err, errUnauthenticated) && s.pairing != nil && s.pairing.valid(token, s.now()) {
+				paired = true
+			} else if errors.Is(err, errUnauthenticated) {
 				problem(w, 401, "not_authenticated")
 				return
-			}
-			if err != nil {
+			} else if err != nil {
 				problem(w, 503, "service_busy")
 				return
 			}
-			if record.Account.Username != cfg.Owner {
+			if !paired && record.Account.Username != cfg.Owner {
 				problem(w, 403, "desktop_not_linked")
 				return
 			}
-			// A recreated username must not silently acquire an earlier owner's desktop.
-			err = s.db.write(func(tx *bolt.Tx) error {
-				b, err := tx.CreateBucketIfNotExists([]byte("desktop-library-owners"))
+			if !paired {
+				// A recreated username must not silently acquire an earlier owner's desktop.
+				err = s.db.write(func(tx *bolt.Tx) error {
+					b, err := tx.CreateBucketIfNotExists([]byte("desktop-library-owners"))
+					if err != nil {
+						return err
+					}
+					old := b.Get([]byte(cfg.Library))
+					if old == nil {
+						return b.Put([]byte(cfg.Library), []byte(record.Account.ID))
+					}
+					if string(old) != record.Account.ID {
+						return errUnauthenticated
+					}
+					return nil
+				})
+				if errors.Is(err, errUnauthenticated) {
+					problem(w, 403, "desktop_not_linked")
+					return
+				}
 				if err != nil {
-					return err
+					problem(w, 503, "service_busy")
+					return
 				}
-				old := b.Get([]byte(cfg.Library))
-				if old == nil {
-					return b.Put([]byte(cfg.Library), []byte(record.Account.ID))
-				}
-				if string(old) != record.Account.ID {
-					return errUnauthenticated
-				}
-				return nil
-			})
-			if errors.Is(err, errUnauthenticated) {
-				problem(w, 403, "desktop_not_linked")
-				return
-			}
-			if err != nil {
-				problem(w, 503, "service_busy")
-				return
 			}
 			select {
 			case slots <- struct{}{}:
@@ -197,6 +201,7 @@ func (s *accountService) configureSync(path string) error {
 			w.Write(data)
 		})
 	}
+	s.pairing = newPairingRegistry(s.db, cfg.Library)
 	s.sync = mux
 	return nil
 }

@@ -80,6 +80,18 @@
       "source": "plugin/standard/ui/resources/js/rendering/markdown-renderer.js"
     },
     {
+      "url": "js/rendering/references.js",
+      "source": "plugin/standard/ui/resources/js/rendering/references.js"
+    },
+    {
+      "url": "js/rendering/text.js",
+      "source": "plugin/standard/ui/resources/js/rendering/text.js"
+    },
+    {
+      "url": "js/rendering/text-tables.js",
+      "source": "plugin/standard/ui/resources/js/rendering/text-tables.js"
+    },
+    {
       "url": "js/components/html/source.js",
       "source": "plugin/standard/cards/ui/render/components/source.js"
     },
@@ -170,6 +182,10 @@
     {
       "url": "js/features/cards/card-link-text.js",
       "source": "plugin/standard/cards/ui/card-link-text.js"
+    },
+    {
+      "url": "js/features/cards/card-reference-renderer.js",
+      "source": "plugin/standard/cards/ui/card-reference-renderer.js"
     },
     {
       "url": "js/features/cards/card-list.js",

@@ -85,6 +85,7 @@ await stage('preview', async (evidence, log) => {
 await stage('web-contracts', (_, log) => runNode(['--test', 'dev/checks/dev/build/skin-catalog.test.mjs',
   'dev/checks/plugin/standard/ui/appearance-cache.test.mjs', 'dev/checks/plugin/standard/ui/contracts/bridge.test.mjs',
   'dev/checks/plugin/standard/ui/contracts/host-payload.test.mjs', 'dev/checks/plugin/standard/settings/model-resolution-fixture.test.mjs', 'dev/checks/plugin/standard/ui/markdown-rendering.test.mjs',
+  'dev/checks/plugin/standard/ui/pairing-qr-payload.test.mjs',
   'dev/checks/support/browser/card-write-fixture.test.mjs',
   'plugin/standard/cards/format/test/js/standalone-renderer.test.mjs'], log));
 for (const [id, script] of [

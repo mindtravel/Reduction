@@ -107,18 +107,29 @@ const result = await page.evaluate(async activity => {
     completedVisible, detailMatches, readOnlyTasks, hiddenAfterLeaving };
 }, previewTaskActivity(Date.now() - 3000));
 
-// Only canonical Markdown links become card anchors. Literal model mistakes stay literal.
+// Bare model mistakes stay literal; only canonical Markdown becomes a card anchor.
 const cardLinks = await page.evaluate(async () => {
   const ui = await import('/js/ui/ui.js');
   const raw = ui.appendMessage('assistant', '卡：**卡片** ・ [#card=卡片]');
-  const missing = ui.appendMessage('assistant', '未知： [#card=missing-card]');
   const canonical = ui.appendMessage('assistant', '[卡片](#card=卡片)');
   await new Promise(resolve => setTimeout(resolve, 30));
   const link = canonical.bubble.querySelector('a.card-link');
   return {
     id: link?.dataset.cardId, label: link?.textContent,
-    rawLiteral: raw.bubble.textContent.includes('[#card=卡片]') && !raw.bubble.querySelector('a.card-link'),
-    missingLiteral: missing.bubble.textContent.includes('[#card=missing-card]') && !missing.bubble.querySelector('a.card-link')
+    rawLiteral: raw.bubble.textContent.includes('[#card=卡片]') && !raw.bubble.querySelector('a.card-link')
+  };
+});
+// The generic renderer owns Markdown and plain text; CARD contributes only the card anchor.
+const renderTextCases = await page.evaluate(async () => {
+  const { renderText } = await import('/js/rendering/text.js');
+  const plain = document.createElement('div');
+  renderText(plain, '普通文字 [#card=卡片]');
+  const markdown = document.createElement('div');
+  renderText(markdown, '**普通文字** [卡片](#card=卡片)', {markdown:true});
+  const anchor = root => root.querySelector('a.card-link[href="#card=卡片"]');
+  return {
+    plain: !anchor(plain) && plain.textContent.includes('普通文字 [#card=卡片]'),
+    markdown: !!markdown.querySelector('a.card-link[data-card-id="卡片"]') && !!markdown.querySelector('strong')
   };
 });
 
@@ -301,9 +312,39 @@ const split = await page.evaluate(async () => {
     splitAgain, sent, afterSend, editing, editingShown, keyboard, restored };
 });
 
+// Opening the conversation starts at the newest message, even when the previous
+// visit left a middle offset in localStorage.
+await page.evaluate(() => localStorage.setItem('reduction.chatScroll', '0'));
+await page.evaluateOnNewDocument(() => {
+  const history = Array.from({length: 60}, (_, index) => ({
+    id: 'scroll-' + index,
+    at: index + 1,
+    role: index % 2 === 0 ? 'user' : 'assistant',
+    content: '第 ' + (index + 1) + ' 条消息：打开对话时应直接位于最新内容。'
+  }));
+  window.Android = {
+    ...window.Android,
+    loadHistory: () => JSON.stringify(history)
+  };
+  localStorage.setItem('reduction.chatScroll', '0');
+  localStorage.setItem('reduction.lastPage', 'stream');
+  localStorage.removeItem('reduction.openCard');
+});
+await page.reload({waitUntil:'networkidle0'});
+await new Promise(resolve => setTimeout(resolve, 200));
+const initialScroll = await page.evaluate(() => {
+  const box = document.getElementById('messages');
+  return { top: box.scrollTop, bottom: box.scrollHeight - box.clientHeight, count: box.childElementCount,
+    client: box.clientHeight, height: box.scrollHeight, page: document.getElementById('streamPage').className,
+    display: getComputedStyle(box).display, lastPage: localStorage.getItem('reduction.lastPage') };
+});
+
 const checks = {
   ...result,
-  cardRawLink: cardLinks.id === '卡片' && cardLinks.label === '卡片' && cardLinks.rawLiteral === true && cardLinks.missingLiteral === true,
+  cardRawLink: cardLinks.id === '卡片' && cardLinks.label === '卡片' && cardLinks.rawLiteral === true,
+  cardPlainText: renderTextCases.plain,
+  cardMarkdownText: renderTextCases.markdown,
+  opensAtBottom: initialScroll.count > 0 && initialScroll.bottom > 0 && initialScroll.top >= initialScroll.bottom - 2,
   cardEditArrow: editArrow.editing && editArrow.stayedEditing && editArrow.title === '卡片',
   phoneStream: phone.stream.atBottom && phone.stream.uncovered && phone.stream.draft === '跨页草稿',
   phoneCards: phone.cards.atBottom && phone.cards.uncovered && phone.cards.draft === '跨页草稿',

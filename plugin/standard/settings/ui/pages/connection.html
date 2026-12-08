@@ -6,7 +6,7 @@
     </div>
     <div class="sheet-body">
       <form id="phoneInvitationForm" class="pc-invitation" data-platform="android" novalidate>
-        <p id="phoneInvitationHelp">登录后填写电脑上五分钟内生成的连接码。</p>
+        <p id="phoneInvitationHelp">扫描电脑上的二维码，或输入五分钟内生成的一次性连接码。</p>
         <label class="field">
           <span>电脑上的一次性连接码</span>
           <input id="libraryInvitationCode" type="password" autocapitalize="none" spellcheck="false" autocomplete="off" enterkeyhint="go" aria-describedby="phoneInvitationHelp joinDesktopStatus" />
@@ -14,7 +14,6 @@
         <button class="primary-btn" type="submit" id="joinDesktopLibrary">连接电脑</button>
         <button class="secondary-btn" type="button" id="scanDesktopPairingCode" hidden>扫描电脑二维码</button>
         <div id="joinDesktopStatus" role="status" aria-live="polite"></div>
-        <button class="secondary-btn" type="button" id="pcAccountSignIn" hidden>前往账户登录</button>
       </form>
       <div class="app-info hidden" id="pcLibraryStatus" role="status" data-platform="android"></div>
       <progress class="library-sync-progress hidden" id="pcLibraryProgress" max="1" aria-labelledby="pcLibraryStatus" data-platform="android"></progress>
@@ -22,7 +21,6 @@
       <details id="pcConnectionSettings" class="pc-connection-settings">
         <summary>连接设置（SSH）</summary>
         <div class="pc-connection-fields">
-      <button class="secondary-btn" type="button" id="pcUseSsh" hidden>改用已有 SSH 连接</button>
       <div class="pc-status" id="pcStatus">未连接</div>
 
       <label class="field">
