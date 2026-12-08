@@ -106,7 +106,7 @@ let page = asset('article/builder.html');
 for (const [place, value] of [
   ['[[libraries]]', script([
     'vendor/marked.umd.js', 'vendor/purify.min.js', 'vendor/katex/katex.min.js',
-    'js/components/html/markdown-renderer.js'
+    'js/rendering/markdown-renderer.js'
   ].map(asset).join('\n;\n'))],
   ['[[chart]]', carried(asset('plugins/card/chart-table.js'))],
   ['[[tables]]', carried(asset('plugins/card/text-tables.js'))],
