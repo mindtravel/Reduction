@@ -304,11 +304,39 @@ const split = await page.evaluate(async () => {
     splitAgain, sent, afterSend, editing, editingShown, keyboard, restored };
 });
 
+// Opening the conversation starts at the newest message, even when the previous
+// visit left a middle offset in localStorage.
+await page.evaluate(() => localStorage.setItem('reduction.chatScroll', '0'));
+await page.evaluateOnNewDocument(() => {
+  const history = Array.from({length: 60}, (_, index) => ({
+    id: 'scroll-' + index,
+    at: index + 1,
+    role: index % 2 === 0 ? 'user' : 'assistant',
+    content: '第 ' + (index + 1) + ' 条消息：打开对话时应直接位于最新内容。'
+  }));
+  window.Android = {
+    ...window.Android,
+    loadHistory: () => JSON.stringify(history)
+  };
+  localStorage.setItem('reduction.chatScroll', '0');
+  localStorage.setItem('reduction.lastPage', 'stream');
+  localStorage.removeItem('reduction.openCard');
+});
+await page.reload({waitUntil:'networkidle0'});
+await new Promise(resolve => setTimeout(resolve, 200));
+const initialScroll = await page.evaluate(() => {
+  const box = document.getElementById('messages');
+  return { top: box.scrollTop, bottom: box.scrollHeight - box.clientHeight, count: box.childElementCount,
+    client: box.clientHeight, height: box.scrollHeight, page: document.getElementById('streamPage').className,
+    display: getComputedStyle(box).display, lastPage: localStorage.getItem('reduction.lastPage') };
+});
+
 const checks = {
   ...result,
   cardRawLink: rawCardLink.href === '#card=卡片' && rawCardLink.label === '卡片' && rawCardLink.raw === false,
   cardPlainText: renderTextCases.plain,
   cardMarkdownText: renderTextCases.markdown,
+  opensAtBottom: initialScroll.count > 0 && initialScroll.bottom > 0 && initialScroll.top >= initialScroll.bottom - 2,
   cardEditArrow: editArrow.editing && editArrow.stayedEditing && editArrow.title === '卡片',
   phoneStream: phone.stream.atBottom && phone.stream.uncovered && phone.stream.draft === '跨页草稿',
   phoneCards: phone.cards.atBottom && phone.cards.uncovered && phone.cards.draft === '跨页草稿',

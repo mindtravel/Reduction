@@ -406,11 +406,17 @@ export function setUpdateState(state, version, progress) {
 }
 
 const chatScrollKey = 'reduction.chatScroll';
+let chatOpened = false;
 function restoreChatScroll() {
   const box = els.messages;
-  const stored = localStorage.getItem(chatScrollKey);
+  // Opening the conversation always starts at the newest message. A saved offset
+  // is only for re-renders while the user is already in this page.
+  const opening = !chatOpened;
+  const stored = opening ? null : localStorage.getItem(chatScrollKey);
+  chatOpened = true;
+  if (opening) localStorage.removeItem(chatScrollKey);
   requestAnimationFrame(() => {
-    if (box.clientHeight) box.scrollTop = stored === null ? box.scrollHeight : Number(stored);
+    if (box.clientHeight) box.scrollTo({top: stored === null ? box.scrollHeight : Number(stored), behavior: 'instant'});
   });
 }
 els.messages.addEventListener('scroll', () => {
