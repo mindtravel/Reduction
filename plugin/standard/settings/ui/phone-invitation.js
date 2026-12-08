@@ -20,9 +20,19 @@ export function androidInvitation(api) {
   const help = document.getElementById('phoneInvitationHelp');
   const login = /** @type {HTMLButtonElement} */ (document.getElementById('pcAccountSignIn'));
   const ssh = /** @type {HTMLButtonElement} */ (document.getElementById('pcUseSsh'));
-  mountPhonePairingScan(form, input, submit, status);
   let busy = false;
   let explicitSsh = false;
+  mountPhonePairingScan(form, input, submit, status, async route => {
+    document.getElementById('pcHostInput').value = route.host;
+    document.getElementById('pcPortInput').value = String(route.port || 22);
+    document.getElementById('pcUserInput').value = route.user;
+    document.getElementById('pcHostFingerprint').value = route.hostKey;
+    explicitSsh = true;
+    connection.open = true;
+    await api('select-ssh-computer',{});
+    await refresh();
+    status.textContent = '已从二维码填入 SSH 路由，请核对主机指纹并完成配对。';
+  });
   login.onclick = () => {
     document.getElementById('settingsBtn')?.click();
     document.getElementById('accountSettings')?.scrollIntoView({block:'nearest'});

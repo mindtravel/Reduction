@@ -23,6 +23,28 @@ export function desktopInvitation(dialog, currentPeer) {
   field.setAttribute('aria-label', '一次性连接码');
   const info = document.createElement('p');
   info.setAttribute('role', 'status');
+  const routeBox = document.createElement('details');
+  routeBox.className = 'desktop-pairing-route';
+  const routeSummary = document.createElement('summary');
+  routeSummary.textContent = '无账户 SSH 路由（可选）';
+  const routeHelp = document.createElement('p');
+  routeHelp.textContent = '没有账户时，填写电脑的 SSH 地址和主机指纹，二维码会把这些值带到手机；手机仍需完成主机核对。';
+  const routeHost = document.createElement('input');
+  routeHost.setAttribute('aria-label', '配对用 SSH 主机');
+  routeHost.placeholder = '电脑的 SSH 主机或 IP';
+  const routePort = document.createElement('input');
+  routePort.type = 'number';
+  routePort.min = '1';
+  routePort.max = '65535';
+  routePort.value = '22';
+  routePort.setAttribute('aria-label', '配对用 SSH 端口');
+  const routeUser = document.createElement('input');
+  routeUser.setAttribute('aria-label', '配对用 SSH 用户');
+  routeUser.placeholder = 'SSH 用户名';
+  const routeHostKey = document.createElement('input');
+  routeHostKey.setAttribute('aria-label', '配对用 SSH 主机指纹');
+  routeHostKey.placeholder = 'SHA256:…';
+  routeBox.append(routeSummary, routeHelp, routeHost, routePort, routeUser, routeHostKey);
   let timer;
   let issuedAt;
   let view = 0;
@@ -48,6 +70,14 @@ export function desktopInvitation(dialog, currentPeer) {
     }
     clear();
     info.textContent = '连接码已过期';
+  }
+  function routeFromFields() {
+    const host = routeHost.value.trim();
+    const user = routeUser.value.trim();
+    const hostKey = routeHostKey.value.trim();
+    if (!host && !user && !hostKey) return null;
+    if (!host || !user || !hostKey) throw new Error('SSH 路由需要同时填写主机、用户和主机指纹');
+    return {transport: 'ssh', host, user, port: Number(routePort.value), hostKey};
   }
   function busy(value) {
     pending = value;
@@ -81,11 +111,12 @@ export function desktopInvitation(dialog, currentPeer) {
         info.textContent = '连接码已过期，请重新生成。';
         return;
       }
-      pairingQrPayload(data.code);
+      const route = routeFromFields();
+      pairingQrPayload(data.code, route);
       field.value = data.code;
       field.hidden = copy.hidden = cancel.hidden = false;
       // Keep the original typed-code path available on a host without Canvas.
-      try { qr.hidden = !paintPairingQr(qr, data.code); } catch { qr.width = qr.height = 0; }
+      try { qr.hidden = !paintPairingQr(qr, data.code, route); } catch { qr.width = qr.height = 0; }
       field.focus();
       field.select();
       const instruction = qr.hidden ? '将连接码粘贴到手机的「电脑连接」。' :
@@ -149,7 +180,7 @@ export function desktopInvitation(dialog, currentPeer) {
   codeActions.append(copy, cancel);
   clear();
   replace.hidden = true;
-  box.append(issueActions, qr, field, codeActions, info);
+  box.append(routeBox, issueActions, qr, field, codeActions, info);
   dialog.append(box);
   document.addEventListener('visibilitychange', checkExpiry);
   window.addEventListener('pageshow', checkExpiry);
