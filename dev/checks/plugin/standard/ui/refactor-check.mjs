@@ -111,10 +111,12 @@ const result = await page.evaluate(async activity => {
 const rawCardLink = await page.evaluate(async () => {
   const ui = await import('/js/ui/ui.js');
   const node = ui.appendMessage('assistant', '卡：**卡片** ・ [#card=卡片]');
+  const missing = ui.appendMessage('assistant', '未知： [#card=missing-card]');
   await new Promise(resolve => setTimeout(resolve, 30));
   const link = node.bubble.querySelector('a.card-link[href="#card=卡片"]');
   return { href: link?.getAttribute('href'), label: link?.textContent,
-    raw: node.bubble.textContent.includes('[#card=') };
+    raw: node.bubble.textContent.includes('[#card='),
+    missingLink: Boolean(missing.bubble.querySelector('a.card-link')) };
 });
 
 // Arrows switch cards only while reading. In edit mode a focused toolbar control must not
@@ -293,7 +295,7 @@ const split = await page.evaluate(async () => {
 
 const checks = {
   ...result,
-  cardRawLink: rawCardLink.href === '#card=卡片' && rawCardLink.label === '卡片' && rawCardLink.raw === false,
+  cardRawLink: rawCardLink.href === '#card=卡片' && rawCardLink.label === '卡片' && rawCardLink.raw === false && rawCardLink.missingLink === false,
   cardEditArrow: editArrow.editing && editArrow.stayedEditing && editArrow.title === '卡片',
   phoneStream: phone.stream.atBottom && phone.stream.uncovered && phone.stream.draft === '跨页草稿',
   phoneCards: phone.cards.atBottom && phone.cards.uncovered && phone.cards.draft === '跨页草稿',

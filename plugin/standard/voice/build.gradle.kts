@@ -7,7 +7,7 @@ kotlin {
     jvmToolchain(17)
     sourceSets.named("main") { kotlin.setSrcDirs(listOf("src")) }
 }
-sourceSets.main { resources.setSrcDirs(listOf("resources", "resources/android/raw")) }
+sourceSets.main { resources.setSrcDirs(listOf("resources/android/raw", "resources/plugin")) }
 // Keep the cue-containing distribution artifact identity while the module follows its owner path.
 base { archivesName.set("media") }
 

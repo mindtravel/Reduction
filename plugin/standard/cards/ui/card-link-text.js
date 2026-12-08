@@ -93,8 +93,9 @@ export function appendCardLinkText(element, text, formatText = value => value) {
     }
     const [, label, href] = match;
     if (codeTicks || !href || match[0][0] === '!') continue;
+    let id;
     try {
-      const id = decodeURIComponent(href.slice('#card='.length));
+      id = decodeURIComponent(href.slice('#card='.length));
       if (!id.trim() || id.length > 256 || /[\x00-\x1f\x7f-\x9f]/.test(id)) continue;
     } catch {
       continue;

@@ -17,7 +17,7 @@ declare module '*/features/voice/voice.js';
 declare module '*/features/settings/desktop-phone-assistant.js';
 declare module '*/features/cards/card-presentation.js';
 declare module '*/features/cards/card-link-text.js';
-declare module '*/chat-links.js';
+declare module '*/rendering/external-links.js';
 declare module '*/message-menu.js';
 declare module '*/text-tables.js';
 declare module '*/settings-defaults.js';

@@ -2,6 +2,7 @@
 (function (root) {
   'use strict';
 
+  /** @type {Array<[string, string, boolean]>} */
   const mathDelimiters = [
     ['$$', '$$', true], ['\\[', '\\]', true],
     ['$', '$', false], ['\\(', '\\)', false]
@@ -160,6 +161,7 @@
     return holder.innerHTML;
   }
 
+  /** @param {string} source @param {{breaks?: boolean, prepare?: (doc: Document) => void, copyTargets?: any}} [options] */
   function render(source, {breaks = false, prepare, copyTargets} = {}) {
     const text = String(source ?? '');
     if (!text) return '';
