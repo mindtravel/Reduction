@@ -89,6 +89,7 @@ type accountService struct {
 	kdf        chan struct{}
 	rates      rateLimiter
 	sync       http.Handler
+	pairing    *pairingRegistry
 }
 
 func newAccountService(db *store, origin string, trustProxy bool, cost passwordCost, now func() time.Time) (*accountService, error) {
@@ -127,6 +128,7 @@ func (s *accountService) handler() http.Handler {
 	mux.HandleFunc("POST "+prefix+"/api/device/start", s.deviceStart)
 	mux.HandleFunc("POST "+prefix+"/api/device/token", s.deviceToken)
 	mux.HandleFunc("POST "+prefix+"/api/device/approve", s.deviceApprove)
+	mux.HandleFunc("POST "+prefix+"/api/pair/redeem", s.pairRedeem)
 	s.registerSync(mux)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -226,6 +228,36 @@ func (s *accountService) acquireKDF(w http.ResponseWriter) bool {
 func webCookie(token string, expires time.Time, age int) *http.Cookie {
 	return &http.Cookie{Name: cookieName, Value: token, Path: prefix + "/", MaxAge: age, Expires: expires.UTC(),
 		HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode}
+}
+
+func (s *accountService) pairRedeem(w http.ResponseWriter, r *http.Request) {
+	if !s.clientOrigin(w, r) {
+		return
+	}
+	if s.pairing == nil {
+		problem(w, http.StatusServiceUnavailable, "pairing_unavailable")
+		return
+	}
+	var input struct {
+		Code string `json:"code"`
+	}
+	if !parseJSON(w, r, &input) {
+		return
+	}
+	now := s.now()
+	if !s.rates.allow(now, s.ipRule(r, "pair-redeem", 20, 10*time.Minute), rateRule{"pair-redeem:all", 200, time.Minute}) {
+		limited(w, 60, "try_later")
+		return
+	}
+	token, err := s.pairing.redeem(input.Code, now)
+	if err != nil {
+		problem(w, http.StatusBadRequest, "invalid_pairing_code")
+		return
+	}
+	sendJSON(w, http.StatusOK, map[string]any{
+		"token": token, "token_type": "Bearer", "expires_in": int(pairingTokenLifetime.Seconds()),
+		"library": s.pairing.library,
+	})
 }
 
 func authToken(r *http.Request) (token, kind string) {

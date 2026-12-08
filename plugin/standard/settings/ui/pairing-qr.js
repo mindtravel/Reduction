@@ -1,8 +1,8 @@
 import qrcode from '../../../vendor/qrcode-generator/qrcode.mjs';
 
 function routeValue(route) {
-  if (route === null || route === undefined) return null;
-  if (typeof route !== 'object' || route.transport !== 'ssh') throw new TypeError('无效的手机配对路由');
+  if (route === null || route === undefined) return {transport: 'cloud'};
+  if (typeof route !== 'object' || route.transport !== 'tailscale') throw new TypeError('无效的手机配对路由');
   const host = typeof route.host === 'string' ? route.host.trim() : '';
   const user = typeof route.user === 'string' ? route.user.trim() : '';
   const hostKey = typeof route.hostKey === 'string' ? route.hostKey.trim() : '';
@@ -13,7 +13,7 @@ function routeValue(route) {
       !/^SHA256:[A-Za-z0-9+/]{43}=?$/.test(hostKey)) {
     throw new TypeError('无效的手机配对路由');
   }
-  return {transport: 'ssh', host, port, user, hostKey};
+  return {transport: 'tailscale', host, port, user, hostKey};
 }
 
 function base64Url(value) {
@@ -27,9 +27,7 @@ export function pairingQrPayload(code, route = null) {
   if (typeof code !== 'string' || code.length !== 32 || !/^[0-9a-f]{32}$/.test(code)) {
     throw new TypeError('无效的手机配对连接码');
   }
-  const target = routeValue(route);
-  if (!target) return 'reduction:pair:v1:' + code;
-  return 'reduction:pair:v2:' + base64Url(JSON.stringify({code, ...target}));
+  return 'reduction:pair:v2:' + base64Url(JSON.stringify({version: 2, code, ...routeValue(route)}));
 }
 
 export function paintPairingQr(canvas, code, route = null) {

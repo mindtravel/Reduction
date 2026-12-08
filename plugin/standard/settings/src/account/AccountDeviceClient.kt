@@ -233,7 +233,7 @@ class AccountResponse(val status: Int, private val body: String = "", val retryA
     fun json(): JSONObject = JSONObject(body)
 }
 
-private fun accountRequest(route: String, payload: JSONObject?, token: String?, signal: CancelSignal? = null): AccountResponse {
+internal fun accountRequest(route: String, payload: JSONObject?, token: String?, signal: CancelSignal? = null): AccountResponse {
     return accountRequestAt("https://$ACCOUNT_HOST/Reduction/account/api/$route", route, payload, token, signal)
 }
 
@@ -281,6 +281,7 @@ internal fun accountRequestAt(url: String, route: String, payload: JSONObject?, 
 }
 
 private fun accountBodyLimit(route: String): Int = when (route) {
+    "pair/redeem" -> 4_096
     "sync/health", "sync/join" -> 4_096
     "sync/exchange" -> 64 * 1024 * 1024
     "sync/parts" -> 2 * 1024 * 1024

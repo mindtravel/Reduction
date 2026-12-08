@@ -184,32 +184,18 @@ try {
   report.behaviors.push('pairing, pending and retry remain distinct from a committed empty library; a saved card refreshes the visible directory');
   report.behaviors.push('Enter submits exactly once; busy suppresses duplicate submits; failure keeps code; explicit retry succeeds');
   await page.evaluate(()=>{window.phoneFixture.connected=false;document.getElementById('libraryInvitationCode').value='c'.repeat(32);document.getElementById('phoneInvitationForm').requestSubmit();});
-  assert.equal(await page.evaluate(()=>window.phoneFixture.requests.length),2);
-  assert.equal(await page.$eval('#pcConnectionSettings',n=>n.open),true);
-  assert.match(await page.$eval('#joinDesktopStatus',n=>n.textContent),/先完成/);
-  await page.screenshot({path:path.join(output,'current-no-ssh-360x360.png')});
-  report.behaviors.push('without SSH no join request is sent, connection settings expand, and setup guidance is shown');
-  await page.evaluate(()=>{
-    window.phoneFixture.connected=true;
-    window.Android.pcConnected=()=>false;
-    window.Android.pcConnectionStatus=()=>JSON.stringify({
-      state:'pairing-required',transport:'ssh',sshConnected:true,checkedAt:Date.now(),validForMs:0
-    });
-    document.getElementById('libraryInvitationCode').value='d'.repeat(32);
-    document.getElementById('phoneInvitationForm').requestSubmit();
-  });
-  await assert.doesNotReject(
-    page.waitForFunction(()=>window.phoneFixture.requests.length===3,{timeout:2500}),
-    'A verified SSH transport must permit first pairing while business readiness is still false'
-  );
-  assert.equal(await page.evaluate(()=>window.phoneFixture.requests[2].action),'join-library');
+  await page.waitForFunction(()=>window.phoneFixture.requests.length===3);
+  assert.equal(await page.evaluate(()=>window.phoneFixture.requests[2].action),'join-cloud-pairing');
+  assert.deepEqual(await page.evaluate(()=>window.phoneFixture.requests[2].args),{code:'c'.repeat(32)});
+  assert.equal(await page.$eval('#pcConnectionSettings',n=>n.open),false);
   await reply(page,null);
   await page.waitForFunction(()=>!document.getElementById('joinDesktopLibrary').disabled);
-  report.behaviors.push('first pairing uses the SSH transport prerequisite without asserting business readiness');
+  assert.match(await page.$eval('#joinDesktopStatus',n=>n.textContent),/配对完成/);
+  report.behaviors.push('cloud pairing does not require an account or an already connected SSH transport');
   await page.close();
   assert.deepEqual(report.blockedExternalRequests,[]);
   assert.deepEqual(report.nonAssetRequests,[]);
   fs.writeFileSync(path.join(output,'report.json'),JSON.stringify(report,null,2));
-  console.log('PASS '+report.layouts.length+' original/current layouts, current button skin tokens, Enter/busy/retry and SSH prerequisites; no external or relay requests');
+  console.log('PASS '+report.layouts.length+' original/current layouts, current button skin tokens, Enter/busy/retry and account-free cloud pairing; no external or relay requests');
   console.log(output);
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

@@ -66,7 +66,7 @@ class PcControllerReadinessTest {
                 signals += signal
                 checked.countDown()
                 verify(profile, signal)
-            }, "", configuredProfile = ::profile, accountSelected = { account }, clock = time::get,
+            }, "", configuredProfile = ::profile, cloudSelected = { account }, clock = time::get,
             checkTimeoutMs = timeout, ioDispatcher = dispatcher)
         private val initialObservation = JSONObject(controller.statusJson())
         fun observe(event: String, details: JSONObject = JSONObject()) {
@@ -137,7 +137,7 @@ class PcControllerReadinessTest {
             f.controller.connect()
             f.awaitState("unavailable")
             assertFalse(f.controller.isConnected())
-            assertEquals("account", JSONObject(f.controller.statusJson()).getString("transport"))
+            assertEquals("cloud", JSONObject(f.controller.statusJson()).getString("transport"))
             assertFalse(JSONObject(f.controller.statusJson()).getBoolean("sshConnected"))
         }
     }
@@ -376,7 +376,7 @@ class PcControllerReadinessTest {
             f.controller.connect(); probe.awaitEntered(); f.observe("PC01")
             probe.finish(f, "connected"); f.observe("PC02")
             val status = JSONObject(f.controller.statusJson())
-            assertEquals("account", status.getString("transport"))
+            assertEquals("cloud", status.getString("transport"))
             assertFalse(status.getBoolean("sshConnected"))
             f.controller.close(); f.observe("PC11")
             f.saveScenario("account-verified")

@@ -368,6 +368,7 @@ internal class DesktopHttpRoutes(
                             }
                         }
                     }
+                    "pairing-route" -> toolPlugins.pairingTransport("tailscale") ?: JSONObject.NULL
                     "phone-invitation" -> {
                         exchange.responseHeaders.set("Cache-Control", "no-store")
                         val action = args.getString("action")

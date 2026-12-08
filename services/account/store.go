@@ -11,12 +11,13 @@ import (
 )
 
 const (
-	bucketAccounts    = "accounts"
-	bucketEnroll      = "enrollments"
-	bucketEnrollUsers = "enrollment-users"
-	bucketSessions    = "sessions"
-	bucketDevices     = "device-grants"
-	bucketDeviceCodes = "device-user-codes"
+	bucketAccounts      = "accounts"
+	bucketEnroll        = "enrollments"
+	bucketEnrollUsers   = "enrollment-users"
+	bucketSessions      = "sessions"
+	bucketDevices       = "device-grants"
+	bucketDeviceCodes   = "device-user-codes"
+	bucketPairingTokens = "pairing-tokens"
 )
 
 var (
@@ -71,7 +72,7 @@ func openStore(file string) (*store, error) {
 	}
 	err := s.write(func(tx *bolt.Tx) error {
 		for _, name := range []string{
-			bucketAccounts, bucketEnroll, bucketEnrollUsers, bucketSessions, bucketDevices, bucketDeviceCodes,
+			bucketAccounts, bucketEnroll, bucketEnrollUsers, bucketSessions, bucketDevices, bucketDeviceCodes, bucketPairingTokens,
 		} {
 			if _, err := tx.CreateBucketIfNotExists([]byte(name)); err != nil {
 				return err

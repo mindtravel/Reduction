@@ -28,9 +28,9 @@ internal object PairingScanWebMessages {
             if (web.url?.substringBefore('#')?.substringBefore('?') != PAGE) return
             val reply = JSONObject().put("id", request.id).put("result", result)
             parsed?.let { value ->
-                reply.put("code", value.code)
+                reply.put("code", value.code).put("transport", value.transport)
                 value.route?.let { route ->
-                    reply.put("route", JSONObject().put("transport", "ssh").put("host", route.host)
+                    reply.put("route", JSONObject().put("transport", "tailscale").put("host", route.host)
                         .put("port", route.port).put("user", route.user).put("hostKey", route.hostKey))
                 }
             }

@@ -63,7 +63,7 @@ class UnconfiguredPcStartupTest {
                 val controller = PcController(object : SettingsGateway { override fun load() = settings }, gateway,
                     object : EventSink { override fun emit(event: NativeEvent) { events += event } }, scope,
                     { _, _ -> error("Startup must not probe a relay") }, "",
-                    configuredProfile = { gateway.profile(profile) }, accountSelected = { gateway.selected },
+                    configuredProfile = { gateway.profile(profile) }, cloudSelected = { gateway.selected },
                     clock = { 0L }, ioDispatcher = Dispatchers.Unconfined)
                 try {
                     controller.connectSaved()

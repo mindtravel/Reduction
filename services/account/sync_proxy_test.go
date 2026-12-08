@@ -88,6 +88,36 @@ func TestSyncProxyScopesAccountsAndForwardsOnlySealedRoutes(t *testing.T) {
 	if ask("GET", "health", token, "") != 200 {
 		t.Fatal("Bound device health failed")
 	}
+	// A desktop invitation code is redeemed once for a relay token. It is bound to the
+	// configured library and does not need an account session.
+	code := strings.Repeat("a1", 16)
+	redeem := func(value string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", fixtureOrigin+prefix+"/api/pair/redeem", strings.NewReader(`{"code":"`+value+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		out := httptest.NewRecorder()
+		handler.ServeHTTP(out, req)
+		return out
+	}
+	issued := redeem(code)
+	requireStatus(t, issued, 200, "")
+	var pairing struct {
+		Token   string `json:"token"`
+		Library string `json:"library"`
+	}
+	if err := json.Unmarshal(issued.Body.Bytes(), &pairing); err != nil || !validToken(pairing.Token) || pairing.Library != library {
+		t.Fatalf("invalid pairing reply %q: %v", issued.Body.String(), err)
+	}
+	if ask("GET", "health", pairing.Token, "") != 200 || calls[len(calls)-1] != "/personal/health" {
+		t.Fatal("Pairing token did not reach the paired desktop")
+	}
+	replayed := redeem(code)
+	requireStatus(t, replayed, 200, "")
+	var again struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(replayed.Body.Bytes(), &again); err != nil || again.Token != pairing.Token {
+		t.Fatal("Pairing retry changed the relay token")
+	}
 	for _, route := range syncRoutes[1:] {
 		packet := `{"protocol":"` + route.protocol + `","nonce":"AAAAAAAAAAAAAAAA","body":"AAAAAAAAAAAAAAAAAAAAAA=="}`
 		if status := ask("POST", route.name, token, packet); status != 200 || calls[len(calls)-1] != route.upstream {

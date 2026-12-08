@@ -120,7 +120,7 @@ Android 从旧版覆盖升级时，首次启动会读取旧偏好文件里的 `s
 
 同步用上次成功交换的内容摘要判断双方的编辑。重发同一交换只保留一份冲突记录；删改冲突保留编辑内容及删除请求。提交前重新校验库和设备，保留传输期间的新写入。公开中继传送已配对两端的密文，连通性检查使用只读健康请求。
 
-手机在「电脑连接」扫描电脑显示的二维码，或粘贴同一个五分钟连接码。两种输入方式都提交给原配对表单，由已登录账户的电脑连接或已核对主机指纹的 SSH 通道兑换。界面在通道尚未就绪时提示登录或连接，失败后保留输入，收到成功回执才清空。替换已有手机由电脑单独确认。小屏布局、键盘提交、重复提交和失败重试用 `npm run test:phone-connection --prefix dev/checks` 验证。[连接页回归](../../dev/checks/plugin/standard/ui/phone-connection-contract.mjs) · [二维码配对](../archive/overview/device-pairing.md)
+手机在「电脑连接」扫描电脑显示的二维码，或粘贴同一个五分钟连接码。云端路径把连接码兑换成绑定电脑个人库的临时中继令牌，不要求登录账户；Tailscale 路径直接使用二维码携带的 tailnet SSH 路由。两条路径共用二维码、个人库配对和电脑端授权。失败后保留输入，收到成功回执才清空。小屏布局、键盘提交、重复提交和失败重试用 `npm run test:phone-connection --prefix dev/checks` 验证。[连接页回归](../../dev/checks/plugin/standard/ui/phone-connection-contract.mjs) · [二维码配对](../archive/overview/device-pairing.md)
 
 手机连接页分别显示 SSH 连接、个人库配对和同步进度。尚未取得远端目录时显示不定进度。进度按本轮待写入的去重原件统计，重试沿用已验真的暂存原件。目录和原件全部验真并提交后才显示个人库已同步。空库和缓存命中也以提交为准。原件拉取失败时提示应用会重试。连接设置改动会弃用旧连接的结果，卡片目录只读取已提交的本机资料。[手机同步回归](../../platform/android/test/sync/PhoneLibraryTransferTest.kt)
 

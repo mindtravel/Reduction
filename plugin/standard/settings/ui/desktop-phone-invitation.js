@@ -26,9 +26,9 @@ export function desktopInvitation(dialog, currentPeer) {
   const routeBox = document.createElement('details');
   routeBox.className = 'desktop-pairing-route';
   const routeSummary = document.createElement('summary');
-  routeSummary.textContent = '无账户 SSH 路由（可选）';
+  routeSummary.textContent = 'Tailscale 路由（可选）';
   const routeHelp = document.createElement('p');
-  routeHelp.textContent = '没有账户时，填写电脑的 SSH 地址和主机指纹，二维码会把这些值带到手机；手机仍需完成主机核对。';
+  routeHelp.textContent = '连接码默认走云端配对，不需要账号或 SSH。要改用 Tailscale，填写电脑在 tailnet 中的 SSH 路由和主机指纹。';
   const routeHost = document.createElement('input');
   routeHost.setAttribute('aria-label', '配对用 SSH 主机');
   routeHost.placeholder = '电脑的 SSH 主机或 IP';
@@ -44,7 +44,25 @@ export function desktopInvitation(dialog, currentPeer) {
   const routeHostKey = document.createElement('input');
   routeHostKey.setAttribute('aria-label', '配对用 SSH 主机指纹');
   routeHostKey.placeholder = 'SHA256:…';
-  routeBox.append(routeSummary, routeHelp, routeHost, routePort, routeUser, routeHostKey);
+  const loadRoute = button('读取 Tailscale 路由', async () => {
+    try {
+      const response = await fetch('/chief/pairing-route', {
+        method: 'POST', cache: 'no-store',
+        headers: {'X-Reduction': '1', 'Content-Type': 'application/json'},
+        body: '{}'
+      });
+      const data = await response.json();
+      if (!response.ok || !data || data.transport !== 'tailscale') throw new Error('未配置 Tailscale 路由');
+      routeHost.value = data.host;
+      routePort.value = String(data.port);
+      routeUser.value = data.user;
+      routeHostKey.value = data.hostKey || '';
+      info.textContent = '已读取 Tailscale 路由。';
+    } catch (error) {
+      info.textContent = error.message || '未能读取 Tailscale 路由';
+    }
+  });
+  routeBox.append(routeSummary, routeHelp, routeHost, routePort, routeUser, routeHostKey, loadRoute);
   let timer;
   let issuedAt;
   let view = 0;
@@ -76,8 +94,8 @@ export function desktopInvitation(dialog, currentPeer) {
     const user = routeUser.value.trim();
     const hostKey = routeHostKey.value.trim();
     if (!host && !user && !hostKey) return null;
-    if (!host || !user || !hostKey) throw new Error('SSH 路由需要同时填写主机、用户和主机指纹');
-    return {transport: 'ssh', host, user, port: Number(routePort.value), hostKey};
+    if (!host || !user || !hostKey) throw new Error('Tailscale 路由需要同时填写主机、用户和主机指纹');
+    return {transport: 'tailscale', host, user, port: Number(routePort.value), hostKey};
   }
   function busy(value) {
     pending = value;
