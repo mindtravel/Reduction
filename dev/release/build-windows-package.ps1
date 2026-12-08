@@ -35,6 +35,34 @@ $javaProperties = Get-Content -LiteralPath (Join-Path $JavaRuntime 'release')
 if (!($javaProperties -match '^JAVA_VERSION="17\.') -or !($javaProperties -match '^OS_ARCH="(amd64|x86_64)"')) {
     throw 'The package needs a Windows x64 Java 17 runtime.'
 }
+function Limit-JavaRuntime {
+    # The JDK carries build-only jmods, sources and compiler launchers. The installed
+    # application needs the runtime image and native libraries, not the toolchain.
+    param([Parameter(Mandatory)][string]$Runtime)
+    foreach ($directory in @('jmods', 'include')) {
+        $path = Join-Path $Runtime $directory
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+    }
+    foreach ($name in @('lib/src.zip', 'lib/ct.sym', 'lib/jvm.lib', 'lib/jawt.lib')) {
+        $path = Join-Path $Runtime $name
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
+    }
+    Get-ChildItem -LiteralPath (Join-Path $Runtime 'bin') -File -Filter '*.exe' |
+        Where-Object { $_.Name -notin @('java.exe', 'javaw.exe') } |
+        Remove-Item -Force
+    foreach ($name in @('bin/java.exe', 'bin/server/jvm.dll', 'lib/modules',
+            'conf/security/java.security', 'release')) {
+        if (!(Test-Path -LiteralPath (Join-Path $Runtime $name) -PathType Leaf)) {
+            throw "The packaged Java runtime is incomplete: $name"
+        }
+    }
+    foreach ($name in @('jmods', 'include', 'lib/src.zip', 'lib/ct.sym')) {
+        if (Test-Path -LiteralPath (Join-Path $Runtime $name)) {
+            throw "The packaged Java runtime still contains build output: $name"
+        }
+    }
+}
+
 $out = [IO.Directory]::CreateDirectory($OutputDir).FullName
 $stage = [IO.Directory]::CreateDirectory((Join-Path $out ('.windows-package-' + [Guid]::NewGuid().ToString('N')))).FullName
 try {
@@ -43,6 +71,7 @@ try {
     & $CardPython -X utf8 (Join-Path $PSScriptRoot 'bundle_windows_cards.py') stage $bundle (Get-Command $CardNode -CommandType Application).Source $Distribution
     if ($LASTEXITCODE -ne 0) { throw 'Could not assemble the Windows card runtime.' }
     Copy-Item -LiteralPath $JavaRuntime -Destination (Join-Path $bundle 'java') -Recurse
+    Limit-JavaRuntime -Runtime (Join-Path $bundle 'java')
     $inputs = Join-Path $stage '.build-inputs'
     $layout = Get-Content -LiteralPath (Join-Path $inputs 'source-layout.json') -Raw | ConvertFrom-Json
     $expectedWindows = switch ($layout.sourceLayout) {
