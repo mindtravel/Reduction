@@ -3,7 +3,7 @@ import { decodeClosedFolders, decodeDraft, decodeConflictReview } from "../../co
 import { decodeMemoView, decodeShortcuts, decodeCardExportFormats } from '../../core/host-payload.js';
 import { setLedgerView } from '../agents/activity.js';
 import { renderCardList } from './card-list.js';
-import { onFolderRowsChanged } from '../../ui/folder-row-decorations.js';
+import { onFolderRowsChanged, addBoundFolder } from '../../ui/folder-row-decorations.js';
 import { referenceFromLink } from './document-reference.js';
 import { workspacePaperDocument, sourceDocument } from './source-documents.js';
 import { readSourceDirectory, readSourceFile } from './source-storage.js';
@@ -263,8 +263,21 @@ onFolderRowsChanged(() => {
   if (pageMode.state === 'closed' && ui.cardPaneActive()) refreshListIfNeeded();
 });
 
+const bindFolderButton = document.getElementById('cardBindFolder');
+// The folder binding flow belongs to the task plugin; CARD only shows the control it offers.
+function renderBindFolder() {
+  if (!bindFolderButton) return;
+  const adder = addBoundFolder();
+  bindFolderButton.hidden = !adder;
+  bindFolderButton.onclick = adder ? () => {
+    const current = addBoundFolder();
+    if (current) current();
+  } : null;
+}
+
 function renderList() {
   listDirty = false;
+  renderBindFolder();
   const opened=openFolders();
   let openedSources;
   try { openedSources=new Set(decodeClosedFolders(JSON.parse(localStorage.getItem(SOURCE_OPEN_KEY) || '[]'),'sourceFolders')); }

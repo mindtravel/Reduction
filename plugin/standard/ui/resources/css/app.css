@@ -982,6 +982,7 @@
   .card-empty { padding: 28px 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
   .card-library-actions { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:9px 20px; border-top:1px solid var(--border); }
   .card-library-actions button:not(.add-action) { min-height:36px; padding:5px 12px; font:inherit; font-size:.9rem; background:transparent; color:var(--text); border:1px solid var(--border); border-radius:6px; cursor:pointer; }
+  .card-library-adds { display:flex; align-items:center; gap:12px; }
   .card-library-actions button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   /* Secondary library actions stay one step away from the page. */
   .card-library-more { position:relative; }

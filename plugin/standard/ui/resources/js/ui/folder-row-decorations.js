@@ -7,9 +7,13 @@
  * A registration is an object with optional methods:
  *   folderNames(): string[]      first-level folders to draw even when they hold no cards.
  *   decorate(name, row): boolean add controls to the row of a first-level folder; true when used.
+ *
+ * A plugin may also offer the action that adds a folder bound to a disk directory. The card
+ * directory draws its own control for it; nothing here knows which plugin registered the action.
  */
 const extensions = [];
 const listeners = new Set();
+let folderAdder = null;
 
 export function registerFolderRowExtension(extension) {
   if (!extension || typeof extension !== 'object')
@@ -43,6 +47,18 @@ export function decorateFolderRow(name, row) {
     if (typeof extension.decorate === 'function' && extension.decorate(name, row)) decorated = true;
   }
   return decorated;
+}
+
+/** Register the action that adds a first-level folder bound to a disk directory. */
+export function registerFolderAdder(adder) {
+  if (typeof adder !== 'function') throw TypeError('folder adder must be a function');
+  folderAdder = adder;
+  notifyFolderRowsChanged();
+}
+
+/** The registered add-a-bound-folder action, or null when no plugin offers one. */
+export function addBoundFolder() {
+  return folderAdder;
 }
 
 /** Called when an extension's folders or their row data change, so the tree can be redrawn. */

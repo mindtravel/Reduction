@@ -11,7 +11,7 @@ import { dependencyGraph } from './js/features/agents/dependency-graph.js';
 import { composeOriginalTask, showTaskOriginals, taskOriginalReference } from './workspace-originals.js';
 import { openWorkspaceReport, reportReference } from './workspace-reports.js';
 import { renderSuperAgentWorkspace } from './superagent-workspace.js';
-import { registerFolderRowExtension, notifyFolderRowsChanged } from './js/ui/folder-row-decorations.js';
+import { registerFolderRowExtension, notifyFolderRowsChanged, registerFolderAdder } from './js/ui/folder-row-decorations.js';
 
 // Workspace → task list → task detail. Opening the directory never submits a request.
 document.addEventListener('DOMContentLoaded', () => {
@@ -215,17 +215,20 @@ document.addEventListener('DOMContentLoaded', () => {
     place();markTasks(true);go(s?'tasks':'directory');
     panel.scrollTop=0;
   }
-  // 管理 on a folder row opens that folder's own management, not the whole workspace directory.
+  // Adding a workspace means adding a card folder bound to a disk directory. The same flow serves
+  // the old panel and the card directory's own control, so there is one way to bind a folder.
+  const startNewWorkspace=()=>window.dispatchEvent(new Event('new-workspace'));
+  const addWorkspaceButton=()=>button('新增工作区',event=>{
+    event.currentTarget.closest('dialog[open]')?.close();
+    startNewWorkspace();
+  },'add-action add-action-folder');
+  if(desktop)registerFolderAdder(startNewWorkspace);
   function openFolderManagement(workspace) {
     managementReturnsToDirectory=true;
     space=workspace;task=undefined;filter='all';topic='all';offset=0;
     overview=defaultOverview(workspace);
     go('management');
   }
-  const addWorkspaceButton=()=>button('新增工作区',event=>{
-    event.currentTarget.closest('dialog[open]')?.close();
-    window.dispatchEvent(new Event('new-workspace'));
-  },'add-action add-action-folder');
   window.addEventListener('workspace-bindings-saved',()=>{
     refreshFolderRows();
     if(screen==='management')enter();
