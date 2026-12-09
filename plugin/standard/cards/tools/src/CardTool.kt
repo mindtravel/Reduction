@@ -53,7 +53,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
         )
 
         /** Every value `do.action` may take; each role is then shown the subset it may use. */
-        private val declaredActions = CardAction.lifecycle.keys.toList()+"block.move"+CardTableProtocol.actions
+        private val declaredActions = CardAction.lifecycle.keys.toList()+"block.move"+CardTableProtocol.actions+CardAction.ATTACHMENT_DELETE.field
 
         private val baseSpec = ToolSpec("card", "读完整 CARD 源码与版本号，按组件编辑，查看同版本渲染图。" +
             CardReadTools.CARD_WRITING, listOf(
@@ -85,6 +85,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
                 ToolParam("help","true 查看完整组件编辑方法",false,jsonType=JsonType.Boolean),
                 ToolParam("attachments","true 列出这张卡的附件",false,jsonType=JsonType.Boolean),
                 ToolParam("read","读取指定附件",false),ToolParam("attach","挂载工作区内的文件",false),
+                ToolParam("id","要删除的附件 ID 或唯一文件名；先读取 attachments 取得。",false),
                 ToolParam("import","从已授权的挂载目录复制文件为附件。可用 source 选择挂载目录名。",false),
                 ToolParam("importMarkdown","从已授权的挂载目录读取 Markdown 文件并导入正文。可用 source 选择挂载目录名。",false),
                 ToolParam("list","true 列出卡片名，folder 可限定目录",false,jsonType=JsonType.Boolean),
@@ -92,7 +93,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
                 ToolParam("create","新卡的完整 HTML 或 Markdown 正文",false),
                 ToolParam("replace","替换整卡的 HTML 或 Markdown 正文，需要 source 返回的当前 revision。",false),
                 ToolParam("githubActivity","公开仓库 owner/repo。须启用 github_repository；将全部 Issue 和 PR 写入命名卡或按 ID 刷新同一卡的自动区，保留手写内容。",false),
-                ToolParam("action","表格先读 blocks。选区用 table.range.describe；table.merge / table.unmerge 使用 selection.start 与 end。单格用 table.cell.replace，批量用 table.cells.replace，提交未知用 table.reconcile 查询。整卡移动或删除传 lifecycleRevision，块移动用 block.move。",false,
+                ToolParam("action","表格先读 blocks。选区用 table.range.describe；table.merge / table.unmerge 使用 selection.start 与 end。单格用 table.cell.replace，批量用 table.cells.replace，提交未知用 table.reconcile 查询。整卡移动或删除传 lifecycleRevision，块移动用 block.move；删除附件用 attachment.delete，并传 attachments 中的 ID 或唯一文件名。",false,
                     choices=declaredActions),
                 ToolParam("tableRef","从 blocks 的表格条目原样复制。",false),
                 ToolParam("selection","表体矩形的 start/end，均使用 cellRef 或均使用从 1 开始的 row、column。",false,jsonType=JsonType.Object),
@@ -383,6 +384,11 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
                 }
             }
             ATTACH -> { synchronized(cards) { require(!cards.isProgramCard(name)) { "这是程序生成的只读卡片" };fileAction("import","path",op.getString("attach")) }; "已挂载" }
+            ATTACHMENT_DELETE -> synchronized(cards) {
+                val removed = commit.edit(cards,name) { cards.deleteAttachment(name,op.getString("id")) }
+                JSONObject().put("status","deleted").put("id",removed.id.value).put("name",removed.filename)
+                    .put("cardId",cards.idOf(name).value).toString()
+            }
             SVG -> {
                 update(JSONObject().put("type","svg").put("svg",op.getString("svg")))
             }

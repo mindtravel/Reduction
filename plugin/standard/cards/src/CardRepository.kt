@@ -7,6 +7,7 @@ import com.mindtravel.reduction.runtime.api.materials.AttachmentId
 import com.mindtravel.reduction.runtime.api.materials.CardId
 
 import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
+import com.mindtravel.reduction.plugin.standard.cards.format.CardResourceAddress
 
 import com.mindtravel.reduction.plugin.standard.cards.format.CardExportRoutes
 import com.mindtravel.reduction.plugin.standard.cards.privacy.publicExportSnapshot
@@ -442,6 +443,54 @@ class CardRepository(
         require(!isProgramCard(reference))
         val id = idOf(reference)
         return store.attach(id,filename,mediaType,input).also { notifyChanges(listOf(id.value)) }
+    }
+
+    /**
+     * Removes one attachment reference and every authored reference to it. The original
+     * bytes remain content-addressed; no shared bytes are rewritten here.
+     */
+    fun deleteAttachment(reference: String, attachment: String): AttachmentRef {
+        require(!isProgramCard(reference))
+        val (cardId, removed) = store.transaction {
+            val row = findCard(reference) ?: error("卡片不存在")
+            val ref = row.attachments.singleOrNull { it.id.value == attachment || it.filename == attachment }
+                ?: error("附件不在此卡片")
+            put(row.copy(
+                document = removeAttachmentReferences(row.document, ref.id.value),
+                attachments = row.attachments.filterNot { it.id == ref.id },
+                updatedAt = maxOf(System.currentTimeMillis(), row.updatedAt + 1)
+            ))
+            row.id to ref
+        }
+        notifyChanges(listOf(cardId.value))
+        return removed
+    }
+
+    private fun removeAttachmentReferences(document: String, id: String): String {
+        if (!document.contains("media:$id")) return document
+        val doc = org.jsoup.Jsoup.parse(document).apply { outputSettings().prettyPrint(false) }
+        fun owns(element: org.jsoup.nodes.Element): Boolean =
+            listOf("data-attachment", "data-asset", "src", "href").any { attribute ->
+                val value = element.attr(attribute)
+                CardResourceAddress.attachmentId(value) == id || (attribute == "data-asset" && value == id)
+            }
+        val targets = doc.select("[data-attachment],[data-asset],[src],[href]").filter(::owns)
+        if (targets.isEmpty()) return document
+        for (target in targets) {
+            val block = target.closest("figure, section[data-card-attachment-block], section[data-pdf-group]")
+            val otherMedia = block?.select("[data-attachment],[data-asset],[src],[href]")
+                ?.filter { it !== target && owns(it) }.orEmpty()
+            if (block != null && otherMedia.isEmpty()) {
+                block.remove()
+            } else {
+                target.remove()
+                val parent = target.parent()
+                if (parent != null && parent.tagName() in setOf("p", "figcaption", "li") &&
+                    parent.text().isBlank() && parent.select("img,audio,video,svg,table,pre").isEmpty()) parent.remove()
+            }
+        }
+        doc.select("figure:empty, section[data-card-attachment-block]:empty, section[data-pdf-group]:empty, p:empty, figcaption:empty").remove()
+        return doc.outerHtml()
     }
     // Imports can precede an editor's save. Draft bytes stay local until the card transaction takes ownership.
     private val draftMedia = File(cache,"draft-media")

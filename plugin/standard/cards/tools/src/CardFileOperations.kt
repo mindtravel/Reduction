@@ -147,10 +147,10 @@ open class CardFileOperations(
         private var image: ChatImage? = null
         override fun pictures(): List<ChatImage> = listOfNotNull(image).also { image = null }
         override val spec = ToolSpec("card_files", "CARD 电脑端文件工具。挂载原件、列出或读取附件，或导出卡片并返回交付文件的绝对路径。", listOf(
-            ToolParam("action", "操作", choices=listOf("import","list","read","export")),
+            ToolParam("action", "操作", choices=listOf("import","list","read","export","delete")),
             ToolParam("card", "现有卡片全名"),
             ToolParam("path", "导入文件的绝对路径（位于已授权目录）", false),
-            ToolParam("id", "读取附件时传 list 返回的 ID", false),
+            ToolParam("id", "读取或删除附件时传 list 返回的 ID", false),
             ToolParam("format", "导出格式", false, CardExportRoutes.formats(host))
         ))
         override fun execute(argumentsJson: String): String {
@@ -165,6 +165,13 @@ open class CardFileOperations(
                 return export(route, snapshot) {
                     commit?.check(name)
                 }
+            }
+            if (action == "delete") {
+                check(!cards.isProgramCard(name)) { "程序生成的卡片只读" }
+                cards.agentEditable(name)
+                val removed = commit.edit(cards,name) { cards.deleteAttachment(name,args.getString("id")) }
+                return JSONObject().put("status","deleted").put("id",removed.id.value)
+                    .put("name",removed.filename).put("remaining",cards.listAttachments(name).size).toString()
             }
             val saved = cards.document(name) ?: error("卡片不存在")
             val text = draftText(name, saved)

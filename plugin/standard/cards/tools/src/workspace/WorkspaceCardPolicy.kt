@@ -96,7 +96,7 @@ class WorkspaceCardPolicy(
             .filter { it.effect.name.lowercase() in effects && !(namesLimited && it == CardAction.LIST) }
             .flatMap { it.modelArguments() }.toSet()
         val editable = "edit" in effects
-        val actions = if (editable) cardLifecycleActions.toList()+"block.move"+CardTableProtocol.actions else
+        val actions = if (editable) cardLifecycleActions.toList()+"block.move"+CardTableProtocol.actions+listOf(CardAction.ATTACHMENT_DELETE.field) else
             if ("read" in effects) listOf(CardTableProtocol.query,CardTableProtocol.describe) else emptyList()
         val doFields = spec.parameters.map { param ->
             if (param.name != "do") return@map param

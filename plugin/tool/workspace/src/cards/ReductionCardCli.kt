@@ -18,9 +18,13 @@ internal class ReductionCardCli(private val call: (JSONObject, com.mindtravel.re
         val words = (0 until argv.length()).map { argv.get(it) as? String ?: error("CLI 参数必须为文本") }
         require(words[0] == "card")
         val action = words[1]
-        val target = words[2]
+        val attachment = action == "attachment"
+        if (attachment) require(words.size == 5 && words[2] == "delete" && words[3].isNotBlank() && words[4].isNotBlank()) {
+            "需要 attachment delete、卡片名和附件 ID"
+        }
+        val target = if (attachment) words[3] else words[2]
         require(target.isNotBlank())
-        val tail = words.drop(3)
+        val tail = if (attachment) words.drop(5) else words.drop(3)
         fun destination(): String {
             require(tail.size == 2 && tail[0] == "--to" && tail[1].isNotBlank()) { "需要 --to 和新的卡片全名" }
             return tail[1]
@@ -40,6 +44,10 @@ internal class ReductionCardCli(private val call: (JSONObject, com.mindtravel.re
         if (action !in setOf("create", "edit")) require(!frame.has("input"))
         when (action) {
             "read" -> { require(tail.isEmpty()); return read() }
+            "attachment" -> {
+                require(tail.isEmpty())
+                return card(target, JSONObject().put("action", "attachment.delete").put("id", words[4]))
+            }
             "restore" -> {
                 val trash = if (target.trimStart().startsWith("{")) JSONObject(target).getString("trashId") else target
                 val op = JSONObject().put("action", "card.restore").put("trashId", trash)

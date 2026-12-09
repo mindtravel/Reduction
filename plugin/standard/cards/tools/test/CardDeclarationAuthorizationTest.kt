@@ -26,7 +26,7 @@ import org.junit.Test
 class CardDeclarationAuthorizationTest {
     private val editingFields = setOf(
         "private", "components", "comment", "quote", "note", "date", "text", "target", "ref", "media",
-        "attach", "create", "replace", "changes", "cellRef", "style", "old", "rows", "columns", "row",
+        "attach", "id", "create", "replace", "changes", "cellRef", "style", "old", "rows", "columns", "row",
         "table", "column", "url", "import", "importMarkdown", "timeline", "svg", "at", "move"
     )
 
