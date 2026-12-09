@@ -6,7 +6,6 @@ import com.mindtravel.reduction.runtime.loading.plugin.DeviceTransportState
 import com.mindtravel.reduction.runtime.loading.plugin.DeviceTransportStatus
 import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
 import com.mindtravel.reduction.runtime.loading.tool.ChatTool
-import java.io.File
 
 class TailscalePlugin : DeviceTransportPlugin {
     override val id = "tailscale"
@@ -14,10 +13,7 @@ class TailscalePlugin : DeviceTransportPlugin {
     override val tools = listOf("tailscale_status", "tailscale_config_read", "tailscale_config_write")
     override val defaultEnabled = false
 
-    private val configStore = TailscaleConfigStore(
-        File(System.getenv("REDUCTION_TAILSCALE_CONFIG")?.takeIf(String::isNotBlank)
-            ?: System.getProperty("user.home") + "/.config/reduction/tailscale.json")
-    )
+    private val configStore = TailscaleConfigStore(TailscaleConfigStore.defaultFile())
 
     override fun tools(context: PluginContext): List<ChatTool> = TailscaleTools(configStore = configStore).tools
 
