@@ -71,3 +71,6 @@ export const MODEL_PLUGIN_CATALOG = Object.freeze({
     }
   ]
 });
+export const DESKTOP_DEFAULTS = Object.freeze({
+  "mikaPhonePort": 8765
+});

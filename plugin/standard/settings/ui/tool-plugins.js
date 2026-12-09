@@ -1,10 +1,13 @@
 import { callBridge } from '../../core/bridge.js';
 import { renderText } from '../../rendering/text.js';
 import { refreshModelProfiles } from '../../core/settings-defaults.js';
-import { MODEL_PLUGIN_CATALOG } from '../../core/settings-template.js';
+import { DESKTOP_DEFAULTS, MODEL_PLUGIN_CATALOG } from '../../core/settings-template.js';
 
 const mikaId = 'mika-phone';
-const mikaDefaultUrl = 'http://127.0.0.1:8765';
+const mikaDefaultUrl = `http://127.0.0.1:${
+  Number.isSafeInteger(DESKTOP_DEFAULTS?.mikaPhonePort) &&
+  DESKTOP_DEFAULTS.mikaPhonePort >= 1024 && DESKTOP_DEFAULTS.mikaPhonePort <= 65535
+    ? DESKTOP_DEFAULTS.mikaPhonePort : 8765}`;
 const penAutoStartLabel = 'M6 落笔自动启动';
 const workspaceHarnessDetails = {
   superagent: { name:'SuperAgent', mark:'SA', description:'按工作区编排任务、派工，并把结果送回原对话。' },
