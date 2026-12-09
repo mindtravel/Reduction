@@ -8,7 +8,7 @@ html[data-skin="white_minimal"] {
   --accent: #111111;
   --accent-soft: rgba(0, 0, 0, 0.06);
   --danger: #111111;
-  --border: rgba(0, 0, 0, 0.18);
+  --border: rgba(0, 0, 0, 0.10);
 }
 
 html[data-skin="white_minimal"] :is(#settingsSheet, #pcSheet, dialog[aria-labelledby="desktopPhoneAssistantTitle"]) {
@@ -78,7 +78,7 @@ html[data-skin="white_minimal"] .msg-row.user .bubble {
 html[data-skin="white_minimal"] .mode-btn:active { background: #E6E6E6; }
 html[data-skin="white_minimal"] .mic-btn.big {
   background: #FFFFFF;
-  border-color: rgba(0, 0, 0, 0.20);
+  border-color: var(--border);
   box-shadow: none;
 }
 html[data-skin="white_minimal"] .mic-btn.recording {
@@ -92,7 +92,7 @@ html[data-skin="white_minimal"] .mic-btn.recording {
 }
 html[data-skin="white_minimal"] .recording-bar {
   background: #F4F4F4;
-  border-color: rgba(0, 0, 0, 0.22);
+  border-color: var(--border);
   color: #111111;
 }
 html[data-skin="white_minimal"] .composer {
