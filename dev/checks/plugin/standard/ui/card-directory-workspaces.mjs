@@ -11,12 +11,14 @@ import {readDocumentedMachine} from '../../../support/model/documented-machine.m
 const diagram = await readDocumentedMachine(new URL('../../../../../docs/plugin/standard/cards/card-directory.md', import.meta.url),
   {section: '绑定了磁盘目录的文件夹行', labels: {
     FD01: '画出绑定了磁盘目录的文件夹', FD02: '绑定但未报告四个数', FD03: '匹配到没有可用目录的工作区',
-    FD04: '展开', FD05: '收起', FD06: '计数变为未知', FD07: '计数到达', FD08: '目录变为不可用', FD09: '目录恢复'}});
+    FD04: '展开', FD05: '收起', FD06: '计数变为未知', FD07: '计数到达', FD08: '目录变为不可用', FD09: '目录恢复',
+    FD10: '点管理打开这个文件夹的管理', FD11: '关闭管理回到卡片目录'}});
 
 const output = process.argv[2] ? path.resolve(process.argv[2]) : null;
+if (output) await fs.mkdir(output, {recursive: true});
 const sourceAssets = process.argv.includes('--source') || process.env.REDUCTION_TEST_SOURCE_ASSETS === '1';
 const report = {schema: 1, status: 'running', negativeControl: null,
-  specification: 'docs/plugin/standard/cards/card-directory.md', edges: [], scenarios: []};
+  specification: 'docs/plugin/standard/cards/card-directory.md', edges: [], scenarios: [], screenshots: []};
 
 const cards = {
   'reduction/plan': {purpose: '', text: '<p>计划</p>'},
@@ -105,6 +107,22 @@ async function open(directory) {
   await page.emulateMediaFeatures([{name: 'prefers-reduced-motion', value: 'reduce'}]);
   await page.evaluateOnNewDocument(installHost, {settings: previewSettings(), cards, directory, activity: previewTaskActivity()});
   await page.evaluateOnNewDocument(installPreviewCardWrites);
+  // The management view itself is the SuperAgent panel's own contract. This check only needs the
+  // dialog to appear for the folder, so keep the fixture from booting the real panel inside it.
+  await page.evaluateOnNewDocument(() => {
+    const stop = frame => {
+      if (frame.dataset.cardDirectoryStub) return;
+      frame.dataset.cardDirectoryStub = '1';
+      frame.src = 'about:blank';
+    };
+    new MutationObserver(records => {
+      for (const record of records) for (const node of record.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        if (node.matches?.('.superagent-panel-frame')) stop(node);
+        else node.querySelectorAll?.('.superagent-panel-frame').forEach(stop);
+      }
+    }).observe(document, {childList: true, subtree: true});
+  });
   await page.goto(preview.origin + '/?capture=1', {waitUntil: 'domcontentloaded'});
   await page.waitForSelector('#splash', {hidden: true});
   await page.click('#tabCards');
@@ -122,6 +140,37 @@ async function waitState(page, name, expected) {
     if (el.querySelector('.directory-unknown')) return expected === 'CountsUnknown';
     return expected === 'Decorated';
   }, {}, name, expected);
+}
+// What the page itself shows: rendered text, rendered task counts, and the old panel.
+async function pageFacts(page) {
+  return page.evaluate(() => {
+    const shown = element => {
+      if (!element) return false;
+      if (typeof element.checkVisibility === 'function')
+        return element.checkVisibility({checkOpacity: true, checkVisibilityCSS: true});
+      const rect = element.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    };
+    const folderOf = element => element.closest('.card-folder')?.dataset.folder ?? null;
+    const counts = [...document.querySelectorAll('[data-task-count]')]
+      .filter(shown).map(element => ({folder: folderOf(element), key: element.dataset.taskCount}));
+    const bind = document.getElementById('cardBindFolder');
+    return {
+      text: document.body.innerText,
+      panelShown: shown(document.getElementById('runProgress')),
+      counts,
+      bind: bind ? {hidden: bind.hidden, shown: shown(bind), text: bind.textContent.trim()} : null,
+    };
+  });
+}
+async function managing(page) {
+  return page.evaluate(() => Boolean(document.querySelector('.superagent-panel-shell')?.open));
+}
+async function capture(page, name) {
+  if (!output) return;
+  const file = name + '.png';
+  await page.screenshot({path: path.join(output, file), fullPage: true});
+  report.screenshots.push(file);
 }
 async function reconfigure(page, directory) {
   await page.evaluate(directory => {
@@ -180,6 +229,21 @@ try {
     assert.deepEqual(personal, {decorated: false, count: '1', counts: 0}, 'the built-in personal folder stays plain');
     assert(!(await pageA.$eval('#cardList', el => el.textContent)).includes('工作区'));
 
+    // The cards tab shows the card directory alone: nothing drawn twice, no 工作区 wording.
+    const closed = await pageFacts(pageA);
+    assert.equal(closed.panelShown, false, 'the old workspace panel is not shown on the cards tab');
+    assert(!closed.text.includes('工作区'), 'the visible cards page must not say 工作区');
+    const boundFolders = ['reduction', 'study', 'empty'];
+    for (const name of boundFolders)
+      assert.equal(closed.counts.filter(count => count.folder === name).length, 4,
+        'every count of ' + name + ' is drawn exactly once');
+    assert.equal(closed.counts.length, boundFolders.length * 4,
+      'bound folder counts are not duplicated by another panel');
+    assert(closed.bind?.shown, 'the card directory offers binding a disk folder');
+    assert(!closed.bind.text.includes('工作区'), 'the bind control does not say 工作区');
+    assert.equal(closed.bind.hidden, false);
+    await capture(pageA, 'cards-panel-closed');
+
     const empty = await pageA.$eval(row(pageA, 'empty'), el => ({
       decorated: el.classList.contains('directory-workspace'), count: el.querySelector('.count')}));
     assert.deepEqual(empty, {decorated: true, count: null}, 'a bound folder with no cards still shows its row');
@@ -208,10 +272,26 @@ try {
     assert.equal(await pageA.$eval(row(pageA, 'reduction'), el => el.getAttribute('aria-expanded')), 'false',
       'the folder icon does not expand the row');
 
+    // 管理 opens this folder's management without the old directory appearing above the cards.
     await pageA.click(row(pageA, 'reduction') + ' .directory-manage');
     await pageA.waitForFunction(() => document.querySelector('#runRows')?.dataset.screen === 'management');
     await pageA.waitForSelector('.superagent-panel-shell', {visible: true});
+    assert.equal(await managing(pageA), true);
+    const title = await pageA.$eval('.superagent-panel-title h2', el => el.textContent);
+    assert(title.includes('reduction'), 'management names the folder it was opened from: ' + title);
+    assert.equal((await pageFacts(pageA)).panelShown, false,
+      'opening management does not bring back the old workspace directory');
+    await capture(pageA, 'cards-management-open');
+    scenarioA.push({event: 'FD10', state: 'Managing'});
     await pageA.evaluate(() => document.querySelector('.superagent-panel-shell .secondary-btn')?.click());
+    await pageA.waitForFunction(() => !document.querySelector('.superagent-panel-shell'));
+    await waitState(pageA, 'reduction', 'Decorated');
+    const restored = await pageFacts(pageA);
+    assert.equal(restored.panelShown, false, 'closing management returns to the plain card directory');
+    assert(!restored.text.includes('工作区'), 'the restored card directory must not say 工作区');
+    assert.equal(restored.counts.filter(count => count.folder === 'reduction').length, 4,
+      'closing management does not duplicate the folder counts');
+    scenarioA.push({event: 'FD11', state: 'Decorated'});
 
     // The row is still one tree item: Space opens it, ArrowDown enters its first card.
     await pageA.focus(row(pageA, 'reduction'));
@@ -290,9 +370,12 @@ try {
   const tampered = structuredClone(scenarioA);
   tampered[0].state = 'Plain';
   assert.throws(() => diagram.machine.verifyTrace(tampered), /FD01/);
-  const missing = [scenarioA.filter(item => item.event !== 'FD05'), scenarioB, scenarioC];
+  const missing = [scenarioA.filter(item => !['FD05', 'FD10', 'FD11'].includes(item.event)), scenarioB, scenarioC];
   assert.throws(() => diagram.machine.verifyCoverage(missing), /FD05/);
-  report.negativeChecks = {tamperedState: 'rejected at FD01', missingEdge: 'rejected at FD05'};
+  const missingManagement = [scenarioA.filter(item => item.event !== 'FD11'), scenarioB, scenarioC];
+  assert.throws(() => diagram.machine.verifyCoverage(missingManagement), /FD11/);
+  report.negativeChecks = {tamperedState: 'rejected at FD01', missingEdge: 'rejected at FD05',
+    missingManagementEdge: 'rejected at FD11'};
   report.status = 'passed';
   report.edges = covered;
   report.scenarios = [scenarioA, scenarioB, scenarioC];
