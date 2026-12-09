@@ -21,7 +21,7 @@ class AttachmentDeleteTest {
             val ref = cards.attach("测试", "photo.png", "image/png", original.inputStream())
             cards.save("测试", "<!doctype html><html><body><p>保留</p><figure><img data-attachment=\"media:${ref.id.value}\"><figcaption>照片</figcaption></figure></body></html>")
 
-            val removed = cards.deleteAttachment("测试", "photo.png")
+            val removed = cards.deleteAttachment("测试", ref.id.value, cards.lifecycleRevision("测试"), "test-delete")
 
             assertEquals(ref.id, removed.id)
             assertTrue(cards.listAttachments("测试").isEmpty())
@@ -48,7 +48,7 @@ class AttachmentDeleteTest {
                 <blockquote data-pdf-note="n"><p>批注 <a data-attachment="media:${translation.id.value}">译文</a></p></blockquote>
                 </section></body></html>""")
 
-            cards.deleteAttachment("测试", translation.id.value)
+            cards.deleteAttachment("测试", translation.id.value, cards.lifecycleRevision("测试"), "test-delete")
 
             val body = cards.read("测试").orEmpty()
             assertTrue(body.contains("media:${source.id.value}"))
@@ -72,7 +72,7 @@ class AttachmentDeleteTest {
                 <blockquote data-pdf-note="n"><p>用户批注</p></blockquote>
                 </section></body></html>""")
 
-            cards.deleteAttachment("测试", translation.id.value)
+            cards.deleteAttachment("测试", translation.id.value, cards.lifecycleRevision("测试"), "test-delete")
 
             val body = cards.read("测试").orEmpty()
             assertFalse(body.contains("media:${translation.id.value}"))
@@ -95,7 +95,7 @@ class AttachmentDeleteTest {
                 <img data-attachment="media:${second.id.value}">
                 <figcaption>两张图</figcaption></figure></body></html>""")
 
-            cards.deleteAttachment("测试", first.id.value)
+            cards.deleteAttachment("测试", first.id.value, cards.lifecycleRevision("测试"), "test-delete")
 
             val body = cards.read("测试").orEmpty()
             assertFalse(body.contains("media:${first.id.value}"))
@@ -113,7 +113,7 @@ class AttachmentDeleteTest {
             val cards = CardRepository(PersonalStore(JdbcLedger(File(directory, "personal.sqlite3"))), directory)
             cards.create("测试", "<!doctype html><html><body><p>正文</p></body></html>")
             val before = cards.read("测试")
-            val failure = runCatching { cards.deleteAttachment("测试", "missing.png") }
+            val failure = runCatching { cards.deleteAttachment("测试", "missing.png", cards.lifecycleRevision("测试"), "test-missing") }
             assertTrue(failure.isFailure)
             assertEquals(before, cards.read("测试"))
         } finally {

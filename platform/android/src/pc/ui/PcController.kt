@@ -314,31 +314,6 @@ class PcController(
         startConnection(requestId)
     }
 
-    fun exec(requestId: String, command: String) {
-        if (command.isBlank()) {
-            emitter.onPcError(requestId, "命令为空")
-            return
-        }
-        val profile = profile()
-        val generation = generation(profile)
-        if (profile.syncOnly) { emitter.onPcError(requestId, "该账号只支持同步"); return }
-        Logs.add("PC SSH exec length=${command.length}")
-        emitter.onPcStatus(requestId, "执行中…")
-        scope.launch(ioDispatcher) {
-            runCatching { pcGateway.exec(profile, command) }
-                .onSuccess {
-                    emitter.onPcExec(requestId, it)
-                }
-                .onFailure {
-                    if (it is com.mindtravel.reduction.runtime.api.pc.PcTransportException ||
-                        it is com.mindtravel.reduction.runtime.api.NetworkException || it is java.io.IOException) {
-                        requestFailed(profile, generation, it)
-                    }
-                    emitter.onPcError(requestId, it.message ?: "命令执行失败")
-                }
-        }
-    }
-
     fun confirmHostKey(requestId: String, profile: PcProfile, expected: String) {
         scope.launch(Dispatchers.IO) {
             runCatching { pcGateway.confirmHostKey(profile, expected) }

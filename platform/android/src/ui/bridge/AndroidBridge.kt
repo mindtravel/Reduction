@@ -280,9 +280,6 @@ class AndroidBridge(
     fun pcInfo(id: String): Unit = pc.info(id)
 
     @JavascriptInterface
-    fun pcExec(id: String, command: String): Unit = pc.exec(id, command)
-
-    @JavascriptInterface
     fun pcPublicKey(): String = pc.publicKey()
 
     @JavascriptInterface

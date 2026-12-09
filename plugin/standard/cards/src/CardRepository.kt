@@ -450,21 +450,29 @@ class CardRepository(
      * Removes one attachment reference and every authored reference to it. The original
      * bytes remain content-addressed; no shared bytes are rewritten here.
      */
-    fun deleteAttachment(reference: String, attachment: String): AttachmentRef {
+    fun deleteAttachment(reference: String, attachment: String, revision: String, operationId: String): JSONObject {
         require(!isProgramCard(reference))
-        val (cardId, removed) = store.transaction {
-            val row = findCard(reference) ?: error("卡片不存在")
-            val ref = row.attachments.singleOrNull { it.id.value == attachment || it.filename == attachment }
-                ?: error("附件不在此卡片")
-            put(row.copy(
-                document = removeAttachmentReferences(row.document, ref.id.value),
-                attachments = row.attachments.filterNot { it.id == ref.id },
-                updatedAt = maxOf(System.currentTimeMillis(), row.updatedAt + 1)
-            ))
-            row.id to ref
+        val cardId = idOf(reference)
+        val result = store.writeTransaction {
+            retryableCardWrite("attachment-delete:${cardId.value}:$operationId",
+                JSONArray().put(cardId.value).put(attachment).put(revision)) {
+                val row = findCard(reference) ?: throw CardLifecycleException("not_found", "卡片不存在")
+                if (row.lifecycleRevision() != revision)
+                    throw CardLifecycleException("version_conflict", "卡片已变化，请重新读取")
+                val ref = row.attachments.singleOrNull { it.id.value == attachment }
+                    ?: throw CardLifecycleException("not_found", "附件 ID 不在此卡片")
+                val next = row.copy(
+                    document = removeAttachmentReferences(row.document, ref.id.value),
+                    attachments = row.attachments.filterNot { it.id == ref.id },
+                    updatedAt = maxOf(System.currentTimeMillis(), row.updatedAt + 1)
+                )
+                put(next)
+                JSONObject().put("status", "deleted").put("id", ref.id.value).put("name", ref.filename)
+                    .put("cardId", cardId.value).put("revision", next.lifecycleRevision())
+            }.first
         }
         notifyChanges(listOf(cardId.value))
-        return removed
+        return result
     }
 
     private fun removeAttachmentReferences(document: String, id: String): String {

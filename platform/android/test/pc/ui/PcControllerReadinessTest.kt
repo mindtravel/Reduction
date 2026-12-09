@@ -229,17 +229,6 @@ class PcControllerReadinessTest {
         }
     }
 
-    @Test fun shellCommandSuccessCannotGrantReadiness() {
-        Fixture().use { f ->
-            f.settings = f.settings.copy(pcUser = "ordinary")
-            f.controller.exec("command", "echo fixture")
-            f.idle()
-            assertFalse(f.controller.isConnected())
-            assertFalse(f.events.contains("connected"))
-        }
-    }
-
-
     private class Probe(
         private val access: ComputerAccess = ComputerAccess.READY,
         private val failure: Exception? = null

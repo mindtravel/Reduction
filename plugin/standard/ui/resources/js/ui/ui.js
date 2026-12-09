@@ -77,8 +77,6 @@ export const els = {
   pcUserInput: byId('pcUserInput'),
   pcTest: byId('pcTest'),
   pcCopyKey: byId('pcCopyKey'),
-  pcCommandInput: byId('pcCommandInput'),
-  pcRunCommand: byId('pcRunCommand'),
   pcStatus: byId('pcStatus'),
   pcOutput: byId('pcOutput'),
   toast: byId('toast'),

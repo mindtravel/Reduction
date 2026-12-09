@@ -256,7 +256,6 @@ internal class DesktopBridge(
         if (id.isNotBlank()) personalLog.begin(id)
         if (method !in LOGGED_BRIDGE_CALLS) return
         val detail = when (method) {
-            "pcExec" -> "chars=" + args.optString(1).length
             "floatCard", "readCard",
             "exportCard", "attachCardFile", "attachTextFile", "showCardSource", "listCardSource" -> args.optString(0)
             else -> ""
@@ -270,7 +269,7 @@ internal class DesktopBridge(
             "saveSettings", "modelSettingsConflict", "clearHistory", "voiceStart", "voiceRelease", "voiceAsrFailed",
             "addCardSuggestion", "resolveCardSuggestion", "speak", "stopSpeaking",
             "attachCardFile", "attachTextFile", "stageCardAttachment",
-            "saveCardPage", "exportCard", "floatCard", "setMemoDone", "pcExec", "reviewCardConflict",
+            "saveCardPage", "exportCard", "floatCard", "setMemoDone", "reviewCardConflict",
             "checkUpdate", "installUpdate", "importCard", "showCardSource", "setWakeWordEnabled"
         )
 

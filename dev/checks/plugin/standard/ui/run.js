@@ -114,7 +114,6 @@ await page.evaluateOnNewDocument(settings => {
       hostKey: 'SHA256:preview-host-key',
       relay: {checkedAt: Date.now()}
     })), 10); },
-    pcExec: (id, command) => { setTimeout(() => window.Native.onPcExec(id, `ok: ${command}`), 10); },
     pcPublicKey: () => 'ssh-rsa AAAAB3NzaC1yc2E preview Reduction@android',
     pcConnect: () => {},
     pcConnected: () => true,

@@ -41,7 +41,6 @@ export const events = {
   onPcHostVerified: ['string'],
   onPcInfo: ['string', 'string'],
   onPcStatus: ['string', 'string'],
-  onPcExec: ['string', 'string'],
   onPcError: ['string', 'string'],
   onError: ['string', 'string'],
 } as const;

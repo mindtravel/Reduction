@@ -46,7 +46,13 @@ internal class ReductionCardCli(private val call: (JSONObject, com.mindtravel.re
             "read" -> { require(tail.isEmpty()); return read() }
             "attachment" -> {
                 require(tail.isEmpty())
-                return card(target, JSONObject().put("action", "attachment.delete").put("id", words[4]))
+                if (!observed.containsKey(target)) {
+                    val before = read()
+                    if (before.status != ToolExecution.Status.SUCCEEDED) return before
+                }
+                val source = requireNotNull(observed[target])
+                return card(source.id, JSONObject().put("action", "attachment.delete").put("id", words[4])
+                    .put("revision", source.lifecycleRevision))
             }
             "restore" -> {
                 val trash = if (target.trimStart().startsWith("{")) JSONObject(target).getString("trashId") else target

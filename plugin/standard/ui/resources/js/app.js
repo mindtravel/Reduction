@@ -192,10 +192,6 @@ window.Native = bindNativeEvents({
     pc.handlePcStatus(id, text);
   },
 
-  onPcExec(id, output) {
-    pc.handlePcExec(id, output);
-  },
-
   onPcError(id, message) {
     pc.handlePcError(id, message);
   },
@@ -469,7 +465,6 @@ ui.els.pcBackdrop.addEventListener('click', pc.closePc);
 ui.els.pcTest.addEventListener('click', pc.testPc);
 /** @type {HTMLElement} */ (document.getElementById('pcPair')).addEventListener('click', pc.pairHost);
 ui.els.pcCopyKey.addEventListener('click', pc.copyPublicKey);
-ui.els.pcRunCommand.addEventListener('click', pc.runPcCommand);
 ui.els.tabStream.addEventListener('click', () => {
   ui.showPage('stream');
   ui.scrollToBottom(true, 'smooth');

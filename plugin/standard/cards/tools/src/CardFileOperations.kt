@@ -169,9 +169,12 @@ open class CardFileOperations(
             if (action == "delete") {
                 check(!cards.isProgramCard(name)) { "程序生成的卡片只读" }
                 cards.agentEditable(name)
-                val removed = commit.edit(cards,name) { cards.deleteAttachment(name,args.getString("id")) }
-                return JSONObject().put("status","deleted").put("id",removed.id.value)
-                    .put("name",removed.filename).put("remaining",cards.listAttachments(name).size).toString()
+                val id = args.getString("id")
+                val revision = cards.lifecycleRevision(name)
+                val removed = commit.edit(cards,name) {
+                    cards.deleteAttachment(name, id, revision, "attachment-delete:$id:$revision")
+                }
+                return removed.put("remaining", cards.listAttachments(name).size).toString()
             }
             val saved = cards.document(name) ?: error("卡片不存在")
             val text = draftText(name, saved)

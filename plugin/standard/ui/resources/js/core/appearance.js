@@ -457,7 +457,6 @@ const EN = {
   '主机指纹已验证并保存': 'Host fingerprint verified and saved',
   '在服务器控制台或向管理员核对 SHA256 主机指纹。将此手机的公钥加入该 SSH 账户后，输入指纹进行配对。':
     'Check the SHA256 host fingerprint in the server console or with its administrator. Authorize this phone’s public key on the SSH account, then enter the fingerprint to pair.',
-  '执行命令': 'Run command',
   '例如 notepad': 'e.g. notepad',
   '复制': 'Copy',
   '识别中…': 'Recognizing…',

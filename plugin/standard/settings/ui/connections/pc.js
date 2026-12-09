@@ -9,9 +9,6 @@ import * as ui from '../../ui/ui.js';
 let pcRequestId = null;
 let fromSettings = false;
 let pairing = null;
-let commandArmed = false;
-let commandTimer = null;
-
 let pcStatusTimer = null;
 const accountConnectionStatus = new Map([
   ['account-connected', '已通过账户连接电脑'],
@@ -22,13 +19,6 @@ const accountConnectionStatus = new Map([
 
 if (!document.documentElement.classList.contains('desktop-client')) {
   androidInvitation(createWorkspaceClient(false).api);
-}
-
-function privateText(text) {
-  const span = document.createElement('span');
-  span.translate = false;
-  span.textContent = text;
-  return span;
 }
 
 function refreshPcConnection() {
@@ -74,14 +64,6 @@ if (!document.documentElement.classList.contains('desktop-client') && typeof win
   });
 }
 
-function updateMode() {
-  const syncOnly = ui.els.pcUserInput.value.trim() === 'reduction-sync';
-  for (const node of [ui.els.pcCommandInput.closest('label'), ui.els.pcRunCommand]) {
-    if (node) node.classList.toggle('hidden', syncOnly);
-  }
-}
-ui.els.pcUserInput.addEventListener('input', updateMode);
-
 export function openPc() {
   fromSettings = !ui.els.settingsSheet.classList.contains('hidden');
   const close = ui.els.closePc;
@@ -91,7 +73,6 @@ export function openPc() {
   ui.els.pcHostInput.value = state.settings.pcHost || '';
   ui.els.pcPortInput.value = state.settings.pcPort || 22;
   ui.els.pcUserInput.value = state.settings.pcUser || '';
-  updateMode();
   document.getElementById('pcHostFingerprint').value = '';
   ui.openSheet(ui.els.pcSheet, ui.els.pcBackdrop);
   ui.els.pcSheet.scrollTop = 0;
@@ -169,37 +150,6 @@ export function testPc() {
   callBridge('pcInfo', pcRequestId);
 }
 
-export function runPcCommand() {
-  if (!savePcFields()) return;
-  const command = ui.els.pcCommandInput.value.trim();
-  if (!command) {
-    ui.toast('请输入要执行的命令');
-    return;
-  }
-  if (!state.settings.pcHost || !state.settings.pcUser) {
-    ui.toast('请填写主机和 SSH 用户');
-    return;
-  }
-  if (!commandArmed) {
-    commandArmed = true;
-    ui.els.pcRunCommand.textContent = '再点一次执行';
-    clearTimeout(commandTimer);
-    commandTimer = setTimeout(() => {
-      commandArmed = false;
-      ui.els.pcRunCommand.textContent = '执行命令';
-    }, 4000);
-    ui.toast('再点一次确认在电脑上执行');
-    return;
-  }
-  clearTimeout(commandTimer);
-  commandArmed = false;
-  ui.els.pcRunCommand.textContent = '执行命令';
-  pcRequestId = uid();
-  ui.setPcStatus('执行中…');
-  ui.setPcOutput('');
-  callBridge('pcExec', pcRequestId, command);
-}
-
 export function copyPublicKey() {
   const key = callBridge('pcPublicKey');
   if (typeof key !== 'string' || !key) {
@@ -235,14 +185,6 @@ export function handlePcInfo(id, json) {
 export function handlePcStatus(id, text) {
   if (id !== pcRequestId) return;
   ui.setPcStatus(text);
-}
-
-export function handlePcExec(id, output) {
-  if (id !== pcRequestId) return;
-  ui.setPcStatus('命令执行完成', 'ok');
-  ui.setPcOutput(output ? '' : '（无输出）');
-  if (output) ui.els.pcOutput.append(privateText(output));
-  ui.toast('命令执行完成');
 }
 
 export function handlePcError(id, message) {
