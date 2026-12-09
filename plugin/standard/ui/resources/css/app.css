@@ -957,6 +957,27 @@
   .directory-row:active { background:var(--accent-soft); }
   .directory-status { padding-block:3px 5px; color:var(--muted); font-size:.9em; }
   .directory-row.directory-retry::before { content:"↻"; width:auto; height:auto; border:0; background:none; }
+  /* A first-level folder bound to a workspace keeps the workspace facts on the same line. */
+  .directory-row.directory-workspace { grid-template-columns:14px minmax(0,1fr) auto; }
+  .directory-row.directory-workspace .directory-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .directory-workspace-meta { display:flex; align-items:center; justify-content:flex-end; gap:8px; min-width:0; white-space:nowrap; }
+  .directory-row .directory-access,
+  .directory-row .directory-unknown { color:var(--muted); font-size:.82em; font-weight:400; }
+  .directory-row .directory-task-counts { display:inline-flex; gap:8px; font-size:.82em; }
+  .directory-row .directory-task-counts .chief-count { gap:4px; }
+  .directory-row .directory-task-counts .run-dot { width:7px; height:7px; }
+  .directory-row .directory-folder-button { width:28px; height:28px; }
+  .directory-manage {
+    border:0; border-radius:6px; background:transparent; color:var(--text);
+    min-height:28px; padding:2px 6px; font:inherit; font-size:.82em; cursor:pointer;
+  }
+  .directory-manage:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+  @media(hover:hover){ .directory-manage:hover { background:var(--panel-2); } }
+  @media(max-width:600px){
+    .directory-workspace-meta { gap:5px; }
+    .directory-row .directory-task-counts { gap:5px; }
+    .directory-row .directory-task-counts .chief-count { gap:3px; }
+  }
   @media(pointer:coarse){ .directory-row { min-height:36px; } }
   .card-empty { padding: 28px 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
   .card-library-actions { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:9px 20px; border-top:1px solid var(--border); }

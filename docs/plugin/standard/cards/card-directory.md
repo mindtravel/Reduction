@@ -31,6 +31,46 @@ stateDiagram-v2
 | CD04 | 重新载入后，之前展开的文件夹仍为 `true` |
 | CD05 | 没有被展开过的文件夹在载入后为 `false`，包括之后才出现的新文件夹 |
 
+## 绑定了磁盘目录的文件夹行
+
+第一层文件夹如果和工作区同名，而且那个工作区绑定了磁盘目录，这一行就显示工作区的事实：名字、读写或只读、成功/进行中/等你/中断四个数、打开文件夹的图标和管理按钮。展开它只显示卡片，不显示任务。名字相同但没有绑定目录的文件夹仍是普通文件夹。
+
+卡片目录本身不认识工作区或任何一种 harness。它只提供一个很小的扩展点：外部可以登记“再显示哪些第一层文件夹”和“怎样装饰一条第一层文件夹行”。任务界面从这个接口登记装饰；没有登记时目录和以前完全一样。内置的 `personal` 工作区不当作绑定了用户目录的文件夹，它的卡片留在原来的位置，四个数也不在这条路上显示。旧的账本卡片和任务入口暂时保留，供问题收件箱、筛选和历史这些还没有搬进“管理”的用途继续使用。
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    state "普通文件夹" as Plain
+    state "绑定的文件夹，四个数已知" as Decorated
+    state "绑定的文件夹，任务数未知" as CountsUnknown
+    state "绑定的文件夹，目录不可用" as DirectoryUnavailable
+    state "已展开" as Expanded
+    [*] --> Plain
+    Plain --> Decorated: FD01 画出绑定了磁盘目录的文件夹
+    Plain --> CountsUnknown: FD02 绑定但未报告四个数
+    Plain --> DirectoryUnavailable: FD03 匹配到没有可用目录的工作区
+    Decorated --> Expanded: FD04 展开
+    Expanded --> Decorated: FD05 收起
+    Decorated --> CountsUnknown: FD06 计数变为未知
+    CountsUnknown --> Decorated: FD07 计数到达
+    Decorated --> DirectoryUnavailable: FD08 目录变为不可用
+    DirectoryUnavailable --> Decorated: FD09 目录恢复
+```
+
+每条边都从页面读：行的 `directory-workspace` 类、权限文字、`[data-task-count]`、文件夹图标和 `aria-expanded`。
+
+| 边 | 判据 |
+| --- | --- |
+| FD01 | 行有 `directory-workspace` 类，四个 `[data-task-count]`、读写/只读、文件夹图标和管理按钮都在 |
+| FD02 | 行已装饰，没有四个数，出现“任务数未知” |
+| FD03 | 权限显示“目录不可用”，没有文件夹图标，管理按钮仍在 |
+| FD04 | `aria-expanded` 变为 `true`，其下出现卡片行；装饰控件不会出现在子行里 |
+| FD05 | `aria-expanded` 变为 `false`，其下所有行被移除 |
+| FD06 | 四个数消失，出现“任务数未知” |
+| FD07 | 四个数出现，“任务数未知”消失 |
+| FD08 | 权限变为“目录不可用”，文件夹图标消失 |
+| FD09 | 权限恢复为读写/只读，文件夹图标重新出现 |
+
 ## 约定
 
 - 展开的文件夹路径记在浏览器本地的 `reduction.openCardFolders`。只记展开的，所以新文件夹默认收起。
@@ -38,3 +78,4 @@ stateDiagram-v2
 - 挂载目录下的原件文件夹另有自己的展开记录 `reduction.openSourceDirectories`，行为与此相同，本次没有改动。
 - 键盘操作沿用树形目录的约定：→ 展开或进入，← 收起或回到上层，Enter 和空格等同点击。
 - 检查入口：`node dev/checks/plugin/standard/ui/card-directory-folding.mjs`。
+- 绑定文件夹行的检查入口：`node dev/checks/plugin/standard/ui/card-directory-workspaces.mjs`。

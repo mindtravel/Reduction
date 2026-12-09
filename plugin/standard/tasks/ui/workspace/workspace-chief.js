@@ -11,6 +11,7 @@ import { dependencyGraph } from './js/features/agents/dependency-graph.js';
 import { composeOriginalTask, showTaskOriginals, taskOriginalReference } from './workspace-originals.js';
 import { openWorkspaceReport, reportReference } from './workspace-reports.js';
 import { renderSuperAgentWorkspace } from './superagent-workspace.js';
+import { registerFolderRowExtension, notifyFolderRowsChanged } from './js/ui/folder-row-decorations.js';
 
 // Workspace → task list → task detail. Opening the directory never submits a request.
 document.addEventListener('DOMContentLoaded', () => {
@@ -82,6 +83,68 @@ document.addEventListener('DOMContentLoaded', () => {
   let managementView,managementGeneration=0;
   const { api, workspaceArgs, record } = createWorkspaceClient(desktop);
   if(desktop)bindResearchSettings(data=>api('research-settings',data));
+  // The card directory asks us, from outside CARD, to put the workspace facts on its folder rows.
+  // The built-in personal workspace is not a folder bound to a user directory: it stays plain.
+  let folderRows=new Map(), folderRowsRevision=0;
+  const folderCount=value=>Number.isSafeInteger(value) && value>=0;
+  const hasFourCounts=counts=>Boolean(counts) && ['succeeded','inProgress','interrupted'].every(key=>folderCount(counts[key]));
+  function decorateFolderRow(name,row) {
+    const workspace=folderRows.get(name);
+    if(!workspace)return false;
+    row.classList.add('directory-workspace');
+    row.dataset.folderWorkspace=workspace.id;
+    const meta=make('span',undefined,'directory-workspace-meta');
+    meta.append(make('small',!workspace.bound?'目录不可用':workspace.writable?'读写':'只读','directory-access'));
+    if(hasFourCounts(workspace.taskCounts)){
+      const metrics=make('span',undefined,'chief-counts directory-task-counts');
+      for(const [key,label,color] of [['succeeded','成功','done'],['inProgress','进行中','running'],['waiting','等你','review'],['interrupted','中断','failed']]){
+        const value=folderCount(workspace.taskCounts[key])?workspace.taskCounts[key]:0;
+        metrics.append(taskCount(key,label,color,value));
+      }
+      meta.append(metrics);
+    }else if(workspace.bound)meta.append(make('span','任务数未知','directory-unknown'));
+    if(workspace.bound){
+      const folder=make('button',undefined,'chief-folder directory-folder-button');
+      folder.type='button';folder.title='打开文件夹';
+      folder.setAttribute('aria-label','打开 '+workspace.name+' 文件夹');
+      folder.onclick=async event=>{
+        event.stopPropagation();
+        try{await api('open-folder',{project:workspace.id});}
+        catch(error){toast(error.message || '无法打开文件夹');}
+      };
+      meta.append(folder);
+    }
+    const manage=make('button','管理','directory-manage');manage.type='button';
+    manage.onclick=event=>{event.stopPropagation();enter(workspace);go('management');};
+    meta.append(manage);
+    row.append(meta);
+    return true;
+  }
+  registerFolderRowExtension({
+    folderNames:()=>[...folderRows.values()].filter(workspace=>workspace.bound).map(workspace=>workspace.name),
+    decorate:(name,row)=>decorateFolderRow(name,row)
+  });
+  async function refreshFolderRows(){
+    if(!desktop)return;
+    const seq=++folderRowsRevision;
+    try{
+      const rows=await api('directory');
+      if(seq!==folderRowsRevision)return;
+      const next=new Map();
+      for(const row of Array.isArray(rows)?rows:[]){
+        const project=row.project || row.id;
+        if(!project || project==='personal')continue;
+        if(row.protocol!=='superagent-workspace-v1' && !row.bound)continue;
+        const name=row.name || row.id || project;
+        if(!name || name.includes('/'))continue;
+        next.set(name,{...row,id:project,project,name,
+          bound:row.protocol==='superagent-workspace-v1'?Boolean(row.scope):Boolean(row.bound),
+          taskCounts:row.taskCounts && typeof row.taskCounts==='object'?row.taskCounts:null});
+      }
+      folderRows=next;
+      notifyFolderRowsChanged();
+    }catch(_){/* keep the rows drawn before when the host cannot answer */}
+  }
   const defaultOverview=binding=>desktop && Boolean(binding?.bound);
   let topics={}, topic='all', overview=desktop, topicCounts={};
   function updateTaskTopics(select) {
@@ -152,6 +215,7 @@ document.addEventListener('DOMContentLoaded', () => {
     window.dispatchEvent(new Event('new-workspace'));
   },'add-action add-action-folder');
   window.addEventListener('workspace-bindings-saved',()=>{
+    refreshFolderRows();
     if(screen==='management')enter();
     else if(screen==='directory')go('directory');
   });
@@ -760,11 +824,13 @@ document.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('reduction-tasks-changed', () => {
     if (document.hidden) return;
     inbox.refresh().catch(() => {});
+    refreshFolderRows();
     last='';
     refresh();
   });
   if (desktop) window.addEventListener('reduction-task-harness-changed', () => {
     space=task=undefined;topics={};orderTokens=undefined;
+    refreshFolderRows();
     go('directory');
   });
   if(!desktop){
@@ -774,6 +840,12 @@ document.addEventListener('DOMContentLoaded', () => {
       go('directory');
     });
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
+  }
+  if(desktop){
+    // The card directory shows the bound folder rows even before the task pane is opened.
+    refreshFolderRows();
+    document.getElementById('tabCards')?.addEventListener('click',refreshFolderRows);
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshFolderRows();});
   }
   go('directory');
   let linkRequest=0;
