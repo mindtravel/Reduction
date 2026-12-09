@@ -34,7 +34,7 @@ class AccountDeviceClient(
 
     /** Sends only the existing sealed personal-library or workspace packets to the fixed account service. */
     fun relay(route: String, owner: String, packet: JSONObject?, signal: CancelSignal?): JSONObject {
-        require(route in setOf("health", "join", "exchange", "parts", "control"))
+        require(route in relayRoutes)
         require((route == "health") == (packet == null))
         val session = synchronized(this) { storedSession()?.takeIf { it.owner == owner } }
             ?: error("请登录已连接此电脑的账户")
