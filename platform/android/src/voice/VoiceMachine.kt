@@ -66,6 +66,9 @@ object VoiceMachine {
 
         /** The microphone could not be opened, or failed while recording. */
         data class MicFailed(val turn: Int, val message: String) : Event
+
+        /** Preparing the microphone or waiting for permission took too long. */
+        data class PrepareTimeout(val turn: Int) : Event
         data class AsrFailed(val turn: Int, val message: String) : Event
 
         /** Recording ended by itself — end word, or nobody speaking — with something said. */
@@ -163,6 +166,9 @@ object VoiceMachine {
 
         e is Event.MicFailed && e.turn == s.turn ->
             toIdle(s, Effect.ShowError(e.message), Effect.Say(Cue.FAILED), Effect.DiscardRecording(s.turn), Effect.ReleaseRoute)
+
+        e is Event.PrepareTimeout && e.turn == s.turn ->
+            toIdle(s, Effect.ShowError("麦克风准备超时"), Effect.Say(Cue.FAILED), Effect.DiscardRecording(s.turn), Effect.ReleaseRoute)
 
         // Nothing has been heard yet, so leaving makes no sound.
         e == Event.UserCancel || e == Event.UserFinish ->
