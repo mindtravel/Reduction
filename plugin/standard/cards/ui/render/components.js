@@ -6,7 +6,9 @@ import {attachmentId as resourceId, attachmentIdExpression} from './resource-add
 const SOURCE = 'pre[data-card-source]';
 
 export function attachmentId(address) {
-  // Component ownership still accepts authored media: IDs only, never a host URL.
+  const asset = assetStoreId(address);
+  if (asset) return asset;
+  // Internal adapters still address originals as media:<storeId>.
   const reference = /^media:(.*)$/.exec(address);
   return reference && attachmentIdExpression.test(reference[1]) ? resourceId(address) : undefined;
 }

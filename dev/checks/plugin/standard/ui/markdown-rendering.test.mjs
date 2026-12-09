@@ -28,8 +28,8 @@ test('the reader, article preview and standalone CLI page assemble the same CARD
     const source = '<!doctype html><html><body><h1>组件样张</h1>' +
       '<table data-chart="bar"><tbody><tr><td>一月</td><td>9</td></tr></tbody></table>' +
       '<figure data-card-derived-from="' + code + '"><pre data-card-source="demo.js" data-language="js"><code>' +
-      contents + '</code></pre><figcaption><a data-attachment="media:' + code + '">原件</a></figcaption></figure>' +
-      '<img alt="旧图" data-attachment="media:' + legacy + '"><img alt="新图" data-attachment="media:' + picture + '">' +
+      contents + '</code></pre><figcaption><a data-asset="a_' + code + '">原件</a></figcaption></figure>' +
+      '<img alt="旧图" data-asset="a_' + legacy + '"><img alt="新图" data-asset="a_' + picture + '">' +
       '<figure><video controls></video><figcaption>录像</figcaption></figure>' +
       '<pre> data-attachment="media:' + unused + '" &lt;img src="media:' + unused + '"&gt;</pre>' +
       '<!-- <a data-attachment="media:' + unused + '">unused</a> --></body></html>';
