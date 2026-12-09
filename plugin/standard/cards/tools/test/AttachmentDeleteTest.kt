@@ -23,7 +23,7 @@ class AttachmentDeleteTest {
 
             val removed = cards.deleteAttachment("测试", ref.id.value, cards.lifecycleRevision("测试"), "test-delete")
 
-            assertEquals(ref.id, removed.id)
+            assertEquals(ref.id.value, removed.getString("id"))
             assertTrue(cards.listAttachments("测试").isEmpty())
             val body = cards.read("测试").orEmpty()
             assertFalse(body.contains("media:${ref.id.value}"))
