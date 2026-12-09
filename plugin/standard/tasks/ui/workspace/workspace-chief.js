@@ -55,9 +55,12 @@ document.addEventListener('DOMContentLoaded', () => {
   for(const id of ['tabStream','tabCards'])document.getElementById(id).addEventListener('click',()=>{
     markTasks(false);
     if(!desktop){phoneTasksOpen=false;panel.classList.add('hidden');clearInterval(timer);}
+    // The cards tab shows the card directory alone; the task panel waits to be asked for.
+    else if(id==='tabCards')panel.classList.add('hidden');
   });
   panel.setAttribute('aria-label','工作区与任务');
-  panel.classList.toggle('hidden',!desktop);
+  // The old workspace directory is not part of the cards tab any more. It opens only on request.
+  panel.classList.add('hidden');
   const page=document.getElementById('runRows');
   page.className='chief-pane';
   function place() {
@@ -81,6 +84,8 @@ document.addEventListener('DOMContentLoaded', () => {
   let screen='directory',space,task,filter='all',offset=0,revision=0,timer,last='';
   let nativeQuery=null;
   let managementView,managementGeneration=0;
+  // Opening 管理 from a folder row returns to the plain card directory when it closes.
+  let managementReturnsToDirectory=false;
   const { api, workspaceArgs, record } = createWorkspaceClient(desktop);
   if(desktop)bindResearchSettings(data=>api('research-settings',data));
   // The card directory asks us, from outside CARD, to put the workspace facts on its folder rows.
@@ -115,7 +120,7 @@ document.addEventListener('DOMContentLoaded', () => {
       meta.append(folder);
     }
     const manage=make('button','管理','directory-manage');manage.type='button';
-    manage.onclick=event=>{event.stopPropagation();enter(workspace);go('management');};
+    manage.onclick=event=>{event.stopPropagation();openFolderManagement(workspace);};
     meta.append(manage);
     row.append(meta);
     return true;
@@ -210,6 +215,13 @@ document.addEventListener('DOMContentLoaded', () => {
     place();markTasks(true);go(s?'tasks':'directory');
     panel.scrollTop=0;
   }
+  // 管理 on a folder row opens that folder's own management, not the whole workspace directory.
+  function openFolderManagement(workspace) {
+    managementReturnsToDirectory=true;
+    space=workspace;task=undefined;filter='all';topic='all';offset=0;
+    overview=defaultOverview(workspace);
+    go('management');
+  }
   const addWorkspaceButton=()=>button('新增工作区',event=>{
     event.currentTarget.closest('dialog[open]')?.close();
     window.dispatchEvent(new Event('new-workspace'));
@@ -277,7 +289,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if(next==='tasks' && space?.protocol==='superagent-workspace-v1'){
       actions.append(button('@'+display(space),()=>mentions.address(space.id),'text-btn'));
       actions.append(button('刷新',refresh,'text-btn'));
-      const manage=button('管理',()=>go('management'),'text-btn');manage.dataset.openManagement='true';actions.append(manage);
+      const manage=button('管理',()=>{managementReturnsToDirectory=false;go('management');},'text-btn');manage.dataset.openManagement='true';actions.append(manage);
     }else if(next==='tasks'){
       title.hidden=true;
       const options=make('div',undefined,'chief-filter-options');
@@ -334,7 +346,20 @@ document.addEventListener('DOMContentLoaded', () => {
         if(generation!==managementGeneration||screen!=='management'||space!==binding)return;
         notice.textContent='';
         managementView=module.mountSuperAgentPanel({binding,request:body=>api('panel',body),
-          onClose:()=>{if(!managementView)return;managementView=undefined;go('tasks');actions.querySelector('[data-open-management]')?.focus({preventScroll:true});}});
+          onClose:()=>{
+            if(!managementView)return;
+            managementView=undefined;
+            if(managementReturnsToDirectory){
+              // 管理 was opened from a folder row: leave the card directory exactly as it was.
+              managementReturnsToDirectory=false;
+              panel.classList.add('hidden');
+              markTasks(false);
+              go('directory');
+            }else{
+              go('tasks');
+              actions.querySelector('[data-open-management]')?.focus({preventScroll:true});
+            }
+          }});
       }).catch(error=>{if(generation===managementGeneration)showError(error);});
       return;
     }
