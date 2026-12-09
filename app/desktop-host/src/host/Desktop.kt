@@ -653,7 +653,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
                 is NativeEvent.ChatDone -> {
                     val question = pendingQuestion
                     pendingQuestion = null
-                    if (question == null) petSays(event.full)
+                    if (question == null) petSays(conversation.speechForReply(event.id)?.takeIf(String::isNotBlank) ?: event.full)
                     else synchronized(this) { petQuestion=question.reference;petSays(question.prompt,"question",question.choices) }
                 }
                 is NativeEvent.ChatError -> {

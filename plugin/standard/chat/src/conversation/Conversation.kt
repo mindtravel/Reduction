@@ -241,6 +241,9 @@ class Conversation(
     @Synchronized
     fun isBusy(): Boolean = activeOrigins.isNotEmpty() || chat.isBusy()
 
+    /** The spoken sentence for a reply while the pet needs to show what was heard. */
+    @Synchronized fun speechForReply(replyId: String): String? = speechFor[replyId]
+
     /** Runs the saved handoff again, with the original identity, before any tool was called. */
     @Synchronized
     fun retryTaskAnswer(lineId: String): Boolean {
@@ -370,7 +373,7 @@ class Conversation(
             },
             record = { stage, detail -> journal?.action(stage, detail, id) },
             onCompleted = { reply ->
-                val speech = synchronized(this) { speechFor.remove(id) }
+                val speech = synchronized(this) { speechFor[id] }
                 val stored = remember(turn, input.id, id, reply, skill != null, speech)
                 skillReplyReported = true
                 skill?.onReplyStored?.invoke(if (stored) reply else null)
