@@ -12,8 +12,9 @@ import org.json.JSONObject
 import java.util.concurrent.CancellationException
 
 /**
- * The account-free cloud transport. A short-lived desktop invitation code is exchanged for a
- * relay token bound to that desktop; all personal-library packets remain end-to-end encrypted.
+ * The account-free cloud transport. The phone sends a sealed JOIN packet through the relay;
+ * the desktop validates the invitation code before the relay token is issued. All
+ * personal-library packets remain end-to-end encrypted.
  */
 class CloudComputerGateway(
     context: Context,
@@ -96,14 +97,19 @@ class CloudComputerGateway(
         session.clear()
     }
 
-    /** Starts one redeem/join attempt. The selection is only durable after the sealed reply commits. */
-    internal fun pairing(code: String, cancellation: CancelSignal, stillCurrent: () -> Boolean): PairingScope {
+    internal fun library(cancellation: CancelSignal): String {
         cancellation.ensureActive()
-        val grant = client.redeem(code, cancellation)
+        return client.library(cancellation).also { cancellation.ensureActive() }
+    }
+
+    /** Starts one sealed join attempt. The selection is only durable after the desktop reply commits. */
+    internal fun pairing(packet: JSONObject, cancellation: CancelSignal, stillCurrent: () -> Boolean): PairingScope {
+        cancellation.ensureActive()
+        val grant = client.redeem(packet, cancellation)
         val scope = synchronized(lock) {
             if (!stillCurrent()) throw CancellationException("连接操作已变化")
             PairingScope(grant.token, grant.library, System.currentTimeMillis() + grant.expiresIn * 1_000,
-                cancellation, stillCurrent).also { pairings += it }
+                grant.reply, cancellation, stillCurrent).also { pairings += it }
         }
         return try { scope.ensureActive(); scope } catch (failure: Throwable) { scope.close(); throw failure }
     }
@@ -112,6 +118,7 @@ class CloudComputerGateway(
         private val token: String,
         val library: String,
         private val expiresAt: Long,
+        val reply: JSONObject,
         private val caller: CancelSignal,
         private val stillCurrent: () -> Boolean
     ) : AutoCloseable {
@@ -126,14 +133,6 @@ class CloudComputerGateway(
                 signal.cancel()
                 throw CancellationException("云端配对操作已停止或变化，旧回执已废弃")
             }
-        }
-
-        fun health(): String = request("health", null)
-        fun join(packet: JSONObject): String = request("join", packet)
-
-        private fun request(route: String, packet: JSONObject?): String {
-            ensureActive()
-            return client.relay(route, token, packet, signal).also { ensureActive() }.toString()
         }
 
         fun <T> commit(transaction: (() -> Unit) -> T): T {

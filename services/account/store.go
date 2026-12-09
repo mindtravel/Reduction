@@ -350,6 +350,11 @@ func (s *store) prune(now int64) error {
 		}, now); err != nil {
 			return err
 		}
+		if err := pruneRows(tx, bucketPairingTokens, func(row pairingRecord) (int64, error) {
+			return row.Expires, nil
+		}, now); err != nil {
+			return err
+		}
 		return pruneRows(tx, bucketDevices, func(row deviceGrant) (int64, error) {
 			if row.Expires <= now {
 				return row.Expires, remove(tx, bucketDeviceCodes, row.CodeHash)

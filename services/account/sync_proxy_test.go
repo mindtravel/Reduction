@@ -19,6 +19,8 @@ func TestSyncProxyScopesAccountsAndForwardsOnlySealedRoutes(t *testing.T) {
 	currentLibrary := library
 	relayKey := strings.Repeat("a1", 32)
 	var calls []string
+	rejectJoin := false
+	joinCalls := 0
 	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls = append(calls, r.URL.Path)
 		if r.Header.Get("Authorization") != "Bearer "+relayKey || r.Header.Get("X-Reduction") != "1" {
@@ -28,6 +30,13 @@ func TestSyncProxyScopesAccountsAndForwardsOnlySealedRoutes(t *testing.T) {
 		if r.URL.Path == "/personal/health" {
 			json.NewEncoder(w).Encode(map[string]string{"protocol": "personal-library-v3", "library": currentLibrary})
 			return
+		}
+		if r.URL.Path == "/personal/join" {
+			joinCalls++
+			if rejectJoin {
+				w.WriteHeader(400)
+				return
+			}
 		}
 		if r.Method == "POST" {
 			io.Copy(w, r.Body)
@@ -88,36 +97,65 @@ func TestSyncProxyScopesAccountsAndForwardsOnlySealedRoutes(t *testing.T) {
 	if ask("GET", "health", token, "") != 200 {
 		t.Fatal("Bound device health failed")
 	}
-	// A desktop invitation code is redeemed once for a relay token. It is bound to the
-	// configured library and does not need an account session.
-	code := strings.Repeat("a1", 16)
+	// The server only learns the configured library. The phone sends a sealed JOIN packet,
+	// which is forwarded to the desktop; only the desktop can prove that the code is valid.
+	info := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", fixtureOrigin+prefix+"/api/pair/info", nil)
+		out := httptest.NewRecorder()
+		handler.ServeHTTP(out, req)
+		return out
+	}
+	infoReply := info()
+	requireStatus(t, infoReply, 200, "")
+	var infoBody struct {
+		Library string `json:"library"`
+	}
+	if err := json.Unmarshal(infoReply.Body.Bytes(), &infoBody); err != nil || infoBody.Library != library {
+		t.Fatalf("invalid pairing info %q: %v", infoReply.Body.String(), err)
+	}
+	packet := `{"protocol":"personal-invitation-v1","nonce":"AAAAAAAAAAAAAAAA","body":"AAAAAAAAAAAAAAAAAAAAAA=="}`
 	redeem := func(value string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest("POST", fixtureOrigin+prefix+"/api/pair/redeem", strings.NewReader(`{"code":"`+value+`"}`))
+		req := httptest.NewRequest("POST", fixtureOrigin+prefix+"/api/pair/redeem",
+			strings.NewReader(`{"packet":`+value+`}`))
 		req.Header.Set("Content-Type", "application/json")
 		out := httptest.NewRecorder()
 		handler.ServeHTTP(out, req)
 		return out
 	}
-	issued := redeem(code)
+	issued := redeem(packet)
 	requireStatus(t, issued, 200, "")
 	var pairing struct {
-		Token   string `json:"token"`
-		Library string `json:"library"`
+		Token   string          `json:"token"`
+		Library string          `json:"library"`
+		Reply   json.RawMessage `json:"reply"`
 	}
-	if err := json.Unmarshal(issued.Body.Bytes(), &pairing); err != nil || !validToken(pairing.Token) || pairing.Library != library {
+	if err := json.Unmarshal(issued.Body.Bytes(), &pairing); err != nil || !validToken(pairing.Token) ||
+		pairing.Library != library || string(pairing.Reply) != packet {
 		t.Fatalf("invalid pairing reply %q: %v", issued.Body.String(), err)
+	}
+	if joinCalls != 1 {
+		t.Fatalf("pairing did not forward exactly one join, got %d", joinCalls)
 	}
 	if ask("GET", "health", pairing.Token, "") != 200 || calls[len(calls)-1] != "/personal/health" {
 		t.Fatal("Pairing token did not reach the paired desktop")
 	}
-	replayed := redeem(code)
+	replayed := redeem(packet)
 	requireStatus(t, replayed, 200, "")
 	var again struct {
 		Token string `json:"token"`
 	}
-	if err := json.Unmarshal(replayed.Body.Bytes(), &again); err != nil || again.Token != pairing.Token {
-		t.Fatal("Pairing retry changed the relay token")
+	if err := json.Unmarshal(replayed.Body.Bytes(), &again); err != nil || again.Token != pairing.Token || joinCalls != 1 {
+		t.Fatal("Pairing retry changed the relay token or forwarded again")
 	}
+	if status := redeem(`{"bad":true}`); status.Code != 400 || joinCalls != 1 {
+		t.Fatal("Malformed pairing packet was forwarded")
+	}
+	rejectJoin = true
+	rejected := redeem(`{"protocol":"personal-invitation-v1","nonce":"BBBBBBBBBBBBBBBB","body":"AAAAAAAAAAAAAAAAAAAAAA=="}`)
+	if rejected.Code != 400 || joinCalls != 2 {
+		t.Fatalf("Desktop rejection returned %d, joins=%d", rejected.Code, joinCalls)
+	}
+	rejectJoin = false
 	for _, route := range syncRoutes[1:] {
 		packet := `{"protocol":"` + route.protocol + `","nonce":"AAAAAAAAAAAAAAAA","body":"AAAAAAAAAAAAAAAAAAAAAA=="}`
 		if status := ask("POST", route.name, token, packet); status != 200 || calls[len(calls)-1] != route.upstream {

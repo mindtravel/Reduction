@@ -80,16 +80,17 @@ func (l *rateLimiter) allow(now time.Time, rules ...rateRule) bool {
 }
 
 type accountService struct {
-	db         *store
-	origin     string
-	trustProxy bool
-	cost       passwordCost
-	now        func() time.Time
-	dummy      passwordRecord
-	kdf        chan struct{}
-	rates      rateLimiter
-	sync       http.Handler
-	pairing    *pairingRegistry
+	db          *store
+	origin      string
+	trustProxy  bool
+	cost        passwordCost
+	now         func() time.Time
+	dummy       passwordRecord
+	kdf         chan struct{}
+	rates       rateLimiter
+	sync        http.Handler
+	pairing     *pairingRegistry
+	joinDesktop desktopJoin
 }
 
 func newAccountService(db *store, origin string, trustProxy bool, cost passwordCost, now func() time.Time) (*accountService, error) {
@@ -128,6 +129,7 @@ func (s *accountService) handler() http.Handler {
 	mux.HandleFunc("POST "+prefix+"/api/device/start", s.deviceStart)
 	mux.HandleFunc("POST "+prefix+"/api/device/token", s.deviceToken)
 	mux.HandleFunc("POST "+prefix+"/api/device/approve", s.deviceApprove)
+	mux.HandleFunc("GET "+prefix+"/api/pair/info", s.pairInfo)
 	mux.HandleFunc("POST "+prefix+"/api/pair/redeem", s.pairRedeem)
 	s.registerSync(mux)
 
@@ -230,6 +232,22 @@ func webCookie(token string, expires time.Time, age int) *http.Cookie {
 		HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode}
 }
 
+func (s *accountService) pairInfo(w http.ResponseWriter, r *http.Request) {
+	if !s.clientOrigin(w, r) {
+		return
+	}
+	if s.pairing == nil {
+		problem(w, http.StatusServiceUnavailable, "pairing_unavailable")
+		return
+	}
+	now := s.now()
+	if !s.rates.allow(now, s.ipRule(r, "pair-info", 60, 10*time.Minute), rateRule{"pair-info:all", 600, time.Minute}) {
+		limited(w, 60, "try_later")
+		return
+	}
+	sendJSON(w, http.StatusOK, map[string]string{"library": s.pairing.library})
+}
+
 func (s *accountService) pairRedeem(w http.ResponseWriter, r *http.Request) {
 	if !s.clientOrigin(w, r) {
 		return
@@ -239,9 +257,13 @@ func (s *accountService) pairRedeem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Code string `json:"code"`
+		Packet json.RawMessage `json:"packet"`
 	}
 	if !parseJSON(w, r, &input) {
+		return
+	}
+	if len(input.Packet) == 0 || len(input.Packet) > 4096 {
+		problem(w, http.StatusBadRequest, "invalid_pairing_packet")
 		return
 	}
 	now := s.now()
@@ -249,14 +271,18 @@ func (s *accountService) pairRedeem(w http.ResponseWriter, r *http.Request) {
 		limited(w, 60, "try_later")
 		return
 	}
-	token, err := s.pairing.redeem(input.Code, now)
+	token, reply, err := s.pairing.redeem(r.Context(), input.Packet, now, s.joinDesktop)
 	if err != nil {
-		problem(w, http.StatusBadRequest, "invalid_pairing_code")
+		if errors.Is(err, errPairingUnavailable) {
+			problem(w, http.StatusServiceUnavailable, "desktop_unavailable")
+		} else {
+			problem(w, http.StatusBadRequest, "invalid_pairing_code")
+		}
 		return
 	}
 	sendJSON(w, http.StatusOK, map[string]any{
 		"token": token, "token_type": "Bearer", "expires_in": int(pairingTokenLifetime.Seconds()),
-		"library": s.pairing.library,
+		"library": s.pairing.library, "reply": reply,
 	})
 }
 

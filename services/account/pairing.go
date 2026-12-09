@@ -1,8 +1,9 @@
 package main
 
 import (
-	"encoding/hex"
-	"strings"
+	"context"
+	"encoding/json"
+	"errors"
 	"sync"
 	"time"
 
@@ -14,61 +15,71 @@ const (
 	pairingTokenLifetime = 30 * 24 * time.Hour
 )
 
-type pairingCode struct {
+var errPairingUnavailable = errors.New("pairing unavailable")
+
+type pairingJoin struct {
 	expires int64
 	token   string
+	reply   json.RawMessage
 }
 
 // Pairing is deliberately not an account grant. The desktop displays a short-lived invitation
-// code; redeeming it once yields a relay token bound to that desktop library. No browser or
-// account session participates.
+// code; the sealed JOIN packet is relayed to that desktop, and only its success yields a relay
+// token bound to the desktop library. No browser or account session participates.
 type pairingRegistry struct {
 	library string
 	db      *store
 	mu      sync.Mutex
-	codes   map[string]*pairingCode
+	joins   map[string]pairingJoin
 }
 
 func newPairingRegistry(db *store, library string) *pairingRegistry {
-	return &pairingRegistry{library: library, db: db, codes: make(map[string]*pairingCode)}
+	return &pairingRegistry{library: library, db: db, joins: make(map[string]pairingJoin)}
 }
 
-func validPairingCode(code string) bool {
-	if len(code) != 32 || strings.ToLower(code) != code {
-		return false
+// redeem forwards an opaque sealed JOIN packet to the configured desktop. The desktop alone
+// validates the invitation code. A lost response is retryable with the same packet.
+func (p *pairingRegistry) redeem(ctx context.Context, packet []byte, now time.Time, forward desktopJoin) (string, json.RawMessage, error) {
+	if len(packet) == 0 || len(packet) > 4096 || !syncEnvelope(packet, "personal-invitation-v1") {
+		return "", nil, errInvalidGrant
 	}
-	_, err := hex.DecodeString(code)
-	return err == nil
-}
-
-func (p *pairingRegistry) redeem(code string, now time.Time) (string, error) {
-	if !validPairingCode(code) {
-		return "", errInvalidGrant
+	if forward == nil {
+		return "", nil, errPairingUnavailable
 	}
-	key := digest(code)
+	key := digest(string(packet))
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	entry := p.codes[key]
-	if entry == nil {
-		entry = &pairingCode{expires: now.Add(pairingCodeLifetime).Unix()}
-		p.codes[key] = entry
+	p.prune(now)
+	if entry, ok := p.joins[key]; ok && entry.expires > now.Unix() {
+		return entry.token, entry.reply, nil
 	}
-	if entry.expires <= now.Unix() {
-		delete(p.codes, key)
-		return "", errInvalidGrant
+	reply, status := forward(ctx, packet)
+	if status != 200 {
+		if status == 400 || status == 401 || status == 403 {
+			return "", nil, errInvalidGrant
+		}
+		return "", nil, errPairingUnavailable
 	}
-	if entry.token != "" {
-		return entry.token, nil
+	if len(reply) > 4096 || !syncEnvelope(reply, "personal-invitation-v1") {
+		return "", nil, errInvalidGrant
 	}
 	token, err := secret(32)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if err := p.db.issuePairing(token, p.library, now.Add(pairingTokenLifetime).Unix()); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	entry.token = token
-	return token, nil
+	p.joins[key] = pairingJoin{expires: now.Add(pairingCodeLifetime).Unix(), token: token, reply: append(json.RawMessage(nil), reply...)}
+	return token, reply, nil
+}
+
+func (p *pairingRegistry) prune(now time.Time) {
+	for key, entry := range p.joins {
+		if entry.expires <= now.Unix() {
+			delete(p.joins, key)
+		}
+	}
 }
 
 func (p *pairingRegistry) valid(token string, now time.Time) bool {

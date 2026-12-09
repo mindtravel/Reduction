@@ -281,7 +281,7 @@ internal fun accountRequestAt(url: String, route: String, payload: JSONObject?, 
 }
 
 private fun accountBodyLimit(route: String): Int = when (route) {
-    "pair/redeem" -> 4_096
+    "pair/redeem" -> 8_192
     "sync/health", "sync/join" -> 4_096
     "sync/exchange" -> 64 * 1024 * 1024
     "sync/parts" -> 2 * 1024 * 1024

@@ -188,14 +188,10 @@ class PhoneSync(
             if (!stillCurrent()) throw CancellationException("连接操作已变化")
             val gateway = requireNotNull(cloudComputer) { "当前版本不支持云端配对" }
             val revision = profileRevision()
-            val scope = gateway.pairing(code, cancellation, stillCurrent)
             try {
-                val profile = CloudComputerGateway.PROFILE
                 fun connected() = !cancellation.isCancelled && stillCurrent() && profileRevision() == revision
-                val health = parseReply(scope.health())
+                val library = LibraryId(gateway.library(cancellation))
                 cancellation.ensureActive(); check(connected()) { "云端配对连接已变化" }
-                val library = libraryFromHealth(health)
-                require(library.value == scope.library) { "电脑个人库与配对连接码不一致" }
                 val phone = BlobHash.of(pcGateway.publicKey().trim().toByteArray(Charsets.UTF_8)).value
                 sync.pairing(library, phone)
                 val attempt = BlobHash.of((code + "|" + library.value + "|" + phone).toByteArray(Charsets.UTF_8)).value
@@ -203,15 +199,18 @@ class PhoneSync(
                     ?: sync.requestInvitation(code, library, phone)
                 retryJoin = attempt to request
                 cancellation.ensureActive(); check(connected()) { "云端配对连接已变化" }
-                val reply = parseReply(scope.join(request.packet))
-                scope.commit { select -> sync.finishInvitation(request, reply, select, ::connected) }
+                val scope = gateway.pairing(request.packet, cancellation, stillCurrent)
+                try {
+                    require(scope.library == library.value) { "电脑个人库与配对连接码不一致" }
+                    scope.commit { select -> sync.finishInvitation(request, scope.reply, select, ::connected) }
+                } finally { scope.close() }
                 retryJoin = null
                 check(connected()) { "云端配对连接已变化" }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 throw IllegalStateException("未能完成云端配对。请核对电脑上五分钟内生成的连接码。", error)
-            } finally { scope.close() }
+            }
             if (!cancellation.isCancelled && stillCurrent()) {
                 setLibraryState(revision, LibraryState.SYNCING)
                 changed()

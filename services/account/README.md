@@ -21,7 +21,7 @@ GOTOOLCHAIN=go1.26.11 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 \
   --listen 127.0.0.1:18794 --origin https://ai.7-sunday.com
 ~~~
 
-HTTPS 反向代理保留 `/Reduction/account/` 路径。代理用真实远端地址覆盖 `X-Real-IP` 时，可给服务加上 `--trust-proxy`。健康检查为 `GET /Reduction/account/healthz`。代理应关闭此前缀的请求内容记录和凭据记录。兼容同步只有在提供管理员预置的 `--sync-config` 时启用。启用后 `/api/pair/redeem` 才可用；它只服务电脑生成的一次性连接码，不要求账户登录。
+HTTPS 反向代理保留 `/Reduction/account/` 路径。代理用真实远端地址覆盖 `X-Real-IP` 时，可给服务加上 `--trust-proxy`。健康检查为 `GET /Reduction/account/healthz`。代理应关闭此前缀的请求内容记录和凭据记录。兼容同步只有在提供管理员预置的 `--sync-config` 时启用。启用后 `/api/pair/info` 和 `/api/pair/redeem` 才可用；手机只向云端提交密封 JOIN 包，电脑验证连接码后才签发中继令牌，不要求账户登录。
 
 管理员在本地以服务账号签发一次性邀请。账号服务在每次短事务后释放数据库锁，签发可以在线进行。文件锁竞争超过两秒时命令会退出并报告错误。
 
@@ -42,7 +42,8 @@ HTTPS 反向代理保留 `/Reduction/account/` 路径。代理用真实远端地
 | `POST /api/device/token` | `{"device_code":"…"}` | 等待批准返回 202。过快轮询返回 429 和 `Retry-After`。成功返回 `access_token`、`token_type`、`expires_in` 和 `account`。已过期或已使用返回 400 |
 | `GET /api/session` | `Authorization: Bearer …` | `{"account":{"id":"…","username":"…"}}`。会话失效返回 401 |
 | `POST /api/logout` | `Authorization: Bearer …` | 撤销本次会话，返回 204 |
-| `POST /api/pair/redeem` | `{"code":"<32 lowercase hex>"}` | 返回绑定配置电脑个人库的临时中继令牌、`expires_in` 和 `library`；不需要账户会话 |
+| `GET /api/pair/info` | 无 | 返回配置电脑的 `library`，不签发令牌；用于在本地构造密封 JOIN 包 |
+| `POST /api/pair/redeem` | `{"packet":<密封 JOIN 对象>}` | 把密封包转发给电脑；电脑验证连接码成功后才返回中继令牌、`expires_in`、`library` 和电脑的密封回执；不需要账户会话 |
 
 客户端在系统浏览器打开 `verification_uri_complete`。用户核对设备上的短码并明确批准，应用轮询取得自己的会话。设备码有效五分钟，轮询间隔三秒。原生会话有效三十天，网页会话有效十二小时。
 
