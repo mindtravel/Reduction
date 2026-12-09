@@ -6,6 +6,7 @@ import com.mindtravel.reduction.runtime.api.materials.BlobHash
 import com.mindtravel.reduction.runtime.api.materials.AttachmentId
 import com.mindtravel.reduction.runtime.api.materials.CardId
 
+import com.mindtravel.reduction.plugin.standard.cards.format.CardAssetIds
 import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
 import com.mindtravel.reduction.plugin.standard.cards.format.CardResourceAddress
 
@@ -467,24 +468,31 @@ class CardRepository(
     }
 
     private fun removeAttachmentReferences(document: String, id: String): String {
-        if (!document.contains("media:$id")) return document
+        if (!document.contains("media:$id") && !document.contains("a_$id")) return document
         val doc = org.jsoup.Jsoup.parse(document).apply { outputSettings().prettyPrint(false) }
+        fun attachmentOf(element: org.jsoup.nodes.Element, attribute: String): String? =
+            if (attribute == "data-asset") CardAssetIds.storeId(element.attr(attribute))
+            else CardResourceAddress.attachmentId(element.attr(attribute))
         fun owns(element: org.jsoup.nodes.Element): Boolean =
+            listOf("data-attachment", "data-asset", "src", "href").any { attachmentOf(element, it) == id }
+        fun refersToAnother(element: org.jsoup.nodes.Element): Boolean =
             listOf("data-attachment", "data-asset", "src", "href").any { attribute ->
-                val value = element.attr(attribute)
-                CardResourceAddress.attachmentId(value) == id || (attribute == "data-asset" && value == id)
+                attachmentOf(element, attribute)?.let { it != id } == true
             }
+        fun hasAuthoredText(block: org.jsoup.nodes.Element): Boolean =
+            block.select("blockquote[data-pdf-note], [data-pdf-note], p:not([data-pdf-version]), li, td")
+                .any { it.text().isNotBlank() }
         val targets = doc.select("[data-attachment],[data-asset],[src],[href]").filter(::owns)
         if (targets.isEmpty()) return document
         for (target in targets) {
+            val parent = target.parent()
             val block = target.closest("figure, section[data-card-attachment-block], section[data-pdf-group]")
-            val otherMedia = block?.select("[data-attachment],[data-asset],[src],[href]")
-                ?.filter { it !== target && owns(it) }.orEmpty()
-            if (block != null && otherMedia.isEmpty()) {
+            val keepsOthers = block?.select("[data-attachment],[data-asset],[src],[href]")
+                ?.any { it !== target && refersToAnother(it) } == true
+            if (block != null && !keepsOthers && !hasAuthoredText(block)) {
                 block.remove()
             } else {
                 target.remove()
-                val parent = target.parent()
                 if (parent != null && parent.tagName() in setOf("p", "figcaption", "li") &&
                     parent.text().isBlank() && parent.select("img,audio,video,svg,table,pre").isEmpty()) parent.remove()
             }
