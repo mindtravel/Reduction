@@ -61,6 +61,12 @@ enum class CardAction(
     companion object {
         val lifecycle = entries.filter { it.atomicReceipt }.associateBy { it.field }
 
+        /** Dotted actions are declared once here and projected into every tool/policy surface. */
+        fun declaredActions(effect: CardEffect? = null): List<String> {
+            val dotted = entries.filter { '.' in it.field && (effect == null || it.effect == effect) }.map { it.field }
+            return dotted + if (effect == null || effect == CardEffect.EDIT) listOf("block.move") else emptyList()
+        }
+
         // Prefer the operation that owns a shared field (comment + quote, quote + source, ref + text).
         fun decode(op: JSONObject): CardAction {
             if (op.has("action")) {

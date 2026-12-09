@@ -53,7 +53,7 @@ class CardTool(val cards: CardRepository, private val files: CardFileAccess, pri
         )
 
         /** Every value `do.action` may take; each role is then shown the subset it may use. */
-        private val declaredActions = CardAction.lifecycle.keys.toList()+"block.move"+CardTableProtocol.actions+CardAction.ATTACHMENT_DELETE.field
+        private val declaredActions = CardAction.declaredActions()
 
         private val baseSpec = ToolSpec("card", "读完整 CARD 源码与版本号，按组件编辑，查看同版本渲染图。" +
             CardReadTools.CARD_WRITING, listOf(

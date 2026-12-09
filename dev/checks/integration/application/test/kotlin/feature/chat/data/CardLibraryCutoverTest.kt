@@ -112,7 +112,7 @@ class CardLibraryCutoverTest {
     @Test fun linkAndSuggestionFollowTheirSelectedCardAfterAnotherCardTakesItsName() {
         val cards = testCards(temporary.newFolder())
         val target = cards.create("target","old")
-        val source = cards.create("source","[link](#card=target)")
+        val source = cards.create("source","<!doctype html><html><body><p><a href=\"#card=target\">link</a></p></body></html>")
         val suggestion = java.util.UUID.randomUUID().toString()
         cards.addSuggestion(target.value,JSONObject().put("id",suggestion).put("quote","old")
             .put("before","").put("after","").put("note","review"))
@@ -121,7 +121,7 @@ class CardLibraryCutoverTest {
         val second = cards.create("another/target","second")
         val choices=assertThrows(IllegalArgumentException::class.java) { cards.idOf("target") }.message.orEmpty()
         assertTrue(choices.contains(other.value) && choices.contains(second.value))
-        assertEquals("[link](#card=" + target.value + ")",cards.read(source.value))
+        assertTrue(cards.read(source.value).contains("#card=" + target.value))
         assertEquals(suggestion,cards.suggestions.list(target.value).getJSONObject(0).getString("id"))
         assertEquals(0,cards.suggestions.list(other.value).length())
     }

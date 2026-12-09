@@ -7,7 +7,6 @@ import com.mindtravel.reduction.runtime.api.workflow.WorkspaceFilePolicy
 import com.mindtravel.reduction.runtime.workspace.WorkspaceFileAccess
 import com.mindtravel.reduction.runtime.loading.tool.WorkspaceCardAuthorization
 import com.mindtravel.reduction.runtime.api.card.CardNames
-import com.mindtravel.reduction.runtime.api.card.cardLifecycleActions
 
 import com.mindtravel.reduction.runtime.api.card.CardAction
 import com.mindtravel.reduction.runtime.api.card.CardEffect
@@ -96,8 +95,7 @@ class WorkspaceCardPolicy(
             .filter { it.effect.name.lowercase() in effects && !(namesLimited && it == CardAction.LIST) }
             .flatMap { it.modelArguments() }.toSet()
         val editable = "edit" in effects
-        val actions = if (editable) cardLifecycleActions.toList()+"block.move"+CardTableProtocol.actions+listOf(CardAction.ATTACHMENT_DELETE.field) else
-            if ("read" in effects) listOf(CardTableProtocol.query,CardTableProtocol.describe) else emptyList()
+        val actions = if (editable) CardAction.declaredActions() else CardAction.declaredActions(CardEffect.READ)
         val doFields = spec.parameters.map { param ->
             if (param.name != "do") return@map param
             val fields = param.fields.filter { it.name in visibleFields }.map { field ->

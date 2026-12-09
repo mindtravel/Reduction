@@ -566,6 +566,24 @@ class CardRepository(
         return urls.mapNotNull { pattern.matchEntire(it)?.groupValues?.get(1) }.distinct()
     }
 
+    /** Rewrite only authored anchors, never literal text or code examples. */
+    private fun PersonalTransaction.normalizeCardLinks(document: String): String {
+        if (!document.contains("#card=")) return document
+        val parsed = org.jsoup.Jsoup.parse(document).apply { outputSettings().prettyPrint(false) }
+        var changed = false
+        for (link in parsed.select("a[href^=#card=]")) {
+            val raw = link.attr("href").removePrefix("#card=")
+            val reference = runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrNull() ?: continue
+            val target = findCard(reference) ?: continue
+            val next = "#card=" + java.net.URLEncoder.encode(target.id.value, "UTF-8")
+            if (link.attr("href") != next) {
+                link.attr("href", next)
+                changed = true
+            }
+        }
+        return if (changed) parsed.outerHtml() else document
+    }
+
     private fun PersonalTransaction.putWithMedia(row: Card) {
         val references = mediaIn(row.document)
         val attachments = row.attachments.toMutableList()
@@ -589,12 +607,7 @@ class CardRepository(
             attachments += ref
             setMeta("card-draft-attachment:" + key, null)
         }
-        val links = Regex("""((?:href=["']|\]\()#card=)([^"'()<>\s]+)""")
-        val document = links.replace(row.document) { link ->
-            val reference = java.net.URLDecoder.decode(link.groupValues[2],"UTF-8")
-            val target = findCard(reference) ?: return@replace link.value
-            link.groupValues[1] + java.net.URLEncoder.encode(target.id.value,"UTF-8")
-        }
+        val document = normalizeCardLinks(row.document)
         put(row.copy(document=document, attachments=attachments))
     }
     override fun mediaIn(body: String): List<String> = mediaReferences(body, MEDIA_REF)
