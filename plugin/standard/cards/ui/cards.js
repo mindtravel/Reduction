@@ -3,6 +3,7 @@ import { decodeClosedFolders, decodeDraft, decodeConflictReview } from "../../co
 import { decodeMemoView, decodeShortcuts, decodeCardExportFormats } from '../../core/host-payload.js';
 import { setLedgerView } from '../agents/activity.js';
 import { renderCardList } from './card-list.js';
+import { onFolderRowsChanged } from '../../ui/folder-row-decorations.js';
 import { referenceFromLink } from './document-reference.js';
 import { workspacePaperDocument, sourceDocument } from './source-documents.js';
 import { readSourceDirectory, readSourceFile } from './source-storage.js';
@@ -255,6 +256,12 @@ function refreshListIfNeeded() {
   load();
   renderList();
 }
+
+// A plugin that decorates first-level folders changed its data: redraw when the list is shown.
+onFolderRowsChanged(() => {
+  listDirty = true;
+  if (pageMode.state === 'closed' && ui.cardPaneActive()) refreshListIfNeeded();
+});
 
 function renderList() {
   listDirty = false;
