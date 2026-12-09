@@ -12,7 +12,8 @@ const diagram = await readDocumentedMachine(new URL('../../../../../docs/plugin/
   {section: '绑定了磁盘目录的文件夹行', labels: {
     FD01: '画出绑定了磁盘目录的文件夹', FD02: '绑定但未报告四个数', FD03: '匹配到没有可用目录的工作区',
     FD04: '展开', FD05: '收起', FD06: '计数变为未知', FD07: '计数到达', FD08: '目录变为不可用', FD09: '目录恢复',
-    FD10: '点管理打开这个文件夹的管理', FD11: '关闭管理回到卡片目录'}});
+    FD10: '点管理打开这个文件夹的任务', FD11: '关闭管理回到卡片目录',
+    FD12: '打开一个任务', FD13: '返回任务', FD14: '点设置打开 harness 设置', FD15: '关闭设置回到任务'}});
 
 const output = process.argv[2] ? path.resolve(process.argv[2]) : null;
 if (output) await fs.mkdir(output, {recursive: true});
@@ -31,10 +32,14 @@ const cards = {
 const counts = (a, b, c, d) => ({succeeded: a, inProgress: b, waiting: c, interrupted: d});
 const envelope = workspaces => ({protocol: 'superagent-workspace-v1', workspaces});
 const bound = (name, extra = {}) => ({project: name, name, scope: 'scope-' + name, writable: true, ...extra});
+const superagentTasks = {protocol: 'superagent-workspace-v1', tickets: [{
+  ticket_id: 'ticket-reduction', title: '核对目录任务', state: 'working', preview: '正在整理卡片',
+  worker: {running: true, exists: true, turnStatus: {state: 'idle'}},
+}], tickets_total: 1, offset: 0, has_more: false};
 
 // Host data only: the loaded application owns every row, control and interaction handler.
-function installHost({settings, cards, directory, activity}) {
-  const state = {directory, calls: [], opened: []};
+function installHost({settings, cards, directory, activity, tasks, taskDetail}) {
+  const state = {directory, calls: [], opened: [], tasks: tasks || null, result: taskDetail || null};
   const copy = value => structuredClone(value);
   const respond = (action, args = {}) => {
     state.calls.push({action, args: copy(args)});
@@ -44,7 +49,13 @@ function installHost({settings, cards, directory, activity}) {
       workspaceBinding: String(args.workspaceBinding ?? ''), status: 200, body: '{}'};
     if (action === 'questions') return [];
     if (action === 'topics') return {};
-    if (action === 'tasks') return {protocol: 'superagent-workspace-v1', tickets: [], tickets_total: 0, offset: 0, has_more: false};
+    if (action === 'tasks') {
+      if (args.query) return copy({protocol: 'superagent-workspace-v1', text: '这个任务的执行结果正文。', next_query: null, ...state.result});
+      return copy(state.tasks || {protocol: 'superagent-workspace-v1', tickets: [], tickets_total: 0, offset: 0, has_more: false});
+    }
+    if (action === 'order' || action === 'detail') return copy({id: args.id, project: args.project,
+      title: '整理目录里的卡片', goal: '整理目录里的卡片', summary: '把目录里的卡片按主题整理好。',
+      status: 'done', nodes: [], papers: [], originals: [], toolCalls: []});
     return {};
   };
   const original = window.fetch.bind(window);
@@ -100,12 +111,12 @@ function installHost({settings, cards, directory, activity}) {
 }
 
 let preview;
-async function open(directory) {
+async function open(directory, {tasks, taskDetail} = {}) {
   const page = await preview.newPage();
   page.setDefaultTimeout(7000);
   await page.setViewport({width: 1440, height: 1000, deviceScaleFactor: 1});
   await page.emulateMediaFeatures([{name: 'prefers-reduced-motion', value: 'reduce'}]);
-  await page.evaluateOnNewDocument(installHost, {settings: previewSettings(), cards, directory, activity: previewTaskActivity()});
+  await page.evaluateOnNewDocument(installHost, {settings: previewSettings(), cards, directory, activity: previewTaskActivity(), tasks, taskDetail});
   await page.evaluateOnNewDocument(installPreviewCardWrites);
   // The management view itself is the SuperAgent panel's own contract. This check only needs the
   // dialog to appear for the folder, so keep the fixture from booting the real panel inside it.
@@ -196,7 +207,7 @@ try {
     {project: 'study', name: 'study', scope: 'scope-study', writable: false, taskCounts: counts(0, 0, 0, 0)},
     bound('empty', {taskCounts: counts(0, 0, 0, 0)}),
     {project: 'personal', name: 'personal', scope: 'scope-personal', writable: true, taskCounts: counts(7, 7, 7, 7)},
-  ]));
+  ]), {tasks: superagentTasks});
   try {
     await waitState(pageA, 'reduction', 'Decorated');
     const facts = await pageA.$eval(row(pageA, 'reduction'), el => ({
@@ -228,6 +239,7 @@ try {
       counts: el.querySelectorAll('[data-task-count]').length}));
     assert.deepEqual(personal, {decorated: false, count: '1', counts: 0}, 'the built-in personal folder stays plain');
     assert(!(await pageA.$eval('#cardList', el => el.textContent)).includes('工作区'));
+    assert.equal(await pageA.$('#openTasks'), null, 'desktop has no top-level 任务 tab');
 
     // The cards tab shows the card directory alone: nothing drawn twice, no 工作区 wording.
     const closed = await pageFacts(pageA);
@@ -280,25 +292,73 @@ try {
     assert.equal(await pageA.$eval(row(pageA, 'reduction'), el => el.getAttribute('aria-expanded')), 'false',
       'the folder icon does not expand the row');
 
-    // 管理 opens this folder's management without the old directory appearing above the cards.
+    // 管理 opens this folder's own tasks without the old directory appearing above the cards.
     await pageA.click(row(pageA, 'reduction') + ' .directory-manage');
-    await pageA.waitForFunction(() => document.querySelector('#runRows')?.dataset.screen === 'management');
+    await pageA.waitForFunction(() => document.querySelector('#runRows')?.dataset.screen === 'tasks');
+    await pageA.waitForSelector('#runRows [data-native-ticket]', {visible: true});
+    assert.equal(await pageA.evaluate(() => document.activeElement?.id), 'runProgress',
+      'opening the task view moves focus into it');
+    assert.equal(await managing(pageA), false, '管理 opens the task view, not the settings dialog');
+    const management = await pageA.$eval('#runRows', el => ({
+      screen: el.dataset.screen, workspaces: el.querySelectorAll('[data-workspace]').length,
+      text: el.innerText, heading: el.querySelector('h2')?.textContent || ''}));
+    assert.equal(management.workspaces, 0, 'the task view never shows the old directory list');
+    assert(management.text.includes('核对目录任务'), 'the folder task view lists its fixtures');
+    assert(management.heading.includes('reduction') && management.heading.includes('任务'),
+      'the task view names the folder and 任务: ' + management.heading);
+    assert(!management.text.includes('工作区'), 'the folder task view does not say 工作区');
+    const crumb = await pageA.$eval('#runRows .chief-crumbs', el => el.innerText);
+    assert(crumb.includes('卡片') && crumb.includes('reduction'),
+      'the task view crumb is a real way back: ' + crumb);
+    const shown = el => pageA.$eval(el, node => node.checkVisibility({checkOpacity: true, checkVisibilityCSS: true}));
+    assert.equal(await shown('#cardList'), false, 'the card directory is hidden while the task view is open');
+    assert.equal(await shown('#cardBindFolder'), false, 'the directory actions are hidden while the task view is open');
+    await capture(pageA, 'cards-management-tasks');
+    scenarioA.push({event: 'FD10', state: 'Managing'});
+
+    // Opening a task shows its existing detail, and 返回任务 comes back to the list.
+    await pageA.click('#runRows button::-p-text(查看结果)');
+    await pageA.waitForSelector('#runRows .chief-content .chief-detail', {visible: true});
+    assert((await pageA.$eval('#runRows .chief-content', el => el.textContent)).includes('这个任务的执行结果正文'));
+    assert(!(await pageA.$eval('body', el => el.innerText)).includes('工作区'));
+    const detailCrumb = await pageA.$eval('#runRows .chief-crumbs', el => el.innerText);
+    assert(detailCrumb.includes('卡片') && detailCrumb.includes('reduction'),
+      'the task detail crumb still leads back through 卡片 and the folder: ' + detailCrumb);
+    await capture(pageA, 'cards-management-detail');
+    scenarioA.push({event: 'FD12', state: 'TaskDetail'});
+    await pageA.click('#runRows button::-p-text(返回任务)');
+    await pageA.waitForSelector('#runRows [data-native-ticket]', {visible: true});
+    scenarioA.push({event: 'FD13', state: 'Managing'});
+
+    // The harness settings stay one click away under 设置; its title drops the harness name.
+    await pageA.click('#runRows button::-p-text(设置)');
     await pageA.waitForSelector('.superagent-panel-shell', {visible: true});
     assert.equal(await managing(pageA), true);
     const title = await pageA.$eval('.superagent-panel-title h2', el => el.textContent);
-    assert(title.includes('reduction'), 'management names the folder it was opened from: ' + title);
-    assert.equal((await pageFacts(pageA)).panelShown, false,
-      'opening management does not bring back the old workspace directory');
-    await capture(pageA, 'cards-management-open');
-    scenarioA.push({event: 'FD10', state: 'Managing'});
-    await pageA.evaluate(() => document.querySelector('.superagent-panel-shell .secondary-btn')?.click());
+    assert(title.includes('reduction') && title.includes('设置') && !title.includes('SuperAgent'),
+      'settings names the folder and 设置: ' + title);
+    assert(!(await pageA.$eval('body', el => el.innerText)).includes('工作区'));
+    await capture(pageA, 'cards-management-settings');
+    scenarioA.push({event: 'FD14', state: 'Settings'});
+    await pageA.evaluate(() => document.querySelector('.superagent-panel-title button')?.click());
     await pageA.waitForFunction(() => !document.querySelector('.superagent-panel-shell'));
+    await pageA.waitForSelector('#runRows [data-native-ticket]', {visible: true});
+    scenarioA.push({event: 'FD15', state: 'Managing'});
+
+    // 关闭 restores the card directory and puts focus back on the row's 管理 button.
+    await pageA.click('#runRows button::-p-text(关闭)');
     await waitState(pageA, 'reduction', 'Decorated');
+    await pageA.waitForFunction(() => document.querySelector('#runProgress')?.classList.contains('hidden'));
+    assert.equal(await pageA.evaluate(() => document.activeElement?.classList.contains('directory-manage') &&
+      document.activeElement.closest('.card-folder')?.dataset.folder === 'reduction'), true,
+      'closing the task view returns focus to the folder row 管理 button');
+    assert.equal(await pageA.$eval('#cardList', el => el.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})), true,
+      'closing the task view brings the card directory back');
     const restored = await pageFacts(pageA);
-    assert.equal(restored.panelShown, false, 'closing management returns to the plain card directory');
+    assert.equal(restored.panelShown, false, 'closing the task view returns to the plain card directory');
     assert(!restored.text.includes('工作区'), 'the restored card directory must not say 工作区');
     assert.equal(restored.counts.filter(count => count.folder === 'reduction').length, 4,
-      'closing management does not duplicate the folder counts');
+      'closing the task view does not duplicate the folder counts');
     scenarioA.push({event: 'FD11', state: 'Decorated'});
 
     // The row is still one tree item: Space opens it, ArrowDown enters its first card.
@@ -374,19 +434,61 @@ try {
     assert.deepEqual(pageC.previewErrors, []);
   } finally { await pageC.browserContext().close(); }
 
-  const covered = diagram.machine.verifyCoverage([scenarioA, scenarioB, scenarioC]).sort();
+  // A legacy bound folder keeps its existing list, filters, task detail and attempt history.
+  const scenarioD = [];
+  const legacyTasks = {items: [
+    {kind: 'order', id: 'order-1', title: '整理目录里的卡片', status: 'done'},
+    {kind: 'chief', id: 'order-2', title: '核对目录任务', status: 'done'},
+  ], total: 2, offset: 0, topicCounts: {}};
+  const pageD = await open([
+    {project: 'reduction', name: 'reduction', bound: true, scope: 'scope-reduction', writable: true,
+      total: 2, orders: 2, counts: {running: 0, queued: 0, attention: 0, done: 2}, taskCounts: counts(2, 0, 0, 0)},
+  ], {tasks: legacyTasks});
+  try {
+    await waitState(pageD, 'reduction', 'Decorated');
+    scenarioD.push({event: 'FD01', state: 'Decorated'});
+    await pageD.click(row(pageD, 'reduction') + ' .directory-manage');
+    await pageD.waitForFunction(() => document.querySelector('#runRows')?.dataset.screen === 'tasks');
+    await pageD.waitForSelector('#runRows [data-task-kind="order"]', {visible: true});
+    assert.equal(await pageD.$eval('#runRows', el => el.querySelectorAll('[data-workspace]').length), 0);
+    scenarioD.push({event: 'FD10', state: 'Managing'});
+    // The filters are the existing task filters, not a new screen.
+    await pageD.click('#runRows .chief-filter-button');
+    await pageD.waitForSelector('#chiefFilterOptions:not([hidden])', {visible: true});
+    await pageD.select('#runRows select[aria-label="筛选任务状态"]', 'done');
+    await pageD.waitForFunction(() => window.workspaceFixture.snapshot().calls.some(call =>
+      call.action === 'tasks' && call.args.filter === 'done'));
+    // Opening a task shows its detail and its attempt history, then the folder crumb returns.
+    await pageD.click('#runRows [data-task-kind="order"]');
+    await pageD.waitForFunction(() => document.querySelector('#runRows .chief-content')?.textContent.includes('把目录里的卡片按主题整理好'));
+    assert.notEqual(await pageD.$('#runRows button::-p-text(关闭)'), null);
+    scenarioD.push({event: 'FD12', state: 'TaskDetail'});
+    await pageD.click('#runRows .chief-crumbs button::-p-text(reduction)');
+    await pageD.waitForSelector('#runRows [data-task-kind="order"]', {visible: true});
+    scenarioD.push({event: 'FD13', state: 'Managing'});
+    await pageD.click('#runRows button::-p-text(关闭)');
+    await waitState(pageD, 'reduction', 'Decorated');
+    await pageD.waitForFunction(() => document.querySelector('#runProgress')?.classList.contains('hidden'));
+    scenarioD.push({event: 'FD11', state: 'Decorated'});
+    assert.deepEqual(pageD.previewErrors, []);
+  } finally { await pageD.browserContext().close(); }
+
+  const covered = diagram.machine.verifyCoverage([scenarioA, scenarioB, scenarioC, scenarioD]).sort();
   const tampered = structuredClone(scenarioA);
   tampered[0].state = 'Plain';
   assert.throws(() => diagram.machine.verifyTrace(tampered), /FD01/);
-  const missing = [scenarioA.filter(item => !['FD05', 'FD10', 'FD11'].includes(item.event)), scenarioB, scenarioC];
+  const missing = [scenarioA.filter(item => ['FD01', 'FD04'].includes(item.event)), scenarioB, scenarioC, scenarioD];
   assert.throws(() => diagram.machine.verifyCoverage(missing), /FD05/);
-  const missingManagement = [scenarioA.filter(item => item.event !== 'FD11'), scenarioB, scenarioC];
+  const missingManagement = [scenarioA.filter(item => item.event !== 'FD11'), scenarioB, scenarioC,
+    scenarioD.filter(item => item.event !== 'FD11')];
   assert.throws(() => diagram.machine.verifyCoverage(missingManagement), /FD11/);
+  const missingSettings = [scenarioA.filter(item => !['FD14', 'FD15'].includes(item.event)), scenarioB, scenarioC, scenarioD];
+  assert.throws(() => diagram.machine.verifyCoverage(missingSettings), /FD14/);
   report.negativeChecks = {tamperedState: 'rejected at FD01', missingEdge: 'rejected at FD05',
-    missingManagementEdge: 'rejected at FD11'};
+    missingManagementEdge: 'rejected at FD11', missingSettingsEdge: 'rejected at FD14'};
   report.status = 'passed';
   report.edges = covered;
-  report.scenarios = [scenarioA, scenarioB, scenarioC];
+  report.scenarios = [scenarioA, scenarioB, scenarioC, scenarioD];
   console.log('PASS card directory workspace rows ' + covered.join(' '));
 } catch (error) {
   report.status = 'failed';

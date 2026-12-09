@@ -130,7 +130,11 @@ async function runScenario(preview, viewport, theme, dir, negativeControl, scena
     await page.evaluate(() => document.fonts.ready);
     assert.equal(await page.$eval('html', n => n.dataset.skin), theme);
     const click = selector => viewport.touch ? page.tap(selector) : page.click(selector);
-    await checkRow(page, ['#tabStream','#openTasks','#tabCards','#settingsBtn'], scenario, 'navigation');
+    // Desktop has no top-level 任务 tab: a folder row's 管理 opens its task view. The phone keeps it.
+    const navigation = viewport.touch
+      ? ['#tabStream','#openTasks','#tabCards','#settingsBtn']
+      : ['#tabStream','#tabCards','#settingsBtn'];
+    await checkRow(page, navigation, scenario, 'navigation');
     const inputVisible = await page.$eval('#textInput', node => node.getBoundingClientRect().width > 0);
     if (!inputVisible) await click('#micBtn');
     await page.type('#textInput', 'A');

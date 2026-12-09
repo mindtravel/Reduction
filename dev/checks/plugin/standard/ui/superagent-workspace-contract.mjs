@@ -113,7 +113,7 @@ async function taskState(page){return page.$eval('#runRows .chief-content',n=>{
  if(n.querySelector('[data-native-ticket] .chief-count')?.textContent==='已完成')return 'Completed';
  if(n.querySelector('[data-native-ticket] .chief-count')?.textContent==='已停止')return 'Stopped';
  if(n.querySelector('[data-native-ticket] .chief-count')?.textContent==='已派工')return 'Working';
- if(text.includes('等待工作区模型配置'))return 'Waiting';
+ if(text.includes('等待工作区模型配置')||text.includes('等待模型配置'))return 'Waiting';
  return 'Unknown';
  });}
 async function navState(page){return page.$eval('#runRows',n=>{
@@ -142,11 +142,22 @@ async function setup(width){
  await page.evaluateOnNewDocument(installHost,{settings:previewSettings(),desktop:width===1440,directory,snapshots,activity:previewTaskActivity()});
  try{
  await page.goto(preview.origin+'/?capture=1',{waitUntil:'networkidle0'});
- await page.waitForSelector('#splash',{hidden:true});await page.click('#openTasks');
- await page.waitForFunction(()=>document.querySelector('[data-workspace]')||document.querySelector('[data-native-ticket]'));
- // The phone intentionally auto-opens a sole authorized workspace. Navigate back through its real breadcrumb.
- if(await page.$('[data-native-ticket]'))await click(page,'工作区','#runRows .chief-crumbs');
- await page.waitForSelector('[data-workspace]');return page;
+ await page.waitForSelector('#splash',{hidden:true});
+ if(width!==1440){
+  await page.click('#openTasks');
+  await page.waitForFunction(()=>document.querySelector('[data-workspace]')||document.querySelector('[data-native-ticket]'));
+  // The phone intentionally auto-opens a sole authorized workspace. Navigate back through its real breadcrumb.
+  if(await page.$('[data-native-ticket]'))await click(page,'工作区','#runRows .chief-crumbs');
+  await page.waitForSelector('[data-workspace]');return page;
+ }
+ // Desktop has no 任务 tab: the card directory's folder row 管理 opens that folder's tasks.
+ const folder='#cardList .card-folder[data-folder="'+snapshots.working.workspaceId+'"]';
+ await page.click('#tabCards');
+ await page.waitForSelector(folder+' .directory-manage',{visible:true});
+ await page.click(folder+' .directory-manage');
+ await page.waitForFunction(()=>document.querySelector('#runRows')?.dataset.screen==='tasks');
+ await page.waitForSelector('#runRows .chief-content [data-native-session-status]',{visible:true});
+ return page;
  }catch(error){error.message+=' Startup errors: '+JSON.stringify(page.previewErrors)+'; host: '+JSON.stringify(await fixture(page));
   await shot(page,width,'startup-failure');await page.browserContext().close();throw error;}
 }
@@ -201,7 +212,11 @@ async function directoryAccessibleName(page,id){
   }finally{await session.detach();}
  }finally{await button.dispose();}
 }
-async function openWorkspace(page){await page.locator('[data-workspace="'+snapshots.working.workspaceId+'"]').click();await hasText(page,'复制原件');}
+async function openWorkspace(page){
+ const row=await page.$('[data-workspace="'+snapshots.working.workspaceId+'"]');
+ if(row)await row.click();
+ await hasText(page,'复制原件');
+}
 async function noWrites(page){const data=await fixture(page);assert.deepEqual(data.mutations,[]);assert.deepEqual(data.unexpected,[]);
  assert(data.calls.every(c=>['directory','tasks','topics','questions'].includes(c.action)));}
 async function shot(page,width,name){
@@ -232,7 +247,10 @@ try{
  for(const width of [390,1440]){
   await run('navigation',width,async(page,result)=>{
    const trace=[];report.traces.navigation.push(trace);
-   result.directory=await page.$$eval('[data-workspace]',nodes=>nodes.map(n=>({id:n.dataset.workspace,text:n.textContent})));
+   // On desktop the card folder row is the directory; on the phone the task page still lists workspaces.
+   result.directory=width===1440
+     ? await page.$$eval('#cardList .card-folder.directory-workspace',nodes=>nodes.map(n=>({id:n.dataset.folder,text:n.textContent})))
+     : await page.$$eval('[data-workspace]',nodes=>nodes.map(n=>({id:n.dataset.workspace,text:n.textContent})));
    assert(result.directory.some(row=>row.id===snapshots.working.workspaceId));
    assert(result.directory.every(row=>!/(待验收|张工单|个任务)/.test(row.text)));
    await openWorkspace(page);await observe(page,'navigation',trace,'NW01');
@@ -255,7 +273,13 @@ try{
    await observe(page,'navigation',trace,'NW07');await shot(page,width,'revision-conflict');
    await click(page,snapshots.working.workspaceId,'#runRows .chief-crumbs');await hasText(page,'已完成');await observe(page,'navigation',trace,'NW08');
    await configure(page,{hold:true});await refresh(page);await page.waitForFunction(()=>window.workspaceFixture.snapshot().pending>0);
-   await click(page,'工作区','#runRows .chief-crumbs');await page.waitForSelector('[data-workspace]');await observe(page,'navigation',trace,'NW06');
+   // On desktop 返回目录 is closing the folder's task view back to the card directory.
+   if(width===1440){
+    await click(page,'关闭','#runRows');await page.waitForFunction(()=>document.querySelector('#runProgress')?.classList.contains('hidden'));
+    await observe(page,'navigation',trace,'NW06');
+   }else{
+    await click(page,'工作区','#runRows .chief-crumbs');await page.waitForSelector('[data-workspace]');await observe(page,'navigation',trace,'NW06');
+   }
    await page.evaluate(()=>window.workspaceFixture.release());await new Promise(resolve=>setTimeout(resolve,100));await observe(page,'navigation',trace,'NW09');
    await noWrites(page);result.geometry=await geometry(page);assert(result.geometry.documentWidth<=width+1);await shot(page,width,'directory');
   });
@@ -305,74 +329,74 @@ try{
    assert.deepEqual(await page.$$eval('.chief-content a',nodes=>nodes.map(n=>({text:n.textContent,href:n.getAttribute('href')}))),[{text:'本地卡',href:'#card=fixture-card'}]);
    assert((await content(page)).includes('[远程](https://example.invalid)'));await shot(page,width,'literal-result');await noWrites(page);
   });
-  await run('directory-errors',width,async(page,result)=>{
-   const id=snapshots.working.workspaceId,readOnly='只读 <img src=x>',unknown='等待统计';
-   const longName='工作区 '+('Project 数据 / '.repeat(18))+'最终目录';
-   const zero={succeeded:0,inProgress:0,interrupted:0},mixed={succeeded:12,inProgress:3,waiting:5,interrupted:7};
-   const current=directory.workspaces.find(row=>row.project===id);
-   const synthetic={protocol:directory.protocol,workspaces:[
-    {...current,taskCounts:zero},
-    {project:readOnly,name:'ignored name',id:'spoofed-id',bound:false,scope:'fixture-readonly',writable:false,taskCounts:mixed},
-    {project:unknown,scope:'fixture-unknown',writable:false},
-    {project:longName,scope:'fixture-long',writable:false,taskCounts:mixed},
-    {project:'目录不可用',scope:null,writable:false}]};
-   function verifyCounts(row,name,access,counts){
-    assert.equal(row.name,name);assert.equal(row.access,access);
-    assert.deepEqual(row.counts.map(({key,label,value})=>[key,label,value]),[
-     ['succeeded','成功',String(counts.succeeded)],['inProgress','进行中',String(counts.inProgress)],['waiting','等你',String(counts.waiting??0)],['interrupted','中断',String(counts.interrupted)]]);
-    const colors=row.counts.map(item=>item.color);
-    assert.equal(new Set(colors).size,4);assert(colors.every(color=>!['transparent','rgba(0, 0, 0, 0)'].includes(color)));
-   }
-   await configure(page,{directory:synthetic});
-   if(width===390)await refresh(page);
-   await page.waitForSelector('[data-workspace="'+readOnly+'"]',{visible:true});
-   result.zero=await inspectDirectoryRow(page,id);verifyCounts(result.zero,id,'读写',zero);
-   result.mixed=await inspectDirectoryRow(page,readOnly);verifyCounts(result.mixed,readOnly,'只读',mixed);
-   assert.equal((await inspectDirectoryRow(page,unknown)).unknown,'任务数未知');
-   assert.equal(await page.$('[data-workspace="spoofed-id"]'),null);
-   if(width===1440){
-    const missing=await inspectDirectoryRow(page,'目录不可用');assert.equal(missing.name,'目录不可用');assert.equal(missing.access,'目录不可用');
-    const add=await page.waitForSelector('#runRows .add-action-folder',{visible:true});
-    assert.equal(await add.evaluate(button=>button.innerText.trim()),'新增工作区');
-    await add.scrollIntoView();assert(await add.isIntersectingViewport());await add.clickablePoint();await add.dispose();
-   }else assert.equal(await page.$('[data-workspace="目录不可用"]'),null);
-   await shot(page,width,'directory-readonly');
-   const viewport=page.viewport();
-   if(width===390)await page.setViewport({...viewport,width:320});
-   const longRow=await inspectDirectoryRow(page,longName);
-   verifyCounts(longRow,longName,'只读',mixed);assert(longRow.truncated,'Long name ellipsizes while counts remain visible');
-   await page.select('#languageSelect','en');
-   await page.waitForFunction(()=>document.documentElement.lang==='en');
-   const english=await inspectDirectoryRow(page,longName);
-   assert.equal(english.name,longName);assert.equal(english.access,'Read-only');
-   assert.deepEqual(english.counts.map(c=>[c.label,c.value]),[['Succeeded','12'],['In progress','3'],['Waiting for you','5'],['Interrupted','7']]);
-   assert.equal((await inspectDirectoryRow(page,id)).access,'Read/write');
-   assert.equal((await inspectDirectoryRow(page,unknown)).unknown,'Task counts unavailable');
-   if(width===1440)assert.equal((await inspectDirectoryRow(page,'目录不可用')).access,'Directory unavailable');
-   const accessible=await directoryAccessibleName(page,longName);
-   for(const part of [longName,'Read-only','Succeeded','12','In progress','3','Waiting for you','5','Interrupted','7'])assert(accessible.includes(part),accessible);
-   result.compact={width:page.viewport().width,english,accessible};
-   await shot(page,page.viewport().width,'directory-english');
-   await page.select('#languageSelect','zh');
-   if(width===390)await page.setViewport(viewport);
-   await page.focus('[data-workspace="'+id+'"]');
-   await page.keyboard.press('Enter');await hasText(page,'复制原件');await click(page,'工作区','#runRows .chief-crumbs');
-   verifyCounts(await inspectDirectoryRow(page,id),id,'读写',zero);
-   synthetic.workspaces[0].taskCounts=mixed;
-   await configure(page,{directory:synthetic});
-   if(width===390)await refresh(page);
-   await page.waitForFunction(id=>document.querySelector('[data-workspace="'+id+'"] [data-task-count="succeeded"]')?.innerText==='12',{},id);
-   result.refreshed=await inspectDirectoryRow(page,id);verifyCounts(result.refreshed,id,'读写',mixed);
-   await shot(page,width,'directory-refreshed');await openWorkspace(page);
-   const failed=structuredClone(snapshots.working);failed.master={...failed.master,running:false,turnStatus:{state:'failed'},lastError:{message:'host failure <script>literal</script>'}};
-   failed.health={source:{state:'error',detail:'Source refused literal <img src=x>'}};
-   await setSnapshot(page,failed);await hasText(page,'主会话执行失败');await hasText(page,'Source refused literal <img src=x>');
-   assert.equal(await page.$('.chief-content img,.chief-content script'),null);await shot(page,width,'master-error');
-   await configure(page,{error:true});await refresh(page);await page.waitForFunction(()=>document.querySelector('.chief-notice').textContent.includes('fixture read unavailable'));
-   await configure(page,{error:false,current:'working'});await refresh(page);await hasText(page,'复制原件');
-   await page.waitForFunction(()=>document.querySelector('.chief-notice').textContent==='');
-   assert.equal(await page.$eval('.chief-notice',n=>n.textContent),'');await noWrites(page);
-  });
+   await run('directory-errors',width,async(page,result)=>{
+    // The separate workspace directory screen is phone-only now. On desktop the card directory's
+    // folder row carries the same folder facts (see card-directory-workspaces.mjs).
+    if(width===390){
+    const id=snapshots.working.workspaceId,readOnly='只读 <img src=x>',unknown='等待统计';
+    const longName='工作区 '+('Project 数据 / '.repeat(18))+'最终目录';
+    const zero={succeeded:0,inProgress:0,interrupted:0},mixed={succeeded:12,inProgress:3,waiting:5,interrupted:7};
+    const current=directory.workspaces.find(row=>row.project===id);
+    const synthetic={protocol:directory.protocol,workspaces:[
+     {...current,taskCounts:zero},
+     {project:readOnly,name:'ignored name',id:'spoofed-id',bound:false,scope:'fixture-readonly',writable:false,taskCounts:mixed},
+     {project:unknown,scope:'fixture-unknown',writable:false},
+     {project:longName,scope:'fixture-long',writable:false,taskCounts:mixed},
+     {project:'目录不可用',scope:null,writable:false}]};
+    function verifyCounts(row,name,access,counts){
+     assert.equal(row.name,name);assert.equal(row.access,access);
+     assert.deepEqual(row.counts.map(({key,label,value})=>[key,label,value]),[
+      ['succeeded','成功',String(counts.succeeded)],['inProgress','进行中',String(counts.inProgress)],['waiting','等你',String(counts.waiting??0)],['interrupted','中断',String(counts.interrupted)]]);
+     const colors=row.counts.map(item=>item.color);
+     assert.equal(new Set(colors).size,4);assert(colors.every(color=>!['transparent','rgba(0, 0, 0, 0)'].includes(color)));
+    }
+    await configure(page,{directory:synthetic});
+    await refresh(page);
+    await page.waitForSelector('[data-workspace="'+readOnly+'"]',{visible:true});
+    result.zero=await inspectDirectoryRow(page,id);verifyCounts(result.zero,id,'读写',zero);
+    result.mixed=await inspectDirectoryRow(page,readOnly);verifyCounts(result.mixed,readOnly,'只读',mixed);
+    assert.equal((await inspectDirectoryRow(page,unknown)).unknown,'任务数未知');
+    assert.equal(await page.$('[data-workspace="spoofed-id"]'),null);
+    assert.equal(await page.$('[data-workspace="目录不可用"]'),null);
+    await shot(page,width,'directory-readonly');
+    const viewport=page.viewport();
+    await page.setViewport({...viewport,width:320});
+    const longRow=await inspectDirectoryRow(page,longName);
+    verifyCounts(longRow,longName,'只读',mixed);assert(longRow.truncated,'Long name ellipsizes while counts remain visible');
+    await page.select('#languageSelect','en');
+    await page.waitForFunction(()=>document.documentElement.lang==='en');
+    const english=await inspectDirectoryRow(page,longName);
+    assert.equal(english.name,longName);assert.equal(english.access,'Read-only');
+    assert.deepEqual(english.counts.map(c=>[c.label,c.value]),[['Succeeded','12'],['In progress','3'],['Waiting for you','5'],['Interrupted','7']]);
+    assert.equal((await inspectDirectoryRow(page,id)).access,'Read/write');
+    assert.equal((await inspectDirectoryRow(page,unknown)).unknown,'Task counts unavailable');
+    const accessible=await directoryAccessibleName(page,longName);
+    for(const part of [longName,'Read-only','Succeeded','12','In progress','3','Waiting for you','5','Interrupted','7'])assert(accessible.includes(part),accessible);
+    result.compact={width:page.viewport().width,english,accessible};
+    await shot(page,page.viewport().width,'directory-english');
+    await page.select('#languageSelect','zh');
+    await page.setViewport(viewport);
+    await page.focus('[data-workspace="'+id+'"]');
+    await page.keyboard.press('Enter');await hasText(page,'复制原件');await click(page,'工作区','#runRows .chief-crumbs');
+    verifyCounts(await inspectDirectoryRow(page,id),id,'读写',zero);
+    synthetic.workspaces[0].taskCounts=mixed;
+    await configure(page,{directory:synthetic});
+    await refresh(page);
+    await page.waitForFunction(id=>document.querySelector('[data-workspace="'+id+'"] [data-task-count="succeeded"]')?.innerText==='12',{},id);
+    result.refreshed=await inspectDirectoryRow(page,id);verifyCounts(result.refreshed,id,'读写',mixed);
+    await shot(page,width,'directory-refreshed');
+    }
+    // Master and read failures still surface in the actual task view on both devices.
+    await openWorkspace(page);
+    const failed=structuredClone(snapshots.working);failed.master={...failed.master,running:false,turnStatus:{state:'failed'},lastError:{message:'host failure <script>literal</script>'}};
+    failed.health={source:{state:'error',detail:'Source refused literal <img src=x>'}};
+    await setSnapshot(page,failed);await hasText(page,'主会话执行失败');await hasText(page,'Source refused literal <img src=x>');
+    assert.equal(await page.$('.chief-content img,.chief-content script'),null);await shot(page,width,'master-error');
+    await configure(page,{error:true});await refresh(page);await page.waitForFunction(()=>document.querySelector('.chief-notice').textContent.includes('fixture read unavailable'));
+    await configure(page,{error:false,current:'working'});await refresh(page);await hasText(page,'复制原件');
+    await page.waitForFunction(()=>document.querySelector('.chief-notice').textContent==='');
+    assert.equal(await page.$eval('.chief-notice',n=>n.textContent),'');await noWrites(page);
+   });
  }
  navigation.machine.verifyCoverage(report.traces.navigation);facts.machine.verifyCoverage(report.traces.facts);
  const tampered=structuredClone(report.traces.navigation[0]);tampered[0].state='Result';

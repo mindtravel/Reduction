@@ -786,6 +786,12 @@
     "class": "B"
   },
   {
+    "glob": "docs/plugin/standard/tasks/superagent-workspace-ui.md",
+    "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
+    "reason": "Documents served web-bundle filenames and selectors kept for installed clients.",
+    "class": "B"
+  },
+  {
     "glob": "docs/runtime/user-files.md",
     "pattern": "(?:(?<![A-Za-z])|(?<=[a-z])(?=[CHS]))(?:[Cc][Hh][Ii][Ee][Ff]|[Ss][Tt][Aa][Ff][Ff])",
     "reason": "Documents the retired names and the upgrade step that migrates them.",
