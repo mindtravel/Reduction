@@ -223,6 +223,14 @@ try {
     await pageA.keyboard.press('ArrowUp');
     await pageA.keyboard.press('Enter');
     await waitState(pageA, 'reduction', 'Decorated');
+    // A narrow desktop window keeps the counts on the row and does not overflow the list.
+    await pageA.setViewport({width: 390, height: 844, deviceScaleFactor: 1});
+    const narrow = await pageA.$eval(row(pageA, 'reduction'), el => ({
+      counts: el.querySelectorAll('[data-task-count]').length,
+      inside: el.getBoundingClientRect().right <= innerWidth + 0.5,
+      overflow: document.getElementById('cardList').scrollWidth > document.getElementById('cardList').clientWidth + 1,
+    }));
+    assert.deepEqual(narrow, {counts: 4, inside: true, overflow: false});
     assert.deepEqual(pageA.previewErrors, []);
   } finally { await pageA.browserContext().close(); }
 
