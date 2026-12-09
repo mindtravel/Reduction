@@ -440,6 +440,10 @@
       "source": "plugin/standard/ui/resources/js/ui/dock-workspace.js"
     },
     {
+      "url": "js/ui/folder-row-decorations.js",
+      "source": "plugin/standard/ui/resources/js/ui/folder-row-decorations.js"
+    },
+    {
       "url": "js/ui/message-menu.js",
       "source": "plugin/standard/chat/ui/components/message-menu.js"
     },

@@ -1,5 +1,7 @@
+import { firstLevelFolderNames, decorateFolderRow } from '../../ui/folder-row-decorations.js';
+
 /** The cards as a tree of folders: each folder holds its own cards and the folders inside it. */
-function folderTree(cards, mounts) {
+function folderTree(cards, mounts, extraFolders) {
   const root = { path: '', name: '', cards: [], folders: new Map(), count: 0 };
   for (const card of cards) {
     if (card.label) {
@@ -19,6 +21,11 @@ function folderTree(cards, mounts) {
       at.count += 1;
     }
     at.cards.push({ card, leaf });
+  }
+  // A bound folder may still have no cards. It is shown as an empty first-level folder.
+  for (const name of extraFolders) {
+    if (!root.folders.has(name))
+      root.folders.set(name, { path: name, name, cards: [], folders: new Map(), count: 0 });
   }
   for (const mount of mounts) {
     let at = root;
@@ -47,27 +54,35 @@ export function renderCardList(list, cards, shortcuts, opened, actions) {
   list.setAttribute('role', 'tree');
   list.setAttribute('aria-label', '卡片目录');
 
-  function row(parent, label, depth, key, branch) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'directory-row ' + (branch ? 'card-folder' : 'card-row') + (depth ? ' inside' : '');
-    button.setAttribute('role','treeitem');
-    button.setAttribute('aria-level',String(depth + 1));
-    button.dataset.key = key;
-    button.dataset.depth = String(depth);
-    button.style.setProperty('--indent', Math.min(depth * 18, 120) + 'px');
-    button.style.setProperty('--type-step', (depth <= 3 ? depth * 2 : 6 + Math.log2(depth - 2)) + 'px');
-    button.tabIndex = -1;
+  function baseRow(parent, label, depth, key, tag, branch) {
+    const element = document.createElement(tag);
+    if (tag === 'button') element.type = 'button';
+    element.className = 'directory-row ' + (branch ? 'card-folder' : 'card-row') + (depth ? ' inside' : '');
+    element.setAttribute('role','treeitem');
+    element.setAttribute('aria-level',String(depth + 1));
+    element.dataset.key = key;
+    element.dataset.depth = String(depth);
+    element.style.setProperty('--indent', Math.min(depth * 18, 120) + 'px');
+    element.style.setProperty('--type-step', (depth <= 3 ? depth * 2 : 6 + Math.log2(depth - 2)) + 'px');
+    element.tabIndex = -1;
     const title = document.createElement('span');
     title.className = 'directory-label';
     title.textContent = label;
-    button.title = label;
-    button.append(title);
-    parent.append(button);
-    return button;
+    element.title = label;
+    element.append(title);
+    parent.append(element);
+    return element;
+  }
+  function row(parent, label, depth, key, branch) {
+    return baseRow(parent,label,depth,key,'button',branch);
+  }
+  // A folder row holds other buttons once an extension decorates it, so it is a container rather
+  // than a button. It keeps the tree item role, the roving tabindex and the arrow controls.
+  function folderRow(parent, label, depth, key) {
+    return baseRow(parent,label,depth,key,'div',true);
   }
   function branch(parent, label, depth, key, isOpen, changed, children) {
-    const head = row(parent,label,depth,key,true);
+    const head = folderRow(parent,label,depth,key);
     const setOpen = value => {
       head.setAttribute('aria-expanded',String(value));
       head.classList.toggle('closed',!value);
@@ -85,7 +100,9 @@ export function renderCardList(list, cards, shortcuts, opened, actions) {
     }
     setOpen(isOpen);
     if (isOpen) children(parent,refresh);
-    head.onclick = () => {
+    head.onclick = event => {
+      // Controls an extension adds to the row keep their own action.
+      if (event.target !== head && event.target.closest('button')) return;
       const expand = head.getAttribute('aria-expanded') === 'false';
       changed(expand);
       setOpen(expand);
@@ -143,15 +160,20 @@ export function renderCardList(list, cards, shortcuts, opened, actions) {
         rememberFolders();
       },target=>draw(target,inner,depth+1));
       head.dataset.folder = inner.path;
-      const count = document.createElement('span');
-      count.className = 'count';
-      count.textContent = String(inner.count);
-      head.append(count);
+      // Only a first-level folder can stand for a workspace; deeper folders stay plain.
+      const decorated = depth === 0 && decorateFolderRow(name, head);
+      if (decorated) head.classList.add('directory-workspace');
+      else {
+        const count = document.createElement('span');
+        count.className = 'count';
+        count.textContent = String(inner.count);
+        head.append(count);
+      }
     }
   }
   const fragment = document.createDocumentFragment();
   for(const {folder,label} of shortcuts) source(fragment,folder,'',label,0,'shortcut');
-  draw(fragment,folderTree(cards,shortcuts.map(item=>item.folder)),0);
+  draw(fragment,folderTree(cards,shortcuts.map(item=>item.folder),firstLevelFolderNames()),0);
   list.append(fragment);
   if (!list.childElementCount) {
     const empty = document.createElement('div');
@@ -159,8 +181,8 @@ export function renderCardList(list, cards, shortcuts, opened, actions) {
     list.append(empty);
   }
 
-  function rows(){return [...list.querySelectorAll('button.directory-row')];}
-  const remembered = rows().find(el=>el.dataset.key===list.dataset.current) || list.querySelector('button');
+  function rows(){return [...list.querySelectorAll('.directory-row')];}
+  const remembered = rows().find(el=>el.dataset.key===list.dataset.current) || rows()[0];
   if(remembered) {
     remembered.tabIndex = 0;
     list.dataset.current = remembered.dataset.key;
@@ -172,7 +194,12 @@ export function renderCardList(list, cards, shortcuts, opened, actions) {
   list.onkeydown = event => {
     if(event.altKey||event.metaKey||event.ctrlKey||event.shiftKey||event.isComposing)return;
     const current=event.target.closest('.directory-row');
-    if(!current || !['Home','End','ArrowDown','ArrowUp','ArrowRight','ArrowLeft'].includes(event.key))return;
+    if(!current)return;
+    // A folder row is a container, not a native button: Enter and Space still expand or fold it.
+    if((event.key==='Enter'||event.key===' ') && event.target===current && current.tagName!=='BUTTON'){
+      event.preventDefault();event.stopPropagation();current.click();return;
+    }
+    if(!['Home','End','ArrowDown','ArrowUp','ArrowRight','ArrowLeft'].includes(event.key))return;
     event.preventDefault();event.stopPropagation();
     const all=rows(),index=all.indexOf(current),depth=Number(current.dataset.depth);
     const expanded=current.getAttribute('aria-expanded');

@@ -442,6 +442,8 @@ const EN = {
   '目录权限': 'Directory permission',
   '只读': 'Read-only',
   '读写': 'Read/write',
+  '管理': 'Manage',
+  '打开文件夹': 'Open folder',
   '移除': 'Remove',
   '电脑主机（Tailscale / MagicDNS）': 'Computer host (Tailscale / MagicDNS)',
   'SSH 端口': 'SSH port',
@@ -771,6 +773,8 @@ function skipped(node) {
   if (!element) return true;
   // Directory permissions and counts are interface labels alongside a user-defined workspace name.
   if (element.closest('#runRows .chief-native-space :is(.chief-row-name small, .chief-counts)')) return false;
+  // The same labels on a bound folder row in the card directory, whose folder name is user text.
+  if (element.closest('#cardList .directory-workspace-meta :is(small, .chief-counts, .directory-unknown, .directory-manage, .chief-folder)')) return false;
   try { return !!element.closest(SKIP); } catch (_) { return false; }
 }
 
