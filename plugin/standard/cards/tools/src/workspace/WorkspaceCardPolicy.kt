@@ -32,9 +32,34 @@ class WorkspaceCardPolicy(
     protectedRoots: List<File>,
     private val permissions: () -> WorkspaceGrant = {
         WorkflowPolicy.cardGrant(project)
-    }
+    },
+    writePrefix: String? = null
 ) : WorkspaceCardAuthorization, WorkspaceFilePolicy by WorkspaceFileAccess(paths::localPath, project, root, settings, protectedRoots) {
+    /** Keeps the previous seven-argument form (including its trailing grant lambda) source-compatible. */
+    constructor(
+        paths: PlatformPaths,
+        project: String,
+        root: File,
+        settings: () -> WorkspaceDirectoryGrants,
+        mounts: WorkspaceSourceMounts,
+        protectedRoots: List<File>,
+        permissions: () -> WorkspaceGrant
+    ) : this(paths, project, root, settings, mounts, protectedRoots, permissions, null)
+
     private val initial = permissions()
+
+    /**
+     * A plain folder prefix handed in by the caller. Writes are limited to this folder and its
+     * descendants; reads are never limited. Null keeps today's unrestricted write scope.
+     */
+    private val writePrefix = writePrefix?.trim()?.trimEnd('/')?.takeIf(String::isNotEmpty)
+
+    private fun withinWritePrefix(path: String): Boolean {
+        val prefix = this.writePrefix ?: return true
+        val folder = path.trim().trimEnd('/')
+        // A name prefix is not a folder boundary: "工作" must not admit "工作区/x".
+        return folder == prefix || folder.startsWith("$prefix/")
+    }
 
     private fun permittedEffects(grant: WorkspaceGrant) = initial.card.intersect(grant.card)
     val bashCanMutateCards get() = enabled(CardEffect.EDIT)
@@ -76,7 +101,7 @@ class WorkspaceCardPolicy(
         return names.any { initial.permits(action, it) && current.permits(action, it) }
     }
 
-    fun canEdit(name: String) = allowed(CardEffect.READ, name) && allowed(CardEffect.EDIT, name)
+    fun canEdit(name: String) = withinWritePrefix(name) && allowed(CardEffect.READ, name) && allowed(CardEffect.EDIT, name)
 
     override fun requireRead(name: String) = requireCard(CardEffect.READ, name)
     override fun requireEdit(name: String) { requireRead(name); requireCard(CardEffect.EDIT,name) }
@@ -84,6 +109,8 @@ class WorkspaceCardPolicy(
 
     private fun requireCard(effect: CardEffect, raw: String) {
         val title = CardNames.cleanName(raw) ?: throw IllegalArgumentException("需要有效的卡名")
+        if (effect == CardEffect.EDIT && !withinWritePrefix(title))
+            throw ToolProblem("permission", "写入超出授权目录：只能写“$writePrefix”下的卡片，不能写“$title”")
         if (!allowed(effect, title)) throw ToolProblem("permission", "工作区没有对该卡执行此动作的权限")
     }
 

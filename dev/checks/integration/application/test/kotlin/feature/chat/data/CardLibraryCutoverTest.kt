@@ -121,7 +121,7 @@ class CardLibraryCutoverTest {
         val second = cards.create("another/target","second")
         val choices=assertThrows(IllegalArgumentException::class.java) { cards.idOf("target") }.message.orEmpty()
         assertTrue(choices.contains(other.value) && choices.contains(second.value))
-        assertTrue(cards.read(source.value).contains("#card=" + target.value))
+        assertTrue(cards.read(source.value).orEmpty().contains("#card=" + target.value))
         assertEquals(suggestion,cards.suggestions.list(target.value).getJSONObject(0).getString("id"))
         assertEquals(0,cards.suggestions.list(other.value).length())
     }
