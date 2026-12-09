@@ -245,6 +245,10 @@ class SshPcClient internal constructor(
         }
     }
 
+    override fun restoreHostKey(profile: PcProfile, key: String?) {
+        hostKeys.restore(profile, key)
+    }
+
     override fun confirmHostKey(profile: PcProfile, expected: String) {
         val epoch = selectProfile(profile)
         connectionLock.lock()

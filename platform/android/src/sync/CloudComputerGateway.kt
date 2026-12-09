@@ -53,6 +53,10 @@ class CloudComputerGateway(
         cancellation.ensureActive()
     }
 
+    override fun restoreHostKey(profile: PcProfile, key: String?) {
+        if (profile != PROFILE) ssh.restoreHostKey(profile, key)
+    }
+
     override fun sendToPinnedHost(profile: PcProfile, hostKey: String, command: String, input: ByteArray,
                                   cancellation: CancelSignal?): String {
         if (profile != PROFILE) return ssh.sendToPinnedHost(profile, hostKey, command, input, cancellation)

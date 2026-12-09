@@ -312,11 +312,21 @@ class AppCore private constructor(context: Context) {
                                 val port = args.getInt("port")
                                 require(host.isNotEmpty() && user.isNotEmpty() && port in 1..65535 &&
                                     hostKey.matches(Regex("SHA256:[A-Za-z0-9+/]{43}=?"))) { "Tailscale 路由无效" }
-                                cloudComputer.selectSsh()
-                                settingsRepository.update { it.copy(pcHost = host, pcPort = port, pcUser = user) }
-                                pcGateway.confirmHostKey(PcProfile(host, port, user), hostKey)
-                                pc.profileChanged()
-                                phoneSync.joinWithCode(args.getString("code"), stillCurrent = current, cancellation = signal)
+                                val profile = PcProfile(host, port, user)
+                                val previousKey = pcGateway.pairedHostKey(profile)
+                                try {
+                                    pcGateway.confirmHostKey(profile, hostKey)
+                                    pcGateway.connect(profile, signal)
+                                    phoneSync.joinWithCode(args.getString("code"), sshRoute = profile,
+                                        stillCurrent = current, cancellation = signal)
+                                    settingsRepository.update { it.copy(pcHost = host, pcPort = port, pcUser = user) }
+                                    cloudComputer.selectSsh()
+                                    pc.profileChanged()
+                                } catch (failure: Exception) {
+                                    runCatching { pcGateway.close() }
+                                    runCatching { pcGateway.restoreHostKey(profile, previousKey) }
+                                    throw failure
+                                }
                             }
                             else -> error("未知的配对方式")
                         }

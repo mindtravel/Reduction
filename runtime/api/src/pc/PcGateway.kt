@@ -10,6 +10,8 @@ interface PcGateway {
         cancellation.ensureActive()
     }
     fun confirmHostKey(profile: PcProfile, expected: String) { error("本机未提供 SSH 主机配对") }
+    /** Puts a pending pairing back on the host key it had before an attempt. Null forgets it. */
+    fun restoreHostKey(profile: PcProfile, key: String?) = Unit
     fun isConnectedTo(profile: PcProfile): Boolean = isConnected()
     fun isConnected(): Boolean
     val requiresPairedHostKey: Boolean get() = false

@@ -218,20 +218,21 @@ class PhoneSync(
         } finally { exchangeLock.unlock() }
     }
 
-    fun joinWithCode(code: String, useAccount: Boolean = false,
+    fun joinWithCode(code: String, useAccount: Boolean = false, sshRoute: PcProfile? = null,
                                   stillCurrent: () -> Boolean = { true }, cancellation: CancelSignal = CancelSignal()) {
         awaitJoinTurn(cancellation, stillCurrent)
         try {
             cancellation.ensureActive()
             if (!stillCurrent()) throw CancellationException("连接操作已变化")
             val revision = profileRevision()
-            val profile = if (useAccount) AccountComputerGateway.PROFILE else sshProfile()
+            val profile = if (useAccount) AccountComputerGateway.PROFILE else sshRoute ?: sshProfile()
             require(useAccount || profile != AccountComputerGateway.PROFILE) { "请选择正确的电脑连接方式" }
             val key = if (useAccount) requireNotNull(accountComputer?.currentAccount()) { "请先登录 Reduction 账户" }
                 else requireNotNull(pcGateway.pairedHostKey(profile)) { "请先连接电脑并核对 SSH 指纹" }
             fun connected() = !cancellation.isCancelled && stillCurrent() && profileRevision() == revision &&
                 if (useAccount) accountComputer?.currentAccount() == key
-                else sshProfile() == profile && pcGateway.isConnectedTo(profile) && pcGateway.pairedHostKey(profile) == key
+                else (sshRoute != null || sshProfile() == profile) && pcGateway.isConnectedTo(profile) &&
+                    pcGateway.pairedHostKey(profile) == key
             check(connected()) { "请先连接电脑" }
             val bootstrap = if (useAccount) requireNotNull(accountComputer).pairing(key,cancellation,::connected) else null
             try {
