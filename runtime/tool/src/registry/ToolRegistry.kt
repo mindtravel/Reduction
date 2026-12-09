@@ -52,7 +52,8 @@ class ToolRegistry(
         val result = executeWithOutcome(call.name, call.arguments, call.id, executionId, modelRequestId = requestId)
         val succeeded = result.status == ToolExecution.Status.SUCCEEDED
         return HarnessToolResult(result.text, succeeded, result.errorCode, pictures(call.name),
-            if (succeeded && result.awaitingNotification) requireNotNull(result.notificationProject) else null)
+            if (succeeded && result.awaitingNotification) requireNotNull(result.notificationProject) else null,
+            completion = result.completion)
     }
 
     fun execute(name: String, argumentsJson: String): String = executeWithOutcome(name, argumentsJson).text

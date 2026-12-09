@@ -13,9 +13,8 @@ import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
 import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
 import com.mindtravel.reduction.runtime.chat.ChatCallbacks
-import com.mindtravel.reduction.plugin.standard.chat.reply.ReplyContent
-import com.mindtravel.reduction.plugin.standard.chat.reply.ReplySpeechPolicy
-import com.mindtravel.reduction.plugin.standard.chat.reply.SpeechResponseSplitter
+import com.mindtravel.reduction.plugin.standard.chat.reply.StructuredReply
+import com.mindtravel.reduction.plugin.standard.chat.reply.SubmitReplyTool
 import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.plugin.standard.chat.context.ContextBudget
@@ -228,8 +227,9 @@ class ChatController(
                 val workspaceTools = available.workspaceTools.orEmpty()
                 val directCardReads = if (available.cardsThroughWorkspace) emptyList()
                     else cardReadTools.filterNot { tool -> workspaceTools.any { it.spec.name == tool.spec.name } }
-                val registry = ToolRegistry(workspaceTools + directCardReads + available.extensions,
-                    diagnostic = diagnostic)
+                val structured = recipient == null
+                val registry = ToolRegistry(workspaceTools + directCardReads + available.extensions +
+                    if (structured) listOf(SubmitReplyTool()) else emptyList(), diagnostic = diagnostic)
                 val tools = registry.specs()
                 reply.cancellation.ensureActive()
                 Logs.add("chat request model=$model tools=${tools.size}")
@@ -253,6 +253,7 @@ class ChatController(
                 }
                 ensureActive()
                 val request = ChatRequest(api?.key.orEmpty(), model, prepared.messages, tools, turnId = requestId,
+                    requireTool = structured,
                     modelPlugin = profile, apiBase = api?.baseUrl.orEmpty(), pluginOptions = api?.pluginOptions ?: com.mindtravel.reduction.runtime.api.model.ModelPluginOptions(),
                     cancellation = reply.cancellation, diagnostic = diagnostic, diagnosticSources = prepared.diagnosticSources)
                 requireNotNull(engine) { "所选角色的模型尚未配置，或配对电脑已变化" }.run(request, registry,
@@ -268,7 +269,7 @@ class ChatController(
                             } else if (recipient==null) available.recordQuestion?.invoke(prompt,visibleUserText)
                         }
                         delivered
-                    }, recipient == null, onSpeech) { answer ->
+                    }, structured, onSpeech) { answer ->
                         historyKey?.let { key -> synchronized(workspaceHistory) {
                             workspaceHistory[key]=(workspaceHistory[key].orEmpty()+ChatMessage(Role.USER,question.take(2000))+
                                 ChatMessage(Role.ASSISTANT,answer.take(2000))).takeLast(8)
@@ -338,10 +339,8 @@ class ChatController(
     }
 
     private fun callbacksFor(reply: Reply, beforeTool: () -> Boolean, onAccepted: () -> Unit, beforeDisplay:(String)->String,
-                             splitFields: Boolean, onSpeech: (String, String?) -> Unit, onCompleted: (String) -> Boolean) = object : ChatCallbacks {
-        private var splitter: SpeechResponseSplitter? = if (splitFields) SpeechResponseSplitter() else null
-        private var sawTokens = false
-        private var contractSpeechSent = false
+                             structured: Boolean, onSpeech: (String, String?) -> Unit,
+                             onCompleted: (String) -> Boolean) = object : ChatCallbacks {
         /** A turn that is not answered at once says so, once, however many tools it then calls. */
         private var saidWaiting = false
         /** The host has said something of its own this turn; see [onToolStarted]. */
@@ -367,36 +366,22 @@ class ChatController(
             if (text.isNotBlank()) reply.receivedToken = true
             reply.checkAuthorization()
             if (text.isNotEmpty()) VoiceTrace.mark(reply.id, "token")
-            val active = splitter
-            if (active == null) {
-                emitter.onChatToken(reply.id, text)
-                speech.push(reply.id, text)
-            } else {
-                sawTokens = true
-                val chunk = active.push(text)
-                if (chunk.speech.isNotEmpty()) {
-                    speech.push(reply.id, chunk.speech)
-                    onSpeech(reply.id, active.speech)
-                    emitter.onChatSpeech(reply.id, active.speech)
-                    contractSpeechSent = true
-                }
-                if (chunk.response.isNotEmpty()) emitter.onChatToken(reply.id, chunk.response)
-            }
+            // A structured reply is delivered only by its terminal tool, never by prose preamble.
+            if (structured) return
+            emitter.onChatToken(reply.id, text)
+            speech.push(reply.id, text)
         }
 
         override fun onToolStarted(name: String, summary: String, arguments: String) {
             if (!isCurrent(reply)) return
+            if (structured && name == SubmitReplyTool.NAME) return
             Logs.add("chat tool started=$name")
             reply.record("chat.tool.started", name)
             // Text before a tool call is a preamble the UI discards; stop saying it. Where replies
             // are split by their speech marker, a preamble never reaches speech in the first place
             // (a fresh splitter waits for the marker), so once the host has said its own words
             // this turn there is nothing of the model's to drop, and dropping would cut the host off.
-            if (!(splitFields && hostSpoke)) speech.restart(reply.id)
-            if (splitFields) {
-                splitter = SpeechResponseSplitter()
-                sawTokens = false
-            }
+            if (!hostSpoke) speech.restart(reply.id)
             // Spoken only: it is not part of the reply, so it is neither shown as text nor saved.
             // Handing work over is not looking something up; it is spoken of once it is done.
             if (!saidWaiting && name != HAND_OVER && speaks()) { saidWaiting = true; hostSpoke = true; speech.push(reply.id, WAITING + "\n") }
@@ -405,6 +390,7 @@ class ChatController(
 
         override fun onToolFinished(name: String, durationMs: Long, success: Boolean, result: String, handedTo: String?) {
             if (!isCurrent(reply)) return
+            if (structured && name == SubmitReplyTool.NAME) return
             Logs.add("chat tool finished=$name ${durationMs}ms success=$success")
             // Like every other cue here, said only to a user who has replies read aloud.
             if (handedTo != null && speaks()) { hostSpoke = true; speech.push(reply.id, handedOver(handedTo) + "\n") }
@@ -423,35 +409,38 @@ class ChatController(
             if (!isCurrent(reply)) return
             reply.checkAuthorization()
             Logs.add("chat completed chars=${text.length}")
-            var content: ReplyContent? = null
-            val active = splitter
-            if (active != null) {
-                if (!sawTokens && text.isNotBlank()) active.push(text)
-                val finalChunk = active.finish()
-                if (finalChunk.speech.isNotEmpty()) {
-                    speech.push(reply.id, finalChunk.speech)
-                    contractSpeechSent = true
+            if (structured) {
+                val replyContent = StructuredReply.parse(text)
+                if (replyContent == null) {
+                    fail(reply, "答复结构无效，缺少语音摘要或完整回复。", reason = "reply_contract_invalid")
+                    return
                 }
-                content = ReplySpeechPolicy.decide(active.isContract, active.speech,
-                    active.response.ifBlank { active.speech.ifBlank { text } })
-                if (!active.isContract && text.isNotBlank())
-                    reply.record(ReplySpeechPolicy.CONTRACT_FAILED, ReplySpeechPolicy.MISSING_SPEECH_MARKER)
-                if (content.speaks) {
-                    if (active.isContract && contractSpeechSent) {
-                        emitter.onChatSpeech(reply.id, content.speech.orEmpty())
-                    } else {
-                        speech.push(reply.id, content.speech.orEmpty())
-                        emitter.onChatSpeech(reply.id, content.speech.orEmpty())
-                    }
+                val response = replyContent.fullReply
+                val delivered = try { beforeDisplay(response) } catch (e: Exception) {
+                    reply.recordFailure(e, "reply_assembly")
+                    Logs.add("Unable to save structured reply: " + e.javaClass.simpleName)
+                    response + "\n\n确认问题未能保存，可以在对话中继续回答。"
                 }
+                speech.push(reply.id, replyContent.speechSummary)
+                emitter.onChatSpeech(reply.id, replyContent.speechSummary)
+                onSpeech(reply.id, replyContent.speechSummary)
+                if (!onCompleted(delivered)) {
+                    fail(reply, "答复已生成，但未能保存到对话。请恢复存储后再查看或重试。", reason = "reply_not_persisted")
+                    return
+                }
+                emitter.onChatDone(reply.id, delivered)
+                reply.record("chat.completed", "")
+                synchronized(lock) { reply.generated = true }
+                speech.close(reply.id)
+                settle(reply, ok = true)
+                return
             }
-            val response = content?.response ?: text
+            val response = text
             val delivered=try { beforeDisplay(response) } catch(e:Exception){
                 reply.recordFailure(e, "reply_assembly")
                 Logs.add("Unable to save confirmation: "+e.javaClass.simpleName)
                 response+"\n\n确认问题未能保存，可以在对话中继续回答。"
             }
-            if (content != null) onSpeech(reply.id, content.speech)
             if (!onCompleted(delivered)) {
                 fail(reply, "答复已生成，但未能保存到对话。请恢复存储后再查看或重试。", reason = "reply_not_persisted")
                 return

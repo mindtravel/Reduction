@@ -15,7 +15,9 @@ object PromptSources : PromptCardSources {
     // Every default that was ever shipped is listed, so a copy of any of them is replaced by the
     // current one; when a default changes, the text it replaces is added here.
     private val retiredDefaults = mapOf(
-        "workflow/assistant" to setOf("4b7d8eae7d52a9bb00c3ca81006b006890fa2276b648feb25e11835f22836b6f"),
+        "workflow/assistant" to setOf(
+            "4b7d8eae7d52a9bb00c3ca81006b006890fa2276b648feb25e11835f22836b6f",
+            "ac4274639b19f81e27b28f9ae17404480fc53d17a0812df8a27b6fde966e295e"),
         "workflow/chat" to setOf("e6318a8430b15dfcf1e35cd531b62fcbe09adee6933705a26941555a24f528fa"),
         "workflow/assistant-dialogue" to setOf(
             "3cc29098dfbc8171f0912b20a2dcc86df3a537519f8bfb3b42da37f98e75624a",

@@ -19,6 +19,7 @@ fun ToolCatalog.asHarnessTools(diagnostic: DiagnosticSpan? = null): HarnessTools
         val outcome = result.execution
         val succeeded = outcome.status == ToolExecution.Status.SUCCEEDED
         return HarnessToolResult(outcome.text, succeeded, outcome.errorCode, result.pictures,
-            if (succeeded && outcome.awaitingNotification) requireNotNull(outcome.notificationProject) else null)
+            if (succeeded && outcome.awaitingNotification) requireNotNull(outcome.notificationProject) else null,
+            completion = outcome.completion)
     }
 }
