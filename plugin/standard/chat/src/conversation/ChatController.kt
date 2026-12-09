@@ -341,6 +341,7 @@ class ChatController(
                              splitFields: Boolean, onSpeech: (String, String?) -> Unit, onCompleted: (String) -> Boolean) = object : ChatCallbacks {
         private var splitter: SpeechResponseSplitter? = if (splitFields) SpeechResponseSplitter() else null
         private var sawTokens = false
+        private var contractSpeechSent = false
         /** A turn that is not answered at once says so, once, however many tools it then calls. */
         private var saidWaiting = false
         /** The host has said something of its own this turn; see [onToolStarted]. */
@@ -373,6 +374,12 @@ class ChatController(
             } else {
                 sawTokens = true
                 val chunk = active.push(text)
+                if (chunk.speech.isNotEmpty()) {
+                    speech.push(reply.id, chunk.speech)
+                    onSpeech(reply.id, active.speech)
+                    emitter.onChatSpeech(reply.id, active.speech)
+                    contractSpeechSent = true
+                }
                 if (chunk.response.isNotEmpty()) emitter.onChatToken(reply.id, chunk.response)
             }
         }
@@ -420,12 +427,23 @@ class ChatController(
             val active = splitter
             if (active != null) {
                 if (!sawTokens && text.isNotBlank()) active.push(text)
-                active.finish()
+                val finalChunk = active.finish()
+                if (finalChunk.speech.isNotEmpty()) {
+                    speech.push(reply.id, finalChunk.speech)
+                    contractSpeechSent = true
+                }
                 content = ReplySpeechPolicy.decide(active.isContract, active.speech,
                     active.response.ifBlank { active.speech.ifBlank { text } })
                 if (!active.isContract && text.isNotBlank())
                     reply.record(ReplySpeechPolicy.CONTRACT_FAILED, ReplySpeechPolicy.MISSING_SPEECH_MARKER)
-                if (content.speaks) speech.push(reply.id, content.speech.orEmpty())
+                if (content.speaks) {
+                    if (active.isContract && contractSpeechSent) {
+                        emitter.onChatSpeech(reply.id, content.speech.orEmpty())
+                    } else {
+                        speech.push(reply.id, content.speech.orEmpty())
+                        emitter.onChatSpeech(reply.id, content.speech.orEmpty())
+                    }
+                }
             }
             val response = content?.response ?: text
             val delivered=try { beforeDisplay(response) } catch(e:Exception){

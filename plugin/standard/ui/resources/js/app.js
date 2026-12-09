@@ -93,6 +93,10 @@ window.Native = bindNativeEvents({
     chat.handleToolFinished(id, name, durationMs, success, result);
   },
 
+  onChatSpeech(id, speech) {
+    chat.handleSpeech(id, speech);
+  },
+
   onChatDone(id, full) {
     chat.handleDone(id, full);
     composerHistoryChanged = true;

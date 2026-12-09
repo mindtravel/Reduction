@@ -17,10 +17,20 @@ function scheduleAssistantRender() {
   setTimeout(() => {
     renderScheduled = false;
     lastRenderAt = performance.now();
-    if (state.assistantMsg && state.assistantBubble) {
-      ui.renderAssistantContent(state.assistantBubble, state.assistantMsg.content);
-    }
+    renderAssistantBubble();
   }, delay);
+}
+
+function renderAssistantBubble() {
+  const message = state.assistantMsg, bubble = state.assistantBubble;
+  if (!message || !bubble) return;
+  if (message.speech) {
+    const detail = bubble.querySelector('.assistant-detail');
+    if (detail) ui.renderAssistantContent(detail, message.content);
+    else ui.renderAssistantSummary(bubble, message);
+  } else {
+    ui.renderAssistantContent(bubble, message.content);
+  }
 }
 
 /** Hands what the user typed, or said into push-to-talk, to the app. The app answers with onReplyBegin. */
@@ -94,6 +104,7 @@ function startAssistantReply(id, originMessageId = '') {
   ui.updateControls();
 
   const assistant = ui.appendMessage('assistant', '');
+  assistant.message.id = id;
   placeAssistantAfterOrigin(assistant, originMessageId);
   assistant.bubble.dataset.phase = 'thinking';
   state.assistantMsg = assistant.message;
@@ -207,6 +218,13 @@ export function handleToolFinished(id, name, durationMs, success, result) {
   ui.setStatus(success ? '工具完成，继续回答…' : '工具失败，继续回答…');
 }
 
+export function handleSpeech(id, speech) {
+  if (id !== state.chatId || !state.assistantMsg) return;
+  state.assistantMsg.speech = String(speech || '');
+  if (state.assistantBubble) ui.renderAssistantSummary(state.assistantBubble, state.assistantMsg);
+  ui.scrollToBottom();
+}
+
 export function handleDone(id, full) {
   if (id !== state.chatId) {
     // A reply that began before this page was showing: take it from the app's history.
@@ -219,7 +237,7 @@ export function handleDone(id, full) {
   const text = cleanLeadingNullToken(String(full || ''), false);
   if (state.assistantMsg) {
     state.assistantMsg.content = text;
-    if (state.assistantBubble && text) ui.renderAssistantContent(state.assistantBubble, text);
+    if (state.assistantBubble && text) renderAssistantBubble();
   }
   closeReply();
   // Only host-persisted messages carry identities eligible for a render acknowledgement.

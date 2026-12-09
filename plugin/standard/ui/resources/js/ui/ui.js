@@ -584,6 +584,7 @@ export function setAppInfo(text) {
 
 const renderedMessages = new WeakMap();
 const failedMessageImages = new WeakSet();
+const expandedSummaries = new Set();
 
 function createMessageNode(message) {
   const row = document.createElement('div');
@@ -648,7 +649,9 @@ function createMessageNode(message) {
 }
 
 /** Shows what was heard first; the full written reply waits behind an explicit expand. */
-function renderAssistantSummary(bubble, message) {
+export function renderAssistantSummary(bubble, message) {
+  const expanded = Boolean(message.id && expandedSummaries.has(message.id));
+  bubble.replaceChildren();
   const speech = document.createElement('p');
   speech.className = 'assistant-speech';
   speech.textContent = message.speech;
@@ -662,10 +665,18 @@ function renderAssistantSummary(bubble, message) {
   toggle.textContent = '展开详细回答';
   toggle.setAttribute('aria-expanded', 'false');
   toggle.setAttribute('aria-controls', detail.id);
+  if (expanded) {
+    detail.classList.remove('hidden');
+    toggle.setAttribute('aria-expanded', 'true');
+    toggle.textContent = '收起详细回答';
+  }
   toggle.addEventListener('click', () => {
-    const expanded = detail.classList.toggle('hidden') === false;
-    toggle.setAttribute('aria-expanded', String(expanded));
-    toggle.textContent = expanded ? '收起详细回答' : '展开详细回答';
+    const open = detail.classList.toggle('hidden') === false;
+    if (message.id) {
+      if (open) expandedSummaries.add(message.id); else expandedSummaries.delete(message.id);
+    }
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.textContent = open ? '收起详细回答' : '展开详细回答';
   });
   bubble.append(speech, toggle, detail);
 }
