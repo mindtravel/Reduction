@@ -237,6 +237,8 @@ document.addEventListener('DOMContentLoaded', () => {
     panel.classList.remove('hidden');
     if(!cardPaneActive())showPage('cards');
     place();markTasks(false);
+    // The open task view is the only content of the cards area; the directory comes back on 关闭.
+    list.classList.add('folder-tasks-open');
     go('tasks');
     panel.scrollTop=0;
     panel.focus({preventScroll:true});
@@ -246,6 +248,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const returnFocus=folderTasksReturnFocus;
     folderTasksReturnFocus=null;
     folderTaskView=false;
+    list.classList.remove('folder-tasks-open');
     panel.classList.add('hidden');
     markTasks(false);
     go('directory');
@@ -288,9 +291,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if(next==='tasks'||next==='management')header.append(actions);
     else body.insertBefore(actions,notice);
     header.hidden=next==='directory';panel.scrollTop=0;
-    // The card directory is the directory now, so a folder's task view has no older directory
-    // crumb above it.
-    if(!(desktop && folderTaskView))crumbs.append(button('工作区',()=>enter(),'text-btn chief-crumb-home'));
+    // The card directory is the directory now, so a folder's task view shows 卡片 as the way back
+    // instead of an older 工作区 directory crumb.
+    if(desktop && folderTaskView)crumbs.append(button('卡片',()=>closeFolderTasks(),'text-btn chief-crumb-home'));
+    else crumbs.append(button('工作区',()=>enter(),'text-btn chief-crumb-home'));
     if(next!=='directory'){
       const separator=()=>{
         const symbol=make('span','›','chief-crumb-separator');

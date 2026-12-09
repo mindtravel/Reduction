@@ -1312,6 +1312,9 @@
 .card-export:focus-within { outline:1px solid currentColor; }
 
 .tabs.task-focus .tab.active:not(#openTasks) {color:var(--muted);border-bottom-color:transparent;font-weight:inherit}
+/* A folder's open task view is the only content of the cards area: the card directory is hidden
+   until 关闭 brings it back. */
+#cardsPage.folder-tasks-open > :not(#runProgress) { display:none; }
 /* Task panel above the card list or open card. */
 html.desktop-client .app #runProgress:not(.ledger-full) {
   height:var(--tasks-height,34%); min-height:70px; max-height:85%; margin:0; padding:0 12px;

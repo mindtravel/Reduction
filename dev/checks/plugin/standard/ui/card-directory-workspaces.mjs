@@ -307,6 +307,12 @@ try {
     assert(management.heading.includes('reduction') && management.heading.includes('任务'),
       'the task view names the folder and 任务: ' + management.heading);
     assert(!management.text.includes('工作区'), 'the folder task view does not say 工作区');
+    const crumb = await pageA.$eval('#runRows .chief-crumbs', el => el.innerText);
+    assert(crumb.includes('卡片') && crumb.includes('reduction'),
+      'the task view crumb is a real way back: ' + crumb);
+    const shown = el => pageA.$eval(el, node => node.checkVisibility({checkOpacity: true, checkVisibilityCSS: true}));
+    assert.equal(await shown('#cardList'), false, 'the card directory is hidden while the task view is open');
+    assert.equal(await shown('#cardBindFolder'), false, 'the directory actions are hidden while the task view is open');
     await capture(pageA, 'cards-management-tasks');
     scenarioA.push({event: 'FD10', state: 'Managing'});
 
@@ -315,6 +321,9 @@ try {
     await pageA.waitForSelector('#runRows .chief-content .chief-detail', {visible: true});
     assert((await pageA.$eval('#runRows .chief-content', el => el.textContent)).includes('这个任务的执行结果正文'));
     assert(!(await pageA.$eval('body', el => el.innerText)).includes('工作区'));
+    const detailCrumb = await pageA.$eval('#runRows .chief-crumbs', el => el.innerText);
+    assert(detailCrumb.includes('卡片') && detailCrumb.includes('reduction'),
+      'the task detail crumb still leads back through 卡片 and the folder: ' + detailCrumb);
     await capture(pageA, 'cards-management-detail');
     scenarioA.push({event: 'FD12', state: 'TaskDetail'});
     await pageA.click('#runRows button::-p-text(返回任务)');
@@ -343,6 +352,8 @@ try {
     assert.equal(await pageA.evaluate(() => document.activeElement?.classList.contains('directory-manage') &&
       document.activeElement.closest('.card-folder')?.dataset.folder === 'reduction'), true,
       'closing the task view returns focus to the folder row 管理 button');
+    assert.equal(await pageA.$eval('#cardList', el => el.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})), true,
+      'closing the task view brings the card directory back');
     const restored = await pageFacts(pageA);
     assert.equal(restored.panelShown, false, 'closing the task view returns to the plain card directory');
     assert(!restored.text.includes('工作区'), 'the restored card directory must not say 工作区');
