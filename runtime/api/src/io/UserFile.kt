@@ -307,7 +307,18 @@ class EntryFile<E>(
 
     fun parseEntries(document: JSONObject): Map<String, E> = this.document.parseEntries(document, parse)
 
+    /** Parse every entry or fail; use this for security policy, never for recoverable user data. */
+    fun parseEntriesStrict(document: JSONObject): Map<String, E> =
+        document.keys().asSequence().associateWith { key -> parse(key, document.opt(key)) }
+
     fun readEntries(file: File): Map<String, E> = document.readEntries(file, parse)
+
+    fun readEntriesStrict(file: File): Map<String, E> {
+        val inspection = document.inspect(file)
+        if (inspection is UserFileInspection.Unusable) throw UserFileUnreadable(file, inspection.reason)
+        val current = document.readDocument(file) ?: return emptyMap()
+        return parseEntriesStrict(current)
+    }
 
     fun saveEntry(file: File, key: String, value: E) = document.saveEntry(file, key, value, render)
 

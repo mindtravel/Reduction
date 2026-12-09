@@ -80,8 +80,10 @@ object WorkflowPolicy {
 
     private fun loadTools(dir:File?):Map<WorkflowRole,Set<String>> {
         if (dir == null) return bundledTools
-        val document = toolsFile.readDocument(File(dir, "tools.json")) ?: return bundledTools
-        val parsed = toolsFile.parseEntries(renameRetiredRoles(document))
+        val file = File(dir, "tools.json")
+        if (!file.isFile) return bundledTools
+        val document = toolsFile.readDocument(file) ?: throw IllegalStateException("tools.json 无法读取，拒绝回退到内置工具")
+        val parsed = toolsFile.parseEntriesStrict(renameRetiredRoles(document))
         return WorkflowRole.entries.associateWith { role -> parsed[role.id] ?: bundledTools[role] ?: emptySet() }
     }
 

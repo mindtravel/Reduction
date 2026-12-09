@@ -88,11 +88,7 @@ internal class WorkspaceGrantSource(private val file: File?, private val bundled
     }
 
     private fun readAssignments(): Map<String, WorkspaceGrant> {
-        if (file == null) return bundled
-        val document = WorkspaceGrant.declaration.readDocument(file) ?: return bundled
-        val assignments = WorkspaceGrant.declaration.parseEntries(document).toMutableMap()
-        // A broken personal row must not remove the bundled personal grant.
-        if (document.has("personal") && "personal" !in assignments) bundled["personal"]?.let { assignments["personal"] = it }
-        return assignments
+        if (file == null || !file.isFile) return bundled
+        return WorkspaceGrant.declaration.readEntriesStrict(file)
     }
 }

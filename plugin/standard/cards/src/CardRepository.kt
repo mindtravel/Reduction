@@ -8,7 +8,6 @@ import com.mindtravel.reduction.runtime.api.materials.CardId
 
 import com.mindtravel.reduction.plugin.standard.cards.format.CardAssetIds
 import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
-import com.mindtravel.reduction.plugin.standard.cards.format.CardResourceAddress
 
 import com.mindtravel.reduction.plugin.standard.cards.format.CardExportRoutes
 import com.mindtravel.reduction.plugin.standard.cards.privacy.publicExportSnapshot
@@ -476,23 +475,21 @@ class CardRepository(
     }
 
     private fun removeAttachmentReferences(document: String, id: String): String {
-        if (!document.contains("media:$id") && !document.contains("a_$id")) return document
+        if (!document.contains("a_$id")) return document
         val doc = org.jsoup.Jsoup.parse(document).apply { outputSettings().prettyPrint(false) }
-        fun attachmentOf(element: org.jsoup.nodes.Element): String? =
-            CardAssetIds.storeId(element.attr("data-asset")) ?:
-                listOf("data-attachment", "src", "href").firstNotNullOfOrNull { CardResourceAddress.attachmentId(element.attr(it)) }
-        fun owns(element: org.jsoup.nodes.Element): Boolean = attachmentOf(element) == id
+        fun owns(element: org.jsoup.nodes.Element): Boolean =
+            CardAssetIds.storeId(element.attr("data-asset")) == id
         fun refersToAnother(element: org.jsoup.nodes.Element): Boolean =
-            attachmentOf(element)?.let { it != id } == true
+            CardAssetIds.storeId(element.attr("data-asset"))?.let { it != id } == true
         fun hasAuthoredText(block: org.jsoup.nodes.Element): Boolean =
             block.select("blockquote[data-pdf-note], [data-pdf-note], p:not([data-pdf-version]), li, td")
                 .any { it.text().isNotBlank() }
-        val targets = doc.select("[data-asset],[data-attachment],[src],[href]").filter(::owns)
+        val targets = doc.select("[data-asset]").filter(::owns)
         if (targets.isEmpty()) return document
         for (target in targets) {
             val parent = target.parent()
             val block = target.closest("figure, section[data-card-attachment-block], section[data-pdf-group]")
-            val keepsOthers = block?.select("[data-asset],[data-attachment],[src],[href]")
+            val keepsOthers = block?.select("[data-asset]")
                 ?.any { it !== target && refersToAnother(it) } == true
             if (block != null && !keepsOthers && !hasAuthoredText(block)) {
                 block.remove()
@@ -503,6 +500,8 @@ class CardRepository(
             }
         }
         doc.select("figure:empty, section[data-card-attachment-block]:empty, section[data-pdf-group]:empty, p:empty, figcaption:empty").remove()
+        if (doc.select("[data-asset]").any(::owns))
+            throw CardLifecycleException("invalid", "正文仍引用此附件，未删除")
         return doc.outerHtml()
     }
     // Imports can precede an editor's save. Draft bytes stay local until the card transaction takes ownership.
