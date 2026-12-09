@@ -87,12 +87,14 @@ class DiagnosticLog private constructor(
                 atomic(File(recorders, "$processId.json"), JSONObject().put("schemaVersion", VERSION)
                     .put("processInstanceId", processId).put("startedAtUtc", now()).toString().toByteArray())
                 initialized = true
+                pruneStaleEventIdentityWarning()
                 space()
                 if (recoveryExecutor == null) {
                     recoverInterruptedRecorders()
                     recoverDamagedSegments()
                     refreshReferenceIndex()
                     historyRecovery = "complete"
+                    clearRecoveryFailureWarning()
                 }
             } catch (error: Exception) {
                 recorderLock?.release(); recorderChannel?.close()
@@ -113,7 +115,12 @@ class DiagnosticLog private constructor(
             recoverInterruptedRecorders()
             recoverDamagedSegments()
             // findTraces catches the derived index up to the journal before serving a lookup.
-            synchronized(lock) { if (!closed) historyRecovery = "complete" }
+            synchronized(lock) {
+                if (!closed) {
+                    historyRecovery = "complete"
+                    clearRecoveryFailureWarning()
+                }
+            }
         } catch (error: Exception) { recoveryFailed(error) }
     }
 
@@ -496,13 +503,16 @@ class DiagnosticLog private constructor(
                     if (it.optString("eventType") == "trace.finished") finished = true
                 }
                 if (finished && issues.length() == 0) continue
-                val id = "recovery-" + digest("$previous:$traceId".toByteArray())
+                val data = JSONObject().put("previousProcessInstanceId", previous).put("recoveredFrom", previous)
+                    .put("reason", "recorder_interrupted").put("externalEffects", "not_observed").put("issues", issues)
+                // The facts can change after a locked segment becomes readable. A recovery event is
+                // an observation, so its identity includes the observation rather than only the
+                // interrupted recorder and trace.
+                val id = recoveryEventId(traceId, "recorder:$previous", data)
                 synchronized(lock) {
                     if (closed) return
-                    context(traceId, "diagnostics.recovery", spanId = id).event("recovery.observed",
-                    JSONObject().put("previousProcessInstanceId", previous).put("recoveredFrom", previous)
-                        .put("reason", "recorder_interrupted").put("externalEffects", "not_observed").put("issues", issues),
-                    "incomplete", eventId = id)
+                    context(traceId, "diagnostics.recovery", spanId = id).event("recovery.observed", data,
+                        "incomplete", eventId = id)
                 }
             }
         }
@@ -513,6 +523,41 @@ class DiagnosticLog private constructor(
         }
     }
 
+    private fun clearRecoveryFailureWarning() {
+        if (warnings.remove("history_recovery_failed") != null) saveHealth()
+    }
+
+    /** Older recovery attempts reused an event ID while their issue list could still grow. Once the
+     * durable trace no longer contains conflicting identities, that warning describes no current fact. */
+    private fun pruneStaleEventIdentityWarning() {
+        val warning = warnings["event_id_conflict"] ?: return
+        val traceId = warning.optString("traceId")
+        if (!traceId.matches(ID)) return
+        val files = traceFiles(traceId, VERSION)
+        if (files.isEmpty()) {
+            warnings.remove("event_id_conflict")
+            saveHealth()
+            return
+        }
+        val seen = mutableMapOf<String, String>()
+        val issues = JSONArray()
+        var conflict = false
+        for (file in files) scan(file, file.length(), traceId, VERSION, issues) { row ->
+            val id = row.getString("eventId")
+            val fingerprint = eventFingerprint(row)
+            val previous = seen.putIfAbsent(id, fingerprint)
+            if (previous != null && previous != fingerprint) conflict = true
+        }
+        if (!conflict && issues.length() == 0) {
+            warnings.remove("event_id_conflict")
+            saveHealth()
+        }
+    }
+
+    private fun recoveryEventId(traceId: String, source: String, data: JSONObject): String =
+        "recovery-" + digest(canonical(JSONObject().put("traceId", traceId).put("source", source)
+            .put("data", data)).toByteArray(Charsets.UTF_8))
+
     private fun inspectSegment(traceId: String, file: File) {
         while (true) {
             val issues = JSONArray()
@@ -521,15 +566,17 @@ class DiagnosticLog private constructor(
             scan(file, length, traceId, VERSION, issues) { previousProcess = it.optString("processInstanceId", "not_recorded") }
             if (issues.length() == 0) return
             val hash = digest(file)
-            val id = "recovery-" + digest((file.name + ":" + hash).toByteArray())
+            val data = JSONObject().put("previousProcessInstanceId", previousProcess)
+                .put("recoveredFrom", JSONObject().put("segmentId", file.nameWithoutExtension).put("sha256", hash))
+                .put("reason", "segment_damaged").put("externalEffects", "not_observed").put("issues", issues)
+            // A readable segment can expose more facts after a retry. Keep each observation under
+            // its own identity so a later, fuller recovery does not look like an identity conflict.
+            val id = recoveryEventId(traceId, "segment:${file.name}:$hash", data)
             synchronized(lock) {
                 if (closed) return
                 if (file.length() == length) {
                     markIncomplete(traceId)
-                    context(traceId, "diagnostics.recovery", spanId = id).event("recovery.observed",
-                        JSONObject().put("previousProcessInstanceId", previousProcess)
-                            .put("recoveredFrom", JSONObject().put("segmentId", file.nameWithoutExtension).put("sha256", hash))
-                            .put("reason", "segment_damaged").put("externalEffects", "not_observed").put("issues", issues),
+                    context(traceId, "diagnostics.recovery", spanId = id).event("recovery.observed", data,
                         "incomplete", eventId = id)
                     return
                 }
