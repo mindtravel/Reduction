@@ -242,6 +242,14 @@ try {
     assert(closed.bind?.shown, 'the card directory offers binding a disk folder');
     assert(!closed.bind.text.includes('工作区'), 'the bind control does not say 工作区');
     assert.equal(closed.bind.hidden, false);
+    // The control starts the same new-folder flow the old panel's 新增工作区 button uses.
+    const started = await pageA.evaluate(() => new Promise(resolve => {
+      let seen = 0;
+      window.addEventListener('new-workspace', () => seen++, {once: true});
+      document.getElementById('cardBindFolder').click();
+      setTimeout(() => resolve(seen), 150);
+    }));
+    assert.equal(started, 1, 'the card control dispatches the existing new-workspace flow');
     await capture(pageA, 'cards-panel-closed');
 
     const empty = await pageA.$eval(row(pageA, 'empty'), el => ({
