@@ -539,7 +539,7 @@ class SuperAgentDesktopEntryTest {
             assertEquals("completed", personal.getJSONArray("tickets").getJSONObject(0).getString("state"))
             val front = h.requests.first { it.model == "front" }
             assertFalse(front.tools.single { it.name == "send_request" }.parameters.first { it.name == "project" }.required)
-            assertEquals(listOf("send_request", "read_result", "ask_workspace", "search_cards", "read_card"), front.tools.map { it.name })
+            assertEquals(listOf("send_request", "read_result", "ask_workspace", "search_cards", "read_card", "submit_reply"), front.tools.map { it.name })
 
             synchronized(h.lock) { h.settings = h.settings.copy(agentDirectories = listOf(
                 AgentDirectory(h.workspace.path, true, projectId = "demo")),
@@ -1690,11 +1690,30 @@ class SuperAgentDesktopEntryTest {
                 }
             }
         }
+        private val responseGateway = liveGateway ?: object : ChatGateway {
+            override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
+                if (request.model != "front" || request.tools.none { it.name == "submit_reply" }) {
+                    scriptedGateway.stream(request, onEvent)
+                    return
+                }
+                val events = mutableListOf<ChatStreamEvent>()
+                scriptedGateway.stream(request) { events += it }
+                val text = events.filterIsInstance<ChatStreamEvent.Content>().joinToString("") { it.text }
+                if (events.any { it is ChatStreamEvent.ToolCallDelta } || text.isBlank()) {
+                    events.forEach(onEvent)
+                } else {
+                    onEvent(ChatStreamEvent.ToolCallDelta(0, "submit-" + java.util.UUID.randomUUID(),
+                        "submit_reply", JSONObject().put("speech_summary", text).put("full_reply", text).toString()))
+                    onEvent(ChatStreamEvent.Finished("tool_calls"))
+                    onEvent(ChatStreamEvent.Done)
+                }
+            }
+        }
         private val gateway = object : ModelSessionGateway {
             override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) =
-                (liveGateway ?: scriptedGateway).stream(request,onEvent)
+                responseGateway.stream(request,onEvent)
             override fun openModelSession(request: ChatRequest): ModelSession {
-                val selected = (liveGateway ?: scriptedGateway).openModelSession(request)
+                val selected = responseGateway.openModelSession(request)
                 val child=request.diagnostic?.businessRefs?.optString("sessionId").orEmpty()
                 if(delegate && child.startsWith("subagent-"))return object : ModelSession by selected {
                     override fun close() { selected.close();closedChildSessions.add(child) }

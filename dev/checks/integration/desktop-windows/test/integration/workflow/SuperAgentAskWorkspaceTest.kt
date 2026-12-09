@@ -211,6 +211,26 @@ class SuperAgentAskWorkspaceTest {
             }
         }
 
+        private val structuredFront = object : ChatGateway {
+            override fun stream(request: ChatRequest, onEvent: (ChatStreamEvent) -> Unit) {
+                if (request.model != "front" || request.tools.none { it.name == "submit_reply" }) {
+                    scripted.stream(request, onEvent)
+                    return
+                }
+                val events = mutableListOf<ChatStreamEvent>()
+                scripted.stream(request) { events += it }
+                val text = events.filterIsInstance<ChatStreamEvent.Content>().joinToString("") { it.text }
+                if (events.any { it is ChatStreamEvent.ToolCallDelta } || text.isBlank()) {
+                    events.forEach(onEvent)
+                } else {
+                    onEvent(ChatStreamEvent.ToolCallDelta(0, "submit-" + java.util.UUID.randomUUID(),
+                        "submit_reply", JSONObject().put("speech_summary", text).put("full_reply", text).toString()))
+                    onEvent(ChatStreamEvent.Finished("tool_calls"))
+                    onEvent(ChatStreamEvent.Done)
+                }
+            }
+        }
+
         private fun front(request: ChatRequest, emit: (ChatStreamEvent) -> Unit) {
             val user = request.messages.lastOrNull { it.role == Role.USER }?.content.orEmpty()
             val answered = request.messages.any { it.role == Role.TOOL }
@@ -274,7 +294,7 @@ class SuperAgentAskWorkspaceTest {
                 override fun stop() = Unit
             }
             val speech = SpeechController(settingsGateway, ReplyStreamer(TtsSynthesizer(audio, cache), output, scope), cache, events)
-            val chat = ChatController(settingsGateway, ChatSession(scripted),
+            val chat = ChatController(settingsGateway, ChatSession(structuredFront),
                 capabilities = { current, turn, _, origin, _ ->
                     taskHarness.bindAssistant(origin, turn, owner.assistantAccess(current),
                         SuperAgentConversationDelivery.DESKTOP).let {
@@ -288,7 +308,7 @@ class SuperAgentAskWorkspaceTest {
                 override fun current(): String? = null
                 override fun <T> withCurrent(action: (String?) -> T): T = action(null)
             }
-            owner = DesktopSuperAgent(data, config, { settings }, lock, store, cards, desktopPublicPrivacy(), scripted,
+            owner = DesktopSuperAgent(data, config, { settings }, lock, store, cards, desktopPublicPrivacy(), structuredFront,
                 CardSources(File(config, "mounts.json")), log, { conversation }, { history }, peer, {},
                 platform = DesktopRuntime.company, questions = WorkspaceQuestions(questionLimitMillis))
             taskHarness = desktopSuperAgentHarness(

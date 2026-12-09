@@ -40,7 +40,9 @@ class ToolRegistry(
 
     fun specs(): List<ToolSpec> = byName.values.map { tool ->
         val spec = tool.spec
-        declaration?.invoke(spec) ?: if (spec.hasSuppliedDeclaration || spec.parameters.any { it.name == SUMMARY.name } || spec.name in com.mindtravel.reduction.runtime.loading.tool.ConversationToolProtocol.names) spec
+        declaration?.invoke(spec) ?: if (spec.hasSuppliedDeclaration || spec.parameters.any { it.name == SUMMARY.name } ||
+            spec.name in com.mindtravel.reduction.runtime.loading.tool.ConversationToolProtocol.names ||
+            tool is com.mindtravel.reduction.runtime.loading.tool.StructuredReplyTool) spec
             else spec.copy(parameters = listOf(SUMMARY) + spec.parameters)
     }
 
