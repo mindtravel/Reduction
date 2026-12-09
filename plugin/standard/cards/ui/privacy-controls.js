@@ -47,7 +47,13 @@ export function bindPrivacyControls(frame, originals, changed) {
   function position() {
     if (!selected?.target.isConnected) { control.hidden = true; return; }
     const rect = selected.target.getBoundingClientRect();
-    control.style.left = Math.max(4, Math.min(rect.right - control.offsetWidth, frame.documentElement.clientWidth - control.offsetWidth - 4)) + 'px';
+    const gap = 6;
+    const maxLeft = frame.documentElement.clientWidth - control.offsetWidth - 4;
+    // Put the action in the right margin, outside the selected component. Only use
+    // the left side when the component reaches the right edge of the viewport.
+    const rightOfTarget = rect.right + gap;
+    const leftOfTarget = rect.left - control.offsetWidth - gap;
+    control.style.left = Math.max(4, Math.min(rightOfTarget <= maxLeft ? rightOfTarget : leftOfTarget, maxLeft)) + 'px';
     control.style.top = Math.max(4, Math.min(rect.top, frame.documentElement.clientHeight - control.offsetHeight - 4)) + 'px';
   }
   control.addEventListener('pointerdown', event => { event.preventDefault(); event.stopPropagation(); });
