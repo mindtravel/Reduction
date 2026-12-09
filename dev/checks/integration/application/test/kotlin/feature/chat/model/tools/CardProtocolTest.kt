@@ -26,6 +26,6 @@ class CardProtocolTest {
         assertEquals("标题", doc.selectFirst("h1")!!.text())
         assertEquals("3", doc.select("tbody td").last()!!.text())
         assertEquals("重点", doc.selectFirst("li strong")!!.text())
-        assertEquals("私注", doc.selectFirst("[data-card-privacy]")!!.text())
+        assertEquals("私注", doc.selectFirst("card-private")!!.text())
     }
 }

@@ -249,7 +249,7 @@ export async function verifyToolPlugins(firstHost, restart) {
     await host.post('/chief/tool-plugins',{action:'install',manifest:privacy});
     await host.post('/chief/tool-plugins',{id:privacy.id,enabled:true});
     const plain = 'Visible clipboard fixture · private-clipboard-fixture · end';
-    const note = '<span data-card-privacy="note">author annotation</span>';
+    const note = '<card-private>author annotation</card-private>';
     const paragraph = '<p>Visible clipboard fixture · private-<strong>clipboard</strong>-fixture · end' + note + '</p>';
     const source = '<pre data-card-source="example.js">  private-<code>clipboard</code>-fixture\n\tend\n</pre>';
     const table = '<table><caption>报销（元）</caption><thead><tr><th>项目</th>\n <th>金额</th></tr></thead>' +
@@ -282,7 +282,7 @@ export async function verifyToolPlugins(firstHost, restart) {
       !clipboard.includes('author annotation') && !clipboard.includes('Head fixture'));
     assert.equal(await host.call('readCard',[card]),cardHtml);
     await copyPage.waitForFunction(() => Boolean(document.querySelector('#cardLivePreview iframe')
-      ?.contentDocument.querySelector('[data-card-privacy] [data-reduction-field]')));
+      ?.contentDocument.querySelector('card-private [data-reduction-field]')));
     await copyPage.evaluate(() => {
       const clipboard = navigator.clipboard;
       const write = clipboard.writeText.bind(clipboard);

@@ -91,19 +91,20 @@ object CardComponentOperationsContract {
                 record("foreign-media-$badId","CO06",denied,false)
             }
 
-            for ((index,start) in listOf("<card-private>","<span data-card-privacy='note'>").withIndex()) {
-                val end=if(index==0) "</card-private>" else "</span>"
+            run {
+                val start="<card-private>"
+                val end="</card-private>"
                 f.reset("<p>public ${start}original note$end</p>")
                 val exact=f.call(JSONObject().put("target","original note").put("text","new note"))
                 check(f.body().contains("${start}new note$end"))
-                record("plain-note-exact-$index","CO07",exact)
+                record("plain-note-exact","CO07",exact)
                 val part=f.call(JSONObject().put("target","new").put("text","changed"))
                 check(f.body().contains("${start}changed note$end"))
-                record("plain-note-substring-$index","CO07",part)
+                record("plain-note-substring","CO07",part)
                 val noted=f.entries().single { it.getBoolean("privacyContainer") }.getString("ref")
                 val byRef=f.call(JSONObject().put("ref",noted).put("old","note").put("text","memo"))
                 check(f.body().contains("${start}changed memo$end"))
-                record("plain-note-ref-$index","CO07",byRef)
+                record("plain-note-ref","CO07",byRef)
             }
 
             val image="<img data-asset='a_${f.media.first().id.value}' alt='original'>"

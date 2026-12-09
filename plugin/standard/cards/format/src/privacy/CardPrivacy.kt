@@ -14,7 +14,7 @@ import org.commonmark.parser.IncludeSourceSpans
 
 /** Pure CARD privacy grammar. Offsets address the supplied UTF-16 source, with exclusive ends. */
 object CardPrivacy {
-    data class PrivateRange(val start: Int, val opening: Int, val closing: Int, val end: Int, val legacy: Boolean)
+    data class PrivateRange(val start: Int, val opening: Int, val closing: Int, val end: Int)
     data class Analysis(val ranges: List<PrivateRange>) {
         val hasPrivate: Boolean get() = ranges.isNotEmpty()
     }
@@ -116,11 +116,8 @@ object CardPrivacy {
         for (token in starts) {
             valid(token.complete && !token.malformed && !token.selfClosing, token.start, "隐私开始标签不完整")
             val attributes = token.attrs.filter { it.first == "data-card-privacy" }
-            if (token.name == "card-private") valid(attributes.isEmpty(), token.start, "隐私容器不能同时使用旧标记")
-            else {
-                valid(token.name == "span" && attributes.size == 1, token.start, "旧隐私属性须唯一且属于 span")
-                valid(Parser.unescapeEntities(attributes.single().second, true) in legacyTypes, token.start, "未知隐私类型")
-            }
+            valid(token.name == "card-private", token.start, "旧隐私类型已移除，请改用 <card-private>")
+            valid(attributes.isEmpty(), token.start, "隐私容器不能同时使用旧标记")
         }
         val authoredStarts = starts.map { it.start }.toSet()
         for (element in parsedPrivate) valid(element.sourceRange().startPos() in authoredStarts,
@@ -144,7 +141,7 @@ object CardPrivacy {
             pairedEndings += end.startPos()
             valid(element.parents().none { it.normalName() in foreignContexts }, token.start, "隐私容器不能放在非 HTML 上下文")
             valid(element.parent()?.normalName() !in restrictedParents, token.start, "请在完整组件外或单元格内部放置隐私容器")
-            val region = PrivateRange(token.start, token.end, end.startPos(), end.endPos(), token.name != "card-private")
+            val region = PrivateRange(token.start, token.end, end.startPos(), end.endPos())
             // Compare authored containment with parsed containment, including foster-parented table text.
             for (node in nodes) {
                 if (node === element) continue
@@ -321,7 +318,6 @@ object CardPrivacy {
     }
 
     private fun space(value: Char) = value in " \t\n\r\u000C"
-    private val legacyTypes = setOf("note", "person", "relation", "chat", "uncertain")
     private val rawText = setOf("script", "style", "title", "textarea", "xmp", "iframe", "noembed", "noframes", "noscript", "plaintext")
     private val foreignContexts = setOf("svg", "math")
     private val restrictedParents = setOf("table", "thead", "tbody", "tfoot", "tr", "colgroup", "select", "option", "optgroup", "ul", "ol", "dl")
