@@ -28,10 +28,15 @@ document.addEventListener('DOMContentLoaded', () => {
   const panel=document.getElementById('runProgress');
   const card=document.getElementById('cardPage'), list=document.getElementById('cardsPage');
   const tabs=document.querySelector('.topbar .tabs');
-  const open=button('任务',focusTasks,'tab');
-  open.id='openTasks';open.title='查看工作区任务';open.setAttribute('aria-controls','runProgress');
-  document.getElementById('tabCards').before(open);
+  // Desktop has no top-level task tab: a folder row's 管理 opens its own task view. The phone keeps
+  // the 任务 tab exactly as before.
+  const open=desktop?null:button('任务',focusTasks,'tab');
+  if(open){
+    open.id='openTasks';open.title='查看工作区任务';open.setAttribute('aria-controls','runProgress');
+    document.getElementById('tabCards').before(open);
+  }
   function markTasks(active) {
+    if(!open)return;
     tabs.classList.toggle('task-focus',active);
     open.classList.toggle('active',active);
     if(active)open.setAttribute('aria-current','location');else open.removeAttribute('aria-current');
@@ -56,9 +61,9 @@ document.addEventListener('DOMContentLoaded', () => {
     markTasks(false);
     if(!desktop){phoneTasksOpen=false;panel.classList.add('hidden');clearInterval(timer);}
     // The cards tab shows the card directory alone; the task panel waits to be asked for.
-    else if(id==='tabCards')panel.classList.add('hidden');
+    else if(id==='tabCards'){if(folderTaskView)closeFolderTasks();else panel.classList.add('hidden');}
   });
-  panel.setAttribute('aria-label','工作区与任务');
+  panel.setAttribute('aria-label',desktop?'任务':'工作区与任务');
   // The old workspace directory is not part of the cards tab any more. It opens only on request.
   panel.classList.add('hidden');
   const page=document.getElementById('runRows');
@@ -84,8 +89,9 @@ document.addEventListener('DOMContentLoaded', () => {
   let screen='directory',space,task,filter='all',offset=0,revision=0,timer,last='';
   let nativeQuery=null;
   let managementView,managementGeneration=0;
-  // Opening 管理 from a folder row returns to the plain card directory when it closes.
-  let managementReturnsToDirectory=false;
+  // Opening 管理 from a folder row shows that folder's tasks; closing it restores the plain card
+  // directory and puts focus back on the row's 管理 button.
+  let folderTaskView=false,folderTasksReturnFocus=null;
   const { api, workspaceArgs, record } = createWorkspaceClient(desktop);
   if(desktop)bindResearchSettings(data=>api('research-settings',data));
   // The card directory asks us, from outside CARD, to put the workspace facts on its folder rows.
@@ -120,7 +126,7 @@ document.addEventListener('DOMContentLoaded', () => {
       meta.append(folder);
     }
     const manage=make('button','管理','directory-manage');manage.type='button';
-    manage.onclick=event=>{event.stopPropagation();openFolderManagement(workspace);};
+    manage.onclick=event=>{event.stopPropagation();openFolderManagement(workspace,manage);};
     meta.append(manage);
     row.append(meta);
     return true;
@@ -223,15 +229,31 @@ document.addEventListener('DOMContentLoaded', () => {
     startNewWorkspace();
   },'add-action add-action-folder');
   if(desktop)registerFolderAdder(startNewWorkspace);
-  function openFolderManagement(workspace) {
-    managementReturnsToDirectory=true;
+  function openFolderManagement(workspace,manageButton) {
+    folderTaskView=true;
+    folderTasksReturnFocus=manageButton || null;
     space=workspace;task=undefined;filter='all';topic='all';offset=0;
     overview=defaultOverview(workspace);
-    go('management');
+    panel.classList.remove('hidden');
+    if(!cardPaneActive())showPage('cards');
+    place();markTasks(false);
+    go('tasks');
+    panel.scrollTop=0;
+    panel.focus({preventScroll:true});
+  }
+  // Leaving the folder's task view restores the card directory exactly as it was.
+  function closeFolderTasks() {
+    const returnFocus=folderTasksReturnFocus;
+    folderTasksReturnFocus=null;
+    folderTaskView=false;
+    panel.classList.add('hidden');
+    markTasks(false);
+    go('directory');
+    returnFocus?.focus({preventScroll:true});
   }
   window.addEventListener('workspace-bindings-saved',()=>{
     refreshFolderRows();
-    if(screen==='management')enter();
+    if(screen==='management'){if(folderTaskView)go('tasks');else enter();}
     else if(screen==='directory')go('directory');
   });
   window.addEventListener('open-staff-directory',()=>enter());
@@ -266,7 +288,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if(next==='tasks'||next==='management')header.append(actions);
     else body.insertBefore(actions,notice);
     header.hidden=next==='directory';panel.scrollTop=0;
-    crumbs.append(button('工作区',()=>enter(),'text-btn chief-crumb-home'));
+    // The card directory is the directory now, so a folder's task view has no older directory
+    // crumb above it.
+    if(!(desktop && folderTaskView))crumbs.append(button('工作区',()=>enter(),'text-btn chief-crumb-home'));
     if(next!=='directory'){
       const separator=()=>{
         const symbol=make('span','›','chief-crumb-separator');
@@ -279,20 +303,23 @@ document.addEventListener('DOMContentLoaded', () => {
       crumbs.append(separator(),workspace);
       if(next==='tasks')workspace.setAttribute('aria-current','page');
       else {
-        const current=make('span',next==='management'?'管理':'任务详情','chief-crumb-current');
+        const current=make('span',next==='management'?(desktop?'设置':'管理'):'任务详情','chief-crumb-current');
         current.setAttribute('aria-current','page');
         crumbs.append(separator(),current);
       }
     }
     title.hidden=false;
     page.dataset.screen=next;
-    title.textContent=next==='directory'?'工作区':next==='tasks'?'工作区任务':next==='management'?'工作区管理':displayText(task.title);
+    title.textContent=next==='directory'?'工作区':
+      next==='tasks'?(desktop&&folderTaskView?display(space)+' · 任务':'工作区任务'):
+      next==='management'?(desktop?display(space)+' · 设置':'工作区管理'):
+      displayText(task.title);
     if(next==='directory' && desktop)actions.append(addWorkspaceButton());
     if(!desktop && next!=='management' && !(next==='tasks' && space?.protocol==='superagent-workspace-v1'))actions.append(button('刷新',refresh,'text-btn'));
     if(next==='tasks' && space?.protocol==='superagent-workspace-v1'){
       actions.append(button('@'+display(space),()=>mentions.address(space.id),'text-btn'));
       actions.append(button('刷新',refresh,'text-btn'));
-      const manage=button('管理',()=>{managementReturnsToDirectory=false;go('management');},'text-btn');manage.dataset.openManagement='true';actions.append(manage);
+      const settings=button(desktop?'设置':'管理',()=>{go('management');},'text-btn');settings.dataset.openManagement='true';actions.append(settings);
     }else if(next==='tasks'){
       title.hidden=true;
       const options=make('div',undefined,'chief-filter-options');
@@ -341,10 +368,13 @@ document.addEventListener('DOMContentLoaded', () => {
         mention.title='和这个工作区的主管对话';actions.append(mention);
       }
     }
+    // Closing a folder's task view restores the card directory, not an older task directory.
+    if(desktop && folderTaskView && (next==='tasks'||next==='detail'))
+      actions.prepend(button('关闭',closeFolderTasks,'text-btn'));
     const binding=space;
     if(next==='management'){
       const generation=managementGeneration;
-      notice.textContent='正在读取工作区管理…';
+      notice.textContent=desktop?'正在读取设置…':'正在读取工作区管理…';
       import('./superagent-panel/host.js').then(module=>{
         if(generation!==managementGeneration||screen!=='management'||space!==binding)return;
         notice.textContent='';
@@ -352,17 +382,15 @@ document.addEventListener('DOMContentLoaded', () => {
           onClose:()=>{
             if(!managementView)return;
             managementView=undefined;
-            if(managementReturnsToDirectory){
-              // 管理 was opened from a folder row: leave the card directory exactly as it was.
-              managementReturnsToDirectory=false;
-              panel.classList.add('hidden');
-              markTasks(false);
-              go('directory');
-            }else{
-              go('tasks');
-              actions.querySelector('[data-open-management]')?.focus({preventScroll:true});
-            }
+            go('tasks');
+            actions.querySelector('[data-open-management]')?.focus({preventScroll:true});
           }});
+        // The harness settings dialog is named for the folder and 设置, not the harness product.
+        if(desktop){
+          const heading=managementView.element.querySelector('.superagent-panel-title h2');
+          if(heading)heading.textContent=display(binding)+' · 设置';
+          if(managementView.frame)managementView.frame.title=display(binding)+' · 设置';
+        }
       }).catch(error=>{if(generation===managementGeneration)showError(error);});
       return;
     }
@@ -785,6 +813,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if(data?.protocol==='superagent-workspace-v1'){
         const key=JSON.stringify(data);if(key===last)return;last=key;notice.textContent='';
         renderSuperAgentWorkspace(content,data,{
+          desktop,
           read:query=>{nativeQuery=query;last='';return refresh();},
           change:async(action,id)=>{await api(action,workspaceArgs(binding,{id}));last='';return refresh();},
           page:next=>{offset=next;nativeQuery=null;last='';return refresh();},
