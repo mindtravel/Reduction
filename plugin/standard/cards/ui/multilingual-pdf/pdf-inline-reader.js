@@ -100,7 +100,7 @@ function mountReader(doc, anchor, editions, options) {
   const saved=new Map(), layouts=new Map(), partial=new Map();
   scroll.title='Alt + ↑ / ↓ 逐像素滚动';
   for(const details of container.querySelectorAll(':scope > details[data-pdf-translation]')){
-    const links=[...details.querySelectorAll(':scope > a[data-attachment]')];
+    const links=[...details.querySelectorAll(':scope > a[data-asset]')];
     layouts.set(details.dataset.pdfTranslation, {details, links});
     details.hidden=true;
   }
@@ -243,7 +243,7 @@ function mountReader(doc, anchor, editions, options) {
   async function load(requested=1){
     const turn=++sequence;clear();flags();status.textContent='正在打开 PDF…';total.textContent='';number.disabled=true;
     try{
-      const ref=picker.value, path=cardMediaPath(ref,'pdf');
+      const ref=picker.value, path=cardMediaPath('a_' + ref,'pdf');
       if (!path) throw Error('PDF 附件引用无效');
       const resp=await fetch(path);
       if(!resp.ok)throw Error('当前设备缺少附件');
@@ -319,7 +319,7 @@ function mountReader(doc, anchor, editions, options) {
 }
 
 export function mountCardPdfs(doc,{save,editNotes,host}={}) {
-  const candidates=[...doc.querySelectorAll('section[data-pdf-group], img[data-attachment$=".pdf"]')];
+  const candidates=[...doc.querySelectorAll('section[data-pdf-group], img[data-asset$=".pdf"]')];
   if(!candidates.length)return;
   const style=doc.createElement('style');style.textContent=readerStyle+parallelStyle;doc.head.append(style);
   const cleanup=[];
@@ -330,11 +330,11 @@ export function mountCardPdfs(doc,{save,editNotes,host}={}) {
   doc.defaultView.addEventListener('pagehide',dispose,{once:true});
   const counts=new Map();
   for(const anchor of candidates){
-    const group=anchor.dataset.pdfGroup, reference=anchor.dataset.attachment;
+    const group=anchor.dataset.pdfGroup, reference=anchor.dataset.asset?.slice(2);
     const index=counts.get(reference)||0;
     if(reference)counts.set(reference,index+1);
-    const editions=group?versions(anchor).map(a=>({ref:a.dataset.attachment,label:a.textContent})):
-      cardMediaPath(reference,'pdf')?[{ref:reference,label:anchor.alt||'原文'}]:[];
+    const editions=group?versions(anchor).map(a=>({ref:a.dataset.asset?.slice(2),label:a.textContent})):
+      cardMediaPath('a_' + reference,'pdf')?[{ref:reference,label:anchor.alt||'原文'}]:[];
     if(!editions.length)continue;
     mountReader(doc,anchor,editions,{save:save&&((ref,details,pages)=>save({group,reference,index},ref,details,pages)),
       editNotes:group&&editNotes&&((ref,page)=>editNotes(group,ref,page)),onDispose:fn=>cleanup.push(fn)});

@@ -69,7 +69,7 @@ object CardComponents {
                     CardAssetIds.storeId(asset)?.let { result.put("storeId", it) }
                 }
                 if (tag.normalName() == "figure") {
-                    tag.selectFirst("[data-attachment]")?.let { result.put("media", it.attr("data-attachment").removePrefix("media:")) }
+                    tag.selectFirst("[data-asset]")?.let { result.put("media", CardAssetIds.storeId(it.attr("data-asset"))) }
                     tag.selectFirst("figcaption")?.let { result.put("caption", text(it)) }
                 }
                 result

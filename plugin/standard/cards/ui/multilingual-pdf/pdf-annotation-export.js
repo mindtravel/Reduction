@@ -8,7 +8,7 @@ export async function writeAnnotatedPdf(original, group, reference) {
   clean.querySelectorAll('card-private,[data-card-privacy]').forEach(el => el.remove());
   const counts = new Map();
   for (const note of pageNotes(clean, reference)) {
-    const anchor = note.querySelector('a[data-attachment]');
+    const anchor = note.querySelector('a[data-asset]');
     const page = pages[Number(anchor.dataset.page) - 1];
     const content = [note.querySelector('q')?.textContent, note.querySelector('p')?.textContent]
       .filter(text => text?.trim()).join('\n\n');

@@ -3,6 +3,7 @@ package com.mindtravel.reduction.plugin.standard.cards.privacy
 import com.mindtravel.reduction.plugin.standard.cards.format.CardArchive
 import com.mindtravel.reduction.plugin.standard.cards.format.privacy.CardPrivacyAttachments
 
+import com.mindtravel.reduction.plugin.standard.cards.format.CardAssetReferences
 import com.mindtravel.reduction.plugin.standard.cards.format.CardDocument
 import com.mindtravel.reduction.runtime.api.materials.AttachmentId
 import com.mindtravel.reduction.runtime.api.materials.AttachmentRef
@@ -17,8 +18,10 @@ fun authoredAttachmentAddresses(source: String): List<String> {
     // Encoded, relative and control-separated addresses need the shared resource parser.
     val doc = Jsoup.parse(CardDocument.from(source))
     doc.select(INERT_ELEMENTS).remove()
-    return doc.select("img,audio,video,source,a").map { element ->
-        element.attr("data-attachment").ifEmpty { element.attr(if (element.normalName() == "a") "href" else "src") }
+    return doc.select("img,audio,video,source,a").mapNotNull { element ->
+        CardAssetReferences.mediaAddress(element) ?: element.attr("data-attachment").ifEmpty {
+            element.attr(if (element.normalName() == "a") "href" else "src")
+        }.takeIf { it.isNotEmpty() }
     }
 }
 

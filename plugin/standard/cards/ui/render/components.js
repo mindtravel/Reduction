@@ -21,19 +21,11 @@ const inertElements = 'template,script,style,title,textarea,noscript,iframe,noem
 
 function resourceAddress(node) {
   if (node.closest(inertElements)) return null;
-  return node.getAttribute('data-asset') || node.getAttribute('data-attachment') ||
-    node.getAttribute(node.localName === 'a' ? 'href' : 'src');
+  return node.getAttribute('data-asset');
 }
 
 function normalizeResource(node) {
   if (!node.matches?.(resourceElements)) return;
-  if (node.hasAttribute('data-asset')) return;
-  const attr = node.localName === 'a' ? 'href' : 'src';
-  const raw = node.getAttribute(attr);
-  const reference = resourceAddress(node);
-  if (!attachmentId(reference)) return;
-  node.dataset.attachment = reference;
-  if (attachmentId(raw)) node.removeAttribute(attr);
 }
 
 /** Preserve authored CARD addresses across sanitization without resolving them against the page URL. */
@@ -42,7 +34,7 @@ export function normalizeAttachmentReferences(root) {
 }
 
 export function attachmentReferences(source) {
-  if (!source?.includes('media:') && !source?.includes('data-asset') && !source?.includes('&')) return [];
+  if (!source?.includes('data-asset')) return [];
   const doc = new DOMParser().parseFromString(source, 'text/html');
   const ids = new Set();
   for (const node of doc.querySelectorAll(resourceElements)) {
@@ -124,9 +116,8 @@ export function renderCardContents(root, options = {}) {
     link.title = link.dataset.path;
     if (!link.textContent.trim()) link.textContent = link.dataset.path;
   }
-  for (const node of root.querySelectorAll('img[data-attachment],audio[data-attachment],video[data-attachment],source[data-attachment],a[data-attachment]')) {
-    if (node.hasAttribute('data-asset')) continue;
-    const id = attachmentId(node.dataset.attachment);
+  for (const node of root.querySelectorAll('img[data-asset],audio[data-asset],video[data-asset],source[data-asset],a[data-asset]')) {
+    const id = assetStoreId(node.dataset.asset);
     if (!id) continue;
     const url = options.resolveAttachment?.(id);
     if (!url) continue;
@@ -152,8 +143,7 @@ export function renderCardContents(root, options = {}) {
         ? (asset.link ?? options.resolveWorkspace?.(asset))
         : options.resolveAttachment?.(asset.storeId);
     } else {
-      const storeId = assetStoreId(id);
-      if (storeId) url = options.resolveAttachment?.(storeId);
+      continue;
     }
     if (!url) {
       // No workspace implementation means availability is unknown, never a fabricated path.

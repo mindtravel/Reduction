@@ -14,7 +14,7 @@ export function bindPdfVersions(dialog, attachments, reader, getGroup, update, r
   form.hidden = !save;
   const existing = form.elements.existing;
   for (const { reference, label } of attachments) {
-    if (cardMediaPath(reference, 'pdf') && ![...existing.options].some(option => option.value === reference))
+    if (cardMediaPath('a_' + reference, 'pdf') && ![...existing.options].some(option => option.value === reference))
       existing.add(new Option(label, reference));
   }
   existing.parentElement.hidden = existing.length < 2;
@@ -25,7 +25,7 @@ export function bindPdfVersions(dialog, attachments, reader, getGroup, update, r
   form.elements.pdf.onchange = () => { existing.value = ''; form.elements.pdf.required = true; };
   function listVersions() {
     dialog.querySelector('header strong').textContent = getGroup().querySelector(':scope > h3')?.textContent || '多语言 PDF';
-    picker.replaceChildren(...versions(getGroup()).map(link => new Option(link.textContent, link.dataset.attachment)));
+    picker.replaceChildren(...versions(getGroup()).map(link => new Option(link.textContent, link.dataset.asset?.slice(2))));
     picker.disabled = !picker.length;
     if (reader.reference) picker.value = reader.reference;
   }
@@ -42,7 +42,7 @@ export function bindPdfVersions(dialog, attachments, reader, getGroup, update, r
     if ((!file && !existing.value) || !label) { report('请选择 PDF 并填写版本名称'); return; }
     if (versions(getGroup()).some(link => link.textContent === label)) { report('请为这个版本使用不同的名称'); return; }
     if (file?.size > 20 * 1024 * 1024) { report('PDF 附件上限为 20 MB'); return; }
-    if (existing.value && versions(getGroup()).some(link => link.dataset.attachment === existing.value)) {
+    if (existing.value && versions(getGroup()).some(link => link.dataset.asset?.slice(2) === existing.value)) {
       report('组件已包含这个附件'); return;
     }
     form.inert = true;

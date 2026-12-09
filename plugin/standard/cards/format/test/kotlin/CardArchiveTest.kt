@@ -29,7 +29,7 @@ class CardArchiveTest {
             val body = Jsoup.parse(source).body()
             assertEquals(file.name, 1, body.childrenSize())
             assertEquals(file.name, 1, body.select(selectors.getValue(file.kind)).size)
-            assertEquals(file.name, setOf("media:$id"), body.select("[data-attachment]").eachAttr("data-attachment").toSet())
+            assertEquals(file.name, setOf(CardAssetIds.forStore(id)), body.select("[data-asset]").eachAttr("data-asset").toSet())
             val shownName = body.selectFirst("[data-card-source]")?.attr("data-card-source") ?: body.text()
             assertTrue(file.name, file.name in shownName)
 

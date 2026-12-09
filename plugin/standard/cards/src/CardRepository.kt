@@ -470,24 +470,21 @@ class CardRepository(
     private fun removeAttachmentReferences(document: String, id: String): String {
         if (!document.contains("media:$id") && !document.contains("a_$id")) return document
         val doc = org.jsoup.Jsoup.parse(document).apply { outputSettings().prettyPrint(false) }
-        fun attachmentOf(element: org.jsoup.nodes.Element, attribute: String): String? =
-            if (attribute == "data-asset") CardAssetIds.storeId(element.attr(attribute))
-            else CardResourceAddress.attachmentId(element.attr(attribute))
-        fun owns(element: org.jsoup.nodes.Element): Boolean =
-            listOf("data-attachment", "data-asset", "src", "href").any { attachmentOf(element, it) == id }
+        fun attachmentOf(element: org.jsoup.nodes.Element): String? =
+            CardAssetIds.storeId(element.attr("data-asset")) ?:
+                listOf("data-attachment", "src", "href").firstNotNullOfOrNull { CardResourceAddress.attachmentId(element.attr(it)) }
+        fun owns(element: org.jsoup.nodes.Element): Boolean = attachmentOf(element) == id
         fun refersToAnother(element: org.jsoup.nodes.Element): Boolean =
-            listOf("data-attachment", "data-asset", "src", "href").any { attribute ->
-                attachmentOf(element, attribute)?.let { it != id } == true
-            }
+            attachmentOf(element)?.let { it != id } == true
         fun hasAuthoredText(block: org.jsoup.nodes.Element): Boolean =
             block.select("blockquote[data-pdf-note], [data-pdf-note], p:not([data-pdf-version]), li, td")
                 .any { it.text().isNotBlank() }
-        val targets = doc.select("[data-attachment],[data-asset],[src],[href]").filter(::owns)
+        val targets = doc.select("[data-asset],[data-attachment],[src],[href]").filter(::owns)
         if (targets.isEmpty()) return document
         for (target in targets) {
             val parent = target.parent()
             val block = target.closest("figure, section[data-card-attachment-block], section[data-pdf-group]")
-            val keepsOthers = block?.select("[data-attachment],[data-asset],[src],[href]")
+            val keepsOthers = block?.select("[data-asset],[data-attachment],[src],[href]")
                 ?.any { it !== target && refersToAnother(it) } == true
             if (block != null && !keepsOthers && !hasAuthoredText(block)) {
                 block.remove()
@@ -556,7 +553,7 @@ class CardRepository(
     fun embeddedFileIds(body: String): List<String> = mediaReferences(body, ATTACHED_REF)
 
     private fun mediaReferences(body: String, pattern: Regex): List<String> {
-        if ("media:" !in body && '&' !in body) return emptyList()
+        if ("data-asset" !in body && "media:" !in body && '&' !in body) return emptyList()
         val urls = authoredAttachmentAddresses(body)
         return urls.mapNotNull { pattern.matchEntire(it)?.groupValues?.get(1) }.distinct()
     }

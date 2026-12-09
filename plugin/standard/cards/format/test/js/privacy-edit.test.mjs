@@ -12,7 +12,7 @@ test('private component controls preserve table edits, nested groups and origina
       const source = '<!doctype html><html><body><p id=public>公开文字 data-card-privacy</p>' +
         '<table id=table><tbody><tr><td>count</td><td>7</td></tr></tbody></table>' +
         '<card-private id=outer><p id=outer-text>外层私密</p>' +
-        '<card-private id=inner><p>内层私密</p><figure><img data-attachment="media:' + id + '" alt="fixture"></figure></card-private></card-private>' +
+        '<card-private id=inner><p>内层私密</p><figure><img data-asset="a_' + id + '" alt="fixture"></figure></card-private></card-private>' +
         '<pre data-card-source="example.cpp"><code>&lt;card-private&gt;示例&lt;/card-private&gt;</code></pre></body></html>';
       const commits = [];
       async function open(source) {
@@ -35,7 +35,7 @@ test('private component controls preserve table edits, nested groups and origina
       doc = await open(saved);
       const reopened = {cell:doc.querySelector('#table td:last-child').textContent,
         tablePrivate:doc.querySelector('#table').closest('card-private') !== null,
-        originalId:doc.querySelector('img').getAttribute('data-attachment')};
+        originalId:doc.querySelector('img').getAttribute('data-asset')};
       click(doc.querySelector('#outer-text'));
       const unwrapLabel = doc.querySelector('.card-privacy-control').textContent;
       click(doc.querySelector('.card-privacy-control'));
@@ -53,7 +53,7 @@ test('private component controls preserve table edits, nested groups and origina
     assert.equal(result.wrapLabel, '设为私密');
     assert.equal(result.unwrapLabel, '解除这组私密');
     assert.equal(result.wrappedTable, 'card-private');
-    assert.deepEqual(result.reopened, {cell:'19', tablePrivate:true, originalId:'media:' + '1'.repeat(32)});
+    assert.deepEqual(result.reopened, {cell:'19', tablePrivate:true, originalId:'a_' + '1'.repeat(32)});
     assert.equal(result.outerRemoved, true);
     assert.equal(result.innerRetained, 'card-private');
     assert.equal(result.privateTable, true);
@@ -73,7 +73,7 @@ test('formatting inside private components preserves the boundary and private im
       const {mountCard} = await import('/plugins/card/renderer.js');
       const {htmlFields} = await import('/js/features/cards/html-fields.js');
       const source = '<!doctype html><html><body><card-private id=private><p>私密文字</p>' +
-        '<figure><img alt=fixture data-attachment="media:22222222222222222222222222222222"></figure></card-private></body></html>';
+        '<figure><img alt=fixture data-asset="a_22222222222222222222222222222222"></figure></card-private></body></html>';
       const commits = [], alerts = [];
       const editor = htmlFields(source, text => commits.push(text), () => {});
       const doc = await new Promise(ready => mountCard(document.querySelector('main'), editor.html, {DOMPurify, ready}));

@@ -1,122 +1,119 @@
 // Edit the authored text nodes; the floating controls exist only in the editing frame.
-export function bindTextFormat(frame, originals, bindHandle, commit) {
+export function bindTextFormat(frame, changed) {
   const bar = frame.createElement('div');
   bar.className = 'card-text-format';
   bar.setAttribute('role','toolbar');
   bar.setAttribute('aria-label','文字格式');
+  bar.setAttribute('contenteditable','false');
   bar.hidden = true;
-  const formats = [['strong','strong,b','加粗'],['em','em,i','斜体']];
-  function selected() {
-    const sel = frame.getSelection();
-    if (!sel.rangeCount || sel.isCollapsed) return [];
-    const range = sel.getRangeAt(0), parts = [];
-    for (const h of frame.querySelectorAll('[data-reduction-field]')) {
-      if (!h.isConnected || !range.intersectsNode(h)) continue;
-      const sub = frame.createRange();
-      sub.selectNodeContents(h);
-      if (h.contains(range.startContainer)) sub.setStart(range.startContainer,range.startOffset);
-      if (h.contains(range.endContainer)) sub.setEnd(range.endContainer,range.endOffset);
-      const text = sub.toString();
-      if (!text) continue;
-      const node = originals[Number(h.dataset.reductionField)];
-      if (!node) return [];
-      const prefix = sub.cloneRange();
-      prefix.selectNodeContents(h);
-      prefix.setEnd(sub.startContainer,sub.startOffset);
-      const start = prefix.toString().length;
-      if (node.data.slice(start,start+text.length) !== text) return [];
-      parts.push({node,handle:h,start,end:start+text.length});
-    }
-    return parts;
+  const formats = [
+    ['strong','bold','加粗'],
+    ['em','italic','斜体'],
+  ];
+  function selection() {
+    const value = frame.getSelection();
+    return value?.rangeCount && !value.isCollapsed ? value : null;
   }
-  function split(node, handle, offset) {
-    const tail = node.splitText(offset);
-    const next = handle.cloneNode(false);
-    handle.textContent = node.data;
-    next.textContent = tail.data;
-    next.dataset.reductionField = originals.push(tail) - 1;
-    handle.after(next);
-    bindHandle(next);
-    return [tail, next];
+  function state(command) {
+    return frame.queryCommandState(command);
   }
-  function toggle(node, tag, selector, remove) {
-    const privacy = node.parentElement.closest('card-private,[data-card-privacy]');
-    const mark = node.parentElement.closest(selector);
-    // Never split a privacy ancestor merely to remove formatting outside it.
-    if (mark && privacy && mark.contains(privacy)) return;
-    if (!remove) {
-      if (!mark) {
-        const wrapper = node.ownerDocument.createElement(tag);
-        node.before(wrapper);
-        wrapper.append(node);
-      }
-      return;
+  const BLOCK = 'p,h1,h2,h3,h4,h5,h6,li,td,th,figcaption,blockquote,aside,dd,dt';
+  function canonicalize(tag) {
+    const source = tag === 'strong' ? 'b' : 'i';
+    for (const old of [...frame.querySelectorAll(source)]) {
+      const replacement = frame.createElement(tag);
+      for (const attribute of old.attributes) replacement.setAttribute(attribute.name, attribute.value);
+      replacement.append(...old.childNodes);
+      old.replaceWith(replacement);
     }
-    // Isolate the selected branch, moving siblings intact so existing edit handles stay bound.
-    let branch = node;
-    while (branch !== mark) {
-      const parent = branch.parentElement;
-      const left = parent.cloneNode(false), right = parent.cloneNode(false);
-      left.removeAttribute('id'); right.removeAttribute('id');
-      while (branch.previousSibling) left.prepend(branch.previousSibling);
-      while (branch.nextSibling) right.append(branch.nextSibling);
-      if (left.hasChildNodes()) parent.before(left);
-      if (right.hasChildNodes()) parent.after(right);
-      branch = parent;
-    }
-    mark.replaceWith(...mark.childNodes);
   }
-  function apply(tag, selector) {
-    const parts = selected();
-    if (!parts.length) return;
-    const remove = parts.every(p => p.node.parentElement.closest(selector));
-    const selection = frame.getSelection();
-    const prior = selection.getRangeAt(0);
-    const backwards = selection.anchorNode === prior.endContainer && selection.anchorOffset === prior.endOffset;
-    const top = prior.getBoundingClientRect().top;
-    const formatted = [];
-    for (const part of parts) {
-      let {node,handle,start,end} = part;
-      if (end < node.length) split(node,handle,end);
-      if (start) [node,handle] = split(node,handle,start);
-      toggle(node,tag,selector,remove);
-      toggle(handle,tag,selector,remove);
-      formatted.push(handle);
+  function selectedTextNodes(range) {
+    const walker = frame.createTreeWalker(frame.body, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (!range.intersectsNode(node) || !node.parentElement ||
+          node.parentElement.closest('pre,a,svg,math,iframe,object,form,button,select,textarea')) continue;
+      nodes.push(node);
     }
-    const first = formatted[0], last = formatted[formatted.length-1];
-    first.focus({preventScroll:true});
-    const points = [first,0,last,last.childNodes.length];
-    if (backwards) selection.setBaseAndExtent(last,last.childNodes.length,first,0);
-    else selection.setBaseAndExtent(...points);
-    frame.scrollingElement.scrollTop += selection.getRangeAt(0).getBoundingClientRect().top - top;
-    commit();
+    return nodes;
+  }
+  function allInside(range, selector) {
+    const nodes = selectedTextNodes(range);
+    return nodes.length > 0 && nodes.every(node => node.parentElement.closest(selector));
+  }
+  function blocksIn(range) {
+    const blocks = [...frame.body.querySelectorAll(BLOCK)]
+      .filter(block => !block.closest('pre,a,svg,math,iframe,object,form,button,select,textarea') && range.intersectsNode(block));
+    return blocks.filter(block => !blocks.some(other => other !== block && block.contains(other)));
+  }
+  function wrap(tag, range) {
+    const wrappers = [];
+    for (const block of blocksIn(range)) {
+      const part = frame.createRange();
+      part.selectNodeContents(block);
+      if (block.contains(range.startContainer)) part.setStart(range.startContainer, range.startOffset);
+      if (block.contains(range.endContainer)) part.setEnd(range.endContainer, range.endOffset);
+      if (part.collapsed) continue;
+      const wrapper = frame.createElement(tag);
+      wrapper.append(part.extractContents());
+      part.insertNode(wrapper);
+      wrappers.push(wrapper);
+    }
+    if (!wrappers.length) return;
+    const selected = frame.getSelection();
+    const next = frame.createRange();
+    next.setStart(wrappers[0], 0);
+    next.setEnd(wrappers.at(-1), wrappers.at(-1).childNodes.length);
+    selected.removeAllRanges();
+    selected.addRange(next);
+  }
+  function apply(tag, command) {
+    const selected = selection();
+    if (!selected) return;
+    const predicate = tag === 'strong' ? 'strong,b' : 'em,i';
+    const remove = allInside(selected.getRangeAt(0), predicate);
+    if (remove) {
+      frame.execCommand('styleWithCSS', false, false);
+      frame.execCommand(command, false);
+    } else {
+      wrap(tag, selected.getRangeAt(0));
+    }
+    canonicalize(tag);
+    changed();
     position();
   }
-  for (const [tag,selector,label] of formats) {
-    const btn=frame.createElement('button');
-    btn.type='button'; btn.textContent=tag==='strong'?'B':'I'; btn.setAttribute('aria-label',label); btn.title=label;
-    btn.onmousedown=e=>e.preventDefault();
-    btn.onclick=()=>apply(tag,selector);
-    bar.append(btn);
+  for (const [tag, command, label] of formats) {
+    const button = frame.createElement('button');
+    button.type = 'button';
+    button.textContent = tag === 'strong' ? 'B' : 'I';
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    button.contentEditable = 'false';
+    button.onmousedown = event => event.preventDefault();
+    button.onclick = () => apply(tag, command);
+    bar.append(button);
   }
   frame.body.append(bar);
   function position() {
-    const parts = selected();
-    bar.hidden=!parts.length;
-    if (!parts.length) return;
-    formats.forEach(([,selector],i)=>bar.children[i].setAttribute('aria-pressed',String(parts.every(p=>p.node.parentElement.closest(selector)))));
-    const rect=frame.getSelection().getRangeAt(0).getBoundingClientRect();
-    bar.style.left=Math.max(4,Math.min(rect.left,frame.documentElement.clientWidth-bar.offsetWidth-4))+'px';
-    bar.style.top=(rect.top>bar.offsetHeight+8 ? rect.top-bar.offsetHeight-4 : Math.max(4,rect.bottom+4))+'px';
+    const value = selection();
+    bar.hidden = !value;
+    if (!value) return;
+    formats.forEach(([,command], index) =>
+      bar.children[index].setAttribute('aria-pressed', String(state(command))));
+    const rect = value.getRangeAt(0).getBoundingClientRect();
+    bar.style.left = Math.max(4, Math.min(rect.left, frame.documentElement.clientWidth - bar.offsetWidth - 4)) + 'px';
+    bar.style.top = (rect.top > bar.offsetHeight + 8 ? rect.top - bar.offsetHeight - 4 : Math.max(4, rect.bottom + 4)) + 'px';
   }
-  frame.addEventListener('selectionchange',position);
-  frame.addEventListener('scroll',position,{passive:true});
-  frame.addEventListener('keydown',e=>{
-    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.isComposing) return;
-    const key=e.key.toLowerCase();
-    if ((key==='b'||key==='i') && selected().length) {
-      e.preventDefault();
-      const [tag,selector]=formats[key==='b'?0:1];apply(tag,selector);
+  frame.addEventListener('selectionchange', position);
+  frame.addEventListener('scroll', position, {passive:true});
+  frame.addEventListener('keydown', event => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.isComposing) return;
+    const key = event.key.toLowerCase();
+    if ((key === 'b' || key === 'i') && selection()) {
+      event.preventDefault();
+      const [, command] = formats[key === 'b' ? 0 : 1];
+      apply(key === 'b' ? 'strong' : 'em', command);
     }
   });
 }

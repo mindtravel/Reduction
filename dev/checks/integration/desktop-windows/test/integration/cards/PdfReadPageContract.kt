@@ -86,7 +86,7 @@ internal fun verifyPdfReading(root:File) {
     val name = "QA/Document"
     val media = requireNotNull(cards.saveMedia(file.readBytes(),"pdf"))
     fun call(op:JSONObject) = card.execute(JSONObject().put("card",name).put("do",op).toString())
-    call(JSONObject().put("create","<html><body><p>Read the chart here.</p><section data-pdf-group=\"test\"><p data-pdf-version><a data-attachment=\"media:$media\">Chart</a></p></section></body></html>"))
+    call(JSONObject().put("create","<html><body><p>Read the chart here.</p><section data-pdf-group=\"test\"><p data-pdf-version><a data-asset=\"a_$media\">Chart</a></p></section></body></html>"))
     val catalog = WorkspaceTools("fixture") {}
     catalog.register(WorkspaceReadTool({ ref, offset -> directory.page(ref, offset) }, attachment = card::pdfAttachment,
         imageEncoder = com.mindtravel.reduction.platform.desktopcommon.DesktopRasterImageEncoder()))

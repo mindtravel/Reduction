@@ -131,7 +131,8 @@ export function inspectHtml(source) {
     const attrs = Object.fromEntries((node.attrs || []).map(attribute => [attribute.name, attribute.value]));
     const hidden = privateNodes.has(node) || parents.some(parent => privateNodes.has(parent));
     if (resourceTags.has(node.tagName)) {
-      const id = resourceId(attrs['data-attachment'] || attrs[node.tagName === 'a' ? 'href' : 'src'] || '');
+      const asset = attrs['data-asset'] || '';
+      const id = /^a_[A-Za-z0-9._-]{1,200}$/.test(asset) ? asset.slice(2) : resourceId(asset);
       if (id) { referencedIds.add(id); if (hidden) privateReferencedIds.add(id); }
     }
     if (node.tagName === 'figure' && attachment(attrs['data-card-derived-from'] || '') &&

@@ -148,7 +148,7 @@
     },
     {
       "id": "private-media",
-      "source": "<card-private><figure><img data-attachment='media:11111111111111111111111111111111'><figcaption>私图</figcaption></figure><audio controls></audio><video controls></video></card-private>",
+      "source": "<card-private><figure><img data-asset='a_11111111111111111111111111111111'><figcaption>私图</figcaption></figure><audio controls></audio><video controls></video></card-private>",
       "valid": true,
       "hasPrivate": true,
       "public": ""
@@ -169,7 +169,7 @@
     },
     {
       "id": "private-pdf",
-      "source": "<card-private><section data-pdf-group='g'><p><a data-attachment='media:11111111111111111111111111111111'>secret.pdf</a></p></section></card-private>",
+      "source": "<card-private><section data-pdf-group='g'><p><a data-asset='a_11111111111111111111111111111111'>secret.pdf</a></p></section></card-private>",
       "valid": true,
       "hasPrivate": true,
       "public": ""

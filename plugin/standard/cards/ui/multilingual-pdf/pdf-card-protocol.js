@@ -1,15 +1,15 @@
 import { cardMediaPath } from '../../../core/card-media.js';
 import { normalizeAttachmentReferences } from '../../../../plugins/card/components.js';
 
-export const versions = group => [...group.querySelectorAll(':scope > p[data-pdf-version] > a[data-attachment]')]
-  .filter(link => cardMediaPath(link.dataset.attachment, 'pdf'));
+export const versions = group => [...group.querySelectorAll(':scope > p[data-pdf-version] > a[data-asset]')]
+  .filter(link => cardMediaPath(link.dataset.asset, 'pdf'));
 
 export function existingPdfAttachments(doc) {
   normalizeAttachmentReferences(doc);
   const items = new Map();
-  for (const node of doc.querySelectorAll('img[data-attachment$=".pdf"],section[data-pdf-group] > p[data-pdf-version] > a[data-attachment]')) {
-    const reference = node.dataset.attachment;
-    if (node.closest('card-private,[data-card-privacy]') || items.has(reference) || !cardMediaPath(reference, 'pdf')) continue;
+  for (const node of doc.querySelectorAll('img[data-asset$=".pdf"],section[data-pdf-group] > p[data-pdf-version] > a[data-asset]')) {
+    const reference = node.dataset.asset?.slice(2);
+    if (node.closest('card-private,[data-card-privacy]') || items.has(reference) || !cardMediaPath('a_' + reference, 'pdf')) continue;
     const group = node.closest('section[data-pdf-group]');
     const title = group?.querySelector(':scope > h3')?.textContent.trim();
     const version = node.textContent.trim();
@@ -21,7 +21,7 @@ export function existingPdfAttachments(doc) {
 function sourceLink(doc, reference, label, page) {
   const link = doc.createElement('a');
   link.href = '#';
-  link.dataset.attachment = reference;
+  link.dataset.asset = reference.startsWith('a_') ? reference : 'a_' + reference;
   link.textContent = label;
   if (page) link.dataset.page = String(page);
   return link;
@@ -55,8 +55,8 @@ export function appendPageNote(copy, reference, page, label, excerpt) {
 
 export function pageNotes(group, reference, page) {
   return [...group.querySelectorAll(':scope > blockquote[data-pdf-note]')].filter(note => {
-    const anchor = note.querySelector('a[data-attachment]');
-    return anchor?.dataset.attachment === reference && (page === undefined || Number(anchor.dataset.page) === page);
+    const anchor = note.querySelector('a[data-asset]');
+    return anchor?.dataset.asset?.slice(2) === reference && (page === undefined || Number(anchor.dataset.page) === page);
   });
 }
 

@@ -25,9 +25,7 @@ internal class CardAttachmentComponent(input: JSONObject) {
     val wantsText: Boolean get() = text == null && kind.takesText
 
     fun block(): Element {
-        // data-asset is the stable, authored identity. The legacy media: mirror keeps existing
-        // PersonalStore, PDF and pre-migration readers working until the asset manifest is stored.
-        val link = Element("a").attr("data-asset", assetId).attr("data-attachment", "media:$id").text(name)
+        val link = Element("a").attr("data-asset", assetId).text(name)
         val mediaGroup = kind.mediaGroup
         val result = when {
             mediaGroup != null -> cardMedia(id, "$mediaGroup/*", name, null)

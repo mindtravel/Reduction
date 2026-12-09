@@ -17,7 +17,7 @@ export function storeTranslationParts(doc, reference, pages) {
     const id = stageOriginalAttachment(label + '.json', 'application/json', raw);
     staged.push(id);
     const link = doc.createElement('a');
-    link.dataset.attachment = 'media:' + id;
+    link.dataset.asset = 'a_' + id;
     link.textContent = label;
     details.append(link);
     start += part.length; part = []; bytes = 0;
@@ -39,7 +39,7 @@ export function storeTranslationParts(doc, reference, pages) {
 export async function loadTranslationParts(links, reference, count) {
   const pages = [];
   for (const link of links) {
-    const path = cardMediaPath(link.dataset.attachment, 'json');
+    const path = cardMediaPath(link.dataset.asset, 'json');
     if (!path) throw Error('译文附件引用无效');
     const response = await fetch(path);
     if (!response.ok) throw Error('这台设备缺少译文附件');

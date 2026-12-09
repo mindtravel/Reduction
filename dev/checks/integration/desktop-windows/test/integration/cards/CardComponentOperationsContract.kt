@@ -61,7 +61,7 @@ object CardComponentOperationsContract {
             val grouped=f.call(group)
             val doc=Jsoup.parse(f.body())
             check(doc.select("card-private card-private img,card-private card-private audio,card-private card-private video").size==3)
-            check(f.media.all { ref -> doc.select("card-private [data-attachment]").any { it.attr("data-attachment")=="media:${ref.id.value}" } })
+            check(f.media.all { ref -> doc.select("card-private [data-asset]").any { it.attr("data-asset")=="a_${ref.id.value}" } })
             record("registered-nested-media","CO03",grouped)
 
             val ref=f.entries().first { it.getString("tag")=="p" && !it.getBoolean("private") }.getString("ref")
@@ -106,7 +106,7 @@ object CardComponentOperationsContract {
                 record("plain-note-ref-$index","CO07",byRef)
             }
 
-            val image="<img data-attachment='media:${f.media.first().id.value}' alt='original'>"
+            val image="<img data-asset='a_${f.media.first().id.value}' alt='original'>"
             f.reset("<p>before</p>$image<p>after</p>")
             val inserted=f.call(JSONObject().put("text","inserted").put("at",JSONObject().put("after",f.ref("img"))))
             check(f.body().contains("$image<p>inserted</p>"))

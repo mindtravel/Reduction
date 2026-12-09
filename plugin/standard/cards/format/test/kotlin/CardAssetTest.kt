@@ -23,19 +23,16 @@ class CardAssetTest {
         CardComponents.apply(JSONObject().put("source", "").put("change",
             JSONObject().put("type", "attachment").put("attachment", file))).getString("source")
 
-    @Test fun newComponentsCarryAnOpaqueAssetIdAndKeepLegacyMediaParsing() {
+    @Test fun newComponentsCarryOnlyTheOpaqueAssetId() {
         val source = generated(attachment())
         val link = Jsoup.parse(source).selectFirst("a")!!
         assertEquals(CardAssetIds.fromLegacyMedia(storeId), link.attr("data-asset"))
-        assertEquals("media:$storeId", link.attr("data-attachment"))
+        assertEquals("", link.attr("data-attachment"))
         val directory = CardComponents.apply(JSONObject().put("source", source)).getJSONArray("blocks").getJSONObject(0)
         assertEquals(CardAssetIds.fromLegacyMedia(storeId), directory.getString("asset"))
         assertEquals(storeId, directory.getString("storeId"))
 
-        val legacy = "<!doctype html><html><body><figure><img data-attachment=\"media:$storeId\"></figure></body></html>"
-        assertEquals(storeId, CardComponents.apply(JSONObject().put("source", legacy))
-            .getJSONArray("blocks").getJSONObject(0).getString("media"))
-        val asset = CardAsset.fromLegacyAttachment(storeId, "原件.txt", "text/plain", 0, sha)
+        val asset = CardAsset.attachment(storeId, "原件.txt", "text/plain", 0, sha)
         assertEquals(CardAssetIds.fromLegacyMedia(storeId), asset.id)
         assertEquals(storeId, asset.storeId)
         assertEquals(CardAsset.Kind.ATTACHMENT, asset.kind)

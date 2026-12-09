@@ -196,7 +196,7 @@ internal fun verifyToolPlugins(temp: File) {
     check(privacy.project(original) == "<p>public  text</p>")
     check(runCatching { privacy.project("<p><card-private>unfinished</p>") }.isFailure)
     val attachment = "a".repeat(32)
-    check(PublicCardPrivacy.hasMediaReference("<img data-attachment=\"media:$attachment\">", attachment))
+    check(PublicCardPrivacy.hasMediaReference("<img data-asset=\"a_$attachment\">", attachment))
     check(PublicCardPrivacy.hasMediaReference("<img src=\"/card-media/file/$attachment\">", attachment))
     check(!PublicCardPrivacy.hasMediaReference("<p>media:${attachment}2</p>", attachment))
     toggle("block-private", true)

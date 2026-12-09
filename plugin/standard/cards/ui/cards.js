@@ -432,8 +432,8 @@ function mountReadingBlocks(doc, target) {
       htmlEditor.updateReadOnlyBlock(source => {
         const container = group
           ? [...source.querySelectorAll('section[data-pdf-group]')].find(el => el.dataset.pdfGroup === group)
-          : [...source.querySelectorAll('img[data-attachment]')].filter(el => el.dataset.attachment === reference)[index]?.parentElement;
-        if (!container || (group && ![...container.querySelectorAll('a[data-attachment]')].some(a => a.dataset.attachment === ref)))
+          : [...source.querySelectorAll('img[data-asset]')].filter(el => el.dataset.asset?.slice(2) === reference)[index]?.parentElement;
+        if (!container || (group && ![...container.querySelectorAll('a[data-asset]')].some(a => a.dataset.asset?.slice(2) === ref)))
           throw Error('原 PDF 已从卡片移除');
         if ([...container.children].some(el => el.dataset.pdfTranslation === ref)) throw Error('此版本已有译文，请重新打开');
         const translated = source.documentElement.outerHTML.length + details.outerHTML.length > 55000
@@ -490,10 +490,10 @@ function renderHtmlCard(target, text, pictureIndex, authored, preparedEditor) {
     mountReadingBlocks(doc,pane);
     doc.defaultView.frameElement.cardReady = true;
     doc.addEventListener('click', event => {
-      const pdfLink = event.target.closest('section[data-pdf-group] a[data-attachment]');
+      const pdfLink = event.target.closest('section[data-pdf-group] a[data-asset]');
       if (pdfLink) {
         event.preventDefault();
-        if (event.isTrusted) launchPdf(pdfLink.closest('section').dataset.pdfGroup, pdfLink.dataset.attachment, Number(pdfLink.dataset.page) || 1);
+        if (event.isTrusted) launchPdf(pdfLink.closest('section').dataset.pdfGroup, pdfLink.dataset.asset?.slice(2), Number(pdfLink.dataset.page) || 1);
         return;
       }
       const link = event.target.closest('a');
@@ -509,7 +509,7 @@ function renderHtmlCard(target, text, pictureIndex, authored, preparedEditor) {
           if (event.isTrusted && !callBridge('revealCardPath', link.dataset.path)) window.alert('此设备无法定位该路径');
           return;
         }
-        if (link.hasAttribute('data-attachment')) {
+        if (link.hasAttribute('data-asset')) {
           if (event.isTrusted) {
             ui.toast('选择「ZIP」可取回这张卡的原件');
             const menu = document.getElementById('cardExport');
