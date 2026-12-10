@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktopsuperagent.host
+package com.mindtravel.reduction.app.desktopcommon.host
 
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.config.AppSettings
@@ -8,7 +8,7 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 
 /** The built-in mount is local to the desktop profile and independent of user directory settings. */
-internal class DesktopPersonalWorkspace(data: File) {
+class DesktopPersonalWorkspace(data: File) {
     private val dataRoot = data.canonicalFile
     private val root = File(dataRoot.parentFile, dataRoot.name + "-personal-workspace")
     private val directory = AgentDirectory(root.path, writable = true, projectId = ID)

@@ -33,7 +33,7 @@ import com.mindtravel.reduction.runtime.model.DiagnosticChatGateway
 
 import com.mindtravel.reduction.app.desktophost.host.Desktop
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopPersonalWorkspace
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopPersonalWorkspace
 import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopSuperAgent
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness
 import com.mindtravel.reduction.app.desktopsuperagent.host.desktopSuperAgentHarness

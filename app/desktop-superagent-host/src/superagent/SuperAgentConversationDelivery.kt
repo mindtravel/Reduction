@@ -594,7 +594,7 @@ class SuperAgentConversationDelivery(
     }
     companion object {
         const val PROTOCOL=ConversationDeliveryProtocol.PROTOCOL
-        const val DESKTOP="desktop"
+        const val DESKTOP=ConversationDeliveryProtocol.DESKTOP
         private const val ACKNOWLEDGEMENT="acknowledgement"
         const val PAGE_SIZE=8
         private val ID=Regex("^[0-9a-f]{64}$")

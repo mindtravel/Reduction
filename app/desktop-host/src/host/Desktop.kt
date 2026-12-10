@@ -5,7 +5,7 @@ import com.mindtravel.reduction.app.desktopcommon.host.pluginHost
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessPlugin
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessServices
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopPersonalWorkspace
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopPersonalWorkspace
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopStartupTiming
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness
@@ -45,7 +45,7 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardTool
 import com.mindtravel.reduction.plugin.standard.cards.history.CardVersionStore
 
-import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentConversationDelivery
+import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
 
 import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
 
@@ -385,7 +385,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             val harness = workspaces
             val access = assistantAccess(settings.load(), harness::scope)
             val source = origin?.messageId?.takeIf { it.startsWith("answer-") }?.removePrefix("answer-")
-                ?.let(harness::answerSource) ?: SuperAgentConversationDelivery.DESKTOP
+                ?.let(harness::answerSource) ?: ConversationDeliveryProtocol.DESKTOP
             val native = harness.bindAssistant(origin, turn, access, source)
             com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities(
                 extensions = sideHarnesses.filter { toolPlugins.permits(it.id) }

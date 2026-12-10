@@ -7,4 +7,7 @@ package com.mindtravel.reduction.runtime.api.workflow
  */
 object ConversationDeliveryProtocol {
     const val PROTOCOL = "superagent-conversation-v1"
+
+    /** The desktop itself as a source of a queued conversation delivery. */
+    const val DESKTOP = "desktop"
 }
