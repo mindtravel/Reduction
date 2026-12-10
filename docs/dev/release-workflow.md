@@ -121,7 +121,7 @@ bash dev/release/release.sh check
 | 前端旅程 | `npm run test:frontend --prefix dev/checks` | 能启动 Windows 桌面宿主 |
 | 发布工具 Python 测试 | `python3 -m unittest discover -s dev/release -p 'test_*.py'` | Linux/WSL，含 `REDUCTION_TEST_CADDY` |
 
-现在 `:verifyRelease` 通过 `dev/release/run_release_gate.py` 运行这三项，快速界面和前端旅程的命令由 `dev/release/internal_build.py` 单处定义，发行流水线也调用同一份，因此手工 `:verifyRelease` 退出 0 与 `release.sh check` 通过覆盖同一组检查。`release.sh check` 仍负责冻结源码、生成候选摘要并把 `:verifyRelease` 的结论写入内部候选回执，`prepare` 仍从该冻结源码重建渠道产物。`release.sh check` 还会构建内部 APK 和 Windows 包、核对源码身份与签名并封存候选；这些是产物步骤，不是可重复的源码检查，仍只在 `internal` 阶段执行。
+现在 `:verifyRelease` 通过 `dev/release/run_release_gate.py` 运行这三项，快速界面和前端旅程的命令由 `dev/release/internal_build.py` 单处定义，发行流水线也调用同一份，因此手工 `:verifyRelease` 退出 0 与 `release.sh check` 通过覆盖同一组检查。`release.sh check` 仍负责冻结源码、生成候选摘要并把 `:verifyRelease` 的结论写入内部候选回执，`prepare` 仍从该冻结源码重建渠道产物。`release.sh check` 还会构建内部 APK 和 Windows 包，并运行 `verify_android_desktop`（APK/JAR 源码身份、包名版本和签名）与 `verify_zip`（Windows 包回执）；这些是产物检查，需要先有产物，仍只在 `internal` 阶段执行。
 
 Windows 桌面宿主只在能提供 `SystemRoot`（以及 `System32/WindowsPowerShell/v1.0/powershell.exe`）的机器上启动。门禁复用 `internal_build.frontend_platform_reason` 判定：无法运行时打印一行 `not-run: <原因>` 并让门禁失败，只有显式传入 `-PallowFrontendNotRun=true` 才把它记为已知未运行。快速界面只依赖 Chrome，不需要 Windows，始终运行。
 
