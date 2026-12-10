@@ -133,7 +133,7 @@
     },
     {
       "url": "js/core/pictures.js",
-      "source": "plugin/standard/cards/ui/core/pictures.js"
+      "source": "plugin/standard/ui/resources/js/core/pictures.js"
     },
     {
       "url": "js/core/settings-defaults.js",
