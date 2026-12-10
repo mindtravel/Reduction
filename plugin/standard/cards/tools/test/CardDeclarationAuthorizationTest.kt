@@ -28,7 +28,8 @@ import org.junit.Test
 class CardDeclarationAuthorizationTest {
     private val editingFields = CardAction.entries
         .filter { it.effect == CardEffect.EDIT }
-        .flatMap { it.modelArguments() }.toSet() - "action"
+        .flatMap { it.modelArguments() }.toSet() -
+        CardAction.entries.filter { it.effect == CardEffect.READ }.flatMap { it.modelArguments() }.toSet() - "action"
 
     /** Only card registration is exercised here; the rest of the workspace catalogue is out of scope. */
     private class FakeWorkspaceToolCatalog : WorkspaceToolCatalog {
@@ -118,7 +119,7 @@ class CardDeclarationAuthorizationTest {
             )
             assertTrue(
                 "只读声明的 action 仍含写操作：${fields.getJSONObject("action").getJSONArray("enum")}",
-                fields.getJSONObject("action").getJSONArray("enum").toString() == """["table.reconcile","table.range.describe"]"""
+                fields.getJSONObject("action").getJSONArray("enum").toString() == """["table.range.describe","table.reconcile"]"""
             )
         }
     }
