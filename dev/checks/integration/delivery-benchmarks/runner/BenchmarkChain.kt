@@ -1,5 +1,8 @@
 package com.mindtravel.reduction.checks.deliverybenchmarks
 
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopBetaWorkspace
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessPlugin
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessServices
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
 import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopSuperAgent
@@ -19,15 +22,22 @@ import com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnC
 import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
 import com.mindtravel.reduction.plugin.standard.chat.conversation.Conversation
 import com.mindtravel.reduction.plugin.standard.chat.history.HistoryRepository
+import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
 import com.mindtravel.reduction.plugin.tool.support.IntegrationConfig
 import com.mindtravel.reduction.runtime.api.CancelSignal
 import com.mindtravel.reduction.runtime.api.audio.SpeechController
+import com.mindtravel.reduction.runtime.api.desktop.DesktopDefaults
 import com.mindtravel.reduction.runtime.api.events.EventSink
 import com.mindtravel.reduction.runtime.api.events.NativeEvent
+import com.mindtravel.reduction.runtime.api.workflow.DispatchOrigin
+import com.mindtravel.reduction.runtime.chat.ChatEngine
 import com.mindtravel.reduction.runtime.chat.ChatSession
 import com.mindtravel.reduction.runtime.config.AppSettings
 import com.mindtravel.reduction.runtime.config.SettingsGateway
 import com.mindtravel.reduction.runtime.http.DeepSeekHttp
+import com.mindtravel.reduction.runtime.loading.plugin.PluginContext
+import com.mindtravel.reduction.runtime.loading.plugin.PluginHost
+import com.mindtravel.reduction.runtime.loading.plugin.PluginKind
 import com.mindtravel.reduction.runtime.loading.settings.CapabilityPackages
 import com.mindtravel.reduction.runtime.loading.tool.CompanyToolCatalog
 import com.mindtravel.reduction.runtime.loading.tool.CompanyToolPlugins
@@ -104,8 +114,13 @@ internal class BenchmarkChain(
     private val simulatedUserModel get() = simulatedUser.defaultModel
     private val simulatedUserBase get() = simulatedUser.defaultBaseUrl
 
+    /** Which task harness this run assembles; blank in Gradle follows the shipped desktop default. */
+    val harnessId = selectedHarness()
+    val beta get() = harnessId == BETA_HARNESS
+
     lateinit var conversation: Conversation
-    lateinit var owner: DesktopSuperAgent
+    /** The old harness is still assembled by hand; beta comes through its plugin. */
+    private var owner: DesktopSuperAgent? = null
     lateinit var taskHarness: DesktopTaskHarness
 
     private val events = object : EventSink {
@@ -113,45 +128,82 @@ internal class BenchmarkChain(
         override fun onError(id: String, message: String) { errors.add(message) }
     }
 
+    private val peer = object : DesktopPeerAuthority {
+        override fun current(): String? = null
+        override fun <T> withCurrent(action: (String?) -> T): T = action(null)
+    }
+
     init {
         // The benchmark profile starts from the same template the Windows preview uses.
         ProfileTemplate.materializeConfig(template, config, key)
         WorkspaceSnapshots.ensureAgents(workspace)
-        openOwner()
         val settingsGateway = object : SettingsGateway { override fun load() = settings }
+        val engine = openHarness()
         val chat = ChatController(
             settingsGateway,
-            ChatSession(gateway),
-            capabilities = { current, turn, _, origin, _ ->
-                taskHarness.bindAssistant(origin, turn, owner.assistantAccess(current), SuperAgentConversationDelivery.DESKTOP).let {
-                    AssistantTurnCapabilities(workspaceTools = it.tools, completeWorkspaceReply = it.completeReply,
-                        cardsThroughWorkspace = true)
-                }
-            },
+            engine,
+            capabilities = capabilities(),
             nativeWorkspaces = true, speech = speech, say = {}, emitter = events, scope = scope,
         )
         conversation = Conversation(settingsGateway, history, cards, com.mindtravel.reduction.plugin.skill.PromptPack, chat, events, { java.time.LocalDate.now().toString() })
-        conversation.onWorkspaceDeliveryReady = { if (!closed.get()) owner.wake() }
+        conversation.onWorkspaceDeliveryReady = { if (!closed.get()) taskHarness.wake() }
         conversation.onWorkspaceDelivery = { _, text -> deliveries.add(Delivery(System.nanoTime(), text)); answered.incrementAndGet() }
-        owner.refresh()
+        taskHarness.refresh()
     }
 
-    private fun openOwner() {
-        owner = DesktopSuperAgent(data, config, { settings }, lock, store, cards, desktopPublicPrivacy(), gateway,
+    /**
+     * The chat engine the product would use for the selected harness. Beta is built the way the
+     * desktop builds it: the plugin named on the classpath receives the same host services, creates
+     * the task harness and supplies its own conversation engine; the benchmark never hand-assembles
+     * a second beta chain that could drift from production.
+     */
+    private fun openHarness(): ChatEngine {
+        if (beta) {
+            val services = DesktopHarnessServices(
+                data, config, { settings }, lock, store, cards, desktopPublicPrivacy(), gateway,
+                CardSources(File(config, "mounts.json")), log, { conversation }, { history },
+                peer, { message -> errors.add(message) }, DesktopRuntime.company,
+                integrationConfig, toolPlugins, {},
+            )
+            val context = PluginContext(CancelSignal(), mapOf(DesktopHarnessServices::class.java to services))
+            val plugin = PluginHost.shared().create(PluginKind.HARNESS, harnessId, context) as DesktopHarnessPlugin
+            taskHarness = plugin.create(context)
+            return requireNotNull(plugin.conversation()) { "The $harnessId harness supplied no conversation engine" }
+        }
+        val superAgent = DesktopSuperAgent(data, config, { settings }, lock, store, cards, desktopPublicPrivacy(), gateway,
             CardSources(File(config, "mounts.json")), log, { conversation }, { history },
-            object : DesktopPeerAuthority {
-                override fun current(): String? = null
-                override fun <T> withCurrent(action: (String?) -> T): T = action(null)
-            }, { message -> errors.add(message) }, platform = DesktopRuntime.company,
+            peer, { message -> errors.add(message) }, platform = DesktopRuntime.company,
             researchSettings = superAgentTools.researchSettings,
             registerNativeTools = superAgentTools::registerNativeTools)
+        owner = superAgent
         taskHarness = desktopSuperAgentHarness(
             File(data, "native-runtime/assistant-questions.sqlite3"),
             activePhone = { null },
             receiveAnswer = { message, note, deliveryId, session ->
                 conversation.submit(message, note, emptyList(), trace = session, deliveryId = deliveryId, privateRouting = true)
             },
-        ) { owner }
+        ) { superAgent }
+        return ChatSession(gateway)
+    }
+
+    /**
+     * Beta owns the conversation: assistant workspace tools and pending questions belong to the old
+     * chain, so only the origin hand-off runs and the registry stays empty. The old harness keeps its
+     * assistant tools unchanged.
+     */
+    private fun capabilities(): (AppSettings, String, String, DispatchOrigin, CancelSignal) -> AssistantTurnCapabilities {
+        if (beta) return { _, turn, _, origin, _ ->
+            taskHarness.bindAssistant(origin, turn, AssistantWorkspaceAccess(false, false, emptyList()),
+                SuperAgentConversationDelivery.DESKTOP)
+            AssistantTurnCapabilities()
+        }
+        return { current, turn, _, origin, _ ->
+            val old = requireNotNull(owner) { "the old harness is not assembled" }
+            taskHarness.bindAssistant(origin, turn, old.assistantAccess(current), SuperAgentConversationDelivery.DESKTOP).let {
+                AssistantTurnCapabilities(workspaceTools = it.tools, completeWorkspaceReply = it.completeReply,
+                    cardsThroughWorkspace = true)
+            }
+        }
     }
 
     /**
@@ -219,24 +271,41 @@ internal class BenchmarkChain(
         return saved!!.entries
     }
 
-    fun projects(): List<String> = owner.workspaces().getJSONArray("workspaces").let { rows ->
-        (0 until rows.length()).map { rows.getJSONObject(it).getString("project") }
-    }
+    /**
+     * The projects whose tickets this run reads. Beta keeps one hidden internal workspace, which the
+     * product hides from the folder list but still reads by id; the old harness lists its folders.
+     */
+    fun projects(): List<String> = if (beta) listOf(DesktopBetaWorkspace.ID) else taskHarness.workspaces()
+        .getJSONArray("workspaces").let { rows -> (0 until rows.length()).map { rows.getJSONObject(it).getString("project") } }
 
-    fun read(project: String): JSONObject = owner.read(project)
+    fun read(project: String): JSONObject = taskHarness.read(project)
 
-    fun wake() { if (!closed.get()) owner.wake() }
+    fun refresh() = taskHarness.refresh()
+
+    fun wake() { if (!closed.get()) taskHarness.wake() }
 
     fun pause(millis: Long) { Thread.sleep(millis) }
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        runCatching { owner.close() }
+        runCatching { taskHarness.close() }
         scope.cancel()
         runCatching { log.close() }
     }
 
     companion object {
+        const val OLD_HARNESS = "superagent"
+        const val BETA_HARNESS = "superagent-beta"
+
+        /** A Gradle property selects a harness; absent, the benchmark follows the shipped default. */
+        fun selectedHarness(): String {
+            val id = System.getProperty("deliveryBenchmarkHarness").orEmpty().trim().ifBlank { DesktopDefaults.taskHarness }
+            require(id == OLD_HARNESS || id == BETA_HARNESS) {
+                "Unknown harness '$id'; expected $OLD_HARNESS or $BETA_HARNESS"
+            }
+            return id
+        }
+
         fun millis(since: Long): Long = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - since)
     }
 }
