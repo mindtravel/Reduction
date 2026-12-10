@@ -6,7 +6,7 @@ import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
 import com.mindtravel.reduction.plugin.harness.shared.WorkspaceCardExchange
 import com.mindtravel.reduction.plugin.harness.superagent.core.key
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.permissions.WorkspaceGrant
@@ -145,7 +145,7 @@ class SuperAgentWorkspaceToolsTest {
         val originals = TaskOriginals(objectDirectory, h.execution)
         val selected = TaskOriginals.captureInput(objectDirectory, source.name, source)
         val policy = WorkspaceCardPolicy(DesktopRuntime.company, "personal", h.workspace, { h.settings }, CardSources(File(h.state, "mounts.json")),
-            listOf(h.state), { h.grant })
+            listOf(h.state), permissions = { h.grant })
         fun copy(row: JSONObject, destination: File) {
             val snapshot = JSONObject().put("sources", org.json.JSONArray().put(row))
             WorkspaceShellInputs(h.workspace, policy, originals, snapshot).copyTo(destination.toPath(), policy::requireBinding)
@@ -361,7 +361,7 @@ class SuperAgentWorkspaceToolsTest {
     @Test fun legacyWorkspaceBashKeepsItsDefaultShellSubdirectory() {
         val h=Fixture();val legacy=File(h.state,"legacy").apply{mkdirs()}
         val mounts=CardSources(File(h.state,"legacy-mounts.json"))
-        val policy=WorkspaceCardPolicy(DesktopRuntime.company, "personal",h.workspace,{h.settings},mounts,listOf(h.state),{h.grant})
+        val policy=WorkspaceCardPolicy(DesktopRuntime.company, "personal",h.workspace,{h.settings},mounts,listOf(h.state),permissions={h.grant})
         val inputs=WorkspaceShellInputs(h.workspace,policy,TaskOriginals(File(h.state,"legacy-objects"),legacy),JSONObject())
         val shell=WorkspaceFileToolProvider.shell(DesktopRuntime.company, h.cancellation,{policy.requireBinding()},listOf(h.state,h.workspace),legacy,inputs,{false},
             { _,_->error("No card CLI in this legacy Shell fixture") })

@@ -1,5 +1,6 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
 import com.mindtravel.reduction.data.storage.JdbcLedger
 import com.mindtravel.reduction.data.storage.library.PersonalStore
 import com.mindtravel.reduction.logging.diagnostics.DiagnosticLog

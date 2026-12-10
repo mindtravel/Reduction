@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.checks.desktopwindows.integration.cards
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 
 import com.mindtravel.reduction.plugin.standard.cards.testCards
 import com.mindtravel.reduction.runtime.workspace.objects
@@ -450,7 +450,7 @@ object CardComponentOperationsContract {
         var grant=WorkspaceGrant(card=setOf("read","edit","export","deliver"),cardNames=setOf(title))
         private val settings=AppSettings(agentDirectories=listOf(AgentDirectory(root.path,true,projectId="personal")))
         private val sources=CardSources(File(root,"mounts").apply { writeText(JSONObject().put("Allowed",root.path).toString()) })
-        private val policy=WorkspaceCardPolicy(DesktopRuntime.company, "personal",root,{settings},sources,emptyList()) { grant }
+        private val policy=WorkspaceCardPolicy(DesktopRuntime.company, "personal",root,{settings},sources,emptyList(), permissions = { grant })
         val catalog=WorkspaceTools({grant}) {}
         private val tool=CardTool(cards,CardFiles(DesktopRuntime.company, cards,File(root,"exports")),settings,sources=sources,prompts=com.mindtravel.reduction.plugin.skill.PromptPack,libraryRoot=root)
         private val registry:ToolRegistry

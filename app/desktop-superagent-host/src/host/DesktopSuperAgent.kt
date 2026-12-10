@@ -1,5 +1,9 @@
 package com.mindtravel.reduction.app.desktopsuperagent.host
 
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopBuiltinWorkspace
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopPersonalWorkspace
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopStartupTiming
 import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceCommandRunner
 import com.mindtravel.reduction.app.desktopsuperagent.work.WorkspaceResearchSettings
 
@@ -44,6 +48,7 @@ import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAcces
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.SuperAgentWorkspaceHost
 import com.mindtravel.reduction.runtime.api.workflow.FolderTaskFacts
 import com.mindtravel.reduction.runtime.api.workflow.WorkspacePanelRequest
+import com.mindtravel.reduction.runtime.lifecycle.loop.HarnessTools
 import com.mindtravel.reduction.runtime.loading.tool.AssistantToolsBinding
 import com.mindtravel.reduction.runtime.api.workflow.WorkspaceAuthorization
 import com.mindtravel.reduction.app.desktopsuperagent.host.WorkspaceResultRouting
@@ -110,6 +115,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.Path
 import java.nio.file.attribute.BasicFileAttributes
 import java.text.Collator
 import java.util.concurrent.*
@@ -117,12 +123,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
 import kotlin.concurrent.write
-
-/** Short device authorization gates; never wait for a Runtime future inside one. */
-internal interface DesktopPeerAuthority {
-    fun current(): String?
-    fun <T> withCurrent(action: (String?) -> T): T
-}
 
 /** Every host operation takes the device gate before the settings gate. */
 internal class PeerSettingsGate(
@@ -154,7 +154,19 @@ internal class DesktopSuperAgent(
     private val registerNativeTools: (CompanyToolCatalog, CancelSignal) -> Unit = { _, _ -> },
     private val tasksChanged: () -> Unit = {},
     /** What the assistant has asked a workspace and is waiting to hear. Tests inject a short limit. */
-    private val questions: WorkspaceQuestions = WorkspaceQuestions()
+    private val questions: WorkspaceQuestions = WorkspaceQuestions(),
+    /** The synthetic workspace this harness adds, if any. The personal harness is the default. */
+    private val builtinWorkspace: DesktopBuiltinWorkspace = DesktopPersonalWorkspace(data),
+    /** One binding's runtime state directory; the default keeps the historical per-workspace layout. */
+    private val stateDirectories: (String) -> File = { identity ->
+        File(File(data, "native-runtime/superagent-workspaces"), identity)
+    },
+    /** A harness-level tool narrowing, applied to every workspace's sessions. */
+    private val wrapTools: (SessionInfo, HarnessTools) -> HarnessTools = { _, tools -> tools },
+    /** The beta master's own prompt, replacing the composed one for the orchestrator only. */
+    private val masterPrompt: (() -> String)? = null,
+    /** The beta harness's one standing conversation relay; null leaves the old harness unchanged. */
+    private val standing: BetaConversationRelay? = null,
 ) : SuperAgentWorkspaceHost, FolderTaskFacts {
     private val io = Executors.newCachedThreadPool { task -> java.lang.Thread(task, "superagent-desktop-io").apply { isDaemon = true } }
     private val peerSettings = PeerSettingsGate(peer, settingsLock)
@@ -165,21 +177,21 @@ internal class DesktopSuperAgent(
     private val closed = AtomicBoolean()
     private val refreshLock = Any()
     private val bindingLock = Any()
-    private val personalWorkspace = DesktopPersonalWorkspace(data)
     private val bindingJournal = DesktopWorkspaceRegistry(File(data, "native-runtime/workspace-bindings.sqlite3"))
     private val manager = DesktopWorkspaces(File(data, "native-runtime"), ::createHost,
         { SuperAgentSettings(sources = mapOf("assistant" to SourceInstance(true, emptyMap())),
-            policy = PolicyConfig(sources = mapOf("assistant" to SourcePolicy(allowed = listOf(AllowedSender("person")))))) }, io)
+            policy = PolicyConfig(sources = mapOf("assistant" to SourcePolicy(allowed = listOf(AllowedSender("person")))))) }, io,
+        stateDirectories)
     private val resultRouting = WorkspaceResultRouting(manager::read,
         mapOf(WorkspaceAssistantTools.HARNESS_ID to manager::readReference))
     private val workspaceSummaries = WorkspaceSummaries(File(config, "workspace-summaries.json"))
     private val requestAttachments = RequestAttachments(File(data, "request-attachments"))
 
-    private fun settings() = personalWorkspace.effectiveSettings(savedSettings())
+    private fun settings() = builtinWorkspace.effectiveSettings(savedSettings())
     internal fun assistantAccess(snapshot: AppSettings = savedSettings()) =
-        AssistantWorkspaceAccess.resolve(personalWorkspace.effectiveSettings(snapshot), ::scope)
+        AssistantWorkspaceAccess.resolve(builtinWorkspace.effectiveSettings(snapshot), ::scope)
     private fun cardGrant(project: String, snapshot: AppSettings = savedSettings()) =
-        WorkflowPolicy.cardGrant(project, personalWorkspace.defaultGrant(project, snapshot))
+        WorkflowPolicy.cardGrant(project, builtinWorkspace.defaultGrant(project, snapshot))
 
     // Settings changes and delivery events wake work directly. Keep a slower recovery pass for missed events.
     init { timer.scheduleWithFixedDelay({ runCatching {
@@ -196,8 +208,8 @@ internal class DesktopSuperAgent(
         withBindingSnapshot { settings, library -> resolveBinding(project, settings, library) }
 
     private fun resolveBinding(project: String, current: AppSettings, library: String): DesktopWorkspaceBinding {
-        personalWorkspace.prepare(project, current)
-        val effective = personalWorkspace.effectiveSettings(current)
+        builtinWorkspace.prepare(project, current)
+        val effective = builtinWorkspace.effectiveSettings(current)
         val directory = requireNotNull(effective.agentDirectories.singleOrNull { it.projectId == project }) { "工作区未绑定" }
         val root = platform.localPath(directory.path).canonicalFile
         require(root.isDirectory) { "工作区目录不可用" }
@@ -220,12 +232,18 @@ internal class DesktopSuperAgent(
         require(binding.workspace == reference) { "工作区绑定已变化" }
         // Every workspace reads and writes through the one personal library; grants limit what it may do.
         val cards = personalCards
-        val protectedRoots = listOf(data, config)
+        val protectedRoots = builtinWorkspace.protectedRoots(data, config)
+        val roots: (() -> List<Pair<Path, Boolean>>)? = if (builtinWorkspace.multiRoot) {
+            { WorkspaceAccess.readAll(settings(), platform::localPath).map { Path.of(it.root) to it.writable } }
+        } else null
         val repository = DesktopWorkspaceRepository(platform, binding.project, binding.root, ::settings,
-            { cardGrant(binding.project) }, cards, cardSources, protectedRoots)
+            { cardGrant(binding.project) }, cards, cardSources, protectedRoots,
+            roots = roots, allowBoundOverProtected = builtinWorkspace.allowBoundOverProtected)
         val factory = workspaceToolFactory(platform, ::settings, cards,
             CardFiles(platform, cards, File(data, "exports"), privacy),
-            cardSources, researchSettings, registerNativeTools)
+            cardSources, researchSettings, roots = roots,
+            allowBoundOverProtected = builtinWorkspace.allowBoundOverProtected,
+            registerBusiness = registerNativeTools)
         val contextsForLogs = ConcurrentHashMap<String, DiagnosticSpan>()
         fun diagnostic(info: SessionInfo?) = contextsForLogs.computeIfAbsent(info?.id ?: "workspace") {
             diagnostics.span("superagent-" + key(binding.libraryId, reference.id, reference.bindingId, it),
@@ -252,25 +270,42 @@ internal class DesktopSuperAgent(
                 val context = Context(runtime, host)
                 check(contexts.putIfAbsent(runtime, context) == null)
                 answerThreadLookup = { reference -> context.delivery.originalThread(reference) }
+                standing?.attach(runtime.masterId, runtime.sessions, runtime.inbox, runtime.lifetime)
                 context.channel
             },
-            prompt = { runtime, info -> contexts.getValue(runtime).services.systemPrompt(info) },
+            prompt = { runtime, info ->
+                if (info.role == com.mindtravel.reduction.plugin.harness.superagent.runtime.app.SessionRole.orchestrator && masterPrompt != null)
+                    masterPrompt.invoke()
+                else contexts.getValue(runtime).services.systemPrompt(info)
+            },
             orchestrationTools = { runtime, info, signal -> contexts.getValue(runtime).services.tools(info, signal) },
             commandAccess = { runtime, _ ->
                 checkBinding(binding)
                 val saved = runtime.store.settings().executor
                 val root = if (saved.directory.isEmpty()) File(runtime.config.stateDirectory, "work") else host.executionDirectory(saved.directory)
                 check(root.isDirectory)
-                require(!binding.root.toPath().startsWith(data.canonicalFile.toPath()) && !binding.root.toPath().startsWith(config.canonicalFile.toPath()))
-                val directoryAccess = requireNotNull(WorkspaceAccess.read(binding.project, settings(), platform::localPath))
-                val mounts = listOf(WorkspaceCommandMount(binding.root, directoryAccess.writable),
-                    WorkspaceCommandMount(root.canonicalFile, true)).distinctBy { it.directory }
-                val protectedPaths = listOf(data, config) + directoryAccess.excluded.map(::File)
+                if (!builtinWorkspace.allowBoundOverProtected)
+                    require(!binding.root.toPath().startsWith(data.canonicalFile.toPath()) && !binding.root.toPath().startsWith(config.canonicalFile.toPath()))
+                val authorized = WorkspaceAccess.readAll(settings(), platform::localPath)
+                val directoryAccess = authorized.singleOrNull { it.root == binding.root.canonicalPath }
+                    ?: requireNotNull(WorkspaceAccess.read(binding.project, settings(), platform::localPath))
+                // The personal harness still exposes only its bound root to commands; the beta
+                // harness opts into every authorized root with its own writable flag.
+                val workspaceMounts = if (builtinWorkspace.multiRoot)
+                    authorized.map { WorkspaceCommandMount(File(it.root), it.writable) }
+                else listOf(WorkspaceCommandMount(binding.root, directoryAccess.writable))
+                val mounts = (workspaceMounts + WorkspaceCommandMount(root.canonicalFile, true)).distinctBy { it.directory }
+                val protectedPaths = builtinWorkspace.protectedRoots(data, config) + directoryAccess.excluded.map(::File)
                 val excluded = protectedPaths.map(File::getCanonicalFile).distinct().filter { protected ->
                     mounts.any { protected.toPath().startsWith(it.directory.toPath()) }
                 }
-                require(excluded.none { root.toPath().startsWith(it.toPath()) }) { "准备目录与受保护的应用资料重叠，请使用更具体的工作区目录" }
-                WorkspaceCommandAccess(mounts, excluded, checkCurrent = { checkBinding(binding) })
+                // A hidden builtin workspace keeps its own execution directory under the application
+                // data directory; the directory itself may be exposed to commands there, while every
+                // other protected path stays excluded.
+                val commandExcluded = if (builtinWorkspace.allowBoundOverProtected)
+                    excluded.filterNot { root.toPath().startsWith(it.toPath()) } else excluded
+                require(commandExcluded.none { root.toPath().startsWith(it.toPath()) }) { "准备目录与受保护的应用资料重叠，请使用更具体的工作区目录" }
+                WorkspaceCommandAccess(mounts, commandExcluded, checkCurrent = { checkBinding(binding) })
             },
             io = io, workerEnvironment = emptyMap(), jobs = null, children = null,
             diagnostic = { diagnostic(it) },
@@ -283,7 +318,8 @@ internal class DesktopSuperAgent(
             questions = questions,
             requestTool = { reference, readFile -> workspaceSendRequest(binding, reference, readFile) },
             cardExists = { name -> cards.findCards(name).any { it.name == name } },
-            threadOfAnswer = { reference -> answerThreadLookup?.invoke(reference) })
+            threadOfAnswer = { reference -> answerThreadLookup?.invoke(reference) },
+            wrapTools = wrapTools)
         return host
     }
 
@@ -513,6 +549,16 @@ internal class DesktopSuperAgent(
     }
 
     override fun wake() { if (!closed.get()) contexts.values.forEach { it.pump() } }
+
+    /** The binding resolved for one project, without opening a runtime. */
+    internal fun bindingFor(project: String): DesktopWorkspaceBinding = binding(project)
+
+    /** Open (or reuse) the one runtime behind a project. Used by the harness boot tests. */
+    internal fun runtimeFor(project: String): WorkspaceRuntime = open(binding(project).workspace).join()
+
+    /** The workspace ids whose runtimes this desktop currently owns. */
+    internal fun openWorkspaceIds(): Set<String> = contexts.keys.map { it.config.workspace.id }.toSet()
+
     private fun open(reference: AssistantWorkspaceRef) = manager.runtime(reference).thenApply { runtime ->
         contexts.getValue(runtime).also { it.ready = true; it.pump() }; runtime
     }
@@ -521,7 +567,7 @@ internal class DesktopSuperAgent(
         synchronized(refreshLock) {
             val current = withBindingSnapshot { snapshot, library ->
                 if (closed.get()) return@withBindingSnapshot emptyMap()
-                val projects = personalWorkspace.effectiveSettings(snapshot).agentDirectories.map { it.projectId }.filter(String::isNotBlank).toSet()
+                val projects = builtinWorkspace.managedProjects(snapshot).toSet()
                 val bindings = projects.mapNotNull { project ->
                     runCatching { resolveBinding(project, snapshot, library) }
                         .onFailure { warning("工作区暂不可用：" + project + " (" + it.javaClass.simpleName + ")") }
@@ -723,7 +769,7 @@ internal class DesktopSuperAgent(
             }
             return if (authority == null) perform() else authority.withCurrent(::perform)
         }
-        val default = DesktopPersonalWorkspace.ID.takeIf { name -> choices.any { it.project == name } && maySubmit(name) }
+        val default = builtinWorkspace.id.takeIf { name -> choices.any { it.project == name } && maySubmit(name) }
         val cardScope = personalCards.cardWriteScope()
         val cardReads = CardReadTools({ personalCards }, checkAccess = {
             require(originals.libraryId.value == reference.libraryId) { "原库已切换，已停止读取卡片" }
@@ -809,9 +855,8 @@ internal class DesktopSuperAgent(
         "attention-answer-" + key("attention-input", runtime.config.workspace.bindingId, ticket, version)
 
     override fun attentionQuestions(): List<JSONObject> =
-        settings().agentDirectories.filter { it.projectId.isNotBlank() }.map { directory ->
-            binding(directory.projectId)
-        }.filter(manager::hasOpenAttention).flatMap { bound ->
+        builtinWorkspace.managedProjects(savedSettings()).map { project -> binding(project) }
+        .filter(manager::hasOpenAttention).flatMap { bound ->
             val runtime = open(bound.workspace).join()
             runtime.command {
                 val context = contexts.getValue(runtime)
@@ -927,7 +972,10 @@ internal class DesktopSuperAgent(
     override fun taskCounts(project: String): JSONObject = registeredTaskCounts(binding(project))
     override fun taskDetails(project: String, query: String?, offset: Long): JSONObject = read(project, query, offset)
     override fun workspaces(): JSONObject = JSONObject().put("protocol", "superagent-workspace-v1").put("workspaces", JSONArray(
-        settings().agentDirectories.filter { it.projectId.isNotBlank() }.map { directory ->
+        builtinWorkspace.managedProjects(savedSettings()).filter {
+            builtinWorkspace.listed || it != builtinWorkspace.id
+        }.mapNotNull { project ->
+            val directory = settings().agentDirectories.singleOrNull { it.projectId == project } ?: return@mapNotNull null
             val current = runCatching { binding(directory.projectId) }.getOrNull()
             val counts = current?.let { registered ->
                 runCatching { registeredTaskCounts(registered) }.getOrNull()
@@ -1001,6 +1049,7 @@ internal class DesktopSuperAgent(
         manager.shutdown().join()
         CompletableFuture.allOf(*contexts.values.map { it.finishClose() }.toTypedArray()).join()
         synchronized(bindingLock) { bindingJournal.close() }
+        standing?.close()
         io.shutdown()
         check(io.awaitTermination(10, TimeUnit.SECONDS) && timer.awaitTermination(10, TimeUnit.SECONDS)) { "Desktop workspace I/O did not stop" }
     }

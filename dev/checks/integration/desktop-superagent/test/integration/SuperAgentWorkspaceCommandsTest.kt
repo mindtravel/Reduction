@@ -2,7 +2,7 @@ package com.mindtravel.reduction.checks.desktopsuperagent.integration
 
 import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceCommandRunner
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 
 import com.mindtravel.reduction.checks.desktopsuperagent.host.SinglePageSlicer
 import com.mindtravel.reduction.runtime.api.cards.CardPageSlicer

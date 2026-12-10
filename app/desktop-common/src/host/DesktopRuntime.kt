@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktopsuperagent.host
+package com.mindtravel.reduction.app.desktopcommon.host
 
 import com.mindtravel.reduction.runtime.loading.plugin.PluginHost
 import com.mindtravel.reduction.runtime.platform.DesktopPlatform

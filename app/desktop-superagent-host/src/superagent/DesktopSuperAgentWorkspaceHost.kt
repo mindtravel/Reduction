@@ -97,10 +97,12 @@ class DesktopSuperAgentWorkspaceHost(
     requestTool: ((AssistantMessageRef, (String) -> ByteArray) -> ChatTool?)? = null,
     cardExists: (String) -> Boolean = { false },
     questions: WorkspaceQuestions? = null,
+    /** A harness may narrow the tools a session is offered without touching the engine. */
+    private val wrapTools: (SessionInfo, HarnessTools) -> HarnessTools = { _, tools -> tools },
 ) : BoundWorkspaceHost {
     private val access = WorkspaceAccessPolicy(binding, originalStore, repository, checkCurrent, io)
     private val root get() = access.root
-    private val models = WorkspaceRoleModels({ settings().roleModels }, ModelSelections(com.mindtravel.reduction.app.desktopsuperagent.host.installedModelPlugins), gateway, diagnostic, observation)
+    private val models = WorkspaceRoleModels({ settings().roleModels }, ModelSelections(com.mindtravel.reduction.app.desktopcommon.host.installedModelPlugins), gateway, diagnostic, observation)
     private val executionPaths=ConcurrentHashMap<String,String>()
     private val executionFiles=ConcurrentHashMap<String,File>()
     @Volatile private var owner:WorkspaceRuntime?=null
@@ -159,7 +161,8 @@ class DesktopSuperAgentWorkspaceHost(
                 ticket(runtime,info)
                 return models.open(runtime, info) { ticket(runtime, info) }
             }
-            override fun tools(info:SessionInfo,cancellation:CancelSignal):HarnessTools=toolBindings.bind(runtime,info,cancellation,shellJobs,subagents)
+            override fun tools(info:SessionInfo,cancellation:CancelSignal):HarnessTools=
+                wrapTools(info,toolBindings.bind(runtime,info,cancellation,shellJobs,subagents))
             override fun recoverToolResult(info:SessionInfo,intent:SessionToolIntent):HarnessToolResult? {
                 ticket(runtime,info)
                 return receipts.recover(runtime,info,intent)
@@ -220,7 +223,9 @@ class DesktopSuperAgentWorkspaceHost(
         (workerEnvironment+publicEnvironment(runtime,ticket).associate{it.key to it.value}).filterKeys(::publicVariableName)
             .also { values->require(values.values.none{it.contains('\u0000')}) }
     override fun environment(ticket:Ticket)=environmentVariables(requireNotNull(owner) { "Workspace host has not been bound" },ticket)
-    override fun sourceLink(trigger: Trigger) = source.sourceLink(trigger)
+    /** A trigger with no Source channel has no link; the beta master's own messages are one such source. */
+    override fun sourceLink(trigger: Trigger): CompletionStage<Map<String, String>> =
+        if (trigger.channel == null) CompletableFuture.completedFuture(emptyMap()) else source.sourceLink(trigger)
     override fun readRepository(path: String, directory: Boolean, signal: CancelSignal) =
         access.readRepository(path, directory, signal)
     override fun checkedImText(text:String)=validateImText(text)

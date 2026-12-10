@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.pluginHost
+import com.mindtravel.reduction.app.desktopcommon.host.pluginHost
 
 import com.mindtravel.reduction.plugin.device.desktopcapture.PenAnnotationAccess
 import com.mindtravel.reduction.app.desktophost.host.tools.AssistantToolBinding

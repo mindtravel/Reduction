@@ -1,6 +1,6 @@
 package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 
 import com.mindtravel.reduction.plugin.standard.cards.PERSONAL_LIBRARY_FILE
 import com.mindtravel.reduction.plugin.standard.settings.LibrarySettings

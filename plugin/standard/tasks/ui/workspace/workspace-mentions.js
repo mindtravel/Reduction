@@ -1,11 +1,12 @@
 // A mention names an authorized workspace in the original Assistant message.
 export function workspaceMentions(directory,showTextMode){
+  const desktop=document.documentElement.classList.contains('desktop-client');
   const input=document.getElementById('textInput'),bar=document.getElementById('textMode');
   const trigger=document.createElement('button');trigger.type='button';trigger.className='mode-btn chief-mention';
-  trigger.textContent='@';trigger.title='选择工作区';trigger.setAttribute('aria-label','选择工作区');
+  trigger.textContent='@';trigger.title=desktop?'选择文件夹':'选择工作区';trigger.setAttribute('aria-label',desktop?'选择文件夹':'选择工作区');
   input.before(trigger);
   const menu=document.createElement('div');menu.className='chief-mentions';menu.hidden=true;menu.id='workspaceMentions';
-  menu.setAttribute('role','listbox');menu.setAttribute('aria-label','工作区');bar.append(menu);
+  menu.setAttribute('role','listbox');menu.setAttribute('aria-label',desktop?'文件夹':'工作区');bar.append(menu);
   trigger.setAttribute('aria-controls',menu.id);
   let sequence=0,active=-1;
   const prefix=/^@(?:\{[^}]*\}|[^\s{}]+)\s+/;
@@ -20,7 +21,7 @@ export function workspaceMentions(directory,showTextMode){
   }
   async function open(filter=''){
     const version=++sequence;
-    menu.hidden=false;trigger.setAttribute('aria-expanded','true');menu.textContent='读取工作区…';active=-1;
+    menu.hidden=false;trigger.setAttribute('aria-expanded','true');menu.textContent=desktop?'读取文件夹…':'读取工作区…';active=-1;
     try{
       const spaces=(await directory()).filter(s=>s.bound && s.id.toLowerCase().startsWith(filter.toLowerCase()));
       if(version!==sequence)return;
@@ -29,7 +30,7 @@ export function workspaceMentions(directory,showTextMode){
         const item=document.createElement('button');item.type='button';item.setAttribute('role','option');
         item.textContent=encode(s.id);item.onclick=()=>address(s.id);menu.append(item);
       }
-      if(!spaces.length)menu.textContent='没有匹配的工作区';
+      if(!spaces.length)menu.textContent=desktop?'没有匹配的文件夹':'没有匹配的工作区';
     }catch(e){if(version===sequence)menu.textContent=e.message;}
   }
   trigger.onclick=()=>menu.hidden?open():close();

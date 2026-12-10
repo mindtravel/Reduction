@@ -210,6 +210,9 @@ try {
   ]), {tasks: superagentTasks});
   try {
     await waitState(pageA, 'reduction', 'Decorated');
+    const tabs = await pageA.$$eval('.topbar .tabs .tab', nodes => nodes.map(node => node.textContent.trim()));
+    assert.deepEqual(tabs, ['对话', '任务'], 'the desktop top bar is 对话 and 任务');
+    assert.equal(tabs.includes('卡片'), false, 'there is no top-level 卡片 tab on the desktop');
     const facts = await pageA.$eval(row(pageA, 'reduction'), el => ({
       permission: el.querySelector('.directory-access')?.textContent,
       counts: [...el.querySelectorAll('[data-task-count]')].map(counter => {
@@ -239,9 +242,9 @@ try {
       counts: el.querySelectorAll('[data-task-count]').length}));
     assert.deepEqual(personal, {decorated: false, count: '1', counts: 0}, 'the built-in personal folder stays plain');
     assert(!(await pageA.$eval('#cardList', el => el.textContent)).includes('工作区'));
-    assert.equal(await pageA.$('#openTasks'), null, 'desktop has no top-level 任务 tab');
+    assert.equal(await pageA.$('#openTasks'), null, 'desktop has no separate 任务 button beside the tabs');
 
-    // The cards tab shows the card directory alone: nothing drawn twice, no 工作区 wording.
+    // The 任务 tab shows the card directory alone: nothing drawn twice, no 工作区 wording.
     const closed = await pageFacts(pageA);
     assert.equal(closed.panelShown, false, 'the old workspace panel is not shown on the cards tab');
     assert(!closed.text.includes('工作区'), 'the visible cards page must not say 工作区');
@@ -254,7 +257,7 @@ try {
     assert(closed.bind?.shown, 'the card directory offers binding a disk folder');
     assert(!closed.bind.text.includes('工作区'), 'the bind control does not say 工作区');
     assert.equal(closed.bind.hidden, false);
-    // The control starts the same new-folder flow the old panel's 新增工作区 button uses.
+    // The control starts the same new-folder flow the old panel's 新增文件夹 button uses.
     const started = await pageA.evaluate(() => new Promise(resolve => {
       let seen = 0;
       window.addEventListener('new-workspace', () => seen++, {once: true});
@@ -308,7 +311,7 @@ try {
       'the task view names the folder and 任务: ' + management.heading);
     assert(!management.text.includes('工作区'), 'the folder task view does not say 工作区');
     const crumb = await pageA.$eval('#runRows .chief-crumbs', el => el.innerText);
-    assert(crumb.includes('卡片') && crumb.includes('reduction'),
+    assert(crumb.includes('任务') && crumb.includes('reduction'),
       'the task view crumb is a real way back: ' + crumb);
     const shown = el => pageA.$eval(el, node => node.checkVisibility({checkOpacity: true, checkVisibilityCSS: true}));
     assert.equal(await shown('#cardList'), false, 'the card directory is hidden while the task view is open');
@@ -322,8 +325,8 @@ try {
     assert((await pageA.$eval('#runRows .chief-content', el => el.textContent)).includes('这个任务的执行结果正文'));
     assert(!(await pageA.$eval('body', el => el.innerText)).includes('工作区'));
     const detailCrumb = await pageA.$eval('#runRows .chief-crumbs', el => el.innerText);
-    assert(detailCrumb.includes('卡片') && detailCrumb.includes('reduction'),
-      'the task detail crumb still leads back through 卡片 and the folder: ' + detailCrumb);
+    assert(detailCrumb.includes('任务') && detailCrumb.includes('reduction'),
+      'the task detail crumb still leads back through 任务 and the folder: ' + detailCrumb);
     await capture(pageA, 'cards-management-detail');
     scenarioA.push({event: 'FD12', state: 'TaskDetail'});
     await pageA.click('#runRows button::-p-text(返回任务)');

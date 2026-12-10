@@ -154,7 +154,7 @@ export function desktopInvitation(dialog, currentPeer) {
   const create = button('连接手机并共享 Assistant 权限', () => issue('create'));
   const replace = button('替换已配对手机', () => {
     const peer = currentPeer();
-    if (peer && window.confirm('新手机兑换后将接收这台电脑的卡片和已授权工作区。旧手机将失去资料库和 Assistant 访问权限。生成替换码？')) {
+    if (peer && window.confirm('新手机兑换后将接收这台电脑的卡片和已授权文件夹。旧手机将失去资料库和 Assistant 访问权限。生成替换码？')) {
       return issue('replace', peer);
     }
   });

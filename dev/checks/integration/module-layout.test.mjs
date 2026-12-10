@@ -106,6 +106,7 @@ export function inspectModuleLayout(root) {
       }
       const native = byPath.get('plugin/harness/superagent/runtime/src/host/SuperAgentHarness.kt');
       const provider = byPath.get('app/desktop-superagent-host/src/host/DesktopSuperAgentProvider.kt');
+      const harnessPlugin = byPath.get('app/desktop-superagent-host/src/host/SuperAgentHarnessPlugin.kt');
       const storeFactory = byPath.get('app/desktop-superagent-host/src/host/WorkspaceDatabases.kt');
       const bindsQuestionStore = storeFactory && provider?.package === storeFactory.package &&
         storeFactory.names.includes('SuperAgentHarness') &&
@@ -113,8 +114,13 @@ export function inspectModuleLayout(root) {
         /\bSuperAgentHarness\s*\(\s*questionFile\s*,/.test(provider.code) &&
         native && /\bval\s+assistantQuestions\s*:\s*QuestionStore\b/.test(native.code) &&
         /\bTaskAnswerDelivery\s*\(\s*assistantQuestions\s*,/.test(native.code);
+      // The host selects a harness through the neutral contract; the engine-side plugin owns
+      // its concrete wrapper, so the host never names the SuperAgent delivery service.
       const viaHarness = /\bharness\s*\.\s*deliverQueuedAnswers\s*\(/.test(desktop.code)
-        && desktop.code.includes('desktopSuperAgentHarness(')
+        && /\bplugin\s*\.\s*create\s*\(\s*context\s*\)/.test(desktop.code)
+        && /\bDesktopHarnessPlugin\b/.test(desktop.code)
+        && harnessPlugin?.code.includes('desktopSuperAgentHarness(')
+        && /\bDesktopHarnessPlugin\b/.test(harnessPlugin?.code)
         && provider?.code.includes('SuperAgentHarness(') && /TaskHarness\s+by\s+harness\b/.test(provider.code)
         && native && invokesDelivery(native)
         && /\boverride\s+fun\s+deliverQueuedAnswers\s*\(\s*\)\s*=\s*\w+\.deliverAll\(\)/.test(native.code)

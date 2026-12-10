@@ -33,7 +33,12 @@ class DesktopWorkspaces(
     private val stateRoot:File,
     private val resolve:(AssistantWorkspaceRef)->BoundWorkspaceHost,
     private val initialSettings:(DesktopWorkspaceBinding)->SuperAgentSettings,
-    private val io:IoExecutor
+    private val io:IoExecutor,
+    /**
+     * One binding's state directory. The default keeps the historical per-workspace layout; a
+     * harness with one global runtime can pass one fixed directory instead.
+     */
+    private val directoryFor:(String)->File = { identity -> File(File(stateRoot.canonicalFile,"superagent-workspaces"),identity) }
 ) : AutoCloseable {
     private class Entry(val identity:String,val host:BoundWorkspaceHost,val opened:CompletableFuture<WorkspaceRuntime>,val token:Any)
     private val entries=mutableMapOf<String,Entry>()
@@ -42,10 +47,19 @@ class DesktopWorkspaces(
     private var closed=false
     private var shutdown:CompletableFuture<Unit>?=null
 
+    private fun stateDirectory(binding: DesktopWorkspaceBinding): File {
+        val directory = directoryFor(identity(binding))
+        require(directory.canonicalFile == directory && directory.toPath().startsWith(rootPath)) {
+            "Workspace state identity follows another directory"
+        }
+        return directory
+    }
+
+    private val rootPath get() = stateRoot.canonicalFile.toPath()
+
     private fun ticketDatabase(binding: DesktopWorkspaceBinding): File {
-        val base = File(stateRoot.canonicalFile, "superagent-workspaces")
-        val database = File(File(base, identity(binding)), "orchestrator.sqlite")
-        require(database.canonicalFile == database && database.toPath().startsWith(base.toPath()))
+        val database = File(stateDirectory(binding), "orchestrator.sqlite")
+        require(database.canonicalFile == database && database.toPath().startsWith(rootPath))
         return database
     }
 
@@ -72,10 +86,8 @@ class DesktopWorkspaces(
                         synchronized(monitor) { check(!closed && entries[workspace.id]?.token===token) { "Workspace opening was cancelled or replaced" } }
                         host.checkWorkspace(workspace)
                         Files.createDirectories(stateRoot.toPath())
-                        val base=File(stateRoot.canonicalFile,"superagent-workspaces")
-                        require(base.canonicalFile==base) { "Workspace state root follows another directory" }
-                        val directory=File(base,identity)
-                        require(directory.canonicalFile==directory) { "Workspace state identity follows another directory" }
+                        val directory=stateDirectory(host.binding)
+                        Files.createDirectories(directory.toPath())
                         WorkspaceRuntime.open(WorkspaceRuntimeConfig(workspace,directory,initialSettings(host.binding)),host)
                     },io)
                     Entry(identity,host,opened,token).also { entries[workspace.id]=it;registered.complete(Unit) }

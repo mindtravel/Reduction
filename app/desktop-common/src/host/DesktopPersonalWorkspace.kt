@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktopsuperagent.host
+package com.mindtravel.reduction.app.desktopcommon.host
 
 import com.mindtravel.reduction.runtime.permissions.AgentDirectory
 import com.mindtravel.reduction.runtime.config.AppSettings
@@ -8,20 +8,22 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 
 /** The built-in mount is local to the desktop profile and independent of user directory settings. */
-internal class DesktopPersonalWorkspace(data: File) {
+class DesktopPersonalWorkspace(data: File) : DesktopBuiltinWorkspace {
     private val dataRoot = data.canonicalFile
     private val root = File(dataRoot.parentFile, dataRoot.name + "-personal-workspace")
     private val directory = AgentDirectory(root.path, writable = true, projectId = ID)
 
-    fun effectiveSettings(settings: AppSettings): AppSettings =
+    override val id get() = ID
+
+    override fun effectiveSettings(settings: AppSettings): AppSettings =
         if (settings.agentDirectories.any { it.projectId == ID }) settings
         else settings.copy(agentDirectories = listOf(directory) + settings.agentDirectories)
 
-    fun defaultGrant(project: String, settings: AppSettings): WorkspaceGrant =
+    override fun defaultGrant(project: String, settings: AppSettings): WorkspaceGrant =
         if (project == ID && settings.agentDirectories.none { it.projectId == ID }) cardAccess
         else WorkspaceGrant()
 
-    fun prepare(project: String, settings: AppSettings) {
+    override fun prepare(project: String, settings: AppSettings) {
         if (project != ID || settings.agentDirectories.any { it.projectId == ID }) return
         val path = root.toPath()
         if (Files.notExists(path, NOFOLLOW_LINKS)) {

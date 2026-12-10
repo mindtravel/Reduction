@@ -5,7 +5,7 @@ import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceToolFactory
 import com.mindtravel.reduction.app.desktopsuperagent.work.workspaceCommandRunner
 import com.mindtravel.reduction.app.desktopsuperagent.host.WorkspaceChatAttachments
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
 
 import com.mindtravel.reduction.runtime.platform.shellPath
 
@@ -30,6 +30,8 @@ import com.mindtravel.reduction.runtime.api.materials.AttachmentId
 
 
 import com.mindtravel.reduction.runtime.workspace.TaskOriginals
+import com.mindtravel.reduction.runtime.workspace.WorkspaceAccess
+import java.nio.file.Path
 
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 import com.mindtravel.reduction.plugin.standard.cards.tools.workspace.CardFiles
@@ -119,22 +121,26 @@ class DesktopSuperAgentWorkspaceHostTest {
         override fun declarations()=emptyList<ToolSpec>()
         override fun execute(call:ToolCall,executionId:String,requestId:String)=error("No fixture core tool")
     }
-    private inner class Fixture(val name:String="one"):AutoCloseable {
+    private inner class Fixture(val name:String="one", val beta:Boolean=false):AutoCloseable {
         val root=folder.newFolder(name)
-        val workspace=File(root,"workspace").apply{mkdirs()}
-        val state=File(root,"state").apply{mkdirs()}
+        val state=File(root,if(beta)"native-runtime" else "state").apply{mkdirs()}
+        val workspace=(if(beta)File(state,"superagent-beta/workspace") else File(root,"workspace")).apply{mkdirs()}
+        val user=File(root,"user").apply{mkdirs()}
         val source=PersonalStore(JdbcLedger(File(state,"personal.sqlite3")))
         val cards=CardRepository(source,File(state,"cache"))
         val io=Executors.newCachedThreadPool()
         val log=DiagnosticLog(File(state,"diagnostics"),"host-test",freeSpace={Long.MAX_VALUE})
-        var workspaceRef=AssistantWorkspaceRef(name,"binding-1")
+        var workspaceRef=AssistantWorkspaceRef(if(beta)"beta" else name,"binding-1")
         var authorized=true
         var forged=false
         val model=RoleModelProfile("deepseek",mapOf("deepseek" to ModelApi("https://fixture.invalid/v1","orchestrator-model","orchestrator-secret")))
         val worker=RoleModelProfile("deepseek",mapOf("deepseek" to ModelApi("https://worker.invalid/v1","worker-model","worker-secret")))
-        var settings=AppSettings(agentDirectories=listOf(AgentDirectory(workspace.path,true,projectId="personal")),
+        var settings=AppSettings(agentDirectories=if(beta)listOf(
+            AgentDirectory(workspace.path,true,projectId="beta"),
+            AgentDirectory(user.path,false,projectId="demo")) else
+            listOf(AgentDirectory(workspace.path,true,projectId="personal")),
             roleModels=RoleModels(model,model,worker))
-        var grant=WorkspaceGrant(personal=true,card=setOf("read","edit","deliver"))
+        var grant=if(beta)WorkspaceGrant(card=setOf("read","edit","deliver")) else WorkspaceGrant(personal=true,card=setOf("read","edit","deliver"))
         var initial=SuperAgentSettings(paused=true,policy=PolicyConfig(sources=mapOf("assistant" to SourcePolicy(allowed=listOf(AllowedSender("person"))))))
         val requests=CopyOnWriteArrayList<ChatRequest>()
         val observed=CopyOnWriteArrayList<String>()
@@ -172,11 +178,15 @@ class DesktopSuperAgentWorkspaceHostTest {
             override fun link(address:Map<String,String>,links:Map<String,String>)=ChannelLink("#conversation",Localized("原对话","Original conversation"))
         }
         fun host():DesktopSuperAgentWorkspaceHost {
-            val binding=DesktopWorkspaceBinding("personal",workspaceRef,workspace,source.libraryId.value)
+            val project=if(beta)"beta" else "personal"
+            val binding=DesktopWorkspaceBinding(project,workspaceRef,workspace,source.libraryId.value)
             val platform = DesktopRuntime.company
             val sources = CardSources(File(state, "mounts.json"))
-            val repository = DesktopWorkspaceRepository(platform, "personal", workspace, { settings }, { grant }, cards, sources, listOf(state))
-            val factory = workspaceToolFactory(platform, { settings }, cards, CardFiles(platform, cards, File(state, "exports")), sources) { _, _ -> }
+            val roots = if (beta) ({ WorkspaceAccess.readAll(settings, { File(it) }).map { Path.of(it.root) to it.writable } }) else null
+            val repository = DesktopWorkspaceRepository(platform, project, workspace, { settings }, { grant }, cards, sources, listOf(state),
+                roots = roots, allowBoundOverProtected = beta)
+            val factory = workspaceToolFactory(platform, { settings }, cards, CardFiles(platform, cards, File(state, "exports")), sources,
+                roots = roots, allowBoundOverProtected = beta) { _, _ -> }
             return DesktopSuperAgentWorkspaceHost(binding,{settings},{grant},{ saved->check(authorized && saved.workspace==workspaceRef) },source,trusted,
                 modelGateway ?: object:ChatGateway { override fun stream(request:ChatRequest,onEvent:(ChatStreamEvent)->Unit) {
                     requests+=request;modelEntered.countDown()
@@ -193,7 +203,8 @@ class DesktopSuperAgentWorkspaceHostTest {
                 enableSubagents=enableSubagents,
                 threadOfAnswer={ reference->answerThreads[reference.messageId] })
         }
-        val manager=DesktopWorkspaces(state,{host().also { openedHost=it }},{initial},io)
+        val directoryFor: (String)->File = if(beta) { { File(state,"superagent-beta") } } else { { id -> File(File(state,"superagent-workspaces"),id) } }
+        val manager=DesktopWorkspaces(state,{host().also { openedHost=it }},{initial},io,directoryFor)
         fun open()=manager.runtime(workspaceRef).get(10,TimeUnit.SECONDS)
         fun main(runtime:WorkspaceRuntime)=SessionInfo(runtime.masterId,runtime.config.stateDirectory.path,"main",SessionRole.orchestrator)
         fun worker(runtime:WorkspaceRuntime):SessionInfo {
@@ -249,6 +260,35 @@ class DesktopSuperAgentWorkspaceHostTest {
         val exit=JSONObject(h.log.readEvidence(rows[exitedIndex].getJSONObject("dataRef")).toString(Charsets.UTF_8))
         assertTrue(exit.getBoolean("processTreeExited"))
         assertTrue(exit.getBoolean("cancelRequested"))
+    }
+
+    @Test fun betaProfileRunsOneReadOnlyMasterAndAReadWriteWorkerInItsOwnStateDirectory() = Fixture("beta-boot", beta = true).use { h ->
+        // The old harness's data directory must stay untouched by beta, including after a restart.
+        val legacyDirectory = File(h.state, "superagent-workspaces/legacy/orchestrator.sqlite")
+            .apply { parentFile.mkdirs(); writeText("legacy-tickets") }
+        val legacyQuestions = File(h.state, "assistant-questions.sqlite3").apply { writeText("legacy-questions") }
+        val runtime = h.open()
+        assertEquals("one runtime state directory", File(h.state, "superagent-beta").canonicalFile,
+            runtime.config.stateDirectory.canonicalFile)
+        assertEquals("beta did not read or rewrite the old ticket directory", "legacy-tickets", legacyDirectory.readText())
+        assertEquals("beta did not read or rewrite the old question store", "legacy-questions", legacyQuestions.readText())
+        assertSame("opening the same binding reuses the one runtime", runtime, h.open())
+        assertTrue("the master session exists", runtime.sessions.exists(runtime.masterId))
+        runtime.sessions.prompt(runtime.masterId, "beta-boot", "Read the tools you were granted", DeliveryMode.Queue)
+            .get(5, TimeUnit.SECONDS)
+        runtime.sessions.whenIdle(runtime.masterId).get(5, TimeUnit.SECONDS)
+        val main = h.main(runtime)
+        val mainCard = h.openedHost.modelHost(runtime).tools(main, CancelSignal())
+            .declarations().single { it.name == "card" }
+        assertTrue("the main session has the card tool read-only: " + mainCard.description,
+            mainCard.description.contains("\"card\":[\"read\"]"))
+        val worker = h.worker(runtime)
+        runtime.sessions.ensure(worker).get(5, TimeUnit.SECONDS)
+        assertTrue("the worker session was created", runtime.sessions.exists(worker.id))
+        val workerCard = h.openedHost.modelHost(runtime).tools(worker, CancelSignal())
+            .declarations().single { it.name == "card" }
+        assertTrue("the worker may edit cards: " + workerCard.description, workerCard.description.contains("\"edit\""))
+        assertTrue("the worker may deliver cards: " + workerCard.description, workerCard.description.contains("\"deliver\""))
     }
 
     @Test fun refreshOfAnAlreadyRetiredBindingDoesNotStopItsReplacement() = Fixture().use { h ->

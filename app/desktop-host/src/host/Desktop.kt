@@ -1,16 +1,16 @@
 package com.mindtravel.reduction.app.desktophost.host
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.pluginHost
+import com.mindtravel.reduction.app.desktopcommon.host.pluginHost
 
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopPeerAuthority
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopPersonalWorkspace
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopRuntime
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopStartupTiming
-import com.mindtravel.reduction.app.desktopsuperagent.host.DesktopTaskHarness
-import com.mindtravel.reduction.app.desktopsuperagent.host.SuperAgentTools
-import com.mindtravel.reduction.app.desktopsuperagent.host.WorkspaceStartup
-import com.mindtravel.reduction.app.desktopsuperagent.host.desktopSuperAgentHarness
-import com.mindtravel.reduction.app.desktopsuperagent.host.installedModelPlugins
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessPlugin
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopHarnessServices
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopPeerAuthority
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopPersonalWorkspace
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopRuntime
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopStartupTiming
+import com.mindtravel.reduction.app.desktopcommon.host.DesktopTaskHarness
+import com.mindtravel.reduction.app.desktopcommon.host.WorkspaceStartup
+import com.mindtravel.reduction.app.desktopcommon.host.installedModelPlugins
 
 import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureCoordinator
 import com.mindtravel.reduction.plugin.device.desktopcapture.CaptureOwner
@@ -45,7 +45,7 @@ import com.mindtravel.reduction.plugin.standard.cards.tools.CardSources
 import com.mindtravel.reduction.plugin.standard.cards.tools.CardTool
 import com.mindtravel.reduction.plugin.standard.cards.history.CardVersionStore
 
-import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentConversationDelivery
+import com.mindtravel.reduction.runtime.api.workflow.ConversationDeliveryProtocol
 
 import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
 
@@ -262,36 +262,32 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
     private val cardFiles = CardFiles(company, cards, File(data, "exports"), publicCardPrivacy)
     private val pdfTranslation = PdfTranslation(cardSessions, settings::load)
     private val historyRepository = HistoryRepository(personalStore, File(data, "chat_history.json.context"))
-    private val superAgentTools by lazy { SuperAgentTools(integrationConfig, toolPlugins, settings::load) }
 
     private val workspacesOwner = TaskHarnessOwner<Unit, DesktopTaskHarness>(
         refresh = { harness -> DesktopStartupTiming.measure("refresh") { harness.refresh() } },
-        create = { DesktopStartupTiming.measure("createSelectedHarness") { createSuperAgentHarness() } },
+        create = { DesktopStartupTiming.measure("createSelectedHarness") { createSelectedHarness() } },
     )
+    /** The plugin behind the current task harness; read for each chat turn so switches apply. */
+    @Volatile private var selectedHarnessPlugin: DesktopHarnessPlugin? = null
 
-    private fun receiveTaskAnswer(message: String, note: String, deliveryId: String, session: String): Boolean =
-        conversation.submit(message, note, emptyList(), trace = session, deliveryId = deliveryId, privateRouting = true)
-
-    private fun createSuperAgentHarness(): DesktopTaskHarness {
-        val services = SuperAgentHarnessServices(
+    private fun createSelectedHarness(): DesktopTaskHarness {
+        val services = DesktopHarnessServices(
             data, configDir, settings::load, settingsEditLock, personalStore, cards, publicCardPrivacy,
             workspaceGateway, cardSources, diagnosticLog, { conversation }, { historyRepository },
             object : DesktopPeerAuthority {
                 override fun current(): String? = phoneAssistant.activeSource()
                 override fun <T> withCurrent(action: (String?) -> T): T = phoneAssistant.withCurrentPeer(action)
             }, { Logs.add(it) }, company,
-            superAgentTools.researchSettings, superAgentTools::registerNativeTools,
+            integrationConfig, toolPlugins,
             { page.onTasksChanged() })
         val context = com.mindtravel.reduction.runtime.loading.plugin.PluginContext(
             com.mindtravel.reduction.runtime.api.CancelSignal(),
-            mapOf(SuperAgentHarnessServices::class.java to services))
+            mapOf(DesktopHarnessServices::class.java to services))
         val plugin = pluginHost.create(com.mindtravel.reduction.runtime.loading.plugin.PluginKind.HARNESS,
-            WORKSPACE_HARNESS, context) as SuperAgentHarnessPluginContract
-        return desktopSuperAgentHarness(
-            File(data, "native-runtime/assistant-questions.sqlite3"),
-            activePhone = { phoneAssistant.activeSource() },
-            receiveAnswer = ::receiveTaskAnswer,
-        ) { plugin.create(context) }
+            WORKSPACE_HARNESS, context) as DesktopHarnessPlugin
+        val harness = plugin.create(context)
+        selectedHarnessPlugin = plugin
+        return harness
     }
     internal val workspaces: DesktopTaskHarness get() = workspacesOwner.currentOrNull() ?: workspacesOwner.start { }
 
@@ -300,8 +296,14 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             "The desktop has one workspace harness"
         }
         return JSONObject().put("kind", WORKSPACE_HARNESS)
-            .put("providers", JSONArray().put(JSONObject().put("id", WORKSPACE_HARNESS).put("label", "SuperAgent")))
+            .put("providers", JSONArray().put(JSONObject().put("id", WORKSPACE_HARNESS).put("label", harnessLabel(WORKSPACE_HARNESS))))
             .put("active", if (workspacesOwner.currentOrNull() == null) JSONObject.NULL else WORKSPACE_HARNESS)
+    }
+
+    /** The label names the harness actually selected, not whichever one used to be the default. */
+    private fun harnessLabel(id: String): String = when (id) {
+        "superagent-beta" -> "SuperAgent Beta"
+        else -> "SuperAgent"
     }
     internal fun closeWorkspaces() {
         workspaceStartup.close()
@@ -391,13 +393,19 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         capabilities = { _, turn, _, origin, signal ->
             signal.ensureActive()
             val harness = workspaces
+            val ownsConversation = selectedHarnessPlugin?.ownsConversation == true
             val access = assistantAccess(settings.load(), harness::scope)
             val source = origin?.messageId?.takeIf { it.startsWith("answer-") }?.removePrefix("answer-")
-                ?.let(harness::answerSource) ?: SuperAgentConversationDelivery.DESKTOP
+                ?.let(harness::answerSource) ?: ConversationDeliveryProtocol.DESKTOP
+            // The hand-off runs even when the harness owns the conversation, because that is how the
+            // turn learns which saved message it came from. Its workspace tools stay unused there.
             val native = harness.bindAssistant(origin, turn, access, source)
-            com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities(
-                extensions = sideHarnesses.filter { toolPlugins.permits(it.id) }
-                    .flatMap { it.tools().map(toolPlugins::guard) },
+            val extensions = sideHarnesses.filter { toolPlugins.permits(it.id) }
+                .flatMap { it.tools().map(toolPlugins::guard) }
+            if (ownsConversation) com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities(
+                extensions = extensions, cardsThroughWorkspace = true)
+            else com.mindtravel.reduction.plugin.standard.chat.conversation.AssistantTurnCapabilities(
+                extensions = extensions,
                 recordQuestion = { prompt, request ->
                     if (pendingQuestion == null) recordSpokenQuestion("", turn, prompt, emptyList(), request)
                 },
@@ -405,7 +413,9 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
                 cardsThroughWorkspace = true
             )
         },
-        chatEngine = ChatSession(routingGateway),
+        // Start the selected harness before the first chat turn, so the default engine is the
+        // plugin's own (beta) rather than the old assistant fallback in the startup window.
+        chatEngine = HarnessChatEngine({ workspaces; selectedHarnessPlugin }, ChatSession(routingGateway)),
         speech = speech,
         say = { cue -> audio?.play(cues.sound(cue)) ?: pageSpeech.play(0, cues.sound(cue)) },
         emitter = page,

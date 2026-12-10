@@ -225,7 +225,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Adding a workspace means adding a card folder bound to a disk directory. The same flow serves
   // the old panel and the card directory's own control, so there is one way to bind a folder.
   const startNewWorkspace=()=>window.dispatchEvent(new Event('new-workspace'));
-  const addWorkspaceButton=()=>button('新增工作区',event=>{
+  const addWorkspaceButton=()=>button(desktop?'新增文件夹':'新增工作区',event=>{
     event.currentTarget.closest('dialog[open]')?.close();
     startNewWorkspace();
   },'add-action add-action-folder');
@@ -273,7 +273,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try{const spaces=await api('directory');target.replaceChildren(...(desktop?[addWorkspaceButton()]:[]),...spaces.map(s=>spaceRow(s,()=>{
       target.closest('dialog[open]')?.close();enter(s);
     })));}
-    catch{target.replaceChildren(button('打开工作区列表',()=>enter()));}
+    catch{target.replaceChildren(button(desktop?'打开文件夹列表':'打开工作区列表',()=>enter()));}
   });
   new IntersectionObserver(entries=>{
     clearInterval(timer);
@@ -292,10 +292,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if(next==='tasks'||next==='management')header.append(actions);
     else body.insertBefore(actions,notice);
     header.hidden=next==='directory';panel.scrollTop=0;
-    // The card directory is the directory now, so a folder's task view shows 卡片 as the way back
+    // The desktop task page is the directory now, so a folder's task view shows 任务 as the way back
     // instead of an older 工作区 directory crumb.
-    if(desktop && folderTaskView)crumbs.append(button('卡片',()=>closeFolderTasks(),'text-btn chief-crumb-home'));
-    else crumbs.append(button('工作区',()=>enter(),'text-btn chief-crumb-home'));
+    if(desktop && folderTaskView)crumbs.append(button('任务',()=>closeFolderTasks(),'text-btn chief-crumb-home'));
+    else crumbs.append(button(desktop?'文件夹':'工作区',()=>enter(),'text-btn chief-crumb-home'));
     if(next!=='directory'){
       const separator=()=>{
         const symbol=make('span','›','chief-crumb-separator');
@@ -315,8 +315,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     title.hidden=false;
     page.dataset.screen=next;
-    title.textContent=next==='directory'?'工作区':
-      next==='tasks'?(desktop&&folderTaskView?display(space)+' · 任务':'工作区任务'):
+    title.textContent=next==='directory'?(desktop?'文件夹':'工作区'):
+      next==='tasks'?(desktop?display(space)+' · 任务':'工作区任务'):
       next==='management'?(desktop?display(space)+' · 设置':'工作区管理'):
       displayText(task.title);
     if(next==='directory' && desktop)actions.append(addWorkspaceButton());
@@ -370,7 +370,7 @@ document.addEventListener('DOMContentLoaded', () => {
           });
         },'text-btn'));
         const mention=button('@'+display(space),()=>mentions.address(space.id),'text-btn');
-        mention.title='和这个工作区的主管对话';actions.append(mention);
+        mention.title=desktop?'和这个文件夹的主管对话':'和这个工作区的主管对话';actions.append(mention);
       }
     }
     // Closing a folder's task view restores the card directory, not an older task directory.
@@ -452,7 +452,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const folder=button('',async()=>{
       try{await api('open-folder',{project:s.id});}catch(error){showError(error);}
     },'chief-folder');
-    folder.title='打开工作区文件夹';
+    folder.title=desktop?'打开文件夹':'打开工作区文件夹';
     folder.setAttribute('aria-label','打开 '+display(s)+' 文件夹');
     group.append(row,folder);
     return group;
@@ -530,7 +530,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if(!group.isConnected || space!==binding || task!==selected)return;
           details.replaceChildren();
           if(graph.nodes?.length)nodeList(details,displayText(selected.title),graph.nodes);
-          else details.textContent='此工作区没有可显示的节点。';
+          else details.textContent=desktop?'此文件夹没有可显示的节点。':'此工作区没有可显示的节点。';
           loaded=true;
         }catch(error){if(group.isConnected)details.textContent=error.message;}
         finally{loading=false;}
@@ -842,7 +842,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if(bound.length){
           if(!desktop)content.append(make('p','选择工作区查看电脑任务。'));
           content.append(...bound.map(spaceRow));
-        }else content.append(make('p',desktop?'尚未绑定工作区。':'没有可查看的工作区。请在电脑绑定工作区后刷新。'));
+        }else content.append(make('p',desktop?'还没有文件夹。':'没有可查看的工作区。请在电脑绑定工作区后刷新。'));
         if(archived.length){
           const group=make('details',undefined,'chief-archive');group.dataset.key='archive';group.open=expanded.has('archive');
           group.append(make('summary','历史归档（'+archived.length+'）'),...archived.map(spaceRow));content.append(group);
@@ -919,7 +919,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const spaces=await api('directory');
       if (request!==linkRequest) return;
       const binding=spaces.find(s=>s.bound && s.id===ref.project && (desktop || s.scope));
-      if (!binding) throw Error('当前设备没有这份原件所属工作区的读取权限。');
+      if (!binding) throw Error(desktop?'当前设备没有这份原件所属文件夹的读取权限。':'当前设备没有这份原件所属工作区的读取权限。');
       if (report) {
         await openWorkspaceReport(report,args=>api('report-page',workspaceArgs(binding,args)));
         return;

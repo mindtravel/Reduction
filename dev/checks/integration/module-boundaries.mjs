@@ -39,6 +39,7 @@ const superAgentHostDependencies = new Set([
   ':runtime:api', ':runtime:chat', ':runtime:config', ':runtime:http', ':runtime:lifecycle',
   ':runtime:loading', ':runtime:model', ':runtime:permissions', ':runtime:platform', ':runtime:tool',
   ':runtime:workspace', ':data', ':logging:diagnostics', ':logging:runtime-adapter', ':logging:audit',
+  ':app:desktop-common',
   ':platform:desktop-common',
   ':plugin:harness:shared', ':plugin:harness:superagent:core', ':plugin:harness:superagent:runtime',
   ':plugin:model:support',
@@ -49,7 +50,14 @@ const superAgentHostDependencies = new Set([
 ]);
 // Test-only dependencies the production classpath never sees. These are explicit,
 // per-owner exceptions rather than a relaxation of the production rules.
-const testOnlyDependencies = new Map();
+const testOnlyDependencies = new Map([
+  // The harness host producer tests the worker search path against the real model vendor it
+  // ships with, without putting that vendor on the production classpath.
+  [':app:desktop-superagent-host', new Map([
+    ['testRuntimeOnly', new Set([':plugin:model:deepseek'])],
+    ['testRuntimeClasspath', new Set([':plugin:model:deepseek'])],
+  ])],
+]);
 function explicitlyAllowedTestDependency(from, configuration, to) {
   return testOnlyDependencies.get(from)?.get(configuration)?.has(to) === true;
 }
@@ -58,6 +66,10 @@ function forbiddenProject(from, to, configuration = '') {
   // A plugin is a leaf below the application roots; it may never depend on an app module.
   if (from.startsWith(':plugin:') && to.startsWith(':app:')) return true;
   if (from === ':app:desktop-superagent-host') return !superAgentHostDependencies.has(to);
+  // The neutral desktop host module may use runtime, data, logging and standard plugins,
+  // but it may not reach into another app root, a platform adapter or a harness plugin.
+  if (from === ':app:desktop-common')
+    return to.startsWith(':app:') || to.startsWith(':platform:') || to.startsWith(':plugin:harness:');
   const runtime = to.startsWith(':runtime:');
   if (from === ':platform:windows' || from === ':platform:wsl')
     return to !== ':platform:desktop-common' && to !== ':app:desktop-host' && !runtime;
@@ -117,6 +129,7 @@ export function forbiddenDependencyEdges(report) {
     }
     for (const configuration of module.configurations ?? []) {
       for (const target of configuration.directProjects ?? configuration.projects ?? []) {
+        if (explicitlyAllowedTestDependency(module.id, configuration.name, target)) continue;
         if (forbiddenProject(module.id, target, configuration.name))
           edges.push({from:module.id, configuration:configuration.name, to:target});
       }
@@ -208,6 +221,23 @@ export function packageOwnershipProblems(report) {
     else owners.set(name,row.id);
   }
   return [...issues];
+}
+
+// The desktop host must select a task harness through the neutral contract. Importing the
+// SuperAgent host or engine packages directly would make a second harness impossible.
+const desktopHostForbiddenImport =
+  /\bcom\.mindtravel\.reduction\.(?:app\.desktopsuperagent|plugin\.harness\.superagent)\b/;
+export function desktopHostHarnessImports(report) {
+  const issues = [];
+  for (const owner of report.sourceOwners ?? []) {
+    if (owner.id !== ':app:desktop-host') continue;
+    for (const source of owner.sourceFiles ?? []) {
+      const code = kotlinCode(fs.readFileSync(source, 'utf8'));
+      const match = desktopHostForbiddenImport.exec(code);
+      if (match) issues.push({file: portable(path.relative(report.repository, source)), reference: match[0]});
+    }
+  }
+  return issues;
 }
 
 export function verifyTestOwners(report) {
@@ -472,9 +502,11 @@ export function verifyReport(report) {
   if (issues.length) fail('BM10', issues[0].reason + ': ' + issues[0].file);
   const platformReferences = pluginPlatformReferenceProblems(report);
   if (platformReferences.length) fail('BM11', platformReferences[0].file + ' references ' + platformReferences[0].reference);
+  const harnessImports = desktopHostHarnessImports(report);
+  if (harnessImports.length) fail('BM12', harnessImports[0].file + ' references ' + harnessImports[0].reference);
   return {status:'passed',modules:Object.keys(modules),compiledClasses:classFiles.length+applicationClasses.length,
     pluginClasses:classFiles.length,applicationClasses:applicationClasses.length,checkedReferences:references,
-    boundaries:['BM01','BM02','BM03','BM04','BM05','BM06','BM08','BM09','BM10','BM11']};
+    boundaries:['BM01','BM02','BM03','BM04','BM05','BM06','BM08','BM09','BM10','BM11','BM12']};
 }
 
 export function writeBoundaryDiagnostics(report, directory) {
@@ -482,6 +514,7 @@ export function writeBoundaryDiagnostics(report, directory) {
   const settings = hardcodedSettings(report);
   const ownership = sourceOwnershipProblems(report);
   const packages = packageOwnershipProblems(report);
+  const harnessImports = desktopHostHarnessImports(report);
   const graphModules = new Map(report.sourceOwners.map(row => [row.id, row]));
   for (const module of report.modules) graphModules.set(module.id, module);
   const graph = [...graphModules.values()].map(({id, declaredProjects = [], configurations = []}) => ({
@@ -489,7 +522,8 @@ export function writeBoundaryDiagnostics(report, directory) {
       ({configuration:name, directProjects:directProjects ?? [], projects}))
   }));
   for (const [name, value] of Object.entries({'forbidden-dependencies':forbidden, 'hardcoded-settings':settings,
-    'source-ownership-problems':ownership, 'package-ownership-problems':packages, 'module-dependency-graph':graph}))
+    'source-ownership-problems':ownership, 'package-ownership-problems':packages,
+    'desktop-host-harness-imports':harnessImports, 'module-dependency-graph':graph}))
     fs.writeFileSync(path.join(directory, name+'.json'), JSON.stringify(value,null,2)+'\n');
   const markdown = ['# Gradle module dependencies', '', '| Project | Direct project declarations |', '| --- | --- |'];
   for (const row of graph) {

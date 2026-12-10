@@ -163,6 +163,34 @@ def prepare(initial):
             args.extend(("--tmpfs", target, "--remount-ro", target))
         else:
             args.extend(("--ro-bind", "/dev/null", target))
+    # Additional authorized roots carry their own writable flag and exclusions. The bound
+    # workspace stays at /workspace; each extra root gets its own namespace path.
+    extra_mounts = initial.get("mounts", [])
+    if type(extra_mounts) is not list:
+        raise ValueError("Invalid workspace mounts")
+    if extra_mounts:
+        args.extend(("--dir", "/workspace-roots"))
+        seen = set()
+        for mount in extra_mounts:
+            if type(mount) is not dict or type(mount.get("writable")) is not bool:
+                raise ValueError("Invalid workspace mount")
+            target = mount.get("path")
+            if type(target) is not str or not re.fullmatch(r"/workspace-roots/[0-9]+", target) or target in seen:
+                raise ValueError("Invalid workspace mount path")
+            seen.add(target)
+            source = host_directory(mount["source"], "mounts")
+            if source in (inputs, work, workspace):
+                raise ValueError("Workspace mount duplicates a reserved directory")
+            args.extend(("--bind" if mount["writable"] else "--ro-bind", str(source), target))
+            for entry in mount.get("excluded", []):
+                relative = Path(entry["path"])
+                if relative.is_absolute() or any(part in ("..", ".") for part in relative.parts) or not relative.parts:
+                    raise ValueError("Invalid workspace exclusion")
+                excluded = str(Path(target) / relative)
+                if entry["directory"]:
+                    args.extend(("--tmpfs", excluded, "--remount-ro", excluded))
+                else:
+                    args.extend(("--ro-bind", "/dev/null", excluded))
     # Only system executables and their runtime libraries. No user, project, data, config, or drive mount.
     protected = [os.path.realpath(p) for p in initial["private"] if os.path.isabs(p)]
     for path in ("/usr/bin", "/usr/lib", "/usr/lib64", "/bin", "/lib", "/lib64",

@@ -255,6 +255,10 @@ let clearTimer = null;
 const directoryList = document.getElementById('agentDirectories');
 
 const desktopFolders = document.documentElement.classList.contains('desktop-client');
+if (desktopFolders) {
+  const orchestratorRole = document.querySelector('[data-model-role="orchestrator"] > summary strong');
+  if (orchestratorRole) orchestratorRole.textContent = '主管 · 文件夹管理';
+}
 let choosingFolder = false;
 
 async function chooseFolder(initial = '') {
@@ -337,10 +341,11 @@ function addDirectory({ path = '', writable = false, projectId = '' } = {}, work
   remove.addEventListener('click', () => row.remove());
 
   const project = createTextField();
-  project.placeholder = workspace ? '工作区标识' : '工作区标识（可选）';
+  project.placeholder = desktopFolders ? (workspace ? '文件夹标识' : '文件夹标识（可选）') :
+    (workspace ? '工作区标识' : '工作区标识（可选）');
   project.required = workspace;
   input.required = workspace;
-  project.setAttribute('aria-label', '工作区标识');
+  project.setAttribute('aria-label', desktopFolders ? '文件夹标识' : '工作区标识');
   project.value = projectId;
 
   project.className = 'directory-project';
@@ -382,7 +387,7 @@ function directoriesFromForm() {
     const input = row.querySelector('[data-bound-path]');
     const raw = (desktopFolders ? '' : input.value.trim()) || input.dataset.boundPath || '';
     if (!raw && input.required) {
-      ui.toast('请输入工作区目录'); input.focus(); return null;
+      ui.toast(desktopFolders ? '请输入文件夹目录' : '请输入工作区目录'); input.focus(); return null;
     }
     if (!raw) continue;
     const windowsPath = /^[A-Za-z]:[\\/]|^[\\/]{2}[^\\/]/.test(raw);
@@ -402,7 +407,7 @@ function directoriesFromForm() {
     const project = row.querySelector('.directory-project');
     const projectId = project.value.trim();
     if (!projectId && project.required) {
-      ui.toast('请输入工作区标识'); project.focus(); return null;
+      ui.toast(desktopFolders ? '请输入文件夹标识' : '请输入工作区标识'); project.focus(); return null;
     }
     if (projectId && projects.has(projectId)) {
       ui.toast('每个项目只能绑定一个工作目录');

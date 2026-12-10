@@ -1,4 +1,4 @@
-package com.mindtravel.reduction.app.desktopsuperagent.host
+package com.mindtravel.reduction.app.desktopcommon.host
 
 import com.mindtravel.reduction.plugin.tool.support.writePrivateText
 import com.mindtravel.reduction.runtime.config.AppSettings
