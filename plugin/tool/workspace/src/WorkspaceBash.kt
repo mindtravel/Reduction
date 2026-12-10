@@ -241,6 +241,10 @@ internal class WorkspaceBash(
                 .put("private", JSONArray(privateRoots.map { it.absolutePath }))
                 .put("timeoutSeconds",timeout).put("workspaceWritable",access.writable).put("excluded",access.excluded)
                 .put("workspace",access.root.toString())
+                .apply { if (access.additional.isNotEmpty()) put("mounts", JSONArray(access.additional.map { mount ->
+                    JSONObject().put("path", mount.path).put("source", mount.source.toString())
+                        .put("writable", mount.writable).put("excluded", mount.excluded)
+                })) }
                 .apply { if (cardsAvailable()) put("cli", cli) })
             val first = frame(stream)
             if (first == "READY") {

@@ -19,7 +19,16 @@ class WorkspaceShellInputs(
     private val originals: TaskOriginals,
     private val ticket: JSONObject
 ) {
-    data class Access(val root: Path, val writable: Boolean, val excluded: JSONArray, val check: () -> Unit) {
+    /** One additional authorized root, mounted at its own namespace path with its own boundary. */
+    data class Mount(val path: String, val source: Path, val writable: Boolean, val excluded: JSONArray)
+
+    data class Access(
+        val root: Path,
+        val writable: Boolean,
+        val excluded: JSONArray,
+        val additional: List<Mount> = emptyList(),
+        val check: () -> Unit
+    ) {
         fun description() = JSONObject().put("path","/workspace").put("writable",writable)
     }
 
@@ -28,13 +37,25 @@ class WorkspaceShellInputs(
     /**
      * The workspace folder is always the user's folder, writable when the workspace is. What comes
      * with a ticket (request attachments, files sent with the message) is extra material under /input.
+     * Every additional authorized root is mounted read-only or read-write by its own grant.
      */
     fun access(checkAccess: () -> Unit): Access {
         checkAccess()
-        val (writable, checkBinding, allowsPath) = policy.shellBinding()
+        val binding = policy.shellBinding()
+        val writable = binding.writable
+        val checkBinding = binding.check
+        val allowsPath = binding.allowsPath
         val check = { checkAccess(); checkBinding() }
         val pages = WorkspaceSourcePages(root, policy::requireFile, check)
-        return Access(root.toPath().toRealPath(), writable, pages.shellExclusions(allowsPath), check)
+        val primary = root.toPath().toRealPath()
+        // WorkspaceShellBinding.mounts carries every authorized root; the bound root stays primary.
+        val additional = binding.mounts.filter { it.path != primary }.mapIndexed { index, mount ->
+            val mountPages = WorkspaceSourcePages(mount.path.toFile(), policy::requireFile, check)
+            val mountAllows: (Path) -> Boolean =
+                { path -> path.startsWith(mount.path) && mount.excluded.none(path::startsWith) }
+            Mount("/workspace-roots/$index", mount.path, mount.writable, mountPages.shellExclusions(mountAllows))
+        }
+        return Access(primary, writable, pages.shellExclusions(allowsPath), additional, check)
     }
 
     fun description() = JSONObject().put("path","/workspace").put("writable",policy.shellBinding().writable)
