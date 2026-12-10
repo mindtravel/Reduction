@@ -79,11 +79,10 @@ class WorkflowPolicyTest {
         assertTrue(WorkflowPolicy.allows(WorkflowRole.WINDOWS_CODEX, "zhihu_cli"))
     }
 
-    @Test fun unknownAndMissingRolesAndUnsupportedToolsFallBackPerRole() {
+    @Test fun aMissingRoleUsesItsBundledListAndUnsupportedToolsAreDropped() {
         val config = config()
         File(workflow(config), "tools.json").writeText("""
             {
-              "futureRole": ["anything"],
               "orchestrator": ["web_search", "read"],
               "assistant": []
             }
@@ -97,6 +96,22 @@ class WorkflowPolicyTest {
         assertTrue(WorkflowPolicy.allows(WorkflowRole.WORKER, "web_search"))
         assertTrue(WorkflowPolicy.allows(WorkflowRole.WINDOWS_API, "zhihu_cli"))
         assertFalse(WorkflowPolicy.allows(WorkflowRole.ASSISTANT, "delegate_task"))
+    }
+
+    // Decided 2026-12-10: no compatibility with roles this version does not know. A file that
+    // names one is refused whole, like any other malformed permission file.
+    @Test fun aRoleThisVersionDoesNotKnowRefusesTheWholeFile() {
+        val config = config()
+        File(workflow(config), "tools.json").writeText("""
+            {
+              "futureRole": ["anything"],
+              "orchestrator": ["web_search"]
+            }
+        """.trimIndent())
+
+        val failure = runCatching { WorkflowPolicy.useConfig(config) }
+
+        assertTrue(failure.exceptionOrNull() is IllegalArgumentException)
     }
 
     @Test fun invalidJsonIsRefusedInsteadOfFallingBackToBundledTools() {
