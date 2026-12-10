@@ -1,0 +1,56 @@
+package com.mindtravel.reduction.plugin.tool.workspace
+
+import com.mindtravel.reduction.runtime.permissions.AgentDirectory
+import com.mindtravel.reduction.runtime.permissions.WorkspaceDirectoryGrants
+import com.mindtravel.reduction.runtime.workspace.TaskOriginals
+import com.mindtravel.reduction.runtime.workspace.WorkspaceFileAccess
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.nio.file.Path
+
+class WorkspaceShellInputsMountsTest {
+    @get:Rule val temporary = TemporaryFolder()
+
+    @Test fun additionalAuthorizedRootsBecomeTheirOwnReadOnlyOrWritableMounts() {
+        val primary = temporary.newFolder("primary").canonicalFile
+        val readOnly = temporary.newFolder("ro").canonicalFile
+        val writable = temporary.newFolder("rw").canonicalFile
+        File(readOnly, "hidden").mkdir()
+        File(readOnly, ".ssh").mkdir()
+        val paths = mapOf(primary.path to primary, readOnly.path to readOnly, writable.path to writable)
+        val grants = object : WorkspaceDirectoryGrants {
+            override var agentDirectories = listOf(
+                AgentDirectory(primary.path, true, projectId = "work"),
+                AgentDirectory(readOnly.path, false, projectId = "ro"),
+                AgentDirectory(writable.path, true, projectId = "rw")
+            )
+        }
+        val roots: () -> List<Pair<Path, Boolean>> = {
+            listOf(
+                primary.toPath().toRealPath() to true,
+                readOnly.toPath().toRealPath() to false,
+                writable.toPath().toRealPath() to true
+            )
+        }
+        val policy = WorkspaceFileAccess(paths::getValue, "work", primary, { grants }, emptyList(), roots)
+        val inputs = WorkspaceShellInputs(primary, policy, TaskOriginals(File(primary, "objects"), primary), JSONObject())
+
+        val access = inputs.access {}
+
+        assertEquals(listOf("/workspace-roots/0", "/workspace-roots/1"), access.additional.map { it.path })
+        assertEquals(listOf(false, true), access.additional.map { it.writable })
+        assertEquals(listOf(readOnly.toPath().toRealPath(), writable.toPath().toRealPath()),
+            access.additional.map { it.source })
+        val readOnlyExcluded = access.additional[0].excluded.let { array ->
+            (0 until array.length()).map { array.getJSONObject(it).getString("path") }.toSet()
+        }
+        assertTrue("Private names stay hidden inside an additional root", readOnlyExcluded.contains(".ssh"))
+        assertFalse("Ordinary files of an additional root stay visible", readOnlyExcluded.contains("hidden"))
+    }
+}
