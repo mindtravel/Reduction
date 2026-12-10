@@ -2,6 +2,7 @@ package com.mindtravel.reduction.checks.application.feature.chat.ui
 
 import com.mindtravel.reduction.plugin.standard.chat.conversation.ChatController
 import com.mindtravel.reduction.plugin.standard.chat.conversation.PreparedChat
+import com.mindtravel.reduction.plugin.standard.chat.reply.SubmitReplyTool
 
 import com.mindtravel.reduction.runtime.api.audio.AudioGateway
 import com.mindtravel.reduction.runtime.api.events.EventSink
@@ -165,6 +166,109 @@ class ChatControllerSpeechContractTest {
             assertEquals(listOf(orchestratorReply), h.completed.toList())
             assertEquals(orchestratorReply, h.visibleTokens())
             assertEquals(orchestratorReply, h.tts())
+        }
+    }
+
+    /** (a) A turn that calls tools says it is looking once, aloud only, even across three tools. */
+    @Test fun aReadingToolSaysItIsLookingOnceAndOnlyAloud() {
+        Harness { callbacks, _ ->
+            callbacks.onToolStarted("fixture_tool", "第一次核对", "{}")
+            callbacks.onToolFinished("fixture_tool", 1L, true, "fixture result")
+            callbacks.onToolStarted("fixture_tool", "第二次核对", "{}")
+            callbacks.onToolFinished("fixture_tool", 1L, true, "fixture result")
+            callbacks.onToolStarted("fixture_tool", "第三次核对", "{}")
+            callbacks.onToolFinished("fixture_tool", 1L, true, "fixture result")
+            callbacks.onCompleted(structuredReply(spoken, body))
+        }.use { h ->
+            h.run()
+            assertEquals(ChatController.WAITING + spoken, h.tts())
+            assertEquals(1, Regex(Regex.escape(ChatController.WAITING)).findAll(h.tts()).count())
+            assertEquals(listOf(body), h.completed.toList())
+            assertFalse(h.completed.joinToString().contains(ChatController.WAITING))
+            assertFalse(h.visibleTokens().contains(ChatController.WAITING.trimEnd('。')))
+            assertEquals(listOf(spoken), h.speechValues.toList())
+        }
+    }
+
+    /** (a) With replies not read aloud, a reading tool says nothing. */
+    @Test fun aReadingToolSaysNothingWhenRepliesAreNotReadAloud() {
+        Harness(autoSpeak = false) { callbacks, _ ->
+            callbacks.onToolStarted("fixture_tool", "正在核对资料", "{}")
+            callbacks.onToolFinished("fixture_tool", 1L, true, "fixture result")
+            callbacks.onCompleted(structuredReply(spoken, body))
+        }.use { h ->
+            h.run()
+            assertTrue(h.synthesized.isEmpty())
+            assertEquals(listOf(body), h.completed.toList())
+            assertEquals(listOf(spoken), h.speechValues.toList())
+        }
+    }
+
+    /** (b) A hand-over says the workspace name and never also says it is looking. */
+    @Test fun aHandOverSaysTheWorkspaceNameAndNotThatItIsLooking() {
+        Harness { callbacks, _ ->
+            callbacks.onToolStarted("send_request", "交给工作区", "{}")
+            callbacks.onToolFinished("send_request", 1L, true, "receipt", "实验室")
+            callbacks.onCompleted(structuredReply(spoken, body))
+        }.use { h ->
+            h.run()
+            assertEquals(ChatController.handedOver("实验室") + spoken, h.tts())
+            assertFalse(h.tts().contains(ChatController.WAITING.trimEnd('。')))
+            assertEquals(listOf(body), h.completed.toList())
+            assertFalse(h.completed.joinToString().contains(ChatController.handedOver("实验室")))
+            assertFalse(h.visibleTokens().contains("已交给"))
+        }
+    }
+
+    /** (c) Neither host sentence is saved into the conversation history, and they keep their order. */
+    @Test fun hostSpokenSentencesAreNotSavedIntoTheConversationHistory() {
+        Harness { callbacks, _ ->
+            callbacks.onToolStarted("read_card", "读卡", "{}")
+            callbacks.onToolFinished("read_card", 1L, true, "card", null)
+            callbacks.onToolStarted("send_request", "交给工作区", "{}")
+            callbacks.onToolFinished("send_request", 1L, true, "receipt", "personal")
+            callbacks.onCompleted(structuredReply(spoken, body))
+        }.use { h ->
+            h.run()
+            assertEquals(ChatController.WAITING + ChatController.handedOver("personal") + spoken, h.tts())
+            assertEquals(listOf(body), h.completed.toList())
+            assertFalse(h.completed.joinToString().contains(ChatController.WAITING))
+            assertFalse(h.completed.joinToString().contains(ChatController.handedOver("personal")))
+            assertFalse(h.visibleTokens().contains(ChatController.WAITING.trimEnd('。')))
+            assertFalse(h.visibleTokens().contains("已交给"))
+        }
+    }
+
+    /** (d) Prose before and between tools is neither shown nor spoken; the speech is exactly the summary. */
+    @Test fun proseBeforeAndBetweenToolsIsNeitherShownNorSpoken() {
+        Harness { callbacks, _ ->
+            callbacks.onToken("工具前的草稿绝不能显示。")
+            callbacks.onToolStarted("fixture_tool", "正在核对资料", "{}")
+            callbacks.onToken("工具之间的草稿也绝不能显示。")
+            callbacks.onToolFinished("fixture_tool", 1L, true, "fixture result")
+            callbacks.onToken("最后的草稿同样不能显示。")
+            callbacks.onCompleted(structuredReply(spoken, body))
+        }.use { h ->
+            h.run()
+            assertEquals("", h.visibleTokens())
+            assertEquals(ChatController.WAITING + spoken, h.tts())
+            assertFalse(h.tts().contains("草稿"))
+            assertEquals(listOf(body), h.completed.toList())
+            assertEquals(listOf(spoken), h.speechValues.toList())
+        }
+    }
+
+    /** (e) submit_reply itself is the answer, never a look-up trigger. */
+    @Test fun submitReplyNeverSaysItIsLooking() {
+        Harness { callbacks, _ ->
+            callbacks.onToolStarted(SubmitReplyTool.NAME, "提交答复", "{}")
+            callbacks.onToolFinished(SubmitReplyTool.NAME, 1L, true, "答复已提交", null)
+            callbacks.onCompleted(structuredReply(spoken, body))
+        }.use { h ->
+            h.run()
+            assertEquals(spoken, h.tts())
+            assertFalse(h.tts().contains(ChatController.WAITING.trimEnd('。')))
+            assertEquals(listOf(body), h.completed.toList())
         }
     }
 }
