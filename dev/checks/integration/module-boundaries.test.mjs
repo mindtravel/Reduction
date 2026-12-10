@@ -404,6 +404,23 @@ test('refactor-boundary: two generic production modules cannot compile the same 
     'Generic modules must not escape duplicate ownership checks when neither owner is a core module');
 });
 
+test('the desktop host cannot import the SuperAgent host or engine packages',t=>{
+  function desktopHost(importName) {
+    const report=fixture(t),owner=report.sourceOwners.find(row=>row.id===':app:desktop-host');
+    const file=path.join(report.repository,'app/desktop-host/src/host/Desktop.kt');
+    fs.mkdirSync(path.dirname(file),{recursive:true});
+    fs.writeFileSync(file,'package com.mindtravel.reduction.app.desktophost.host\nimport '+importName+'\nclass Desktop\n');
+    owner.sourceFiles=[file];
+    return report;
+  }
+  for (const forbidden of ['com.mindtravel.reduction.app.desktopsuperagent.host.DesktopSuperAgent',
+    'com.mindtravel.reduction.plugin.harness.superagent.core.Engine'])
+    assert.throws(()=>verifyReport(desktopHost(forbidden)),/BM12/,
+      'A desktop-host import of '+forbidden+' must fail the neutral harness rule');
+  assert.equal(verifyReport(desktopHost('com.mindtravel.reduction.plugin.harness.shared.TaskAnswerDelivery')).status,'passed',
+    'The neutral harness support package is not forbidden');
+});
+
 // The agreed physical owners and pure reply boundary are part of module verification.
 import './module-layout.test.mjs';
 

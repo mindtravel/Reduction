@@ -22,7 +22,7 @@ sourceSets.test { kotlin.setSrcDirs(listOf("test")) }
 dependencies {
     api(project(":runtime:platform"))
     api(project(":app:desktop-common"))
-    testImplementation(project(":app:desktop-superagent-host"))
+    testRuntimeOnly(project(":app:desktop-superagent-host"))
     implementation(project(":logging:runtime-adapter"))
     testImplementation("junit:junit:4.13.2")
     implementation(project(":runtime:api"))
