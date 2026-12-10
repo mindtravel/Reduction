@@ -43,6 +43,7 @@ import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentConve
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentRuntimeHttpHost
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.SuperAgentRuntimeServicesHost
 import com.mindtravel.reduction.app.desktopsuperagent.superagent.DesktopSuperAgentWorkspaceHost
+import com.mindtravel.reduction.app.desktopsuperagent.superagent.HostFailures
 
 import com.mindtravel.reduction.plugin.standard.settings.AssistantWorkspaceAccess
 import com.mindtravel.reduction.plugin.harness.superagent.runtime.host.SuperAgentWorkspaceHost
@@ -320,7 +321,9 @@ internal class DesktopSuperAgent(
             requestTool = { reference, readFile -> workspaceSendRequest(binding, reference, readFile) },
             cardExists = { name -> cards.findCards(name).any { it.name == name } },
             threadOfAnswer = { reference -> answerThreadLookup?.invoke(reference) },
-            wrapTools = wrapTools)
+            wrapTools = wrapTools,
+            hostCause = { sentence -> standing?.expectHostCause(sentence) },
+            hostNotice = { sentence -> standing?.deliverHostCause(sentence) })
         return host
     }
 
@@ -957,6 +960,11 @@ internal class DesktopSuperAgent(
                     val id = com.mindtravel.reduction.plugin.harness.superagent.runtime.executor.workerSessionId(ticket.id)
                     ticketCard(ticket).put("resultReference",reference.superAgentResultRef("ticket/${ticket.id}/result").toJson())
                         .put("origin_trigger_id", ticket.origin.triggerId)
+                        .also { card -> HostFailures.read(runtime, ticket)?.let { failure ->
+                            card.put("failure", JSONObject().put("code", failure.optString("code"))
+                                .put("user_message", failure.optString("user_message"))
+                                .put("detail_read", "ticket/${ticket.id}/failure-detail"))
+                        } }
                         // What the worker was handed, in the runtime's own input projection: a reader
                         // can check the ticket's inputs rather than trusting the user's sentence.
                         .put("inputs", JSONArray(ticket.inputs.map { inputLine(ticket, it, worker = true) }))
