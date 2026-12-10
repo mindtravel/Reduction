@@ -222,9 +222,6 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
             }
         }
     }
-    private val captures by lazy { CaptureCoordinator(audio?.let { microphone ->
-        { microphone.openCapture(microphones?.captureInput()) }
-    }, ::acceptCapture, realtime = realtimeVoice) }
     private fun releaseFailedVoiceCapture(owner: String, turn: String) {
         main.execute { captures.realtimeFailed(owner,turn) }
     }
@@ -233,6 +230,9 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
     private val speech = SpeechController(
         voiceSettings, ReplyStreamer(synthesizer, audio?.Speech(onMain) ?: pageSpeech, scope), ttsCache, page
     )
+    private val captures by lazy { CaptureCoordinator(audio?.let { microphone ->
+        { microphone.openCapture(microphones?.captureInput()) }
+    }, ::acceptCapture, realtime = realtimeVoice, yieldOutput = { speech.stop(notify = false) }) }
     private val cues = SpokenCues(
         settingsRepository = voiceSettings,
         synthesizer = synthesizer,

@@ -259,7 +259,6 @@ internal class DesktopHttpRoutes(
                             if (request.optString("action") == "Begin") {
                                 if (request.optString("purpose") == "Annotation" && !toolPlugins.annotationAvailable()) throw CaptureFailure("PluginDisabled",403)
                                 if (request.optString("purpose") != "Realtime" && !asrReady()) throw CaptureFailure("NotConfigured")
-                                speech.stop(notify=false)
                             }
                             captures.command(request)
                         }

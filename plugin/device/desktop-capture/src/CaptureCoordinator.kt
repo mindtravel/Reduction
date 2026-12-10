@@ -10,6 +10,7 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
 enum class CaptureOwner { Pet, Page }
@@ -36,7 +37,9 @@ class CaptureCoordinator(
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     private val worker: Executor = Executors.newCachedThreadPool { Thread(it,"capture-device").apply { isDaemon=true } },
     private val diagnostics: () -> com.mindtravel.reduction.logging.diagnostics.DiagnosticLog? = { com.mindtravel.reduction.logging.diagnostics.DiagnosticLog.current },
-    private val realtime: DesktopRealtimeCapture? = null
+    private val realtime: DesktopRealtimeCapture? = null,
+    private val yieldOutput: () -> Unit = {},
+    private val yieldExecutor: Executor = Executors.newCachedThreadPool { Thread(it,"capture-yield").apply { isDaemon=true } }
 ) : AutoCloseable {
     val epoch = UUID.randomUUID().toString()
     private data class Receipt(val digest: String, val capture: String?, val action: String)
@@ -61,6 +64,10 @@ class CaptureCoordinator(
         var diagnostic: com.mindtravel.reduction.runtime.api.diagnostics.DiagnosticSpan? = null
         var cancellationId: String? = null
         var releaseObserved = false
+        var reservedUntil = 0L
+        var yieldRunning = false
+        var microphoneOpening = false
+        var reservationExpired = false
     }
     private val owners = linkedMapOf<String,Owner>()
     private var occupied: Capture? = null
@@ -137,6 +144,7 @@ class CaptureCoordinator(
                 if ((source == CaptureSource.NativeStream) != (purpose == CapturePurpose.Annotation) ||
                     (source == CaptureSource.NativeStream && owner.kind != CaptureOwner.Pet)) throw CaptureFailure("UnsupportedSource")
                 val created = Capture(requireNotNull(captureId),owner,source,purpose,clock())
+                created.reservedUntil = created.opened + RESERVATION_MS
                 created.diagnostic = diagnostics()?.span("capture-$epoch-${created.id}", "capture.device",
                     JSONObject().put("captureId",created.id).put("ownerId",owner.id).put("generation",epoch))
                 created.diagnostic?.registerSecrets(owner.token)
@@ -230,6 +238,24 @@ class CaptureCoordinator(
 
     @Synchronized fun expire() {
         val now = clock()
+        val reserved = occupied
+        if (reserved != null && reserved.state == CaptureState.Opening && now >= reserved.reservedUntil) {
+            reserved.reservationExpired = true
+            if (reserved.yieldRunning && reserved.recording == null) {
+                val reason = (reserved.decision as? CaptureDecision.Discarded)?.reason ?: "SpeakerBusy"
+                markDiscarded(reserved,reason)
+                concludeWithoutResource(reserved,reason)
+            } else if (!reserved.microphoneOpening && reserved.recording == null) {
+                // The worker has not started a microphone open yet, so the reservation can close cleanly.
+                val reason = (reserved.decision as? CaptureDecision.Discarded)?.reason ?: "OpenTimeout"
+                markDiscarded(reserved,reason)
+                concludeWithoutResource(reserved,reason)
+            } else {
+                if (reserved.decision == CaptureDecision.Undecided) markDiscarded(reserved,"OpenTimeout")
+                // A microphone open already in flight will hand its handle back through the normal release path.
+                if (occupied === reserved) occupied = null
+            }
+        }
         for (owner in owners.values.toList()) {
             if (owner.closedAt == null && now >= owner.expires) closeOwner(owner,"LeaseExpired")
             for (capture in owner.captures.values) {
@@ -254,42 +280,74 @@ class CaptureCoordinator(
     }
     private fun discard(capture: Capture, reason: String) {
         if (capture.decision is CaptureDecision.Submitted) return
-        if (capture.purpose == CapturePurpose.Realtime) realtime?.cancel(capture.owner.id, capture.id)
-        if (capture.cancellationId == null) {
-            val id = UUID.randomUUID().toString(); capture.cancellationId = id
-            capture.diagnostic?.event("cancellation.requested",JSONObject().put("requestId",id)
-                .put("targetSpanId",capture.diagnostic?.spanId).put("reason",reason))
-        }
-        capture.decision = CaptureDecision.Discarded(reason)
-        capture.audio = null
-        capture.ticket = null
+        markDiscarded(capture,reason)
         if (capture.source != CaptureSource.HostMicrophone) {
             capture.state = CaptureState.Released // Only logical ownership: browser track closure may be unknown.
             if (capture.resourceConfirmed) released(capture,"client_resource_stop_receipt")
             else capture.diagnostic?.event("trace.coverage",JSONObject().put("stage","resource_release")
                 .put("status","not_observed").put("reason","Logical ownership released without a device stop receipt"))
             if (occupied === capture) occupied = null
+        } else if (capture.state == CaptureState.Opening && capture.yieldRunning && capture.recording == null) {
+            // The speaker is still stopping and no microphone exists yet; never open it for a discarded capture.
+            concludeWithoutResource(capture,reason)
         } else release(capture)
+    }
+    private fun markDiscarded(capture: Capture, reason: String) {
+        if (capture.purpose == CapturePurpose.Realtime) realtime?.cancel(capture.owner.id, capture.id)
+        if (capture.cancellationId == null) {
+            val id = UUID.randomUUID().toString(); capture.cancellationId = id
+            capture.diagnostic?.event("cancellation.requested",JSONObject().put("requestId",id)
+                .put("targetSpanId",capture.diagnostic?.spanId).put("reason",reason))
+        }
+        capture.decision = if (capture.decision is CaptureDecision.Discarded) capture.decision else CaptureDecision.Discarded(reason)
+        capture.audio = null
+        capture.ticket = null
+    }
+    private fun concludeWithoutResource(capture: Capture, reason: String) {
+        // No microphone handle exists, so the reservation can be handed back immediately.
+        capture.opening = false
+        capture.state = CaptureState.Released
+        capture.resourceConfirmed = true
+        capture.releasedAt = clock()
+        if (reason == "SpeakerBusy" || reason == "OpenTimeout") capture.error = reason
+        capture.releaseObserved = true
+        released(capture,"opening_cancelled_without_resource")
+        if (occupied === capture) occupied = null
+    }
+    private fun failOpening(capture: Capture, reason: String) {
+        capture.opening = false
+        capture.error = if (reason == "OpenFailed") "MicrophoneUnavailable" else reason
+        if (capture.decision == CaptureDecision.Undecided) capture.decision = CaptureDecision.Discarded(reason)
+        capture.state = CaptureState.Released
+        capture.resourceConfirmed = true
+        deviceEvent(capture,"device.failed",JSONObject().put("reason",reason).put("resourceAcquired",false),"failed")
+        capture.releaseObserved = true // The failed open is the device lifecycle terminal.
+        released(capture,"open_failed_without_resource")
+        if (occupied === capture) occupied = null
     }
     private fun open(capture: Capture) {
         worker.execute {
+            if (capture.source == CaptureSource.HostMicrophone) {
+                val failure = stopOutput(capture)
+                val proceed = synchronized(this) {
+                    capture.yieldRunning = false
+                    when {
+                        capture.state == CaptureState.Released -> false
+                        capture.reservationExpired -> false
+                        failure != null -> { failOpening(capture, failure); false }
+                        else -> { capture.microphoneOpening = true; true }
+                    }
+                }
+                if (!proceed) return@execute
+            }
             val result = runCatching {
                 if (capture.purpose == CapturePurpose.Realtime) requireNotNull(realtime).open(capture.owner.id,capture.id)
                 else requireNotNull(openHost).invoke()
             }
             synchronized(this) {
+                capture.microphoneOpening = false
                 capture.opening = false
-                result.onFailure {
-                    val reason = (it as? CaptureFailure)?.code ?: "OpenFailed"
-                    capture.error = if (reason == "OpenFailed") "MicrophoneUnavailable" else reason
-                    if (capture.decision == CaptureDecision.Undecided) capture.decision = CaptureDecision.Discarded(reason)
-                    capture.state = CaptureState.Released
-                    capture.resourceConfirmed = true
-                    deviceEvent(capture,"device.failed",JSONObject().put("reason",reason).put("resourceAcquired",false),"failed")
-                    capture.releaseObserved = true // The failed open is the device lifecycle terminal.
-                    released(capture,"open_failed_without_resource")
-                    if (occupied === capture) occupied = null
-                }
+                result.onFailure { failOpening(capture,(it as? CaptureFailure)?.code ?: "OpenFailed") }
                 result.onSuccess { recording ->
                     capture.recording = recording
                     if (capture.decision is CaptureDecision.Discarded || capture.state == CaptureState.Finalizing) release(capture)
@@ -307,6 +365,28 @@ class CaptureCoordinator(
                     }
                 }
             }
+        }
+    }
+    /**
+     * Stops the loudspeaker on its own executor before the microphone opens. At most [YIELD_MS]:
+     * a completed stop at the deadline is accepted, a stop that is still running afterwards is
+     * abandoned so the capture fails without ever opening the microphone.
+     */
+    private fun stopOutput(capture: Capture): String? {
+        val task = FutureTask<Unit> { yieldOutput() }
+        synchronized(this) { capture.yieldRunning = true }
+        try { yieldExecutor.execute(task) } catch (_: Throwable) { return "SpeakerBusy" }
+        val start = clock()
+        while (true) {
+            if (task.isDone) return try { task.get(); null } catch (_: Exception) { "SpeakerBusy" }
+            val elapsed = clock() - start
+            if (elapsed >= YIELD_MS) { task.cancel(true); return "SpeakerBusy" }
+            try { task.get((YIELD_MS - elapsed).coerceAtMost(25L), TimeUnit.MILLISECONDS) }
+            catch (_: java.util.concurrent.TimeoutException) { continue }
+            catch (_: java.util.concurrent.CancellationException) { return "SpeakerBusy" }
+            catch (_: java.util.concurrent.ExecutionException) { return "SpeakerBusy" }
+            catch (_: InterruptedException) { Thread.currentThread().interrupt(); task.cancel(true); return "SpeakerBusy" }
+            return null
         }
     }
     private fun release(capture: Capture) {
@@ -389,6 +469,10 @@ class CaptureCoordinator(
         const val LEASE_MS = 5_000L
         const val TICKET_MS = 10_000L
         const val RECEIPT_MS = 30_000L
+        /** How long the speaker may still be stopping before opening the microphone. */
+        const val YIELD_MS = 3_000L
+        /** How long an Opening capture keeps its device reservation while it has no microphone yet. */
+        const val RESERVATION_MS = 5_000L
         /**
          * A memory guard, not a duration limit: at 16 kHz mono 16-bit this is about 35 minutes.
          * Recording ends only when the user submits or cancels. Raising this needs the upload,
