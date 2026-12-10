@@ -97,7 +97,7 @@ html[data-skin="white_minimal"] .recording-bar {
 }
 html[data-skin="white_minimal"] .composer {
   background: #FFFFFF;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid transparent;
 }
 html[data-skin="white_minimal"] .composer-hint { color: var(--muted); }
 

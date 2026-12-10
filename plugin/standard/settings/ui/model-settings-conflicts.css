@@ -3,8 +3,10 @@
 .model-conflict-dialog[open] { display:flex; flex-direction:column; }
 .model-conflict-dialog::backdrop { background:#0009; }
 .model-conflict-dialog header,.model-conflict-dialog footer { flex:none; display:flex; gap:12px; align-items:center; padding:12px 16px; }
-.model-conflict-dialog header { border-bottom:1px solid var(--border); }
-.model-conflict-dialog footer { border-top:1px solid var(--border); }
+.model-conflict-dialog header { position:relative; border-bottom:1px solid transparent; }
+.model-conflict-dialog footer { position:relative; border-top:1px solid transparent; }
+.model-conflict-dialog header::after { content:""; position:absolute; inset-inline:0; inset-block-end:0; block-size:var(--divider-weight); background:var(--divider-color); transform:rotate(var(--divider-slant)); transform-origin:center; pointer-events:none; }
+.model-conflict-dialog footer::before { content:""; position:absolute; inset-inline:0; inset-block-start:0; block-size:var(--divider-weight); background:var(--divider-color); transform:rotate(var(--divider-slant)); transform-origin:center; pointer-events:none; }
 .model-conflict-dialog h2 { flex:1; font:inherit; font-weight:650; margin:0; }
 .model-conflict-body { min-height:0; overflow:auto; overscroll-behavior:contain; padding:0 16px 16px; }
 .model-conflict-candidate { border:1px solid var(--border); border-radius:8px; padding:12px; margin:12px 0; }
