@@ -110,7 +110,12 @@ import java.util.concurrent.Semaphore
 /** The desktop has one workspace harness; the identifier stays stable for stored references. */
 internal val WORKSPACE_HARNESS = DesktopDefaults.taskHarness
 
-class Desktop(private val data: File, val configDir: File, private val port: Int = DesktopDefaults.port) : ToolApprovalHost {
+class Desktop(
+    private val data: File,
+    val configDir: File,
+    private val port: Int = DesktopDefaults.port,
+    private val dataLock: DataDirectoryLock = DataDirectoryLock.acquire(data),
+) : ToolApprovalHost {
     private val company = DesktopRuntime.company
     private val accountHandler by lazy {
         val platform = DesktopRuntime.platform
@@ -308,6 +313,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
     internal fun closeWorkspaces() {
         workspaceStartup.close()
         workspacesOwner.close()
+        dataLock.close()
     }
     private fun assistantToolBinding(exposure: AssistantToolExposure): AssistantToolBinding =
         toolPlugins.assistantTools(exposure)
@@ -415,7 +421,7 @@ class Desktop(private val data: File, val configDir: File, private val port: Int
         },
         // Start the selected harness before the first chat turn, so the default engine is the
         // plugin's own (beta) rather than the old assistant fallback in the startup window.
-        chatEngine = HarnessChatEngine({ workspaces; selectedHarnessPlugin }, ChatSession(routingGateway)),
+        chatEngine = HarnessChatEngine({ workspaces }, ChatSession(routingGateway)),
         speech = speech,
         say = { cue -> audio?.play(cues.sound(cue)) ?: pageSpeech.play(0, cues.sound(cue)) },
         emitter = page,
